@@ -1416,6 +1416,12 @@ int main(int argc, char** argv)
                 finalizeMpiIfNeeded();
                 return 1;
             }
+            // Same reduction-order drift as the metatomic path: without
+            // this the model's forward pass varies between runs and the
+            // search reaches a different stationary point from the same
+            // input. 05_cpht returned saddle energies 3.5 eV apart on
+            // repeat runs of identical arguments.
+            configureMetatomicTorchThreads();
             rgpot::UmaConfig ucfg;
             ucfg.model_path = cli.model_path;
             ucfg.device = cli.device;
