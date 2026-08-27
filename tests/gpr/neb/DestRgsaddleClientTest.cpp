@@ -240,6 +240,17 @@ TEST(DestRgsaddleClientTest, ProductionGpnebConstructsDestRgsaddle)
               std::string::npos);
 }
 
+TEST(DestRgsaddleClientTest, UnknownBandEngineErrorListsDestRgsaddle)
+{
+    std::ifstream in("main_neb.cpp");
+    if (!in.good()) GTEST_SKIP() << "main_neb.cpp not at project_source_root";
+    const std::string src((std::istreambuf_iterator<char>(in)),
+                          std::istreambuf_iterator<char>());
+    EXPECT_NE(src.find("unknown --neb-band-engine: "), std::string::npos);
+    EXPECT_NE(src.find("(internal-lbfgs|dest-lbfgs|dest-fire|dest-rgsaddle)"),
+              std::string::npos);
+}
+
 TEST(DestRgsaddleClientTest, AppliesTrialThroughStepPositions)
 {
     std::ifstream in("gpr/neb/DestRgsaddleBandEngine.h");
