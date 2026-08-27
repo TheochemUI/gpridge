@@ -18,6 +18,10 @@ class DestMinMode {
 public:
     enum class Kind { Dimer = 0, Lanczos = 1 };
 
+    /// OCINEB climbing-image burst. The burst is a dimer by contract;
+    /// the gprn index test is a different seat and may use Lanczos.
+    static constexpr Kind kOciBurstKind = Kind::Dimer;
+
     DestMinMode() = default;
     ~DestMinMode() { release(); }
     DestMinMode(const DestMinMode&) = delete;

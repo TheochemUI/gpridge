@@ -22,6 +22,7 @@
 #endif
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/ml/TrustRadius.h"
+#include "../../../gpr/neb/DestMinMode.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
@@ -217,6 +218,16 @@ void applyProductionNebGPDefaults(gpr::InputParameters& params, bool use_prune)
 #endif
 
 // Split from GPNEBTest.cpp for reviewability; behavior unchanged.
+TEST(OCINEBControllerTest, DestMinModeDimerDefaultsOffAndIsDimerKind)
+{
+    gpr::neb::OCINEBConfig cfg;
+    EXPECT_FALSE(cfg.dest_minmode_dimer);
+    EXPECT_EQ(gpr::neb::DestMinMode::kOciBurstKind,
+              gpr::neb::DestMinMode::Kind::Dimer);
+    EXPECT_NE(gpr::neb::DestMinMode::kOciBurstKind,
+              gpr::neb::DestMinMode::Kind::Lanczos);
+}
+
 TEST(OCINEBControllerTest, HandoffRequiresSeededThresholdAndPosteriorConfidence)
 {
     gpr::neb::OCINEBConfig cfg;
