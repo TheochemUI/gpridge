@@ -1240,7 +1240,8 @@ NB_MODULE(_core, m) {
       .def_rw("lbfgs_memory", &gpr::neb::GPNEBConfig::lbfgs_memory)
       .def_rw("band_engine", &gpr::neb::GPNEBConfig::band_engine,
               "Inner-band stepper. Default DestLbfgs when dest rgmin is "
-              "linked, else InternalLbfgs. DestFire is dest rgmin FIRE2.")
+              "linked, else InternalLbfgs. DestFire is dest rgmin FIRE2. "
+              "DestRgsaddle is dest rgsaddle when rgsaddle_library loads.")
       .def_rw("lbfgs_inverse_curvature",
               &gpr::neb::GPNEBConfig::lbfgs_inverse_curvature)
       .def_rw("lbfgs_finite_difference",

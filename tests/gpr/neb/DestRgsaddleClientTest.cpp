@@ -258,9 +258,12 @@ TEST(DestRgsaddleClientTest, BandEngineKindDocstringNamesDestRgsaddle)
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
     EXPECT_NE(src.find("BandEngineKind"), std::string::npos);
+    EXPECT_NE(src.find(".def_rw(\"band_engine\""), std::string::npos);
     EXPECT_NE(src.find("DestRgsaddle is dest rgsaddle when rgsaddle_library "
                        "loads."),
               std::string::npos);
+    EXPECT_EQ(src.find("DestFire is dest rgmin FIRE2.\")"), std::string::npos)
+        << "band_engine field help must name DestRgsaddle";
 }
 
 TEST(DestRgsaddleClientTest, AppliesTrialThroughStepPositions)
