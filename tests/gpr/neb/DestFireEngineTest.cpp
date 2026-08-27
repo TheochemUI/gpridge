@@ -526,6 +526,9 @@ TEST(DestFireEngineTest, ParseBandEngineKind)
     EXPECT_EQ(kind, Kind::DestLbfgs);
     EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("dest-fire", kind));
     EXPECT_EQ(kind, Kind::DestFire);
+    EXPECT_TRUE(
+        gpr::neb::GPNEBConfig::parseBandEngineKind("dest-rgsaddle", kind));
+    EXPECT_EQ(kind, Kind::DestRgsaddle);
     EXPECT_FALSE(gpr::neb::GPNEBConfig::parseBandEngineKind("petsc", kind));
     EXPECT_EQ(kind, Kind::DestFire);
 }

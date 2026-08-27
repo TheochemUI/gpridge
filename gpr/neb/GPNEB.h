@@ -656,6 +656,7 @@ struct GPNEBConfig {
         InternalLbfgs,
         DestLbfgs,
         DestFire,
+        DestRgsaddle,
     };
 #ifdef USE_RGMIN
     BandEngineKind band_engine = BandEngineKind::DestLbfgs;
@@ -692,6 +693,10 @@ struct GPNEBConfig {
         }
         if (name == "dest-fire") {
             out = BandEngineKind::DestFire;
+            return true;
+        }
+        if (name == "dest-rgsaddle") {
+            out = BandEngineKind::DestRgsaddle;
             return true;
         }
         return false;

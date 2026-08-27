@@ -45,6 +45,7 @@
 #include "gpr/auxiliary/ChainRealign.h"
 #include "gpr/auxiliary/IRAAlign.h"
 #include "gpr/neb/DestMinMode.h"
+#include "gpr/neb/DestSellaMin.h"
 #include "gpr/neb/DestSellaSaddle.h"
 #include "gpr/neb/DestRgsaddleClient.h"
 #include "gpr/neb/GPNEB.h"
@@ -396,6 +397,7 @@ struct CliArgs {
     const char* rgsaddle_library = nullptr;     // --rgsaddle-library
     const char* index_test = nullptr;           // --index-test dimer|lanczos
     bool rgsaddle_refine = false;              // --rgsaddle-refine
+    bool sella_min = false;                    // --sella-min
     const char* hyperparameter_objective =
         nullptr;                         // --hyperparameter-objective
     bool use_psis_laplace = false;       // --use-psis-laplace
@@ -685,8 +687,9 @@ constexpr FlagDoc kFlagDocs[] = {
     // -- L-BFGS inner relaxation --------------------------------------
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
      "Inner-band stepper: dest-lbfgs (production default when dest rgmin "
-     "is linked), dest-fire (dest rgmin FIRE2), or internal-lbfgs "
-     "(parity harness)."},
+     "is linked), dest-fire (dest rgmin FIRE2), dest-rgsaddle (dest "
+     "rgsaddle BandSession, needs --rgsaddle-library), or "
+     "internal-lbfgs (parity harness)."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-max-move <A>",
      "Maximum per-step displacement (eOn nebmmf parity). Default 0.1."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-memory N",
@@ -786,6 +789,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "rational function optimisation on the true surface (dest rgsaddle "
      "SellaSaddle, order 1). Needs --rgsaddle-library. Its oracle cost "
      "is reported apart from the search. Default false."},
+    {"GP model", "--sella-min <bool>",
+     "After the index test, settle with dest SellaMin on the true "
+     "surface. Needs --rgsaddle-library. Default false."},
     {"GP model", "--hyperparameter-objective <mode>",
      "One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. "
      "Default nlml when unset."},
@@ -1277,6 +1283,7 @@ CliArgs parseCli(int argc, char** argv)
     cstrOpt("--rgsaddle-library", a.rgsaddle_library);
     cstrOpt("--index-test", a.index_test);
     boolOpt("--rgsaddle-refine", a.rgsaddle_refine);
+    boolOpt("--sella-min", a.sella_min);
     cstrOpt("--hyperparameter-objective", a.hyperparameter_objective);
     strOpt("--trust-metric", a.trust_metric);
     boolOpt("--seed-full-chain", a.seed_full_chain);
@@ -1530,6 +1537,7 @@ void dumpCliArgs(const CliArgs& a)
     add("hyperparameter_mode", cstr(a.hyperparameter_mode));
     add("rgsaddle_library", cstr(a.rgsaddle_library));
     add("index_test", cstr(a.index_test));
+    add("sella_min", bstr(a.sella_min));
     add("hyperparameter_objective", cstr(a.hyperparameter_objective));
     add("use_psis_laplace", bstr(a.use_psis_laplace));
     add("use_psis_deterministic", bstr(a.use_psis_deterministic));
@@ -3431,6 +3439,37 @@ int main(int argc, char** argv)
                             }
                             std::cout << "P-RFO oracle calls: "
                                       << refine_user.calls
+                                      << "  (not counted in the search)\n";
+                        }
+                    }
+                    if (cli.sella_min) {
+                        gpr::neb::DestSellaMin settle;
+                        const std::vector<double> masses(
+                            static_cast<std::size_t>(n_atoms), 1.0);
+                        OracleSurfaceUser min_user;
+                        min_user.oracle = &oracle;
+                        gpr_rgsaddle_report_t min_report{};
+                        if (!settle.bind(rgsaddle, n_atoms, x.data(),
+                                         masses.data(), cli.converged_force)) {
+                            std::cout << "SellaMin: session refused\n";
+                        } else {
+                            int taken = 0;
+                            for (; taken < kRefineMaxSteps; ++taken) {
+                                if (!settle.step(&oracleRgsaddleSurface,
+                                                 &min_user, min_report)) {
+                                    break;
+                                }
+                                if (min_report.max_force <=
+                                    cli.converged_force) {
+                                    break;
+                                }
+                            }
+                            std::cout << "SellaMin max force: "
+                                      << min_report.max_force << "\n";
+                            std::cout << "SellaMin steps: " << taken << " of "
+                                      << kRefineMaxSteps << "\n";
+                            std::cout << "SellaMin oracle calls: "
+                                      << min_user.calls
                                       << "  (not counted in the search)\n";
                         }
                     }
