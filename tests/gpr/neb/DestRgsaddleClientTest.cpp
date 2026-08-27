@@ -251,6 +251,18 @@ TEST(DestRgsaddleClientTest, UnknownBandEngineErrorListsDestRgsaddle)
               std::string::npos);
 }
 
+TEST(DestRgsaddleClientTest, BandEngineKindDocstringNamesDestRgsaddle)
+{
+    std::ifstream in("python/gpr_optim/_core.cpp");
+    if (!in.good()) GTEST_SKIP() << "_core.cpp not at project_source_root";
+    const std::string src((std::istreambuf_iterator<char>(in)),
+                          std::istreambuf_iterator<char>());
+    EXPECT_NE(src.find("BandEngineKind"), std::string::npos);
+    EXPECT_NE(src.find("DestRgsaddle is dest rgsaddle when rgsaddle_library "
+                       "loads."),
+              std::string::npos);
+}
+
 TEST(DestRgsaddleClientTest, AppliesTrialThroughStepPositions)
 {
     std::ifstream in("gpr/neb/DestRgsaddleBandEngine.h");
