@@ -3378,8 +3378,10 @@ int main(int argc, char** argv)
                     // The verdict is withheld rather than guessed when
                     // the rotation used its whole budget: a curvature
                     // read from an unconverged rotation carries the
-                    // seed's sign, not the geometry's.
-                    if (report.rotations >= kIndexTestRotations) {
+                    // seed's sign, not the geometry's. Compare against
+                    // the selected budget so dest Dimer unresolved at
+                    // 16 and Lanczos unresolved at 400.
+                    if (report.rotations >= index_rotations) {
                         std::cout << "Index-1: unresolved  (rotation did "
                                      "not converge within its budget)\n";
                     } else {
