@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -226,6 +227,12 @@ TEST(OCINEBControllerTest, DestMinModeDimerDefaultsOffAndIsDimerKind)
               gpr::neb::DestMinMode::Kind::Dimer);
     EXPECT_NE(gpr::neb::DestMinMode::kOciBurstKind,
               gpr::neb::DestMinMode::Kind::Lanczos);
+    std::ifstream in("gpr/neb/OCINEBController.cpp");
+    if (!in.good()) GTEST_SKIP() << "OCINEBController.cpp not at source root";
+    const std::string src((std::istreambuf_iterator<char>(in)),
+                          std::istreambuf_iterator<char>());
+    EXPECT_NE(src.find("DestMinMode::kOciBurstKind"), std::string::npos);
+    EXPECT_NE(src.find("dest_minmode_dimer"), std::string::npos);
 }
 
 TEST(OCINEBControllerTest, HandoffRequiresSeededThresholdAndPosteriorConfidence)
