@@ -2,11 +2,14 @@
 // Copyright (c) 2022 Theochem @ Háskóli Íslands
 // See LICENSE for details.
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <gtest/gtest.h>
 #include <limits>
+#include <numeric>
 #include <vector>
 
 #ifdef USE_RGMIN
@@ -767,6 +770,12 @@ TEST(DestLbfgsEngineTest, ProductionDefaultIsDestLbfgs)
                   "noexcept override {}"),
               std::string::npos)
         << "dest setCurvatureExclusion must not stay an empty override";
+    EXPECT_NE(dest_src.find("options_.sketch_history"), std::string::npos)
+        << "dest must apply GlobalLBFGSOptions::sketch_history";
+    EXPECT_NE(dest_src.find("options_.sketch_seed"), std::string::npos)
+        << "dest must apply GlobalLBFGSOptions::sketch_seed";
+    EXPECT_NE(dest_src.find("fillSketchIndices"), std::string::npos)
+        << "dest two-loop must sub-sample dest/host pairs";
 }
 
 TEST(DestLbfgsEngineTest, AppliesThroughStepPositions)
@@ -1705,6 +1714,151 @@ TEST(DestLbfgsEngineTest, SetCurvatureExclusionDropsCiDofFromDestPair)
         << masked_dir.transpose();
     EXPECT_FALSE(excluded.last_step.isApprox(force_step, 1e-8))
         << "CI exclusion must not empty dest history";
+}
+
+std::vector<std::size_t> sampleSketchHistoryIndices(std::size_t m, int k,
+                                                    uint64_t seed)
+{
+    uint64_t state = seed != 0 ? seed : 1ULL;
+    std::vector<std::size_t> idx(m);
+    std::iota(idx.begin(), idx.end(), std::size_t{0});
+    for (std::size_t i = 0; i < static_cast<std::size_t>(k); ++i) {
+        state += 0x9E3779B97F4A7C15ULL;
+        uint64_t z64 = state;
+        z64 = (z64 ^ (z64 >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        z64 = (z64 ^ (z64 >> 27)) * 0x94D049BB133111EBULL;
+        z64 = z64 ^ (z64 >> 31);
+        const std::size_t pick = i + (z64 % (m - i));
+        std::swap(idx[i], idx[pick]);
+    }
+    std::sort(idx.begin(), idx.begin() + k);
+    idx.resize(static_cast<std::size_t>(k));
+    return idx;
+}
+
+class RecordedAniso : public AnisoBowl {
+public:
+    using AnisoBowl::AnisoBowl;
+    mutable Eigen::VectorXd last_step;
+    Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                  const Eigen::VectorXd& step) const override
+    {
+        last_step = step;
+        return AnisoBowl::stepPositions(positions, step);
+    }
+};
+
+TEST(DestLbfgsEngineTest, SketchHistoryNoopWhenAtLeastPairCount)
+{
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    AnisoBowl full(x);
+    AnisoBowl capped(x);
+    gpr::neb::detail::GlobalLBFGSOptions off = twoLoopOnlyOptions();
+    gpr::neb::detail::GlobalLBFGSOptions on = off;
+    on.sketch_history = 20;
+    on.sketch_seed = 1;
+    gpr::neb::detail::DestLbfgsEngine dest_off(off);
+    gpr::neb::detail::DestLbfgsEngine dest_on(on);
+    for (int i = 0; i < 6; ++i) {
+        ASSERT_TRUE(dest_off.step(full, kUnclippedMove));
+        ASSERT_TRUE(dest_on.step(capped, kUnclippedMove));
+        EXPECT_TRUE(capped.positions().isApprox(full.positions(), 1e-12))
+            << "sketch_history >= dest memory must keep every dest pair; step "
+            << i << " dest " << capped.positions().transpose() << " full "
+            << full.positions().transpose();
+    }
+}
+
+TEST(DestLbfgsEngineTest, SketchHistoryChangesDestSearch)
+{
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    AnisoBowl full(x);
+    AnisoBowl sketched(x);
+    gpr::neb::detail::GlobalLBFGSOptions off = twoLoopOnlyOptions();
+    gpr::neb::detail::GlobalLBFGSOptions on = off;
+    on.sketch_history = 1;
+    on.sketch_seed = 1;
+    gpr::neb::detail::DestLbfgsEngine dest_off(off);
+    gpr::neb::detail::DestLbfgsEngine dest_on(on);
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_TRUE(dest_off.step(full, kUnclippedMove));
+        ASSERT_TRUE(dest_on.step(sketched, kUnclippedMove));
+        ASSERT_TRUE(sketched.positions().isApprox(full.positions(), 1e-12))
+            << "sketch is a no-op until dest pair count exceeds k; step " << i;
+    }
+    ASSERT_TRUE(dest_off.step(full, kUnclippedMove));
+    ASSERT_TRUE(dest_on.step(sketched, kUnclippedMove));
+    EXPECT_GT((sketched.positions() - full.positions()).norm(), 1e-8)
+        << "dest production search must change when sketch_history < dest "
+           "pair count; dest "
+        << sketched.positions().transpose() << " full "
+        << full.positions().transpose();
+}
+
+TEST(DestLbfgsEngineTest, SketchHistorySameSeedIsDeterministic)
+{
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    AnisoBowl a(x);
+    AnisoBowl b(x);
+    gpr::neb::detail::GlobalLBFGSOptions options = twoLoopOnlyOptions();
+    options.sketch_history = 1;
+    options.sketch_seed = 7;
+    gpr::neb::detail::DestLbfgsEngine dest_a(options);
+    gpr::neb::detail::DestLbfgsEngine dest_b(options);
+    for (int i = 0; i < 8; ++i) {
+        ASSERT_TRUE(dest_a.step(a, kUnclippedMove));
+        ASSERT_TRUE(dest_b.step(b, kUnclippedMove));
+        EXPECT_TRUE(a.positions().isApprox(b.positions(), 1e-12))
+            << "dest sketch_seed must be deterministic; step " << i;
+    }
+}
+
+TEST(DestLbfgsEngineTest, SketchHistoryMatchesHostTwoLoopOnSketchedPairs)
+{
+    Eigen::VectorXd x0(2);
+    x0 << 3.0, -4.0;
+    RecordedAniso band(x0);
+    gpr::neb::detail::GlobalLBFGSOptions options = twoLoopOnlyOptions();
+    options.sketch_history = 1;
+    options.sketch_seed = 1;
+    gpr::neb::detail::DestLbfgsEngine dest(options);
+    ASSERT_TRUE(dest.step(band, kUnclippedMove));
+    const Eigen::VectorXd x1 = band.positions();
+    ASSERT_TRUE(dest.step(band, kUnclippedMove));
+    const Eigen::VectorXd x2 = band.positions();
+    ASSERT_TRUE(dest.step(band, kUnclippedMove));
+    const Eigen::VectorXd s0 = x1 - x0;
+    const Eigen::VectorXd y0 = anisoForce(x0) - anisoForce(x1);
+    const Eigen::VectorXd s1 = x2 - x1;
+    const Eigen::VectorXd y1 = anisoForce(x1) - anisoForce(x2);
+    const std::deque<Eigen::VectorXd> s_hist{s0, s1};
+    const std::deque<Eigen::VectorXd> y_hist{y0, y1};
+    const std::deque<double> rho_hist{1.0 / s0.dot(y0), 1.0 / s1.dot(y1)};
+    const std::vector<std::size_t> idx =
+        sampleSketchHistoryIndices(2, 1, /*seed=*/1);
+    ASSERT_EQ(idx.size(), 1u);
+    const std::size_t pick = idx[0];
+    const Eigen::VectorXd& s = s_hist[pick];
+    const Eigen::VectorXd& y = y_hist[pick];
+    const double sy = s.dot(y);
+    const double yy = y.squaredNorm();
+    ASSERT_GT(sy, 0.0);
+    ASSERT_GT(yy, 0.0);
+    const Eigen::VectorXd force = anisoForce(x2);
+    const Eigen::VectorXd expect = -gpr::optim::twoLoopRecursion(
+        std::deque<Eigen::VectorXd>{s}, std::deque<Eigen::VectorXd>{y},
+        std::deque<double>{rho_hist[pick]}, force, sy / yy);
+    EXPECT_TRUE(band.last_step.isApprox(expect, 1e-12))
+        << "dest search_direction must two-loop the sketched dest pair; dest "
+        << band.last_step.transpose() << " sketched "
+        << expect.transpose();
+    const Eigen::VectorXd full = -gpr::optim::twoLoopRecursion(
+        s_hist, y_hist, rho_hist, force, s1.dot(y1) / y1.squaredNorm());
+    EXPECT_FALSE(band.last_step.isApprox(full, 1e-8))
+        << "sketched dest two-loop still used every dest pair";
 }
 
 TEST(DestLbfgsEngineTest, PetscTaoLmvmNotTheAseOracle)

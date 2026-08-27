@@ -18,8 +18,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
+#include <numeric>
 #include <optional>
+#include <vector>
 #ifdef GPR_DEST_LBFGS_ENGINE_TEST
 #include <limits>
 #endif
@@ -112,6 +115,12 @@ private:
 /// measured H0 probes a host H0 along the force, and a dest-
 /// admissible pair updates host H0 via
 /// barzilaiBorweinInverseScale for hostProposed and resets.
+/// options_.sketch_history / options_.sketch_seed are the same
+/// pair-sketch knobs GlobalLBFGSOptimizer::getStep reads: when
+/// 0 < sketch_history < dest/host pair count, dest
+/// search_direction and hostProposed two-loop a uniform
+/// chronological subset of that many pairs (splitmix64,
+/// seeded once). 0 or k >= pair count keeps every dest pair.
 /// step() emits the shared one-shot max_move > 0.2 A warning.
 /// Dest reject after a planted retract restores through
 /// stepPositions, not a raw setPositions of the pre-step snapshot.
@@ -216,6 +225,13 @@ public:
                     objective, max_move, pos, force, dir, host_h0);
             }
             if (!host_fallback) {
+                const std::vector<std::size_t> sketch_idx =
+                    fillSketchIndices();
+                const bool sketched = !sketch_idx.empty();
+                if (sketched) {
+                    if (solver_ != nullptr) rgmin_solver_forget(solver_);
+                    loadDestPairs(sketch_idx);
+                }
 #ifdef GPR_DEST_LBFGS_ENGINE_TEST
                 const double* dest_grad = grad.data();
                 Eigen::VectorXd poisoned_grad;
@@ -230,6 +246,10 @@ public:
                 const rgmin_status_t st = rgmin_solver_search_direction(
                     solver_, grad.data(), dir.data(), n);
 #endif
+                if (sketched) {
+                    if (solver_ != nullptr) rgmin_solver_forget(solver_);
+                    loadDestPairs({});
+                }
                 if (st != RGMIN_SUCCESS || !dir.allFinite()) {
                     rejectPushedDestPair(pushed_pair);
                     return false;
@@ -245,7 +265,7 @@ public:
                     dir *= host_h0;
                 }
                 const Eigen::VectorXd host_proposed =
-                    hostProposed(force, host_h0);
+                    hostProposed(force, host_h0, sketch_idx);
                 if (!applyHostResets(objective, max_move, force, dir,
                                      host_proposed, host_h0)) {
                     dir = clipAtomMaxmove(dir, max_move);
@@ -427,12 +447,74 @@ private:
         }
     }
 
-    [[nodiscard]] Eigen::VectorXd hostProposed(const Eigen::VectorXd& force,
-                                               double H0) const
+    /// Empty idx uses the full dest/host book. Non-empty idx is the
+    /// chronological sketch GlobalLBFGSOptimizer::getStep two-loops.
+    [[nodiscard]] Eigen::VectorXd hostProposed(
+        const Eigen::VectorXd& force, double H0,
+        const std::vector<std::size_t>& sketch_idx) const
     {
-        const Eigen::VectorXd z = gpr::optim::twoLoopRecursion(
-            s_hist_, y_hist_, rho_hist_, force, H0);
+        if (sketch_idx.empty()) {
+            const Eigen::VectorXd z = gpr::optim::twoLoopRecursion(
+                s_hist_, y_hist_, rho_hist_, force, H0);
+            return -z;
+        }
+        std::deque<Eigen::VectorXd> s_sk, y_sk;
+        std::deque<double> rho_sk;
+        for (const std::size_t i : sketch_idx) {
+            s_sk.push_back(s_hist_[i]);
+            y_sk.push_back(y_hist_[i]);
+            rho_sk.push_back(rho_hist_[i]);
+        }
+        const Eigen::VectorXd z =
+            gpr::optim::twoLoopRecursion(s_sk, y_sk, rho_sk, force, H0);
         return -z;
+    }
+
+    /// Same Fisher-Yates / splitmix64 subset as
+    /// GlobalLBFGSOptimizer::getStep. Empty when sketching is off or
+    /// k >= dest/host pair count.
+    [[nodiscard]] std::vector<std::size_t> fillSketchIndices()
+    {
+        const int k_sketch = options_.sketch_history;
+        const std::size_t m = s_hist_.size();
+        if (k_sketch <= 0 || k_sketch >= static_cast<int>(m)) return {};
+        if (sketch_rng_state_ == 0) {
+            sketch_rng_state_ =
+                options_.sketch_seed != 0 ? options_.sketch_seed : 1ULL;
+        }
+        std::vector<std::size_t> idx(m);
+        std::iota(idx.begin(), idx.end(), std::size_t{0});
+        for (std::size_t i = 0; i < static_cast<std::size_t>(k_sketch); ++i) {
+            sketch_rng_state_ += 0x9E3779B97F4A7C15ULL;
+            uint64_t z64 = sketch_rng_state_;
+            z64 = (z64 ^ (z64 >> 30)) * 0xBF58476D1CE4E5B9ULL;
+            z64 = (z64 ^ (z64 >> 27)) * 0x94D049BB133111EBULL;
+            z64 = z64 ^ (z64 >> 31);
+            const std::size_t pick = i + (z64 % (m - i));
+            std::swap(idx[i], idx[pick]);
+        }
+        std::sort(idx.begin(), idx.begin() + k_sketch);
+        idx.resize(static_cast<std::size_t>(k_sketch));
+        return idx;
+    }
+
+    /// Empty idx reloads dest from the full host book. dest
+    /// search_direction then two-loops only the sketched pairs.
+    void loadDestPairs(const std::vector<std::size_t>& idx)
+    {
+        if (solver_ == nullptr) return;
+        const std::size_t n = dim_;
+        if (idx.empty()) {
+            for (std::size_t i = 0; i < s_hist_.size(); ++i) {
+                (void)rgmin_solver_push_pair(solver_, s_hist_[i].data(),
+                                             y_hist_[i].data(), n);
+            }
+            return;
+        }
+        for (const std::size_t i : idx) {
+            (void)rgmin_solver_push_pair(solver_, s_hist_[i].data(),
+                                         y_hist_[i].data(), n);
+        }
     }
 
     /// Host distance reset (dest proposal hits max_move) and angle
@@ -546,6 +628,7 @@ private:
     std::deque<Eigen::VectorXd> s_hist_;
     std::deque<Eigen::VectorXd> y_hist_;
     std::deque<double> rho_hist_;
+    uint64_t sketch_rng_state_ = 0;
     Eigen::Index curvature_exclude_offset_ = -1;
     Eigen::Index curvature_exclude_len_ = 0;
 };
