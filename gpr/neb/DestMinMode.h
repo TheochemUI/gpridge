@@ -22,6 +22,17 @@ public:
     /// the gprn index test is a different seat and may use Lanczos.
     static constexpr Kind kOciBurstKind = Kind::Dimer;
 
+    /// gprn `--index-test` token. Unrecognised names are Lanczos.
+    static Kind indexTestKind(const char* name)
+    {
+        if (name != nullptr && name[0] == 'd' && name[1] == 'i' &&
+            name[2] == 'm' && name[3] == 'e' && name[4] == 'r' &&
+            name[5] == '\0') {
+            return Kind::Dimer;
+        }
+        return Kind::Lanczos;
+    }
+
     DestMinMode() = default;
     ~DestMinMode() { release(); }
     DestMinMode(const DestMinMode&) = delete;
