@@ -1242,6 +1242,9 @@ NB_MODULE(_core, m) {
               "Inner-band stepper. Default DestLbfgs when dest rgmin is "
               "linked, else InternalLbfgs. DestFire is dest rgmin FIRE2. "
               "DestRgsaddle is dest rgsaddle when rgsaddle_library loads.")
+      .def_rw("rgsaddle_library", &gpr::neb::GPNEBConfig::rgsaddle_library,
+              "Path to librgsaddle.so. Dest-first dest_minmode_dimer and "
+              "DestRgsaddle need a non-empty path.")
       .def_rw("lbfgs_inverse_curvature",
               &gpr::neb::GPNEBConfig::lbfgs_inverse_curvature)
       .def_rw("lbfgs_finite_difference",
@@ -1676,6 +1679,11 @@ NB_MODULE(_core, m) {
       m, "OCINEBConfig", "Configuration for the OCINEB MMF dimer-burst phase.")
       .def(nb::init<>())
       .def_rw("use_mmf", &gpr::neb::OCINEBConfig::use_mmf)
+      .def_rw("dest_minmode_dimer",
+              &gpr::neb::OCINEBConfig::dest_minmode_dimer,
+              "Dest MinMode dimer for the climbing-image burst. Default "
+              "false keeps AtomicDimer. When true the burst binds "
+              "DestMinMode::kOciBurstKind (Dimer, not Lanczos).")
       .def_rw("trigger_force", &gpr::neb::OCINEBConfig::trigger_force)
       .def_rw("trigger_factor", &gpr::neb::OCINEBConfig::trigger_factor)
       .def_rw("max_steps", &gpr::neb::OCINEBConfig::max_steps)
