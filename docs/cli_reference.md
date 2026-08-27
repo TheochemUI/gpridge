@@ -89,7 +89,7 @@ training set is seeded, not how the path is initialized).
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--neb-band-engine <kind>` | string | `dest-lbfgs` when dest rgmin is linked, else `internal-lbfgs` | Inner-band stepper. `dest-lbfgs` is dest rgmin L-BFGS and the production default when `USE_RGMIN`. `dest-fire` is dest rgmin FIRE2 (eOn's band default; the NEB force is non-conservative). `internal-lbfgs` is the parity harness. Unknown names exit 1. |
+| `--neb-band-engine <kind>` | string | `dest-lbfgs` when dest rgmin is linked, else `internal-lbfgs` | Inner-band stepper. `dest-lbfgs` is dest rgmin L-BFGS and the production default when `USE_RGMIN`. `dest-fire` is dest rgmin FIRE2 (eOn's band default; the NEB force is non-conservative). `dest-rgsaddle` is dest rgsaddle BandSession (`DestRgsaddleBandEngine`) when `rgsaddle_library` loads; it needs `--rgsaddle-library` and does not need dest rgmin. `internal-lbfgs` is the parity harness. Unknown names exit 1. |
 | `--neb-lbfgs-max-move <A>` | double | 0.1 | Maximum per-step displacement (eOn `nebmmf` parity). |
 | `--neb-lbfgs-memory N` | int | 20 | L-BFGS history length. |
 | `--neb-lbfgs-inverse-curvature <c>` | double | 0.01 | Initial inverse-curvature scale. |
@@ -148,6 +148,10 @@ surrogate is built, trained, and trusted.
 | `--acquisition <name>` | enum | `tpe` | One of `ucb`, `imspe`, `ei`, `max_variance`, `thompson`, `priorityCascade` (or `priority_cascade`), `tpe`, `psbax`. Unknown values exit with an error. |
 | `--uncertainty-mode <mode>` | string | `map` (when unset) | One of `map`, `laplace`, `laplace-slice` (or `laplace_slice`), `eb`, `svgd`, `bma`. Unknown non-null values exit with an error. |
 | `--hyperparameter-mode <mode>` | string | `inla` (when unset) | One of `map_lbfgs` (or `lbfgs`, `bb`), `scg`, `inla`. |
+| `--rgsaddle-library <FILE>` | path | none | Path to `librgsaddle.so`. When set, the converged saddle is tested for index 1 by a lowest-mode session on the true surface and the curvature is reported. Unset leaves the test off. Also required by `--neb-band-engine dest-rgsaddle`, `--rgsaddle-refine`, and `--sella-min`. |
+| `--index-test <kind>` | string | `lanczos` | Lowest-mode kind for the rgsaddle index test: `lanczos` or `dimer`. `dimer` is DestMinMode Jonsson/Heyden plane rotation. Needs `--rgsaddle-library`. |
+| `--rgsaddle-refine <bool>` | bool | false | After the band converges, refine its maximum with a partitioned rational function optimization on the true surface (dest rgsaddle SellaSaddle, order 1). Needs `--rgsaddle-library`. Its oracle cost is reported apart from the search. |
+| `--sella-min <bool>` | bool | false | After the index test, settle with dest SellaMin on the true surface. Needs `--rgsaddle-library`. |
 | `--hyperparameter-objective <mode>` | string | `nlml` (when unset) | One of `loo` (or `loocv`, `loo_cv`), `local-loo` (or `local_loo`), `nlml`. |
 | `--trust-metric <metric>` | string | `emd` | One of `max1dlog` (or `max_1d_log`), `rmsd`, `emd`. Earth Mover's Distance is the production default (see [theory/README.md](theory/README.md)); `max1dlog` is the retired Koistinen 2017 metric. |
 | `--seed-full-chain <bool>` / `--no-seed-full-chain` | bool | false | Seed GP training data from the full initial chain rather than only the endpoints. |
