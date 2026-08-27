@@ -15,6 +15,7 @@ class ActiveGP;
 }
 
 namespace gpr {
+class GaussianProcessRegression;
 namespace neb {
 
 /// dlopen client for dest librgsaddle. Path from the argument or
@@ -145,6 +146,13 @@ struct ActiveGpRgsaddleUser {
 };
 
 int activeGpRgsaddleSurface(void* user, gpr_rgsaddle_surface_request_t* req);
+
+/// GP-NEB GaussianProcessRegression as dest PointSurface.
+struct GprRgsaddleUser {
+    gpr::GaussianProcessRegression* gp = nullptr;
+};
+
+int gprRgsaddleSurface(void* user, gpr_rgsaddle_surface_request_t* req);
 
 }  // namespace neb
 }  // namespace gpr

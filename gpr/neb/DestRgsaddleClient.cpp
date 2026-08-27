@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../potentials/ActiveGP.h"
+#include "gpr/ml/GaussianProcessRegression.h"
 
 namespace gpr {
 namespace neb {
@@ -267,6 +268,33 @@ int activeGpRgsaddleSurface(void* user, gpr_rgsaddle_surface_request_t* req)
         if (rc != 0) return rc;
         req->energies[im] = e;
         for (long k = 0; k < dof; ++k) g[k] = -forces[static_cast<std::size_t>(k)];
+    }
+    return 0;
+}
+
+int gprRgsaddleSurface(void* user, gpr_rgsaddle_surface_request_t* req)
+{
+    if (user == nullptr || req == nullptr || req->positions == nullptr ||
+        req->energies == nullptr || req->gradients == nullptr ||
+        req->n_images <= 0 || req->n_atoms <= 0) {
+        return -1;
+    }
+    if (req->version.major != GPR_RGSADDLE_ABI_MAJOR) return -1;
+    auto* ctx = static_cast<GprRgsaddleUser*>(user);
+    if (ctx->gp == nullptr) return -1;
+    const long n_images = static_cast<long>(req->n_images);
+    const long n_atoms = static_cast<long>(req->n_atoms);
+    const long dof = 3 * n_atoms;
+    for (long im = 0; im < n_images; ++im) {
+        const double* p = req->positions + im * dof;
+        Observation probe;
+        probe.R.resize(1, dof);
+        for (long k = 0; k < dof; ++k) probe.R(0, k) = p[k];
+        ctx->gp->calculatePotentialDispatched(probe);
+        if (probe.E.size() < 1 || probe.G.cols() < dof) return -1;
+        req->energies[im] = probe.E(0, 0);
+        double* g = req->gradients + im * dof;
+        for (long k = 0; k < dof; ++k) g[k] = probe.G(0, k);
     }
     return 0;
 }
