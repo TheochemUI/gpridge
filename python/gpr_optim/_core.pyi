@@ -78,6 +78,13 @@ class AcquisitionType(IntEnum):
     PSBAX: AcquisitionType
 
 class BandEngineKind(IntEnum):
+    """Inner-band stepper.
+
+    Production default is DestLbfgs when dest rgmin is linked, else
+    InternalLbfgs. DestFire is dest rgmin FIRE2. DestRgsaddle is dest
+    rgsaddle when rgsaddle_library loads.
+    """
+
     InternalLbfgs: BandEngineKind
     DestLbfgs: BandEngineKind
     DestFire: BandEngineKind

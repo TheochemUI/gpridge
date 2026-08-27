@@ -1122,7 +1122,8 @@ NB_MODULE(_core, m) {
   nb::enum_<gpr::neb::GPNEBConfig::BandEngineKind>(
       m, "BandEngineKind", nb::is_arithmetic(),
       "Inner-band stepper. Production default is DestLbfgs when dest rgmin "
-      "is linked, else InternalLbfgs. DestFire is dest rgmin FIRE2.")
+      "is linked, else InternalLbfgs. DestFire is dest rgmin FIRE2. "
+      "DestRgsaddle is dest rgsaddle when rgsaddle_library loads.")
       .value("InternalLbfgs",
              gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs)
       .value("DestLbfgs", gpr::neb::GPNEBConfig::BandEngineKind::DestLbfgs)
