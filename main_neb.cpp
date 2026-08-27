@@ -291,6 +291,7 @@ struct CliArgs {
     // Faithful port of the eOn OCINEBController; every state knob
     // present in eOn is exposed.
     bool use_mmf = false;               // --use-mmf
+    bool dest_minmode_dimer = false;    // --dest-minmode-dimer
     double mmf_trigger_force = 0.0;     // --mmf-trigger-force (0 = off)
     double mmf_trigger_factor = 0.31;   // --mmf-trigger-factor (lambda_rel)
     long mmf_max_steps = 0;             // --mmf-max-steps (0 = condition)
@@ -1239,6 +1240,7 @@ CliArgs parseCli(int argc, char** argv)
 
     // -- OCINEB / MMF burst --
     boolOpt("--use-mmf", a.use_mmf);
+    boolOpt("--dest-minmode-dimer", a.dest_minmode_dimer);
     doubleOpt("--mmf-trigger-force", a.mmf_trigger_force);
     doubleOpt("--mmf-trigger-factor", a.mmf_trigger_factor);
     longOpt("--mmf-max-steps", a.mmf_max_steps);
@@ -3015,6 +3017,7 @@ int main(int argc, char** argv)
 
     gpr::neb::OCINEBConfig oci_config;
     oci_config.use_mmf = cli.use_mmf;
+    oci_config.dest_minmode_dimer = cli.dest_minmode_dimer;
     oci_config.trigger_force = cli.mmf_trigger_force;
     oci_config.trigger_factor = cli.mmf_trigger_factor;
     oci_config.max_steps = cli.mmf_max_steps;

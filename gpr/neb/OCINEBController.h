@@ -825,6 +825,11 @@ struct OCINEBConfig {
     /// Master switch. False -> ~runOCINEB~ degenerates to bare NEB.
     bool use_mmf = false;
 
+    /// Dest MinMode dimer for the climbing-image burst. Default false
+    /// keeps AtomicDimer as the campaign / parity harness. When true
+    /// the burst binds DestMinMode::kOciBurstKind (Dimer, not Lanczos).
+    bool dest_minmode_dimer = false;
+
     /// First-lease scheduler. Auto preserves classical adaptive OCINEB for
     /// true-PES Standard/OIE/AIE runs and uses MMF as a measured fallback for
     /// GP-assisted modes. Explicit values are authoritative for composed

@@ -137,6 +137,15 @@ TEST(DestRgsaddleClientTest, SellaSaddleBindRefusesUnloadedClient)
     EXPECT_FALSE(sess.bind(client, 2, pos, masses, 1e-3));
 }
 
+TEST(DestMinMode, OciBurstKindIsDimerNotLanczos)
+{
+    using Kind = gpr::neb::DestMinMode::Kind;
+    EXPECT_EQ(gpr::neb::DestMinMode::kOciBurstKind, Kind::Dimer);
+    EXPECT_NE(gpr::neb::DestMinMode::kOciBurstKind, Kind::Lanczos);
+    EXPECT_EQ(static_cast<int>(Kind::Dimer), 0);
+    EXPECT_EQ(static_cast<int>(Kind::Lanczos), 1);
+}
+
 TEST(DestRgsaddleClientTest, MinModeBindRefusesUnloadedClient)
 {
     gpr::neb::DestRgsaddleClient client;
