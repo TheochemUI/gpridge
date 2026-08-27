@@ -21,7 +21,8 @@ namespace detail {
 /// activeGpRgsaddleSurface). Dest trial interiors go through
 /// GlobalLBFGSObjective::stepPositions so geodesic / inactive-image
 /// / min-distance retraction stay on the host. Production gpNEB is
-/// DestLbfgsEngine when USE_RGMIN; this engine is opt-in.
+/// DestLbfgsEngine when USE_RGMIN; this engine is opt-in and does
+/// not need dest rgmin.
 class DestRgsaddleBandEngine final : public BandRelaxationEngine {
 public:
     enum class Method { Fire = 0, Lbfgs = 1 };

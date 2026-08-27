@@ -651,7 +651,9 @@ struct GPNEBConfig {
     /// (dest search_direction + host stepPositions). InternalLbfgs
     /// stays the parity harness. DestFire is dest rgmin FIRE2 (dest
     /// FIRE search + host stepPositions), eOn's band default, opt-in
-    /// on the same seam.
+    /// on the dest-rgmin seam. DestRgsaddle is dest rgsaddle
+    /// BandSession when rgsaddle_library loads; it does not need
+    /// dest rgmin.
     enum class BandEngineKind {
         InternalLbfgs,
         DestLbfgs,
