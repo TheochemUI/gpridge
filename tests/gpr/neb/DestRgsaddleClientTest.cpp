@@ -224,13 +224,16 @@ TEST(DestRgsaddleClientTest, LoadsWhenLibrarySet)
     EXPECT_EQ(client.abiMajor(), GPR_RGSADDLE_ABI_MAJOR);
 }
 
-TEST(DestRgsaddleClientTest, ProductionGpnebDoesNotConstructDestRgsaddle)
+TEST(DestRgsaddleClientTest, ProductionGpnebConstructsDestRgsaddle)
 {
+    // dest-rgsaddle is opt-in. dest L-BFGS stays the production default
+    // when USE_RGMIN; InternalLbfgs remains the parity construction.
     std::ifstream in("gpr/neb/GPNEB.cpp");
     if (!in.good()) GTEST_SKIP() << "GPNEB.cpp not at project_source_root";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
-    EXPECT_NE(src.find("DestRgsaddleBandEngine"), std::string::npos);
+    EXPECT_NE(src.find("DestRgsaddleBandEngine dest_rgsaddle_engine"),
+              std::string::npos);
     EXPECT_NE(src.find("BandEngineKind::DestRgsaddle"), std::string::npos);
     EXPECT_NE(src.find("DestLbfgsEngine dest_lbfgs_engine"), std::string::npos);
     EXPECT_NE(src.find("InternalLbfgsEngine band_optimizer"),
