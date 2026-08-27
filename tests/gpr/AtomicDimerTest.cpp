@@ -919,6 +919,52 @@ TEST_F(AtomicDimerTest, FinalForceNormUsesConfiguredConvergenceNorm)
     EXPECT_DOUBLE_EQ(dimer.getFinalForceNormForConvergence(), 12.0);
 }
 
+TEST_F(AtomicDimerTest, InitializePinsNObsInitToPreBurstRows)
+{
+    gpr::InputParameters params;
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 6);
+    config.positions.setZero();
+    config.positions(0, 5) = 3.0;
+    config.is_frozen.resize(1, 2);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 2);
+    config.id << 0, 1;
+    config.type.resize(1, 2);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 2);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 1);
+    config.pairtype(0, 0) = 0;
+    config.n_pt = 1;
+    config.atoms_mov.resize(2);
+    config.atoms_mov.type.resize(1, 2);
+    config.atoms_mov.type.setZero();
+    gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_mov.positions, 0, 1, {0.0, 0.0, 3.0});
+
+    gpr::Observation init_obs;
+    init_obs.R.resize(3, 6);
+    init_obs.R.setZero();
+    init_obs.E.resize(3, 1);
+    init_obs.E.setZero();
+    init_obs.G.resize(3, 6);
+    init_obs.G.setZero();
+    gpr::Observation init_mid;
+    init_mid.R = config.positions;
+    init_mid.E.resize(1, 1);
+    init_mid.E.setZero();
+    init_mid.G.resize(1, 6);
+    init_mid.G.setZero();
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 5) = 1.0;
+
+    dimer.initialize(params, init_obs, init_mid, orient, config);
+    EXPECT_EQ(dimer.getInitialObservationCount(), 3);
+    EXPECT_EQ(dimer.getNumNewObservations(), 0);
+}
+
 TEST_F(AtomicDimerTest, MolecularConvergenceIgnoresRigidGaugeForces)
 {
     gpr::Observation middle_point;
