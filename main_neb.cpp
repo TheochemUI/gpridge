@@ -2238,7 +2238,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     if (!gpr::neb::GPNEBConfig::parseBandEngineKind(cli.band_engine,
                                                     config.band_engine)) {
         std::cerr << "unknown --neb-band-engine: " << cli.band_engine
-                  << " (internal-lbfgs|dest-lbfgs|dest-fire)\n";
+                  << " (internal-lbfgs|dest-lbfgs|dest-fire|dest-rgsaddle)\n";
         std::exit(1);
     }
     config.lbfgs_inverse_curvature = cli.lbfgs_inverse_curvature;
