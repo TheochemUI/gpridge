@@ -7295,6 +7295,86 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             }
         }
     };
+    // Energy-only posterior variance of every interior image on the global
+    // model: one batched query for the images this rank owns, then the same
+    // allreduce as the joint probe. The per-step expected-improvement
+    // selection reads only the energy channel, so the energy block alone is
+    // assembled: one column per image against the basis instead of (D+1).
+    auto computeGlobalEnergyVariances = [&]() {
+        const int n_im = path.numImages();
+        std::vector<double> energy_variances(static_cast<std::size_t>(n_im),
+                                             0.0);
+        if (n_im <= 2) return energy_variances;
+        const int dof = static_cast<int>(path.image(0).positions.size());
+        auto variancesFor = [&](gpr::GaussianProcessRegression& model,
+                                const std::vector<int>& batch) {
+            gpr::Observation probe = makeProbeBatch(batch);
+            Eigen::RowVectorXd energy_variance;
+            if (model.tryGateEnergyVariance(probe, energy_variance) &&
+                energy_variance.size() ==
+                    static_cast<Eigen::Index>(batch.size())) {
+                return Eigen::VectorXd(energy_variance.transpose());
+            }
+            model.calculateVarianceDispatched(probe);
+            Eigen::VectorXd out(static_cast<Eigen::Index>(batch.size()));
+            for (std::size_t k = 0; k < batch.size(); ++k) {
+                out(static_cast<Eigen::Index>(k)) =
+                    detail::jointObservationVariance(
+                        probe, static_cast<Eigen::Index>(k))
+                        .energy;
+            }
+            return out;
+        };
+        auto scatter = [&](const std::vector<int>& batch,
+                           const Eigen::VectorXd& values,
+                           std::vector<double>& target) {
+            for (std::size_t k = 0; k < batch.size(); ++k) {
+                target[static_cast<std::size_t>(batch[k])] =
+                    values(static_cast<Eigen::Index>(k));
+            }
+        };
+        if (gp.hasReusableHssvdPosterior()) {
+            detail::OwnedImageState local_state;
+            local_state.valid.assign(static_cast<std::size_t>(n_im), 0);
+            local_state.energy.assign(static_cast<std::size_t>(n_im), 0.0);
+            local_state.gradient = Eigen::MatrixXd::Zero(n_im, dof);
+            std::vector<int> batch;
+            for (int i = 1; i < n_im - 1; ++i) {
+                if (ownsImageState(i)) batch.push_back(i);
+            }
+            auto compute_owned = [&](gpr::GaussianProcessRegression& model) {
+                if (batch.empty()) return;
+                scatter(batch, variancesFor(model, batch), local_state.energy);
+                for (int i: batch) {
+                    local_state.valid[static_cast<std::size_t>(i)] = 1;
+                }
+            };
+            if (session) {
+                auto model = session->acquireGlobalModel();
+                compute_owned(model.gp());
+            } else {
+                compute_owned(gp);
+            }
+            const auto consensus =
+                detail::allreduceOwnedImageState(local_state);
+            for (int i = 1; i < n_im - 1; ++i) {
+                if (consensus.valid[static_cast<std::size_t>(i)] != 0) {
+                    energy_variances[static_cast<std::size_t>(i)] =
+                        consensus.energy[static_cast<std::size_t>(i)];
+                }
+            }
+            return energy_variances;
+        }
+        std::vector<int> batch;
+        for (int i = 1; i < n_im - 1; ++i) batch.push_back(i);
+        if (session) {
+            auto model = session->acquireGlobalModel();
+            scatter(batch, variancesFor(model.gp(), batch), energy_variances);
+        } else {
+            scatter(batch, variancesFor(gp, batch), energy_variances);
+        }
+        return energy_variances;
+    };
     auto computeGlobalObservationVariances = [&](const std::vector<char>&
                                                      required,
                                                  std::vector<
@@ -9772,8 +9852,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             }
             ++accepted_inner_steps;
             {
-                const auto ei_probe =
-                    probeChainObservationVariance(/*force_global_only=*/true);
+                const std::vector<double> ei_energy_variance =
+                    computeGlobalEnergyVariances();
                 std::vector<double> ei_energy(path.numImages(),
                                               std::numeric_limits<double>::
                                                   quiet_NaN());
@@ -9782,7 +9862,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 const double ei_noise = std::max(0.0, gp.getSigma2());
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     ei_energy[i] = path.image(i).energy;
-                    ei_var[i] = ei_probe.per_image[i].energy;
+                    ei_var[i] = ei_energy_variance[static_cast<std::size_t>(i)];
                     ei_eligible[i] =
                         !detail::hasPosition(training_obs,
                                              path.image(i).positions) &&
