@@ -1400,6 +1400,20 @@ public:
     {
         return last_inla_iterations_;
     }
+    void calculateInlaModeLogBoundsForTesting(const Eigen::VectorXd& theta_seed,
+                                              double min_lengthscale,
+                                              Eigen::VectorXd& lower,
+                                              Eigen::VectorXd& upper) const
+    {
+        calculateInlaModeLogBounds(theta_seed, min_lengthscale, lower, upper);
+    }
+    [[nodiscard]] bool computeInlaPosteriorModeForTesting(
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        const Eigen::VectorXd& y, Eigen::VectorXd& theta_mode,
+        const TrainingKernelGeometry* training_geom)
+    {
+        return computeInlaPosteriorMode(x, x_ind, y, theta_mode, training_geom);
+    }
     [[nodiscard]] bool hssvdDualKernelActiveForTesting() const noexcept
     {
         return hssvd_dual_kernel_;

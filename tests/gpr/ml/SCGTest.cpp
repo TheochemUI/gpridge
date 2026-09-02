@@ -1831,7 +1831,7 @@ TEST_F(SCGTest, inlaDestRfoUsesFiniteUnsquashedLogBox)
         data.model.getSexpAtCovarianceFunction().combineParameters();
     Eigen::VectorXd lower;
     Eigen::VectorXd upper;
-    data.model.calculateInlaModeLogBounds(seed, 1.0e-6, lower, upper);
+    data.model.calculateInlaModeLogBoundsForTesting(seed, 1.0e-6, lower, upper);
     ASSERT_EQ(lower.size(), seed.size());
     ASSERT_EQ(upper.size(), seed.size());
     for (Eigen::Index i = 0; i < lower.size(); ++i) {
@@ -1841,7 +1841,7 @@ TEST_F(SCGTest, inlaDestRfoUsesFiniteUnsquashedLogBox)
     }
 
     Eigen::VectorXd theta_mode;
-    ASSERT_TRUE(data.model.computeInlaPosteriorMode(
+    ASSERT_TRUE(data.model.computeInlaPosteriorModeForTesting(
         data.x, data.x_ind, data.y, theta_mode, nullptr));
     ASSERT_EQ(theta_mode.size(), seed.size());
     ASSERT_TRUE(theta_mode.allFinite());
