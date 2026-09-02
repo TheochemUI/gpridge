@@ -258,7 +258,8 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
                          atmd::AtomicDimer& atomic_dimer,
                          gpr::InputParameters& parameters,
                          std::vector<int>* z_out = nullptr,
-                         std::array<double, 9>* box_out = nullptr)
+                         std::array<double, 9>* box_out = nullptr,
+                         const char* seed_archive_dir = nullptr)
 {
     // Load parameters
 #ifdef USE_CAPNP
@@ -340,6 +341,39 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
     init_observations.clear();
     init_middle_point.clear();
     init_middle_point.R = R_init;
+#ifdef USE_READCON_DB
+    // Seed the training set with observations another search already
+    // paid for (the band that placed this guess). Energies enter raw;
+    // the dimer shifts every training energy by the midpoint's energy.
+    if (seed_archive_dir && *seed_archive_dir && z_out && box_out) {
+        gpr::neb::ObservationArchive seed(seed_archive_dir, *z_out, *box_out);
+        const auto rows = seed.fetchAll();
+        const Eigen::Index dof = R_init.cols();
+        Eigen::Index kept = 0;
+        init_observations.R.resize(static_cast<Eigen::Index>(rows.size()), dof);
+        init_observations.E.resize(static_cast<Eigen::Index>(rows.size()), 1);
+        init_observations.G.resize(static_cast<Eigen::Index>(rows.size()), dof);
+        for (const auto& row: rows) {
+            if (row.positions.size() != dof || row.gradient.size() != dof ||
+                !row.positions.allFinite() || !row.gradient.allFinite() ||
+                !std::isfinite(row.energy)) {
+                continue;
+            }
+            init_observations.R.row(kept) = row.positions.transpose();
+            init_observations.E(kept, 0) = row.energy;
+            init_observations.G.row(kept) = row.gradient.transpose();
+            ++kept;
+        }
+        init_observations.R.conservativeResize(kept, dof);
+        init_observations.E.conservativeResize(kept, 1);
+        init_observations.G.conservativeResize(kept, dof);
+        std::cerr << "Seeded " << kept << " of " << rows.size()
+                  << " archived observations from " << seed_archive_dir
+                  << std::endl;
+    }
+#else
+    (void)seed_archive_dir;
+#endif
 
     atomic_dimer.initialize(parameters, init_observations, init_middle_point,
                             orient, atoms_config);
@@ -357,6 +391,7 @@ struct CliArgs {
     // --gp-observation-archive off|auto|<dir>. auto derives the
     // corpus directory from the --pos file's directory.
     std::string gp_observation_archive = "auto";
+    std::string gp_seed_archive;       // --gp-seed-archive <dir>
     // --gp-dimer-trace off|auto|<dir>. auto = <pos dir>/dimer-trace.
     // Distinct from the training observation archive.
     std::string gp_dimer_trace = "off";
@@ -541,6 +576,13 @@ CliArgs parseCli(int argc, char** argv)
                          "accurate observation (auto = <pos dir>/obs-archive)")
                    .handler([&](std::string_view value) {
                        args.gp_observation_archive = std::string(value);
+                   }));
+    parser.add(Option("--gp-seed-archive")
+                   .argName("DIR")
+                   .help("readcon-db archive whose rows (raw energies, as a "
+                         "band writes them) seed the dimer's training set")
+                   .handler([&](std::string_view value) {
+                       args.gp_seed_archive = std::string(value);
                    }));
     parser.add(Option("--gp-dimer-trace")
                    .argName("MODE")
@@ -1398,7 +1440,8 @@ int main(int argc, char** argv)
         std::array<double, 9> archive_box{};
         setUpProblemFromCon(cli.pos_file.c_str(), nullableCStr(cli.config_file),
                             nullableCStr(cli.orient_file), atomic_dimer,
-                            parameters, &archive_z, &archive_box);
+                            parameters, &archive_z, &archive_box,
+                            nullableCStr(cli.gp_seed_archive));
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
 #ifdef USE_READCON_DB
