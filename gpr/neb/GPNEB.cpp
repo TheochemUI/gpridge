@@ -9738,12 +9738,22 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         proposal_positions.size() >= drift_offset + drift_dof) {
                         const Eigen::VectorXd boundary_point =
                             proposal_positions.segment(drift_offset, drift_dof);
-                        if (boundary_point.allFinite() &&
-                            !detail::hasPosition(training_obs, boundary_point)) {
+                        const bool boundary_trained =
+                            detail::hasPosition(training_obs, boundary_point);
+                        if (boundary_point.allFinite() && !boundary_trained) {
                             rejected_proposal_acquisition.image_index =
                                 max_drift_image;
                             rejected_proposal_acquisition.positions =
                                 boundary_point;
+                        }
+                        if (config.verbose && log_rank == 0) {
+                            neb_log() << "[drift] outer=" << outer
+                                      << " boundary image=" << max_drift_image
+                                      << " trained=" << boundary_trained
+                                      << " staged="
+                                      << static_cast<bool>(
+                                             rejected_proposal_acquisition)
+                                      << std::endl;
                         }
                     }
                 }
@@ -10232,6 +10242,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 !rejected_proposal_acquisition) {
                 rejected_proposal_acquisition =
                     pending_fixed_point.acquisition;
+            }
+            if (config.verbose && log_rank == 0) {
+                neb_log() << "[fixed-point] outer=" << outer
+                          << " selection=" << pending_fixed_point.acquisition.image_index
+                          << " rejected_target="
+                          << rejected_proposal_acquisition.image_index
+                          << std::endl;
             }
         }
         const bool variance_exceeded =
