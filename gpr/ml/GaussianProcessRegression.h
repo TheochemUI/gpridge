@@ -1154,9 +1154,13 @@ public:
         return rff_features_requested_;
     }
 
+    /// Explicit mode selection. It outranks the optimization_alg string of
+    /// any InputParameters applied later through initialize(), so a profile
+    /// default cannot silently undo a run's configured mode.
     void setHyperparameterOptimizationMode(
         HyperparameterOptimizationMode mode) noexcept
     {
+        hyperparameter_mode_override_ = mode;
         hyperparameter_optimization_mode_ = mode;
         if (mode == HyperparameterOptimizationMode::INLA) {
             optimization_alg = INLA_opt;
@@ -2719,6 +2723,7 @@ private:
     void maybeDiagnoseHssvd();
     mutable std::size_t inla_warm_start_hits_for_testing_ = 0;
     std::size_t last_inla_iterations_ = 0;
+    std::optional<HyperparameterOptimizationMode> hyperparameter_mode_override_;
     mutable std::size_t inla_warm_start_misses_for_testing_ = 0;
 #ifdef GPR_LINALG_SCALAPACK
     // True when member L represents the process-wide ScaLAPACK cached
