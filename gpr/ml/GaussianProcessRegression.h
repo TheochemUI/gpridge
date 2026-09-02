@@ -1389,6 +1389,15 @@ public:
     /// always builds its prior from the kernel alone, so Latent makes every
     /// backend agree.
     enum class VarianceConvention { Predictive, Latent };
+    /// Predict the mean through the inverse-distance descriptor form of the
+    /// kernel on every backend. The descriptor form is a reparametrisation
+    /// of the Sexpat kernel (their predictions agree to rounding), and its
+    /// per-row cost is O(n_feat * dof) against the O((1+dof)^2 * n_pairs)
+    /// Cartesian joint-block assembly.
+    void setDescriptorPredictor(bool enabled) noexcept
+    {
+        descriptor_predictor_enabled_ = enabled;
+    }
     void setVarianceConvention(VarianceConvention convention) noexcept
     {
         variance_convention_ = convention;
@@ -2768,6 +2777,22 @@ private:
     mutable std::size_t inla_warm_start_hits_for_testing_ = 0;
     std::size_t last_inla_iterations_ = 0;
     VarianceConvention variance_convention_ = VarianceConvention::Predictive;
+    bool descriptor_predictor_enabled_ = true;
+    /// Descriptor state (hssvd_train_qtil_/jtil_, feature scales) is valid for
+    /// the current training rows and weights on a non-stable-basis backend.
+    bool descriptor_predictor_ready_ = false;
+    /// Inverse-distance descriptors of the unique training configurations in
+    /// the joint layout x (energy rows first): per-pairtype scales from the
+    /// Sexpat lengthscales, centred and scaled features, scaled Jacobians.
+    [[nodiscard]] bool buildDualDescriptors(
+        const EigenMatrix& x, Eigen::VectorXd& l_feat,
+        Eigen::RowVectorXd& mean_feat, Eigen::MatrixXd& Q,
+        std::vector<Eigen::MatrixXd>& jac) const;
+    /// Cholesky/dense backends: install the descriptor state for R_matrix and
+    /// take the posterior weights from alpha, so predictions run through
+    /// predictPotentialHssvdDual.
+    void prepareDescriptorPredictor();
+    void refreshPosteriorWeightsImpl(const Eigen::VectorXd& y);
     /// Diagonal of the likelihood covariance for query rows in the joint
     /// (energy, gradient) layout produced by assembleMatrixOfRepetitiveCoordinates.
     [[nodiscard]] Eigen::VectorXd likelihoodDiagonal(const Coord& rows) const;
