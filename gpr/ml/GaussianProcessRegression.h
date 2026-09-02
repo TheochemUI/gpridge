@@ -1381,6 +1381,20 @@ public:
     {
         return distributed_hssvd_dual_kernel_factorizations_for_testing_;
     }
+    /// Name of the hyperparameter fit in force, for the run report.
+    [[nodiscard]] const char* hyperparameterOptimizationModeName() const noexcept
+    {
+        switch (hyperparameter_optimization_mode_) {
+            case HyperparameterOptimizationMode::INLA: return "inla";
+            case HyperparameterOptimizationMode::MAP_LBFGS: return "map_lbfgs";
+#ifdef USE_RGMIN
+            case HyperparameterOptimizationMode::RGMIN_SCG: return "rgmin_scg";
+            case HyperparameterOptimizationMode::RGMIN_OPT: return "rgmin";
+#endif
+            case HyperparameterOptimizationMode::SCG: return "scg";
+        }
+        return "unknown";
+    }
     /// Newton (RFO) iterations taken by the most recent INLA mode search.
     [[nodiscard]] std::size_t lastInlaIterations() const noexcept
     {
