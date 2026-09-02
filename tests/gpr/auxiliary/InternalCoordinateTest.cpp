@@ -256,8 +256,10 @@ TEST(InternalCoordinateTest, RedundantRetractionStopsAtStationarity)
          PrimitiveInternal::dihedral(0, 1, 2, 3)});
     const Eigen::VectorXd x = referencePositions();
     Eigen::VectorXd step(12);
-    step << 0.20, -0.10, 0.30, -0.30, 0.20, -0.10, 0.25, -0.40, 0.15, -0.20,
-        0.10, 0.40;
+    // A band-step sized displacement: the regime the inner relaxation
+    // retracts on every accepted step.
+    step << 0.02, -0.01, 0.03, -0.03, 0.02, -0.01, 0.025, -0.04, 0.015, -0.02,
+        0.01, 0.04;
     const auto report = coords.retractLinearizedReport(x, step);
     ASSERT_TRUE(report.positions.allFinite());
     EXPECT_LT(report.iterations,

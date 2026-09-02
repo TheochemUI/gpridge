@@ -671,6 +671,14 @@ InternalCoordinateSet::retractLinearizedReport(
         Eigen::MatrixXd J;
         if (!subsetActiveJacobian(x, J)) break;
         if (J.rows() == 0 || J.cols() == 0) break;
+        // First-order stationarity of the least-squares objective: the
+        // residual is orthogonal to the range of J up to the resolution of
+        // the product. This is the fixed point of the Gauss-Newton map for
+        // an inconsistent (redundant) target.
+        if ((J.transpose() * residual).norm() <=
+            eps * J.norm() * residual.norm()) {
+            return finish(best);
+        }
         Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> cod(J);
         if (cod.rank() == 0) break;
         const Eigen::VectorXd delta_active = cod.solve(residual);
