@@ -2454,8 +2454,6 @@ private:
     bool objective_stationarity_hessian_valid_ = false;
     Eigen::MatrixXd objective_stationarity_inverse_hessian_;
     bool objective_stationarity_inverse_hessian_valid_ = false;
-    Eigen::VectorXd objective_stationarity_bb_theta_;
-    Eigen::VectorXd objective_stationarity_bb_gradient_;
     Eigen::Index objective_stationarity_bb_dimension_ = 0;
     double objective_stationarity_bb_inverse_scale_ = 0.0;
     bool objective_stationarity_bb_valid_ = false;
@@ -2497,9 +2495,6 @@ private:
     [[nodiscard]] bool cacheObjectiveStationarityHessian(
         const Eigen::VectorXd& opt_R_indices, const EigenMatrix& opt_R_matrix,
         const Eigen::VectorXd& opt_y, const Eigen::VectorXd& theta_reference);
-    void cacheObjectiveStationarityBbSecant(
-        const Eigen::VectorXd& theta_reference,
-        const Eigen::VectorXd& gradient_at_theta);
     mutable std::size_t
         distributed_training_covariance_assemblies_for_testing_ = 0;
     mutable std::size_t training_geometry_apply_calls_for_testing_ = 0;
