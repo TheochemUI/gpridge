@@ -2025,30 +2025,33 @@ struct ActiveLearningSession {
         int pruned = 0;
         Eigen::Index r_min = -1;
         double v_min = std::numeric_limits<double>::infinity();
-        // Rows the band stands on: a row that is a current band image is
-        // the certificate's own evidence there, and the row nearest each
-        // image is the trust region's support for that image's next
-        // step. Pruning either shrinks the trust the band relaxes under,
-        // and a point acquired to extend it was dropped the same outer
-        // (irc 11_trans_butadiene ocineb: one off-band call per outer
-        // at image 1 for 999 outers). Neither is pruned.
+        // Rows the band stands on are the support of the region it may
+        // relax in: an image may step only while it stays within one
+        // kernel correlation length of some training row (the ARD metric
+        // r^2 = sum ((1/r_ij - 1/r_ij')/l_ij)^2, r <= 1). Every row within
+        // that length of a current band image is kept; pruning it shrank
+        // the support the next step needs, and a point acquired past the
+        // boundary was dropped in the same outer (irc 11_trans_butadiene
+        // ocineb: one call per outer for 999 outers).
         std::vector<char> protected_row(
             static_cast<std::size_t>(training_obs.R.rows()), 0);
-        if (band_positions.cols() == training_obs.R.cols()) {
-            for (Eigen::Index b = 0; b < band_positions.rows(); ++b) {
-                Eigen::Index nearest = -1;
-                double nearest_d2 = std::numeric_limits<double>::infinity();
-                for (Eigen::Index r = 0; r < training_obs.R.rows(); ++r) {
-                    const double d2 =
-                        (training_obs.R.row(r) - band_positions.row(b))
-                            .squaredNorm();
-                    if (d2 < nearest_d2) {
-                        nearest_d2 = d2;
-                        nearest = r;
+        if (band_positions.rows() > 0 &&
+            band_positions.cols() == training_obs.R.cols()) {
+            const gpr::FieldMatrixd& length_scale =
+                gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+            aux::Distance kernel_distance;
+            gpr::FieldMatrixd kernel_distance_matrix;
+            gpr::Coord band_rows = band_positions;
+            kernel_distance.dist_at(band_rows, training_obs.R, atoms_config,
+                                    length_scale, kernel_distance_matrix);
+            for (Eigen::Index b = 0; b < kernel_distance_matrix.rows(); ++b) {
+                for (Eigen::Index r = 0; r < kernel_distance_matrix.cols();
+                     ++r) {
+                    const double d = kernel_distance_matrix(b, r);
+                    if (std::isfinite(d) && d <= 1.0 &&
+                        r < static_cast<Eigen::Index>(protected_row.size())) {
+                        protected_row[static_cast<std::size_t>(r)] = 1;
                     }
-                }
-                if (nearest >= 0) {
-                    protected_row[static_cast<std::size_t>(nearest)] = 1;
                 }
             }
         }
