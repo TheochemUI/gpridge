@@ -8,6 +8,7 @@
 // extractCoordinatesByIndex, removeColumn, extractUniqueIndices).
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../PhaseTimers.h"
 #include "../BlockOwnership.h"
 #include "../GaussianProcessRegression.h"
 #include "Helpers.h"
@@ -628,6 +629,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
     bool serial_per_rank)
 {
+    ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
     Index_t n = (Index_t)x.rows();
     Eigen::VectorXd uDdim;  // unique derivatives' dimensions
     EigenMatrix Ktemp;
@@ -729,6 +731,7 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     const TrainingKernelGeometry& geom, const EigenMatrix& x,
     const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix, bool serial_per_rank)
 {
+    ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
     if (!geom.valid || geom.n != x.rows() || sexpat_cov_func == nullptr) {
         return false;
     }

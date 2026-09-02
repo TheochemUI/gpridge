@@ -23,6 +23,8 @@
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <chrono>
+
+#include "../PhaseTimers.h"
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -63,6 +65,8 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
             w, unused_geometry, x, x_ind, y, energy_and_gradient);
         return;
     }
+    ++PhaseTimers::objective_count;
+    ScopedPhaseTimer objective_timer(PhaseTimers::objective_seconds);
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
         TrainingKernelGeometry geom;
@@ -655,6 +659,8 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
 {
+    ++PhaseTimers::objective_count;
+    ScopedPhaseTimer objective_timer(PhaseTimers::objective_seconds);
     // Route the scalar energy through the virtual evaluateEnergy so a subclass
     // that overrides it (e.g. forcing a non-finite energy to exercise the
     // optimizer rollback) intercepts the geometry fast path. setParameters is
