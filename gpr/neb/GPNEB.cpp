@@ -10039,7 +10039,15 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         ei_energy[ei_img], mu_best,
                         std::sqrt(std::max(0.0, ei_var[ei_img])));
                 }
-                if (detail::shouldStopOieInnerForExpectedImprovement(
+                // Expected improvement is a near-convergence acquisition:
+                // while the surrogate band still carries a force above the
+                // criterion, trust-certified steps run on; stopping after
+                // a handful of steps to measure the climbing image spent
+                // an oracle call per five steps on a band at 4.8 eV/A
+                // (Birkholz 14_hydro guess band: 92 outers, 112 calls,
+                // climbing image at 3.4 throughout).
+                if (!residual_force_open &&
+                    detail::shouldStopOieInnerForExpectedImprovement(
                         accepted_inner_steps, ei_img, ei_score)) {
                     ei_acquisition_image = ei_img;
                     inner_exit = "ei";
