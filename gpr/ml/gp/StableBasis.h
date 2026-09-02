@@ -123,6 +123,10 @@ private:
 // scripts/derive_hssvd_gradient.py (A_full A_full^T == K_full to 2.2e-16).
 class StableBasisND {
 public:
+    /// Process-wide count of kernel eigenfactorizations (full and append),
+    /// the O(m^3) operations of this backend; read per outer iteration by
+    /// the driver's report line.
+    static std::size_t factorizationCount() noexcept;
     // Factorize on training points X (M x d). eps = per-dimension shape (length
     // d); alpha = Gaussian-weight global scale (O(1)); max_degree = graded
     // total-degree truncation of the tensor multi-index set (|alpha| <=

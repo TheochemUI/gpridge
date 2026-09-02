@@ -8,6 +8,8 @@
 
 #include "StableBasis.h"
 
+#include <atomic>
+
 #include <dlfcn.h>
 
 #include <Eigen/Eigenvalues>
@@ -834,10 +836,18 @@ int StableBasisND::capMaxDegreeByModeCount(int dim, int requested_degree,
     return degree;
 }
 
+namespace {
+std::atomic<std::size_t> g_stable_basis_factorizations{0};
+}
+std::size_t StableBasisND::factorizationCount() noexcept
+{
+    return g_stable_basis_factorizations.load(std::memory_order_relaxed);
+}
 void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
                                     double sv_rtol, double sv_abs_tol,
                                     double sv_chop_tol)
 {
+    g_stable_basis_factorizations.fetch_add(1, std::memory_order_relaxed);
     lapack_rrr_value_range_used_ = false;
     fast_kernel_eigensolver_used_ = false;
     condition_number_ = 0.0;
@@ -1286,6 +1296,7 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
                                           double sv_rtol, double sv_abs_tol,
                                           double sv_chop_tol)
 {
+    g_stable_basis_factorizations.fetch_add(1, std::memory_order_relaxed);
     lapack_rrr_value_range_used_ = false;
     fast_kernel_eigensolver_used_ = false;
     condition_number_ = 0.0;

@@ -39,6 +39,7 @@
 
 #include "../auxiliary/Distance.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/ml/gp/StableBasis.h"
 #include "gpr/ml/ObservationAcquisition.h"
 #include "gpr/ml/ScaleFreeTrustRegion.h"
 #include "gpr/ml/TrustRadius.h"
@@ -13207,6 +13208,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                        local_oracle_decision.arm)
                 << " ci=" << (ci_active ? 1 : 0) << " hi=" << hi
                 << " hit=" << gp.lastInlaIterations()
+                << " nsvd=" << gpr::StableBasisND::factorizationCount()
                 << " bar=" << bar << " ntrain=" << training_obs.R.rows()
                 << " virt="
                 << (session ? session->virtual_obs.R.rows()
