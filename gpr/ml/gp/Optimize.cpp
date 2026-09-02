@@ -1290,6 +1290,11 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
         objective_stationarity_bb_dimension_ == theta_reference.size() &&
         objective_stationarity_bb_inverse_scale_ > 0.0 &&
         std::isfinite(objective_stationarity_bb_inverse_scale_);
+    last_stationarity_model_ = L_posterior != nullptr ? 1
+                               : U_hessian != nullptr  ? 2
+                               : H_inverse != nullptr  ? 3
+                               : use_bb_scalar         ? 4
+                                                       : 0;
     if (L_posterior == nullptr && U_hessian == nullptr &&
         H_inverse == nullptr && !use_bb_scalar) {
         return std::numeric_limits<double>::infinity();
@@ -1351,6 +1356,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
 {
     if (shift_norm_out != nullptr)
         *shift_norm_out = std::numeric_limits<double>::infinity();
+    last_stationarity_model_ = -1;
     if (!objectiveStationaritySkipMayBeActive() || sexpat_cov_func == nullptr) {
         return false;
     }
@@ -1383,6 +1389,8 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
         opt_R_matrix, opt_R_indices, opt_y, theta_reference, &shift,
         &energy_reference);
     if (shift_norm_out != nullptr) *shift_norm_out = shift_norm;
+    last_stationarity_shift_ = shift_norm;
+    last_stationarity_threshold_ = skip_threshold;
     if (!std::isfinite(shift_norm) || !(shift_norm < skip_threshold)) {
         // The optimum moved. The predicted shift is the Newton step of
         // the cached objective model at the new data: take it, at one

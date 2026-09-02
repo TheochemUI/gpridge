@@ -396,6 +396,12 @@ public:
     /// How the last refresh set the hyperparameters: 0 held theta
     /// (stationary), 1 took the one Newton step, 2 ran the optimizer.
     [[nodiscard]] int lastRefitKind() const noexcept { return last_refit_kind_; }
+    /// Last stationarity decision: predicted shift, its threshold, and
+    /// which curvature model supplied it (0 none, 1 Laplace, 2 Hessian,
+    /// 3 inverse Hessian, 4 BB scalar).
+    [[nodiscard]] double lastStationarityShift() const noexcept { return last_stationarity_shift_; }
+    [[nodiscard]] double lastStationarityThreshold() const noexcept { return last_stationarity_threshold_; }
+    [[nodiscard]] int lastStationarityModel() const noexcept { return last_stationarity_model_; }
 
     /// Refresh the full-data posterior at fixed theta when the cached
     /// objective-stationarity predictor says the MAP shift is smaller than
@@ -2785,6 +2791,9 @@ private:
     mutable std::size_t inla_warm_start_hits_for_testing_ = 0;
     std::size_t last_inla_iterations_ = 0;
     int last_refit_kind_ = 2;
+    double last_stationarity_shift_ = std::numeric_limits<double>::quiet_NaN();
+    double last_stationarity_threshold_ = std::numeric_limits<double>::quiet_NaN();
+    int last_stationarity_model_ = 0;
     VarianceConvention variance_convention_ = VarianceConvention::Predictive;
     bool descriptor_predictor_enabled_ = true;
     /// Descriptor state (hssvd_train_qtil_/jtil_, feature scales) is valid for
