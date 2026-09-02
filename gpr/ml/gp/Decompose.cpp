@@ -1892,9 +1892,9 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
         VarEG_R.data() + N_im, N_im, D);
 }
 
-bool GaussianProcessRegression::assembleHssvdDualFullCrossCovariance(
+bool GaussianProcessRegression::assembleHssvdDualCrossCovariance(
     const EigenMatrix& positions, EigenMatrix& Kstar,
-    Eigen::VectorXd* prior_diag) const
+    Eigen::VectorXd* prior_diag, bool energy_only) const
 {
     Kstar.resize(0, 0);
     if (prior_diag != nullptr) prior_diag->resize(0);
@@ -1941,12 +1941,16 @@ bool GaussianProcessRegression::assembleHssvdDualFullCrossCovariance(
     const double magn = sexpat_cov_func->getMagnSigma2();
     const double const_sigma2 =
         const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
-    Kstar = EigenMatrix::Zero(ntrain * repeat, nquery * repeat);
+    // The query side carries one energy column per configuration and,
+    // unless energy_only, dof gradient columns; the training side always
+    // carries every joint row so the projection sees the whole model.
+    const Eigen::Index query_cols = energy_only ? nquery : nquery * repeat;
+    Kstar = EigenMatrix::Zero(ntrain * repeat, query_cols);
 
     if (prior_diag != nullptr) {
-        prior_diag->resize(nquery * repeat);
+        prior_diag->resize(query_cols);
         prior_diag->head(nquery).setConstant(const_sigma2 + magn);
-        for (Eigen::Index d = 0; d < dof; ++d) {
+        for (Eigen::Index d = 0; d < dof && !energy_only; ++d) {
             for (Eigen::Index m = 0; m < nquery; ++m) {
                 const Eigen::MatrixXd& Jq =
                     query_jtil[static_cast<std::size_t>(m)];
@@ -1971,16 +1975,18 @@ bool GaussianProcessRegression::assembleHssvdDualFullCrossCovariance(
                 hssvd_train_qtil_.row(i) - query_qtil.row(m);
             const double k = magn * std::exp(-r.squaredNorm());
             const Eigen::VectorXd train_proj = Ji.transpose() * r.transpose();
+            Kstar(i, m) = const_sigma2 + k;
+            for (Eigen::Index c = 0; c < dof; ++c) {
+                Kstar(ntrain + c * ntrain + i, m) = -2.0 * k * train_proj(c);
+            }
+            if (energy_only) continue;
             const Eigen::VectorXd query_proj = Jq.transpose() * r.transpose();
             const Eigen::MatrixXd jac_cross = Ji.transpose() * Jq;
-
-            Kstar(i, m) = const_sigma2 + k;
             for (Eigen::Index d = 0; d < dof; ++d)
                 Kstar(i, nquery + d * nquery + m) = 2.0 * k * query_proj(d);
 
             for (Eigen::Index c = 0; c < dof; ++c) {
                 const Eigen::Index row = ntrain + c * ntrain + i;
-                Kstar(row, m) = -2.0 * k * train_proj(c);
                 for (Eigen::Index d = 0; d < dof; ++d) {
                     Kstar(row, nquery + d * nquery + m) =
                         k * (2.0 * jac_cross(c, d) -

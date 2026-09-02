@@ -1377,6 +1377,10 @@ public:
     {
         return distributed_hssvd_dual_kernel_factorizations_for_testing_;
     }
+    [[nodiscard]] bool hssvdDualKernelActiveForTesting() const noexcept
+    {
+        return hssvd_dual_kernel_;
+    }
     [[nodiscard]] bool assembleHssvdDualFullCrossCovarianceForTesting(
         const EigenMatrix& positions, EigenMatrix& Kstar) const
     {
@@ -2604,9 +2608,19 @@ private:
     void predictPotentialHssvd(Observation& image1);
     void predictPotentialHssvdDual(Observation& image1);
     void refreshHssvdDualForceJacobianWeights();
+    /// Cross covariance of query configurations against every joint training
+    /// row in the dual (descriptor) kernel. With energy_only the query side
+    /// carries one column per configuration instead of (dof + 1).
+    [[nodiscard]] bool assembleHssvdDualCrossCovariance(
+        const EigenMatrix& positions, EigenMatrix& Kstar,
+        Eigen::VectorXd* prior_diag, bool energy_only) const;
     [[nodiscard]] bool assembleHssvdDualFullCrossCovariance(
         const EigenMatrix& positions, EigenMatrix& Kstar,
-        Eigen::VectorXd* prior_diag) const;
+        Eigen::VectorXd* prior_diag) const
+    {
+        return assembleHssvdDualCrossCovariance(positions, Kstar, prior_diag,
+                                                /*energy_only=*/false);
+    }
     /// Replace dual/full-prior residuals at queries that coincide with a
     /// training configuration by the HS-SVD model's latent train-row variance
     /// eta2 - eta2^2 diag((K_r+eta2 I)^{-1}). Dual prior minus rank-r
