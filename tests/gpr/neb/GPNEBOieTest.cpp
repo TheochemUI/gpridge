@@ -2266,7 +2266,10 @@ TEST(GPNEBTest, JointBandReadinessRejectsUnresolvedForcePosterior)
     EXPECT_FALSE(readiness.resolved());
     EXPECT_EQ(readiness.acquisition_image, 2);
     EXPECT_DOUBLE_EQ(readiness.max_energy_ratio, 0.2);
-    EXPECT_DOUBLE_EQ(readiness.max_force_ratio, 16.0);
+    // Trace 0.04 over two coordinates against a ceiling of
+    // 2 * max(0.05^2, 1e-5) = 0.005: the per-coordinate bound times the
+    // coordinate count, as the noise floor below already scales.
+    EXPECT_DOUBLE_EQ(readiness.max_force_ratio, 8.0);
 }
 
 
