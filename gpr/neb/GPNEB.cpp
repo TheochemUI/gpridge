@@ -10829,11 +10829,36 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             !detail::positionsCoincide(
                 rejected_proposal_acquisition.positions,
                 path.image(rejected_decision_idx).positions);
+        const auto priority_decision_for_log = local_oracle_decision;
         if (!rejected_targets_off_band_position) {
             local_oracle_decision =
                 oracle_target_planner.selectForceResidualRemeasureTarget(
                     local_oracle_decision, residual_max_force_image,
                     residual_max_band_force, force_residual_tol);
+        }
+        if (config.verbose && log_rank == 0) {
+            // Planner stage trace: which stage produced the target and
+            // whether the residual remeasure rule replaced it.
+            neb_log() << "[acq-plan] outer=" << outer << " priority="
+                      << priority_decision_for_log.image_index << "/"
+                      << detail::oieOracleSelectionArmName(
+                             priority_decision_for_log.arm)
+                      << " after_residual=" << local_oracle_decision.image_index
+                      << "/"
+                      << detail::oieOracleSelectionArmName(
+                             local_oracle_decision.arm)
+                      << " rejected_target="
+                      << rejected_proposal_acquisition.image_index
+                      << " off_band=" << rejected_targets_off_band_position
+                      << " residual_image=" << residual_max_force_image
+                      << " residual_force=" << residual_max_band_force
+                      << " mep_pending=" << adjacent_mep_trial_pending
+                      << " mep_trained="
+                      << (rejected_proposal_acquisition.positions.size() > 0 &&
+                          detail::hasPosition(
+                              training_obs,
+                              rejected_proposal_acquisition.positions))
+                      << std::endl;
         }
         int tpe_candidate_idx = -1;
         int tpe_eligible_count = 0;
