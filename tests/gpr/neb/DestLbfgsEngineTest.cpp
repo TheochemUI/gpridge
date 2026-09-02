@@ -152,6 +152,51 @@ TEST(DestLbfgsEngineTest, ResetForgetsSession)
         << "forget left dest pairs live";
 }
 
+// The band objective's refresh re-enters the engine's reset() when the
+// climbing marker moves. The step must then leave the engine at a
+// genuine iteration 0 so the next call re-seeds curvature.
+class ResettingBowl : public BowlBand {
+public:
+    ResettingBowl(Eigen::VectorXd x, gpr::neb::detail::DestLbfgsEngine& e)
+        : BowlBand(std::move(x)), engine_(e)
+    {
+    }
+    bool refresh(bool full) override
+    {
+        if (arm_reset) {
+            arm_reset = false;
+            engine_.reset();
+        }
+        return BowlBand::refresh(full);
+    }
+    bool arm_reset = false;
+
+private:
+    gpr::neb::detail::DestLbfgsEngine& engine_;
+};
+
+TEST(DestLbfgsEngineTest, HostResetInsideStepLeavesIterationZero)
+{
+    Eigen::VectorXd x(2);
+    x << 1.0, 1.0;
+    gpr::neb::detail::DestLbfgsEngine engine;
+    ResettingBowl band(x, engine);
+    ASSERT_TRUE(engine.step(band, 1.0));
+    ASSERT_EQ(engine.iteration(), 1);
+    band.arm_reset = true;
+    ASSERT_TRUE(engine.step(band, 1.0));
+    EXPECT_EQ(engine.iteration(), 0)
+        << "reset re-entered from refresh must not be followed by ++iteration";
+    const Eigen::VectorXd at = band.positions();
+    BowlBand fresh(at);
+    gpr::neb::detail::DestLbfgsEngine cold;
+    ASSERT_TRUE(engine.step(band, 1.0));
+    ASSERT_TRUE(cold.step(fresh, 1.0));
+    EXPECT_TRUE(band.positions().isApprox(fresh.positions(), 1e-12))
+        << "post-reset step differs from a cold engine";
+    EXPECT_EQ(engine.iteration(), 1);
+}
+
 TEST(DestLbfgsEngineTest, EmptyIterateFailsClosed)
 {
     BowlBand bowl(Eigen::VectorXd(0));
