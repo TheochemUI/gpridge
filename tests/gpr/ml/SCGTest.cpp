@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <iomanip>
 #include <vector>
 
 #include "../../../gpr/ml/MapLBFGS.h"
@@ -650,6 +651,58 @@ TEST_F(SCGTest, WarmStartIterationBudgetDoesNotTriggerFullRetry)
     data.model.optimize(obs_next);
     EXPECT_FALSE(data.model.failedOptim());
     EXPECT_TRUE(data.model.lastScgHitIterationBudgetForTesting());
+}
+
+TEST_F(SCGTest, identicalFitsInOneProcessAgreeBitwise)
+{
+    // Two models built from the same data in one process, with the heap
+    // layout shifted between them, must reach identical hyperparameters:
+    // a fit whose reductions depend on buffer addresses is not reproducible
+    // from run to run, and the outer loop amplifies a 1e-6 relative
+    // difference into a different acquisition sequence.
+    ScgFixtureData first;
+    setupScgFixture(first);
+    first.model.setScgMaxIterationsForTesting(400);
+    first.model.setWarmStartMaxIterations(1);
+    first.model.setLaplaceSkipScgThreshold(0.0);
+    const gpr::Observation obs_train = makeTwoPointObservation(first.x, first.y);
+    first.model.optimize(obs_train);
+    ASSERT_TRUE(first.model.hasBeenOptimized());
+    ASSERT_FALSE(first.model.failedOptim());
+    const Eigen::VectorXd theta_first =
+        first.model.getSexpAtCovarianceFunction().combineParameters();
+    gpr::Observation probe;
+    probe.R = obs_train.R.row(0);
+    probe.R(0, 0) += 0.05;
+    gpr::Observation first_probe = probe;
+    first.model.calculatePotentialDispatched(first_probe);
+
+    // Shift subsequent allocations by an odd number of doubles.
+    std::vector<double> shift(37, 1.0);
+    ScgFixtureData second;
+    setupScgFixture(second);
+    second.model.setScgMaxIterationsForTesting(400);
+    second.model.setWarmStartMaxIterations(1);
+    second.model.setLaplaceSkipScgThreshold(0.0);
+    second.model.optimize(obs_train);
+    ASSERT_TRUE(second.model.hasBeenOptimized());
+    ASSERT_FALSE(second.model.failedOptim());
+    const Eigen::VectorXd theta_second =
+        second.model.getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_EQ(theta_first.size(), theta_second.size());
+    for (Eigen::Index i = 0; i < theta_first.size(); ++i) {
+        EXPECT_EQ(theta_first(i), theta_second(i))
+            << "hyperparameter " << i << " differs between identical fits: "
+            << std::setprecision(17) << theta_first(i) << " vs "
+            << theta_second(i);
+    }
+    gpr::Observation second_probe = probe;
+    second.model.calculatePotentialDispatched(second_probe);
+    ASSERT_EQ(first_probe.E.size(), second_probe.E.size());
+    EXPECT_EQ(first_probe.E(0, 0), second_probe.E(0, 0))
+        << std::setprecision(17) << first_probe.E(0, 0) << " vs "
+        << second_probe.E(0, 0);
+    EXPECT_EQ(shift.size(), 37u);
 }
 
 TEST_F(SCGTest, exactCurvatureMatchesDirectionalFiniteDifference)
