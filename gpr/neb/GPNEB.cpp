@@ -13469,7 +13469,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                        local_oracle_decision.arm)
                 << " ci=" << (ci_active ? 1 : 0) << " hi=" << hi
                 << " hmode=" << gp.hyperparameterOptimizationModeName()
-                << " hit=" << gp.lastInlaIterations()
+                << " refit=" << gp.lastRefitKind()
                 << " nsvd=" << gpr::StableBasisND::factorizationCount()
                 << " bar=" << bar << " ntrain=" << training_obs.R.rows()
                 << " virt="
