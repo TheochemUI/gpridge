@@ -70,9 +70,30 @@ public:
         const Eigen::VectorXd& positions) const;
     [[nodiscard]] Eigen::VectorXd activeStep(
         const Eigen::VectorXd& full_step) const;
-    [[nodiscard]] Eigen::VectorXd retractLinearized(
+    /// Outcome of a linearized retraction: the retracted positions, the
+    /// Gauss-Newton iterations taken, and the final internal-coordinate
+    /// residual norm.
+    struct RetractionReport {
+        Eigen::VectorXd positions;
+        int iterations = 0;
+        double residual = 0.0;
+    };
+    /// Gauss-Newton retraction onto the linearized internal-coordinate
+    /// target. The iteration stops at least-squares stationarity: a step
+    /// below the coordinate resolution, or a residual decrease below the
+    /// residual resolution, both in units of machine epsilon. Redundant
+    /// primitives make the linearized target inconsistent, so the residual
+    /// floor is generally far above epsilon and only stationarity ends the
+    /// iteration.
+    [[nodiscard]] RetractionReport retractLinearizedReport(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& cartesian_step) const;
+    [[nodiscard]] Eigen::VectorXd retractLinearized(
+        const Eigen::VectorXd& positions,
+        const Eigen::VectorXd& cartesian_step) const
+    {
+        return retractLinearizedReport(positions, cartesian_step).positions;
+    }
 
 private:
     int n_atoms_ = 0;
