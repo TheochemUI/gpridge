@@ -1377,6 +1377,11 @@ public:
     {
         return distributed_hssvd_dual_kernel_factorizations_for_testing_;
     }
+    /// Newton (RFO) iterations taken by the most recent INLA mode search.
+    [[nodiscard]] std::size_t lastInlaIterations() const noexcept
+    {
+        return last_inla_iterations_;
+    }
     [[nodiscard]] bool hssvdDualKernelActiveForTesting() const noexcept
     {
         return hssvd_dual_kernel_;
@@ -2713,6 +2718,7 @@ private:
     // conditioning of the stable basis owned by the active HS-SVD posterior.
     void maybeDiagnoseHssvd();
     mutable std::size_t inla_warm_start_hits_for_testing_ = 0;
+    std::size_t last_inla_iterations_ = 0;
     mutable std::size_t inla_warm_start_misses_for_testing_ = 0;
 #ifdef GPR_LINALG_SCALAPACK
     // True when member L represents the process-wide ScaLAPACK cached
