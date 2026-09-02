@@ -2129,7 +2129,15 @@ struct ActiveLearningSession {
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                    training_obs);
-        gp.optimize(training_obs);
+        // The objective's stationarity test runs first: a stationary
+        // optimum holds theta, a moved one takes its Newton step at one
+        // evaluation, and the optimizer runs only when neither applies.
+        // Per-append SCG at 30 evaluations was the wall of every slow
+        // cell (Birkholz 11_grignard: 394 s of a 448 s outer).
+        const bool held_or_stepped =
+            !reinit_seeds &&
+            gp.refreshFullDataPosteriorIfObjectiveStationary(training_obs);
+        if (!held_or_stepped) gp.optimize(training_obs);
         (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                    training_obs);
         if (global_geodesic_reference_path_.size() > 0) {
