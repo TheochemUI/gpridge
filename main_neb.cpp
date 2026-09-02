@@ -246,19 +246,14 @@ struct CliArgs {
     double converged_force = 0.05;      // --converged-force eV/A
     int max_iterations = 200;           // --max-iterations
     int linalg_threads = 1;             // --linalg-threads
-    double spring_constant = 0.1;       // --spring-constant (k_max). The
-                                        // eOn energy-weighted taper still
-                                        // applies (kSpring varies k between
-                                        // 0.1*k_max and k_max by image
-                                        // energy); only the magnitude is
-                                        // softened. eOn's k_max=9.72 works on
-                                        // the true PES but on the GP surface
-                                        // it overshoots a mispredicted image
-                                        // into an unphysical geometry (oracle
-                                        // force ~9000 eV/A), so the band
-                                        // diverges. 0.1 is the validated
-                                        // GP-OIE value.
-                                        // eOn nebmmf energy-weighted ew_ksp_max
+    double spring_constant = 5.0;       // --spring-constant (k_max). The
+                                        // eOn energy-weighted taper varies
+                                        // k between 0.1*k_max and k_max by
+                                        // image energy. 5.0 is the eOn
+                                        // default; at 0.1 a steep exothermic
+                                        // band tears within one relaxation
+                                        // and hides the barrier inside one
+                                        // segment (Baker 25_hcnh2).
     double spring_constant_min = -1.0;  // --spring-constant-min
                                         // (k_min for variable spring;
                                         //  < 0 = derive 0.1 * k_max -> 0.972,
@@ -640,7 +635,7 @@ constexpr FlagDoc kFlagDocs[] = {
     {"NEB core", "--max-iterations N",
      "Maximum outer NEB iterations. Default 200."},
     {"NEB core", "--spring-constant <k_max>",
-     "NEB spring constant ceiling. Default 0.1."},
+     "NEB spring constant ceiling. Default 5.0 (eOn)."},
     {"NEB core", "--spring-constant-min <k_min>",
      "Spring constant floor for the variable-spring taper; negative "
      "derives 0.1*k_max. Default -1."},
