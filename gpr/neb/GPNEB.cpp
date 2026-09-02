@@ -9145,6 +9145,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 return v;
             }();
         const Eigen::Index outer_start_ntrain = training_obs.R.rows();
+        const long outer_start_oracle_calls =
+            static_cast<long>(result.oracle_calls);
         gpr::TrustRadius drift_metric;
         drift_metric.setAtomsConfiguration(atoms_config);
         drift_metric.setDistanceMetric(config.trust_metric);
@@ -13603,7 +13605,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             (!skip_inner_for_pending_acquisition ||
              measured_candidate_ready_for_recovery) &&
             (worst_idx < 0 || !any_oracle_path_update) &&
-            training_obs.R.rows() == outer_start_ntrain) {
+            training_obs.R.rows() == outer_start_ntrain &&
+            // A measurement this outer is new information even when
+            // pruning kept the row count level (irc 11_trans_butadiene
+            // ocineb: off-band acquisition at image 1, one row pruned,
+            // fixed point declared at outer 84).
+            static_cast<long>(result.oracle_calls) ==
+                outer_start_oracle_calls) {
             bool state_unchanged = true;
             for (int i = 1; i < path.numImages() - 1 && state_unchanged;
                  ++i) {
