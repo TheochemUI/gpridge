@@ -1375,6 +1375,10 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
     setParameters(raw_theta);
     if (shift_norm_out != nullptr) *shift_norm_out = shift_norm;
     if (!std::isfinite(shift_norm) || !(shift_norm < skip_threshold)) {
+        if (report_level >= 1) {
+            log_man << "Objective refit: ||H^-1 g_new||=" << shift_norm
+                    << " >= " << skip_threshold << ".\n";
+        }
         return false;
     }
 
