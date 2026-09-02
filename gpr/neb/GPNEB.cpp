@@ -9965,14 +9965,12 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                       << " max_force=" << max_force << " inactive=" << inactive
                       << " engine_iter=" << band_stepper.iteration()
                       << " max_step=" << band_max_step
-                      << " drift_image=" << max_drift_image
-                      << " drift_distance=" << max_cumulative_drift
                       << " drift_kernel=" << drift_diagnostic_kernel
                       << " drift_radius=" << drift_diagnostic_radius
                       << " drift_cycle=" << drift_diagnostic_cycle
                       << " drift_priority=" << accepted_drift_priority_idx
-                      << " kernel_break=" << kernel_support_break_image
-                      << std::endl;
+                      << " drift_kind="
+                      << static_cast<int>(accepted_drift_kind) << std::endl;
         }
         if (adjacent_mep_recovery_active &&
             !adjacent_mep_recovery.hasPendingTrial() &&
