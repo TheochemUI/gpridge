@@ -13206,6 +13206,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 << detail::oieOracleSelectionArmName(
                        local_oracle_decision.arm)
                 << " ci=" << (ci_active ? 1 : 0) << " hi=" << hi
+                << " hit=" << gp.lastInlaIterations()
                 << " bar=" << bar << " ntrain=" << training_obs.R.rows()
                 << " virt="
                 << (session ? session->virtual_obs.R.rows()

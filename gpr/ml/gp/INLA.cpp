@@ -300,6 +300,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
 
         rgmin::Report report{};
         for (int iter = 0; iter < kMaxIterations; ++iter) {
+            last_inla_iterations_ = static_cast<std::size_t>(iter + 1);
             report = session.step_hess_fg(&inlaEvalGrad, &inlaHess, &ctx, xt);
             Eigen::Map<const Eigen::VectorXd> walked(wbuf.data(), p);
             if (walked.size() == p && walked.allFinite() &&
@@ -382,6 +383,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
     };
 
     for (int iter = 0; iter < kMaxIterations; ++iter) {
+        last_inla_iterations_ = static_cast<std::size_t>(iter + 1);
         double phi_iter = 0.0;
         Eigen::VectorXd gradient_iter(p);
         EnergyAndGradient eg(phi_iter, gradient_iter);
