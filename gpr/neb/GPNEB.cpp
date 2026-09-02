@@ -795,12 +795,20 @@ OieBandPosteriorReadiness assessOieBandPosteriorReadiness(
         readiness.max_energy_ratio =
             std::max(readiness.max_energy_ratio, energy_ratio);
 
+        // The trace sums the posterior force variance over every
+        // coordinate of the image, so its ceiling is the per-coordinate
+        // bound times the coordinate count: the force is resolved when
+        // its posterior standard deviation per coordinate sits under the
+        // convergence force (or the oracle noise, whichever is larger).
+        // A ceiling of tol^2 alone against the trace is a factor of the
+        // coordinate count too strict, and with a fixed nugget the band
+        // measured one image per outer until every image was known to a
+        // fraction of the tolerance (irc 25_hcnh2: 401 calls, CI at 0.02).
         const double force_variance =
             observationGradientVarianceTrace(variance);
         const double force_variance_ceiling =
-            std::max(force_tolerance_variance,
-                     static_cast<double>(variance.gradient.size()) *
-                         noise_variance);
+            static_cast<double>(variance.gradient.size()) *
+            std::max(force_tolerance_variance, noise_variance);
         const double force_ratio = force_variance_ceiling > 0.0
                                        ? force_variance / force_variance_ceiling
                                        : 0.0;
