@@ -9970,11 +9970,14 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     rejected_proposal_acquisition =
                         std::move(inner_rejected_target);
                 }
-                // No eligible image and a kernel-support break on the
-                // first step: the point just past the boundary is the
-                // measurement (plain 15_hocl: kernel break at image 8
-                // every outer, no target, fixed-point exit at 0.054).
-                if (!rejected_proposal_acquisition && drift_break &&
+                // A kernel-support break on the first step names the
+                // image that blocks the band; the point just past its
+                // boundary is the measurement, ahead of any score-ranked
+                // target (plain 15_hocl: kernel break at image 8 every
+                // outer, no target; irc 11_trans_butadiene ocineb: break
+                // at image 12 while the score picked image 1 off-band for
+                // 950 outers and 1053 calls).
+                if (drift_break &&
                     drift_diagnostic_kernel && accepted_inner_steps == 0 &&
                     max_drift_image > 0 &&
                     max_drift_image < path.numImages() - 1) {
