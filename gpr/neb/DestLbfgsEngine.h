@@ -144,6 +144,7 @@ public:
 
     void reset() override
     {
+        ++reset_generation_;
         iteration_ = 0;
         clearHostPair();
         clearHostHistory();
@@ -155,6 +156,9 @@ public:
                   std::nullopt) override
     {
         emitMaxMoveTrustRegionWarning(max_move, max_move_warned_);
+        // A host refresh may re-enter reset(); the step commits its
+        // iteration bookkeeping only if no reset happened meanwhile.
+        const std::uint64_t generation = reset_generation_;
         if (!objective.refresh(false)) return false;
         const Eigen::VectorXd pos = objective.positions();
         if (pos.size() <= 0) return false;
@@ -293,7 +297,7 @@ public:
             rejectPushedDestPair(pushed_pair);
             return false;
         }
-        ++iteration_;
+        if (reset_generation_ == generation) ++iteration_;
         return true;
     }
 
@@ -621,6 +625,7 @@ private:
     GlobalLBFGSOptions options_{};
     std::size_t memory_ = 20;
     int iteration_ = 0;
+    std::uint64_t reset_generation_ = 0;
     Eigen::VectorXd previous_x_;
     Eigen::VectorXd previous_g_;
     bool have_previous_ = false;
