@@ -1045,23 +1045,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         objectiveStationaritySkipThreshold(parameters_cf);
     if (!failedOptimizer && !using_loo_objective && !using_local_loo_objective &&
         skip_scg_threshold > 0.0) {
-        double bb_energy = 0.0;
-        Eigen::VectorXd bb_gradient =
-            Eigen::VectorXd::Zero(parameters_cf.size());
-        EnergyAndGradient bb_eg(bb_energy, bb_gradient);
-        if (training_geom_ready) {
-            evaluateEnergyAndGradientFromGeometry(
-                parameters_cf, training_geom, opt_R_matrix, opt_R_indices,
-                opt_energy_and_gradient, bb_eg);
-        } else {
-            evaluateEnergyAndGradient(parameters_cf, opt_R_matrix,
-                                      opt_R_indices, opt_energy_and_gradient,
-                                      bb_eg);
-        }
-        if (std::isfinite(bb_energy) && bb_gradient.allFinite()) {
-            cacheObjectiveStationarityBbSecant(parameters_cf, bb_gradient);
-        }
-
         bool stationarity_cache_ready = false;
         bool map_lbfgs_optimizer = false;
         std::visit(
@@ -1460,7 +1443,6 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
             if (std::isfinite(energy_trial) && grad_trial.allFinite() &&
                 energy_trial < energy_reference) {
                 Eigen::VectorXd theta_accepted = theta_trial;
-                cacheObjectiveStationarityBbSecant(theta_trial, grad_trial);
                 leaveOptimizationObjectiveFrame(objective_frame,
                                                 &theta_accepted);
                 setParameters(theta_accepted);
@@ -1577,50 +1559,6 @@ bool GaussianProcessRegression::cacheObjectiveStationarityInverseHessian(
         objective_stationarity_inverse_hessian_.rows() ==
         theta_reference.size();
     return objective_stationarity_inverse_hessian_valid_;
-}
-
-void GaussianProcessRegression::cacheObjectiveStationarityBbSecant(
-    const Eigen::VectorXd& theta_reference,
-    const Eigen::VectorXd& gradient_at_theta)
-{
-    if (theta_reference.size() == 0 ||
-        gradient_at_theta.size() != theta_reference.size() ||
-        !theta_reference.allFinite() || !gradient_at_theta.allFinite()) {
-        objective_stationarity_bb_valid_ = false;
-        objective_stationarity_bb_dimension_ = 0;
-        objective_stationarity_bb_inverse_scale_ = 0.0;
-        objective_stationarity_bb_theta_.resize(0);
-        objective_stationarity_bb_gradient_.resize(0);
-        return;
-    }
-
-    if (objective_stationarity_bb_theta_.size() == theta_reference.size() &&
-        objective_stationarity_bb_gradient_.size() == theta_reference.size()) {
-        const Eigen::VectorXd s =
-            theta_reference - objective_stationarity_bb_theta_;
-        const Eigen::VectorXd y =
-            gradient_at_theta - objective_stationarity_bb_gradient_;
-        const double denom = s.dot(y);
-        const double scale = s.norm() * y.norm();
-        const double min_positive =
-            std::numeric_limits<double>::epsilon() * scale;
-        if (denom > min_positive && s.squaredNorm() > 0.0) {
-            const double inverse_scale = s.squaredNorm() / denom;
-            objective_stationarity_bb_valid_ =
-                inverse_scale > 0.0 && std::isfinite(inverse_scale);
-            objective_stationarity_bb_dimension_ =
-                objective_stationarity_bb_valid_ ? theta_reference.size() : 0;
-            objective_stationarity_bb_inverse_scale_ =
-                objective_stationarity_bb_valid_ ? inverse_scale : 0.0;
-        } else {
-            objective_stationarity_bb_valid_ = false;
-            objective_stationarity_bb_dimension_ = 0;
-            objective_stationarity_bb_inverse_scale_ = 0.0;
-        }
-    }
-
-    objective_stationarity_bb_theta_ = theta_reference;
-    objective_stationarity_bb_gradient_ = gradient_at_theta;
 }
 
 void GaussianProcessRegression::updateModelWithFullData(
