@@ -9665,12 +9665,20 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                 rejected_proposal_acquisition =
                                     pending_band_action_acquisition;
                             }
+                            band_objective.setPositions(accepted_positions);
                         } else {
+                            // The step is trust-certified; the posterior
+                            // readiness only names the image to measure.
+                            // The band keeps the relaxation and that image
+                            // is measured where it now sits: restoring the
+                            // outer's start and measuring an off-band point
+                            // replayed the same relaxation every outer
+                            // (irc 03_h2co under EI: 1000 outers, one
+                            // off-band call each, climbing image at 0.056).
                             pending_band_action.clear();
                             rejected_proposal_acquisition =
                                 std::move(proposal_decision.acquisition);
                         }
-                        band_objective.setPositions(accepted_positions);
                         (void)band_objective.refresh(false);
                         band_stepper.reset();
                         pending_band_action_waiting =
