@@ -156,8 +156,9 @@ public:
                   std::nullopt) override
     {
         emitMaxMoveTrustRegionWarning(max_move, max_move_warned_);
-        // A host refresh may re-enter reset(); the step commits its
-        // iteration bookkeeping only if no reset happened meanwhile.
+        // The host's refresh re-enters reset() when the climbing marker
+        // moves; the step commits its bookkeeping only if no reset
+        // happened meanwhile.
         const std::uint64_t generation = reset_generation_;
         if (!objective.refresh(false)) return false;
         const Eigen::VectorXd pos = objective.positions();
@@ -281,10 +282,6 @@ public:
             return false;
         }
 
-        previous_x_ = pos;
-        previous_g_ = grad;
-        have_previous_ = true;
-
         const Eigen::VectorXd next = objective.stepPositions(pos, dir);
         if (!next.allFinite() || next.size() != pos.size()) {
             rejectPushedDestPair(pushed_pair);
@@ -297,7 +294,14 @@ public:
             rejectPushedDestPair(pushed_pair);
             return false;
         }
-        if (reset_generation_ == generation) ++iteration_;
+        // Commit the pair and the counter only after the post-step refresh:
+        // a reset landing there has cleared both books, and a rejected step
+        // must not leave a half-committed previous point behind.
+        if (reset_generation_ != generation) return true;
+        previous_x_ = pos;
+        previous_g_ = grad;
+        have_previous_ = true;
+        ++iteration_;
         return true;
     }
 
