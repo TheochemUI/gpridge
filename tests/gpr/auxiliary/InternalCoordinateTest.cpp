@@ -237,6 +237,46 @@ TEST(InternalCoordinateTest, ConstraintFreeBasisSpansNullspace)
                     .isApprox(Eigen::MatrixXd::Identity(2, 2), 1.0e-13));
 }
 
+TEST(InternalCoordinateTest, RedundantRetractionStopsAtStationarity)
+{
+    // Six distances plus two angles and a dihedral over-determine the six
+    // internal degrees of freedom of four moving atoms, so the linearized
+    // target is inconsistent and the residual has a floor far above
+    // epsilon. The Gauss-Newton iteration must end at least-squares
+    // stationarity, not at the iteration cap.
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    const std::vector<char> moving_atoms = {1, 1, 1, 1};
+    InternalCoordinateSet coords(
+        4, moving_atoms,
+        {PrimitiveInternal::bond(0, 1), PrimitiveInternal::bond(1, 2),
+         PrimitiveInternal::bond(2, 3), PrimitiveInternal::bond(0, 2),
+         PrimitiveInternal::bond(1, 3), PrimitiveInternal::bond(0, 3),
+         PrimitiveInternal::angle(0, 1, 2), PrimitiveInternal::angle(1, 2, 3),
+         PrimitiveInternal::dihedral(0, 1, 2, 3)});
+    const Eigen::VectorXd x = referencePositions();
+    Eigen::VectorXd step(12);
+    step << 0.20, -0.10, 0.30, -0.30, 0.20, -0.10, 0.25, -0.40, 0.15, -0.20,
+        0.10, 0.40;
+    const auto report = coords.retractLinearizedReport(x, step);
+    ASSERT_TRUE(report.positions.allFinite());
+    EXPECT_LT(report.iterations,
+              static_cast<int>(coords.activeColumns().size()));
+    // Least-squares stationarity of the min-norm Gauss-Newton fixed point:
+    // the residual is orthogonal to the range of the active Jacobian.
+    const Eigen::VectorXd active_step = coords.activeStep(step);
+    const Eigen::VectorXd target =
+        coords.values(x) + coords.activeJacobian(x) * active_step;
+    const Eigen::VectorXd residual =
+        target - coords.values(report.positions);
+    const Eigen::MatrixXd J = coords.activeJacobian(report.positions);
+    const double stationarity = (J.transpose() * residual).norm();
+    EXPECT_LE(stationarity,
+              1.0e-8 * J.norm() * std::max(1.0, residual.norm()));
+    EXPECT_GT(residual.norm(),
+              1.0e3 * std::numeric_limits<double>::epsilon() * target.norm());
+}
+
 TEST(InternalCoordinateTest, RetractionContractsToLinearizedTarget)
 {
     // p0fy gap (2): the Gauss-Newton retraction converges to the requested

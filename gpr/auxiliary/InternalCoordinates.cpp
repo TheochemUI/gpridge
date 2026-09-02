@@ -538,11 +538,13 @@ Eigen::VectorXd InternalCoordinateSet::residualToTarget(
     return residual;
 }
 
-Eigen::VectorXd InternalCoordinateSet::retractLinearized(
+InternalCoordinateSet::RetractionReport
+InternalCoordinateSet::retractLinearizedReport(
     const Eigen::VectorXd& positions,
     const Eigen::VectorXd& cartesian_step) const
 {
     validatePositions(positions);
+    RetractionReport report;
     if (cartesian_step.size() != positions.size() ||
         !cartesian_step.allFinite()) {
         throw std::invalid_argument(
@@ -581,7 +583,10 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
             active_columns_[static_cast<std::size_t>(col)];
         x(full_col) += cartesian_step(full_col);
     }
-    if (regular_rows.empty()) return x;
+    if (regular_rows.empty()) {
+        report.positions = x;
+        return report;
+    }
 
     Eigen::VectorXd target(static_cast<Eigen::Index>(target_values.size()));
     for (Eigen::Index row = 0; row < target.size(); ++row) {
@@ -636,23 +641,33 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
 
     Eigen::VectorXd best = x;
     Eigen::VectorXd current_values;
-    if (!subsetValues(x, current_values)) return best;
+    if (!subsetValues(x, current_values)) {
+        report.positions = best;
+        return report;
+    }
     double best_residual = subsetResidual(current_values).norm();
     const double residual_tol =
         std::numeric_limits<double>::epsilon() * std::max(1.0, target.norm()) *
         std::max<double>(
             1.0, static_cast<double>(target.size() + active_columns_.size()));
-    if (best_residual <= residual_tol) return best;
+    auto finish = [&](const Eigen::VectorXd& retracted) {
+        report.positions = retracted;
+        report.residual = best_residual;
+        return report;
+    };
+    if (best_residual <= residual_tol) return finish(best);
 
     const int max_steps =
         std::max<int>(1, static_cast<int>(active_columns_.size()));
+    const double eps = std::numeric_limits<double>::epsilon();
     // current_values stays valid for the live x: it is seeded above and
     // re-seeded from the accepted trial's values below, which are the
     // same primitives at the same geometry. Re-evaluating here repeated
     // that whole pass every iteration.
     for (int iter = 0; iter < max_steps; ++iter) {
+        report.iterations = iter + 1;
         const Eigen::VectorXd residual = subsetResidual(current_values);
-        if (residual.norm() <= residual_tol) return x;
+        if (residual.norm() <= residual_tol) return finish(x);
         Eigen::MatrixXd J;
         if (!subsetActiveJacobian(x, J)) break;
         if (J.rows() == 0 || J.cols() == 0) break;
@@ -664,10 +679,19 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
             !delta_active.allFinite() || delta_active.norm() == 0.0) {
             break;
         }
+        // Stationarity: a Gauss-Newton step below the resolution of the
+        // coordinates cannot change the geometry.
+        const double coordinate_scale = std::max(1.0, x.norm());
+        const double delta_norm = delta_active.norm();
+        if (delta_norm <= eps * coordinate_scale) return finish(best);
+        const double residual_before = best_residual;
 
         bool accepted = false;
         double alpha = 1.0;
         for (int ls = 0; ls < std::numeric_limits<double>::digits; ++ls) {
+            // A damped step below the coordinate resolution is the same
+            // geometry: no further halving can improve the residual.
+            if (alpha * delta_norm <= eps * coordinate_scale) break;
             Eigen::VectorXd trial = x;
             for (Eigen::Index col = 0; col < delta_active.size(); ++col) {
                 trial(active_columns_[static_cast<std::size_t>(col)]) +=
@@ -695,8 +719,11 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
             alpha *= 0.5;
         }
         if (!accepted || best_residual <= residual_tol) break;
+        // Stationarity: a decrease below the resolution of the residual is
+        // the least-squares floor of an inconsistent (redundant) target.
+        if (residual_before - best_residual <= eps * residual_before) break;
     }
-    return best;
+    return finish(best);
 }
 
 InternalCoordinateChart::InternalCoordinateChart(
