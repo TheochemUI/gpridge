@@ -103,8 +103,6 @@ void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
     local_llt_cached_L_.resize(0, 0);
     local_llt_cache_valid_ = false;
     invalidateObjectiveStationarityHessian();
-    objective_stationarity_bb_theta_.resize(0);
-    objective_stationarity_bb_gradient_.resize(0);
     objective_stationarity_bb_dimension_ = 0;
     objective_stationarity_bb_inverse_scale_ = 0.0;
     objective_stationarity_bb_valid_ = false;
