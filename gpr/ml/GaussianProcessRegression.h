@@ -396,6 +396,7 @@ public:
     /// How the last refresh set the hyperparameters: 0 held theta
     /// (stationary), 1 took the one Newton step, 2 ran the optimizer.
     [[nodiscard]] int lastRefitKind() const noexcept { return last_refit_kind_; }
+
     /// Last stationarity decision: predicted shift, its threshold, and
     /// which curvature model supplied it (0 none, 1 Laplace, 2 Hessian,
     /// 3 inverse Hessian, 4 BB scalar, 5 same-objective gradient probe).

@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include "GPNEB.h"
+#include "../ml/PhaseTimers.h"
 
 #include "IDPP.h"
 #include "OCINEBController.h"
@@ -13554,7 +13555,12 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                       << " pt_pred=" << phase_predict_seconds
                       << " pt_cert=" << phase_cert_seconds
                       << " pt_drift=" << phase_drift_seconds
-                      << " npred=" << phase_predict_count;
+                      << " npred=" << phase_predict_count
+                      << " pt_asm=" << gpr::PhaseTimers::assembly_seconds
+                      << " pt_fac=" << gpr::PhaseTimers::factorization_seconds
+                      << " nobj=" << gpr::PhaseTimers::objective_count
+                      << " pt_obj=" << gpr::PhaseTimers::objective_seconds;
+            gpr::PhaseTimers::reset();
             neb_log() << " dt="
                       << std::chrono::duration<double>(
                              std::chrono::steady_clock::now() -
