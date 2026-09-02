@@ -321,3 +321,35 @@ TEST(IRAAlignTest, ScrambledConRoundTripRestoresAtomIdsAndEnergy)
 #endif  // USE_READCON
 
 }  // namespace
+
+// trans-butadiene rotation endpoints (Baker set, plain ordering): the
+// reaction changes no covalent bond, but the minimum-total-distance
+// assignment in the identity-anchored frame swaps two hydrogens between
+// carbons, which breaks and forms four bonds. The input ordering wins.
+TEST(IRAAlignTest, MinDistRepairingThatAddsBondChangesKeepsIdentity)
+{
+    const std::vector<int> types{6, 6, 6, 6, 1, 1, 1, 1, 1, 1};
+    Eigen::VectorXd reactant(30), product(30);
+    reactant << 13.233254, 13.045581, 12.529234, 11.767550, 13.043024,
+        12.482078, 14.013402, 11.963818, 12.536004, 10.987483, 11.961165,
+        12.457483, 13.713326, 14.035050, 12.560421, 11.284602, 14.031706,
+        12.465594, 15.104375, 12.043776, 12.572768, 13.594085, 10.950770,
+        12.503555, 9.896818, 12.044175, 12.418220, 11.404852, 10.947010,
+        12.473554;
+    product << 13.145302, 12.398237, 12.819640, 11.855123, 12.415693,
+        12.179939, 14.311554, 12.418693, 12.160829, 10.688881, 12.394548,
+        12.839410, 13.140366, 12.363811, 13.921540, 11.858120, 12.448050,
+        11.077655, 15.271848, 12.406061, 12.684946, 14.342385, 12.450932,
+        11.064859, 9.728739, 12.409054, 12.315042, 10.657427, 12.360996,
+        13.935052;
+    const auto res =
+        aux::alignProductToReactantMinDist(reactant, product, types, types);
+    ASSERT_TRUE(res.applied);
+    EXPECT_TRUE(res.bond_graph_kept_identity);
+    EXPECT_EQ(res.bond_changes_identity, 0);
+    EXPECT_EQ(res.bond_changes_assigned, 4);
+    ASSERT_EQ(res.permutation.size(), 10u);
+    for (size_t i = 0; i < res.permutation.size(); ++i)
+        EXPECT_EQ(res.permutation[i], static_cast<int>(i));
+    EXPECT_STREQ(res.method, "kabsch_identity");
+}
