@@ -1385,9 +1385,57 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
     }
     Eigen::VectorXd shift;
     double energy_reference = std::numeric_limits<double>::quiet_NaN();
-    const double shift_norm = computeObjectiveStationarityShiftNorm(
+    Eigen::VectorXd gradient_reference;
+    double shift_norm = computeObjectiveStationarityShiftNorm(
         opt_R_matrix, opt_R_indices, opt_y, theta_reference, &shift,
-        &energy_reference);
+        &energy_reference, &gradient_reference);
+    if (!std::isfinite(shift_norm)) {
+        // No cached curvature model (a secant between two optima of
+        // different objectives has y ~ 0 and never validates). Take the
+        // curvature of THIS objective along its gradient: one probe at a
+        // finite-difference distance gives the Barzilai-Borwein scale
+        // s.s / s.y, and alpha g is the step it implies.
+        if (gradient_reference.size() == 0) {
+            double energy_here = std::numeric_limits<double>::quiet_NaN();
+            gradient_reference =
+                Eigen::VectorXd::Zero(theta_reference.size());
+            EnergyAndGradient eg_here(energy_here, gradient_reference);
+            evaluateEnergyAndGradient(theta_reference, opt_R_matrix,
+                                      opt_R_indices, opt_y, eg_here);
+            energy_reference = energy_here;
+        }
+        const double g_norm = gradient_reference.allFinite()
+                                  ? gradient_reference.norm()
+                                  : std::numeric_limits<double>::quiet_NaN();
+        if (std::isfinite(g_norm) && g_norm > 0.0 &&
+            std::isfinite(energy_reference)) {
+            const double tau =
+                std::sqrt(std::numeric_limits<double>::epsilon()) *
+                (1.0 + theta_reference.norm());
+            const Eigen::VectorXd s_probe =
+                -(tau / g_norm) * gradient_reference;
+            const Eigen::VectorXd theta_probe = theta_reference + s_probe;
+            double energy_probe = std::numeric_limits<double>::quiet_NaN();
+            Eigen::VectorXd gradient_probe =
+                Eigen::VectorXd::Zero(theta_reference.size());
+            EnergyAndGradient eg_probe(energy_probe, gradient_probe);
+            evaluateEnergyAndGradient(theta_probe, opt_R_matrix,
+                                      opt_R_indices, opt_y, eg_probe);
+            if (gradient_probe.allFinite()) {
+                const Eigen::VectorXd y_probe =
+                    gradient_probe - gradient_reference;
+                const double denom = s_probe.dot(y_probe);
+                if (denom > 0.0 && std::isfinite(denom)) {
+                    const double alpha = s_probe.squaredNorm() / denom;
+                    if (alpha > 0.0 && std::isfinite(alpha)) {
+                        shift = alpha * gradient_reference;
+                        shift_norm = shift.norm();
+                        last_stationarity_model_ = 5;
+                    }
+                }
+            }
+        }
+    }
     if (shift_norm_out != nullptr) *shift_norm_out = shift_norm;
     last_stationarity_shift_ = shift_norm;
     last_stationarity_threshold_ = skip_threshold;
