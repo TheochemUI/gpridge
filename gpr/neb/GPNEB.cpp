@@ -2259,12 +2259,7 @@ int selectOieAdjacentMepRecoveryTarget(bool ci_active,
     const double ci_residual = ci_force.size() > 0 && ci_force.allFinite()
                                    ? ci_force.lpNorm<Eigen::Infinity>()
                                    : std::numeric_limits<double>::infinity();
-    // The adjacent-MEP certificate is the last step of acceptance: it
-    // is owed only once the climbing image itself sits under tolerance.
-    // Arming it earlier holds the band around an unconverged climbing
-    // image, which no surrogate step can then move.
-    (void)local_recovery_owner;
-    if (!(ci_residual < mep_force_tol)) return -1;
+    if (local_recovery_owner && ci_residual >= mep_force_tol) return -1;
     const double adjacent_residual = ciPerpendicularForceResidual(path, target);
     return std::isfinite(adjacent_residual) && adjacent_residual > ci_residual
                ? target
@@ -3039,6 +3034,21 @@ bool AdjacentMepRecoveryState::backtrackPendingTrial(double fraction)
         fraction * (pending_trial_position_ - source_image_.positions));
 }
 
+bool AdjacentMepRecoveryState::restoreTargetSource(NEBPath& path) const
+{
+    if (target_idx_ <= 0 || target_idx_ >= path.numImages() - 1 ||
+        source_image_.positions.size() == 0 ||
+        source_image_.positions.size() !=
+            path.image(target_idx_).positions.size()) {
+        return false;
+    }
+    Image& target = path.image(target_idx_);
+    target.positions = source_image_.positions;
+    target.energy = source_image_.energy;
+    target.gradient = source_image_.gradient;
+    target.evaluated = source_image_.evaluated;
+    return true;
+}
 bool AdjacentMepRecoveryState::restoreSource(NEBPath& path) const
 {
     if (target_idx_ <= 0 || target_idx_ >= path.numImages() - 1 ||
@@ -9942,7 +9952,11 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 adjacent_mep_recovery.targetImage();
             rejected_proposal_acquisition.positions =
                 adjacent_mep_recovery.pendingTrialPosition();
-            (void)adjacent_mep_recovery.restoreSource(path);
+            // Only the target returns to its measured source while its
+            // trial is measured; the rest of the interior keeps the
+            // surrogate relaxation it just made, so a climbing image
+            // that still carries force is not held still by the probe.
+            (void)adjacent_mep_recovery.restoreTargetSource(path);
             accepted_drift_priority_idx = -1;
             inner_exit = "mep_trial";
         }

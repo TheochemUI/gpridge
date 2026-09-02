@@ -1665,6 +1665,8 @@ public:
     }
 
     [[nodiscard]] bool restoreSource(NEBPath& path) const;
+    /// Return only the target image to its measured source.
+    [[nodiscard]] bool restoreTargetSource(NEBPath& path) const;
     [[nodiscard]] AdjacentMepTrialAssessment assessPendingTrial(
         const NEBPath& source_path, double trial_energy,
         const Eigen::VectorXd& trial_gradient, double energy_force_tol) const;
