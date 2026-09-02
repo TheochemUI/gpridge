@@ -87,6 +87,35 @@ bool GaussianProcessRegression::usesRankOwnedMixturePosterior() const noexcept
 void GaussianProcessRegression::refreshPosteriorWeights(
     const Eigen::VectorXd& y)
 {
+    refreshPosteriorWeightsImpl(y);
+    prepareDescriptorPredictor();
+}
+void GaussianProcessRegression::prepareDescriptorPredictor()
+{
+    descriptor_predictor_ready_ = false;
+    if (!descriptor_predictor_enabled_ || use_hssvd_backend_ ||
+        sexpat_cov_func == nullptr || a.size() == 0 ||
+        R_matrix.rows() != a.size()) {
+        return;
+    }
+    Eigen::VectorXd l_feat;
+    Eigen::RowVectorXd mean_feat;
+    Eigen::MatrixXd Q;
+    std::vector<Eigen::MatrixXd> jac;
+    if (!buildDualDescriptors(R_matrix, l_feat, mean_feat, Q, jac)) return;
+    hssvd_l_feat_ = l_feat;
+    hssvd_mean_feat_ = mean_feat;
+    hssvd_train_qtil_ = Q;
+    hssvd_train_jtil_ = jac;
+    hssvd_dual_predict_weights_ =
+        hasTrainingPermutation() ? gpr::unpermuteVector(a, training_permutation_)
+                                 : a;
+    descriptor_predictor_ready_ = true;
+    refreshHssvdDualForceJacobianWeights();
+}
+void GaussianProcessRegression::refreshPosteriorWeightsImpl(
+    const Eigen::VectorXd& y)
+{
     // HS-SVD eigen-form posterior weights (#87). When the stable-basis backend
     // is active, alpha = (K + sigma2 I)^{-1} y is computed from the
     // eigendecomposition K = Psi diag(S^2) Psi^T (StableBasisND::solveNoisy),
@@ -401,6 +430,12 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         hssvd_basis_.numObs() == energy_and_gradient.size() &&
         hssvd_p_.size() > 0 && hssvd_mean_feat_.size() > 0) {
         predictPotentialHssvd(image1);
+        return;
+    }
+    if (descriptor_predictor_ready_ && !use_hssvd_backend_ &&
+        hssvd_dual_predict_weights_.size() == R_matrix.rows() &&
+        hssvd_train_qtil_.rows() > 0) {
+        predictPotentialHssvdDual(image1);
         return;
     }
 
