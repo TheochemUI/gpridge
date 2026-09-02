@@ -10820,15 +10820,22 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         // outer and the recovery restages forever, which is what makes
         // climbing_image_converged_only=false hang (994 of 1000 outers
         // exit "mep_trial" on 23 oracle calls with arm=none).
+        // The anti-thrash rule reasons from the per-image observed flag,
+        // which survives pruning and band motion; the ledger is the
+        // authority on whether the requested geometry was ever measured.
+        // A proposal the ledger lacks is a new measurement, whether or
+        // not it coincides with the band image, and is never dropped.
         const int rejected_decision_idx = local_oracle_decision.image_index;
         const bool rejected_targets_off_band_position =
             local_oracle_decision.selectedByRejectedProposal() &&
             rejected_proposal_acquisition.positions.size() > 0 &&
             rejected_decision_idx > 0 &&
             rejected_decision_idx < path.numImages() - 1 &&
-            !detail::positionsCoincide(
-                rejected_proposal_acquisition.positions,
-                path.image(rejected_decision_idx).positions);
+            (!detail::positionsCoincide(
+                 rejected_proposal_acquisition.positions,
+                 path.image(rejected_decision_idx).positions) ||
+             !detail::hasPosition(training_obs,
+                                  rejected_proposal_acquisition.positions));
         const auto priority_decision_for_log = local_oracle_decision;
         if (!rejected_targets_off_band_position) {
             local_oracle_decision =
