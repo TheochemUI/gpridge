@@ -2026,6 +2026,19 @@ struct ActiveLearningSession {
         Eigen::Index r_min = -1;
         double v_min = std::numeric_limits<double>::infinity();
         for (Eigen::Index r = 0; r < influence.size(); ++r) {
+            // A row that is a current band image is the certificate's own
+            // evidence at that image; the band cannot lose it to pruning.
+            bool current_band_row = false;
+            for (Eigen::Index b = 0; b < band_positions.rows(); ++b) {
+                if (band_positions.cols() == training_obs.R.cols() &&
+                    detail::positionsCoincide(
+                        training_obs.R.row(r).transpose(),
+                        band_positions.row(b).transpose())) {
+                    current_band_row = true;
+                    break;
+                }
+            }
+            if (current_band_row) continue;
             if (influence(r) < v_min) {
                 v_min = influence(r);
                 r_min = r;
