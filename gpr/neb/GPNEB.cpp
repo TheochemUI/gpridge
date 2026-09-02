@@ -8189,7 +8189,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             }
         }  // end if (!frozen_sweep): restore/reparam skipped during sweep
         if (adjacent_mep_recovery.targetImage() > 0) {
-            (void)adjacent_mep_recovery.restoreSource(path);
+            // The target sits at its measured source while its trial is
+            // pending; the rest of the interior keeps its own state.
+            (void)adjacent_mep_recovery.restoreTargetSource(path);
         }
         resolvePendingFixedPointCampaign(
             path, config, training_obs, ci_active, log_rank, outer,
