@@ -49,6 +49,7 @@
 #include "gpr/neb/DestSellaSaddle.h"
 #include "gpr/neb/DestRgsaddleClient.h"
 #include "gpr/neb/GPNEB.h"
+#include "gpr/linalg/LinalgThreads.h"
 #include "gpr/neb/LazyPotentialOracle.h"
 #include "gpr/neb/NEBPath.h"
 #include "gpr/neb/OCINEBController.h"
@@ -244,6 +245,7 @@ struct CliArgs {
         0.8;  // --ci-activation-factor (eOn ci_after_rel = 0.8)
     double converged_force = 0.05;      // --converged-force eV/A
     int max_iterations = 200;           // --max-iterations
+    int linalg_threads = 1;             // --linalg-threads
     double spring_constant = 0.1;       // --spring-constant (k_max). The
                                         // eOn energy-weighted taper still
                                         // applies (kSpring varies k between
@@ -684,6 +686,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "IRA-align each image onto its predecessor at the reparam cadence; "
      "GP-transparent. Default false."},
     {"Path initialization", "--seed <N>", "RNG seed. Default 42."},
+    {"Runtime", "--linalg-threads <N>",
+     "Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). Default 1."},
     // -- L-BFGS inner relaxation --------------------------------------
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
      "Inner-band stepper: dest-lbfgs (production default when dest rgmin "
@@ -1214,6 +1218,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--ci-activation-factor", a.ci_activation_factor);
     doubleOpt("--converged-force", a.converged_force);
     intOpt("--max-iterations", a.max_iterations);
+    intOpt("--linalg-threads", a.linalg_threads);
     doubleOpt("--spring-constant", a.spring_constant);
     doubleOpt("--spring-constant-min", a.spring_constant_min);
     intOpt("--neb-max-inner-iter", a.neb_max_inner_iter);
@@ -1518,6 +1523,7 @@ void dumpCliArgs(const CliArgs& a)
     add("seed_full_chain", bstr(a.seed_full_chain));
     add("evals_per_iter", std::to_string(a.evals_per_iter));
     add("seed", std::to_string(a.seed));
+    add("linalg_threads", std::to_string(a.linalg_threads));
     add("output", cstr(a.output));
     add("con_output", cstr(a.con_output));
     add("trace_band_history", bstr(a.trace_band_history));
@@ -2464,6 +2470,7 @@ int main(int argc, char** argv)
 #endif
 
     auto cli = parseCli(argc, argv);
+    gpr::linalg::configureLinalgThreads(cli.linalg_threads);
     // libnwchemc ships LAPACK symbols that clash with the dual-RRR
     // eigensolve; force the Eigen dual path when the oracle is NWChem.
     if (cli.potential == "nwchem") {
