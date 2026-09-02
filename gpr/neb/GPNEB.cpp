@@ -9721,6 +9721,32 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             if (keep_certified_drift_advance &&
                 !detail::shouldLatchRejectedProposalAcquisition(
                     certified, drift_break)) {
+                // A kernel-support break on the very first step from a
+                // measured image means the model predicts nowhere the
+                // band can go: the point just past the support boundary
+                // is the one to measure, otherwise the image reads as
+                // measured, the band cannot move, and nothing is left to
+                // acquire (plain 23_hcn_h2: 25 outers at 5.5 eV/A).
+                if (drift_diagnostic_kernel && accepted_inner_steps == 0 &&
+                    max_drift_image > 0 &&
+                    max_drift_image < path.numImages() - 1) {
+                    const Eigen::Index drift_dof = band_objective.imageDof();
+                    const Eigen::Index drift_offset =
+                        static_cast<Eigen::Index>(max_drift_image - 1) *
+                        drift_dof;
+                    if (drift_dof > 0 &&
+                        proposal_positions.size() >= drift_offset + drift_dof) {
+                        const Eigen::VectorXd boundary_point =
+                            proposal_positions.segment(drift_offset, drift_dof);
+                        if (boundary_point.allFinite() &&
+                            !detail::hasPosition(training_obs, boundary_point)) {
+                            rejected_proposal_acquisition.image_index =
+                                max_drift_image;
+                            rejected_proposal_acquisition.positions =
+                                boundary_point;
+                        }
+                    }
+                }
                 band_objective.setPositions(certified_drift_positions);
                 (void)band_objective.refresh(false);
                 band_stepper.reset();
