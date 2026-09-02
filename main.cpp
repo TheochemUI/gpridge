@@ -409,6 +409,7 @@ struct CliArgs {
         0;  // --gp-hssvd-local-posterior-active-set-size
     bool disable_output_norm = false;  // --gp-no-output-norm
     bool use_zbl_prior_mean = false;   // --gp-zbl-prior-mean
+    bool learn_noise = false;          // --gp-learn-noise (NLML only)
     // Two-sided log-Gaussian length-scale prior. The band path enables this
     // (GPNEB.h use_ls_prior, default true) while GaussianProcessRegression
     // itself defaults it off, so a dimer that never set it fitted without a
@@ -867,6 +868,17 @@ CliArgs parseCli(int argc, char** argv)
                                args.use_zbl_prior_mean = false;
                        }
                    }));
+    parser.add(Option("--gp-learn-noise")
+                   .argName("[BOOL]")
+                   .help("gp-learn-noise [true|false] (bare=true); learn the "
+                         "likelihood noise under the NLML objective")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.learn_noise = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0") args.learn_noise = false;
+                       }
+                   }));
     parser.add(Option("--ls-prior")
                    .argName("[BOOL]")
                    .help("ls-prior [true|false] (bare=true, default true)")
@@ -1139,6 +1151,11 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     // Apply last so classic profiles (CHEMGP, GPRD_ZBL) override independent
     // knobs above as one indivisible GP configuration.
     gp->setModelProfile(parseModelProfile(cli.model_profile));
+    // Keyed on the effective objective after the profile: the
+    // trailing-noise gradient lives in the NLML paths only.
+    gp->getLikGaussian().setOptimizeSigma2(
+        cli.learn_noise && gp->getHyperparameterObjectiveMode() ==
+                               gpr::HyperparameterObjectiveMode::NLML);
     if (cli.variance_convention == "latent") {
         gp->setVarianceConvention(
             gpr::GaussianProcessRegression::VarianceConvention::Latent);
