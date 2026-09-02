@@ -208,21 +208,28 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     Eigen::VectorXd R_e_ind = Eigen::VectorXd::Zero(n);
 
     if (canUseHssvdVariance()) {
+        // Same model as calculateVarianceHssvd: the dual (descriptor) kernel
+        // when the basis was built on it, else the Cartesian kernel.
         EigenMatrix Kstar;
-        evaluateCovarianceMatrix(R_matrix, R_e, R_indices, R_e_ind, Kstar,
-                                 /*serial_per_rank=*/true);
-        if (Kstar.rows() != hssvd_basis_.numObs() || Kstar.cols() != n)
+        Eigen::VectorXd prior_diag;
+        if (!assembleHssvdDualCrossCovariance(R_e, Kstar, &prior_diag,
+                                              /*energy_only=*/true)) {
+            evaluateCovarianceMatrix(R_matrix, R_e, R_indices, R_e_ind, Kstar,
+                                     /*serial_per_rank=*/true);
+            EigenMatrix cov_matrix;
+            evaluateTrainingCovarianceMatrix(R_e, R_e_ind, cov_matrix,
+                                             /*serial_per_rank=*/true);
+            if (cov_matrix.rows() != n || cov_matrix.cols() != n) return false;
+            prior_diag = cov_matrix.diagonal();
+        }
+        if (Kstar.rows() != hssvd_basis_.numObs() || Kstar.cols() != n ||
+            prior_diag.size() != n)
             return false;
-        EigenMatrix cov_matrix;
-        evaluateTrainingCovarianceMatrix(R_e, R_e_ind, cov_matrix,
-                                         /*serial_per_rank=*/true);
-        if (cov_matrix.rows() != n || cov_matrix.cols() != n) return false;
         const double likelihood_sigma2 =
             lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
         Eigen::VectorXd projected =
             hssvd_basis_.noisyRangeSelfQuadratic(Kstar, likelihood_sigma2);
         if (projected.size() != n || !projected.allFinite()) return false;
-        Eigen::VectorXd prior_diag = cov_matrix.diagonal();
         Eigen::VectorXd var_e = prior_diag - projected;
         for (Eigen::Index i = 0; i < var_e.size(); ++i) {
             const double prior = prior_diag(i);
