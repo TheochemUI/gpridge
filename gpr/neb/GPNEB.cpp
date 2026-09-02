@@ -10225,7 +10225,14 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 selectFixedPointProposalTarget(
                     pending_fixed_point.candidate_positions,
                     fixedPointTpePreferredImage());
-            rejected_proposal_acquisition = pending_fixed_point.acquisition;
+            // An empty fixed-point selection must not erase a target the
+            // inner phase staged (the support-boundary point): that is
+            // the new information the campaign is looking for.
+            if (pending_fixed_point.acquisition ||
+                !rejected_proposal_acquisition) {
+                rejected_proposal_acquisition =
+                    pending_fixed_point.acquisition;
+            }
         }
         const bool variance_exceeded =
             classic_oie_relaxation
