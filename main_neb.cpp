@@ -395,6 +395,7 @@ struct CliArgs {
     // PSIS-Laplace / INLA-Delta / RFF arms via the same flag spelling
     // it uses with gprd.
     const char* uncertainty_mode = nullptr;     // --uncertainty-mode
+    std::string variance_convention = "latent";  // --gp-variance-convention
     const char* hyperparameter_mode = nullptr;  // --hyperparameter-mode
     const char* rgsaddle_library = nullptr;     // --rgsaddle-library
     const char* index_test = nullptr;           // --index-test dimer|lanczos
@@ -774,6 +775,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "One of ucb, imspe, ei, max_variance, thompson, priorityCascade "
      "(or priority_cascade), tpe, psbax. Default tpe. Unknown values "
      "exit with an error."},
+    {"GP model", "--gp-variance-convention <latent|predictive>",
+     "Reported posterior variance: latent (nugget-free, every backend agrees) or "
+     "predictive (classic get_variance.m, nugget included). Default latent."},
     {"GP model", "--uncertainty-mode <mode>",
      "One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, "
      "bma. Default map when unset. Unknown non-null values exit with an "
@@ -1287,6 +1291,7 @@ CliArgs parseCli(int argc, char** argv)
             a.acquisition = parseAcquisitionType(toStr(v));
         }));
     cstrOpt("--uncertainty-mode", a.uncertainty_mode);
+    strOpt("--gp-variance-convention", a.variance_convention);
     cstrOpt("--hyperparameter-mode", a.hyperparameter_mode);
     cstrOpt("--rgsaddle-library", a.rgsaddle_library);
     cstrOpt("--index-test", a.index_test);
@@ -1544,6 +1549,7 @@ void dumpCliArgs(const CliArgs& a)
     add("first_attempt_wall_seconds", dstr(a.first_attempt_wall_seconds));
     add("metatomic_uncertainty", dstr(a.metatomic_uncertainty));
     add("uncertainty_mode", cstr(a.uncertainty_mode));
+    add("variance_convention", a.variance_convention);
     add("hyperparameter_mode", cstr(a.hyperparameter_mode));
     add("rgsaddle_library", cstr(a.rgsaddle_library));
     add("index_test", cstr(a.index_test));
@@ -2298,6 +2304,15 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     // 387-441). All forwarded onto the freshly built GP inside
     // gpr::neb::gpNEB's GP-OIE branch via applyConfigToGP.
     config.uncertainty_mode = parseUncertaintyMode(cli.uncertainty_mode);
+    if (cli.variance_convention == "latent") {
+        config.variance_convention =
+            gpr::GaussianProcessRegression::VarianceConvention::Latent;
+    } else if (cli.variance_convention == "predictive") {
+        config.variance_convention =
+            gpr::GaussianProcessRegression::VarianceConvention::Predictive;
+    } else {
+        rejectFlagValue("--gp-variance-convention", cli.variance_convention);
+    }
     // Sentinel-guarded overrides: each flag defaults to "keep the
     // GPNEBConfig engine default" so the CLI surface is complete
     // without duplicating the defaults here.

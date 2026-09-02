@@ -457,6 +457,10 @@ struct GPNEBConfig {
     // Long-lived state belongs to the active-learning session, while
     // GP model ownership is scoped by explicit model leases.
     gpr::UncertaintyMode uncertainty_mode = gpr::UncertaintyMode::MAP;
+    // Posterior variance the acquisition and certificates consume; Latent is the
+    // nugget-free variance every backend agrees on.
+    gpr::GaussianProcessRegression::VarianceConvention variance_convention =
+        gpr::GaussianProcessRegression::VarianceConvention::Latent;
     bool use_psis_laplace = false;
     bool use_psis_deterministic = true;
     bool use_delta_method = false;
