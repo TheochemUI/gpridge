@@ -1800,6 +1800,16 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
             Kstar.rows() == hssvd_basis_.numObs() &&
             Kstar.cols() == N_im * (D + 1) &&
             prior_diag.size() == Kstar.cols()) {
+            {
+                EigenMatrix query_rows;
+                Eigen::VectorXd query_ind;
+                aux::AuxiliaryFunctionality aux_layout;
+                aux_layout.assembleMatrixOfRepetitiveCoordinates(
+                    image1.R, query_rows, query_ind);
+                if (query_rows.rows() == prior_diag.size()) {
+                    priorFromKernelDiagonal(query_rows, prior_diag);
+                }
+            }
             const double likelihood_sigma2 = lik_gaussian->getSigma2();
             Eigen::VectorXd projected =
                 hssvd_basis_.noisyRangeSelfQuadratic(Kstar,
@@ -1867,7 +1877,8 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
         return;
     }
 
-    const Eigen::VectorXd prior_diag = cov_matrix.diagonal();
+    Eigen::VectorXd prior_diag = cov_matrix.diagonal();
+    priorFromTrainingDiagonal(R_mod, prior_diag);
     Eigen::VectorXd VarEG_R = prior_diag - projected;
     clampPosteriorVarianceDiagonal(VarEG_R, prior_diag);
     if (!VarEG_R.allFinite()) {

@@ -383,6 +383,7 @@ struct CliArgs {
     int nn_frozen = 0;          // --nn-frozen <N>: fixed-N nearest frozen set
     bool nn_auto = true;  // --radius-only disables radius-seeded NN default
     int linalg_threads = 1;  // --linalg-threads
+    std::string variance_convention = "latent";  // --gp-variance-convention
     std::string uncertainty_mode;  // --uncertainty-mode map|bma|laplace|eb|svgd
     std::string hyperparameter_mode;  // --hyperparameter-mode scg|inla|map_lbfgs|rgmin_scg
     std::string
@@ -583,6 +584,14 @@ CliArgs parseCli(int argc, char** argv)
                    .help("UMA spin multiplicity (default 1)")
                    .handler([&](std::string_view value) {
                        args.uma_spin = parseCliInt(value);
+                   }));
+    parser.add(Option("--gp-variance-convention")
+                   .argName("NAME")
+                   .help("reported posterior variance: latent (nugget-free, "
+                         "every backend agrees) or predictive (classic, nugget "
+                         "included); default latent")
+                   .handler([&](std::string_view value) {
+                       args.variance_convention = std::string(value);
                    }));
     parser.add(Option("--linalg-threads")
                    .argName("N")
@@ -1130,6 +1139,17 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     // Apply last so classic profiles (CHEMGP, GPRD_ZBL) override independent
     // knobs above as one indivisible GP configuration.
     gp->setModelProfile(parseModelProfile(cli.model_profile));
+    if (cli.variance_convention == "latent") {
+        gp->setVarianceConvention(
+            gpr::GaussianProcessRegression::VarianceConvention::Latent);
+    } else if (cli.variance_convention == "predictive") {
+        gp->setVarianceConvention(
+            gpr::GaussianProcessRegression::VarianceConvention::Predictive);
+    } else {
+        std::cerr << "Unknown value for --gp-variance-convention: '"
+                  << cli.variance_convention << "'\n";
+        std::exit(1);
+    }
 
     applyHyperparameterMode(cli, dimer);
 }

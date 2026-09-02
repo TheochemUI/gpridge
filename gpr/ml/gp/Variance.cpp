@@ -123,6 +123,7 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
 #else
     V = cov_matrix.diagonal();
 #endif
+    priorFromTrainingDiagonal(R_mod, V);
 
     const bool has_training_factor =
         R_matrix.rows() > 0 && R_indices.size() > 0 &&
@@ -193,6 +194,34 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         VarEG_R.data() + n, n, D);
 }
 
+Eigen::VectorXd GaussianProcessRegression::likelihoodDiagonal(
+    const Coord& rows) const
+{
+    if (!lik_gaussian || rows.rows() == 0) return Eigen::VectorXd::Zero(rows.rows());
+    FieldMatrixd C;
+    lik_gaussian->evaluateTrainingCovarianceMatrix(rows, C);
+    if (C.rows() != rows.rows() || C.cols() != rows.rows()) {
+        return Eigen::VectorXd::Zero(rows.rows());
+    }
+    return C.diagonal();
+}
+void GaussianProcessRegression::priorFromKernelDiagonal(
+    const Coord& rows, Eigen::VectorXd& prior_diag) const
+{
+    if (variance_convention_ == VarianceConvention::Predictive &&
+        prior_diag.size() == rows.rows()) {
+        prior_diag += likelihoodDiagonal(rows);
+    }
+}
+void GaussianProcessRegression::priorFromTrainingDiagonal(
+    const Coord& rows, Eigen::VectorXd& prior_diag) const
+{
+    if (variance_convention_ == VarianceConvention::Latent &&
+        prior_diag.size() == rows.rows()) {
+        prior_diag -= likelihoodDiagonal(rows);
+    }
+}
+
 bool GaussianProcessRegression::tryGateEnergyVariance(
     const Observation& query, Eigen::RowVectorXd& energy_variance)
 {
@@ -212,8 +241,10 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         // when the basis was built on it, else the Cartesian kernel.
         EigenMatrix Kstar;
         Eigen::VectorXd prior_diag;
-        if (!assembleHssvdDualCrossCovariance(R_e, Kstar, &prior_diag,
-                                              /*energy_only=*/true)) {
+        if (assembleHssvdDualCrossCovariance(R_e, Kstar, &prior_diag,
+                                             /*energy_only=*/true)) {
+            priorFromKernelDiagonal(R_e, prior_diag);
+        } else {
             evaluateCovarianceMatrix(R_matrix, R_e, R_indices, R_e_ind, Kstar,
                                      /*serial_per_rank=*/true);
             EigenMatrix cov_matrix;
@@ -221,6 +252,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
                                              /*serial_per_rank=*/true);
             if (cov_matrix.rows() != n || cov_matrix.cols() != n) return false;
             prior_diag = cov_matrix.diagonal();
+            priorFromTrainingDiagonal(R_e, prior_diag);
         }
         if (Kstar.rows() != hssvd_basis_.numObs() || Kstar.cols() != n ||
             prior_diag.size() != n)
@@ -293,7 +325,9 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         evaluateTrainingCovarianceMatrix(R_e, R_e_ind, prior_matrix,
                                          /*serial_per_rank=*/true);
         if (prior_matrix.rows() != n || prior_matrix.cols() != n) return false;
-        const Eigen::VectorXd var_e = prior_matrix.diagonal() - projected;
+        Eigen::VectorXd prior_diag = prior_matrix.diagonal();
+        priorFromTrainingDiagonal(R_e, prior_diag);
+        const Eigen::VectorXd var_e = prior_diag - projected;
         if (var_e.size() != n || !var_e.allFinite()) return false;
         energy_variance = var_e.transpose();
         return true;
@@ -309,9 +343,10 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
                              /*serial_per_rank=*/true);
     KK = permuteTrainingRows(KK);
     if (KK.rows() != R_matrix.rows() || KK.cols() != n) return false;
+    Eigen::VectorXd prior_diag = cov_matrix.diagonal();
+    priorFromTrainingDiagonal(R_e, prior_diag);
     const Eigen::VectorXd var_e =
-        cov_matrix.diagonal() -
-        linalg::forward_solve_mat_colwise_squared_norm(L, KK);
+        prior_diag - linalg::forward_solve_mat_colwise_squared_norm(L, KK);
     if (var_e.size() != n || !var_e.allFinite()) return false;
     energy_variance = var_e.transpose();
     return true;

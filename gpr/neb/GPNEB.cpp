@@ -6361,6 +6361,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setHyperparameterOptimizationMode(config.hyperparameter_mode);
     gp.setHyperparameterObjectiveMode(config.hyperparameter_objective);
     gp.setUncertaintyMode(config.uncertainty_mode);
+    gp.setVarianceConvention(config.variance_convention);
     gp.setHutchinsonProbes(config.hutch_num_probes);
     gp.setHssvdBackend(config.use_hssvd_solver || objective_requires_hssvd);
     gp.setHssvdObjectiveContractions(config.use_hssvd_objective_contractions ||
