@@ -9899,6 +9899,37 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                           inner_phase_t0)
                 .count();
+        if (config.verbose && log_rank == 0) {
+            // Inner-phase exit trace: what the surrogate relaxation saw
+            // when it stopped, so a zero step or a stalled image is
+            // attributable to the force it was handed, the images it was
+            // allowed to move, or the engine state.
+            const Eigen::VectorXd exit_force = band_objective.force();
+            const auto& active = band_objective.activeImages();
+            int inactive = 0;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                if (i < static_cast<int>(active.size()) && !active[i]) ++inactive;
+            }
+            int max_force_image = -1;
+            double max_force = 0.0;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                const double f = path.nebForce(i).lpNorm<Eigen::Infinity>();
+                if (std::isfinite(f) && f > max_force) {
+                    max_force = f;
+                    max_force_image = i;
+                }
+            }
+            neb_log() << "[inner-exit] outer=" << outer << " exit=" << inner_exit
+                      << " inner=" << inner << " accepted=" << accepted_inner_steps
+                      << " force_inf="
+                      << (exit_force.size() > 0
+                              ? exit_force.lpNorm<Eigen::Infinity>()
+                              : std::numeric_limits<double>::quiet_NaN())
+                      << " max_force_image=" << max_force_image
+                      << " max_force=" << max_force << " inactive=" << inactive
+                      << " engine_iter=" << band_stepper.iteration()
+                      << " max_step=" << band_max_step << std::endl;
+        }
         if (adjacent_mep_recovery_active &&
             !adjacent_mep_recovery.hasPendingTrial() &&
             adjacent_mep_recovery.stageTrial(path)) {
