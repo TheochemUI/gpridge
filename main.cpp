@@ -14,6 +14,7 @@
 #include <unordered_map>
 
 #include "data_types/EigenHelpers.h"
+#include "gpr/linalg/LinalgThreads.h"
 #include "gpr/AtomicDimer.h"
 #include "gpr/AtomicDimerExitStatus.h"
 #include "gpr/Enums.h"
@@ -381,6 +382,7 @@ struct CliArgs {
     bool evict_frozen = false;  // --evict-frozen: non-monotonic radius window
     int nn_frozen = 0;          // --nn-frozen <N>: fixed-N nearest frozen set
     bool nn_auto = true;  // --radius-only disables radius-seeded NN default
+    int linalg_threads = 1;  // --linalg-threads
     std::string uncertainty_mode;  // --uncertainty-mode map|bma|laplace|eb|svgd
     std::string hyperparameter_mode;  // --hyperparameter-mode scg|inla|map_lbfgs|rgmin_scg
     std::string
@@ -581,6 +583,13 @@ CliArgs parseCli(int argc, char** argv)
                    .help("UMA spin multiplicity (default 1)")
                    .handler([&](std::string_view value) {
                        args.uma_spin = parseCliInt(value);
+                   }));
+    parser.add(Option("--linalg-threads")
+                   .argName("N")
+                   .help("dense linear-algebra threads: Eigen, OpenBLAS, OpenMP "
+                         "(default 1)")
+                   .handler([&](std::string_view value) {
+                       args.linalg_threads = parseCliInt(value);
                    }));
     parser.add(Option("--nwchem-basis")
                    .argName("NAME")
@@ -1290,6 +1299,8 @@ int main(int argc, char** argv)
 #endif
 
     auto cli = parseCli(argc, argv);
+
+    gpr::linalg::configureLinalgThreads(cli.linalg_threads);
     applyNwchemSafeGpDefaults(cli);
     atmd::AtomicDimer atomic_dimer;
 
