@@ -7,14 +7,52 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <numeric>
+#include <set>
+#include <utility>
 
 #include "Distance.h"
+#include "../prior/CovalentBondPrior.h"
 
 #ifdef WITH_IRA
 extern "C" {
 #include "iralib_interf.h"
 }
 #endif
+
+namespace {
+using PosMap = Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>>;
+using BondSet = std::set<std::pair<int, int>>;
+
+// Covalent bond graph from Cordero radii: a pair is bonded when its
+// distance lies below kCovalentBondTolerance times the radius sum, the
+// tolerance pymatgen's CovalentBondNN and RDKit's xyz2mol apply.
+constexpr double kCovalentBondTolerance = 1.2;
+
+BondSet covalentBonds(const PosMap& P, const std::vector<int>& types)
+{
+    BondSet bonds;
+    const int nat = static_cast<int>(P.cols());
+    for (int i = 0; i < nat; ++i) {
+        for (int j = i + 1; j < nat; ++j) {
+            const double cutoff =
+                kCovalentBondTolerance *
+                (gpr::priors::cordero_radius_angstrom(types[static_cast<size_t>(i)]) +
+                 gpr::priors::cordero_radius_angstrom(types[static_cast<size_t>(j)]));
+            if ((P.col(i) - P.col(j)).norm() < cutoff) bonds.emplace(i, j);
+        }
+    }
+    return bonds;
+}
+
+int bondChangeCount(const BondSet& a, const BondSet& b)
+{
+    int n = 0;
+    for (const auto& e : a) n += b.count(e) == 0;
+    for (const auto& e : b) n += a.count(e) == 0;
+    return n;
+}
+}  // namespace
 
 namespace aux {
 
@@ -282,6 +320,34 @@ EndpointAlignResult alignProductToReactantMinDist(
             perm_identity = false;
             break;
         }
+    if (!perm_identity) {
+        // A shorter total displacement is only a valid re-pairing when it
+        // keeps the reaction's bond changes: minimum total distance across
+        // a large rearrangement (a dimerisation, a rotation, a Claisen
+        // shift) swaps like atoms between partners and maps the product
+        // onto a molecule the reactant never becomes. Count the covalent
+        // bond changes reactant -> product under both correspondences and
+        // keep the input ordering unless the assignment does at least as
+        // well; equivalent-atom swaps tie and keep the shorter path.
+        Eigen::VectorXd prod_swapped(n);
+        for (int i = 0; i < nat; ++i)
+            for (int d = 0; d < 3; ++d)
+                prod_swapped[3 * i + d] =
+                    product_positions[3 * perm[static_cast<size_t>(i)] + d];
+        const BondSet react_bonds = covalentBonds(react, reactant_types);
+        res.bond_changes_identity = bondChangeCount(
+            react_bonds,
+            covalentBonds(PosMap(product_positions.data(), 3, nat),
+                          product_types));
+        res.bond_changes_assigned = bondChangeCount(
+            react_bonds, covalentBonds(PosMap(prod_swapped.data(), 3, nat),
+                                       reactant_types));
+        if (res.bond_changes_assigned > res.bond_changes_identity) {
+            std::iota(res.permutation.begin(), res.permutation.end(), 0);
+            perm_identity = true;
+            res.bond_graph_kept_identity = true;
+        }
+    }
 
     if (perm_identity) {
         // Identity correspondence: keep the rigid reframe. A true no-op

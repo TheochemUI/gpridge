@@ -2588,7 +2588,14 @@ int main(int argc, char** argv)
             std::cout << "Endpoint assignment: product rigidly aligned onto "
                          "the reactant frame (identity atom correspondence, "
                          "Hausdorff distance "
-                      << assign.hausdorff << " A)\n";
+                      << assign.hausdorff << " A";
+            if (assign.bond_graph_kept_identity)
+                std::cout << "; min-distance re-pairing rejected: "
+                          << assign.bond_changes_assigned
+                          << " bond changes against "
+                          << assign.bond_changes_identity
+                          << " for the input ordering";
+            std::cout << ")\n";
         } else {
             // Genuine re-pairing: the minimum-total-distance assignment moved
             // atoms onto different partners (a scrambled input ordering).
@@ -2612,7 +2619,10 @@ int main(int argc, char** argv)
                          "re-pairing ("
                       << n_permuted << "/" << assign.permutation.size()
                       << " atoms re-indexed, Hausdorff distance "
-                      << assign.hausdorff << " A)\n";
+                      << assign.hausdorff << " A, bond changes "
+                      << assign.bond_changes_assigned << " against "
+                      << assign.bond_changes_identity
+                      << " for the input ordering)\n";
         }
     }
     gpr::neb::detail::broadcastEndpointAssignmentState(

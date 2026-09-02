@@ -34,6 +34,12 @@ struct EndpointAlignResult {
                                    0.0, 0.0, 0.0, 1.0};  //!< row-major R
     std::array<double, 3> translation{0.0, 0.0, 0.0};
     const char* method = "none";  //!< "ira_match" or "cshda_svd"
+    int bond_changes_identity = 0;  //!< covalent bond changes R->P under
+                                    //!< the input ordering
+    int bond_changes_assigned = 0;  //!< the same under the min-distance
+                                    //!< assignment
+    bool bond_graph_kept_identity = false;  //!< assignment rejected: it
+                                            //!< adds bond changes
 };
 
 //! Match the product endpoint onto the reactant frame.
@@ -93,9 +99,11 @@ Eigen::VectorXd kabschAlignProductToReactant(
 //! consistent: a free-rotation RMSD/Hausdorff search (IRA) co-optimises both
 //! and shuffles a reaction's equivalent atoms into a lower-score but
 //! chemically wrong reordering. Minimising total distance in the
-//! identity-anchored frame returns the identity for consistently ordered
-//! endpoints and only re-pairs atoms that are genuinely closer to a
-//! different partner (a scrambled input ordering).
+//! identity-anchored frame re-pairs atoms that are closer to a different
+//! partner; the re-pairing is kept only when it does not add covalent bond
+//! changes between reactant and product (Cordero radii, 1.2 tolerance), so
+//! a scrambled input ordering is repaired while consistently ordered
+//! endpoints of a large rearrangement keep their authoritative pairing.
 //!
 //! Needs no IRA: pure Eigen Kabsch + Hungarian, so it is always available
 //! and deterministic. Returns identity=true for a bit-equal pass-through.
