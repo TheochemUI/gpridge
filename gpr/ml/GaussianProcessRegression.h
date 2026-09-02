@@ -1381,6 +1381,22 @@ public:
     {
         return distributed_hssvd_dual_kernel_factorizations_for_testing_;
     }
+    /// Which posterior variance the model reports. Predictive is the
+    /// classic get_variance.m definition (prior from the training covariance,
+    /// so the likelihood nugget is included). Latent removes the likelihood
+    /// diagonal and reports the variance of the latent function, the quantity
+    /// an acquisition compares against the nugget; the stable-basis dual path
+    /// always builds its prior from the kernel alone, so Latent makes every
+    /// backend agree.
+    enum class VarianceConvention { Predictive, Latent };
+    void setVarianceConvention(VarianceConvention convention) noexcept
+    {
+        variance_convention_ = convention;
+    }
+    [[nodiscard]] VarianceConvention varianceConvention() const noexcept
+    {
+        return variance_convention_;
+    }
     /// Name of the hyperparameter fit in force, for the run report.
     [[nodiscard]] const char* hyperparameterOptimizationModeName() const noexcept
     {
@@ -2751,6 +2767,16 @@ private:
     void maybeDiagnoseHssvd();
     mutable std::size_t inla_warm_start_hits_for_testing_ = 0;
     std::size_t last_inla_iterations_ = 0;
+    VarianceConvention variance_convention_ = VarianceConvention::Predictive;
+    /// Diagonal of the likelihood covariance for query rows in the joint
+    /// (energy, gradient) layout produced by assembleMatrixOfRepetitiveCoordinates.
+    [[nodiscard]] Eigen::VectorXd likelihoodDiagonal(const Coord& rows) const;
+    /// prior_diag holds the kernel-only prior: add the likelihood diagonal
+    /// under the Predictive convention.
+    void priorFromKernelDiagonal(const Coord& rows, Eigen::VectorXd& prior_diag) const;
+    /// prior_diag holds the training-covariance prior (kernel plus
+    /// likelihood): remove the likelihood diagonal under Latent.
+    void priorFromTrainingDiagonal(const Coord& rows, Eigen::VectorXd& prior_diag) const;
     std::optional<HyperparameterOptimizationMode> hyperparameter_mode_override_;
     mutable std::size_t inla_warm_start_misses_for_testing_ = 0;
 #ifdef GPR_LINALG_SCALAPACK
