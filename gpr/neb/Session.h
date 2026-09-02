@@ -2312,6 +2312,18 @@ private:
             const double rms = *likelihood_noise_floor_rms_;
             if (std::isfinite(rms) && rms > 0.0) return rms * rms;
         }
+        // A deterministic oracle reports no noise, and a learned
+        // likelihood noise then falls without bound: the resolution
+        // floor d = l sqrt(noise / magn) / 2 collapses with it, every
+        // acquisition is admitted, and the training set grows until the
+        // factorisation dominates the run. The profile's own sigma2 is
+        // the floor that survives: it is set from the force criterion
+        // (see the GPRD_ZBL block in main_neb.cpp), so learning may raise
+        // the noise above it but not lower it beneath the resolution the
+        // problem asks for.
+        const double profile_sigma2 = input_parameters.gp_sigma2.value;
+        if (std::isfinite(profile_sigma2) && profile_sigma2 > 0.0)
+            return profile_sigma2;
         return std::numeric_limits<double>::quiet_NaN();
     }
 
