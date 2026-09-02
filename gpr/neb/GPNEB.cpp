@@ -11270,6 +11270,27 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     local_oracle_decision.arm ==
                         detail::OieOracleSelectionArm::FrozenSweep,
                 /*force_stencil=*/false);
+            // Triplet lever: the chosen image's on-path neighbours are
+            // measured in the same round, so the round returns the
+            // local tangent and curvature rather than one point.
+            if (config.use_triplet && !oracle_uses_off_path_proposal) {
+                for (const int neighbour: {worst_idx - 1, worst_idx + 1}) {
+                    if (neighbour <= 0 || neighbour >= path.numImages() - 1) {
+                        continue;
+                    }
+                    if (image_observed_current[static_cast<std::size_t>(
+                            neighbour)]) {
+                        continue;
+                    }
+                    appendOracleTarget(neighbour,
+                                       path.image(neighbour).positions,
+                                       /*rejected_position=*/false,
+                                       /*force_quality=*/true,
+                                       /*posterior_acquisition=*/false,
+                                       /*current_chain_certificate=*/true,
+                                       /*force_stencil=*/true);
+                }
+            }
         }
         if (ci_activation_needs_oracle) {
             for (const int stencil_idx: ci_activation_triplet_targets) {
