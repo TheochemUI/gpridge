@@ -2259,7 +2259,12 @@ int selectOieAdjacentMepRecoveryTarget(bool ci_active,
     const double ci_residual = ci_force.size() > 0 && ci_force.allFinite()
                                    ? ci_force.lpNorm<Eigen::Infinity>()
                                    : std::numeric_limits<double>::infinity();
-    if (local_recovery_owner && ci_residual >= mep_force_tol) return -1;
+    // The adjacent-MEP certificate is the last step of acceptance: it
+    // is owed only once the climbing image itself sits under tolerance.
+    // Arming it earlier holds the band around an unconverged climbing
+    // image, which no surrogate step can then move.
+    (void)local_recovery_owner;
+    if (!(ci_residual < mep_force_tol)) return -1;
     const double adjacent_residual = ciPerpendicularForceResidual(path, target);
     return std::isfinite(adjacent_residual) && adjacent_residual > ci_residual
                ? target
@@ -8660,13 +8665,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             adjacent_mep_recovery.targetImage() > 0) {
             adjacent_mep_recovery.clear();
         }
+        // An armed adjacent-MEP recovery probes where its target image
+        // relaxes to on the surrogate and restores the path to its
+        // source afterwards, so the whole interior relaxes during the
+        // probe: a target relaxed jointly with its neighbours is the
+        // MEP position the certificate asks about, and no image is
+        // held still with an open force.
         std::vector<char> active_band_images;
-        if (adjacent_mep_recovery_active) {
-            active_band_images.assign(
-                static_cast<std::size_t>(path.numImages()), 0);
-            active_band_images[static_cast<std::size_t>(
-                adjacent_mep_recovery.targetImage())] = 1;
-        }
         recovery_stencil_anchor.applyActiveImageMask(active_band_images,
                                                      path.numImages());
         detail::NEBBandObjective band_objective(
