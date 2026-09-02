@@ -1243,7 +1243,9 @@ double GaussianProcessRegression::objectiveStationaritySkipThreshold(
 
 double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
-    const Eigen::VectorXd& opt_y, const Eigen::VectorXd& theta_reference)
+    const Eigen::VectorXd& opt_y, const Eigen::VectorXd& theta_reference,
+    Eigen::VectorXd* shift_out, double* energy_out,
+    Eigen::VectorXd* gradient_out)
 {
     if (sexpat_cov_func == nullptr || lik_gaussian == nullptr) {
         return std::numeric_limits<double>::infinity();
@@ -1311,6 +1313,8 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
         return std::numeric_limits<double>::infinity();
     }
 
+    if (energy_out != nullptr) *energy_out = energy_buf;
+    if (gradient_out != nullptr) *gradient_out = grad_buf;
     Eigen::VectorXd v;
     if (L_posterior != nullptr) {
         v = (*L_posterior) * (L_posterior->transpose() * grad_buf);
@@ -1322,8 +1326,12 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     } else if (H_inverse != nullptr) {
         v = (*H_inverse) * grad_buf;
     } else {
+        if (shift_out != nullptr) {
+            *shift_out = objective_stationarity_bb_inverse_scale_ * grad_buf;
+        }
         return objective_stationarity_bb_inverse_scale_ * grad_buf.norm();
     }
+    if (shift_out != nullptr) *shift_out = v;
     return v.norm();
 }
 
@@ -1369,23 +1377,67 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
         setParameters(raw_theta);
         return false;
     }
+    Eigen::VectorXd shift;
+    double energy_reference = std::numeric_limits<double>::quiet_NaN();
     const double shift_norm = computeObjectiveStationarityShiftNorm(
-        opt_R_matrix, opt_R_indices, opt_y, theta_reference);
-    leaveOptimizationObjectiveFrame(objective_frame, &theta_reference);
-    setParameters(raw_theta);
+        opt_R_matrix, opt_R_indices, opt_y, theta_reference, &shift,
+        &energy_reference);
     if (shift_norm_out != nullptr) *shift_norm_out = shift_norm;
     if (!std::isfinite(shift_norm) || !(shift_norm < skip_threshold)) {
-        if (report_level >= 1) {
-            log_man << "Objective refit: ||H^-1 g_new||=" << shift_norm
-                    << " >= " << skip_threshold << ".\n";
+        // The optimum moved. The predicted shift is the Newton step of
+        // the cached objective model at the new data: take it, at one
+        // objective evaluation, and keep it on descent. The optimizer
+        // runs only when the step does not descend, so an outer whose
+        // optimum drifted a little costs one factorization rather than
+        // an SCG run of tens (Birkholz 11_grignard band: 394 s of a
+        // 448 s outer in the refit).
+        bool newton_accepted = false;
+        if (std::isfinite(shift_norm) && std::isfinite(energy_reference) &&
+            shift.size() == theta_reference.size() && shift.allFinite()) {
+            const Eigen::VectorXd theta_trial = theta_reference - shift;
+            double energy_trial = std::numeric_limits<double>::quiet_NaN();
+            Eigen::VectorXd grad_trial =
+                Eigen::VectorXd::Zero(theta_trial.size());
+            EnergyAndGradient eg_trial(energy_trial, grad_trial);
+            evaluateEnergyAndGradient(theta_trial, opt_R_matrix,
+                                      opt_R_indices, opt_y, eg_trial);
+            if (std::isfinite(energy_trial) && grad_trial.allFinite() &&
+                energy_trial < energy_reference) {
+                Eigen::VectorXd theta_accepted = theta_trial;
+                cacheObjectiveStationarityBbSecant(theta_trial, grad_trial);
+                leaveOptimizationObjectiveFrame(objective_frame,
+                                                &theta_accepted);
+                setParameters(theta_accepted);
+                newton_accepted = true;
+                if (report_level >= 1) {
+                    log_man << "Objective Newton refit: ||H^-1 g_new||="
+                            << shift_norm << " >= " << skip_threshold
+                            << ", objective " << energy_reference << " -> "
+                            << energy_trial << ".\n";
+                }
+            }
         }
-        return false;
+        if (!newton_accepted) {
+            leaveOptimizationObjectiveFrame(objective_frame, &theta_reference);
+            setParameters(raw_theta);
+            if (report_level >= 1) {
+                log_man << "Objective refit: ||H^-1 g_new||=" << shift_norm
+                        << " >= " << skip_threshold << ".\n";
+            }
+            last_refit_kind_ = 2;
+            return false;
+        }
+        last_refit_kind_ = 1;
+        updateModelWithFullData(full_observation);
+        return is_decomposed_succesfully;
     }
-
+    leaveOptimizationObjectiveFrame(objective_frame, &theta_reference);
+    setParameters(raw_theta);
     if (report_level >= 1) {
         log_man << "Objective fixed-theta refresh: ||H^-1 g_new||="
                 << shift_norm << " < " << skip_threshold << ".\n";
     }
+    last_refit_kind_ = 0;
     updateModelWithFullData(full_observation);
     return is_decomposed_succesfully;
 }

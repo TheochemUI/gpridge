@@ -385,9 +385,17 @@ public:
     /// evaluated at that same theta. Laplace, slice/PSIS, and MAP/SCG
     /// Hessian caches can supply H. Returns +infinity when no usable
     /// Hessian cache is available.
+    /// Predicted Newton shift ||H^-1 g_new|| at theta_reference. The
+    /// optional outputs return the shift vector, the objective and its
+    /// gradient at theta_reference, so a caller can take the step.
     [[nodiscard]] double computeObjectiveStationarityShiftNorm(
         const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
-        const Eigen::VectorXd& opt_y, const Eigen::VectorXd& theta_reference);
+        const Eigen::VectorXd& opt_y, const Eigen::VectorXd& theta_reference,
+        Eigen::VectorXd* shift_out = nullptr, double* energy_out = nullptr,
+        Eigen::VectorXd* gradient_out = nullptr);
+    /// How the last refresh set the hyperparameters: 0 held theta
+    /// (stationary), 1 took the one Newton step, 2 ran the optimizer.
+    [[nodiscard]] int lastRefitKind() const noexcept { return last_refit_kind_; }
 
     /// Refresh the full-data posterior at fixed theta when the cached
     /// objective-stationarity predictor says the MAP shift is smaller than
@@ -2776,6 +2784,7 @@ private:
     void maybeDiagnoseHssvd();
     mutable std::size_t inla_warm_start_hits_for_testing_ = 0;
     std::size_t last_inla_iterations_ = 0;
+    int last_refit_kind_ = 2;
     VarianceConvention variance_convention_ = VarianceConvention::Predictive;
     bool descriptor_predictor_enabled_ = true;
     /// Descriptor state (hssvd_train_qtil_/jtil_, feature scales) is valid for
