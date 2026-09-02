@@ -1522,11 +1522,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // from a fixed reference. Slicing to the first N_obs_init rows
         // pins the bound to the pre-burst data so a dephased burst that
         // walks off the reaction path is caught.
-        const Eigen::Index n_init_ref =
-            std::min<Eigen::Index>(N_obs_init, all_obs.R.rows());
-        const gpr::Coord es_reference =
-            (n_init_ref > 0) ? gpr::Coord(all_obs.R.topRows(n_init_ref))
-                             : all_obs.R;
+        // The trusted region is every observed geometry: the dimer's own
+        // measurements extend it. Measured against the seed rows alone,
+        // a start placed by a loose band sat past the boundary of a
+        // region that never grew, every step projected back onto the
+        // same measured point, and the admission rejected it 925 times
+        // (Birkholz 05_cpht, 06_cycbut, 09_dfcp at the 500-phase cap).
+        const gpr::Coord& es_reference = all_obs.R;
         if (isInterAtomicDistanceTooBig(R_new, es_reference, num_es1)) {
             gpr::Coord R_projected;
             if (projectInterAtomicTrustBoundary(middle_point.R, R_new,
