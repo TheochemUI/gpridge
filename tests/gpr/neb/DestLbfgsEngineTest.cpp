@@ -161,18 +161,27 @@ public:
         : BowlBand(std::move(x)), engine_(e)
     {
     }
+    // Like the band objective, only a refresh that follows a move can
+    // move the climbing marker and reset the engine.
+    void setPositions(const Eigen::VectorXd& positions) override
+    {
+        BowlBand::setPositions(positions);
+        moved_ = true;
+    }
     bool refresh(bool full) override
     {
-        if (arm_reset) {
+        if (arm_reset && moved_) {
             arm_reset = false;
             engine_.reset();
         }
+        moved_ = false;
         return BowlBand::refresh(full);
     }
     bool arm_reset = false;
 
 private:
     gpr::neb::detail::DestLbfgsEngine& engine_;
+    bool moved_ = false;
 };
 
 TEST(DestLbfgsEngineTest, HostResetInsideStepLeavesIterationZero)
