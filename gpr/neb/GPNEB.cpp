@@ -9338,6 +9338,41 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 band_objective.setPositions(accepted_positions);
                 (void)band_objective.refresh(false);
                 band_stepper.reset();
+                // A surrogate-stationary band with an open force is a
+                // point the model cannot move away from: measure the image
+                // that carries the force where it stands, so the next
+                // outer starts from a corrected surrogate rather than
+                // replaying the same relaxation (irc 02_hcch triplet: 263
+                // steps to the same point, 999 outers, force 0.71).
+                if (!rejected_proposal_acquisition) {
+                    const Eigen::Index image_dof = band_objective.imageDof();
+                    int open_image = -1;
+                    double open_force =
+                        detail::effectiveModelNoiseTolerance(config);
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        const double f =
+                            path.nebForce(i).lpNorm<Eigen::Infinity>();
+                        if (std::isfinite(f) && f > open_force) {
+                            open_force = f;
+                            open_image = i;
+                        }
+                    }
+                    if (open_image > 0 && image_dof > 0) {
+                        const Eigen::VectorXd stationary_point =
+                            accepted_positions.segment(
+                                static_cast<Eigen::Index>(open_image - 1) *
+                                    image_dof,
+                                image_dof);
+                        if (stationary_point.allFinite() &&
+                            !detail::hasPosition(training_obs,
+                                                 stationary_point)) {
+                            rejected_proposal_acquisition.image_index =
+                                open_image;
+                            rejected_proposal_acquisition.positions =
+                                stationary_point;
+                        }
+                    }
+                }
                 inner_exit = "stationary";
                 break;
             }
@@ -9932,6 +9967,30 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 if (!rejected_proposal_acquisition) {
                     rejected_proposal_acquisition =
                         std::move(inner_rejected_target);
+                }
+                // No eligible image and a kernel-support break on the
+                // first step: the point just past the boundary is the
+                // measurement (plain 15_hocl: kernel break at image 8
+                // every outer, no target, fixed-point exit at 0.054).
+                if (!rejected_proposal_acquisition && drift_break &&
+                    drift_diagnostic_kernel && accepted_inner_steps == 0 &&
+                    max_drift_image > 0 &&
+                    max_drift_image < path.numImages() - 1) {
+                    const Eigen::Index dof = band_objective.imageDof();
+                    const Eigen::Index off =
+                        static_cast<Eigen::Index>(max_drift_image - 1) * dof;
+                    if (dof > 0 && proposal_positions.size() >= off + dof) {
+                        const Eigen::VectorXd boundary_point =
+                            proposal_positions.segment(off, dof);
+                        if (boundary_point.allFinite() &&
+                            !detail::hasPosition(training_obs,
+                                                 boundary_point)) {
+                            rejected_proposal_acquisition.image_index =
+                                max_drift_image;
+                            rejected_proposal_acquisition.positions =
+                                boundary_point;
+                        }
+                    }
                 }
                 // A failed proposal remains outside the accepted band.
                 band_objective.setPositions(accepted_positions);
