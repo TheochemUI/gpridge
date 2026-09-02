@@ -4921,21 +4921,6 @@ bool shouldPreferForceResidualRemeasure(const OieOracleTargetDecision& decision,
            decision.arm == OieOracleSelectionArm::RecoveryModelGrowth;
 }
 
-bool shouldSkipOffPathTrainingGrowth(bool updates_current_path,
-                                     bool force_quality_current_chain,
-                                     double max_band_force,
-                                     double force_tolerance) noexcept
-{
-    if (updates_current_path || force_quality_current_chain) return false;
-    if (!(force_tolerance > 0.0) || !std::isfinite(force_tolerance) ||
-        !std::isfinite(max_band_force)) {
-        return false;
-    }
-    // Off-path rejected/recovery geometries must not bloat the global training
-    // set while the band force residual is still the binding constraint.
-    return max_band_force > force_tolerance;
-}
-
 int selectOieOracleTarget(
     int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
     const std::vector<char>& image_evaluated,
@@ -11741,36 +11726,26 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 // there is no per-image storage; fall back to a
                 // global-only append.
                 //
-                // Skip durable off-path growth while the current-chain
-                // force residual is still above problem tolerance: rejected
-                // thrash otherwise balloons ntrain and classic SCG cadence.
-                // RecoveryModelGrowth is the MMF recovery evidence campaign
-                // — it must train even when residual force is open, or
-                // recovery_growth never becomes ready and exhausted OCI
-                // freezes (Baker 01: ntrain stuck, arm=none for 952 outers).
+                // Every measurement enters the ledger. The planner selects
+                // a rejected proposal exactly because the ledger lacks it;
+                // withholding the row would re-select the same geometry on
+                // the next outer and spend an oracle call per outer without
+                // changing the model. Redundant rows leave through the
+                // influence pruner, not through an admission gate.
                 const bool force_quality_current_chain =
                     updates_current_path &&
                     oracle_context_batch[k].force_quality;
-                const bool skip_off_path_growth =
-                    !oracle_uses_recovery_growth_proposal &&
-                    detail::shouldSkipOffPathTrainingGrowth(
-                        updates_current_path, force_quality_current_chain,
-                        residual_max_band_force, force_residual_tol);
-                if (!skip_off_path_growth) {
-                    if (session) {
-                        if (force_quality_current_chain) {
-                            session->appendCurrentChainObservation(
-                                image_idx, oracle_positions, e_oracle,
-                                g_oracle);
-                        } else {
-                            session->appendObservation(image_idx,
-                                                       oracle_positions,
-                                                       e_oracle, g_oracle);
-                        }
+                if (session) {
+                    if (force_quality_current_chain) {
+                        session->appendCurrentChainObservation(
+                            image_idx, oracle_positions, e_oracle, g_oracle);
                     } else {
-                        appendObservation(training_obs, oracle_positions,
-                                          e_oracle, g_oracle);
+                        session->appendObservation(image_idx, oracle_positions,
+                                                   e_oracle, g_oracle);
                     }
+                } else {
+                    appendObservation(training_obs, oracle_positions, e_oracle,
+                                      g_oracle);
                 }
                 // Oracle progress requires durable evidence across the
                 // outer-top restore and re-derivation.

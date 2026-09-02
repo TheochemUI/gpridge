@@ -2114,12 +2114,6 @@ private:
     const OieOracleTargetDecision& decision, double max_band_force,
     double force_tolerance) noexcept;
 
-/// Skip durable training growth for off-path rejected/recovery geometries while
-/// the current-chain force residual is still above problem tolerance.
-[[nodiscard]] bool shouldSkipOffPathTrainingGrowth(
-    bool updates_current_path, bool force_quality_current_chain,
-    double max_band_force, double force_tolerance) noexcept;
-
 [[nodiscard]] int selectOieOracleTarget(
     int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
     const std::vector<char>& image_evaluated,

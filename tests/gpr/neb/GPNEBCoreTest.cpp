@@ -284,7 +284,6 @@ TEST(GPNEBTest, ForceResidualRemeasureOverridesIdleAndRejectedThrash)
     using gpr::neb::detail::OieOracleTargetDecision;
     using gpr::neb::detail::OieOracleTargetPlanner;
     using gpr::neb::detail::shouldPreferForceResidualRemeasure;
-    using gpr::neb::detail::shouldSkipOffPathTrainingGrowth;
 
     EXPECT_TRUE(shouldPreferForceResidualRemeasure(
         OieOracleTargetDecision{}, /*max_band_force=*/1.0,
@@ -299,16 +298,6 @@ TEST(GPNEBTest, ForceResidualRemeasureOverridesIdleAndRejectedThrash)
     current.image_index = 2;
     current.arm = OieOracleSelectionArm::CurrentChainPriority;
     EXPECT_FALSE(shouldPreferForceResidualRemeasure(current, 1.0, 0.05));
-
-    EXPECT_TRUE(shouldSkipOffPathTrainingGrowth(
-        /*updates_current_path=*/false, /*force_quality_current_chain=*/false,
-        /*max_band_force=*/1.0, /*force_tolerance=*/0.05));
-    EXPECT_FALSE(shouldSkipOffPathTrainingGrowth(
-        /*updates_current_path=*/true, /*force_quality_current_chain=*/false,
-        /*max_band_force=*/1.0, /*force_tolerance=*/0.05));
-    EXPECT_FALSE(shouldSkipOffPathTrainingGrowth(
-        /*updates_current_path=*/false, /*force_quality_current_chain=*/true,
-        /*max_band_force=*/1.0, /*force_tolerance=*/0.05));
 
     const int n = 5;
     std::vector<char> evaluated(n, 1);
