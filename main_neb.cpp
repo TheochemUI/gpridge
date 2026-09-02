@@ -2352,6 +2352,20 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_warm_start_max_iter = cli.gp_warm_start_max_iter;
     config.hyperparameter_mode =
         parseHyperparameterMode(cli.hyperparameter_mode);
+    // Classic joint [E, F] profiles fix the published NLML/SCG fit in
+    // GaussianProcessRegression::setModelProfile; an explicit different mode
+    // would be overridden without notice, so the contradiction is refused.
+    if ((config.model_profile == gpr::GPModelProfile::CHEMGP ||
+         config.model_profile == gpr::GPModelProfile::GPRD_ZBL) &&
+        cli.hyperparameter_mode != nullptr &&
+        config.hyperparameter_mode !=
+            gpr::HyperparameterOptimizationMode::SCG) {
+        std::cerr << "--hyperparameter-mode " << cli.hyperparameter_mode
+                  << " conflicts with --gp-model-profile " << cli.model_profile
+                  << ": classic profiles fix the NLML/SCG fit. Use scg, or "
+                     "the extended profile.\n";
+        std::exit(1);
+    }
 #ifdef USE_RGMIN
     if (cli.hyperparameter_mode != nullptr &&
         std::strncmp(cli.hyperparameter_mode, "rgmin:", 6) == 0) {
