@@ -1,0 +1,1 @@
+`--linalg-threads N` on `gprn` and `gprd` sets the dense linear-algebra thread count (Eigen, OpenBLAS when linked) and records it in the provenance dump; the OpenMP runtime is left to the oracle adapters, whose compiled kernels are reproducible only single-threaded.
