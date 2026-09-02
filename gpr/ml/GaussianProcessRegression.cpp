@@ -539,6 +539,9 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
         optimization_alg = SCG_opt;
         popt.emplace<funcmin::SCG>();
     }
+    if (hyperparameter_mode_override_.has_value()) {
+        setHyperparameterOptimizationMode(*hyperparameter_mode_override_);
+    }
 
     // Initialize Gaussian likelihood
     prior_parameters.setMu(parameters.prior_mu.value);
