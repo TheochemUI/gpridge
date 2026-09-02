@@ -1,0 +1,1 @@
+The hyperparameter stationarity test takes its curvature from a gradient probe of the current objective when no cached model exists, so the one-step refit and the refit skip engage instead of falling through to a full optimizer run every outer iteration.
