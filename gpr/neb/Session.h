@@ -2025,20 +2025,35 @@ struct ActiveLearningSession {
         int pruned = 0;
         Eigen::Index r_min = -1;
         double v_min = std::numeric_limits<double>::infinity();
-        for (Eigen::Index r = 0; r < influence.size(); ++r) {
-            // A row that is a current band image is the certificate's own
-            // evidence at that image; the band cannot lose it to pruning.
-            bool current_band_row = false;
+        // Rows the band stands on: a row that is a current band image is
+        // the certificate's own evidence there, and the row nearest each
+        // image is the trust region's support for that image's next
+        // step. Pruning either shrinks the trust the band relaxes under,
+        // and a point acquired to extend it was dropped the same outer
+        // (irc 11_trans_butadiene ocineb: one off-band call per outer
+        // at image 1 for 999 outers). Neither is pruned.
+        std::vector<char> protected_row(
+            static_cast<std::size_t>(training_obs.R.rows()), 0);
+        if (band_positions.cols() == training_obs.R.cols()) {
             for (Eigen::Index b = 0; b < band_positions.rows(); ++b) {
-                if (band_positions.cols() == training_obs.R.cols() &&
-                    detail::positionsCoincide(
-                        training_obs.R.row(r).transpose(),
-                        band_positions.row(b).transpose())) {
-                    current_band_row = true;
-                    break;
+                Eigen::Index nearest = -1;
+                double nearest_d2 = std::numeric_limits<double>::infinity();
+                for (Eigen::Index r = 0; r < training_obs.R.rows(); ++r) {
+                    const double d2 =
+                        (training_obs.R.row(r) - band_positions.row(b))
+                            .squaredNorm();
+                    if (d2 < nearest_d2) {
+                        nearest_d2 = d2;
+                        nearest = r;
+                    }
+                }
+                if (nearest >= 0) {
+                    protected_row[static_cast<std::size_t>(nearest)] = 1;
                 }
             }
-            if (current_band_row) continue;
+        }
+        for (Eigen::Index r = 0; r < influence.size(); ++r) {
+            if (protected_row[static_cast<std::size_t>(r)]) continue;
             if (influence(r) < v_min) {
                 v_min = influence(r);
                 r_min = r;
