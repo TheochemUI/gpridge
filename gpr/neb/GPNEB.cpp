@@ -7902,6 +7902,11 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
     // adaptive_prune_growth ACQUIRED rows, past the activation
     // bootstrap.
     Eigen::Index last_prune_ntrain = training_obs.R.rows();
+    // Oracle count at the last hand-off bypass of the inner relaxation.
+    // A bypass is honoured once per burst: when no oracle call followed
+    // the previous bypass, the prepared hand-off was declined and the
+    // band relaxes instead of replaying the same bypass.
+    long handoff_bypass_oracle_calls = -1;
     std::vector<Eigen::VectorXd> channel_survey_initial_band;
     if (config.channel_survey) {
         channel_survey_initial_band.resize(path.numImages());
@@ -9231,6 +9236,20 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             handoff_chain_variance, handoff_threshold,
                             current_chain_certificate,
                             planned_current_chain_or_ci, session);
+                    if (skip_inner_for_handoff &&
+                        handoff_bypass_oracle_calls ==
+                            static_cast<long>(result.oracle_calls)) {
+                        skip_inner_for_handoff = false;
+                        if (config.verbose && log_rank == 0) {
+                            neb_log() << "[handoff] outer=" << outer
+                                      << " bypass withheld: no oracle call "
+                                         "since the previous bypass"
+                                      << std::endl;
+                        }
+                    } else if (skip_inner_for_handoff) {
+                        handoff_bypass_oracle_calls =
+                            static_cast<long>(result.oracle_calls);
+                    }
                     if (skip_inner_for_handoff) inner_exit = "handoff";
                 }
             }
