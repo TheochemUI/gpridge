@@ -200,6 +200,7 @@ void GaussianProcessRegression::clearHssvdBasisState()
 {
     hssvd_basis_valid_ = false;
     hssvd_dual_kernel_ = false;
+    descriptor_predictor_ready_ = false;
     hssvd_variance_calibration_factor_ = 1.0;
     hssvd_mean_feat_.resize(0);
     hssvd_l_feat_.resize(0);
@@ -393,6 +394,72 @@ bool GaussianProcessRegression::tryUpdateStableBasisAppend(
  * hssvd_basis_valid_ on success; returns false (leaving it invalid, caller
  * falls back to Cholesky) on any shape or configuration mismatch.
  */
+bool GaussianProcessRegression::buildDualDescriptors(
+    const EigenMatrix& x, Eigen::VectorXd& l_feat,
+    Eigen::RowVectorXd& mean_feat, Eigen::MatrixXd& Q,
+    std::vector<Eigen::MatrixXd>& jac) const
+{
+    if (sexpat_cov_func == nullptr) return false;
+    const Eigen::Index D_cart = x.cols() - 1;
+    if (D_cart <= 0) return false;
+    const Eigen::Index repeat = D_cart + 1;
+    if (x.rows() % repeat != 0) return false;
+    const Eigen::Index N_im = x.rows() / repeat;
+    if (N_im <= 0) return false;
+    const std::vector<int> feat_pt =
+        InverseDistanceDescriptor::featurePairtypes(atoms_config);
+    const auto& ls = sexpat_cov_func->getLengthScaleRef();  // 1 x n_pt
+    const Eigen::Index dfeat = static_cast<Eigen::Index>(feat_pt.size());
+    if (dfeat <= 0) return false;
+    l_feat.resize(dfeat);
+    for (Eigen::Index k = 0; k < dfeat; ++k) {
+        const int pt = feat_pt[static_cast<std::size_t>(k)];
+        if (pt < 0 || pt >= ls.size()) return false;
+        const double l = *(ls.data() + pt);
+        if (!(l > 0.0)) return false;
+        l_feat(k) = l;
+    }
+
+    // Descriptors q and Jacobian dq/dx per config. Block 0 (rows 0..N_im-1)
+    // holds the positions; the position is the first D_cart columns (the last
+    // column is the derivative index, dropped via .head(D_cart)).
+    Q.resize(N_im, dfeat);
+    jac.assign(static_cast<std::size_t>(N_im), Eigen::MatrixXd());
+    for (Eigen::Index i = 0; i < N_im; ++i) {
+        Coord xr = x.block(i, 0, 1, D_cart);  // (1 x D_cart) position
+        Eigen::VectorXd q;
+        EigenMatrix J;
+        InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
+        if (q.size() != dfeat || J.rows() != dfeat || J.cols() != D_cart)
+            return false;
+        Q.row(i) = q.transpose();
+        jac[static_cast<std::size_t>(i)] = J;
+    }
+
+    // Input standardization for the Mercer expansion. The production SexpatCF
+    // kernel (SexpatCF.cpp: dist_sq = sum_p two_inv_l2_p (dq_p)^2 with
+    // two_inv_l2 = 2/l_p^2, then k = magn exp(-0.5 dist_sq)) is
+    //   K = magn * prod_k exp(-(1/l_k^2) (q_k - q'_k)^2)
+    //     = magn * prod_k exp(-eps_k^2 (q_k - q'_k)^2),  eps_k = 1/l_k.
+    // (NOT 1/(sqrt(2) l_k): the 2/l^2 convention cancels the 0.5, so the shape
+    // is 1/l, verified against the assembled C in StableBasisNDTest.) That
+    // value is identical on standardized q~_k = (q_k - mean_k)/l_k with the
+    // UNIT shape eps~ = 1 (the q-q' difference is mean-shift invariant and the
+    // l_k scaling cancels eps_k). The Fasshauer-McCourt Hermite-Mercer basis is
+    // centred at the origin with an O(1) Gaussian weight, so feeding raw offset
+    // inverse-distance descriptors with a large eps under-resolves the kernel;
+    // standardizing returns the data to the convergent regime WITHOUT changing
+    // the represented kernel. The gradient feature uses the chain rule
+    // dq~/dx = (1/l_k) dq/dx, so the Jacobian rows scale by 1/l_k.
+    mean_feat = Q.colwise().mean();
+    for (Eigen::Index i = 0; i < N_im; ++i) {
+        Q.row(i) = (Q.row(i) - mean_feat).array() / l_feat.transpose().array();
+        Eigen::MatrixXd& J = jac[static_cast<std::size_t>(i)];
+        for (Eigen::Index k = 0; k < dfeat; ++k)
+            J.row(k) /= l_feat(k);
+    }
+    return true;
+}
 bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
@@ -416,64 +483,15 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     // Per-feature length scale l_k = the pairtype length scale (= per-pairtype
     // descriptor std; setHyperparameters sets the SexpatCF length scale to the
     // training descriptor std -- the standard input normalization).
-    const std::vector<int> feat_pt =
-        InverseDistanceDescriptor::featurePairtypes(atoms_config);
-    const auto& ls = sexpat_cov_func->getLengthScaleRef();  // 1 x n_pt
-    const Eigen::Index dfeat = static_cast<Eigen::Index>(feat_pt.size());
-    if (dfeat <= 0) return fail();
-    Eigen::VectorXd l_feat(dfeat);
-    for (Eigen::Index k = 0; k < dfeat; ++k) {
-        const int pt = feat_pt[static_cast<std::size_t>(k)];
-        if (pt < 0 || pt >= ls.size()) return fail();
-        const double l = *(ls.data() + pt);
-        if (!(l > 0.0)) return fail();
-        l_feat(k) = l;
-    }
+    Eigen::VectorXd l_feat;
+    Eigen::RowVectorXd mean_feat;
+    Eigen::MatrixXd Q;
+    std::vector<Eigen::MatrixXd> jac;
+    if (!buildDualDescriptors(x, l_feat, mean_feat, Q, jac)) return fail();
+    const Eigen::Index dfeat = l_feat.size();
     if (report_level >= 2) {
-        log_man << "HS-SVD stable basis: start configs=" << N_im
+        log_man << "HS-SVD stable basis: descriptors built configs=" << N_im
                 << " cart_dim=" << D_cart << " features=" << dfeat << ".\n";
-    }
-
-    // Descriptors q and Jacobian dq/dx per config. Block 0 (rows 0..N_im-1)
-    // holds the positions; the position is the first D_cart columns (the last
-    // column is the derivative index, dropped via .head(D_cart)).
-    Eigen::MatrixXd Q(N_im, dfeat);
-    std::vector<Eigen::MatrixXd> jac(static_cast<std::size_t>(N_im));
-    for (Eigen::Index i = 0; i < N_im; ++i) {
-        Coord xr = x.block(i, 0, 1, D_cart);  // (1 x D_cart) position
-        Eigen::VectorXd q;
-        EigenMatrix J;
-        InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
-        if (q.size() != dfeat || J.rows() != dfeat || J.cols() != D_cart)
-            return fail();
-        Q.row(i) = q.transpose();
-        jac[static_cast<std::size_t>(i)] = J;
-    }
-    if (report_level >= 2) {
-        log_man << "HS-SVD stable basis: descriptors built.\n";
-    }
-
-    // Input standardization for the Mercer expansion. The production SexpatCF
-    // kernel (SexpatCF.cpp: dist_sq = sum_p two_inv_l2_p (dq_p)^2 with
-    // two_inv_l2 = 2/l_p^2, then k = magn exp(-0.5 dist_sq)) is
-    //   K = magn * prod_k exp(-(1/l_k^2) (q_k - q'_k)^2)
-    //     = magn * prod_k exp(-eps_k^2 (q_k - q'_k)^2),  eps_k = 1/l_k.
-    // (NOT 1/(sqrt(2) l_k): the 2/l^2 convention cancels the 0.5, so the shape
-    // is 1/l, verified against the assembled C in StableBasisNDTest.) That
-    // value is identical on standardized q~_k = (q_k - mean_k)/l_k with the
-    // UNIT shape eps~ = 1 (the q-q' difference is mean-shift invariant and the
-    // l_k scaling cancels eps_k). The Fasshauer-McCourt Hermite-Mercer basis is
-    // centred at the origin with an O(1) Gaussian weight, so feeding raw offset
-    // inverse-distance descriptors with a large eps under-resolves the kernel;
-    // standardizing returns the data to the convergent regime WITHOUT changing
-    // the represented kernel. The gradient feature uses the chain rule
-    // dq~/dx = (1/l_k) dq/dx, so the Jacobian rows scale by 1/l_k.
-    Eigen::RowVectorXd mean_feat = Q.colwise().mean();
-    for (Eigen::Index i = 0; i < N_im; ++i) {
-        Q.row(i) = (Q.row(i) - mean_feat).array() / l_feat.transpose().array();
-        Eigen::MatrixXd& J = jac[static_cast<std::size_t>(i)];
-        for (Eigen::Index k = 0; k < dfeat; ++k)
-            J.row(k) /= l_feat(k);
     }
     if (report_level >= 2) {
         log_man << "HS-SVD stable basis: descriptors standardized.\n";
@@ -1909,7 +1927,8 @@ bool GaussianProcessRegression::assembleHssvdDualCrossCovariance(
 {
     Kstar.resize(0, 0);
     if (prior_diag != nullptr) prior_diag->resize(0);
-    if (!hssvd_dual_kernel_ || sexpat_cov_func == nullptr ||
+    if ((!hssvd_dual_kernel_ && !descriptor_predictor_ready_) ||
+        sexpat_cov_func == nullptr ||
         positions.cols() <= 0 || hssvd_train_qtil_.rows() <= 0 ||
         hssvd_l_feat_.size() <= 0 ||
         hssvd_mean_feat_.size() != hssvd_l_feat_.size())

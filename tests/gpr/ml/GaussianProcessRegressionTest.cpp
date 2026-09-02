@@ -1576,6 +1576,78 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       DescriptorPredictorMatchesCartesianAssemblyOnCholesky)
+{
+    // On the Cholesky backend the descriptor form of the kernel and the
+    // Cartesian joint-block assembly must give the same mean energy and
+    // gradient; the descriptor form is the fast path.
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+
+    this->initialize(params, hssvd_conf);
+    this->setHssvdBackend(false);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+
+    gpr::Observation observation_all;
+    observation_all.R = R2;
+    observation_all.E.resize(1, 2);
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+    observation_all.G.resize(2, R2.cols());
+    observation_all.G.setZero();
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    gpr::Observation query;
+    query.R.resize(3, R2.cols());
+    query.R.row(0) = R2.row(0);
+    query.R.row(1) = 0.5 * (R2.row(0) + R2.row(1));
+    query.R(1, 0) += 1.0e-3;
+    query.R.row(2) = R2.row(1);
+    query.R(2, 2) -= 2.0e-2;
+    gpr::Observation fast = query;
+    this->calculatePotentialDispatched(fast);
+    this->setDescriptorPredictor(false);
+    this->updateModelWithFullData(observation_all);
+    gpr::Observation slow = query;
+    this->calculatePotentialDispatched(slow);
+    this->setDescriptorPredictor(true);
+    ASSERT_EQ(fast.E.cols(), slow.E.cols());
+    ASSERT_EQ(fast.G.rows(), slow.G.rows());
+    EXPECT_NEAR((fast.E - slow.E).norm(), 0.0,
+                1.0e-9 * std::max(1.0, slow.E.norm()));
+    EXPECT_NEAR((fast.G - slow.G).norm(), 0.0,
+                1.0e-9 * std::max(1.0, slow.G.norm()));
+}
+
+TEST_F(GaussianProcessRegressionTest,
        LatentEnergyVarianceAgreesAcrossDualBasisAndCholesky)
 {
     // Under the Latent convention the Cholesky backend and the stable-basis
