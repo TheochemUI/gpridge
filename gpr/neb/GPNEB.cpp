@@ -13559,7 +13559,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                       << " pt_asm=" << gpr::PhaseTimers::assembly_seconds
                       << " pt_fac=" << gpr::PhaseTimers::factorization_seconds
                       << " nobj=" << gpr::PhaseTimers::objective_count
-                      << " pt_obj=" << gpr::PhaseTimers::objective_seconds;
+                      << " pt_obj=" << gpr::PhaseTimers::objective_seconds
+                      << " pt_grad=" << gpr::PhaseTimers::gradient_seconds;
             gpr::PhaseTimers::reset();
             neb_log() << " dt="
                       << std::chrono::duration<double>(

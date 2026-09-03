@@ -7,6 +7,7 @@
 // directly into the BLACS block-cyclic buffer consumed by pdpotrf.
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../PhaseTimers.h"
 #include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../GaussianProcessRegression.h"
 #include "Helpers.h"
@@ -274,6 +275,7 @@ bool GaussianProcessRegression::tryUpdateStableBasisAppend(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& signature, double sv_abs_tol)
 {
+    ScopedPhaseTimer factorization_timer(PhaseTimers::factorization_seconds);
     if (!hssvd_basis_valid_ || !hssvd_dual_kernel_ ||
         !hssvd_append_state_valid_ || x.rows() <= hssvd_append_x_.rows() ||
         x.rows() != x_ind.rows() || x.cols() != hssvd_append_x_.cols() ||

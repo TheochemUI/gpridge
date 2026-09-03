@@ -15,12 +15,14 @@ struct PhaseTimers {
     static inline double factorization_seconds = 0.0;
     static inline double objective_seconds = 0.0;
     static inline int objective_count = 0;
+    static inline double gradient_seconds = 0.0;
     static void reset() noexcept
     {
         assembly_seconds = 0.0;
         factorization_seconds = 0.0;
         objective_seconds = 0.0;
         objective_count = 0;
+        gradient_seconds = 0.0;
     }
 };
 
