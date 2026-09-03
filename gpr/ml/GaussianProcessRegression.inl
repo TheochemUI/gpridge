@@ -14,6 +14,7 @@
 #define GPR_ML_GAUSSIANPROCESSREGRESSION_INL_
 
 #include "gpr/linalg/Backend.h"
+#include "PhaseTimers.h"
 #include "gpr/ml/BlockOwnership.h"
 #include <stdexcept>
 #include <type_traits>
@@ -514,6 +515,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     FieldMatrixd& gprior, bool serial_per_rank,
     const TrainingKernelGeometry* training_geom)
 {
+    ScopedPhaseTimer gradient_timer(PhaseTimers::gradient_seconds);
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank) (void)invC;
 #else
