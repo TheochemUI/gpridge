@@ -1344,20 +1344,30 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
         return false;
     }
 
+    // The stationarity question is asked of the objective the optimizer
+    // minimizes: the FPS subset when the training set exceeds the fit
+    // history, else the full set. Probing the full-data objective costs
+    // an O(N^3) evaluation per probe (45 s each on a 22-atom band at 75
+    // configurations) while the fit itself runs on the subset.
+    const Observation& fit_observation_ref =
+        usesFullObservationForHyperparameterOptimization(full_observation)
+            ? full_observation
+            : selectOptimizationSubset(full_observation);
+    const Observation fit_observation = fit_observation_ref;
     aux::AuxiliaryFunctionality aux_func;
     EigenMatrix opt_R_matrix;
     Eigen::VectorXd opt_R_indices;
     Eigen::VectorXd opt_y;
-    aux_func.assembleMatrixOfRepetitiveCoordinates(full_observation.R,
+    aux_func.assembleMatrixOfRepetitiveCoordinates(fit_observation.R,
                                                    opt_R_matrix, opt_R_indices);
-    aux_func.assembleVectorFromEnergyAndGradient(full_observation, opt_y);
-    subtractPriorMeanFromTargets(full_observation.R, full_observation.E.size(),
+    aux_func.assembleVectorFromEnergyAndGradient(fit_observation, opt_y);
+    subtractPriorMeanFromTargets(fit_observation.R, fit_observation.E.size(),
                                  opt_y);
 
     const Eigen::VectorXd raw_theta = sexpat_cov_func->combineParameters();
     Eigen::VectorXd theta_reference = raw_theta;
     const OptimizationObjectiveFrame objective_frame =
-        enterOptimizationObjectiveFrame(opt_y, full_observation.E.size(),
+        enterOptimizationObjectiveFrame(opt_y, fit_observation.E.size(),
                                         &theta_reference);
     const double skip_threshold =
         objectiveStationaritySkipThreshold(theta_reference);
