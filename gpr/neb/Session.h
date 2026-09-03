@@ -1953,24 +1953,9 @@ struct ActiveLearningSession {
     /// Removals run highest index first so earlier compactions never
     /// disturb the indices still to be removed. Returns the number of
     /// pruned observations.
-    /// Threshold prune: drop rows that cannot move any band energy or
-    /// band standard deviation by one noise sigma, least influential
-    /// first, re-scoring after each removal because influence shifts to
-    /// the survivors. At most max_removals rows go (negative: no bound);
-    /// the caller passes the growth since the last prune, so the set
-    /// stops growing at a prune event while redundancy exists and each
-    /// event costs a bounded number of refactorizations.
-    int pruneTrainingObservationsAdaptive(const gpr::Coord& band_positions,
-                                          int max_removals = -1)
+    int pruneTrainingObservationsAdaptive(const gpr::Coord& band_positions)
     {
-        int removed = 0;
-        while (max_removals < 0 || removed < max_removals) {
-            const int dropped =
-                pruneLeastInfluentialRow(band_positions, /*ignore_noise=*/false);
-            if (dropped == 0) break;
-            removed += dropped;
-        }
-        return removed;
+        return pruneLeastInfluentialRow(band_positions, /*ignore_noise=*/false);
     }
 
     /// Prune down to a row budget, least influential first.
