@@ -1783,7 +1783,7 @@ void GaussianProcessRegression::optimizeFactorized(
 
 bool GaussianProcessRegression::observationBandInfluence(
     const Observation& observation, const Coord& band_positions,
-    Eigen::VectorXd& influence, double variance_ceiling)
+    Eigen::VectorXd& influence)
 {
     // Exact block downdate (scripts/derive_adaptive_pruning_influence.py):
     // removing observation j shifts the posterior mean at query x* by
@@ -1853,24 +1853,7 @@ bool GaussianProcessRegression::observationBandInfluence(
     const EigenMatrix P =
         llt.solve(EigenMatrix::Identity(C.rows(), C.rows()));
     const EigenMatrix W = K_qt * P;  // n_band x n smoother weights
-    // Posterior energy variance at each band point. With a variance
-    // ceiling the standard-deviation test asks the acquisition's own
-    // question: does dropping the row lift a resolved band point above
-    // the ceiling? A row that leaves every gate decision unchanged, and
-    // every band energy within the noise, does no work in the model.
-    // Without a ceiling the inflation is held below the noise sigma.
-    const bool gate_by_ceiling =
-        variance_ceiling > 0.0 && std::isfinite(variance_ceiling);
-    Eigen::VectorXd band_variance = Eigen::VectorXd::Zero(n_band);
-    if (gate_by_ceiling) {
-        EigenMatrix K_qq;
-        evaluateCovarianceMatrix(xq, xq, xq_ind, xq_ind, K_qq,
-                                 /*serial_per_rank=*/true);
-        if (K_qq.rows() != n_band || K_qq.cols() != n_band) return false;
-        for (Eigen::Index i = 0; i < n_band; ++i) {
-            band_variance(i) = K_qq(i, i) - W.row(i).dot(K_qt.row(i));
-        }
-    }
+
     influence.resize(n_obs);
     Eigen::VectorXi idx(block);
     EigenMatrix gram(block, block);
@@ -1910,16 +1893,7 @@ bool GaussianProcessRegression::observationBandInfluence(
                 break;
             }
             if (var_gain > 0.0) {
-                if (gate_by_ceiling) {
-                    const double before = band_variance(i);
-                    if (before <= variance_ceiling &&
-                        before + var_gain > variance_ceiling) {
-                        worst = std::numeric_limits<double>::infinity();
-                        break;
-                    }
-                } else {
-                    worst = std::max(worst, std::sqrt(var_gain));
-                }
+                worst = std::max(worst, std::sqrt(var_gain));
             }
         }
         influence(j) = std::isfinite(worst)
