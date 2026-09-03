@@ -2072,28 +2072,13 @@ struct ActiveLearningSession {
                 }
             }
         }
-        Eigen::Index n_protected = 0, n_blocked = 0, n_below = 0;
         for (Eigen::Index r = 0; r < influence.size(); ++r) {
-            if (protected_row[static_cast<std::size_t>(r)]) {
-                ++n_protected;
-                continue;
-            }
-            if (!std::isfinite(influence(r))) ++n_blocked;
-            if (influence(r) < noise_sigma) ++n_below;
+            if (protected_row[static_cast<std::size_t>(r)]) continue;
             if (influence(r) < v_min) {
                 v_min = influence(r);
                 r_min = r;
             }
         }
-        // Scan trace: what the criterion saw, so a set that never prunes
-        // is diagnosable from the log.
-        std::cerr << "[prune-scan] ntrain=" << training_obs.R.rows()
-                  << " noise_sigma=" << noise_sigma
-                  << " ceiling=" << variance_ceiling
-                  << " protected=" << n_protected
-                  << " ceiling_blocked=" << n_blocked
-                  << " below_noise=" << n_below << " min_influence=" << v_min
-                  << "\n";
         if (r_min >= 0 && (ignore_noise || v_min < noise_sigma)) {
             detail::eraseObservationRow(training_obs, r_min);
             if (static_cast<size_t>(r_min) < training_multiplicity.size()) {
