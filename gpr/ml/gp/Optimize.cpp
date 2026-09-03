@@ -1424,12 +1424,13 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
     last_stationarity_threshold_ = skip_threshold;
     if (!std::isfinite(shift_norm) || !(shift_norm < skip_threshold)) {
         // The optimum moved. The predicted shift is the Newton step of
-        // the cached objective model at the new data: take it, at one
-        // objective evaluation, and keep it on descent. The optimizer
-        // runs only when the step does not descend, so an outer whose
-        // optimum drifted a little costs one factorization rather than
-        // an SCG run of tens (Birkholz 11_grignard band: 394 s of a
-        // 448 s outer in the refit).
+        // the cached objective model at the new data: take it on descent
+        // as the optimizer's warm start. One accepted step is not a fit:
+        // held as the refit it leaves the lengthscales where the previous
+        // data put them and the band relaxes on a stale model (Baker
+        // 12_ethane: magnitude decayed from 0.67 to 0.27 over 120 outers
+        // and the cell timed out). The optimizer's own tolerance decides
+        // when the objective is stationary.
         bool newton_accepted = false;
         if (std::isfinite(shift_norm) && std::isfinite(energy_reference) &&
             shift.size() == theta_reference.size() && shift.allFinite()) {
@@ -1448,7 +1449,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
                 setParameters(theta_accepted);
                 newton_accepted = true;
                 if (report_level >= 1) {
-                    log_man << "Objective Newton refit: ||H^-1 g_new||="
+                    log_man << "Objective warm start: ||H^-1 g_new||="
                             << shift_norm << " >= " << skip_threshold
                             << ", objective " << energy_reference << " -> "
                             << energy_trial << ".\n";
@@ -1465,9 +1466,9 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
             last_refit_kind_ = 2;
             return false;
         }
+        // The caller runs the optimizer from the warm-started parameters.
         last_refit_kind_ = 1;
-        updateModelWithFullData(full_observation);
-        return is_decomposed_succesfully;
+        return false;
     }
     leaveOptimizationObjectiveFrame(objective_frame, &theta_reference);
     setParameters(raw_theta);
