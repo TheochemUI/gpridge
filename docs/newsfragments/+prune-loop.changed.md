@@ -1,1 +1,0 @@
-The threshold prune removes every redundant training row at a prune event (re-scoring after each removal, bounded by the growth since the last prune) instead of one row per event, so the training set stops growing once new rows are redundant.
