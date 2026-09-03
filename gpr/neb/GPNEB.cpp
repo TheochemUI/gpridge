@@ -7965,20 +7965,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 if (ntrain - last_prune_ntrain >=
                     static_cast<Eigen::Index>(
                         config.adaptive_prune_growth)) {
-                    // The acquisition gate's variance ceiling, so the
-                    // prune keeps every row whose removal would change a
-                    // gate decision on the band.
-                    const double prune_variance_ceiling =
-                        detail::effectivePosteriorVarianceThreshold(
-                            config,
-                            std::optional<double>{
-                                gp.getSexpAtCovarianceFunction()
-                                    .getMagnSigma2()});
                     const int dropped =
                         session->pruneTrainingObservationsAdaptive(
                             band_reference,
-                            static_cast<int>(ntrain - last_prune_ntrain),
-                            prune_variance_ceiling);
+                            static_cast<int>(ntrain - last_prune_ntrain));
                     // Double-GP contract: the global set prunes against
                     // the whole band, and every activated single-image
                     // GP additionally prunes its own local set against

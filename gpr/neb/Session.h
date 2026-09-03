@@ -1961,13 +1961,12 @@ struct ActiveLearningSession {
     /// stops growing at a prune event while redundancy exists and each
     /// event costs a bounded number of refactorizations.
     int pruneTrainingObservationsAdaptive(const gpr::Coord& band_positions,
-                                          int max_removals = -1,
-                                          double variance_ceiling = -1.0)
+                                          int max_removals = -1)
     {
         int removed = 0;
         while (max_removals < 0 || removed < max_removals) {
-            const int dropped = pruneLeastInfluentialRow(
-                band_positions, /*ignore_noise=*/false, variance_ceiling);
+            const int dropped =
+                pruneLeastInfluentialRow(band_positions, /*ignore_noise=*/false);
             if (dropped == 0) break;
             removed += dropped;
         }
@@ -2014,8 +2013,7 @@ struct ActiveLearningSession {
     /// question there is not whether the row is redundant but whether it is
     /// the least useful of the ones that no longer fit.
     int pruneLeastInfluentialRow(const gpr::Coord& band_positions,
-                                 bool ignore_noise,
-                                 double variance_ceiling = -1.0)
+                                 bool ignore_noise)
     {
         if (!initialised || training_obs.R.rows() == 0) return 0;
         // Keep enough rows that the posterior stays determined; the
@@ -2025,7 +2023,7 @@ struct ActiveLearningSession {
 
         Eigen::VectorXd influence;
         if (!gp.observationBandInfluence(training_obs, band_positions,
-                                         influence, variance_ceiling)) {
+                                         influence)) {
             return 0;
         }
         if (influence.size() != training_obs.R.rows()) return 0;
