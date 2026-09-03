@@ -1,0 +1,1 @@
+A band run writes its final training set as <archive>/training and its fitted kernel as <archive>/kernel.txt; a dimer seeded from that archive starts from the band's kernel and the pruned training set instead of every archived oracle call.

@@ -25,6 +25,7 @@
 #include <memory>
 #include <mutex>
 #include <sstream>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -3059,8 +3060,9 @@ int main(int argc, char** argv)
     // the archive records each oracle acquisition so pruning stays
     // non-destructive and image models can re-select archived rows.
     std::unique_ptr<gpr::neb::ObservationArchive> observation_archive;
+    std::string archive_dir;
     if (cli.gp_observation_archive != "off") {
-        std::string archive_dir = cli.gp_observation_archive;
+        archive_dir = cli.gp_observation_archive;
         if (archive_dir == "auto") {
             const std::string out = cli.output ? cli.output : "";
             const auto slash = out.find_last_of('/');
@@ -3535,6 +3537,53 @@ int main(int argc, char** argv)
                                                : "yes")
                                         : "no")
                   << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
+    }
+
+    // Hand-off for a single-ended search seeded from this band: the final
+    // training set (the rows the influence prune kept) as a sub-archive,
+    // and the fitted kernel, so the dimer starts from the band's model
+    // instead of re-ingesting every archived oracle call and refitting
+    // from the profile seed.
+    if (writer_rank == 0 && observation_archive && session_owner &&
+        !archive_dir.empty()) {
+        try {
+            const std::string training_dir = archive_dir + "/training";
+            std::filesystem::remove_all(training_dir);
+            gpr::neb::ObservationArchive training_archive(
+                training_dir, reactant.atomic_numbers, reactant.box);
+            const gpr::Observation& obs = session_owner->training_obs;
+            std::size_t written = 0;
+            for (Eigen::Index i = 0; i < obs.R.rows(); ++i) {
+                const Eigen::VectorXd pos = obs.R.row(i).transpose();
+                const Eigen::VectorXd grad = obs.G.row(i).transpose();
+                const double energy = obs.E.cols() > i && obs.E.rows() > 0
+                                          ? obs.E(0, i)
+                                          : (obs.E.rows() > i ? obs.E(i, 0)
+                                                              : 0.0);
+                if (training_archive.append(pos, energy, grad)) ++written;
+            }
+            const auto& cov = session_owner->gp.getSexpAtCovarianceFunction();
+            const auto& ls = cov.getLengthScaleRef();
+            std::ofstream kernel(archive_dir + "/kernel.txt");
+            kernel.precision(17);
+            kernel << "magnSigma2 " << cov.getMagnSigma2() << "\n"
+                   << "constSigma2 "
+                   << session_owner->gp.getConstantCovarianceFunction()
+                          .getConstSigma2()
+                   << "\n"
+                   << "sigma2 " << session_owner->gp.getLikGaussian().getSigma2()
+                   << "\n"
+                   << "lengthScale " << ls.size();
+            for (Eigen::Index k = 0; k < ls.size(); ++k)
+                kernel << " " << *(ls.data() + k);
+            kernel << "\n";
+            std::cout << "Training set written to: " << training_dir << " ("
+                      << written << " of " << obs.R.rows()
+                      << " rows), kernel to " << archive_dir
+                      << "/kernel.txt\n";
+        } catch (const std::exception& e) {
+            std::cerr << "training hand-off skipped: " << e.what() << "\n";
+        }
     }
 
     // HDF5 single-writer: only rank 0 performs the filesystem side effect.

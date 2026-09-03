@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -346,7 +347,13 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
     // paid for (the band that placed this guess). Energies enter raw;
     // the dimer shifts every training energy by the midpoint's energy.
     if (seed_archive_dir && *seed_archive_dir && z_out && box_out) {
-        gpr::neb::ObservationArchive seed(seed_archive_dir, *z_out, *box_out);
+        // The band's final training set when the band wrote one; else
+        // every archived oracle call.
+        std::string seed_dir = seed_archive_dir;
+        if (std::filesystem::is_directory(seed_dir + "/training")) {
+            seed_dir += "/training";
+        }
+        gpr::neb::ObservationArchive seed(seed_dir, *z_out, *box_out);
         const auto rows = seed.fetchAll();
         const Eigen::Index dof = R_init.cols();
         Eigen::Index kept = 0;
@@ -368,8 +375,7 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
         init_observations.E.conservativeResize(kept, 1);
         init_observations.G.conservativeResize(kept, dof);
         std::cerr << "Seeded " << kept << " of " << rows.size()
-                  << " archived observations from " << seed_archive_dir
-                  << std::endl;
+                  << " archived observations from " << seed_dir << std::endl;
     }
 #else
     (void)seed_archive_dir;
@@ -1213,6 +1219,54 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     applyHyperparameterMode(cli, dimer);
 }
 
+/// Start the dimer's kernel from the band that placed the guess: the
+/// band writes kernel.txt beside its observation archive; a matching
+/// lengthscale vector (same atom types) is taken over together with the
+/// signal and constant variances. The likelihood noise stays the profile's.
+static void applySeedKernel(const char* seed_archive_dir,
+                            atmd::AtomicDimer& dimer)
+{
+    if (!seed_archive_dir || !*seed_archive_dir) return;
+    gpr::GaussianProcessRegression* gp = dimer.getGPRModel();
+    if (!gp) return;
+    std::ifstream in(std::string(seed_archive_dir) + "/kernel.txt");
+    if (!in) return;
+    double magn = -1.0, const_sigma2 = -1.0;
+    std::vector<double> ls;
+    std::string key;
+    while (in >> key) {
+        if (key == "magnSigma2") {
+            in >> magn;
+        } else if (key == "constSigma2") {
+            in >> const_sigma2;
+        } else if (key == "sigma2") {
+            double ignored;
+            in >> ignored;
+        } else if (key == "lengthScale") {
+            std::size_t n = 0;
+            in >> n;
+            ls.resize(n);
+            for (std::size_t k = 0; k < n; ++k) in >> ls[k];
+        } else {
+            std::string rest;
+            std::getline(in, rest);
+        }
+    }
+    auto& cov = gp->getSexpAtCovarianceFunction();
+    auto& ls_ref = cov.getLengthScaleRef();
+    if (static_cast<std::size_t>(ls_ref.size()) == ls.size() && !ls.empty()) {
+        for (std::size_t k = 0; k < ls.size(); ++k) {
+            if (std::isfinite(ls[k]) && ls[k] > 0.0) *(ls_ref.data() + k) = ls[k];
+        }
+    }
+    if (std::isfinite(magn) && magn > 0.0) cov.setMagnSigma2(magn);
+    if (std::isfinite(const_sigma2) && const_sigma2 >= 0.0)
+        gp->getConstantCovarianceFunction().setConstSigma2(const_sigma2);
+    std::cerr << "Seed kernel from " << seed_archive_dir
+              << "/kernel.txt: magnSigma2=" << magn << " lengthscales="
+              << ls.size() << std::endl;
+}
+
 void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
     if (!cli.convergence_force_norm.empty()) {
@@ -1444,6 +1498,7 @@ int main(int argc, char** argv)
                             nullableCStr(cli.gp_seed_archive));
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
+        applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer);
 #ifdef USE_READCON_DB
         // Every accurate acquisition outlives the active training set:
         // the corpus records what the oracle paid for, so FPS subsets
@@ -1599,6 +1654,7 @@ int main(int argc, char** argv)
         setUpProblemCuH2(atomic_dimer);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
+        applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer);
 #ifdef USE_READCON_DB
         attachDimerTraceCorpus(cli, atomic_dimer);
 #endif
