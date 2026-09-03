@@ -1,0 +1,1 @@
+Adaptive pruning scores a row's variance inflation against the acquisition's variance ceiling: a row is redundant when removing it moves no band energy by more than the noise and lifts no resolved band point above the ceiling. Against the nugget alone, no row near the band was ever redundant and training sets grew without bound.

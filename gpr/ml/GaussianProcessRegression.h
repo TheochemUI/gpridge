@@ -573,9 +573,9 @@ public:
      * likelihood noise. Returns false when the model cannot be
      * factored, in which case nothing may be pruned.
      */
-    [[nodiscard]] bool observationBandInfluence(const Observation& observation,
-                                                const Coord& band_positions,
-                                                Eigen::VectorXd& influence);
+    [[nodiscard]] bool observationBandInfluence(
+        const Observation& observation, const Coord& band_positions,
+        Eigen::VectorXd& influence, double variance_ceiling = -1.0);
 
     inline void setChemFactorizedHyperparameters(bool enabled) noexcept
     {
