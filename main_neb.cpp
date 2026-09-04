@@ -653,6 +653,10 @@ constexpr FlagDoc kFlagDocs[] = {
     {"NEB core", "--geometric-spring <bool>",
      "Use geometric (arc-length aware) spring forces instead of the "
      "plain NEB spring. Default false."},
+    {"NEB core", "--uncertainty-aware-projection <bool>",
+     "UA-NEB: remove the tangent component of the band force in the "
+     "surrogate's Sigma^-1 force-variance metric instead of the "
+     "Euclidean one. Default false."},
     {"NEB core", "--kernel-support-freezes-band <bool>",
      "Stop the whole band when any image is outside kernel support. "
      "Default true."},
@@ -1087,6 +1091,12 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Output / report", "--profile-gradient-split <bool>",
      "Time-split the gradient prediction path. Default false."},
     // -- Diagnostics ---------------------------------------------------
+    {"Diagnostics", "--verbose",
+     "Verbose run logging (GPNEBConfig::verbose = true). Default on. "
+     "Cancels a preceding --quiet."},
+    {"Diagnostics", "--quiet",
+     "Suppress verbose run logging (GPNEBConfig::verbose = false). "
+     "Default off. Cancels a preceding --verbose; last flag wins."},
     {"Diagnostics", "--dump-cli-args",
      "Print every CliArgs field as a sorted key=value line, then exit "
      "0."},
