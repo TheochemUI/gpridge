@@ -1345,6 +1345,11 @@ public:
     {
         return hssvd_objective_trace_direct_inverse_;
     }
+    [[nodiscard]] bool hssvdObjectiveTraceViaCholeskyForTesting()
+        const noexcept
+    {
+        return hssvd_objective_trace_via_cholesky_;
+    }
     void resetLeaveOneOutObjectiveEvaluationsForTesting() const noexcept
     {
         leave_one_out_objective_evaluations_for_testing_ = 0;
