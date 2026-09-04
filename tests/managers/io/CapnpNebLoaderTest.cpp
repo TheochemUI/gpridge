@@ -19,6 +19,7 @@
 
 #include "gpr/neb/AcquisitionStrategy.h"
 #include "gpr/neb/GPNEB.h"
+#include "gpr/neb/OCINEBController.h"
 #include "managers/io/CapnProtoManager.h"
 #include "schema/params.capnp.h"
 
@@ -130,6 +131,29 @@ TEST(CapnpNebLoader, AcquisitionSwitchCoversAllNine)
         std::remove(path.c_str());
         EXPECT_EQ(config.acquisition, expected);
     }
+}
+
+// Unset schema fields must load as the CLI / GPNEBConfig defaults. A
+// params.bin that never writes these knobs must not silently switch
+// TPE->IMSPE, k_max 5.0->0.1, nugget/ls-prior off, or MMF inner-iter 0->25.
+TEST(CapnpNebLoader, UnsetSchemaDefaultsMatchCli)
+{
+    capnp::MallocMessageBuilder message;
+    auto params = message.initRoot<gpr::schema::InputParameters>();
+    params.getMethod().initNeb();
+    const std::string path = writeTempMessage(message);
+
+    gpr::neb::GPNEBConfig config;
+    ASSERT_NO_THROW(gpr::io::loadNebConfigFromCapnp(path, config));
+    EXPECT_EQ(config.acquisition, gpr::neb::AcquisitionType::TPE);
+    EXPECT_DOUBLE_EQ(config.spring_constant, 5.0);
+    EXPECT_TRUE(config.principled_nugget);
+    EXPECT_TRUE(config.use_ls_prior);
+
+    gpr::neb::OCINEBConfig oci;
+    ASSERT_NO_THROW(gpr::io::loadOciMmfConfigFromCapnp(path, oci));
+    EXPECT_EQ(oci.dimer_max_inner_iter, 0);
+    std::remove(path.c_str());
 }
 
 // A message whose method union is NOT neb must be rejected, not silently

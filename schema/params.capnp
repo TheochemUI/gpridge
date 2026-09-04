@@ -120,10 +120,10 @@ enum AcquisitionType {
   maxForce @1;
   ucb @2;                # --acquisition ucb
   thompsonSampling @3;   # --acquisition thompson
-  imspe @4;              # --acquisition imspe (default)
+  imspe @4;              # --acquisition imspe
   expectedImprovement @5; # --acquisition ei
   priorityCascade @6;    # --acquisition priorityCascade
-  tpe @7;                # --acquisition tpe
+  tpe @7;                # --acquisition tpe (default)
   psbax @8;              # --acquisition psbax (Bayesian algorithm execution)
 }
 
@@ -235,7 +235,7 @@ struct HsSvd {
   # cond(K_tilde + eta I) <= kappaMax with a data-driven nugget, folded onto
   # the kernel before factorization (dense AND dual HS-SVD paths). Was env
   # GPR_PRINCIPLED_NUGGET / GPR_KAPPA_MAX.
-  principledNugget @7 :Bool = false;         # --principled-nugget
+  principledNugget @7 :Bool = true;          # --principled-nugget
   kappaMax @8 :Float64 = 0.0;                # --kappa-max (0 / <=1 = principledKappaMaxDefault())
 }
 
@@ -248,19 +248,19 @@ struct LinearAlgebra {
   cutlassPluginPath @2 :Text = "";      # CUTLASS GEMM plugin .so path
 }
 
-# Length-scale prior selection. Both are currently env-gated and
-# mutually exclusive (the GP uses ls-prior if set, else PC if set, else
-# neither). Captured as two booleans matching the env toggles.
+# Length-scale prior selection. The GP uses ls-prior if set, else PC if
+# set, else neither.
 # - lengthScalePrior: two-sided chemistry-centered log-Gaussian
 #                     hierarchical prior on the per-pairtype length
-#                     scales (env GPR_LS_PRIOR;
+#                     scales (--ls-prior; default on;
 #                     setHierarchicalPrior in GaussianProcessRegression.cpp).
 # - pcPrior:          one-sided penalized-complexity (PC) exponential
-#                     prior on the length scales (env GPR_PC;
+#                     prior on the length scales (off; the Karvonen
+#                     --ls-prior is the production default;
 #                     setPcLengthScalePrior).
 struct LengthScalePriors {
-  lengthScalePrior @0 :Bool = false;  # was env GPR_LS_PRIOR
-  pcPrior @1 :Bool = false;           # was env GPR_PC
+  lengthScalePrior @0 :Bool = true;   # --ls-prior
+  pcPrior @1 :Bool = false;
 }
 
 # Settings for optimizing the GPR hyperparameters. Carried over from
@@ -458,7 +458,7 @@ struct NebMmf {
   ciStabilityCount @4 :Int64 = 5;        # --mmf-ci-stability-count
   angleTol @5 :Float64 = 0.85;           # --mmf-angle-tol
   maxPhases @6 :Int32 = 0;               # --mmf-max-phases (0 = condition)
-  maxInnerIter @7 :Int32 = 25;           # --mmf-max-inner-iter (dimer inner)
+  maxInnerIter @7 :Int32 = 0;            # --mmf-max-inner-iter (0 = condition-driven)
   maxRotIter @8 :Int32 = 10;             # --mmf-max-rot-iter
   evalImage1 @9 :Bool = true;            # --mmf-eval-image1
   perturb @10 :Float64 = 0.05;           # --mmf-perturb (A along mode)
@@ -473,7 +473,7 @@ struct NebMmf {
 struct NebParams {
   nImages @0 :Int32 = 8;                 # --nimages
   mode @1 :NebMode = gpOie;              # --nebmode
-  acquisition @2 :AcquisitionType = imspe; # --acquisition
+  acquisition @2 :AcquisitionType = tpe; # --acquisition
 
   # Convergence / iteration budget.
   convergedForce @3 :Float64 = 0.05;     # --converged-force (eV/A)
@@ -481,7 +481,7 @@ struct NebParams {
   maxInnerIter @5 :Int32 = 0;            # Nonpositive uses condition-driven GP relaxation.
 
   # Spring constants (eOn energy-weighted taper).
-  springConstant @6 :Float64 = 0.1;      # --spring-constant (k_max)
+  springConstant @6 :Float64 = 5.0;      # --spring-constant (k_max)
   springConstantMin @7 :Float64 = -1.0;  # --spring-constant-min (<0 = 0.1*k_max)
   geometricSpring @8 :Bool = false;      # --geometric-spring
 
