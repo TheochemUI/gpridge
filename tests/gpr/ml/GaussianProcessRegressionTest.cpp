@@ -21,6 +21,7 @@
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "../../../gpr/prior/ZBLPriorMean.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
+#include "gpr/auxiliary/InternalCoordinates.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "gpr/linalg/DistributedState.h"
 #endif
