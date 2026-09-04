@@ -47,7 +47,7 @@ precedence rules and the exact field list.
 | `--reactant <r.con>` | path | required | Reactant endpoint geometry. |
 | `--product <p.con>` | path | required | Product endpoint geometry. |
 | `--config <params.bin>` | path | none | Cap'n Proto config; requires a build with `use_capnp=true`. |
-| `--nimages N` | int | 8 | Number of NEB images (including endpoints). |
+| `--nimages N` | int | 8 | Number of intermediate NEB images (excluding endpoints). `--nimages 8` builds 10 images (8 interior + 2 endpoints). |
 | `--nebmode <mode>` | string | `gp_oie` | One of `standard`, `oie`, `aie`, `gp_aie`, `gp_oie`. Unknown values exit with an error. |
 | `--climbing-image <bool>` | bool | true | Enable the climbing-image variant. |
 | `--climbing-image-converged-only <bool>` | bool | true | Only promote the climbing image once the band is converged. |
@@ -179,7 +179,7 @@ surrogate is built, trained, and trusted.
 | `--scalefree-tau <tau>` | double | 0.5 | Scale-free trust region tau parameter. |
 | `--ls-prior <bool>` | bool | true | Two-sided chemistry-centered log-Gaussian length-scale prior (Karvonen). |
 | `--principled-nugget <bool>` | bool | true | Marchildon-Zingg diagonal nugget. |
-| `--kappa-max <k>` | double | 0.0 | Condition-number cap for the kernel matrix; 0 disables the cap. |
+| `--kappa-max <k>` | double | 0.0 | Condition-number cap for the kernel matrix under `--principled-nugget`. 0 (or <=1) selects `principledKappaMaxDefault` (~1/sqrt(eps)). `--principled-nugget false` turns the nugget and cap off. |
 | `--gp-virtual-obs <bool>` | bool | false | Add virtual observations to the GP training set (`GPNEBConfig::use_virtual_observations`). |
 | `--gp-virtual-obs-noise <s>` | double | 0.04 | Noise assigned to virtual observations (`virtual_obs_noise`); only consulted when `--gp-virtual-obs` is on. |
 | `--gp-drift-budget <bool>` | bool | true | Budget the hyperparameter drift permitted between refits (`use_drift_budget`). |
