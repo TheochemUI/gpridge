@@ -26,7 +26,8 @@
 #include "gpr/neb/Session.h"
 
 
-#ifdef USE_CAPNP
+#if defined(USE_CAPNP) && __has_include("rgpot/rpc/Potentials.capnp.h")
+#define GPR_ENGINE_HAS_POTENTIAL_SPEC 1
 #include <capnp/message.h>
 #include <capnp/serialize.h>
 
@@ -295,7 +296,7 @@ RgpotEnginePot* rgpot_engine_create(const void* config, std::size_t config_len,
         auto pot = std::make_unique<RgpotEnginePot>();
         pot->session = std::make_shared<gpr::neb::ActiveLearningSession>();
         if (config != nullptr && config_len > 0) {
-#ifdef USE_CAPNP
+#ifdef GPR_ENGINE_HAS_POTENTIAL_SPEC
             // A capnp message is word-aligned and a multiple of a word;
             // the interim struct is neither, in general. Dispatch on that
             // before the magic check so a GprParams message is read as
