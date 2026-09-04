@@ -1678,6 +1678,7 @@ struct LoadedFrame {
                                       // every permutation we apply
     bool any_fixed = false;           // frame carries fixed atoms
     std::array<double, 9> box{};      // row-major 3x3
+    bool has_cell = false;            // CON declared a lattice
 };
 
 #ifdef USE_READCON
@@ -1734,6 +1735,7 @@ LoadedFrame loadCon(const char* path)
     // omits the cell.
     bool got_cell =
         (cf->cell[0] > 0.0) && (cf->cell[1] > 0.0) && (cf->cell[2] > 0.0);
+    out.has_cell = got_cell;
     const bool orthogonal = (cf->angles[0] == 90.0) &&
                             (cf->angles[1] == 90.0) && (cf->angles[2] == 90.0);
     if (got_cell && !orthogonal) {
@@ -2332,6 +2334,9 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         cli.trace_band_history && cli.trace_con_output != nullptr;
     config.seed = cli.seed;
     config.n_atoms = static_cast<int>(reactant.atomic_numbers.size());
+    if (reactant.has_cell) {
+        config.cell = reactant.box;
+    }
     config.moving_atoms.assign(reactant.moving_atoms.size(), 1);
     for (std::size_t i = 0; i < config.moving_atoms.size(); ++i) {
         const bool reactant_moves =
