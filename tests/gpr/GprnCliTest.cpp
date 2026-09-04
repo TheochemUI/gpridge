@@ -314,3 +314,34 @@ TEST(GprnCliTest, OracleSurfaceTransitionRetainsInitializedPath)
     EXPECT_TRUE(checkpoint->positions.isApprox(initialized.positions));
     EXPECT_EQ(checkpoint->focal_image_index, -1);
 }
+
+TEST(GprnCliTest, NimagesHelpCountsIntermediates)
+{
+    bool found = false;
+    for (const FlagDoc& doc : kFlagDocs) {
+        if (std::string_view(doc.spec) != "--nimages N") continue;
+        found = true;
+        const std::string_view desc(doc.desc);
+        EXPECT_NE(desc.find("intermediate NEB images (excluding endpoints)"),
+                  std::string_view::npos);
+        EXPECT_EQ(desc.find("including endpoints"), std::string_view::npos);
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST(GprnCliTest, KappaMaxHelpDoesNotClaimZeroDisablesCap)
+{
+    bool found = false;
+    for (const FlagDoc& doc : kFlagDocs) {
+        if (std::string_view(doc.spec) != "--kappa-max <k>") continue;
+        found = true;
+        const std::string_view desc(doc.desc);
+        EXPECT_EQ(desc.find("0 disables the cap"), std::string_view::npos);
+        EXPECT_NE(desc.find("principledKappaMaxDefault"),
+                  std::string_view::npos);
+        EXPECT_NE(desc.find(
+                      "--principled-nugget false turns the nugget and cap off"),
+                  std::string_view::npos);
+    }
+    EXPECT_TRUE(found);
+}
