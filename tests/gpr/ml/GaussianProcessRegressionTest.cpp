@@ -2770,6 +2770,9 @@ TEST_F(GaussianProcessRegressionTest,
                                                 this->x1_ind, inputs.y, hssvd);
 
     ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+    ASSERT_TRUE(this->hssvdObjectiveTraceViaCholeskyForTesting())
+        << "HS-SVD contractions energy must cache the Cholesky factor; "
+           "evaluateDirectionalCurvature must then refuse the Q-form";
     double hssvd_curvature = std::numeric_limits<double>::quiet_NaN();
     ASSERT_TRUE(this->evaluateDirectionalCurvature(
         this->x1_ind, this->x1, inputs.y, direction, hssvd_curvature));
