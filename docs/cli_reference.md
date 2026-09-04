@@ -4,7 +4,7 @@
 requires a meson build with tests enabled:
 
 ```
-meson setup builddir -Dwith_tests=true
+meson setup builddir -Dwith_tests=true -Duse_readcon=true
 meson compile -C builddir
 ./builddir/gprn --reactant r.con --product p.con --potential lj
 ```
@@ -55,7 +55,7 @@ precedence rules and the exact field list.
 | `--ci-activation-factor <f>` | double | 0.8 | Relative force factor that arms CI activation (eOn `ci_after_rel`). |
 | `--converged-force <eV/A>` | double | 0.05 | Force convergence criterion for the whole band. |
 | `--max-iterations N` | int | 200 | Maximum outer NEB iterations. |
-| `--spring-constant <k_max>` | double | 0.1 | NEB spring constant ceiling. The eOn energy-weighted taper still varies k between `0.1*k_max` and `k_max` by image energy; only the magnitude is softened relative to eOn's `k_max=9.72`, which overshoots on the GP surface. |
+| `--spring-constant <k_max>` | double | 5.0 | NEB spring constant ceiling (`k_max`). The eOn energy-weighted taper still varies k between `0.1*k_max` and `k_max` by image energy. 5.0 is the eOn default; at 0.1 a steep exothermic band tears within one relaxation. |
 | `--spring-constant-min <k_min>` | double | -1.0 | Spring constant floor for the variable-spring taper. Negative derives `0.1*k_max`. |
 | `--neb-max-inner-iter N` | int | 0 | Cap on inner GP relaxation steps per outer iteration. Nonpositive uses condition-driven relaxation instead of a fixed cap. |
 | `--neb-reparam-period N` | int | 0 | Reparameterization period (compatibility knob). |
@@ -63,7 +63,7 @@ precedence rules and the exact field list.
 | `--neb-eon-inner-mode <bool>` | bool | false | Use the eOn-style inner relaxation loop. |
 | `--geometric-spring <bool>` | bool | false | Use geometric (arc-length aware) spring forces instead of the plain NEB spring. |
 | `--uncertainty-aware-projection <bool>` | bool | false | UA-NEB: remove the tangent component of the band force in the surrogate's Sigma^-1 force-variance metric instead of the Euclidean one (DOI 10.48550/arxiv.2605.24401), so a direction the model has not resolved steers the band less than one it has. Off leaves the projection arithmetic untouched. |
-| `--uncertainty-aware-rotation <bool>` | bool | false | UA-Dimer (gprd): remove the axial component of the dimer rotational force in the surrogate's Sigma^-1 force-variance metric (DOI 10.48550/arxiv.2605.24401). Costs one extra variance probe per rotation. |
+| `--kernel-support-freezes-band <bool>` | bool | true | Stop the whole band when any image is outside kernel support. When false, only the unsupported images are deactivated for that pass. |
 | `--oie-fixed-point-measured-step <bool>` | bool | true | OIE fixed-point iteration uses the measured step rather than the predicted one. |
 | `--oie-fixed-point-reparam <bool>` | bool | true | Reparameterize inside the OIE fixed-point loop. |
 | `--oie-hook-reparam <bool>` | bool | true | Reparameterize at the OIE hook point. |
@@ -81,6 +81,7 @@ precedence rules and the exact field list.
 | `--endpoint-assign-kmax <k>` | double | 1.8 | libira `km_factor` used only by `--midrun-realign`; endpoint assignment itself is pure Kabsch+Hungarian. |
 | `--midrun-realign <bool>` | bool | false | IRA-align each image onto its predecessor at the reparam cadence. GP-transparent. |
 | `--seed <N>` | uint | 42 | RNG seed. |
+| `--linalg-threads <N>` | int | 1 | Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). |
 
 `--seed-full-chain` lives under "GP model" below (it decides how the GP
 training set is seeded, not how the path is initialized).
@@ -147,6 +148,7 @@ surrogate is built, trained, and trusted.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--acquisition <name>` | enum | `tpe` | One of `ucb`, `imspe`, `ei`, `max_variance`, `thompson`, `priorityCascade` (or `priority_cascade`), `tpe`, `psbax`. Unknown values exit with an error. |
+| `--gp-variance-convention <latent\|predictive>` | string | `latent` | Reported posterior variance: `latent` (nugget-free) or `predictive` (nugget included). |
 | `--uncertainty-mode <mode>` | string | `map` (when unset) | One of `map`, `laplace`, `laplace-slice` (or `laplace_slice`), `eb`, `svgd`, `bma`. Unknown non-null values exit with an error. |
 | `--hyperparameter-mode <mode>` | string | `inla` (when unset) | One of `map_lbfgs` (or `lbfgs`, `bb`), `scg`, `inla`. |
 | `--rgsaddle-library <FILE>` | path | none | Path to `librgsaddle.so`. When set, the converged saddle is tested for index 1 by a lowest-mode session on the true surface and the curvature is reported. Unset leaves the test off. Also required by `--neb-band-engine dest-rgsaddle`, `--rgsaddle-refine`, and `--sella-min`. |
@@ -184,8 +186,14 @@ surrogate is built, trained, and trusted.
 | `--gp-channel-survey <bool>` | bool | false | Survey reaction channels before committing the band (`channel_survey`). |
 | `--gp-geodesic-prior <bool>` | bool | false | Enable the geodesic heat-kernel prior term (`use_geodesic_prior`). See also `--gp-geodesic-image-prior`. |
 | `--gp-chem-hyper <bool>` | bool | false | Chemistry-factorized hyperparameter parameterization (`use_chem_factorized_hyper`). |
-| `--gp-adaptive-prune <bool>` | bool | false | Prune the training set adaptively as it grows (`use_adaptive_prune`). |
-| `--gp-adaptive-prune-growth N` | int | 5 | Growth factor governing how fast the pruned set is allowed to expand (`adaptive_prune_growth`); only consulted when `--gp-adaptive-prune` is on. |
+| `--gp-adaptive-prune <bool>` | bool | true | Drop training observations whose exact block downdate moves no band energy by one likelihood sigma (`use_adaptive_prune`). Default on; `--gp-adaptive-prune false` restores the unbounded set. A build without readcon-db cannot keep pruned rows and exits 2 unless this is false and `--gp-observation-archive` is `off`. |
+| `--gp-observation-archive <off\|auto\|dir>` | string | `auto` | Persist every oracle evaluation in a readcon-db corpus. `auto` derives a directory beside `--output`. Requires `-Duse_readcon=true` so `use_readcon_db` can enable; without that feature, `auto` is not off and gprn exits 2. |
+| `--gp-adaptive-prune-growth N` | int | 5 | Training-set growth between adaptive-prune passes (`adaptive_prune_growth`); only consulted when `--gp-adaptive-prune` is on. |
+| `--gp-adaptive-prune-max N` | int | 0 | Hard ceiling on training observations at prune points; 0 leaves the set unbounded. |
+| `--gp-resolution-dedup <bool>` | bool | true | Admit an acquisition as a training row only when it is farther from every existing row than the model can resolve. |
+| `--gp-refit-cadence N` | int | 5 | Training-set appends between full hyperparameter refits. |
+| `--gp-outer-budget-per-image <bool>` | bool | false | Read `--max-iterations` as a budget per image rather than per run. |
+| `--gp-variance-spread-factor <x>` | double | 0.0 | Treat the band posterior as resolved only when its worst image is within this multiple of its typical image. 0 disables the companion test. |
 | `--scalapack-block-size N` | int | 0 | ScaLAPACK block size; 0 uses the backend default. |
 | `--scalapack-nprow N` | int | 0 | ScaLAPACK process-grid row count; 0 uses the backend default. |
 
@@ -227,7 +235,10 @@ surrogate is built, trained, and trusted.
 | --- | --- | --- | --- |
 | `--potential <name>` | string | `lj` | One of `lj`, `cuh2` (always available), `xtb`, `gfn2`, `gfnff` (need a build with `RGPOT_HAS_XTB`), `metatomic` (needs `RGPOT_HAS_METATOMIC`, also requires `--model`), `nwchem` (needs `-Duse_rgpot_nwchem=true` so `GPRN_HAS_RGPOT_NWCHEM` / `GPRD_HAS_RGPOT_NWCHEM`, Cap'n Proto params, and a `libnwchemc.so` via `NWCHEMC_LIBRARY` or `RGPOT_NWCHEMC_ENGINE`). Unavailable or unknown names exit with an error. |
 | `--model <path.pt2>` | path | none | Model path; required for `--potential metatomic` (TorchScript `.pt`) and `--potential uma`/`omol` (AOTI `.pt2` UmaPot). Build with `-Duse_rgpot_uma=true` (or `-Duse_rgpot_metatomic=true`); without it the binary reports `--potential uma/omol requires rgpot UmaPot (-DRGPOT_HAS_UMA)`. Combined with `-Duse_openblas=true`, meson static-includes `libopenblas.a`, hides `cblas_*`, and drops campaign `libira.so`'s `DT_NEEDED libopenblas.so.0` so torch AOTI keeps `cblas_sgemm_batch` (shared `libopenblas` SIGSEGVs at 0x160 in `inner_small_matrix_thread` on the first UmaPot force). |
-| `--device <dev>` | string | `cpu` | Metatomic execution device, `cpu` or `cuda`. |
+| `--device <dev>` | string | `cpu` | Metatomic or UMA execution device, `cpu` or `cuda`. |
+| `--task-name <name>` | string | `omol` | UMA task head. |
+| `--uma-charge N` | int | 0 | UMA total charge. |
+| `--uma-spin N` | int | 1 | UMA spin multiplicity. |
 | `--metatomic-rotations N` | long | 0 | SO(3) rotational averaging count for metatomic predictions. |
 | `--metatomic-so3-probe <bool>` | bool | false | Probe SO(3) sensitivity instead of applying the averaging policy. |
 | `--metatomic-deterministic <bool>` | bool | false | Force deterministic torch execution. |

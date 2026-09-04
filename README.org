@@ -141,7 +141,7 @@ Package version tracks the C++ project (~0.3.0~). Build wheels with
 files. It is built alongside the test suite:
 
 #+begin_src bash
-meson setup builddir -Dwith_tests=true
+meson setup builddir -Dwith_tests=true -Duse_readcon=true
 meson compile -C builddir
 ./builddir/gprn --reactant r.con --product p.con --potential lj
 #+end_src

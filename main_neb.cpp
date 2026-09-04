@@ -652,6 +652,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"NEB core", "--geometric-spring <bool>",
      "Use geometric (arc-length aware) spring forces instead of the "
      "plain NEB spring. Default false."},
+    {"NEB core", "--kernel-support-freezes-band <bool>",
+     "Stop the whole band when any image is outside kernel support. "
+     "Default true."},
     {"NEB core", "--oie-fixed-point-measured-step <bool>",
      "OIE fixed-point iteration uses the measured step rather than the "
      "predicted one. Default true."},
@@ -840,7 +843,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "atomistic kernel exactly. Default false."},
     {"GP model", "--gp-adaptive-prune <bool>",
      "Drop training observations whose exact block downdate moves no "
-     "band energy by one likelihood sigma. Default false."},
+     "band energy by one likelihood sigma. Default true."},
+    {"GP model", "--gp-observation-archive <off|auto|dir>",
+     "Persist every oracle evaluation in a readcon-db corpus. auto "
+     "derives a directory beside --output. Default auto. Requires a "
+     "readcon-db build; without it gprn exits 2 unless this is off."},
     {"GP model", "--gp-adaptive-prune-growth <n>",
      "Training-set growth between adaptive-prune passes. Default 5."},
     {"GP model", "--gp-variance-spread-factor <x>",
