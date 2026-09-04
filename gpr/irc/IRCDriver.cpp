@@ -279,18 +279,22 @@ IRCBranch IRCDriver::trace_branch(const Eigen::VectorXd& start_positions_mw,
 
         cumulative_arc += dx_mw.norm();
 
-        // Extended branch: adapt the step size from the
-        // predictor-vs-corrector energy agreement. If the predicted
-        // descent (linear extrapolation from g_k) overshoots the
-        // actual midpoint gradient, shrink h; otherwise grow it.
+        // Extended branch: adapt h from the linear-model trust ratio
+        //   rho = (e_k - e_pred) / (|g_mw| h).
+        // dir_pred is the unit downhill direction, so
+        //   pred_reduction = -g_mw.dot(dir_pred) * h = |g_mw| * h
+        // is strictly positive whenever the gradient is nonzero.
+        // Both numerator and denominator are energy *reductions*
+        // (positive when the predictor drops the energy). rho ~ 1
+        // means the linear model holds; grow above 0.75, shrink
+        // below 0.25. A sign-inverted guard on pred_reduction < 0
+        // never fires and leaves Extended identical to fixed-h
+        // Morokuma.
         if (options_.method == IRCMethod::MorokumaExtended) {
-            const double pred_descent = -g_mw_k.dot(dir_pred) * h;
-            const double actual_descent = e_pred - e_k;
-            // Ratio close to 1 = trust holds; <0.25 shrink, >0.75 grow.
-            // We use the negative ratio because actual_descent should
-            // be negative on a downhill step.
-            if (pred_descent < 0.0) {
-                const double ratio = actual_descent / pred_descent;
+            const double pred_reduction = -g_mw_k.dot(dir_pred) * h;
+            const double actual_reduction = e_k - e_pred;
+            if (pred_reduction > 0.0) {
+                const double ratio = actual_reduction / pred_reduction;
                 if (ratio > 0.75) {
                     h = std::min(options_.max_step, 1.2 * h);
                 } else if (ratio < 0.25) {
