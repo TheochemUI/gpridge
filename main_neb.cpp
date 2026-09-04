@@ -616,7 +616,8 @@ constexpr FlagDoc kFlagDocs[] = {
     {"NEB core", "--config <params.bin>",
      "Cap'n Proto config; requires a build with use_capnp=true."},
     {"NEB core", "--nimages N",
-     "Number of NEB images (including endpoints). Default 8."},
+     "Number of intermediate NEB images (excluding endpoints). "
+     "Default 8 (builds 10 images: 8 interior + 2 endpoints)."},
     {"NEB core", "--nebmode <mode>",
      "One of standard, oie, aie, gp_aie, gp_oie. Default gp_oie. Unknown "
      "values exit with an error."},
@@ -934,8 +935,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--principled-nugget <bool>",
      "Marchildon-Zingg diagonal nugget. Default true."},
     {"GP model", "--kappa-max <k>",
-     "Condition-number cap for the kernel matrix; 0 disables the cap. "
-     "Default 0."},
+     "Condition-number cap for the kernel matrix under --principled-nugget; "
+     "0 (or <=1) selects principledKappaMaxDefault. --principled-nugget false "
+     "turns the nugget and cap off. Default 0."},
     {"GP model", "--scalapack-block-size N",
      "ScaLAPACK block size; 0 uses the backend default. Default 0."},
     {"GP model", "--scalapack-nprow N",
