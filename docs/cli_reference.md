@@ -132,6 +132,7 @@ eOn's `OCINEBController`.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--three-phase-picker <bool>` / `--no-three-phase-picker` | bool | true | Use the three-phase acquisition picker. |
+| `--restricted-variance-acquisition <bool>` | bool | false | Oracle an interior image whose proposed-position energy variance exceeds the fitted likelihood noise s^2. |
 | `--oie-evals N` | int | 1 | Oracle evaluations requested per OIE iteration. |
 | `--use-psis-laplace <bool>` | bool | false | Use Pareto-smoothed importance sampling for the Laplace posterior. |
 | `--use-psis-deterministic <bool>` | bool | true | Use deterministic PSIS resampling. |
