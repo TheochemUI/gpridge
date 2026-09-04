@@ -18,7 +18,6 @@
 #include "../../data_types/Coord.h"
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
-#include "MinImage.h"
 
 namespace aux {
 
@@ -357,7 +356,7 @@ private:
     static void inverseDistancesToPoint(const double* data, Eigen::Index cols,
                                         Eigen::Index off, double fx, double fy,
                                         double fz, Eigen::Index n, double* out,
-                                        const gpr::geometry::PairBox& box);
+                                        const double cell[9]);
 
     /**
      * @brief Inverse distances between two strided atom columns.
@@ -367,7 +366,7 @@ private:
     static void inverseDistancesBetween(const double* data, Eigen::Index cols,
                                         Eigen::Index off_a, Eigen::Index off_b,
                                         Eigen::Index n, double* out,
-                                        const gpr::geometry::PairBox& box);
+                                        const double cell[9]);
 
     /**
      * @brief In-place r2[i] <- 1/sqrt(r2[i]) over a contiguous batch.
