@@ -1,0 +1,1 @@
+Path-union internal coordinates keep Gabriel (or optional Toussaint RNG) edges from the path endpoints and climbing image, so a forming or breaking bond stays in the primitive set and the SVD chart rank does not jump at the TS.

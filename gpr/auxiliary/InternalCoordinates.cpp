@@ -344,9 +344,12 @@ std::vector<PrimitiveInternal> primitiveTopologyFromBondGraph(
     return primitives;
 }
 
-std::vector<std::pair<int, int>> gabrielBondGraph(
+namespace {
+
+template <typename IsBlocked>
+std::vector<std::pair<int, int>> pairwiseBondGraph(
     int n_atoms, const Eigen::VectorXd& positions,
-    const std::vector<char>& moving_atoms)
+    const std::vector<char>& moving_atoms, IsBlocked is_blocked)
 {
     validateGeometryPositions(n_atoms, positions);
     validateMovingAtoms(n_atoms, moving_atoms);
@@ -360,33 +363,102 @@ std::vector<std::pair<int, int>> gabrielBondGraph(
                 continue;
             }
             const Eigen::Vector3d xb = positions.segment<3>(3 * b);
-            const Eigen::Vector3d midpoint = 0.5 * (xa + xb);
-            const double radius2 = 0.25 * (xb - xa).squaredNorm();
-            if (radius2 <= 0.0) {
+            const double dab2 = (xb - xa).squaredNorm();
+            if (dab2 <= 0.0) {
                 throw std::invalid_argument(
                     "internal coordinate geometry has coincident atoms");
             }
-            bool blocked = false;
-            for (int k = 0; k < n_atoms; ++k) {
-                if (k == a || k == b) continue;
-                const Eigen::Vector3d xk = positions.segment<3>(3 * k);
-                if ((xk - midpoint).squaredNorm() < radius2) {
-                    blocked = true;
-                    break;
-                }
-            }
-            if (!blocked) bonds.emplace_back(a, b);
+            if (!is_blocked(a, b, xa, xb, dab2)) bonds.emplace_back(a, b);
         }
     }
     return bonds;
 }
 
-std::vector<PrimitiveInternal> primitiveTopologyFromGeometry(
+bool gabrielEdgeBlocked(int n_atoms, const Eigen::VectorXd& positions, int a,
+                        int b, const Eigen::Vector3d& xa,
+                        const Eigen::Vector3d& xb, double dab2)
+{
+    const Eigen::Vector3d midpoint = 0.5 * (xa + xb);
+    const double radius2 = 0.25 * dab2;
+    for (int k = 0; k < n_atoms; ++k) {
+        if (k == a || k == b) continue;
+        const Eigen::Vector3d xk = positions.segment<3>(3 * k);
+        if ((xk - midpoint).squaredNorm() < radius2) return true;
+    }
+    return false;
+}
+
+bool relativeNeighborhoodEdgeBlocked(int n_atoms,
+                                     const Eigen::VectorXd& positions, int a,
+                                     int b, const Eigen::Vector3d& xa,
+                                     const Eigen::Vector3d& xb, double dab2)
+{
+    for (int k = 0; k < n_atoms; ++k) {
+        if (k == a || k == b) continue;
+        const Eigen::Vector3d xk = positions.segment<3>(3 * k);
+        const double dak2 = (xk - xa).squaredNorm();
+        const double dbk2 = (xk - xb).squaredNorm();
+        if (std::max(dak2, dbk2) < dab2) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+std::vector<std::pair<int, int>> gabrielBondGraph(
     int n_atoms, const Eigen::VectorXd& positions,
     const std::vector<char>& moving_atoms)
 {
+    return bondGraph(n_atoms, positions, moving_atoms, BondGraphKind::Gabriel);
+}
+
+std::vector<std::pair<int, int>> relativeNeighborhoodBondGraph(
+    int n_atoms, const Eigen::VectorXd& positions,
+    const std::vector<char>& moving_atoms)
+{
+    return bondGraph(n_atoms, positions, moving_atoms,
+                     BondGraphKind::RelativeNeighborhood);
+}
+
+std::vector<std::pair<int, int>> bondGraph(
+    int n_atoms, const Eigen::VectorXd& positions,
+    const std::vector<char>& moving_atoms, BondGraphKind kind)
+{
+    if (kind == BondGraphKind::RelativeNeighborhood) {
+        return pairwiseBondGraph(n_atoms, positions, moving_atoms,
+                                 [&](int a, int b, const Eigen::Vector3d& xa,
+                                     const Eigen::Vector3d& xb, double dab2) {
+                                     return relativeNeighborhoodEdgeBlocked(
+                                         n_atoms, positions, a, b, xa, xb,
+                                         dab2);
+                                 });
+    }
+    return pairwiseBondGraph(n_atoms, positions, moving_atoms,
+                             [&](int a, int b, const Eigen::Vector3d& xa,
+                                 const Eigen::Vector3d& xb, double dab2) {
+                                 return gabrielEdgeBlocked(n_atoms, positions,
+                                                           a, b, xa, xb, dab2);
+                             });
+}
+
+std::vector<std::pair<int, int>> unionBondGraph(
+    int n_atoms, const std::vector<Eigen::VectorXd>& geometries,
+    const std::vector<char>& moving_atoms, BondGraphKind kind)
+{
+    std::set<std::pair<int, int>> bonds;
+    for (const auto& positions: geometries) {
+        const auto graph = bondGraph(n_atoms, positions, moving_atoms, kind);
+        bonds.insert(graph.begin(), graph.end());
+    }
+    return {bonds.begin(), bonds.end()};
+}
+
+std::vector<PrimitiveInternal> primitiveTopologyFromGeometry(
+    int n_atoms, const Eigen::VectorXd& positions,
+    const std::vector<char>& moving_atoms, BondGraphKind kind)
+{
     return primitiveTopologyFromBondGraph(
-        n_atoms, gabrielBondGraph(n_atoms, positions, moving_atoms));
+        n_atoms, bondGraph(n_atoms, positions, moving_atoms, kind));
 }
 
 int countBonds(const std::vector<PrimitiveInternal>& primitives)
@@ -745,8 +817,7 @@ InternalCoordinateChart::InternalCoordinateChart(
             "internal coordinate chart requires a coordinate set");
     }
 
-    anchor_internal_values_ =
-        internal_coordinates_->values(anchor_positions_);
+    anchor_internal_values_ = internal_coordinates_->values(anchor_positions_);
     const Eigen::MatrixXd B0 =
         internal_coordinates_->jacobian(anchor_positions_);
     if (B0.rows() == 0 || B0.cols() == 0) return;
@@ -758,9 +829,8 @@ InternalCoordinateChart::InternalCoordinateChart(
 
     const Eigen::VectorXd inverse_singular_values =
         svd.singularValues().head(nonredundant_rank).cwiseInverse();
-    normal_operator_ =
-        inverse_singular_values.asDiagonal() *
-        svd.matrixU().leftCols(nonredundant_rank).transpose();
+    normal_operator_ = inverse_singular_values.asDiagonal() *
+                       svd.matrixU().leftCols(nonredundant_rank).transpose();
     tangent_basis_ = svd.matrixV().leftCols(nonredundant_rank);
     tangent_projector_.noalias() = tangent_basis_ * tangent_basis_.transpose();
 }

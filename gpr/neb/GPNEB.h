@@ -350,6 +350,10 @@ struct GPNEBConfig {
     // forming reactions where the linear-distance interpolation
     // overshoots to non-bonded geometries mid-chain.
     bool sidpp_geodesic = false;
+    // Path-union topology. Gabriel is the default open
+    // diametric-ball graph. Relative neighborhood (Toussaint 1980) is
+    // a strict Gabriel subgraph for A/B; no distance cutoff.
+    bool use_relative_neighborhood_graph = false;
     // Fit each image-local joint energy-force GP with a soft heat-kernel
     // covariance derived from the live whole-band path. This is independent
     // of SIDPP path construction and geodesic NEB step retraction. Mutually
@@ -1043,6 +1047,13 @@ struct OieChainCertificateTarget {
     double force_tolerance, double variance_threshold,
     int adjacent_recovery_target_idx = -1,
     double adjacent_recovery_deficit = 0.0);
+
+/// Image indices whose bond graphs enter the path-union primitive
+/// set: endpoints, climbing images, then every current image.
+/// Duplicates are dropped; endpoints stay first so a forming or
+/// breaking pair at reactant or product cannot leave the set.
+[[nodiscard]] std::vector<int> pathAwareTopologyImageIndices(
+    const NEBPath& path);
 
 [[nodiscard]] std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
 makeMolecularInternalCoordinatesForPath(const NEBPath& path,
