@@ -3588,6 +3588,7 @@ int main(int argc, char** argv)
                   << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
     }
 
+#ifdef USE_READCON_DB
     // Hand-off for a single-ended search seeded from this band: the final
     // training set (the rows the influence prune kept) as a sub-archive,
     // and the fitted kernel, so the dimer starts from the band's model
@@ -3634,6 +3635,7 @@ int main(int argc, char** argv)
             std::cerr << "training hand-off skipped: " << e.what() << "\n";
         }
     }
+#endif
 
     // HDF5 single-writer: only rank 0 performs the filesystem side effect.
     // Other MPI ranks wait below before finalizing MPI.
