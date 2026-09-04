@@ -518,4 +518,99 @@ TEST(InternalCoordinateTest, TangentChartJacobianMatchesCoordinates)
     }
 }
 
+bool primitiveHasBond(const std::vector<gpr::geometry::PrimitiveInternal>& primitives,
+                      int a, int b)
+{
+    for (const auto& primitive: primitives) {
+        if (primitive.kind != gpr::geometry::PrimitiveKind::Bond) continue;
+        const int x = primitive.atoms[0];
+        const int y = primitive.atoms[1];
+        if ((x == a && y == b) || (x == b && y == a)) return true;
+    }
+    return false;
+}
+
+Eigen::VectorXd cyclizationReactant()
+{
+    Eigen::VectorXd x(12);
+    x << 0.0, 0.0, 0.0, 1.0, 0.15, 0.0, 2.0, -0.12, 0.0, 3.0, 0.08, 0.0;
+    return x;
+}
+
+Eigen::VectorXd cyclizationProduct()
+{
+    Eigen::VectorXd x(12);
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.1, 0.9, 0.0, 0.15, 0.85, 0.0;
+    return x;
+}
+
+Eigen::VectorXd cyclizationClimbingImage()
+{
+    return 0.5 * (cyclizationReactant() + cyclizationProduct());
+}
+
+TEST(InternalCoordinateTest, RelativeNeighborhoodGraphIsStrictGabrielSubgraph)
+{
+    const Eigen::VectorXd product = cyclizationProduct();
+    const auto gabriel = gpr::geometry::gabrielBondGraph(4, product);
+    const auto rng = gpr::geometry::relativeNeighborhoodBondGraph(4, product);
+
+    ASSERT_EQ(gabriel.size(), 5u);
+    ASSERT_EQ(rng.size(), 4u);
+    EXPECT_TRUE(hasNormalizedBond(gabriel, 1, 3));
+    EXPECT_FALSE(hasNormalizedBond(rng, 1, 3));
+    for (const auto& bond: rng) {
+        EXPECT_TRUE(hasNormalizedBond(gabriel, bond.first, bond.second));
+    }
+}
+
+TEST(InternalCoordinateTest, UnionBondGraphKeepsEndpointFormingBond)
+{
+    const Eigen::VectorXd reactant = cyclizationReactant();
+    const Eigen::VectorXd product = cyclizationProduct();
+    const Eigen::VectorXd climbing = cyclizationClimbingImage();
+
+    const auto reactant_bonds = gpr::geometry::gabrielBondGraph(4, reactant);
+    const auto climbing_bonds = gpr::geometry::gabrielBondGraph(4, climbing);
+    const auto product_bonds = gpr::geometry::gabrielBondGraph(4, product);
+    const auto union_bonds =
+        gpr::geometry::unionBondGraph(4, {reactant, product, climbing});
+
+    EXPECT_FALSE(hasNormalizedBond(reactant_bonds, 0, 3));
+    EXPECT_FALSE(hasNormalizedBond(climbing_bonds, 0, 3));
+    EXPECT_TRUE(hasNormalizedBond(product_bonds, 0, 3));
+    EXPECT_TRUE(hasNormalizedBond(union_bonds, 0, 3));
+    EXPECT_TRUE(hasNormalizedBond(union_bonds, 1, 2));
+}
+
+TEST(InternalCoordinateTest, SharedUnionChartRankIsStableAcrossPath)
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+
+    const Eigen::VectorXd reactant = cyclizationReactant();
+    const Eigen::VectorXd product = cyclizationProduct();
+    const Eigen::VectorXd climbing = cyclizationClimbingImage();
+    const auto union_bonds =
+        gpr::geometry::unionBondGraph(4, {reactant, product, climbing});
+    auto internals = std::make_shared<InternalCoordinateSet>(
+        4, std::vector<char>{},
+        gpr::geometry::primitiveTopologyFromBondGraph(4, union_bonds));
+
+    InternalCoordinateChart reactant_chart(internals, reactant);
+    InternalCoordinateChart climbing_chart(internals, climbing);
+    InternalCoordinateChart product_chart(internals, product);
+
+    ASSERT_TRUE(reactant_chart.valid());
+    ASSERT_TRUE(climbing_chart.valid());
+    ASSERT_TRUE(product_chart.valid());
+    EXPECT_EQ(reactant_chart.rank(), climbing_chart.rank());
+    EXPECT_EQ(reactant_chart.rank(), product_chart.rank());
+    EXPECT_TRUE(primitiveHasBond(internals->primitives(), 0, 3));
+
+    const auto ci_only =
+        gpr::geometry::primitiveTopologyFromGeometry(4, climbing);
+    EXPECT_FALSE(primitiveHasBond(ci_only, 0, 3));
+}
+
 }  // namespace

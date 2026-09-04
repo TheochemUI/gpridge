@@ -76,6 +76,7 @@ precedence rules and the exact field list.
 | `--sidpp <bool>` | bool | true | Sequential IDPP seeding (eOn default). |
 | `--sidpp-alpha <a>` | double | 0.33 | SIDPP step-size parameter. |
 | `--sidpp-geodesic <bool>` | bool | false | Use inverse-distance geodesic interpolation for SIDPP (Zhu-Thompson-Martinez 2019) instead of Cartesian. |
+| `--relative-neighborhood-graph <bool>` | bool | false | Build the shared internal-coordinate set from Toussaint relative-neighborhood graphs instead of Gabriel graphs. |
 | `--gp-geodesic-image-prior <bool>` | bool | false | Add the soft geodesic heat-kernel prior term to image placement (see [theory/README.md](theory/README.md)). |
 | `--endpoint-assign <bool>` | bool | true | Align the product onto the reactant frame via Kabsch+Hungarian (through IRA) before interpolation, only when the match preserves atom identity. |
 | `--endpoint-assign-kmax <k>` | double | 1.8 | libira `km_factor` used only by `--midrun-realign`; endpoint assignment itself is pure Kabsch+Hungarian. |

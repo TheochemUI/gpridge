@@ -271,6 +271,8 @@ def test_gpneb_config_exposes_verbose_and_model_profile():
     assert hasattr(cfg, "seed_full_chain")
     assert hasattr(cfg, "restricted_variance_acquisition")
     assert cfg.restricted_variance_acquisition is False
+    assert hasattr(cfg, "use_relative_neighborhood_graph")
+    assert cfg.use_relative_neighborhood_graph is False
     cfg.verbose = False
     cfg.seed_full_chain = True
     cfg.model_profile = GPModelProfile.GPRD_ZBL

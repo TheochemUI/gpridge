@@ -6926,6 +6926,59 @@ TEST(GPNEBTest, PathAwareUnionRngIsGabrielSubgraph)
     }
 }
 
+TEST(GPNEBTest, PathUnionKeepsEndpointBondsMissingFromClimbingImage)
+{
+    Eigen::VectorXd reactant(12);
+    reactant << 0.0, 0.0, 0.0, 1.0, 0.15, 0.0, 2.0, -0.12, 0.0, 3.0, 0.08,
+        0.0;
+    Eigen::VectorXd product(12);
+    product << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.1, 0.9, 0.0, 0.15, 0.85, 0.0;
+    const Eigen::VectorXd climbing = 0.5 * (reactant + product);
+
+    gpr::EigenMatrix image_positions(3, 12);
+    image_positions.row(0) = reactant.transpose();
+    image_positions.row(1) = climbing.transpose();
+    image_positions.row(2) = product.transpose();
+    gpr::neb::NEBPath path(image_positions, 0.1);
+    path.image(1).is_climbing = true;
+
+    gpr::neb::GPNEBConfig config;
+    config.n_atoms = 4;
+    config.moving_atoms = {1, 1, 1, 1};
+
+    const auto internals =
+        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(path,
+                                                                  config);
+    ASSERT_NE(internals, nullptr);
+    EXPECT_TRUE(pathHasBond(internals->primitives(), 0, 3));
+    EXPECT_TRUE(pathHasBond(internals->primitives(), 1, 2));
+    EXPECT_FALSE(pathHasBond(
+        gpr::geometry::primitiveTopologyFromGeometry(4, climbing), 0, 3));
+
+    const auto reactant_chart =
+        gpr::neb::detail::makeImageInternalCoordinateChart(
+            internals, path.image(0).positions);
+    const auto climbing_chart =
+        gpr::neb::detail::makeImageInternalCoordinateChart(
+            internals, path.image(1).positions);
+    const auto product_chart =
+        gpr::neb::detail::makeImageInternalCoordinateChart(
+            internals, path.image(2).positions);
+    ASSERT_NE(reactant_chart, nullptr);
+    ASSERT_NE(climbing_chart, nullptr);
+    ASSERT_NE(product_chart, nullptr);
+    EXPECT_EQ(reactant_chart->rank(), climbing_chart->rank());
+    EXPECT_EQ(reactant_chart->rank(), product_chart->rank());
+
+    config.use_relative_neighborhood_graph = true;
+    const auto rng_internals =
+        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(path,
+                                                                  config);
+    ASSERT_NE(rng_internals, nullptr);
+    EXPECT_TRUE(pathHasBond(rng_internals->primitives(), 0, 3));
+    EXPECT_LE(gpr::geometry::countBonds(rng_internals->primitives()),
+              gpr::geometry::countBonds(internals->primitives()));
+}
 
 TEST(GPNEBTest, MolecularGpChartDoesNotRequireGeodesicBandRetraction)
 {
