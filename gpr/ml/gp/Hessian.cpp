@@ -89,9 +89,15 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
     if (first.size() == 0 || second.size() == 0) return false;
 
+    // Energy/gradient on the HS-SVD contractions path cache a Cholesky
+    // factor of the same C (hssvd_objective_trace_via_cholesky_). The
+    // Q-form Woodbury contraction of that cache is a different K^{-1}
+    // and diverges by O(cond * eps) from the Cholesky reduction SCG
+    // just used for E/g. assembleExactHessian and the gradient walk
+    // already refuse that mix; the directional oracle must too.
     const bool use_hssvd_curvature =
         use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
-        hssvdObjectiveStampMatches() &&
+        hssvdObjectiveStampMatches() && !hssvd_objective_trace_via_cholesky_ &&
         hssvd_objective_alpha_.size() == y.size() &&
         hssvd_objective_trace_basis_.rows() == y.size() &&
         hssvd_objective_trace_weighted_basis_.rows() == y.size() &&
