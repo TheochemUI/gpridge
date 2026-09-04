@@ -1,1 +1,1 @@
-Classic CHEMGP and GPRD_ZBL GP-OIE sessions now attach `InternalCoordinateChart` / `ManifoldEnergyForceKernel` on the global Sexpat model when molecular internals exist. The geodesic image prior stays off. Per-image charts remain EXTENDED-only.
+Classic CHEMGP and GPRD_ZBL sessions store the midpoint Wilson tangent as a constraint and leave the global kernel as Cartesian inverse-distance Sexpat. `setInternalCoordinateChart` remains the EXTENDED local-chart path. The geodesic image prior stays off.

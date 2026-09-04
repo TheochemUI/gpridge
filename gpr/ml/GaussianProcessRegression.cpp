@@ -1179,6 +1179,16 @@ void GaussianProcessRegression::setInternalCoordinateChart(
     configureExactCompositeKernel();
 }
 
+void GaussianProcessRegression::setTangentConstraint(
+    std::shared_ptr<const geometry::InternalCoordinateChart> chart)
+{
+    if (chart && !chart->valid()) {
+        throw std::invalid_argument(
+            "tangent constraint requires a valid chart");
+    }
+    tangent_constraint_ = std::move(chart);
+}
+
 void GaussianProcessRegression::configureExactCompositeKernel()
 {
     if (!base_kernel_execution_config_.has_value()) {

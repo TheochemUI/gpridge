@@ -1639,6 +1639,18 @@ public:
         std::shared_ptr<const geometry::InternalCoordinateChart> chart,
         double length_scale);
 
+    /// Store N = V from the anchor SVD. Does not replace the Cartesian
+    /// Sexpat kernel. Pullback through q(x) is the local-chart path.
+    void setTangentConstraint(
+        std::shared_ptr<const geometry::InternalCoordinateChart> chart);
+
+    [[nodiscard]] const std::shared_ptr<
+        const geometry::InternalCoordinateChart>&
+    tangentConstraint() const noexcept
+    {
+        return tangent_constraint_;
+    }
+
     /// Fit the nonnegative amplitude of an additive geodesic heat covariance
     /// against the current noisy atomistic GP by exact joint energy-gradient
     /// marginal likelihood, then materialize the resulting posterior. A zero
@@ -2971,6 +2983,8 @@ protected:
                                 // repetitive rows in R_matrix
     StructuredPermutation training_permutation_;
     bool has_training_permutation_ = false;
+    std::shared_ptr<const geometry::InternalCoordinateChart>
+        tangent_constraint_;
     Eigen::VectorXd
         energy_and_gradient;  // Vector of combined energy and gradients
     // --- Members for Dynamic History Sizing ---

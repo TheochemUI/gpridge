@@ -5834,10 +5834,12 @@ void attachClassicGlobalManifoldChart(
         makeMolecularInternalCoordinatesForPath(path, config);
     const Eigen::VectorXd& anchor =
         path.image(path.numImages() / 2).positions;
-    if (session) {
-        (void)attachGlobalManifoldChart(*session, internals, anchor);
-    } else {
-        (void)attachGlobalManifoldChart(gp, &training_obs, internals, anchor);
+    // N is formed at the midpoint. The kernel stays Cartesian Sexpat.
+    // setInternalCoordinateChart would replace Sexpat with Pullback(SE
+    // on z) and collapse pair-type length scales.
+    auto chart = makeImageInternalCoordinateChart(internals, anchor);
+    if (chart) {
+        gp.setTangentConstraint(std::move(chart));
     }
 }
 
@@ -8492,9 +8494,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         // a no-op when the membership is unchanged, so a per-image
         // refit fires only when the neighbourhood turns over.
         // Classic profiles run every decision on the single global
-        // posterior (localEligible is false). The global Sexpat still
-        // receives the molecular chart so the campaign tensor is
-        // ManifoldEnergyForceKernel. The geodesic image prior stays off.
+        // posterior (localEligible is false). The midpoint Wilson
+        // tangent is stored as a constraint; the kernel stays
+        // Cartesian Sexpat. The geodesic image prior stays off.
         if (usesClassicJointEnergyForcePrior(config.model_profile)) {
             detail::attachClassicGlobalManifoldChart(config, path, session, gp,
                                                      training_obs);
