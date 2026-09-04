@@ -132,6 +132,20 @@ TEST(ReadConLoaderTest, CellLengthsAndAnglesExpandToFullMatrix)
     EXPECT_NE(parameters.cell_dimensions.value[8], 6.0);
 }
 
+TEST(ReadConLoaderTest, OrthogonalAnglesStayBitExactDiagonal)
+{
+    gpr::InputParameters parameters;
+    gpr::io::setCellDimensionsFromLengthsAndAngles({25.0, 25.0, 25.0},
+                                                   {90.0, 90.0, 90.0},
+                                                   parameters);
+    EXPECT_TRUE(gpr::geometry::cellIsVacuumBox(parameters.cell_dimensions.value));
+    EXPECT_EQ(parameters.cell_dimensions.value[0], 25.0);
+    EXPECT_EQ(parameters.cell_dimensions.value[1], 0.0);
+    EXPECT_EQ(parameters.cell_dimensions.value[3], 0.0);
+    EXPECT_EQ(parameters.cell_dimensions.value[4], 25.0);
+    EXPECT_EQ(parameters.cell_dimensions.value[8], 25.0);
+}
+
 void seedTwoAtomConfig(gpr::AtomsConfiguration& atoms_config)
 {
     atoms_config.clear();
