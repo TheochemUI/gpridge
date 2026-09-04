@@ -85,6 +85,9 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     markObservedDataChanged();
 
     atoms_config = init_atoms_config;
+    for (int i = 0; i < 9; ++i) {
+        atoms_config.cell[i] = parameters.cell_dimensions.value[i];
+    }
 
     // Self-owned path: build the GP descriptor here. External-GP path
     // (~attachExternalGP~ was called before this): the caller has

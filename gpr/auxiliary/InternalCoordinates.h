@@ -72,7 +72,8 @@ enum class BondGraphKind {
 class InternalCoordinateSet {
 public:
     InternalCoordinateSet(int n_atoms, std::vector<char> moving_atoms,
-                          std::vector<PrimitiveInternal> primitives);
+                          std::vector<PrimitiveInternal> primitives,
+                          std::array<double, 9> cell = {});
 
     [[nodiscard]] int numAtoms() const noexcept
     {
@@ -85,6 +86,10 @@ public:
     [[nodiscard]] const std::vector<Eigen::Index>& activeColumns() const
     {
         return active_columns_;
+    }
+    [[nodiscard]] const std::array<double, 9>& cell() const noexcept
+    {
+        return cell_;
     }
 
     [[nodiscard]] Eigen::VectorXd values(
@@ -125,6 +130,7 @@ private:
     std::vector<char> moving_atoms_;
     std::vector<PrimitiveInternal> primitives_;
     std::vector<Eigen::Index> active_columns_;
+    std::array<double, 9> cell_{};
 
     [[nodiscard]] Eigen::VectorXd residualToTarget(
         const Eigen::VectorXd& target, const Eigen::VectorXd& current) const;

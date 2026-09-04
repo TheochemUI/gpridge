@@ -38,6 +38,7 @@
 #include <vector>
 
 #include "../auxiliary/Distance.h"
+#include "../auxiliary/MinImage.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/gp/StableBasis.h"
 #include "gpr/ml/ObservationAcquisition.h"
@@ -5706,7 +5707,8 @@ makeMolecularInternalCoordinatesForPath(const NEBPath& path,
         return std::make_shared<gpr::geometry::InternalCoordinateSet>(
             config.n_atoms, config.moving_atoms,
             gpr::geometry::primitiveTopologyFromBondGraph(config.n_atoms,
-                                                          union_bonds));
+                                                          union_bonds),
+            config.cell);
     } catch (const std::invalid_argument&) {
         return {};
     }
@@ -7322,8 +7324,33 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             if (auto* local_gp = model.gp())
                 applyConfigToGP(config, *local_gp);
         }
+        if (!gpr::geometry::cellIsZero(config.cell.data())) {
+            for (int i = 0; i < 9; ++i) {
+                atoms_config.cell[i] = config.cell[i];
+                gp.atoms_config.cell[i] = config.cell[i];
+            }
+            if (gp.sexpat_cov_func) {
+                gp.sexpat_cov_func->setConfInfo(gp.atoms_config);
+            }
+            for (auto& model: session->image_models) {
+                if (auto* local_gp = model.gp()) {
+                    for (int i = 0; i < 9; ++i) {
+                        local_gp->atoms_config.cell[i] = config.cell[i];
+                    }
+                    if (local_gp->sexpat_cov_func) {
+                        local_gp->sexpat_cov_func->setConfInfo(
+                            local_gp->atoms_config);
+                    }
+                }
+            }
+        }
     } else {
         config.gp_setup(parameters, local_atoms_config);
+        if (!gpr::geometry::cellIsZero(config.cell.data())) {
+            for (int i = 0; i < 9; ++i) {
+                atoms_config.cell[i] = config.cell[i];
+            }
+        }
         gp.initialize(parameters, atoms_config);
         applyConfigToGP(config, gp);
         local_training_obs.clear();

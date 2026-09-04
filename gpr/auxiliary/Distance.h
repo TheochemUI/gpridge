@@ -18,6 +18,7 @@
 #include "../../data_types/Coord.h"
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
+#include "MinImage.h"
 
 namespace aux {
 
@@ -108,6 +109,7 @@ struct InverseDistanceCache {
     // against the O(n_pairs * n1 * n2) accumulation it guards.
     gpr::Coord x1_cached;
     gpr::Coord x2_cached;
+    double cell_cached[9] = {0., 0., 0., 0., 0., 0., 0., 0., 0.};
     Eigen::Index n1 = 0, n2 = 0;
     Eigen::Index n_mov = 0, n_fro = 0;
     bool valid = false;
@@ -119,17 +121,25 @@ struct InverseDistanceCache {
         pair_types.clear();
         x1_cached.resize(0, 0);
         x2_cached.resize(0, 0);
+        for (int i = 0; i < 9; ++i) cell_cached[i] = 0.0;
         n1 = n2 = n_mov = n_fro = 0;
         valid = false;
     }
 
     /// Whether the cache describes exactly this pair of coordinate sets.
-    [[nodiscard]] bool matches(const gpr::Coord& x1, const gpr::Coord& x2) const
+    [[nodiscard]] bool matches(const gpr::Coord& x1, const gpr::Coord& x2,
+                               const double cell[9]) const
     {
-        return valid && x1_cached.rows() == x1.rows() &&
-               x1_cached.cols() == x1.cols() && x2_cached.rows() == x2.rows() &&
-               x2_cached.cols() == x2.cols() && x1_cached == x1 &&
-               x2_cached == x2;
+        if (!valid || x1_cached.rows() != x1.rows() ||
+            x1_cached.cols() != x1.cols() || x2_cached.rows() != x2.rows() ||
+            x2_cached.cols() != x2.cols() || x1_cached != x1 ||
+            x2_cached != x2) {
+            return false;
+        }
+        for (int i = 0; i < 9; ++i) {
+            if (cell_cached[i] != cell[i]) return false;
+        }
+        return true;
     }
 };
 
@@ -346,8 +356,8 @@ private:
      */
     static void inverseDistancesToPoint(const double* data, Eigen::Index cols,
                                         Eigen::Index off, double fx, double fy,
-                                        double fz, Eigen::Index n,
-                                        double* out);
+                                        double fz, Eigen::Index n, double* out,
+                                        const gpr::geometry::PairBox& box);
 
     /**
      * @brief Inverse distances between two strided atom columns.
@@ -356,7 +366,8 @@ private:
      */
     static void inverseDistancesBetween(const double* data, Eigen::Index cols,
                                         Eigen::Index off_a, Eigen::Index off_b,
-                                        Eigen::Index n, double* out);
+                                        Eigen::Index n, double* out,
+                                        const gpr::geometry::PairBox& box);
 
     /**
      * @brief In-place r2[i] <- 1/sqrt(r2[i]) over a contiguous batch.

@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include "InverseDistanceDescriptor.h"
+#include "MinImage.h"
 
 namespace gpr {
 
@@ -86,6 +87,7 @@ void InverseDistanceDescriptor::compute(const Coord& x,
                          3;
     int d_feat = featureDimension(conf_info);
     phi.resize(d_feat);
+    const geometry::PairBox box(conf_info.cell);
 
     int f = 0;
 
@@ -96,7 +98,7 @@ void InverseDistanceDescriptor::compute(const Coord& x,
             if (!is_active_pairtype(conf_info, moving_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
-            double r = (xj - xi).norm();
+            double r = box.displacement(xi, xj).norm();
             phi(f++) = 1.0 / r;
         }
     }
@@ -111,7 +113,7 @@ void InverseDistanceDescriptor::compute(const Coord& x,
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,
                           static_cast<Index_t>(i));
-            double r = (xj - fi).norm();
+            double r = box.displacement(fi, xj).norm();
             phi(f++) = 1.0 / r;
         }
     }
@@ -132,6 +134,7 @@ void InverseDistanceDescriptor::computeWithJacobian(
     phi.resize(d_feat);
     J_phi.resize(d_feat, D);
     J_phi.setZero();
+    const geometry::PairBox box(conf_info.cell);
 
     int f = 0;
 
@@ -144,7 +147,7 @@ void InverseDistanceDescriptor::computeWithJacobian(
             if (!is_active_pairtype(conf_info, moving_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
-            Eigen::Vector3d delta = xj - xi;
+            Eigen::Vector3d delta = box.displacement(xi, xj);
             double r = delta.norm();
             double inv_r = 1.0 / r;
             double inv_r3 = inv_r * inv_r * inv_r;
@@ -171,7 +174,7 @@ void InverseDistanceDescriptor::computeWithJacobian(
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,
                           static_cast<Index_t>(i));
-            Eigen::Vector3d delta = xj - fi;
+            Eigen::Vector3d delta = box.displacement(fi, xj);
             double r = delta.norm();
             double inv_r = 1.0 / r;
             double inv_r3 = inv_r * inv_r * inv_r;
@@ -203,6 +206,7 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
     J_phi.setZero();
     H_phi_direction.resize(d_feat, D);
     H_phi_direction.setZero();
+    const geometry::PairBox box(conf_info.cell);
 
     auto direction_at = [&](Eigen::Index atom) {
         return Eigen::Vector3d(direction(3 * atom + 0), direction(3 * atom + 1),
@@ -219,7 +223,7 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
             Eigen::Vector3d vi = direction_at(i);
-            Eigen::Vector3d delta = xj - xi;
+            Eigen::Vector3d delta = box.displacement(xi, xj);
             Eigen::Vector3d delta_v = vj - vi;
             double r = delta.norm();
             double inv_r = 1.0 / r;
@@ -250,7 +254,7 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,
                           static_cast<Index_t>(i));
-            Eigen::Vector3d delta = xj - fi;
+            Eigen::Vector3d delta = box.displacement(fi, xj);
             double r = delta.norm();
             double inv_r = 1.0 / r;
             double inv_r3 = inv_r * inv_r * inv_r;
@@ -283,6 +287,7 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
 
     H_phi_direction.resize(d_feat, D);
     H_phi_direction.setZero();
+    const geometry::PairBox box(conf_info.cell);
 
     auto direction_at = [&](Eigen::Index atom) {
         return Eigen::Vector3d(direction(3 * atom + 0), direction(3 * atom + 1),
@@ -299,7 +304,7 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
             Eigen::Vector3d vi = direction_at(i);
-            Eigen::Vector3d delta = xj - xi;
+            Eigen::Vector3d delta = box.displacement(xi, xj);
             Eigen::Vector3d delta_v = vj - vi;
             double r = delta.norm();
             double inv_r = 1.0 / r;
@@ -326,7 +331,7 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,
                           static_cast<Index_t>(i));
-            Eigen::Vector3d delta = xj - fi;
+            Eigen::Vector3d delta = box.displacement(fi, xj);
             double r = delta.norm();
             double inv_r = 1.0 / r;
             double inv_r3 = inv_r * inv_r * inv_r;
