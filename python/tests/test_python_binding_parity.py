@@ -114,6 +114,31 @@ def test_distance_metric_stub_names_max_1d_log():
     assert not hasattr(DistanceMetricType, "PERIODIC")
 
 
+def test_set_hyperparameters_kwargs_match_nanobind():
+    root = Path(__file__).resolve().parents[2]
+    pyi = (root / "python" / "gpr_optim" / "_core.pyi").read_text()
+    cpp = (root / "python" / "gpr_optim" / "_core.cpp").read_text()
+    assert "update_sqrt_prior" not in pyi
+    assert "all_obs" not in pyi
+    assert "conf_info" not in pyi
+    assert "update_prior: bool = True" in pyi
+    assert "observations: Observation" in pyi
+    assert '"update_prior"_a' in cpp
+    assert '"observations"_a' in cpp
+    assert '"atoms_config"_a' in cpp
+    gp = gpr_optim.GaussianProcessRegression()
+    obs = gpr_optim.Observation()
+    cfg = gpr_optim.AtomsConfiguration()
+    try:
+        gp.set_hyperparameters(obs, cfg, update_prior=False)
+    except TypeError as exc:
+        pytest.fail(f"documented update_prior keyword rejected: {exc}")
+    except Exception:
+        pass
+    with pytest.raises(TypeError):
+        gp.set_hyperparameters(obs, cfg, update_sqrt_prior=False)
+
+
 def test_gpneb_config_exposes_verbose_and_model_profile():
     cfg = gpr_optim.GPNEBConfig()
     assert hasattr(cfg, "verbose")
