@@ -38,6 +38,10 @@ test_array = [  #
         files('gpr/covariance_functions/ConstrainedChartCovarianceTest.cpp'),
     ],
     [
+        'test_kernel_operator',
+        files('gpr/covariance_functions/KernelOperatorTest.cpp'),
+    ],
+    [
         'test_manifold_energy_force_kernel',
         files('gpr/covariance_functions/ManifoldEnergyForceKernelTest.cpp'),
     ],
