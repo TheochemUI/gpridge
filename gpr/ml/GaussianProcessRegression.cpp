@@ -29,6 +29,7 @@
 #include "gp/LaplacePosteriorTypes.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
+#include "gpr/auxiliary/MinImage.h"
 #include "gpr/linalg/Backend.h"
 #include "gpr/linalg/CusolverEigh.h"
 #include "gpr/linalg/CutlassGemm.h"
@@ -484,6 +485,11 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
     this->atoms_config = conf_info;
+    if (geometry::cellIsZero(this->atoms_config.cell)) {
+        for (int i = 0; i < 9; ++i) {
+            this->atoms_config.cell[i] = parameters.cell_dimensions.value[i];
+        }
+    }
     configureZBLPriorMean(conf_info);
     fps_options.history = parameters.fps_history.value;
     fps_options.metric = parameters.fps_metric.value;

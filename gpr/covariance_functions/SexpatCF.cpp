@@ -12,6 +12,7 @@
 
 #include "SexpatCF.h"
 #include "KernelOperator.h"
+#include "../auxiliary/MinImage.h"
 #ifdef USE_HIGHWAY
 #include "SexpatCFHwy.h"
 #endif
@@ -2595,6 +2596,7 @@ bool SexpatCF::prepareAlphaK(
     const Eigen::Index x_train_cols = x_train.cols();
     const double* const froz_data =
         conf_info.atoms_froz_active.positions.data();
+    const geometry::PairBox box(conf_info.cell);
 
     // Per-test-point work. For each (m, i, p) we update:
     //   k_i_m, scalar_i_m, A_p[m]
@@ -2645,9 +2647,12 @@ bool SexpatCF::prepareAlphaK(
                 by = pb[1];
                 bz = pb[2];
             }
-            const double dx = pa[0] - bx;
-            const double dy = pa[1] - by;
-            const double dz = pa[2] - bz;
+            const double bpos[3] = {bx, by, bz};
+            double dr[3];
+            box.displacement(bpos, pa, dr);
+            const double dx = dr[0];
+            const double dy = dr[1];
+            const double dz = dr[2];
             const double r2 = dx * dx + dy * dy + dz * dz;
             const double r = std::sqrt(r2);
             const double inv_r = 1.0 / r;
@@ -2707,6 +2712,7 @@ void SexpatCF::predictMeanAlphaKPrepared(
     const Eigen::Index x_test_cols = x_test.cols();
     const double* const froz_data =
         conf_info.atoms_froz_active.positions.data();
+    const geometry::PairBox box(conf_info.cell);
 
     // Per-test-point loop.
     std::vector<double> inv_r_test(static_cast<size_t>(n_pairs));
@@ -2740,9 +2746,12 @@ void SexpatCF::predictMeanAlphaKPrepared(
                 by = pb[1];
                 bz = pb[2];
             }
-            const double dx = pa[0] - bx;
-            const double dy = pa[1] - by;
-            const double dz = pa[2] - bz;
+            const double bpos[3] = {bx, by, bz};
+            double dr[3];
+            box.displacement(bpos, pa, dr);
+            const double dx = dr[0];
+            const double dy = dr[1];
+            const double dz = dr[2];
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
             const double inv_r = 1.0 / r;
             inv_r_test[static_cast<size_t>(p)] = inv_r;
@@ -2920,6 +2929,7 @@ void SexpatCF::trainingGradientAlphaK(
     const Eigen::Index x_train_cols = x_train.cols();
     const double* const froz_data =
         conf_info.atoms_froz_active.positions.data();
+    const geometry::PairBox box(conf_info.cell);
 
     auto alpha_G_at = [&](Eigen::Index atom_a, int xyz,
                           Eigen::Index i) -> double {
@@ -2961,9 +2971,12 @@ void SexpatCF::trainingGradientAlphaK(
                 by = pb[1];
                 bz = pb[2];
             }
-            const double dx = pa[0] - bx;
-            const double dy = pa[1] - by;
-            const double dz = pa[2] - bz;
+            const double bpos[3] = {bx, by, bz};
+            double dr[3];
+            box.displacement(bpos, pa, dr);
+            const double dx = dr[0];
+            const double dy = dr[1];
+            const double dz = dr[2];
             const double inv_r = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
             invrp[i] = inv_r;
             const double inv_r3 = inv_r * inv_r * inv_r;
@@ -3023,9 +3036,12 @@ void SexpatCF::trainingGradientAlphaK(
                 by = pb[1];
                 bz = pb[2];
             }
-            const double dx = pa[0] - bx;
-            const double dy = pa[1] - by;
-            const double dz = pa[2] - bz;
+            const double bpos[3] = {bx, by, bz};
+            double dr[3];
+            box.displacement(bpos, pa, dr);
+            const double dx = dr[0];
+            const double dy = dr[1];
+            const double dz = dr[2];
             const double inv_r = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
             inv_r_test[static_cast<size_t>(p)] = inv_r;
             const double inv_r3 = inv_r * inv_r * inv_r;

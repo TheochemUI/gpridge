@@ -796,6 +796,12 @@ struct AtomsConfiguration {
                    //!< Inactive pairtypes are given index -1.
     Index_t n_pt = 0;  //!< Number of active pairtypes
 
+    //!< ASE-style 3x3 cell, row-major lattice vectors a, b, c. All
+    //!< zeros is an isolated molecule: Sexpat pair vectors stay on
+    //!< the Cartesian difference. A nonzero cell wraps through the
+    //!< LODE minimage mi_* ABI.
+    double cell[9] = {0., 0., 0., 0., 0., 0., 0., 0., 0.};
+
     //!< Active-frozen-set policy (config options; default monotonic radius).
     //!< evict_frozen returns active atoms that leave actdist_fro to the
     //!< inactive set (non-monotonic radius window). nn_frozen, when > 0, keeps
@@ -871,6 +877,7 @@ struct AtomsConfiguration {
         atoms_mov.clear();
         pairtype.resize(0, 0);
         n_pt = 0;
+        for (int i = 0; i < 9; ++i) cell[i] = 0.0;
     }
 
     void clearDistribution()
@@ -894,6 +901,7 @@ struct AtomsConfiguration {
         atoms_mov = other.atoms_mov;
         pairtype = other.pairtype;
         n_pt = other.n_pt;
+        for (int i = 0; i < 9; ++i) cell[i] = other.cell[i];
     }
 
     Index_t countMovingAtoms()

@@ -24,6 +24,7 @@
 #define GPR_NEB_GPNEB_H_
 
 #include <Eigen/Dense>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <deque>
@@ -361,6 +362,10 @@ struct GPNEBConfig {
     // (ManifoldEnergyForceKernel on InternalCoordinateChart).
     bool use_geodesic_image_prior = false;
     std::vector<char> moving_atoms;
+    // ASE-style 3x3 cell, row-major a, b, c. Zeros keep isolated-molecule
+    // Cartesian pair vectors. A nonzero cell wraps InternalCoordinateSet
+    // bonds through the LODE minimage mi_* ABI.
+    std::array<double, 9> cell{};
     // Geometric (cubic-potential) NEB spring: F_par = k*(d_n^2 -
     // d_p^2)*tau. Perpendicular spring contribution cancels exactly
     // under transverse perturbations of dense meshes; K_eff = 4 k s

@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -611,6 +612,56 @@ TEST(InternalCoordinateTest, SharedUnionChartRankIsStableAcrossPath)
     const auto ci_only =
         gpr::geometry::primitiveTopologyFromGeometry(4, climbing);
     EXPECT_FALSE(primitiveHasBond(ci_only, 0, 3));
+}
+
+TEST(InternalCoordinateTest, CubicCellBondAtHalfPlusEpsWraps)
+{
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+
+    const double L = 10.0;
+    const double eps = 0.1;
+    const std::array<double, 9> cell = {L, 0.0, 0.0, 0.0, L, 0.0, 0.0, 0.0, L};
+    InternalCoordinateSet coords(2, {}, {PrimitiveInternal::bond(0, 1)}, cell);
+
+    Eigen::VectorXd x(6);
+    x << 0.0, 0.0, 0.0, L / 2.0 + eps, 0.0, 0.0;
+    const Eigen::VectorXd q = coords.values(x);
+    ASSERT_EQ(q.size(), 1);
+    EXPECT_NEAR(q(0), L / 2.0 - eps, 1.0e-12);
+    EXPECT_GT(std::abs(q(0) - (L / 2.0 + eps)), 1.0e-6);
+}
+
+TEST(InternalCoordinateTest, ZeroCellBakerGeometryMatchesCartesian)
+{
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+
+    const int n_atoms = 8;
+    Eigen::VectorXd x(3 * n_atoms);
+    x << 0.000, 0.000, 0.000, 1.180, 0.080, 0.030, 1.760, 1.030, -0.110, 0.820,
+        1.760, 0.210, -0.280, 1.240, -0.160, -0.560, 0.210, 0.180, 2.660, 1.420,
+        0.260, 0.320, 2.780, -0.240;
+    const std::vector<std::pair<int, int>> bonds = {
+        {0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5},
+        {5, 0}, {2, 6}, {3, 7}, {1, 5}, {2, 5},
+    };
+    const auto primitives =
+        gpr::geometry::primitiveTopologyFromBondGraph(n_atoms, bonds);
+    InternalCoordinateSet coords(n_atoms, {}, primitives);
+    const Eigen::VectorXd q = coords.values(x);
+
+    ASSERT_EQ(q.size(), static_cast<Eigen::Index>(primitives.size()));
+    int bond_row = 0;
+    for (const auto& primitive: primitives) {
+        if (primitive.kind != gpr::geometry::PrimitiveKind::Bond) continue;
+        const int a = primitive.atoms[0];
+        const int b = primitive.atoms[1];
+        const Eigen::Vector3d ra(x[3 * a], x[3 * a + 1], x[3 * a + 2]);
+        const Eigen::Vector3d rb(x[3 * b], x[3 * b + 1], x[3 * b + 2]);
+        EXPECT_EQ(q(bond_row), (rb - ra).norm()) << "bond " << a << "-" << b;
+        ++bond_row;
+    }
 }
 
 }  // namespace

@@ -11,6 +11,7 @@
  */
 
 #include "Gradient.h"
+#include "MinImage.h"
 
 #include "../../backend/Macros.h"
 
@@ -98,6 +99,7 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     const Eigen::Index x1_off_i = 3 * static_cast<Eigen::Index>(ind.i);
     const int dx2 = static_cast<int>(direction_x2);
     const int dx1 = static_cast<int>(direction_x1);
+    const gpr::geometry::PairBox box(conf_info.cell);
 
     // Pre-compute x2-dependent quantities outside the n-loop
     invr2.resize(n2);
@@ -109,11 +111,10 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     for (Eigen::Index m = 0; m < n2; ++m) {
         const double* p2j = x2_data + m * x2_cols + x2_off_j;
         const double* p2i = x2_data + m * x2_cols + x2_off_i;
-        const double dx = p2j[0] - p2i[0];
-        const double dy = p2j[1] - p2i[1];
-        const double dz = p2j[2] - p2i[2];
-        invr2[m] = dx * dx + dy * dy + dz * dz;  // r^2
-        deriv2[m] = p2i[dx2] - p2j[dx2];         // numerator
+        double dr[3];
+        box.displacement(p2i, p2j, dr);
+        invr2[m] = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];  // r^2
+        deriv2[m] = -dr[dx2];  // numerator: i - j
     }
 #ifdef USE_HIGHWAY
     gpr::hwy_kernels::recip_sqrt_cube(invr2.data(), deriv2.data(), invr2.data(),
@@ -189,11 +190,11 @@ void Gradient::calculateGradientBetweenMovingAtoms(
         for (Eigen::Index n = 0; n < n1; ++n) {
             const double* p1j = x1_data + n * x1_cols + x1_off_j;
             const double* p1i = x1_data + n * x1_cols + x1_off_i;
-            const double dx = p1j[0] - p1i[0];
-            const double dy = p1j[1] - p1i[1];
-            const double dz = p1j[2] - p1i[2];
-            invr1_arr[static_cast<size_t>(n)] = dx * dx + dy * dy + dz * dz;
-            deriv_x1_arr[static_cast<size_t>(n)] = p1i[dx1] - p1j[dx1];
+            double dr[3];
+            box.displacement(p1i, p1j, dr);
+            invr1_arr[static_cast<size_t>(n)] =
+                dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
+            deriv_x1_arr[static_cast<size_t>(n)] = -dr[dx1];
         }
         // Both branches need invr1 = 1/sqrt(r2) and num*invr1^3 over the same
         // array; the pairtype branch was doing it scalar while the branch
@@ -220,12 +221,12 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     for (Eigen::Index n = 0; n < n1; ++n) {
         const double* p1j = x1_data + n * x1_cols + x1_off_j;
         const double* p1i = x1_data + n * x1_cols + x1_off_i;
-        const double dx = p1j[0] - p1i[0];
-        const double dy = p1j[1] - p1i[1];
-        const double dz = p1j[2] - p1i[2];
-        const double r_ij_1 = std::sqrt(dx * dx + dy * dy + dz * dz);
+        double dr[3];
+        box.displacement(p1i, p1j, dr);
+        const double r_ij_1 =
+            std::sqrt(dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2]);
         const double invr1 = 1.0 / r_ij_1;
-        const double deriv_x1 = (p1i[dx1] - p1j[dx1]) * invr1 * invr1 * invr1;
+        const double deriv_x1 = (-dr[dx1]) * invr1 * invr1 * invr1;
         for (Eigen::Index m = 0; m < n2; ++m) {
             double r_diff_rec = invr1 - invr2[m];
 
@@ -289,13 +290,9 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     const double* const froz_pos =
         conf_info.atoms_froz_active.positions.data() +
         3 * static_cast<Eigen::Index>(ind.j);
-    const double fx = froz_pos[0];
-    const double fy = froz_pos[1];
-    const double fz = froz_pos[2];
     const int dx1 = static_cast<int>(direction_x1);
     const int dx2 = static_cast<int>(direction_x2);
-    const double coord_x1 = froz_pos[dx1];
-    const double coord_x2 = froz_pos[dx2];
+    const gpr::geometry::PairBox box(conf_info.cell);
 
     const Eigen::Index x2_off_i = 3 * static_cast<Eigen::Index>(ind.i);
     const Eigen::Index x1_off_i = 3 * static_cast<Eigen::Index>(ind.i);
@@ -311,11 +308,10 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     deriv2.resize(n2);
     for (Eigen::Index m = 0; m < n2; ++m) {
         const double* p2 = x2_data + m * x2_cols + x2_off_i;
-        const double dx = p2[0] - fx;
-        const double dy = p2[1] - fy;
-        const double dz = p2[2] - fz;
-        invr2[m] = dx * dx + dy * dy + dz * dz;  // r^2
-        deriv2[m] = p2[dx2] - coord_x2;          // numerator
+        double dr[3];
+        box.displacement(froz_pos, p2, dr);
+        invr2[m] = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];  // r^2
+        deriv2[m] = dr[dx2];  // numerator: moving - frozen
     }
 #ifdef USE_HIGHWAY
     gpr::hwy_kernels::recip_sqrt_cube(invr2.data(), deriv2.data(), invr2.data(),
@@ -335,12 +331,11 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     deriv1_scratch.resize(static_cast<std::size_t>(n1));
     for (Eigen::Index n = 0; n < n1; ++n) {
         const double* p1 = x1_data + n * x1_cols + x1_off_i;
-        const double dx = p1[0] - fx;
-        const double dy = p1[1] - fy;
-        const double dz = p1[2] - fz;
+        double dr[3];
+        box.displacement(froz_pos, p1, dr);
         invr1_scratch[static_cast<std::size_t>(n)] =
-            dx * dx + dy * dy + dz * dz;
-        deriv1_scratch[static_cast<std::size_t>(n)] = p1[dx1] - coord_x1;
+            dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
+        deriv1_scratch[static_cast<std::size_t>(n)] = dr[dx1];
     }
 #ifdef USE_HIGHWAY
     gpr::hwy_kernels::recip_sqrt_cube(

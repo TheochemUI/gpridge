@@ -221,6 +221,30 @@ TEST(InverseDistanceDescriptor, DirectionalHessianWithFrozen)
     EXPECT_TRUE(HJ_phi.isApprox(fd, 1e-6));
 }
 
+TEST(InverseDistanceDescriptor, CubicCellPairAtHalfPlusEpsWraps)
+{
+    AtomsConfiguration conf;
+    conf.atoms_mov.positions.resize(1, 6);
+    conf.atoms_mov.type.resize(1, 2);
+    conf.atoms_mov.type.setZero();
+    conf.pairtype.resize(1, 1);
+    conf.pairtype.setZero();
+    conf.n_pt = 1;
+    const double L = 10.0;
+    const double eps = 0.1;
+    conf.cell[0] = L;
+    conf.cell[4] = L;
+    conf.cell[8] = L;
+
+    Coord x(1, 6);
+    x << 0.0, 0.0, 0.0, L / 2.0 + eps, 0.0, 0.0;
+    Eigen::VectorXd phi;
+    InverseDistanceDescriptor::compute(x, conf, phi);
+    ASSERT_EQ(phi.size(), 1);
+    EXPECT_NEAR(phi(0), 1.0 / (L / 2.0 - eps), 1.0e-12);
+    EXPECT_GT(std::abs(phi(0) - 1.0 / (L / 2.0 + eps)), 1.0e-6);
+}
+
 TEST(InverseDistanceDescriptor, Pairtypes)
 {
     auto conf = makeConfigWithFrozen();
