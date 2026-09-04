@@ -292,6 +292,16 @@ TEST(CapiUqDispatch, PythonStubSetHyperparametersKwargsMatchNanobind)
     EXPECT_NE(core.find("\"update_prior\"_a"), std::string::npos);
     EXPECT_NE(core.find("\"observations\"_a"), std::string::npos);
     EXPECT_NE(core.find("\"atoms_config\"_a"), std::string::npos);
+    EXPECT_NE(src.find("def optimize(self, observations: Observation)"),
+              std::string::npos);
+    EXPECT_NE(src.find("def calculate_potential(self, observation: Observation)"),
+              std::string::npos);
+    EXPECT_NE(src.find("def set_use_alpha_k_predict_mean(self, enabled: bool)"),
+              std::string::npos);
+    EXPECT_NE(src.find("def set_rff_features_requested(self, n_features: int)"),
+              std::string::npos);
+    EXPECT_NE(core.find("\"n_features\"_a"), std::string::npos);
+    EXPECT_NE(core.find("\"enabled\"_a"), std::string::npos);
 }
 
 TEST(CapiUqDispatch, GprnHelpTableDocumentsQuietVerboseAndUaProjection)
