@@ -1243,7 +1243,7 @@ double GaussianProcessRegression::fitGeodesicHeatPrior(
     }
     if (sexpat_cov_func->usesManifoldChart()) {
         throw std::logic_error(
-            "fixed manifold and soft geodesic kernels are mutually exclusive");
+            "fixed manifold and soft geodesic kernels are an assembly error");
     }
 
     clearGeodesicHeatPrior();

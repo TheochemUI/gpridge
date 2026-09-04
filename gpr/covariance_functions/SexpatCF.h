@@ -60,10 +60,18 @@ struct SexpatLocalOracleScope {
 
 namespace gpr {
 
+class KernelOperator;
+
 /**
- * @brief Squared exponential covariance function.
+ * @brief Pair-type inverse-distance squared-exponential primitive.
+ *
+ * Geodesic add is assembled as Sum(Sexpat, GeodesicHeat). Manifold
+ * dispatch is assembled as Pullback(SE, chart). Mutual exclusion of
+ * those operators is an assembly error, not an XOR inside this class.
  */
 class SexpatCF {
+    friend class Sexpat;
+
 public:
     SexpatCF();
     virtual ~SexpatCF();
@@ -555,9 +563,8 @@ public:
 
     inline void setLengthScale(double value);
 
-    /// Route scalar-energy and Cartesian-gradient covariance blocks through a
-    /// fixed nonredundant molecular tangent chart. The chart kernel uses one
-    /// intrinsic length scale and preserves the joint Observation layout.
+    /// Attach a chart so assembly can wrap this primitive as
+    /// Pullback(SE, chart). Sexpat itself stays the inverse-distance kernel.
     void setManifoldChart(
         std::shared_ptr<const geometry::InternalCoordinateChart> chart,
         double length_scale);
@@ -584,15 +591,19 @@ public:
     {
         manifold_geometry_rows_evaluated_for_testing_ = 0;
     }
+    void addManifoldGeometryRowsEvaluatedForTesting(
+        Eigen::Index left_rows, Eigen::Index right_rows) const noexcept
+    {
+        noteManifoldGeometryRows(left_rows, right_rows);
+    }
     [[nodiscard]] std::size_t
     manifoldGeometryRowsEvaluatedForTesting() const noexcept
     {
         return manifold_geometry_rows_evaluated_for_testing_;
     }
 
-    /// Add a finite spectral heat-kernel component on a molecular reference
-    /// path. The path metric uses the fitted atomistic length scales. A zero
-    /// covariance weight disables the component exactly.
+    /// Attach a geodesic heat summand so assembly can form
+    /// Sum(Sexpat, GeodesicHeat). A zero covariance weight disables it.
     void setGeodesicHeatReferencePath(const Coord& reference_path,
                                       double covariance_weight);
     void clearGeodesicHeatKernel() noexcept;
@@ -720,12 +731,15 @@ public:
     }
 
 private:
-    [[nodiscard]] FieldMatrixd manifoldCovarianceBlock(
-        const Coord& x1, const Coord& x2, Eigen::Index left_channel,
+    void requireExclusiveAssembly() const;
+    void noteManifoldGeometryRows(Eigen::Index left_rows,
+                                  Eigen::Index right_rows) const noexcept;
+    [[nodiscard]] FieldMatrixd inverseDistanceCovarianceBlock(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
         Eigen::Index right_channel) const;
-    [[nodiscard]] FieldMatrixd geodesicHeatCovarianceBlock(
-        const Coord& x1, const Coord& x2, Eigen::Index left_channel,
-        Eigen::Index right_channel) const;
+    [[nodiscard]] std::shared_ptr<const KernelOperator> assembledOperator()
+        const;
 
 private:
     bool initialized;
@@ -737,6 +751,7 @@ private:
     std::shared_ptr<const GeodesicHeatEnergyForceKernel>
         geodesic_heat_kernel_;
     mutable std::size_t manifold_geometry_rows_evaluated_for_testing_ = 0;
+    mutable bool compose_operators_ = true;
 
     PriorBase prior_parameters_gaussian;
     PriorBase prior_parameters_sqrtt;
