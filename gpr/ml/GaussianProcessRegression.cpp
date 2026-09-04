@@ -486,9 +486,8 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
 {
     this->atoms_config = conf_info;
     if (geometry::cellIsZero(this->atoms_config.cell)) {
-        for (int i = 0; i < 9; ++i) {
-            this->atoms_config.cell[i] = parameters.cell_dimensions.value[i];
-        }
+        geometry::copyMicLattice(this->atoms_config.cell,
+                                 parameters.cell_dimensions.value);
     }
     configureZBLPriorMean(conf_info);
     fps_options.history = parameters.fps_history.value;

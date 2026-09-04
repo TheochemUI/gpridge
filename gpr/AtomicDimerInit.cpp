@@ -15,6 +15,7 @@
 
 #include "AtomicDimer.h"
 #include "gpr/Enums.h"
+#include "gpr/auxiliary/MinImage.h"
 
 namespace atmd {
 
@@ -85,9 +86,8 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     markObservedDataChanged();
 
     atoms_config = init_atoms_config;
-    for (int i = 0; i < 9; ++i) {
-        atoms_config.cell[i] = parameters.cell_dimensions.value[i];
-    }
+    gpr::geometry::copyMicLattice(atoms_config.cell,
+                                  parameters.cell_dimensions.value);
 
     // Self-owned path: build the GP descriptor here. External-GP path
     // (~attachExternalGP~ was called before this): the caller has

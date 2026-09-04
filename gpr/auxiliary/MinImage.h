@@ -7,11 +7,10 @@
 
 #include <minimage.h>
 
+#include <Eigen/Dense>
 #include <array>
 #include <stdexcept>
 #include <string>
-
-#include <Eigen/Dense>
 
 namespace gpr {
 namespace geometry {
@@ -30,11 +29,64 @@ namespace geometry {
     return cellIsZero(cell.data());
 }
 
+/// Baker / Hermes 25 A cubic vacuum box. Oracle and CON convention
+/// (omitted-cell fallback, Baker endpoints), not a periodic lattice.
+[[nodiscard]] inline bool cellIsVacuumBox(const double cell[9]) noexcept
+{
+    constexpr double L = 25.0;
+    return cell[0] == L && cell[1] == 0.0 && cell[2] == 0.0 && cell[3] == 0.0 &&
+           cell[4] == L && cell[5] == 0.0 && cell[6] == 0.0 && cell[7] == 0.0 &&
+           cell[8] == L;
+}
+
+[[nodiscard]] inline bool cellIsVacuumBox(
+    const std::array<double, 9>& cell) noexcept
+{
+    return cellIsVacuumBox(cell.data());
+}
+
+/// Nonzero ASE 3x3 that is not the 25 A vacuum convention.
+[[nodiscard]] inline bool cellIsMicLattice(const double cell[9]) noexcept
+{
+    return !cellIsZero(cell) && !cellIsVacuumBox(cell);
+}
+
+[[nodiscard]] inline bool cellIsMicLattice(
+    const std::array<double, 9>& cell) noexcept
+{
+    return cellIsMicLattice(cell.data());
+}
+
+/// Copy src onto dest only when src is a MIC lattice.
+inline bool copyMicLattice(double dest[9], const double src[9]) noexcept
+{
+    if (!cellIsMicLattice(src)) return false;
+    for (int i = 0; i < 9; ++i)
+        dest[i] = src[i];
+    return true;
+}
+
+[[nodiscard]] inline std::array<double, 9> micLattice(
+    const double cell[9]) noexcept
+{
+    std::array<double, 9> out{};
+    copyMicLattice(out.data(), cell);
+    return out;
+}
+
+[[nodiscard]] inline std::array<double, 9> micLattice(
+    const std::array<double, 9>& cell) noexcept
+{
+    return micLattice(cell.data());
+}
+
 /// Pair displacement through the LODE minimage mi_* C ABI.
 ///
 /// A zero cell keeps the Cartesian difference q - p and never calls
 /// mi_*. A nonzero 3x3 cell builds one mi_cell (ASE row-major) and
 /// every displacement is mi_displacement. There is no second MIC.
+/// The 25 A vacuum box stays off this path at the load and overlay
+/// sites (cellIsMicLattice), not inside PairBox.
 class PairBox {
 public:
     PairBox() = default;
@@ -56,7 +108,8 @@ public:
         if (mi_cell_from_ase(cell, nullptr, &box_) != 0) {
             const char* msg = mi_last_error();
             throw std::invalid_argument(
-                msg ? std::string(msg) : std::string("minimage: cell_from_ase failed"));
+                msg ? std::string(msg)
+                    : std::string("minimage: cell_from_ase failed"));
         }
     }
 

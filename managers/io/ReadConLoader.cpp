@@ -12,6 +12,7 @@
 
 #include "../../data_types/EigenHelpers.h"
 #include "../../gpr/Enums.h"
+#include "../../gpr/auxiliary/MinImage.h"
 #include "../../gpr/auxiliary/ProblemSetUp.h"
 
 namespace gpr::io {
@@ -80,8 +81,8 @@ void initializeAtomsConfiguration(
     // nearest-neighbour rule (no effect for molecular systems with no frozen
     // atoms, or when nn_frozen / eviction were set explicitly).
     atoms_config.seedNearestNeighbourFromActive();
-    for (int i = 0; i < 9; ++i)
-        atoms_config.cell[i] = parameters.cell_dimensions.value[i];
+    geometry::copyMicLattice(atoms_config.cell,
+                             parameters.cell_dimensions.value);
 }
 
 std::array<double, 9> cellMatrixFromLengthsAndAngles(
