@@ -77,7 +77,7 @@ typedef enum {
     GPR_ACQ_MAX_FORCE = 1,
     GPR_ACQ_UCB = 2,
     GPR_ACQ_THOMPSON = 3,
-    GPR_ACQ_IMSPE = 4,            /* --acquisition imspe (C++ default) */
+    GPR_ACQ_IMSPE = 4,            /* --acquisition imspe */
     GPR_ACQ_EI = 5,               /* --acquisition ei */
     GPR_ACQ_PRIORITY_CASCADE = 6, /* --acquisition priorityCascade */
     GPR_ACQ_TPE = 7,              /* --acquisition tpe */
@@ -365,8 +365,8 @@ typedef struct {
  */
 
 /** Returns a static C string naming the compiled linalg backend:
- *  "scalapack", "eigen", "kokkos", "cusolver", or "unknown". Caller
- *  must NOT free. */
+ *  "slate", "scalapack", "kokkos", "cusolver", "stdpar", or "eigen".
+ *  Caller must NOT free. */
 const char* gpr_backend_name(void);
 
 /** Returns 1 if the compiled linalg backend requires MPI to be
@@ -438,7 +438,7 @@ typedef struct {
     int max_outer_iter;       /**< Default: 50 */
     int max_inner_iter;       /**< Legacy AIE inner step count. Default: 100 */
     double inner_step_size;   /**< Steepest descent step. Default: 0.01 */
-    double spring_constant;   /**< NEB spring constant. Default: 0.1 */
+    double spring_constant;   /**< NEB spring constant k_max. Default: 5.0 */
     int climbing_image;       /**< 0=off, 1=on. Default: 1 */
     double ci_activation_tol; /**< CI activation threshold. Default: 0.5 */
     int n_atoms;              /**< For IDPP init. Default: 0 */

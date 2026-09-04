@@ -32,7 +32,7 @@ class GPNEB:
         oracle,
         gp,
         climb: bool = True,
-        spring_constant: float = 0.1,
+        spring_constant: float = 5.0,
         seed: int = 42,
         use_idpp: bool = True,
         verbose: bool = True,
