@@ -1148,8 +1148,11 @@ NB_MODULE(_core, m) {
 
   nb::class_<gpr::neb::GPNEBConfig>(
       m, "GPNEBConfig",
-      "Configuration for gp_neb. Defaults match the gprn binary; layered\n"
-      "chain knobs (uncertainty_mode etc.) only matter for GP-OIE modes.")
+      "Configuration for gp_neb. Field defaults are the C++ GPNEBConfig\n"
+      "initializers, not the gprn CLI defaults (max_outer_iter, use_idpp,\n"
+      "use_sidpp, hyperparameter_mode, and dual-HS-SVD knobs differ).\n"
+      "Layered chain knobs (uncertainty_mode etc.) only matter for GP-OIE\n"
+      "modes.")
       .def(nb::init<>())
       .def_rw("mode", &gpr::neb::GPNEBConfig::mode)
       .def_rw("conv_tol", &gpr::neb::GPNEBConfig::conv_tol)
@@ -1660,9 +1663,9 @@ NB_MODULE(_core, m) {
       "n_images : int\n"
       "    Number of intermediate images (excluding endpoints).\n"
       "config : GPNEBConfig, optional\n"
-      "    Defaults match the gprn binary; flip uncertainty_mode +\n"
-      "    use_psis_laplace + use_delta_method + rff_features to step\n"
-      "    through the layered chain.\n\n"
+      "    Uses GPNEBConfig field initializers, not the gprn CLI defaults.\n"
+      "    Flip uncertainty_mode + use_psis_laplace + use_delta_method +\n"
+      "    rff_features to step through the layered chain.\n\n"
       "Returns\n"
       "-------\n"
       "GPNEBResult\n"
