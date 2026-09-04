@@ -329,6 +329,22 @@ TEST(GprnCliTest, NimagesHelpCountsIntermediates)
     EXPECT_TRUE(found);
 }
 
+TEST(GprnCliTest, HelpTableDocumentsQuietVerboseAndUaProjection)
+{
+    bool found_ua = false;
+    bool found_quiet = false;
+    bool found_verbose = false;
+    for (const FlagDoc& doc : kFlagDocs) {
+        const std::string_view spec(doc.spec);
+        if (spec.starts_with("--uncertainty-aware-projection")) found_ua = true;
+        if (spec == "--quiet") found_quiet = true;
+        if (spec == "--verbose") found_verbose = true;
+    }
+    EXPECT_TRUE(found_ua);
+    EXPECT_TRUE(found_quiet);
+    EXPECT_TRUE(found_verbose);
+}
+
 TEST(GprnCliTest, KappaMaxHelpDoesNotClaimZeroDisablesCap)
 {
     bool found = false;
