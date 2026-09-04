@@ -940,8 +940,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Marchildon-Zingg diagonal nugget. Default true."},
     {"GP model", "--kappa-max <k>",
      "Condition-number cap for the kernel matrix under --principled-nugget; "
-     "0 (or <=1) selects principledKappaMaxDefault. --principled-nugget false "
-     "turns the nugget and cap off. Default 0."},
+     "0 (or <=1) selects principledKappaMaxDefault. "
+     "--principled-nugget false turns the nugget and cap off. Default 0."},
     {"GP model", "--scalapack-block-size N",
      "ScaLAPACK block size; 0 uses the backend default. Default 0."},
     {"GP model", "--scalapack-nprow N",
