@@ -6820,6 +6820,16 @@ TEST(GPNEBTest, MolecularGpChartDoesNotRequireGeodesicBandRetraction)
                                                                   config);
     ASSERT_NE(internals, nullptr);
     EXPECT_EQ(gpr::geometry::countBonds(internals->primitives()), 1);
+
+    const auto chart = gpr::neb::detail::makeImageInternalCoordinateChart(
+        internals, path.image(1).positions);
+    ASSERT_NE(chart, nullptr);
+    EXPECT_TRUE(chart->valid());
+    EXPECT_EQ(chart->anchor().size(), 6);
+    EXPECT_TRUE(chart->anchor().isApprox(path.image(1).positions, 0.0));
+    EXPECT_EQ(gpr::neb::detail::makeImageInternalCoordinateChart(
+                  nullptr, path.image(1).positions),
+              nullptr);
 }
 
 // bandPathCertificateHolds is the acceptance test driving certificate-driven
