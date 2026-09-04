@@ -58,14 +58,12 @@ enum HyperparameterOptimizer {
 # - nlml:    negative log marginal likelihood (the default).
 # - loo:     leave-one-out CV negative log predictive density
 #            (--hyperparameter-objective loo; gpr::HyperparameterObjectiveMode::LOO).
-# - blockLoo: per-geometry block-LOO (leave out a geometry's energy AND
-#            all its gradient rows together). Select via this field
-#            (HyperparameterObjective.blockLoo / --hyperparameter-objective
-#            local-loo); maps to HyperparameterObjectiveMode::LOCAL_LOO.
-#            It is a LOO variant and requires >=8 geometry blocks to
-#            calibrate. See gpr/ml/gp/EnergyGradient.cpp
-#            leaveOneOutNegativeLogPredictiveDensityGrouped. The former
-#            env GPR_BLOCK_LOO is gone.
+# - blockLoo: schema name for gpr::HyperparameterObjectiveMode::LOCAL_LOO
+#            (CLI --hyperparameter-objective local-loo). Each held-out
+#            geometry is conditioned on its own kernel-metric
+#            neighborhood. Selected by the objective field, not by an
+#            environment variable. Requires >=8 geometry blocks to
+#            calibrate. See gpr/ml/gp/EnergyGradient.cpp.
 enum HyperparameterObjective {
   nlml @0;
   loo @1;
