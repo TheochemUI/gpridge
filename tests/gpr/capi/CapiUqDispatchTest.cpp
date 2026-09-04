@@ -21,7 +21,10 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <fstream>
+#include <iterator>
 #include <limits>
+#include <string>
 
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/neb/GPNEB.h"
@@ -203,11 +206,72 @@ TEST(CapiUqDispatch, NebConfigDefaultCiActivationMatchesNativeConfig)
     const gpr_neb_config_t c = gpr_neb_config_defaults();
     const gpr::neb::GPNEBConfig native;
     EXPECT_DOUBLE_EQ(c.ci_activation_tol, native.ci_activation_tol);
+    EXPECT_DOUBLE_EQ(c.spring_constant, native.spring_constant);
+    EXPECT_DOUBLE_EQ(c.spring_constant, 5.0);
     EXPECT_EQ(c.max_inner_iter_gp, native.max_inner_iter_gp);
     EXPECT_DOUBLE_EQ(c.lbfgs_max_move, native.lbfgs_max_move);
     EXPECT_DOUBLE_EQ(c.lbfgs_max_move, 0.1);
     EXPECT_EQ(c.lbfgs_distance_reset,
               static_cast<int>(native.lbfgs_distance_reset));
+}
+
+std::string readRepoFile(const char* path)
+{
+    std::ifstream in(path);
+    if (!in.good()) return {};
+    return std::string((std::istreambuf_iterator<char>(in)),
+                       std::istreambuf_iterator<char>());
+}
+
+TEST(CapiUqDispatch, FortranBindCTypesMatchCAbi)
+{
+    const std::string src = readRepoFile("fortran/gpr_optim.f90");
+    if (src.empty()) GTEST_SKIP() << "fortran/gpr_optim.f90 not at source root";
+    EXPECT_NE(src.find("use_zbl_prior_mean"), std::string::npos);
+    EXPECT_NE(src.find("GPR_NEB_GP_OIE"), std::string::npos);
+    EXPECT_NE(src.find("GPR_ACQ_TPE"), std::string::npos);
+    EXPECT_NE(src.find("GPR_UQ_LAPLACE_SLICE"), std::string::npos);
+    EXPECT_NE(src.find("uncertainty_mode"), std::string::npos);
+    EXPECT_NE(src.find("trust_metric"), std::string::npos);
+    EXPECT_NE(src.find("lbfgs_distance_reset"), std::string::npos);
+    EXPECT_NE(src.find("reparam_tol"), std::string::npos);
+    EXPECT_NE(src.find("mode = 2"), std::string::npos);
+    EXPECT_NE(src.find("conv_tol = 0.05d0"), std::string::npos);
+    EXPECT_NE(src.find("spring_constant = 5.0d0"), std::string::npos);
+}
+
+TEST(CapiUqDispatch, CMakeListsMatchesMesonLibraryVersionAndSources)
+{
+    const std::string src = readRepoFile("CMakeLists.txt");
+    if (src.empty()) GTEST_SKIP() << "CMakeLists.txt not at source root";
+    EXPECT_NE(src.find("VERSION 0.3.0"), std::string::npos);
+    EXPECT_EQ(src.find("VERSION 0.2.0"), std::string::npos);
+    EXPECT_NE(src.find("gpr/ml/gp/Predict.cpp"), std::string::npos);
+    EXPECT_NE(src.find("gpr/neb/OCINEBController.cpp"), std::string::npos);
+    EXPECT_NE(src.find("gpr/neb/oie/AcquisitionPolicy.cpp"), std::string::npos);
+    EXPECT_NE(src.find("gpr/ParameterDefaults.cpp"), std::string::npos);
+}
+
+TEST(CapiUqDispatch, ConfigurationDocDoesNotCiteRemovedCusolverGetenv)
+{
+    const std::string src = readRepoFile("docs/configuration.md");
+    if (src.empty()) GTEST_SKIP() << "docs/configuration.md not at source root";
+    EXPECT_EQ(src.find("exactly one"), std::string::npos);
+    EXPECT_EQ(src.find("CusolverEigh.cpp` reads"), std::string::npos);
+    EXPECT_NE(src.find("RGSADDLE_LIBRARY"), std::string::npos);
+    EXPECT_NE(src.find("GPR_EON_RELAX_ENGINE"), std::string::npos);
+}
+
+TEST(CapiUqDispatch, PythonStubDistanceMetricMatchesNanobind)
+{
+    const std::string src = readRepoFile("python/gpr_optim/_core.pyi");
+    if (src.empty()) GTEST_SKIP() << "_core.pyi not at source root";
+    EXPECT_NE(src.find("MAX_1D_LOG"), std::string::npos);
+    EXPECT_NE(src.find("RMSD"), std::string::npos);
+    EXPECT_EQ(src.find("EUCLIDEAN"), std::string::npos);
+    EXPECT_EQ(src.find("PERIODIC"), std::string::npos);
+    EXPECT_EQ(src.find("INLA_opt"), std::string::npos);
+    EXPECT_NE(src.find("DEBUG_L3"), std::string::npos);
 }
 
 }  // namespace
