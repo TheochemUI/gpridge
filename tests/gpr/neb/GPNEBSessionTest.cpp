@@ -1090,18 +1090,16 @@ TEST(GPNEBTest, GpOieAttachesImageManifoldChartsByDefault)
     }
 }
 
-void expectClassicGlobalManifoldChart(
+void expectClassicGlobalTangentConstraint(
     gpr::neb::ActiveLearningSession& session)
 {
     EXPECT_FALSE(session.gp.getSexpAtCovarianceFunction()
                      .usesGeodesicHeatKernel());
-    ASSERT_TRUE(
+    EXPECT_FALSE(
         session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
-    ASSERT_NE(session.globalInternalCoordinateChart(), nullptr);
-    EXPECT_TRUE(session.globalInternalCoordinateChart()->valid());
-    EXPECT_EQ(
-        session.gp.getSexpAtCovarianceFunction().getLengthScaleRef().size(),
-        1);
+    EXPECT_EQ(session.globalInternalCoordinateChart(), nullptr);
+    ASSERT_NE(session.gp.tangentConstraint(), nullptr);
+    EXPECT_TRUE(session.gp.tangentConstraint()->valid());
     ASSERT_EQ(session.image_models.size(), 5U);
     for (int image = 1; image < 4; ++image) {
         EXPECT_EQ(session.image_models[image].internalCoordinateChart(),
@@ -1110,46 +1108,31 @@ void expectClassicGlobalManifoldChart(
     }
 }
 
-TEST(GPNEBTest, GpOieClassicGprdZblAttachesGlobalManifoldChart)
+TEST(GPNEBTest, GpOieClassicGprdZblStoresTangentConstraint)
 {
     gpr::neb::ActiveLearningSession session;
     runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::GPRD_ZBL);
-    expectClassicGlobalManifoldChart(session);
+    expectClassicGlobalTangentConstraint(session);
 }
 
-TEST(GPNEBTest, GpOieClassicChemgpAttachesGlobalManifoldChart)
+TEST(GPNEBTest, GpOieClassicChemgpStoresTangentConstraint)
 {
     gpr::neb::ActiveLearningSession session;
     runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::CHEMGP);
-    expectClassicGlobalManifoldChart(session);
+    expectClassicGlobalTangentConstraint(session);
 }
 
-TEST(GPNEBTest, GpOieClassicGlobalForcePriorHasZeroOffManifoldVariance)
+TEST(GPNEBTest, GpOieClassicGlobalPriorStaysCartesianSexpat)
 {
     gpr::neb::ActiveLearningSession session;
     runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::GPRD_ZBL);
 
     auto& covariance = session.gp.getSexpAtCovarianceFunction();
-    ASSERT_TRUE(covariance.usesManifoldChart());
-    const auto chart = covariance.manifoldChart();
-    ASSERT_NE(chart, nullptr);
-
-    const Eigen::Index dimensions = covariance.manifoldDimensions();
-    ASSERT_EQ(dimensions, 6);
-    gpr::Coord positions(1, dimensions);
-    positions.row(0) = chart->anchor().transpose();
-    const gpr::FieldMatrixd joint =
-        covariance.manifoldJointEnergyGradientCovariance(positions);
-    ASSERT_EQ(joint.rows(), dimensions + 1);
-    ASSERT_EQ(joint.cols(), dimensions + 1);
-
-    Eigen::VectorXd translation = Eigen::VectorXd::Zero(dimensions);
-    for (Eigen::Index atom = 0; atom < 2; ++atom) {
-        translation.segment<3>(3 * atom) << 0.2, -0.3, 0.4;
-    }
-    const Eigen::MatrixXd force_covariance =
-        joint.block(1, 1, dimensions, dimensions);
-    EXPECT_TRUE((force_covariance * translation).isZero(1.0e-10));
+    EXPECT_FALSE(covariance.usesManifoldChart());
+    EXPECT_EQ(covariance.manifoldChart(), nullptr);
+    ASSERT_NE(session.gp.tangentConstraint(), nullptr);
+    EXPECT_TRUE(session.gp.tangentConstraint()->valid());
+    EXPECT_EQ(session.gp.tangentConstraint()->anchor().size(), 6);
 }
 
 TEST(GPNEBTest, AttachGlobalManifoldChartReusesMatchingAnchor)
@@ -1360,6 +1343,7 @@ TEST(GPNEBTest, GpOieClassicLeavesGlobalCartesianWithoutMolecularTopology)
 
     EXPECT_FALSE(config.use_geodesic_image_prior);
     EXPECT_EQ(session.globalInternalCoordinateChart(), nullptr);
+    EXPECT_EQ(session.gp.tangentConstraint(), nullptr);
     EXPECT_FALSE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
     EXPECT_FALSE(
         session.gp.getSexpAtCovarianceFunction().usesGeodesicHeatKernel());

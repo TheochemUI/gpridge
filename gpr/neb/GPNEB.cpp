@@ -5823,8 +5823,8 @@ bool attachGlobalManifoldChart(
 
 void attachClassicGlobalManifoldChart(
     const GPNEBConfig& config, const NEBPath& path,
-    ActiveLearningSession* session, gpr::GaussianProcessRegression& gp,
-    const gpr::Observation& training_obs)
+    ActiveLearningSession* /*session*/, gpr::GaussianProcessRegression& gp,
+    const gpr::Observation& /*training_obs*/)
 {
     if (!usesClassicJointEnergyForcePrior(config.model_profile) ||
         path.numImages() <= 0) {
@@ -7766,8 +7766,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         gp.optimize(training_obs);
     }
     // Classic profiles condition every decision on this one global
-    // posterior. After the Cartesian seed fit, switch the joint [E, F]
-    // tensor onto the molecular chart when internals exist.
+    // posterior. After the Cartesian seed fit, store the midpoint
+    // Wilson tangent as a constraint. The kernel stays Cartesian Sexpat.
     detail::attachClassicGlobalManifoldChart(config, path, session, gp,
                                              training_obs);
     ++result.hyperparameter_refits;

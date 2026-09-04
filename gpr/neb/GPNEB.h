@@ -1103,9 +1103,11 @@ bool attachGlobalManifoldChart(
         internals,
     const Eigen::VectorXd& positions);
 
-/// CHEMGP / GPRD_ZBL production path: put the campaign global Sexpat
-/// on the molecular chart when internals exist. Leaves Cartesian Sexpat
-/// when the topology is missing. Does not enable the geodesic image prior.
+/// CHEMGP / GPRD_ZBL production path: store the midpoint Wilson tangent
+/// as a constraint. The kernel stays Cartesian inverse-distance Sexpat.
+/// setInternalCoordinateChart remains EXTENDED-only. Leaves the constraint
+/// unset when the topology is missing. Does not enable the geodesic image
+/// prior.
 void attachClassicGlobalManifoldChart(
     const GPNEBConfig& config, const NEBPath& path,
     ActiveLearningSession* session, gpr::GaussianProcessRegression& gp,
