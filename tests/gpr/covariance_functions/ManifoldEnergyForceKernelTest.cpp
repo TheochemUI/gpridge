@@ -137,6 +137,22 @@ TEST(ManifoldEnergyForceKernelTest, JointTensorIsSymmetricPositiveSemidefinite)
     EXPECT_GE(eigensolver.eigenvalues().minCoeff(), -roundoff);
 }
 
+TEST(ManifoldEnergyForceKernelTest,
+     TaggedCoordinateBookIsReadAsCartesianGeometry)
+{
+    const gpr::ManifoldEnergyForceKernel kernel(makeChart(), 1.3, 0.8);
+    const Eigen::MatrixXd positions = queryPositions();
+    Eigen::MatrixXd tagged(positions.rows(), positions.cols() + 1);
+    tagged.leftCols(positions.cols()) = positions;
+    tagged.col(positions.cols()).setZero();
+    Eigen::MatrixXd block;
+    ASSERT_NO_THROW(block = kernel.covarianceBlock(tagged, tagged, -1, -1));
+    ASSERT_EQ(block.rows(), positions.rows());
+    ASSERT_EQ(block.cols(), positions.rows());
+    EXPECT_TRUE(block.isApprox(
+        kernel.covarianceBlock(positions, positions, -1, -1), 1.0e-13));
+}
+
 TEST(ManifoldEnergyForceKernelTest, JointTensorUsesObservationChannelOrdering)
 {
     const gpr::ManifoldEnergyForceKernel kernel(makeChart(), 1.3, 0.8);

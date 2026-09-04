@@ -62,14 +62,22 @@ ManifoldEnergyForceKernel::evaluatePoints(
     const Eigen::MatrixXd& positions) const
 {
     const Eigen::Index dimensions = chart_->anchor().size();
-    if (positions.cols() != dimensions || !positions.allFinite()) {
+    // assembleMatrixOfRepetitiveCoordinates and extractCoordinatesByIndex
+    // append an index-tag column. Cartesian geometry is the leading
+    // anchor-sized block.
+    if (positions.cols() < dimensions) {
+        throw std::invalid_argument(
+            "manifold covariance positions have invalid shape or values");
+    }
+    const Eigen::MatrixXd cartesian = positions.leftCols(dimensions);
+    if (!cartesian.allFinite()) {
         throw std::invalid_argument(
             "manifold covariance positions have invalid shape or values");
     }
     std::vector<ChartPoint> points;
-    points.reserve(static_cast<std::size_t>(positions.rows()));
-    for (Eigen::Index row = 0; row < positions.rows(); ++row) {
-        const Eigen::VectorXd x = positions.row(row).transpose();
+    points.reserve(static_cast<std::size_t>(cartesian.rows()));
+    for (Eigen::Index row = 0; row < cartesian.rows(); ++row) {
+        const Eigen::VectorXd x = cartesian.row(row).transpose();
         ChartPoint point{chart_->coordinates(x), chart_->jacobian(x)};
         if (point.coordinates.size() != chart_->rank() ||
             point.jacobian.rows() != chart_->rank() ||
