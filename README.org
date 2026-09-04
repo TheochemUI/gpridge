@@ -19,7 +19,7 @@
   C++17 parallel STL, ScaLAPACK/MPI, SLATE/MPI)
 - Python bindings via [[https://github.com/wjakob/nanobind][nanobind]] with
   [[https://wiki.fysik.dtu.dk/ase/][ASE]] calculator integration
-- HDF5 output via the HDF5 C API (~managers/io/H5Dump~)
+- HDF5 output via the [[https://www.hdfgroup.org/solutions/hdf5/][HDF5]] C API (~managers/io/H5Dump~)
 - Serialization via [[https://capnproto.org/][Cap'n Proto]]
 
 ** Build
