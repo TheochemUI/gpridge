@@ -156,8 +156,10 @@ void primitiveGradient(const PrimitiveInternal& primitive,
         const double cos_theta = u.dot(v) / denom;
         const double sin2 = 1.0 - cos_theta * cos_theta;
         if (sin2 <= std::numeric_limits<double>::min()) {
-            throw std::invalid_argument(
-                "internal coordinate angle is collinear");
+            // Linear bend: value is 0 or pi and the Wilson row is
+            // undefined. Leave a zero row so SVD drops it instead of
+            // aborting a valid Baker geometry (HCCH, HCN).
+            return;
         }
         const double inv_sin = 1.0 / std::sqrt(sin2);
         const Eigen::Vector3d dtheta_du =
@@ -192,8 +194,7 @@ void primitiveGradient(const PrimitiveInternal& primitive,
     const double denom_dihedral = dx2_norm * n1.dot(n2);
     const double atan_norm2 = numer * numer + denom_dihedral * denom_dihedral;
     if (atan_norm2 <= std::numeric_limits<double>::min()) {
-        throw std::invalid_argument(
-            "internal coordinate dihedral has degenerate plane");
+        return;
     }
 
     // Loop invariants: the twelve directional passes below each rebuilt

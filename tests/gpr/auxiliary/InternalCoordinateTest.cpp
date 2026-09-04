@@ -184,6 +184,27 @@ TEST(InternalCoordinateTest, GeometryTopologyExpandsGabrielGraph)
     EXPECT_EQ(gpr::geometry::countDihedrals(primitives), 1);
 }
 
+TEST(InternalCoordinateTest, LinearMoleculeChartDoesNotAbort)
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+
+    Eigen::VectorXd x(12);
+    x << 0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 2.4, 0.0, 0.0, 3.6, 0.0, 0.0;
+    const auto primitives =
+        gpr::geometry::primitiveTopologyFromGeometry(4, x);
+    auto coords = std::make_shared<InternalCoordinateSet>(4, std::vector<char>{},
+                                                          primitives);
+
+    Eigen::MatrixXd J;
+    ASSERT_NO_THROW(J = coords->jacobian(x));
+    ASSERT_EQ(J.rows(), static_cast<Eigen::Index>(primitives.size()));
+    InternalCoordinateChart chart(coords, x);
+    ASSERT_TRUE(chart.valid());
+    ASSERT_NO_THROW((void)chart.coordinates(x));
+    ASSERT_NO_THROW((void)chart.jacobian(x));
+}
+
 bool hasNormalizedBond(const std::vector<std::pair<int, int>>& bonds, int a,
                        int b)
 {
