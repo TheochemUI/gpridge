@@ -226,6 +226,31 @@ TEST(ManifoldEnergyForceKernelTest, AnchorForcePriorRejectsRigidDirections)
         (2.0 / (0.5 * 0.5)) * chart->tangentProjector(), 1.0e-11));
 }
 
+TEST(ManifoldEnergyForceKernelTest, LinearMoleculeUsesFrozenCartesianTangent)
+{
+    Eigen::VectorXd x(12);
+    x << 0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 2.4, 0.0, 0.0, 3.6, 0.0, 0.0;
+    const auto primitives =
+        gpr::geometry::primitiveTopologyFromGeometry(4, x);
+    auto coords = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        4, std::vector<char>{}, primitives);
+    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        coords, x);
+    ASSERT_TRUE(chart->valid());
+
+    const gpr::ManifoldEnergyForceKernel kernel(chart, 1.4, 0.8);
+    Eigen::MatrixXd positions(2, 12);
+    positions.row(0) = x.transpose();
+    positions.row(1) = x.transpose();
+    positions(1, 0) += 0.01;
+    Eigen::MatrixXd block;
+    ASSERT_NO_THROW(block = kernel.covarianceBlock(positions, positions, -1, -1));
+    ASSERT_EQ(block.rows(), 2);
+    ASSERT_EQ(block.cols(), 2);
+    EXPECT_TRUE(block.allFinite());
+    EXPECT_GT(block(0, 0), 0.0);
+}
+
 TEST(ManifoldEnergyForceKernelTest, SexpatRoutesEveryJointBlockThroughChart)
 {
     const auto chart = makeChart();

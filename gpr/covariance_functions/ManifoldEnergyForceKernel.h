@@ -13,14 +13,17 @@
 
 namespace gpr {
 
-/// Squared-exponential scalar energy kernel pulled back through a fixed
-/// molecular internal-coordinate tangent chart.
+/// Squared-exponential on the frozen Cartesian tangent of a molecular chart.
 ///
-/// The scalar process E(x) = f(z(x)) induces Cartesian gradients through
-/// G(x) = Dz(x)^T grad_z f. Consequently all energy, gradient, and physical
-/// force channels belong to one positive-semidefinite differential-observation
-/// tensor. The kernel has one intrinsic length scale; primitive bonds, angles,
-/// and torsions do not receive separate hyperparameters.
+/// Primitive internals are used once, at the anchor, to form the thin-SVD
+/// basis N = V. The kernel itself is Cartesian:
+///
+///     z(x) = V^T (x - x0),    Dz = V^T.
+///
+/// It does not evaluate bonds, angles, or torsions at query geometries, so
+/// a linear molecule cannot import Wilson-B singularities into the GP.
+/// The scalar process E(x) = f(z(x)) still induces G(x) = V grad_z f, and
+/// the joint [E; G] tensor stays one PSD object.
 class ManifoldEnergyForceKernel {
 public:
     ManifoldEnergyForceKernel(

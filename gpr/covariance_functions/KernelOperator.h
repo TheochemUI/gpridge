@@ -68,11 +68,10 @@ private:
     std::vector<std::shared_ptr<const KernelOperator>> summands_;
 };
 
-/// Scalar squared-exponential kernel on chart coordinates pulled through Dz.
+/// Scalar squared-exponential on the frozen Cartesian tangent, Dz = V^T.
 ///
-/// The SE instance is ManifoldEnergyForceKernel: E(x) = f(z(x)) induces
-/// G(x) = Dz(x)^T grad_z f, so the joint [E; G] tensor stays one PSD
-/// object.
+/// The SE instance is ManifoldEnergyForceKernel. Primitive internals
+/// define N at the anchor only; query geometries stay Cartesian.
 class Pullback : public KernelOperator {
 public:
     Pullback(std::shared_ptr<const geometry::InternalCoordinateChart> chart,

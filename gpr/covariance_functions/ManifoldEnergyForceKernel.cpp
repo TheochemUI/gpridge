@@ -74,13 +74,22 @@ ManifoldEnergyForceKernel::evaluatePoints(
         throw std::invalid_argument(
             "manifold covariance positions have invalid shape or values");
     }
+    const Eigen::MatrixXd& tangent = chart_->tangentBasis();
+    const Eigen::VectorXd& anchor = chart_->anchor();
+    const Eigen::Index rank = chart_->rank();
+    if (tangent.rows() != dimensions || tangent.cols() != rank ||
+        anchor.size() != dimensions) {
+        throw std::runtime_error(
+            "internal coordinate chart evaluation is invalid");
+    }
     std::vector<ChartPoint> points;
     points.reserve(static_cast<std::size_t>(cartesian.rows()));
     for (Eigen::Index row = 0; row < cartesian.rows(); ++row) {
         const Eigen::VectorXd x = cartesian.row(row).transpose();
-        ChartPoint point{chart_->coordinates(x), chart_->jacobian(x)};
-        if (point.coordinates.size() != chart_->rank() ||
-            point.jacobian.rows() != chart_->rank() ||
+        ChartPoint point{tangent.transpose() * (x - anchor),
+                         tangent.transpose()};
+        if (point.coordinates.size() != rank ||
+            point.jacobian.rows() != rank ||
             point.jacobian.cols() != dimensions ||
             !point.coordinates.allFinite() || !point.jacobian.allFinite()) {
             throw std::runtime_error(
