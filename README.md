@@ -187,7 +187,7 @@ sequentially. Results are saved in `.asv/results/`.
 `gprn` runs the GP-accelerated NEB chain search from two endpoint `.con`
 files. It is built alongside the test suite:
 
-    meson setup builddir -Dwith_tests=true
+    meson setup builddir -Dwith_tests=true -Duse_readcon=true
     meson compile -C builddir
     ./builddir/gprn --reactant r.con --product p.con --potential lj
 

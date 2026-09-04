@@ -57,13 +57,19 @@ output/report flags (`--output`, `--write-con`, `--trace-*`,
 `--config` prints `--config requires a build with use_capnp=true` and exits
 with status 1.
 
-## No environment-variable configuration of gprn's behavior
+## No environment-variable configuration of gprn's NEB or GP knobs
 
-Grepping the repository (excluding vendored `subprojects/`, the pixi
-environment trees, and build directories) for `getenv` finds exactly one
-call in production, non-test source: `linalg/CusolverEigh.cpp` reads
-`GPR_CUSOLVER_EIGH_VERBOSE` to toggle stderr diagnostics from the cuSOLVER
-eigensolve path. It only changes logging, never a result.
+`getenv` in production, non-test source is only used to locate optional
+shared libraries, never to pick a NEB mode, acquisition, trust radius, or
+hyperparameter path:
+
+- `gpr/neb/DestRgsaddleClient.cpp` reads `RGSADDLE_LIBRARY` for the dest
+  rgsaddle DSO path (overridden by `--rgsaddle-library`).
+- `gpr/neb/EonRelaxClient.cpp` reads `GPR_EON_RELAX_ENGINE` for the eOn
+  relax-engine DSO path.
+
+The former `GPR_CUSOLVER_EIGH_VERBOSE` dump is gone; cuSOLVER eigensolve
+diagnostics sit behind `--gp-report-level`.
 
 `gpr/neb/GPNEB.h` documents the removal: every GP-conditioning env toggle
 that used to exist on the model layer (`GPR_PC`, `GPR_NO_COND_CAP`,
@@ -73,12 +79,10 @@ that used to exist on the model layer (`GPR_PC`, `GPR_NO_COND_CAP`,
 corresponding CLI flags (`--scalefree-trust`, `--scalefree-tau`,
 `--ls-prior`, `--principled-nugget`, `--kappa-max`, and so on).
 
-Two test files also call `getenv`, but only to parametrize test runs, not
-`gprn` itself: `tests/gpr/neb/OuterIterCompositionTraceTest.cpp` reads
-`GPR_REGEN_GOLDEN` to decide whether to regenerate that test's golden file,
-and `tests/gpr/ScalapackScalingTest.cpp` reads environment variables
-(including `GPR_UNCERTAINTY_MODE`) to configure a benchmark-style scaling
-test. Neither affects the `gprn` binary or any other production code path.
+Tests also call `getenv`, but only to parametrize fixtures (for example
+`GPR_REGEN_GOLDEN`, `GPR_UNCERTAINTY_MODE`, `RGSADDLE_LIBRARY`,
+`GPR_EON_RELAX_ENGINE`, `GPR_ENGINE_LIBRARY`). None of those change
+`gprn` defaults.
 
 `thirdparty/argum.h` (the vendored CLI argument-parsing library) also calls
 `getenv` for terminal color/width detection (`NO_COLOR`, `FORCE_COLOR`,
