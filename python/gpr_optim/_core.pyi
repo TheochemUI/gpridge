@@ -442,6 +442,9 @@ class GPNEBConfig:
     seed_full_chain: bool
     gp_warm_start_max_iter: int
     max_inner_iter_gp: int
+    oie_fixed_point_measured_step: bool
+    oie_fixed_point_reparam: bool
+    oie_hook_reparam: bool
     lbfgs_max_move: float
     lbfgs_memory: int
     band_engine: BandEngineKind
