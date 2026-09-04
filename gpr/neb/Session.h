@@ -1555,6 +1555,80 @@ struct ActiveLearningSession {
         return true;
     }
 
+    /// Anchor the GLOBAL Sexpat energy-force tensor on a nonredundant
+    /// molecular tangent chart. The isotropic intrinsic length is matched
+    /// to the current global force variance. A missing metric, a geodesic
+    /// overlay, or an invalid chart leaves Cartesian Sexpat in place.
+    bool setGlobalInternalCoordinateChart(
+        std::shared_ptr<const gpr::geometry::InternalCoordinateChart> chart)
+    {
+        if (!chart || !chart->valid() ||
+            global_geodesic_reference_path_.size() > 0) {
+            clearGlobalInternalCoordinateChart();
+            return false;
+        }
+        const std::optional<double> length_scale =
+            gp.inferInternalCoordinateLengthScale(*chart);
+        if (!length_scale) {
+            clearGlobalInternalCoordinateChart();
+            return false;
+        }
+        if (global_internal_coordinate_chart_ == chart &&
+            global_internal_coordinate_length_scale_ == *length_scale &&
+            gp.getSexpAtCovarianceFunction().usesManifoldChart()) {
+            return true;
+        }
+        global_internal_coordinate_chart_ = std::move(chart);
+        global_internal_coordinate_length_scale_ = *length_scale;
+        parkActiveModelBeforeSwitch(-1);
+        gp.clearGeodesicHeatPrior();
+        gp.setInternalCoordinateChart(global_internal_coordinate_chart_,
+                                      global_internal_coordinate_length_scale_);
+        if (training_obs.R.rows() > 0) {
+            materializeWithNoiseFloor(gp, training_obs,
+                                      likelihoodNoiseFloorSigma2());
+        }
+        ++global_surrogate_revision_;
+        markActiveModel(-1);
+        return true;
+    }
+
+    void clearGlobalInternalCoordinateChart()
+    {
+        const bool had_chart =
+            static_cast<bool>(global_internal_coordinate_chart_);
+        bool gp_uses_chart = false;
+        if (initialised) {
+            gp_uses_chart =
+                gp.getSexpAtCovarianceFunction().usesManifoldChart();
+            if (gp_uses_chart) {
+                gp.getSexpAtCovarianceFunction().clearManifoldChart();
+            }
+        }
+        global_internal_coordinate_chart_.reset();
+        global_internal_coordinate_length_scale_ =
+            std::numeric_limits<double>::quiet_NaN();
+        if (had_chart || gp_uses_chart) {
+            if (initialised && training_obs.R.rows() > 0) {
+                materializeWithNoiseFloor(gp, training_obs,
+                                          likelihoodNoiseFloorSigma2());
+            }
+            ++global_surrogate_revision_;
+        }
+    }
+
+    [[nodiscard]] const std::shared_ptr<
+        const gpr::geometry::InternalCoordinateChart>&
+    globalInternalCoordinateChart() const noexcept
+    {
+        return global_internal_coordinate_chart_;
+    }
+
+    [[nodiscard]] double globalInternalCoordinateLengthScale() const noexcept
+    {
+        return global_internal_coordinate_length_scale_;
+    }
+
     /// Supply the GLOBAL GP with a band reference path for the soft
     /// geodesic heat prior, without touching per-image local models.
     /// The additive amplitude is evidence-fitted at each ~refitGP~ (a
@@ -1570,6 +1644,9 @@ struct ActiveLearningSession {
         }
         if (atoms_config.positions.cols() > 0 &&
             reference_path.cols() != atoms_config.positions.cols()) {
+            return false;
+        }
+        if (global_internal_coordinate_chart_) {
             return false;
         }
         setGlobalGeodesicReferencePath(reference_path);
@@ -2124,25 +2201,34 @@ struct ActiveLearningSession {
         if (!initialised) initialise();
         parkActiveModelBeforeSwitch(-1);
         gp.clearGeodesicHeatPrior();
+        if (global_internal_coordinate_chart_) {
+            gp.setInternalCoordinateChart(
+                global_internal_coordinate_chart_,
+                global_internal_coordinate_length_scale_);
+        }
         gp.setHyperparameters(training_obs, atoms_config, reinit_seeds,
                               reinit_seeds, reinit_seeds);
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                    training_obs);
-        // The objective's stationarity test runs first: a stationary
-        // optimum holds theta, a moved one takes its Newton step at one
-        // evaluation, and the optimizer runs only when neither applies.
-        // Per-append SCG at 30 evaluations was the wall of every slow
-        // cell (Birkholz 11_grignard: 394 s of a 448 s outer).
-        const bool held_or_stepped =
-            !reinit_seeds &&
-            gp.refreshFullDataPosteriorIfObjectiveStationary(training_obs);
-        if (!held_or_stepped) gp.optimize(training_obs);
-        (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
-                                                   training_obs);
-        if (global_geodesic_reference_path_.size() > 0) {
-            (void)gp.fitGeodesicHeatPrior(global_geodesic_reference_path_,
-                                          training_obs);
+        if (global_internal_coordinate_chart_) {
+            materializeWithNoiseFloor(gp, training_obs, noise_floor_sigma2);
+        } else {
+            // The objective's stationarity test runs first: a stationary
+            // optimum holds theta, a moved one takes its Newton step at one
+            // evaluation, and the optimizer runs only when neither applies.
+            // Per-append SCG at 30 evaluations was the wall of every slow
+            // cell (Birkholz 11_grignard: 394 s of a 448 s outer).
+            const bool held_or_stepped =
+                !reinit_seeds &&
+                gp.refreshFullDataPosteriorIfObjectiveStationary(training_obs);
+            if (!held_or_stepped) gp.optimize(training_obs);
+            (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                       training_obs);
+            if (global_geodesic_reference_path_.size() > 0) {
+                (void)gp.fitGeodesicHeatPrior(global_geodesic_reference_path_,
+                                              training_obs);
+            }
         }
         if (virtual_obs.R.rows() > 0) {
             materializeWithNoiseFloor(gp, composedTrainingObs(),
@@ -2282,6 +2368,10 @@ private:
     mutable double global_surrogate_noise_sigma2_ =
         std::numeric_limits<double>::quiet_NaN();
     gpr::Coord global_geodesic_reference_path_;
+    std::shared_ptr<const gpr::geometry::InternalCoordinateChart>
+        global_internal_coordinate_chart_;
+    double global_internal_coordinate_length_scale_ =
+        std::numeric_limits<double>::quiet_NaN();
 
     void setGlobalGeodesicReferencePath(const gpr::Coord& reference_path)
     {

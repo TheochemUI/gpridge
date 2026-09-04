@@ -991,8 +991,9 @@ TEST(GPNEBTest, SessionImageRefitFitsSoftGeodesicJointPrior)
     EXPECT_TRUE(prediction.G.allFinite());
 }
 
-void runOneOuterTwoAtomGpOie(gpr::neb::ActiveLearningSession& session,
-                             bool use_geodesic_image_prior)
+void runOneOuterTwoAtomGpOie(
+    gpr::neb::ActiveLearningSession& session, bool use_geodesic_image_prior,
+    gpr::GPModelProfile model_profile = gpr::GPModelProfile::EXTENDED)
 {
     session.gp_setup = [](gpr::InputParameters& params,
                           gpr::AtomsConfiguration& atoms_config) {
@@ -1017,6 +1018,7 @@ void runOneOuterTwoAtomGpOie(gpr::neb::ActiveLearningSession& session,
 
     gpr::neb::GPNEBConfig config;
     config.mode = gpr::neb::NEBMode::GP_OIE;
+    config.model_profile = model_profile;
     config.has_initial_path = true;
     config.initial_path = initial_path;
     config.use_idpp = false;
@@ -1086,6 +1088,144 @@ TEST(GPNEBTest, GpOieAttachesImageManifoldChartsByDefault)
             local.gp().getSexpAtCovarianceFunction().getLengthScaleRef().size(),
             1);
     }
+}
+
+void expectClassicGlobalManifoldChart(
+    gpr::neb::ActiveLearningSession& session)
+{
+    EXPECT_FALSE(session.gp.getSexpAtCovarianceFunction()
+                     .usesGeodesicHeatKernel());
+    ASSERT_TRUE(
+        session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
+    ASSERT_NE(session.globalInternalCoordinateChart(), nullptr);
+    EXPECT_TRUE(session.globalInternalCoordinateChart()->valid());
+    EXPECT_EQ(
+        session.gp.getSexpAtCovarianceFunction().getLengthScaleRef().size(),
+        1);
+    ASSERT_EQ(session.image_models.size(), 5U);
+    for (int image = 1; image < 4; ++image) {
+        EXPECT_EQ(session.image_models[image].internalCoordinateChart(),
+                  nullptr);
+        EXPECT_FALSE(session.image_models[image].hasGeodesicReferencePath());
+    }
+}
+
+TEST(GPNEBTest, GpOieClassicGprdZblAttachesGlobalManifoldChart)
+{
+    gpr::neb::ActiveLearningSession session;
+    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::GPRD_ZBL);
+    expectClassicGlobalManifoldChart(session);
+}
+
+TEST(GPNEBTest, GpOieClassicChemgpAttachesGlobalManifoldChart)
+{
+    gpr::neb::ActiveLearningSession session;
+    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::CHEMGP);
+    expectClassicGlobalManifoldChart(session);
+}
+
+TEST(GPNEBTest, GpOieClassicGlobalForcePriorHasZeroOffManifoldVariance)
+{
+    gpr::neb::ActiveLearningSession session;
+    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::GPRD_ZBL);
+
+    auto& covariance = session.gp.getSexpAtCovarianceFunction();
+    ASSERT_TRUE(covariance.usesManifoldChart());
+    const auto chart = covariance.manifoldChart();
+    ASSERT_NE(chart, nullptr);
+
+    const Eigen::Index dimensions = covariance.manifoldDimensions();
+    ASSERT_EQ(dimensions, 6);
+    gpr::Coord positions(1, dimensions);
+    positions.row(0) = chart->anchor().transpose();
+    const gpr::FieldMatrixd joint =
+        covariance.manifoldJointEnergyGradientCovariance(positions);
+    ASSERT_EQ(joint.rows(), dimensions + 1);
+    ASSERT_EQ(joint.cols(), dimensions + 1);
+
+    Eigen::VectorXd translation = Eigen::VectorXd::Zero(dimensions);
+    for (Eigen::Index atom = 0; atom < 2; ++atom) {
+        translation.segment<3>(3 * atom) << 0.2, -0.3, 0.4;
+    }
+    const Eigen::MatrixXd force_covariance =
+        joint.block(1, 1, dimensions, dimensions);
+    EXPECT_TRUE((force_covariance * translation).isZero(1.0e-10));
+}
+
+TEST(GPNEBTest, AttachGlobalManifoldChartReusesMatchingAnchor)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+    session.gp.setModelProfile(gpr::GPModelProfile::GPRD_ZBL);
+
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int row = 0; row < 3; ++row) {
+        Eigen::VectorXd positions = base;
+        positions(5) += 0.05 * static_cast<double>(row + 1);
+        session.appendObservation(1, positions,
+                                  0.5 * positions.squaredNorm(),
+                                  0.1 * positions);
+    }
+    session.refitGP(true);
+
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1)});
+    ASSERT_TRUE(gpr::neb::detail::attachGlobalManifoldChart(
+        session, internals, base));
+    const auto first = session.globalInternalCoordinateChart();
+    ASSERT_NE(first, nullptr);
+    EXPECT_TRUE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
+
+    ASSERT_TRUE(gpr::neb::detail::attachGlobalManifoldChart(
+        session, internals, base));
+    EXPECT_EQ(session.globalInternalCoordinateChart(), first);
+
+    Eigen::VectorXd moved = base;
+    moved(5) += 0.2;
+    ASSERT_TRUE(gpr::neb::detail::attachGlobalManifoldChart(
+        session, internals, moved));
+    EXPECT_NE(session.globalInternalCoordinateChart(), first);
+    EXPECT_TRUE(session.globalInternalCoordinateChart()->anchor().isApprox(
+        moved, 0.0));
+
+    EXPECT_FALSE(gpr::neb::detail::attachGlobalManifoldChart(
+        session, nullptr, base));
+    EXPECT_EQ(session.globalInternalCoordinateChart(), nullptr);
+    EXPECT_FALSE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
+}
+
+TEST(GPNEBTest, ClassicSetModelProfileKeepsGlobalManifoldChart)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int row = 0; row < 3; ++row) {
+        Eigen::VectorXd positions = base;
+        positions(5) += 0.05 * static_cast<double>(row + 1);
+        session.appendObservation(1, positions,
+                                  0.5 * positions.squaredNorm(),
+                                  0.1 * positions);
+    }
+    session.refitGP(true);
+    const auto chart = makeTwoAtomInternalCoordinateChart(base);
+    ASSERT_TRUE(session.setGlobalInternalCoordinateChart(chart));
+    ASSERT_TRUE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
+
+    session.gp.setModelProfile(gpr::GPModelProfile::GPRD_ZBL);
+    EXPECT_TRUE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
+    EXPECT_EQ(session.globalInternalCoordinateChart(), chart);
 }
 
 TEST(GPNEBTest, GpOieManifoldForcePriorHasZeroOffManifoldVariance)
@@ -1170,6 +1310,59 @@ TEST(GPNEBTest, GpOieLeavesImageModelsCartesianWithoutMolecularTopology)
         EXPECT_FALSE(
             local.gp().getSexpAtCovarianceFunction().usesManifoldChart());
     }
+}
+
+TEST(GPNEBTest, GpOieClassicLeavesGlobalCartesianWithoutMolecularTopology)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    const Eigen::RowVectorXd reactant = makeTwoAtomGPConfig().positions.row(0);
+    Eigen::RowVectorXd product = reactant;
+    product(5) += 0.3;
+    gpr::EigenMatrix initial_path(5, 6);
+    for (Eigen::Index image = 0; image < initial_path.rows(); ++image) {
+        const double fraction = static_cast<double>(image) /
+                                static_cast<double>(initial_path.rows() - 1);
+        initial_path.row(image) =
+            (1.0 - fraction) * reactant + fraction * product;
+    }
+    auto harmonic_oracle =
+        [](const Eigen::VectorXd& positions)
+        -> std::pair<double, Eigen::VectorXd> {
+        return {0.5 * positions.squaredNorm(), positions};
+    };
+
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::GP_OIE;
+    config.model_profile = gpr::GPModelProfile::GPRD_ZBL;
+    config.has_initial_path = true;
+    config.initial_path = initial_path;
+    config.use_idpp = false;
+    config.sidpp_geodesic = false;
+    config.use_geodesic_image_prior = false;
+    config.n_atoms = 0;
+    config.max_outer_iter = 1;
+    config.max_inner_iter_gp = 1;
+    config.climbing_image = false;
+    config.verbose = false;
+    config.per_image_min_train = 1;
+    config.per_image_knn = 5;
+    config.gp_warm_start_max_iter = 1;
+    config.gp_setup = session.gp_setup;
+
+    (void)gpr::neb::gpNEB(harmonic_oracle, reactant.transpose(),
+                          product.transpose(), /*n_images=*/3, config,
+                          &session);
+
+    EXPECT_FALSE(config.use_geodesic_image_prior);
+    EXPECT_EQ(session.globalInternalCoordinateChart(), nullptr);
+    EXPECT_FALSE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
+    EXPECT_FALSE(
+        session.gp.getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
 }
 
 
