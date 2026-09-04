@@ -157,6 +157,7 @@ test_array = [  #
     ['test_cusolver_eigh', files('gpr/linalg/CusolverEighTest.cpp')],
     ['test_two_stage_eigen', files('gpr/linalg/TwoStageEigenTest.cpp')],
     ['test_arrowhead_eigen', files('gpr/linalg/ArrowheadEigenTest.cpp')],
+    ['test_irc_driver', files('gpr/irc/IRCDriverTest.cpp')],
     ['test_hssvd_cholesky_agreement', files('gpr/ml/gp/HssvdCholeskyAgreementTest.cpp')],
     ['test_band_variance_resolved', files('gpr/neb/BandVarianceResolvedTest.cpp')],
     ['test_fp_contraction', files('gpr/FpContractionTest.cpp')],
