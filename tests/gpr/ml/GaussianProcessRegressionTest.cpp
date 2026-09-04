@@ -5255,5 +5255,25 @@ TEST_F(GaussianProcessRegressionTest, ClassicModelProfilesClearExperimentalStack
               HyperparameterObjectiveMode::LOO);
 }
 
+TEST_F(GaussianProcessRegressionTest, TangentConstraintLeavesCartesianSexpat)
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+
+    Eigen::VectorXd anchor(6);
+    anchor << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    auto internals = std::make_shared<InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1)});
+    auto chart = std::make_shared<const InternalCoordinateChart>(internals,
+                                                                 anchor);
+    ASSERT_TRUE(chart->valid());
+
+    this->setTangentConstraint(chart);
+    EXPECT_EQ(this->tangentConstraint(), chart);
+    EXPECT_FALSE(this->getSexpAtCovarianceFunction().usesManifoldChart());
+}
+
 } /* namespace tests */
 } /* namespace gpr */
