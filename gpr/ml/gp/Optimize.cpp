@@ -254,9 +254,11 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     detail::requireJointTrainingObservation(
         observation, "GaussianProcessRegression::optimize");
     if (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) {
-        throw std::logic_error(
-            "fixed-chart local GPs condition on inherited scalar "
-            "hyperparameters");
+        // Charted Sexpat (image-local or classic global) inherits its
+        // scalar length and only conditions the joint [E, F] posterior.
+        has_been_optimized_ = true;
+        updateModelWithFullData(observation);
+        return;
     }
     has_been_optimized_ = true;
 

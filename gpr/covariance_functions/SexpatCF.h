@@ -566,6 +566,12 @@ public:
     {
         return static_cast<bool>(manifold_chart_);
     }
+    [[nodiscard]] const std::shared_ptr<
+        const geometry::InternalCoordinateChart>&
+    manifoldChart() const noexcept
+    {
+        return manifold_chart_;
+    }
     [[nodiscard]] Eigen::Index manifoldDimensions() const noexcept
     {
         return manifold_chart_ ? manifold_chart_->anchor().size() : 0;
