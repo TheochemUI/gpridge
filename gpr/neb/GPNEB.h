@@ -352,7 +352,9 @@ struct GPNEBConfig {
     bool sidpp_geodesic = false;
     // Fit each image-local joint energy-force GP with a soft heat-kernel
     // covariance derived from the live whole-band path. This is independent
-    // of SIDPP path construction and geodesic NEB step retraction.
+    // of SIDPP path construction and geodesic NEB step retraction. Mutually
+    // exclusive with the default molecular manifold tensor
+    // (ManifoldEnergyForceKernel on InternalCoordinateChart).
     bool use_geodesic_image_prior = false;
     std::vector<char> moving_atoms;
     // Geometric (cubic-potential) NEB spring: F_par = k*(d_n^2 -
@@ -1049,6 +1051,23 @@ makeMolecularInternalCoordinatesForPath(const NEBPath& path,
 [[nodiscard]] std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
 makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                        const GPNEBConfig& config);
+
+/// Anchor a nonredundant tangent chart at one image geometry. A null
+/// internals pointer, a non-finite geometry, or a rank-0 SVD returns
+/// an empty chart so the caller can leave Sexpat Cartesian.
+[[nodiscard]] std::shared_ptr<const gpr::geometry::InternalCoordinateChart>
+makeImageInternalCoordinateChart(
+    std::shared_ptr<const gpr::geometry::InternalCoordinateSet> internals,
+    const Eigen::VectorXd& positions);
+
+/// Pull image ~i~'s joint energy-force GP onto the molecular tangent
+/// chart. Reuses a live chart whose internals pointer and anchor match.
+/// A missing or invalid chart clears any stale manifold dispatch.
+bool attachImageManifoldChart(
+    ActiveLearningSession& session, int i,
+    const std::shared_ptr<const gpr::geometry::InternalCoordinateSet>&
+        internals,
+    const Eigen::VectorXd& positions);
 
 [[nodiscard]] int selectCurrentChainPriorityForOieOracle(
     bool ci_active, int ci_idx, bool ci_activation_needs_oracle,

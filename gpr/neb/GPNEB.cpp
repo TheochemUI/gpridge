@@ -5695,6 +5695,51 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     return makeMolecularInternalCoordinatesForPath(path, config);
 }
 
+std::shared_ptr<const gpr::geometry::InternalCoordinateChart>
+makeImageInternalCoordinateChart(
+    std::shared_ptr<const gpr::geometry::InternalCoordinateSet> internals,
+    const Eigen::VectorXd& positions)
+{
+    if (!internals || positions.size() <= 0 || !positions.allFinite()) {
+        return {};
+    }
+    try {
+        auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+            std::move(internals), positions);
+        if (!chart->valid()) return {};
+        return chart;
+    } catch (const std::invalid_argument&) {
+        return {};
+    }
+}
+
+bool attachImageManifoldChart(
+    ActiveLearningSession& session, int i,
+    const std::shared_ptr<const gpr::geometry::InternalCoordinateSet>&
+        internals,
+    const Eigen::VectorXd& positions)
+{
+    if (i < 0 || i >= static_cast<int>(session.image_models.size())) {
+        return false;
+    }
+    const auto& existing =
+        session.image_models[i].internalCoordinateChart();
+    std::shared_ptr<const gpr::geometry::InternalCoordinateChart> chart;
+    if (existing && internals && existing->valid() &&
+        &existing->internalCoordinates() == internals.get() &&
+        existing->anchor().size() == positions.size() &&
+        existing->anchor().isApprox(positions, 0.0)) {
+        chart = existing;
+    } else {
+        chart = makeImageInternalCoordinateChart(internals, positions);
+    }
+    if (!session.setImageInternalCoordinateChart(i, std::move(chart))) {
+        session.image_models[i].clearInternalCoordinateChart();
+        return false;
+    }
+    return true;
+}
+
 const char* measuredNebStepStatusName(MeasuredNebStepStatus status) noexcept
 {
     switch (status) {
@@ -8357,15 +8402,24 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             // posterior (localEligible is false); skip the per-image
             // neighbourhood turnover and its refit cost entirely.
             if (!usesClassicJointEnergyForcePrior(config.model_profile)) {
+                const auto molecular_internals =
+                    path_is_finite
+                        ? std::shared_ptr<
+                              const gpr::geometry::InternalCoordinateSet>{}
+                        : detail::makeMolecularInternalCoordinatesForPath(
+                              path, config);
                 for (int i = 1; i < path.numImages() - 1; ++i) {
-                    session->image_models[i]
-                        .clearInternalCoordinateChart();
                     if (path_is_finite) {
+                        session->image_models[i]
+                            .clearInternalCoordinateChart();
                         (void)session->setImageGeodesicReferencePath(
                             i, geodesic_reference_path);
                     } else {
                         session->image_models[i]
                             .clearGeodesicReferencePath();
+                        (void)detail::attachImageManifoldChart(
+                            *session, i, molecular_internals,
+                            path.image(i).positions);
                     }
                     const std::vector<int> neigh = trust.kNearestIndices(
                         path.image(i).positions, session->per_image_knn);
