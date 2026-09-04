@@ -33,21 +33,47 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_OPT_SCG        = 0
   integer(c_int), parameter, public :: GPR_OPT_FACTORIZED = 2
 
-  ! NEB modes
+  ! NEB modes (gpr_neb_mode_t)
   integer(c_int), parameter, public :: GPR_NEB_STANDARD = 0
   integer(c_int), parameter, public :: GPR_NEB_AIE      = 1
   integer(c_int), parameter, public :: GPR_NEB_OIE      = 2
+  integer(c_int), parameter, public :: GPR_NEB_GP_AIE   = 3
+  integer(c_int), parameter, public :: GPR_NEB_GP_OIE   = 4
 
-  ! Acquisition strategies
-  integer(c_int), parameter, public :: GPR_ACQ_MAX_VARIANCE = 0
-  integer(c_int), parameter, public :: GPR_ACQ_MAX_FORCE    = 1
-  integer(c_int), parameter, public :: GPR_ACQ_UCB          = 2
-  integer(c_int), parameter, public :: GPR_ACQ_THOMPSON     = 3
+  ! Acquisition strategies (gpr_acquisition_t)
+  integer(c_int), parameter, public :: GPR_ACQ_MAX_VARIANCE     = 0
+  integer(c_int), parameter, public :: GPR_ACQ_MAX_FORCE        = 1
+  integer(c_int), parameter, public :: GPR_ACQ_UCB              = 2
+  integer(c_int), parameter, public :: GPR_ACQ_THOMPSON         = 3
+  integer(c_int), parameter, public :: GPR_ACQ_IMSPE            = 4
+  integer(c_int), parameter, public :: GPR_ACQ_EI               = 5
+  integer(c_int), parameter, public :: GPR_ACQ_PRIORITY_CASCADE = 6
+  integer(c_int), parameter, public :: GPR_ACQ_TPE              = 7
+  integer(c_int), parameter, public :: GPR_ACQ_PSBAX            = 8
 
   ! Convergence norms
   integer(c_int), parameter, public :: GPR_NORM_L2       = 0
   integer(c_int), parameter, public :: GPR_NORM_LINF     = 1
   integer(c_int), parameter, public :: GPR_NORM_MAX_ATOM = 2
+
+  ! Uncertainty modes (gpr_uncertainty_mode_t)
+  integer(c_int), parameter, public :: GPR_UQ_MAP           = 0
+  integer(c_int), parameter, public :: GPR_UQ_BMA           = 1
+  integer(c_int), parameter, public :: GPR_UQ_LAPLACE       = 2
+  integer(c_int), parameter, public :: GPR_UQ_EB            = 3
+  integer(c_int), parameter, public :: GPR_UQ_SVGD          = 4
+  integer(c_int), parameter, public :: GPR_UQ_LAPLACE_SLICE = 5
+
+  ! Hyperparameter optimiser / objective
+  integer(c_int), parameter, public :: GPR_HOPT_SCG  = 0
+  integer(c_int), parameter, public :: GPR_HOPT_INLA = 1
+  integer(c_int), parameter, public :: GPR_HOBJ_NLML = 0
+  integer(c_int), parameter, public :: GPR_HOBJ_LOO  = 1
+
+  ! Trust distance metric (gpr_distance_metric_t)
+  integer(c_int), parameter, public :: GPR_DIST_MAX_1D_LOG = 0
+  integer(c_int), parameter, public :: GPR_DIST_RMSD       = 1
+  integer(c_int), parameter, public :: GPR_DIST_EMD        = 2
 
   ! =====================================================================
   ! C API bindings (private)
@@ -349,16 +375,17 @@ module gpr_optim
     integer(c_int) :: report_level = 0
     real(c_double) :: tp_hyperprior_a = 1.0d-20
     real(c_double) :: tp_hyperprior_b = 1.0d-20
+    integer(c_int) :: use_zbl_prior_mean = 0
   end type
 
-  !> NEB search configuration
+  !> NEB search configuration. Field order matches gpr_neb_config_t.
   type, public, bind(C) :: NEBConfig
-    integer(c_int) :: mode = 1  ! GPR_NEB_AIE
-    real(c_double) :: conv_tol = 0.01d0
+    integer(c_int) :: mode = 2  ! GPR_NEB_OIE
+    real(c_double) :: conv_tol = 0.05d0
     integer(c_int) :: max_outer_iter = 50
     integer(c_int) :: max_inner_iter = 100
     real(c_double) :: inner_step_size = 0.01d0
-    real(c_double) :: spring_constant = 0.1d0
+    real(c_double) :: spring_constant = 5.0d0
     integer(c_int) :: climbing_image = 1
     real(c_double) :: ci_activation_tol = 0.5d0
     integer(c_int) :: n_atoms = 0
@@ -367,8 +394,38 @@ module gpr_optim
     real(c_double) :: ucb_kappa = 1.0d0
     integer(c_int) :: evals_per_iter = 1
     integer(c_int) :: use_triplet = 0
-    integer(c_int) :: seed = 42  ! unsigned in C, but int is fine for Fortran
+    integer(c_int) :: seed = 42  ! unsigned in C, same width
     integer(c_int) :: verbose = 1
+    integer(c_int) :: uncertainty_mode = 0  ! GPR_UQ_MAP
+    integer(c_int) :: use_psis_laplace = 0
+    integer(c_int) :: use_psis_deterministic = 1
+    integer(c_int) :: use_delta_method = 0
+    integer(c_int) :: use_zbl_prior_mean = 0
+    integer(c_int) :: rff_features = 0
+    integer(c_int) :: hyperparameter_mode = 0  ! GPR_HOPT_SCG
+    integer(c_int) :: hyperparameter_objective = 0  ! GPR_HOBJ_NLML
+    integer(c_int) :: max_inner_iter_gp = 0
+    real(c_double) :: inner_conv_tol = 1.0d-3
+    integer(c_int) :: trust_metric = 2  ! GPR_DIST_EMD
+    integer(c_int) :: use_adaptive_trust = 1
+    real(c_double) :: trust_radius = 0.5d0
+    real(c_double) :: trust_adaptive_A = 1.3d0
+    real(c_double) :: trust_adaptive_floor = 0.25d0
+    real(c_double) :: trust_t_min = 0.15d0
+    real(c_double) :: trust_delta_explore = 0.35d0
+    integer(c_int) :: trust_half_life = 50
+    real(c_double) :: trust_ratio_at_limit = 0.4d0
+    integer(c_int) :: scalapack_block_size = 0
+    integer(c_int) :: scalapack_nprow = 0
+    real(c_double) :: lbfgs_max_move = 0.1d0
+    integer(c_int) :: lbfgs_memory = 20
+    real(c_double) :: lbfgs_inverse_curvature = 0.01d0
+    real(c_double) :: lbfgs_finite_difference = 1.0d-6
+    integer(c_int) :: lbfgs_auto_scale = 1
+    integer(c_int) :: lbfgs_angle_reset = 1
+    integer(c_int) :: lbfgs_distance_reset = 1
+    integer(c_int) :: reparam_period = 0
+    real(c_double) :: reparam_tol = -1.0d0
   end type
 
   !> Minimizer configuration
