@@ -277,6 +277,23 @@ TEST(CapiUqDispatch, PythonStubDistanceMetricMatchesNanobind)
     EXPECT_NE(core.find(".value(\"INLA_opt\", INLA_opt)"), std::string::npos);
 }
 
+TEST(CapiUqDispatch, PythonStubSetHyperparametersKwargsMatchNanobind)
+{
+    const std::string src = readRepoFile("python/gpr_optim/_core.pyi");
+    const std::string core = readRepoFile("python/gpr_optim/_core.cpp");
+    if (src.empty()) GTEST_SKIP() << "_core.pyi not at source root";
+    if (core.empty()) GTEST_SKIP() << "_core.cpp not at source root";
+    EXPECT_EQ(src.find("update_sqrt_prior"), std::string::npos);
+    EXPECT_EQ(src.find("all_obs"), std::string::npos);
+    EXPECT_EQ(src.find("conf_info"), std::string::npos);
+    EXPECT_NE(src.find("update_prior: bool = True"), std::string::npos);
+    EXPECT_NE(src.find("observations: Observation"), std::string::npos);
+    EXPECT_NE(src.find("atoms_config: AtomsConfiguration"), std::string::npos);
+    EXPECT_NE(core.find("\"update_prior\"_a"), std::string::npos);
+    EXPECT_NE(core.find("\"observations\"_a"), std::string::npos);
+    EXPECT_NE(core.find("\"atoms_config\"_a"), std::string::npos);
+}
+
 TEST(CapiUqDispatch, GprnHelpTableDocumentsQuietVerboseAndUaProjection)
 {
     const std::string help = readRepoFile("main_neb.cpp");
