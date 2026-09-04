@@ -817,18 +817,11 @@ gpr_optim_dep = declare_dependency(
 # libgpr_engine.so: the learning GP behind the generic rgpot engine C
 # ABI, so eOn (GenericEngineLoader) and ASE (rgpot bindings) can hold
 # the surrogate as an ordinary potential (gpr_optim-trg7).
-# The engine parses a capnp GprParams config, which needs the generated
-# schema objects. rgpot leaves that TU to final binaries and gpr_optim
-# only folds it in when the NWChem/CPMD rpc stack is on, so a build that
-# enables capnp without those would link the engine against a schema
-# whose symbols nothing defines. Add it here, and only when it was not
-# already added, since the comment above requires it exactly once.
+# The engine's PotentialSpec capnp path needs rgpot's ptlrpc schema.
+# That variable exists only when rgpot is configured with_rpc (the
+# nwchem/skala arms above already fold ptlrpc_dep into gpr_optim_deps).
+# Requesting it when the rpc stack is off aborts meson setup.
 gpr_engine_deps = gpr_optim_deps
-if get_option('use_capnp') and not (
-    get_option('use_rgpot_nwchem') or get_option('use_rgpot_skala')
-)
-    gpr_engine_deps += rgpot_proj.get_variable('ptlrpc_dep')
-endif
 
 libgpr_engine = shared_library(
     'gpr_engine',
