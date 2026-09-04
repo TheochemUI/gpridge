@@ -90,6 +90,16 @@ std::array<double, 9> cellMatrixFromLengthsAndAngles(
 {
     std::array<double, 9> m{};
 
+    // Exactly-90-degree cells keep the bit-exact diagonal box. The
+    // trig path leaves cos(pi/2) leftovers (~1e-15) that would
+    // otherwise look like a MIC lattice.
+    if (angles[0] == 90.0 && angles[1] == 90.0 && angles[2] == 90.0) {
+        m[0] = cell[0];
+        m[4] = cell[1];
+        m[8] = cell[2];
+        return m;
+    }
+
     const double alpha = angles[0] * M_PI / 180.0;
     const double beta = angles[1] * M_PI / 180.0;
     const double gamma = angles[2] * M_PI / 180.0;
