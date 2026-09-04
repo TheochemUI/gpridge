@@ -277,6 +277,20 @@ TEST(CapiUqDispatch, PythonStubDistanceMetricMatchesNanobind)
     EXPECT_NE(core.find(".value(\"INLA_opt\", INLA_opt)"), std::string::npos);
 }
 
+TEST(CapiUqDispatch, GprnHelpTableDocumentsQuietVerboseAndUaProjection)
+{
+    const std::string help = readRepoFile("main_neb.cpp");
+    if (help.empty()) GTEST_SKIP() << "main_neb.cpp not at source root";
+    const auto table_begin = help.find("constexpr FlagDoc kFlagDocs[]");
+    const auto table_end = help.find("void printGroupedHelp", table_begin);
+    ASSERT_NE(table_begin, std::string::npos);
+    ASSERT_NE(table_end, std::string::npos);
+    const std::string table = help.substr(table_begin, table_end - table_begin);
+    EXPECT_NE(table.find("--uncertainty-aware-projection"), std::string::npos);
+    EXPECT_NE(table.find("\"--quiet\""), std::string::npos);
+    EXPECT_NE(table.find("\"--verbose\""), std::string::npos);
+}
+
 TEST(CapiUqDispatch, GprnNimagesHelpCountsIntermediates)
 {
     const std::string help = readRepoFile("main_neb.cpp");
