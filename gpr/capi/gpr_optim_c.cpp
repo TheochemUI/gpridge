@@ -319,6 +319,8 @@ const char* gpr_backend_name(void)
     return "kokkos";
 #elif defined(GPR_LINALG_CUSOLVER)
     return "cusolver";
+#elif defined(GPR_LINALG_STDPAR)
+    return "stdpar";
 #else
     return "eigen";
 #endif
@@ -437,7 +439,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.max_outer_iter = 50;
     c.max_inner_iter = 100;
     c.inner_step_size = 0.01;
-    c.spring_constant = 0.1;
+    c.spring_constant = native.spring_constant;
     c.climbing_image = 1;
     c.ci_activation_tol = native.ci_activation_tol;
     c.n_atoms = 0;
