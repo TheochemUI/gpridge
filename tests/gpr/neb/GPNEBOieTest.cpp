@@ -5499,6 +5499,124 @@ TEST(GPNEBTest, PosteriorVarianceSanitizerRejectsNegativeArtifacts)
 }
 
 
+TEST(GPNEBTest, RestrictedVarianceCertificateUsesNoiseFloor)
+{
+    EXPECT_TRUE(gpr::neb::detail::posteriorVarianceWithinNoiseFloor(
+        /*variance=*/0.01, /*noise_variance=*/0.01));
+    EXPECT_TRUE(gpr::neb::detail::posteriorVarianceWithinNoiseFloor(
+        /*variance=*/0.0, /*noise_variance=*/0.01));
+    EXPECT_TRUE(gpr::neb::detail::posteriorVarianceWithinNoiseFloor(
+        /*variance=*/-1.0e-14, /*noise_variance=*/0.01));
+    EXPECT_FALSE(gpr::neb::detail::posteriorVarianceWithinNoiseFloor(
+        /*variance=*/0.0101, /*noise_variance=*/0.01));
+    EXPECT_FALSE(gpr::neb::detail::posteriorVarianceWithinNoiseFloor(
+        /*variance=*/std::numeric_limits<double>::quiet_NaN(),
+        /*noise_variance=*/0.01));
+    EXPECT_FALSE(gpr::neb::detail::posteriorVarianceWithinNoiseFloor(
+        /*variance=*/std::numeric_limits<double>::infinity(),
+        /*noise_variance=*/0.01));
+    EXPECT_TRUE(gpr::neb::detail::posteriorVarianceWithinNoiseFloor(
+        /*variance=*/10.0,
+        /*noise_variance=*/std::numeric_limits<double>::quiet_NaN()));
+    EXPECT_TRUE(gpr::neb::detail::posteriorVarianceWithinNoiseFloor(
+        /*variance=*/10.0, /*noise_variance=*/0.0));
+}
+
+
+TEST(GPNEBTest, RestrictedVarianceCertificateChecksInteriorChain)
+{
+    const std::vector<double> certified = {100.0, 0.01, 0.0, 0.008, 100.0};
+    EXPECT_TRUE(gpr::neb::detail::chainPosteriorVarianceWithinNoiseFloor(
+        certified, /*n_images=*/5, /*noise_variance=*/0.01));
+
+    std::vector<double> uncertain = certified;
+    uncertain[2] = 0.02;
+    EXPECT_FALSE(gpr::neb::detail::chainPosteriorVarianceWithinNoiseFloor(
+        uncertain, /*n_images=*/5, /*noise_variance=*/0.01));
+
+    const std::vector<double> missing = {100.0, 0.01, 0.0};
+    EXPECT_FALSE(gpr::neb::detail::chainPosteriorVarianceWithinNoiseFloor(
+        missing, /*n_images=*/5, /*noise_variance=*/0.01));
+
+    EXPECT_TRUE(gpr::neb::detail::chainPosteriorVarianceWithinNoiseFloor(
+        uncertain, /*n_images=*/5, /*noise_variance=*/0.0));
+}
+
+
+TEST(GPNEBTest, RestrictedVarianceAcquisitionDefaultOff)
+{
+    EXPECT_FALSE(gpr::neb::GPNEBConfig{}.restricted_variance_acquisition);
+}
+
+
+TEST(GPNEBTest, RestrictedVarianceAcquisitionOraclesBaker05ClassExtrapolation)
+{
+    gpr::Observation training;
+    Eigen::VectorXd observed(2);
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(2);
+    observed << 0.0, 0.0;
+    gpr::neb::detail::appendObservationRow(training, observed, 0.0, gradient);
+
+    Eigen::VectorXd proposed_positions(6);
+    proposed_positions << 0.1, 0.0, 1.0, 0.0, 2.0, 0.0;
+    const std::vector<double> energy_var = {
+        std::numeric_limits<double>::infinity(), 15.3, 0.001, 8.98,
+        std::numeric_limits<double>::infinity()};
+
+    const auto target =
+        gpr::neb::detail::selectRestrictedVarianceAcquisitionTarget(
+            proposed_positions, /*image_dof=*/2, energy_var,
+            /*noise_variance=*/0.01, training);
+
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target.image_index, 1);
+    Eigen::VectorXd expected(2);
+    expected << 0.1, 0.0;
+    EXPECT_TRUE(target.positions.isApprox(expected));
+}
+
+
+TEST(GPNEBTest, RestrictedVarianceAcquisitionSkipsObservedBaker03Residual)
+{
+    gpr::Observation training;
+    Eigen::VectorXd observed(2);
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(2);
+    observed << 1.0, 0.0;
+    gpr::neb::detail::appendObservationRow(training, observed, 0.0, gradient);
+
+    Eigen::VectorXd proposed_positions(2);
+    proposed_positions << 1.0, 0.0;
+    const std::vector<double> energy_var = {
+        100.0, 3.14717e-05, 100.0};
+
+    const auto target =
+        gpr::neb::detail::selectRestrictedVarianceAcquisitionTarget(
+            proposed_positions, /*image_dof=*/2, energy_var,
+            /*noise_variance=*/1.0e-6, training);
+
+    EXPECT_FALSE(target);
+}
+
+
+TEST(GPNEBTest, RestrictedVarianceAcquisitionTreatsNanInfAsUncertified)
+{
+    gpr::Observation training;
+    Eigen::VectorXd proposed_positions(4);
+    proposed_positions << 0.5, 0.0, 1.5, 0.0;
+    const std::vector<double> energy_var = {
+        0.0, std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::infinity(), 0.0};
+
+    const auto target =
+        gpr::neb::detail::selectRestrictedVarianceAcquisitionTarget(
+            proposed_positions, /*image_dof=*/2, energy_var,
+            /*noise_variance=*/0.01, training);
+
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target.image_index, 1);
+}
+
+
 TEST(GPNEBTest, ReparametrizationProposalPreservesAcceptedBand)
 {
     gpr::EigenMatrix image_positions(5, 1);

@@ -1664,6 +1664,11 @@ public:
         return sigma2;
     }
 
+    /// Fitted Gaussian likelihood noise variance sigma_n^2. This is the
+    /// restricted-variance acquisition floor, not the SE signal scale
+    /// SexpatCF::getMagnSigma2().
+    [[nodiscard]] double likelihoodNoiseVariance() const noexcept;
+
     [[nodiscard]] inline ConstantCF& getConstantCovarianceFunction();
     [[nodiscard]] inline const ConstantCF& getConstantCovarianceFunction()
         const;
@@ -1755,7 +1760,6 @@ protected:
 
     [[nodiscard]] Eigen::Index covarianceParameterCount() const;
     [[nodiscard]] bool currentThetaIncludesLikelihoodNoise() const noexcept;
-    [[nodiscard]] double likelihoodNoiseVariance() const noexcept;
 
     void prepareTrainingPermutation(const Eigen::VectorXd& x_ind);
     void prepareTrainingPermutationLocal(const Eigen::VectorXd& x_ind);

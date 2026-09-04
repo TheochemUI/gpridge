@@ -990,6 +990,38 @@ double sanitizePosteriorVariance(double variance)
     return variance > 0.0 ? variance : 0.0;
 }
 
+bool posteriorVarianceWithinNoiseFloor(double variance, double noise_variance)
+{
+    if (!(noise_variance > 0.0) || !std::isfinite(noise_variance)) {
+        return true;
+    }
+    if (variance < 0.0 && std::isfinite(variance)) {
+        variance = 0.0;
+    }
+    return variance >= 0.0 && std::isfinite(variance) &&
+           variance <= noise_variance;
+}
+
+bool chainPosteriorVarianceWithinNoiseFloor(
+    const std::vector<double>& posterior_energy_variance, int n_images,
+    double noise_variance)
+{
+    if (!(noise_variance > 0.0) || !std::isfinite(noise_variance)) {
+        return true;
+    }
+    if (n_images <= 2) return true;
+    if (static_cast<int>(posterior_energy_variance.size()) < n_images) {
+        return false;
+    }
+    for (int i = 1; i < n_images - 1; ++i) {
+        if (!posteriorVarianceWithinNoiseFloor(posterior_energy_variance[i],
+                                               noise_variance)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 double oieTerminalSweepReferenceForce(double pre_oracle_relaxed_force,
                                       double post_oracle_force,
                                       bool has_true_force_eval)
@@ -3796,6 +3828,43 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
         if (positions.size() == 0) continue;
         if (scores[i] > best_score) {
             best_score = scores[i];
+            target.image_index = i;
+            target.positions = std::move(positions);
+        }
+    }
+    return target;
+}
+
+ProposalAcquisitionTarget selectRestrictedVarianceAcquisitionTarget(
+    const Eigen::VectorXd& proposal_positions, Eigen::Index image_dof,
+    const std::vector<double>& posterior_energy_variance,
+    double noise_variance, const gpr::Observation& training_obs)
+{
+    ProposalAcquisitionTarget target;
+    if (image_dof <= 0 || proposal_positions.size() == 0) return target;
+    if (proposal_positions.size() % image_dof != 0) return target;
+
+    const int n_interior =
+        static_cast<int>(proposal_positions.size() / image_dof);
+    const int n_var = static_cast<int>(posterior_energy_variance.size());
+    double best_rank = -1.0;
+    for (int i = 1; i <= n_interior && i < n_var; ++i) {
+        const double variance = posterior_energy_variance[i];
+        if (posteriorVarianceWithinNoiseFloor(variance, noise_variance)) {
+            continue;
+        }
+        const Eigen::Index offset =
+            static_cast<Eigen::Index>(i - 1) * image_dof;
+        Eigen::VectorXd positions =
+            proposal_positions.segment(offset, image_dof);
+        if (positions.size() == 0 || hasPosition(training_obs, positions)) {
+            continue;
+        }
+        const double rank = std::isfinite(variance)
+                                ? variance
+                                : std::numeric_limits<double>::infinity();
+        if (rank > best_rank) {
+            best_rank = rank;
             target.image_index = i;
             target.positions = std::move(positions);
         }
@@ -9619,6 +9688,38 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 std::chrono::duration<double>(
                     std::chrono::steady_clock::now() - cert_t0)
                     .count();
+            // Restricted-variance acquisition (qog0): probe the proposed
+            // (geometrically certified) positions. An uncertified
+            // unobserved image becomes an oracle target. This is not
+            // AND-ed into proposalTrustCertified, so residual variance
+            // on already-trained rows cannot freeze the inner loop.
+            if (certified && !drift_break &&
+                config.restricted_variance_acquisition) {
+                const auto proposal_variance_probe =
+                    probeChainObservationVariance(
+                        /*force_global_only=*/true);
+                std::vector<double> proposal_energy_var(
+                    path.numImages(), 0.0);
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    proposal_energy_var[i] =
+                        proposal_variance_probe.per_image[i].energy;
+                }
+                const double noise_floor = gp.likelihoodNoiseVariance();
+                detail::ProposalAcquisitionTarget restricted_var_target =
+                    detail::selectRestrictedVarianceAcquisitionTarget(
+                        band_objective.positions(),
+                        band_objective.imageDof(), proposal_energy_var,
+                        noise_floor, training_obs);
+                if (restricted_var_target) {
+                    rejected_proposal_acquisition =
+                        std::move(restricted_var_target);
+                    band_objective.setPositions(accepted_positions);
+                    (void)band_objective.refresh(false);
+                    band_stepper.reset();
+                    inner_exit = "restricted_var";
+                    break;
+                }
+            }
             // While the live band force residual is still above problem
             // tolerance, commit trust-certified GP steps without the
             // posterior-readiness reject. Observed-row joint cert can
@@ -9884,7 +9985,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     }
                 }
                 const double acquisition_noise_floor =
-                    std::max(0.0, gp.getSigma2());
+                    config.restricted_variance_acquisition
+                        ? std::max(0.0, gp.likelihoodNoiseVariance())
+                        : std::max(0.0, gp.getSigma2());
                 std::vector<char> proposal_eligible(path.numImages(), 0);
                 std::vector<double> proposal_acquisition_score =
                     acquisition_per_image_var;
@@ -9896,11 +9999,17 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 const Eigen::Index image_dof = band_objective.imageDof();
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     proposal_eligible[i] =
-                        detail::sanitizePosteriorVariance(
-                            acquisition_energy_var[i]) >
-                                acquisition_noise_floor
-                            ? 1
-                            : 0;
+                        config.restricted_variance_acquisition
+                            ? (!detail::posteriorVarianceWithinNoiseFloor(
+                                   acquisition_energy_var[i],
+                                   acquisition_noise_floor)
+                                   ? 1
+                                   : 0)
+                            : (detail::sanitizePosteriorVariance(
+                                   acquisition_energy_var[i]) >
+                                       acquisition_noise_floor
+                                   ? 1
+                                   : 0);
                     double variance_margin =
                         detail::sanitizePosteriorVariance(
                             acquisition_per_image_var[i]) /
@@ -9944,14 +10053,26 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     proposal_acquisition_score[i] =
                         std::max(variance_margin, trust_margin);
                 }
-                detail::ProposalAcquisitionTarget inner_rejected_target =
-                    detail::selectRejectedProposalAcquisitionTarget(
-                        acquisition_positions, band_objective.imageDof(),
-                        proposal_acquisition_score, proposal_eligible,
-                        training_obs,
-                        adjacent_mep_recovery_active
-                            ? adjacent_mep_recovery.targetImage()
-                            : acquisition_var_idx);
+                detail::ProposalAcquisitionTarget inner_rejected_target;
+                if (config.restricted_variance_acquisition) {
+                    inner_rejected_target =
+                        detail::selectRestrictedVarianceAcquisitionTarget(
+                            acquisition_positions,
+                            band_objective.imageDof(),
+                            acquisition_energy_var,
+                            acquisition_noise_floor, training_obs);
+                }
+                if (!inner_rejected_target) {
+                    inner_rejected_target =
+                        detail::selectRejectedProposalAcquisitionTarget(
+                            acquisition_positions,
+                            band_objective.imageDof(),
+                            proposal_acquisition_score, proposal_eligible,
+                            training_obs,
+                            adjacent_mep_recovery_active
+                                ? adjacent_mep_recovery.targetImage()
+                                : acquisition_var_idx);
+                }
                 if (!rejected_proposal_acquisition) {
                     rejected_proposal_acquisition =
                         std::move(inner_rejected_target);

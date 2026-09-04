@@ -1173,6 +1173,8 @@ NB_MODULE(_core, m) {
       .def_rw("ci_activation_factor",
               &gpr::neb::GPNEBConfig::ci_activation_factor)
       .def_rw("unc_convergence", &gpr::neb::GPNEBConfig::unc_convergence)
+      .def_rw("restricted_variance_acquisition",
+              &gpr::neb::GPNEBConfig::restricted_variance_acquisition)
       .def_rw("n_atoms", &gpr::neb::GPNEBConfig::n_atoms)
       .def_rw("use_idpp", &gpr::neb::GPNEBConfig::use_idpp)
       .def_rw("use_sidpp", &gpr::neb::GPNEBConfig::use_sidpp)

@@ -476,6 +476,8 @@ struct CliArgs {
     double inner_unc_relative = 0.0;    // --inner-unc-relative
     double unc_convergence = -1.0;      // --unc-convergence (<0 keeps
                                         // the engine default)
+    bool restricted_variance_acquisition =
+        false;  // --restricted-variance-acquisition (qog0)
     double ucb_kappa = -1.0;            // --ucb-kappa (<0 default)
     int use_triplet = -1;               // --use-triplet (-1 default)
     int dimer_use_global_gp = -1;       // --dimer-use-global-gp
@@ -759,6 +761,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Use the three-phase acquisition picker. Default true."},
     {"Acquisition / OIE", "--no-three-phase-picker",
      "Force --three-phase-picker off without taking a value."},
+    {"Acquisition / OIE", "--restricted-variance-acquisition <bool>",
+     "Oracle an interior image whose proposed-position energy variance "
+     "exceeds the fitted likelihood noise s^2. Default false."},
     {"Acquisition / OIE", "--oie-evals N",
      "Oracle evaluations requested per OIE iteration. Default 1."},
     {"Acquisition / OIE", "--use-psis-laplace <bool>",
@@ -1367,6 +1372,8 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--trust-t-min", a.trust_t_min);
     doubleOpt("--inner-unc-relative", a.inner_unc_relative);
     doubleOpt("--unc-convergence", a.unc_convergence);
+    boolOpt("--restricted-variance-acquisition",
+            a.restricted_variance_acquisition);
     doubleOpt("--ucb-kappa", a.ucb_kappa);
     triOpt("--use-triplet", a.use_triplet);
     triOpt("--dimer-use-global-gp", a.dimer_use_global_gp);
@@ -1612,6 +1619,8 @@ void dumpCliArgs(const CliArgs& a)
     add("trust_t_min", dstr(a.trust_t_min));
     add("inner_unc_relative", dstr(a.inner_unc_relative));
     add("unc_convergence", dstr(a.unc_convergence));
+    add("restricted_variance_acquisition",
+        bstr(a.restricted_variance_acquisition));
     add("ucb_kappa", dstr(a.ucb_kappa));
     add("use_triplet", std::to_string(a.use_triplet));
     add("dimer_use_global_gp", std::to_string(a.dimer_use_global_gp));
@@ -2339,6 +2348,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     // without duplicating the defaults here.
     if (cli.unc_convergence >= 0.0)
         config.unc_convergence = cli.unc_convergence;
+    config.restricted_variance_acquisition =
+        cli.restricted_variance_acquisition;
     if (cli.ucb_kappa >= 0.0) config.ucb_kappa = cli.ucb_kappa;
     if (cli.use_triplet >= 0) config.use_triplet = cli.use_triplet != 0;
     if (cli.dimer_use_global_gp >= 0)

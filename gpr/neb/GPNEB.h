@@ -330,6 +330,14 @@ struct GPNEBConfig {
     // oracle before activation.
     double unc_convergence = 0.05;
 
+    // Restricted-variance acquisition (qog0). When true, a proposed
+    // interior whose energy posterior variance exceeds the fitted
+    // likelihood noise (or is NaN/+inf) becomes an oracle target. It
+    // is not AND-ed into proposalTrustCertified: that wiring deadlocks
+    // Baker03 at inner=0 / exit=trust_cert. Default off is
+    // byte-identical to the unflagged path.
+    bool restricted_variance_acquisition = false;
+
     int n_atoms = 0;  // for IDPP
     bool use_idpp = true;
     bool use_sidpp = false;  // sequential IDPP for initial path
@@ -1455,6 +1463,19 @@ struct OieBandPosteriorReadiness {
 
 [[nodiscard]] double sanitizePosteriorVariance(double variance);
 
+/// True when the energy posterior variance sits at or below the fitted
+/// likelihood noise. NaN and +inf are uncertified. Negative finite
+/// artifacts sanitize to 0. Invalid (non-positive or non-finite) noise
+/// does not trigger: the predicate returns true.
+[[nodiscard]] bool posteriorVarianceWithinNoiseFloor(double variance,
+                                                     double noise_variance);
+
+/// Interior-only chain form of posteriorVarianceWithinNoiseFloor.
+/// Missing rows are uncertified. n_images <= 2 is certified.
+[[nodiscard]] bool chainPosteriorVarianceWithinNoiseFloor(
+    const std::vector<double>& posterior_energy_variance, int n_images,
+    double noise_variance);
+
 [[nodiscard]] double oieTerminalSweepReferenceForce(
     double pre_oracle_relaxed_force, double post_oracle_force,
     bool has_true_force_eval);
@@ -1830,6 +1851,16 @@ struct ProposalAcquisitionTarget {
         positions.resize(0);
     }
 };
+
+/// Oracle the unobserved proposed image whose energy variance fails the
+/// noise-floor predicate. Observed residual variance is not a target
+/// (Baker03 tail). Highest uncertified variance wins; NaN/+inf rank
+/// above every finite value.
+[[nodiscard]] ProposalAcquisitionTarget
+selectRestrictedVarianceAcquisitionTarget(
+    const Eigen::VectorXd& proposal_positions, Eigen::Index image_dof,
+    const std::vector<double>& posterior_energy_variance,
+    double noise_variance, const gpr::Observation& training_obs);
 
 struct OieInnerProposalDecision {
     bool accept = true;
