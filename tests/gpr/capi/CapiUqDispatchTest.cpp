@@ -302,6 +302,10 @@ TEST(CapiUqDispatch, PythonStubSetHyperparametersKwargsMatchNanobind)
               std::string::npos);
     EXPECT_NE(core.find("\"n_features\"_a"), std::string::npos);
     EXPECT_NE(core.find("\"enabled\"_a"), std::string::npos);
+    const std::string py = readRepoFile("python/tests/test_python_binding_parity.py");
+    if (py.empty()) GTEST_SKIP() << "test_python_binding_parity.py not at source root";
+    EXPECT_NE(py.find("__nb_signature__"), std::string::npos);
+    EXPECT_EQ(py.find("inspect.signature("), std::string::npos);
 }
 
 TEST(CapiUqDispatch, GprnHelpTableDocumentsQuietVerboseAndUaProjection)

@@ -6,6 +6,7 @@ No PES evaluation. Skips only if the extension module is missing.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -59,6 +60,58 @@ def test_production_baker_config_pins():
     hl = production_baker_high_level_kwargs()
     assert hl["acquisition"] == "max_variance"
     assert hl["use_mmf"] is False
+
+
+def _nanobind_param_names(fn) -> list[str]:
+    """Keyword names a nanobind method advertises.
+
+    Vendored nanobind 2.10.2 exposes ``__nb_signature__`` and a docstring,
+    not ``__text_signature__`` / ``__signature__``. ``inspect.signature``
+    therefore raises ValueError on ``nb_method`` before any kwargs check
+    can run.
+    """
+    text = ""
+    nb_sig = getattr(fn, "__nb_signature__", None)
+    if nb_sig:
+        first = nb_sig[0]
+        text = first[0] if isinstance(first, tuple) else str(first)
+    if not text:
+        doc = getattr(fn, "__doc__", None) or ""
+        text = doc.splitlines()[0] if doc else ""
+    if not text:
+        raise AssertionError(f"no nanobind signature on {fn!r}")
+    match = re.search(r"\((.*)\)", text, flags=re.DOTALL)
+    if not match:
+        raise AssertionError(f"unparseable nanobind signature: {text!r}")
+    names: list[str] = []
+    depth = 0
+    current: list[str] = []
+    for ch in match.group(1):
+        if ch in "([{":
+            depth += 1
+            current.append(ch)
+        elif ch in ")]}":
+            depth -= 1
+            current.append(ch)
+        elif ch == "," and depth == 0:
+            part = "".join(current).strip()
+            if part:
+                names.append(part)
+            current = []
+        else:
+            current.append(ch)
+    part = "".join(current).strip()
+    if part:
+        names.append(part)
+    out: list[str] = []
+    for part in names:
+        if part in {"/", "*"} or part.startswith("*"):
+            continue
+        token = part.split("=", 1)[0].strip()
+        token = token.split(":", 1)[0].strip()
+        if token and token != "self":
+            out.append(token)
+    return out
 
 
 def test_ocineb_config_binds_dest_minmode_dimer():
@@ -141,8 +194,6 @@ def test_set_hyperparameters_kwargs_match_nanobind():
 
 def test_set_hyperparameters_stub_matches_nanobind_keywords():
     """Stub kwargs must be the names nanobind accepts."""
-    import inspect
-
     root = Path(__file__).resolve().parents[2]
     pyi = (root / "python" / "gpr_optim" / "_core.pyi").read_text()
     cpp = (root / "python" / "gpr_optim" / "_core.cpp").read_text()
@@ -159,8 +210,9 @@ def test_set_hyperparameters_stub_matches_nanobind_keywords():
     )
     assert '"parameters"_a, "atoms_config"_a' in cpp
 
-    hyp = inspect.signature(gpr_optim.GaussianProcessRegression.set_hyperparameters)
-    hyp_names = [n for n in hyp.parameters if n != "self"]
+    hyp_names = _nanobind_param_names(
+        gpr_optim.GaussianProcessRegression.set_hyperparameters
+    )
     assert hyp_names == [
         "observations",
         "atoms_config",
@@ -168,12 +220,49 @@ def test_set_hyperparameters_stub_matches_nanobind_keywords():
         "update_const",
         "update_prior",
     ]
-    init = inspect.signature(gpr_optim.GaussianProcessRegression.initialize)
-    assert "atoms_config" in init.parameters
-    assert "conf_info" not in init.parameters
-    opt = inspect.signature(gpr_optim.GaussianProcessRegression.optimize)
-    assert "observations" in opt.parameters
-    assert "observation" not in opt.parameters
+    init_names = _nanobind_param_names(
+        gpr_optim.GaussianProcessRegression.initialize
+    )
+    assert "atoms_config" in init_names
+    assert "conf_info" not in init_names
+    opt_names = _nanobind_param_names(
+        gpr_optim.GaussianProcessRegression.optimize
+    )
+    assert "observations" in opt_names
+    assert "observation" not in opt_names
+
+
+def test_nanobind_param_names_reads_nb_signature_not_inspect():
+    class FakeNbMethod:
+        __nb_signature__ = (
+            (
+                r"def set_hyperparameters(self, observations, atoms_config, "
+                r"update_sexpat: bool = \0, update_const: bool = \1, "
+                r"update_prior: bool = \2) -> None",
+                None,
+                None,
+            ),
+        )
+        __doc__ = "unused first line that must not be parsed"
+
+    assert _nanobind_param_names(FakeNbMethod()) == [
+        "observations",
+        "atoms_config",
+        "update_sexpat",
+        "update_const",
+        "update_prior",
+    ]
+
+    class FakeDocOnly:
+        __doc__ = (
+            "initialize(self, parameters, atoms_config)\n"
+            "Initialize the GP model."
+        )
+
+    assert _nanobind_param_names(FakeDocOnly()) == [
+        "parameters",
+        "atoms_config",
+    ]
 
 
 def test_gpneb_config_exposes_verbose_and_model_profile():
