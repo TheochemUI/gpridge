@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -176,6 +177,67 @@ TEST(InternalCoordinateTest, GeometryTopologyExpandsGabrielGraph)
     EXPECT_EQ(gpr::geometry::countDihedrals(primitives), 1);
 }
 
+bool hasNormalizedBond(const std::vector<std::pair<int, int>>& bonds, int a,
+                       int b)
+{
+    const auto edge = (a < b) ? std::make_pair(a, b) : std::make_pair(b, a);
+    return std::find(bonds.begin(), bonds.end(), edge) != bonds.end();
+}
+
+TEST(InternalCoordinateTest, RelativeNeighborhoodIsStrictGabrielSubgraph)
+{
+    Eigen::VectorXd x(9);
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.5, 0.6, 0.0;
+
+    const auto gabriel = gpr::geometry::gabrielBondGraph(3, x);
+    const auto rng = gpr::geometry::relativeNeighborhoodBondGraph(3, x);
+
+    ASSERT_EQ(gabriel.size(), 3u);
+    EXPECT_TRUE(hasNormalizedBond(gabriel, 0, 1));
+    ASSERT_EQ(rng.size(), 2u);
+    EXPECT_FALSE(hasNormalizedBond(rng, 0, 1));
+    EXPECT_TRUE(hasNormalizedBond(rng, 0, 2));
+    EXPECT_TRUE(hasNormalizedBond(rng, 1, 2));
+    for (const auto& edge: rng) {
+        EXPECT_TRUE(hasNormalizedBond(gabriel, edge.first, edge.second));
+    }
+}
+
+TEST(InternalCoordinateTest, RelativeNeighborhoodUsesActiveAtomsWithoutCutoff)
+{
+    Eigen::VectorXd x(9);
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+
+    const auto all_bonds = gpr::geometry::relativeNeighborhoodBondGraph(3, x);
+    const auto moving_bonds =
+        gpr::geometry::relativeNeighborhoodBondGraph(3, x, {1, 0, 0});
+
+    ASSERT_EQ(all_bonds.size(), 2u);
+    EXPECT_EQ(all_bonds[0], std::make_pair(0, 1));
+    EXPECT_EQ(all_bonds[1], std::make_pair(1, 2));
+    ASSERT_EQ(moving_bonds.size(), 1u);
+    EXPECT_EQ(moving_bonds[0], std::make_pair(0, 1));
+}
+
+TEST(InternalCoordinateTest, UnionBondGraphKeepsEndpointOnlyEdge)
+{
+    Eigen::VectorXd reactant(9);
+    reactant << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.2, 0.8, 0.1;
+    Eigen::VectorXd product(9);
+    product << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 3.0, 0.4, 0.1;
+
+    const auto reactant_bonds = gpr::geometry::gabrielBondGraph(3, reactant);
+    const auto product_bonds = gpr::geometry::gabrielBondGraph(3, product);
+    const auto union_bonds =
+        gpr::geometry::unionBondGraph(3, {reactant, product});
+
+    ASSERT_TRUE(hasNormalizedBond(reactant_bonds, 0, 2));
+    EXPECT_FALSE(hasNormalizedBond(product_bonds, 0, 2));
+    EXPECT_TRUE(hasNormalizedBond(union_bonds, 0, 2));
+    EXPECT_GE(union_bonds.size(), reactant_bonds.size());
+    EXPECT_GE(union_bonds.size(), product_bonds.size());
+}
+
 TEST(InternalCoordinateTest, LinearizedRetractionPreservesFrozenAtoms)
 {
     using gpr::geometry::InternalCoordinateSet;
@@ -269,12 +331,10 @@ TEST(InternalCoordinateTest, RedundantRetractionStopsAtStationarity)
     const Eigen::VectorXd active_step = coords.activeStep(step);
     const Eigen::VectorXd target =
         coords.values(x) + coords.activeJacobian(x) * active_step;
-    const Eigen::VectorXd residual =
-        target - coords.values(report.positions);
+    const Eigen::VectorXd residual = target - coords.values(report.positions);
     const Eigen::MatrixXd J = coords.activeJacobian(report.positions);
     const double stationarity = (J.transpose() * residual).norm();
-    EXPECT_LE(stationarity,
-              1.0e-8 * J.norm() * std::max(1.0, residual.norm()));
+    EXPECT_LE(stationarity, 1.0e-8 * J.norm() * std::max(1.0, residual.norm()));
     EXPECT_GT(residual.norm(),
               1.0e3 * std::numeric_limits<double>::epsilon() * target.norm());
 }
@@ -388,8 +448,8 @@ TEST(InternalCoordinateTest, TangentChartIsOrthonormalAtAnchor)
 
     const Eigen::MatrixXd J = chart.jacobian(anchor);
     const Eigen::MatrixXd P = chart.tangentProjector();
-    EXPECT_TRUE((J * J.transpose())
-                    .isApprox(Eigen::MatrixXd::Identity(6, 6), 1.0e-12));
+    EXPECT_TRUE(
+        (J * J.transpose()).isApprox(Eigen::MatrixXd::Identity(6, 6), 1.0e-12));
     EXPECT_TRUE(P.isApprox(P.transpose(), 1.0e-13));
     EXPECT_TRUE((P * P).isApprox(P, 1.0e-12));
     EXPECT_TRUE((J.transpose() * J).isApprox(P, 1.0e-12));
@@ -420,8 +480,7 @@ TEST(InternalCoordinateTest, TangentChartAnnihilatesRigidMotion)
     Eigen::VectorXd rotation = Eigen::VectorXd::Zero(anchor.size());
     const Eigen::Vector3d axis(0.0, 0.0, 1.0);
     for (Eigen::Index atom = 0; atom < 4; ++atom) {
-        const Eigen::Vector3d relative =
-            anchor.segment<3>(3 * atom) - centroid;
+        const Eigen::Vector3d relative = anchor.segment<3>(3 * atom) - centroid;
         rotation.segment<3>(3 * atom) = axis.cross(relative);
     }
 
@@ -443,8 +502,8 @@ TEST(InternalCoordinateTest, TangentChartJacobianMatchesCoordinates)
     ASSERT_TRUE(chart.valid());
 
     Eigen::VectorXd x = anchor;
-    x << 0.01, -0.02, 0.03, 1.02, 0.01, -0.01, 0.98, 1.03, 0.02, 1.01,
-        0.97, 1.04;
+    x << 0.01, -0.02, 0.03, 1.02, 0.01, -0.01, 0.98, 1.03, 0.02, 1.01, 0.97,
+        1.04;
     const Eigen::MatrixXd J = chart.jacobian(x);
     const double eps = std::sqrt(std::numeric_limits<double>::epsilon());
     for (Eigen::Index col = 0; col < x.size(); ++col) {

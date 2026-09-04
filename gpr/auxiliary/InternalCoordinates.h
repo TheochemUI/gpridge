@@ -30,14 +30,39 @@ struct PrimitiveInternal {
     [[nodiscard]] int arity() const;
 };
 
+enum class BondGraphKind {
+    Gabriel,
+    RelativeNeighborhood,
+};
+
 [[nodiscard]] std::vector<PrimitiveInternal> primitiveTopologyFromBondGraph(
     int n_atoms, const std::vector<std::pair<int, int>>& bonds);
+/// Open diametric-ball graph (Gabriel and Sokal 1969). Scale-free: no
+/// radial cutoff. Frozen-frozen pairs are omitted when a moving-atom
+/// mask is supplied.
 [[nodiscard]] std::vector<std::pair<int, int>> gabrielBondGraph(
     int n_atoms, const Eigen::VectorXd& positions,
     const std::vector<char>& moving_atoms = {});
-[[nodiscard]] std::vector<PrimitiveInternal> primitiveTopologyFromGeometry(
+/// Relative neighborhood graph (Toussaint 1980). Strict Gabriel
+/// subgraph: edge (a,b) exists iff no k satisfies
+/// max(|a-k|, |b-k|) < |a-b|. Same moving-atom rule, no cutoff.
+[[nodiscard]] std::vector<std::pair<int, int>> relativeNeighborhoodBondGraph(
     int n_atoms, const Eigen::VectorXd& positions,
     const std::vector<char>& moving_atoms = {});
+[[nodiscard]] std::vector<std::pair<int, int>> bondGraph(
+    int n_atoms, const Eigen::VectorXd& positions,
+    const std::vector<char>& moving_atoms = {},
+    BondGraphKind kind = BondGraphKind::Gabriel);
+/// Union of per-geometry bond graphs. A forming or breaking pair that
+/// is an edge at any listed geometry stays in the set.
+[[nodiscard]] std::vector<std::pair<int, int>> unionBondGraph(
+    int n_atoms, const std::vector<Eigen::VectorXd>& geometries,
+    const std::vector<char>& moving_atoms = {},
+    BondGraphKind kind = BondGraphKind::Gabriel);
+[[nodiscard]] std::vector<PrimitiveInternal> primitiveTopologyFromGeometry(
+    int n_atoms, const Eigen::VectorXd& positions,
+    const std::vector<char>& moving_atoms = {},
+    BondGraphKind kind = BondGraphKind::Gabriel);
 
 [[nodiscard]] int countBonds(const std::vector<PrimitiveInternal>& primitives);
 [[nodiscard]] int countAngles(const std::vector<PrimitiveInternal>& primitives);

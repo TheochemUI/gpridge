@@ -32,7 +32,6 @@
 #include <limits>
 #include <numeric>
 #include <random>
-#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -5650,6 +5649,29 @@ bool GlobalLBFGSOptimizer::step(GlobalLBFGSObjective& objective,
     return true;
 }
 
+std::vector<int> pathAwareTopologyImageIndices(const NEBPath& path)
+{
+    const int n = path.numImages();
+    std::vector<int> out;
+    if (n <= 0) return out;
+    out.reserve(static_cast<std::size_t>(n));
+    std::vector<char> seen(static_cast<std::size_t>(n), 0);
+    const auto push = [&](int i) {
+        if (i < 0 || i >= n) return;
+        char& flag = seen[static_cast<std::size_t>(i)];
+        if (flag != 0) return;
+        flag = 1;
+        out.push_back(i);
+    };
+    push(0);
+    if (n >= 2) push(n - 1);
+    for (int i = 0; i < n; ++i) {
+        if (path.image(i).is_climbing) push(i);
+    }
+    for (int i = 0; i < n; ++i) push(i);
+    return out;
+}
+
 std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
 makeMolecularInternalCoordinatesForPath(const NEBPath& path,
                                         const GPNEBConfig& config)
@@ -5662,22 +5684,25 @@ makeMolecularInternalCoordinatesForPath(const NEBPath& path,
         return {};
     }
 
-    std::set<std::pair<int, int>> bonds;
+    const auto kind = config.use_relative_neighborhood_graph
+                          ? gpr::geometry::BondGraphKind::RelativeNeighborhood
+                          : gpr::geometry::BondGraphKind::Gabriel;
     try {
-        for (int i = 0; i < path.numImages(); ++i) {
+        std::vector<Eigen::VectorXd> geometries;
+        geometries.reserve(static_cast<std::size_t>(path.numImages()));
+        for (const int i: pathAwareTopologyImageIndices(path)) {
             if (path.image(i).positions.size() != dof ||
                 !path.image(i).positions.allFinite()) {
                 return {};
             }
-            // Gabriel edges use the open diametric-ball rule
-            // (doi:10.2307/2412323), giving a scale-free molecular
-            // neighbourhood graph without a covalent-radius multiplier.
-            const auto image_bonds = gpr::geometry::gabrielBondGraph(
-                config.n_atoms, path.image(i).positions, config.moving_atoms);
-            bonds.insert(image_bonds.begin(), image_bonds.end());
+            geometries.push_back(path.image(i).positions);
         }
-        std::vector<std::pair<int, int>> union_bonds(bonds.begin(),
-                                                     bonds.end());
+        // Path-union: endpoints, CI, and current images. A forming or
+        // breaking pair that is a Gabriel (or RNG) edge at either
+        // endpoint stays in the redundant set so the SVD chart rank
+        // does not jump at the TS.
+        const auto union_bonds = gpr::geometry::unionBondGraph(
+            config.n_atoms, geometries, config.moving_atoms, kind);
         return std::make_shared<gpr::geometry::InternalCoordinateSet>(
             config.n_atoms, config.moving_atoms,
             gpr::geometry::primitiveTopologyFromBondGraph(config.n_atoms,
