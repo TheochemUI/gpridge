@@ -6759,6 +6759,30 @@ TEST(GPNEBTest, NEBBandObjectiveUsesSharedInternalCoordinateTrialStep)
 }
 
 
+TEST(GPNEBTest, MolecularInternalsForwardCubicCellToBonds)
+{
+    gpr::EigenMatrix image_positions(2, 6);
+    const double L = 10.0;
+    image_positions << 0.0, 0.0, 0.0, L / 2.0 + 0.1, 0.0, 0.0, 0.0, 0.0, 0.0,
+        L / 2.0 + 0.1, 0.0, 0.0;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+
+    gpr::neb::GPNEBConfig config;
+    config.n_atoms = 2;
+    config.moving_atoms = {1, 1};
+    config.cell[0] = L;
+    config.cell[4] = L;
+    config.cell[8] = L;
+
+    auto internals =
+        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(path, config);
+    ASSERT_NE(internals, nullptr);
+    EXPECT_NEAR(internals->cell()[0], L, 0.0);
+    const Eigen::VectorXd q = internals->values(path.image(0).positions);
+    ASSERT_GE(q.size(), 1);
+    EXPECT_NEAR(q(0), L / 2.0 - 0.1, 1.0e-12);
+}
+
 TEST(GPNEBTest, GeodesicConfigBuildsSharedInternalCoordinatesFromBand)
 {
     gpr::EigenMatrix image_positions(3, 12);
