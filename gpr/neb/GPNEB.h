@@ -1069,6 +1069,32 @@ bool attachImageManifoldChart(
         internals,
     const Eigen::VectorXd& positions);
 
+/// Pull the campaign GLOBAL Sexpat onto the molecular tangent chart.
+/// Reuses a live chart whose internals pointer and anchor match. A
+/// missing or invalid chart clears any stale global manifold dispatch.
+bool attachGlobalManifoldChart(
+    ActiveLearningSession& session,
+    const std::shared_ptr<const gpr::geometry::InternalCoordinateSet>&
+        internals,
+    const Eigen::VectorXd& positions);
+
+/// Same dispatch for a session-less GP-OIE run that owns only the stack
+/// Sexpat. Training observations rematerialize the posterior when present.
+bool attachGlobalManifoldChart(
+    gpr::GaussianProcessRegression& gp,
+    const gpr::Observation* training_obs,
+    const std::shared_ptr<const gpr::geometry::InternalCoordinateSet>&
+        internals,
+    const Eigen::VectorXd& positions);
+
+/// CHEMGP / GPRD_ZBL production path: put the campaign global Sexpat
+/// on the molecular chart when internals exist. Leaves Cartesian Sexpat
+/// when the topology is missing. Does not enable the geodesic image prior.
+void attachClassicGlobalManifoldChart(
+    const GPNEBConfig& config, const NEBPath& path,
+    ActiveLearningSession* session, gpr::GaussianProcessRegression& gp,
+    const gpr::Observation& training_obs);
+
 [[nodiscard]] int selectCurrentChainPriorityForOieOracle(
     bool ci_active, int ci_idx, bool ci_activation_needs_oracle,
     int ci_candidate_idx, double ci_certificate_deficit,

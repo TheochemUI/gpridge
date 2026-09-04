@@ -5740,6 +5740,80 @@ bool attachImageManifoldChart(
     return true;
 }
 
+bool attachGlobalManifoldChart(
+    ActiveLearningSession& session,
+    const std::shared_ptr<const gpr::geometry::InternalCoordinateSet>&
+        internals,
+    const Eigen::VectorXd& positions)
+{
+    const auto& existing = session.globalInternalCoordinateChart();
+    std::shared_ptr<const gpr::geometry::InternalCoordinateChart> chart;
+    if (existing && internals && existing->valid() &&
+        &existing->internalCoordinates() == internals.get() &&
+        existing->anchor().size() == positions.size() &&
+        existing->anchor().isApprox(positions, 0.0)) {
+        chart = existing;
+    } else {
+        chart = makeImageInternalCoordinateChart(internals, positions);
+    }
+    return session.setGlobalInternalCoordinateChart(std::move(chart));
+}
+
+bool attachGlobalManifoldChart(
+    gpr::GaussianProcessRegression& gp, const gpr::Observation* training_obs,
+    const std::shared_ptr<const gpr::geometry::InternalCoordinateSet>&
+        internals,
+    const Eigen::VectorXd& positions)
+{
+    auto& covariance = gp.getSexpAtCovarianceFunction();
+    const bool had_chart = covariance.usesManifoldChart();
+    auto rematerialize = [&]() {
+        if (training_obs && training_obs->R.rows() > 0) {
+            gp.updateModelWithFullData(*training_obs);
+        }
+    };
+    auto chart = makeImageInternalCoordinateChart(internals, positions);
+    if (!chart) {
+        if (had_chart) {
+            covariance.clearManifoldChart();
+            rematerialize();
+        }
+        return false;
+    }
+    const std::optional<double> length_scale =
+        gp.inferInternalCoordinateLengthScale(*chart);
+    if (!length_scale) {
+        if (had_chart) {
+            covariance.clearManifoldChart();
+            rematerialize();
+        }
+        return false;
+    }
+    gp.setInternalCoordinateChart(std::move(chart), *length_scale);
+    rematerialize();
+    return true;
+}
+
+void attachClassicGlobalManifoldChart(
+    const GPNEBConfig& config, const NEBPath& path,
+    ActiveLearningSession* session, gpr::GaussianProcessRegression& gp,
+    const gpr::Observation& training_obs)
+{
+    if (!usesClassicJointEnergyForcePrior(config.model_profile) ||
+        path.numImages() <= 0) {
+        return;
+    }
+    const auto internals =
+        makeMolecularInternalCoordinatesForPath(path, config);
+    const Eigen::VectorXd& anchor =
+        path.image(path.numImages() / 2).positions;
+    if (session) {
+        (void)attachGlobalManifoldChart(*session, internals, anchor);
+    } else {
+        (void)attachGlobalManifoldChart(gp, &training_obs, internals, anchor);
+    }
+}
+
 const char* measuredNebStepStatusName(MeasuredNebStepStatus status) noexcept
 {
     switch (status) {
@@ -7652,6 +7726,11 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                               cold_start, cold_start);
         gp.optimize(training_obs);
     }
+    // Classic profiles condition every decision on this one global
+    // posterior. After the Cartesian seed fit, switch the joint [E, F]
+    // tensor onto the molecular chart when internals exist.
+    detail::attachClassicGlobalManifoldChart(config, path, session, gp,
+                                             training_obs);
     ++result.hyperparameter_refits;
 
     // Global L-BFGS band optimizer. The whole interior band is a
@@ -8375,7 +8454,14 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         // index it happened to be assigned. setImageNeighborhood is
         // a no-op when the membership is unchanged, so a per-image
         // refit fires only when the neighbourhood turns over.
-        if (session) {
+        // Classic profiles run every decision on the single global
+        // posterior (localEligible is false). The global Sexpat still
+        // receives the molecular chart so the campaign tensor is
+        // ManifoldEnergyForceKernel. The geodesic image prior stays off.
+        if (usesClassicJointEnergyForcePrior(config.model_profile)) {
+            detail::attachClassicGlobalManifoldChart(config, path, session, gp,
+                                                     training_obs);
+        } else if (session) {
             gpr::Coord geodesic_reference_path;
             bool path_is_finite =
                 config.use_geodesic_image_prior && path.numImages() > 0;
@@ -8398,34 +8484,29 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     }
                 }
             }
-            // Classic profiles run every decision on the single global
-            // posterior (localEligible is false); skip the per-image
-            // neighbourhood turnover and its refit cost entirely.
-            if (!usesClassicJointEnergyForcePrior(config.model_profile)) {
-                const auto molecular_internals =
-                    path_is_finite
-                        ? std::shared_ptr<
-                              const gpr::geometry::InternalCoordinateSet>{}
-                        : detail::makeMolecularInternalCoordinatesForPath(
-                              path, config);
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    if (path_is_finite) {
-                        session->image_models[i]
-                            .clearInternalCoordinateChart();
-                        (void)session->setImageGeodesicReferencePath(
-                            i, geodesic_reference_path);
-                    } else {
-                        session->image_models[i]
-                            .clearGeodesicReferencePath();
-                        (void)detail::attachImageManifoldChart(
-                            *session, i, molecular_internals,
-                            path.image(i).positions);
-                    }
-                    const std::vector<int> neigh = trust.kNearestIndices(
-                        path.image(i).positions, session->per_image_knn);
-                    session->setImageNeighborhood(i, neigh,
-                                                  &path.image(i).positions);
+            const auto molecular_internals =
+                path_is_finite
+                    ? std::shared_ptr<
+                          const gpr::geometry::InternalCoordinateSet>{}
+                    : detail::makeMolecularInternalCoordinatesForPath(
+                          path, config);
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                if (path_is_finite) {
+                    session->image_models[i]
+                        .clearInternalCoordinateChart();
+                    (void)session->setImageGeodesicReferencePath(
+                        i, geodesic_reference_path);
+                } else {
+                    session->image_models[i]
+                        .clearGeodesicReferencePath();
+                    (void)detail::attachImageManifoldChart(
+                        *session, i, molecular_internals,
+                        path.image(i).positions);
                 }
+                const std::vector<int> neigh = trust.kNearestIndices(
+                    path.image(i).positions, session->per_image_knn);
+                session->setImageNeighborhood(i, neigh,
+                                              &path.image(i).positions);
             }
         }
 

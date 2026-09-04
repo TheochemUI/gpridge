@@ -597,7 +597,9 @@ void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
 
     // Classic joint [E, F] profiles (CHEMGP, GPRD_ZBL): published Sexpat prior
     // density on raw targets with NLML/SCG. Clear experimental local/geodesic/
-    // RFF/PC overlays. Keep HS-SVD dual factor if the caller enabled it.
+    // RFF/PC overlays. A live InternalCoordinateChart stays attached so the
+    // global tensor can be ManifoldEnergyForceKernel. Keep HS-SVD dual factor
+    // if the caller enabled it.
     // Caller retains principled-nugget / ls-prior: forcing both off left the
     // classic posterior overconfident (Baker05 chain_var~1e-7 while true force
     // rose 1.3->2.1 under rejected recovery). 01-03 force_pass used NLML;
