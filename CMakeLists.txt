@@ -5,7 +5,7 @@ if(TARGET gpr_optim)
     return()
 endif()
 
-project(gpr_optim VERSION 0.2.0 LANGUAGES CXX Fortran)
+project(gpr_optim VERSION 0.3.0 LANGUAGES CXX Fortran)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -133,38 +133,87 @@ if(NOT _gpr_single_tree EQUAL 0)
 endif()
 
 # --- Library ---
+# Keep this list aligned with meson.build gpr_optim_sources (unconditional TUs).
 add_library(gpr_optim
     backend/DistributionFunctions.cpp
     gpr/AtomicDimer.cpp
     gpr/AtomicDimerInit.cpp
+    gpr/ParameterDefaults.cpp
+    gpr/potentials/PotentialWrapper.cpp
+    gpr/potentials/ActiveGP.cpp
+    gpr/potentials/ActiveGPPotential.cpp
+    gpr/potentials/NestedEngineOracle.cpp
+    gpr/potentials/GprMeanPotential.cpp
     gpr/auxiliary/Distance.cpp
     gpr/auxiliary/Gradient.cpp
+    gpr/auxiliary/InverseDistanceDescriptor.cpp
     gpr/auxiliary/InternalCoordinates.cpp
     gpr/auxiliary/ProblemSetUp.cpp
     gpr/covariance_functions/ConstantCF.cpp
+    gpr/covariance_functions/GeodesicHeatEnergyForceKernel.cpp
+    gpr/covariance_functions/GeodesicCovarianceEvidence.cpp
+    gpr/covariance_functions/ManifoldEnergyForceKernel.cpp
     gpr/covariance_functions/SexpatCF.cpp
     gpr/dimer/Dimer.cpp
+    gpr/irc/IRCDriver.cpp
+    gpr/linalg/DenseLLTInverse.cpp
+    gpr/linalg/TwoStageEigen.cpp
+    gpr/linalg/ArrowheadEigen.cpp
+    gpr/linalg/CusolverInverse.cpp
+    gpr/linalg/CusolverEigh.cpp
+    gpr/linalg/ProbeExecutor.cpp
     gpr/capi/gpr_optim_c.cpp
     gpr/neb/AcquisitionStrategy.cpp
+    gpr/neb/oie/AcquisitionPolicy.cpp
     gpr/neb/GPNEB.cpp
+    gpr/neb/EonRelaxClient.cpp
+    gpr/neb/DestRgsaddleClient.cpp
     gpr/neb/IDPP.cpp
     gpr/neb/NEBPath.cpp
+    gpr/neb/OCINEBController.cpp
+    gpr/neb/OuterIterCompositionTrace.cpp
+    gpr/neb/TrustGuard.cpp
     gpr/ml/ARDGridSearch.cpp
     gpr/ml/FactorizedLikelihood.cpp
     gpr/ml/GaussianProcessRegression.cpp
     gpr/ml/ObservationAcquisition.cpp
+    gpr/ml/gp/BMA.cpp
+    gpr/ml/gp/CovarianceAssembly.cpp
+    gpr/ml/gp/Decompose.cpp
+    gpr/ml/gp/EnergyGradient.cpp
+    gpr/ml/gp/Hessian.cpp
+    gpr/ml/gp/INLA.cpp
+    gpr/ml/gp/LaplacePosterior.cpp
+    gpr/ml/gp/LaplaceSlice.cpp
+    gpr/ml/gp/Optimize.cpp
+    gpr/ml/gp/Predict.cpp
+    gpr/ml/gp/RFF.cpp
+    gpr/ml/gp/StableBasis.cpp
+    gpr/ml/gp/LowRankSolve.cpp
+    gpr/ml/gp/DerivativeSKI.cpp
+    gpr/ml/gp/IterGP.cpp
+    gpr/ml/UncertaintyAwareSaddle.cpp
+    gpr/ml/gp/DerivativeVecchia.cpp
+    gpr/ml/gp/SVGD.cpp
+    gpr/ml/gp/Variance.cpp
     gpr/ml/NoiseGridSearch.cpp
     gpr/ml/SCG.cpp
     gpr/ml/BayesianModelAveraging.cpp
+    gpr/ml/LaplaceINLA.cpp
+    gpr/ml/laplace/TCovSecondOrder.cpp
+    gpr/ml/laplace/SteinVariational.cpp
+    gpr/ml/laplace/SliceSampler.cpp
+    gpr/ml/laplace/PsisLaplace.cpp
+    gpr/ml/ObservationLikelihood.cpp
     gpr/ml/RandomFourierFeatures.cpp
+    gpr/ml/RFFModel.cpp
     gpr/ml/StudentTProcessRegression.cpp
+    gpr/ml/ScaleFreeTrustRegion.cpp
     gpr/ml/TrustRadius.cpp
     gpr/observation_models/LikGaussian.cpp
     gpr/optimization/GPMinimizer.cpp
     gpr/optimization/LBFGS.cpp
-    gpr/potentials/PotentialWrapper.cpp
-    gpr/potentials/GprMeanPotential.cpp
-    managers/io/ReadConLoader.cpp
+    gpr/optimization/SketchedHessianH0.cpp
     gpr/prior/PriorGaussian.cpp
     gpr/prior/PriorLogNormal.cpp
     gpr/prior/PriorLogUnif.cpp
@@ -172,6 +221,7 @@ add_library(gpr_optim
     gpr/prior/PriorT.cpp
     gpr/prior/PriorUnif.cpp
     managers/io/FileManager.cpp
+    managers/io/ReadConLoader.cpp
 )
 add_library(gpr_optim::gpr_optim ALIAS gpr_optim)
 
@@ -182,7 +232,7 @@ target_include_directories(gpr_optim PUBLIC
 )
 
 target_link_libraries(gpr_optim PUBLIC Eigen3::Eigen)
-target_compile_features(gpr_optim PUBLIC cxx_std_17)
+target_compile_features(gpr_optim PUBLIC cxx_std_20)
 
 if(TARGET rgpot)
     # rgpot provides CuH2Pot and the ForceInput/ForceOut interface.
@@ -276,6 +326,9 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_rff tests/gpr/ml/RandomFourierFeaturesTest.cpp)
     gpr_add_test(test_trust tests/gpr/ml/TrustRadiusTest.cpp)
     gpr_add_test(test_gpminimizer tests/gpr/optimization/GPMinimizerTest.cpp)
+    gpr_add_test(test_capi_uq_dispatch tests/gpr/capi/CapiUqDispatchTest.cpp)
+    gpr_add_test(test_capi_lifecycle tests/gpr/capi/CapiLifecycleTest.cpp)
+    gpr_add_test(test_capi_potential tests/gpr/capi/CapiPotentialTest.cpp)
 
     if(GPR_OPTIM_USE_HIGHWAY)
         gpr_add_test(test_sexpatcf_hwy
