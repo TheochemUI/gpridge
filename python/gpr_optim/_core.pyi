@@ -235,6 +235,9 @@ class AtomsConfiguration:
     is_frozen: NDArray[np.uint8]
     id: NDArray[np.uint32]
     atomic_nrs: NDArray[np.int32]
+    evict_frozen: bool
+    nn_frozen: int
+    nn_auto: bool
 
     def __init__(self) -> None: ...
     def clear(self) -> None: ...
@@ -501,6 +504,61 @@ class OCINEBConfig:
     dimer_imspe_history_size: int
 
     def __init__(self) -> None: ...
+
+class GPNEBResult:
+    """Result of a gp_neb run. ``path`` holds the relaxed image chain."""
+
+    converged: bool
+    oracle_calls: int
+    oracle_calls_endpoints: int
+    oracle_calls_initial: int
+    oracle_calls_outer: int
+    oracle_calls_validation: int
+    oracle_calls_to_convergence: int
+    outer_iterations: int
+    max_energy_image: int
+    barrier_energy: float
+    max_force_history: list[float]
+    path: NEBPath | None
+
+    def image_energies(self) -> NDArray[np.float64]: ...
+    def image_positions(self, i: int) -> NDArray[np.float64]: ...
+
+class OCINEBResult:
+    """Result of a run_ocineb run: NEB summary plus dimer accounting."""
+
+    neb_result: GPNEBResult
+    dimer_ran: bool
+    dimer_converged: bool
+    dimer_oracle_calls: int
+    mmf_bursts: int
+    barrier_energy: float
+
+def gp_neb(
+    oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_images: int,
+    config: GPNEBConfig = ...,
+    gp_params: dict[str, Any] | None = None,
+    atoms_config: AtomsConfiguration | None = None,
+) -> GPNEBResult:
+    """Run the gpr::neb::gpNEB driver. Config uses GPNEBConfig field
+    initializers, not the gprn CLI defaults."""
+    ...
+
+def run_ocineb(
+    oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_images: int,
+    config: GPNEBConfig = ...,
+    oci_config: OCINEBConfig = ...,
+    gp_params: dict[str, Any] | None = None,
+    atoms_config: AtomsConfiguration | None = None,
+) -> OCINEBResult:
+    """Run GP-NEB with the interleaved MMF dimer-burst phase."""
+    ...
 
 # ---------- Drivers --------------------------------------------------
 
