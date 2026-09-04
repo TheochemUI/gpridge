@@ -287,6 +287,39 @@ TEST(ManifoldEnergyForceKernelTest,
 }
 
 TEST(ManifoldEnergyForceKernelTest,
+     EnergyOnlySubsetDoesNotAbortCompositeAssembly)
+{
+    const gpr::AtomsConfiguration configuration = makeDiatomicConfiguration();
+    const gpr::Observation observations = makeDiatomicHarmonicObservations();
+    gpr::InputParameters parameters;
+    parameters.magnSigma2.value = 1.0;
+    parameters.constSigma2.value = 0.0;
+    parameters.sigma2.value = 1.0e-10;
+    parameters.jitter_sigma2.value = 1.0e-12;
+
+    gpr::GaussianProcessRegression model;
+    model.initialize(parameters, configuration);
+    model.setHyperparameters(observations, configuration, false, false, false);
+    model.setInternalCoordinateChart(makeDiatomicChart(), 0.2);
+
+    Eigen::MatrixXd rows;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        observations.R, rows, indices);
+    const Eigen::Index n_geom = observations.R.rows();
+    const Eigen::MatrixXd energy_rows = rows.topRows(n_geom);
+    const Eigen::VectorXd energy_indices = indices.head(n_geom);
+
+    Eigen::MatrixXd energy_block;
+    ASSERT_NO_THROW(model.evaluateCovarianceMatrix(
+        energy_rows, energy_rows, energy_indices, energy_indices, energy_block,
+        /*serial_per_rank=*/true));
+    ASSERT_EQ(energy_block.rows(), n_geom);
+    ASSERT_EQ(energy_block.cols(), n_geom);
+    EXPECT_TRUE(energy_block.allFinite());
+}
+
+TEST(ManifoldEnergyForceKernelTest,
      JointMatvecEvaluatesEachGeometryOncePerOperand)
 {
     constexpr double magnitude = 1.4;
