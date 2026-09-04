@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -6798,6 +6799,131 @@ TEST(GPNEBTest, GeodesicConfigBuildsSharedInternalCoordinatesFromBand)
 
     EXPECT_TRUE(trial.segment(0, 12).isApprox(expected, 1.0e-12));
     EXPECT_TRUE(trial.segment<3>(9).isApprox(positions.segment<3>(9), 1.0e-14));
+}
+
+bool pathHasBond(const std::vector<gpr::geometry::PrimitiveInternal>& primitives,
+                 int a, int b)
+{
+    const int lo = std::min(a, b);
+    const int hi = std::max(a, b);
+    for (const auto& primitive: primitives) {
+        if (primitive.kind != gpr::geometry::PrimitiveKind::Bond) continue;
+        const int pa = std::min(primitive.atoms[0], primitive.atoms[1]);
+        const int pb = std::max(primitive.atoms[0], primitive.atoms[1]);
+        if (pa == lo && pb == hi) return true;
+    }
+    return false;
+}
+
+Eigen::VectorXd formingBondGeometry(double x2, double y2, double z2)
+{
+    Eigen::VectorXd x(12);
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, x2, y2, z2, 0.5, 0.3, 0.7;
+    return x;
+}
+
+TEST(GPNEBTest, PathAwareUnionKeepsEndpointBondAndStableChartRank)
+{
+    const Eigen::VectorXd reactant = formingBondGeometry(0.2, 0.8, 0.1);
+    const Eigen::VectorXd ts = formingBondGeometry(2.0, 0.3, 0.05);
+    const Eigen::VectorXd product = formingBondGeometry(3.0, 0.4, 0.1);
+
+    const auto reactant_bonds = gpr::geometry::gabrielBondGraph(4, reactant);
+    const auto ts_bonds = gpr::geometry::gabrielBondGraph(4, ts);
+    const auto product_bonds = gpr::geometry::gabrielBondGraph(4, product);
+    ASSERT_TRUE(std::find(reactant_bonds.begin(), reactant_bonds.end(),
+                          std::make_pair(0, 2)) != reactant_bonds.end());
+    EXPECT_TRUE(std::find(ts_bonds.begin(), ts_bonds.end(),
+                          std::make_pair(0, 2)) == ts_bonds.end());
+    EXPECT_TRUE(std::find(product_bonds.begin(), product_bonds.end(),
+                          std::make_pair(0, 2)) == product_bonds.end());
+
+    gpr::EigenMatrix image_positions(5, 12);
+    image_positions.row(0) = reactant.transpose();
+    image_positions.row(1) = (0.5 * (reactant + ts)).transpose();
+    image_positions.row(2) = ts.transpose();
+    image_positions.row(3) = (0.5 * (ts + product)).transpose();
+    image_positions.row(4) = product.transpose();
+    gpr::neb::NEBPath path(image_positions, 0.1);
+    path.image(2).is_climbing = true;
+
+    const auto indices =
+        gpr::neb::detail::pathAwareTopologyImageIndices(path);
+    ASSERT_GE(indices.size(), 3u);
+    EXPECT_EQ(indices[0], 0);
+    EXPECT_EQ(indices[1], path.numImages() - 1);
+    EXPECT_NE(std::find(indices.begin(), indices.end(), 2), indices.end());
+
+    gpr::neb::GPNEBConfig config;
+    config.n_atoms = 4;
+    config.moving_atoms = {1, 1, 1, 1};
+    EXPECT_FALSE(config.use_relative_neighborhood_graph);
+
+    const auto internals =
+        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(path,
+                                                                  config);
+    ASSERT_NE(internals, nullptr);
+    EXPECT_TRUE(pathHasBond(internals->primitives(), 0, 2));
+
+    const auto interior_only = gpr::geometry::unionBondGraph(
+        4, {path.image(1).positions, path.image(2).positions,
+            path.image(3).positions});
+    EXPECT_TRUE(std::find(interior_only.begin(), interior_only.end(),
+                          std::make_pair(0, 2)) == interior_only.end());
+
+    const auto chart_r = gpr::neb::detail::makeImageInternalCoordinateChart(
+        internals, reactant);
+    const auto chart_ts = gpr::neb::detail::makeImageInternalCoordinateChart(
+        internals, ts);
+    const auto chart_p = gpr::neb::detail::makeImageInternalCoordinateChart(
+        internals, product);
+    ASSERT_NE(chart_r, nullptr);
+    ASSERT_NE(chart_ts, nullptr);
+    ASSERT_NE(chart_p, nullptr);
+    EXPECT_EQ(chart_r->rank(), chart_ts->rank());
+    EXPECT_EQ(chart_ts->rank(), chart_p->rank());
+    EXPECT_GT(chart_ts->rank(), 0);
+
+    const auto ts_only = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        4, config.moving_atoms,
+        gpr::geometry::primitiveTopologyFromGeometry(4, ts));
+    const auto ts_only_chart =
+        gpr::neb::detail::makeImageInternalCoordinateChart(ts_only, ts);
+    ASSERT_NE(ts_only_chart, nullptr);
+    EXPECT_LE(ts_only_chart->rank(), chart_ts->rank());
+}
+
+TEST(GPNEBTest, PathAwareUnionRngIsGabrielSubgraph)
+{
+    const Eigen::VectorXd reactant = formingBondGeometry(0.2, 0.8, 0.1);
+    const Eigen::VectorXd product = formingBondGeometry(3.0, 0.4, 0.1);
+    gpr::EigenMatrix image_positions(3, 12);
+    image_positions.row(0) = reactant.transpose();
+    image_positions.row(1) = formingBondGeometry(2.0, 0.3, 0.05).transpose();
+    image_positions.row(2) = product.transpose();
+    gpr::neb::NEBPath path(image_positions, 0.1);
+
+    gpr::neb::GPNEBConfig gabriel_config;
+    gabriel_config.n_atoms = 4;
+    gabriel_config.moving_atoms = {1, 1, 1, 1};
+    gpr::neb::GPNEBConfig rng_config = gabriel_config;
+    rng_config.use_relative_neighborhood_graph = true;
+
+    const auto gabriel =
+        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(
+            path, gabriel_config);
+    const auto rng =
+        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(path,
+                                                                  rng_config);
+    ASSERT_NE(gabriel, nullptr);
+    ASSERT_NE(rng, nullptr);
+    EXPECT_LE(gpr::geometry::countBonds(rng->primitives()),
+              gpr::geometry::countBonds(gabriel->primitives()));
+    for (const auto& primitive: rng->primitives()) {
+        if (primitive.kind != gpr::geometry::PrimitiveKind::Bond) continue;
+        EXPECT_TRUE(pathHasBond(gabriel->primitives(), primitive.atoms[0],
+                                primitive.atoms[1]));
+    }
 }
 
 
