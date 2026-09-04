@@ -332,6 +332,8 @@ struct CliArgs {
     bool sidpp_geodesic = false;  // --sidpp-geodesic (inverse-
                                   // distance interp, Zhu-
                                   // Thompson-Martinez 2019)
+    bool use_relative_neighborhood_graph =
+        false;  // --relative-neighborhood-graph
     bool use_geodesic_image_prior =
         false;  // --gp-geodesic-image-prior
     bool use_geometric_spring = false;  // --geometric-spring
@@ -680,6 +682,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Path initialization", "--sidpp-geodesic <bool>",
      "Use inverse-distance geodesic interpolation for SIDPP instead of "
      "Cartesian. Default false."},
+    {"Path initialization", "--relative-neighborhood-graph <bool>",
+     "Build the shared internal-coordinate set from Toussaint RNG "
+     "graphs instead of Gabriel graphs. Default false."},
     {"Path initialization", "--gp-geodesic-image-prior <bool>",
      "Add the soft geodesic heat-kernel prior term to image placement. "
      "Default false."},
@@ -1261,6 +1266,8 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--sidpp", a.use_sidpp);
     doubleOpt("--sidpp-alpha", a.sidpp_alpha);
     boolOpt("--sidpp-geodesic", a.sidpp_geodesic);
+    boolOpt("--relative-neighborhood-graph",
+            a.use_relative_neighborhood_graph);
     boolOpt("--gp-geodesic-image-prior", a.use_geodesic_image_prior);
     boolOpt("--endpoint-assign", a.endpoint_assign);
     doubleOpt("--endpoint-assign-kmax", a.endpoint_assign_kmax);
@@ -1541,6 +1548,8 @@ void dumpCliArgs(const CliArgs& a)
     add("use_sidpp", bstr(a.use_sidpp));
     add("sidpp_alpha", dstr(a.sidpp_alpha));
     add("sidpp_geodesic", bstr(a.sidpp_geodesic));
+    add("use_relative_neighborhood_graph",
+        bstr(a.use_relative_neighborhood_graph));
     add("use_geodesic_image_prior", bstr(a.use_geodesic_image_prior));
     add("use_geometric_spring", bstr(a.use_geometric_spring));
     add("uncertainty_aware_projection",
@@ -2308,6 +2317,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_sidpp = cli.use_sidpp;
     config.sidpp_alpha = cli.sidpp_alpha;
     config.sidpp_geodesic = cli.sidpp_geodesic;
+    config.use_relative_neighborhood_graph =
+        cli.use_relative_neighborhood_graph;
     config.use_geodesic_image_prior = cli.use_geodesic_image_prior;
     config.use_geometric_spring = cli.use_geometric_spring;
     config.uncertainty_aware_projection = cli.uncertainty_aware_projection;

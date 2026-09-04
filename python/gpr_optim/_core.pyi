@@ -406,6 +406,7 @@ class GPNEBConfig:
     ci_activation_factor: float
     unc_convergence: float
     restricted_variance_acquisition: bool
+    use_relative_neighborhood_graph: bool
     n_atoms: int
     use_idpp: bool
     use_sidpp: bool
