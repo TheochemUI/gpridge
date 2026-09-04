@@ -12,6 +12,7 @@
 
 #include "../../data_types/EigenHelpers.h"
 #include "../../gpr/Enums.h"
+#include "../../gpr/auxiliary/MinImage.h"
 #include "../../gpr/auxiliary/ProblemSetUp.h"
 
 namespace gpr::io {
@@ -80,8 +81,8 @@ void initializeAtomsConfiguration(
     // nearest-neighbour rule (no effect for molecular systems with no frozen
     // atoms, or when nn_frozen / eviction were set explicitly).
     atoms_config.seedNearestNeighbourFromActive();
-    for (int i = 0; i < 9; ++i)
-        atoms_config.cell[i] = parameters.cell_dimensions.value[i];
+    geometry::copyMicLattice(atoms_config.cell,
+                             parameters.cell_dimensions.value);
 }
 
 std::array<double, 9> cellMatrixFromLengthsAndAngles(
@@ -190,9 +191,15 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
                      "every geometry)\n";
 
     R_init = atoms_config.positions;
-    setCellDimensionsFromLengthsAndAngles(
-        {frame.cell[0], frame.cell[1], frame.cell[2]},
-        {frame.angles[0], frame.angles[1], frame.angles[2]}, parameters);
+    // Baker 25 A vacuum is the isolated-molecule oracle convention.
+    // Leave cell_dimensions at the default zero so Sexpat / internals
+    // stay on the Cartesian path; the potential already falls back to
+    // 25 A when the cell is non-positive.
+    if (!gpr::geometry::conCellIsOracleVacuum(frame.cell, frame.angles)) {
+        setCellDimensionsFromLengthsAndAngles(
+            {frame.cell[0], frame.cell[1], frame.cell[2]},
+            {frame.angles[0], frame.angles[1], frame.angles[2]}, parameters);
+    }
 
     initializeAtomsConfiguration(R_init, parameters, atomtypes, atoms_config);
 }

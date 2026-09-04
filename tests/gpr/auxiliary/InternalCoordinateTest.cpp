@@ -7,12 +7,18 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <fstream>
 #include <limits>
 #include <memory>
 #include <utility>
 #include <vector>
 
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
+#include "../../../gpr/auxiliary/MinImage.h"
+#ifdef USE_READCON
+#include "../../../managers/io/ReadConLoader.h"
+#include "readcon-core.h"
+#endif
 
 namespace {
 
@@ -519,8 +525,9 @@ TEST(InternalCoordinateTest, TangentChartJacobianMatchesCoordinates)
     }
 }
 
-bool primitiveHasBond(const std::vector<gpr::geometry::PrimitiveInternal>& primitives,
-                      int a, int b)
+bool primitiveHasBond(
+    const std::vector<gpr::geometry::PrimitiveInternal>& primitives, int a,
+    int b)
 {
     for (const auto& primitive: primitives) {
         if (primitive.kind != gpr::geometry::PrimitiveKind::Bond) continue;
@@ -663,5 +670,75 @@ TEST(InternalCoordinateTest, ZeroCellBakerGeometryMatchesCartesian)
         ++bond_row;
     }
 }
+
+#ifdef USE_READCON
+TEST(InternalCoordinateTest, LoadedBakerConVacuumBoxMatchesCartesian)
+{
+    using gpr::geometry::InternalCoordinateSet;
+
+    const char* path = "bench_data/baker/endpoints/01_hcn/reactant.con";
+    std::ifstream probe(path);
+    ASSERT_TRUE(probe.good())
+        << path << " missing from meson project_source_root";
+
+    readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(path);
+    ASSERT_NE(frame, nullptr);
+    readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frame);
+    ASSERT_NE(cf, nullptr);
+
+    gpr::AtomsConfiguration atoms_config;
+    gpr::Coord R_init;
+    gpr::InputParameters parameters;
+    gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init,
+                                             parameters);
+    const std::array<double, 3> lengths = {cf->cell[0], cf->cell[1],
+                                           cf->cell[2]};
+    const std::array<double, 3> angles = {cf->angles[0], cf->angles[1],
+                                          cf->angles[2]};
+    readcon::free_c_frame(cf);
+    readcon::free_rkr_frame(frame);
+
+    ASSERT_TRUE(gpr::geometry::cellIsVacuumBoxLengthsAndAngles(lengths.data(),
+                                                               angles.data()));
+    for (int i = 0; i < 9; ++i) {
+        EXPECT_EQ(atoms_config.cell[i], 0.0)
+            << "atoms_config.cell[" << i << "]";
+        EXPECT_EQ(parameters.cell_dimensions.value[i], 0.0)
+            << "cell_dimensions[" << i << "]";
+    }
+
+    const auto expanded =
+        gpr::io::cellMatrixFromLengthsAndAngles(lengths, angles);
+    ASSERT_TRUE(gpr::geometry::cellIsVacuumBox(expanded));
+    const auto gated = gpr::geometry::micLattice(expanded);
+    for (double v: gated)
+        EXPECT_EQ(v, 0.0);
+
+    const int n_atoms = static_cast<int>(atoms_config.atomicNrs.size());
+    ASSERT_EQ(n_atoms, 3);
+    Eigen::VectorXd x(3 * n_atoms);
+    for (int i = 0; i < 3 * n_atoms; ++i)
+        x(i) = R_init(0, i);
+
+    const auto primitives =
+        gpr::geometry::primitiveTopologyFromGeometry(n_atoms, x);
+    InternalCoordinateSet coords(n_atoms, {}, primitives,
+                                 gpr::geometry::micLattice(atoms_config.cell));
+    const Eigen::VectorXd q = coords.values(x);
+
+    ASSERT_EQ(q.size(), static_cast<Eigen::Index>(primitives.size()));
+    int bond_row = 0;
+    for (const auto& primitive: primitives) {
+        if (primitive.kind != gpr::geometry::PrimitiveKind::Bond) continue;
+        const int a = primitive.atoms[0];
+        const int b = primitive.atoms[1];
+        const Eigen::Vector3d ra(x[3 * a], x[3 * a + 1], x[3 * a + 2]);
+        const Eigen::Vector3d rb(x[3 * b], x[3 * b + 1], x[3 * b + 2]);
+        EXPECT_EQ(q(bond_row), (rb - ra).norm()) << "bond " << a << "-" << b;
+        ++bond_row;
+    }
+    EXPECT_GT(bond_row, 0);
+}
+#endif
 
 }  // namespace

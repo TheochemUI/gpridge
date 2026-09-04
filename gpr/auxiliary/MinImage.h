@@ -7,11 +7,10 @@
 
 #include <minimage.h>
 
+#include <Eigen/Dense>
 #include <array>
 #include <stdexcept>
 #include <string>
-
-#include <Eigen/Dense>
 
 namespace gpr {
 namespace geometry {
@@ -30,11 +29,112 @@ namespace geometry {
     return cellIsZero(cell.data());
 }
 
+/// Isolated-molecule oracle convention: a 25 A cubic vacuum box
+/// (Baker CON / Hermes ZBL eOn gh-188). Not a periodic lattice.
+inline constexpr double kOracleVacuumLength = 25.0;
+inline constexpr double kVacuumBoxLength = kOracleVacuumLength;
+
+[[nodiscard]] inline bool conCellIsOracleVacuum(const double lengths[3],
+                                                const double angles[3]) noexcept
+{
+    return lengths[0] == kOracleVacuumLength &&
+           lengths[1] == kOracleVacuumLength &&
+           lengths[2] == kOracleVacuumLength && angles[0] == 90.0 &&
+           angles[1] == 90.0 && angles[2] == 90.0;
+}
+
+[[nodiscard]] inline bool cellIsVacuumBoxLengthsAndAngles(
+    const double lengths[3], const double angles[3]) noexcept
+{
+    return conCellIsOracleVacuum(lengths, angles);
+}
+
+[[nodiscard]] inline bool cellIsOracleVacuum(const double cell[9]) noexcept
+{
+    return cell[0] == kOracleVacuumLength && cell[1] == 0.0 && cell[2] == 0.0 &&
+           cell[3] == 0.0 && cell[4] == kOracleVacuumLength && cell[5] == 0.0 &&
+           cell[6] == 0.0 && cell[7] == 0.0 && cell[8] == kOracleVacuumLength;
+}
+
+[[nodiscard]] inline bool cellIsOracleVacuum(
+    const std::array<double, 9>& cell) noexcept
+{
+    return cellIsOracleVacuum(cell.data());
+}
+
+[[nodiscard]] inline bool cellIsVacuumBox(const double cell[9]) noexcept
+{
+    return cellIsOracleVacuum(cell);
+}
+
+[[nodiscard]] inline bool cellIsVacuumBox(
+    const std::array<double, 9>& cell) noexcept
+{
+    return cellIsOracleVacuum(cell);
+}
+
+/// CON lengths declare a MIC lattice only when they are positive and
+/// are not the 25 A vacuum convention. Omitted-cell and Baker vacuum
+/// both stay off the MIC path.
+[[nodiscard]] inline bool conDeclaresMicLattice(const double lengths[3],
+                                                const double angles[3]) noexcept
+{
+    return lengths[0] > 0.0 && lengths[1] > 0.0 && lengths[2] > 0.0 &&
+           !conCellIsOracleVacuum(lengths, angles);
+}
+
+[[nodiscard]] inline bool cellIsMicLattice(const double cell[9]) noexcept
+{
+    return !cellIsZero(cell) && !cellIsOracleVacuum(cell);
+}
+
+[[nodiscard]] inline bool cellIsMicLattice(
+    const std::array<double, 9>& cell) noexcept
+{
+    return cellIsMicLattice(cell.data());
+}
+
+/// Copy src onto dest for the MIC path. Zero cell and the 25 A vacuum
+/// box both leave dest as the isolated-molecule zero cell. PairBox
+/// stays the only MIC. Returns whether dest is a MIC lattice.
+inline bool copyMicLattice(double dest[9], const double src[9]) noexcept
+{
+    if (!cellIsMicLattice(src)) {
+        for (int i = 0; i < 9; ++i)
+            dest[i] = 0.0;
+        return false;
+    }
+    for (int i = 0; i < 9; ++i)
+        dest[i] = src[i];
+    return true;
+}
+
+inline void assignMicCell(double dest[9], const double src[9]) noexcept
+{
+    copyMicLattice(dest, src);
+}
+
+[[nodiscard]] inline std::array<double, 9> micLattice(
+    const double cell[9]) noexcept
+{
+    std::array<double, 9> out{};
+    copyMicLattice(out.data(), cell);
+    return out;
+}
+
+[[nodiscard]] inline std::array<double, 9> micLattice(
+    const std::array<double, 9>& cell) noexcept
+{
+    return micLattice(cell.data());
+}
+
 /// Pair displacement through the LODE minimage mi_* C ABI.
 ///
 /// A zero cell keeps the Cartesian difference q - p and never calls
 /// mi_*. A nonzero 3x3 cell builds one mi_cell (ASE row-major) and
 /// every displacement is mi_displacement. There is no second MIC.
+/// The 25 A vacuum box stays off this path at the load and overlay
+/// sites (cellIsMicLattice), not inside PairBox.
 class PairBox {
 public:
     PairBox() = default;
@@ -56,7 +156,8 @@ public:
         if (mi_cell_from_ase(cell, nullptr, &box_) != 0) {
             const char* msg = mi_last_error();
             throw std::invalid_argument(
-                msg ? std::string(msg) : std::string("minimage: cell_from_ase failed"));
+                msg ? std::string(msg)
+                    : std::string("minimage: cell_from_ase failed"));
         }
     }
 

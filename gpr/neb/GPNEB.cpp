@@ -5708,7 +5708,7 @@ makeMolecularInternalCoordinatesForPath(const NEBPath& path,
             config.n_atoms, config.moving_atoms,
             gpr::geometry::primitiveTopologyFromBondGraph(config.n_atoms,
                                                           union_bonds),
-            config.cell);
+            gpr::geometry::micLattice(config.cell));
     } catch (const std::invalid_argument&) {
         return {};
     }
@@ -7324,10 +7324,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             if (auto* local_gp = model.gp())
                 applyConfigToGP(config, *local_gp);
         }
-        if (!gpr::geometry::cellIsZero(config.cell.data())) {
-            for (int i = 0; i < 9; ++i) {
-                atoms_config.cell[i] = config.cell[i];
-            }
+        if (gpr::geometry::copyMicLattice(atoms_config.cell,
+                                          config.cell.data())) {
             gp.updateConfiguration(atoms_config);
             for (auto& model: session->image_models) {
                 if (auto* local_gp = model.gp()) {
@@ -7337,11 +7335,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         }
     } else {
         config.gp_setup(parameters, local_atoms_config);
-        if (!gpr::geometry::cellIsZero(config.cell.data())) {
-            for (int i = 0; i < 9; ++i) {
-                atoms_config.cell[i] = config.cell[i];
-            }
-        }
+        gpr::geometry::copyMicLattice(atoms_config.cell, config.cell.data());
         gp.initialize(parameters, atoms_config);
         applyConfigToGP(config, gp);
         local_training_obs.clear();
