@@ -133,7 +133,7 @@ class GPNEBSession:
         oracle,
         gp,
         climb: bool = True,
-        spring_constant: float = 0.1,
+        spring_constant: float = 5.0,
         seed: int = 42,
         use_idpp: bool = True,
         verbose: bool = True,
@@ -203,7 +203,7 @@ class GPNEBSession:
         """ASE endpoints + C++ path init → session."""
         from gpr_optim.ase_bridge import images_from_endpoints
 
-        spring = float(kwargs.get("spring_constant", 0.1))
+        spring = float(kwargs.get("spring_constant", 5.0))
         alpha = float(kwargs.get("sidpp_alpha", 0.33))
         images = images_from_endpoints(
             reactant,
@@ -242,7 +242,7 @@ class GPNEBSession:
             n_intermediate,
             calculator=calc if hasattr(calc, "get_potential_energy") else None,
             path_method=path_method,
-            spring_constant=float(kwargs.get("spring_constant", 0.1)),
+            spring_constant=float(kwargs.get("spring_constant", 5.0)),
             sidpp_alpha=float(kwargs.get("sidpp_alpha", 0.33)),
         )
         if oracle is None:
