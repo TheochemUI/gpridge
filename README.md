@@ -50,7 +50,7 @@
     C++17 parallel STL, ScaLAPACK/MPI, SLATE/MPI)
 -   Python bindings via [nanobind](https://github.com/wjakob/nanobind) with
     [ASE](https://wiki.fysik.dtu.dk/ase/) calculator integration
--   HDF5 output via the HDF5 C API (`managers/io/H5Dump`)
+-   HDF5 output via the [HDF5](https://www.hdfgroup.org/solutions/hdf5/) C API (`managers/io/H5Dump`)
 -   Serialization via [Cap'n Proto](https://capnproto.org/)
 
 

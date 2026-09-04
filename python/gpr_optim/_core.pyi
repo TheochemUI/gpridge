@@ -506,7 +506,7 @@ class OCINEBConfig:
     def __init__(self) -> None: ...
 
 class GPNEBResult:
-    """Result of a gp_neb run. ``path`` holds the relaxed image chain."""
+    """Result of a gp_neb run. The .path holds the converged image chain."""
 
     converged: bool
     oracle_calls: int
@@ -557,7 +557,7 @@ def run_ocineb(
     gp_params: dict[str, Any] | None = None,
     atoms_config: AtomsConfiguration | None = None,
 ) -> OCINEBResult:
-    """Run GP-NEB with the interleaved MMF dimer-burst phase."""
+    """Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF dimer burst."""
     ...
 
 # ---------- Drivers --------------------------------------------------

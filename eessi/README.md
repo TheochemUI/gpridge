@@ -35,7 +35,6 @@ The default `pixi.toml` conda-forge env vs. this overlay:
 | OpenMPI               | conda-forge `openmpi`        | **EESSI `foss/2025a`** |
 | FFTW                  | conda-forge `fftw`           | **EESSI `foss/2025a`** |
 | ScaLAPACK             | conda-forge `scalapack`      | **EESSI `foss/2025a`** |
-| HighFive              | conda-forge `highfive`       | conda-forge (not in EESSI yet) |
 | libhwy                | conda-forge `libhwy`         | conda-forge (not in EESSI) |
 | gtest                 | conda-forge `gtest`          | conda-forge (not exposed in EESSI) |
 | google benchmark      | conda-forge `benchmark`      | conda-forge |
@@ -153,7 +152,6 @@ Every line in the `[dependencies]` block of `pixi-eessi.toml` is there
 because EESSI 2025.06's foss/2025a tree does not carry that package. As
 EESSI grows:
 
-- `highfive` -> drop when EESSI ships a HighFive module.
 - `libhwy` -> drop when EESSI ships Google Highway.
 - `benchmark` -> drop when EESSI ships google-benchmark.
 - `gtest` -> drop when EESSI exposes GoogleTest as a consumable module
