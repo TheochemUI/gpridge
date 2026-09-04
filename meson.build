@@ -393,6 +393,7 @@ gpr_optim_sources = files(
     'gpr/covariance_functions/ConstantCF.cpp',
     'gpr/covariance_functions/GeodesicHeatEnergyForceKernel.cpp',
     'gpr/covariance_functions/GeodesicCovarianceEvidence.cpp',
+    'gpr/covariance_functions/ConstrainedChartCovariance.cpp',
     'gpr/covariance_functions/ManifoldEnergyForceKernel.cpp',
     'gpr/covariance_functions/SexpatCF.cpp',
     'gpr/dimer/Dimer.cpp',
@@ -1222,6 +1223,7 @@ if get_option('do_install')
         'gpr/covariance_functions': [
             'ConstantCF.h',
             'ConstantCF.inl',
+            'ConstrainedChartCovariance.h',
             'GeodesicHeatEnergyForceKernel.h',
             'ManifoldEnergyForceKernel.h',
             'SexpatCF.h',

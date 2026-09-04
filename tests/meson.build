@@ -34,6 +34,10 @@ test_array = [  #
     ['test_problemsetup', 'gpr/auxiliary/ProblemSetUpTest.cpp'],
     ['test_sexpatcf', files('gpr/covariance_functions/SexpatCFTest.cpp')],
     [
+        'test_constrained_chart_covariance',
+        files('gpr/covariance_functions/ConstrainedChartCovarianceTest.cpp'),
+    ],
+    [
         'test_manifold_energy_force_kernel',
         files('gpr/covariance_functions/ManifoldEnergyForceKernelTest.cpp'),
     ],

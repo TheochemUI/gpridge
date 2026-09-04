@@ -220,6 +220,7 @@ derive-manifold-energy-force-gp = { cmd = "python scripts/derive_sella_internal_
 derive-soft-geodesic-energy-force-gp = { cmd = "python scripts/derive_soft_geodesic_energy_force_gp.py" }
 derive-symmetry-adapted-joint-gp = { cmd = "python scripts/derive_symmetry_adapted_joint_gp.py" }
 derive-riemannian-tangent-projection = { cmd = "python scripts/derive_riemannian_tangent_projection.py" }
+derive-jidling-constrained-covariance = { cmd = "python scripts/derive_jidling_constrained_covariance.py" }
 derive-switched-zbl-prior-mean = { cmd = "python scripts/derive_switched_zbl_prior_mean.py" }
 
 [feature.proofs.dependencies]
