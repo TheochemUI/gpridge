@@ -139,6 +139,43 @@ def test_set_hyperparameters_kwargs_match_nanobind():
         gp.set_hyperparameters(obs, cfg, update_sqrt_prior=False)
 
 
+def test_set_hyperparameters_stub_matches_nanobind_keywords():
+    """Stub kwargs must be the names nanobind accepts."""
+    import inspect
+
+    root = Path(__file__).resolve().parents[2]
+    pyi = (root / "python" / "gpr_optim" / "_core.pyi").read_text()
+    cpp = (root / "python" / "gpr_optim" / "_core.cpp").read_text()
+    assert "update_sqrt_prior" not in pyi
+    assert "all_obs" not in pyi
+    assert "conf_info" not in pyi
+    assert "        observations: Observation," in pyi
+    assert "        atoms_config: AtomsConfiguration," in pyi
+    assert "update_prior: bool = True" in pyi
+    assert '"update_prior"_a' in cpp
+    assert '"observations"_a, "atoms_config"_a' in cpp
+    assert (
+        "parameters: dict[str, Any], atoms_config: AtomsConfiguration" in pyi
+    )
+    assert '"parameters"_a, "atoms_config"_a' in cpp
+
+    hyp = inspect.signature(gpr_optim.GaussianProcessRegression.set_hyperparameters)
+    hyp_names = [n for n in hyp.parameters if n != "self"]
+    assert hyp_names == [
+        "observations",
+        "atoms_config",
+        "update_sexpat",
+        "update_const",
+        "update_prior",
+    ]
+    init = inspect.signature(gpr_optim.GaussianProcessRegression.initialize)
+    assert "atoms_config" in init.parameters
+    assert "conf_info" not in init.parameters
+    opt = inspect.signature(gpr_optim.GaussianProcessRegression.optimize)
+    assert "observations" in opt.parameters
+    assert "observation" not in opt.parameters
+
+
 def test_gpneb_config_exposes_verbose_and_model_profile():
     cfg = gpr_optim.GPNEBConfig()
     assert hasattr(cfg, "verbose")
