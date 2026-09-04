@@ -19,7 +19,7 @@ class TestEnums:
 
     def test_optimization_algorithms(self):
         assert gpr_optim.OptimizationAlgorithms.SCG_opt is not None
-        assert not hasattr(gpr_optim.OptimizationAlgorithms, "INLA_opt")
+        assert gpr_optim.OptimizationAlgorithms.INLA_opt is not None
         assert not hasattr(gpr_optim.DistanceMetricType, "EUCLIDEAN")
         assert not hasattr(gpr_optim.DistanceMetricType, "PERIODIC")
 

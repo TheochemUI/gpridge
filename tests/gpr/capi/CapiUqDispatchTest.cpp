@@ -270,8 +270,11 @@ TEST(CapiUqDispatch, PythonStubDistanceMetricMatchesNanobind)
     EXPECT_NE(src.find("RMSD"), std::string::npos);
     EXPECT_EQ(src.find("EUCLIDEAN"), std::string::npos);
     EXPECT_EQ(src.find("PERIODIC"), std::string::npos);
-    EXPECT_EQ(src.find("INLA_opt"), std::string::npos);
+    EXPECT_NE(src.find("INLA_opt"), std::string::npos);
     EXPECT_NE(src.find("DEBUG_L3"), std::string::npos);
+    const std::string core = readRepoFile("python/gpr_optim/_core.cpp");
+    if (core.empty()) GTEST_SKIP() << "_core.cpp not at source root";
+    EXPECT_NE(core.find(".value(\"INLA_opt\", INLA_opt)"), std::string::npos);
 }
 
 }  // namespace
