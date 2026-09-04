@@ -213,4 +213,51 @@ Eigen::MatrixXd Kronecker::apply(const Eigen::MatrixXd& scalar_kernel) const
     return result;
 }
 
+GeodesicHeat::GeodesicHeat(
+    std::shared_ptr<const GeodesicHeatEnergyForceKernel> kernel)
+    : kernel_(std::move(kernel))
+{
+    if (!kernel_) {
+        throw std::invalid_argument(
+            "geodesic heat operator requires a heat kernel");
+    }
+}
+
+Eigen::MatrixXd GeodesicHeat::covarianceBlock(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
+    Eigen::Index right_channel) const
+{
+    const Eigen::Index dimensions = kernel_->dimensions();
+    if (left_positions.cols() < dimensions ||
+        right_positions.cols() < dimensions) {
+        throw std::invalid_argument(
+            "geodesic heat covariance geometry dimension mismatch");
+    }
+    const Coord left = left_positions.leftCols(dimensions);
+    const Coord right = right_positions.leftCols(dimensions);
+    return kernel_->covarianceBlock(left, right, left_channel, right_channel);
+}
+
+Eigen::MatrixXd GeodesicHeat::jointEnergyGradientCrossCovariance(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions) const
+{
+    const Eigen::Index dimensions = kernel_->dimensions();
+    if (left_positions.cols() < dimensions ||
+        right_positions.cols() < dimensions) {
+        throw std::invalid_argument(
+            "geodesic heat covariance geometry dimension mismatch");
+    }
+    const Coord left = left_positions.leftCols(dimensions);
+    const Coord right = right_positions.leftCols(dimensions);
+    return kernel_->jointEnergyGradientCrossCovariance(left, right);
+}
+
+Eigen::MatrixXd GeodesicHeat::jointEnergyGradientCovariance(
+    const Eigen::MatrixXd& positions) const
+{
+    return jointEnergyGradientCrossCovariance(positions, positions);
+}
+
 }  // namespace gpr
