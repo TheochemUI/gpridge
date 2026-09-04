@@ -138,6 +138,7 @@ def test_gpneb_config_layered_knobs_roundtrip():
     cfg.unc_convergence = 0.02
     cfg.acquisition = AcquisitionType.IMSPE
     cfg.use_three_phase_picker = False
+    cfg.restricted_variance_acquisition = True
     cfg.imspe_refit_skip_relative_tol = 0.04
     cfg.uncertainty_mode = UncertaintyMode.LAPLACE_SLICE
     cfg.use_psis_laplace = True
@@ -177,6 +178,7 @@ def test_gpneb_config_layered_knobs_roundtrip():
     assert cfg.unc_convergence == 0.02
     assert cfg.acquisition == AcquisitionType.IMSPE
     assert cfg.use_three_phase_picker is False
+    assert cfg.restricted_variance_acquisition is True
     assert cfg.imspe_refit_skip_relative_tol == 0.04
     assert cfg.uncertainty_mode == UncertaintyMode.LAPLACE_SLICE
     assert cfg.use_psis_laplace is True
