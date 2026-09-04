@@ -671,6 +671,21 @@ TEST(InternalCoordinateTest, ZeroCellBakerGeometryMatchesCartesian)
     }
 }
 
+TEST(InternalCoordinateTest, VacuumBoxIsNotAMicLattice)
+{
+    const std::array<double, 9> vacuum = {25.0, 0.0, 0.0, 0.0, 25.0,
+                                          0.0,  0.0, 0.0, 25.0};
+    const std::array<double, 9> cubic = {10.0, 0.0, 0.0, 0.0, 10.0,
+                                         0.0,  0.0, 0.0, 10.0};
+    EXPECT_TRUE(gpr::geometry::cellIsVacuumBox(vacuum));
+    EXPECT_FALSE(gpr::geometry::cellIsMicLattice(vacuum));
+    EXPECT_TRUE(gpr::geometry::cellIsZero(gpr::geometry::micLattice(vacuum)));
+    EXPECT_TRUE(gpr::geometry::cellIsMicLattice(cubic));
+    EXPECT_EQ(gpr::geometry::micLattice(cubic)[0], 10.0);
+    EXPECT_TRUE(gpr::geometry::cellIsZero(std::array<double, 9>{}));
+    EXPECT_FALSE(gpr::geometry::cellIsMicLattice(std::array<double, 9>{}));
+}
+
 #ifdef USE_READCON
 TEST(InternalCoordinateTest, LoadedBakerConVacuumBoxMatchesCartesian)
 {

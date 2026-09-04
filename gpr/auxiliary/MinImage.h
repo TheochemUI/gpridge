@@ -7,10 +7,11 @@
 
 #include <minimage.h>
 
-#include <Eigen/Dense>
 #include <array>
 #include <stdexcept>
 #include <string>
+
+#include <Eigen/Dense>
 
 namespace gpr {
 namespace geometry {
@@ -34,6 +35,13 @@ namespace geometry {
 inline constexpr double kOracleVacuumLength = 25.0;
 inline constexpr double kVacuumBoxLength = kOracleVacuumLength;
 
+[[nodiscard]] inline bool nearVacuumEntry(double value,
+                                          double target) noexcept
+{
+    const double delta = value - target;
+    return delta <= 1.0e-12 && delta >= -1.0e-12;
+}
+
 [[nodiscard]] inline bool conCellIsOracleVacuum(const double lengths[3],
                                                 const double angles[3]) noexcept
 {
@@ -49,28 +57,33 @@ inline constexpr double kVacuumBoxLength = kOracleVacuumLength;
     return conCellIsOracleVacuum(lengths, angles);
 }
 
-[[nodiscard]] inline bool cellIsOracleVacuum(const double cell[9]) noexcept
-{
-    return cell[0] == kOracleVacuumLength && cell[1] == 0.0 && cell[2] == 0.0 &&
-           cell[3] == 0.0 && cell[4] == kOracleVacuumLength && cell[5] == 0.0 &&
-           cell[6] == 0.0 && cell[7] == 0.0 && cell[8] == kOracleVacuumLength;
-}
-
-[[nodiscard]] inline bool cellIsOracleVacuum(
-    const std::array<double, 9>& cell) noexcept
-{
-    return cellIsOracleVacuum(cell.data());
-}
-
+/// 25 A cube, including the trig-expanded CON 90-degree matrix.
 [[nodiscard]] inline bool cellIsVacuumBox(const double cell[9]) noexcept
 {
-    return cellIsOracleVacuum(cell);
+    return nearVacuumEntry(cell[0], kVacuumBoxLength) &&
+           nearVacuumEntry(cell[1], 0.0) && nearVacuumEntry(cell[2], 0.0) &&
+           nearVacuumEntry(cell[3], 0.0) &&
+           nearVacuumEntry(cell[4], kVacuumBoxLength) &&
+           nearVacuumEntry(cell[5], 0.0) && nearVacuumEntry(cell[6], 0.0) &&
+           nearVacuumEntry(cell[7], 0.0) &&
+           nearVacuumEntry(cell[8], kVacuumBoxLength);
 }
 
 [[nodiscard]] inline bool cellIsVacuumBox(
     const std::array<double, 9>& cell) noexcept
 {
-    return cellIsOracleVacuum(cell);
+    return cellIsVacuumBox(cell.data());
+}
+
+[[nodiscard]] inline bool cellIsOracleVacuum(const double cell[9]) noexcept
+{
+    return cellIsVacuumBox(cell);
+}
+
+[[nodiscard]] inline bool cellIsOracleVacuum(
+    const std::array<double, 9>& cell) noexcept
+{
+    return cellIsVacuumBox(cell);
 }
 
 /// CON lengths declare a MIC lattice only when they are positive and
@@ -85,7 +98,7 @@ inline constexpr double kVacuumBoxLength = kOracleVacuumLength;
 
 [[nodiscard]] inline bool cellIsMicLattice(const double cell[9]) noexcept
 {
-    return !cellIsZero(cell) && !cellIsOracleVacuum(cell);
+    return !cellIsZero(cell) && !cellIsVacuumBox(cell);
 }
 
 [[nodiscard]] inline bool cellIsMicLattice(
@@ -94,18 +107,15 @@ inline constexpr double kVacuumBoxLength = kOracleVacuumLength;
     return cellIsMicLattice(cell.data());
 }
 
-/// Copy src onto dest for the MIC path. Zero cell and the 25 A vacuum
-/// box both leave dest as the isolated-molecule zero cell. PairBox
-/// stays the only MIC. Returns whether dest is a MIC lattice.
+/// Copy src onto dest only when src is a MIC lattice. Vacuum and zero
+/// src leave dest as the isolated-molecule zero cell.
 inline bool copyMicLattice(double dest[9], const double src[9]) noexcept
 {
     if (!cellIsMicLattice(src)) {
-        for (int i = 0; i < 9; ++i)
-            dest[i] = 0.0;
+        for (int i = 0; i < 9; ++i) dest[i] = 0.0;
         return false;
     }
-    for (int i = 0; i < 9; ++i)
-        dest[i] = src[i];
+    for (int i = 0; i < 9; ++i) dest[i] = src[i];
     return true;
 }
 
@@ -156,8 +166,7 @@ public:
         if (mi_cell_from_ase(cell, nullptr, &box_) != 0) {
             const char* msg = mi_last_error();
             throw std::invalid_argument(
-                msg ? std::string(msg)
-                    : std::string("minimage: cell_from_ase failed"));
+                msg ? std::string(msg) : std::string("minimage: cell_from_ase failed"));
         }
     }
 
