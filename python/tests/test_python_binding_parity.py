@@ -6,7 +6,6 @@ No PES evaluation. Skips only if the extension module is missing.
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import pytest
@@ -62,55 +61,55 @@ def test_production_baker_config_pins():
     assert hl["use_mmf"] is False
 
 
-def _nanobind_param_names(fn) -> list[str]:
-    """Keyword names a nanobind method advertises.
+def _nanobind_param_names(method) -> list[str]:
+    """Parameter names from nanobind ``__nb_signature__`` or the first ``__doc__`` line.
 
-    Vendored nanobind 2.10.2 exposes ``__nb_signature__`` and a docstring,
-    not ``__text_signature__`` / ``__signature__``. ``inspect.signature``
-    therefore raises ValueError on ``nb_method`` before any kwargs check
-    can run.
+    Vendored nanobind 2.10.2 exposes ``__nb_signature__`` and a docstring, not
+    ``__text_signature__``. ``inspect.signature`` therefore raises ValueError
+    on ``nanobind.nb_method`` before any kwargs assertion can run.
     """
-    text = ""
-    nb_sig = getattr(fn, "__nb_signature__", None)
+    text = None
+    nb_sig = getattr(method, "__nb_signature__", None)
     if nb_sig:
         first = nb_sig[0]
-        text = first[0] if isinstance(first, tuple) else str(first)
+        if isinstance(first, (tuple, list)) and first:
+            text = first[0]
+        elif isinstance(first, str):
+            text = first
     if not text:
-        doc = getattr(fn, "__doc__", None) or ""
+        doc = getattr(method, "__doc__", None) or ""
         text = doc.splitlines()[0] if doc else ""
     if not text:
-        raise AssertionError(f"no nanobind signature on {fn!r}")
-    match = re.search(r"\((.*)\)", text, flags=re.DOTALL)
-    if not match:
+        raise AssertionError(f"no nanobind signature on {method!r}")
+    open_paren = text.find("(")
+    close_paren = text.rfind(")")
+    if open_paren < 0 or close_paren <= open_paren:
         raise AssertionError(f"unparseable nanobind signature: {text!r}")
     names: list[str] = []
     depth = 0
-    current: list[str] = []
-    for ch in match.group(1):
+    token: list[str] = []
+    for ch in text[open_paren + 1 : close_paren]:
         if ch in "([{":
             depth += 1
-            current.append(ch)
+            token.append(ch)
         elif ch in ")]}":
-            depth -= 1
-            current.append(ch)
+            depth = max(depth - 1, 0)
+            token.append(ch)
         elif ch == "," and depth == 0:
-            part = "".join(current).strip()
-            if part:
-                names.append(part)
-            current = []
+            names.append("".join(token).strip())
+            token = []
         else:
-            current.append(ch)
-    part = "".join(current).strip()
-    if part:
-        names.append(part)
+            token.append(ch)
+    tail = "".join(token).strip()
+    if tail:
+        names.append(tail)
     out: list[str] = []
     for part in names:
-        if part in {"/", "*"} or part.startswith("*"):
+        if not part or part in {"*", "/"}:
             continue
-        token = part.split("=", 1)[0].strip()
-        token = token.split(":", 1)[0].strip()
-        if token and token != "self":
-            out.append(token)
+        ident = part.lstrip("*").split(":", 1)[0].split("=", 1)[0].strip()
+        if ident and ident != "self":
+            out.append(ident)
     return out
 
 
