@@ -19,6 +19,9 @@ class TestEnums:
 
     def test_optimization_algorithms(self):
         assert gpr_optim.OptimizationAlgorithms.SCG_opt is not None
+        assert not hasattr(gpr_optim.OptimizationAlgorithms, "INLA_opt")
+        assert not hasattr(gpr_optim.DistanceMetricType, "EUCLIDEAN")
+        assert not hasattr(gpr_optim.DistanceMetricType, "PERIODIC")
 
     def test_frozen_moving(self):
         assert int(gpr_optim.FrozenAndMovingAtoms.MOVING_ATOM) == 0

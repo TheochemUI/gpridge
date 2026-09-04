@@ -15,6 +15,7 @@ pytest.importorskip("gpr_optim._core")
 import gpr_optim
 from gpr_optim import (
     AcquisitionType,
+    DistanceMetricType,
     GPModelProfile,
     HyperparameterObjectiveMode,
     HyperparameterOptimizationMode,
@@ -98,6 +99,19 @@ def test_gpneb_config_exposes_band_refinement_fields():
     assert cfg.band_refinement_max == 2
     assert cfg.band_certificate_force_scale == 0.5
     assert cfg.first_attempt_wall_seconds == 60.0
+
+
+def test_gpneb_config_default_spring_matches_native():
+    cfg = gpr_optim.GPNEBConfig()
+    assert cfg.spring_constant == 5.0
+
+
+def test_distance_metric_stub_names_max_1d_log():
+    assert hasattr(DistanceMetricType, "MAX_1D_LOG")
+    assert hasattr(DistanceMetricType, "RMSD")
+    assert hasattr(DistanceMetricType, "EMD")
+    assert not hasattr(DistanceMetricType, "EUCLIDEAN")
+    assert not hasattr(DistanceMetricType, "PERIODIC")
 
 
 def test_gpneb_config_exposes_verbose_and_model_profile():
