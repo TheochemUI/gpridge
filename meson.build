@@ -144,6 +144,12 @@ endif
 
 gpr_optim_deps += eigen_dep
 
+# LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
+# bonds wrap through it when the 3x3 cell is nonzero. A zero cell never
+# calls mi_* and stays on the Cartesian difference.
+minimage_dep = dependency('minimage', fallback: ['minimage', 'minimage_dep'])
+gpr_optim_deps += minimage_dep
+
 # Version-script path for UMA+OpenBLAS. Empty unless that pair is on.
 # link_depends so a map edit relinks libgpr_optim / gprn / gprd.
 openblas_uma_link_depends = []

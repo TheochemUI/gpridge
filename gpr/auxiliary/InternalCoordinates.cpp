@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include "InternalCoordinates.h"
+#include "MinImage.h"
 
 #include <algorithm>
 #include <cmath>
@@ -67,12 +68,12 @@ void addAtomGradient(Eigen::VectorXd& gradient, int atom,
 }
 
 double primitiveValue(const PrimitiveInternal& primitive,
-                      const Eigen::VectorXd& x)
+                      const Eigen::VectorXd& x, const PairBox& box)
 {
     if (primitive.kind == PrimitiveKind::Bond) {
         const auto a = atomPosition(x, primitive.atoms[0]);
         const auto b = atomPosition(x, primitive.atoms[1]);
-        const double r = (b - a).norm();
+        const double r = box.displacement(a, b).norm();
         if (r <= std::numeric_limits<double>::min()) {
             throw std::invalid_argument(
                 "internal coordinate bond has zero length");
@@ -83,8 +84,8 @@ double primitiveValue(const PrimitiveInternal& primitive,
         const auto a = atomPosition(x, primitive.atoms[0]);
         const auto b = atomPosition(x, primitive.atoms[1]);
         const auto c = atomPosition(x, primitive.atoms[2]);
-        const auto u = a - b;
-        const auto v = c - b;
+        const auto u = box.displacement(b, a);
+        const auto v = box.displacement(b, c);
         const double denom = u.norm() * v.norm();
         if (denom <= std::numeric_limits<double>::min()) {
             throw std::invalid_argument(
@@ -97,9 +98,9 @@ double primitiveValue(const PrimitiveInternal& primitive,
     const auto b = atomPosition(x, primitive.atoms[1]);
     const auto c = atomPosition(x, primitive.atoms[2]);
     const auto d = atomPosition(x, primitive.atoms[3]);
-    const auto dx1 = b - a;
-    const auto dx2 = c - b;
-    const auto dx3 = d - c;
+    const auto dx1 = box.displacement(a, b);
+    const auto dx2 = box.displacement(b, c);
+    const auto dx3 = box.displacement(c, d);
     const auto n1 = dx1.cross(dx2);
     const auto n2 = dx2.cross(dx3);
     const double numer = dx2.dot(n1.cross(n2));
@@ -113,7 +114,8 @@ double primitiveValue(const PrimitiveInternal& primitive,
 }
 
 void primitiveGradient(const PrimitiveInternal& primitive,
-                       const Eigen::VectorXd& x, Eigen::VectorXd& gradient)
+                       const Eigen::VectorXd& x, const PairBox& box,
+                       Eigen::VectorXd& gradient)
 {
     if (gradient.size() != x.size()) {
         gradient.resize(x.size());
@@ -124,7 +126,7 @@ void primitiveGradient(const PrimitiveInternal& primitive,
         const int ib = primitive.atoms[1];
         const Eigen::Vector3d a = atomPosition(x, ia);
         const Eigen::Vector3d b = atomPosition(x, ib);
-        const Eigen::Vector3d d = b - a;
+        const Eigen::Vector3d d = box.displacement(a, b);
         const double r = d.norm();
         if (r <= std::numeric_limits<double>::min()) {
             throw std::invalid_argument(
@@ -142,8 +144,8 @@ void primitiveGradient(const PrimitiveInternal& primitive,
         const Eigen::Vector3d a = atomPosition(x, ia);
         const Eigen::Vector3d b = atomPosition(x, ib);
         const Eigen::Vector3d c = atomPosition(x, ic);
-        const Eigen::Vector3d u = a - b;
-        const Eigen::Vector3d v = c - b;
+        const Eigen::Vector3d u = box.displacement(b, a);
+        const Eigen::Vector3d v = box.displacement(b, c);
         const double ru = u.norm();
         const double rv = v.norm();
         const double denom = ru * rv;
@@ -176,9 +178,9 @@ void primitiveGradient(const PrimitiveInternal& primitive,
     const Eigen::Vector3d b = atomPosition(x, ib);
     const Eigen::Vector3d c = atomPosition(x, ic);
     const Eigen::Vector3d d = atomPosition(x, id);
-    const Eigen::Vector3d dx1 = b - a;
-    const Eigen::Vector3d dx2 = c - b;
-    const Eigen::Vector3d dx3 = d - c;
+    const Eigen::Vector3d dx1 = box.displacement(a, b);
+    const Eigen::Vector3d dx2 = box.displacement(b, c);
+    const Eigen::Vector3d dx3 = box.displacement(c, d);
     const double dx2_norm = dx2.norm();
     if (dx2_norm <= std::numeric_limits<double>::min()) {
         throw std::invalid_argument(
@@ -487,10 +489,12 @@ int countDihedrals(const std::vector<PrimitiveInternal>& primitives)
 
 InternalCoordinateSet::InternalCoordinateSet(
     int n_atoms, std::vector<char> moving_atoms,
-    std::vector<PrimitiveInternal> primitives)
+    std::vector<PrimitiveInternal> primitives, std::array<double, 9> cell)
     : n_atoms_(n_atoms),
       moving_atoms_(std::move(moving_atoms)),
-      primitives_(std::move(primitives))
+      primitives_(std::move(primitives)),
+      active_columns_(),
+      cell_(cell)
 {
     if (n_atoms_ < 0) {
         throw std::invalid_argument(
@@ -529,11 +533,12 @@ Eigen::VectorXd InternalCoordinateSet::values(
     const Eigen::VectorXd& positions) const
 {
     validatePositions(positions);
+    const PairBox box(cell_);
     Eigen::VectorXd out(static_cast<Eigen::Index>(primitives_.size()));
     for (Eigen::Index row = 0;
          row < static_cast<Eigen::Index>(primitives_.size()); ++row) {
         out(row) = primitiveValue(primitives_[static_cast<std::size_t>(row)],
-                                  positions);
+                                  positions, box);
     }
     return out;
 }
@@ -545,11 +550,12 @@ Eigen::MatrixXd InternalCoordinateSet::jacobian(
     Eigen::MatrixXd J(static_cast<Eigen::Index>(primitives_.size()),
                       positions.size());
     J.setZero();
+    const PairBox box(cell_);
     Eigen::VectorXd gradient(positions.size());
     for (Eigen::Index row = 0;
          row < static_cast<Eigen::Index>(primitives_.size()); ++row) {
         primitiveGradient(primitives_[static_cast<std::size_t>(row)], positions,
-                          gradient);
+                          box, gradient);
         J.row(row) = gradient.transpose();
     }
     return J;
@@ -562,11 +568,12 @@ Eigen::MatrixXd InternalCoordinateSet::activeJacobian(
     Eigen::MatrixXd J(static_cast<Eigen::Index>(primitives_.size()),
                       static_cast<Eigen::Index>(active_columns_.size()));
     J.setZero();
+    const PairBox box(cell_);
     Eigen::VectorXd full_gradient(positions.size());
     for (Eigen::Index row = 0;
          row < static_cast<Eigen::Index>(primitives_.size()); ++row) {
         primitiveGradient(primitives_[static_cast<std::size_t>(row)], positions,
-                          full_gradient);
+                          box, full_gradient);
         for (Eigen::Index col = 0;
              col < static_cast<Eigen::Index>(active_columns_.size()); ++col) {
             J(row, col) =
@@ -624,13 +631,14 @@ InternalCoordinateSet::retractLinearizedReport(
     }
 
     const Eigen::VectorXd active_step = activeStep(cartesian_step);
+    const PairBox box(cell_);
     std::vector<std::size_t> regular_rows;
     std::vector<double> target_values;
     Eigen::VectorXd full_gradient(positions.size());
     for (std::size_t row = 0; row < primitives_.size(); ++row) {
         try {
-            const double value = primitiveValue(primitives_[row], positions);
-            primitiveGradient(primitives_[row], positions, full_gradient);
+            const double value = primitiveValue(primitives_[row], positions, box);
+            primitiveGradient(primitives_[row], positions, box, full_gradient);
             Eigen::VectorXd active_gradient(
                 static_cast<Eigen::Index>(active_columns_.size()));
             for (Eigen::Index col = 0;
@@ -671,7 +679,7 @@ InternalCoordinateSet::retractLinearizedReport(
             const std::size_t primitive_row =
                 regular_rows[static_cast<std::size_t>(row)];
             try {
-                out(row) = primitiveValue(primitives_[primitive_row], pos);
+                out(row) = primitiveValue(primitives_[primitive_row], pos, box);
             } catch (const std::invalid_argument&) {
                 return false;
             }
@@ -699,7 +707,7 @@ InternalCoordinateSet::retractLinearizedReport(
             const std::size_t primitive_row =
                 regular_rows[static_cast<std::size_t>(row)];
             try {
-                primitiveGradient(primitives_[primitive_row], pos, gradient);
+                primitiveGradient(primitives_[primitive_row], pos, box, gradient);
             } catch (const std::invalid_argument&) {
                 return false;
             }

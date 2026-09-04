@@ -61,6 +61,27 @@ if(GPR_OPTIM_USE_HIGHWAY)
     pkg_check_modules(HWY REQUIRED IMPORTED_TARGET libhwy)
 endif()
 
+# LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
+# bonds wrap through it when the 3x3 cell is nonzero.
+find_package(minimage QUIET)
+if(NOT minimage_FOUND)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/minimage/CMakeLists.txt")
+        set(MINIMAGE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(MINIMAGE_INSTALL OFF CACHE BOOL "" FORCE)
+        add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/subprojects/minimage
+            ${CMAKE_CURRENT_BINARY_DIR}/_deps/minimage EXCLUDE_FROM_ALL)
+    else()
+        include(FetchContent)
+        set(MINIMAGE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(MINIMAGE_INSTALL OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(minimage
+            GIT_REPOSITORY https://github.com/lode-org/minimage.git
+            GIT_TAG v0.1.1
+            GIT_SHALLOW TRUE)
+        FetchContent_MakeAvailable(minimage)
+    endif()
+endif()
+
 # rgpot (header-only core when pure_lib=true)
 find_package(rgpot QUIET)
 if(NOT rgpot_FOUND)
@@ -234,6 +255,11 @@ target_include_directories(gpr_optim PUBLIC
 )
 
 target_link_libraries(gpr_optim PUBLIC Eigen3::Eigen)
+if(TARGET minimage::minimage)
+    target_link_libraries(gpr_optim PUBLIC minimage::minimage)
+elseif(TARGET minimage)
+    target_link_libraries(gpr_optim PUBLIC minimage)
+endif()
 target_compile_features(gpr_optim PUBLIC cxx_std_20)
 
 if(TARGET rgpot)
