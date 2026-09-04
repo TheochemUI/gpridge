@@ -153,6 +153,7 @@ add_library(gpr_optim
     gpr/covariance_functions/GeodesicHeatEnergyForceKernel.cpp
     gpr/covariance_functions/GeodesicCovarianceEvidence.cpp
     gpr/covariance_functions/ConstrainedChartCovariance.cpp
+    gpr/covariance_functions/KernelOperator.cpp
     gpr/covariance_functions/ManifoldEnergyForceKernel.cpp
     gpr/covariance_functions/SexpatCF.cpp
     gpr/dimer/Dimer.cpp
