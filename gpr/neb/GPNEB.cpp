@@ -7327,20 +7327,11 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         if (!gpr::geometry::cellIsZero(config.cell.data())) {
             for (int i = 0; i < 9; ++i) {
                 atoms_config.cell[i] = config.cell[i];
-                gp.atoms_config.cell[i] = config.cell[i];
             }
-            if (gp.sexpat_cov_func) {
-                gp.sexpat_cov_func->setConfInfo(gp.atoms_config);
-            }
+            gp.updateConfiguration(atoms_config);
             for (auto& model: session->image_models) {
                 if (auto* local_gp = model.gp()) {
-                    for (int i = 0; i < 9; ++i) {
-                        local_gp->atoms_config.cell[i] = config.cell[i];
-                    }
-                    if (local_gp->sexpat_cov_func) {
-                        local_gp->sexpat_cov_func->setConfInfo(
-                            local_gp->atoms_config);
-                    }
+                    local_gp->updateConfiguration(atoms_config);
                 }
             }
         }
