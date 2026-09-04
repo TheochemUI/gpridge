@@ -8,6 +8,7 @@
 // extractCoordinatesByIndex, removeColumn, extractUniqueIndices).
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../covariance_functions/KernelOperator.h"
 #include "../PhaseTimers.h"
 #include "../BlockOwnership.h"
 #include "../GaussianProcessRegression.h"
@@ -188,15 +189,23 @@ bool GaussianProcessRegression::assembleCompositeJointCovariance(
     const EigenMatrix& x, const Eigen::VectorXd& indices,
     SexpatCF& covariance, EigenMatrix& result) const
 {
+    if (covariance.usesManifoldChart() && covariance.usesGeodesicHeatKernel()) {
+        throw std::logic_error(
+            "fixed manifold and soft geodesic kernels are an assembly error");
+    }
     if (covariance.usesManifoldChart()) {
         const Coord positions = extractJointPositions(
             x, indices, covariance.manifoldDimensions());
-        result = covariance.manifoldJointEnergyGradientCovariance(positions);
+        const Pullback pullback(
+            covariance.manifoldChart(), covariance.getMagnSigma2(),
+            covariance.getLengthScaleRef()(0, 0));
+        result = pullback.jointEnergyGradientCovariance(positions);
+        covariance.addManifoldGeometryRowsEvaluatedForTesting(positions.rows(),
+                                                             0);
         return true;
     }
-    // The geodesic heat kernel is additive to SExpAt. Its ordinary block
-    // methods assemble K_sexpat + K_geodesic, so they remain the single source
-    // of truth for the complete joint covariance.
+    // Geodesic add is Sum(Sexpat, GeodesicHeat). Ordinary Sexpat block
+    // methods assemble that operator, so they remain the source of truth.
     return false;
 }
 
@@ -206,14 +215,23 @@ bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
     const Eigen::VectorXd& right_indices, SexpatCF& covariance,
     EigenMatrix& result) const
 {
+    if (covariance.usesManifoldChart() && covariance.usesGeodesicHeatKernel()) {
+        throw std::logic_error(
+            "fixed manifold and soft geodesic kernels are an assembly error");
+    }
     if (!covariance.usesManifoldChart()) return false;
     const Eigen::Index dimensions = covariance.manifoldDimensions();
     const Coord left_positions =
         extractJointPositions(left, left_indices, dimensions);
     const Coord right_positions =
         extractJointPositions(right, right_indices, dimensions);
-    result = covariance.manifoldJointEnergyGradientCrossCovariance(
-        left_positions, right_positions);
+    const Pullback pullback(covariance.manifoldChart(),
+                            covariance.getMagnSigma2(),
+                            covariance.getLengthScaleRef()(0, 0));
+    result = pullback.jointEnergyGradientCrossCovariance(left_positions,
+                                                         right_positions);
+    covariance.addManifoldGeometryRowsEvaluatedForTesting(
+        left_positions.rows(), right_positions.rows());
     return true;
 }
 

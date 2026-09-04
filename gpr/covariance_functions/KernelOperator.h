@@ -11,6 +11,7 @@
 
 #include "../auxiliary/InternalCoordinates.h"
 #include "ConstrainedChartCovariance.h"
+#include "GeodesicHeatEnergyForceKernel.h"
 #include "ManifoldEnergyForceKernel.h"
 
 namespace gpr {
@@ -159,6 +160,55 @@ public:
 
 private:
     Eigen::MatrixXd gram_;
+};
+
+class SexpatCF;
+
+/// Inverse-distance pair-type SE primitive as a KernelOperator summand.
+///
+/// This wraps SexpatCF's atomistic kernel only. Geodesic add and
+/// manifold dispatch are assembled outside Sexpat as Sum and Pullback.
+class Sexpat : public KernelOperator {
+public:
+    explicit Sexpat(const SexpatCF& primitive);
+
+    [[nodiscard]] Eigen::MatrixXd covarianceBlock(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
+        Eigen::Index right_channel) const override;
+
+private:
+    const SexpatCF* primitive_;
+};
+
+/// Finite spectral heat kernel as a KernelOperator summand.
+///
+/// Production geodesic add is Sum(Sexpat, GeodesicHeat). This class
+/// returns only the geodesic component.
+class GeodesicHeat : public KernelOperator {
+public:
+    explicit GeodesicHeat(
+        std::shared_ptr<const GeodesicHeatEnergyForceKernel> kernel);
+
+    [[nodiscard]] const GeodesicHeatEnergyForceKernel& kernel() const
+    {
+        return *kernel_;
+    }
+
+    [[nodiscard]] Eigen::MatrixXd covarianceBlock(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
+        Eigen::Index right_channel) const override;
+
+    [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCrossCovariance(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions) const override;
+
+    [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCovariance(
+        const Eigen::MatrixXd& positions) const override;
+
+private:
+    std::shared_ptr<const GeodesicHeatEnergyForceKernel> kernel_;
 };
 
 }  // namespace gpr

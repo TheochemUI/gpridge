@@ -27,8 +27,8 @@ namespace gpr {
 /// to the nodal heat features, so they remain invariant to rigid motion and
 /// regular at linear molecular geometries.
 ///
-/// This class returns only the geodesic covariance component. SexpatCF adds it
-/// to the ordinary atomistic scalar-energy kernel with a nonnegative weight.
+/// This class returns only the geodesic covariance component. Assembly
+/// adds it as Sum(Sexpat, GeodesicHeat) with a nonnegative weight.
 /// Energy and Cartesian gradients are derivatives of that one summed scalar
 /// kernel.
 class GeodesicHeatEnergyForceKernel {
