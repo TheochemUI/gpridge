@@ -19,9 +19,9 @@ from numpy.typing import NDArray
 # ---------- Enums ----------------------------------------------------
 
 class DistanceMetricType(IntEnum):
+    MAX_1D_LOG: DistanceMetricType
+    RMSD: DistanceMetricType
     EMD: DistanceMetricType
-    EUCLIDEAN: DistanceMetricType
-    PERIODIC: DistanceMetricType
 
 class FrozenAndMovingAtoms(IntEnum):
     MOVING_ATOM: FrozenAndMovingAtoms
@@ -31,10 +31,10 @@ class DebugLevels(IntEnum):
     DEBUG_L0: DebugLevels
     DEBUG_L1: DebugLevels
     DEBUG_L2: DebugLevels
+    DEBUG_L3: DebugLevels
 
 class OptimizationAlgorithms(IntEnum):
     SCG_opt: OptimizationAlgorithms
-    INLA_opt: OptimizationAlgorithms
 
 class UncertaintyMode(IntEnum):
     MAP: UncertaintyMode
