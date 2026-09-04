@@ -863,6 +863,7 @@ TEST(GPNEBTest, AttachImageManifoldChartReusesMatchingAnchor)
         session, 1, internals, base));
     const auto first = session.image_models[1].internalCoordinateChart();
     ASSERT_NE(first, nullptr);
+    ASSERT_TRUE(session.refitImageGP(1));
     EXPECT_TRUE(session.image_models[1].gp()
                     ->getSexpAtCovarianceFunction()
                     .usesManifoldChart());
