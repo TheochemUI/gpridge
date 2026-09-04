@@ -1212,6 +1212,43 @@ TEST_F(DistanceTest, CubicCellPairAtHalfPlusEpsWraps)
     EXPECT_GT(std::abs(dist(0, 0) - cartesian), 1.0e-6);
 }
 
+TEST_F(DistanceTest, CubicCellAcrossAndImagePairsMatch)
+{
+    const double L = 10.0;
+    AtomsConfiguration conf;
+    conf.atoms_mov.type.resize(1, 2);
+    conf.atoms_mov.type.setZero();
+    conf.pairtype.resize(1, 1);
+    conf.pairtype.setZero();
+    conf.n_pt = 1;
+    conf.cell[0] = L;
+    conf.cell[4] = L;
+    conf.cell[8] = L;
+
+    Coord across(1, 6);
+    across << 0.0, 0.0, 0.0, L / 2.0 + 0.1, 0.0, 0.0;
+    Coord image(1, 6);
+    image << 0.0, 0.0, 0.0, L / 2.0 - 0.1, 0.0, 0.0;
+
+    FieldMatrixd lengthscale(1, 1);
+    lengthscale.setConstant(1.0);
+    FieldMatrixd wrapped;
+    distance.dist_at(across, image, conf, lengthscale, wrapped, true);
+    ASSERT_EQ(wrapped.rows(), 1);
+    ASSERT_EQ(wrapped.cols(), 1);
+    EXPECT_NEAR(wrapped(0, 0), 0.0, 1e-12);
+
+    AtomsConfiguration isolated = conf;
+    for (double& v: isolated.cell) v = 0.0;
+    FieldMatrixd cartesian;
+    distance.dist_at(across, image, isolated, lengthscale, cartesian, true);
+    const double inv_across = 1.0 / (L / 2.0 + 0.1);
+    const double inv_image = 1.0 / (L / 2.0 - 0.1);
+    const double inv_diff = inv_across - inv_image;
+    EXPECT_NEAR(cartesian(0, 0), std::sqrt(2.0 * inv_diff * inv_diff), 1e-12);
+    EXPECT_GT(cartesian(0, 0), wrapped(0, 0));
+}
+
 TEST_F(DistanceTest, ZeroCellInverseDistanceMatchesCartesian)
 {
     AtomsConfiguration conf;
