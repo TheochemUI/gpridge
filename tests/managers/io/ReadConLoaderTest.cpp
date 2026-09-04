@@ -11,7 +11,12 @@
 #include <vector>
 
 #include "../../../gpr/Enums.h"
+#include "../../../gpr/auxiliary/MinImage.h"
 #include "../../../managers/io/ReadConLoader.h"
+
+#ifdef USE_READCON
+#include "readcon-core.h"
+#endif
 
 namespace {
 
@@ -126,5 +131,92 @@ TEST(ReadConLoaderTest, CellLengthsAndAnglesExpandToFullMatrix)
     EXPECT_NE(parameters.cell_dimensions.value[7], 0.0);
     EXPECT_NE(parameters.cell_dimensions.value[8], 6.0);
 }
+
+void seedTwoAtomConfig(gpr::AtomsConfiguration& atoms_config)
+{
+    atoms_config.clear();
+    atoms_config.positions.resize(1, 6);
+    atoms_config.positions << 0.0, 0.0, 0.0, 1.2, 0.0, 0.0;
+    atoms_config.is_frozen.resize(1, 2);
+    atoms_config.is_frozen << MOVING_ATOM, MOVING_ATOM;
+    atoms_config.type.resize(1, 2);
+    atoms_config.type << 0, 1;
+    atoms_config.id.resize(1, 2);
+    atoms_config.id << 0, 1;
+    atoms_config.atomicNrs.resize(1, 2);
+    atoms_config.atomicNrs << 6, 1;
+}
+
+TEST(ReadConLoaderTest, VacuumBoxCellDimensionsStayOffAtomsConfig)
+{
+    gpr::AtomsConfiguration atoms_config;
+    seedTwoAtomConfig(atoms_config);
+    gpr::InputParameters parameters;
+    parameters.actdist_fro.value = -1.0;
+    parameters.cell_dimensions.value[0] = 25.0;
+    parameters.cell_dimensions.value[4] = 25.0;
+    parameters.cell_dimensions.value[8] = 25.0;
+    gpr::Coord midpoint = atoms_config.positions;
+    std::unordered_map<std::string, gpr::Index_t> atomtypes = {{"Z6", 0},
+                                                               {"Z1", 1}};
+
+    gpr::io::initializeAtomsConfiguration(midpoint, parameters, atomtypes,
+                                          atoms_config);
+
+    EXPECT_TRUE(
+        gpr::geometry::cellIsVacuumBox(parameters.cell_dimensions.value));
+    for (int i = 0; i < 9; ++i) {
+        EXPECT_EQ(atoms_config.cell[i], 0.0) << "cell[" << i << "]";
+    }
+}
+
+TEST(ReadConLoaderTest, CubicLatticeCellDimensionsCopyOntoAtomsConfig)
+{
+    gpr::AtomsConfiguration atoms_config;
+    seedTwoAtomConfig(atoms_config);
+    gpr::InputParameters parameters;
+    parameters.actdist_fro.value = -1.0;
+    parameters.cell_dimensions.value[0] = 10.0;
+    parameters.cell_dimensions.value[4] = 10.0;
+    parameters.cell_dimensions.value[8] = 10.0;
+    gpr::Coord midpoint = atoms_config.positions;
+    std::unordered_map<std::string, gpr::Index_t> atomtypes = {{"Z6", 0},
+                                                               {"Z1", 1}};
+
+    gpr::io::initializeAtomsConfiguration(midpoint, parameters, atomtypes,
+                                          atoms_config);
+
+    EXPECT_TRUE(gpr::geometry::cellIsMicLattice(atoms_config.cell));
+    EXPECT_EQ(atoms_config.cell[0], 10.0);
+    EXPECT_EQ(atoms_config.cell[4], 10.0);
+    EXPECT_EQ(atoms_config.cell[8], 10.0);
+}
+
+#ifdef USE_READCON
+TEST(ReadConLoaderTest, BakerVacuumBoxStaysOffMicCell)
+{
+    readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(
+        "bench_data/baker/endpoints/01_hcn/reactant.con");
+    ASSERT_NE(frame, nullptr);
+    readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frame);
+    ASSERT_NE(cf, nullptr);
+    gpr::AtomsConfiguration atoms_config;
+    gpr::Coord R_init;
+    gpr::InputParameters parameters;
+    gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init,
+                                             parameters);
+    readcon::free_c_frame(cf);
+    readcon::free_rkr_frame(frame);
+
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[0], 25.0);
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[4], 25.0);
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[8], 25.0);
+    EXPECT_TRUE(
+        gpr::geometry::cellIsVacuumBox(parameters.cell_dimensions.value));
+    for (int i = 0; i < 9; ++i) {
+        EXPECT_EQ(atoms_config.cell[i], 0.0) << "cell[" << i << "]";
+    }
+}
+#endif
 
 }  // namespace
