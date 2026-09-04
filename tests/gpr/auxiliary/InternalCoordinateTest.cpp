@@ -13,6 +13,11 @@
 #include <vector>
 
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
+#include "../../../gpr/auxiliary/MinImage.h"
+#ifdef USE_READCON
+#include "../../../managers/io/ReadConLoader.h"
+#include "readcon-core.h"
+#endif
 
 namespace {
 
@@ -519,8 +524,9 @@ TEST(InternalCoordinateTest, TangentChartJacobianMatchesCoordinates)
     }
 }
 
-bool primitiveHasBond(const std::vector<gpr::geometry::PrimitiveInternal>& primitives,
-                      int a, int b)
+bool primitiveHasBond(
+    const std::vector<gpr::geometry::PrimitiveInternal>& primitives, int a,
+    int b)
 {
     for (const auto& primitive: primitives) {
         if (primitive.kind != gpr::geometry::PrimitiveKind::Bond) continue;
@@ -663,5 +669,71 @@ TEST(InternalCoordinateTest, ZeroCellBakerGeometryMatchesCartesian)
         ++bond_row;
     }
 }
+
+TEST(InternalCoordinateTest, VacuumBoxIsNotAMicLattice)
+{
+    const std::array<double, 9> vacuum = {25.0, 0.0, 0.0, 0.0, 25.0,
+                                          0.0,  0.0, 0.0, 25.0};
+    const std::array<double, 9> cubic = {10.0, 0.0, 0.0, 0.0, 10.0,
+                                         0.0,  0.0, 0.0, 10.0};
+    EXPECT_TRUE(gpr::geometry::cellIsVacuumBox(vacuum));
+    EXPECT_FALSE(gpr::geometry::cellIsMicLattice(vacuum));
+    EXPECT_TRUE(gpr::geometry::cellIsZero(gpr::geometry::micLattice(vacuum)));
+    EXPECT_TRUE(gpr::geometry::cellIsMicLattice(cubic));
+    EXPECT_EQ(gpr::geometry::micLattice(cubic)[0], 10.0);
+    EXPECT_TRUE(gpr::geometry::cellIsZero(std::array<double, 9>{}));
+    EXPECT_FALSE(gpr::geometry::cellIsMicLattice(std::array<double, 9>{}));
+}
+
+#ifdef USE_READCON
+TEST(InternalCoordinateTest, BakerConLoadStaysCartesian)
+{
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+
+    readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(
+        "bench_data/baker/endpoints/01_hcn/reactant.con");
+    ASSERT_NE(frame, nullptr);
+    readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frame);
+    ASSERT_NE(cf, nullptr);
+    gpr::AtomsConfiguration atoms_config;
+    gpr::Coord R_init;
+    gpr::InputParameters parameters;
+    gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init,
+                                             parameters);
+    readcon::free_c_frame(cf);
+    readcon::free_rkr_frame(frame);
+
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[0], 25.0);
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[4], 25.0);
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[8], 25.0);
+    for (int i = 0; i < 9; ++i) {
+        EXPECT_EQ(atoms_config.cell[i], 0.0) << "cell[" << i << "]";
+    }
+
+    const int n_atoms = static_cast<int>(R_init.cols() / 3);
+    ASSERT_EQ(n_atoms, 3);
+    Eigen::VectorXd x(R_init.cols());
+    for (Eigen::Index k = 0; k < R_init.cols(); ++k)
+        x[k] = R_init(0, k);
+    std::array<double, 9> cell{};
+    for (int i = 0; i < 9; ++i)
+        cell[i] = atoms_config.cell[i];
+    InternalCoordinateSet coords(
+        n_atoms, {},
+        {PrimitiveInternal::bond(0, 1), PrimitiveInternal::bond(1, 2),
+         PrimitiveInternal::bond(0, 2)},
+        cell);
+    const Eigen::VectorXd q = coords.values(x);
+    ASSERT_EQ(q.size(), 3);
+    for (int bond = 0; bond < 3; ++bond) {
+        const int a = bond == 2 ? 0 : bond;
+        const int b = bond == 2 ? 2 : bond + 1;
+        const Eigen::Vector3d ra(x[3 * a], x[3 * a + 1], x[3 * a + 2]);
+        const Eigen::Vector3d rb(x[3 * b], x[3 * b + 1], x[3 * b + 2]);
+        EXPECT_EQ(q(bond), (rb - ra).norm()) << "bond " << a << "-" << b;
+    }
+}
+#endif
 
 }  // namespace

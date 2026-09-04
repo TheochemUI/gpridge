@@ -45,6 +45,7 @@
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/ChainRealign.h"
 #include "gpr/auxiliary/IRAAlign.h"
+#include "gpr/auxiliary/MinImage.h"
 #include "gpr/neb/DestMinMode.h"
 #include "gpr/neb/DestSellaMin.h"
 #include "gpr/neb/DestSellaSaddle.h"
@@ -1678,7 +1679,7 @@ struct LoadedFrame {
                                       // every permutation we apply
     bool any_fixed = false;           // frame carries fixed atoms
     std::array<double, 9> box{};      // row-major 3x3
-    bool has_cell = false;            // CON declared a lattice
+    bool has_cell = false;            // CON declared a MIC lattice
 };
 
 #ifdef USE_READCON
@@ -1735,7 +1736,6 @@ LoadedFrame loadCon(const char* path)
     // omits the cell.
     bool got_cell =
         (cf->cell[0] > 0.0) && (cf->cell[1] > 0.0) && (cf->cell[2] > 0.0);
-    out.has_cell = got_cell;
     const bool orthogonal = (cf->angles[0] == 90.0) &&
                             (cf->angles[1] == 90.0) && (cf->angles[2] == 90.0);
     if (got_cell && !orthogonal) {
@@ -1747,6 +1747,9 @@ LoadedFrame loadCon(const char* path)
             out.box[3 * d + d] = got_cell ? cf->cell[d] : 25.0;
         }
     }
+    // 25 A cubic vacuum (Baker endpoints, omitted-cell fallback) is
+    // the oracle box, not a MIC lattice.
+    out.has_cell = got_cell && gpr::geometry::cellIsMicLattice(out.box);
 
     readcon::free_c_frame(cf);
     readcon::free_rkr_frame(frame);
@@ -2335,7 +2338,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.seed = cli.seed;
     config.n_atoms = static_cast<int>(reactant.atomic_numbers.size());
     if (reactant.has_cell) {
-        config.cell = reactant.box;
+        config.cell = gpr::geometry::micLattice(reactant.box);
     }
     config.moving_atoms.assign(reactant.moving_atoms.size(), 1);
     for (std::size_t i = 0; i < config.moving_atoms.size(); ++i) {

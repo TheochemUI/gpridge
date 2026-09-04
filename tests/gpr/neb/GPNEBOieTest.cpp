@@ -6783,6 +6783,33 @@ TEST(GPNEBTest, MolecularInternalsForwardCubicCellToBonds)
     EXPECT_NEAR(q(0), L / 2.0 - 0.1, 1.0e-12);
 }
 
+TEST(GPNEBTest, MolecularInternalsLeaveVacuumBoxCartesian)
+{
+    gpr::EigenMatrix image_positions(2, 6);
+    image_positions << 12.5, 12.5, 12.5, 13.66, 12.5, 12.5, 12.5, 12.5, 12.5,
+        13.66, 12.5, 12.5;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+
+    gpr::neb::GPNEBConfig config;
+    config.n_atoms = 2;
+    config.moving_atoms = {1, 1};
+    config.cell[0] = 25.0;
+    config.cell[4] = 25.0;
+    config.cell[8] = 25.0;
+
+    auto internals =
+        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(path, config);
+    ASSERT_NE(internals, nullptr);
+    EXPECT_EQ(internals->cell()[0], 0.0);
+    EXPECT_EQ(internals->cell()[4], 0.0);
+    EXPECT_EQ(internals->cell()[8], 0.0);
+    const Eigen::VectorXd q = internals->values(path.image(0).positions);
+    ASSERT_GE(q.size(), 1);
+    const Eigen::Vector3d ra(12.5, 12.5, 12.5);
+    const Eigen::Vector3d rb(13.66, 12.5, 12.5);
+    EXPECT_EQ(q(0), (rb - ra).norm());
+}
+
 TEST(GPNEBTest, GeodesicConfigBuildsSharedInternalCoordinatesFromBand)
 {
     gpr::EigenMatrix image_positions(3, 12);
