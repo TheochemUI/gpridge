@@ -678,6 +678,12 @@ TEST(InternalCoordinateTest, VacuumBoxIsNotAMicLattice)
                                          0.0,  0.0, 0.0, 10.0};
     EXPECT_TRUE(gpr::geometry::cellIsVacuumBox(vacuum));
     EXPECT_FALSE(gpr::geometry::cellIsMicLattice(vacuum));
+    std::array<double, 9> leftover = vacuum;
+    leftover[3] = 1.5308084989341915e-15;
+    leftover[6] = 1.5308084989341915e-15;
+    leftover[7] = 1.5308084989341915e-15;
+    EXPECT_TRUE(gpr::geometry::cellIsVacuumBox(leftover));
+    EXPECT_FALSE(gpr::geometry::cellIsMicLattice(leftover));
     EXPECT_TRUE(gpr::geometry::cellIsZero(gpr::geometry::micLattice(vacuum)));
     EXPECT_TRUE(gpr::geometry::cellIsMicLattice(cubic));
     EXPECT_EQ(gpr::geometry::micLattice(cubic)[0], 10.0);

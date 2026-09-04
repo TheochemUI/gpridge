@@ -9,6 +9,7 @@
 
 #include <Eigen/Dense>
 #include <array>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -31,12 +32,16 @@ namespace geometry {
 
 /// Baker / Hermes 25 A cubic vacuum box. Oracle and CON convention
 /// (omitted-cell fallback, Baker endpoints), not a periodic lattice.
+/// Off-diagonal entries may be cos(90 deg) leftovers from expanding
+/// CON lengths and angles.
 [[nodiscard]] inline bool cellIsVacuumBox(const double cell[9]) noexcept
 {
     constexpr double L = 25.0;
-    return cell[0] == L && cell[1] == 0.0 && cell[2] == 0.0 && cell[3] == 0.0 &&
-           cell[4] == L && cell[5] == 0.0 && cell[6] == 0.0 && cell[7] == 0.0 &&
-           cell[8] == L;
+    constexpr double tol = 1.0e-12;
+    if (cell[0] != L || cell[4] != L || cell[8] != L) return false;
+    return std::abs(cell[1]) <= tol && std::abs(cell[2]) <= tol &&
+           std::abs(cell[3]) <= tol && std::abs(cell[5]) <= tol &&
+           std::abs(cell[6]) <= tol && std::abs(cell[7]) <= tol;
 }
 
 [[nodiscard]] inline bool cellIsVacuumBox(
