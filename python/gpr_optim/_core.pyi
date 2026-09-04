@@ -35,6 +35,7 @@ class DebugLevels(IntEnum):
 
 class OptimizationAlgorithms(IntEnum):
     SCG_opt: OptimizationAlgorithms
+    INLA_opt: OptimizationAlgorithms
 
 class UncertaintyMode(IntEnum):
     MAP: UncertaintyMode

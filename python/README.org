@@ -389,7 +389,7 @@ def potential(positions, atomic_numbers, forces, box):
 |--------------------------+--------------------------------------------------|
 | =DistanceMetricType=     | =MAX_1D_LOG=, =RMSD=, =EMD=                     |
 | =DebugLevels=            | =DEBUG_L0=, =DEBUG_L1=, =DEBUG_L2=, =DEBUG_L3=  |
-| =OptimizationAlgorithms= | =SCG_opt=                                       |
+| =OptimizationAlgorithms= | =SCG_opt=, =INLA_opt=                           |
 | =FrozenAndMovingAtoms=   | =MOVING_ATOM=, =FROZEN_ATOM=                    |
 
 ** Convenience functions
