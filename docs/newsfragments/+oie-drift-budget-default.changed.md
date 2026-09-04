@@ -1,0 +1,1 @@
+Classic GP-OIE leaves the inner loop on the kernel-support bound and the per-step certifier. The anchored drift budget is opt-in (`--gp-drift-budget true`); on by default it quantized Baker 12 and 25 into one-oracle outers until the 2700 s cell timeout.

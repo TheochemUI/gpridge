@@ -509,7 +509,7 @@ struct GPNEBConfig {
     // the outer-start snapshot plus the cumulative travel cap). Off
     // leaves the kernel-support bound and the per-step certifier as
     // the only inner trust gates. --gp-drift-budget.
-    bool use_drift_budget = true;
+    bool use_drift_budget = false;
     // Post-convergence competing-channel survey: surrogate-only NEB
     // relaxations of perturbed initial bands on the final GP, reported
     // as [channel-survey] lines. Zero oracle cost, answer unchanged.

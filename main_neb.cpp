@@ -432,7 +432,7 @@ struct CliArgs {
     bool gp_learn_noise = false;          // --gp-learn-noise (NLML only)
     bool gp_virtual_obs = false;          // --gp-virtual-obs
     double gp_virtual_obs_noise = 0.04;   // --gp-virtual-obs-noise
-    bool gp_drift_budget = true;          // --gp-drift-budget
+    bool gp_drift_budget = false;         // --gp-drift-budget
     bool gp_channel_survey = false;       // --gp-channel-survey
     bool gp_geodesic_prior = false;       // --gp-geodesic-prior
     bool gp_chem_hyper = false;           // --gp-chem-hyper
@@ -849,7 +849,7 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-drift-budget <bool>",
      "Anchored cumulative drift budget in the inner loop; false leaves "
      "the kernel-support bound and per-step certifier as the only "
-     "inner trust gates. Default true."},
+     "inner trust gates. Default false."},
     {"GP model", "--gp-channel-survey <bool>",
      "Post-convergence surrogate-only survey for competing reaction "
      "channels, reported as [channel-survey] lines. Default false."},

@@ -184,7 +184,7 @@ surrogate is built, trained, and trusted.
 | `--kappa-max <k>` | double | 0.0 | Condition-number cap for the kernel matrix under `--principled-nugget`. 0 (or <=1) selects `principledKappaMaxDefault` (~1/sqrt(eps)). `--principled-nugget false` turns the nugget and cap off. |
 | `--gp-virtual-obs <bool>` | bool | false | Add virtual observations to the GP training set (`GPNEBConfig::use_virtual_observations`). |
 | `--gp-virtual-obs-noise <s>` | double | 0.04 | Noise assigned to virtual observations (`virtual_obs_noise`); only consulted when `--gp-virtual-obs` is on. |
-| `--gp-drift-budget <bool>` | bool | true | Budget the hyperparameter drift permitted between refits (`use_drift_budget`). |
+| `--gp-drift-budget <bool>` | bool | false | Anchored inner-loop drift budget. Off leaves kernel-support and the per-step certifier as the trust gates (`use_drift_budget`). |
 | `--gp-channel-survey <bool>` | bool | false | Survey reaction channels before committing the band (`channel_survey`). |
 | `--gp-geodesic-prior <bool>` | bool | false | Enable the geodesic heat-kernel prior term (`use_geodesic_prior`). See also `--gp-geodesic-image-prior`. |
 | `--gp-chem-hyper <bool>` | bool | false | Chemistry-factorized hyperparameter parameterization (`use_chem_factorized_hyper`). |
