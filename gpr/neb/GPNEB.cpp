@@ -9125,7 +9125,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     pre_inner_readiness->acquisition_image;
                 int lo = 1;
                 int hi = path.numImages() - 2;
-                oieCiOnlyResidualWindow(
+                detail::oieCiOnlyResidualWindow(
                     ci_active, config.climbing_image_converged_only,
                     oie_ci_idx, path.numImages(), lo, hi);
                 if (ready_image >= lo && ready_image <= hi) {
@@ -9268,10 +9268,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         double residual_band_force_pre_inner = 0.0;
         int residual_lo = 1;
         int residual_hi = path.numImages() - 2;
-        oieCiOnlyResidualWindow(ci_active,
-                                config.climbing_image_converged_only,
-                                oie_ci_idx, path.numImages(), residual_lo,
-                                residual_hi);
+        detail::oieCiOnlyResidualWindow(
+            ci_active, config.climbing_image_converged_only, oie_ci_idx,
+            path.numImages(), residual_lo, residual_hi);
         for (int i = residual_lo; i <= residual_hi; ++i) {
             const double f = path.nebForce(i).norm();
             if (std::isfinite(f) && f > residual_band_force_pre_inner) {
@@ -11326,13 +11325,12 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             detail::effectiveModelNoiseTolerance(config);
         int residual_max_force_image = -1;
         double residual_max_band_force = 0.0;
-        int residual_lo = 1;
-        int residual_hi = path.numImages() - 2;
-        oieCiOnlyResidualWindow(ci_active,
-                                config.climbing_image_converged_only,
-                                ci_idx, path.numImages(), residual_lo,
-                                residual_hi);
-        for (int i = residual_lo; i <= residual_hi; ++i) {
+        int residual_acq_lo = 1;
+        int residual_acq_hi = path.numImages() - 2;
+        detail::oieCiOnlyResidualWindow(
+            ci_active, config.climbing_image_converged_only, ci_idx,
+            path.numImages(), residual_acq_lo, residual_acq_hi);
+        for (int i = residual_acq_lo; i <= residual_acq_hi; ++i) {
             const double f = path.nebForce(i).norm();
             if (std::isfinite(f) && f > residual_max_band_force) {
                 residual_max_band_force = f;

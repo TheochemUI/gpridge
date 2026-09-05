@@ -2209,11 +2209,11 @@ TEST(GPNEBTest, OieCiOnlyResidualWindowIgnoresProductTail)
 {
     int lo = 0;
     int hi = 0;
-    gpr::neb::oieCiOnlyResidualWindow(true, true, /*ci_idx=*/6,
-                                      /*n_images=*/20, lo, hi);
+    gpr::neb::detail::oieCiOnlyResidualWindow(true, true, /*ci_idx=*/6,
+                                              /*n_images=*/20, lo, hi);
     EXPECT_EQ(lo, 5);
     EXPECT_EQ(hi, 7);
-    gpr::neb::oieCiOnlyResidualWindow(false, true, 6, 20, lo, hi);
+    gpr::neb::detail::oieCiOnlyResidualWindow(false, true, 6, 20, lo, hi);
     EXPECT_EQ(lo, 1);
     EXPECT_EQ(hi, 18);
 }
