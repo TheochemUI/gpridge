@@ -2555,6 +2555,7 @@ public:
         int n_dof) = 0;
     virtual void setCurvatureExclusion(Eigen::Index offset,
                                        Eigen::Index len) noexcept = 0;
+    virtual void setDoglegRadius(double) noexcept {}
     [[nodiscard]] virtual int iteration() const = 0;
     [[nodiscard]] virtual int historySize() const = 0;
     [[nodiscard]] virtual double lastCurvatureDot() const = 0;
@@ -2585,6 +2586,10 @@ public:
                                Eigen::Index len) noexcept override
     {
         impl_.setCurvatureExclusion(offset, len);
+    }
+    void setDoglegRadius(double radius) noexcept override
+    {
+        impl_.setDoglegRadius(radius);
     }
     [[nodiscard]] int iteration() const override { return impl_.iteration(); }
     [[nodiscard]] int historySize() const override
