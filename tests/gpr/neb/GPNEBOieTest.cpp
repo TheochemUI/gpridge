@@ -6421,6 +6421,20 @@ TEST(GPNEBTest, OieInnerRelaxationStopsAtCoordinateResolution)
         accepted, resolved));
 }
 
+TEST(GPNEBTest, OieInnerRelaxationStopsAtTrustClip)
+{
+    Eigen::VectorXd proposed(3), committed(3), same(3);
+    proposed << 0.0, 0.0, 1.0;
+    committed << 0.0, 0.0, 0.4;
+    same << 0.0, 0.0, 1.0;
+    EXPECT_TRUE(gpr::neb::detail::shouldStopOieInnerAtTrustClip(
+        true, proposed, committed));
+    EXPECT_FALSE(gpr::neb::detail::shouldStopOieInnerAtTrustClip(
+        true, proposed, same));
+    EXPECT_FALSE(gpr::neb::detail::shouldStopOieInnerAtTrustClip(
+        false, proposed, committed));
+}
+
 
 TEST(GPNEBTest, PsBaxExecutesProductionNebActionOnJointPosteriorSample)
 {

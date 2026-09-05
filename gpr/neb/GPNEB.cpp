@@ -1653,6 +1653,7 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
     if (accepted_inner_steps <= 0) return false;
     if (!std::isfinite(relaxed_gp_force)) return false;
     return std::strcmp(inner_exit, "trust_cert") == 0 ||
+           std::strcmp(inner_exit, "trust") == 0 ||
            std::strcmp(inner_exit, "drift") == 0 ||
            std::strcmp(inner_exit, "itercap") == 0 ||
            std::strcmp(inner_exit, "ei") == 0;
@@ -1705,6 +1706,15 @@ bool shouldStopOieInnerAtCoordinateResolution(
     const Eigen::VectorXd& proposed_positions) noexcept
 {
     return positionsCoincide(accepted_positions, proposed_positions);
+}
+
+bool shouldStopOieInnerAtTrustClip(
+    bool step_certified, const Eigen::VectorXd& proposed_positions,
+    const Eigen::VectorXd& committed_positions) noexcept
+{
+    if (!step_certified) return false;
+    if (proposed_positions.size() != committed_positions.size()) return false;
+    return !positionsCoincide(proposed_positions, committed_positions);
 }
 
 bool shouldBypassOieInnerForHandoff(const OieInnerHandoffPrecheck& state,
@@ -9554,6 +9564,25 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         const int effective_max_inner_iter =
             config.max_inner_iter_gp > 0 ? config.max_inner_iter_gp
                                          : kNoBudgetInnerCap;
+        if (ci_active && config.climbing_image_converged_only) {
+            int lo = 1;
+            int hi = path.numImages() - 2;
+            detail::oieCiOnlyResidualWindow(
+                ci_active, config.climbing_image_converged_only,
+                oie_ci_idx, path.numImages(), lo, hi);
+            std::vector<char> relaxable = band_objective.activeImages();
+            if (relaxable.empty()) {
+                relaxable.assign(
+                    static_cast<std::size_t>(path.numImages()), 1);
+            }
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                if (i < lo || i > hi) {
+                    relaxable[static_cast<std::size_t>(i)] = 0;
+                }
+            }
+            band_objective.setActiveImages(std::move(relaxable));
+            band_stepper.reset();
+        }
         const auto inner_phase_t0 = std::chrono::steady_clock::now();
         for (; detail::gpInnerIterationAllowed(inner,
                                                effective_max_inner_iter);
@@ -9901,6 +9930,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 std::chrono::duration<double>(
                     std::chrono::steady_clock::now() - cert_t0)
                     .count();
+            if (detail::shouldStopOieInnerAtTrustClip(
+                    certified, proposal_positions,
+                    band_objective.positions())) {
+                band_stepper.reset();
+                inner_exit = "trust";
+                break;
+            }
             // Restricted-variance acquisition (qog0): probe the proposed
             // (geometrically certified) positions. An uncertified
             // unobserved image becomes an oracle target. This is not

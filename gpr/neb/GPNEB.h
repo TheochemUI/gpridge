@@ -1193,6 +1193,14 @@ void attachClassicGlobalManifoldChart(
     const Eigen::VectorXd& accepted_positions,
     const Eigen::VectorXd& proposed_positions) noexcept;
 
+/// True when the per-step EMD certifier committed a clipped step.
+/// The inner loop then stops so the outer oracles at the trust
+/// boundary instead of walking the union of training balls
+/// (Baker 25: 512 L-BFGS steps inside a 0.5 A envelope).
+[[nodiscard]] bool shouldStopOieInnerAtTrustClip(
+    bool step_certified, const Eigen::VectorXd& proposed_positions,
+    const Eigen::VectorXd& committed_positions) noexcept;
+
 struct OieInnerHandoffPrecheck {
     bool handoff_data_ready = false;
     bool current_chain_certificate = false;
