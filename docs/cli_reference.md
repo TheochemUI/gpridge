@@ -206,7 +206,8 @@ surrogate is built, trained, and trusted.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--use-adaptive-trust <bool>` | bool | false | Enable the adaptive trust-radius controller. Off by default: on the hardest Baker probe, the adaptive controller strangled the inner relaxation to 1-2 GP steps per round (112 vs 29 oracle calls at the same barrier). |
-| `--rho-trust <bool>` | bool | false | Log the rho-trust (CGT agreement) radius alongside the trust radius. |
+| `--rho-trust <bool>` | bool | false | Conn-Gould-Toint radius update from GP-vs-oracle gradient agreement. |
+| `--gp-band-dogleg <bool>` | bool | true | Powell dogleg on the band L-BFGS Newton step inside the trust ball. |
 | `--trust-radius <r>` | double | 0.5 | Fixed trust radius (used unless adaptive trust is enabled). |
 | `--trust-adaptive-A <A>` | double | 1.3 | Adaptive trust radius growth factor. |
 | `--trust-adaptive-floor <f>` | double | 0.25 | Adaptive trust radius floor. |

@@ -1717,6 +1717,42 @@ bool shouldStopOieInnerAtTrustClip(
     return !positionsCoincide(proposed_positions, committed_positions);
 }
 
+Eigen::VectorXd powellDoglegStep(const Eigen::VectorXd& force,
+                                 const Eigen::VectorXd& newton, double radius,
+                                 double kappa)
+{
+    if (!(radius > 0.0) || !std::isfinite(radius) ||
+        force.size() != newton.size() || force.size() == 0) {
+        return newton;
+    }
+    const double newton_norm = newton.norm();
+    if (!std::isfinite(newton_norm)) return newton;
+    if (newton_norm <= radius) return newton;
+
+    const double force_norm = force.norm();
+    if (!(force_norm > 0.0) || !std::isfinite(force_norm)) {
+        return (newton_norm > 0.0) ? (radius / newton_norm) * newton : newton;
+    }
+    double cauchy_len = radius;
+    if (kappa > 0.0 && std::isfinite(kappa)) {
+        cauchy_len = std::min(radius, force_norm / kappa);
+    }
+    const Eigen::VectorXd cauchy = (cauchy_len / force_norm) * force;
+    const double cauchy_norm = cauchy.norm();
+    if (cauchy_norm >= radius || newton_norm <= cauchy_norm) {
+        return (cauchy_norm > 0.0) ? (radius / cauchy_norm) * cauchy : cauchy;
+    }
+    const Eigen::VectorXd diff = newton - cauchy;
+    const double a = diff.squaredNorm();
+    const double b = 2.0 * cauchy.dot(diff);
+    const double c = cauchy.squaredNorm() - radius * radius;
+    if (!(a > 0.0) || !std::isfinite(a)) return cauchy;
+    const double disc = b * b - 4.0 * a * c;
+    if (!(disc >= 0.0) || !std::isfinite(disc)) return cauchy;
+    const double tau = std::clamp((-b + std::sqrt(disc)) / (2.0 * a), 0.0, 1.0);
+    return cauchy + tau * diff;
+}
+
 bool shouldBypassOieInnerForHandoff(const OieInnerHandoffPrecheck& state,
                                     int accepted_inner_steps)
 {
@@ -5634,12 +5670,18 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         }
     }
 
-    const Eigen::VectorXd proposed = -z;
+    Eigen::VectorXd proposed = -z;
+    if (dogleg_radius_ > 0.0 && std::isfinite(dogleg_radius_)) {
+        proposed = detail::powellDoglegStep(force, proposed, dogleg_radius_,
+                                            lastCurvatureScale());
+    }
     // max_move bounds the region where the quasi-Newton model is trusted.
     // The reference eOn distance reset discards a model whose proposal
     // reaches that boundary and retries with the scalar H0 force step.
+    // A live dogleg already solved the trust-region subproblem; do not
+    // throw that Newton model away.
     const double proposed_motion = objective.maxMotion(proposed);
-    if (options_.distance_reset && max_move > 0.0 &&
+    if (dogleg_radius_ <= 0.0 && options_.distance_reset && max_move > 0.0 &&
         std::isfinite(max_move) && std::isfinite(proposed_motion) &&
         proposed_motion >= max_move) {
         clearHistory();
@@ -9583,6 +9625,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             band_objective.setActiveImages(std::move(relaxable));
             band_stepper.reset();
         }
+        band_stepper.setDoglegRadius(
+            config.use_band_dogleg && trust_threshold > 0.0
+                ? trust_threshold
+                : 0.0);
         const auto inner_phase_t0 = std::chrono::steady_clock::now();
         for (; detail::gpInnerIterationAllowed(inner,
                                                effective_max_inner_iter);

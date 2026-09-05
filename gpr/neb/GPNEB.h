@@ -652,6 +652,10 @@ struct GPNEBConfig {
     bool oie_hook_reparam =
         true;  // Reparametrize after retained local OIE path motions when the
                // redistributed band already has exact oracle support.
+    // Powell dogleg on the band L-BFGS Newton step, inside the EMD
+    // trust ball. Default on: a static 0.1 A cap with kappa=0 is not a
+    // trust-region subproblem and walks the product-channel tail.
+    bool use_band_dogleg = true;
     double lbfgs_max_move = 0.1;  // GP-OIE band L-BFGS max per-atom
                                   // displacement. Matches the eOn
                                   // nebmmf reference config:
@@ -1200,6 +1204,14 @@ void attachClassicGlobalManifoldChart(
 [[nodiscard]] bool shouldStopOieInnerAtTrustClip(
     bool step_certified, const Eigen::VectorXd& proposed_positions,
     const Eigen::VectorXd& committed_positions) noexcept;
+
+/// Powell dogleg in the flattened band coordinates. `newton` is the
+/// uncapped L-BFGS displacement; `force` is the NEB force (search
+/// direction). `kappa` is the Rayleigh curvature (0 = Cauchy to the
+/// sphere). Returns a step with Euclidean norm at most `radius`.
+[[nodiscard]] Eigen::VectorXd powellDoglegStep(
+    const Eigen::VectorXd& force, const Eigen::VectorXd& newton,
+    double radius, double kappa = 0.0);
 
 struct OieInnerHandoffPrecheck {
     bool handoff_data_ready = false;
@@ -2430,6 +2442,10 @@ public:
     explicit GlobalLBFGSOptimizer(GlobalLBFGSOptions options = {});
 
     void reset();
+    /// Euclidean Powell dogleg radius for getStep. 0 disables (plain
+    /// L-BFGS + max_move). The Cauchy length uses lastCurvatureScale
+    /// when it is positive.
+    void setDoglegRadius(double radius) noexcept { dogleg_radius_ = radius; }
     bool update(const GlobalLBFGSObjective& objective,
                 const Eigen::VectorXd& r1, const Eigen::VectorXd& r0,
                 const Eigen::VectorXd& f1, const Eigen::VectorXd& f0);
@@ -2514,6 +2530,7 @@ private:
     Eigen::Index curvature_exclude_len_ = 0;
     bool max_move_warned_ = false;
     uint64_t sketch_rng_state_ = 0;  // splitmix64 state; 0 = uninitialized
+    double dogleg_radius_ = 0.0;
     // Nystrom-sketched chain Hessian H0. nullptr when sketch_h0_rank
     // is 0 (default = scalar H0). Lazily constructed on first step()
     // once n_dof is known from the objective; rebuilt every outer iter

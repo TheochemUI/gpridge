@@ -468,6 +468,7 @@ struct CliArgs {
     // the one that reaches the config.
     bool use_adaptive_trust = false;     // --use-adaptive-trust
     bool rho_trust = false;              // --rho-trust (CGT agreement radius)
+    bool use_band_dogleg = true;         // --gp-band-dogleg
     double trust_radius = 0.5;           // --trust-radius
     double trust_adaptive_A = 1.3;       // --trust-adaptive-A
     double trust_adaptive_floor = 0.25;  // --trust-adaptive-floor
@@ -962,8 +963,12 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Trust / certificates", "--use-adaptive-trust <bool>",
      "Enable the adaptive trust-radius controller. Default false."},
     {"Trust / certificates", "--rho-trust <bool>",
-     "Log the rho-trust (CGT agreement) radius alongside the trust "
-     "radius. Default false."},
+     "Conn-Gould-Toint radius update from GP-vs-oracle gradient "
+     "agreement. Shrinks the EMD ball on disagreement, grows it on "
+     "agreement. Default false (Baker UMA cells pass true)."},
+    {"Trust / certificates", "--gp-band-dogleg <bool>",
+     "Powell dogleg on the band L-BFGS Newton step inside the trust "
+     "ball. Default true."},
     {"Trust / certificates", "--trust-radius <r>",
      "Fixed trust radius (used unless adaptive trust is enabled). "
      "Default 0.5."},
@@ -1374,6 +1379,7 @@ CliArgs parseCli(int argc, char** argv)
     // -- Trust / certificates --
     boolOpt("--use-adaptive-trust", a.use_adaptive_trust);
     boolOpt("--rho-trust", a.rho_trust);
+    boolOpt("--gp-band-dogleg", a.use_band_dogleg);
     doubleOpt("--trust-radius", a.trust_radius);
     doubleOpt("--trust-adaptive-A", a.trust_adaptive_A);
     doubleOpt("--trust-adaptive-floor", a.trust_adaptive_floor);
@@ -1623,6 +1629,7 @@ void dumpCliArgs(const CliArgs& a)
     add("trust_metric", a.trust_metric);
     add("use_adaptive_trust", bstr(a.use_adaptive_trust));
     add("rho_trust", bstr(a.rho_trust));
+    add("use_band_dogleg", bstr(a.use_band_dogleg));
     add("trust_radius", dstr(a.trust_radius));
     add("trust_adaptive_A", dstr(a.trust_adaptive_A));
     add("trust_adaptive_floor", dstr(a.trust_adaptive_floor));
@@ -2451,6 +2458,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.trust_metric = parseTrustMetric(cli.trust_metric);
     config.use_adaptive_trust = cli.use_adaptive_trust;
     config.rho_trust = cli.rho_trust;
+    config.use_band_dogleg = cli.use_band_dogleg;
     config.trust_radius = cli.trust_radius;
     config.trust_adaptive_A = cli.trust_adaptive_A;
     config.trust_adaptive_floor = cli.trust_adaptive_floor;

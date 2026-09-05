@@ -6435,6 +6435,39 @@ TEST(GPNEBTest, OieInnerRelaxationStopsAtTrustClip)
         false, proposed, committed));
 }
 
+TEST(GPNEBTest, PowellDoglegTakesNewtonInsideTheBall)
+{
+    Eigen::VectorXd force(2), newton(2);
+    force << 1.0, 0.0;
+    newton << 0.2, 0.1;
+    const Eigen::VectorXd step =
+        gpr::neb::detail::powellDoglegStep(force, newton, 0.5, 0.0);
+    EXPECT_TRUE(step.isApprox(newton));
+}
+
+TEST(GPNEBTest, PowellDoglegCauchyHitsTheSphereWhenNewtonIsLong)
+{
+    Eigen::VectorXd force(2), newton(2);
+    force << 4.0, 0.0;
+    newton << 8.0, 0.0;
+    const Eigen::VectorXd step =
+        gpr::neb::detail::powellDoglegStep(force, newton, 0.5, 0.0);
+    EXPECT_NEAR(step.norm(), 0.5, 1e-12);
+    EXPECT_NEAR(step(0), 0.5, 1e-12);
+    EXPECT_NEAR(step(1), 0.0, 1e-12);
+}
+
+TEST(GPNEBTest, PowellDoglegInterpolatesWhenCauchyIsShort)
+{
+    Eigen::VectorXd force(2), newton(2);
+    force << 1.0, 0.0;
+    newton << 2.0, 2.0;
+    const Eigen::VectorXd step =
+        gpr::neb::detail::powellDoglegStep(force, newton, 1.0, 10.0);
+    EXPECT_NEAR(step.norm(), 1.0, 1e-12);
+    EXPECT_GT(step(1), 0.0);
+}
+
 
 TEST(GPNEBTest, PsBaxExecutesProductionNebActionOnJointPosteriorSample)
 {
