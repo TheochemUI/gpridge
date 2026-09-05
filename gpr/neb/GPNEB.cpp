@@ -3304,6 +3304,20 @@ double oieGpRelaxationForce(const GPNEBConfig& config, bool ci_active,
     return chain_force;
 }
 
+void oieCiOnlyResidualWindow(bool ci_active,
+                             bool climbing_image_converged_only, int ci_idx,
+                             int n_images, int& lo, int& hi) noexcept
+{
+    lo = 1;
+    hi = n_images - 2;
+    if (!ci_active || !climbing_image_converged_only || ci_idx <= 0 ||
+        ci_idx >= n_images - 1 || hi < lo) {
+        return;
+    }
+    lo = std::max(1, ci_idx - 1);
+    hi = std::min(n_images - 2, ci_idx + 1);
+}
+
 OieRelaxableForceMeasure measureOieRelaxableForces(const NEBPath& path,
                                                    int ci_image_idx,
                                                    int fixed_image_idx)
@@ -4902,6 +4916,18 @@ OieOracleTargetPlanner::selectRequiredCurrentChainMeasurementTarget(
     const OieOracleTargetDecision& fallback, int image_index) const
 {
     if (!isInterior(image_index)) return fallback;
+    // A dissociation tail can stay force-unresolved after the climbing
+    // image is already at the paper barrier (Baker 25: CI at image 6,
+    // readiness names image 17). Once CI is live, a required current-chain
+    // row is the CI neighborhood, not a product-channel image.
+    if (ci_active_ && isInterior(ci_idx_) &&
+        std::abs(image_index - ci_idx_) > 1) {
+        if (!hasTrueCurrentOracleData(ci_idx_)) {
+            return decision(ci_idx_,
+                            OieOracleSelectionArm::CurrentChainPriority);
+        }
+        return fallback;
+    }
     return decision(image_index, OieOracleSelectionArm::CurrentChainPriority);
 }
 
@@ -9095,8 +9121,16 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     detail::effectiveModelNoiseTolerance(config),
                     gp.getSigma2(), currentBandObservationMask());
             if (!pre_inner_readiness->force_resolved) {
-                current_band_acquisition_image =
+                const int ready_image =
                     pre_inner_readiness->acquisition_image;
+                int lo = 1;
+                int hi = path.numImages() - 2;
+                oieCiOnlyResidualWindow(
+                    ci_active, config.climbing_image_converged_only,
+                    oie_ci_idx, path.numImages(), lo, hi);
+                if (ready_image >= lo && ready_image <= hi) {
+                    current_band_acquisition_image = ready_image;
+                }
             }
         }
         const bool measured_candidate_ready_for_recovery =
@@ -9232,7 +9266,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 force_posterior_resolved,
                 pre_inner_psbax_action->target);
         double residual_band_force_pre_inner = 0.0;
-        for (int i = 1; i < path.numImages() - 1; ++i) {
+        int residual_lo = 1;
+        int residual_hi = path.numImages() - 2;
+        oieCiOnlyResidualWindow(ci_active,
+                                config.climbing_image_converged_only,
+                                oie_ci_idx, path.numImages(), residual_lo,
+                                residual_hi);
+        for (int i = residual_lo; i <= residual_hi; ++i) {
             const double f = path.nebForce(i).norm();
             if (std::isfinite(f) && f > residual_band_force_pre_inner) {
                 residual_band_force_pre_inner = f;
@@ -11286,7 +11326,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             detail::effectiveModelNoiseTolerance(config);
         int residual_max_force_image = -1;
         double residual_max_band_force = 0.0;
-        for (int i = 1; i < path.numImages() - 1; ++i) {
+        int residual_lo = 1;
+        int residual_hi = path.numImages() - 2;
+        oieCiOnlyResidualWindow(ci_active,
+                                config.climbing_image_converged_only,
+                                ci_idx, path.numImages(), residual_lo,
+                                residual_hi);
+        for (int i = residual_lo; i <= residual_hi; ++i) {
             const double f = path.nebForce(i).norm();
             if (std::isfinite(f) && f > residual_max_band_force) {
                 residual_max_band_force = f;

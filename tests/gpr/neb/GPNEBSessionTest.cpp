@@ -2163,7 +2163,60 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseReacquiresRequiredChainMeasurement)
     EXPECT_TRUE(decision.requires_force_quality);
 }
 
+TEST(GPNEBTest, OieRequiredChainMeasurementStaysOnCiNeighborhood)
+{
+    // Baker 25: 18 interiors plus endpoints, CI at image 6, force-posterior
+    // readiness names the product-channel tail (17). A required-chain
+    // override must not steal the unobserved climbing image.
+    const int n = 20;
+    std::vector<char> evaluated(n, 1);
+    std::vector<char> observed_current(n, 1);
+    std::vector<char> posterior_certified_current(n, 0);
+    std::vector<double> variances(n, 0.01);
+    evaluated[6] = 0;
+    observed_current[6] = 0;
+    variances[17] = 0.5;
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        n, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/6,
+        evaluated, observed_current, posterior_certified_current, variances);
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+    const auto fallback = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/false, /*max_var_idx=*/-1);
+    const auto tail = planner.selectRequiredCurrentChainMeasurementTarget(
+        fallback, /*image_index=*/17);
+    EXPECT_EQ(tail.image_index, 6);
+    EXPECT_EQ(tail.arm,
+              gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
 
+    const auto adjacent = planner.selectRequiredCurrentChainMeasurementTarget(
+        fallback, /*image_index=*/5);
+    EXPECT_EQ(adjacent.image_index, 5);
+
+    observed_current[6] = 1;
+    evaluated[6] = 1;
+    const gpr::neb::detail::OieOracleTargetPlanner observed(
+        n, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/6,
+        evaluated, observed_current, posterior_certified_current, variances);
+    const auto idle = observed.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/false, /*max_var_idx=*/-1);
+    ASSERT_EQ(idle.image_index, -1);
+    const auto keep = observed.selectRequiredCurrentChainMeasurementTarget(
+        idle, /*image_index=*/17);
+    EXPECT_EQ(keep.image_index, -1);
+}
+
+TEST(GPNEBTest, OieCiOnlyResidualWindowIgnoresProductTail)
+{
+    int lo = 0;
+    int hi = 0;
+    gpr::neb::oieCiOnlyResidualWindow(true, true, /*ci_idx=*/6,
+                                      /*n_images=*/20, lo, hi);
+    EXPECT_EQ(lo, 5);
+    EXPECT_EQ(hi, 7);
+    gpr::neb::oieCiOnlyResidualWindow(false, true, 6, 20, lo, hi);
+    EXPECT_EQ(lo, 1);
+    EXPECT_EQ(hi, 18);
+}
 
 TEST(GPNEBTest, OieRecoveryStencilAnchorReleasesWithLease)
 {

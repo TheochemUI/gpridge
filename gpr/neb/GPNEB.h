@@ -1803,6 +1803,13 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                           double ci_force,
                                           bool ci_saddle_energy_certified);
 
+/// Inclusive interior window for residual-force cadence. When CI-only
+/// accept is live, the product-channel tail must not keep the 512-step
+/// inner loop open or re-oracle a far image.
+void oieCiOnlyResidualWindow(bool ci_active,
+                             bool climbing_image_converged_only, int ci_idx,
+                             int n_images, int& lo, int& hi) noexcept;
+
 struct OieRelaxableForceMeasure {
     double max_force = 0.0;
     double climbing_force = std::numeric_limits<double>::infinity();
@@ -2155,6 +2162,10 @@ public:
 
     /// Select exact current-chain data required by a recovery certificate.
     /// Coarse per-image evaluation flags do not satisfy this request.
+    /// When the climbing image is live, a request more than one image away
+    /// from the CI is redirected to the CI if that row is unobserved, and
+    /// otherwise left as the fallback. Product-channel tails must not steal
+    /// the CI certificate (Baker 25, 18 interiors).
     [[nodiscard]] OieOracleTargetDecision
     selectRequiredCurrentChainMeasurementTarget(
         const OieOracleTargetDecision& fallback, int image_index) const;
