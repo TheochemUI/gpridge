@@ -20,15 +20,15 @@ cert.certified_ci_only_branch 0
 cert.certified_full_band_branch 0
 cert.certified_hook_branch 0
 theta_n 3
-theta_0 4.28346733811868496e-01
+theta_0 4.28111434494739651e-01
 theta_1 1.00000000000000008e-05
-theta_2 5.43744137039755410e-02
+theta_2 5.43539373150322414e-02
 ---
 outer_idx 1
 oracle_target_image 3
 barrier_estimate -1.72499999999999432e-01
 ci_index -1
-max_oracle_force 2.47487429308914875e+00
+max_oracle_force 2.47487373415292078e+00
 n_uneval 0
 ci_active 0
 cert.n_uneval_zero 1
@@ -41,6 +41,6 @@ cert.certified_ci_only_branch 0
 cert.certified_full_band_branch 1
 cert.certified_hook_branch 0
 theta_n 3
-theta_0 3.73859551360295472e-01
+theta_0 4.28111434494739651e-01
 theta_1 1.00000000000000008e-05
-theta_2 1.13687134099224749e-01
+theta_2 5.43539373150322414e-02
