@@ -6,6 +6,7 @@
 #define MANAGERS_IO_READCONLOADER_H_
 
 #include <array>
+#include <istream>
 #include <string>
 #include <unordered_map>
 
@@ -16,6 +17,15 @@
 #endif
 
 namespace gpr::io {
+
+/// Load fixed environment classes from rows: atom index, atomic number, type.
+/// Validate every row before replacing types and rebuilding moving/frozen pairs.
+void loadEnvironmentAtomTypes(std::istream& input,
+                              gpr::AtomsConfiguration& atoms_config,
+                              const gpr::InputParameters& parameters);
+void loadEnvironmentAtomTypes(const std::string& path,
+                              gpr::AtomsConfiguration& atoms_config,
+                              const gpr::InputParameters& parameters);
 
 void initializeAtomsConfiguration(
     const gpr::Coord& R_init, const gpr::InputParameters& parameters,
