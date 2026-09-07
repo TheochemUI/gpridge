@@ -242,7 +242,9 @@ def main() -> int:
         attach_metatomic(atoms, args.model)
 
     saddle_energy = float(atoms.get_potential_energy())
-    max_force = float(np.max(np.linalg.norm(atoms.get_forces(), axis=1)))
+    forces = atoms.get_forces()
+    max_force = float(np.max(np.linalg.norm(forces, axis=1)))
+    force_l2 = float(np.linalg.norm(forces))
 
     Hmw = central_difference_hessian(atoms, args.displacement)
     P = projector_rigid(atoms)
@@ -262,6 +264,7 @@ def main() -> int:
         "n_atoms": len(atoms),
         "energy_eV": saddle_energy,
         "max_force_eV_per_A": max_force,
+        "force_l2_eV_per_A": force_l2,
         "n_dof": int(real.sum()),
         "n_zero_modes_filtered_out": int(3 * len(atoms) - real.sum()),
         "n_imaginary": n_imag,
