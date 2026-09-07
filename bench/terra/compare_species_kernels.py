@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Compare pair typing and species-resolved covariance on held-out oracle rows.
+
+All models use the same split, measured Cartesian gradients, fixed observation
+noise, and training-only scale estimates. SOAP and the pair kernel are also
+combined additively; their signal variances are fitted by marginal likelihood.
+"""
+
+import argparse
+import json
+from pathlib import Path
+import sys
+
+from ase.data import covalent_radii
+from ase.io import read
+import h5py
+import numpy as np
+from scipy.linalg import cho_factor, cho_solve
+from scipy.optimize import minimize
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from gp_environment_types import environment_types, reactive_atoms
+from gp_species_kernel import (inverse_distance_features, pair_kernel_block,
+                               soap_with_jacobians, species_kernel_block)
+
+
+def kernel_matrix(count, block_size, block):
+    matrix = np.empty((count * block_size, count * block_size))
+    for i in range(count):
+        left = slice(i * block_size, (i + 1) * block_size)
+        for j in range(i + 1):
+            right = slice(j * block_size, (j + 1) * block_size)
+            values = block(i, j)
+            matrix[left, right] = values
+            matrix[right, left] = values.T
+    return matrix
+
+
+def fit_components(matrices, targets, train_rows, test_rows, block_size, noise):
+    train = np.array([row * block_size + c for row in train_rows for c in range(block_size)])
+    test = np.array([row * block_size + c for row in test_rows for c in range(block_size)])
+    mean = float(targets[train_rows, 0].mean())
+    centered = targets.copy()
+    centered[:, 0] -= mean
+    y = centered.ravel()[train]
+    components = [matrix[np.ix_(train, train)] for matrix in matrices]
+    for matrix in components:
+        if not np.allclose(matrix, matrix.T, rtol=1e-12, atol=1e-12):
+            raise ValueError("training covariance is not symmetric")
+    energy_variance = max(float(np.var(targets[train_rows, 0])), noise)
+    initial = np.full(len(components), np.log(energy_variance / len(components)))
+
+    def objective(log_variances):
+        variances = np.exp(log_variances)
+        covariance = sum(v * k for v, k in zip(variances, components))
+        covariance.flat[::len(y) + 1] += noise
+        factor = cho_factor(covariance, lower=True)
+        alpha = cho_solve(factor, y)
+        value = (0.5 * y.dot(alpha) + np.log(np.diag(factor[0])).sum()
+                 + 0.5 * len(y) * np.log(2 * np.pi))
+        inverse = cho_solve(factor, np.eye(len(y)))
+        contraction = inverse - np.outer(alpha, alpha)
+        gradient = np.array([0.5 * v * np.sum(contraction * k)
+                             for v, k in zip(variances, components)])
+        return float(value), gradient
+
+    result = minimize(objective, initial, method="L-BFGS-B", jac=True,
+                      bounds=[(np.log(energy_variance) - 16, np.log(energy_variance) + 16)]
+                      * len(components), options={"maxiter": 100, "ftol": 1e-10})
+    variances = np.exp(result.x)
+    covariance = sum(v * k for v, k in zip(variances, components))
+    covariance.flat[::len(y) + 1] += noise
+    alpha = cho_solve(cho_factor(covariance, lower=True), y)
+    cross = sum(v * k[np.ix_(test, train)] for v, k in zip(variances, matrices))
+    prediction = (cross @ alpha).reshape(len(test_rows), block_size)
+    error = prediction - centered[test_rows]
+    return {"nlml": float(result.fun), "optimizer_success": bool(result.success),
+            "optimizer_message": str(result.message), "signal_variances": variances.tolist(),
+            "energy_rmse_eV": float(np.sqrt(np.mean(error[:, 0]**2))),
+            "force_rmse_eV_per_A": float(np.sqrt(np.mean(error[:, 1:]**2))),
+            "maximum_atomic_force_error_eV_per_A": float(np.linalg.norm(
+                error[:, 1:].reshape(len(test_rows), -1, 3), axis=-1).max())}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("band", type=Path)
+    parser.add_argument("reactant", type=Path)
+    parser.add_argument("product", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--split", choices=("random", "chronological"), default="chronological")
+    parser.add_argument("--max-rows", type=int, default=64)
+    parser.add_argument("--noise-variance", type=float, default=2e-4)
+    args = parser.parse_args()
+    endpoints = [read(args.reactant), read(args.product)]
+    with h5py.File(args.band) as h:
+        n = int(h["training/n_rows"][0])
+        dof = int(h["training/dof"][0])
+        positions = np.asarray(h["training/positions"]).reshape(n, dof)
+        gradients = np.asarray(h["training/gradients"]).reshape(n, dof)
+        energies = np.asarray(h["training/energies"]).ravel()
+    rows = np.unique(np.linspace(0, n - 1, min(n, args.max_rows), dtype=int))
+    positions, gradients, energies = positions[rows], gradients[rows], energies[rows]
+    count = len(rows)
+    order = np.arange(count)
+    if args.split == "random":
+        order = np.random.default_rng(42).permutation(order)
+    train = np.sort(order[:2 * count // 3])
+    test = np.sort(order[2 * count // 3:])
+    frames = []
+    for row in positions:
+        frame = endpoints[0].copy()
+        frame.positions = row.reshape(-1, 3)
+        frames.append(frame)
+    numbers = endpoints[0].numbers
+    values, jacobian, pairs = inverse_distance_features(frames)
+    soap, soap_jacobian = soap_with_jacobians(frames)
+    changed = set(reactive_atoms(endpoints))
+    reactive_roles = [(int(z), atom in changed) for atom, z in enumerate(numbers)]
+    roles = sorted(set(reactive_roles))
+    groupings = {"element_pairs": numbers,
+                 "reactive_pairs": np.array([roles.index(role) for role in reactive_roles]),
+                 "environment_pairs": environment_types(endpoints)[0]}
+    targets = np.column_stack((energies, gradients))
+    block_size = dof + 1
+    report = {"band": str(args.band), "split": args.split, "source_rows": n,
+              "train_rows": rows[train].tolist(), "test_rows": rows[test].tolist(),
+              "noise_variance": args.noise_variance, "models": {}}
+    soap_scales = {}
+    for z in sorted(set(numbers)):
+        environments = soap[train][:, numbers == z].reshape(-1, soap.shape[-1])
+        distances = np.linalg.norm(environments[:, None] - environments[None, :], axis=-1)
+        positive = distances[distances > 1e-10]
+        soap_scales[int(z)] = float(np.median(positive)) if len(positive) else 1.0
+    for multiplier in (0.5, 1.0, 2.0):
+        matrices = {}
+        for name, types in groupings.items():
+            groups = [tuple(sorted((int(types[a]), int(types[b])))) for a, b in pairs]
+            scales = np.empty(len(pairs))
+            for group in set(groups):
+                indices = [i for i, item in enumerate(groups) if item == group]
+                scale = float(np.sqrt(np.var(values[train][:, indices], axis=0).sum()))
+                if scale <= 0:
+                    a, b = pairs[indices[0]]
+                    scale = 1.0 / (covalent_radii[numbers[a]] + covalent_radii[numbers[b]])
+                scales[indices] = multiplier * scale
+            matrix = kernel_matrix(count, block_size, lambda i, j: pair_kernel_block(
+                values[i], jacobian[i], values[j], jacobian[j], scales))
+            normalization = float(np.diag(matrix)[::block_size][train].mean())
+            matrices[name] = matrix / normalization
+        active_soap_scales = {z: multiplier * scale for z, scale in soap_scales.items()}
+        soap_matrix = kernel_matrix(count, block_size, lambda i, j: species_kernel_block(
+            soap[i], soap_jacobian[i], numbers, soap[j], soap_jacobian[j], numbers,
+            active_soap_scales))
+        soap_matrix /= float(np.diag(soap_matrix)[::block_size][train].mean())
+        models = {name: [matrix] for name, matrix in matrices.items()}
+        models["species_soap"] = [soap_matrix]
+        models["environment_pairs_plus_species_soap"] = [matrices["environment_pairs"], soap_matrix]
+        for name, components in models.items():
+            result = fit_components(components, targets, train, test, block_size, args.noise_variance)
+            result["length_scale_multiplier"] = multiplier
+            report["models"].setdefault(name, []).append(result)
+            print(json.dumps({"model": name, **result}), flush=True)
+        args.output.write_text(json.dumps(report, indent=2) + "\n")
+    report["selected_by_training_nlml"] = {
+        name: min(results, key=lambda result: result["nlml"])
+        for name, results in report["models"].items()}
+    args.output.write_text(json.dumps(report, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()
