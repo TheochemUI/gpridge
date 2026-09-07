@@ -3143,6 +3143,42 @@ void SexpatCF::cacheDistances(const Coord& x1, const Coord& x2)
     dist_calculator_.cacheInverseDistances(x1, x2, conf_info);
 }
 
+void SexpatCF::correlationDistances(
+    const Coord& left, const Coord& right,
+    const AtomsConfiguration& configuration, FieldMatrixd& distances) const
+{
+    if (!usesManifoldChart()) {
+        aux::Distance metric;
+        metric.dist_at(left, right, configuration, lengthScale, distances);
+        return;
+    }
+
+    distances.resize(left.rows(), right.rows());
+    distances.setConstant(std::numeric_limits<double>::infinity());
+    if (left.cols() != manifoldDimensions() ||
+        right.cols() != manifoldDimensions() || !left.allFinite() ||
+        !right.allFinite() || lengthScale.size() != 1) {
+        return;
+    }
+    const double scale = lengthScale(0, 0);
+    if (!(scale > 0.0) || !std::isfinite(scale)) return;
+
+    Eigen::MatrixXd right_coordinates(right.rows(), manifold_chart_->rank());
+    for (Eigen::Index j = 0; j < right.rows(); ++j) {
+        right_coordinates.row(j) =
+            manifold_chart_->coordinates(right.row(j).transpose()).transpose();
+    }
+    for (Eigen::Index i = 0; i < left.rows(); ++i) {
+        const Eigen::VectorXd coordinate =
+            manifold_chart_->coordinates(left.row(i).transpose());
+        for (Eigen::Index j = 0; j < right.rows(); ++j) {
+            distances(i, j) =
+                (coordinate - right_coordinates.row(j).transpose()).norm() /
+                scale;
+        }
+    }
+}
+
 void SexpatCF::clearDistanceCache()
 {
     dist_calculator_.clearCache();

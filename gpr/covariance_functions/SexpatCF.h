@@ -135,6 +135,12 @@ public:
      */
     void calculateCovarianceMatrix(const Coord& x1, Coord& x2, FieldMatrixd& C);
 
+    /// Dimensionless distances in the prediction kernel's coordinates.
+    /// A distance of one corresponds to an SE correlation of exp(-1/2).
+    void correlationDistances(const Coord& left, const Coord& right,
+                              const AtomsConfiguration& configuration,
+                              FieldMatrixd& distances) const;
+
     /**
      * @brief Evaluate training variance vector.
      *

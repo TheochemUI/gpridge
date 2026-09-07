@@ -3406,10 +3406,24 @@ bool imageWithinPredictionKernelSupport(
     const gpr::Observation* local_observations,
     const gpr::SexpatCF* local_kernel)
 {
-    return imageWithinPredictionKernelSupport(
-        positions, atoms_config, global_observations,
-        global_kernel.getLengthScaleRef(), local_observations,
-        local_kernel ? &local_kernel->getLengthScaleRef() : nullptr);
+    const bool use_local = local_observations && local_kernel;
+    const auto& observations =
+        use_local ? *local_observations : global_observations;
+    const auto& kernel = use_local ? *local_kernel : global_kernel;
+    if (kernel.getLengthScaleRef().size() == 0) return true;
+    if (observations.R.rows() == 0 ||
+        observations.R.cols() != positions.size()) {
+        return false;
+    }
+    const gpr::Coord probe = positions.transpose();
+    gpr::FieldMatrixd distances;
+    kernel.correlationDistances(probe, observations.R, atoms_config, distances);
+    for (Eigen::Index j = 0; j < distances.cols(); ++j) {
+        if (std::isfinite(distances(0, j)) && distances(0, j) <= 1.0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 namespace {

@@ -2114,13 +2114,10 @@ struct ActiveLearningSession {
             static_cast<std::size_t>(training_obs.R.rows()), 0);
         if (band_positions.rows() > 0 &&
             band_positions.cols() == training_obs.R.cols()) {
-            const gpr::FieldMatrixd& length_scale =
-                gp.getSexpAtCovarianceFunction().getLengthScaleRef();
-            aux::Distance kernel_distance;
             gpr::FieldMatrixd kernel_distance_matrix;
-            gpr::Coord band_rows = band_positions;
-            kernel_distance.dist_at(band_rows, training_obs.R, atoms_config,
-                                    length_scale, kernel_distance_matrix);
+            gp.getSexpAtCovarianceFunction().correlationDistances(
+                band_positions, training_obs.R, atoms_config,
+                kernel_distance_matrix);
             for (Eigen::Index b = 0; b < kernel_distance_matrix.rows(); ++b) {
                 for (Eigen::Index r = 0; r < kernel_distance_matrix.cols();
                      ++r) {
