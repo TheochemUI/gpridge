@@ -352,3 +352,109 @@ TEST(KernelOperatorTest, GeodesicHeatRejectsNullKernel)
 {
     EXPECT_THROW((void)gpr::GeodesicHeat(nullptr), std::invalid_argument);
 }
+
+#include "../../../gpr/covariance_functions/SpeciesEnvironmentKernel.h"
+
+namespace {
+
+gpr::AtomicEnvironments radialEnvironments(const Eigen::VectorXd& positions)
+{
+    const Eigen::Vector3d vector = positions.segment<3>(3) - positions.head<3>();
+    const double distance = vector.norm();
+    gpr::AtomicEnvironments result;
+    result.atomic_numbers = {1, 8};
+    result.values = Eigen::MatrixXd::Constant(2, 1, 1.0 / distance);
+    result.jacobians.assign(2, Eigen::MatrixXd::Zero(6, 1));
+    for (auto& jacobian : result.jacobians) {
+        jacobian.col(0).head<3>() = vector / std::pow(distance, 3);
+        jacobian.col(0).tail<3>() = -jacobian.col(0).head<3>();
+    }
+    return result;
+}
+
+}  // namespace
+
+TEST(SpeciesEnvironmentKernelTest, DifferentCentralElementsDoNotShareEnergy)
+{
+    gpr::AtomicEnvironments left;
+    left.atomic_numbers = {1};
+    left.values = Eigen::MatrixXd::Constant(1, 2, 0.5);
+    left.jacobians = {Eigen::MatrixXd::Zero(3, 2)};
+    auto right = left;
+    right.atomic_numbers = {6};
+    const auto different = gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+        left, right, {}, 2.0);
+    EXPECT_EQ(different.squaredNorm(), 0.0);
+    const auto same = gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+        left, left, {}, 2.0);
+    EXPECT_DOUBLE_EQ(same(0, 0), 2.0);
+    EXPECT_EQ(same.bottomRows(3).squaredNorm(), 0.0);
+}
+
+TEST(SpeciesEnvironmentKernelTest, CartesianDerivativesComeFromEnergyCovariance)
+{
+    Eigen::VectorXd a(6), b(6);
+    a << 0.0, 0.0, 0.0, 1.0, 0.2, 0.0;
+    b << 0.1, 0.0, 0.1, 1.2, 0.1, 0.2;
+    const gpr::SpeciesEnvironmentKernel::LengthScales scales{{1, 0.4}, {8, 0.8}};
+    const auto left = radialEnvironments(a);
+    const auto center = gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+        left, radialEnvironments(b), scales, 1.7);
+    const double step = 1e-5;
+    for (Eigen::Index d = 0; d < b.size(); ++d) {
+        auto plus = b, minus = b;
+        plus(d) += step;
+        minus(d) -= step;
+        const auto kp = gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+            left, radialEnvironments(plus), scales, 1.7);
+        const auto km = gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+            left, radialEnvironments(minus), scales, 1.7);
+        for (Eigen::Index row = 0; row < center.rows(); ++row)
+            EXPECT_NEAR(center(row, 1 + d), (kp(row, 0) - km(row, 0)) / (2 * step),
+                        2e-8);
+    }
+}
+
+TEST(SpeciesEnvironmentKernelTest, JointLayoutIsPositiveSemidefiniteAndTranslationInvariant)
+{
+    const gpr::SpeciesEnvironmentKernel kernel(radialEnvironments, {{1, 0.4}, {8, 0.8}}, 1.7);
+    Eigen::MatrixXd positions(3, 6);
+    positions << 0, 0, 0, 1, 0, 0,
+                 0, 0, 0, 1.1, 0.1, 0,
+                 0.1, 0, 0, 1.2, 0.1, 0.2;
+    const auto covariance = kernel.jointEnergyGradientCovariance(positions);
+    ASSERT_EQ(covariance.rows(), 21);
+    expectSymmetricPositiveSemidefinite(covariance);
+    for (Eigen::Index axis = 0; axis < 3; ++axis) {
+        const Eigen::MatrixXd sum = covariance.middleRows(3 * (axis + 1), 3)
+                                  + covariance.middleRows(3 * (axis + 4), 3);
+        EXPECT_NEAR(sum.norm(), 0.0, 1e-12);
+    }
+    for (Eigen::Index left_channel = -1; left_channel < 6; ++left_channel) {
+        for (Eigen::Index right_channel = -1; right_channel < 6; ++right_channel) {
+            const auto block = kernel.covarianceBlock(positions, positions,
+                                                       left_channel, right_channel);
+            EXPECT_TRUE(block.isApprox(covariance.block(3 * (left_channel + 1),
+                                                          3 * (right_channel + 1), 3, 3),
+                                       1e-13));
+        }
+    }
+}
+
+TEST(SpeciesEnvironmentKernelTest, EnvironmentOrderingDoesNotChangeCovariance)
+{
+    Eigen::VectorXd positions(6);
+    positions << 0, 0, 0, 1.2, 0.1, 0;
+    const auto original = radialEnvironments(positions);
+    auto reordered = original;
+    std::swap(reordered.atomic_numbers[0], reordered.atomic_numbers[1]);
+    reordered.values.row(0).swap(reordered.values.row(1));
+    std::swap(reordered.jacobians[0], reordered.jacobians[1]);
+    const auto expected = gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+        original, original, {}, 1.0);
+    const auto actual = gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+        reordered, original, {}, 1.0);
+    EXPECT_TRUE(actual.isApprox(expected, 1e-14));
+    EXPECT_EQ(gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+                  original, original, {}, 0.0).squaredNorm(), 0.0);
+}
