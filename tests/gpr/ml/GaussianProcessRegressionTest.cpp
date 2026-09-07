@@ -5435,3 +5435,49 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 }  // namespace gpr::tests
+
+namespace gpr::tests {
+
+TEST_F(PairMotionScaleTest, StaticPairTypesDoNotDiscardMeasuredChemicalScales)
+{
+    auto config = threeHydrogens();
+    config.atoms_mov.type << 0, 1, 2;
+    config.atomicNrs = FieldMatrixi::Constant(1, 3, 1);
+    config.type = config.atoms_mov.type;
+    config.pairtype.resize(3, 3);
+    config.pairtype << -1, 0, 1, 0, -1, 2, 1, 2, -1;
+    config.n_pt = 3;
+    InputParameters parameters;
+    initialize(parameters, config);
+    Observation observation;
+    observation.R.resize(2, 9);
+    observation.R << 0, 0, 0, 1, 0, 0, 4, 0, 0,
+                     0, 0, 0, 2, 0, 0, 4, 0, 0;
+    observation.E.resize(2, 1);
+    observation.E << -1, 1;
+    observation.G = EigenMatrix::Zero(2, 9);
+    setHyperparameters(observation, config, true, false, false);
+    const auto& scales = getSexpAtCovarianceFunction().getLengthScaleRef();
+    ASSERT_EQ(scales.size(), 3);
+    EXPECT_NEAR(scales(0, 0), 0.25, 1e-14);
+    EXPECT_NEAR(scales(0, 1), 1.0 / 0.62, 1e-14);
+    EXPECT_NEAR(scales(0, 2), 1.0 / 12.0, 1e-14);
+}
+
+TEST_F(PairMotionScaleTest, ColdStartUsesInverseBondLengthUnits)
+{
+    auto config = threeHydrogens();
+    config.atomicNrs = FieldMatrixi::Constant(1, 3, 1);
+    InputParameters parameters;
+    initialize(parameters, config);
+    Observation observation;
+    observation.R.resize(1, 9);
+    observation.R << 0, 0, 0, 1, 0, 0, 4, 0, 0;
+    observation.E = EigenMatrix::Zero(1, 1);
+    observation.G = EigenMatrix::Zero(1, 9);
+    setHyperparameters(observation, config, true, false, false);
+    EXPECT_NEAR(getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0),
+                1.0 / 0.62, 1e-14);
+}
+
+}  // namespace gpr::tests
