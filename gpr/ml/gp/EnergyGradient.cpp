@@ -24,8 +24,6 @@
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <chrono>
-
-#include "../PhaseTimers.h"
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -33,12 +31,14 @@
 #include <random>
 #include <utility>
 
+#include "../PhaseTimers.h"
+
 namespace gpr {
 
 using detail::addConstantCovarianceBlock;
 using detail::applyPrincipledDiagonalNugget;
-using detail::priorParametersVector;
 using detail::principledKappaMaxDefault;
+using detail::priorParametersVector;
 using detail::reduce_laplace_factor_vectors_in_grid_order;
 
 // Conditioning diagnostics: running max of cond(K) (from the local Cholesky
@@ -506,8 +506,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #endif
                 chol_ok = linalg::cholesky(C, L);
             }
-            const double obj_cnorm =
-                (report_level >= 3) ? C.norm() : 0.0;
+            const double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
             if (chol_ok) {
                 const EigenMatrix& Q = objective_basis.leftSingularVectors();
                 // shrink_i = lambda_i/(lambda_i+sigma2) = 1 - sigma2/mu_i,
@@ -959,7 +958,8 @@ std::vector<Eigen::Index> localLooGeometryBlockRows(
     std::vector<Eigen::Index> rows;
     rows.reserve(geometry_ids.size() * static_cast<std::size_t>(n_blocks));
     for (Eigen::Index b = 0; b < n_blocks; ++b) {
-        for (const Eigen::Index g: geometry_ids) rows.push_back(b * n_geom + g);
+        for (const Eigen::Index g: geometry_ids)
+            rows.push_back(b * n_geom + g);
     }
     return rows;
 }
@@ -1008,11 +1008,10 @@ std::vector<Eigen::Index> localLooNeighborIndices(
     for (Eigen::Index j = 0; j < n_geom; ++j)
         if (j != i) nearest.push_back(j);
     std::sort(nearest.begin(), nearest.end(),
-             [&](Eigen::Index a, Eigen::Index b) {
-                 return geom_dist(i, a) < geom_dist(i, b);
-             });
-    const std::size_t keep =
-        std::min<std::size_t>(2, nearest.size());
+              [&](Eigen::Index a, Eigen::Index b) {
+                  return geom_dist(i, a) < geom_dist(i, b);
+              });
+    const std::size_t keep = std::min<std::size_t>(2, nearest.size());
     nearest.resize(keep);
     return nearest;
 }
@@ -1034,7 +1033,8 @@ double localLooFiniteDifferenceStep(double theta_j)
 
 }  // namespace
 
-double GaussianProcessRegression::evaluateLocalNeighborhoodLooGeometryTermForTesting(
+double
+GaussianProcessRegression::evaluateLocalNeighborhoodLooGeometryTermForTesting(
     const Eigen::VectorXd& w, const EigenMatrix& x,
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
     Eigen::Index geometry_index)
@@ -1115,7 +1115,8 @@ double GaussianProcessRegression::evaluateLocalLooGeometryTerm(
     // this matters: the degenerate-guard widening above can pull in two
     // near-duplicate geometries, and a handful of rows gives the LLT much
     // less slack against near-singularity than the full training kernel.
-    applyPrincipledDiagonalNugget(K_JJ, static_cast<Eigen::Index>(neighbors.size()),
+    applyPrincipledDiagonalNugget(K_JJ,
+                                  static_cast<Eigen::Index>(neighbors.size()),
                                   n_blocks - 1, principledKappaMaxDefault(),
                                   /*gradient_enhanced=*/true);
 
@@ -1233,9 +1234,8 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     double local_sum = 0.0;
     for (Eigen::Index i = 0; i < n_geom; ++i) {
         if (static_cast<int>(i % nprocs) != rank) continue;
-        local_sum += evaluateLocalLooGeometryTerm(x, x_ind, y, geom_dist, i,
-                                                   n_geom, n_blocks,
-                                                   total_sigma2);
+        local_sum += evaluateLocalLooGeometryTerm(
+            x, x_ind, y, geom_dist, i, n_geom, n_blocks, total_sigma2);
     }
 
 #ifdef GPR_LINALG_SCALAPACK

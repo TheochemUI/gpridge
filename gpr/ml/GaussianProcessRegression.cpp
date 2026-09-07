@@ -11,21 +11,22 @@
  */
 
 #include "GaussianProcessRegression.h"
-#include "HyperparameterDomain.h"
 
 #include <cstdio>
+
+#include "HyperparameterDomain.h"
 
 #ifdef GPR_PREDICT_VIA_PCG
 #include "../linalg/IterativeSolver.h"
 #endif
 
+#include "../covariance_functions/GeodesicCovarianceEvidence.h"
+#include "../covariance_functions/GeodesicHeatEnergyForceKernel.h"
 #include "BayesianModelAveraging.h"
 #include "FactorizedLikelihood.h"
 #include "JointObservation.h"
 #include "LaplaceINLA.h"
 #include "NoiseGridSearch.h"
-#include "../covariance_functions/GeodesicCovarianceEvidence.h"
-#include "../covariance_functions/GeodesicHeatEnergyForceKernel.h"
 #include "gp/Helpers.h"
 #include "gp/LaplacePosteriorTypes.h"
 #include "gpr/Enums.h"
@@ -440,8 +441,7 @@ void GaussianProcessRegression::evaluatePriorMeanTargets(
     energy = 0.0;
     gradient = Eigen::VectorXd::Zero(positions.size());
     if (!zblPriorMeanActive()) return;
-    const auto evaluation =
-        zbl_prior_mean_->evaluate(positions.transpose());
+    const auto evaluation = zbl_prior_mean_->evaluate(positions.transpose());
     energy = evaluation.energy;
     gradient = evaluation.gradient.transpose();
 }
@@ -1217,8 +1217,7 @@ void GaussianProcessRegression::restoreBaseKernelExecutionConfig()
     const BaseKernelExecutionConfig config = *base_kernel_execution_config_;
     base_kernel_execution_config_.reset();
     use_hssvd_backend_ = config.use_hssvd_backend;
-    use_hssvd_objective_contractions_ =
-        config.use_hssvd_objective_contractions;
+    use_hssvd_objective_contractions_ = config.use_hssvd_objective_contractions;
     use_alpha_k_predict_mean_ = config.use_alpha_k_predict_mean;
     use_alpha_k_laplace_mean_ = config.use_alpha_k_laplace_mean;
     use_training_geometry_handle_ = config.use_training_geometry_handle;
@@ -1245,8 +1244,7 @@ double GaussianProcessRegression::fitGeodesicHeatPrior(
     const Coord& reference_path, const Observation& training_data)
 {
     detail::requireJointTrainingObservation(
-        training_data,
-        "GaussianProcessRegression::fitGeodesicHeatPrior");
+        training_data, "GaussianProcessRegression::fitGeodesicHeatPrior");
     if (!sexpat_cov_func) {
         throw std::logic_error(
             "geodesic heat prior requires an initialized GP");
@@ -1277,9 +1275,8 @@ double GaussianProcessRegression::fitGeodesicHeatPrior(
         /*covariance_weight=*/1.0);
     const EigenMatrix unit_geodesic_features =
         unit_geodesic.jointEnergyGradientFeatures(training_data.R);
-    const double weight =
-        GeodesicCovarianceEvidence::selectWeightFromFeatures(
-            base_covariance, unit_geodesic_features, targets);
+    const double weight = GeodesicCovarianceEvidence::selectWeightFromFeatures(
+        base_covariance, unit_geodesic_features, targets);
     if (report_level >= 2) {
         std::fprintf(stderr,
                      "[GPR_TRACE_GEODESIC] rows=%lld path=%lld weight=%.17g "
@@ -1322,16 +1319,16 @@ GaussianProcessRegression::inferInternalCoordinateLengthScale(
     evaluateCovarianceMatrix(observation_rows, observation_rows,
                              observation_indices, observation_indices, prior,
                              /*serial_per_rank=*/true);
-    if (prior.rows() != dimensions + 1 ||
-        prior.cols() != dimensions + 1 || !prior.allFinite()) {
+    if (prior.rows() != dimensions + 1 || prior.cols() != dimensions + 1 ||
+        !prior.allFinite()) {
         return std::nullopt;
     }
 
     const EigenMatrix force_covariance =
         prior.block(1, 1, dimensions, dimensions);
-    const EigenMatrix tangent_covariance =
-        chart.tangentBasis().transpose() * force_covariance *
-        chart.tangentBasis();
+    const EigenMatrix tangent_covariance = chart.tangentBasis().transpose() *
+                                           force_covariance *
+                                           chart.tangentBasis();
     const double tangent_trace = tangent_covariance.trace();
     const double signal_variance = sexpat_cov_func->getMagnSigma2();
     if (!(tangent_trace > 0.0) || !std::isfinite(tangent_trace) ||
