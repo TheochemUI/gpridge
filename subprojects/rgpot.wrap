@@ -1,6 +1,3 @@
 [wrap-git]
-url = https://github.com/HaoZeke/potlib.git
-# feat/uma-elmc-execstack: UmaPot clears Elja wrapper.so PT_GNU_STACK
-# PF_X before AOTIModelPackageLoader dlopen (terra refuses execstack).
-# Engine-abi pin e823d04 stays the ancestor.
-revision = 0b1c9a8c41c2684358fb7063f091e23273945afd
+url = https://github.com/OmniPotentRPC/rgpot.git
+revision = 1d75ba255f24e47d3b060913231819fba70ff4a1
