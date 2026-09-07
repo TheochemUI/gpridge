@@ -1,8 +1,8 @@
 [wrap-git]
 directory = rgmin
-url = https://github.com/HaoZeke/rgmin.git
-# 51b46f0: dest IPM owns box+equalities; SciPy gold; HiGHS callback.
-revision = 51b46f00dda63e4c476f19953f8afac178cef453
+url = https://github.com/OmniPotentRPC/rgmin.git
+# RFO selects the lowest augmented mode and constrains its shifted model.
+revision = 495374b01786135b2a5d9297c62dfdb010197dbd
 patch_directory = rgmin
 
 [provide]
