@@ -17,8 +17,6 @@ from ase.io import read
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from prepare_petmad_assets import write_capnp_params
-from rgpot_uma_calculator import UmaEngineCalculator
 
 
 def digest(path):
@@ -116,6 +114,9 @@ def oracle_calls(text):
 
 
 def run_case(args, config, spec, cell, record):
+    from prepare_petmad_assets import write_capnp_params
+    from rgpot_uma_calculator import UmaEngineCalculator
+
     model = args.data / spec["model"]
     if digest(model) != spec["sha256"]:
         raise ValueError("model checksum differs from the campaign manifest")
