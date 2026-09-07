@@ -11,8 +11,9 @@
  */
 
 #include "SexpatCF.h"
-#include "KernelOperator.h"
+
 #include "../auxiliary/MinImage.h"
+#include "KernelOperator.h"
 #ifdef USE_HIGHWAY
 #include "SexpatCFHwy.h"
 #endif
@@ -42,7 +43,6 @@ thread_local bool sexpat_local_oracle_active = false;
 #include <utility>
 
 #include "../../backend/Macros.h"
-
 #include "../../managers/io/ErrorManager.h"
 #include "../auxiliary/Gradient.h"
 #include "../prior/PriorGaussian.h"
@@ -381,10 +381,10 @@ void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2,
     C.resize(dist_field.rows(), dist_field.cols());
 #ifdef USE_HIGHWAY
     if (dist_field.size() >= 8) {
-        // Highway se_kernel_exp_truncate_sq is called with threshold 0.0 (untruncated).
-        gpr::hwy_kernels::se_kernel_exp_truncate_sq(dist_field.data(), C.data(),
-                                                    magnSigma2, 0.0,
-                                                    dist_field.size());
+        // Highway se_kernel_exp_truncate_sq is called with threshold 0.0
+        // (untruncated).
+        gpr::hwy_kernels::se_kernel_exp_truncate_sq(
+            dist_field.data(), C.data(), magnSigma2, 0.0, dist_field.size());
     } else {
 #endif
         C = (magnSigma2 * (-0.5 * dist_field.array()).exp()).matrix();
@@ -417,8 +417,8 @@ void SexpatCF::clearManifoldChart()
     clearDistanceCache();
 }
 
-void SexpatCF::setGeodesicHeatReferencePath(
-    const Coord& reference_path, double covariance_weight)
+void SexpatCF::setGeodesicHeatReferencePath(const Coord& reference_path,
+                                            double covariance_weight)
 {
     if (covariance_weight == 0.0) {
         clearGeodesicHeatKernel();
@@ -477,7 +477,10 @@ FieldMatrixd SexpatCF::inverseDistanceCovarianceBlock(
     struct Restore {
         bool& flag;
         bool previous;
-        ~Restore() { flag = previous; }
+        ~Restore()
+        {
+            flag = previous;
+        }
     } restore{compose_operators_, previous};
 
     Coord x1 = left_positions;
@@ -512,7 +515,7 @@ FieldMatrixd SexpatCF::inverseDistanceCovarianceBlock(
     return blocks.at(0).transpose();
 }
 
-Sexpat::Sexpat(const SexpatCF& primitive) : primitive_(&primitive) {}
+Sexpat::Sexpat(const SexpatCF& primitive) : primitive_(&primitive) { }
 
 Eigen::MatrixXd Sexpat::covarianceBlock(const Eigen::MatrixXd& left_positions,
                                         const Eigen::MatrixXd& right_positions,
@@ -557,8 +560,7 @@ FieldMatrixd SexpatCF::manifoldJointEnergyGradientCovariance(
     const Coord& positions) const
 {
     if (!manifold_chart_ || lengthScale.size() != 1) {
-        throw std::logic_error(
-            "Sexpat manifold covariance is not configured");
+        throw std::logic_error("Sexpat manifold covariance is not configured");
     }
     requireExclusiveAssembly();
     const Eigen::Index dimensions = manifold_chart_->anchor().size();
@@ -576,8 +578,7 @@ FieldMatrixd SexpatCF::manifoldJointEnergyGradientCrossCovariance(
     const Coord& left_positions, const Coord& right_positions) const
 {
     if (!manifold_chart_ || lengthScale.size() != 1) {
-        throw std::logic_error(
-            "Sexpat manifold covariance is not configured");
+        throw std::logic_error("Sexpat manifold covariance is not configured");
     }
     requireExclusiveAssembly();
     const Eigen::Index dimensions = manifold_chart_->anchor().size();
@@ -859,8 +860,7 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
                     geometry.d1[0].cols() != cols) {
                     return false;
                 }
-                out.array() *=
-                    -0.5 * inv_length_sq * geometry.d1[0].array();
+                out.array() *= -0.5 * inv_length_sq * geometry.d1[0].array();
                 return true;
             case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
                 OptionsForGradCalculation::D12:
@@ -919,8 +919,7 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
         const double inv_length_sq = std::exp(-2.0 * log_length);
         q.noalias() +=
             inv_length_sq * geometry.distance[static_cast<std::size_t>(pt)];
-        if (need_d1 &&
-            !add_scaled_fields(geometry.d1, d1, pt, inv_length_sq)) {
+        if (need_d1 && !add_scaled_fields(geometry.d1, d1, pt, inv_length_sq)) {
             return false;
         }
         if (need_d2d12 &&
@@ -988,8 +987,7 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
                     geometry.d1[0].cols() != cols) {
                     return false;
                 }
-                out.array() *=
-                    -0.5 * inv_length_sq * geometry.d1[0].array();
+                out.array() *= -0.5 * inv_length_sq * geometry.d1[0].array();
                 return true;
             case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
                 OptionsForGradCalculation::D12:
@@ -1050,8 +1048,7 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
         const double inv_length_sq = std::exp(-2.0 * log_length);
         q.noalias() += inv_length_sq *
                        shared_distance_neg_per_pt[static_cast<std::size_t>(pt)];
-        if (need_d1 &&
-            !add_scaled_fields(geometry.d1, d1, pt, inv_length_sq)) {
+        if (need_d1 && !add_scaled_fields(geometry.d1, d1, pt, inv_length_sq)) {
             return false;
         }
         if (need_d2d12 &&
@@ -1113,8 +1110,7 @@ bool SexpatCF::buildSharedKernel(
         const double inv_length_sq = std::exp(-2.0 * log_length);
         kernel_out.noalias() += inv_length_sq * q_pt;
     }
-    kernel_out.array() =
-        std::exp(theta(0)) * (-0.5 * kernel_out.array()).exp();
+    kernel_out.array() = std::exp(theta(0)) * (-0.5 * kernel_out.array()).exp();
     return true;
 }
 
@@ -1182,9 +1178,8 @@ bool SexpatCF::evaluateCrossBlockGeometryWithSharedKernel(
         if (need_d1 && !add(geometry.d1, d1, pt, inv_length_sq)) {
             return false;
         }
-        if (need_d2d12 &&
-            (!add(geometry.d2, d2, pt, inv_length_sq) ||
-             !add(geometry.d12, d12, pt, inv_length_sq))) {
+        if (need_d2d12 && (!add(geometry.d2, d2, pt, inv_length_sq) ||
+                           !add(geometry.d12, d12, pt, inv_length_sq))) {
             return false;
         }
     }
@@ -2183,8 +2178,7 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
             }
             double squared_direction = dirs.sigma_dir * dirs.sigma_dir;
             for (Eigen::Index i = 0; i < lengthScale.size(); ++i) {
-                const double d =
-                    expanded_length_direction(dirs.length_dir, i);
+                const double d = expanded_length_direction(dirs.length_dir, i);
                 squared_direction += d * d;
             }
             return -squared_direction / hierarchical_s2_log_;
@@ -2195,8 +2189,7 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
             for (Eigen::Index i = 0; i < lengthScale.size(); ++i) {
                 const double rho = *(lengthScale.data() + i);
                 const double lambda = pc_lambda_(i);
-                const double d =
-                    expanded_length_direction(dirs.length_dir, i);
+                const double d = expanded_length_direction(dirs.length_dir, i);
                 if (rho > 0.0 && lambda > 0.0) {
                     curvature -= lambda * d * d / rho;
                 }
@@ -2336,8 +2329,8 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
         for (Eigen::Index i = 0; i < dims1.size(); ++i) {
             for (Eigen::Index j = 0; j < dims2.size(); ++j) {
                 noteManifoldGeometryRows(x1.rows(), x2.rows());
-                DKff.push_back(op->covarianceBlock(x1, x2, dims1(i) - 1,
-                                                   dims2(j) - 1));
+                DKff.push_back(
+                    op->covarianceBlock(x1, x2, dims1(i) - 1, dims2(j) - 1));
             }
         }
         return;
@@ -2390,15 +2383,13 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
     Index_t n = 0;
     for (Eigen::Index i = 0; i < dims1.size(); ++i) {
         for (Eigen::Index j = 0; j < dims2.size(); ++j) {
-            DK =
-                (magnSigma2 * expdist *
-                 (-0.5 * active->D12[n].array() +
-                  0.25 * active->D1[n].array() * active->D2[n].array()))
-                    .matrix();
+            DK = (magnSigma2 * expdist *
+                  (-0.5 * active->D12[n].array() +
+                   0.25 * active->D1[n].array() * active->D2[n].array()))
+                     .matrix();
             if (compose_operators_ && usesGeodesicHeatKernel()) {
                 DK += GeodesicHeat(geodesic_heat_kernel_)
-                          .covarianceBlock(x1, x2, dims1(i) - 1,
-                                           dims2(j) - 1);
+                          .covarianceBlock(x1, x2, dims1(i) - 1, dims2(j) - 1);
             }
             DKff.push_back(std::move(DK));
             ++n;
@@ -2417,8 +2408,7 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
         DKff.reserve(static_cast<std::size_t>(dims.size()));
         for (Eigen::Index n = 0; n < dims.size(); ++n) {
             noteManifoldGeometryRows(x1.rows(), x2.rows());
-            DKff.push_back(
-                op->covarianceBlock(x1, x2, dims(n) - 1, -1));
+            DKff.push_back(op->covarianceBlock(x1, x2, dims(n) - 1, -1));
         }
         return;
     }
@@ -2789,9 +2779,8 @@ void SexpatCF::predictMeanAlphaKPrepared(
             for (Eigen::Index p = 0; p < n_pairs; ++p) {
                 const AlphaKPairInfo& pinfo =
                     prepared.pairs[static_cast<size_t>(p)];
-                const double uv =
-                    invr_row[static_cast<size_t>(p)] -
-                    inv_r_test[static_cast<size_t>(p)];
+                const double uv = invr_row[static_cast<size_t>(p)] -
+                                  inv_r_test[static_cast<size_t>(p)];
                 // Held for the A_p pass below, which needs the same
                 // difference once scalar_i is known.
                 uv_scratch[static_cast<size_t>(p)] = uv;
@@ -3143,9 +3132,9 @@ void SexpatCF::cacheDistances(const Coord& x1, const Coord& x2)
     dist_calculator_.cacheInverseDistances(x1, x2, conf_info);
 }
 
-void SexpatCF::correlationDistances(
-    const Coord& left, const Coord& right,
-    const AtomsConfiguration& configuration, FieldMatrixd& distances) const
+void SexpatCF::correlationDistances(const Coord& left, const Coord& right,
+                                    const AtomsConfiguration& configuration,
+                                    FieldMatrixd& distances) const
 {
     if (!usesManifoldChart()) {
         aux::Distance metric;
