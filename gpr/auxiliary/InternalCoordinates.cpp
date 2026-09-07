@@ -91,7 +91,7 @@ double primitiveValue(const PrimitiveInternal& primitive,
             throw std::invalid_argument(
                 "internal coordinate angle has zero-length leg");
         }
-        return std::acos(u.dot(v) / denom);
+        return std::atan2(u.cross(v).norm(), u.dot(v));
     }
 
     const auto a = atomPosition(x, primitive.atoms[0]);
@@ -153,17 +153,19 @@ void primitiveGradient(const PrimitiveInternal& primitive,
             throw std::invalid_argument(
                 "internal coordinate angle has zero-length leg");
         }
-        const double cos_theta = u.dot(v) / denom;
-        const double sin2 = 1.0 - cos_theta * cos_theta;
+        const Eigen::Vector3d cross = u.cross(v);
+        const double cross_norm = cross.norm();
+        const double sin_theta = cross_norm / denom;
+        const double sin2 = sin_theta * sin_theta;
         if (sin2 <= std::numeric_limits<double>::min()) {
             throw std::invalid_argument(
                 "internal coordinate angle is collinear");
         }
-        const double inv_sin = 1.0 / std::sqrt(sin2);
-        const Eigen::Vector3d dtheta_du =
-            -(v / denom - cos_theta * u / (ru * ru)) * inv_sin;
-        const Eigen::Vector3d dtheta_dv =
-            -(u / denom - cos_theta * v / (rv * rv)) * inv_sin;
+        // Each end-atom derivative is perpendicular to its bond and
+        // has magnitude 1 / bond length, including near-linear bends.
+        const Eigen::Vector3d normal = cross / cross_norm;
+        const Eigen::Vector3d dtheta_du = (u / ru).cross(normal) / ru;
+        const Eigen::Vector3d dtheta_dv = normal.cross(v / rv) / rv;
         addAtomGradient(gradient, ia, dtheta_du);
         addAtomGradient(gradient, ib, -dtheta_du - dtheta_dv);
         addAtomGradient(gradient, ic, dtheta_dv);
