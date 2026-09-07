@@ -44,7 +44,7 @@ class UmaEngineCalculator(Calculator):
         self.engine = str(Path(engine).resolve(strict=True))
         config_text = (
             f"(modelPath = {json.dumps(self.model)}, "
-            f"taskName = {json.dumps(task)}, device = \"cpu\", "
+            f'taskName = {json.dumps(task)}, device = "cpu", '
             f"charge = {int(charge)}, spin = {int(spin)})"
         )
         config = subprocess.run(
@@ -68,17 +68,26 @@ class UmaEngineCalculator(Calculator):
             raise RuntimeError("UMA engine is unavailable")
 
         lib.rgpot_engine_create.argtypes = [
-            ctypes.c_void_p, ctypes.c_size_t,
-            ctypes.POINTER(ctypes.c_char), ctypes.c_size_t,
+            ctypes.c_void_p,
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_char),
+            ctypes.c_size_t,
         ]
         lib.rgpot_engine_create.restype = ctypes.c_void_p
         lib.rgpot_engine_destroy.argtypes = [ctypes.c_void_p]
         lib.rgpot_engine_destroy.restype = None
         double_ptr = ctypes.POINTER(ctypes.c_double)
         lib.rgpot_engine_force.argtypes = [
-            ctypes.c_void_p, ctypes.c_long, double_ptr,
-            ctypes.POINTER(ctypes.c_int), double_ptr, double_ptr, double_ptr,
-            double_ptr, ctypes.c_void_p, ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_long,
+            double_ptr,
+            ctypes.POINTER(ctypes.c_int),
+            double_ptr,
+            double_ptr,
+            double_ptr,
+            double_ptr,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
         ]
         lib.rgpot_engine_force.restype = ctypes.c_int
 
@@ -106,10 +115,16 @@ class UmaEngineCalculator(Calculator):
         variance = ctypes.c_double()
         double_ptr = ctypes.POINTER(ctypes.c_double)
         status = self._library.rgpot_engine_force(
-            self._handle, len(numbers), positions.ctypes.data_as(double_ptr),
+            self._handle,
+            len(numbers),
+            positions.ctypes.data_as(double_ptr),
             numbers.ctypes.data_as(ctypes.POINTER(ctypes.c_int)),
-            forces.ctypes.data_as(double_ptr), ctypes.byref(energy),
-            ctypes.byref(variance), box.ctypes.data_as(double_ptr), None, None,
+            forces.ctypes.data_as(double_ptr),
+            ctypes.byref(energy),
+            ctypes.byref(variance),
+            box.ctypes.data_as(double_ptr),
+            None,
+            None,
         )
         self.oracle_calls += 1
         if status:
