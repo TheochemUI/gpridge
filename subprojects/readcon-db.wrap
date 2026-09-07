@@ -7,8 +7,9 @@ url = https://github.com/lode-org/readcon-db.git
 # _velocities), rkrdb_open_readonly, and an MPI header. Every symbol this
 # project calls is unchanged: the rkrdb_archive_* surface and
 # rkrdb_extend_trajectory keep their signatures.
-# Headers shipped, no cbindgen at build time.
-revision = 4a83671d82e25450f916304d102c1f2aaf57a6d2
+# Headers shipped, no cbindgen at build time. Native LMDB compilation follows
+# the consumer's configured compiler and sysroot.
+revision = 45e12a5c5ace47c5bb352d5f62aa819b1488d86f
 depth = 1
 
 [provide]
