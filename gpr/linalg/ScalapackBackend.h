@@ -431,9 +431,9 @@ inline bool distributed_thin_svd_colblock(const EigenMatrix& A_local, int m,
 //   the
 //      composed (implicit) TSQR factor, A = V_R S (Q U_R)^T, so the left
 //      singular vectors of A are U_A = V_R (replicated, free) and S = diag.
-//   4. the right singular vectors need no Q reconstruction: V = A^T U_A S^{-1},
-//      so each rank forms V_local = A_local^T U_A diag(1/S) (count x k) and the
-//      contiguous mode-row blocks are gathered to V (N x k).
+//   4. compose the local and stacked QR factors with U_R to form V. Applying
+//      orthogonal factors preserves small singular modes without division by S.
+//      The contiguous mode-row blocks are gathered to V (N x k).
 // Returns U (nobs x k), S (k), V (N x k), k=min(nobs,N). TSQR is the exact QR
 // of A^T to machine precision, so S matches the dense Eigen SVD. A_local is
 // this rank's contiguous column block per DistributedState::col_block_range.
@@ -451,11 +451,12 @@ inline bool distributed_thin_svd_tsqr(const EigenMatrix& A_local, int nobs,
     // 1. Local QR of A_local^T (count x nobs). R_local = upper-tri rloc x nobs.
     const int rloc = std::min(count, nobs);
     EigenMatrix R_local(rloc, nobs);
+    Eigen::HouseholderQR<EigenMatrix> qr_local;
     if (count > 0) {
         const EigenMatrix At = A_local.transpose();  // count x nobs
-        Eigen::HouseholderQR<EigenMatrix> qr(At);
+        qr_local.compute(At);
         R_local =
-            qr.matrixQR().topRows(rloc).template triangularView<Eigen::Upper>();
+            qr_local.matrixQR().topRows(rloc).template triangularView<Eigen::Upper>();
     }
 
     // 2. Gather the variable-height R factors and stack into R_all.
@@ -492,11 +493,20 @@ inline bool distributed_thin_svd_tsqr(const EigenMatrix& A_local, int nobs,
     S = svdR.singularValues().head(k);
     U = svdR.matrixV().leftCols(k);  // U_A = V_R (nobs x k)
 
-    // 4. V = A^T U_A S^{-1}: each rank's contiguous mode-row block, gathered.
-    Eigen::VectorXd invS = S.array().inverse();
+    // 4. V = Q_local Q_stacked U_R, evaluated through Householder factors.
+    EigenMatrix stacked_vectors = EigenMatrix::Zero(total_rows, k);
+    stacked_vectors.topRows(k) = svdR.matrixU().leftCols(k);
+    stacked_vectors = (qr_all.householderQ() * stacked_vectors).eval();
+    int local_r_offset = 0;
+    for (int i = 0; i < st.myrank(); ++i)
+        local_r_offset += rows_all[i];
     EigenMatrix V_local(count, k);
-    if (count > 0)
-        V_local = (A_local.transpose() * U) * invS.asDiagonal();  // count x k
+    if (count > 0) {
+        EigenMatrix local_vectors = EigenMatrix::Zero(count, k);
+        local_vectors.topRows(rloc) =
+            stacked_vectors.middleRows(local_r_offset, rloc);
+        V_local = qr_local.householderQ() * local_vectors;
+    }
     std::vector<int> vrows(np), vcounts(np), vdispls(np);
     MPI_Allgather(&count, 1, MPI_INT, vrows.data(), 1, MPI_INT, comm);
     int vtot = 0;
