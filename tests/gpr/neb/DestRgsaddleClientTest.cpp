@@ -303,7 +303,7 @@ TEST(DestRgsaddleClientTest, UnknownBandEngineErrorListsDestRgsaddle)
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
     EXPECT_NE(src.find("unknown --neb-band-engine: "), std::string::npos);
-    EXPECT_NE(src.find("(internal-lbfgs|dest-lbfgs|dest-fire|dest-rgsaddle)"),
+    EXPECT_NE(src.find("(internal-lbfgs|dest-lbfgs|dest-fire|dest-rgsaddle|dest-rgsaddle-rtr)"),
               std::string::npos);
 }
 
