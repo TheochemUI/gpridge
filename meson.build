@@ -1247,6 +1247,7 @@ if get_option('do_install')
             'ManifoldEnergyForceKernel.h',
             'SexpatCF.h',
             'SexpatCF.inl',
+            'SpeciesEnvironmentKernel.h',
         ],
         'gpr/dimer': [
             'Dimer.h',
