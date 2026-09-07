@@ -11,6 +11,7 @@
  */
 
 #include "GaussianProcessRegression.h"
+#include "HyperparameterDomain.h"
 
 #include <cstdio>
 
@@ -1144,6 +1145,10 @@ void GaussianProcessRegression::synchronizeOutputTransformFrom(
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 {
     if (w.rows() == 0) return;
+    if (!detail::logParametersAreRepresentable(w)) {
+        throw std::invalid_argument(
+            "GP hyperparameters must represent positive finite values");
+    }
 
 #ifndef NDEBUG
     gpr::assertMsg(sexpat_cov_func != nullptr,
@@ -1345,6 +1350,10 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
     const Eigen::VectorXd& w, const EigenMatrix& x,
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y)
 {
+    if (!detail::logParametersAreRepresentable(w)) {
+        local_llt_cache_valid_ = false;
+        return std::numeric_limits<double>::infinity();
+    }
     setParameters(w);
 
     const Eigen::Index n = x.rows();
