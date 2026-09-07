@@ -1040,6 +1040,64 @@ void runOneOuterTwoAtomGpOie(
                           &session);
 }
 
+TEST(GPNEBTest, ClassicJointProfileRetainsRequestedInlaFit)
+{
+    gpr::neb::ActiveLearningSession session;
+
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    const Eigen::RowVectorXd reactant = makeTwoAtomGPConfig().positions.row(0);
+    Eigen::RowVectorXd product = reactant;
+    product(5) += 0.3;
+    gpr::EigenMatrix initial_path(5, 6);
+    for (Eigen::Index image = 0; image < initial_path.rows(); ++image) {
+        const double fraction = static_cast<double>(image) /
+                                static_cast<double>(initial_path.rows() - 1);
+        initial_path.row(image) =
+            (1.0 - fraction) * reactant + fraction * product;
+    }
+    auto harmonic_oracle =
+        [](const Eigen::VectorXd& positions)
+        -> std::pair<double, Eigen::VectorXd> {
+        return {0.5 * positions.squaredNorm(), positions};
+    };
+
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::GP_OIE;
+    config.model_profile = gpr::GPModelProfile::GPRD_ZBL;
+    config.hyperparameter_mode = gpr::HyperparameterOptimizationMode::INLA;
+    config.has_initial_path = true;
+    config.initial_path = initial_path;
+    config.use_idpp = false;
+    config.sidpp_geodesic = false;
+    config.use_geodesic_image_prior = false;
+    config.n_atoms = 2;
+    config.moving_atoms = {1, 1};
+    config.max_outer_iter = 1;
+    config.max_inner_iter_gp = 1;
+    config.climbing_image = false;
+    config.verbose = false;
+    config.per_image_min_train = 1;
+    config.per_image_knn = 5;
+    config.gp_warm_start_max_iter = 1;
+    config.gp_setup = session.gp_setup;
+
+    (void)gpr::neb::gpNEB(harmonic_oracle, reactant.transpose(),
+                          product.transpose(), /*n_images=*/3, config,
+                          &session);
+
+    EXPECT_EQ(session.gp.getModelProfile(), gpr::GPModelProfile::GPRD_ZBL);
+    EXPECT_EQ(session.gp.getHyperparameterOptimizationMode(),
+              gpr::HyperparameterOptimizationMode::INLA);
+    EXPECT_EQ(session.gp.getHyperparameterObjectiveMode(),
+              gpr::HyperparameterObjectiveMode::NLML);
+    EXPECT_TRUE(session.gp.getDisableOutputNormalization());
+    EXPECT_GT(session.training_obs.R.rows(), 0);
+}
+
 
 TEST(GPNEBTest, GpOieSuppliesFullPathToSoftGeodesicImageModels)
 {
