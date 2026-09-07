@@ -5356,3 +5356,55 @@ TEST_F(ChartHyperparameterDomainTest, InvalidProposalsPreserveAcceptedState)
 }
 
 }  // namespace gpr::tests
+
+namespace gpr::tests {
+
+class PairMotionScaleTest : public ::testing::Test,
+                            public gpr::GaussianProcessRegression {
+protected:
+    gpr::AtomsConfiguration threeHydrogens() const
+    {
+        gpr::AtomsConfiguration config;
+        config.atoms_mov.resize(3);
+        config.atoms_mov.type.setZero();
+        config.pairtype.resize(1, 1);
+        config.pairtype.setZero();
+        config.n_pt = 1;
+        return config;
+    }
+};
+
+TEST_F(PairMotionScaleTest, StaticUnequalBondsDoNotCreateMotion)
+{
+    gpr::Coord positions(2, 9);
+    positions.row(0) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 4.0, 0.0, 0.0;
+    positions.row(1) = positions.row(0);
+    Eigen::VectorXd scales;
+    EXPECT_FALSE(computePairtypeDescriptorScale(positions, threeHydrogens(),
+                                                scales));
+    ASSERT_EQ(scales.size(), 1);
+    EXPECT_DOUBLE_EQ(scales(0), 0.0);
+}
+
+TEST_F(PairMotionScaleTest, ScaleMeasuresChangesOfEachPair)
+{
+    gpr::Coord positions(2, 9);
+    positions.row(0) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 4.0, 0.0, 0.0;
+    positions.row(1) << 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 4.0, 0.0, 0.0;
+    Eigen::VectorXd scales;
+    ASSERT_TRUE(computePairtypeDescriptorScale(positions, threeHydrogens(),
+                                               scales));
+    // The three inverse distances change by -1/2, 0, and +1/6.
+    // For two samples the variance sum is one quarter of that squared norm.
+    EXPECT_NEAR(scales(0), std::sqrt(0.25 + 1.0 / 36.0) / 2.0, 1e-14);
+
+    gpr::Coord replicated(4, 9);
+    replicated.topRows(2) = positions;
+    replicated.bottomRows(2) = positions;
+    Eigen::VectorXd replicated_scales;
+    ASSERT_TRUE(computePairtypeDescriptorScale(replicated, threeHydrogens(),
+                                               replicated_scales));
+    EXPECT_NEAR(replicated_scales(0), scales(0), 1e-14);
+}
+
+}  // namespace gpr::tests
