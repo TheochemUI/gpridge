@@ -3,7 +3,7 @@
 validate_saddle.py -- decide whether a geometry is a first-order saddle.
 
 Computes the mass-weighted Hessian via central finite differences against a
-metatomic potential, projects out the 5 (linear) or 6 (non-linear) rigid
+metatomic or native UMA potential, projects out the 5 (linear) or 6 (non-linear) rigid
 translation+rotation modes that sit at zero frequency for a free molecule
 (Wilson F G construction + Eckart axes), diagonalizes, and reports the
 surviving mode spectrum + the imaginary-frequency count.
@@ -45,7 +45,8 @@ References (all DOIs validated via ookcite, 2026-05-25):
 
 Inputs:
     --geometry      ASE-readable file (.con, .xyz, .traj, ...)
-    --model         metatomic .pt model path
+    --model         metatomic .pt model or UMA .pt2 package path
+    --uma-engine    rgpot libuma_engine shared library; selects the UMA oracle
     --displacement  per-atom Cartesian step for FD Hessian (default 0.01 A)
     --freq-tol      threshold below which a frequency is treated as zero
                     (default 50 cm^-1, generous for free-molecule rigid modes)
@@ -190,7 +191,17 @@ def main() -> int:
         help="reference geometry for h5: species + cell"
         " (typically reactant_minimized.con)",
     )
-    p.add_argument("--model", required=True, help="metatomic .pt model path")
+    p.add_argument("--model", required=True, help="metatomic .pt or UMA .pt2 path")
+    p.add_argument("--uma-engine", help="rgpot libuma_engine shared library")
+    p.add_argument(
+        "--uma-schema",
+        default=str(Path(__file__).resolve().parents[1] /
+                    "subprojects/rgpot/CppCore/rgpot/rpc/Potentials.capnp"),
+        help="Cap'n Proto schema containing UmaParams",
+    )
+    p.add_argument("--uma-charge", type=int, default=0)
+    p.add_argument("--uma-spin", type=int, default=1, help="spin multiplicity")
+    p.add_argument("--uma-task", default="omol")
     p.add_argument(
         "--displacement",
         type=float,
@@ -214,7 +225,15 @@ def main() -> int:
     args = p.parse_args()
 
     atoms = load_geometry(args.geometry, args.reference)
-    attach_metatomic(atoms, args.model)
+    if args.uma_engine:
+        from rgpot_uma_calculator import UmaEngineCalculator
+
+        atoms.calc = UmaEngineCalculator(
+            args.model, args.uma_engine, args.uma_schema,
+            charge=args.uma_charge, spin=args.uma_spin, task=args.uma_task,
+        )
+    else:
+        attach_metatomic(atoms, args.model)
 
     saddle_energy = float(atoms.get_potential_energy())
     max_force = float(np.max(np.linalg.norm(atoms.get_forces(), axis=1)))
@@ -233,6 +252,7 @@ def main() -> int:
     report = {
         "geometry": args.geometry,
         "model": args.model,
+        "potential_backend": "uma" if args.uma_engine else "metatomic",
         "n_atoms": len(atoms),
         "energy_eV": saddle_energy,
         "max_force_eV_per_A": max_force,
@@ -266,6 +286,15 @@ def main() -> int:
             }
         atoms.set_positions(ts_pos)
 
+    if args.uma_engine:
+        report["uma"] = {
+            "engine": atoms.calc.engine,
+            "charge": args.uma_charge,
+            "spin": args.uma_spin,
+            "task": args.uma_task,
+            "oracle_calls": atoms.calc.oracle_calls,
+        }
+        atoms.calc.close()
     out = json.dumps(report, indent=2)
     print(out)
     if args.json:
