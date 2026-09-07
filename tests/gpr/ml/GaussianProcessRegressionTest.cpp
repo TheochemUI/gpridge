@@ -5408,3 +5408,30 @@ TEST_F(PairMotionScaleTest, ScaleMeasuresChangesOfEachPair)
 }
 
 }  // namespace gpr::tests
+
+namespace gpr::tests {
+
+TEST_F(GaussianProcessRegressionTest,
+       HyperparameterReseedingPreservesPhysicalLikelihoodNoise)
+{
+    gpr::InputParameters parameters;
+    parameters.gp_sigma2.value = 0.4;
+    parameters.sigma2.value = 0.4;
+    parameters.jitter_sigma2.value = 0.0;
+    parameters.magnSigma2.value = 1.0;
+    parameters.constSigma2.value = 0.0;
+    initialize(parameters, conf_info);
+    setDisableOutputNormalization(false);
+    auto observation = makeLikelihoodNoiseFloorObservation(x1);
+    setHyperparameters(observation, conf_info, false, false, false);
+    // Energies -1 and +1 have unbiased variance 2; the likelihood is
+    // divided by that same variance as the energy and gradient targets.
+    EXPECT_DOUBLE_EQ(getLikGaussian().getSigma2(), 0.2);
+    EXPECT_DOUBLE_EQ(getSigma2(), 0.4);
+    observation.E *= 10.0;
+    setHyperparameters(observation, conf_info, false, false, false);
+    EXPECT_NEAR(getLikGaussian().getSigma2(), 0.002, 1e-16);
+    EXPECT_DOUBLE_EQ(getSigma2(), 0.4);
+}
+
+}  // namespace gpr::tests
