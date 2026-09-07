@@ -228,6 +228,8 @@ bool GaussianProcessRegression::assembleExactHessian(
         return false;
     }
     if (sexpat_cov_func == nullptr) return false;
+    // Pair-distance second derivatives do not describe a charted kernel.
+    if (sexpat_cov_func->usesManifoldChart()) return false;
     if (!is_decomposed_succesfully) return false;
     auto hssvd_curvature_ready = [&]() {
         return use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
@@ -527,6 +529,8 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
     if (p <= 0 || sexpat_cov_func == nullptr || y.rows() != x.rows()) {
         return false;
     }
+    // The local oracle uses the same pair-distance derivative assembly.
+    if (sexpat_cov_func->usesManifoldChart()) return false;
 
     EigenMatrix C_local;
     evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
