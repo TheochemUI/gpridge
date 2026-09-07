@@ -234,3 +234,77 @@ TEST(ReadConLoaderTest, BakerVacuumBoxStaysOffMicCell)
 #endif
 
 }  // namespace
+
+#include <sstream>
+
+namespace gpr::io {
+void loadEnvironmentAtomTypes(std::istream& input,
+                              gpr::AtomsConfiguration& atoms_config,
+                              const gpr::InputParameters& parameters);
+}
+
+namespace {
+
+gpr::AtomsConfiguration environmentLoaderConfig()
+{
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 9);
+    config.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    config.is_frozen.resize(1, 3);
+    config.is_frozen << MOVING_ATOM, MOVING_ATOM, FROZEN_ATOM;
+    config.type.resize(1, 3);
+    config.type.setZero();
+    config.id.resize(1, 3);
+    config.id << 0, 1, 2;
+    config.atomicNrs.resize(1, 3);
+    config.atomicNrs.setConstant(1);
+    return config;
+}
+
+TEST(ReadConLoaderTest, EnvironmentTypesReachMovingAndFrozenPairs)
+{
+    auto config = environmentLoaderConfig();
+    gpr::InputParameters parameters;
+    parameters.actdist_fro.value = 5.0;
+    std::istringstream input("# atom Z environment\n0 1 4\n1 1 9\n2 1 9\n");
+    gpr::io::loadEnvironmentAtomTypes(input, config, parameters);
+    ASSERT_EQ(config.atoms_mov.type.size(), 2);
+    ASSERT_EQ(config.atoms_froz_active.type.size(), 1);
+    EXPECT_NE(config.type(0, 0), config.type(0, 1));
+    EXPECT_EQ(config.type(0, 1), config.type(0, 2));
+    EXPECT_EQ(config.atoms_mov.type(0, 0), config.type(0, 0));
+    EXPECT_EQ(config.atoms_mov.type(0, 1), config.type(0, 1));
+    EXPECT_EQ(config.atoms_froz_active.type(0, 0), config.type(0, 2));
+    EXPECT_NE(config.pairtype(config.type(0, 0), config.type(0, 2)),
+              config.pairtype(config.type(0, 1), config.type(0, 2)));
+    EXPECT_DOUBLE_EQ(config.positions(0, 6), 2.0);
+    EXPECT_EQ(config.is_frozen(0, 2), FROZEN_ATOM);
+}
+
+TEST(ReadConLoaderTest, InvalidEnvironmentTypesLeaveTheConfigurationIntact)
+{
+    gpr::InputParameters parameters;
+    for (const char* text : {"0 1 0\n1 1 1\n", "0 1 0\n0 1 1\n2 1 1\n",
+                              "0 1 0\n1 8 1\n2 1 1\n", "0 1 -1\n1 1 1\n2 1 1\n",
+                              "0 1 0 junk\n1 1 1\n2 1 1\n"}) {
+        auto config = environmentLoaderConfig();
+        std::istringstream input(text);
+        EXPECT_THROW(gpr::io::loadEnvironmentAtomTypes(input, config, parameters),
+                     std::invalid_argument) << text;
+        EXPECT_EQ(config.type.sum(), 0u);
+        EXPECT_DOUBLE_EQ(config.positions(0, 6), 2.0);
+    }
+}
+
+TEST(ReadConLoaderTest, EnvironmentTypeCannotMixElements)
+{
+    auto config = environmentLoaderConfig();
+    config.atomicNrs(0, 2) = 8;
+    gpr::InputParameters parameters;
+    std::istringstream input("0 1 0\n1 1 1\n2 8 1\n");
+    EXPECT_THROW(gpr::io::loadEnvironmentAtomTypes(input, config, parameters),
+                 std::invalid_argument);
+    EXPECT_EQ(config.type.sum(), 0u);
+}
+
+}  // namespace
