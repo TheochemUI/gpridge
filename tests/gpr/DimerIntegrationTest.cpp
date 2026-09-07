@@ -617,3 +617,43 @@ TEST_F(DimerIntegrationTest, VarianceGate_AbsoluteOverridesRelative)
 }
 
 }  // anonymous namespace
+
+TEST_F(DimerIntegrationTest, InitialRotationsHonorTheAccuratePotential)
+{
+    auto params = makeParams();
+    params.initrot_nogp.value = 1;
+    params.num_iter_initrot.value = 6;
+    params.T_anglerot_init.value = 1e-6;
+    auto config = makeConfig();
+    const gpr::Coord reference = config.positions;
+    int oracle_calls = 0;
+    pot::PotentialWrapper potential(
+        [&](long, const double* positions, const int*, double* forces,
+            double* energy, double*, const double*) {
+            const double curvature[6] = {-2.0, 1.0, 3.0, 4.0, 5.0, 6.0};
+            *energy = 0.0;
+            for (int i = 0; i < 6; ++i) {
+                const double displacement = positions[i] - reference(0, i);
+                *energy += 0.5 * curvature[i] * displacement * displacement;
+                forces[i] = -curvature[i] * displacement;
+            }
+            ++oracle_calls;
+        });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    gpr::Observation observations;
+    gpr::Coord orientation(1, 6);
+    orientation.setZero();
+    orientation(0, 0) = std::sqrt(0.5);
+    orientation(0, 1) = std::sqrt(0.5);
+    atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
+    dimer.initialize(params, observations, midpoint, orientation, config);
+    dimer.execute(potential);
+
+    ASSERT_TRUE(dimer.getConverged());
+    EXPECT_NEAR(std::abs(dimer.getFinalOrientation()(0, 0)), 1.0, 1e-6);
+    EXPECT_NEAR(dimer.getLatestModeCurvature(), -2.0, 1e-6);
+    EXPECT_GE(oracle_calls, 4);
+    EXPECT_FALSE(dimer.getGPRModel()->hasBeenOptimized());
+}
