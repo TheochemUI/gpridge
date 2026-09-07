@@ -260,7 +260,8 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
                          gpr::InputParameters& parameters,
                          std::vector<int>* z_out = nullptr,
                          std::array<double, 9>* box_out = nullptr,
-                         const char* seed_archive_dir = nullptr)
+                         const char* seed_archive_dir = nullptr,
+                         const char* environment_types_path = nullptr)
 {
     // Load parameters
 #ifdef USE_CAPNP
@@ -294,6 +295,11 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
     // atoms_froz_inactive; keep the helper-based path.
     gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init,
                                              parameters);
+
+    if (environment_types_path) {
+        gpr::io::loadEnvironmentAtomTypes(environment_types_path, atoms_config, parameters);
+        std::cout << "GP environment pair types: " << atoms_config.n_pt << "\n";
+    }
 
     // Composition and cell for the observation archive: fixed for the
     // run, captured before the frame is freed.
@@ -393,6 +399,7 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
 struct CliArgs {
     std::string pos_file;     // --pos pos.con
     std::string config_file;  // --config params.bin
+    std::string gp_environment_types;
     std::string orient_file;  // --orient direction.dat
     // --gp-observation-archive off|auto|<dir>. auto derives the
     // corpus directory from the --pos file's directory.
@@ -575,6 +582,12 @@ CliArgs parseCli(int argc, char** argv)
                    .help("orientation file")
                    .handler([&](std::string_view value) {
                        args.orient_file = value;
+                   }));
+    parser.add(Option("--gp-environment-types")
+                   .argName("FILE")
+                   .help("fixed environment types: atom index, atomic number, and type per row")
+                   .handler([&](std::string_view value) {
+                       args.gp_environment_types = value;
                    }));
     parser.add(Option("--gp-observation-archive")
                    .argName("MODE")
@@ -1024,6 +1037,8 @@ CliArgs parseCli(int argc, char** argv)
         std::exit(1);
     }
 
+    if (!args.gp_environment_types.empty() && args.pos_file.empty())
+        throw std::invalid_argument("--gp-environment-types requires --pos");
     return args;
 }
 
@@ -1495,10 +1510,12 @@ int main(int argc, char** argv)
         setUpProblemFromCon(cli.pos_file.c_str(), nullableCStr(cli.config_file),
                             nullableCStr(cli.orient_file), atomic_dimer,
                             parameters, &archive_z, &archive_box,
-                            nullableCStr(cli.gp_seed_archive));
+                            nullableCStr(cli.gp_seed_archive),
+                            nullableCStr(cli.gp_environment_types));
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
-        applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer);
+        if (cli.gp_environment_types.empty())
+            applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer);
 #ifdef USE_READCON_DB
         // Every accurate acquisition outlives the active training set:
         // the corpus records what the oracle paid for, so FPS subsets

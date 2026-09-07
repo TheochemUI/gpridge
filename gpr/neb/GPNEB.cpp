@@ -5854,7 +5854,8 @@ void attachClassicGlobalManifoldChart(
     ActiveLearningSession* session, gpr::GaussianProcessRegression& gp,
     const gpr::Observation& training_obs)
 {
-    if (!usesClassicJointEnergyForcePrior(config.model_profile) ||
+    if (!config.attach_manifold_chart ||
+        !usesClassicJointEnergyForcePrior(config.model_profile) ||
         path.numImages() <= 0) {
         return;
     }

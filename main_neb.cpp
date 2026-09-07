@@ -227,6 +227,7 @@ void configureMetatomicTorchThreads()
 #endif
 
 struct CliArgs {
+    const char* gp_environment_types = nullptr;
     const char* reactant_file = nullptr;  // --reactant r.con
     const char* product_file = nullptr;   // --product p.con
     // Unified-schema (params.capnp) binary config. When set, its NebParams +
@@ -380,6 +381,7 @@ struct CliArgs {
     // refinement instead of spending the whole cell.
     int band_refinements = 0;             // --band-refinements
     double band_certificate_force_scale = 1.0;  // --band-certificate-force-scale
+    bool gp_manifold_chart = false;
     double first_attempt_wall_seconds = 0.0;    // --first-attempt-wall-seconds
     // --metatomic-uncertainty thr (eV). Any value > 0 requests the model's
     // own per-atom energy_uncertainty head (silently disabled when the model
@@ -1058,6 +1060,12 @@ constexpr FlagDoc kFlagDocs[] = {
     {"NEB core", "--first-attempt-wall-seconds S",
      "Wall budget for the coarsest refinement attempt so a grinding band "
      "yields to refinement. 0 uses --max-wall-seconds unchanged. Default 0."},
+    {"GP model", "--gp-manifold-chart <bool>",
+     "Attach a molecular internal-coordinate chart to the classic global covariance. "
+     "Default false preserves the Cartesian pair kernel and its chemical length scales."},
+    {"GP model", "--gp-environment-types <file>",
+     "Fixed atom environment types: one index, atomic number, and type per row. "
+     "Preserves atomic numbers and selects the Cartesian pair kernel."},
     {"Oracle / potential", "--nwchem-basis <name>",
      "NWChem Gaussian basis (default sto-3g). Needs -Duse_rgpot_nwchem=true "
      "and NWCHEMC_LIBRARY / RGPOT_NWCHEMC_ENGINE at runtime."},
@@ -1236,6 +1244,7 @@ CliArgs parseCli(int argc, char** argv)
         [&] { a.dump_cli_args = true; }));
 
     // -- NEB core --
+    cstrOpt("--gp-environment-types", a.gp_environment_types);
     cstrOpt("--reactant", a.reactant_file);
     cstrOpt("--product", a.product_file);
     cstrOpt("--config", a.config_file);
@@ -1419,6 +1428,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--band-certificate-force-scale",
               a.band_certificate_force_scale);
     doubleOpt("--first-attempt-wall-seconds", a.first_attempt_wall_seconds);
+    boolOpt("--gp-manifold-chart", a.gp_manifold_chart);
     doubleOpt("--metatomic-uncertainty", a.metatomic_uncertainty);
     strOpt("--nwchem-basis", a.nwchem_basis);
     strOpt("--nwchem-theory", a.nwchem_theory);
@@ -1495,6 +1505,8 @@ void dumpCliArgs(const CliArgs& a)
         lines.push_back(key + "=" + value);
     };
 
+    add("gp_environment_types", cstr(a.gp_environment_types));
+    add("gp_manifold_chart", bstr(a.gp_manifold_chart));
     add("reactant_file", cstr(a.reactant_file));
     add("product_file", cstr(a.product_file));
     add("config_file", cstr(a.config_file));
@@ -1866,12 +1878,13 @@ gpr::GPModelProfile parseModelProfile(const std::string& s)
 // Defaults mirror main.cpp lines 487-549.
 #ifdef USE_READCON
 std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
-makeGpSetup(const char* reactant_path, bool use_prune, int scalapack_block_size,
+makeGpSetup(const char* reactant_path, const char* environment_types_path,
+            bool use_prune, int scalapack_block_size,
             int scalapack_nprow, bool profile_predict_mean,
             bool profile_energy_split, bool profile_gradient_split,
             double gp_opt_tol = 1e-3, int gp_report_level = 0)
 {
-    return [reactant_path, use_prune, scalapack_block_size, scalapack_nprow,
+    return [reactant_path, environment_types_path, use_prune, scalapack_block_size, scalapack_nprow,
             profile_predict_mean, profile_energy_split, profile_gradient_split,
             gp_opt_tol, gp_report_level](
                gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
@@ -1893,6 +1906,11 @@ makeGpSetup(const char* reactant_path, bool use_prune, int scalapack_block_size,
         gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms, R_init, params);
         readcon::free_c_frame(cf);
         readcon::free_rkr_frame(frame);
+
+        if (environment_types_path) {
+            gpr::io::loadEnvironmentAtomTypes(environment_types_path, atoms, params);
+            std::cout << "GP environment pair types: " << atoms.n_pt << "\n";
+        }
 
         gpr::CanonicalDimerDefaultOptions dimer_defaults;
         dimer_defaults.report_level = gp_report_level;
@@ -2286,6 +2304,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.band_refinement_max = cli.band_refinements;
     config.band_certificate_force_scale = cli.band_certificate_force_scale;
     config.first_attempt_wall_seconds = cli.first_attempt_wall_seconds;
+    config.attach_manifold_chart = cli.gp_manifold_chart && !cli.gp_environment_types;
     config.spring_constant = cli.spring_constant;
     config.spring_constant_min = cli.spring_constant_min;
     config.max_inner_iter_gp = cli.neb_max_inner_iter;
@@ -3012,7 +3031,7 @@ int main(int argc, char** argv)
     if (config.mode == gpr::neb::NEBMode::GP_AIE ||
         config.mode == gpr::neb::NEBMode::GP_OIE) {
         config.gp_setup = makeGpSetup(
-            cli.reactant_file, cli.use_prune, cli.scalapack_block_size,
+            cli.reactant_file, cli.gp_environment_types, cli.use_prune, cli.scalapack_block_size,
             cli.scalapack_nprow, cli.profile_predict_mean,
             cli.profile_energy_split, cli.profile_gradient_split,
             cli.gp_opt_tol, cli.gp_report_level);

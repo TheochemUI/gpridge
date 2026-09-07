@@ -430,6 +430,9 @@ struct GPNEBConfig {
     /// off-minimum-energy-path saddle carries >= 1.7.
     int band_refinement_max = 0;
     double band_certificate_force_scale = 1.0;
+    /// Optional molecular chart. Cartesian pair descriptors retain their
+    /// chemical length scales when no chart is attached.
+    bool attach_manifold_chart = false;
     /// Wall budget for the first (coarsest) refinement attempt so a band that
     /// cannot converge at the requested resolution yields to refinement
     /// instead of consuming the whole cell. Non-positive uses
