@@ -969,7 +969,8 @@ TEST(GPNEBTest, SessionImageRefitFitsSoftGeodesicJointPrior)
 
 void runOneOuterTwoAtomGpOie(
     gpr::neb::ActiveLearningSession& session, bool use_geodesic_image_prior,
-    gpr::GPModelProfile model_profile = gpr::GPModelProfile::EXTENDED)
+    gpr::GPModelProfile model_profile = gpr::GPModelProfile::EXTENDED,
+    bool attach_manifold_chart = false)
 {
     session.gp_setup = [](gpr::InputParameters& params,
                           gpr::AtomsConfiguration& atoms_config) {
@@ -994,6 +995,7 @@ void runOneOuterTwoAtomGpOie(
     gpr::neb::GPNEBConfig config;
     config.mode = gpr::neb::NEBMode::GP_OIE;
     config.model_profile = model_profile;
+    config.attach_manifold_chart = attach_manifold_chart;
     config.has_initial_path = true;
     config.initial_path = initial_path;
     config.use_idpp = false;
@@ -1139,21 +1141,21 @@ void expectClassicGlobalManifoldChart(gpr::neb::ActiveLearningSession& session)
 TEST(GPNEBTest, GpOieClassicGprdZblAttachesGlobalManifoldChart)
 {
     gpr::neb::ActiveLearningSession session;
-    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::GPRD_ZBL);
+    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::GPRD_ZBL, true);
     expectClassicGlobalManifoldChart(session);
 }
 
 TEST(GPNEBTest, GpOieClassicChemgpAttachesGlobalManifoldChart)
 {
     gpr::neb::ActiveLearningSession session;
-    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::CHEMGP);
+    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::CHEMGP, true);
     expectClassicGlobalManifoldChart(session);
 }
 
 TEST(GPNEBTest, GpOieClassicGlobalForcePriorHasZeroOffManifoldVariance)
 {
     gpr::neb::ActiveLearningSession session;
-    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::GPRD_ZBL);
+    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::GPRD_ZBL, true);
 
     auto& covariance = session.gp.getSexpAtCovarianceFunction();
     ASSERT_TRUE(covariance.usesManifoldChart());
@@ -2576,5 +2578,17 @@ TEST(GPNEBTest, KernelSupportMatchesManifoldCorrelation)
             gpr::neb::detail::imageWithinPredictionKernelSupport(
                 query, atoms, global, covariance, &observations, &covariance),
             c.supported);
+    }
+}
+
+TEST(GPNEBTest, ClassicMolecularProfilesKeepCartesianCovarianceByDefault)
+{
+    for (const auto profile : {gpr::GPModelProfile::GPRD_ZBL,
+                               gpr::GPModelProfile::CHEMGP}) {
+        gpr::neb::ActiveLearningSession session;
+        runOneOuterTwoAtomGpOie(session, false, profile);
+        EXPECT_FALSE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
+        EXPECT_EQ(session.globalInternalCoordinateChart(), nullptr);
+        EXPECT_GT(session.gp.getSexpAtCovarianceFunction().getLengthScaleRef().size(), 0);
     }
 }
