@@ -644,34 +644,34 @@ bool GaussianProcessRegression::computePairtypeDescriptorScale(
     const std::vector<int> fpt =
         InverseDistanceDescriptor::featurePairtypes(conf_info);
     const int d_feat = static_cast<int>(fpt.size());
-    Eigen::VectorXd sum = Eigen::VectorXd::Zero(conf_info.n_pt);
-    Eigen::VectorXd sumsq = Eigen::VectorXd::Zero(conf_info.n_pt);
-    Eigen::VectorXi cnt = Eigen::VectorXi::Zero(conf_info.n_pt);
+    Eigen::VectorXd mean = Eigen::VectorXd::Zero(d_feat);
+    Eigen::VectorXd second_moment = Eigen::VectorXd::Zero(d_feat);
     Eigen::VectorXd phi;
     for (Eigen::Index r = 0; r < R.rows(); ++r) {
         Coord xr = R.row(r);
         InverseDistanceDescriptor::compute(xr, conf_info, phi);
-        for (int f = 0; f < d_feat && f < phi.size(); ++f) {
-            const int k = fpt[f];
-            if (k < 0 || k >= static_cast<int>(conf_info.n_pt)) continue;
-            sum(k) += phi(f);
-            sumsq(k) += phi(f) * phi(f);
-            cnt(k) += 1;
+        if (phi.size() != d_feat || !phi.allFinite()) {
+            ls_k.resize(0);
+            return false;
         }
+        // Center each pair across configurations. Fixed differences between
+        // short bonds and distant pairs do not contribute to kernel motion.
+        const Eigen::VectorXd delta = phi - mean;
+        mean += delta / static_cast<double>(r + 1);
+        second_moment.array() += delta.array() * (phi - mean).array();
     }
 
-    ls_k.resize(conf_info.n_pt);
-    bool have_descriptor_scale = true;
-    for (Index_t k = 0; k < conf_info.n_pt; ++k) {
-        double s = 0.0;
-        if (cnt(k) > 1) {
-            const double mk = sum(k) / cnt(k);
-            const double vk = sumsq(k) / cnt(k) - mk * mk;
-            s = vk > 0.0 ? std::sqrt(vk) : 0.0;
-        }
-        ls_k(k) = s;
-        if (!(std::isfinite(s) && s > 0.0)) have_descriptor_scale = false;
+    ls_k = Eigen::VectorXd::Zero(conf_info.n_pt);
+    for (int f = 0; f < d_feat; ++f) {
+        const int k = fpt[f];
+        if (k < 0 || k >= static_cast<int>(conf_info.n_pt)) continue;
+        // The kernel sums squared feature changes within each pair type,
+        // so its natural scale is the square root of the variance sum.
+        ls_k(k) += std::max(0.0, second_moment(f) / R.rows());
     }
+    ls_k = ls_k.array().sqrt();
+    const bool have_descriptor_scale =
+        ls_k.allFinite() && (ls_k.array() > 0.0).all();
     return have_descriptor_scale;
 }
 
