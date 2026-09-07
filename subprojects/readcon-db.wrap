@@ -9,7 +9,7 @@ url = https://github.com/lode-org/readcon-db.git
 # rkrdb_extend_trajectory keep their signatures.
 # Headers shipped, no cbindgen at build time. Native LMDB compilation follows
 # the consumer's configured compiler and sysroot.
-revision = 45e12a5c5ace47c5bb352d5f62aa819b1488d86f
+revision = 93a82ab49fd4a61c1d587befbec58ba045cc9dd5
 depth = 1
 
 [provide]
