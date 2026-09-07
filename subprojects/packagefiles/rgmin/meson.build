@@ -24,6 +24,7 @@ _py = find_program('python3', 'python')
 _cargo_env = {
     'CC': ' '.join(cc.cmd_array()),
     'CXX': ' '.join(cpp.cmd_array()),
+    'RGMIN_NATIVE_TOOLCHAIN': cc.get_id() + ':' + cc.version() + '/' + cpp.get_id() + ':' + cpp.version(),
 }
 
 _rust_sys_deps = [dependency('threads')]
