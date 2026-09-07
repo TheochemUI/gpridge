@@ -638,8 +638,8 @@ if featomic_dep.found()
         'gpr/covariance_functions/FeatomicEnvironmentTest.cpp',
         dependencies: test_deps,
         cpp_args: test_args,
-        include_directories: inc_dirs,
-        link_with: gpr_optim_lib,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
     )
     test('test_featomic_environment', featomic_test, env: test_env)
 endif
