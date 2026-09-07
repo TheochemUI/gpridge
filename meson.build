@@ -924,6 +924,16 @@ if get_option('with_tests')
                     )
                 endif
                 ira_bld = meson.project_build_root() / 'subprojects' / '_ira_cmake_build'
+                ira_cmake_options = []
+                if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
+                    # Keep IRA's BLAS symbols private so Torch resolves its
+                    # batched CBLAS calls against its own implementation.
+                    ira_bld = meson.project_build_root() / 'subprojects' / '_ira_cmake_static_build'
+                    ira_cmake_options += ['-DBLA_STATIC=ON']
+                    if host_machine.system() == 'linux'
+                        ira_cmake_options += ['-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--exclude-libs,ALL']
+                    endif
+                endif
                 message(
                     'IRA: building subproject via cmake (meson Fortran scanner workaround)',
                 )
@@ -934,6 +944,7 @@ if get_option('with_tests')
                     '-B',
                     ira_bld,
                     '-DCMAKE_BUILD_TYPE=Release',
+                    ira_cmake_options,
                     check: true,
                 )
                 run_command(
