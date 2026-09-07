@@ -17,7 +17,7 @@ class EnvironmentTypesTest(unittest.TestCase):
     def test_equivalent_hydrogens_share_a_type_and_oh_is_separate(self):
         frame = Atoms("HHHO", positions=[[0, 0, 0], [0.74, 0, 0],
                                          [8.97, 0, 0], [8, 0, 0]])
-        for descriptor in ("knn", "soap"):
+        for descriptor in ("knn", "soap", "knn+soap"):
             with self.subTest(descriptor=descriptor):
                 types, _ = env.environment_types([frame], descriptor=descriptor)
                 self.assertEqual(types[0], types[1])
@@ -30,7 +30,7 @@ class EnvironmentTypesTest(unittest.TestCase):
                                           [16, 0, 0], [16.74, 0, 0]])
         product = reactant.copy()
         product.positions[[0, 2]] = product.positions[[2, 0]]
-        for descriptor in ("knn", "soap"):
+        for descriptor in ("knn", "soap", "knn+soap"):
             with self.subTest(descriptor=descriptor):
                 types, report = env.environment_types([reactant, product],
                                                      descriptor=descriptor)
@@ -45,7 +45,7 @@ class EnvironmentTypesTest(unittest.TestCase):
                         cell=[4, 4, 15], pbc=[True, True, False])
         wrapped = surface.copy()
         wrapped.positions[0, 0] += 4
-        for descriptor in ("knn", "soap"):
+        for descriptor in ("knn", "soap", "knn+soap"):
             with self.subTest(descriptor=descriptor):
                 features = env.describe_environments([surface, wrapped],
                                                       descriptor=descriptor)
@@ -58,7 +58,7 @@ class EnvironmentTypesTest(unittest.TestCase):
         rotated.rotate(63, "y")
         rotated.translate([3, -1, 8])
         order = [2, 3, 0, 1]
-        for descriptor in ("knn", "soap"):
+        for descriptor in ("knn", "soap", "knn+soap"):
             with self.subTest(descriptor=descriptor):
                 values = env.describe_environments([frame, rotated],
                                                    descriptor=descriptor)
@@ -81,6 +81,16 @@ class EnvironmentTypesTest(unittest.TestCase):
         frame = Atoms("OH", positions=[[0, 0, 0], [1, 0, 0]])
         with self.assertRaisesRegex(ValueError, "atom order"):
             env.environment_types([frame, frame[::-1]])
+
+    def test_radial_features_preserve_bond_length_information(self):
+        frame = Atoms("H4", positions=[[0, 0, 0], [0.74, 0, 0],
+                                      [8, 0, 0], [9.4, 0, 0]])
+        for descriptor in ("knn", "knn+soap"):
+            with self.subTest(descriptor=descriptor):
+                types, _ = env.environment_types([frame], descriptor=descriptor)
+                self.assertEqual(types[0], types[1])
+                self.assertEqual(types[2], types[3])
+                self.assertNotEqual(types[0], types[2])
 
 
 if __name__ == "__main__":
