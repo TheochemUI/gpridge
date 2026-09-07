@@ -631,3 +631,15 @@ if python_for_checks.found()
         workdir: meson.project_source_root(),
     )
 endif
+
+if featomic_dep.found()
+    featomic_test = executable(
+        'test_featomic_environment',
+        'gpr/covariance_functions/FeatomicEnvironmentTest.cpp',
+        dependencies: test_deps,
+        cpp_args: test_args,
+        include_directories: inc_dirs,
+        link_with: gpr_optim_lib,
+    )
+    test('test_featomic_environment', featomic_test, env: test_env)
+endif
