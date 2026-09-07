@@ -137,6 +137,10 @@ def run_case(args, config, spec, cell, record):
         "--uma-spin",
         spec["spin"],
     ]
+    if spec.get("environment_types"):
+        environment_types = args.data / spec["environment_types"]
+        record["inputs"][str(environment_types)] = digest(environment_types)
+        common.extend(["--gp-environment-types", environment_types])
     band = cell / "band"
     band.mkdir()
     single_ended = spec["set"] == "birkholz"
@@ -171,7 +175,9 @@ def run_case(args, config, spec, cell, record):
         "--sidpp",
         "true",
         "--sidpp-geodesic",
-        "true",
+        "false",
+        "--gp-manifold-chart",
+        "false",
         *common,
         "--gp-model-profile",
         "gprd_zbl",
