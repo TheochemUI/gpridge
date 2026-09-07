@@ -1827,6 +1827,14 @@ struct OieRelaxableForceMeasure {
     const gpr::Observation* local_observations = nullptr,
     const gpr::FieldMatrixd* local_length_scale = nullptr);
 
+[[nodiscard]] bool imageWithinPredictionKernelSupport(
+    const Eigen::VectorXd& positions,
+    const gpr::AtomsConfiguration& atoms_config,
+    const gpr::Observation& global_observations,
+    const gpr::SexpatCF& global_kernel,
+    const gpr::Observation* local_observations = nullptr,
+    const gpr::SexpatCF* local_kernel = nullptr);
+
 [[nodiscard]] bool precisionPoolEnergyGradient(
     double global_energy, const Eigen::VectorXd& global_gradient,
     double global_variance, double local_energy,

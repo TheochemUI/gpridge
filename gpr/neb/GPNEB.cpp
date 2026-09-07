@@ -3398,6 +3398,20 @@ bool imageWithinPredictionKernelSupport(
     return false;
 }
 
+bool imageWithinPredictionKernelSupport(
+    const Eigen::VectorXd& positions,
+    const gpr::AtomsConfiguration& atoms_config,
+    const gpr::Observation& global_observations,
+    const gpr::SexpatCF& global_kernel,
+    const gpr::Observation* local_observations,
+    const gpr::SexpatCF* local_kernel)
+{
+    return imageWithinPredictionKernelSupport(
+        positions, atoms_config, global_observations,
+        global_kernel.getLengthScaleRef(), local_observations,
+        local_kernel ? &local_kernel->getLengthScaleRef() : nullptr);
+}
+
 namespace {
 
 bool validPoolingVariance(double variance)
@@ -9144,16 +9158,16 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 // argument this file already makes for the classic
                 // profiles: decisions compared across per-image models
                 // are compared across different probability spaces.
-                const gpr::FieldMatrixd& band_global_ls =
-                    gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+                const auto& band_global_kernel =
+                    gp.getSexpAtCovarianceFunction();
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const Eigen::Index offset =
                         static_cast<Eigen::Index>(i - 1) * image_dof;
                     if (!detail::imageWithinPredictionKernelSupport(
                             positions.segment(offset, image_dof),
-                            atoms_config, training_obs, band_global_ls,
+                            atoms_config, training_obs, band_global_kernel,
                             /*local_observations=*/nullptr,
-                            /*local_length_scale=*/nullptr)) {
+                            /*local_kernel=*/nullptr)) {
                         return false;
                     }
                 }
@@ -9696,11 +9710,11 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             const int kernel_interior_count =
                 std::max(0, path.numImages() - 2);
             if (training_obs.R.rows() > 0) {
-                const gpr::FieldMatrixd& global_ls_ref =
-                    gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+                const auto& global_kernel =
+                    gp.getSexpAtCovarianceFunction();
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const gpr::Observation* local_observations = nullptr;
-                    const gpr::FieldMatrixd* local_ls_ref = nullptr;
+                    const gpr::SexpatCF* local_kernel = nullptr;
                     if (session && localEligible(i) &&
                         i < static_cast<int>(
                                 session->image_models.size())) {
@@ -9708,15 +9722,14 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         if (const auto* local_gp = image_model.gp()) {
                             local_observations =
                                 &image_model.observations();
-                            local_ls_ref =
-                                &local_gp->getSexpAtCovarianceFunction()
-                                     .getLengthScaleRef();
+                            local_kernel =
+                                &local_gp->getSexpAtCovarianceFunction();
                         }
                     }
                     if (!detail::imageWithinPredictionKernelSupport(
                             path.image(i).positions, atoms_config,
-                            training_obs, global_ls_ref, local_observations,
-                            local_ls_ref)) {
+                            training_obs, global_kernel, local_observations,
+                            local_kernel)) {
                         if (kernel_support_break_image < 0) {
                             kernel_support_break_image = i;
                         }
