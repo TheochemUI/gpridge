@@ -13,6 +13,7 @@
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
 #include "../GaussianProcessRegression.h"
+#include "../HyperparameterDomain.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/Backend.h"
@@ -53,6 +54,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
     EnergyAndGradient& energy_and_gradient)
 {
+    if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) return;
     if (hyperparameter_objective_mode_ ==
         HyperparameterObjectiveMode::LOCAL_LOO) {
         // Neighborhood LOO needs neither the full-training geometry cache
@@ -107,6 +109,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
     EnergyAndGradient& energy_and_gradient)
 {
+    if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) return;
     // Local-only NLML + gradient evaluator. Uses Eigen LLT on a stack-
     // local copy of the training kernel; never enters the ScaLAPACK
     // collective Cholesky path. Required by the SVGD particle oracle
@@ -256,6 +259,9 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
                                                  const Eigen::VectorXd& x_ind,
                                                  const Eigen::VectorXd& y)
 {
+    if (!detail::logParametersAreRepresentable(w)) {
+        return std::numeric_limits<double>::infinity();
+    }
     if (hyperparameter_objective_mode_ ==
         HyperparameterObjectiveMode::LOCAL_LOO) {
         return evaluateLocalNeighborhoodLooEnergy(w, x, x_ind, y);
@@ -378,6 +384,9 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& y)
 {
+    if (!detail::logParametersAreRepresentable(w)) {
+        return std::numeric_limits<double>::infinity();
+    }
     setParameters(w);
     hssvd_objective_basis_valid_ = false;
     hssvd_objective_alpha_.resize(0);
@@ -659,6 +668,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
 {
+    if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) return;
     ++PhaseTimers::objective_count;
     ScopedPhaseTimer objective_timer(PhaseTimers::objective_seconds);
     // Route the scalar energy through the virtual evaluateEnergy so a subclass
@@ -705,6 +715,7 @@ void GaussianProcessRegression::
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
 {
+    if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) return;
     ++leave_one_out_objective_evaluations_for_testing_;
 
     auto fail = [&]() {
@@ -1028,6 +1039,9 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooGeometryTermForTes
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
     Eigen::Index geometry_index)
 {
+    if (!detail::logParametersAreRepresentable(w)) {
+        return std::numeric_limits<double>::infinity();
+    }
     setParameters(w);
     if (sexpat_cov_func == nullptr || lik_gaussian == nullptr ||
         x.rows() == 0 || x_ind.size() != x.rows() || y.size() != x.rows()) {
@@ -1148,6 +1162,9 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     const Eigen::VectorXd& w, const EigenMatrix& x,
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y)
 {
+    if (!detail::logParametersAreRepresentable(w)) {
+        return std::numeric_limits<double>::infinity();
+    }
     setParameters(w);
     if (sexpat_cov_func == nullptr || lik_gaussian == nullptr ||
         x.rows() == 0 || x_ind.size() != x.rows() || y.size() != x.rows()) {
@@ -1240,6 +1257,7 @@ void GaussianProcessRegression::
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
 {
+    if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) return;
     ++local_loo_objective_evaluations_for_testing_;
 
     energy_and_gradient.energy =
