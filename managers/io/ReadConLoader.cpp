@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <fstream>
+#include <sstream>
 #include <map>
 #include <stdexcept>
 
@@ -16,6 +18,67 @@
 #include "../../gpr/auxiliary/ProblemSetUp.h"
 
 namespace gpr::io {
+
+void loadEnvironmentAtomTypes(std::istream& input,
+                              gpr::AtomsConfiguration& atoms_config,
+                              const gpr::InputParameters& parameters)
+{
+    const Eigen::Index n = atoms_config.atomicNrs.size();
+    if (n <= 0 || atoms_config.positions.size() != 3 * n ||
+        atoms_config.is_frozen.size() != n) {
+        throw std::invalid_argument("environment types require a complete atomic configuration");
+    }
+    std::vector<long long> labels;
+    std::map<long long, int> elements;
+    std::string line;
+    while (std::getline(input, line)) {
+        line.erase(line.find('#') == std::string::npos ? line.size() : line.find('#'));
+        std::istringstream row(line);
+        row >> std::ws;
+        if (row.eof()) continue;
+        long long atom, atomic_number, label;
+        std::string extra;
+        if (!(row >> atom >> atomic_number >> label) || (row >> extra) ||
+            atom != static_cast<long long>(labels.size()) || atom >= n ||
+            label < 0 || atomic_number != atoms_config.atomicNrs(0, atom)) {
+            throw std::invalid_argument(
+                "environment types require one ordered index, atomic number, and nonnegative type per atom");
+        }
+        const auto [it, inserted] = elements.emplace(label, static_cast<int>(atomic_number));
+        if (!inserted && it->second != atomic_number) {
+            throw std::invalid_argument("an environment type cannot contain different elements");
+        }
+        labels.push_back(label);
+    }
+    if (input.bad() || static_cast<Eigen::Index>(labels.size()) != n) {
+        throw std::invalid_argument("environment types do not cover every atom");
+    }
+
+    std::map<long long, gpr::Index_t> compact;
+    std::unordered_map<std::string, gpr::Index_t> names;
+    for (const auto& [label, element]: elements) {
+        const auto type = static_cast<gpr::Index_t>(compact.size());
+        compact.emplace(label, type);
+        names.emplace("Z" + std::to_string(element) + ":env" + std::to_string(label), type);
+    }
+    gpr::AtomsConfiguration typed;
+    typed.copy(atoms_config);
+    typed.type.resize(1, n);
+    for (Eigen::Index atom = 0; atom < n; ++atom)
+        typed.type(0, atom) = compact.at(labels[static_cast<std::size_t>(atom)]);
+    typed.atoms_froz_active.clear();
+    initializeAtomsConfiguration(typed.positions, parameters, names, typed);
+    atoms_config.copy(typed);
+}
+
+void loadEnvironmentAtomTypes(const std::string& path,
+                              gpr::AtomsConfiguration& atoms_config,
+                              const gpr::InputParameters& parameters)
+{
+    std::ifstream input(path);
+    if (!input) throw std::invalid_argument("could not open environment types: " + path);
+    loadEnvironmentAtomTypes(input, atoms_config, parameters);
+}
 
 void initializeAtomsConfiguration(
     const gpr::Coord& R_init, const gpr::InputParameters& parameters,
