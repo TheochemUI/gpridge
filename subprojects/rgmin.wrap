@@ -1,8 +1,8 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
-# RFO selects the lowest augmented mode and constrains its shifted model.
-revision = 495374b01786135b2a5d9297c62dfdb010197dbd
+# Constrained RFO and conjugacy retain the curvature of the objective.
+revision = fcacc904ccf7daace601aa276dc2dbf3edc75633
 patch_directory = rgmin
 
 [provide]
