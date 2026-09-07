@@ -577,7 +577,8 @@ struct GPNEBConfig {
     // refit instead of an SCG trajectory. --gp-chem-hyper.
     bool use_chem_factorized_hyper = false;
     // Coherent GP model family. Classic profiles (CHEMGP, GPRD_ZBL) override
-    // independent solver/objective/normalization knobs in applyConfigToGP.
+    // independent objective/normalization knobs in applyConfigToGP.
+    // The hyperparameter solver remains an independent choice.
     // EXTENDED leaves those knobs under their own controls.
     GPModelProfile model_profile = GPModelProfile::EXTENDED;
     // GP conditioning knobs forwarded onto the GP-OIE GaussianProcessRegression
