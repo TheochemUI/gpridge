@@ -102,6 +102,8 @@ def main():
     parser.add_argument("--split", choices=("random", "chronological"), default="chronological")
     parser.add_argument("--max-rows", type=int, default=64)
     parser.add_argument("--noise-variance", type=float, default=2e-4)
+    parser.add_argument("--species-ablation", action="store_true",
+                        help="compare SOAP with no species, neighbor species, and central species")
     args = parser.parse_args()
     endpoints = [read(args.reactant), read(args.product)]
     with h5py.File(args.band) as h:
@@ -126,6 +128,23 @@ def main():
     numbers = endpoints[0].numbers
     values, jacobian, pairs = inverse_distance_features(frames)
     soap, soap_jacobian = soap_with_jacobians(frames)
+    ablations = {}
+    if args.species_ablation:
+        untyped_frames = [frame.copy() for frame in frames]
+        for frame in untyped_frames:
+            frame.numbers = np.ones(len(frame), dtype=int)
+        untyped, untyped_jacobian = soap_with_jacobians(untyped_frames)
+        untyped_numbers = np.ones(len(numbers), dtype=int)
+        for name, features, derivatives, central_types in (
+            ("soap_without_species", untyped, untyped_jacobian, untyped_numbers),
+            ("soap_neighbor_species", soap, soap_jacobian, untyped_numbers),
+            ("soap_center_and_neighbor_species", soap, soap_jacobian, numbers),
+        ):
+            environments = features[train].reshape(-1, features.shape[-1])
+            distances = np.linalg.norm(environments[:, None] - environments[None, :], axis=-1)
+            positive = distances[distances > 1e-10]
+            scale = float(np.median(positive)) if len(positive) else 1.0
+            ablations[name] = (features, derivatives, central_types, scale)
     changed = set(reactive_atoms(endpoints))
     reactive_roles = [(int(z), atom in changed) for atom, z in enumerate(numbers)]
     roles = sorted(set(reactive_roles))
@@ -167,6 +186,13 @@ def main():
         models = {name: [matrix] for name, matrix in matrices.items()}
         models["species_soap"] = [soap_matrix]
         models["environment_pairs_plus_species_soap"] = [matrices["environment_pairs"], soap_matrix]
+        for name, (features, derivatives, central_types, scale) in ablations.items():
+            scales = {int(z): multiplier * scale for z in central_types}
+            matrix = kernel_matrix(count, block_size, lambda i, j: species_kernel_block(
+                features[i], derivatives[i], central_types,
+                features[j], derivatives[j], central_types, scales))
+            matrix /= float(np.diag(matrix)[::block_size][train].mean())
+            models[name] = [matrix]
         for name, components in models.items():
             result = fit_components(components, targets, train, test, block_size, args.noise_variance)
             result["length_scale_multiplier"] = multiplier
