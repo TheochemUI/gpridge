@@ -74,12 +74,14 @@ def fit_components(matrices, targets, train_rows, test_rows, block_size, noise):
     cross = sum(v * k[np.ix_(test, train)] for v, k in zip(variances, matrices))
     prediction = (cross @ alpha).reshape(len(test_rows), block_size)
     error = prediction - centered[test_rows]
+    gradient_dimension = block_size - 1
+    atom_dimension = 3 if gradient_dimension % 3 == 0 else gradient_dimension
     return {"nlml": float(result.fun), "optimizer_success": bool(result.success),
             "optimizer_message": str(result.message), "signal_variances": variances.tolist(),
             "energy_rmse_eV": float(np.sqrt(np.mean(error[:, 0]**2))),
             "force_rmse_eV_per_A": float(np.sqrt(np.mean(error[:, 1:]**2))),
             "maximum_atomic_force_error_eV_per_A": float(np.linalg.norm(
-                error[:, 1:].reshape(len(test_rows), -1, 3), axis=-1).max())}
+                error[:, 1:].reshape(len(test_rows), -1, atom_dimension), axis=-1).max())}
 
 
 def main():
