@@ -1032,6 +1032,7 @@ private:
      * Maximum number of initial rotations (0 if initial rotations skipped)
      */
     gpr::IterationsLimits max_iter_init_rot;
+    bool use_gpr_initial_rotations_ = true;
 
     gpr::IterationsLimits max_iter_new_pairs;
 
