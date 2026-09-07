@@ -1780,7 +1780,7 @@ void AtomicDimer::writeTraceFrame(const gpr::Observation& obs,
                 obs, phase, idx, atoms_config, cell_dimensions);
             if (!frame) return;
             uint32_t n_frames = 0;
-            const int st = rkrdb_append_trajectory_frame(
+            const int st = rkrdb_extend_trajectory_frame(
                 trace_corpus_->id(), traj, frame, "dimer-trace", &n_frames);
             readcon::free_rkr_frame(frame);
             if (st != RKRDB_OK) {
