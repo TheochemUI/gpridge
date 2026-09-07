@@ -775,7 +775,7 @@ TEST(InternalCoordinatePrecisionTest, NearLinearAngleGradientHasUnitArcScale)
     for (const int atom: {1, 2}) {
         const double leg_length =
             (x.segment<3>(3 * atom) - x.head<3>()).norm();
-        EXPECT_NEAR(jacobian.block<1, 3>(0, 3 * atom).norm(),
+        EXPECT_NEAR((jacobian.block<1, 3>(0, 3 * atom).norm()),
                     1.0 / leg_length, 1e-12);
     }
 }
