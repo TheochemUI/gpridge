@@ -801,7 +801,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "One of map_lbfgs (or lbfgs, bb), scg, inla. A build that links "
      "rgmin also accepts rgmin_scg and rgmin:<method>, where method is "
      "one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or "
-     "an NLCG rule. Default inla when unset."},
+     "an NLCG rule. Default scg for classic profiles, inla otherwise."},
     {"GP model", "--rgsaddle-library <FILE>",
      "Path to librgsaddle.so. When set, the converged saddle is tested "
      "for index 1 by a lowest-mode session on the true surface and the "
