@@ -257,7 +257,7 @@ target_include_directories(gpr_optim PUBLIC
 
 target_link_libraries(gpr_optim PUBLIC Eigen3::Eigen)
 if(GPR_OPTIM_USE_FEATOMIC)
-    find_package(featomic 0.6.5...<0.6.6 CONFIG REQUIRED)
+    find_package(featomic 0.6.5 EXACT CONFIG REQUIRED)
     target_link_libraries(gpr_optim PUBLIC featomic::shared)
 endif()
 if(TARGET minimage::minimage)
