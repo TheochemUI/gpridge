@@ -3029,6 +3029,42 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
             break;
         }
 
+        if (!use_gpr_initial_rotations_) {
+            dimer::Dimer rotation(dimer_sep, is_subsystem(atoms_config));
+            gpr::Coord gradients = middle_point.G;
+            gpr::field::appendRows(gradients, image1.G);
+            gpr::Coord proposed_orientation;
+            gpr::Observation proposed_image;
+            double proposed_curvature = 0.0;
+            const auto evaluate_image = [&](gpr::Observation& candidate) {
+                evaluateAccurateEnergyAndForce(candidate, potential,
+                                               /*apply_emd_dedup=*/false);
+                return candidate.G.allFinite() && candidate.E.allFinite();
+            };
+            const auto step = rotation.rotateWithImage1Evaluator(
+                middle_point.R, orient, gradients,
+                stop_citeria_dimer.angle_rotation, true, evaluate_image,
+                rot_info, proposed_orientation, proposed_curvature,
+                proposed_image);
+            if (step == dimer::Dimer::RotationStepResult::EvaluationFailed) {
+                throw std::runtime_error("accurate initial dimer rotation failed");
+            }
+            orient = proposed_orientation;
+            updateLocation(orient, middle_point.R, image1.R);
+            // The accepted stencil carries measured forces; an in-plane
+            // Hessian interpolation only supplies the rotation proposal.
+            evaluateAccurateEnergyAndForce(image1, potential,
+                                           /*apply_emd_dedup=*/false);
+            gradients = middle_point.G;
+            gpr::field::appendRows(gradients, image1.G);
+            latest_mode_curvature_ = rotation.calculateCurvature(gradients, orient);
+            gpr::Observation measured_pair = middle_point;
+            measured_pair.append(image1);
+            writeTraceFrame(measured_pair, "initial_rotations",
+                            static_cast<size_t>(outer_iter));
+            continue;
+        }
+
         // Every outer iteration may pay for a full hyperparameter refit and
         // per-call posterior update. The wall-time win for non-MAP modes
         // comes from variance-gated acquisition skipping accurate force
