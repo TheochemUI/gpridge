@@ -13,8 +13,8 @@
 #ifndef GPR_SEXPAT_H_
 #define GPR_SEXPAT_H_
 
-#include <cstddef>
 #include <cmath>
+#include <cstddef>
 #include <memory>
 #include <vector>
 
@@ -22,9 +22,9 @@
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
 #include "../auxiliary/Distance.h"
+#include "../prior/PriorBase.h"
 #include "GeodesicHeatEnergyForceKernel.h"
 #include "ManifoldEnergyForceKernel.h"
-#include "../prior/PriorBase.h"
 
 namespace gpr {
 
@@ -602,8 +602,8 @@ public:
     {
         noteManifoldGeometryRows(left_rows, right_rows);
     }
-    [[nodiscard]] std::size_t
-    manifoldGeometryRowsEvaluatedForTesting() const noexcept
+    [[nodiscard]] std::size_t manifoldGeometryRowsEvaluatedForTesting()
+        const noexcept
     {
         return manifold_geometry_rows_evaluated_for_testing_;
     }
@@ -623,8 +623,7 @@ public:
     }
     [[nodiscard]] FieldMatrixd geodesicHeatJointEnergyGradientCovariance(
         const Coord& positions) const;
-    [[nodiscard]] FieldMatrixd
-    geodesicHeatJointEnergyGradientCrossCovariance(
+    [[nodiscard]] FieldMatrixd geodesicHeatJointEnergyGradientCrossCovariance(
         const Coord& left_positions, const Coord& right_positions) const;
 
     inline void setConfInfo(const AtomsConfiguration& value);
@@ -754,8 +753,7 @@ private:
     AtomsConfiguration conf_info;
     aux::Distance dist_calculator_;
     std::shared_ptr<const geometry::InternalCoordinateChart> manifold_chart_;
-    std::shared_ptr<const GeodesicHeatEnergyForceKernel>
-        geodesic_heat_kernel_;
+    std::shared_ptr<const GeodesicHeatEnergyForceKernel> geodesic_heat_kernel_;
     mutable std::size_t manifold_geometry_rows_evaluated_for_testing_ = 0;
     mutable bool compose_operators_ = true;
 
