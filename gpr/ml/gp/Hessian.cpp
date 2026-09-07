@@ -63,6 +63,10 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     Eigen::VectorXd uDdim;
     extractUniqueIndices(x_ind, uDdim);
 
+    // The directional covariance derivatives are assembled from the
+    // pair-distance geometry; a charted (composite) Sexpat has none, so the
+    // optimizer takes its secant curvature instead.
+    if (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) return false;
     EigenMatrix first, second;
     bool derivatives_ready = false;
     // Prefer the precomputed-geometry derivative assembly even when the caller
