@@ -5256,3 +5256,103 @@ TEST_F(GaussianProcessRegressionTest, ClassicModelProfilesClearExperimentalStack
 
 } /* namespace tests */
 } /* namespace gpr */
+
+namespace gpr::tests {
+
+class ChartHyperparameterDomainTest : public GaussianProcessRegressionTest {
+protected:
+    Eigen::VectorXd theta;
+    Eigen::VectorXd targets;
+
+    void SetUp() override
+    {
+        InputParameters params;
+        AtomsConfiguration conf = conf_info;
+        conf.atoms_mov.positions = x1.topRows(1);
+        initialize(params, conf);
+        setDisableOutputNormalization(true);
+        GPRSetup setup;
+        setup.jitter_sigma2 = 0.0;
+        setParameters(setup);
+        getLikGaussian().setSigma2(1.0e-2);
+        getConstantCovarianceFunction().setConstSigma2(1.0);
+        auto internals = std::make_shared<geometry::InternalCoordinateSet>(
+            2, std::vector<char>{},
+            std::vector<geometry::PrimitiveInternal>{
+                geometry::PrimitiveInternal::bond(0, 1)});
+        auto chart = std::make_shared<geometry::InternalCoordinateChart>(
+            internals, x1.row(0).transpose());
+        ASSERT_TRUE(chart->valid());
+        setInternalCoordinateChart(chart, 0.7);
+        getSexpAtCovarianceFunction().setMagnSigma2(1.3);
+        Observation obs;
+        obs.R = x1.topRows(2);
+        obs.E.resize(1, 2);
+        obs.E << 0.0, 3.7e-3;
+        obs.G = EigenMatrix::Zero(2, x1.cols());
+        updateModelWithFullData(obs);
+        ASSERT_TRUE(is_decomposed_succesfully);
+        aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(
+            obs, targets);
+        theta = getSexpAtCovarianceFunction().combineParameters();
+        ASSERT_EQ(theta.size(), 2);
+    }
+};
+
+TEST_F(ChartHyperparameterDomainTest, ExactHessiansRefusePairDistanceProbes)
+{
+    Eigen::MatrixXd hessian;
+    bool assembled = true;
+    EXPECT_NO_THROW(assembled = assembleExactHessian(
+                        R_indices, R_matrix, targets, theta.size(), hessian));
+    EXPECT_FALSE(assembled);
+    ASSERT_EQ(hessian.rows(), theta.size());
+    ASSERT_EQ(hessian.cols(), theta.size());
+    EXPECT_TRUE(hessian.array().isNaN().all());
+
+    assembled = true;
+    EXPECT_NO_THROW(assembled = assembleExactHessianLocalDense(
+                        R_indices, R_matrix, targets, theta.size(), hessian));
+    EXPECT_FALSE(assembled);
+    ASSERT_EQ(hessian.rows(), theta.size());
+    ASSERT_EQ(hessian.cols(), theta.size());
+    EXPECT_TRUE(hessian.array().isNaN().all());
+}
+
+TEST_F(ChartHyperparameterDomainTest, InvalidProposalsPreserveAcceptedState)
+{
+    const double reference = evaluateEnergy(theta, R_matrix, R_indices, targets);
+    ASSERT_TRUE(std::isfinite(reference));
+    const double invalid_values[] = {
+        -1000.0, 1000.0, -std::numeric_limits<double>::infinity(),
+        std::numeric_limits<double>::infinity(),
+        std::numeric_limits<double>::quiet_NaN()};
+    for (Eigen::Index j = 0; j < theta.size(); ++j) {
+        for (const double invalid : invalid_values) {
+            SCOPED_TRACE(::testing::Message() << "parameter " << j
+                                             << " = " << invalid);
+            Eigen::VectorXd proposal = theta;
+            proposal(j) = invalid;
+            double energy = 0.0;
+            Eigen::VectorXd gradient = Eigen::VectorXd::Ones(theta.size());
+            EnergyAndGradient result(energy, gradient);
+            EXPECT_NO_THROW(evaluateEnergyAndGradient(
+                proposal, R_matrix, R_indices, targets, result));
+            EXPECT_EQ(energy, std::numeric_limits<double>::infinity());
+            ASSERT_EQ(gradient.size(), theta.size());
+            EXPECT_EQ(gradient.squaredNorm(), 0.0);
+            EXPECT_TRUE(getSexpAtCovarianceFunction().combineParameters()
+                            .isApprox(theta, 0.0));
+
+            EXPECT_NO_THROW(energy = evaluateEnergy(
+                                proposal, R_matrix, R_indices, targets));
+            EXPECT_EQ(energy, std::numeric_limits<double>::infinity());
+            EXPECT_TRUE(getSexpAtCovarianceFunction().combineParameters()
+                            .isApprox(theta, 0.0));
+            EXPECT_DOUBLE_EQ(evaluateEnergy(theta, R_matrix, R_indices, targets),
+                             reference);
+        }
+    }
+}
+
+}  // namespace gpr::tests
