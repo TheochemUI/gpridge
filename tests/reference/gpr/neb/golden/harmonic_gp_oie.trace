@@ -20,9 +20,9 @@ cert.certified_ci_only_branch 0
 cert.certified_full_band_branch 0
 cert.certified_hook_branch 0
 theta_n 3
-theta_0 4.28111434494739651e-01
+theta_0 4.28072639149964185e-01
 theta_1 1.00000000000000008e-05
-theta_2 5.43539373150322414e-02
+theta_2 5.43505590251494239e-02
 ---
 outer_idx 1
 oracle_target_image 3
@@ -41,6 +41,6 @@ cert.certified_ci_only_branch 0
 cert.certified_full_band_branch 1
 cert.certified_hook_branch 0
 theta_n 3
-theta_0 4.28111434494739651e-01
+theta_0 4.28072639149964185e-01
 theta_1 1.00000000000000008e-05
-theta_2 5.43539373150322414e-02
+theta_2 5.43505590251494239e-02
