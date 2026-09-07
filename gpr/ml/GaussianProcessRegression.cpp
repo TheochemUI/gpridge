@@ -719,6 +719,10 @@ void GaussianProcessRegression::setHyperparameters(
     // scripts/derive_gp_normalization.py). y_mean_/y_scale_ un-normalize
     // predictions. The signal scale is the unbiased target variance when a
     // Bayesian hyperparameter bracketing path needs it.
+    const double physical_likelihood_variance =
+        lik_gaussian != nullptr
+            ? trainingToPhysicalNoiseVariance(lik_gaussian->getSigma2())
+            : 0.0;
     double mean_y = 0.0;
     double target_variance = 0.0;
     double sigma_E = 0.0;
@@ -757,6 +761,19 @@ void GaussianProcessRegression::setHyperparameters(
     } else {
         y_mean_ = mean_y;
         y_scale_ = have_scale ? sigma_E : 1.0;
+    }
+
+    if (lik_gaussian != nullptr &&
+        std::isfinite(physical_likelihood_variance) &&
+        physical_likelihood_variance >= 0.0) {
+        const double training_variance =
+            physicalToTrainingNoiseVariance(physical_likelihood_variance);
+        if (training_variance != lik_gaussian->getSigma2()) {
+            // Likelihood variance follows the same output transformation as
+            // energies and Cartesian gradients, preserving its physical units.
+            lik_gaussian->setSigma2(training_variance);
+            invalidateLikelihoodNoiseDependentState();
+        }
     }
 
     if (update_constant) {
