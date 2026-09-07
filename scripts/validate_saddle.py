@@ -195,8 +195,10 @@ def main() -> int:
     p.add_argument("--uma-engine", help="rgpot libuma_engine shared library")
     p.add_argument(
         "--uma-schema",
-        default=str(Path(__file__).resolve().parents[1] /
-                    "subprojects/rgpot/CppCore/rgpot/rpc/Potentials.capnp"),
+        default=str(
+            Path(__file__).resolve().parents[1]
+            / "subprojects/rgpot/CppCore/rgpot/rpc/Potentials.capnp"
+        ),
         help="Cap'n Proto schema containing UmaParams",
     )
     p.add_argument("--uma-charge", type=int, default=0)
@@ -229,8 +231,12 @@ def main() -> int:
         from rgpot_uma_calculator import UmaEngineCalculator
 
         atoms.calc = UmaEngineCalculator(
-            args.model, args.uma_engine, args.uma_schema,
-            charge=args.uma_charge, spin=args.uma_spin, task=args.uma_task,
+            args.model,
+            args.uma_engine,
+            args.uma_schema,
+            charge=args.uma_charge,
+            spin=args.uma_spin,
+            task=args.uma_task,
         )
     else:
         attach_metatomic(atoms, args.model)
