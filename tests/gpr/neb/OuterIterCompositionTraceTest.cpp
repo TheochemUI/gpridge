@@ -488,3 +488,34 @@ TEST(UncertaintyAwareBand, RepeatedRunsAreDeterministic)
             << "record " << r;
     }
 }
+
+TEST(OuterIterCompositionTraceGolden, FinalForceUsesTheMeasuredBand)
+{
+    auto result = runHarmonicOie(false);
+    ASSERT_NE(result.path, nullptr);
+    ASSERT_FALSE(result.composition_trace.empty());
+    auto& path = *result.path;
+    for (int i = 0; i < path.numImages(); ++i) {
+        auto& image = path.image(i);
+        const auto [energy, gradient] = harmonicOracle()(image.positions);
+        EXPECT_NEAR(image.energy, energy, 1e-10);
+        EXPECT_LT((image.gradient - gradient).norm(), 1e-10);
+        image.energy = energy;
+        image.gradient = gradient;
+        image.evaluated = true;
+    }
+    path.computeNEBForces();
+    double measured_max = 0.0;
+    double perpendicular_max = 0.0;
+    for (int i = 1; i + 1 < path.numImages(); ++i) {
+        measured_max = std::max(measured_max, path.nebForce(i).norm());
+        const auto& gradient = path.image(i).gradient;
+        const Eigen::VectorXd tangent = path.tangentAt(i);
+        const Eigen::VectorXd perpendicular =
+            -gradient + gradient.dot(tangent) * tangent;
+        perpendicular_max = std::max(perpendicular_max, perpendicular.norm());
+    }
+    EXPECT_GT(measured_max, perpendicular_max + 1e-4);
+    EXPECT_NEAR(result.composition_trace.back().max_oracle_force, measured_max,
+                1e-10);
+}
