@@ -26,6 +26,7 @@
 #include <array>
 #include <cmath>
 #include <stdexcept>
+#include <vector>
 
 #include "../../structures/Structures.h"
 
@@ -177,31 +178,23 @@ public:
         Eigen::VectorXd ls =
             Eigen::VectorXd::Constant(n_pt, default_fallback_angstrom_());
 
-        // Type -> Z map: enumerate moving + active-frozen atoms, take
-        // the first Z seen for each type index.
-        std::array<int, 256> type_to_Z{};
-        type_to_Z.fill(-1);
-        const auto record_type_Z = [&](const FieldMatrixIdx& types,
-                                       const FieldMatrixi& Zs,
-                                       Eigen::Index n_atoms) {
-            for (Eigen::Index i = 0; i < n_atoms; ++i) {
-                const int t = static_cast<int>(types(0, i));
-                const int Z = static_cast<int>(Zs(0, i));
-                if (t < 0 || t >= static_cast<int>(type_to_Z.size())) continue;
-                if (type_to_Z[t] == -1) type_to_Z[t] = Z;
-            }
-        };
-        record_type_Z(conf_.atoms_mov.type, conf_.atomicNrs,
-                      std::min<Eigen::Index>(conf_.atoms_mov.type.size(),
-                                             conf_.atomicNrs.size()));
-        // Frozen atoms aren't covered by atoms_mov.type; AtomsConfiguration
-        // puts them in atoms_froz_active.type with their own Z slice.
-        // Fall back to alpha-scaled self-Z if we never saw a representative.
+        // Full atom types and atomic numbers share the input atom order.
+        // Moving-only types cannot index that sequence when frozen atoms are
+        // interleaved. Minimal molecular callers may supply only moving types.
+        const Eigen::Index n_types = conf_.pairtype.rows();
+        std::vector<int> type_to_Z(static_cast<std::size_t>(n_types), -1);
+        const auto& types = conf_.type.size() == conf_.atomicNrs.size()
+                                ? conf_.type : conf_.atoms_mov.type;
+        const Eigen::Index count = std::min(types.size(), conf_.atomicNrs.size());
+        for (Eigen::Index atom = 0; atom < count; ++atom) {
+            const auto type = static_cast<Eigen::Index>(types.data()[atom]);
+            if (type < 0 || type >= n_types) continue;
+            if (type_to_Z[type] == -1) type_to_Z[type] = conf_.atomicNrs.data()[atom];
+        }
 
         // For each pairtype k, find a representative (i, j) with
         // conf_.pairtype(type(i), type(j)) == k. With small n_pt this
         // is O(n_pt * n_types^2); n_types is small (typically <= 4).
-        const Eigen::Index n_types = conf_.pairtype.rows();
         for (Index_t k = 0; k < n_pt; ++k) {
             for (Eigen::Index ti = 0;
                  ti < n_types && ls(k) == default_fallback_angstrom_(); ++ti) {

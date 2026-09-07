@@ -843,22 +843,19 @@ void GaussianProcessRegression::setHyperparameters(
             }
         }
 
-        if (have_descriptor_scale) {
-            for (Index_t k = 0; k < conf_info.n_pt; ++k)
-                sexpat_cov_func->getLengthScaleRef()(0, k) = ls_k(k);
-            seed_length_scale_ = ls_k.mean();
-        } else {
-            // Cold start / degenerate descriptor: Cordero 2008
-            // covalent-radius length per pairtype -- physical, no magic.
-            const priors::CovalentBondPrior bond_prior(conf_info);
-            const Eigen::VectorXd ls = bond_prior.lengthScalePerPairtype();
-            double acc = 0.0;
-            for (Index_t k = 0; k < conf_info.n_pt; ++k) {
-                sexpat_cov_func->getLengthScaleRef()(0, k) = ls(k);
-                acc += ls(k);
-            }
-            if (conf_info.n_pt > 0) seed_length_scale_ = acc / conf_info.n_pt;
+        // Each pair type keeps its measured descriptor motion. Types with
+        // no sampled motion use the inverse covalent bond length because
+        // the kernel acts on 1/r, in inverse Angstrom.
+        const priors::CovalentBondPrior bond_prior(conf_info);
+        const Eigen::VectorXd chemical_scales =
+            bond_prior.lengthScalePerPairtype().cwiseInverse();
+        if (ls_k.size() != conf_info.n_pt) ls_k = chemical_scales;
+        for (Index_t k = 0; k < conf_info.n_pt; ++k) {
+            if (!std::isfinite(ls_k(k)) || ls_k(k) <= 0.0)
+                ls_k(k) = chemical_scales(k);
+            sexpat_cov_func->getLengthScaleRef()(0, k) = ls_k(k);
         }
+        if (conf_info.n_pt > 0) seed_length_scale_ = ls_k.mean();
 
         // use_ls_prior_: TWO-SIDED log-Gaussian length-scale prior centred on
         // the chemistry scale rho0_k (per-pairtype descriptor std) with width
