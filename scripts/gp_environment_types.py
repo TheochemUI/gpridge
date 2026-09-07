@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Assign fixed GP atom types from Cartesian endpoint environments.
+
+Nearest-neighbor radial features and SOAP describe complementary aspects of
+each environment. Their normalized feature blocks receive equal weight in
+the combined representation. Types are fixed for an entire search; they
+group the inverse-distance kernel's fitted pair length scales.
+"""
+
+import argparse
+import json
+from pathlib import Path
+
+from ase.data import covalent_radii
+from ase.io import read
+from ase.neighborlist import neighbor_list
+import numpy as np
+
+
+def _validate_frames(frames):
+    if not frames or len(frames[0]) == 0:
+        raise ValueError("at least one nonempty structure is required")
+    numbers = frames[0].numbers
+    for frame in frames:
+        if not np.array_equal(frame.numbers, numbers):
+            raise ValueError("all structures must preserve element and atom order")
+        if not np.isfinite(frame.positions).all() or not np.isfinite(frame.cell).all():
+            raise ValueError("positions and cells must be finite")
+
+
+def _normalize(values):
+    norms = np.linalg.norm(values, axis=-1, keepdims=True)
+    return np.divide(values, norms, out=np.zeros_like(values), where=norms > 0)
+
+
+def _knn_features(frames, cutoff, neighbors):
+    species = sorted(set(frames[0].numbers))
+    channels = {int(z): channel for channel, z in enumerate(species)}
+    result = np.zeros((len(frames), len(frames[0]), len(species) * neighbors))
+    for system, frame in enumerate(frames):
+        center, other, distance = neighbor_list("ijd", frame, cutoff)
+        if np.any(distance <= 0):
+            raise ValueError("overlapping atoms have undefined radial environments")
+        buckets = {}
+        for i, j, r in zip(center, other, distance):
+            bucket = buckets.setdefault((int(i), channels[int(frame.numbers[j])]), [])
+            # The cutoff envelope suppresses contributions at the boundary.
+            weight = 0.5 * (1.0 + np.cos(np.pi * r / cutoff))
+            radius = covalent_radii[frame.numbers[i]] + covalent_radii[frame.numbers[j]]
+            bucket.append((float(r), float(radius * weight / r)))
+        for (atom, channel), distances in buckets.items():
+            for rank, (_, value) in enumerate(sorted(distances)[:neighbors]):
+                result[system, atom, channel * neighbors + rank] = value
+    return result
+
+
+def _soap_features(frames, cutoff):
+    from featomic import SoapPowerSpectrum
+
+    calculator = SoapPowerSpectrum(
+        cutoff={"radius": cutoff,
+                "smoothing": {"type": "ShiftedCosine", "width": min(0.5, cutoff)}},
+        density={"type": "Gaussian", "width": 0.3},
+        basis={"type": "TensorProduct", "max_angular": 4,
+               "radial": {"type": "Gto", "max_radial": 5}},
+    )
+    descriptor = calculator.compute(frames)
+    descriptor = descriptor.keys_to_samples("center_type")
+    descriptor = descriptor.keys_to_properties(["neighbor_1_type", "neighbor_2_type"])
+    block = descriptor.block()
+    result = np.zeros((len(frames), len(frames[0]), block.values.shape[1]))
+    for row, (system, atom) in enumerate(zip(block.samples["system"], block.samples["atom"])):
+        result[int(system), int(atom)] = block.values[row]
+    return result
+
+
+def describe_environments(frames, descriptor="knn+soap", cutoff=4.0, neighbors=4):
+    """Return frame/atom/features arrays, respecting each frame's cell and PBC."""
+    _validate_frames(frames)
+    if not np.isfinite(cutoff) or cutoff <= 0 or neighbors < 1:
+        raise ValueError("cutoff and neighbor count must be positive")
+    if descriptor not in ("knn", "soap", "knn+soap"):
+        raise ValueError("descriptor must be knn, soap, or knn+soap")
+    blocks = []
+    if descriptor in ("knn", "knn+soap"):
+        blocks.append(_normalize(_knn_features(frames, cutoff, neighbors)))
+    if descriptor in ("soap", "knn+soap"):
+        blocks.append(_normalize(_soap_features(frames, cutoff)))
+    return np.concatenate(blocks, axis=-1) / np.sqrt(len(blocks))
+
+
+def reactive_atoms(frames):
+    """Compare bonded atom identities, including periodic image offsets."""
+    neighborhoods = []
+    for frame in (frames[0], frames[-1]):
+        radii = 1.25 * covalent_radii[frame.numbers]
+        center, other = neighbor_list("ij", frame, radii)
+        graph = [set() for _ in frame]
+        for i, j in zip(center, other):
+            graph[int(i)].add(int(j))
+        neighborhoods.append(graph)
+    return [i for i, (left, right) in enumerate(zip(*neighborhoods)) if left != right]
+
+
+def complete_linkage_classes(distances, threshold):
+    """Merge closest clusters while every within-cluster distance fits the radius."""
+    distances = np.asarray(distances, dtype=float)
+    if (distances.ndim != 2 or distances.shape[0] != distances.shape[1]
+            or not np.isfinite(distances).all() or np.any(distances < 0)
+            or not np.allclose(distances, distances.T)
+            or not np.isfinite(threshold) or threshold < 0):
+        raise ValueError("a finite symmetric distance matrix and threshold are required")
+    clusters = [[i] for i in range(len(distances))]
+    while len(clusters) > 1:
+        candidates = ((float(distances[np.ix_(left, right)].max()), a, b)
+                      for a, left in enumerate(clusters)
+                      for b, right in enumerate(clusters) if b > a)
+        distance, a, b = min(candidates)
+        if distance > threshold:
+            break
+        clusters[a] = sorted(clusters[a] + clusters[b])
+        del clusters[b]
+    labels = np.empty(len(distances), dtype=np.int64)
+    for label, members in enumerate(clusters):
+        labels[members] = label
+    return labels
+
+
+def environment_types(frames, descriptor="knn+soap", cutoff=4.0, neighbors=4,
+                      threshold=0.1):
+    """Group matching elements and reaction roles using endpoint descriptor distance.
+
+    The threshold is a maximum Euclidean distance in normalized descriptor
+    space. It controls a modeling choice; a type count alone does not establish
+    that its associated length scales are identifiable from the observations.
+    """
+    values = describe_environments(frames, descriptor, cutoff, neighbors)
+    features = values.transpose(1, 0, 2).reshape(len(frames[0]), -1) / np.sqrt(len(frames))
+    changed = reactive_atoms(frames)
+    changed_set = set(changed)
+    numbers = frames[0].numbers
+    roles = [(int(z), atom in changed_set) for atom, z in enumerate(numbers)]
+    labels = np.empty(len(numbers), dtype=np.int64)
+    classes = []
+    for role in sorted(set(roles)):
+        atoms = np.array([atom for atom, item in enumerate(roles) if item == role])
+        x = features[atoms]
+        distances = np.linalg.norm(x[:, None] - x[None, :], axis=-1)
+        grouped = complete_linkage_classes(distances, threshold)
+        for group in sorted(set(grouped)):
+            members = atoms[grouped == group]
+            label = len(classes)
+            labels[members] = label
+            sub = distances[np.ix_(grouped == group, grouped == group)]
+            classes.append({"type": label, "atomic_number": role[0],
+                            "reactive": role[1], "atoms": members.tolist(),
+                            "maximum_distance": float(sub.max())})
+    pairs = sorted({tuple(sorted((int(labels[a]), int(labels[b]))))
+                    for a in range(len(labels)) for b in range(a + 1, len(labels))})
+    report = {"descriptor": descriptor, "cutoff_angstrom": cutoff,
+              "neighbors_per_species": neighbors, "threshold": threshold,
+              "atomic_numbers": numbers.tolist(), "types": labels.tolist(),
+              "reactive_atoms": changed, "environments": classes,
+              "pair_types": [list(pair) for pair in pairs],
+              "frames": [{"cell": frame.cell.tolist(), "pbc": frame.pbc.tolist()}
+                         for frame in frames]}
+    return labels, report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("structures", nargs="+", type=Path,
+                        help="endpoint structures with matching atom order")
+    parser.add_argument("--descriptor", choices=("knn", "soap", "knn+soap"),
+                        default="knn+soap")
+    parser.add_argument("--cutoff", type=float, default=4.0)
+    parser.add_argument("--neighbors", type=int, default=4)
+    parser.add_argument("--threshold", type=float, default=0.1)
+    parser.add_argument("--types-output", type=Path,
+                        help="write index, atomic number, and fixed type per atom")
+    args = parser.parse_args()
+    frames = [read(path) for path in args.structures]
+    labels, report = environment_types(frames, args.descriptor, args.cutoff,
+                                      args.neighbors, args.threshold)
+    if args.types_output:
+        rows = [f"{atom} {int(z)} {int(label)}\n"
+                for atom, (z, label) in enumerate(zip(frames[0].numbers, labels))]
+        args.types_output.write_text("# atom_index atomic_number environment_type\n" + "".join(rows))
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()
