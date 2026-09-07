@@ -782,6 +782,7 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     if (!serial_per_rank && _st.nprocs() > 1) {
         linalg::disjoint_sum_bcast(Ktemp.data(),
                                    static_cast<int>(Ktemp.size()));
+        ++distributed_training_covariance_assemblies_for_testing_;
     }
     addConstantCovarianceBlock(const_cov_fun.get(), x_ind, x_ind, cov_matrix);
     cov_matrix.noalias() += Ktemp;
