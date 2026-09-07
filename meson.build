@@ -144,6 +144,14 @@ endif
 
 gpr_optim_deps += eigen_dep
 
+featomic_dep = dependency(
+    'featomic', method: 'cmake', modules: ['featomic::shared'],
+    version: ['>=0.6.5', '<0.6.6'], required: get_option('use_featomic'),
+)
+if featomic_dep.found()
+    gpr_optim_deps += featomic_dep
+endif
+
 # LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
 # bonds wrap through it when the 3x3 cell is nonzero. A zero cell never
 # calls mi_* and stays on the Cartesian difference.
