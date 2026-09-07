@@ -1145,10 +1145,6 @@ void GaussianProcessRegression::synchronizeOutputTransformFrom(
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 {
     if (w.rows() == 0) return;
-    if (!detail::logParametersAreRepresentable(w)) {
-        throw std::invalid_argument(
-            "GP hyperparameters must represent positive finite values");
-    }
 
 #ifndef NDEBUG
     gpr::assertMsg(sexpat_cov_func != nullptr,
