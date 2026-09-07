@@ -1,6 +1,7 @@
 project(
     'rgmin',
     'c',
+    'cpp',
     version: '0.2.0',
     meson_version: '>=1.3.0',
     default_options: ['buildtype=debugoptimized', 'warning_level=3'],
@@ -15,8 +16,15 @@ if not fs.is_file(_msproot / 'include' / 'xts.h')
 endif
 
 cc = meson.get_compiler('c')
+cpp = meson.get_compiler('cpp')
 cargo_prog = find_program('cargo', required: true)
 _py = find_program('python3', 'python')
+
+# Native Cargo dependencies share the consumer's compiler and libc ABI.
+_cargo_env = {
+    'CC': ' '.join(cc.cmd_array()),
+    'CXX': ' '.join(cpp.cmd_array()),
+}
 
 _rust_sys_deps = [dependency('threads')]
 if host_machine.system() == 'linux'
@@ -93,6 +101,7 @@ rgmin_cargo = custom_target(
         '@OUTPUT1@',
         get_option('rgmin_features'),
     ],
+    env: _cargo_env,
     console: true,
 )
 
