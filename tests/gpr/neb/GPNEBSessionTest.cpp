@@ -2608,3 +2608,49 @@ TEST(GPNEBTest, ImageNeighborhoodRecoversPrunedRowFromArchive)
 #endif /* USE_READCON_DB */
 
 }  // namespace
+
+TEST(GPNEBTest, KernelSupportMatchesManifoldCorrelation)
+{
+    struct Case {
+        double bond;
+        double displacement;
+        bool supported;
+    };
+    for (const auto& c : {Case{3.5, 0.2, false}, Case{0.3, 0.1, true}}) {
+        SCOPED_TRACE(::testing::Message() << "bond=" << c.bond);
+        auto atoms = makeTwoAtomGPConfig();
+        Eigen::VectorXd anchor = atoms.positions.row(0).transpose();
+        anchor(5) = c.bond;
+        atoms.positions.row(0) = anchor.transpose();
+        atoms.atoms_mov.positions = atoms.positions;
+        Eigen::VectorXd query = anchor;
+        query(5) += c.displacement;
+        auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+            2, std::vector<char>{},
+            std::vector<gpr::geometry::PrimitiveInternal>{
+                gpr::geometry::PrimitiveInternal::bond(0, 1)});
+        auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+            internals, anchor);
+        ASSERT_TRUE(chart->valid());
+        gpr::SexpatCF covariance;
+        covariance.setManifoldChart(chart, 0.1);
+        covariance.setMagnSigma2(1.0);
+        gpr::Observation observations;
+        observations.R = anchor.transpose();
+        const Eigen::MatrixXd probe = query.transpose();
+        gpr::ManifoldEnergyForceKernel kernel(chart, 1.0, 0.1);
+        const double correlation =
+            kernel.covarianceBlock(probe, observations.R, -1, -1)(0, 0);
+        ASSERT_EQ(correlation >= std::exp(-0.5), c.supported);
+        EXPECT_EQ(gpr::neb::detail::imageWithinPredictionKernelSupport(
+                      query, atoms, observations, covariance),
+                  c.supported);
+
+        gpr::Observation global;
+        global.R = query.transpose();
+        EXPECT_EQ(gpr::neb::detail::imageWithinPredictionKernelSupport(
+                      query, atoms, global, covariance,
+                      &observations, &covariance),
+                  c.supported);
+    }
+}
