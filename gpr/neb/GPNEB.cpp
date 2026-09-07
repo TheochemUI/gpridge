@@ -6621,9 +6621,12 @@ void applyConfigToGP(const GPNEBConfig& config,
     // dual-kernel eigensolve; below it, it leaves the exact path active.
     gp.setRFFFeaturesRequested(config.rff_features);
 
-    // Apply last so classic profiles (CHEMGP, GPRD_ZBL) form an indivisible
-    // bundle and override independent knobs set above.
+    // Classic profiles select the joint prior, objective and normalization.
+    // The configured solver optimizes that objective independently.
     gp.setModelProfile(config.model_profile);
+    if (gp.getHyperparameterOptimizationMode() != config.hyperparameter_mode) {
+        gp.setHyperparameterOptimizationMode(config.hyperparameter_mode);
+    }
 
     // Keyed on the EFFECTIVE objective after profile application (the
     // classic profiles force NLML regardless of the CLI objective): the
