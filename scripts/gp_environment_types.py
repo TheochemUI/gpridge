@@ -54,6 +54,51 @@ def _knn_features(frames, cutoff, neighbors):
     return result
 
 
+def _soap_system(frame):
+    from featomic import SystemBase
+
+    class PeriodicSystem(SystemBase):
+        """Supply ASE's neighbor list with its per-axis periodic boundaries."""
+
+        def __init__(self):
+            super().__init__()
+            self._pairs = []
+            self._by_atom = [[] for _ in frame]
+
+        def size(self):
+            return len(frame)
+
+        def types(self):
+            return frame.numbers
+
+        def positions(self):
+            return frame.positions
+
+        def cell(self):
+            return np.asarray(frame.cell)
+
+        def compute_neighbors(self, cutoff):
+            self._pairs = []
+            self._by_atom = [[] for _ in frame]
+            for i, j, distance, vector, shift in zip(*neighbor_list("ijdDS", frame, cutoff)):
+                key = (int(i), int(j), *map(int, shift))
+                reverse = (int(j), int(i), *map(int, -shift))
+                if key >= reverse:
+                    continue
+                pair = (int(i), int(j), float(distance), vector, shift)
+                self._pairs.append(pair)
+                self._by_atom[int(i)].append(pair)
+                self._by_atom[int(j)].append(pair)
+
+        def pairs(self):
+            return self._pairs
+
+        def pairs_containing(self, atom):
+            return self._by_atom[atom]
+
+    return PeriodicSystem()
+
+
 def _soap_features(frames, cutoff):
     from featomic import SoapPowerSpectrum
 
@@ -64,7 +109,8 @@ def _soap_features(frames, cutoff):
         basis={"type": "TensorProduct", "max_angular": 4,
                "radial": {"type": "Gto", "max_radial": 5}},
     )
-    descriptor = calculator.compute(frames)
+    descriptor = calculator.compute([_soap_system(frame) for frame in frames],
+                                    use_native_system=False)
     descriptor = descriptor.keys_to_samples("center_type")
     descriptor = descriptor.keys_to_properties(["neighbor_1_type", "neighbor_2_type"])
     block = descriptor.block()
@@ -83,14 +129,18 @@ def describe_environments(frames, descriptor="knn+soap", cutoff=4.0, neighbors=4
         raise ValueError("descriptor must be knn, soap, or knn+soap")
     blocks = []
     if descriptor in ("knn", "knn+soap"):
-        blocks.append(_normalize(_knn_features(frames, cutoff, neighbors)))
+        radial = _knn_features(frames, cutoff, neighbors)
+        # A constant component preserves absolute radial magnitude under
+        # normalization, including environments containing a single neighbor.
+        radial = np.concatenate((radial, np.ones((*radial.shape[:-1], 1))), axis=-1)
+        blocks.append(_normalize(radial))
     if descriptor in ("soap", "knn+soap"):
         blocks.append(_normalize(_soap_features(frames, cutoff)))
     return np.concatenate(blocks, axis=-1) / np.sqrt(len(blocks))
 
 
 def reactive_atoms(frames):
-    """Compare bonded atom identities, including periodic image offsets."""
+    """Compare bonded atom identities, including neighbors across cell boundaries."""
     neighborhoods = []
     for frame in (frames[0], frames[-1]):
         radii = 1.25 * covalent_radii[frame.numbers]
