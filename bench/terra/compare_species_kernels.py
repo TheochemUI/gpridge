@@ -7,6 +7,7 @@ combined additively; their signal variances are fitted by marginal likelihood.
 """
 
 import argparse
+from itertools import combinations
 import json
 from pathlib import Path
 import sys
@@ -48,10 +49,9 @@ def fit_components(matrices, targets, train_rows, test_rows, block_size, noise):
         if not np.allclose(matrix, matrix.T, rtol=1e-12, atol=1e-12):
             raise ValueError("training covariance is not symmetric")
     energy_variance = max(float(np.var(targets[train_rows, 0])), noise)
-    initial = np.full(len(components), np.log(energy_variance / len(components)))
-
-    def objective(log_variances):
-        variances = np.exp(log_variances)
+    def objective(log_variances, active):
+        variances = np.zeros(len(components))
+        variances[list(active)] = np.exp(log_variances)
         covariance = sum(v * k for v, k in zip(variances, components))
         covariance.flat[::len(y) + 1] += noise
         factor = cho_factor(covariance, lower=True)
@@ -60,14 +60,23 @@ def fit_components(matrices, targets, train_rows, test_rows, block_size, noise):
                  + 0.5 * len(y) * np.log(2 * np.pi))
         inverse = cho_solve(factor, np.eye(len(y)))
         contraction = inverse - np.outer(alpha, alpha)
-        gradient = np.array([0.5 * v * np.sum(contraction * k)
-                             for v, k in zip(variances, components)])
+        gradient = np.array([0.5 * variances[i] * np.sum(contraction * components[i])
+                             for i in active])
         return float(value), gradient
 
-    result = minimize(objective, initial, method="L-BFGS-B", jac=True,
-                      bounds=[(np.log(energy_variance) - 16, np.log(energy_variance) + 16)]
-                      * len(components), options={"maxiter": 100, "ftol": 1e-10})
-    variances = np.exp(result.x)
+    candidates = []
+    for size in range(1, len(components) + 1):
+        for active in combinations(range(len(components)), size):
+            initial = np.full(size, np.log(energy_variance / size))
+            result = minimize(objective, initial, args=(active,), method="L-BFGS-B", jac=True,
+                              bounds=[(np.log(energy_variance) - 16, np.log(energy_variance) + 16)]
+                              * size, options={"maxiter": 100, "ftol": 1e-10})
+            candidates.append((result, active))
+    # Component weights may be exactly zero. Evaluating the boundary faces
+    # keeps each constituent model inside the additive covariance family.
+    result, active = min(candidates, key=lambda item: item[0].fun)
+    variances = np.zeros(len(components))
+    variances[list(active)] = np.exp(result.x)
     covariance = sum(v * k for v, k in zip(variances, components))
     covariance.flat[::len(y) + 1] += noise
     alpha = cho_solve(cho_factor(covariance, lower=True), y)
