@@ -743,3 +743,53 @@ TEST(InternalCoordinateTest, BakerConLoadStaysCartesian)
 #endif
 
 }  // namespace
+
+TEST(InternalCoordinatePrecisionTest, NearlyLinearChartKeepsThreeInternalModes)
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    Eigen::VectorXd x(9);
+    x << 15.0, 15.000001, 15.037845,
+        15.0, 15.000027, 16.107822,
+        15.0, 14.999973, 13.892178;
+    const auto primitives = gpr::geometry::primitiveTopologyFromBondGraph(
+        3, {{0, 1}, {0, 2}, {1, 2}});
+    const auto coordinates =
+        std::make_shared<InternalCoordinateSet>(3, std::vector<char>{}, primitives);
+    const InternalCoordinateChart chart(coordinates, x);
+    ASSERT_TRUE(chart.valid());
+    EXPECT_EQ(chart.rank(), 3);
+}
+
+TEST(InternalCoordinatePrecisionTest, NearLinearAngleGradientHasUnitArcScale)
+{
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    Eigen::VectorXd x(9);
+    x << 15.0, 15.000001, 15.037845,
+        15.0, 15.000027, 16.107822,
+        15.0, 14.999973, 13.892178;
+    const InternalCoordinateSet coordinates(
+        3, {}, {PrimitiveInternal::angle(1, 0, 2)});
+    const Eigen::MatrixXd jacobian = coordinates.jacobian(x);
+    for (const int atom: {1, 2}) {
+        const double leg_length =
+            (x.segment<3>(3 * atom) - x.head<3>()).norm();
+        EXPECT_NEAR(jacobian.block<1, 3>(0, 3 * atom).norm(),
+                    1.0 / leg_length, 1e-12);
+    }
+}
+
+TEST(InternalCoordinatePrecisionTest, AngleValueResolvesSmallBends)
+{
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    const InternalCoordinateSet coordinates(
+        3, {}, {PrimitiveInternal::angle(1, 0, 2)});
+    Eigen::VectorXd x(9);
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1e-10, 0.0;
+    EXPECT_NEAR(coordinates.values(x)(0), 1e-10, 1e-20);
+    x(6) = -1.0;
+    x(7) = 1e-7;
+    EXPECT_NEAR(coordinates.values(x)(0), std::acos(-1.0) - 1e-7, 1e-14);
+}
