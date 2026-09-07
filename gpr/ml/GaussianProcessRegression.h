@@ -3004,17 +3004,14 @@ protected:
     Eigen::VectorXd performHyperparameterOptimization(
         const Observation& opt_observation);
     /**
-     * @brief Per-pairtype descriptor spread rho0_k = std(InverseDistance
-     * descriptor value) over the training set, grouped by
-     * InverseDistanceDescriptor::featurePairtypes. This is the data's own
-     * natural length scale in descriptor units (dimensionless
-     * inverse-distance space), used both to seed the SExpAt length scales
-     * (setHyperparameters) and to anchor the scale-free lengthscale prior
-     * (MapObjectiveConfig::lengthscale_rho0, see MapObjective.h).
-     * @return false (ls_k left unresized) when R is empty or any pairtype's
-     * spread is non-finite/non-positive -- callers fall back to a
-     * chemistry-based estimate (CovalentBondPrior) or the raw-unit MAP
-     * prior default (rho0 == 1).
+     * @brief Per-pairtype motion scale rho0_k = sqrt(sum_f var(1/r_f)).
+     * Each pair feature is centered across configurations before summing its
+     * variance within InverseDistanceDescriptor::featurePairtypes groups.
+     * Units are inverse Angstrom. These scales seed SExpAt and anchor the
+     * MAP length-scale prior (MapObjectiveConfig::lengthscale_rho0).
+     * @return true when every group has positive finite motion. Static groups
+     * retain zero in ls_k, so callers can supply chemical scales per group.
+     * Empty input leaves ls_k unchanged; invalid features clear it.
      */
     static bool computePairtypeDescriptorScale(
         const Coord& R, const AtomsConfiguration& conf_info,
