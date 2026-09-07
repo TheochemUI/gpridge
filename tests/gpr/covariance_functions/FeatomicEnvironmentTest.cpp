@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include <gtest/gtest.h>
+
+#include <Eigen/Dense>
+#include "../../../gpr/covariance_functions/FeatomicEnvironmentDescriptor.h"
+
+TEST(FeatomicEnvironmentTest, NormalizedSoapHasCartesianPositionDerivatives)
+{
+    gpr::FeatomicEnvironmentDescriptor descriptor({8, 1, 1});
+    Eigen::VectorXd positions(9);
+    positions << 0, 0, 0, 0.96, 0, 0, -0.24, 0.93, 0;
+    const auto center = descriptor(positions);
+    EXPECT_EQ(center.atomic_numbers, (std::vector<int>{8, 1, 1}));
+    ASSERT_EQ(center.values.rows(), 3);
+    const double step = 1e-5;
+    for (Eigen::Index d = 0; d < positions.size(); ++d) {
+        auto plus = positions, minus = positions;
+        plus(d) += step;
+        minus(d) -= step;
+        const auto left = descriptor(plus), right = descriptor(minus);
+        for (Eigen::Index atom = 0; atom < 3; ++atom) {
+            EXPECT_NEAR(center.values.row(atom).norm(), 1.0, 1e-13);
+            const Eigen::RowVectorXd numerical =
+                (left.values.row(atom) - right.values.row(atom)) / (2 * step);
+            EXPECT_LT((center.jacobians[atom].row(d) - numerical).norm(), 2e-8);
+        }
+    }
+}
+
+TEST(FeatomicEnvironmentTest, NeighborSpeciesVocabularySurvivesCutoffCrossings)
+{
+    gpr::FeatomicEnvironmentDescriptor descriptor({1, 1, 8});
+    Eigen::VectorXd near(9), far(9);
+    near << 0, 0, 0, 0.74, 0, 0, 0, 1.0, 0;
+    far = near;
+    far(7) = 8.0;
+    const auto bonded = descriptor(near), separated = descriptor(far);
+    ASSERT_EQ(bonded.values.cols(), separated.values.cols());
+    EXPECT_GT((bonded.values.row(0) - separated.values.row(0)).norm(), 0.1);
+    const auto repeated = descriptor(near);
+    EXPECT_TRUE(repeated.values.isApprox(bonded.values, 1e-13));
+    for (Eigen::Index atom = 0; atom < 3; ++atom)
+        EXPECT_TRUE(repeated.jacobians[atom].isApprox(bonded.jacobians[atom], 1e-13));
+}
+
+TEST(FeatomicEnvironmentTest, SlabWrappingPreservesDescriptorsAndJacobians)
+{
+    Eigen::Matrix3d cell = Eigen::Matrix3d::Zero();
+    cell(0, 0) = 5.0;
+    cell(1, 0) = 1.2;
+    cell(1, 1) = 4.0;
+    gpr::FeatomicEnvironmentDescriptor descriptor({1, 8}, 3.0, cell,
+                                                 {true, true, false});
+    Eigen::VectorXd positions(6);
+    positions << 0.2, 0.2, 1.0, 4.6, 0.1, 1.2;
+    auto wrapped = positions;
+    wrapped.segment<3>(3) -= cell.row(0).transpose();
+    const auto first = descriptor(positions), second = descriptor(wrapped);
+    EXPECT_TRUE(first.values.isApprox(second.values, 1e-12));
+    for (Eigen::Index atom = 0; atom < 2; ++atom)
+        EXPECT_TRUE(first.jacobians[atom].isApprox(second.jacobians[atom], 1e-11));
+}
+
+TEST(FeatomicEnvironmentTest, LinearMoleculeHasFiniteTranslationInvariantForceCovariance)
+{
+    auto descriptor = std::make_shared<gpr::FeatomicEnvironmentDescriptor>(
+        std::vector<int>{1, 6, 7});
+    gpr::SpeciesEnvironmentKernel kernel(
+        [descriptor](const Eigen::VectorXd& positions) { return (*descriptor)(positions); },
+        {{1, 0.3}, {6, 0.4}, {7, 0.5}});
+    Eigen::MatrixXd positions(1, 9);
+    positions << 0, 0, 0, 1.06, 0, 0, 2.22, 0, 0;
+    const auto covariance = kernel.jointEnergyGradientCovariance(positions);
+    ASSERT_TRUE(covariance.allFinite());
+    for (Eigen::Index axis = 0; axis < 3; ++axis) {
+        const Eigen::RowVectorXd translation = covariance.row(1 + axis)
+            + covariance.row(4 + axis) + covariance.row(7 + axis);
+        EXPECT_LT(translation.norm(), 1e-11);
+    }
+}
