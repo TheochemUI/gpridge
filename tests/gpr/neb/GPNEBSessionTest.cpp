@@ -23,10 +23,10 @@
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/neb/GPNEB.h"
-#include "BandObjectiveHelpers.h"
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
+#include "BandObjectiveHelpers.h"
 
 #ifdef USE_READCON
 #include "readcon-core.h"
@@ -257,7 +257,6 @@ TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
     EXPECT_TRUE(session.training_obs.G.row(1).transpose().isApprox(grad1));
 }
 
-
 TEST(GPNEBTest, ActiveLearningSessionRetainsAcquiredJointObservation)
 {
     gpr::neb::ActiveLearningSession session;
@@ -309,7 +308,6 @@ TEST(GPNEBTest, ActiveLearningSessionRetainsAcquiredJointObservation)
         acquired_gradient));
 }
 
-
 TEST(GPNEBTest, InitializePerImageReusesSessionSetup)
 {
     gpr::neb::ActiveLearningSession session;
@@ -332,7 +330,6 @@ TEST(GPNEBTest, InitializePerImageReusesSessionSetup)
     session.initializePerImage(4);
     EXPECT_EQ(setup_calls, 1);
 }
-
 
 TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
 {
@@ -418,7 +415,6 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
     }
 }
 
-
 TEST(GPNEBTest, ActiveLearningSessionInitializesBaker02PerImageGPs)
 {
 #ifndef USE_READCON
@@ -453,7 +449,6 @@ TEST(GPNEBTest, ActiveLearningSessionInitializesBaker02PerImageGPs)
     }
 #endif
 }
-
 
 TEST(GPNEBTest, GpOieUsesBaker02EndpointsForHssvdSessionInit)
 {
@@ -517,7 +512,6 @@ TEST(GPNEBTest, GpOieUsesBaker02EndpointsForHssvdSessionInit)
 #endif
 }
 
-
 TEST(GPNEBTest, ActiveLearningSessionMergesDuplicateGlobalRowsWeighted)
 {
     // A re-oracled configuration is a repeated observation of one
@@ -552,7 +546,6 @@ TEST(GPNEBTest, ActiveLearningSessionMergesDuplicateGlobalRowsWeighted)
     EXPECT_EQ(session.training_multiplicity[0], 3);
 }
 
-
 TEST(GPNEBTest, ActiveLearningSessionReusesGlobalDuplicateForImageRows)
 {
     gpr::neb::ActiveLearningSession session;
@@ -572,7 +565,6 @@ TEST(GPNEBTest, ActiveLearningSessionReusesGlobalDuplicateForImageRows)
     ASSERT_EQ(session.image_models[2].selectedIndices().size(), 1U);
     EXPECT_EQ(session.image_models[2].selectedIndices()[0], 0);
 }
-
 
 TEST(GPNEBTest, ActiveLearningSessionAppendsImageLocalRows)
 {
@@ -605,7 +597,6 @@ TEST(GPNEBTest, ActiveLearningSessionAppendsImageLocalRows)
     EXPECT_EQ(session.image_models[2].observations().R.rows(), 1);
 }
 
-
 TEST(GPNEBTest, ImageModelRevisionTracksDistinctLocalInformation)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;
@@ -620,7 +611,6 @@ TEST(GPNEBTest, ImageModelRevisionTracksDistinctLocalInformation)
                             /*global_row_index=*/0);
     EXPECT_EQ(model.observationRevision(), 1U);
 }
-
 
 TEST(GPNEBTest, ImageModelSurrogateRevisionTracksAllPredictionInputs)
 {
@@ -657,7 +647,6 @@ TEST(GPNEBTest, ImageModelSurrogateRevisionTracksAllPredictionInputs)
                             /*global_row_index=*/2);
     EXPECT_GT(model.surrogateRevision(), floor_changed);
 }
-
 
 TEST(GPNEBTest, ActiveLearningSessionRollbackDropsAppendedRows)
 {
@@ -696,7 +685,6 @@ TEST(GPNEBTest, ActiveLearningSessionRollbackDropsAppendedRows)
     EXPECT_EQ(session.image_models[2].directObservationCount(), 1);
     EXPECT_FALSE(session.rollbackTrainingObservations(snapshot));
 }
-
 
 TEST(GPNEBTest, ActiveLearningSessionRollbackRetainsSelectedObservations)
 {
@@ -737,7 +725,6 @@ TEST(GPNEBTest, ActiveLearningSessionRollbackRetainsSelectedObservations)
     EXPECT_EQ(session.image_models[3].directObservationCount(), 1);
 }
 
-
 TEST(GPNEBTest, ImageModelMaterializationFollowsRevisionAndTheta)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;
@@ -770,7 +757,6 @@ TEST(GPNEBTest, ImageModelMaterializationFollowsRevisionAndTheta)
     EXPECT_EQ(model.selectedIndices()[2], 2);
 }
 
-
 TEST(GPNEBTest, ImageModelChartRevisionInvalidatesMaterialization)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;
@@ -800,7 +786,6 @@ TEST(GPNEBTest, ImageModelChartRevisionInvalidatesMaterialization)
     EXPECT_GT(model.surrogateRevision(), chart_revision);
 }
 
-
 TEST(GPNEBTest, ImageModelGeodesicPathRevisionInvalidatesMaterialization)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;
@@ -813,8 +798,7 @@ TEST(GPNEBTest, ImageModelGeodesicPathRevisionInvalidatesMaterialization)
 
     gpr::Coord reference_path(4, 6);
     for (Eigen::Index row = 0; row < reference_path.rows(); ++row) {
-        reference_path.row(row) =
-            makeTwoAtomGPConfig().positions.row(0);
+        reference_path.row(row) = makeTwoAtomGPConfig().positions.row(0);
         reference_path(row, 5) += 0.1 * static_cast<double>(row);
     }
     model.setGeodesicReferencePath(reference_path);
@@ -834,7 +818,6 @@ TEST(GPNEBTest, ImageModelGeodesicPathRevisionInvalidatesMaterialization)
     EXPECT_GT(model.surrogateRevision(), path_revision);
 }
 
-
 TEST(GPNEBTest, AttachImageManifoldChartReusesMatchingAnchor)
 {
     gpr::neb::ActiveLearningSession session;
@@ -849,8 +832,7 @@ TEST(GPNEBTest, AttachImageManifoldChartReusesMatchingAnchor)
     for (int row = 0; row < 3; ++row) {
         Eigen::VectorXd positions = base;
         positions(5) += 0.05 * static_cast<double>(row + 1);
-        session.appendObservation(1, positions,
-                                  0.5 * positions.squaredNorm(),
+        session.appendObservation(1, positions, 0.5 * positions.squaredNorm(),
                                   0.1 * positions);
     }
     session.refitGP(true);
@@ -859,34 +841,33 @@ TEST(GPNEBTest, AttachImageManifoldChartReusesMatchingAnchor)
         2, std::vector<char>{},
         std::vector<gpr::geometry::PrimitiveInternal>{
             gpr::geometry::PrimitiveInternal::bond(0, 1)});
-    ASSERT_TRUE(gpr::neb::detail::attachImageManifoldChart(
-        session, 1, internals, base));
+    ASSERT_TRUE(gpr::neb::detail::attachImageManifoldChart(session, 1,
+                                                           internals, base));
     const auto first = session.image_models[1].internalCoordinateChart();
     ASSERT_NE(first, nullptr);
     ASSERT_TRUE(session.refitImageGP(1));
-    EXPECT_TRUE(session.image_models[1].gp()
+    EXPECT_TRUE(session.image_models[1]
+                    .gp()
                     ->getSexpAtCovarianceFunction()
                     .usesManifoldChart());
 
-    ASSERT_TRUE(gpr::neb::detail::attachImageManifoldChart(
-        session, 1, internals, base));
+    ASSERT_TRUE(gpr::neb::detail::attachImageManifoldChart(session, 1,
+                                                           internals, base));
     EXPECT_EQ(session.image_models[1].internalCoordinateChart(), first);
 
     Eigen::VectorXd moved = base;
     moved(5) += 0.2;
-    ASSERT_TRUE(gpr::neb::detail::attachImageManifoldChart(
-        session, 1, internals, moved));
+    ASSERT_TRUE(gpr::neb::detail::attachImageManifoldChart(session, 1,
+                                                           internals, moved));
     EXPECT_NE(session.image_models[1].internalCoordinateChart(), first);
-    EXPECT_TRUE(session.image_models[1]
-                    .internalCoordinateChart()
-                    ->anchor()
-                    .isApprox(moved, 0.0));
+    EXPECT_TRUE(
+        session.image_models[1].internalCoordinateChart()->anchor().isApprox(
+            moved, 0.0));
 
-    EXPECT_FALSE(gpr::neb::detail::attachImageManifoldChart(
-        session, 1, nullptr, base));
+    EXPECT_FALSE(
+        gpr::neb::detail::attachImageManifoldChart(session, 1, nullptr, base));
     EXPECT_EQ(session.image_models[1].internalCoordinateChart(), nullptr);
 }
-
 
 TEST(GPNEBTest, SessionImageRefitConditionsJointRowsOnTangentChart)
 {
@@ -903,8 +884,8 @@ TEST(GPNEBTest, SessionImageRefitConditionsJointRowsOnTangentChart)
         Eigen::VectorXd positions = base;
         positions(5) += 0.05 * static_cast<double>(row + 1);
         const Eigen::VectorXd gradient = 0.1 * positions;
-        session.appendObservation(1, positions,
-                                  0.5 * positions.squaredNorm(), gradient);
+        session.appendObservation(1, positions, 0.5 * positions.squaredNorm(),
+                                  gradient);
     }
     session.refitGP(true);
 
@@ -929,7 +910,6 @@ TEST(GPNEBTest, SessionImageRefitConditionsJointRowsOnTangentChart)
     EXPECT_TRUE(prediction.G.allFinite());
 }
 
-
 TEST(GPNEBTest, SessionImageRefitFitsSoftGeodesicJointPrior)
 {
     gpr::neb::ActiveLearningSession session;
@@ -951,17 +931,14 @@ TEST(GPNEBTest, SessionImageRefitFitsSoftGeodesicJointPrior)
 
     gpr::Coord reference_path(5, 6);
     for (Eigen::Index row = 0; row < reference_path.rows(); ++row) {
-        reference_path.row(row) =
-            makeTwoAtomGPConfig().positions.row(0);
-        reference_path(row, 5) =
-            3.2 + 0.12 * static_cast<double>(row);
+        reference_path.row(row) = makeTwoAtomGPConfig().positions.row(0);
+        reference_path(row, 5) = 3.2 + 0.12 * static_cast<double>(row);
         const double displacement = reference_path(row, 5) - 3.45;
         Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
         gradient(2) = -8.0 * displacement;
         gradient(5) = 8.0 * displacement;
-        session.appendObservation(
-            1, reference_path.row(row).transpose(),
-            4.0 * displacement * displacement, gradient);
+        session.appendObservation(1, reference_path.row(row).transpose(),
+                                  4.0 * displacement * displacement, gradient);
     }
     session.gp.setHyperparameters(session.training_obs, session.atoms_config,
                                   false, false, false);
@@ -973,8 +950,7 @@ TEST(GPNEBTest, SessionImageRefitFitsSoftGeodesicJointPrior)
 
     const auto* local = session.image_models[1].gp();
     ASSERT_NE(local, nullptr);
-    EXPECT_TRUE(
-        local->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+    EXPECT_TRUE(local->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
     EXPECT_FALSE(local->getSexpAtCovarianceFunction().usesManifoldChart());
     EXPECT_EQ(session.image_models[1].observations().E.rows(),
               reference_path.rows());
@@ -1010,8 +986,7 @@ void runOneOuterTwoAtomGpOie(
         initial_path.row(image) =
             (1.0 - fraction) * reactant + fraction * product;
     }
-    auto harmonic_oracle =
-        [](const Eigen::VectorXd& positions)
+    auto harmonic_oracle = [](const Eigen::VectorXd& positions)
         -> std::pair<double, Eigen::VectorXd> {
         return {0.5 * positions.squaredNorm(), positions};
     };
@@ -1059,8 +1034,7 @@ TEST(GPNEBTest, ClassicJointProfileRetainsRequestedInlaFit)
         initial_path.row(image) =
             (1.0 - fraction) * reactant + fraction * product;
     }
-    auto harmonic_oracle =
-        [](const Eigen::VectorXd& positions)
+    auto harmonic_oracle = [](const Eigen::VectorXd& positions)
         -> std::pair<double, Eigen::VectorXd> {
         return {0.5 * positions.squaredNorm(), positions};
     };
@@ -1098,7 +1072,6 @@ TEST(GPNEBTest, ClassicJointProfileRetainsRequestedInlaFit)
     EXPECT_GT(session.training_obs.R.rows(), 0);
 }
 
-
 TEST(GPNEBTest, GpOieSuppliesFullPathToSoftGeodesicImageModels)
 {
     gpr::neb::ActiveLearningSession session;
@@ -1112,9 +1085,9 @@ TEST(GPNEBTest, GpOieSuppliesFullPathToSoftGeodesicImageModels)
     ASSERT_TRUE(reference_path.allFinite());
     for (int image = 1; image < 4; ++image) {
         ASSERT_TRUE(session.image_models[image].hasGeodesicReferencePath());
-        EXPECT_TRUE(session.image_models[image]
-                        .geodesicReferencePath()
-                        .isApprox(reference_path, 0.0));
+        EXPECT_TRUE(
+            session.image_models[image].geodesicReferencePath().isApprox(
+                reference_path, 0.0));
         EXPECT_EQ(session.image_models[image].internalCoordinateChart(),
                   nullptr);
         auto local = session.acquireImageModel(image);
@@ -1123,7 +1096,6 @@ TEST(GPNEBTest, GpOieSuppliesFullPathToSoftGeodesicImageModels)
     }
 }
 
-
 TEST(GPNEBTest, GpOieAttachesImageManifoldChartsByDefault)
 {
     gpr::neb::ActiveLearningSession session;
@@ -1131,8 +1103,7 @@ TEST(GPNEBTest, GpOieAttachesImageManifoldChartsByDefault)
 
     ASSERT_EQ(session.image_models.size(), 5U);
     for (int image = 1; image < 4; ++image) {
-        EXPECT_FALSE(
-            session.image_models[image].hasGeodesicReferencePath());
+        EXPECT_FALSE(session.image_models[image].hasGeodesicReferencePath());
         ASSERT_NE(session.image_models[image].internalCoordinateChart(),
                   nullptr);
         EXPECT_TRUE(
@@ -1148,18 +1119,15 @@ TEST(GPNEBTest, GpOieAttachesImageManifoldChartsByDefault)
     }
 }
 
-void expectClassicGlobalManifoldChart(
-    gpr::neb::ActiveLearningSession& session)
+void expectClassicGlobalManifoldChart(gpr::neb::ActiveLearningSession& session)
 {
-    EXPECT_FALSE(session.gp.getSexpAtCovarianceFunction()
-                     .usesGeodesicHeatKernel());
-    ASSERT_TRUE(
-        session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
+    EXPECT_FALSE(
+        session.gp.getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+    ASSERT_TRUE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
     ASSERT_NE(session.globalInternalCoordinateChart(), nullptr);
     EXPECT_TRUE(session.globalInternalCoordinateChart()->valid());
     EXPECT_EQ(
-        session.gp.getSexpAtCovarianceFunction().getLengthScaleRef().size(),
-        1);
+        session.gp.getSexpAtCovarianceFunction().getLengthScaleRef().size(), 1);
     ASSERT_EQ(session.image_models.size(), 5U);
     for (int image = 1; image < 4; ++image) {
         EXPECT_EQ(session.image_models[image].internalCoordinateChart(),
@@ -1225,8 +1193,7 @@ TEST(GPNEBTest, AttachGlobalManifoldChartReusesMatchingAnchor)
     for (int row = 0; row < 3; ++row) {
         Eigen::VectorXd positions = base;
         positions(5) += 0.05 * static_cast<double>(row + 1);
-        session.appendObservation(1, positions,
-                                  0.5 * positions.squaredNorm(),
+        session.appendObservation(1, positions, 0.5 * positions.squaredNorm(),
                                   0.1 * positions);
     }
     session.refitGP(true);
@@ -1235,26 +1202,26 @@ TEST(GPNEBTest, AttachGlobalManifoldChartReusesMatchingAnchor)
         2, std::vector<char>{},
         std::vector<gpr::geometry::PrimitiveInternal>{
             gpr::geometry::PrimitiveInternal::bond(0, 1)});
-    ASSERT_TRUE(gpr::neb::detail::attachGlobalManifoldChart(
-        session, internals, base));
+    ASSERT_TRUE(
+        gpr::neb::detail::attachGlobalManifoldChart(session, internals, base));
     const auto first = session.globalInternalCoordinateChart();
     ASSERT_NE(first, nullptr);
     EXPECT_TRUE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
 
-    ASSERT_TRUE(gpr::neb::detail::attachGlobalManifoldChart(
-        session, internals, base));
+    ASSERT_TRUE(
+        gpr::neb::detail::attachGlobalManifoldChart(session, internals, base));
     EXPECT_EQ(session.globalInternalCoordinateChart(), first);
 
     Eigen::VectorXd moved = base;
     moved(5) += 0.2;
-    ASSERT_TRUE(gpr::neb::detail::attachGlobalManifoldChart(
-        session, internals, moved));
+    ASSERT_TRUE(
+        gpr::neb::detail::attachGlobalManifoldChart(session, internals, moved));
     EXPECT_NE(session.globalInternalCoordinateChart(), first);
-    EXPECT_TRUE(session.globalInternalCoordinateChart()->anchor().isApprox(
-        moved, 0.0));
+    EXPECT_TRUE(
+        session.globalInternalCoordinateChart()->anchor().isApprox(moved, 0.0));
 
-    EXPECT_FALSE(gpr::neb::detail::attachGlobalManifoldChart(
-        session, nullptr, base));
+    EXPECT_FALSE(
+        gpr::neb::detail::attachGlobalManifoldChart(session, nullptr, base));
     EXPECT_EQ(session.globalInternalCoordinateChart(), nullptr);
     EXPECT_FALSE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
 }
@@ -1272,8 +1239,7 @@ TEST(GPNEBTest, ClassicSetModelProfileKeepsGlobalManifoldChart)
     for (int row = 0; row < 3; ++row) {
         Eigen::VectorXd positions = base;
         positions(5) += 0.05 * static_cast<double>(row + 1);
-        session.appendObservation(1, positions,
-                                  0.5 * positions.squaredNorm(),
+        session.appendObservation(1, positions, 0.5 * positions.squaredNorm(),
                                   0.1 * positions);
     }
     session.refitGP(true);
@@ -1333,8 +1299,7 @@ TEST(GPNEBTest, GpOieLeavesImageModelsCartesianWithoutMolecularTopology)
         initial_path.row(image) =
             (1.0 - fraction) * reactant + fraction * product;
     }
-    auto harmonic_oracle =
-        [](const Eigen::VectorXd& positions)
+    auto harmonic_oracle = [](const Eigen::VectorXd& positions)
         -> std::pair<double, Eigen::VectorXd> {
         return {0.5 * positions.squaredNorm(), positions};
     };
@@ -1388,8 +1353,7 @@ TEST(GPNEBTest, GpOieClassicLeavesGlobalCartesianWithoutMolecularTopology)
         initial_path.row(image) =
             (1.0 - fraction) * reactant + fraction * product;
     }
-    auto harmonic_oracle =
-        [](const Eigen::VectorXd& positions)
+    auto harmonic_oracle = [](const Eigen::VectorXd& positions)
         -> std::pair<double, Eigen::VectorXd> {
         return {0.5 * positions.squaredNorm(), positions};
     };
@@ -1422,7 +1386,6 @@ TEST(GPNEBTest, GpOieClassicLeavesGlobalCartesianWithoutMolecularTopology)
     EXPECT_FALSE(
         session.gp.getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
 }
-
 
 TEST(GPNEBTest, SessionNoiseFloorPropagatesToGlobalAndImageModels)
 {
@@ -1461,7 +1424,6 @@ TEST(GPNEBTest, SessionNoiseFloorPropagatesToGlobalAndImageModels)
     }
 }
 
-
 TEST(GPNEBTest, SessionCovarianceRefreshAppliesRefreshedNoiseFloor)
 {
     gpr::neb::ActiveLearningSession session;
@@ -1487,7 +1449,6 @@ TEST(GPNEBTest, SessionCovarianceRefreshAppliesRefreshedNoiseFloor)
 
     EXPECT_DOUBLE_EQ(session.gp.getSigma2(), noise_rms * noise_rms);
 }
-
 
 TEST(GPNEBTest,
      SessionCovarianceRefreshDoesNotMarkHyperparametersCurrentForNewRows)
@@ -1525,7 +1486,6 @@ TEST(GPNEBTest,
     EXPECT_FALSE(session.refitGPIfTrainingChanged(/*reinit_seeds=*/false));
 }
 
-
 TEST(GPNEBTest, NeighborhoodRowsMakeImageLocalUsable)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;
@@ -1556,7 +1516,6 @@ TEST(GPNEBTest, NeighborhoodRowsMakeImageLocalUsable)
     EXPECT_TRUE(model.hasEnoughDirectRows(3));
 }
 
-
 TEST(GPNEBTest, SessionImagePredictionEligibilityUsesNeighborhoodRows)
 {
     gpr::neb::ActiveLearningSession session;
@@ -1579,7 +1538,6 @@ TEST(GPNEBTest, SessionImagePredictionEligibilityUsesNeighborhoodRows)
 
     EXPECT_TRUE(session.imageModelEligibleForPrediction(2));
 }
-
 
 TEST(GPNEBTest, HssvdImageLeaseSkipsMaterializedLocalRebuild)
 {
@@ -1668,16 +1626,15 @@ TEST(GPNEBTest, ActiveImageLeaseRebuildsMissingDistributedFactor)
         positions(2) += 0.04 * static_cast<double>(row + 1);
         positions(5) -= 0.03 * static_cast<double>(row + 1);
         const Eigen::VectorXd gradient = 0.1 * positions;
-        session.appendObservation(1, positions,
-                                  0.05 * positions.squaredNorm(), gradient);
+        session.appendObservation(1, positions, 0.05 * positions.squaredNorm(),
+                                  gradient);
     }
 
     session.refitGP(true);
     session.refitImageGP(1);
     auto* local_gp = session.image_models[1].gp();
     ASSERT_NE(local_gp, nullptr);
-    const auto& local_observations =
-        session.image_models[1].observations();
+    const auto& local_observations = session.image_models[1].observations();
     const Eigen::Index training_rows =
         local_observations.R.rows() * (local_observations.R.cols() + 1);
     ASSERT_TRUE(local_gp->hasTrainingCholeskyFactor(training_rows));
@@ -1695,7 +1652,6 @@ TEST(GPNEBTest, ActiveImageLeaseRebuildsMissingDistributedFactor)
     state.invalidate_inv();
     state.configure(0, 0);
 }
-
 
 TEST(GPNEBTest, FailedImagePosteriorLeaseFallsBackToGlobal)
 {
@@ -1721,8 +1677,8 @@ TEST(GPNEBTest, FailedImagePosteriorLeaseFallsBackToGlobal)
         positions(2) += 0.04 * static_cast<double>(row + 1);
         positions(5) -= 0.03 * static_cast<double>(row + 1);
         const Eigen::VectorXd gradient = 0.1 * positions;
-        session.appendObservation(1, positions,
-                                  0.05 * positions.squaredNorm(), gradient);
+        session.appendObservation(1, positions, 0.05 * positions.squaredNorm(),
+                                  gradient);
     }
 
     session.refitGP(true);
@@ -1757,7 +1713,6 @@ TEST(GPNEBTest, FailedImagePosteriorLeaseFallsBackToGlobal)
 }
 #endif
 
-
 TEST(GPNEBTest, ManifoldImageLeaseSwitchPreservesJointPosterior)
 {
     gpr::neb::ActiveLearningSession session;
@@ -1773,16 +1728,13 @@ TEST(GPNEBTest, ManifoldImageLeaseSwitchPreservesJointPosterior)
     image2_anchor(5) += 0.2;
     for (int image_idx: {1, 2}) {
         for (int row = 0; row < 3; ++row) {
-            Eigen::VectorXd positions =
-                image_idx == 1 ? base : image2_anchor;
-            const double displacement =
-                0.04 * static_cast<double>(row + 1);
+            Eigen::VectorXd positions = image_idx == 1 ? base : image2_anchor;
+            const double displacement = 0.04 * static_cast<double>(row + 1);
             positions(2) += image_idx == 1 ? displacement : -displacement;
             positions(5) -= image_idx == 1 ? displacement : -displacement;
             const Eigen::VectorXd gradient = 0.1 * positions;
             session.appendObservation(image_idx, positions,
-                                      0.05 * positions.squaredNorm(),
-                                      gradient);
+                                      0.05 * positions.squaredNorm(), gradient);
         }
     }
 
@@ -1837,7 +1789,6 @@ TEST(GPNEBTest, ManifoldImageLeaseSwitchPreservesJointPosterior)
     EXPECT_EQ(image2_gp->fullDataRebuildsForTesting(), 0U);
 }
 
-
 TEST(GPNEBTest, DuplicateDirectRowsDoNotMakeImageLocalEligible)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;
@@ -1855,7 +1806,6 @@ TEST(GPNEBTest, DuplicateDirectRowsDoNotMakeImageLocalEligible)
     EXPECT_EQ(model.directObservationCount(), 1);
     EXPECT_FALSE(model.hasEnoughDirectRows(3));
 }
-
 
 TEST(GPNEBTest, OieSaddleNeighborhoodCertificateIgnoresFarChainDeficits)
 {
@@ -1896,7 +1846,6 @@ TEST(GPNEBTest, OieSaddleNeighborhoodCertificateIgnoresFarChainDeficits)
               ci_idx);
 }
 
-
 TEST(GPNEBTest, OieSaddleNeighborhoodCertificateBlocksUntrustedNeighbor)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -1933,7 +1882,6 @@ TEST(GPNEBTest, OieSaddleNeighborhoodCertificateBlocksUntrustedNeighbor)
               -1);
 }
 
-
 TEST(GPNEBTest, OciHandoffCertificateTargetsRequireSessionOwnership)
 {
     Eigen::VectorXd reactant = Eigen::VectorXd::Zero(3);
@@ -1966,7 +1914,6 @@ TEST(GPNEBTest, OciHandoffCertificateTargetsRequireSessionOwnership)
                     .empty());
 }
 
-
 TEST(GPNEBTest, OieAdjacentMepRecoveryPreemptsLocalFixedImageLease)
 {
     gpr::neb::OieFixedImageLease local_lease;
@@ -1989,7 +1936,6 @@ TEST(GPNEBTest, OieAdjacentMepRecoveryPreemptsLocalFixedImageLease)
     EXPECT_TRUE(retained.model_growth_required);
 }
 
-
 TEST(GPNEBTest, MeasuredRecoveryStateLearnsPerImageCurvature)
 {
     gpr::neb::detail::MeasuredBandRecoveryState state(/*n_images=*/4);
@@ -2010,7 +1956,6 @@ TEST(GPNEBTest, MeasuredRecoveryStateLearnsPerImageCurvature)
                                             /*fallback=*/0.01),
                      0.01);
 }
-
 
 TEST(GPNEBTest, AdaptiveSo3SessionReprobesFluidForceNoiseBeforeLatching)
 {
@@ -2055,7 +2000,6 @@ TEST(GPNEBTest, AdaptiveSo3SessionReprobesFluidForceNoiseBeforeLatching)
     EXPECT_EQ(session.evaluationMode(), EvaluationMode::Averaged);
 }
 
-
 TEST(GPNEBTest, AdaptiveSo3SessionKeepsRawSurfaceWhileRecoveryOutrunsScatter)
 {
     using EvaluationMode = gpr::neb::AdaptiveSo3EvaluationMode;
@@ -2084,7 +2028,6 @@ TEST(GPNEBTest, AdaptiveSo3SessionKeepsRawSurfaceWhileRecoveryOutrunsScatter)
     session.setEvaluationContext(context);
     EXPECT_EQ(session.evaluationMode(), EvaluationMode::Raw);
 }
-
 
 TEST(GPNEBTest, AdaptiveSo3SessionReprobesWhenRecoveryFallsInsideScatter)
 {
@@ -2122,7 +2065,6 @@ TEST(GPNEBTest, AdaptiveSo3SessionReprobesWhenRecoveryFallsInsideScatter)
     EXPECT_TRUE(session.restartRequested());
 }
 
-
 TEST(GPNEBTest, OracleSessionRestartGuardRaisesTypedTransition)
 {
     std::function<bool()> restart_requested = [] { return false; };
@@ -2134,7 +2076,6 @@ TEST(GPNEBTest, OracleSessionRestartGuardRaisesTypedTransition)
                      restart_requested),
                  gpr::neb::OracleSessionRestartRequested);
 }
-
 
 TEST(GPNEBTest, OieLocalRecoveryLeaseSuppressesPosteriorAcquisition)
 {
@@ -2161,7 +2102,6 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseSuppressesPosteriorAcquisition)
     EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::None);
 }
 
-
 TEST(GPNEBTest, OieRecoveryGrowthLeaseKeepsPosteriorWorkOwnerScoped)
 {
     std::vector<char> evaluated = {1, 0, 1, 0, 1};
@@ -2187,7 +2127,6 @@ TEST(GPNEBTest, OieRecoveryGrowthLeaseKeepsPosteriorWorkOwnerScoped)
     EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::None);
 }
 
-
 TEST(GPNEBTest, OieLocalRecoveryLeasePreservesCurrentChainPriority)
 {
     std::vector<char> evaluated = {1, 0, 1, 0, 1};
@@ -2209,7 +2148,6 @@ TEST(GPNEBTest, OieLocalRecoveryLeasePreservesCurrentChainPriority)
     EXPECT_EQ(decision.arm,
               gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
 }
-
 
 TEST(GPNEBTest, OieLocalRecoveryLeaseReacquiresRequiredChainMeasurement)
 {
@@ -2237,8 +2175,6 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseReacquiresRequiredChainMeasurement)
     EXPECT_TRUE(decision.requires_force_quality);
 }
 
-
-
 TEST(GPNEBTest, OieRecoveryStencilAnchorReleasesWithLease)
 {
     auto path = makeHarmonicBand(4);
@@ -2264,7 +2200,6 @@ TEST(GPNEBTest, OieRecoveryStencilAnchorReleasesWithLease)
     EXPECT_TRUE(std::all_of(active_images.begin(), active_images.end(),
                             [](char active) { return active != 0; }));
 }
-
 
 TEST(GPNEBTest, OieRecoveryStencilCommitSurvivesLeaseHandoff)
 {
@@ -2294,7 +2229,6 @@ TEST(GPNEBTest, OieRecoveryStencilCommitSurvivesLeaseHandoff)
     EXPECT_TRUE(path.image(2).positions.isApprox(released_positions));
 }
 
-
 TEST(GPNEBTest, OieLocalRecoveryLeaseRequiresConfidentCandidateIdentity)
 {
     using gpr::neb::detail::resolveOieLocalRecoveryImage;
@@ -2316,7 +2250,6 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseRequiresConfidentCandidateIdentity)
                   /*ci_candidate_posterior_confident=*/true),
               -1);
 }
-
 
 TEST(GPNEBTest, OieLocalRecoveryLeaseOwnsOnlyCurrentTrueData)
 {
@@ -2345,7 +2278,6 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseOwnsOnlyCurrentTrueData)
         observed_current));
 }
 
-
 TEST(GPNEBTest, OieActionWaitLeaseAllowsReplaceablePosteriorAcquisition)
 {
     std::vector<char> evaluated = {1, 0, 1, 0, 1};
@@ -2367,7 +2299,6 @@ TEST(GPNEBTest, OieActionWaitLeaseAllowsReplaceablePosteriorAcquisition)
     EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::Variance);
 }
 
-
 TEST(GPNEBTest, OieLocalRecoveryLeaseDefersOnlyReplaceableFixedPointWork)
 {
     using gpr::neb::detail::shouldDeferOieFixedPointRecovery;
@@ -2382,7 +2313,6 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseDefersOnlyReplaceableFixedPointWork)
         /*local_recovery_owns_replaceable_work=*/false,
         /*oracle_target_selected=*/false));
 }
-
 
 TEST(GPNEBTest, KernelSupportUsesEligibleImageModel)
 {
@@ -2409,7 +2339,6 @@ TEST(GPNEBTest, KernelSupportUsesEligibleImageModel)
         query, atoms, global_observations, global_length_scale,
         &local_observations, &local_length_scale));
 }
-
 
 TEST(GPNEBTest, RecoveryMeasuredStepMaterializesCertifiedSaddleStencil)
 {
@@ -2445,7 +2374,6 @@ TEST(GPNEBTest, RecoveryMeasuredStepMaterializesCertifiedSaddleStencil)
     EXPECT_FALSE(path.image(selected_image).evaluated);
     EXPECT_DOUBLE_EQ(path.image(selected_image).energy, -10.0);
 }
-
 
 TEST(GPNEBTest,
      RecoveryMeasuredStepMaterializesSessionCertificateAfterModelRollback)
@@ -2486,7 +2414,6 @@ TEST(GPNEBTest,
     EXPECT_DOUBLE_EQ(path.image(selected_image).energy, -10.0);
 }
 
-
 TEST(GPNEBTest, NEBBandObjectiveKeepsCartesianForceWithInternalCoordinates)
 {
     gpr::EigenMatrix image_positions(3, 9);
@@ -2523,7 +2450,6 @@ TEST(GPNEBTest, NEBBandObjectiveKeepsCartesianForceWithInternalCoordinates)
     EXPECT_TRUE(actual.isApprox(expected, 1.0e-12))
         << "internal-coordinate step retraction changed the NEB force";
 }
-
 
 #ifdef USE_READCON_DB
 TEST(GPNEBTest, ImageNeighborhoodRecoversPrunedRowFromArchive)
@@ -2593,11 +2519,9 @@ TEST(GPNEBTest, ImageNeighborhoodRecoversPrunedRowFromArchive)
     ASSERT_EQ(neigh.R.rows(), 3);
     // Archived row rides behind the kept rows, in caller order with
     // the CON force -> gradient sign flip undone exactly once.
-    EXPECT_TRUE(
-        neigh.R.row(2).transpose().isApprox(positions[1], 1.0e-12));
+    EXPECT_TRUE(neigh.R.row(2).transpose().isApprox(positions[1], 1.0e-12));
     EXPECT_NEAR(neigh.E(2, 0), energies[1], 1.0e-12);
-    EXPECT_TRUE(
-        neigh.G.row(2).transpose().isApprox(gradients[1], 1.0e-12));
+    EXPECT_TRUE(neigh.G.row(2).transpose().isApprox(gradients[1], 1.0e-12));
 
     // Re-selection is idempotent: same inputs, no rebuild churn.
     session.setImageNeighborhood(1, {0, 1}, &image_position);
@@ -2616,7 +2540,7 @@ TEST(GPNEBTest, KernelSupportMatchesManifoldCorrelation)
         double displacement;
         bool supported;
     };
-    for (const auto& c : {Case{3.5, 0.2, false}, Case{0.3, 0.1, true}}) {
+    for (const auto& c: {Case{3.5, 0.2, false}, Case{0.3, 0.1, true}}) {
         SCOPED_TRACE(::testing::Message() << "bond=" << c.bond);
         auto atoms = makeTwoAtomGPConfig();
         Eigen::VectorXd anchor = atoms.positions.row(0).transpose();
@@ -2648,9 +2572,9 @@ TEST(GPNEBTest, KernelSupportMatchesManifoldCorrelation)
 
         gpr::Observation global;
         global.R = query.transpose();
-        EXPECT_EQ(gpr::neb::detail::imageWithinPredictionKernelSupport(
-                      query, atoms, global, covariance,
-                      &observations, &covariance),
-                  c.supported);
+        EXPECT_EQ(
+            gpr::neb::detail::imageWithinPredictionKernelSupport(
+                query, atoms, global, covariance, &observations, &covariance),
+            c.supported);
     }
 }
