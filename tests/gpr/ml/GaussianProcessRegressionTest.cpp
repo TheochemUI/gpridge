@@ -1006,6 +1006,75 @@ TEST_F(GaussianProcessRegressionTest,
                                  expected.gradient.norm() * 1.0e-12));
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       CartesianHessianIncludesThePhysicalPriorCurvature)
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.positions = h2ZblPositions(0.36);
+    cfg.atoms_mov.positions = cfg.positions;
+    cfg.is_frozen = gpr::FieldMatrixIdx::Constant(1, 2, MOVING_ATOM);
+    cfg.id.resize(1, 2);
+    cfg.id << 0, 1;
+    cfg.type = cfg.atoms_mov.type;
+    const gpr::priors::ZBLPriorMean prior(cfg);
+    gpr::Observation training =
+        makeZblPriorObservation(prior, {0.30, 0.36, 0.42});
+    for (Eigen::Index i = 0; i < training.R.rows(); ++i) {
+        const double delta = training.R(i, 3) - 0.35;
+        training.E(i, 0) += 2.5 * delta * delta;
+        training.G(i, 0) -= 5.0 * delta;
+        training.G(i, 3) += 5.0 * delta;
+    }
+    for (const bool normalized: {false, true}) {
+        SCOPED_TRACE(normalized);
+        gpr::InputParameters params;
+        params.sigma2.value = 1e-12;
+        params.jitter_sigma2.value = 0.0;
+        initialize(params, cfg);
+        setUseZBLPriorMean(true);
+        setHssvdBackend(true);
+        setDisableOutputNormalization(!normalized);
+        setHyperparameters(training, cfg);
+        getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 1, 0.3);
+        getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+        updateModelWithFullData(training);
+        ASSERT_TRUE(hasReusableHssvdPosterior());
+        if (normalized) ASSERT_NE(outputScale(), 1.0);
+
+        for (const double distance: {0.30, 0.40, 0.50}) {
+            SCOPED_TRACE(distance);
+            const gpr::Coord position = h2ZblPositions(distance);
+            Eigen::VectorXd direction(6);
+            direction << -0.3, 0.4, 0.2, 0.3, -0.4, -0.2;
+            direction.normalize();
+            Eigen::VectorXd actual;
+            ASSERT_TRUE(calculateMeanHessianVectorHssvd(position, direction,
+                                                        actual));
+            constexpr double step = 1e-6;
+            gpr::Observation plus, minus;
+            plus.R = position + step * direction.transpose();
+            minus.R = position - step * direction.transpose();
+            calculatePotentialDispatched(plus);
+            calculatePotentialDispatched(minus);
+            const Eigen::VectorXd reference =
+                ((plus.G - minus.G) / (2.0 * step)).transpose();
+            const double tolerance = 1e-6 * std::max(1.0, reference.norm());
+            EXPECT_LE((actual - reference).norm(), tolerance);
+
+            PreparedHssvdHessianVector prepared;
+            ASSERT_TRUE(prepareMeanHessianVectorHssvd(position, prepared));
+            Eigen::VectorXd prepared_vector;
+            ASSERT_TRUE(applyMeanHessianVectorHssvd(prepared, direction,
+                                                    prepared_vector));
+            EXPECT_LE((prepared_vector - reference).norm(), tolerance);
+            Eigen::MatrixXd hessian;
+            ASSERT_TRUE(applyMeanHessianBlockHssvd(
+                prepared, Eigen::MatrixXd::Identity(6, 6), hessian));
+            EXPECT_LE((hessian * direction - reference).norm(), tolerance);
+        }
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest, RFFReplacementHonoursTheZBLPriorMean)
 {
     // The random-feature regression fits the residual about the ZBL prior
