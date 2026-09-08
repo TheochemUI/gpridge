@@ -164,6 +164,21 @@ public:
     using gpr::GaussianProcessRegression::unpermuteTrainingVector;
 };
 
+class FailedFitDataRegression : public NonFiniteEnergyRegression {
+public:
+    std::vector<Eigen::Index> fitted_row_counts;
+
+protected:
+    double evaluateEnergy(const EigenMatrix&, const Eigen::VectorXd& indices,
+                          const Eigen::VectorXd&) override
+    {
+        const Eigen::Index rows = (indices.array() == 0.0).count();
+        if (fitted_row_counts.empty() || fitted_row_counts.back() != rows)
+            fitted_row_counts.push_back(rows);
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+};
+
 class RecordedWarmStartRegression : public NonFiniteEnergyRegression {
 public:
     Eigen::VectorXd first_parameters;
@@ -3887,6 +3902,42 @@ TEST_F(GaussianProcessRegressionTest,
     for (Eigen::Index i = 0; i < initial_parameters.size(); ++i) {
         EXPECT_DOUBLE_EQ(initial_parameters(i), final_parameters(i));
     }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       FailedSubsetFitRetriesAllRetainedObservations)
+{
+    FailedFitDataRegression reg;
+    gpr::GPRSetup settings;
+    settings.jitter_sigma2 = 0.0;
+    reg.setParameters(settings);
+    reg.setOptimizationSubsetHistory(2);
+    auto& covariance = reg.getSexpAtCovarianceFunction();
+    covariance.getLengthScaleRef().resize(1, 2);
+    covariance.getLengthScaleRef() << 1.01550784341955, 0.0318205633854612;
+    covariance.setMagnSigma2(8.17015647431529e-6);
+    covariance.setConfInfo(conf_info);
+    reg.getConstantCovarianceFunction().setConstSigma2(1.0);
+    reg.getLikGaussian().setSigma2(1e-8);
+    const Eigen::VectorXd initial = covariance.combineParameters();
+
+    gpr::Observation observation;
+    observation.R.resize(4, x1.cols());
+    observation.R.topRows(2) = x1.topRows(2);
+    observation.R.bottomRows(2) = x1.topRows(2);
+    observation.R(2, 0) += 0.002;
+    observation.R(3, 0) -= 0.002;
+    observation.E.resize(4, 1);
+    observation.E << 0.0, 0.000370498489473903, 0.001, 0.002;
+    observation.G = gpr::FieldMatrixd::Zero(4, x1.cols());
+
+    reg.optimize(observation);
+
+    EXPECT_TRUE(reg.failedOptim());
+    const std::vector<Eigen::Index> expected_rows{2, 4};
+    EXPECT_EQ(reg.fitted_row_counts, expected_rows);
+    EXPECT_EQ(reg.getOptimizationSubsetHistory(), 2);
+    EXPECT_EQ(covariance.combineParameters(), initial);
 }
 
 TEST_F(GaussianProcessRegressionTest,
