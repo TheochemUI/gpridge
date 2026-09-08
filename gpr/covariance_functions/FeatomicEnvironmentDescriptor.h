@@ -1,0 +1,262 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#ifndef GPR_FEATOMICENVIRONMENTDESCRIPTOR_H_
+#define GPR_FEATOMICENVIRONMENTDESCRIPTOR_H_
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <Eigen/QR>
+#include <featomic.hpp>
+
+#include "SpeciesEnvironmentKernel.h"
+
+namespace gpr {
+
+/// Normalized, species-resolved SOAP and its Cartesian position derivatives.
+/// The element vocabulary is fixed for the lifetime of the descriptor, so
+/// crossing a neighbor cutoff cannot change the covariance feature layout.
+class FeatomicEnvironmentDescriptor {
+public:
+    FeatomicEnvironmentDescriptor(
+        std::vector<int> atomic_numbers, double cutoff = 4.0,
+        const Eigen::Matrix3d& cell = Eigen::Matrix3d::Zero(),
+        std::array<bool, 3> periodic = {false, false, false})
+        : atomic_numbers_(std::move(atomic_numbers)), cell_(cell),
+          periodic_(periodic), calculator_("soap_power_spectrum", parameters(cutoff)),
+          keys_(makeKeys(atomic_numbers_))
+    {
+        if (!cell_.allFinite()) throw std::invalid_argument("SOAP cell must be finite");
+    }
+
+    [[nodiscard]] AtomicEnvironments operator()(const Eigen::VectorXd& positions) const
+    {
+        if (positions.size() != 3 * static_cast<Eigen::Index>(atomic_numbers_.size()) ||
+            !positions.allFinite())
+            throw std::invalid_argument("SOAP positions must match the element list");
+        CartesianSystem system(atomic_numbers_, positions, cell_, periodic_);
+        featomic::CalculationOptions options;
+        options.gradients = {"positions"};
+        options.selected_keys = keys_;
+        auto tensor = calculator_.compute(system, options);
+        tensor = tensor.keys_to_samples(std::string("center_type"));
+        tensor = tensor.keys_to_properties(
+            std::vector<std::string>{"neighbor_1_type", "neighbor_2_type"});
+        auto block = tensor.block_by_id(0);
+        const auto values = block.values();
+        const auto samples = block.samples();
+        const auto atom_column = column(samples, "atom");
+        const auto n_features = static_cast<Eigen::Index>(values.shape()[1]);
+        const auto n_atoms = static_cast<Eigen::Index>(atomic_numbers_.size());
+        AtomicEnvironments result;
+        result.atomic_numbers = atomic_numbers_;
+        result.values = Eigen::MatrixXd::Zero(n_atoms, n_features);
+        result.jacobians.assign(n_atoms, Eigen::MatrixXd::Zero(positions.size(), n_features));
+        for (std::size_t row = 0; row < samples.count(); ++row) {
+            const auto atom = samples.values()(row, atom_column);
+            for (Eigen::Index feature = 0; feature < n_features; ++feature)
+                result.values(atom, feature) = values(row, feature);
+        }
+        auto gradient = block.gradient("positions");
+        const auto gradient_values = gradient.values();
+        const auto gradient_samples = gradient.samples();
+        const auto gradient_atom = column(gradient_samples, "atom");
+        const auto gradient_sample = column(gradient_samples, "sample");
+        for (std::size_t row = 0; row < gradient_samples.count(); ++row) {
+            const auto sample = gradient_samples.values()(row, gradient_sample);
+            const auto center = samples.values()(sample, atom_column);
+            const auto atom = gradient_samples.values()(row, gradient_atom);
+            for (Eigen::Index xyz = 0; xyz < 3; ++xyz)
+                for (Eigen::Index feature = 0; feature < n_features; ++feature)
+                    result.jacobians[center](3 * atom + xyz, feature) +=
+                        gradient_values(row, xyz, feature);
+        }
+        for (Eigen::Index atom = 0; atom < n_atoms; ++atom) {
+            const double norm = result.values.row(atom).norm();
+            if (!(norm > 0.0) || !std::isfinite(norm))
+                throw std::runtime_error("SOAP environment must have finite nonzero norm");
+            result.values.row(atom) /= norm;
+            auto& jacobian = result.jacobians[atom];
+            const Eigen::VectorXd projection = jacobian * result.values.row(atom).transpose();
+            jacobian.noalias() -= projection * result.values.row(atom);
+            jacobian /= norm;
+        }
+        return result;
+    }
+
+private:
+    /// Supplied neighbor lists retain independent periodicity for each cell
+    /// vector, including rank-two surface cells and isolated molecules.
+    class CartesianSystem final : public featomic::System {
+    public:
+        CartesianSystem(const std::vector<int>& numbers, const Eigen::VectorXd& positions,
+                        const Eigen::Matrix3d& cell, std::array<bool, 3> periodic)
+            : numbers_(numbers.begin(), numbers.end()), positions_(positions), cell_(cell),
+              cell_metadata_(cell), periodic_(periodic), containing_(numbers.size())
+        {
+            for (int axis = 0; axis < 3; ++axis)
+                if (periodic_[axis]) periodic_axes_.push_back(axis);
+            if (periodic_axes_.empty()) {
+                cell_metadata_.setZero();
+                return;
+            }
+            Eigen::MatrixXd basis(3, periodic_axes_.size());
+            for (std::size_t index = 0; index < periodic_axes_.size(); ++index)
+                basis.col(index) = cell_.row(periodic_axes_[index]).transpose();
+            const Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> decomposition(basis);
+            if (decomposition.rank() != basis.cols())
+                throw std::invalid_argument("periodic SOAP cell vectors must be independent");
+            inverse_basis_ = decomposition.pseudoInverse();
+            // featomic's cell metadata requires a full-rank periodic cell.
+            // Nonperiodic vectors complete its basis; every neighbor shift
+            // along those vectors remains zero.
+            Eigen::MatrixXd orthogonal = Eigen::MatrixXd::Zero(3, 3);
+            int rank = 0;
+            for (const int axis : periodic_axes_) {
+                Eigen::Vector3d v = cell_.row(axis).transpose();
+                for (int j = 0; j < rank; ++j) v -= orthogonal.col(j).dot(v) * orthogonal.col(j);
+                orthogonal.col(rank++) = v.normalized();
+            }
+            for (int axis = 0; axis < 3; ++axis) {
+                if (periodic_[axis]) continue;
+                Eigen::Vector3d best = Eigen::Vector3d::Zero();
+                for (int candidate = 0; candidate < 3; ++candidate) {
+                    Eigen::Vector3d v = Eigen::Vector3d::Unit(candidate);
+                    for (int j = 0; j < rank; ++j) v -= orthogonal.col(j).dot(v) * orthogonal.col(j);
+                    if (v.squaredNorm() > best.squaredNorm()) best = v;
+                }
+                orthogonal.col(rank++) = best.normalized();
+                cell_metadata_.row(axis) = best.normalized().transpose();
+            }
+        }
+
+        uintptr_t size() const override { return numbers_.size(); }
+        const int32_t* types() const override { return numbers_.data(); }
+        const double* positions() const override { return positions_.data(); }
+        CellMatrix cell() const override
+        {
+            CellMatrix result{};
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j) result[i][j] = cell_metadata_(i, j);
+            return result;
+        }
+
+        void compute_neighbors(double cutoff) override
+        {
+            pairs_.clear();
+            for (auto& list : containing_) list.clear();
+            for (uintptr_t first = 0; first < size(); ++first) {
+                for (uintptr_t second = first; second < size(); ++second) {
+                    const Eigen::Vector3d delta = positions_.segment<3>(3 * second)
+                        - positions_.segment<3>(3 * first);
+                    std::array<int, 3> lower{}, upper{};
+                    for (std::size_t index = 0; index < periodic_axes_.size(); ++index) {
+                        const int axis = periodic_axes_[index];
+                        const double center = -inverse_basis_.row(index).dot(delta);
+                        const double radius = cutoff * inverse_basis_.row(index).norm();
+                        const double low = std::ceil(center - radius);
+                        const double high = std::floor(center + radius);
+                        if (low < std::numeric_limits<int>::min() ||
+                            high >= std::numeric_limits<int>::max())
+                            throw std::invalid_argument("SOAP periodic image range overflows");
+                        lower[axis] = static_cast<int>(low);
+                        upper[axis] = static_cast<int>(high);
+                    }
+                    for (int a = lower[0]; a <= upper[0]; ++a)
+                        for (int b = lower[1]; b <= upper[1]; ++b)
+                            for (int c = lower[2]; c <= upper[2]; ++c) {
+                                const std::array<int, 3> shift{a, b, c};
+                                if (first == second && !(shift < std::array<int, 3>{0, 0, 0})) continue;
+                                const Eigen::Vector3d vector = delta +
+                                    cell_.transpose() * Eigen::Vector3d(a, b, c);
+                                const double distance = vector.norm();
+                                if (distance >= cutoff) continue;
+                                if (!(distance > 0.0))
+                                    throw std::invalid_argument("SOAP neighbor atoms overlap");
+                                featomic_pair_t pair{};
+                                pair.first = first;
+                                pair.second = second;
+                                pair.distance = distance;
+                                for (int axis = 0; axis < 3; ++axis) {
+                                    pair.vector[axis] = vector(axis);
+                                    pair.cell_shift_indices[axis] = shift[axis];
+                                }
+                                pairs_.push_back(pair);
+                                containing_[first].push_back(pair);
+                                containing_[second].push_back(pair);
+                            }
+                }
+            }
+        }
+
+        const std::vector<featomic_pair_t>& pairs() const override { return pairs_; }
+        const std::vector<featomic_pair_t>& pairs_containing(uintptr_t atom) const override
+        {
+            return containing_.at(atom);
+        }
+
+    private:
+        std::vector<int32_t> numbers_;
+        Eigen::VectorXd positions_;
+        Eigen::Matrix3d cell_, cell_metadata_;
+        std::array<bool, 3> periodic_;
+        std::vector<int> periodic_axes_;
+        Eigen::MatrixXd inverse_basis_;
+        std::vector<featomic_pair_t> pairs_;
+        std::vector<std::vector<featomic_pair_t>> containing_;
+    };
+
+    static std::size_t column(const metatensor::Labels& labels, const std::string& name)
+    {
+        const auto names = labels.names();
+        for (std::size_t i = 0; i < names.size(); ++i)
+            if (name == names[i]) return i;
+        throw std::runtime_error("SOAP labels lack " + name);
+    }
+
+    static metatensor::Labels makeKeys(const std::vector<int>& numbers)
+    {
+        const std::set<int> species(numbers.begin(), numbers.end());
+        if (species.empty() || *species.begin() <= 0 || *species.rbegin() > 118)
+            throw std::invalid_argument("SOAP requires valid element identities");
+        std::vector<int32_t> values;
+        for (const int center : species)
+            for (const int first : species)
+                for (const int second : species)
+                    if (first <= second) values.insert(values.end(), {center, first, second});
+        return metatensor::Labels({"center_type", "neighbor_1_type", "neighbor_2_type"},
+                                  values.data(), values.size() / 3);
+    }
+
+    static std::string parameters(double cutoff)
+    {
+        if (!(cutoff > 0.0) || !std::isfinite(cutoff))
+            throw std::invalid_argument("SOAP cutoff must be finite and positive");
+        std::ostringstream stream;
+        stream.precision(17);
+        stream << R"({"cutoff":{"radius":)" << cutoff
+               << R"(,"smoothing":{"type":"ShiftedCosine","width":)" << std::min(0.5, cutoff)
+               << R"(}},"density":{"type":"Gaussian","width":0.3},"basis":{"type":"TensorProduct","max_angular":4,"radial":{"type":"Gto","max_radial":5}}})";
+        return stream.str();
+    }
+
+    std::vector<int> atomic_numbers_;
+    Eigen::Matrix3d cell_;
+    std::array<bool, 3> periodic_;
+    featomic::Calculator calculator_;
+    metatensor::Labels keys_;
+};
+
+}  // namespace gpr
+
+#endif  // GPR_FEATOMICENVIRONMENTDESCRIPTOR_H_
