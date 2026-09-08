@@ -2,7 +2,7 @@
 directory = rgmin
 url = https://github.com/HaoZeke/rgmin.git
 # SCG runs to convergence; L-BFGS resolves steps below energy resolution.
-revision = a7c15c26fce77f477cf8c718805a51e9da8f8b52
+revision = a95783aeedcaa43e0abbbe556d53414082780133
 
 [provide]
 dependency_names = rgmin
