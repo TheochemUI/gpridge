@@ -336,10 +336,13 @@ TEST(GPNEBTest, ActiveSetBudgetRetainsAcquiredCorrectionsAndBandAnchors)
     for (int i: {0, 2, 4, 5, 6, 7}) {
         bool found = false;
         for (Eigen::Index row = 0; row < session.training_obs.R.rows(); ++row) {
-            if (session.training_obs.R.row(row).transpose().isApprox(positions[i])) {
+            if (session.training_obs.R.row(row).transpose().isApprox(
+                    positions[i])) {
                 found = true;
                 EXPECT_DOUBLE_EQ(session.training_obs.E(0, row), i);
-                EXPECT_TRUE(session.training_obs.G.row(row).transpose().isApprox(positions[i]));
+                EXPECT_TRUE(
+                    session.training_obs.G.row(row).transpose().isApprox(
+                        positions[i]));
             }
         }
         EXPECT_TRUE(found) << "missing acquired row " << i;
