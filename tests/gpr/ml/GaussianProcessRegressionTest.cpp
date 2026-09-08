@@ -2771,6 +2771,51 @@ TEST_F(GaussianProcessRegressionTest,
               1.0e-6 * gradient_scale);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       ObjectiveTraceBasisIsBuiltOnDemandAndInvalidatedByNewParameters)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+
+    for (const bool lapack_rrr : {false, true}) {
+        this->setHssvdDualLapackRrr(lapack_rrr);
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        gpr::EnergyAndGradient result(energy, gradient);
+        this->evaluateEnergyAndGradientFromGeometry(
+            inputs.w, geom, this->x1, this->x1_ind, inputs.y, result);
+        ASSERT_TRUE(std::isfinite(energy));
+        ASSERT_TRUE(gradient.allFinite());
+        EXPECT_TRUE(this->hssvdObjectiveTraceViaCholeskyForTesting());
+        EXPECT_FALSE(this->hssvdObjectiveTraceBasisMaterializedForTesting());
+        ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+        EXPECT_TRUE(this->hssvdObjectiveTraceBasisMaterializedForTesting());
+        EXPECT_EQ(this->hssvdObjectiveRankForTesting(), inputs.y.size());
+
+        Eigen::VectorXd after_materialization;
+        ASSERT_TRUE(this->evaluateGradientAfterEnergyFromGeometry(
+            inputs.w, geom, this->x1, this->x1_ind, inputs.y,
+            after_materialization));
+        EXPECT_EQ((after_materialization - gradient).norm(), 0.0);
+
+        Eigen::VectorXd changed = inputs.w;
+        changed(0) += 0.1;
+        this->setParameters(changed);
+        EXPECT_FALSE(this->hssvdObjectiveBasisValidForTesting());
+        this->evaluateEnergyAndGradientFromGeometry(
+            changed, geom, this->x1, this->x1_ind, inputs.y, result);
+        ASSERT_TRUE(std::isfinite(energy));
+        EXPECT_FALSE(this->hssvdObjectiveTraceBasisMaterializedForTesting());
+        ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+        EXPECT_TRUE(this->hssvdObjectiveTraceBasisMaterializedForTesting());
+    }
+}
+
 #ifdef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
        HssvdObjectiveContractionsKeepReplicatedDenseCholesky)
