@@ -221,7 +221,9 @@ namespace {
     GaussianProcessRegression& gpr, const TrainingKernelGeometry& geom,
     SexpatCF& sexpat_cf, const Eigen::VectorXd& ind_Ddim, EigenMatrix& Ktemp,
     bool do_reduce, bool serial_per_rank,
-    const Eigen::VectorXd* supplied_theta = nullptr)
+    const Eigen::VectorXd* supplied_theta = nullptr,
+    std::vector<EigenMatrix>* covariance_derivatives = nullptr,
+    const std::vector<Eigen::Index>* derivative_indices = nullptr)
 {
     const Index_t n = static_cast<Index_t>(geom.n);
     Ktemp.resize(n, n);
@@ -250,7 +252,13 @@ namespace {
         return false;
     }
 
+    if (covariance_derivatives != nullptr) {
+        if (derivative_indices == nullptr) return false;
+        covariance_derivatives->assign(
+            1 + derivative_indices->size(), EigenMatrix::Zero(n, n));
+    }
     FieldMatrixd block_out;
+    std::vector<FieldMatrixd> block_derivatives;
 #ifdef GPR_LINALG_SCALAPACK
     auto& mpi_st = linalg::DistributedState::instance();
     mpi_st.initialize();
@@ -273,45 +281,52 @@ namespace {
             ownsBlock(mpi_blk++, mpi_rank, mpi_np, serial_per_rank);
         if (!own) continue;
 
-        if (block.block_n == 0 && block.block_m == 0 &&
-            block.derivative_options == 0) {
-            // Kff is shared_kernel. evaluate*(case 0) is a copy of it.
-            if (shared_kernel.rows() > Ktemp.rows() ||
-                shared_kernel.cols() > Ktemp.cols()) {
-                return false;
-            }
-            Ktemp.block(0, 0, shared_kernel.rows(), shared_kernel.cols()) =
-                shared_kernel;
-            continue;
-        }
-
-        const SexpatCF::CrossBlockGeometry* block_geometry =
-            resolveTrainingBlockGeometry(sexpat_cf, geom, block,
-                                         streamed_scratch);
-        if (block_geometry == nullptr ||
-            !sexpat_cf.evaluateCrossBlockGeometryWithSharedKernel(
-                *block_geometry, shared_kernel, theta, block_out)) {
-            return false;
-        }
-
-        if (block.block_n != 0 && block.block_m == 0) {
-            // Kdf at (block_n, 0): write block + transpose.
-            gpr.assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n, 0,
-                                    block_out, Ktemp);
-            gpr.assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, block.block_n,
-                                    block_out, Ktemp, /*transpose=*/true);
-        } else if (block.block_n == block.block_m) {
-            // D at (block_n, block_n): diagonal derivative block.
-            gpr.assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
-                                    block.block_n, block_out, Ktemp);
+        const bool energy_block = block.derivative_options == 0;
+        const SexpatCF::CrossBlockGeometry* block_geometry = nullptr;
+        if (energy_block) {
+            block_out = shared_kernel;
         } else {
-            // Kdf2 at (block_n, block_m) with block_m > block_n: write
-            // block + transpose for the symmetric partner.
+            block_geometry = resolveTrainingBlockGeometry(
+                sexpat_cf, geom, block, streamed_scratch);
+            if (block_geometry == nullptr ||
+                !sexpat_cf.evaluateCrossBlockGeometryWithSharedKernel(
+                    *block_geometry, shared_kernel, theta, block_out))
+                return false;
+        }
+        const auto assign = [&](const FieldMatrixd& values,
+                                EigenMatrix& destination) {
             gpr.assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
-                                    block.block_m, block_out, Ktemp);
-            gpr.assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_m,
-                                    block.block_n, block_out, Ktemp,
-                                    /*transpose=*/true);
+                                    block.block_m, values, destination);
+            if (block.block_n != block.block_m)
+                gpr.assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_m,
+                                        block.block_n, values, destination,
+                                        /*transpose=*/true);
+        };
+        assign(block_out, Ktemp);
+        if (covariance_derivatives != nullptr && !derivative_indices->empty()) {
+            bool valid = false;
+            if (energy_block) {
+                valid = sexpat_cf.calculateGradOfCovMatrixFromGeometry(
+                    shared_kernel, geom.shared_distance_neg_per_pt, theta,
+                    block_derivatives, derivative_indices);
+            } else if (block.derivative_options ==
+                       OptionsForGradCalculation::D1) {
+                valid = sexpat_cf
+                    .calculateGradOfCovMatrixWithDerivativesFromGeometry(
+                        *block_geometry, shared_kernel,
+                        geom.shared_distance_neg_per_pt, theta,
+                        block_derivatives, derivative_indices);
+            } else {
+                valid = sexpat_cf
+                    .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+                        *block_geometry, shared_kernel,
+                        geom.shared_distance_neg_per_pt, theta,
+                        block_derivatives, derivative_indices);
+            }
+            if (!valid || block_derivatives.size() != derivative_indices->size())
+                return false;
+            for (std::size_t i = 0; i < block_derivatives.size(); ++i)
+                assign(block_derivatives[i], (*covariance_derivatives)[i + 1]);
         }
     }
 
@@ -321,10 +336,18 @@ namespace {
     if (do_reduce && !serial_per_rank && mpi_np > 1) {
         linalg::disjoint_sum_bcast(Ktemp.data(),
                                    static_cast<int>(Ktemp.size()));
+        if (covariance_derivatives != nullptr)
+            for (std::size_t i = 1; i < covariance_derivatives->size(); ++i) {
+                auto& derivative = (*covariance_derivatives)[i];
+                linalg::disjoint_sum_bcast(derivative.data(),
+                                          static_cast<int>(derivative.size()));
+            }
     }
 #else
     (void)do_reduce;
 #endif
+    if (covariance_derivatives != nullptr)
+        covariance_derivatives->front() = Ktemp;
     return true;
 }
 
@@ -1243,9 +1266,9 @@ bool GaussianProcessRegression::evaluateActiveCovarianceFromGeometry(
     EigenMatrix& covariance, bool serial_per_rank,
     std::vector<EigenMatrix>* covariance_derivatives)
 {
-    (void)covariance_derivatives;
     const auto fail = [&]() {
         covariance.resize(0, 0);
+        if (covariance_derivatives != nullptr) covariance_derivatives->clear();
         return false;
     };
     if (!geom.valid || geom.n <= 0 || geom.n != x_ind.size() ||
@@ -1259,19 +1282,27 @@ bool GaussianProcessRegression::evaluateActiveCovarianceFromGeometry(
     const double amplitude = std::exp(theta(0));
     if (!(amplitude > 0.0) || !std::isfinite(amplitude)) return fail();
     Eigen::VectorXd active_theta = theta;
+    std::vector<Eigen::Index> derivative_indices;
     for (Eigen::Index index = 0; index < count; ++index) {
         if (!active_lengths[static_cast<std::size_t>(index)]) {
             // Infinite length is the exact zero weight in the SE metric.
             active_theta(index + 1) = std::numeric_limits<double>::infinity();
         } else if (!std::isfinite(std::exp(-2.0 * theta(index + 1)))) {
             return fail();
+        } else {
+            derivative_indices.push_back(index + 1);
         }
     }
     if (!assembleSexpatCovFromGeometry(*this, geom, *sexpat_cov_func, x_ind,
                                        covariance, /*do_reduce=*/true,
-                                       serial_per_rank, &active_theta) ||
+                                       serial_per_rank, &active_theta,
+                                       covariance_derivatives,
+                                       &derivative_indices) ||
         !covariance.allFinite())
         return fail();
+    if (covariance_derivatives != nullptr)
+        for (const auto& derivative: *covariance_derivatives)
+            if (!derivative.allFinite()) return fail();
     return true;
 }
 
