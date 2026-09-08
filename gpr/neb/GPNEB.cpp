@@ -8550,28 +8550,12 @@ GPNEBResult runGpOieNeb(
                     // its own band point.
                     const int image_dropped =
                         session->pruneImageModelsAdaptive(band_reference);
-                    // Budget after the threshold pass: the threshold asks
-                    // whether a row is redundant, the budget asks which
-                    // rows to give up when the count no longer fits.
-                    // Budget after the threshold pass. The threshold asks
-                    // whether a row is redundant; the budget asks which
-                    // rows to give up when the count no longer fits.
-                    // Influence first, then distance from the band for
-                    // whatever influence left standing: influence is the
-                    // better question and the more expensive one, so it
-                    // runs while it still has something to say.
-                    int budget_dropped =
+                    const int budget_dropped =
                         config.adaptive_prune_max_observations > 0
-                            ? session->pruneTrainingObservationsToBudget(
+                            ? session->boundActiveSetToBand(
                                   band_reference,
                                   config.adaptive_prune_max_observations)
                             : 0;
-                    if (config.adaptive_prune_max_observations > 0) {
-                        budget_dropped += session->boundActiveSetToBand(
-                            band_reference,
-                            config.adaptive_prune_max_observations);
-                    }
-                    last_prune_ntrain = training_obs.R.rows();
                     last_prune_ntrain = training_obs.R.rows();
                     if (dropped > 0 || image_dropped > 0 ||
                         budget_dropped > 0) {
@@ -12470,7 +12454,24 @@ GPNEBResult runGpOieNeb(
                 oracle_updates_current_path, model_boundary_evidence,
                 oracle_uses_recovery_growth_proposal);
         const auto refit_phase_t0 = std::chrono::steady_clock::now();
-        if (!oracle_positions_batch.empty()) {
+        // The posterior and image-row indices must describe the retained set.
+        int ceiling_dropped = 0;
+        if (session != nullptr && config.adaptive_prune_max_observations > 0 &&
+            path.numImages() > 0) {
+            gpr::Coord ceiling_band(path.numImages(),
+                                    path.image(0).positions.size());
+            for (int i = 0; i < path.numImages(); ++i) {
+                ceiling_band.row(i) = path.image(i).positions.transpose();
+            }
+            ceiling_dropped = session->boundActiveSetToBand(
+                ceiling_band, config.adaptive_prune_max_observations);
+            if (ceiling_dropped > 0) {
+                neb_log() << "[ceiling] outer=" << outer
+                          << " dropped=" << ceiling_dropped
+                          << " ntrain=" << training_obs.R.rows() << "\n";
+            }
+        }
+        if (!oracle_positions_batch.empty() || ceiling_dropped > 0) {
             if (fixed_theta_refresh) {
                 if (session) {
                     session->refreshCovarianceCache();
@@ -12508,33 +12509,6 @@ GPNEBResult runGpOieNeb(
                     gp.optimize(training_obs);
                 }
                 ++result.hyperparameter_refits;
-            }
-        }
-        // A ceiling that only applies at refit points is not a ceiling:
-        // the set grows between them and the factorisation grows with it.
-        //
-        // The note above explains why the THRESHOLD prune waits: dropping
-        // rows makes the training matrix stop extending the cached factor,
-        // so the next refresh is a full rebuild rather than a suffix
-        // append. That reasoning inverts once a ceiling is in force. A
-        // full rebuild at the ceiling is cheaper than an append onto an
-        // unbounded set, because the cost is cubic in the order either
-        // way: measured on baker_08_formyloxyethyl, pt_refit is 5.0 s at
-        // ntrain 87 and 28.4 s at ntrain 159, which is the (159/87)^3 the
-        // scaling predicts.
-        if (session != nullptr && config.adaptive_prune_max_observations > 0 &&
-            path.numImages() > 0) {
-            gpr::Coord ceiling_band(path.numImages(),
-                                    path.image(0).positions.size());
-            for (int i = 0; i < path.numImages(); ++i) {
-                ceiling_band.row(i) = path.image(i).positions.transpose();
-            }
-            const int ceiling_dropped = session->boundActiveSetToBand(
-                ceiling_band, config.adaptive_prune_max_observations);
-            if (ceiling_dropped > 0) {
-                neb_log() << "[ceiling] outer=" << outer
-                          << " dropped=" << ceiling_dropped
-                          << " ntrain=" << training_obs.R.rows() << "\n";
             }
         }
         phase_refit_seconds =
