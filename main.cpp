@@ -1131,19 +1131,6 @@ static bool rgminMethodFromArg(std::string_view name, rgmin_method_t& out)
 void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
     if (cli.hyperparameter_mode.empty() || !dimer.getGPRModel()) return;
-    // Classic joint [E, F] profiles fix the published NLML/SCG fit in
-    // GaussianProcessRegression::setModelProfile; an explicit different mode
-    // would be overridden without notice, so the contradiction is refused.
-    const bool classic_profile =
-        cli.model_profile == "chemgp" || cli.model_profile == "gprd_zbl";
-    if (classic_profile && cli.hyperparameter_mode != "scg") {
-        std::cerr << "--hyperparameter-mode " << cli.hyperparameter_mode
-                  << " conflicts with --gp-model-profile " << cli.model_profile
-                  << ": classic profiles fix the NLML/SCG fit. Use scg, or "
-                     "the extended profile.\n";
-        std::exit(1);
-    }
-
     if (cli.hyperparameter_mode == "map_lbfgs" ||
         cli.hyperparameter_mode == "lbfgs" || cli.hyperparameter_mode == "bb") {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
