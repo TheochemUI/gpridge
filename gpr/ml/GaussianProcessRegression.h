@@ -370,10 +370,13 @@ public:
     /// The supplied log parameters use the correction's output units. Inactive
     /// length scales have zero inverse-square weight; background parameters,
     /// noise and cached posterior factors remain owned by the fitted GP.
+    /// Optional derivatives contain the log amplitude followed by active log
+    /// lengths in parameter order; inactive derivative matrices are not formed.
     [[nodiscard]] bool evaluateActiveCovarianceFromGeometry(
         const TrainingKernelGeometry& geom, const Eigen::VectorXd& x_ind,
         const Eigen::VectorXd& theta, const std::vector<bool>& active_lengths,
-        EigenMatrix& covariance, bool serial_per_rank = false);
+        EigenMatrix& covariance, bool serial_per_rank = false,
+        std::vector<EigenMatrix>* covariance_derivatives = nullptr);
 
     // Companion to evaluateEnergyAndGradient that reaches the same energy /
     // gradient values but routes the K assembly through the geometry

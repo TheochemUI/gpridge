@@ -2862,6 +2862,64 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       ActiveCorrectionLikelihoodUsesOnlySelectedAnalyticDerivatives)
+{
+    configureTrainingGeometryModel(*this, conf_info);
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, geometry));
+    Eigen::VectorXd theta(3);
+    theta << std::log(0.3), std::log(0.2), std::log(0.4);
+    const Eigen::VectorXd background_theta =
+        getSexpAtCovarianceFunction().combineParameters();
+    const Eigen::Index channels = x1.rows();
+    const EigenMatrix background =
+        0.2 * EigenMatrix::Identity(channels, channels);
+    const Eigen::VectorXd residual =
+        Eigen::VectorXd::LinSpaced(channels, -0.3, 0.7);
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(channels, 0.01);
+    for (const std::vector<bool> mask:
+         {std::vector<bool>{true, false}, {false, true}, {false, false},
+          {true, true}}) {
+        EigenMatrix covariance;
+        std::vector<EigenMatrix> derivatives;
+        ASSERT_TRUE(evaluateActiveCovarianceFromGeometry(
+            geometry, x1_ind, theta, mask, covariance, true, &derivatives));
+        std::vector<Eigen::Index> selected{0};
+        for (Eigen::Index i = 0; i < 2; ++i)
+            if (mask[i]) selected.push_back(i + 1);
+        ASSERT_EQ(derivatives.size(), selected.size());
+        EXPECT_EQ((derivatives.front() - covariance).norm(), 0.0);
+        ConditionalPosterior posterior(background, residual, noise);
+        ASSERT_TRUE(posterior.condition(covariance));
+        for (std::size_t i = 0; i < selected.size(); ++i) {
+            constexpr double step = 1e-6;
+            EigenMatrix displaced[2];
+            double values[2];
+            for (int sign: {-1, 1}) {
+                Eigen::VectorXd trial = theta;
+                trial(selected[i]) += sign * step;
+                const int side = (sign + 1) / 2;
+                ASSERT_TRUE(evaluateActiveCovarianceFromGeometry(
+                    geometry, x1_ind, trial, mask, displaced[side], true));
+                ConditionalPosterior reference(background, residual, noise);
+                ASSERT_TRUE(reference.condition(displaced[side]));
+                values[side] = reference.negativeLogLikelihood();
+            }
+            const EigenMatrix difference =
+                (displaced[1] - displaced[0]) / (2.0 * step);
+            EXPECT_LE((difference - derivatives[i]).norm(),
+                      1e-7 * std::max(1.0, derivatives[i].norm()));
+            const double gradient =
+                posterior.negativeLogLikelihoodDerivative(derivatives[i]);
+            EXPECT_NEAR(gradient, (values[1] - values[0]) / (2.0 * step),
+                        1e-7 * std::max(1.0, std::abs(gradient)));
+        }
+    }
+    EXPECT_EQ((getSexpAtCovarianceFunction().combineParameters() -
+               background_theta).norm(), 0.0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        ObjectiveTraceBasisIsBuiltOnDemandAndInvalidatedByNewParameters)
 {
     const TrainingGeometryInputs inputs =

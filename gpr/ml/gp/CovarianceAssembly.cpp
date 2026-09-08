@@ -1240,8 +1240,10 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
 bool GaussianProcessRegression::evaluateActiveCovarianceFromGeometry(
     const TrainingKernelGeometry& geom, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& theta, const std::vector<bool>& active_lengths,
-    EigenMatrix& covariance, bool serial_per_rank)
+    EigenMatrix& covariance, bool serial_per_rank,
+    std::vector<EigenMatrix>* covariance_derivatives)
 {
+    (void)covariance_derivatives;
     const auto fail = [&]() {
         covariance.resize(0, 0);
         return false;
