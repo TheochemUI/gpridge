@@ -2368,78 +2368,59 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
                                                 num_of_gen_potential_calls);
     };
 
-    if (middle_point_init.E.size() == 0) {
-        const auto start = std::chrono::steady_clock::now();
-        callPotential(middle_point);
-        if (profile_phase_timing_) {
-            accurate_potential_seconds_ +=
-                std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                              start)
-                    .count();
-            ++accurate_potential_calls_;
-        }
-
-        // Set zero level of biased potential to the energy of the middle point
-        // of the initial dimer
-        E_zero_level = middle_point.E;
-        if (keepsAbsoluteEnergies()) {
-            // An attached session model was fitted on absolute energies
-            // and a ZBL prior mean is absolute: cutting the rows by the
-            // midpoint energy leaves the fit a constant of tens of eV to
-            // absorb (10_tetrazine: the surrogate gradient at the seed
-            // fell from 0.29 to 0.006 eV/A after the cut and the search
-            // reported convergence there). Keep energies absolute.
-            E_zero_level.setZero();
-        } else {
-            middle_point.E.setZero();
-        }
-        problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
-
-        // Assemble coordinates, energy and gradients of all Observation& points
-        all_obs.append(middle_point);
-        archiveObservations(middle_point);
-        markObservedDataChanged();
-    } else {
-        E_zero_level = middle_point_init.E;
-        if (keepsAbsoluteEnergies()) E_zero_level.setZero();
-
-        const auto start = std::chrono::steady_clock::now();
-        callPotential(middle_point);
-        if (profile_phase_timing_) {
-            accurate_potential_seconds_ +=
-                std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                              start)
-                    .count();
-            ++accurate_potential_calls_;
-        }
-
+    const bool supplied_measurement =
+        middle_point.R.rows() == 1 && middle_point.R.cols() > 0 &&
+        middle_point_init.R.rows() == 1 &&
+        middle_point_init.R.cols() == middle_point.R.cols() &&
+        middle_point_init.R.allFinite() &&
+        (middle_point_init.R.array() == middle_point.R.array()).all() &&
+        middle_point_init.E.rows() == 1 && middle_point_init.E.cols() == 1 &&
+        middle_point_init.E.allFinite() &&
+        middle_point_init.G.rows() == 1 &&
+        middle_point_init.G.cols() == middle_point.R.cols() &&
+        middle_point_init.G.allFinite();
+    if (supplied_measurement) {
         middle_point.E = middle_point_init.E;
         middle_point.G = middle_point_init.G;
-        problem_setup.cutOffEnergy(E_zero_level, middle_point.E);
-
-        if (all_obs.R.rows() == 0) {
-            // Fresh gprd start: the evaluated midpoint is the first row.
-            all_obs.R = middle_point_init.R;
-            all_obs.E = middle_point_init.E;
-            all_obs.G = middle_point_init.G;
-            problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
-            archiveObservations(all_obs);
-        } else {
-            // A search seeded on an existing set (the index-certificate
-            // escape hands its true row with the seed) keeps that set:
-            // replacing it left the attached band model two rows to fit
-            // (10_tetrazine: mag2 2e-5, noise 0.02 -> 0.14, a flat
-            // surrogate reporting convergence at the seed).
-            gpr::Observation seed_row;
-            seed_row.R = middle_point_init.R;
-            seed_row.E = middle_point_init.E;
-            seed_row.G = middle_point_init.G;
-            problem_setup.cutOffEnergy(E_zero_level, seed_row.E);
-            all_obs.append(seed_row);
-            archiveObservations(seed_row);
+    } else {
+        const auto start = std::chrono::steady_clock::now();
+        callPotential(middle_point);
+        if (profile_phase_timing_) {
+            accurate_potential_seconds_ +=
+                std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                              start)
+                    .count();
+            ++accurate_potential_calls_;
         }
-        markObservedDataChanged();
+
     }
+
+    // Every training energy shares the midpoint's origin. Session models
+    // and absolute prior means retain the physical energy origin.
+    E_zero_level = middle_point.E;
+    if (keepsAbsoluteEnergies()) E_zero_level.setZero();
+    problem_setup.cutOffEnergy(E_zero_level, middle_point.E);
+    problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
+
+    bool retained_seed = false;
+    if (supplied_measurement && all_obs.R.cols() == middle_point.R.cols() &&
+        all_obs.E.rows() == all_obs.R.rows() && all_obs.E.cols() == 1 &&
+        all_obs.G.rows() == all_obs.R.rows() &&
+        all_obs.G.cols() == middle_point.G.cols()) {
+        for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row) {
+            if ((all_obs.R.row(row).array() == middle_point.R.row(0).array())
+                    .all()) {
+                all_obs.E.row(row) = middle_point.E.row(0);
+                all_obs.G.row(row) = middle_point.G.row(0);
+                retained_seed = true;
+            }
+        }
+    }
+    if (!retained_seed) {
+        all_obs.append(middle_point);
+        archiveObservations(middle_point);
+    }
+    markObservedDataChanged();
 }
 
 void AtomicDimer::recordImspeQueryHistory(const gpr::Coord& R_query)

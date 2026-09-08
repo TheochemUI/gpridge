@@ -379,6 +379,12 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
             init_observations.R.row(kept) = row.positions.transpose();
             init_observations.E(kept, 0) = row.energy;
             init_observations.G.row(kept) = row.gradient.transpose();
+            if ((row.positions.array() == R_init.row(0).transpose().array())
+                    .all()) {
+                init_middle_point.E =
+                    gpr::FieldMatrixd::Constant(1, 1, row.energy);
+                init_middle_point.G = row.gradient.transpose();
+            }
             ++kept;
         }
         init_observations.R.conservativeResize(kept, dof);
