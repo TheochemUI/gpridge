@@ -5057,14 +5057,6 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     // member or is refused by the session's resolution gate, and the
     // observation mask counts both as observed, so the pending set shrinks
     // by one per outer: the arm fires at most three times per candidate.
-    const bool activation_priority =
-        !ci_active_ && isInterior(current_chain_priority_idx) &&
-        !hasTrueCurrentOracleData(current_chain_priority_idx);
-    if (activation_priority) {
-        return decision(current_chain_priority_idx,
-                        OieOracleSelectionArm::ActivationPriority);
-    }
-
     // A prediction-kernel boundary outranks the certificate arms: while an
     // image sits outside kernel support the whole band is frozen, so a row
     // anywhere else cannot change the geometry and the certificate those
@@ -5085,6 +5077,14 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
             return decision(accepted_drift.image_index,
                             OieOracleSelectionArm::RejectedProposal);
         }
+    }
+
+    const bool activation_priority =
+        !ci_active_ && isInterior(current_chain_priority_idx) &&
+        !hasTrueCurrentOracleData(current_chain_priority_idx);
+    if (activation_priority) {
+        return decision(current_chain_priority_idx,
+                        OieOracleSelectionArm::ActivationPriority);
     }
 
     if (current_chain_required && isInterior(current_chain_priority_idx) &&
@@ -10414,7 +10414,8 @@ GPNEBResult runGpOieNeb(
                 // gives it precedence over the certificate arms, whose
                 // targets are unreachable until the band can move
                 // again.
-                if (kernel_stuck_stall && kernel_support_break_image > 0 &&
+                if (drift_break && drift_diagnostic_kernel &&
+                    kernel_support_break_image > 0 &&
                     kernel_support_break_image < path.numImages() - 1) {
                     accepted_drift_priority_idx = kernel_support_break_image;
                     accepted_drift_kind =
