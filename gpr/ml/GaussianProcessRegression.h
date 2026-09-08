@@ -3079,6 +3079,7 @@ private:
     // optimize(). Default-initialised to false so a fresh model reads
     // as "no prior failure".
     bool failedOptimizer = false;
+    bool last_failed_fit_improved_ = false;
 
     Index_t num_of_potential_calls;
 
