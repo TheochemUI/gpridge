@@ -623,6 +623,52 @@ struct RejectedTrialObjective {
 };
 
 template <typename Optimizer>
+void checkSuppliedMapObjective(Optimizer& optimizer)
+{
+    LengthscaleSubspaceBowl objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 0;
+    settings.common.tolerance_func = 1e-10;
+    settings.common.tolerance_sol = 1e-10;
+    settings.common.report_level = 0;
+    settings.lambda = 1.0;
+    optimizer.setAlgorithmSettings(settings);
+    funcmin::MapObjectiveConfig cfg;
+    cfg.signal_variance = 3.0;
+    cfg.barrier_strength = 0.2;
+    cfg.weight_mode = gpr::MapPriorWeightMode::Full;
+    cfg.use_magn_ceiling = true;
+    cfg.max_log_magnSigma2 = std::log(300.0);
+    cfg.active_parameters = {true, false, false};
+    const auto derivative = [](double amplitude) {
+        const double magnitude = std::exp(amplitude);
+        return amplitude + magnitude / (6.0 + magnitude) - 0.5 +
+               0.2 / (std::log(300.0) - amplitude);
+    };
+    double lower = -2.0, upper = 1.0;
+    ASSERT_LT(derivative(lower), 0.0);
+    ASSERT_GT(derivative(upper), 0.0);
+    for (int iteration = 0; iteration < 80; ++iteration) {
+        const double middle = 0.5 * (lower + upper);
+        if (derivative(middle) > 0.0) upper = middle;
+        else lower = middle;
+    }
+    Eigen::VectorXd theta(3);
+    theta << -1.0, 1.0, 2.0;
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd index(0);
+    const Eigen::VectorXd y = (Eigen::Vector2d() << 0.0, 2.0).finished();
+    optimizer.optimize(x, index, y, theta,
+                       &LengthscaleSubspaceBowl::evaluateEnergyAndGradient,
+                       objective, 0.0, Eigen::VectorXd(), &cfg);
+    ASSERT_FALSE(optimizer.failedOptim);
+    EXPECT_NEAR(theta(0), 0.5 * (lower + upper), 1e-5);
+    EXPECT_LT(std::abs(derivative(theta(0))), 1e-5);
+    EXPECT_EQ(theta(1), 1.0);
+    EXPECT_EQ(theta(2), 2.0);
+}
+
+template <typename Optimizer>
 void checkFixedLengthscaleSubspace(Optimizer& optimizer)
 {
     LengthscaleSubspaceBowl objective;
@@ -1999,6 +2045,13 @@ TEST_F(SCGTest, MapLbfgsActiveLengthscalesRemainFixedUntilFullRefit)
     checkFixedLengthscaleSubspace(optimizer);
 }
 
+TEST_F(SCGTest, NativeSolversRetainTheSuppliedMapObjective)
+{
+    checkSuppliedMapObjective(scg);
+    funcmin::MapLBFGS optimizer;
+    checkSuppliedMapObjective(optimizer);
+}
+
 #ifdef USE_RGMIN
 TEST_F(SCGTest, RgminScgActiveLengthscalesRemainFixedUntilFullRefit)
 {
@@ -2011,6 +2064,14 @@ TEST_F(SCGTest, RgminLbfgsActiveLengthscalesRemainFixedUntilFullRefit)
     funcmin::RgminOpt optimizer;
     optimizer.setMethod(RGMIN_LBFGS);
     checkFixedLengthscaleSubspace(optimizer);
+}
+
+TEST_F(SCGTest, RgminSolversRetainTheSuppliedMapObjective)
+{
+    funcmin::RgminScg scg_optimizer;
+    checkSuppliedMapObjective(scg_optimizer);
+    funcmin::RgminOpt lbfgs_optimizer;
+    checkSuppliedMapObjective(lbfgs_optimizer);
 }
 #endif
 
