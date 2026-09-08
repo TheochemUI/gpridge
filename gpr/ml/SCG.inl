@@ -174,13 +174,17 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             kappa = p.dot(p);
 
             if (kappa < DBL_EPSILON) {
-                if (settings.common.report_level >= 2) {
-                    log_man << " Gradient smaller than machine precission"
-                            << "\n";
+                if (r.squaredNorm() < DBL_EPSILON) {
+                    this->failedOptim = false;
+                    exit_code = 1;
+                    break;
                 }
-                this->failedOptim = true;
-                exit_code = 1;
-                break;
+                // Conjugate directions can cancel while the gradient remains
+                // nonzero. Restart the recurrence along steepest descent.
+                p = -r;
+                mu = p.dot(r);
+                kappa = p.squaredNorm();
+                nsuccess = 0;
             }
 
             const double barrier_curvature =
