@@ -1015,7 +1015,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const funcmin::MapObjectiveConfig map_objective_config =
         funcmin::makeMapObjectiveConfig(opt_R_matrix, opt_energy_and_gradient,
                                         parameters_cf, current_barrier_strength,
-                                        lengthscale_rho0, scg_opt_settings);
+                                        lengthscale_rho0, scg_opt_settings,
+                                        hyperparameter_optimization_mode_ !=
+                                            HyperparameterOptimizationMode::
+                                                MAP_LBFGS);
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,
                                  auto callback) {
         optimizer.optimize(opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
