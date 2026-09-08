@@ -223,13 +223,11 @@ TEST(GPNEBConfigTest, DefaultsUseHssvdStableObjective)
     EXPECT_TRUE(cfg.use_hssvd_objective_contractions);
 }
 
-
 TEST(GPNEBConfigTest, DefaultsUseTpeAcquisition)
 {
     const gpr::neb::GPNEBConfig cfg;
     EXPECT_EQ(cfg.acquisition, gpr::neb::AcquisitionType::TPE);
 }
-
 
 TEST(GPNEBConfigTest, InnerIterationBudgetDefaultsToConditionDriven)
 {
@@ -242,7 +240,6 @@ TEST(GPNEBConfigTest, InnerIterationBudgetDefaultsToConditionDriven)
     EXPECT_FALSE(gpr::neb::detail::gpInnerIterationAllowed(450, 450));
     EXPECT_TRUE(gpr::neb::detail::gpInnerIterationAllowed(0, -7));
 }
-
 
 TEST(GPNEBConfigTest, OieWallBudgetReservesLongestMeasuredOuter)
 {
@@ -259,7 +256,6 @@ TEST(GPNEBConfigTest, OieWallBudgetReservesLongestMeasuredOuter)
         /*elapsed_seconds=*/121.0, /*longest_outer_seconds=*/30.0,
         /*budget_seconds=*/0.0));
 }
-
 
 TEST(GPNEBConfigTest, OieFixedImageProviderIsValidatedAgainstBandInterior)
 {
@@ -285,7 +281,6 @@ TEST(GPNEBConfigTest, OieFixedImageProviderIsValidatedAgainstBandInterior)
                   config, path, /*ci_image_idx=*/0, /*outer_iter=*/8),
               -1);
 }
-
 
 TEST(GPNEBConfigTest, OieFixedImageLeaseCarriesRecoveryPolicy)
 {
@@ -313,7 +308,6 @@ TEST(GPNEBConfigTest, OieFixedImageLeaseCarriesRecoveryPolicy)
     EXPECT_FALSE(endpoint.model_growth_required);
 }
 
-
 TEST(GPNEBConfigTest, OieFixedImageLeasePreservesLegacyProvider)
 {
     const Eigen::VectorXd initial = Eigen::VectorXd::Zero(2);
@@ -330,13 +324,11 @@ TEST(GPNEBConfigTest, OieFixedImageLeasePreservesLegacyProvider)
     EXPECT_FALSE(lease.model_growth_required);
 }
 
-
 TEST(GPNEBConfigTest, MmfInnerIterationBudgetDefaultsToConditionDriven)
 {
     const gpr::neb::OCINEBConfig cfg;
     EXPECT_EQ(cfg.dimer_max_inner_iter, 0);
 }
-
 
 TEST(GPNEBConfigTest, FixedPointReparamIsExplicitConfiguration)
 {
@@ -346,7 +338,6 @@ TEST(GPNEBConfigTest, FixedPointReparamIsExplicitConfiguration)
     cfg.oie_fixed_point_reparam = false;
     EXPECT_FALSE(cfg.oie_fixed_point_reparam);
 }
-
 
 TEST(GPNEBConfigTest, FixedPointMeasuredStepIsIndependentOfReparametrization)
 {
@@ -359,7 +350,6 @@ TEST(GPNEBConfigTest, FixedPointMeasuredStepIsIndependentOfReparametrization)
     cfg.oie_fixed_point_measured_step = false;
     EXPECT_FALSE(cfg.oie_fixed_point_measured_step);
 }
-
 
 TEST(GPNEBConfigTest, HookReparamIsExplicitConfiguration)
 {
@@ -381,7 +371,6 @@ TEST(GPNEBConfigTest, HookReparamIsExplicitConfiguration)
         cfg, /*hook_moved_chain=*/true));
 }
 
-
 TEST(GPNEBConfigTest, HookReparamQueuesOnlyOracleSupportedRedistribution)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldQueueOieHookReparamCandidate(
@@ -394,7 +383,6 @@ TEST(GPNEBConfigTest, HookReparamQueuesOnlyOracleSupportedRedistribution)
         /*proposal_moves_band=*/false,
         /*all_candidate_images_observed=*/true));
 }
-
 
 }  // namespace
 

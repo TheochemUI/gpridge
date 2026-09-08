@@ -19,21 +19,21 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <memory>
 #include <mutex>
 #include <sstream>
-#include <filesystem>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#if defined(RGPOT_HAS_NWCHEM_FRONTEND) && \
+#if defined(RGPOT_HAS_NWCHEM_FRONTEND) &&             \
     __has_include("rgpot/NWChemPot/NWChemPot.hpp") && \
-    __has_include("rgpot/rpc/Potentials.capnp.h")
+                  __has_include("rgpot/rpc/Potentials.capnp.h")
 #define GPRN_HAS_RGPOT_NWCHEM 1
 #endif
 
@@ -46,17 +46,17 @@
 #include "gpr/auxiliary/ChainRealign.h"
 #include "gpr/auxiliary/IRAAlign.h"
 #include "gpr/auxiliary/MinImage.h"
+#include "gpr/linalg/LinalgThreads.h"
 #include "gpr/neb/DestMinMode.h"
+#include "gpr/neb/DestRgsaddleClient.h"
 #include "gpr/neb/DestSellaMin.h"
 #include "gpr/neb/DestSellaSaddle.h"
-#include "gpr/neb/DestRgsaddleClient.h"
 #include "gpr/neb/GPNEB.h"
-#include "gpr/linalg/LinalgThreads.h"
 #include "gpr/neb/LazyPotentialOracle.h"
 #include "gpr/neb/NEBPath.h"
 #include "gpr/neb/OCINEBController.h"
-#include "gpr/neb/SaddlePolish.h"
 #include "gpr/neb/OieOracleConsensus.h"
+#include "gpr/neb/SaddlePolish.h"
 #include "gpr/neb/Session.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/io/H5Dump.h"
@@ -169,8 +169,7 @@ bool validOracleSessionPathCheckpoint(
     const gpr::neb::NEBOracleSessionCheckpoint& checkpoint)
 {
     return checkpoint.positions.rows() >= 2 &&
-           checkpoint.positions.cols() > 0 &&
-           checkpoint.positions.allFinite();
+           checkpoint.positions.cols() > 0 && checkpoint.positions.allFinite();
 }
 
 class OracleSurfaceTransitionPath {
@@ -241,7 +240,7 @@ struct CliArgs {
     std::string nebmode = "gp_oie";     // --nebmode standard|aie|oie|gp_oie
     bool climbing_image = true;         // --climbing-image
     bool climbing_image_converged_only =
-        true;                        // --climbing-image-converged-only
+        true;  // --climbing-image-converged-only
     // --kernel-support-freezes-band
     bool kernel_support_freezes_band = true;
     double ci_activation_tol = 0.5;  // --ci-activation-tol (eOn ci_after = 0.5)
@@ -267,10 +266,10 @@ struct CliArgs {
     bool oie_fixed_point_measured_step =
         true;  // --oie-fixed-point-measured-step true|false
     bool oie_fixed_point_reparam =
-        true;  // --oie-fixed-point-reparam true|false
+        true;                      // --oie-fixed-point-reparam true|false
     bool oie_hook_reparam = true;  // --oie-hook-reparam true|false
-    double lbfgs_max_move = 0.1;  // --neb-lbfgs-max-move (eOn nebmmf parity)
-    int lbfgs_memory = 20;        // --neb-lbfgs-memory
+    double lbfgs_max_move = 0.1;   // --neb-lbfgs-max-move (eOn nebmmf parity)
+    int lbfgs_memory = 20;         // --neb-lbfgs-memory
 #ifdef USE_RGMIN
     std::string band_engine = "dest-lbfgs";  // --neb-band-engine
 #else
@@ -336,39 +335,38 @@ struct CliArgs {
                                   // distance interp, Zhu-
                                   // Thompson-Martinez 2019)
     bool use_relative_neighborhood_graph =
-        false;  // --relative-neighborhood-graph
-    bool use_geodesic_image_prior =
-        false;  // --gp-geodesic-image-prior
-    bool use_geometric_spring = false;  // --geometric-spring
+        false;                              // --relative-neighborhood-graph
+    bool use_geodesic_image_prior = false;  // --gp-geodesic-image-prior
+    bool use_geometric_spring = false;      // --geometric-spring
     // --uncertainty-aware-projection: remove the tangent component of the
     // band force in the surrogate's Sigma^{-1} metric (UA-NEB).
     bool uncertainty_aware_projection = false;
     gpr::neb::AcquisitionType acquisition =
-        gpr::neb::AcquisitionType::TPE;              // --acquisition
-    bool use_three_phase_picker = true;              // --no-three-phase-picker
-    bool seed_full_chain = false;                    // --seed-full-chain
-    int evals_per_iter = 1;                          // --oie-evals
-    unsigned int seed = 42;                          // --seed
-    const char* output = "gpr_neb_out.h5";           // --output
-    const char* con_output = nullptr;  // --write-con neb.con (multi-
-                                       // frame readcon spec-v2 path
-                                       // with per-image energy +
-                                       // neb_band/neb_bead metadata)
+        gpr::neb::AcquisitionType::TPE;     // --acquisition
+    bool use_three_phase_picker = true;     // --no-three-phase-picker
+    bool seed_full_chain = false;           // --seed-full-chain
+    int evals_per_iter = 1;                 // --oie-evals
+    unsigned int seed = 42;                 // --seed
+    const char* output = "gpr_neb_out.h5";  // --output
+    const char* con_output = nullptr;       // --write-con neb.con (multi-
+                                            // frame readcon spec-v2 path
+                                            // with per-image energy +
+                                            // neb_band/neb_bead metadata)
     // --trace-band-history: record a per-outer band trace (energies, per-image
     // posterior energy variance, hyperparameters) into the h5 /trace group and,
     // when --write-con is also given, into the con-v2 trace file. Off by
     // default (Trace.bandHistory = false in the unified schema).
     bool trace_band_history = false;         // --trace-band-history
     const char* trace_con_output = nullptr;  // --trace-con neb_trace.con
-    std::string device = "cpu";              // --device cpu|cuda  (metatomic / uma)
-    std::string task_name = "omol";          // --task-name (UMA task head)
-    int uma_charge = 0;                      // --uma-charge
-    int uma_spin = 1;                        // --uma-spin (multiplicity)
+    std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
+    std::string task_name = "omol";  // --task-name (UMA task head)
+    int uma_charge = 0;              // --uma-charge
+    int uma_spin = 1;                // --uma-spin (multiplicity)
     long metatomic_rotations = 0;  // --metatomic-rotations N (SO(3) averaging)
-    bool metatomic_so3_probe = false;  // --metatomic-so3-probe true|false
+    bool metatomic_so3_probe = false;      // --metatomic-so3-probe true|false
     bool metatomic_deterministic = false;  // --metatomic-deterministic bool
     MetatomicSO3Policy metatomic_so3_policy =
-        MetatomicSO3Policy::Adaptive;     // --metatomic-so3-policy
+        MetatomicSO3Policy::Adaptive;  // --metatomic-so3-policy
     // --max-wall-seconds S: independent-restart budget. A run that ends
     // unconverged with wall remaining restarts the whole search (fresh
     // session, fresh GP, shifted acquisition seeds) until the budget is
@@ -380,16 +378,17 @@ struct CliArgs {
     // count, up to --band-refinements times. --first-attempt-wall-seconds caps
     // the coarsest attempt so a band that grinds without converging yields to
     // refinement instead of spending the whole cell.
-    int band_refinements = 0;             // --band-refinements
-    double band_certificate_force_scale = 1.0;  // --band-certificate-force-scale
-    bool gp_manifold_chart = false;              // --gp-manifold-chart
-    double saddle_polish_force = 0.0;           // --saddle-polish-force
-    bool ci_index_certificate = true;           // --ci-index-certificate
-    bool hold_refined_spacing = true;           // --neb-hold-refined-spacing
-    bool band_leak_bound = false;               // --band-leak-bound
-    bool gp_reactive_types = true;              // --gp-reactive-types
-    int saddle_polish_max_steps = 8;            // --saddle-polish-max-steps
-    double first_attempt_wall_seconds = 0.0;    // --first-attempt-wall-seconds
+    int band_refinements = 0;  // --band-refinements
+    double band_certificate_force_scale =
+        1.0;                                  // --band-certificate-force-scale
+    bool gp_manifold_chart = false;           // --gp-manifold-chart
+    double saddle_polish_force = 0.0;         // --saddle-polish-force
+    bool ci_index_certificate = true;         // --ci-index-certificate
+    bool hold_refined_spacing = true;         // --neb-hold-refined-spacing
+    bool band_leak_bound = false;             // --band-leak-bound
+    bool gp_reactive_types = true;            // --gp-reactive-types
+    int saddle_polish_max_steps = 8;          // --saddle-polish-max-steps
+    double first_attempt_wall_seconds = 0.0;  // --first-attempt-wall-seconds
     // --metatomic-uncertainty thr (eV). Any value > 0 requests the model's
     // own per-atom energy_uncertainty head (silently disabled when the model
     // lacks that output); the reported mean feeds the oracle noise RMS used
@@ -402,13 +401,13 @@ struct CliArgs {
     // so the bench downstream can flip between MAP / LAPLACE_SLICE /
     // PSIS-Laplace / INLA-Delta / RFF arms via the same flag spelling
     // it uses with gprd.
-    const char* uncertainty_mode = nullptr;     // --uncertainty-mode
+    const char* uncertainty_mode = nullptr;      // --uncertainty-mode
     std::string variance_convention = "latent";  // --gp-variance-convention
-    const char* hyperparameter_mode = nullptr;  // --hyperparameter-mode
-    const char* rgsaddle_library = nullptr;     // --rgsaddle-library
-    const char* index_test = nullptr;           // --index-test dimer|lanczos
-    bool rgsaddle_refine = false;              // --rgsaddle-refine
-    bool sella_min = false;                    // --sella-min
+    const char* hyperparameter_mode = nullptr;   // --hyperparameter-mode
+    const char* rgsaddle_library = nullptr;      // --rgsaddle-library
+    const char* index_test = nullptr;            // --index-test dimer|lanczos
+    bool rgsaddle_refine = false;                // --rgsaddle-refine
+    bool sella_min = false;                      // --sella-min
     const char* hyperparameter_objective =
         nullptr;                         // --hyperparameter-objective
     bool use_psis_laplace = false;       // --use-psis-laplace
@@ -437,23 +436,23 @@ struct CliArgs {
         0;                        // --gp-hssvd-local-posterior-active-set-size
     int per_image_min_train = 3;  // --neb-per-image-min-train
     int per_image_knn = 10;       // --neb-per-image-knn
-    bool disable_output_norm = false;     // --gp-no-output-norm
-    bool use_zbl_prior_mean = false;      // --gp-zbl-prior-mean
-    bool gp_learn_noise = false;          // --gp-learn-noise (NLML only)
-    bool gp_virtual_obs = false;          // --gp-virtual-obs
-    double gp_virtual_obs_noise = 0.04;   // --gp-virtual-obs-noise
-    bool gp_drift_budget = true;          // --gp-drift-budget
-    bool gp_channel_survey = false;       // --gp-channel-survey
-    bool gp_geodesic_prior = false;       // --gp-geodesic-prior
-    bool gp_chem_hyper = false;           // --gp-chem-hyper
-    bool gp_adaptive_prune = true;        // --gp-adaptive-prune
+    bool disable_output_norm = false;    // --gp-no-output-norm
+    bool use_zbl_prior_mean = false;     // --gp-zbl-prior-mean
+    bool gp_learn_noise = false;         // --gp-learn-noise (NLML only)
+    bool gp_virtual_obs = false;         // --gp-virtual-obs
+    double gp_virtual_obs_noise = 0.04;  // --gp-virtual-obs-noise
+    bool gp_drift_budget = true;         // --gp-drift-budget
+    bool gp_channel_survey = false;      // --gp-channel-survey
+    bool gp_geodesic_prior = false;      // --gp-geodesic-prior
+    bool gp_chem_hyper = false;          // --gp-chem-hyper
+    bool gp_adaptive_prune = true;       // --gp-adaptive-prune
     // --gp-observation-archive off|auto|<dir>. auto derives a
     // readcon-db corpus directory beside --output.
     std::string gp_observation_archive = "auto";
-    int gp_adaptive_prune_growth = 5;     // --gp-adaptive-prune-growth
-    int gp_adaptive_prune_max = 0;        // --gp-adaptive-prune-max
-    bool gp_resolution_dedup = true;      // --gp-resolution-dedup
-    int gp_refit_cadence = 5;             // --gp-refit-cadence
+    int gp_adaptive_prune_growth = 5;        // --gp-adaptive-prune-growth
+    int gp_adaptive_prune_max = 0;           // --gp-adaptive-prune-max
+    bool gp_resolution_dedup = true;         // --gp-resolution-dedup
+    int gp_refit_cadence = 5;                // --gp-refit-cadence
     bool gp_outer_budget_per_image = false;  // --gp-outer-budget-per-image
     double gp_variance_spread_factor = 0.0;  // --gp-variance-spread-factor
     // --gp-model-profile chemgp|gprd_zbl|extended
@@ -487,18 +486,18 @@ struct CliArgs {
     // inner relaxations on the hardest Baker cell, which converges
     // (245 calls, dimer-refined) without it; the trust certificate
     // and the absolute variance gate carry the extrapolation guard.
-    double inner_unc_relative = 0.0;    // --inner-unc-relative
-    double unc_convergence = -1.0;      // --unc-convergence (<0 keeps
-                                        // the engine default)
+    double inner_unc_relative = 0.0;  // --inner-unc-relative
+    double unc_convergence = -1.0;    // --unc-convergence (<0 keeps
+                                      // the engine default)
     bool restricted_variance_acquisition =
-        false;  // --restricted-variance-acquisition (qog0)
-    double ucb_kappa = -1.0;            // --ucb-kappa (<0 default)
-    int use_triplet = -1;               // --use-triplet (-1 default)
-    int dimer_use_global_gp = -1;       // --dimer-use-global-gp
-    int hutch_num_probes = -1;          // --gp-hutch-probes (<0 default)
-    double inner_conv_tol = -1.0;       // --inner-conv-tol (<0 default)
-    double gp_tol_divisor = -1.0;       // --gp-tol-divisor (<0 default)
-    int num_bigiter_initparam = -1;     // --num-bigiter-initparam
+        false;                       // --restricted-variance-acquisition (qog0)
+    double ucb_kappa = -1.0;         // --ucb-kappa (<0 default)
+    int use_triplet = -1;            // --use-triplet (-1 default)
+    int dimer_use_global_gp = -1;    // --dimer-use-global-gp
+    int hutch_num_probes = -1;       // --gp-hutch-probes (<0 default)
+    double inner_conv_tol = -1.0;    // --inner-conv-tol (<0 default)
+    double gp_tol_divisor = -1.0;    // --gp-tol-divisor (<0 default)
+    int num_bigiter_initparam = -1;  // --num-bigiter-initparam
     double trust_delta_explore = 0.35;  // --trust-delta-explore
     int trust_half_life = 50;           // --trust-half-life
     double trust_ratio_at_limit = 0.4;  // --trust-ratio-at-limit
@@ -518,25 +517,25 @@ struct CliArgs {
     // GPR_PRINCIPLED_NUGGET / GPR_KAPPA_MAX env toggles). No env vars.
     bool scalefree_trust =
         false;  // --scalefree-trust (off: image-count invariant)
-    double scalefree_tau = 0.5;     // --scalefree-tau
-    bool ls_prior = true;           // --ls-prior (default on; Karvonen)
+    double scalefree_tau = 0.5;           // --scalefree-tau
+    bool ls_prior = true;                 // --ls-prior (default on; Karvonen)
     bool ls_seed_chemical_floor = false;  // --gp-ls-seed-chemical-floor
-    bool principled_nugget = true;  // --principled-nugget (Marchildon)
-    double kappa_max = 0.0;         // --kappa-max
+    bool principled_nugget = true;        // --principled-nugget (Marchildon)
+    double kappa_max = 0.0;               // --kappa-max
     std::string nwchem_basis = "sto-3g";  // --nwchem-basis
     std::string nwchem_theory = "scf";    // --nwchem-theory
     std::string nwchem_scf_type = "rhf";  // --nwchem-scf-type
-    std::string nwchem_dft_xc;             // --nwchem-dft-xc
+    std::string nwchem_dft_xc;            // --nwchem-dft-xc
     double nwchem_dft_energy_convergence =
-        0.0;                   // --nwchem-dft-energy-convergence
-    int nwchem_charge = 0;     // --nwchem-charge
+        0.0;                      // --nwchem-dft-energy-convergence
+    int nwchem_charge = 0;        // --nwchem-charge
     int nwchem_multiplicity = 1;  // --nwchem-multiplicity
     // --dump-cli-args: print every CliArgs field as a sorted key=value
     // listing, then exit 0. Parity harness for the argum CLI port: the
     // listing must be byte-identical before and after the parser rewrite.
     bool dump_cli_args = false;  // --dump-cli-args
-    bool quiet = false;  // --quiet (GPNEBConfig::verbose = false)
-    bool verbose = true;  // --verbose (default; cancels --quiet)
+    bool quiet = false;          // --quiet (GPNEBConfig::verbose = false)
+    bool verbose = true;         // --verbose (default; cancels --quiet)
 };
 
 struct NwchemPotentialConfig {
@@ -596,9 +595,9 @@ void populateNwchemParams(::NWChemParams::Builder params,
 
     if (theory == "dft" || theory == "sodft" || !xc.empty()) {
         const std::string xc_out =
-            !xc.empty() ? xc
-                        : (!is_hf_scf(scf_type) ? scf_type
-                                                : std::string("b3lyp"));
+            !xc.empty()
+                ? xc
+                : (!is_hf_scf(scf_type) ? scf_type : std::string("b3lyp"));
         std::string block = "dft\n  xc " + xc_out + "\n  iterations 200\n";
         if (config.multiplicity > 1) block += "  odft\n";
         if (config.dft_energy_convergence > 0.0) {
@@ -628,7 +627,8 @@ struct FlagDoc {
 
 constexpr FlagDoc kFlagDocs[] = {
     // -- NEB core --------------------------------------------------
-    {"NEB core", "--reactant <r.con>", "Reactant endpoint geometry (required)."},
+    {"NEB core", "--reactant <r.con>",
+     "Reactant endpoint geometry (required)."},
     {"NEB core", "--product <p.con>", "Product endpoint geometry (required)."},
     {"NEB core", "--config <params.bin>",
      "Cap'n Proto config; requires a build with use_capnp=true."},
@@ -815,7 +815,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "(or priority_cascade), tpe, psbax. Default tpe. Unknown values "
      "exit with an error."},
     {"GP model", "--gp-variance-convention <latent|predictive>",
-     "Reported posterior variance: latent (nugget-free, every backend agrees) or "
+     "Reported posterior variance: latent (nugget-free, every backend agrees) "
+     "or "
      "predictive (classic get_variance.m, nugget included). Default latent."},
     {"GP model", "--uncertainty-mode <mode>",
      "One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, "
@@ -1053,14 +1054,14 @@ constexpr FlagDoc kFlagDocs[] = {
      "One of lj, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, skala, uma, omol, "
      "depending on build options. Default lj."},
     {"Oracle / potential", "--model <path.pt2>",
-     "Model path; required for metatomic (.pt) and uma/omol (AOTI .pt2 UmaPot). "
+     "Model path; required for metatomic (.pt) and uma/omol (AOTI .pt2 "
+     "UmaPot). "
      "UMA/OMol use an exported AOTI package, not a metatomic TorchScript .pt."},
     {"Oracle / potential", "--device <dev>",
      "Metatomic or UMA execution device, cpu or cuda. Default cpu."},
     {"Oracle / potential", "--task-name <name>",
      "UMA task head. Default omol."},
-    {"Oracle / potential", "--uma-charge N",
-     "UMA total charge. Default 0."},
+    {"Oracle / potential", "--uma-charge N", "UMA total charge. Default 0."},
     {"Oracle / potential", "--uma-spin N",
      "UMA spin multiplicity (fairchem atoms.info[\"spin\"]). Default 1."},
     {"Oracle / potential", "--metatomic-rotations N",
@@ -1099,10 +1100,13 @@ constexpr FlagDoc kFlagDocs[] = {
     {"NEB core", "--saddle-polish-max-steps N",
      "Accepted Newton steps the polish may take. Default 8."},
     {"GP model", "--gp-manifold-chart <bool>",
-     "Attach a molecular internal-coordinate chart to the classic global covariance. "
-     "Default false preserves the Cartesian pair kernel and its chemical length scales."},
+     "Attach a molecular internal-coordinate chart to the classic global "
+     "covariance. "
+     "Default false preserves the Cartesian pair kernel and its chemical "
+     "length scales."},
     {"GP model", "--gp-environment-types <file>",
-     "Fixed atom environment types: one index, atomic number, and type per row. "
+     "Fixed atom environment types: one index, atomic number, and type per "
+     "row. "
      "Preserves atomic numbers and selects the Cartesian pair kernel."},
     {"Oracle / potential", "--nwchem-basis <name>",
      "NWChem Gaussian basis (default sto-3g). Needs -Duse_rgpot_nwchem=true "
@@ -1256,8 +1260,8 @@ CliArgs parseCli(int argc, char** argv)
             [&field, toStr](std::string_view v) { field = toStr(v); }));
     };
     auto cstrOpt = [&](const char* name, const char*& field) {
-        parser.add(Option(name).argName("VALUE").handler(
-            [&field](std::string_view v) {
+        parser.add(
+            Option(name).argName("VALUE").handler([&field](std::string_view v) {
                 str_storage.emplace_back(v);
                 field = str_storage.back().c_str();
             }));
@@ -1278,8 +1282,8 @@ CliArgs parseCli(int argc, char** argv)
         a.verbose = true;
         a.quiet = false;
     }));
-    parser.add(Option("--dump-cli-args").handler(
-        [&] { a.dump_cli_args = true; }));
+    parser.add(
+        Option("--dump-cli-args").handler([&] { a.dump_cli_args = true; }));
 
     // -- NEB core --
     cstrOpt("--gp-environment-types", a.gp_environment_types);
@@ -1307,8 +1311,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--neb-reparam-tol", a.reparam_tol);
     boolOpt("--neb-eon-inner-mode", a.eon_inner_mode);
     boolOpt("--geometric-spring", a.use_geometric_spring);
-    boolOpt("--uncertainty-aware-projection",
-            a.uncertainty_aware_projection);
+    boolOpt("--uncertainty-aware-projection", a.uncertainty_aware_projection);
     boolOpt("--oie-fixed-point-measured-step", a.oie_fixed_point_measured_step);
     boolOpt("--oie-fixed-point-reparam", a.oie_fixed_point_reparam);
     boolOpt("--oie-hook-reparam", a.oie_hook_reparam);
@@ -1318,8 +1321,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--sidpp", a.use_sidpp);
     doubleOpt("--sidpp-alpha", a.sidpp_alpha);
     boolOpt("--sidpp-geodesic", a.sidpp_geodesic);
-    boolOpt("--relative-neighborhood-graph",
-            a.use_relative_neighborhood_graph);
+    boolOpt("--relative-neighborhood-graph", a.use_relative_neighborhood_graph);
     boolOpt("--gp-geodesic-image-prior", a.use_geodesic_image_prior);
     boolOpt("--endpoint-assign", a.endpoint_assign);
     doubleOpt("--endpoint-assign-kmax", a.endpoint_assign_kmax);
@@ -1366,10 +1368,11 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-local-tier", a.gp_local_tier);
 
     // -- GP model (unified section; see printGroupedHelp) --
-    parser.add(Option("--acquisition").argName("VALUE").handler(
-        [&a, toStr](std::string_view v) {
-            a.acquisition = parseAcquisitionType(toStr(v));
-        }));
+    parser.add(Option("--acquisition")
+                   .argName("VALUE")
+                   .handler([&a, toStr](std::string_view v) {
+                       a.acquisition = parseAcquisitionType(toStr(v));
+                   }));
     cstrOpt("--uncertainty-mode", a.uncertainty_mode);
     strOpt("--gp-variance-convention", a.variance_convention);
     cstrOpt("--hyperparameter-mode", a.hyperparameter_mode);
@@ -1403,8 +1406,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-hssvd-objective-contractions",
             a.use_hssvd_objective_contractions);
     doubleOpt("--gp-hssvd-dual-chop-tol", a.hssvd_dual_chop_tol);
-    intOpt("--gp-hssvd-dual-randomized-sketch",
-           a.hssvd_dual_randomized_sketch);
+    intOpt("--gp-hssvd-dual-randomized-sketch", a.hssvd_dual_randomized_sketch);
     boolOpt("--gp-hssvd-dual-lapack-rrr", a.hssvd_dual_lapack_rrr);
     intOpt("--gp-hssvd-local-active-set-size", a.hssvd_local_active_set_size);
     intOpt("--gp-hssvd-local-posterior-active-set-size",
@@ -1449,8 +1451,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--use-prune", a.use_prune);
     flagFalse("--no-prune", a.use_prune);
     doubleOpt("--variance-accept-tau", a.variance_accept_tau);
-    doubleOpt("--variance-accept-tau-relative",
-              a.variance_accept_tau_relative);
+    doubleOpt("--variance-accept-tau-relative", a.variance_accept_tau_relative);
     doubleOpt("--imspe-refit-skip-relative-tol",
               a.imspe_refit_skip_relative_tol);
 
@@ -1464,14 +1465,14 @@ CliArgs parseCli(int argc, char** argv)
     longOpt("--metatomic-rotations", a.metatomic_rotations);
     boolOpt("--metatomic-so3-probe", a.metatomic_so3_probe);
     boolOpt("--metatomic-deterministic", a.metatomic_deterministic);
-    parser.add(Option("--metatomic-so3-policy").argName("VALUE").handler(
-        [&a](std::string_view v) {
-            a.metatomic_so3_policy = parseMetatomicSO3Policy(v);
-        }));
+    parser.add(Option("--metatomic-so3-policy")
+                   .argName("VALUE")
+                   .handler([&a](std::string_view v) {
+                       a.metatomic_so3_policy = parseMetatomicSO3Policy(v);
+                   }));
     doubleOpt("--max-wall-seconds", a.max_wall_seconds);
     intOpt("--band-refinements", a.band_refinements);
-    doubleOpt("--band-certificate-force-scale",
-              a.band_certificate_force_scale);
+    doubleOpt("--band-certificate-force-scale", a.band_certificate_force_scale);
     doubleOpt("--first-attempt-wall-seconds", a.first_attempt_wall_seconds);
     boolOpt("--gp-manifold-chart", a.gp_manifold_chart);
     doubleOpt("--saddle-polish-force", a.saddle_polish_force);
@@ -1538,7 +1539,9 @@ CliArgs parseCli(int argc, char** argv)
 // captures must be byte-identical for the same argv.
 void dumpCliArgs(const CliArgs& a)
 {
-    auto cstr = [](const char* s) { return s ? std::string(s) : std::string(); };
+    auto cstr = [](const char* s) {
+        return s ? std::string(s) : std::string();
+    };
     auto bstr = [](bool b) { return std::string(b ? "true" : "false"); };
     auto dstr = [](double v) {
         std::ostringstream oss;
@@ -1612,8 +1615,7 @@ void dumpCliArgs(const CliArgs& a)
         bstr(a.use_relative_neighborhood_graph));
     add("use_geodesic_image_prior", bstr(a.use_geodesic_image_prior));
     add("use_geometric_spring", bstr(a.use_geometric_spring));
-    add("uncertainty_aware_projection",
-        bstr(a.uncertainty_aware_projection));
+    add("uncertainty_aware_projection", bstr(a.uncertainty_aware_projection));
     add("acquisition", std::string(magic_enum::enum_name(a.acquisition)));
     add("use_three_phase_picker", bstr(a.use_three_phase_picker));
     add("seed_full_chain", bstr(a.seed_full_chain));
@@ -1635,8 +1637,7 @@ void dumpCliArgs(const CliArgs& a)
         std::string(magic_enum::enum_name(a.metatomic_so3_policy)));
     add("max_wall_seconds", dstr(a.max_wall_seconds));
     add("band_refinements", std::to_string(a.band_refinements));
-    add("band_certificate_force_scale",
-        dstr(a.band_certificate_force_scale));
+    add("band_certificate_force_scale", dstr(a.band_certificate_force_scale));
     add("first_attempt_wall_seconds", dstr(a.first_attempt_wall_seconds));
     add("metatomic_uncertainty", dstr(a.metatomic_uncertainty));
     add("uncertainty_mode", cstr(a.uncertainty_mode));
@@ -1706,8 +1707,7 @@ void dumpCliArgs(const CliArgs& a)
     add("variance_accept_tau", dstr(a.variance_accept_tau));
     add("variance_accept_tau_relative", dstr(a.variance_accept_tau_relative));
     add("mmf_imspe_soft_threshold", dstr(a.mmf_imspe_soft_threshold));
-    add("imspe_refit_skip_relative_tol",
-        dstr(a.imspe_refit_skip_relative_tol));
+    add("imspe_refit_skip_relative_tol", dstr(a.imspe_refit_skip_relative_tol));
     add("scalefree_trust", bstr(a.scalefree_trust));
     add("scalefree_tau", dstr(a.scalefree_tau));
     add("ls_prior", bstr(a.ls_prior));
@@ -1726,7 +1726,8 @@ void dumpCliArgs(const CliArgs& a)
     add("verbose", bstr(a.verbose));
 
     std::sort(lines.begin(), lines.end());
-    for (const auto& line: lines) std::cout << line << "\n";
+    for (const auto& line: lines)
+        std::cout << line << "\n";
 }
 
 // ---- .con loader -----------------------------------------------------
@@ -1890,8 +1891,7 @@ gpr::HyperparameterObjectiveMode parseHyperparameterObjectiveMode(const char* s)
         std::strcmp(s, "loo_cv") == 0) {
         return gpr::HyperparameterObjectiveMode::LOO;
     }
-    if (std::strcmp(s, "local-loo") == 0 ||
-        std::strcmp(s, "local_loo") == 0) {
+    if (std::strcmp(s, "local-loo") == 0 || std::strcmp(s, "local_loo") == 0) {
         return gpr::HyperparameterObjectiveMode::LOCAL_LOO;
     }
     if (std::strcmp(s, "nlml") == 0) {
@@ -1929,15 +1929,16 @@ gpr::GPModelProfile parseModelProfile(const std::string& s)
 #ifdef USE_READCON
 std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
 makeGpSetup(const char* reactant_path, const char* environment_types_path,
-            bool use_prune, int scalapack_block_size,
-            int scalapack_nprow, bool profile_predict_mean,
-            bool profile_energy_split, bool profile_gradient_split,
-            double gp_opt_tol = 1e-3, int gp_report_level = 0,
-            const char* product_path = nullptr, bool reactive_types = false)
+            bool use_prune, int scalapack_block_size, int scalapack_nprow,
+            bool profile_predict_mean, bool profile_energy_split,
+            bool profile_gradient_split, double gp_opt_tol = 1e-3,
+            int gp_report_level = 0, const char* product_path = nullptr,
+            bool reactive_types = false)
 {
-    return [reactant_path, environment_types_path, use_prune, scalapack_block_size, scalapack_nprow,
-            profile_predict_mean, profile_energy_split, profile_gradient_split,
-            gp_opt_tol, gp_report_level, product_path, reactive_types](
+    return [reactant_path, environment_types_path, use_prune,
+            scalapack_block_size, scalapack_nprow, profile_predict_mean,
+            profile_energy_split, profile_gradient_split, gp_opt_tol,
+            gp_report_level, product_path, reactive_types](
                gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
@@ -1971,7 +1972,8 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
         if (product_cf) {
             std::cout << "GP atom types: " << reactive_atoms.size()
                       << " reactive atom(s)";
-            for (int a: reactive_atoms) std::cout << " " << a;
+            for (int a: reactive_atoms)
+                std::cout << " " << a;
             std::cout << "; pair types=" << atoms.n_pt << "\n";
         }
         if (product_cf) readcon::free_c_frame(product_cf);
@@ -1980,7 +1982,8 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
         readcon::free_rkr_frame(frame);
 
         if (environment_types_path) {
-            gpr::io::loadEnvironmentAtomTypes(environment_types_path, atoms, params);
+            gpr::io::loadEnvironmentAtomTypes(environment_types_path, atoms,
+                                              params);
             std::cout << "GP environment pair types: " << atoms.n_pt << "\n";
         }
 
@@ -2038,10 +2041,9 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
 // ---- HDF5 writer for the converged path -----------------------------
 
 #ifdef WITH_HDF5
-void writePathH5(
-    const std::string& path, const gpr::neb::GPNEBResult& result,
-    const gpr::neb::OCINEBOracleCallSummary& oracle_summary,
-    const gpr::Observation* training = nullptr)
+void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result,
+                 const gpr::neb::OCINEBOracleCallSummary& oracle_summary,
+                 const gpr::Observation* training = nullptr)
 {
     gpr::io::H5Dumper dump(path, gpr::io::H5Dumper::Mode::Overwrite);
     // The whole training set the run bought (row-major R and G, one energy
@@ -2091,17 +2093,13 @@ void writePathH5(
     }
     const double barrier = result.barrier_energy;
     const double barrier_reverse = result.reverse_barrier_energy;
-    const double n_outer =
-        static_cast<double>(oracle_summary.outer_iterations);
+    const double n_outer = static_cast<double>(oracle_summary.outer_iterations);
     const double n_oracle = static_cast<double>(oracle_summary.total);
     const double n_oracle_endpts =
         static_cast<double>(oracle_summary.endpoints);
-    const double n_oracle_init =
-        static_cast<double>(oracle_summary.initial);
-    const double n_oracle_outer =
-        static_cast<double>(oracle_summary.outer);
-    const double n_oracle_val =
-        static_cast<double>(oracle_summary.validation);
+    const double n_oracle_init = static_cast<double>(oracle_summary.initial);
+    const double n_oracle_outer = static_cast<double>(oracle_summary.outer);
+    const double n_oracle_val = static_cast<double>(oracle_summary.validation);
     const double n_oracle_to_conv =
         static_cast<double>(oracle_summary.to_convergence);
     const double n_gp_refits =
@@ -2399,8 +2397,8 @@ void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
 // of main(): 127 lines of field-for-field assignment, sentinel-guarded
 // overrides and the moving-atom union of the two endpoints.
 void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
-                        const LoadedFrame& product,
-                        gpr::neb::GPNEBConfig& config)
+                         const LoadedFrame& product,
+                         gpr::neb::GPNEBConfig& config)
 {
     config.max_outer_iter = cli.max_iterations;
     config.outer_budget_per_image = cli.gp_outer_budget_per_image;
@@ -2408,12 +2406,12 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.band_refinement_max = cli.band_refinements;
     config.band_certificate_force_scale = cli.band_certificate_force_scale;
     config.first_attempt_wall_seconds = cli.first_attempt_wall_seconds;
-    config.attach_manifold_chart = cli.gp_manifold_chart && !cli.gp_environment_types;
+    config.attach_manifold_chart =
+        cli.gp_manifold_chart && !cli.gp_environment_types;
     config.spring_constant = cli.spring_constant;
     config.spring_constant_min = cli.spring_constant_min;
     config.max_inner_iter_gp = cli.neb_max_inner_iter;
-    config.oie_fixed_point_measured_step =
-        cli.oie_fixed_point_measured_step;
+    config.oie_fixed_point_measured_step = cli.oie_fixed_point_measured_step;
     config.oie_fixed_point_reparam = cli.oie_fixed_point_reparam;
     config.oie_hook_reparam = cli.oie_hook_reparam;
     config.lbfgs_max_move = cli.lbfgs_max_move;
@@ -2424,7 +2422,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     if (!gpr::neb::GPNEBConfig::parseBandEngineKind(cli.band_engine,
                                                     config.band_engine)) {
         std::cerr << "unknown --neb-band-engine: " << cli.band_engine
-                  << " (internal-lbfgs|dest-lbfgs|dest-fire|dest-rgsaddle|dest-rgsaddle-rtr)\n";
+                  << " (internal-lbfgs|dest-lbfgs|dest-fire|dest-rgsaddle|dest-"
+                     "rgsaddle-rtr)\n";
         std::exit(1);
     }
     config.lbfgs_inverse_curvature = cli.lbfgs_inverse_curvature;
@@ -2501,10 +2500,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         config.dimer_use_global_gp = cli.dimer_use_global_gp != 0;
     if (cli.hutch_num_probes >= 0)
         config.hutch_num_probes = cli.hutch_num_probes;
-    if (cli.inner_conv_tol >= 0.0)
-        config.inner_conv_tol = cli.inner_conv_tol;
-    if (cli.gp_tol_divisor >= 0.0)
-        config.gp_tol_divisor = cli.gp_tol_divisor;
+    if (cli.inner_conv_tol >= 0.0) config.inner_conv_tol = cli.inner_conv_tol;
+    if (cli.gp_tol_divisor >= 0.0) config.gp_tol_divisor = cli.gp_tol_divisor;
     if (cli.num_bigiter_initparam >= 0)
         config.num_bigiter_initparam = cli.num_bigiter_initparam;
     config.use_psis_laplace = cli.use_psis_laplace;
@@ -2849,16 +2846,14 @@ int main(int argc, char** argv)
     const double metatomic_uncertainty = cli.metatomic_uncertainty;
     const bool metatomic_so3_probe = cli.metatomic_so3_probe;
     const bool metatomic_deterministic = cli.metatomic_deterministic;
-    const NwchemPotentialConfig nwchem_config =
-        makeNwchemPotentialConfig(cli);
+    const NwchemPotentialConfig nwchem_config = makeNwchemPotentialConfig(cli);
     const gpr::neb::NEBMode neb_mode = parseNebMode(cli.nebmode);
     const bool metatomic_so3_geometry_sensitive =
         gpr::neb::AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
             reactant.positions, product.positions, reactant.atomic_numbers);
     const bool componentwise_neb_convergence =
-        !cli.use_mmf &&
-        (neb_mode == gpr::neb::NEBMode::GP_OIE ||
-         neb_mode == gpr::neb::NEBMode::GP_AIE);
+        !cli.use_mmf && (neb_mode == gpr::neb::NEBMode::GP_OIE ||
+                         neb_mode == gpr::neb::NEBMode::GP_AIE);
     const ConvergenceNormType adaptive_so3_force_norm =
         componentwise_neb_convergence ? ConvergenceNormType::LINF_NORM
                                       : ConvergenceNormType::L2_NORM;
@@ -2871,13 +2866,11 @@ int main(int argc, char** argv)
         metatomic_so3_policy == MetatomicSO3Policy::Adaptive &&
         !metatomic_so3_probe;
     auto potential_factory = [potential_name, model_path, device, task_name,
-                              uma_charge, uma_spin,
-                              metatomic_rotations, metatomic_so3_policy,
-                              metatomic_so3_probe,
+                              uma_charge, uma_spin, metatomic_rotations,
+                              metatomic_so3_policy, metatomic_so3_probe,
                               metatomic_uncertainty, metatomic_deterministic,
                               adaptive_so3_session,
-                              adaptive_so3_transition_enabled,
-                              nwchem_config] {
+                              adaptive_so3_transition_enabled, nwchem_config] {
         if (potential_name == "lj") {
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::LJPot>());
@@ -2903,10 +2896,8 @@ int main(int argc, char** argv)
 #ifdef RGPOT_HAS_SKALA
         if (potential_name == "skala") {
             rgpot::SkalaConfig scfg;
-            if (!nwchem_config.basis.empty())
-                scfg.basis = nwchem_config.basis;
-            if (!nwchem_config.dft_xc.empty())
-                scfg.xc = nwchem_config.dft_xc;
+            if (!nwchem_config.basis.empty()) scfg.basis = nwchem_config.basis;
+            if (!nwchem_config.dft_xc.empty()) scfg.xc = nwchem_config.dft_xc;
             scfg.charge = nwchem_config.charge;
             scfg.multiplicity = nwchem_config.multiplicity;
             return pot::PotentialWrapper::from_rgpot(
@@ -2943,9 +2934,8 @@ int main(int argc, char** argv)
             raw_cfg.device = device;
             raw_cfg.uncertainty_threshold = metatomic_uncertainty;
             raw_cfg.torch_determinism =
-                metatomic_deterministic
-                    ? rgpot::TorchDeterminismPolicy::Strict
-                    : rgpot::TorchDeterminismPolicy::Fast;
+                metatomic_deterministic ? rgpot::TorchDeterminismPolicy::Strict
+                                        : rgpot::TorchDeterminismPolicy::Fast;
 
             rgpot::MetatomicConfig averaged_cfg = raw_cfg;
             averaged_cfg.n_symmetry_rotations = metatomic_rotations;
@@ -2964,13 +2954,11 @@ int main(int argc, char** argv)
 
             return pot::PotentialWrapper::from_force_with_uncertainty(
                 [raw_cfg, averaged_cfg, probe_cfg, make_metatomic,
-                 metatomic_rotations, metatomic_so3_policy,
-                 metatomic_so3_probe, adaptive_so3_session,
-                 adaptive_so3_transition_enabled,
+                 metatomic_rotations, metatomic_so3_policy, metatomic_so3_probe,
+                 adaptive_so3_session, adaptive_so3_transition_enabled,
                  raw_potential = std::shared_ptr<pot::PotentialWrapper>{},
                  probe_potential = std::shared_ptr<pot::PotentialWrapper>{},
-                 averaged_potential =
-                     std::shared_ptr<pot::PotentialWrapper>{}](
+                 averaged_potential = std::shared_ptr<pot::PotentialWrapper>{}](
                     long N, const double* R, const int* atomicNrs, double* F,
                     double* U, double* energy_noise_rms,
                     double* force_noise_rms, const double* box) mutable {
@@ -2992,18 +2980,16 @@ int main(int argc, char** argv)
                           metatomic_so3_probe) ||
                          (metatomic_so3_policy ==
                               MetatomicSO3Policy::Adaptive &&
-                          adaptive_mode == gpr::neb::
-                                               AdaptiveSo3EvaluationMode::
-                                                   ScatterProbe));
+                          adaptive_mode == gpr::neb::AdaptiveSo3EvaluationMode::
+                                               ScatterProbe));
                     const bool use_average =
                         rotations_available &&
                         ((metatomic_so3_policy == MetatomicSO3Policy::Always &&
                           !metatomic_so3_probe) ||
                          (metatomic_so3_policy ==
                               MetatomicSO3Policy::Adaptive &&
-                          adaptive_mode == gpr::neb::
-                                               AdaptiveSo3EvaluationMode::
-                                                   Averaged));
+                          adaptive_mode ==
+                              gpr::neb::AdaptiveSo3EvaluationMode::Averaged));
                     auto ensure_so3_potential =
                         [&](const rgpot::MetatomicConfig& cfg,
                             std::shared_ptr<pot::PotentialWrapper>& cached) {
@@ -3017,18 +3003,17 @@ int main(int argc, char** argv)
                                 }
                                 geometry = pot::PotentialWrapper::
                                     composeGeometryAndEnergyUncertainty(
-                                    std::move(geometry), *raw_potential);
+                                        std::move(geometry), *raw_potential);
                             }
-                            cached =
-                                std::make_shared<pot::PotentialWrapper>(
-                                    std::move(geometry));
+                            cached = std::make_shared<pot::PotentialWrapper>(
+                                std::move(geometry));
                         };
                     if (use_probe) {
                         ensure_so3_potential(probe_cfg, probe_potential);
                         double local_force_noise = 0.0;
-                        double* force_noise_out =
-                            force_noise_rms ? force_noise_rms
-                                            : &local_force_noise;
+                        double* force_noise_out = force_noise_rms
+                                                      ? force_noise_rms
+                                                      : &local_force_noise;
                         probe_potential->forceWithUncertainty(
                             N, R, atomicNrs, F, U, energy_noise_rms,
                             force_noise_out, box);
@@ -3039,8 +3024,7 @@ int main(int argc, char** argv)
                         return;
                     }
                     if (use_average) {
-                        ensure_so3_potential(averaged_cfg,
-                                             averaged_potential);
+                        ensure_so3_potential(averaged_cfg, averaged_potential);
                         averaged_potential->forceWithUncertainty(
                             N, R, atomicNrs, F, U, energy_noise_rms,
                             force_noise_rms, box);
@@ -3049,9 +3033,9 @@ int main(int argc, char** argv)
                     if (!raw_potential) {
                         raw_potential = make_metatomic(raw_cfg);
                     }
-                    raw_potential->forceWithUncertainty(
-                        N, R, atomicNrs, F, U, energy_noise_rms,
-                        force_noise_rms, box);
+                    raw_potential->forceWithUncertainty(N, R, atomicNrs, F, U,
+                                                        energy_noise_rms,
+                                                        force_noise_rms, box);
                 });
         }
 #endif
@@ -3064,8 +3048,7 @@ int main(int argc, char** argv)
     double oracle_energy_noise_rms = 0.0;
     double oracle_force_noise_rms = 0.0;
     bool oracle_noise_updates_enabled = true;
-    std::shared_ptr<gpr::neb::detail::LazyPotentialOracleState>
-        oracle_state;
+    std::shared_ptr<gpr::neb::detail::LazyPotentialOracleState> oracle_state;
     auto make_oracle = [&] {
         return gpr::neb::makeLazyPotentialOracle(
             potential_factory, reactant.atomic_numbers, reactant.box,
@@ -3143,11 +3126,11 @@ int main(int argc, char** argv)
     if (config.mode == gpr::neb::NEBMode::GP_AIE ||
         config.mode == gpr::neb::NEBMode::GP_OIE) {
         config.gp_setup = makeGpSetup(
-            cli.reactant_file, cli.gp_environment_types, cli.use_prune, cli.scalapack_block_size,
-            cli.scalapack_nprow, cli.profile_predict_mean,
-            cli.profile_energy_split, cli.profile_gradient_split,
-            cli.gp_opt_tol, cli.gp_report_level, cli.product_file,
-            cli.gp_reactive_types);
+            cli.reactant_file, cli.gp_environment_types, cli.use_prune,
+            cli.scalapack_block_size, cli.scalapack_nprow,
+            cli.profile_predict_mean, cli.profile_energy_split,
+            cli.profile_gradient_split, cli.gp_opt_tol, cli.gp_report_level,
+            cli.product_file, cli.gp_reactive_types);
     }
 
     // Per-image atom-id tracking (readcon spec-v2 column 5). Every
@@ -3202,8 +3185,7 @@ int main(int argc, char** argv)
     // climbing image, sharing a single ActiveLearningSession so the
     // dimer phase warm-starts on the NEB's accumulated training_obs.
     auto make_session = [&config] {
-        auto session =
-            std::make_unique<gpr::neb::ActiveLearningSession>();
+        auto session = std::make_unique<gpr::neb::ActiveLearningSession>();
         session->gp_setup = config.gp_setup;
         return session;
     };
@@ -3238,9 +3220,8 @@ int main(int argc, char** argv)
         if (archive_dir == "auto") {
             const std::string out = cli.output ? cli.output : "";
             const auto slash = out.find_last_of('/');
-            archive_dir = (slash == std::string::npos
-                               ? std::string(".")
-                               : out.substr(0, slash)) +
+            archive_dir = (slash == std::string::npos ? std::string(".")
+                                                      : out.substr(0, slash)) +
                           "/obs-archive";
         }
         try {
@@ -3319,8 +3300,8 @@ int main(int argc, char** argv)
                 // band_refinement_max / band_certificate_force_scale /
                 // first_attempt_wall_seconds, set from the CLI below.
                 return gpr::neb::runOCINEBRefined(
-                    oracle, reactant.positions, product.positions,
-                    cli.n_images, config, oci_config, *session_owner);
+                    oracle, reactant.positions, product.positions, cli.n_images,
+                    config, oci_config, *session_owner);
             } catch (const gpr::neb::OracleSessionRestartRequested&) {
                 if (!adaptive_so3_transition_enabled) throw;
 
@@ -3331,8 +3312,8 @@ int main(int argc, char** argv)
                     oracle_surface_transition_path->checkpoint();
                 const bool path_checkpoint_installed =
                     transition_checkpoint &&
-                    installOracleSessionPathCheckpoint(
-                        config, *transition_checkpoint);
+                    installOracleSessionPathCheckpoint(config,
+                                                       *transition_checkpoint);
                 adaptive_so3_session->beginAveragedSession();
                 oracle_energy_noise_rms = 0.0;
                 oracle_force_noise_rms = 0.0;
@@ -3359,8 +3340,7 @@ int main(int argc, char** argv)
                     std::cout
                         << "[gprn] adaptive SO3 selected one averaged oracle "
                         << "surface: force_noise=" << trigger_force_noise
-                        << " exceeded force_tolerance="
-                        << cli.converged_force
+                        << " exceeded force_tolerance=" << cli.converged_force
                         << "; restarted with a clean GP session"
                         << (path_checkpoint_installed
                                 ? " from the initialized path checkpoint"
@@ -3381,25 +3361,25 @@ int main(int argc, char** argv)
         double last_attempt_s = std::chrono::duration<double>(
                                     std::chrono::steady_clock::now() - t_start)
                                     .count();
-        while (!(oci.dimer_ran ? oci.dimer_converged
-                               : oci.neb_result.converged)) {
+        while (
+            !(oci.dimer_ran ? oci.dimer_converged : oci.neb_result.converged)) {
             const double elapsed_now =
-                std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - t_start)
+                std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                              t_start)
                     .count();
             if (elapsed_now + last_attempt_s > cli.max_wall_seconds) break;
             ++restart_attempt;
             std::cout << "[gprn] restart " << restart_attempt
                       << ": unconverged with wall remaining (elapsed="
-                      << elapsed_now << "s of " << cli.max_wall_seconds
-                      << "s)" << std::endl;
+                      << elapsed_now << "s of " << cli.max_wall_seconds << "s)"
+                      << std::endl;
             const auto attempt_t0 = std::chrono::steady_clock::now();
             config.acquisition_seed_offset =
                 restart_attempt * (config.max_outer_iter + 1);
             config.attempt_wall_seconds =
                 cli.max_wall_seconds -
-                std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - t_start)
+                std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                              t_start)
                     .count();
             oci = run_oci_session();
             oracle_call_ledger.record(oci);
@@ -3457,9 +3437,9 @@ int main(int argc, char** argv)
                   << " c1=" << oci.ci_index_curvature1
                   << " c2=" << oci.ci_index_curvature2
                   << " eV/A^2 residuals=" << oci.ci_index_residual1 << ","
-                  << oci.ci_index_residual2 << " eV/A attempts="
-                  << oci.ci_index_attempts << " calls="
-                  << oci.ci_index_oracle_calls << "\n";
+                  << oci.ci_index_residual2
+                  << " eV/A attempts=" << oci.ci_index_attempts
+                  << " calls=" << oci.ci_index_oracle_calls << "\n";
         oracle_call_ledger.recordCertificate(oci.ci_index_oracle_calls);
     }
     gpr::neb::SaddlePolishResult polish;
@@ -3473,9 +3453,8 @@ int main(int argc, char** argv)
             polish = gpr::neb::polishSaddleOnSurrogate(
                 oracle, *session_owner, ci.positions, ci.energy, ci.gradient,
                 cli.saddle_polish_force, cli.saddle_polish_max_steps,
-                cli.lbfgs_max_move, cli.lbfgs_sketch_h0_eps > 0.0
-                                        ? cli.lbfgs_sketch_h0_eps
-                                        : 1e-3);
+                cli.lbfgs_max_move,
+                cli.lbfgs_sketch_h0_eps > 0.0 ? cli.lbfgs_sketch_h0_eps : 1e-3);
             if (polish.steps > 0) {
                 ci.positions = polish.positions;
                 ci.energy = polish.energy;
@@ -3525,8 +3504,8 @@ int main(int argc, char** argv)
         (!surrogate_in_play ||
          result.path->image(result.max_energy_image).evaluated);
     const bool overall_converged =
-        (oci.dimer_ran ? oci.dimer_converged : result.converged)
-        && saddle_oracled;
+        (oci.dimer_ran ? oci.dimer_converged : result.converged) &&
+        saddle_oracled;
     const bool neb_model_noise_converged =
         !oci.dimer_ran && result.converged &&
         result.convergence_status ==
@@ -3557,24 +3536,20 @@ int main(int argc, char** argv)
                   << ", outer=" << oracle_summary.outer
                   << ", dimer=" << oracle_summary.dimer
                   << ", certificate=" << oracle_summary.certificate
-                  << ", transition=" << oracle_summary.transition
-                  << ")\n";
+                  << ", transition=" << oracle_summary.transition << ")\n";
         std::cout << "Oracle calls (with validation): " << total_oracle
-                  << "  (validation=" << oracle_summary.validation
-                  << ")\n";
+                  << "  (validation=" << oracle_summary.validation << ")\n";
         std::cout << "GP hyperparameter refits: "
                   << oracle_summary.hyperparameter_refits
                   << "  (fixed-theta posterior refreshes="
                   << oracle_summary.fixed_theta_refreshes << ")\n";
         // Back-compat one-liner for downstream parsers.
-        std::cout << "Oracle calls: " << total_oracle
-                  << "  (neb="
+        std::cout << "Oracle calls: " << total_oracle << "  (neb="
                   << oracle_summary.endpoints + oracle_summary.initial +
                          oracle_summary.outer + oracle_summary.validation
                   << ", dimer=" << oracle_summary.dimer
                   << ", certificate=" << oracle_summary.certificate
-                  << ", transition=" << oracle_summary.transition
-                  << ")\n";
+                  << ", transition=" << oracle_summary.transition << ")\n";
         // Both stages, both directions. Dimer refinement moves the saddle
         // and overwrites the band's pair, so the band's own is reported
         // from the copy taken before that. Each stage's forward minus
@@ -3586,8 +3561,7 @@ int main(int argc, char** argv)
             std::cout << "NEB-CI reverse barrier (eV): "
                       << result.ci_reverse_barrier_energy
                       << "  (E_saddle - E_product)\n";
-            std::cout << "Dimer-refined barrier (eV): "
-                      << result.barrier_energy
+            std::cout << "Dimer-refined barrier (eV): " << result.barrier_energy
                       << "  (forward: E_saddle - E_reactant)\n";
             std::cout << "Dimer-refined reverse barrier (eV): "
                       << result.reverse_barrier_energy
@@ -3622,8 +3596,7 @@ int main(int argc, char** argv)
             if (!rgsaddle.load(config.rgsaddle_library)) {
                 std::cout << "Index test: rgsaddle not loaded ("
                           << rgsaddle.lastMessage() << ")\n";
-            } else if (result.path == nullptr ||
-                       result.max_energy_image <= 0 ||
+            } else if (result.path == nullptr || result.max_energy_image <= 0 ||
                        result.max_energy_image >=
                            result.path->numImages() - 1) {
                 std::cout << "Index test: no interior maximum to test\n";
@@ -3635,8 +3608,7 @@ int main(int argc, char** argv)
                 Eigen::VectorXd mode = result.path->image(k + 1).positions -
                                        result.path->image(k - 1).positions;
                 const double mode_norm = mode.norm();
-                const int64_t n_atoms =
-                    static_cast<int64_t>(x.size() / 3);
+                const int64_t n_atoms = static_cast<int64_t>(x.size() / 3);
                 gpr::neb::DestMinMode minmode;
                 OracleSurfaceUser surface_user;
                 surface_user.oracle = &oracle;
@@ -3655,25 +3627,24 @@ int main(int argc, char** argv)
                                          index_kind, 2, index_rotations,
                                          kIndexTestRotationTol)) {
                     std::cout << "Index test: lowest-mode session refused\n";
-                } else if (!minmode.step(&oracleRgsaddleSurface,
-                                         &surface_user, report)) {
+                } else if (!minmode.step(&oracleRgsaddleSurface, &surface_user,
+                                         report)) {
                     std::cout << "Index test: lowest-mode step failed\n";
                 } else {
                     // One step is the whole test: the session rotates
                     // at the current geometry and then translates, so a
                     // second step reports the curvature of a different
                     // point rather than a better estimate of this one.
-                    std::cout << "Index test kind: "
-                              << (index_kind ==
-                                          gpr::neb::DestMinMode::Kind::Dimer
-                                      ? "dimer"
-                                      : "lanczos")
-                              << "\n";
-                    std::cout << "Saddle curvature (eV/AA^2): "
-                              << report.curvature
-                              << "  (rotations " << report.rotations
-                              << " of " << index_rotations
-                              << ")\n";
+                    std::cout
+                        << "Index test kind: "
+                        << (index_kind == gpr::neb::DestMinMode::Kind::Dimer
+                                ? "dimer"
+                                : "lanczos")
+                        << "\n";
+                    std::cout
+                        << "Saddle curvature (eV/AA^2): " << report.curvature
+                        << "  (rotations " << report.rotations << " of "
+                        << index_rotations << ")\n";
                     // The verdict is withheld rather than guessed when
                     // the rotation used its whole budget: a curvature
                     // read from an unconverged rotation carries the
@@ -3687,14 +3658,13 @@ int main(int argc, char** argv)
                         std::cout << "Index-1: "
                                   << (report.curvature < 0.0 ? "yes" : "no")
                                   << "  (lowest mode "
-                                  << (report.curvature < 0.0
-                                          ? "negative"
-                                          : "non-negative")
+                                  << (report.curvature < 0.0 ? "negative"
+                                                             : "non-negative")
                                   << " on the true surface)\n";
                     }
-                    std::cout << "Index test oracle calls: "
-                              << surface_user.calls
-                              << "  (not counted in the search)\n";
+                    std::cout
+                        << "Index test oracle calls: " << surface_user.calls
+                        << "  (not counted in the search)\n";
 
                     // Partitioned rational function optimisation from
                     // the same geometry, on the same surface. The band
@@ -3738,9 +3708,9 @@ int main(int argc, char** argv)
                                 std::cout << "P-RFO displacement (AA): "
                                           << (refined - x).norm() << "\n";
                             }
-                            std::cout << "P-RFO oracle calls: "
-                                      << refine_user.calls
-                                      << "  (not counted in the search)\n";
+                            std::cout
+                                << "P-RFO oracle calls: " << refine_user.calls
+                                << "  (not counted in the search)\n";
                         }
                     }
                     if (cli.sella_min) {
@@ -3769,9 +3739,9 @@ int main(int argc, char** argv)
                                       << min_report.max_force << "\n";
                             std::cout << "SellaMin steps: " << taken << " of "
                                       << kRefineMaxSteps << "\n";
-                            std::cout << "SellaMin oracle calls: "
-                                      << min_user.calls
-                                      << "  (not counted in the search)\n";
+                            std::cout
+                                << "SellaMin oracle calls: " << min_user.calls
+                                << "  (not counted in the search)\n";
                         }
                     }
                 }
@@ -3793,9 +3763,9 @@ int main(int argc, char** argv)
         // (the reference eight-image band carries the same chord leak).
         const bool discretization_required =
             cli.band_leak_bound || config.band_certificate_force_scale > 0.0;
-        const bool discretization_ok =
-            !discretization_required || !oci.band_certificate_evaluated ||
-            oci.band_certificate_holds;
+        const bool discretization_ok = !discretization_required ||
+                                       !oci.band_certificate_evaluated ||
+                                       oci.band_certificate_holds;
         const bool certified =
             overall_converged && discretization_ok &&
             (!oci.band_midpoint_evaluated || oci.band_midpoint_holds) &&
@@ -3803,7 +3773,8 @@ int main(int argc, char** argv)
         std::cout << "Certified: " << (certified ? "yes" : "no");
         if (!certified) {
             std::cout << "  (";
-            if (!overall_converged) std::cout << "not converged";
+            if (!overall_converged)
+                std::cout << "not converged";
             else if (!discretization_ok)
                 std::cout << "band under-resolved at the ridge";
             else if (oci.band_midpoint_evaluated && !oci.band_midpoint_holds)
@@ -3833,10 +3804,10 @@ int main(int argc, char** argv)
             for (Eigen::Index i = 0; i < obs.R.rows(); ++i) {
                 const Eigen::VectorXd pos = obs.R.row(i).transpose();
                 const Eigen::VectorXd grad = obs.G.row(i).transpose();
-                const double energy = obs.E.cols() > i && obs.E.rows() > 0
-                                          ? obs.E(0, i)
-                                          : (obs.E.rows() > i ? obs.E(i, 0)
-                                                              : 0.0);
+                const double energy =
+                    obs.E.cols() > i && obs.E.rows() > 0
+                        ? obs.E(0, i)
+                        : (obs.E.rows() > i ? obs.E(i, 0) : 0.0);
                 if (training_archive.append(pos, energy, grad)) ++written;
             }
             const auto& cov = session_owner->gp.getSexpAtCovarianceFunction();
@@ -3848,16 +3819,15 @@ int main(int argc, char** argv)
                    << session_owner->gp.getConstantCovarianceFunction()
                           .getConstSigma2()
                    << "\n"
-                   << "sigma2 " << session_owner->gp.getLikGaussian().getSigma2()
-                   << "\n"
+                   << "sigma2 "
+                   << session_owner->gp.getLikGaussian().getSigma2() << "\n"
                    << "lengthScale " << ls.size();
             for (Eigen::Index k = 0; k < ls.size(); ++k)
                 kernel << " " << *(ls.data() + k);
             kernel << "\n";
             std::cout << "Training set written to: " << training_dir << " ("
                       << written << " of " << obs.R.rows()
-                      << " rows), kernel to " << archive_dir
-                      << "/kernel.txt\n";
+                      << " rows), kernel to " << archive_dir << "/kernel.txt\n";
         } catch (const std::exception& e) {
             std::cerr << "training hand-off skipped: " << e.what() << "\n";
         }

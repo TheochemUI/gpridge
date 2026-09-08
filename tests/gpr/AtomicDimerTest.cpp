@@ -8,6 +8,8 @@
 
 #include "AtomicDimerTest.h"
 
+#include <unistd.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -19,7 +21,6 @@
 #include <set>
 #include <sstream>
 #include <string>
-#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -414,9 +415,8 @@ double AtomicDimerTest::performRotationAndTranslationWithGPR(
 void AtomicDimerTest::expectFirstSurrogateActionPreviewMatchesExecutedStep(
     bool use_hssvd)
 {
-    initializeDimerForFirstStepTrustTest(
-        dimer, 0.05, false, 1e-14,
-        /*inner_iteration_limit=*/0);
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, false, 1e-14,
+                                         /*inner_iteration_limit=*/0);
     dimer.setUseHssvdAnalyticCurvature(use_hssvd);
     if (use_hssvd) {
         dimer.setHssvdModeSelectionPolicy(
@@ -888,8 +888,7 @@ TEST_F(AtomicDimerTest, RotationalConvergenceTreatsAxisFlipAsZeroAngle)
     EXPECT_TRUE(checkRotationalConvergenceForTest(axis, axis, 1.0e-12));
     gpr::Coord orthogonal(1, 6);
     orthogonal << 0.0, 1.0, 0.0, 0.0, 0.0, 0.0;
-    EXPECT_FALSE(
-        checkRotationalConvergenceForTest(axis, orthogonal, 1.0e-12));
+    EXPECT_FALSE(checkRotationalConvergenceForTest(axis, orthogonal, 1.0e-12));
 }
 
 TEST_F(AtomicDimerTest, DegenerateProbeHandbackRequiresBurstContext)
@@ -983,8 +982,7 @@ TEST_F(AtomicDimerTest, MolecularConvergenceIgnoresRigidGaugeForces)
         static_cast<int>(ConvergenceNormType::L2_NORM));
     dimer.setProjectRigidModesForConvergence(true);
 
-    EXPECT_NEAR(dimer.getFinalForceNormForConvergence(), std::sqrt(2.0),
-                1e-12);
+    EXPECT_NEAR(dimer.getFinalForceNormForConvergence(), std::sqrt(2.0), 1e-12);
 }
 
 TEST_F(AtomicDimerTest, OptimizeGuardSkipsUnchangedObservedData)
@@ -1035,8 +1033,7 @@ TEST_F(AtomicDimerTest, FixedChartRefitConditionsCompleteGeometryRows)
     EXPECT_NO_THROW(optimizeGPRModelForTest());
     EXPECT_TRUE(hasOptimizedCurrentObservedDataForTest());
     EXPECT_EQ(gpOptimizeCallsForTest(), static_cast<gpr::Index_t>(0));
-    EXPECT_EQ(dimer.getFixedThetaRefreshCalls(),
-              static_cast<gpr::Index_t>(1));
+    EXPECT_EQ(dimer.getFixedThetaRefreshCalls(), static_cast<gpr::Index_t>(1));
 
     gpr::Observation prediction;
     prediction.R = observed_data.R.middleRows(1, 1);
@@ -1832,9 +1829,8 @@ TEST_F(AtomicDimerTest, InterAtomicTrustProjectionClipsCrossingStep)
 
 TEST_F(AtomicDimerTest, ConditionDrivenFirstGPRStepHonorsEMDTrustThreshold)
 {
-    initializeDimerForFirstStepTrustTest(
-        dimer, 0.05, false, 0.001,
-        /*inner_iteration_limit=*/0);
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, false, 0.001,
+                                         /*inner_iteration_limit=*/0);
 
     gpr::Observation observed_data;
     observed_data.clear();
@@ -2065,8 +2061,7 @@ TEST_F(AtomicDimerTest, ReferenceConnectedSelectionTracksNegativePathMode)
               1);
 }
 
-TEST_F(AtomicDimerTest,
-       ReferenceConnectedSelectionFallsBackWithoutNegativeMode)
+TEST_F(AtomicDimerTest, ReferenceConnectedSelectionFallsBackWithoutNegativeMode)
 {
     Eigen::VectorXd eigenvalues(3);
     eigenvalues << 0.5, 1.0, 2.0;
@@ -2298,8 +2293,7 @@ TEST_F(AtomicDimerTest, HssvdDualCachesForceJacobianWeightContractions)
     ASSERT_EQ(hessian_block.cols(), directions.cols());
     EXPECT_NEAR((hessian_block.col(0) - hv_prepared).norm(), 0.0, 1e-10);
     EXPECT_NEAR((hessian_block.col(1) - hv2_prepared).norm(), 0.0, 1e-10);
-    EXPECT_EQ(
-        dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 1u);
+    EXPECT_EQ(dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 1u);
 }
 
 TEST_F(AtomicDimerTest,
@@ -2338,8 +2332,8 @@ TEST_F(AtomicDimerTest,
     direction.normalize();
 
     Eigen::VectorXd analytic_hv;
-    ASSERT_TRUE(gp->calculateMeanHessianVectorHssvd(
-        reference, direction, analytic_hv));
+    ASSERT_TRUE(
+        gp->calculateMeanHessianVectorHssvd(reference, direction, analytic_hv));
     ASSERT_TRUE(analytic_hv.allFinite());
 
     const double step = std::cbrt(std::numeric_limits<double>::epsilon()) *
@@ -2567,8 +2561,7 @@ TEST_F(AtomicDimerTest,
     gpr::EigenMatrix full_cov;
     gp->setHssvdLocalPosteriorActiveSetSize(0);
     gp->calculateObservationPosteriorCovariance(chain, full_cov);
-    const Eigen::Index observation_channels =
-        chain.rows() * (chain.cols() + 1);
+    const Eigen::Index observation_channels = chain.rows() * (chain.cols() + 1);
     ASSERT_EQ(full_cov.rows(), observation_channels);
     ASSERT_EQ(full_cov.cols(), observation_channels);
 
@@ -2599,8 +2592,8 @@ TEST_F(AtomicDimerTest,
     }
 
     gpr::EigenMatrix exact_cov_with_local_cap;
-    gp->calculateObservationPosteriorCovariance(
-        chain, exact_cov_with_local_cap, /*allow_hssvd_local=*/false);
+    gp->calculateObservationPosteriorCovariance(chain, exact_cov_with_local_cap,
+                                                /*allow_hssvd_local=*/false);
     ASSERT_EQ(exact_cov_with_local_cap.rows(), full_cov.rows());
     ASSERT_EQ(exact_cov_with_local_cap.cols(), full_cov.cols());
     EXPECT_NEAR((exact_cov_with_local_cap - full_cov).norm(), 0.0, 1e-10);
@@ -2957,7 +2950,8 @@ TEST_F(AtomicDimerTest, AnalyticHssvdAlignmentTracksCertifiedModeAfterSeed)
     EXPECT_GT(dimer.getPhaseHistory().size(), static_cast<std::size_t>(1));
 
     atmd::AtomicDimer path_leashed_dimer;
-    path_leashed_dimer.initialize(params, observed_data, init_mid, seed, config);
+    path_leashed_dimer.initialize(params, observed_data, init_mid, seed,
+                                  config);
     path_leashed_dimer.getGPRModel()->setHssvdBackend(true);
     path_leashed_dimer.getGPRModel()->setDisableOutputNormalization(true);
     path_leashed_dimer.setUseHssvdAnalyticCurvature(true);
@@ -3575,8 +3569,7 @@ TEST(DimerRelaxationCycleCertificateTest, PeriodOneAtCoordinateResolution)
     EXPECT_TRUE(cert.retain_current);
 }
 
-TEST(DimerRelaxationCycleCertificateTest,
-     PeriodTwoSelectsLowerForceMember)
+TEST(DimerRelaxationCycleCertificateTest, PeriodTwoSelectsLowerForceMember)
 {
     // Baker03-style two-state relaxation: distances 0.0681049 <-> 0.0703296.
     gpr::Coord preceding(1, 3);
@@ -3614,8 +3607,7 @@ TEST(DimerRelaxationCycleCertificateTest,
     }
 }
 
-TEST(DimerRelaxationCycleCertificateTest,
-     ProgressingStateIsNotACycle)
+TEST(DimerRelaxationCycleCertificateTest, ProgressingStateIsNotACycle)
 {
     gpr::Coord preceding(1, 3);
     preceding << 0.0, 0.0, 0.0;
@@ -3645,8 +3637,8 @@ TEST(DimerRelaxationCycleCertificateTest,
         current, proposed, /*preceding=*/nullptr, 1.0, 1.0);
     EXPECT_FALSE(no_prec.terminate);
 
-    const auto empty_prec = atmd::certifyDimerRelaxationCycle(
-        current, proposed, &empty, 1.0, 1.0);
+    const auto empty_prec =
+        atmd::certifyDimerRelaxationCycle(current, proposed, &empty, 1.0, 1.0);
     EXPECT_FALSE(empty_prec.terminate);
 }
 
@@ -3734,7 +3726,7 @@ TEST(DimerRelaxationProgressCertificateTest,
     EXPECT_EQ(atmd::selectDimerResidualGlobalizationAction(
                   /*curvature=*/-1.0,
                   /*current_residual=*/
-                      std::numeric_limits<double>::infinity(),
+                  std::numeric_limits<double>::infinity(),
                   /*backtrack_accepted=*/false),
               atmd::DimerResidualGlobalizationAction::OracleTrustedTrial);
 }
@@ -3778,16 +3770,15 @@ TEST(DimerRelaxationProgressCertificateTest,
     constexpr double force_tolerance = 0.2;
 
     EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
-                  /*curvature=*/-3.0, /*current_residual=*/1.0,
-                  force_tolerance, /*proposed_force_variance=*/0.01),
+                  /*curvature=*/-3.0, /*current_residual=*/1.0, force_tolerance,
+                  /*proposed_force_variance=*/0.01),
               Action::AcceptTrustedTrial);
     EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
-                  /*curvature=*/-3.0, /*current_residual=*/1.0,
-                  force_tolerance, /*proposed_force_variance=*/0.04),
+                  /*curvature=*/-3.0, /*current_residual=*/1.0, force_tolerance,
+                  /*proposed_force_variance=*/0.04),
               Action::OracleTrustedTrial);
     EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
-                  /*curvature=*/-3.0, /*current_residual=*/1.0,
-                  force_tolerance,
+                  /*curvature=*/-3.0, /*current_residual=*/1.0, force_tolerance,
                   std::numeric_limits<double>::infinity()),
               Action::OracleTrustedTrial);
 }
@@ -3803,14 +3794,12 @@ TEST(DimerRelaxationProgressCertificateTest,
             /*current_residual=*/1.0, force_tolerance);
     EXPECT_DOUBLE_EQ(far_from_convergence_scale, 1.0);
     EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
-                  /*curvature=*/-3.0, /*current_residual=*/1.0,
-                  force_tolerance, /*proposed_force_variance=*/0.25,
-                  far_from_convergence_scale),
+                  /*curvature=*/-3.0, /*current_residual=*/1.0, force_tolerance,
+                  /*proposed_force_variance=*/0.25, far_from_convergence_scale),
               Action::AcceptTrustedTrial);
     EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
-                  /*curvature=*/-3.0, /*current_residual=*/1.0,
-                  force_tolerance, /*proposed_force_variance=*/1.0,
-                  far_from_convergence_scale),
+                  /*curvature=*/-3.0, /*current_residual=*/1.0, force_tolerance,
+                  /*proposed_force_variance=*/1.0, far_from_convergence_scale),
               Action::OracleTrustedTrial);
 
     EXPECT_DOUBLE_EQ(atmd::dimerPosteriorActionForceScale(
@@ -3854,16 +3843,16 @@ TEST(DimerRelaxationProgressCertificateTest,
     constexpr double force_tolerance = 0.2;
 
     EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
-                  /*curvature=*/-3.0, /*current_residual=*/0.2,
-                  force_tolerance, /*proposed_force_variance=*/0.01),
+                  /*curvature=*/-3.0, /*current_residual=*/0.2, force_tolerance,
+                  /*proposed_force_variance=*/0.01),
               Action::SearchLocalResidualDescent);
     EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
-                  /*curvature=*/1.0, /*current_residual=*/0.2,
-                  force_tolerance, /*proposed_force_variance=*/0.01),
+                  /*curvature=*/1.0, /*current_residual=*/0.2, force_tolerance,
+                  /*proposed_force_variance=*/0.01),
               Action::AcceptTrustedTrial);
     EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
-                  /*curvature=*/-3.0, /*current_residual=*/0.1,
-                  force_tolerance, /*proposed_force_variance=*/0.05),
+                  /*curvature=*/-3.0, /*current_residual=*/0.1, force_tolerance,
+                  /*proposed_force_variance=*/0.05),
               Action::OracleTrustedTrial);
 }
 
@@ -3920,8 +3909,7 @@ std::set<std::pair<uint64_t, uint32_t>> uniqueResultKeys(
 void expectPositionsMatch(size_t corpus_id, uint64_t traj_id, uint32_t frame,
                           const gpr::Observation& obs)
 {
-    const uint32_t natoms_cap =
-        static_cast<uint32_t>(obs.R.cols() / 3);
+    const uint32_t natoms_cap = static_cast<uint32_t>(obs.R.cols() / 3);
     std::vector<double> xyz(static_cast<size_t>(obs.R.cols()), 0.0);
     uint32_t natoms = 0;
     ASSERT_EQ(rkrdb_get_positions(corpus_id, traj_id, frame, xyz.data(),
@@ -3934,14 +3922,14 @@ void expectPositionsMatch(size_t corpus_id, uint64_t traj_id, uint32_t frame,
     }
 }
 
-double energyFromCorpusFrame(size_t corpus_id, uint64_t traj_id,
-                             uint32_t frame, const std::string& tmp_con)
+double energyFromCorpusFrame(size_t corpus_id, uint64_t traj_id, uint32_t frame,
+                             const std::string& tmp_con)
 {
     std::vector<char> buf(65536, '\0');
     // wrap ABI: success returns the byte length (excluding NUL), not RKRDB_OK.
-    EXPECT_GT(rkrdb_get_frame_text(corpus_id, traj_id, frame, buf.data(),
-                                   buf.size()),
-              0);
+    EXPECT_GT(
+        rkrdb_get_frame_text(corpus_id, traj_id, frame, buf.data(), buf.size()),
+        0);
     {
         std::ofstream out(tmp_con);
         out << buf.data();
@@ -4031,8 +4019,7 @@ TEST_F(AtomicDimerTest, WriteTraceFrameWithCorpusDoesNotCreateHdf5)
 {
     initializeDimerForTraceTest(dimer);
     const std::string corpus_dir = uniqueTraceDir("no-h5");
-    const std::string h5_path =
-        ::testing::TempDir() + "dimer-trace-skip.h5";
+    const std::string h5_path = ::testing::TempDir() + "dimer-trace-skip.h5";
     std::error_code ec;
     std::filesystem::remove(h5_path, ec);
     dimer.setHdf5TraceEnabled(true);

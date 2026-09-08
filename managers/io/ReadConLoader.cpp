@@ -4,20 +4,19 @@
 
 #include "ReadConLoader.h"
 
-#include "../../gpr/auxiliary/ReactiveAtomTypes.h"
-
 #include <algorithm>
 #include <cmath>
-#include <iostream>
 #include <fstream>
-#include <sstream>
+#include <iostream>
 #include <map>
+#include <sstream>
 #include <stdexcept>
 
 #include "../../data_types/EigenHelpers.h"
 #include "../../gpr/Enums.h"
 #include "../../gpr/auxiliary/MinImage.h"
 #include "../../gpr/auxiliary/ProblemSetUp.h"
+#include "../../gpr/auxiliary/ReactiveAtomTypes.h"
 
 namespace gpr::io {
 
@@ -28,13 +27,15 @@ void loadEnvironmentAtomTypes(std::istream& input,
     const Eigen::Index n = atoms_config.atomicNrs.size();
     if (n <= 0 || atoms_config.positions.size() != 3 * n ||
         atoms_config.is_frozen.size() != n) {
-        throw std::invalid_argument("environment types require a complete atomic configuration");
+        throw std::invalid_argument(
+            "environment types require a complete atomic configuration");
     }
     std::vector<long long> labels;
     std::map<long long, int> elements;
     std::string line;
     while (std::getline(input, line)) {
-        line.erase(line.find('#') == std::string::npos ? line.size() : line.find('#'));
+        line.erase(line.find('#') == std::string::npos ? line.size()
+                                                       : line.find('#'));
         std::istringstream row(line);
         row >> std::ws;
         if (row.eof()) continue;
@@ -44,16 +45,20 @@ void loadEnvironmentAtomTypes(std::istream& input,
             atom != static_cast<long long>(labels.size()) || atom >= n ||
             label < 0 || atomic_number != atoms_config.atomicNrs(0, atom)) {
             throw std::invalid_argument(
-                "environment types require one ordered index, atomic number, and nonnegative type per atom");
+                "environment types require one ordered index, atomic number, "
+                "and nonnegative type per atom");
         }
-        const auto [it, inserted] = elements.emplace(label, static_cast<int>(atomic_number));
+        const auto [it, inserted] =
+            elements.emplace(label, static_cast<int>(atomic_number));
         if (!inserted && it->second != atomic_number) {
-            throw std::invalid_argument("an environment type cannot contain different elements");
+            throw std::invalid_argument(
+                "an environment type cannot contain different elements");
         }
         labels.push_back(label);
     }
     if (input.bad() || static_cast<Eigen::Index>(labels.size()) != n) {
-        throw std::invalid_argument("environment types do not cover every atom");
+        throw std::invalid_argument(
+            "environment types do not cover every atom");
     }
 
     std::map<long long, gpr::Index_t> compact;
@@ -61,13 +66,16 @@ void loadEnvironmentAtomTypes(std::istream& input,
     for (const auto& [label, element]: elements) {
         const auto type = static_cast<gpr::Index_t>(compact.size());
         compact.emplace(label, type);
-        names.emplace("Z" + std::to_string(element) + ":env" + std::to_string(label), type);
+        names.emplace(
+            "Z" + std::to_string(element) + ":env" + std::to_string(label),
+            type);
     }
     gpr::AtomsConfiguration typed;
     typed.copy(atoms_config);
     typed.type.resize(1, n);
     for (Eigen::Index atom = 0; atom < n; ++atom)
-        typed.type(0, atom) = compact.at(labels[static_cast<std::size_t>(atom)]);
+        typed.type(0, atom) =
+            compact.at(labels[static_cast<std::size_t>(atom)]);
     typed.atoms_froz_active.clear();
     initializeAtomsConfiguration(typed.positions, parameters, names, typed);
     atoms_config.copy(typed);
@@ -78,7 +86,9 @@ void loadEnvironmentAtomTypes(const std::string& path,
                               const gpr::InputParameters& parameters)
 {
     std::ifstream input(path);
-    if (!input) throw std::invalid_argument("could not open environment types: " + path);
+    if (!input)
+        throw std::invalid_argument("could not open environment types: " +
+                                    path);
     loadEnvironmentAtomTypes(input, atoms_config, parameters);
 }
 
@@ -286,9 +296,9 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
             for (int i = 0; i < n_atoms; ++i) {
                 Z[static_cast<std::size_t>(i)] =
                     static_cast<int>(frame.atoms[i].atomic_number);
-                same_elements = same_elements &&
-                                product->atoms[i].atomic_number ==
-                                    frame.atoms[i].atomic_number;
+                same_elements =
+                    same_elements && product->atoms[i].atomic_number ==
+                                         frame.atoms[i].atomic_number;
                 types[static_cast<std::size_t>(i)] = atoms_config.type(0, i);
                 x_react.segment<3>(3 * i) << frame.atoms[i].x, frame.atoms[i].y,
                     frame.atoms[i].z;

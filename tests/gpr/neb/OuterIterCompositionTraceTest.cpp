@@ -474,8 +474,7 @@ TEST(UncertaintyAwareBand, ProjectionReachesTheRunAndStaysWellPosed)
     // isotropic and an unchanged force history would mean an inert flag.
     ASSERT_FALSE(off.max_force_history.empty());
     ASSERT_FALSE(on.max_force_history.empty());
-    bool differs =
-        on.max_force_history.size() != off.max_force_history.size();
+    bool differs = on.max_force_history.size() != off.max_force_history.size();
     if (!differs) {
         for (std::size_t k = 0; k < on.max_force_history.size(); ++k) {
             if (on.max_force_history[k] != off.max_force_history[k]) {

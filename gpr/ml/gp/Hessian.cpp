@@ -73,8 +73,8 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     if (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) {
         std::vector<EigenMatrix> dC;
         EigenMatrix Cpp;
-        if (!assembleCompositeJointCovarianceDerivatives(x, x_ind,
-                                                         *sexpat_cov_func, dC) ||
+        if (!assembleCompositeJointCovarianceDerivatives(
+                x, x_ind, *sexpat_cov_func, dC) ||
             dC.size() < 2 ||
             !assembleCompositeJointCovarianceSecondDerivative(
                 x, x_ind, *sexpat_cov_func, direction, Cpp)) {

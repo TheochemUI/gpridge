@@ -773,7 +773,8 @@ TEST(InternalCoordinateTest, LinearBendJacobianMatchesCentralDifference)
         Eigen::VectorXd xp = x, xm = x;
         xp(col) += h;
         xm(col) -= h;
-        const Eigen::VectorXd fd = (set.values(xp) - set.values(xm)) / (2.0 * h);
+        const Eigen::VectorXd fd =
+            (set.values(xp) - set.values(xm)) / (2.0 * h);
         for (Eigen::Index row = 0; row < 2; ++row) {
             EXPECT_NEAR(J(row, col), fd(row), 1.0e-8) << row << "," << col;
         }
@@ -788,8 +789,7 @@ TEST(InternalCoordinateTest, CollinearAnglesResolveToLinearBendPairs)
     // 3N - 5 = 7 internal dimensions of a linear molecule.
     Eigen::VectorXd x(12);
     x << -1.06, 0.0, 0.0, 0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 2.26, 0.0, 0.0;
-    const auto primitives =
-        gpr::geometry::primitiveTopologyFromGeometry(4, x);
+    const auto primitives = gpr::geometry::primitiveTopologyFromGeometry(4, x);
     EXPECT_EQ(gpr::geometry::countBonds(primitives), 3);
     EXPECT_EQ(gpr::geometry::countAngles(primitives), 0);
     EXPECT_EQ(gpr::geometry::countDihedrals(primitives), 0);
@@ -813,9 +813,9 @@ TEST(InternalCoordinateTest, CollinearAnglesResolveToLinearBendPairs)
     const gpr::geometry::InternalCoordinateChart chart(raw, x);
     ASSERT_TRUE(chart.valid());
     EXPECT_EQ(chart.tangentBasis().cols(), 7);
-    EXPECT_EQ(gpr::geometry::countDihedrals(
-                  chart.internalCoordinates().primitives()),
-              0);
+    EXPECT_EQ(
+        gpr::geometry::countDihedrals(chart.internalCoordinates().primitives()),
+        0);
     // Bending the molecule out of line is a smooth chart move.
     Eigen::VectorXd bent = x;
     bent(1) += 0.05;
@@ -884,8 +884,8 @@ TEST(InternalCoordinateTest, PeriodicGabrielGraphUsesMinimumImage)
     // sits inside their diametric ball.
     Eigen::VectorXd x(9);
     x << 0.5, 0.0, 0.0, 9.5, 0.0, 0.0, 5.0, 0.0, 0.0;
-    const std::array<double, 9> cell = {10.0, 0.0, 0.0, 0.0, 10.0, 0.0,
-                                        0.0,  0.0, 10.0};
+    const std::array<double, 9> cell = {10.0, 0.0, 0.0, 0.0, 10.0,
+                                        0.0,  0.0, 0.0, 10.0};
     const auto vacuum = gpr::geometry::gabrielBondGraph(3, x);
     const auto periodic = gpr::geometry::gabrielBondGraph(3, x, {}, cell);
     ASSERT_EQ(vacuum.size(), 2u);
@@ -927,7 +927,8 @@ TEST(InternalCoordinateTest, SortedPrefixGraphsMatchBruteForce)
                 for (int c = 0; c < n; ++c) {
                     if (c == a || c == b) continue;
                     const Eigen::Vector3d xc = x.segment<3>(3 * c);
-                    if (box.dist2(mid, xc) < 0.25 * dab2) gabriel_blocked = true;
+                    if (box.dist2(mid, xc) < 0.25 * dab2)
+                        gabriel_blocked = true;
                     if (std::max(box.dist2(xa, xc), box.dist2(xb, xc)) < dab2)
                         rng_blocked = true;
                 }
@@ -948,13 +949,12 @@ TEST(InternalCoordinatePrecisionTest, NearlyLinearChartKeepsThreeInternalModes)
     using gpr::geometry::InternalCoordinateChart;
     using gpr::geometry::InternalCoordinateSet;
     Eigen::VectorXd x(9);
-    x << 15.0, 15.000001, 15.037845,
-        15.0, 15.000027, 16.107822,
-        15.0, 14.999973, 13.892178;
+    x << 15.0, 15.000001, 15.037845, 15.0, 15.000027, 16.107822, 15.0,
+        14.999973, 13.892178;
     const auto primitives = gpr::geometry::primitiveTopologyFromBondGraph(
         3, {{0, 1}, {0, 2}, {1, 2}});
-    const auto coordinates =
-        std::make_shared<InternalCoordinateSet>(3, std::vector<char>{}, primitives);
+    const auto coordinates = std::make_shared<InternalCoordinateSet>(
+        3, std::vector<char>{}, primitives);
     const InternalCoordinateChart chart(coordinates, x);
     ASSERT_TRUE(chart.valid());
     EXPECT_EQ(chart.rank(), 3);
@@ -965,15 +965,13 @@ TEST(InternalCoordinatePrecisionTest, NearLinearAngleGradientHasUnitArcScale)
     using gpr::geometry::InternalCoordinateSet;
     using gpr::geometry::PrimitiveInternal;
     Eigen::VectorXd x(9);
-    x << 15.0, 15.000001, 15.037845,
-        15.0, 15.000027, 16.107822,
-        15.0, 14.999973, 13.892178;
+    x << 15.0, 15.000001, 15.037845, 15.0, 15.000027, 16.107822, 15.0,
+        14.999973, 13.892178;
     const InternalCoordinateSet coordinates(
         3, {}, {PrimitiveInternal::angle(1, 0, 2)});
     const Eigen::MatrixXd jacobian = coordinates.jacobian(x);
     for (const int atom: {1, 2}) {
-        const double leg_length =
-            (x.segment<3>(3 * atom) - x.head<3>()).norm();
+        const double leg_length = (x.segment<3>(3 * atom) - x.head<3>()).norm();
         EXPECT_NEAR((jacobian.block<1, 3>(0, 3 * atom).norm()),
                     1.0 / leg_length, 1e-12);
     }

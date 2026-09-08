@@ -10,9 +10,9 @@
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../../covariance_functions/KernelOperator.h"
-#include "../PhaseTimers.h"
 #include "../BlockOwnership.h"
 #include "../GaussianProcessRegression.h"
+#include "../PhaseTimers.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -21,17 +21,17 @@
 #include "../../linalg/DistributedState.h"
 #endif
 
+#include <unistd.h>
+
 #include <Eigen/Core>
 #include <algorithm>
 #include <chrono>
-#include <cstdio>
-#include <cstdlib>
-#include <unistd.h>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
-#include <unordered_set>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace gpr {
@@ -69,7 +69,7 @@ std::size_t geometryCacheBudgetBytes()
     return budget;
 }
 }  // namespace
-}  // namespace (file-local helpers)
+}  // namespace
 
 bool buildFactoredTrainingGeometry(const AtomsConfiguration& conf_info,
                                    const FieldMatrixd& x_loc,
@@ -101,8 +101,7 @@ bool buildFactoredTrainingGeometry(const AtomsConfiguration& conf_info,
         InverseDistanceDescriptor::computeWithJacobian(xi, conf_info, phi,
                                                        J_phi);
         if (phi.size() != d_feat || J_phi.rows() != d_feat ||
-            J_phi.cols() != n_coord || !phi.allFinite() ||
-            !J_phi.allFinite()) {
+            J_phi.cols() != n_coord || !phi.allFinite() || !J_phi.allFinite()) {
             return false;
         }
         out.Q.row(i) = phi.transpose();
@@ -135,23 +134,26 @@ bool buildCrossBlockDerivativesFactored(const FactoredTrainingGeometry& factors,
         (derivative_options & OptionsForGradCalculation::D2) != 0;
     const bool want_d12 =
         (derivative_options & OptionsForGradCalculation::D12) != 0;
-    if (dn < 0 || dn >= n_dims || ((want_d2 || want_d12) &&
-                                   (dm < 0 || dm >= n_dims))) {
+    if (dn < 0 || dn >= n_dims ||
+        ((want_d2 || want_d12) && (dm < 0 || dm >= n_dims))) {
         return false;
     }
     const EigenMatrix& Jn = factors.J[static_cast<std::size_t>(dn)];
-    const EigenMatrix* Jm =
-        (want_d2 || want_d12) ? &factors.J[static_cast<std::size_t>(dm)]
-                              : nullptr;
+    const EigenMatrix* Jm = (want_d2 || want_d12)
+                                ? &factors.J[static_cast<std::size_t>(dm)]
+                                : nullptr;
     const Index_t n_conf = factors.Q.rows();
     const Eigen::VectorXd ones = Eigen::VectorXd::Ones(n_conf);
     out.d1.assign(static_cast<std::size_t>(factors.n_pt), FieldMatrixd());
-    if (want_d2) out.d2.assign(static_cast<std::size_t>(factors.n_pt), FieldMatrixd());
-    if (want_d12) out.d12.assign(static_cast<std::size_t>(factors.n_pt), FieldMatrixd());
+    if (want_d2)
+        out.d2.assign(static_cast<std::size_t>(factors.n_pt), FieldMatrixd());
+    if (want_d12)
+        out.d12.assign(static_cast<std::size_t>(factors.n_pt), FieldMatrixd());
     for (Index_t pt = 0; pt < factors.n_pt; ++pt) {
         const auto& F = factors.features_by_pt[static_cast<std::size_t>(pt)];
         const Index_t nf = static_cast<Index_t>(F.size());
-        EigenMatrix Qf(n_conf, nf), Jnf(n_conf, nf), Jmf(n_conf, want_d2 || want_d12 ? nf : 0);
+        EigenMatrix Qf(n_conf, nf), Jnf(n_conf, nf),
+            Jmf(n_conf, want_d2 || want_d12 ? nf : 0);
         for (Index_t k = 0; k < nf; ++k) {
             Qf.col(k) = factors.Q.col(F[static_cast<std::size_t>(k)]);
             Jnf.col(k) = Jn.col(F[static_cast<std::size_t>(k)]);
@@ -171,7 +173,8 @@ bool buildCrossBlockDerivativesFactored(const FactoredTrainingGeometry& factors,
                 4.0 * ones * cm.transpose() - 4.0 * Qf * Jmf.transpose();
         }
         if (want_d12) {
-            out.d12[static_cast<std::size_t>(pt)] = -4.0 * Jnf * Jmf.transpose();
+            out.d12[static_cast<std::size_t>(pt)] =
+                -4.0 * Jnf * Jmf.transpose();
         }
     }
     out.valid = true;
@@ -187,8 +190,7 @@ const SexpatCF::CrossBlockGeometry* resolveTrainingBlockGeometry(
         return &block.geometry;
     }
     const auto dim_block = [&](Index_t dim) -> const FieldMatrixd* {
-        if (dim < 0 ||
-            dim >= static_cast<Index_t>(geom.x_loc_by_dim.size()) ||
+        if (dim < 0 || dim >= static_cast<Index_t>(geom.x_loc_by_dim.size()) ||
             geom.x_loc_by_dim[static_cast<std::size_t>(dim)].size() == 0) {
             return nullptr;
         }
@@ -226,7 +228,8 @@ namespace {
     const bool geom_dbg = std::getenv("GPR_GEOM_DEBUG") != nullptr;
     if (geom_dbg)
         std::fprintf(stderr, "[geom]   ktemp n=%lld rss_mb=%.0f\n",
-                     static_cast<long long>(n), PhaseTimers::residentMegabytes());
+                     static_cast<long long>(n),
+                     PhaseTimers::residentMegabytes());
     std::size_t geom_dbg_block = 0;
 
     const Eigen::VectorXd theta = sexpat_cf.combineParameters();
@@ -330,14 +333,14 @@ namespace {
 /// ORDER is bookkeeping (training permutations, distributed layouts) and
 /// is honoured on output instead of being demanded on input.
 struct JointOperand {
-    Coord positions;                       // one row per distinct geometry
-    std::vector<Eigen::Index> geometry;    // per input row
-    std::vector<Eigen::Index> channel;     // per input row
+    Coord positions;                     // one row per distinct geometry
+    std::vector<Eigen::Index> geometry;  // per input row
+    std::vector<Eigen::Index> channel;   // per input row
 };
 
-[[nodiscard]] JointOperand extractJointPositions(
-    const EigenMatrix& rows, const Eigen::VectorXd& indices,
-    Eigen::Index dimensions)
+[[nodiscard]] JointOperand extractJointPositions(const EigenMatrix& rows,
+                                                 const Eigen::VectorXd& indices,
+                                                 Eigen::Index dimensions)
 {
     auto reject = [&](const char* why) {
         throw std::invalid_argument(
@@ -366,9 +369,10 @@ struct JointOperand {
                 "composite covariance rows carry an invalid channel index");
         }
         Eigen::Index g = -1;
-        for (Eigen::Index k = 0; k < static_cast<Eigen::Index>(first_row.size());
-             ++k) {
-            if ((rows.row(first_row[static_cast<std::size_t>(k)]).head(dimensions)
+        for (Eigen::Index k = 0;
+             k < static_cast<Eigen::Index>(first_row.size()); ++k) {
+            if ((rows.row(first_row[static_cast<std::size_t>(k)])
+                     .head(dimensions)
                      .array() == rows.row(r).head(dimensions).array())
                     .all()) {
                 g = k;
@@ -440,19 +444,19 @@ struct JointOperand {
 }  // namespace
 
 bool GaussianProcessRegression::assembleCompositeJointCovariance(
-    const EigenMatrix& x, const Eigen::VectorXd& indices,
-    SexpatCF& covariance, EigenMatrix& result) const
+    const EigenMatrix& x, const Eigen::VectorXd& indices, SexpatCF& covariance,
+    EigenMatrix& result) const
 {
     if (covariance.usesManifoldChart() && covariance.usesGeodesicHeatKernel()) {
         throw std::logic_error(
             "fixed manifold and soft geodesic kernels are an assembly error");
     }
     if (covariance.usesManifoldChart()) {
-        const JointOperand operand = extractJointPositions(
-            x, indices, covariance.manifoldDimensions());
-        const Pullback pullback(
-            covariance.manifoldChart(), covariance.getMagnSigma2(),
-            covariance.getLengthScaleRef()(0, 0));
+        const JointOperand operand =
+            extractJointPositions(x, indices, covariance.manifoldDimensions());
+        const Pullback pullback(covariance.manifoldChart(),
+                                covariance.getMagnSigma2(),
+                                covariance.getLengthScaleRef()(0, 0));
         result = scatterJointBlock(
             pullback.jointEnergyGradientCovariance(operand.positions), operand,
             operand);
@@ -467,9 +471,8 @@ bool GaussianProcessRegression::assembleCompositeJointCovariance(
 
 bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
     const EigenMatrix& left, const EigenMatrix& right,
-    const Eigen::VectorXd& left_indices,
-    const Eigen::VectorXd& right_indices, SexpatCF& covariance,
-    EigenMatrix& result) const
+    const Eigen::VectorXd& left_indices, const Eigen::VectorXd& right_indices,
+    SexpatCF& covariance, EigenMatrix& result) const
 {
     if (covariance.usesManifoldChart() && covariance.usesGeodesicHeatKernel()) {
         throw std::logic_error(
@@ -484,18 +487,18 @@ bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
     const Pullback pullback(covariance.manifoldChart(),
                             covariance.getMagnSigma2(),
                             covariance.getLengthScaleRef()(0, 0));
-    result = scatterJointBlock(
-        pullback.jointEnergyGradientCrossCovariance(left_operand.positions,
-                                                    right_operand.positions),
-        left_operand, right_operand);
+    result =
+        scatterJointBlock(pullback.jointEnergyGradientCrossCovariance(
+                              left_operand.positions, right_operand.positions),
+                          left_operand, right_operand);
     covariance.addManifoldGeometryRowsEvaluatedForTesting(
         left_operand.positions.rows(), right_operand.positions.rows());
     return true;
 }
 
 bool GaussianProcessRegression::assembleCompositeJointCovarianceDerivatives(
-    const EigenMatrix& x, const Eigen::VectorXd& indices,
-    SexpatCF& covariance, std::vector<EigenMatrix>& derivatives) const
+    const EigenMatrix& x, const Eigen::VectorXd& indices, SexpatCF& covariance,
+    std::vector<EigenMatrix>& derivatives) const
 {
     derivatives.clear();
     if (!covariance.usesManifoldChart()) return false;
@@ -528,10 +531,11 @@ bool GaussianProcessRegression::assembleCompositeJointCovarianceDerivatives(
     return true;
 }
 
-bool GaussianProcessRegression::assembleCompositeJointCovarianceSecondDerivative(
-    const EigenMatrix& x, const Eigen::VectorXd& indices,
-    SexpatCF& covariance, const Eigen::VectorXd& direction,
-    EigenMatrix& second) const
+bool GaussianProcessRegression::
+    assembleCompositeJointCovarianceSecondDerivative(
+        const EigenMatrix& x, const Eigen::VectorXd& indices,
+        SexpatCF& covariance, const Eigen::VectorXd& direction,
+        EigenMatrix& second) const
 {
     if (!covariance.usesManifoldChart() || direction.size() < 2) return false;
     const JointOperand operand =
@@ -583,13 +587,14 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         ~PrepReport()
         {
             if (std::getenv("GPR_GEOM_DEBUG"))
-                std::fprintf(stderr,
-                             "[geom] prepare n=%lld dims=%lld blocks=%zu streamed=%d "
-                             "rss_mb %.0f -> %.0f\n",
-                             static_cast<long long>(g.n),
-                             static_cast<long long>(g.x_loc_by_dim.size()),
-                             g.blocks.size(), g.streamed ? 1 : 0, rss0,
-                             PhaseTimers::residentMegabytes());
+                std::fprintf(
+                    stderr,
+                    "[geom] prepare n=%lld dims=%lld blocks=%zu streamed=%d "
+                    "rss_mb %.0f -> %.0f\n",
+                    static_cast<long long>(g.n),
+                    static_cast<long long>(g.x_loc_by_dim.size()),
+                    g.blocks.size(), g.streamed ? 1 : 0, rss0,
+                    PhaseTimers::residentMegabytes());
         }
     } prep_report{out};
 
@@ -602,7 +607,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         // The 1D path in applyCovarianceFunction takes a different code path
         // (blocked [Kff Kdf; Kdf D] layout). Skip the geometry cache there;
         // CuH2/PETMAD do not hit this branch.
-        if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at prepare line %d\n", __LINE__);
+        if (std::getenv("GPR_GEOM_DEBUG"))
+            std::fprintf(stderr, "[geom] fallback at prepare line %d\n",
+                         __LINE__);
         return false;
     }
 
@@ -632,10 +639,14 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     if (!sexpat_cov_func->buildSharedDistanceForTrainingGeometry(
             x_loc_0, out.shared_distance_neg_per_pt)) {
         if (std::getenv("GPR_GEOM_DEBUG"))
-            std::fprintf(stderr, "[geom] fallback: shared distance (n_pt=%d rows=%lld)\n",
-                         static_cast<int>(atoms_config.n_pt),
-                         static_cast<long long>(x.rows()));
-        if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at prepare line %d\n", __LINE__);
+            std::fprintf(
+                stderr,
+                "[geom] fallback: shared distance (n_pt=%d rows=%lld)\n",
+                static_cast<int>(atoms_config.n_pt),
+                static_cast<long long>(x.rows()));
+        if (std::getenv("GPR_GEOM_DEBUG"))
+            std::fprintf(stderr, "[geom] fallback at prepare line %d\n",
+                         __LINE__);
         return false;
     }
 
@@ -649,7 +660,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
                 x_loc_0, x_loc_0, /*derivative_options=*/0, dims1, dims2,
                 b.geometry)) {
-            if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at prepare line %d\n", __LINE__);
+            if (std::getenv("GPR_GEOM_DEBUG"))
+                std::fprintf(stderr, "[geom] fallback at prepare line %d\n",
+                             __LINE__);
             return false;
         }
         out.blocks.push_back(std::move(b));
@@ -683,13 +696,13 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                     d1, d2, probe)) {
                 auto field_bytes = [](const std::vector<FieldMatrixd>& v) {
                     double b = 0.0;
-                    for (const auto& m: v) b += static_cast<double>(m.size()) * sizeof(double);
+                    for (const auto& m: v)
+                        b += static_cast<double>(m.size()) * sizeof(double);
                     return b;
                 };
-                const double per_full_block = field_bytes(probe.d1) +
-                                              field_bytes(probe.d2) +
-                                              field_bytes(probe.d12) +
-                                              field_bytes(probe.distance);
+                const double per_full_block =
+                    field_bytes(probe.d1) + field_bytes(probe.d2) +
+                    field_bytes(probe.d12) + field_bytes(probe.distance);
                 const double per_d1_block = field_bytes(probe.d1);
                 bytes = per_full_block * D * (D + 1.0) / 2.0 + per_d1_block * D;
             }
@@ -758,7 +771,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             if (!build_derivative_geometry(x_loc_1, x_loc_0,
                                            OptionsForGradCalculation::D1, dims1,
                                            dims2, b.geometry)) {
-                if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at prepare line %d\n", __LINE__);
+                if (std::getenv("GPR_GEOM_DEBUG"))
+                    std::fprintf(stderr, "[geom] fallback at prepare line %d\n",
+                                 __LINE__);
                 return false;
             }
             out.blocks.push_back(std::move(b));
@@ -772,7 +787,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             b.derivative_options = full_grad;
             if (!build_derivative_geometry(x_loc_1, x_loc_1, full_grad, dims1,
                                            dims1, b.geometry)) {
-                if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at prepare line %d\n", __LINE__);
+                if (std::getenv("GPR_GEOM_DEBUG"))
+                    std::fprintf(stderr, "[geom] fallback at prepare line %d\n",
+                                 __LINE__);
                 return false;
             }
             out.blocks.push_back(std::move(b));
@@ -789,7 +806,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             b.derivative_options = full_grad;
             if (!build_derivative_geometry(x_loc_1, x_loc_2, full_grad, dims1,
                                            dims2, b.geometry)) {
-                if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at prepare line %d\n", __LINE__);
+                if (std::getenv("GPR_GEOM_DEBUG"))
+                    std::fprintf(stderr, "[geom] fallback at prepare line %d\n",
+                                 __LINE__);
                 return false;
             }
             out.blocks.push_back(std::move(b));
@@ -863,10 +882,14 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         // the coordinates, so this is bit-identical; np>1 partial subsets
         // skip the reuse and rebuild as before.
         const auto is_full_obs = [&](const std::vector<Index_t>& inds) {
-            if (static_cast<Index_t>(inds.size()) != out.num_repetitive_indices) {
+            if (static_cast<Index_t>(inds.size()) !=
+                out.num_repetitive_indices) {
                 if (std::getenv("GPR_GEOM_DEBUG"))
-                    std::fprintf(stderr, "[geom] subset contains %zu of %lld observations\n",
-                                 inds.size(), static_cast<long long>(out.num_repetitive_indices));
+                    std::fprintf(
+                        stderr,
+                        "[geom] subset contains %zu of %lld observations\n",
+                        inds.size(),
+                        static_cast<long long>(out.num_repetitive_indices));
                 return false;
             }
             for (std::size_t i = 0; i < inds.size(); ++i)
@@ -893,7 +916,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                                       unit_length_scale, dist_pt);
             if (dist_pt.size() !=
                 static_cast<std::size_t>(sexpat_cov_func->getConfInfo().n_pt)) {
-                if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at prepare line %d\n", __LINE__);
+                if (std::getenv("GPR_GEOM_DEBUG"))
+                    std::fprintf(stderr, "[geom] fallback at prepare line %d\n",
+                                 __LINE__);
                 return false;
             }
             subset.shared_distance_neg_per_pt.resize(dist_pt.size());
@@ -916,7 +941,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
                     x_loc_0_rows, x_loc_0_cols, /*derivative_options=*/0, ds1,
                     ds2, b.geometry)) {
-                if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at prepare line %d\n", __LINE__);
+                if (std::getenv("GPR_GEOM_DEBUG"))
+                    std::fprintf(stderr, "[geom] fallback at prepare line %d\n",
+                                 __LINE__);
                 return false;
             }
             subset.blocks.push_back(std::move(b));
@@ -948,7 +975,10 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                     !build_derivative_geometry(x_loc_1_rows, x_loc_0_cols,
                                                OptionsForGradCalculation::D1,
                                                ds1, ds2, b.geometry)) {
-                    if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at prepare line %d\n", __LINE__);
+                    if (std::getenv("GPR_GEOM_DEBUG"))
+                        std::fprintf(stderr,
+                                     "[geom] fallback at prepare line %d\n",
+                                     __LINE__);
                     return false;
                 }
                 subset.blocks.push_back(std::move(b));
@@ -978,7 +1008,10 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                     !build_derivative_geometry(x_loc_1_rows, x_loc_1_cols,
                                                b.derivative_options, ds1, ds1,
                                                b.geometry)) {
-                    if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at prepare line %d\n", __LINE__);
+                    if (std::getenv("GPR_GEOM_DEBUG"))
+                        std::fprintf(stderr,
+                                     "[geom] fallback at prepare line %d\n",
+                                     __LINE__);
                     return false;
                 }
                 subset.blocks.push_back(std::move(b));
@@ -1013,7 +1046,10 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                         !build_derivative_geometry(x_loc_1_rows, x_loc_2_cols,
                                                    b.derivative_options, ds1,
                                                    ds2, b.geometry)) {
-                        if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at prepare line %d\n", __LINE__);
+                        if (std::getenv("GPR_GEOM_DEBUG"))
+                            std::fprintf(stderr,
+                                         "[geom] fallback at prepare line %d\n",
+                                         __LINE__);
                         return false;
                     }
                     subset.blocks.push_back(std::move(b));
@@ -1061,7 +1097,10 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                         !build_derivative_geometry(x_loc_2_rows, x_loc_1_cols,
                                                    b.derivative_options, ds2,
                                                    ds1, b.geometry)) {
-                        if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at prepare line %d\n", __LINE__);
+                        if (std::getenv("GPR_GEOM_DEBUG"))
+                            std::fprintf(stderr,
+                                         "[geom] fallback at prepare line %d\n",
+                                         __LINE__);
                         return false;
                     }
                     subset.blocks.push_back(std::move(b));
@@ -1078,7 +1117,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     };
     if (!fill_subset(out.rows_cols, owned_obs_rows, owned_obs_cols) ||
         !fill_subset(out.cols_rows, owned_obs_cols, owned_obs_rows)) {
-        if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at prepare line %d\n", __LINE__);
+        if (std::getenv("GPR_GEOM_DEBUG"))
+            std::fprintf(stderr, "[geom] fallback at prepare line %d\n",
+                         __LINE__);
         return false;
     }
     out.has_per_rank_subset = true;
@@ -1206,24 +1247,27 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
         ~AsmReport()
         {
             if (std::getenv("GPR_GEOM_DEBUG")) {
-                const double ms =
-                    std::chrono::duration<double, std::milli>(
-                        std::chrono::steady_clock::now() - t0)
-                        .count();
-                std::fprintf(stderr,
-                             "[geom] apply n=%lld blocks=%zu ms=%.1f rss_mb=%.0f\n",
-                             static_cast<long long>(rows), blocks, ms,
-                             PhaseTimers::residentMegabytes());
+                const double ms = std::chrono::duration<double, std::milli>(
+                                      std::chrono::steady_clock::now() - t0)
+                                      .count();
+                std::fprintf(
+                    stderr,
+                    "[geom] apply n=%lld blocks=%zu ms=%.1f rss_mb=%.0f\n",
+                    static_cast<long long>(rows), blocks, ms,
+                    PhaseTimers::residentMegabytes());
             }
         }
     } asm_report{asm_t0, x.rows(), geom.blocks.size()};
     if (!geom.valid || geom.n != x.rows() || sexpat_cov_func == nullptr) {
-        if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at apply line %d\n", __LINE__);
+        if (std::getenv("GPR_GEOM_DEBUG"))
+            std::fprintf(stderr, "[geom] fallback at apply line %d\n",
+                         __LINE__);
         return false;
     }
     const Index_t n = static_cast<Index_t>(x.rows());
     if (std::getenv("GPR_GEOM_DEBUG"))
-        std::fprintf(stderr, "[geom]   apply entry rss_mb=%.0f\n", PhaseTimers::residentMegabytes());
+        std::fprintf(stderr, "[geom]   apply entry rss_mb=%.0f\n",
+                     PhaseTimers::residentMegabytes());
     cov_matrix.resize(n, n);
     cov_matrix.setZero();
 
@@ -1241,11 +1285,14 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
         _st.initialize(tile_size);
     }
     if (std::getenv("GPR_GEOM_DEBUG"))
-        std::fprintf(stderr, "[geom]   after st.init rss_mb=%.0f\n", PhaseTimers::residentMegabytes());
+        std::fprintf(stderr, "[geom]   after st.init rss_mb=%.0f\n",
+                     PhaseTimers::residentMegabytes());
     if (!assembleSexpatCovFromGeometry(*this, geom, *sexpat_cov_func, x_ind,
                                        Ktemp, /*do_reduce=*/false,
                                        serial_per_rank)) {
-        if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at apply line %d\n", __LINE__);
+        if (std::getenv("GPR_GEOM_DEBUG"))
+            std::fprintf(stderr, "[geom] fallback at apply line %d\n",
+                         __LINE__);
         return false;
     }
     // Reduce the one-owner-per-block sexpat partials BEFORE the
@@ -1274,7 +1321,9 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     if (!assembleSexpatCovFromGeometry(*this, geom, *sexpat_cov_func, x_ind,
                                        Ktemp, /*do_reduce=*/false,
                                        /*serial_per_rank=*/false)) {
-        if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at apply line %d\n", __LINE__);
+        if (std::getenv("GPR_GEOM_DEBUG"))
+            std::fprintf(stderr, "[geom] fallback at apply line %d\n",
+                         __LINE__);
         return false;
     }
     cov_matrix.noalias() += Ktemp;

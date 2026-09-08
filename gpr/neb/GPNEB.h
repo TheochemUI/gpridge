@@ -483,8 +483,8 @@ struct GPNEBConfig {
     // Long-lived state belongs to the active-learning session, while
     // GP model ownership is scoped by explicit model leases.
     gpr::UncertaintyMode uncertainty_mode = gpr::UncertaintyMode::MAP;
-    // Posterior variance the acquisition and certificates consume; Latent is the
-    // nugget-free variance every backend agrees on.
+    // Posterior variance the acquisition and certificates consume; Latent is
+    // the nugget-free variance every backend agrees on.
     gpr::GaussianProcessRegression::VarianceConvention variance_convention =
         gpr::GaussianProcessRegression::VarianceConvention::Latent;
     bool use_psis_laplace = false;
@@ -607,7 +607,8 @@ struct GPNEBConfig {
     bool rgsaddle_refine = false;
     bool use_ls_prior = true;
     // Floor the per-pair length-scale seed and MAP anchor at the covalent
-    // descriptor scale (see GaussianProcessRegression::setLengthScaleSeedChemicalFloor).
+    // descriptor scale (see
+    // GaussianProcessRegression::setLengthScaleSeedChemicalFloor).
     bool ls_seed_chemical_floor = false;
     // Default ON: Marchildon–Zingg GE-GP conditioning (Baker kappa audit).
     bool principled_nugget = true;
@@ -664,7 +665,7 @@ struct GPNEBConfig {
     // Rows the hyperparameter optimizer fits on (farthest-point subset);
     // 0 = every row. Canonical gprd: 10.
     int gp_fps_history = 10;
-                                     // 0 disables the capped step.
+    // 0 disables the capped step.
     int max_inner_iter_gp = 0;  // GP-OIE inner relaxation budget. Nonpositive
                                 // selects condition-driven stopping; positive
                                 // values impose an explicit iteration cap.
@@ -1145,8 +1146,7 @@ bool attachGlobalManifoldChart(
 /// Same dispatch for a session-less GP-OIE run that owns only the stack
 /// Sexpat. Training observations rematerialize the posterior when present.
 bool attachGlobalManifoldChart(
-    gpr::GaussianProcessRegression& gp,
-    const gpr::Observation* training_obs,
+    gpr::GaussianProcessRegression& gp, const gpr::Observation* training_obs,
     const std::shared_ptr<const gpr::geometry::InternalCoordinateSet>&
         internals,
     const Eigen::VectorXd& positions);
@@ -1154,10 +1154,11 @@ bool attachGlobalManifoldChart(
 /// CHEMGP / GPRD_ZBL production path: put the campaign global Sexpat
 /// on the molecular chart when internals exist. Leaves Cartesian Sexpat
 /// when the topology is missing. Does not enable the geodesic image prior.
-void attachClassicGlobalManifoldChart(
-    const GPNEBConfig& config, const NEBPath& path,
-    ActiveLearningSession* session, gpr::GaussianProcessRegression& gp,
-    const gpr::Observation& training_obs);
+void attachClassicGlobalManifoldChart(const GPNEBConfig& config,
+                                      const NEBPath& path,
+                                      ActiveLearningSession* session,
+                                      gpr::GaussianProcessRegression& gp,
+                                      const gpr::Observation& training_obs);
 
 [[nodiscard]] int selectCurrentChainPriorityForOieOracle(
     bool ci_active, int ci_idx, bool ci_activation_needs_oracle,
@@ -2050,8 +2051,8 @@ struct ProposalAcquisitionTarget {
 [[nodiscard]] ProposalAcquisitionTarget
 selectRestrictedVarianceAcquisitionTarget(
     const Eigen::VectorXd& proposal_positions, Eigen::Index image_dof,
-    const std::vector<double>& posterior_energy_variance,
-    double noise_variance, const gpr::Observation& training_obs);
+    const std::vector<double>& posterior_energy_variance, double noise_variance,
+    const gpr::Observation& training_obs);
 
 struct OieInnerProposalDecision {
     bool accept = true;
@@ -2076,8 +2077,7 @@ public:
     void clear();
 
     [[nodiscard]] bool active() const noexcept;
-    [[nodiscard]] bool sourceMatches(
-        const Eigen::VectorXd& positions) const;
+    [[nodiscard]] bool sourceMatches(const Eigen::VectorXd& positions) const;
     [[nodiscard]] const Eigen::VectorXd& sourcePositions() const noexcept;
     [[nodiscard]] const Eigen::VectorXd& trialPositions() const noexcept;
     [[nodiscard]] Eigen::Index imageDof() const noexcept;
@@ -2090,10 +2090,8 @@ private:
 
 struct OieBandActionAcquisition {
     ProposalAcquisitionTarget target;
-    double force_variance_reduction =
-        std::numeric_limits<double>::quiet_NaN();
-    double target_force_variance =
-        std::numeric_limits<double>::quiet_NaN();
+    double force_variance_reduction = std::numeric_limits<double>::quiet_NaN();
+    double target_force_variance = std::numeric_limits<double>::quiet_NaN();
 };
 
 /// Select the unobserved joint oracle atom with the largest exact reduction
@@ -2121,8 +2119,7 @@ struct OieBandActionAcquisition {
 /// has a trust-admitted PS-BAX action target. A resolved band advances on the
 /// GP mean before PS-BAX samples an action from the updated geometry.
 [[nodiscard]] bool shouldPreemptOieInnerForPosteriorAction(
-    AcquisitionType acquisition, bool ci_active,
-    bool force_posterior_resolved,
+    AcquisitionType acquisition, bool ci_active, bool force_posterior_resolved,
     const ProposalAcquisitionTarget& posterior_action) noexcept;
 
 /// True when the force posterior is unresolved and no unobserved current-chain
@@ -2298,8 +2295,8 @@ public:
 
     /// When true path force still exceeds problem tolerance, re-measure the
     /// max-force current-chain image even if it already carries a training row.
-    /// Idle/rejected/off-path thrash grows ntrain without reducing residual force
-    /// (Baker campaign: arm=rejected + acq_target=-1 for ~90% of outers).
+    /// Idle/rejected/off-path thrash grows ntrain without reducing residual
+    /// force (Baker campaign: arm=rejected + acq_target=-1 for ~90% of outers).
     [[nodiscard]] OieOracleTargetDecision selectForceResidualRemeasureTarget(
         const OieOracleTargetDecision& fallback, int max_force_image,
         double max_band_force, double force_tolerance) const;
@@ -2397,8 +2394,8 @@ struct OieClimbingImageActivationState {
 [[nodiscard]] OieClimbingImageActivationState updateOieClimbingImageActivation(
     const GPNEBConfig& config, NEBPath& path, bool ci_active,
     const std::vector<double>& posterior_energy_variance,
-    double confidence_width, double variance_ceiling,
-    int certified_ci_idx = -1, bool band_force_gate_ready = true);
+    double confidence_width, double variance_ceiling, int certified_ci_idx = -1,
+    bool band_force_gate_ready = true);
 
 [[nodiscard]] bool shouldStartTerminalSweep(
     double relaxed_gp_force, double max_chain_var, double uncertainty_threshold,
@@ -2513,7 +2510,7 @@ public:
     /// Retraction onto equal arc-length spacing after a perpendicular step
     /// (the string method's re-spacing). Surrogate data must be refreshed
     /// afterwards. No-op by default.
-    virtual void respace() {}
+    virtual void respace() { }
 };
 
 class NEBBandObjective final : public GlobalLBFGSObjective {
@@ -2684,10 +2681,13 @@ public:
     {
     }
 
-    void reset() override { impl_.reset(); }
-    bool step(GlobalLBFGSObjective& objective, double max_move,
-              std::optional<double> initial_inverse_curvature =
-                  std::nullopt) override
+    void reset() override
+    {
+        impl_.reset();
+    }
+    bool step(
+        GlobalLBFGSObjective& objective, double max_move,
+        std::optional<double> initial_inverse_curvature = std::nullopt) override
     {
         return impl_.step(objective, max_move, initial_inverse_curvature);
     }
@@ -2702,7 +2702,10 @@ public:
     {
         impl_.setCurvatureExclusion(offset, len);
     }
-    [[nodiscard]] int iteration() const override { return impl_.iteration(); }
+    [[nodiscard]] int iteration() const override
+    {
+        return impl_.iteration();
+    }
     [[nodiscard]] int historySize() const override
     {
         return impl_.historySize();
@@ -2765,8 +2768,7 @@ struct PsBaxActionProposal {
 };
 
 using PsBaxTrustProjector = std::function<bool(Eigen::VectorXd&)>;
-using PsBaxTrustCertificate =
-    std::function<bool(const Eigen::VectorXd&)>;
+using PsBaxTrustCertificate = std::function<bool(const Eigen::VectorXd&)>;
 
 /// Draw a joint E/G band realization, execute one production NEB action, and
 /// return the trust-certified action output with largest unresolved force
@@ -2774,8 +2776,7 @@ using PsBaxTrustCertificate =
 [[nodiscard]] PsBaxActionProposal proposePsBaxActionAcquisition(
     const NEBPath& path, gpr::GaussianProcessRegression& gp,
     const gpr::Observation& training_obs, const GPNEBConfig& config,
-    std::uint64_t posterior_seed,
-    const PsBaxTrustProjector& project_to_trust,
+    std::uint64_t posterior_seed, const PsBaxTrustProjector& project_to_trust,
     const PsBaxTrustCertificate& trust_certified);
 
 /// Materialize a selected saddle stencil from exact observations before
@@ -2936,8 +2937,7 @@ struct GPNEBResult {
     // for either stage, since the endpoints do not move. NaN until the
     // band produces a barrier.
     double ci_barrier_energy = std::numeric_limits<double>::quiet_NaN();
-    double ci_reverse_barrier_energy =
-        std::numeric_limits<double>::quiet_NaN();
+    double ci_reverse_barrier_energy = std::numeric_limits<double>::quiet_NaN();
     std::vector<double> max_force_history;
     // Per-outer-iteration band trace (energies, posterior variance,
     // hyperparameters). Populated only when GPNEBConfig::record_band_trace is

@@ -686,7 +686,8 @@ TEST(NEBPathTest, AnisotropicForceVarianceChangesTheBandForce)
     // orthogonal to tau.
     const Eigen::VectorXd tau = path.tangentAt(1);
     Eigen::VectorXd w(3);
-    for (Eigen::Index k = 0; k < 3; ++k) w(k) = tau(k) / variance(k);
+    for (Eigen::Index k = 0; k < 3; ++k)
+        w(k) = tau(k) / variance(k);
     const Eigen::VectorXd perp = ua - tau * (w.dot(ua) / tau.dot(w));
     EXPECT_LT(std::fabs(w.dot(perp)) / (w.norm() * perp.norm()), 1e-10);
 }

@@ -24,7 +24,8 @@ double covalentRadius(int atomic_number)
         1.92, 1.92, 1.89, 1.90, 1.87, 1.87, 1.75, 1.70, 1.62, 1.51, 1.44,
         1.41, 1.36, 1.36, 1.32, 1.45, 1.46, 1.48, 1.40, 1.50, 1.50, 2.60,
         2.21, 2.15, 2.06, 2.00, 1.96, 1.90, 1.87, 1.80, 1.69};
-    constexpr int max_z = static_cast<int>(sizeof(table) / sizeof(table[0])) - 1;
+    constexpr int max_z =
+        static_cast<int>(sizeof(table) / sizeof(table[0])) - 1;
     if (atomic_number < 1 || atomic_number > max_z) {
         throw std::invalid_argument("covalent radius: atomic number " +
                                     std::to_string(atomic_number) +
@@ -45,7 +46,8 @@ std::vector<std::pair<int, int>> covalentBondGraph(
     const PairBox box(cell);
     std::vector<std::pair<int, int>> bonds;
     for (int a = 0; a < n; ++a) {
-        const double ra = covalentRadius(atomic_numbers[static_cast<std::size_t>(a)]);
+        const double ra =
+            covalentRadius(atomic_numbers[static_cast<std::size_t>(a)]);
         const Eigen::Vector3d xa = positions.segment<3>(3 * a);
         for (int b = a + 1; b < n; ++b) {
             const double rb =
@@ -77,7 +79,8 @@ ReactiveAtomTypes assignReactiveAtomTypes(
     out.atomtypes = atomtypes;
     std::vector<std::set<int>> react_nb(static_cast<std::size_t>(n)),
         prod_nb(static_cast<std::size_t>(n));
-    for (const auto& [a, b]: covalentBondGraph(reactant, atomic_numbers, cell)) {
+    for (const auto& [a, b]:
+         covalentBondGraph(reactant, atomic_numbers, cell)) {
         react_nb[static_cast<std::size_t>(a)].insert(b);
         react_nb[static_cast<std::size_t>(b)].insert(a);
     }
