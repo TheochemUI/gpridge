@@ -41,9 +41,9 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             n_e = y.size();
         signal_variance = mapRobustSignalVarianceAnchor(x, n_e, y, w);
     }
-    const bool have_signal_variance =
-        use_magn_ceiling && std::isfinite(signal_variance) &&
-        signal_variance > 1e-6;
+    const bool have_signal_variance = use_magn_ceiling &&
+                                      std::isfinite(signal_variance) &&
+                                      signal_variance > 1e-6;
     MapObjectiveConfig map_cfg;
     map_cfg.signal_variance = signal_variance;
     map_cfg.barrier_strength = std::min(current_barrier_strength, 0.5);
@@ -74,10 +74,9 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     rgmin::OptimizeControl ctrl;
     ctrl.max_iterations = static_cast<std::size_t>(settings.common.max_iter);
     if (ctrl.max_iterations == 0) ctrl.max_iterations = 1;
-    ctrl.gtol = gtol > 0.0
-                    ? gtol
-                    : std::min(settings.common.tolerance_func,
-                               settings.common.tolerance_sol);
+    ctrl.gtol = gtol > 0.0 ? gtol
+                           : std::min(settings.common.tolerance_func,
+                                      settings.common.tolerance_sol);
     ctrl.istep = 1.0;
     ctrl.memory = memory;
     ctrl.maxmove = maxmove;
@@ -108,7 +107,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                            std::isfinite(report.grad_norm) &&
                            report.grad_norm <= ctrl.gtol;
     failedOptim = !converged;
-    exhaustedIterationBudget = !converged && report.steps >= ctrl.max_iterations;
+    exhaustedIterationBudget =
+        !converged && report.steps >= ctrl.max_iterations;
 }
 
 }  // namespace funcmin
