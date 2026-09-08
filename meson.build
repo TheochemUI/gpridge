@@ -1270,6 +1270,7 @@ if get_option('do_install')
             'Distance.h',
             'Gradient.h',
             'InternalCoordinates.h',
+            'InverseDistanceDescriptor.h',
             'ProblemSetUp.h',
             'ProblemSetUp.inl',
         ],
