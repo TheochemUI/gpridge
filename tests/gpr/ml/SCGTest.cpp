@@ -594,6 +594,34 @@ struct LengthscaleSubspaceBowl {
     }
 };
 
+struct RejectedTrialObjective {
+    int evaluations = 0;
+    bool reject_initial = false;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        ++evaluations;
+        eg.energy = reject_initial || w(0) != 0.0
+                        ? std::numeric_limits<double>::infinity()
+                        : 0.0;
+        eg.gradient = Eigen::VectorXd::Constant(1, -1.0);
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature)
+    {
+        curvature = direction.squaredNorm();
+        return true;
+    }
+};
+
 template <typename Optimizer>
 void checkFixedLengthscaleSubspace(Optimizer& optimizer)
 {
@@ -705,6 +733,47 @@ TEST_F(SCGTest, NoIterationLimitConverges)
     ASSERT_FALSE(scg.failedOptim);
     EXPECT_FALSE(scg.exhaustedIterationBudget);
     EXPECT_LT((data.w - data.w_ref).norm(), 1e-4);
+}
+
+TEST_F(SCGTest, InvalidTrialsHonorTheDampingLimitWithoutIterationCap)
+{
+    RejectedTrialObjective objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 0;
+    settings.common.report_level = 0;
+    settings.lambda = 1.0;
+    settings.lambda_limit = 100.0;
+    scg.setAlgorithmSettings(settings);
+    Eigen::VectorXd w = Eigen::VectorXd::Zero(1);
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd empty(0);
+    scg.optimize(x, empty, empty, w,
+                 &RejectedTrialObjective::evaluateEnergyAndGradient,
+                 objective, 0.0);
+    EXPECT_TRUE(scg.failedOptim);
+    EXPECT_FALSE(scg.exhaustedIterationBudget);
+    EXPECT_EQ(objective.evaluations, 5);
+    EXPECT_EQ(w(0), 0.0);
+}
+
+TEST_F(SCGTest, InvalidInitialObjectiveFailsWithoutIterationCap)
+{
+    RejectedTrialObjective objective;
+    objective.reject_initial = true;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 0;
+    settings.common.report_level = 0;
+    scg.setAlgorithmSettings(settings);
+    Eigen::VectorXd w = Eigen::VectorXd::Zero(1);
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd empty(0);
+    scg.optimize(x, empty, empty, w,
+                 &RejectedTrialObjective::evaluateEnergyAndGradient,
+                 objective, 0.0);
+    EXPECT_TRUE(scg.failedOptim);
+    EXPECT_FALSE(scg.exhaustedIterationBudget);
+    EXPECT_EQ(objective.evaluations, 1);
+    EXPECT_EQ(w(0), 0.0);
 }
 
 #ifdef USE_RGMIN
