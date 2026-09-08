@@ -1387,6 +1387,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 #ifdef USE_READCON_DB
 void attachDimerTraceCorpus(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
+    if (!shouldReportProcessStatus()) return;
     if (cli.gp_dimer_trace == "off" || cli.gp_dimer_trace.empty()) return;
     std::string dir = cli.gp_dimer_trace;
     if (dir == "auto") {
