@@ -460,7 +460,8 @@ bool fastAllEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
     // fallback for a LAPACK whose dsyevr is not this good, and the
     // numbers above are the reason it is not the default rather than a
     // claim about every BLAS.
-    const bool valid = LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
+    const bool valid =
+        LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
     if (valid && driver_name != nullptr) *driver_name = "dsyevr";
     return valid;
 }
@@ -495,8 +496,8 @@ bool fastEigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
             return true;
         }
     }
-    const bool valid = LapackRrrLib::instance().eigenpairsAbove(
-        sym, min_eval, evals, evecs);
+    const bool valid =
+        LapackRrrLib::instance().eigenpairsAbove(sym, min_eval, evals, evecs);
     if (valid && driver_name != nullptr) *driver_name = "dsyevr";
     return valid;
 }
