@@ -1,8 +1,8 @@
 [wrap-git]
 directory = rgmin
-url = https://github.com/OmniPotentRPC/rgmin.git
-# Constrained RFO and conjugacy retain the curvature of the objective.
-revision = 5097f03001edaa423218dde2e1293cf7a949a38f
+url = https://github.com/HaoZeke/rgmin.git
+# SCG runs to convergence; L-BFGS resolves steps below energy resolution.
+revision = a7c15c26fce77f477cf8c718805a51e9da8f8b52
 
 [provide]
 dependency_names = rgmin
