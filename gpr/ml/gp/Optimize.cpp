@@ -302,12 +302,14 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     int retry_count = 0;
     const Eigen::VectorXd fallback_parameters =
         sexpat_cov_func->combineParameters();
+    bool retry_full_observation = false;
 
     while (retry_count <= max_retries) {
         // 1. Select a subset of data for efficient optimization based on the
         // current history size.
         Observation optimization_observation =
-            selectOptimizationSubset(observation);
+            retry_full_observation ? observation
+                                   : selectOptimizationSubset(observation);
 
         // 2. Run the numerical optimization on the subset.
         // Pre-cache inverse distances: positions are fixed during optimization,
@@ -330,11 +332,25 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             }
             setParameters(last_failed_fit_improved_ ? optimized_parameters
                                                     : fallback_parameters);
+            if (!retry_full_observation &&
+                optimization_observation.E.size() < observation.E.size()) {
+                retry_full_observation = true;
+                last_warm_start_infeasible_ = false;
+                scg_opt_settings.active_parameters.clear();
+                mode_refit_policy_.reset();
+                if (report_level >= 1) {
+                    log_man << "Retrying the failed subset fit with all "
+                            << observation.E.size()
+                            << " retained observations and length scales.\n";
+                }
+                continue;
+            }
             break;
         }
 
         // 3. Set the new parameters so they can be monitored.
         setParameters(optimized_parameters);
+        if (retry_full_observation) break;
 
         // 4. Monitor for instability. If it returns true, we need to retry.
         if (use_hod) {
