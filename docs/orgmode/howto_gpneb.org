@@ -210,7 +210,8 @@ bld-gprn/gprn \
     --first-attempt-wall-seconds 180
 #+END_SRC
 
-=--band-refinements 1= drives the board to 24/24 on reference on both CPU and
+=--band-refinements 1= drove the July 2026 board to 24/24 converged (0/24
+accepted under =bench/BAKER24_CONTRACT.org=; see the README) on both CPU and
 CUDA. The climbing-image criterion certifies the climbing image alone, so at 8
 images a band kinked at the ridge can settle on a first-order saddle off the
 minimum energy path. After convergence the CI-adjacent perpendicular true

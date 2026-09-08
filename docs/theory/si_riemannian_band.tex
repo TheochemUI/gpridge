@@ -1,0 +1,238 @@
+% Supporting Information section: the band relaxation as Riemannian
+% optimisation, and the derived band-resolution certificate.
+% Drafted 2026-09-06 from the gpr_optim audit; equations reference the
+% code objects that implement them.
+
+\section{The band as a Riemannian optimisation problem}
+\label{sec:si-riemannian}
+
+\subsection{Manifold, projection, retraction}
+
+Write an $N$-atom configuration as $x\in\mathbb{R}^{3N}$ and a band with
+$n$ movable images as $X=(x_1,\dots,x_n)\in\mathcal{M}=\prod_{i=1}^{n}
+\mathcal{M}_i$.  In the classic Cartesian profile $\mathcal{M}_i=\mathbb{R}^{3N}$.
+When the molecular internal-coordinate chart is attached
+(\texttt{attachClassicGlobalManifoldChart}), $\mathcal{M}_i$ is the image of
+the chart tangent basis $N_i\in\mathbb{R}^{3N\times q}$ at the image anchor,
+and the tangent projector is $P_i=N_iN_i^{\top}$.  The nudging step of NEB is
+itself a projection: with the unit chord tangent $\tau_i$ the NEB perpendicular
+force is $P_i^{\perp}F_i=(I-\tau_i\tau_i^{\top})F_i$.  Composing the two gives
+the tangent space actually used by the inner relaxation,
+\begin{equation}
+  T_{X}\mathcal{M}=\bigoplus_i \operatorname{range}\bigl(P_i(I-\tau_i\tau_i^{\top})\bigr),
+  \qquad
+  \operatorname{proj}_X(V)=\bigl(P_i(I-\tau_i\tau_i^{\top})v_i\bigr)_{i}.
+  \label{eq:si-proj}
+\end{equation}
+The retraction is the operation the string method already performs after a
+step: move along the tangent vector and re-space the images,
+\begin{equation}
+  R_X(V)=\Pi_{\mathrm{eq}}\bigl(X+V\bigr),
+  \label{eq:si-retract}
+\end{equation}
+where $\Pi_{\mathrm{eq}}$ is the equal-arc-length reparametrisation
+(\texttt{NEBPath::reparametrizeByArcLength}); on the chart the addition is replaced by
+the inverse-distance retraction already used for optimizer steps
+(\texttt{geodesic\_optimizer\_retraction}).  $R_X$ is a first-order retraction:
+$R_X(0)=X$ and $\mathrm{d}R_X(0)=\mathrm{id}$ on $T_X\mathcal{M}$ because
+re-spacing moves images only along the path, which is orthogonal to
+$T_X\mathcal{M}$ to first order.
+
+With the merit $f(X)=\sum_{i} E(x_i)$ the Riemannian gradient is exactly the
+projected true force with the sign of physics,
+$\operatorname{grad}f(X)=-\operatorname{proj}_X\bigl((F_i)_i\bigr)$, so a
+converged band, $\operatorname{grad}f=0$, is a discretised minimum-energy path.
+The climbing image $i^{\star}$ enters as the reflection
+$\mathcal{R}_{i^\star}=I-2\tau_{i^\star}\tau_{i^\star}^{\top}$ applied to
+its force and Hessian; the paper's Section~\ref{sec:householder} treats the
+climbing image and the dimer as the same reflection, and nothing below
+changes for it except that $f$ is replaced by its reflected quadratic model.
+
+\subsection{Riemannian trust region with truncated CG}
+
+Given $X_k$ and radius $\Delta_k$, minimise the model on the tangent space,
+\begin{equation}
+  m_k(\eta)=f(X_k)+\langle\operatorname{grad}f(X_k),\eta\rangle
+  +\tfrac12\langle\operatorname{Hess}f(X_k)[\eta],\eta\rangle,
+  \qquad \eta\in T_{X_k}\mathcal{M},\ \lVert\eta\rVert\le\Delta_k,
+  \label{eq:si-model}
+\end{equation}
+with the Riemannian Hessian
+$\operatorname{Hess}f(X)[\eta]=\operatorname{proj}_X\bigl(\mathrm{D}\operatorname{grad}f(X)[\eta]\bigr)$.
+For the linear tangent spaces of \eqref{eq:si-proj} the Weingarten term
+vanishes and $\operatorname{Hess}f[\eta]=\operatorname{proj}_X\bigl(H\,\eta\bigr)$
+with $H$ the block-diagonal energy Hessian; the code already forms $H\eta$ by
+central differences of the band force (the \texttt{hvp} lambda that builds the
+sketched $H_0$), so no new oracle call is needed.  The subproblem is solved by
+truncated conjugate gradients (Steihaug--Toint; \texttt{rgmin::hvp::steihaug\_cg}
+is the Euclidean version and needs only \texttt{proj} inserted after every
+Hessian product to stay in $T_X\mathcal{M}$): iterate CG on
+\eqref{eq:si-model}, stop at the trust boundary, at negative curvature
+$\langle\operatorname{Hess}f[p],p\rangle\le0$ (follow $p$ to the boundary), or
+at the inner tolerance $\lVert r_j\rVert\le\lVert r_0\rVert\min(\lVert r_0\rVert^{\theta},\kappa)$.
+The candidate is $X^{+}=R_{X_k}(\eta_k)$ and the ratio
+\begin{equation}
+  \rho_k=\frac{f(X_k)-f(X^{+})}{m_k(0)-m_k(\eta_k)}
+  \label{eq:si-rho}
+\end{equation}
+decides acceptance and the radius: $\rho_k<\tfrac14\Rightarrow\Delta_{k+1}=\tfrac14\Delta_k$;
+$\rho_k>\tfrac34$ and $\lVert\eta_k\rVert=\Delta_k\Rightarrow\Delta_{k+1}=\min(2\Delta_k,\bar\Delta)$;
+otherwise $\Delta_{k+1}=\Delta_k$; the step is taken when $\rho_k>\rho'$ with
+$\rho'\in(0,\tfrac14)$.  These are the constants of the convergence theorem
+(Absil, Baker, Gallivan, \emph{Found.\ Comput.\ Math.} 7, 303 (2007),
+Thm.~4.4): for $f$ bounded below with Lipschitz-continuous Riemannian gradient
+along retractions and a radially Lipschitz Hessian model, every accumulation
+point of $\{X_k\}$ is a critical point, and with the tCG inner stopping rule
+the local rate is superlinear of order $\min(\theta+1,2)$.  Nothing in the
+update depends on the system: no EMD radius, no drift budget, no
+per-fixture tier.  The GP is the surrogate $f$; the true-PES oracle enters only
+through the outer acquisition, exactly as now.
+
+The identification is what the paper's ``rho trust'' already gestures at
+(SI Section ``Uncertainty quantification and the trust region'', Conn--Gould--Toint Algorithm 6.1.1): it is the
+Euclidean special case of \eqref{eq:si-rho} with $\operatorname{proj}=I$ and
+$R_X(V)=X+V$.  The Riemannian statement is what makes the chart-tangent and
+the nudging projection part of the geometry instead of two separate
+post-processing steps, and it is the form in which
+\texttt{rgmin::manifold::Manifold} (\texttt{project}, \texttt{retract},
+\texttt{transport}) is already written.
+
+\subsection{A derived band-resolution certificate}
+\label{sec:si-chord}
+
+The climbing-image stopping rule \eqref{eq:ci-stop} certifies one image.  A
+band that is kinked at the ridge can satisfy it on a first-order saddle that
+is not on the minimum-energy path, and the July 2026 board separated the two
+cases with a measured tier on the CI-adjacent perpendicular true force
+(1.0~eV/\AA{}).  The tier is replaceable by a bound with no free constant.
+
+Let $\gamma(s)$ be the arc-length parametrised MEP, $C^3$ with curvature
+$\kappa$, and let three consecutive images sit on it with spacing $h$.  For the
+chord $c=\gamma(h)-\gamma(0)$ and the true tangent $\gamma'(0)$,
+\begin{equation}
+  \angle\bigl(c,\gamma'(0)\bigr)=\tfrac12\kappa h+\tfrac16\kappa' h^{2}+O(h^{3}),
+  \qquad
+  \varphi:=\angle\bigl(\gamma(h)-\gamma(0),\gamma(0)-\gamma(-h)\bigr)=\kappa h+O(h^{3}),
+  \label{eq:si-chord}
+\end{equation}
+so the chord misses the true tangent by half the measured turning angle
+$\varphi$ up to $O(h^2)$, and exactly $\varphi/2$ on a circular arc
+(\texttt{scripts/derive\_chord\_tangent\_bound.py} checks both symbolically).
+An image on the MEP has a true force parallel to $\gamma'$; through the chord
+tangent it projects to $|F|\cos(\varphi/2)$ along and $|F|\sin(\varphi/2)$
+across, hence the chord-perpendicular residual an on-path image \emph{must}
+show is
+\begin{equation}
+  \lVert F_{\perp}^{\mathrm{chord}}\rVert = |F_{\parallel}^{\mathrm{chord}}|\tan(\varphi/2),
+  \label{eq:si-leak}
+\end{equation}
+written in terms of the along-chord component so that an off-path image cannot
+enlarge its own allowance.  The certificate
+(\texttt{bandDiscretizationCertificateHolds}) accepts a converged band when
+both CI neighbours satisfy
+\begin{equation}
+  \lVert F_{\perp}^{\mathrm{chord}}\rVert_{\infty}\le
+  |F_{\parallel}^{\mathrm{chord}}|\tan(\varphi/2)+\varepsilon,
+  \label{eq:si-cert}
+\end{equation}
+with $\varepsilon$ the band's own force tolerance from \eqref{eq:ci-stop};
+a violation is a perpendicular force the discretisation cannot explain, i.e.
+an image off the path, and the band is refined at twice the image count.
+Every quantity is measured on the band; the only number is $\varepsilon$, which
+the reference calculation fixes.
+
+The leak in \eqref{eq:si-leak} is itself the chord discretisation error of the
+perpendicular force, so the certificate has a second condition.  A band whose
+leak exceeds $\varepsilon$ cannot certify the perpendicular force to
+$\varepsilon$ whatever residual it shows, because the allowance in
+\eqref{eq:si-cert} is then set by the very feature the certificate is meant to
+detect: at a one-image spike the neighbours of the climbing image carry a
+tangential force of several eV/\AA{} and a turning angle near $\pi/2$, and
+\eqref{eq:si-cert} admits any perpendicular force there (Baker 10\_tetrazine
+$1.11\to2.99\to1.21$~eV, Birkholz 12\_h2co $0.71\to2.97\to-0.15$~eV).  The
+certificate therefore holds iff
+\begin{equation}
+  |F_{\parallel}^{\mathrm{chord}}|\tan(\varphi/2)\le\varepsilon
+  \quad\text{and}\quad
+  \lVert F_{\perp}^{\mathrm{chord}}\rVert_{\infty}\le
+  |F_{\parallel}^{\mathrm{chord}}|\tan(\varphi/2)+\varepsilon
+  \label{eq:si-cert2}
+\end{equation}
+at both neighbours.  Next to the saddle $|F_{\parallel}|\simeq|\lambda_1|h$
+and $\varphi\simeq\kappa h$, so the leak is $O(h^2)$ there and one halving of
+the spacing usually restores it.
+
+\subsection{Equidistributing the leak}
+\label{sec:si-equidistribution}
+
+Refinement doubles the image count everywhere, but the leak is a local error
+indicator, and the images can be moved instead of multiplied.  At image $j$
+with mean adjacent spacing $h_j$ write the leak as $\tfrac12 m_j h_j$ with the
+monitor
+\begin{equation}
+  m_j=\frac{2\,|F_{\parallel,j}^{\mathrm{chord}}|\tan(\varphi_j/2)}{h_j}
+  \simeq |F_{\parallel,j}|\,\kappa_j ,
+  \label{eq:si-monitor}
+\end{equation}
+the tangential force times the path curvature.  Equidistribution
+\cite{deboorGoodApproximationPolynomials1973} asks every segment to carry the
+same leak, $M_i\ell_i=\text{const}$ with $M_i=\max(m_i,m_{i+1})$, hence
+segment rest lengths
+\begin{equation}
+  \ell_i=L\,\frac{1/M_i}{\sum_k 1/M_k},
+  \qquad
+  M_i\leftarrow\max\Bigl(M_i,\frac{2\varepsilon}{L}\Bigr),
+  \label{eq:si-rest}
+\end{equation}
+where $L$ is the band length and the floor is the monitor below which a
+segment satisfies the leak bound even at the whole length, so it is not
+resolvable further.  The NEB spring becomes
+$k\bigl[(d_{i+1}-\ell_{i+1})-(d_i-\ell_i)\bigr]\tau_i$
+(\texttt{NEBPath::setSpringRestLengths}), whose equilibrium is the rest
+lengths up to a common offset, and every arc-length reparametrisation places
+the images at the cumulative fractions of $\ell$.  The equidistribution is a diagnostic
+(\texttt{chordLeakSpringRestLengths}): used as a live spring target it sent
+images to every kink of the band, not only to the ridge, and refreshing
+it every outer iteration moved the targets under the relaxation so the
+band never settled. What the code does is local $h$-refinement where
+the certificate reads: a refined attempt inserts the midpoints of the
+two segments meeting at the climbing image
+(\texttt{insertMidpointsAroundClimbingImage}), starts from that band, and
+holds its spacing through rest lengths equal to the new chord lengths
+for the whole attempt. Since the leak at the neighbours is $O(h^2)$
+next to the saddle, each insertion quarters it at the cost of two
+images, and the rest of the band, already on the path, is left alone.  Where the
+path is straight or the force vanishes the monitor is at its floor and the
+images spread at equal arc length, the classic behaviour; where the path turns
+under a large tangential force, at the ridge, they concentrate.  On 12\_h2co
+the equal-spacing band put twelve of sixteen images in the flat
+$\mathrm{H_2}+\mathrm{CO}$ approach and two across a 3~eV barrier.
+
+\subsection{The index certificate must exhaust the subspace}
+\label{sec:si-index}
+
+A stationary point of any index is a fixed point of the climbing-image force,
+so the converged image is certified separately: the Hessian of the true
+surface on the rigid-body complement, $P H P$, must have exactly one negative
+eigenvalue.  Hessian-vector products come from central differences of the
+oracle gradient, two calls each, and are combined by Lanczos with full
+reorthogonalisation, started from the surrogate's lowest mode.  Two facts fix
+the stopping rule.  The lowest Ritz value $\theta_1$ of any Krylov space is
+the minimum of the Rayleigh quotient over that space, hence
+$\lambda_1\le\theta_1$: a negative Ritz value already proves a descent
+direction.  A lower bound on $\lambda_2$, which is what ``no second negative
+curvature'' needs, has no Krylov analogue: for every proper subspace there is
+a symmetric matrix agreeing with $PHP$ on it and carrying a negative
+eigenvalue in the complement, so no residual test on a partial space can
+certify $\lambda_2\ge0$.  Two earlier variants failed exactly this way on
+24\_h2cnh, whose second true eigenvalue $-4.3$~eV/\AA$^2$ lies along a
+direction the surrogate had never seen: verifying the surrogate's second
+eigenvector on the oracle gave a true eigenpair at $+2.6$, and a Lanczos run
+stopped by a residual threshold accepted the same answer after one step.  The
+certificate therefore runs the tridiagonalisation to exhaustion, $3N-6$
+products (the only early exit is an invariant subspace to roundoff, after which
+the complement is restarted), and reads $\lambda_1,\lambda_2$ off the
+tridiagonal matrix exactly up to the difference error.  The cost, $2(3N-6)$
+oracle calls, is reported in its own bucket of the call breakdown; the probes
+join the training set, so a failed certificate warm-starts the band with the
+saddle's local shape already learned.
