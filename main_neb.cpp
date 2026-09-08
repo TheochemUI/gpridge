@@ -64,6 +64,7 @@
 #include "managers/io/CapnProtoManager.h"
 #endif
 #include "managers/io/ReadConLoader.h"  // brings in structures/Structures.h
+#include "managers/io/SeedKernel.h"
 #if __has_include("rgpot/CuH2/CuH2Pot.hpp")
 #define GPRN_HAS_RGPOT_CUH2 1
 #include "rgpot/CuH2/CuH2Pot.hpp"
@@ -3805,21 +3806,9 @@ int main(int argc, char** argv)
                         : (obs.E.rows() > i ? obs.E(i, 0) : 0.0);
                 if (training_archive.append(pos, energy, grad)) ++written;
             }
-            const auto& cov = session_owner->gp.getSexpAtCovarianceFunction();
-            const auto& ls = cov.getLengthScaleRef();
             std::ofstream kernel(archive_dir + "/kernel.txt");
-            kernel.precision(17);
-            kernel << "magnSigma2 " << cov.getMagnSigma2() << "\n"
-                   << "constSigma2 "
-                   << session_owner->gp.getConstantCovarianceFunction()
-                          .getConstSigma2()
-                   << "\n"
-                   << "sigma2 "
-                   << session_owner->gp.getLikGaussian().getSigma2() << "\n"
-                   << "lengthScale " << ls.size();
-            for (Eigen::Index k = 0; k < ls.size(); ++k)
-                kernel << " " << *(ls.data() + k);
-            kernel << "\n";
+            gpr::io::writeSeedKernel(kernel, session_owner->gp,
+                                    session_owner->atoms_config);
             std::cout << "Training set written to: " << training_dir << " ("
                       << written << " of " << obs.R.rows()
                       << " rows), kernel to " << archive_dir << "/kernel.txt\n";

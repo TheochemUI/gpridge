@@ -578,6 +578,9 @@ public:
      */
     inline gpr::GaussianProcessRegression* getGPRModel();
 
+    /// Warm-start subsequent fits from an imported, compatible kernel.
+    void preserveSeedKernel() noexcept { preserve_seed_kernel_ = true; }
+
     /**
      * @brief Attach an externally-owned GPR model. Must be called BEFORE
      * ~initialize~. The dimer will use this GP for all predict, refit,
@@ -1011,6 +1014,7 @@ private:
     std::unique_ptr<gpr::GaussianProcessRegression> owned_gpr_model_;
     gpr::GaussianProcessRegression* gpr_model = nullptr;
     bool uses_external_gp_ = false;
+    bool preserve_seed_kernel_ = false;
 
     gpr::StopCriteriaForDimer stop_citeria_dimer;
     gpr::StopCriteriaForDimer stop_citeria_gpr;

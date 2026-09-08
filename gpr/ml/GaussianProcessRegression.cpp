@@ -1159,19 +1159,23 @@ void GaussianProcessRegression::clearHierarchicalPrior()
 void GaussianProcessRegression::synchronizeOutputTransformFrom(
     const GaussianProcessRegression& source)
 {
-    if (!std::isfinite(source.y_mean_) || !std::isfinite(source.y_scale_) ||
-        !(source.y_scale_ > 0.0)) {
+    restoreOutputTransform(source.y_mean_, source.y_scale_, source.y_mean_frozen_);
+}
+
+void GaussianProcessRegression::restoreOutputTransform(
+    double mean, double scale, bool frozen_mean)
+{
+    if (!std::isfinite(mean) || !std::isfinite(scale) || !(scale > 0.0)) {
         throw std::invalid_argument(
             "GP output transform requires a finite mean and positive scale");
     }
-    if (y_mean_ == source.y_mean_ && y_scale_ == source.y_scale_ &&
-        y_mean_frozen_ == source.y_mean_frozen_) {
+    if (y_mean_ == mean && y_scale_ == scale && y_mean_frozen_ == frozen_mean) {
         return;
     }
 
-    y_mean_ = source.y_mean_;
-    y_scale_ = source.y_scale_;
-    y_mean_frozen_ = source.y_mean_frozen_;
+    y_mean_ = mean;
+    y_scale_ = scale;
+    y_mean_frozen_ = frozen_mean;
     invalidateLikelihoodNoiseDependentState();
 }
 
