@@ -4902,8 +4902,8 @@ TEST(GPNEBTest, OieKernelBoundaryProposalPreemptsBandUncertaintyMeasurement)
     const gpr::neb::detail::OieAcceptedDriftTarget drift{
         1, gpr::neb::detail::OieAcceptedDriftKind::PredictionKernelBoundary};
     const gpr::neb::detail::OieOracleTargetPlanner planner(
-        5, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/2,
-        evaluated, observed, certified, variances);
+        5, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/2, evaluated,
+        observed, certified, variances);
 
     const auto selected = planner.selectPriorityTarget(
         boundary, /*variance_exceeded=*/true, /*max_var_idx=*/3,
