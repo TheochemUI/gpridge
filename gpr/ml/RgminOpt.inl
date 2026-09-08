@@ -90,12 +90,14 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         for (std::size_t iteration = 0;
              ctrl.max_iterations == 0 || iteration < ctrl.max_iterations;
              ++iteration) {
+            const std::vector<double> previous = wbuf;
             report = session.step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt);
             if (!std::isfinite(report.value) ||
                 !std::isfinite(report.grad_norm) ||
                 report.grad_norm <= ctrl.gtol) {
                 break;
             }
+            if (wbuf == previous) break;
         }
     } catch (const std::exception& error) {
         if (settings.common.report_level >= 1) {
