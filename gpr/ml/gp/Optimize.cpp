@@ -808,7 +808,14 @@ bool GaussianProcessRegression::configureModeRefit(
     }
     Observation prediction;
     prediction.R = oracle.R;
+    prediction.E.resize(1, 1);
+    prediction.G.resize(1, oracle.R.cols());
     calculatePotential(prediction);
+    if (prediction.G.rows() != oracle.G.rows() ||
+        prediction.G.cols() != oracle.G.cols() || !prediction.G.allFinite()) {
+        mode_refit_policy_.reset();
+        return false;
+    }
     const double force_error = (prediction.G - oracle.G).norm();
     calculateVarianceDispatched(prediction);
     const double force_sd = prediction.G.allFinite() &&
