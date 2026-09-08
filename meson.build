@@ -797,7 +797,7 @@ rgpot_rpc_enabled = (
     or get_option('use_rgpot_skala')
     or get_option(
     'use_rgpot_nwchem',
-            )
+    )
 )
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
