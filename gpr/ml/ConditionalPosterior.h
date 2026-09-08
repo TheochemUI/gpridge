@@ -93,7 +93,8 @@ public:
         if (covariance_derivative.rows() != channels() ||
             covariance_derivative.cols() != channels() ||
             !covariance_derivative.allFinite())
-            throw std::invalid_argument("invalid conditional covariance derivative");
+            throw std::invalid_argument(
+                "invalid conditional covariance derivative");
         if (channels() == 0) return 0.0;
         return 0.5 * (factor_.solve(covariance_derivative).trace() -
                       alpha_.dot(covariance_derivative * alpha_));
@@ -118,7 +119,8 @@ public:
         const Eigen::MatrixXd& cross_covariance) const
     {
         requireCross(cross_covariance, query_prior.rows());
-        if (query_prior.cols() != query_prior.rows() || !query_prior.allFinite())
+        if (query_prior.cols() != query_prior.rows() ||
+            !query_prior.allFinite())
             throw std::invalid_argument("invalid conditional query covariance");
         if (channels() == 0) return query_prior;
         const Eigen::MatrixXd solved =
@@ -131,7 +133,8 @@ private:
     void requireValid() const
     {
         if (!valid_)
-            throw std::logic_error("conditional GP has no positive definite posterior");
+            throw std::logic_error(
+                "conditional GP has no positive definite posterior");
     }
 
     void requireCross(const Eigen::MatrixXd& cross, Eigen::Index queries) const
