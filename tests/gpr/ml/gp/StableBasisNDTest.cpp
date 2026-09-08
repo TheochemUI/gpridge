@@ -9,19 +9,18 @@
 // the randomized range finder (HMT) reproducing the dense factor.
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
-#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <limits>
 #include <random>
-
-#include "gpr/linalg/TwoStageEigen.h"
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
+#include "gpr/linalg/TwoStageEigen.h"
 #include "gpr/ml/gp/StableBasis.h"
 
 namespace {
@@ -1033,18 +1032,24 @@ TEST_CASE("StableBasisND: full-rank inverse avoids amplified projector error",
     CHECK((noisy * solved - y).norm() / y.norm() < 1e-11);
     CHECK((noisy * weights.alpha - y).norm() / y.norm() < 1e-11);
 
-    const Eigen::MatrixXd inverse = factor.solve(Eigen::MatrixXd::Identity(n, n));
+    const Eigen::MatrixXd inverse =
+        factor.solve(Eigen::MatrixXd::Identity(n, n));
     CHECK((basis.noisyInverseDiagonal(noise) - inverse.diagonal())
-              .cwiseAbs().maxCoeff() < 1e-11);
+              .cwiseAbs()
+              .maxCoeff() < 1e-11);
     Eigen::VectorXi rows(3);
     rows << 0, n / 2, n - 1;
-    const Eigen::VectorXd entries = basis.noisyInverseDiagonalEntries(rows, noise);
+    const Eigen::VectorXd entries =
+        basis.noisyInverseDiagonalEntries(rows, noise);
     for (Eigen::Index i = 0; i < rows.size(); ++i)
         CHECK(std::abs(entries(i) - inverse(rows(i), rows(i))) < 1e-11);
-    const Eigen::MatrixXd derivative = K / 3.0 + Eigen::MatrixXd::Identity(n, n);
-    const Eigen::VectorXd sandwich = (inverse * derivative * inverse).diagonal();
+    const Eigen::MatrixXd derivative =
+        K / 3.0 + Eigen::MatrixXd::Identity(n, n);
+    const Eigen::VectorXd sandwich =
+        (inverse * derivative * inverse).diagonal();
     CHECK((basis.noisyInverseSandwichDiagonal(derivative, noise) - sandwich)
-              .cwiseAbs().maxCoeff() < 1e-10);
+              .cwiseAbs()
+              .maxCoeff() < 1e-10);
 }
 
 TEST_CASE("StableBasisND: batched noisy quadratic matches column solves",
@@ -1095,9 +1100,10 @@ TEST_CASE("StableBasisND: batched noisy quadratic matches column solves",
     CHECK(err < 1e-10 * scale);
 }
 
-TEST_CASE("StableBasisND: selected inverse-diagonal entries match the full "
-          "diagonal",
-          "[hssvd][dual][loo]")
+TEST_CASE(
+    "StableBasisND: selected inverse-diagonal entries match the full "
+    "diagonal",
+    "[hssvd][dual][loo]")
 {
     std::mt19937 rng(13);
     const Eigen::MatrixXd X = jitteredGrid(3, -1.0, 1.2, 0.04, rng);
@@ -1246,7 +1252,8 @@ TEST_CASE(
     const Eigen::MatrixXd Lchol = llt.matrixL();
     std::normal_distribution<double> nd(0.0, 1.0);
     Eigen::VectorXd z(K.rows());
-    for (Eigen::Index i = 0; i < z.size(); ++i) z(i) = nd(rng);
+    for (Eigen::Index i = 0; i < z.size(); ++i)
+        z(i) = nd(rng);
     const Eigen::VectorXd y1 = Lchol * z;
 
     // Returns {median(z_i^2), max(1, median/kChiSquare1Median)}: the raw
@@ -1261,9 +1268,8 @@ TEST_CASE(
                 alpha_ref(i) * alpha_ref(i) / q_ref(i);
         std::sort(z2.begin(), z2.end());
         const std::size_t n = z2.size();
-        const double median_z2 = (n % 2 == 1)
-                                     ? z2[n / 2]
-                                     : 0.5 * (z2[n / 2 - 1] + z2[n / 2]);
+        const double median_z2 =
+            (n % 2 == 1) ? z2[n / 2] : 0.5 * (z2[n / 2 - 1] + z2[n / 2]);
         return {median_z2, std::max(1.0, median_z2 / kChiSquare1Median)};
     };
 
@@ -1359,8 +1365,7 @@ TEST_CASE("StableBasisND: variance calibration factor guard rails",
 
         Eigen::VectorXd y_wrong_size(K.rows() - 1);
         y_wrong_size.setConstant(1.0);
-        CHECK(sb.computeVarianceCalibrationFactor(y_wrong_size, 1.0e-4) ==
-              1.0);
+        CHECK(sb.computeVarianceCalibrationFactor(y_wrong_size, 1.0e-4) == 1.0);
     }
 }
 
@@ -1959,8 +1964,7 @@ TEST_CASE("StableBasisND: eigenTensorEpsDerivative dPhi/deps_j vs finite diff",
     Eigen::VectorXd eps(d);
     eps << 0.6, 0.9;
     const double alpha = 1.0, scale = 1.3, h = 1e-6;
-    const std::vector<Eigen::MatrixXd> jac(
-        M, Eigen::MatrixXd::Identity(d, d));
+    const std::vector<Eigen::MatrixXd> jac(M, Eigen::MatrixXd::Identity(d, d));
 
     gpr::StableBasisND b;
     b.factorizeGPCartesian(X, eps, alpha, scale, maxdeg, jac);
@@ -1989,14 +1993,13 @@ TEST_CASE("StableBasisND: Cartesian factorization requires gradient channels",
     Eigen::MatrixXd X(M, d);
     X << -0.5, 0.1, 0.0, 0.2, 0.5, -0.1;
     const Eigen::VectorXd eps = Eigen::VectorXd::Ones(d);
-    const std::vector<Eigen::MatrixXd> missing_gradient(
-        M, Eigen::MatrixXd(d, 0));
+    const std::vector<Eigen::MatrixXd> missing_gradient(M,
+                                                        Eigen::MatrixXd(d, 0));
 
     gpr::StableBasisND basis;
     REQUIRE_THROWS_AS(
-        basis.factorizeGPCartesian(
-            X, eps, /*alpha=*/1.0, /*overall_scale=*/1.0,
-            /*max_degree=*/3, missing_gradient),
+        basis.factorizeGPCartesian(X, eps, /*alpha=*/1.0, /*overall_scale=*/1.0,
+                                   /*max_degree=*/3, missing_gradient),
         std::invalid_argument);
 }
 
@@ -2012,7 +2015,8 @@ TEST_CASE("TwoStageEigen: reproduces the one-stage decomposition",
     std::normal_distribution<double> gauss(0.0, 1.0);
     Eigen::MatrixXd q(n, n);
     for (int j = 0; j < n; ++j)
-        for (int i = 0; i < n; ++i) q(i, j) = gauss(rng);
+        for (int i = 0; i < n; ++i)
+            q(i, j) = gauss(rng);
     const Eigen::HouseholderQR<Eigen::MatrixXd> qr(q);
     const Eigen::MatrixXd orth = qr.householderQ();
     Eigen::VectorXd lam(n);
@@ -2045,8 +2049,7 @@ TEST_CASE("TwoStageEigen: reproduces the one-stage decomposition",
     // Eigenvectors: signs and any degenerate subspace are arbitrary, so
     // check the property that matters instead -- that they diagonalise A
     // and are orthonormal.
-    const Eigen::MatrixXd resid =
-        sym * evec2 - evec2 * ev2.asDiagonal();
+    const Eigen::MatrixXd resid = sym * evec2 - evec2 * ev2.asDiagonal();
     CHECK(resid.cwiseAbs().maxCoeff() / scale < 1e-10);
     const Eigen::MatrixXd gram =
         evec2.transpose() * evec2 - Eigen::MatrixXd::Identity(n, n);
