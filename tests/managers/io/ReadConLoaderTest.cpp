@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -279,6 +280,63 @@ TEST(ReadConLoaderTest, EnvironmentTypesReachMovingAndFrozenPairs)
               config.pairtype(config.type(0, 1), config.type(0, 2)));
     EXPECT_DOUBLE_EQ(config.positions(0, 6), 2.0);
     EXPECT_EQ(config.is_frozen(0, 2), FROZEN_ATOM);
+}
+
+TEST(ReadConLoaderTest, EnvironmentTypesReplaceTheChemicalPairCount)
+{
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 12);
+    config.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+        0.0, 1.0;
+    config.is_frozen.resize(1, 4);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.type.resize(1, 4);
+    config.type << 0, 1, 2, 2;
+    config.id.resize(1, 4);
+    config.id << 0, 1, 2, 3;
+    config.atomicNrs.resize(1, 4);
+    config.atomicNrs << 6, 8, 1, 1;
+    gpr::InputParameters parameters;
+    const std::unordered_map<std::string, gpr::Index_t> chemical_types = {
+        {"C", 0}, {"O", 1}, {"H", 2}};
+    gpr::io::initializeAtomsConfiguration(config.positions, parameters,
+                                          chemical_types, config);
+    ASSERT_EQ(config.n_pt, 4u);
+
+    std::istringstream input("0 6 1\n1 8 2\n2 1 0\n3 1 0\n");
+    gpr::io::loadEnvironmentAtomTypes(input, config, parameters);
+    EXPECT_EQ(config.n_pt, 4u);
+    std::set<int> pairs;
+    for (Eigen::Index i = 0; i < config.pairtype.rows(); ++i)
+        for (Eigen::Index j = 0; j < config.pairtype.cols(); ++j)
+            if (config.pairtype(i, j) != EMPTY)
+                pairs.insert(config.pairtype(i, j));
+    EXPECT_EQ(pairs, (std::set<int>{0, 1, 2, 3}));
+    EXPECT_EQ(config.pairtype(config.type(0, 0), config.type(0, 0)), EMPTY);
+    EXPECT_EQ(config.pairtype(config.type(0, 1), config.type(0, 1)), EMPTY);
+}
+
+TEST(ReadConLoaderTest, ReloadedEnvironmentTypesKeepOnlyPopulatedFrozenPairs)
+{
+    auto config = environmentLoaderConfig();
+    gpr::InputParameters parameters;
+    parameters.actdist_fro.value = 5.0;
+    std::istringstream distinct("0 1 4\n1 1 9\n2 1 9\n");
+    gpr::io::loadEnvironmentAtomTypes(distinct, config, parameters);
+    ASSERT_EQ(config.n_pt, 2u);
+
+    for (int repetition = 0; repetition < 3; ++repetition) {
+        std::istringstream merged("0 1 0\n1 1 0\n2 1 0\n");
+        gpr::io::loadEnvironmentAtomTypes(merged, config, parameters);
+        EXPECT_EQ(config.n_pt, 1u);
+        ASSERT_EQ(config.pairtype.size(), 1);
+        EXPECT_EQ(config.pairtype(0, 0), 0);
+        EXPECT_EQ(config.atoms_mov.type.size(), 2);
+        ASSERT_EQ(config.atoms_froz_active.type.size(), 1);
+        EXPECT_EQ(config.atoms_froz_inactive.type.size(), 0);
+        EXPECT_EQ(config.atoms_froz_active.type(0, 0), 0u);
+        EXPECT_DOUBLE_EQ(config.atoms_froz_active.positions(0, 0), 2.0);
+    }
 }
 
 TEST(ReadConLoaderTest, InvalidEnvironmentTypesLeaveTheConfigurationIntact)
