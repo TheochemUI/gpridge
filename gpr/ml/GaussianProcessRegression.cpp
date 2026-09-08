@@ -559,6 +559,13 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
 
     sexpat_cov_func->setMagnSigma2(parameters.magnSigma2.value);
     sexpat_cov_func->setConfInfo(conf_info);
+    auto& length_scales = sexpat_cov_func->getLengthScaleRef();
+    if (!sexpat_cov_func->usesManifoldChart() &&
+        length_scales.size() != conf_info.n_pt) {
+        // The parameter domain follows the pair map even before a fit or
+        // imported kernel supplies its physical length scales.
+        length_scales = FieldMatrixd::Ones(1, conf_info.n_pt);
+    }
     sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
     sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
 
