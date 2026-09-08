@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -407,6 +408,7 @@ struct CliArgs {
     // corpus directory from the --pos file's directory.
     std::string gp_observation_archive = "auto";
     std::string gp_seed_archive;  // --gp-seed-archive <dir>
+    std::string gp_fit_only;
     // --gp-dimer-trace off|auto|<dir>. auto = <pos dir>/dimer-trace.
     // Distinct from the training observation archive.
     std::string gp_dimer_trace = "off";
@@ -606,6 +608,13 @@ CliArgs parseCli(int argc, char** argv)
                          "band writes them) seed the dimer's training set")
                    .handler([&](std::string_view value) {
                        args.gp_seed_archive = std::string(value);
+                   }));
+    parser.add(Option("--gp-fit-only")
+                   .argName("REPORT")
+                   .help("fit seeded observations without oracle calls and "
+                         "write a JSON report")
+                   .handler([&](std::string_view value) {
+                       args.gp_fit_only = std::string(value);
                    }));
     parser.add(Option("--gp-dimer-trace")
                    .argName("MODE")
@@ -1045,6 +1054,9 @@ CliArgs parseCli(int argc, char** argv)
 
     if (!args.gp_environment_types.empty() && args.pos_file.empty())
         throw std::invalid_argument("--gp-environment-types requires --pos");
+    if (!args.gp_fit_only.empty() &&
+        (args.pos_file.empty() || args.gp_seed_archive.empty()))
+        throw std::invalid_argument("--gp-fit-only requires --pos and --gp-seed-archive");
     return args;
 }
 
@@ -1487,6 +1499,75 @@ void finalizeMpiIfNeeded()
 #endif
 }
 
+int fitSeededObservations(atmd::AtomicDimer& dimer, const std::string& report_path)
+{
+    gpr::Observation observations;
+    observations.R = dimer.getMidPointCoordForAllObservationPointsRef();
+    observations.E = dimer.getEnergyForAllObservationPointsRef();
+    observations.G = dimer.getGradientForAllObservationPointsRef();
+    if (observations.R.rows() == 0 ||
+        observations.E.rows() != observations.R.rows() ||
+        observations.G.rows() != observations.R.rows() ||
+        !observations.R.allFinite() || !observations.E.allFinite() ||
+        !observations.G.allFinite()) {
+        std::cerr << "Error: fit-only mode requires finite archived observations.\n";
+        return 2;
+    }
+    auto* gp = dimer.getGPRModel();
+    gp->setHyperparameters(observations, dimer.atoms_config, true, true, true);
+    const Eigen::VectorXd initial_parameters =
+        gp->getSexpAtCovarianceFunction().combineParameters();
+    const auto start = std::chrono::steady_clock::now();
+    gp->optimize(observations);
+    const double fit_seconds = std::chrono::duration<double>(
+        std::chrono::steady_clock::now() - start).count();
+    const Eigen::VectorXd fitted_parameters =
+        gp->getSexpAtCovarianceFunction().combineParameters();
+    double energy_error2 = 0.0, force_error2 = 0.0;
+    for (Eigen::Index row = 0; row < observations.R.rows(); ++row) {
+        gpr::Observation query;
+        query.R = observations.R.row(row);
+        gp->calculatePotentialDispatched(query);
+        energy_error2 += std::pow(query.E(0, 0) - observations.E(row, 0), 2);
+        force_error2 += (query.G.row(0) - observations.G.row(row)).squaredNorm();
+    }
+    const double energy_rmse = std::sqrt(energy_error2 / observations.R.rows());
+    const double force_rmse = std::sqrt(force_error2 / observations.G.size());
+    const bool finite = fitted_parameters.allFinite() &&
+        std::isfinite(energy_rmse) && std::isfinite(force_rmse);
+    if (shouldReportProcessStatus()) {
+        std::ofstream report(report_path);
+        if (!report) throw std::runtime_error("cannot open GP fit report: " + report_path);
+        report << std::setprecision(17);
+        const auto number = [&](double value) {
+            if (std::isfinite(value)) report << value;
+            else report << "null";
+        };
+        const auto parameters = [&](const Eigen::VectorXd& values) {
+            report << '[';
+            for (Eigen::Index i = 0; i < values.size(); ++i) {
+                if (i) report << ',';
+                number(values(i));
+            }
+            report << ']';
+        };
+        report << "{\n  \"fit_kind\": \"cold\",\n  \"oracle_calls\": 0,\n"
+               << "  \"observations\": " << observations.R.rows()
+               << ",\n  \"optimizer_failed\": " << (gp->failedOptim() ? "true" : "false")
+               << ",\n  \"fit_seconds\": " << fit_seconds
+               << ",\n  \"training_energy_rmse\": ";
+        number(energy_rmse);
+        report << ",\n  \"training_force_component_rmse\": ";
+        number(force_rmse);
+        report << ",\n  \"initial_log_parameters\": ";
+        parameters(initial_parameters);
+        report << ",\n  \"fitted_log_parameters\": ";
+        parameters(fitted_parameters);
+        report << "\n}\n";
+    }
+    return finite && !gp->failedOptim() ? 0 : 2;
+}
+
 // ---------------------------------------------------------------------------
 // main
 // ---------------------------------------------------------------------------
@@ -1565,6 +1646,11 @@ int main(int argc, char** argv)
         applyDimerCliOptions(cli, atomic_dimer);
         if (cli.gp_environment_types.empty())
             applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer);
+        if (!cli.gp_fit_only.empty()) {
+            const int status = fitSeededObservations(atomic_dimer, cli.gp_fit_only);
+            finalizeMpiIfNeeded();
+            return status;
+        }
 #ifdef USE_READCON_DB
         // Every accurate acquisition outlives the active training set:
         // the corpus records what the oracle paid for, so FPS subsets
