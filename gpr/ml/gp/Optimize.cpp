@@ -824,6 +824,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const OptimizationObjectiveFrame objective_frame =
         enterOptimizationObjectiveFrame(
             opt_energy_and_gradient, opt_observation.E.size(), &parameters_cf);
+    const Eigen::Index covariance_parameter_count = parameters_cf.size();
     // Learned likelihood noise: append log(sigma2) AFTER the frame entry
     // so the entry carries frame units (the frame already rescaled the
     // lik sigma2 by 1/target_scale^2, exactly the transform the
@@ -858,12 +859,45 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         if (!std::isfinite(log_lengthscale_lower) || theta.size() <= 1) return;
         const double interior_lower = std::nextafter(
             log_lengthscale_lower, std::numeric_limits<double>::infinity());
-        for (Eigen::Index i = 1; i < theta.size(); ++i) {
+        for (Eigen::Index i = 1; i < covariance_parameter_count; ++i) {
             if (!(theta(i) > log_lengthscale_lower)) theta(i) = interior_lower;
         }
     };
+    if (std::isfinite(log_lengthscale_lower) &&
+        scg_opt_settings.active_parameters.size() ==
+            static_cast<std::size_t>(parameters_cf.size())) {
+        for (Eigen::Index i = 1; i < covariance_parameter_count; ++i) {
+            if (!scg_opt_settings.active_parameters[static_cast<std::size_t>(i)] &&
+                !(parameters_cf(i) > log_lengthscale_lower)) {
+                scg_opt_settings.active_parameters.clear();
+                mode_refit_policy_.reset();
+                if (report_level >= 1) {
+                    log_man << "A fixed length scale is outside the fitted "
+                               "domain; refitting all length scales.\n";
+                }
+                break;
+            }
+        }
+    }
     project_lengthscales_to_domain(parameters_cf);
     Eigen::VectorXd old_parameters_cf = parameters_cf;
+    Eigen::VectorXd parameter_lower = Eigen::VectorXd::Constant(
+        parameters_cf.size(), -std::numeric_limits<double>::infinity());
+    Eigen::VectorXd parameter_upper = -parameter_lower;
+    if (std::isfinite(log_lengthscale_lower) && covariance_parameter_count > 1) {
+        parameter_lower.segment(1, covariance_parameter_count - 1).setConstant(
+            std::nextafter(log_lengthscale_lower,
+                           std::numeric_limits<double>::infinity()));
+    }
+    if (scg_opt_settings.active_parameters.size() ==
+        static_cast<std::size_t>(parameters_cf.size())) {
+        for (Eigen::Index i = 0; i < parameters_cf.size(); ++i) {
+            if (!scg_opt_settings.active_parameters[static_cast<std::size_t>(i)]) {
+                parameter_lower(i) = parameters_cf(i);
+                parameter_upper(i) = parameters_cf(i);
+            }
+        }
+    }
 
     // Scale-free MAP lengthscale-prior anchor: rho0_k = per-pairtype
     // descriptor std, the same data-derived scale setHyperparameters uses to
@@ -891,9 +925,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         }
     }
 
-    // The feasible log-lengthscale domain matches the INLA mode box.
-    // Projection keeps SCG/L-BFGS away from collapsed kernels without adding a
-    // reciprocal barrier term to the objective; the half-Student-t prior still
+    // The coordinate box excludes collapsed length scales without adding a
+    // reciprocal barrier to the MAP objective. The half-Student-t prior
     // supplies smooth regularisation inside the domain.
     scg_opt_settings.use_tail_lower_barrier = false;
     scg_opt_settings.tail_lower_barrier =
@@ -1000,6 +1033,12 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                             map_objective_config);
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,
                                  auto callback) {
+#ifdef USE_RGMIN
+        using Optimizer = std::decay_t<decltype(optimizer)>;
+        if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>) {
+            optimizer.setBox(parameter_lower, parameter_upper);
+        }
+#endif
         const Eigen::VectorXd initial_parameters = parameters_cf;
         const auto retain_feasible_improvement = [&](bool failed) {
             if (!failed || !parameters_cf.allFinite()) return failed;
@@ -1031,12 +1070,14 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                            current_barrier_strength, lengthscale_rho0,
                            &map_objective_config);
 #ifdef USE_RGMIN
-        using Optimizer = std::decay_t<decltype(optimizer)>;
         if constexpr (kUsesScg<Optimizer>) {
             const double gradient_tolerance =
                 std::min(scg_opt_settings.common.tolerance_func,
                          scg_opt_settings.common.tolerance_sol);
-            bool needs_alternative = optimizer.failedOptim;
+            bool needs_alternative = optimizer.failedOptim ||
+                !parameters_cf.allFinite() ||
+                (parameters_cf.array() < parameter_lower.array()).any() ||
+                (parameters_cf.array() > parameter_upper.array()).any();
             if (!needs_alternative) {
                 double value = 0.0;
                 Eigen::VectorXd gradient(parameters_cf.size());
@@ -1068,6 +1109,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 alternative.setAlgorithmSettings(alternative_settings);
                 alternative.setMethod(RGMIN_LBFGS);
                 alternative.setGradTol(gradient_tolerance);
+                alternative.setBox(parameter_lower, parameter_upper);
                 alternative.optimize(opt_R_matrix, opt_R_indices,
                                      opt_energy_and_gradient, parameters_cf,
                                      callback, objective,
