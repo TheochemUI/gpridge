@@ -1653,7 +1653,8 @@ int main(int argc, char** argv)
         // the corpus records what the oracle paid for, so FPS subsets
         // and restarts stay non-destructive. Same contract as gprn.
         std::unique_ptr<gpr::neb::ObservationArchive> observation_archive;
-        if (cli.gp_observation_archive != "off" && !archive_z.empty()) {
+        if (shouldReportProcessStatus() && cli.gp_observation_archive != "off" &&
+            !archive_z.empty()) {
             std::string archive_dir = cli.gp_observation_archive;
             if (archive_dir == "auto") {
                 const auto slash = cli.pos_file.find_last_of('/');
