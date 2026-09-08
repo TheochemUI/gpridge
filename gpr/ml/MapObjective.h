@@ -56,7 +56,24 @@ struct MapObjectiveConfig {
     /// entry is missing, non-finite, or non-positive (degenerate descriptor
     /// spread for that pairtype only).
     Eigen::VectorXd lengthscale_rho0;
+    std::vector<bool> active_parameters;
 };
+
+/// Restrict the optimizer gradient while retaining the full objective and
+/// covariance. Empty masks leave the complete parameter space available.
+inline void projectMapGradient(const MapObjectiveConfig& cfg,
+                                Eigen::VectorXd& gradient)
+{
+    if (cfg.active_parameters.empty()) return;
+    if (cfg.active_parameters.size() !=
+        static_cast<std::size_t>(gradient.size())) {
+        gradient.setConstant(std::numeric_limits<double>::quiet_NaN());
+        return;
+    }
+    for (Eigen::Index i = 0; i < gradient.size(); ++i) {
+        if (!cfg.active_parameters[static_cast<std::size_t>(i)]) gradient(i) = 0.0;
+    }
+}
 
 /// Weakly-informative Student-t hyperparameters on lengthscales.
 inline constexpr double kMapStudentTNu = 4.0;
@@ -256,6 +273,7 @@ inline void mapConfigFromSettings(const gpr::ScgOptimizationSettings& settings,
                                   MapObjectiveConfig& cfg)
 {
     cfg.weight_mode = settings.map_prior_weight_mode;
+    cfg.active_parameters = settings.active_parameters;
     cfg.use_tail_lower_barrier = settings.use_tail_lower_barrier;
     cfg.tail_lower_barrier = settings.tail_lower_barrier;
     cfg.use_configured_magn_prior = settings.map_use_configured_magn_prior;
