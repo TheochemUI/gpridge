@@ -77,15 +77,17 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const int highs_status = session.set_highs(true);
     if (maxmove > 0.0) session.set_maxmove(maxmove);
     if (has_box) {
-        const int box_status = session.set_box(
-                        box_lo.size() ? box_lo.data() : nullptr,
-                        box_hi.size() ? box_hi.data() : nullptr,
-                        static_cast<std::size_t>(w.size()));
+        const int box_status =
+            session.set_box(box_lo.size() ? box_lo.data() : nullptr,
+                            box_hi.size() ? box_hi.data() : nullptr,
+                            static_cast<std::size_t>(w.size()));
         if (highs_status != 0 || box_status != 0) {
             rgmin_tensor_free(xt);
             failedOptim = true;
             if (settings.common.report_level >= 1) {
-                std::fprintf(stderr, "rgmin MAP optimizer cannot enforce its coordinate box.\n");
+                std::fprintf(
+                    stderr,
+                    "rgmin MAP optimizer cannot enforce its coordinate box.\n");
             }
             return;
         }
