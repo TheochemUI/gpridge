@@ -162,10 +162,11 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         return;
     }
 
-    const MapObjectiveConfig map_cfg = objective_config != nullptr
-        ? *objective_config
-        : makeMapObjectiveConfig(x, y, w, current_barrier_strength,
-                                 lengthscale_rho0, settings, false);
+    const MapObjectiveConfig map_cfg =
+        objective_config != nullptr
+            ? *objective_config
+            : makeMapObjectiveConfig(x, y, w, current_barrier_strength,
+                                     lengthscale_rho0, settings, false);
 
     auto apply_map_penalty = [&](const Eigen::VectorXd& w_current,
                                  double& energy, Eigen::VectorXd* gradient) {

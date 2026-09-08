@@ -1013,9 +1013,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     }
 
     const funcmin::MapObjectiveConfig map_objective_config =
-        funcmin::makeMapObjectiveConfig(
-            opt_R_matrix, opt_energy_and_gradient, parameters_cf,
-            current_barrier_strength, lengthscale_rho0, scg_opt_settings);
+        funcmin::makeMapObjectiveConfig(opt_R_matrix, opt_energy_and_gradient,
+                                        parameters_cf, current_barrier_strength,
+                                        lengthscale_rho0, scg_opt_settings);
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,
                                  auto callback) {
         optimizer.optimize(opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
@@ -1037,11 +1037,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 alternative.setGradTol(
                     std::min(scg_opt_settings.common.tolerance_func,
                              scg_opt_settings.common.tolerance_sol));
-                alternative.optimize(
-                    opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
-                    parameters_cf, callback, objective,
-                    current_barrier_strength, lengthscale_rho0,
-                    &map_objective_config);
+                alternative.optimize(opt_R_matrix, opt_R_indices,
+                                     opt_energy_and_gradient, parameters_cf,
+                                     callback, objective,
+                                     current_barrier_strength, lengthscale_rho0,
+                                     &map_objective_config);
                 return alternative.failedOptim;
             }
         }

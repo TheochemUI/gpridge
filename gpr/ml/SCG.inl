@@ -27,7 +27,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                    FuncName func_to_min, ClassName& holder,
                    double current_barrier_strength,
                    const Eigen::VectorXd& lengthscale_rho0,
-                        const MapObjectiveConfig* objective_config)
+                   const MapObjectiveConfig* objective_config)
 {
     double sigma0 = 1e-4;
     gpr::Index_t func_count = 1;
@@ -56,10 +56,11 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     [[maybe_unused]] uint8_t exit_code = 0;
 
-    const MapObjectiveConfig map_cfg = objective_config != nullptr
-        ? *objective_config
-        : makeMapObjectiveConfig(x, y, w, current_barrier_strength,
-                                 lengthscale_rho0, settings);
+    const MapObjectiveConfig map_cfg =
+        objective_config != nullptr
+            ? *objective_config
+            : makeMapObjectiveConfig(x, y, w, current_barrier_strength,
+                                     lengthscale_rho0, settings);
     const double barrier_strength = map_cfg.barrier_strength;
     const double max_log_magnSigma2 = map_cfg.max_log_magnSigma2;
     const bool have_signal_variance = map_cfg.use_magn_ceiling;

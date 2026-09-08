@@ -29,10 +29,11 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     failedOptim = false;
     exhaustedIterationBudget = false;
 
-    const MapObjectiveConfig map_cfg = objective_config != nullptr
-        ? *objective_config
-        : makeMapObjectiveConfig(x, y, w, current_barrier_strength,
-                                 lengthscale_rho0, settings);
+    const MapObjectiveConfig map_cfg =
+        objective_config != nullptr
+            ? *objective_config
+            : makeMapObjectiveConfig(x, y, w, current_barrier_strength,
+                                     lengthscale_rho0, settings);
 
     // A changed observation set can lower the amplitude ceiling below the
     // fitted value. Restore a feasible amplitude at the signal prior scale
