@@ -200,7 +200,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     if (settings.common.report_level >= 1) log_man << "\n";
 
     // Main optimization loop
-    while (iter_counter < settings.common.max_iter) {
+    while (settings.common.max_iter == 0 ||
+           iter_counter < settings.common.max_iter) {
         if (settings.common.report_level >= 1)
             log_man << " SCG iteration: " << iter_counter << "\n";
 
@@ -400,11 +401,10 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         ++iter_counter;
     }
 
-    // Hitting max_iter is a budget stop. failedOptim stays true so
-    // unconstrained fits still report Success: 0; exhaustedIterationBudget
-    // lets a warm-start cap accept the bounded step instead of retrying
-    // the full max_iter.
-    if (iter_counter == settings.common.max_iter) {
+    // A positive explicit iteration limit reports failure when exhausted.
+    // Zero leaves termination to convergence and numerical failure checks.
+    if (settings.common.max_iter > 0 &&
+        iter_counter == settings.common.max_iter) {
         exit_code = 0;
         this->failedOptim = true;
         this->exhaustedIterationBudget = true;
