@@ -234,8 +234,8 @@ namespace {
     std::size_t geom_dbg_block = 0;
 
     const Eigen::VectorXd theta = supplied_theta != nullptr
-                                     ? *supplied_theta
-                                     : sexpat_cf.combineParameters();
+                                      ? *supplied_theta
+                                      : sexpat_cf.combineParameters();
     if (theta.size() < 2) return false;
 
     // Build the shared kernel once per inner iter: exp(theta(0)) *
