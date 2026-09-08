@@ -1051,6 +1051,8 @@ public:
     /// posterior coefficients, its Cartesian gradient.
     void synchronizeOutputTransformFrom(
         const GaussianProcessRegression& source);
+    /// Restore output coordinates alongside a kernel represented in them.
+    void restoreOutputTransform(double mean, double scale, bool frozen_mean);
     [[nodiscard]] double outputMean() const noexcept
     {
         return y_mean_;
@@ -1058,6 +1060,10 @@ public:
     [[nodiscard]] double outputScale() const noexcept
     {
         return y_scale_;
+    }
+    [[nodiscard]] bool outputMeanFrozen() const noexcept
+    {
+        return y_mean_frozen_;
     }
 
     // Two-sided log-Gaussian length-scale prior (was env GPR_LS_PRIOR).

@@ -435,6 +435,7 @@ AtomicDimer::AtomicDimer()
     owned_gpr_model_ = std::make_unique<gpr::GaussianProcessRegression>();
     gpr_model = owned_gpr_model_.get();
     uses_external_gp_ = false;
+    preserve_seed_kernel_ = false;
 
     num_of_gen_potential_calls = 0;
     profile_phase_timing_ = false;
@@ -3162,7 +3163,7 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
             // steps from gprd's seed ran the noise 0.027 -> 0.55 -> 9.8
             // per phase on 10_tetrazine, flattening the surrogate until
             // it reported convergence at the seed. Warm-start instead.
-            const bool reseed = !uses_external_gp_;
+            const bool reseed = !uses_external_gp_ && !preserve_seed_kernel_;
             gpr_model->setHyperparameters(all_obs, atoms_config, reseed, reseed,
                                           reseed);
             if (!refreshGPRModelFixedThetaIfObjectiveStationary())
@@ -3289,7 +3290,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         log_man << "Outer relaxation iteration: " << outer_iter << "\n";
 
         const bool reinitialize_hyperparameters =
-            (!uses_external_gp_ && outer_iter < num_bigiter_initparam) ||
+            (!uses_external_gp_ && !preserve_seed_kernel_ &&
+             outer_iter < num_bigiter_initparam) ||
             atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
                                     .getLengthScaleRef()
                                     .cols();
