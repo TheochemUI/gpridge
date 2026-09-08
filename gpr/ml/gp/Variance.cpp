@@ -245,13 +245,6 @@ void GaussianProcessRegression::priorFromTrainingDiagonal(
 bool GaussianProcessRegression::tryGateEnergyVariance(
     const Observation& query, Eigen::RowVectorXd& energy_variance)
 {
-    // Energy and gradient are one indivisible observation: the energy
-    // marginal is read off the joint [E, F] posterior that the dispatched
-    // variance path assembles, never off an energy-only kernel query. The
-    // former fast path issued energy-only rows, which the manifold-chart
-    // (composite) kernel rightly refuses, so the gate is now the joint
-    // posterior itself: identical numbers to calculateVarianceDispatched by
-    // construction, and one code path to keep correct.
     energy_variance.resize(0);
     const Index_t n = query.R.rows();
     const Index_t D = query.R.cols();
@@ -259,12 +252,140 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         R_indices.size() != R_matrix.rows()) {
         return false;
     }
-    Observation probe;
-    probe.R = query.R;
-    calculateVarianceDispatched(probe);
-    if (probe.E.rows() <= 0 || probe.E.cols() != n) return false;
-    energy_variance = probe.E.row(0);
-    return energy_variance.allFinite();
+
+    const auto joint_marginal = [&]() {
+        Observation probe;
+        probe.R = query.R;
+        calculateVarianceDispatched(probe);
+        if (probe.E.rows() <= 0 || probe.E.cols() != n) return false;
+        energy_variance = probe.E.row(0);
+        return energy_variance.allFinite();
+    };
+    // A Cartesian MAP posterior needs only the query energy columns of its
+    // joint training covariance. Descriptor charts and mixture posteriors
+    // provide their marginal through their corresponding full operators.
+    if ((sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) ||
+        (rff_replaces_exact_ && rff_model_.isBuilt()) ||
+        (!canUseHssvdVariance() && uncertainty_mode_ != UncertaintyMode::MAP))
+        return joint_marginal();
+
+    EigenMatrix R_e = query.R;
+    Eigen::VectorXd R_e_ind = Eigen::VectorXd::Zero(n);
+
+    if (canUseHssvdVariance()) {
+        // Same model as calculateVarianceHssvd: the dual (descriptor) kernel
+        // when the basis was built on it, else the Cartesian kernel.
+        EigenMatrix Kstar;
+        Eigen::VectorXd prior_diag;
+        if (assembleHssvdDualCrossCovariance(R_e, Kstar, &prior_diag,
+                                             /*energy_only=*/true)) {
+            priorFromKernelDiagonal(R_e, prior_diag);
+        } else {
+            evaluateCovarianceMatrix(R_matrix, R_e, R_indices, R_e_ind, Kstar,
+                                     /*serial_per_rank=*/true);
+            EigenMatrix cov_matrix;
+            evaluateTrainingCovarianceMatrix(R_e, R_e_ind, cov_matrix,
+                                             /*serial_per_rank=*/true);
+            if (cov_matrix.rows() != n || cov_matrix.cols() != n) return false;
+            prior_diag = cov_matrix.diagonal();
+            priorFromTrainingDiagonal(R_e, prior_diag);
+        }
+        if (Kstar.rows() != hssvd_basis_.numObs() || Kstar.cols() != n ||
+            prior_diag.size() != n)
+            return false;
+        const double likelihood_sigma2 =
+            lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+        Eigen::VectorXd projected =
+            hssvd_basis_.noisyRangeSelfQuadratic(Kstar, likelihood_sigma2);
+        if (projected.size() != n || !projected.allFinite()) return false;
+        Eigen::VectorXd var_e = prior_diag - projected;
+        for (Eigen::Index i = 0; i < var_e.size(); ++i) {
+            const double prior = prior_diag(i);
+            const double roundoff = std::numeric_limits<double>::epsilon() *
+                                    std::max(1.0, std::abs(prior));
+            if (!std::isfinite(var_e(i))) {
+                var_e(i) = std::numeric_limits<double>::infinity();
+            } else if (var_e(i) < 0.0) {
+                var_e(i) = (std::abs(var_e(i)) <= roundoff)
+                               ? 0.0
+                               : std::numeric_limits<double>::infinity();
+            }
+        }
+        if (!var_e.allFinite()) return false;
+        Eigen::VectorXd var_full = Eigen::VectorXd::Zero(n * (D + 1));
+        var_full.head(n) = var_e;
+        applyHssvdTrainingRowLatentVariance(query.R, var_full,
+                                            likelihood_sigma2);
+        var_e = var_full.head(n);
+        const double s2 = y_scale_ * y_scale_;
+        var_e *= s2 * hssvd_variance_calibration_factor_;
+        energy_variance = var_e.transpose();
+        return energy_variance.size() == n;
+    }
+
+    if (!hasTrainingCholeskyFactor(R_matrix.rows())) return joint_marginal();
+
+#ifdef GPR_LINALG_SCALAPACK
+    // hasTrainingCholeskyFactor accepts EITHER an n-by-n dense L or a
+    // distributed factor owned by this instance, so a distributed factor
+    // reaches here with the dense L still 0-by-0. calculateVariance solves
+    // that case through the distributed path; the energy gate needs the
+    // same, with none of the sibling's dim-major to observation-major
+    // permutation: R_e carries one channel per configuration, so the query
+    // side is already observation-major.
+    //
+    // Order matters. DistributedState::initialize re-initializes the BLACS
+    // grid whenever the requested block size differs from the live one, and
+    // that drops the cached factor. The query side carries one channel per
+    // configuration, so assembling its covariance first would request a
+    // block size of 1 against a training grid tiled by D+1 and destroy the
+    // very factor this solve needs. The projection is taken while the
+    // factor is still live, and the prior diagonal afterwards.
+    if (training_cholesky_is_distributed_) {
+        const EigenMatrix R_train = hasTrainingPermutation()
+                                        ? permuteTrainingRows(R_matrix)
+                                        : R_matrix;
+        const Eigen::VectorXd R_train_ind =
+            hasTrainingPermutation() ? permuteTrainingVector(R_indices)
+                                     : R_indices;
+        int desc_kk[9];
+        std::vector<double> KK_dist;
+        assembleCrossCovarianceDistributed(R_train, R_e, R_train_ind, R_e_ind,
+                                           KK_dist, desc_kk);
+        const Eigen::VectorXd projected =
+            linalg::forward_solve_mat_colwise_squared_norm_distributed(
+                L, std::move(KK_dist), desc_kk,
+                static_cast<int>(R_train.rows()), static_cast<int>(n));
+        if (projected.size() != n) return false;
+        EigenMatrix prior_matrix;
+        evaluateTrainingCovarianceMatrix(R_e, R_e_ind, prior_matrix,
+                                         /*serial_per_rank=*/true);
+        if (prior_matrix.rows() != n || prior_matrix.cols() != n) return false;
+        Eigen::VectorXd prior_diag = prior_matrix.diagonal();
+        priorFromTrainingDiagonal(R_e, prior_diag);
+        const Eigen::VectorXd var_e = prior_diag - projected;
+        if (var_e.size() != n || !var_e.allFinite()) return false;
+        energy_variance = (y_scale_ * y_scale_ * hssvd_variance_calibration_factor_) * var_e.transpose();
+        return true;
+    }
+#endif
+
+    EigenMatrix cov_matrix;
+    evaluateTrainingCovarianceMatrix(R_e, R_e_ind, cov_matrix,
+                                     /*serial_per_rank=*/true);
+    if (cov_matrix.rows() != n || cov_matrix.cols() != n) return false;
+    EigenMatrix KK;
+    evaluateCovarianceMatrix(R_matrix, R_e, R_indices, R_e_ind, KK,
+                             /*serial_per_rank=*/true);
+    KK = permuteTrainingRows(KK);
+    if (KK.rows() != R_matrix.rows() || KK.cols() != n) return false;
+    Eigen::VectorXd prior_diag = cov_matrix.diagonal();
+    priorFromTrainingDiagonal(R_e, prior_diag);
+    const Eigen::VectorXd var_e =
+        prior_diag - linalg::forward_solve_mat_colwise_squared_norm(L, KK);
+    if (var_e.size() != n || !var_e.allFinite()) return false;
+    energy_variance = (y_scale_ * y_scale_ * hssvd_variance_calibration_factor_) * var_e.transpose();
+    return true;
 }
 
 void GaussianProcessRegression::calculateObservationPosteriorCovariance(
