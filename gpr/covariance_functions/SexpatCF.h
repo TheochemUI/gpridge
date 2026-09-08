@@ -384,11 +384,15 @@ public:
      * inv_l_pt^2 * shared_distance_neg[pt] (== -K * dist_pt_actual in the
      * legacy negated sign convention). Scalar-length case collapses to a
      * single DKff[1] entry that sums across pairtypes.
+     * An optional nonempty parameter list selects output blocks in the given
+     * order. All parameters still contribute to the kernel and its Cartesian
+     * derivatives; only the requested hyperparameter derivatives are formed.
      */
     [[nodiscard]] bool calculateGradOfCovMatrixFromGeometry(
         const FieldMatrixd& shared_kernel,
         const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
-        const Eigen::VectorXd& theta, std::vector<FieldMatrixd>& DKff) const;
+        const Eigen::VectorXd& theta, std::vector<FieldMatrixd>& DKff,
+        const std::vector<Eigen::Index>* parameter_indices = nullptr) const;
 
     /**
      * @brief Geometry-path replacement for
@@ -407,7 +411,8 @@ public:
     [[nodiscard]] bool calculateGradOfCovMatrixWithDerivativesFromGeometry(
         const CrossBlockGeometry& geometry, const FieldMatrixd& shared_kernel,
         const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
-        const Eigen::VectorXd& theta, std::vector<FieldMatrixd>& DKff) const;
+        const Eigen::VectorXd& theta, std::vector<FieldMatrixd>& DKff,
+        const std::vector<Eigen::Index>* parameter_indices = nullptr) const;
 
     /**
      * @brief Geometry-path replacement for
@@ -420,7 +425,8 @@ public:
     [[nodiscard]] bool calculateGradOfCovMatrixWithDerivatives2FromGeometry(
         const CrossBlockGeometry& geometry, const FieldMatrixd& shared_kernel,
         const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
-        const Eigen::VectorXd& theta, std::vector<FieldMatrixd>& DKff) const;
+        const Eigen::VectorXd& theta, std::vector<FieldMatrixd>& DKff,
+        const std::vector<Eigen::Index>* parameter_indices = nullptr) const;
 
     /**
      * @brief Apply a cross-block geometry directly to a vector.
