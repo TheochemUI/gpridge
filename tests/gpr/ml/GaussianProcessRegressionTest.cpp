@@ -6212,11 +6212,8 @@ TEST_F(ChartHyperparameterDomainTest, InvalidProposalsPreserveAcceptedState)
 TEST(ConditionalPosteriorTest, FrozenBackgroundMatchesDenseJointConditioning)
 {
     Eigen::Matrix<double, 5, 5> features;
-    features << 1.0, 0.0, 0.0, 0.0, 0.0,
-        0.3, 1.1, 0.0, 0.0, 0.0,
-        0.6, 0.2, 0.8, 0.0, 0.0,
-        0.4, -0.2, 0.3, 0.7, 0.0,
-        0.5, 0.1, -0.2, 0.4, 0.9;
+    features << 1.0, 0.0, 0.0, 0.0, 0.0, 0.3, 1.1, 0.0, 0.0, 0.0, 0.6, 0.2, 0.8,
+        0.0, 0.0, 0.4, -0.2, 0.3, 0.7, 0.0, 0.5, 0.1, -0.2, 0.4, 0.9;
     const Eigen::MatrixXd kernel = features * features.transpose();
     const Eigen::VectorXd mean =
         (Eigen::VectorXd(5) << 1.2, -0.3, 0.4, 0.7, -0.8).finished();
@@ -6239,18 +6236,18 @@ TEST(ConditionalPosteriorTest, FrozenBackgroundMatchesDenseJointConditioning)
 
     Eigen::Matrix3d active_features;
     active_features << 0.4, 0.0, 0.0, -0.2, 0.3, 0.0, 0.1, 0.2, 0.5;
-    for (const double scale : {0.0, 0.7}) {
+    for (const double scale: {0.0, 0.7}) {
         const Eigen::Matrix3d active =
             scale * active_features * active_features.transpose();
         ASSERT_TRUE(small.condition(active.topLeftCorner(2, 2)));
-        const Eigen::MatrixXd cross =
-            background_covariance.block(4, 2, 1, 2) +
-            active.bottomLeftCorner(1, 2);
+        const Eigen::MatrixXd cross = background_covariance.block(4, 2, 1, 2) +
+                                      active.bottomLeftCorner(1, 2);
         const Eigen::VectorXd actual_mean =
             small.predictMean(background_mean.tail(1), cross);
         const Eigen::MatrixXd actual_covariance = small.predictCovariance(
             background_covariance.bottomRightCorner(1, 1) +
-                active.bottomRightCorner(1, 1), cross);
+                active.bottomRightCorner(1, 1),
+            cross);
 
         Eigen::MatrixXd joint = kernel;
         joint.bottomRightCorner(3, 3) += active;
@@ -6269,7 +6266,8 @@ TEST(ConditionalPosteriorTest, FrozenBackgroundMatchesDenseJointConditioning)
     }
 }
 
-TEST(ConditionalPosteriorTest, ActiveLikelihoodDerivativeMatchesFiniteDifference)
+TEST(ConditionalPosteriorTest,
+     ActiveLikelihoodDerivativeMatchesFiniteDifference)
 {
     Eigen::Matrix2d background;
     background << 1.2, 0.3, 0.3, 0.8;
@@ -6311,13 +6309,13 @@ TEST(ConditionalPosteriorTest, InvalidCovarianceCannotProduceAPrediction)
     ASSERT_TRUE(small.condition(Eigen::Matrix2d::Zero()));
     EXPECT_FALSE(small.condition(-2.0 * Eigen::Matrix2d::Identity()));
     EXPECT_FALSE(small.valid());
-    EXPECT_THROW(small.predictMean(Eigen::Vector2d::Zero(),
-                                   Eigen::Matrix2d::Identity()),
-                 std::logic_error);
-    EXPECT_THROW(ConditionalPosterior(Eigen::Matrix2d::Identity(),
-                                      Eigen::Vector2d::Ones(),
-                                      -Eigen::Vector2d::Ones()),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        small.predictMean(Eigen::Vector2d::Zero(), Eigen::Matrix2d::Identity()),
+        std::logic_error);
+    EXPECT_THROW(
+        ConditionalPosterior(Eigen::Matrix2d::Identity(),
+                             Eigen::Vector2d::Ones(), -Eigen::Vector2d::Ones()),
+        std::invalid_argument);
 }
 
 }  // namespace gpr::tests
