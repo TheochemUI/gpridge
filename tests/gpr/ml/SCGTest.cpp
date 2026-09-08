@@ -710,6 +710,37 @@ TEST_F(SCGTest, WarmStartIterationBudgetDoesNotTriggerFullRetry)
     EXPECT_TRUE(data.model.lastScgHitIterationBudgetForTesting());
 }
 
+TEST_F(SCGTest, UncertainModeRefitUsesFullIterationBudget)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    data.model.setScgMaxIterationsForTesting(400);
+    data.model.setWarmStartMaxIterations(1);
+    data.model.setLaplaceSkipScgThreshold(0.0);
+    const gpr::Observation training = makeTwoPointObservation(data.x, data.y);
+    data.model.optimize(training);
+    ASSERT_FALSE(data.model.failedOptim());
+
+    gpr::Observation updated = training;
+    updated.E(0, 0) += 0.05;
+    updated.G(0, 0) += 0.001;
+    gpr::Observation oracle;
+    oracle.R = updated.R.topRows(1);
+    oracle.E = updated.E.topRows(1);
+    oracle.G = updated.G.topRows(1);
+    gpr::Coord mode = gpr::Coord::Zero(1, oracle.R.cols());
+    mode(0, 0) = 1.0;
+    ASSERT_FALSE(data.model.configureModeRefit(oracle, mode, 1e-8));
+    data.model.optimize(updated);
+    EXPECT_FALSE(data.model.failedOptim());
+    EXPECT_FALSE(data.model.lastScgHitIterationBudgetForTesting());
+
+    updated.E(0, 0) += 0.05;
+    data.model.optimize(updated);
+    EXPECT_FALSE(data.model.failedOptim());
+    EXPECT_TRUE(data.model.lastScgHitIterationBudgetForTesting());
+}
+
 TEST_F(SCGTest, identicalFitsInOneProcessAgreeBitwise)
 {
     // Two models built from the same data in one process, with the heap
