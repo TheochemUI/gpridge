@@ -1036,7 +1036,8 @@ TEST_F(GaussianProcessRegressionTest,
         setHssvdBackend(true);
         setDisableOutputNormalization(!normalized);
         setHyperparameters(training, cfg);
-        getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 1, 0.3);
+        getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 1,
+                                                                      0.3);
         getSexpAtCovarianceFunction().setMagnSigma2(1.0);
         updateModelWithFullData(training);
         ASSERT_TRUE(hasReusableHssvdPosterior());
@@ -1049,8 +1050,8 @@ TEST_F(GaussianProcessRegressionTest,
             direction << -0.3, 0.4, 0.2, 0.3, -0.4, -0.2;
             direction.normalize();
             Eigen::VectorXd actual;
-            ASSERT_TRUE(calculateMeanHessianVectorHssvd(position, direction,
-                                                        actual));
+            ASSERT_TRUE(
+                calculateMeanHessianVectorHssvd(position, direction, actual));
             constexpr double step = 1e-6;
             gpr::Observation plus, minus;
             plus.R = position + step * direction.transpose();
