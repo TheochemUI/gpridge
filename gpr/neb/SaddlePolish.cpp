@@ -262,6 +262,9 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
             std::cerr << "[midpoint] seg=" << i << " final e=" << e
                       << " e_ci=" << e_ci
                       << " e_raw=" << surrogateEnergy(session, mid)
+                      << " variance=" << surrogateEnergyVariance(session, x)
+                      << " magn=" << session.gp.getSexpAtCovarianceFunction().getMagnSigma2()
+                      << " lengths=" << session.gp.getSexpAtCovarianceFunction().getLengthScaleRef()
                       << std::endl;
         }
         const double excess = e - e_ci;
