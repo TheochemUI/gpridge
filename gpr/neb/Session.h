@@ -561,11 +561,6 @@ struct ActiveLearningSession {
             if (!(noise_sigma > 0.0) || !std::isfinite(noise_sigma)) return 0;
             Eigen::Index r_min = -1;
             double v_min = std::numeric_limits<double>::infinity();
-            const Eigen::Index recent =
-                std::min(band_positions.rows(), training_obs.R.rows());
-            for (Eigen::Index r = training_obs.R.rows() - recent;
-                 r < training_obs.R.rows(); ++r)
-                protected_row[static_cast<std::size_t>(r)] = 1;
             for (Eigen::Index r = 0; r < influence.size(); ++r) {
                 if (influence(r) < v_min) {
                     v_min = influence(r);
@@ -2138,6 +2133,11 @@ struct ActiveLearningSession {
                 }
             }
         }
+        const Eigen::Index recent =
+            std::min(band_positions.rows(), training_obs.R.rows());
+        for (Eigen::Index r = training_obs.R.rows() - recent;
+             r < training_obs.R.rows(); ++r)
+            protected_row[static_cast<std::size_t>(r)] = 1;
         for (Eigen::Index r = 0; r < influence.size(); ++r) {
             if (protected_row[static_cast<std::size_t>(r)]) continue;
             if (influence(r) < v_min) {
