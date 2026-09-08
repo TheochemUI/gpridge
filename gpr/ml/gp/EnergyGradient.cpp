@@ -379,6 +379,46 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
     return energy;
 }
 
+bool GaussianProcessRegression::ensureHssvdObjectiveTraceBasis() const
+{
+    if (!hssvdObjectiveStampMatches()) return false;
+    if (hssvd_objective_trace_basis_.size() > 0) return true;
+    const Eigen::Index n_obs = hssvd_objective_alpha_.size();
+    if (n_obs == 0 || hssvd_objective_pending_covariance_.rows() != n_obs ||
+        hssvd_objective_pending_covariance_.cols() != n_obs ||
+        !(hssvd_objective_pending_noise_ > 0.0)) {
+        return false;
+    }
+    StableBasisND basis;
+    if (!hssvd_objective_pending_lapack_rrr_ ||
+        !basis.factorizeNoisyKernelLapackRrr(
+            hssvd_objective_pending_covariance_, hssvd_objective_pending_noise_)) {
+        basis.factorizeNoisyKernel(hssvd_objective_pending_covariance_,
+                                   hssvd_objective_pending_noise_);
+    }
+    const EigenMatrix& Q = basis.leftSingularVectors();
+    const Eigen::ArrayXd mu = basis.noisyEigenvalues().array();
+    if (basis.numObs() != n_obs || Q.cols() != mu.size() ||
+        !Q.allFinite() || !mu.isFinite().all() || !(mu > 0.0).all()) {
+        return false;
+    }
+    const Eigen::VectorXd shrink =
+        (1.0 - hssvd_objective_pending_noise_ / mu).matrix();
+    const EigenMatrix weighted = Q * shrink.asDiagonal();
+    const bool permuted = static_cast<Eigen::Index>(
+        hssvd_objective_pending_permutation_.perm.size()) == n_obs;
+    hssvd_objective_trace_basis_ =
+        permuted ? gpr::unpermuteMatrixRows(
+                       Q, hssvd_objective_pending_permutation_)
+                 : Q;
+    hssvd_objective_trace_weighted_basis_ =
+        permuted ? gpr::unpermuteMatrixRows(
+                       weighted, hssvd_objective_pending_permutation_)
+                 : weighted;
+    hssvd_objective_pending_covariance_.resize(0, 0);
+    return true;
+}
+
 double GaussianProcessRegression::evaluateEnergyFromGeometry(
     const Eigen::VectorXd& w, const TrainingKernelGeometry& geom,
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
@@ -389,6 +429,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     }
     setParameters(w);
     hssvd_objective_basis_valid_ = false;
+    hssvd_objective_pending_covariance_.resize(0, 0);
     hssvd_objective_alpha_.resize(0);
     hssvd_objective_trace_basis_.resize(0, 0);
     hssvd_objective_trace_weighted_basis_.resize(0, 0);
@@ -466,55 +507,17 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         if (total_sigma2 > 0.0) {
             const auto hssvd_start = std::chrono::steady_clock::now();
 
-            StableBasisND objective_basis;
-            // The objective keeps the orthonormal eigensystem C = Q diag(mu)
-            // Q^T (mu_i = lambda_i + sigma2) for the gradient trace contraction
-            // tr((K+sigma2 I)^{-1} dK), which the Q-form evaluates in O(N^2 r)
-            // without forming the dense inverse. factorizeNoisyKernel retains
-            // the full noisy spectrum mu_i so shrink_i = 1 - sigma2/mu_i is
-            // cancellation-free. The scalar marginal-likelihood (logdet, the
-            // quadratic, and alpha) is computed below from the SPD Cholesky
-            // factor of the SAME C: at finite precision the eigen-contraction
-            // and the triangular-solve reduction of an ill-conditioned C
-            // diverge by O(cond * eps), so the energy/alpha must come from the
-            // Cholesky reduction to stay bit-consistent with the Cholesky
-            // backend (the marginal-likelihood reference). Both factorizations
-            // run every evaluation -- this is a uniform path, not a fallback.
-            if (!hssvd_dual_lapack_rrr_ ||
-                !objective_basis.factorizeNoisyKernelLapackRrr(C,
-                                                               total_sigma2)) {
-                objective_basis.factorizeNoisyKernel(C, total_sigma2);
-            }
-            // The SPD Cholesky of the SAME C drives the scalar objective AND
-            // the hyperparameter gradient through the canonical distributed
-            // factor, so the marginal likelihood and its gradient are
-            // bit-consistent with the Cholesky backend (the reference). The
-            // orthonormal eigenbasis Q + shrink is retained as the objective
-            // trace state and validity marker, but the gradient trace runs on
-            // the cached Cholesky factor (hssvd_objective_trace_via_cholesky_)
-            // because the eigen-contraction and the Cholesky-solve reduction of
-            // an ill-conditioned C diverge by O(cond * eps); matching the
-            // reference requires the same reduction.
-            const Eigen::Index n_obs = objective_basis.numObs();
-            bool chol_ok = false;
-            if (n_obs == y.size()) {
+            // The objective and gradient share the Cholesky reduction of C.
+            // The diagnostic eigenbasis is materialized only on request.
 #ifdef GPR_LINALG_SCALAPACK
-                auto& st_obj = linalg::DistributedState::instance();
-                st_obj.invalidate_L();
-                st_obj.invalidate_inv();
-                training_cholesky_is_distributed_ = false;
+            auto& st_obj = linalg::DistributedState::instance();
+            st_obj.invalidate_L();
+            st_obj.invalidate_inv();
+            training_cholesky_is_distributed_ = false;
 #endif
-                chol_ok = linalg::cholesky(C, L);
-            }
+            const bool chol_ok = linalg::cholesky(C, L);
             const double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
             if (chol_ok) {
-                const EigenMatrix& Q = objective_basis.leftSingularVectors();
-                // shrink_i = lambda_i/(lambda_i+sigma2) = 1 - sigma2/mu_i,
-                // computed from mu_i directly (no cancellation).
-                const Eigen::ArrayXd mu =
-                    objective_basis.noisyEigenvalues().array();
-                const Eigen::VectorXd shrink =
-                    (1.0 - total_sigma2 / mu).matrix();
                 const bool permuted_factor_layout =
                     hasTrainingPermutation() &&
                     static_cast<Eigen::Index>(
@@ -536,16 +539,12 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                 const double logdet = 2.0 * linalg::log_det_cholesky(L);
                 if (alpha.size() == y.size() && std::isfinite(logdet) &&
                     alpha.allFinite()) {
-                    const EigenMatrix Qshrink = Q * shrink.asDiagonal();
-                    hssvd_objective_trace_basis_ =
-                        permuted_factor_layout
-                            ? gpr::unpermuteMatrixRows(Q, training_permutation_)
-                            : Q;
-                    hssvd_objective_trace_weighted_basis_ =
-                        permuted_factor_layout
-                            ? gpr::unpermuteMatrixRows(Qshrink,
-                                                       training_permutation_)
-                            : Qshrink;
+                    hssvd_objective_pending_covariance_ = std::move(C);
+                    hssvd_objective_pending_permutation_ =
+                        permuted_factor_layout ? training_permutation_
+                                               : StructuredPermutation{};
+                    hssvd_objective_pending_noise_ = total_sigma2;
+                    hssvd_objective_pending_lapack_rrr_ = hssvd_dual_lapack_rrr_;
                     hssvd_objective_alpha_ = alpha;
                     hssvd_objective_trace_inv_noise_ = 1.0 / total_sigma2;
                     hssvd_objective_trace_direct_inverse_ = false;
@@ -725,6 +724,7 @@ void GaussianProcessRegression::
 
     setParameters(w);
     hssvd_objective_basis_valid_ = false;
+    hssvd_objective_pending_covariance_.resize(0, 0);
     hssvd_objective_alpha_.resize(0);
     hssvd_objective_trace_basis_.resize(0, 0);
     hssvd_objective_trace_weighted_basis_.resize(0, 0);

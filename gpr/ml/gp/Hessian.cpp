@@ -297,6 +297,7 @@ bool GaussianProcessRegression::assembleExactHessian(
                 const Eigen::VectorXd shrink =
                     (s2 / (s2 + total_sigma2)).matrix();
                 const EigenMatrix Qshrink = Q * shrink.asDiagonal();
+                hssvd_objective_pending_covariance_.resize(0, 0);
                 hssvd_objective_trace_basis_ =
                     unpermute_from_factor_layout
                         ? gpr::unpermuteMatrixRows(Q, training_permutation_)
@@ -556,6 +557,7 @@ bool GaussianProcessRegression::assembleExactHessian(
     // cache (ensureLaplacePosterior) and is unaffected; the MAP path assembles
     // the Hessian once per fit, so no reuse is lost.
     hssvd_objective_basis_valid_ = false;
+    hssvd_objective_pending_covariance_.resize(0, 0);
     hssvd_objective_trace_via_cholesky_ = false;
 
     return true;
