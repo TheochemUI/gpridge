@@ -59,6 +59,10 @@ public:
                               const int*, const int*, const int*, double*,
                               double*, const int*, const int*, const int*,
                               double*, const int*, int*);
+    using pdsyevd_t = void (*)(const char*, const char*, const int*, double*,
+                               const int*, const int*, const int*, double*,
+                               double*, const int*, const int*, const int*,
+                               double*, const int*, int*, const int*, int*);
     using pdsyevr_t = void (*)(const char*, const char*, const char*,
                                const int*, double*, const int*, const int*,
                                const int*, const double*, const double*,
@@ -101,6 +105,7 @@ public:
     Cpdgemr2d_t Cpdgemr2d = nullptr;
     pdgesvd_t pdgesvd = nullptr;
     pdsyev_t pdsyev = nullptr;
+    pdsyevd_t pdsyevd = nullptr;
     pdsyevr_t pdsyevr = nullptr;
     pdpotrf_t pdpotrf = nullptr;
     pdpotri_t pdpotri = nullptr;
@@ -161,6 +166,7 @@ private:
         ok &= bind(Cpdgemr2d, "Cpdgemr2d");
         ok &= bind(pdgesvd, "pdgesvd_");
         ok &= bind(pdsyev, "pdsyev_");
+        bind(pdsyevd, "pdsyevd_");
         bind(pdsyevr, "pdsyevr_");
         ok &= bind(pdpotrf, "pdpotrf_");
         ok &= bind(pdpotri, "pdpotri_");
@@ -253,6 +259,20 @@ inline void pdsyev_(const char* jobz, const char* uplo, const int* n, double* a,
     gpr::linalg::ScalapackLib::instance().pdsyev(jobz, uplo, n, a, ia, ja,
                                                  desca, w, z, iz, jz, descz,
                                                  work, lwork, info);
+}
+inline bool pdsyevd_available_()
+{
+    return gpr::linalg::ScalapackLib::instance().pdsyevd != nullptr;
+}
+inline void pdsyevd_(const char* jobz, const char* uplo, const int* n, double* a,
+                     const int* ia, const int* ja, const int* desca, double* w,
+                     double* z, const int* iz, const int* jz, const int* descz,
+                     double* work, const int* lwork, int* iwork,
+                     const int* liwork, int* info)
+{
+    gpr::linalg::ScalapackLib::instance().pdsyevd(
+        jobz, uplo, n, a, ia, ja, desca, w, z, iz, jz, descz, work, lwork,
+        iwork, liwork, info);
 }
 inline bool pdsyevr_available_()
 {

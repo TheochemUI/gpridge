@@ -359,6 +359,30 @@ inline bool distributed_symmetric_eigen(const EigenMatrix& A,
         return info == 0;
     };
 
+    auto pdsyevd_symmetric_eigen = [&]() {
+        if (!pdsyevd_available_()) return false;
+        Aloc = Aloc_input;
+        std::fill(Zloc.begin(), Zloc.end(), 0.0);
+        std::fill(Wvec.begin(), Wvec.end(), 0.0);
+        int one = 1, info = 0, lwork = -1, liwork = -1;
+        double wq = 0.0;
+        int iwq = 0;
+        pdsyevd_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
+                 Zloc.data(), &one, &one, descZ, &wq, &lwork, &iwq, &liwork,
+                 &info);
+        if (info != 0) return false;
+        lwork = std::max(1, static_cast<int>(std::ceil(wq)));
+        liwork = std::max(1, iwq);
+        std::vector<double> work(static_cast<size_t>(lwork), 0.0);
+        std::vector<int> iwork(static_cast<size_t>(liwork), 0);
+        Aloc = Aloc_input;
+        info = 0;
+        pdsyevd_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
+                 Zloc.data(), &one, &one, descZ, work.data(), &lwork,
+                 iwork.data(), &liwork, &info);
+        return info == 0;
+    };
+
     auto pdsyevr_symmetric_eigen = [&]() {
         if (!pdsyevr_available_()) return false;
         Aloc = Aloc_input;
@@ -386,25 +410,26 @@ inline bool distributed_symmetric_eigen(const EigenMatrix& A,
         return info == 0 && m == n && nz == n;
     };
 
-    const char* selected_driver = "pdsyevr";
+    const char* selected_driver = nullptr;
+    if (pdsyevd_symmetric_eigen()) {
+        selected_driver = "pdsyevd";
+    } else if (pdsyevr_symmetric_eigen()) {
+        selected_driver = "pdsyevr";
+    }
 #ifdef GPR_LINALG_SLATE
-    if (pdsyevr_symmetric_eigen()) {
-    } else if (st.nprow() == st.npcol()) {
+    if (selected_driver == nullptr && st.nprow() == st.npcol()) {
+        Aloc = Aloc_input;
         if (!slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(),
                                        descZ, Wvec)) {
             return false;
         }
         selected_driver = "slate_heev";
-    } else {
-        if (!pdsyev_symmetric_eigen()) return false;
-        selected_driver = "pdsyev";
-    }
-#else
-    if (!pdsyevr_symmetric_eigen()) {
-        if (!pdsyev_symmetric_eigen()) return false;
-        selected_driver = "pdsyev";
     }
 #endif
+    if (selected_driver == nullptr) {
+        if (!pdsyev_symmetric_eigen()) return false;
+        selected_driver = "pdsyev";
+    }
 
     if (st.nprocs() > 1)
         MPI_Bcast(Wvec.data(), n, MPI_DOUBLE, 0, st.world_comm());
