@@ -119,9 +119,9 @@ bool valid_gradient_parameter_selection(
     if (indices == nullptr) return true;
     return !indices->empty() &&
            std::all_of(indices->begin(), indices->end(),
-                        [parameter_count](Eigen::Index index) {
-                            return index >= 0 && index < parameter_count;
-                        });
+                       [parameter_count](Eigen::Index index) {
+                           return index >= 0 && index < parameter_count;
+                       });
 }
 
 inline Dual2 log_dual(const Dual2& a)
@@ -1245,9 +1245,10 @@ bool SexpatCF::calculateGradOfCovMatrixFromGeometry(
     const Eigen::Index parameter_count = scalar_length ? 2 : 1 + n_pt;
     if (!valid_gradient_parameter_selection(parameter_indices, parameter_count))
         return fail();
-    const std::size_t n_blocks = parameter_indices != nullptr
-                                     ? parameter_indices->size()
-                                     : static_cast<std::size_t>(parameter_count);
+    const std::size_t n_blocks =
+        parameter_indices != nullptr
+            ? parameter_indices->size()
+            : static_cast<std::size_t>(parameter_count);
     if (!resize_geometry_gradient_blocks(DKff, n_blocks, rows, cols)) {
         return fail();
     }
@@ -1699,11 +1700,10 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivatives2FromGeometry(
                                            ? (*parameter_indices)[out]
                                            : static_cast<Eigen::Index>(out);
         if (parameter == 0) {
-            DKff[out] =
-                (shared_kernel.array() *
-                 (-0.5 * d12_neg.array() +
-                  0.25 * d1_neg.array() * d2_neg.array()))
-                    .matrix();
+            DKff[out] = (shared_kernel.array() *
+                         (-0.5 * d12_neg.array() +
+                          0.25 * d1_neg.array() * d2_neg.array()))
+                            .matrix();
             continue;
         }
         const Eigen::Index pt = parameter - 1;
@@ -1736,14 +1736,13 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivatives2FromGeometry(
         //                            + 0.25 * d1_neg * d2_neg * dn_pt
         //                            - 0.5 * (d1_neg * d2_pt + d2_neg * d1_pt
         //                                     + dn_pt * d12_neg))
-        DKff[out] =
-            (shared_kernel.array() * inv_length_sq *
-             (d12_pt.array() +
-              0.25 * d1_neg.array() * d2_neg.array() * dn_pt.array() -
-              0.5 * (d1_neg.array() * d2_pt.array() +
-                     d2_neg.array() * d1_pt.array() +
-                     dn_pt.array() * d12_neg.array())))
-                .matrix();
+        DKff[out] = (shared_kernel.array() * inv_length_sq *
+                     (d12_pt.array() +
+                      0.25 * d1_neg.array() * d2_neg.array() * dn_pt.array() -
+                      0.5 * (d1_neg.array() * d2_pt.array() +
+                             d2_neg.array() * d1_pt.array() +
+                             dn_pt.array() * d12_neg.array())))
+                        .matrix();
     }
     return true;
 }
