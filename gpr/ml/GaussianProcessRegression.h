@@ -313,6 +313,7 @@ public:
     void clearModeRefitHint() noexcept
     {
         scg_opt_settings.active_parameters.clear();
+        mode_refit_requires_full_budget_ = false;
     }
 
     /**
@@ -3073,6 +3074,7 @@ private:
 #endif
     ScgOptimizationSettings scg_opt_settings;
     ModeRefitPolicy mode_refit_policy_;
+    bool mode_refit_requires_full_budget_ = false;
     CeresOptimizationSettings ceres_opt_settings;
 
 protected:

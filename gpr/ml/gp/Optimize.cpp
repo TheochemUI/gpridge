@@ -254,6 +254,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 {
     detail::requireJointTrainingObservation(
         observation, "GaussianProcessRegression::optimize");
+    const bool require_full_budget =
+        std::exchange(mode_refit_requires_full_budget_, false);
     // The leave-one-out objectives use the pair-distance training geometry
     // that a composite chart kernel does not have; a charted Sexpat is
     // fitted on the marginal likelihood, whose gradient the chart kernel
@@ -314,7 +316,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // oracle calls against 49). They run the full SCG every refit.
     const bool warm_start_certifiable =
         hyperparameter_objective_mode_ == HyperparameterObjectiveMode::NLML;
-    if (warm_start_certifiable && prev_optimization_succeeded_ &&
+    if (!require_full_budget && warm_start_certifiable &&
+        prev_optimization_succeeded_ &&
         !warm_start_recently_failed_ && warm_start_max_iter_ > 0 &&
         warm_start_max_iter_ < saved_max_iter) {
         scg_opt_settings.common.max_iter = warm_start_max_iter_;
@@ -795,6 +798,7 @@ bool GaussianProcessRegression::configureModeRefit(const Observation& oracle,
                                                    double force_tolerance)
 {
     clearModeRefitHint();
+    mode_refit_requires_full_budget_ = true;
     const bool supported = hyperparameter_optimization_mode_ ==
                                HyperparameterOptimizationMode::SCG ||
                            hyperparameter_optimization_mode_ ==
@@ -829,7 +833,15 @@ bool GaussianProcessRegression::configureModeRefit(const Observation& oracle,
     const auto active = mode_refit_policy_.select(
         oracle.R, atoms_config, lengths, mode.transpose(), force_sd,
         force_error, force_tolerance);
-    if (active.empty()) return false;
+    if (active.empty()) {
+        if (report_level >= 1) {
+            log_man << "Mode refit: full length scales and optimizer budget, "
+                    << "force uncertainty " << force_sd
+                    << ", measured force error " << force_error << "\n";
+        }
+        return false;
+    }
+    mode_refit_requires_full_budget_ = false;
     auto& mask = scg_opt_settings.active_parameters;
     mask.assign(1 + active.size() +
                     (lik_gaussian && lik_gaussian->getOptimizeSigma2() ? 1 : 0),
