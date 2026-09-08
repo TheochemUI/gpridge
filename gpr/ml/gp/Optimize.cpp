@@ -1118,8 +1118,14 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         const bool use_bb_stationarity = use_hssvd_backend_ &&
                                          !map_lbfgs_optimizer &&
                                          objective_stationarity_bb_valid_;
+        // Automatic checks reuse optimizer curvature or evaluate a directional
+        // secant when observations change. A dense Hessian costs quadratically
+        // many directional probes as environment-specific length scales grow.
+        const bool explicit_stationarity_hessian =
+            laplace_skip_scg_threshold_ > 0.0 &&
+            std::isfinite(laplace_skip_scg_threshold_);
         if (!stationarity_cache_ready && !map_lbfgs_optimizer &&
-            !use_bb_stationarity) {
+            !use_bb_stationarity && explicit_stationarity_hessian) {
             stationarity_cache_ready = cacheObjectiveStationarityHessian(
                 opt_R_indices, opt_R_matrix, opt_energy_and_gradient,
                 parameters_cf);
