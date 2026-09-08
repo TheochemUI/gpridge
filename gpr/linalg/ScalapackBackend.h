@@ -145,7 +145,7 @@ inline void disjoint_sum_bcast(double* data, int count)
 // these blocks requires no floating-point reduction. All ranks must provide
 // identical input matrices, and C must be distinct from A and B.
 inline bool distributed_gemm_nn(const EigenMatrix& A, const EigenMatrix& B,
-                                 EigenMatrix& C)
+                                EigenMatrix& C)
 {
     if (A.cols() != B.rows() || &C == &A || &C == &B) return false;
     constexpr Eigen::Index max_count = std::numeric_limits<int>::max();
@@ -499,8 +499,9 @@ inline bool distributed_thin_svd_tsqr(const EigenMatrix& A_local, int nobs,
     if (count > 0) {
         const EigenMatrix At = A_local.transpose();  // count x nobs
         qr_local.compute(At);
-        R_local =
-            qr_local.matrixQR().topRows(rloc).template triangularView<Eigen::Upper>();
+        R_local = qr_local.matrixQR()
+                      .topRows(rloc)
+                      .template triangularView<Eigen::Upper>();
     }
 
     // 2. Gather the variable-height R factors and stack into R_all.
