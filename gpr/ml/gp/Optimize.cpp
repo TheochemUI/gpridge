@@ -1014,10 +1014,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
 
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,
                                  auto callback) {
-        optimizer.optimize(opt_R_matrix, opt_R_indices,
-                           opt_energy_and_gradient, parameters_cf, callback,
-                           objective, current_barrier_strength,
-                           lengthscale_rho0);
+        optimizer.optimize(opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
+                           parameters_cf, callback, objective,
+                           current_barrier_strength, lengthscale_rho0);
 #ifdef USE_RGMIN
         using Optimizer = std::decay_t<decltype(optimizer)>;
         if constexpr (kUsesScg<Optimizer>) {
@@ -1030,14 +1029,13 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 funcmin::RgminOpt alternative;
                 alternative.setAlgorithmSettings(scg_opt_settings);
                 alternative.setMethod(RGMIN_LBFGS);
-                alternative.setGradTol(std::min(
-                    scg_opt_settings.common.tolerance_func,
-                    scg_opt_settings.common.tolerance_sol));
-                alternative.optimize(opt_R_matrix, opt_R_indices,
-                                     opt_energy_and_gradient, parameters_cf,
-                                     callback, objective,
-                                     current_barrier_strength,
-                                     lengthscale_rho0);
+                alternative.setGradTol(
+                    std::min(scg_opt_settings.common.tolerance_func,
+                             scg_opt_settings.common.tolerance_sol));
+                alternative.optimize(
+                    opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
+                    parameters_cf, callback, objective,
+                    current_barrier_strength, lengthscale_rho0);
                 return alternative.failedOptim;
             }
         }
@@ -1081,9 +1079,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     // prior); only SCG/MapLBFGS take the scale-free anchor.
                     if constexpr (kIsScgLike<OptType> ||
                                   std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                        failedOptimizer = run_map_optimizer(
-                            _popt, geometry_objective,
-                            &TrainingGeometryObjective::evaluateEnergyAndGradient);
+                        failedOptimizer =
+                            run_map_optimizer(_popt, geometry_objective,
+                                              &TrainingGeometryObjective::
+                                                  evaluateEnergyAndGradient);
                     } else {
                         _popt.optimize(opt_R_matrix, opt_R_indices,
                                        opt_energy_and_gradient, parameters_cf,
