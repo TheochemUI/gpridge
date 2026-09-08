@@ -278,7 +278,9 @@ def main() -> int:
         from ase.optimize import LBFGS
 
         ts_pos = atoms.get_positions().copy()
-        ts_mode = eigvecs[:, imag][:, 0].reshape(-1, 3)
+        ts_mode = eigvecs[:, imag][:, 0].reshape(-1, 3) / np.sqrt(
+            atoms.get_masses()[:, None]
+        )
         ts_mode = ts_mode / np.linalg.norm(ts_mode)
         for direction, label in [(+1.0, "forward"), (-1.0, "reverse")]:
             atoms.set_positions(ts_pos + direction * args.irc_step * ts_mode)
@@ -292,6 +294,8 @@ def main() -> int:
                     np.max(np.linalg.norm(atoms.get_forces(), axis=1))
                 ),
                 "steps": int(opt.get_number_of_steps()),
+                "positions_A": atoms.get_positions().tolist(),
+                "atomic_numbers": atoms.get_atomic_numbers().tolist(),
             }
         atoms.set_positions(ts_pos)
 
