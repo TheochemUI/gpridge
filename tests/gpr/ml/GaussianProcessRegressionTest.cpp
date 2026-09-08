@@ -2782,7 +2782,7 @@ TEST_F(GaussianProcessRegressionTest,
     this->setHssvdBackend(true);
     this->setHssvdObjectiveContractions(true);
 
-    for (const bool lapack_rrr : {false, true}) {
+    for (const bool lapack_rrr: {false, true}) {
         this->setHssvdDualLapackRrr(lapack_rrr);
         double energy = 0.0;
         Eigen::VectorXd gradient;

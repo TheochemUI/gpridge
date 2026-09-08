@@ -392,25 +392,27 @@ bool GaussianProcessRegression::ensureHssvdObjectiveTraceBasis() const
     StableBasisND basis;
     if (!hssvd_objective_pending_lapack_rrr_ ||
         !basis.factorizeNoisyKernelLapackRrr(
-            hssvd_objective_pending_covariance_, hssvd_objective_pending_noise_)) {
+            hssvd_objective_pending_covariance_,
+            hssvd_objective_pending_noise_)) {
         basis.factorizeNoisyKernel(hssvd_objective_pending_covariance_,
                                    hssvd_objective_pending_noise_);
     }
     const EigenMatrix& Q = basis.leftSingularVectors();
     const Eigen::ArrayXd mu = basis.noisyEigenvalues().array();
-    if (basis.numObs() != n_obs || Q.cols() != mu.size() ||
-        !Q.allFinite() || !mu.isFinite().all() || !(mu > 0.0).all()) {
+    if (basis.numObs() != n_obs || Q.cols() != mu.size() || !Q.allFinite() ||
+        !mu.isFinite().all() || !(mu > 0.0).all()) {
         return false;
     }
     const Eigen::VectorXd shrink =
         (1.0 - hssvd_objective_pending_noise_ / mu).matrix();
     const EigenMatrix weighted = Q * shrink.asDiagonal();
-    const bool permuted = static_cast<Eigen::Index>(
-        hssvd_objective_pending_permutation_.perm.size()) == n_obs;
+    const bool permuted =
+        static_cast<Eigen::Index>(
+            hssvd_objective_pending_permutation_.perm.size()) == n_obs;
     hssvd_objective_trace_basis_ =
-        permuted ? gpr::unpermuteMatrixRows(
-                       Q, hssvd_objective_pending_permutation_)
-                 : Q;
+        permuted
+            ? gpr::unpermuteMatrixRows(Q, hssvd_objective_pending_permutation_)
+            : Q;
     hssvd_objective_trace_weighted_basis_ =
         permuted ? gpr::unpermuteMatrixRows(
                        weighted, hssvd_objective_pending_permutation_)
@@ -544,7 +546,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                         permuted_factor_layout ? training_permutation_
                                                : StructuredPermutation{};
                     hssvd_objective_pending_noise_ = total_sigma2;
-                    hssvd_objective_pending_lapack_rrr_ = hssvd_dual_lapack_rrr_;
+                    hssvd_objective_pending_lapack_rrr_ =
+                        hssvd_dual_lapack_rrr_;
                     hssvd_objective_alpha_ = alpha;
                     hssvd_objective_trace_inv_noise_ = 1.0 / total_sigma2;
                     hssvd_objective_trace_direct_inverse_ = false;
