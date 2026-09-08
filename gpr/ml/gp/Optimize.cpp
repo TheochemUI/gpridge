@@ -838,31 +838,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             parameters_cf(n0) = std::log(frame_sigma2);
         }
     }
-    // Defensive projection of a possibly-stale warm-started magnSigma2 into
-    // the SAME data-scale ceiling SCG/MapLBFGS will enforce below
-    // (mapMaxLogMagnSigma2, MapObjective.h): 100*signal_variance, seeded
-    // here from the (already frame-standardized) energy block's own
-    // variance, no absolute eV-scale constant. Falls back to
-    // signal_variance=1 (matching the SCG.inl/MapLBFGS.inl "no evidence"
-    // convention) when the energy block is degenerate; the real MAP ceiling
-    // is switched off entirely for degenerate data (see SCG.inl), so this
-    // seed only has to be a reasonable pre-clamp, not the enforced barrier.
-    const Eigen::Index energy_count = opt_observation.E.size();
-    double signal_variance_seed = 1.0;
-    if (energy_count > 1 && opt_energy_and_gradient.size() >= energy_count) {
-        const auto e_block = opt_energy_and_gradient.head(energy_count);
-        const double e_mean = e_block.mean();
-        const double e_var = (e_block.array() - e_mean).square().mean();
-        if (std::isfinite(e_var) && e_var > 0.0) signal_variance_seed = e_var;
-    }
-    const double max_log_magnsigma2 =
-        funcmin::mapMaxLogMagnSigma2(signal_variance_seed);
-
-    if (parameters_cf.size() > 0) {
-        parameters_cf(0) =
-            std::min(parameters_cf(0), max_log_magnsigma2 - 1e-3);
-    }
-
     double log_lengthscale_lower = -std::numeric_limits<double>::infinity();
     if (opt_observation.R.rows() > 0 && opt_observation.R.cols() > 0) {
         aux::Distance distance;
@@ -1021,6 +996,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             current_barrier_strength, lengthscale_rho0, scg_opt_settings,
             hyperparameter_optimization_mode_ !=
                 HyperparameterOptimizationMode::MAP_LBFGS);
+    funcmin::restoreMapAmplitudeFeasibility(parameters_cf, map_objective_config);
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,
                                  auto callback) {
         const Eigen::VectorXd initial_parameters = parameters_cf;
