@@ -3623,6 +3623,78 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       ModeRefitComparesPhysicalForcesIncludingThePriorMean)
+{
+    gpr::AtomsConfiguration cfg;
+    cfg.positions.resize(1, 9);
+    cfg.positions << 0, 0, 0, 0.35, 0, 0, 4, 0, 0;
+    cfg.is_frozen = gpr::FieldMatrixIdx::Constant(1, 3, MOVING_ATOM);
+    cfg.id.resize(1, 3);
+    cfg.id << 0, 1, 2;
+    cfg.atomicNrs.resize(1, 3);
+    cfg.atomicNrs << 1, 1, 8;
+    cfg.type.resize(1, 3);
+    cfg.type << 0, 1, 2;
+    cfg.atoms_mov.positions = cfg.positions;
+    cfg.atoms_mov.type = cfg.type;
+    cfg.pairtype.resize(3, 3);
+    cfg.pairtype << EMPTY, 0, 1, 0, EMPTY, 2, 1, 2, EMPTY;
+    cfg.n_pt = 3;
+    const gpr::priors::ZBLPriorMean prior(cfg);
+    gpr::Coord mode = gpr::Coord::Zero(1, 9);
+    mode(0, 0) = -std::sqrt(0.5);
+    mode(0, 3) = std::sqrt(0.5);
+    constexpr double force_tolerance = 0.01;
+
+    for (const bool use_prior: {false, true}) {
+        SCOPED_TRACE(use_prior);
+        gpr::Observation training;
+        training.R.resize(3, 9);
+        training.E.resize(1, 3);
+        training.G = gpr::Coord::Zero(3, 9);
+        for (gpr::Index_t i = 0; i < 3; ++i) {
+            training.R.row(i) = cfg.positions;
+            training.R(i, 3) = 0.30 + 0.05 * i;
+            training.E(0, i) = 10.0 * (training.R(i, 3) - 0.35);
+            training.G(i, 0) = -10.0;
+            training.G(i, 3) = 10.0;
+            if (use_prior) {
+                const auto value = prior.evaluate(training.R.row(i));
+                training.E(0, i) += value.energy;
+                training.G.row(i) += value.gradient;
+            }
+        }
+        gpr::InputParameters params;
+        params.gp_sigma2.value = 1e-10;
+        params.sigma2.value = 1e-10;
+        params.jitter_sigma2.value = 0.0;
+        this->initialize(params, cfg);
+        this->setUseZBLPriorMean(use_prior);
+        this->setDisableOutputNormalization(false);
+        this->setHyperparameters(training, cfg, false, false, false);
+        this->getSexpAtCovarianceFunction().getLengthScaleRef().setOnes(1, 3);
+        this->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+        this->getConstantCovarianceFunction().setConstSigma2(0.0);
+        this->updateModelWithFullData(training);
+        // The supplied kernel is fitted by conditioning on the training data.
+        this->has_been_optimized_ = true;
+        ASSERT_NE(this->outputScale(), 1.0);
+
+        gpr::Observation oracle;
+        oracle.R = training.R.middleRows(1, 1);
+        oracle.E = training.E.middleCols(1, 1);
+        oracle.G = training.G.middleRows(1, 1);
+        gpr::Observation prediction = oracle;
+        this->calculatePotentialDispatched(prediction);
+        ASSERT_LT((prediction.G - oracle.G).norm(), force_tolerance);
+        this->calculatePotential(prediction);
+        ASSERT_GT((prediction.G - oracle.G).norm(), force_tolerance);
+        EXPECT_TRUE(this->configureModeRefit(oracle, mode, force_tolerance));
+        this->clearModeRefitHint();
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
        LikelihoodNoiseVarianceFloorUsesTrainingUnitsWithOutputNormalization)
 {
     const gpr::Observation observation =
