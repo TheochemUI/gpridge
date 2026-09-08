@@ -705,6 +705,27 @@ TEST_F(SCGTest, NoIterationLimitConverges)
 }
 
 #ifdef USE_RGMIN
+TEST_F(SCGTest, StalledScgUsesRgminToConverge)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    data.model.setScgDampingLimitForTesting(1e-30);
+    data.model.setLaplaceSkipScgThreshold(0.0);
+    const gpr::Observation training = makeTwoPointObservation(data.x, data.y);
+    data.model.optimize(training);
+    EXPECT_TRUE(data.model.lastScgFallbackUsedForTesting());
+    ASSERT_FALSE(data.model.failedOptim());
+    const Eigen::VectorXd fitted =
+        data.model.getSexpAtCovarianceFunction().combineParameters();
+    double energy = 0.0;
+    Eigen::VectorXd gradient(fitted.size());
+    gpr::EnergyAndGradient objective(energy, gradient);
+    data.model.evaluateEnergyAndGradient(fitted, data.x, data.x_ind, data.y,
+                                         objective);
+    EXPECT_LT(gradient.norm(), 1e-3);
+    EXPECT_LT((fitted - data.w_ref).norm(), 1e-4);
+}
+
 TEST_F(SCGTest, RgminScgNoIterationLimitConverges)
 {
     ScgFixtureData data;
