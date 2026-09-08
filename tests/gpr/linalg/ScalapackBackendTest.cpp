@@ -585,7 +585,7 @@ TEST(ScalapackBackendTest, DistributedColumnProductCoversUnevenAndEmptyBlocks)
 {
     auto& state = gpr::linalg::DistributedState::instance();
     state.initialize();
-    for (int n : {0, 1, 2, 7, 2 * state.nprocs() + 1}) {
+    for (int n: {0, 1, 2, 7, 2 * state.nprocs() + 1}) {
         gpr::EigenMatrix A(5, 3), B(3, n), C;
         for (int i = 0; i < A.rows(); ++i)
             for (int j = 0; j < A.cols(); ++j)
@@ -821,8 +821,8 @@ TEST(ScalapackBackendTest, DistributedKernelAppendPreservesCovarianceAndSolve)
     gpr::EigenMatrix features(n, 23);
     for (int i = 0; i < features.rows(); ++i)
         for (int j = 0; j < features.cols(); ++j)
-            features(i, j) = std::sin(0.17 * i + 0.31 * j) +
-                             std::cos(0.11 * i * (j + 1));
+            features(i, j) =
+                std::sin(0.17 * i + 0.31 * j) + std::cos(0.11 * i * (j + 1));
     gpr::EigenMatrix K = features * features.transpose() / features.cols();
     for (int i = 0; i < n; ++i)
         K(i, i) += 0.4 + 0.001 * i;

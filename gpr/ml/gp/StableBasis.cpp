@@ -1478,9 +1478,8 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
 #ifdef GPR_LINALG_SCALAPACK
         auto& state = gpr::linalg::DistributedState::instance();
         state.initialize();
-        if (state.nprocs() > 1 &&
-            std::min({P.rows(), P.cols(), Zr.cols()}) >=
-                gpr::linalg::kMinDistributedGemmOrder) {
+        if (state.nprocs() > 1 && std::min({P.rows(), P.cols(), Zr.cols()}) >=
+                                      gpr::linalg::kMinDistributedGemmOrder) {
             multiplied = gpr::linalg::distributed_gemm_nn(P, Zr, Psi_);
         }
 #endif
