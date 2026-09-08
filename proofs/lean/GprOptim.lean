@@ -15,3 +15,7 @@ import GprOptim.OcinebLease
 import GprOptim.BandRecovery
 import GprOptim.FixedPointGrant
 import GprOptim.TwoStageReduction
+
+import GprOptim.BandLeak
+import GprOptim.KrylovIndex
+import GprOptim.BandRtr

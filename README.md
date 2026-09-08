@@ -145,22 +145,25 @@ pixi run -e scalapack build-slate
     --gp-model-profile gprd_zbl \
     --acquisition max_variance \
     --use-mmf false \
-    --band-refinements 1 \
-    --first-attempt-wall-seconds 180 \
+    --band-refinements 4 \
+    --band-certificate-force-scale 0 \
+    --saddle-polish-force 0.005 \
+    --ci-index-certificate true \
+    --gp-reactive-types true \
     --quiet
 ```
 
-`--band-refinements 1` is what makes the board reach **24/24 on reference on
-both CPU and CUDA**. The climbing-image criterion certifies the climbing image
-alone, so at 8 images a band kinked at the ridge can settle on a first-order
-saddle that is not the one on the minimum energy path. After convergence the
-CI-adjacent perpendicular true force is checked against a 1.0 eV/A tier
-(`--band-certificate-force-scale`); a band that fails it is under-resolved and
-is searched once more at 16 images. Measured across the Baker board the tier
-separates every on-reference saddle (worst CI neighbour <= 0.775 eV/A) from
-every off-path one (>= 1.7). `--first-attempt-wall-seconds 180` lets a band
-that grinds without converging (17_claisen at 8 images) yield to that
-refinement instead of spending the whole cell.
+`--band-certificate-force-scale 0` selects the derived chord-discretization
+certificate (no measured tier), `--saddle-polish-force 0.005` Newton-polishes
+the climbing image on the surrogate with true-force verification after the
+band converges, and `--ci-index-certificate true` (the default) certifies the
+converged climbing image as a first-order saddle: the two lowest surrogate
+Hessian modes are verified on the true surface (eigenpair residual below the
+force tolerance) and their curvatures must satisfy c1 < 0 <= c2, otherwise
+the image is displaced along the offending mode and the band warm-started.
+All are documented in `docs/cli_reference.md` and the `gprn --help` rows. A band refinement resamples the converged band where the chord leak says the path turns under force (the equidistribution of the leak), grows the image count by the O(h²) law so the ridge leak reaches the tolerance in one step, and holds that spacing through spring rest lengths (`--neb-hold-refined-spacing`, default true). `--gp-reactive-types true` (the default) gives every atom whose covalent bond set differs between reactant and product its own kernel type, so the reactive pairs are fitted with their own length scales instead of sharing the spectator ones. A run is `Certified: yes` only when the band converged, the chord-perpendicular residual at the climbing-image neighbours is explained by the band's own geometry (the leak is reported; `--band-leak-bound true` also caps it, stricter than the eight-image reference), no segment midpoint tops the climbing image on the surrogate, and the climbing image is index-1 on the oracle; the runner logs carry `cert=yes|no` beside `conv=`.
+
+`--band-refinements N` (4 on the current boards; 1 on the July 2026 board that converged **24/24**) bounds the number of refinements; each one resamples the converged band by the chord-leak equidistribution with the count set by the O(h²) law and holds the spacing; 0 accepts the first converged band as it stands.
 
 Alternate builds (`meson setup builddir`, CMake) are supported for library
 work; for **board-comparable** `gprn` results use `pixi run -e scalapack build-slate`
