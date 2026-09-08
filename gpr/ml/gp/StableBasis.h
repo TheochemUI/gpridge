@@ -152,6 +152,9 @@ public:
     /// 1/(dropped_s2_max + sigma2), the lower end of the exact range.
     [[nodiscard]] double complementWeight(double sigma2) const noexcept
     {
+        // A full orthogonal basis has no complement. Its rounded projector
+        // residual must not be amplified by the inverse noise variance.
+        if (Psi_.cols() == Psi_.rows()) return 0.0;
         // The exact weight of a dropped component in (K + sigma2 I)^-1 lies
         // in [1/(s2_drop_max + sigma2), 1/sigma2]; the lower end never
         // overshoots the explicit posterior and is exact to
