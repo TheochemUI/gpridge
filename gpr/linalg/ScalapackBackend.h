@@ -322,7 +322,8 @@ inline constexpr Eigen::Index kMinDistributedSymmetricEigenOrder = 512;
 
 inline bool distributed_symmetric_eigen(const EigenMatrix& A,
                                         Eigen::VectorXd& eigenvalues,
-                                        EigenMatrix& eigenvectors)
+                                        EigenMatrix& eigenvectors,
+                                        const char** driver_name = nullptr)
 {
     auto& st = DistributedState::instance();
     st.initialize();
@@ -385,6 +386,7 @@ inline bool distributed_symmetric_eigen(const EigenMatrix& A,
         return info == 0 && m == n && nz == n;
     };
 
+    const char* selected_driver = "pdsyevr";
 #ifdef GPR_LINALG_SLATE
     if (pdsyevr_symmetric_eigen()) {
     } else if (st.nprow() == st.npcol()) {
@@ -392,20 +394,27 @@ inline bool distributed_symmetric_eigen(const EigenMatrix& A,
                                        descZ, Wvec)) {
             return false;
         }
-    } else if (!pdsyev_symmetric_eigen()) {
-        return false;
+        selected_driver = "slate_heev";
+    } else {
+        if (!pdsyev_symmetric_eigen()) return false;
+        selected_driver = "pdsyev";
     }
 #else
-    if (!pdsyevr_symmetric_eigen() && !pdsyev_symmetric_eigen()) return false;
+    if (!pdsyevr_symmetric_eigen()) {
+        if (!pdsyev_symmetric_eigen()) return false;
+        selected_driver = "pdsyev";
+    }
 #endif
 
     if (st.nprocs() > 1)
         MPI_Bcast(Wvec.data(), n, MPI_DOUBLE, 0, st.world_comm());
     eigenvectors = st.gather(Zloc.data(), descZ, n, n);
     eigenvalues = Eigen::Map<Eigen::VectorXd>(Wvec.data(), n);
-    return eigenvectors.rows() == n && eigenvectors.cols() == n &&
-           eigenvalues.size() == n && eigenvectors.allFinite() &&
-           eigenvalues.allFinite();
+    const bool valid = eigenvectors.rows() == n && eigenvectors.cols() == n &&
+                       eigenvalues.size() == n && eigenvectors.allFinite() &&
+                       eigenvalues.allFinite();
+    if (valid && driver_name != nullptr) *driver_name = selected_driver;
+    return valid;
 }
 
 // Mode-distributed thin SVD (#89, the strong-scaling entry). Each rank passes
