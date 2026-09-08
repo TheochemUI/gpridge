@@ -570,6 +570,52 @@ struct OneDimensionalQuadraticHolder {
     }
 };
 
+struct LengthscaleSubspaceBowl {
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        const Eigen::Vector3d target(0.0, 1.0, 2.0);
+        eg.gradient = w - target;
+        eg.energy = 0.5 * eg.gradient.squaredNorm();
+    }
+};
+
+template <typename Optimizer>
+void checkFixedLengthscaleSubspace(Optimizer& optimizer)
+{
+    LengthscaleSubspaceBowl objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+    settings.common.max_iter = 200;
+    settings.common.tolerance_func = 1e-12;
+    settings.common.tolerance_sol = 1e-12;
+    settings.active_parameters = {true, true, false};
+    optimizer.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta(3);
+    theta << 3.0, -4.0, -5.0;
+    const gpr::EigenMatrix x = gpr::EigenMatrix::Zero(1, 1);
+    const Eigen::VectorXd index = Eigen::VectorXd::Zero(1);
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(1);
+    optimizer.optimize(x, index, y, theta,
+                       &LengthscaleSubspaceBowl::evaluateEnergyAndGradient,
+                       objective, 0.0);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_NEAR(theta(0), 0.0, 1e-5);
+    EXPECT_NEAR(theta(1), 1.0, 1e-5);
+    EXPECT_EQ(theta(2), -5.0);
+
+    settings.active_parameters.clear();
+    optimizer.setAlgorithmSettings(settings);
+    optimizer.optimize(x, index, y, theta,
+                       &LengthscaleSubspaceBowl::evaluateEnergyAndGradient,
+                       objective, 0.0);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_NEAR(theta(2), 2.0, 1e-5);
+}
+
 }  // namespace
 
 SCGTest::SCGTest()
@@ -1698,6 +1744,25 @@ TEST_F(SCGTest, AutomaticStationarityDoesNotBuildDenseHessianAfterScg)
         reference.model.getSexpAtCovarianceFunction().combineParameters();
     EXPECT_EQ((fitted - expected).norm(), 0.0);
 }
+
+TEST_F(SCGTest, ActiveLengthscalesRemainFixedUntilFullRefit)
+{
+    checkFixedLengthscaleSubspace(scg);
+}
+
+TEST_F(SCGTest, MapLbfgsActiveLengthscalesRemainFixedUntilFullRefit)
+{
+    funcmin::MapLBFGS optimizer;
+    checkFixedLengthscaleSubspace(optimizer);
+}
+
+#ifdef USE_RGMIN
+TEST_F(SCGTest, RgminScgActiveLengthscalesRemainFixedUntilFullRefit)
+{
+    funcmin::RgminScg optimizer;
+    checkFixedLengthscaleSubspace(optimizer);
+}
+#endif
 
 TEST_F(SCGTest, FullObservationOptimizationPredicateTracksSubsetCap)
 {
