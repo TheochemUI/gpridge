@@ -733,9 +733,10 @@ TEST_F(SCGTest, RgminScgNoIterationLimitConverges)
     data.settings.common.max_iter = 0;
     funcmin::RgminScg optimizer;
     optimizer.setAlgorithmSettings(data.settings);
-    optimizer.optimize(data.x, data.x_ind, data.y, data.w,
-                       &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-                       data.model, 0.0);
+    optimizer.optimize(
+        data.x, data.x_ind, data.y, data.w,
+        &gpr::GaussianProcessRegression::evaluateEnergyAndGradient, data.model,
+        0.0);
     ASSERT_FALSE(optimizer.failedOptim);
     EXPECT_FALSE(optimizer.exhaustedIterationBudget);
     EXPECT_LT((data.w - data.w_ref).norm(), 1e-4);
