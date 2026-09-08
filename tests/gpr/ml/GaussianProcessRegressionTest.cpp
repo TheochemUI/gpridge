@@ -6303,8 +6303,8 @@ TEST(ConditionalPosteriorTest, EmptyDataPreservesTheBackground)
 
 TEST(ConditionalPosteriorTest, SmallNoiseRetainsTrainingPosteriorVariance)
 {
-    for (const int exponent : {-300, 0, 600}) {
-        for (const int gap : {54, 700}) {
+    for (const int exponent: {-300, 0, 600}) {
+        for (const int gap: {54, 700}) {
             const double variance = std::ldexp(1.0, exponent);
             const double noise = std::ldexp(1.0, exponent - gap);
             const Eigen::MatrixXd prior =
@@ -6312,7 +6312,8 @@ TEST(ConditionalPosteriorTest, SmallNoiseRetainsTrainingPosteriorVariance)
             ConditionalPosterior small(prior, Eigen::VectorXd::Zero(1),
                                        Eigen::VectorXd::Constant(1, noise));
             ASSERT_TRUE(small.condition(Eigen::MatrixXd::Zero(1, 1)));
-            const Eigen::MatrixXd posterior = small.predictCovariance(prior, prior);
+            const Eigen::MatrixXd posterior =
+                small.predictCovariance(prior, prior);
             ASSERT_GT(posterior(0, 0), 0.0);
             EXPECT_NEAR(posterior(0, 0) / noise, 1.0,
                         4.0 * std::numeric_limits<double>::epsilon());
