@@ -646,6 +646,21 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             }
         }
     };
+    const auto resolve_gradient_geometry =
+        [&](Index_t block_n, Index_t block_m,
+            SexpatCF::CrossBlockGeometry& scratch)
+        -> const SexpatCF::CrossBlockGeometry* {
+        if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
+            if (grad_geom_handle != nullptr) {
+                const auto* block = grad_geom_handle->find(block_n, block_m);
+                if (block != nullptr) {
+                    return resolveTrainingBlockGeometry(
+                        cov_func, *grad_geom_handle, *block, scratch);
+                }
+            }
+        }
+        return nullptr;
+    };
     if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
         const bool serial_hssvd_trace =
             serial_per_rank && hssvd_trace_basis_ != nullptr;
@@ -1191,26 +1206,27 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 bool kdf_geom = false, d_geom = false;
                 if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
                     if (grad_geom_active) {
-                        const auto* kdf_block = grad_geom_handle->find(
-                            static_cast<Index_t>(uDdim[n]), 0);
+                        SexpatCF::CrossBlockGeometry kdf_block_scratch;
+const auto* kdf_block = resolve_gradient_geometry(
+    static_cast<Index_t>(uDdim[n]), 0, kdf_block_scratch);
                         if (kdf_block != nullptr) {
                             kdf_geom =
                                 cov_func
                                     .calculateGradOfCovMatrixWithDerivativesFromGeometry(
-                                        kdf_block->geometry,
+                                        *kdf_block,
                                         grad_geom_shared_kernel,
                                         grad_geom_handle
                                             ->shared_distance_neg_per_pt,
                                         grad_geom_theta, Kdf);
                         }
-                        const auto* d_block = grad_geom_handle->find(
-                            static_cast<Index_t>(uDdim[n]),
-                            static_cast<Index_t>(uDdim[n]));
+                        SexpatCF::CrossBlockGeometry d_block_scratch;
+                        const auto* d_block = resolve_gradient_geometry(
+                            static_cast<Index_t>(uDdim[n]), static_cast<Index_t>(uDdim[n]), d_block_scratch);
                         if (d_block != nullptr) {
                             d_geom =
                                 cov_func
                                     .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                                        d_block->geometry,
+                                        *d_block,
                                         grad_geom_shared_kernel,
                                         grad_geom_handle
                                             ->shared_distance_neg_per_pt,
@@ -1248,14 +1264,14 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     if constexpr (std::is_same_v<std::decay_t<CovFunc>,
                                                  SexpatCF>) {
                         if (grad_geom_active) {
-                            const auto* kdf2_block = grad_geom_handle->find(
-                                static_cast<Index_t>(uDdim[n]),
-                                static_cast<Index_t>(uDdim[m]));
+                            SexpatCF::CrossBlockGeometry kdf2_block_scratch;
+                            const auto* kdf2_block = resolve_gradient_geometry(
+                                static_cast<Index_t>(uDdim[n]), static_cast<Index_t>(uDdim[m]), kdf2_block_scratch);
                             if (kdf2_block != nullptr) {
                                 kdf2_geom =
                                     cov_func
                                         .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                                            kdf2_block->geometry,
+                                            *kdf2_block,
                                             grad_geom_shared_kernel,
                                             grad_geom_handle
                                                 ->shared_distance_neg_per_pt,
@@ -1349,26 +1365,27 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     if constexpr (std::is_same_v<std::decay_t<CovFunc>,
                                                  SexpatCF>) {
                         if (grad_geom_active) {
-                            const auto* kdf_block = grad_geom_handle->find(
-                                static_cast<Index_t>(uDdim[n]), 0);
+                            SexpatCF::CrossBlockGeometry kdf_block_scratch;
+                            const auto* kdf_block = resolve_gradient_geometry(
+                                static_cast<Index_t>(uDdim[n]), 0, kdf_block_scratch);
                             if (kdf_block != nullptr) {
                                 kdf_geom =
                                     cov_func
                                         .calculateGradOfCovMatrixWithDerivativesFromGeometry(
-                                            kdf_block->geometry,
+                                            *kdf_block,
                                             grad_geom_shared_kernel,
                                             grad_geom_handle
                                                 ->shared_distance_neg_per_pt,
                                             grad_geom_theta, Kdf);
                             }
-                            const auto* d_block = grad_geom_handle->find(
-                                static_cast<Index_t>(uDdim[n]),
-                                static_cast<Index_t>(uDdim[n]));
+                            SexpatCF::CrossBlockGeometry d_block_scratch;
+                            const auto* d_block = resolve_gradient_geometry(
+                                static_cast<Index_t>(uDdim[n]), static_cast<Index_t>(uDdim[n]), d_block_scratch);
                             if (d_block != nullptr) {
                                 d_geom =
                                     cov_func
                                         .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                                            d_block->geometry,
+                                            *d_block,
                                             grad_geom_shared_kernel,
                                             grad_geom_handle
                                                 ->shared_distance_neg_per_pt,
@@ -1412,14 +1429,14 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         if constexpr (std::is_same_v<std::decay_t<CovFunc>,
                                                      SexpatCF>) {
                             if (grad_geom_active) {
-                                const auto* kdf2_block = grad_geom_handle->find(
-                                    static_cast<Index_t>(uDdim[n]),
-                                    static_cast<Index_t>(uDdim[m]));
+                                SexpatCF::CrossBlockGeometry kdf2_block_scratch;
+                                const auto* kdf2_block = resolve_gradient_geometry(
+                                    static_cast<Index_t>(uDdim[n]), static_cast<Index_t>(uDdim[m]), kdf2_block_scratch);
                                 if (kdf2_block != nullptr) {
                                     kdf2_geom =
                                         cov_func
                                             .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                                                kdf2_block->geometry,
+                                                *kdf2_block,
                                                 grad_geom_shared_kernel,
                                                 grad_geom_handle
                                                     ->shared_distance_neg_per_pt,
