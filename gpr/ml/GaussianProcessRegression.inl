@@ -641,7 +641,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     const auto record_live_gradient_geometry = [&]() {
         if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
             if (training_geom != nullptr && training_geom->streamed) {
-                std::atomic_ref(training_geom->gradient_live_geometry_builds_for_testing)
+                std::atomic_ref(
+                    training_geom->gradient_live_geometry_builds_for_testing)
                     .fetch_add(1, std::memory_order_relaxed);
             }
         }
@@ -1207,27 +1208,27 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
                     if (grad_geom_active) {
                         SexpatCF::CrossBlockGeometry kdf_block_scratch;
-const auto* kdf_block = resolve_gradient_geometry(
-    static_cast<Index_t>(uDdim[n]), 0, kdf_block_scratch);
+                        const auto* kdf_block = resolve_gradient_geometry(
+                            static_cast<Index_t>(uDdim[n]), 0,
+                            kdf_block_scratch);
                         if (kdf_block != nullptr) {
                             kdf_geom =
                                 cov_func
                                     .calculateGradOfCovMatrixWithDerivativesFromGeometry(
-                                        *kdf_block,
-                                        grad_geom_shared_kernel,
+                                        *kdf_block, grad_geom_shared_kernel,
                                         grad_geom_handle
                                             ->shared_distance_neg_per_pt,
                                         grad_geom_theta, Kdf);
                         }
                         SexpatCF::CrossBlockGeometry d_block_scratch;
                         const auto* d_block = resolve_gradient_geometry(
-                            static_cast<Index_t>(uDdim[n]), static_cast<Index_t>(uDdim[n]), d_block_scratch);
+                            static_cast<Index_t>(uDdim[n]),
+                            static_cast<Index_t>(uDdim[n]), d_block_scratch);
                         if (d_block != nullptr) {
                             d_geom =
                                 cov_func
                                     .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                                        *d_block,
-                                        grad_geom_shared_kernel,
+                                        *d_block, grad_geom_shared_kernel,
                                         grad_geom_handle
                                             ->shared_distance_neg_per_pt,
                                         grad_geom_theta, D);
@@ -1266,7 +1267,9 @@ const auto* kdf_block = resolve_gradient_geometry(
                         if (grad_geom_active) {
                             SexpatCF::CrossBlockGeometry kdf2_block_scratch;
                             const auto* kdf2_block = resolve_gradient_geometry(
-                                static_cast<Index_t>(uDdim[n]), static_cast<Index_t>(uDdim[m]), kdf2_block_scratch);
+                                static_cast<Index_t>(uDdim[n]),
+                                static_cast<Index_t>(uDdim[m]),
+                                kdf2_block_scratch);
                             if (kdf2_block != nullptr) {
                                 kdf2_geom =
                                     cov_func
@@ -1367,26 +1370,27 @@ const auto* kdf_block = resolve_gradient_geometry(
                         if (grad_geom_active) {
                             SexpatCF::CrossBlockGeometry kdf_block_scratch;
                             const auto* kdf_block = resolve_gradient_geometry(
-                                static_cast<Index_t>(uDdim[n]), 0, kdf_block_scratch);
+                                static_cast<Index_t>(uDdim[n]), 0,
+                                kdf_block_scratch);
                             if (kdf_block != nullptr) {
                                 kdf_geom =
                                     cov_func
                                         .calculateGradOfCovMatrixWithDerivativesFromGeometry(
-                                            *kdf_block,
-                                            grad_geom_shared_kernel,
+                                            *kdf_block, grad_geom_shared_kernel,
                                             grad_geom_handle
                                                 ->shared_distance_neg_per_pt,
                                             grad_geom_theta, Kdf);
                             }
                             SexpatCF::CrossBlockGeometry d_block_scratch;
                             const auto* d_block = resolve_gradient_geometry(
-                                static_cast<Index_t>(uDdim[n]), static_cast<Index_t>(uDdim[n]), d_block_scratch);
+                                static_cast<Index_t>(uDdim[n]),
+                                static_cast<Index_t>(uDdim[n]),
+                                d_block_scratch);
                             if (d_block != nullptr) {
                                 d_geom =
                                     cov_func
                                         .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                                            *d_block,
-                                            grad_geom_shared_kernel,
+                                            *d_block, grad_geom_shared_kernel,
                                             grad_geom_handle
                                                 ->shared_distance_neg_per_pt,
                                             grad_geom_theta, D);
@@ -1430,8 +1434,11 @@ const auto* kdf_block = resolve_gradient_geometry(
                                                      SexpatCF>) {
                             if (grad_geom_active) {
                                 SexpatCF::CrossBlockGeometry kdf2_block_scratch;
-                                const auto* kdf2_block = resolve_gradient_geometry(
-                                    static_cast<Index_t>(uDdim[n]), static_cast<Index_t>(uDdim[m]), kdf2_block_scratch);
+                                const auto* kdf2_block =
+                                    resolve_gradient_geometry(
+                                        static_cast<Index_t>(uDdim[n]),
+                                        static_cast<Index_t>(uDdim[m]),
+                                        kdf2_block_scratch);
                                 if (kdf2_block != nullptr) {
                                     kdf2_geom =
                                         cov_func
