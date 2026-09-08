@@ -748,8 +748,8 @@ TEST_F(SCGTest, InvalidTrialsHonorTheDampingLimitWithoutIterationCap)
     const gpr::EigenMatrix x(0, 0);
     const Eigen::VectorXd empty(0);
     scg.optimize(x, empty, empty, w,
-                 &RejectedTrialObjective::evaluateEnergyAndGradient,
-                 objective, 0.0);
+                 &RejectedTrialObjective::evaluateEnergyAndGradient, objective,
+                 0.0);
     EXPECT_TRUE(scg.failedOptim);
     EXPECT_FALSE(scg.exhaustedIterationBudget);
     EXPECT_EQ(objective.evaluations, 5);
@@ -768,8 +768,8 @@ TEST_F(SCGTest, InvalidInitialObjectiveFailsWithoutIterationCap)
     const gpr::EigenMatrix x(0, 0);
     const Eigen::VectorXd empty(0);
     scg.optimize(x, empty, empty, w,
-                 &RejectedTrialObjective::evaluateEnergyAndGradient,
-                 objective, 0.0);
+                 &RejectedTrialObjective::evaluateEnergyAndGradient, objective,
+                 0.0);
     EXPECT_TRUE(scg.failedOptim);
     EXPECT_FALSE(scg.exhaustedIterationBudget);
     EXPECT_EQ(objective.evaluations, 1);
