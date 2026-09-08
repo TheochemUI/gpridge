@@ -1470,13 +1470,25 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     P.block(0, 0, n_old, r_old) = U;
     if (q > 0) P.block(0, r_old, n_old, q) = Q;
     P.block(n_old, r_old + q, n_new, n_new).setIdentity();
-    // Near-full rank makes this an O(n^3) product every append; route it
-    // through the same GPU dispatch as the eigensolve when available.
+    // Near-full rank makes this an O(n^3) product every append. Disjoint
+    // output columns distribute the work while retaining a replicated basis.
     {
         const Eigen::MatrixXd Zr = Z.leftCols(rank_);
-        auto* gpu = availableGpuEigensolver();
-        if (!(gpu != nullptr && gpu->gemmNN(P, Zr, Psi_))) {
-            Psi_.noalias() = P * Zr;
+        bool multiplied = false;
+#ifdef GPR_LINALG_SCALAPACK
+        auto& state = gpr::linalg::DistributedState::instance();
+        state.initialize();
+        if (state.nprocs() > 1 &&
+            std::min({P.rows(), P.cols(), Zr.cols()}) >=
+                gpr::linalg::kMinDistributedGemmOrder) {
+            multiplied = gpr::linalg::distributed_gemm_nn(P, Zr, Psi_);
+        }
+#endif
+        if (!multiplied) {
+            auto* gpu = availableGpuEigensolver();
+            if (!(gpu != nullptr && gpu->gemmNN(P, Zr, Psi_))) {
+                Psi_.noalias() = P * Zr;
+            }
         }
     }
     condition_number_ = rank_ > 0 ? 1.0 : 0.0;
