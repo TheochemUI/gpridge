@@ -317,9 +317,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     const bool warm_start_certifiable =
         hyperparameter_objective_mode_ == HyperparameterObjectiveMode::NLML;
     if (!require_full_budget && warm_start_certifiable &&
-        prev_optimization_succeeded_ &&
-        !warm_start_recently_failed_ && warm_start_max_iter_ > 0 &&
-        warm_start_max_iter_ < saved_max_iter) {
+        prev_optimization_succeeded_ && !warm_start_recently_failed_ &&
+        warm_start_max_iter_ > 0 && warm_start_max_iter_ < saved_max_iter) {
         scg_opt_settings.common.max_iter = warm_start_max_iter_;
         warm_start_capped = true;
         if (report_level >= 1) {
