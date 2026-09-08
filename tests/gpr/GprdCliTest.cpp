@@ -32,11 +32,10 @@ struct SeedKernelFile {
 
 TEST(GprdCliTest, IncompatibleSeedKernelDoesNotPartiallyReplaceParameters)
 {
-    for (const std::string& invalid : {
-             "lengthScale 2 0.2 0.3\n",
-             "lengthScale 1 -0.2\n",
-             "lengthScale 1 0.2\nidentity incompatible-mapping\n",
-             "lengthScale 1\n"}) {
+    for (const std::string& invalid:
+         {"lengthScale 2 0.2 0.3\n", "lengthScale 1 -0.2\n",
+          "lengthScale 1 0.2\nidentity incompatible-mapping\n",
+          "lengthScale 1\n"}) {
         atmd::AtomicDimer dimer;
         auto* gp = dimer.getGPRModel();
         auto& covariance = gp->getSexpAtCovarianceFunction();
@@ -49,7 +48,8 @@ TEST(GprdCliTest, IncompatibleSeedKernelDoesNotPartiallyReplaceParameters)
         EXPECT_DOUBLE_EQ(covariance.getMagnSigma2(), 2.0) << invalid;
         EXPECT_DOUBLE_EQ(covariance.getLengthScaleRef()(0, 0), 1.4) << invalid;
         EXPECT_DOUBLE_EQ(gp->getConstantCovarianceFunction().getConstSigma2(),
-                         0.3) << invalid;
+                         0.3)
+            << invalid;
     }
 }
 

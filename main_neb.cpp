@@ -3808,7 +3808,7 @@ int main(int argc, char** argv)
             }
             std::ofstream kernel(archive_dir + "/kernel.txt");
             gpr::io::writeSeedKernel(kernel, session_owner->gp,
-                                    session_owner->atoms_config);
+                                     session_owner->atoms_config);
             std::cout << "Training set written to: " << training_dir << " ("
                       << written << " of " << obs.R.rows()
                       << " rows), kernel to " << archive_dir << "/kernel.txt\n";

@@ -22,8 +22,9 @@ inline std::string seedKernelIdentity(const GaussianProcessRegression& gp,
                                       const AtomsConfiguration& atoms)
 {
     std::ostringstream out;
-    out << std::setprecision(17) << "v1 " << static_cast<int>(gp.getModelProfile())
-        << ' ' << gp.getUseZBLPriorMean() << ' '
+    out << std::setprecision(17) << "v1 "
+        << static_cast<int>(gp.getModelProfile()) << ' '
+        << gp.getUseZBLPriorMean() << ' '
         << gp.getSexpAtCovarianceFunction().usesManifoldChart();
     const auto matrix = [&](const auto& value) {
         out << ' ' << value.rows() << ' ' << value.cols();
@@ -38,20 +39,22 @@ inline std::string seedKernelIdentity(const GaussianProcessRegression& gp,
     matrix(atoms.atoms_froz_active.type);
     matrix(atoms.atoms_froz_active.positions);
     matrix(atoms.pairtype);
-    for (const double entry: atoms.cell) out << ' ' << entry;
+    for (const double entry: atoms.cell)
+        out << ' ' << entry;
     return out.str();
 }
 
 inline void writeSeedKernel(std::ostream& out,
-                             const GaussianProcessRegression& gp,
-                             const AtomsConfiguration& atoms)
+                            const GaussianProcessRegression& gp,
+                            const AtomsConfiguration& atoms)
 {
     const auto& covariance = gp.getSexpAtCovarianceFunction();
     const auto& lengths = covariance.getLengthScaleRef();
-    out << std::setprecision(17)
-        << "magnSigma2 " << covariance.getMagnSigma2() << '\n'
+    out << std::setprecision(17) << "magnSigma2 " << covariance.getMagnSigma2()
+        << '\n'
         << "constSigma2 " << gp.getConstantCovarianceFunction().getConstSigma2()
-        << '\n' << "sigma2 " << gp.getLikGaussian().getSigma2() << '\n'
+        << '\n'
+        << "sigma2 " << gp.getLikGaussian().getSigma2() << '\n'
         << "lengthScale " << lengths.size();
     for (Eigen::Index i = 0; i < lengths.size(); ++i)
         out << ' ' << lengths.data()[i];
@@ -63,8 +66,8 @@ inline void writeSeedKernel(std::ostream& out,
 
 /// Validate the complete seed before changing any model parameter.
 inline bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
-                            const AtomsConfiguration& atoms,
-                            bool require_identity)
+                           const AtomsConfiguration& atoms,
+                           bool require_identity)
 {
     double magnitude = -1.0, constant = -1.0;
     double mean = gp.outputMean(), scale = gp.outputScale();
@@ -92,7 +95,8 @@ inline bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
             row >> count;
             if (!row || count == 0 || count != atoms.n_pt) return false;
             lengths.resize(count);
-            for (auto& length: lengths) row >> length;
+            for (auto& length: lengths)
+                row >> length;
         } else if (key == "outputTransform") {
             row >> mean >> scale >> frozen_mean;
         } else if (key == "sigma2") {
@@ -108,18 +112,20 @@ inline bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
     }
     if (input.bad() || (require_identity && !seen.count("identity")) ||
         (seen.count("identity") && !seen.count("outputTransform")) ||
-        lengths.size() != static_cast<std::size_t>(
-            gp.getSexpAtCovarianceFunction().getLengthScaleRef().size()) ||
+        lengths.size() !=
+            static_cast<std::size_t>(
+                gp.getSexpAtCovarianceFunction().getLengthScaleRef().size()) ||
         lengths.empty() || !std::isfinite(magnitude) || magnitude <= 0.0 ||
         !std::isfinite(constant) || constant < 0.0 || !std::isfinite(mean) ||
         !std::isfinite(scale) || scale <= 0.0 ||
-        (frozen_mean != 0 && frozen_mean != 1)) return false;
+        (frozen_mean != 0 && frozen_mean != 1))
+        return false;
     for (const double length: lengths)
         if (!std::isfinite(length) || length <= 0.0) return false;
 
     // The destination's physical likelihood resolution remains its own.
-    const double physical_noise = gp.getLikGaussian().getSigma2() *
-                                  gp.outputScale() * gp.outputScale();
+    const double physical_noise =
+        gp.getLikGaussian().getSigma2() * gp.outputScale() * gp.outputScale();
     const double training_noise = physical_noise / scale / scale;
     if (!std::isfinite(training_noise) || training_noise < 0.0) return false;
     gp.restoreOutputTransform(mean, scale, frozen_mean != 0);
@@ -127,7 +133,8 @@ inline bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
     auto& covariance = gp.getSexpAtCovarianceFunction();
     covariance.setMagnSigma2(magnitude);
     gp.getConstantCovarianceFunction().setConstSigma2(constant);
-    std::copy(lengths.begin(), lengths.end(), covariance.getLengthScaleRef().data());
+    std::copy(lengths.begin(), lengths.end(),
+              covariance.getLengthScaleRef().data());
     return true;
 }
 
