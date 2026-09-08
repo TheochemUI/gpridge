@@ -17,6 +17,8 @@ equal spacing (angle = phi/2 identically).  bandDiscretizationCertificateHolds
 uses |F_along| tan(phi/2) + tol as the admissible chord-perpendicular residual.
 """
 
+import math
+
 import sympy as sp
 
 s, h, k, kp = sp.symbols("s h kappa kappa_p", positive=True)
@@ -70,7 +72,6 @@ Fvec = F * T
 leak = sp.simplify(
     sp.sqrt((Fvec - Fvec.dot(tau) * tau).dot(Fvec - Fvec.dot(tau) * tau))
 )
-import math
 
 for dd in (0.05, 0.3, 1.0):
     num = float(leak.subs({F: 1.0, d: dd}))
