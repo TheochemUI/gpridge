@@ -1831,7 +1831,7 @@ int main(int argc, char** argv)
     // Final saddle estimate in a parseable block so single-ended campaigns
     // can align it against a reference geometry (IRA) without re-deriving
     // it from the trajectory.
-    {
+    if (shouldReportProcessStatus()) {
         const Eigen::VectorXd x_final = atomic_dimer.getFinalCoordOfMidPoint();
         std::cout << "Final midpoint energy (eV): " << std::setprecision(12)
                   << atomic_dimer.getFinalEnergy() << "\n";
