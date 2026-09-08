@@ -759,3 +759,40 @@ TEST_F(DimerIntegrationTest, InitialRotationsHonorTheAccuratePotential)
     EXPECT_GE(oracle_calls, 4);
     EXPECT_FALSE(dimer.getGPRModel()->hasBeenOptimized());
 }
+
+TEST_F(DimerIntegrationTest, StationaryStartReusesTheMeasuredImage)
+{
+    auto params = makeParams();
+    params.initrot_nogp.value = 1;
+    params.num_iter_initrot.value = 1;
+    auto config = makeConfig();
+    const gpr::Coord reference = config.positions;
+    int oracle_calls = 0;
+    pot::PotentialWrapper potential(
+        [&](long, const double* positions, const int*, double* forces,
+            double* energy, double*, const double*) {
+            *energy = 0.0;
+            for (int i = 0; i < 6; ++i) {
+                const double curvature = i == 0 ? -2.0 : 1.0;
+                const double displacement = positions[i] - reference(0, i);
+                *energy += 0.5 * curvature * displacement * displacement;
+                forces[i] = -curvature * displacement;
+            }
+            ++oracle_calls;
+        });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    gpr::Observation observations;
+    gpr::Coord orientation(1, 6);
+    orientation.setZero();
+    orientation(0, 0) = 1.0;
+    atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
+    dimer.initialize(params, observations, midpoint, orientation, config);
+    dimer.execute(potential);
+
+    ASSERT_TRUE(dimer.getConverged());
+    EXPECT_NEAR(dimer.getLatestModeCurvature(), -2.0, 1e-10);
+    EXPECT_EQ(oracle_calls, 2);
+    EXPECT_EQ(dimer.getTotalForceCalls(), oracle_calls);
+}
