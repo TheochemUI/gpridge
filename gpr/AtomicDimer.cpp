@@ -518,6 +518,7 @@ void AtomicDimer::clear()
     owned_gpr_model_.reset();
     gpr_model = nullptr;
     uses_external_gp_ = false;
+    preserve_seed_kernel_ = false;
     accurate_potential_seconds_ = 0.0;
     gp_optimize_seconds_ = 0.0;
     gp_predict_seconds_ = 0.0;

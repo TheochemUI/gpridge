@@ -28,7 +28,86 @@ struct SeedKernelFile {
     }
 };
 
+void configureSeedKernelDimer(atmd::AtomicDimer& dimer)
+{
+    auto& atoms = dimer.atoms_config;
+    atoms.positions.resize(1, 9);
+    atoms.positions << 0, 0, 0, 1, 0, 0, 3, 0, 0;
+    atoms.atomicNrs.resize(1, 3);
+    atoms.atomicNrs << 6, 1, 8;
+    atoms.type.resize(1, 3);
+    atoms.type << 0, 1, 2;
+    atoms.is_frozen.resize(1, 3);
+    atoms.is_frozen << MOVING_ATOM, MOVING_ATOM, FROZEN_ATOM;
+    atoms.atoms_mov.positions = atoms.positions.leftCols(6);
+    atoms.atoms_mov.type = atoms.type.leftCols(2);
+    atoms.atoms_froz_active.positions = atoms.positions.rightCols(3);
+    atoms.atoms_froz_active.type = atoms.type.rightCols(1);
+    atoms.pairtype.resize(3, 3);
+    atoms.pairtype << EMPTY, 0, 1, 0, EMPTY, 2, 1, 2, EMPTY;
+    atoms.n_pt = 3;
+    gpr::InputParameters parameters;
+    parameters.magnSigma2.value = 2.0;
+    parameters.constSigma2.value = 0.3;
+    parameters.sigma2.value = 0.1;
+    parameters.gp_sigma2.value = 0.1;
+    auto* gp = dimer.getGPRModel();
+    gp->initialize(parameters, atoms);
+    gp->getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.4);
+}
+
 }  // namespace
+
+TEST(GprdCliTest, SeedKernelRoundTripPreservesOutputUnitsAndDestinationNoise)
+{
+    atmd::AtomicDimer source, destination;
+    configureSeedKernelDimer(source);
+    configureSeedKernelDimer(destination);
+    auto* source_gp = source.getGPRModel();
+    source_gp->restoreOutputTransform(-3.0, 2.0, true);
+    source_gp->getSexpAtCovarianceFunction().setMagnSigma2(5.0);
+    source_gp->getSexpAtCovarianceFunction().getLengthScaleRef() << 0.2, 0.4, 0.8;
+    std::ostringstream contents;
+    gpr::io::writeSeedKernel(contents, *source_gp, source.atoms_config);
+    SeedKernelFile file(contents.str());
+    // A handoff changes the moving geometry without changing the descriptor.
+    destination.atoms_config.atoms_mov.positions(0, 0) = 0.5;
+    applySeedKernel(file.directory.c_str(), destination, true);
+    const auto* gp = destination.getGPRModel();
+    EXPECT_DOUBLE_EQ(gp->outputMean(), -3.0);
+    EXPECT_DOUBLE_EQ(gp->outputScale(), 2.0);
+    EXPECT_TRUE(gp->outputMeanFrozen());
+    EXPECT_DOUBLE_EQ(gp->getSexpAtCovarianceFunction().getMagnSigma2(), 5.0);
+    EXPECT_TRUE(gp->getSexpAtCovarianceFunction().getLengthScaleRef().isApprox(
+        source_gp->getSexpAtCovarianceFunction().getLengthScaleRef(), 0.0));
+    EXPECT_DOUBLE_EQ(gp->getLikGaussian().getSigma2(), 0.025);
+    EXPECT_DOUBLE_EQ(gp->getSigma2(), 0.1);
+}
+
+TEST(GprdCliTest, SeedKernelChecksElementPairAndFrozenEnvironmentIdentity)
+{
+    for (int mutation = 0; mutation < 4; ++mutation) {
+        atmd::AtomicDimer source, destination;
+        configureSeedKernelDimer(source);
+        configureSeedKernelDimer(destination);
+        source.getGPRModel()->getSexpAtCovarianceFunction().setMagnSigma2(5.0);
+        std::ostringstream contents;
+        gpr::io::writeSeedKernel(contents, *source.getGPRModel(), source.atoms_config);
+        SeedKernelFile file(contents.str());
+        auto& atoms = destination.atoms_config;
+        if (mutation == 0) atoms.atomicNrs(0, 0) = 7;
+        if (mutation == 1) std::swap(atoms.type(0, 0), atoms.type(0, 1));
+        if (mutation == 2) {
+            std::swap(atoms.pairtype(0, 1), atoms.pairtype(0, 2));
+            std::swap(atoms.pairtype(1, 0), atoms.pairtype(2, 0));
+        }
+        if (mutation == 3) atoms.atoms_froz_active.positions(0, 0) += 0.1;
+        applySeedKernel(file.directory.c_str(), destination, true);
+        const auto* gp = destination.getGPRModel();
+        EXPECT_DOUBLE_EQ(gp->getSexpAtCovarianceFunction().getMagnSigma2(), 2.0);
+        EXPECT_DOUBLE_EQ(gp->outputScale(), 1.0);
+    }
+}
 
 TEST(GprdCliTest, IncompatibleSeedKernelDoesNotPartiallyReplaceParameters)
 {
