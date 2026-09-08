@@ -3628,7 +3628,8 @@ TEST_F(GaussianProcessRegressionTest,
     gpr::AtomsConfiguration cfg;
     cfg.positions.resize(1, 9);
     cfg.positions << 0, 0, 0, 0.35, 0, 0, 4, 0, 0;
-    cfg.is_frozen = gpr::FieldMatrixIdx::Constant(1, 3, MOVING_ATOM);
+    cfg.is_frozen.resize(1, 3);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
     cfg.id.resize(1, 3);
     cfg.id << 0, 1, 2;
     cfg.atomicNrs.resize(1, 3);
