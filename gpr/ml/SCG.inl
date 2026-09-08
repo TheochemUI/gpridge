@@ -193,6 +193,10 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     }
 
     evaluate_penalized(w, f_old, r_old);
+    if (!std::isfinite(f_old) || !r_old.allFinite()) {
+        this->failedOptim = true;
+        return;
+    }
 
     r = r_old;
     p = -r;
@@ -284,6 +288,11 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             delta = settings.lambda * kappa;
             settings.lambda -= gamma / kappa;
         }
+        if (!std::isfinite(delta) || !(delta > 0.0) ||
+            !std::isfinite(mu) || !std::isfinite(settings.lambda)) {
+            this->failedOptim = true;
+            break;
+        }
 
         // Step 5
         alpha = -mu / delta;
@@ -296,6 +305,10 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             log_nonfinite_step_reason(x_new);
 
             settings.lambda = std::min(4. * settings.lambda, lambdamax);
+            if (settings.lambda >= settings.lambda_limit) {
+                this->failedOptim = true;
+                break;
+            }
             delta = gamma + settings.lambda * kappa;
             if (delta <= 0) {
                 delta = settings.lambda * kappa;
@@ -313,6 +326,10 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 this->failedOptim = true;
                 break;
             }
+        }
+        if (!std::isfinite(f_new) || !r_new.allFinite()) {
+            this->failedOptim = true;
+            break;
         }
 
         // Step 6
