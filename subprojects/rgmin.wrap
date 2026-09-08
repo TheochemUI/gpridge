@@ -2,7 +2,7 @@
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
 # Constrained RFO and conjugacy retain the curvature of the objective.
-revision = a0a820ced5d7c369b1eac2b512515626ff73e818
+revision = 28f1fe671e71145ed40a3788352f93f9bb1ad56d
 patch_directory = rgmin
 
 [provide]
