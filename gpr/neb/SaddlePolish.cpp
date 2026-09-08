@@ -195,10 +195,12 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
     constexpr int kMaxRelaxSteps = 200;
     constexpr int kMaxBacktracks = 24;
     constexpr double kArmijo = 1e-4;
+    constexpr double kEnergyConfidence = 2.0;
     const double variance_floor = std::max(0.0, session.gp.getSigma2());
     out.evaluated = true;
     out.holds = true;
     out.excess = -std::numeric_limits<double>::infinity();
+    double worst_upper_excess = -std::numeric_limits<double>::infinity();
     const double nan = std::numeric_limits<double>::quiet_NaN();
     out.segment_excess.assign(static_cast<std::size_t>(n - 1), nan);
     out.segment_raw_excess.assign(static_cast<std::size_t>(n - 1), nan);
@@ -269,18 +271,27 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
         }
         const double excess = e - e_ci;
         const double v_x = surrogateEnergyVariance(session, x);
+        // A mean below the climbing image cannot certify an unsampled gap
+        // whose posterior still permits a higher barrier. The measured
+        // certificate resolves these two-standard-deviation upper bounds.
+        const double uncertainty =
+            std::isfinite(v_x)
+                ? kEnergyConfidence * std::sqrt(std::max(0.0, v_x - variance_floor))
+                : std::numeric_limits<double>::infinity();
+        const double upper_excess = excess + uncertainty;
         out.segment_excess[static_cast<std::size_t>(i)] = excess;
         out.segment_raw_excess[static_cast<std::size_t>(i)] = e_raw - e_ci;
         out.segment_variance[static_cast<std::size_t>(i)] = v_x;
         out.segment_position[static_cast<std::size_t>(i)] = x;
-        if (excess > out.excess) {
+        if (upper_excess > worst_upper_excess) {
+            worst_upper_excess = upper_excess;
             out.excess = excess;
             out.raw_excess = e_raw - e_ci;
             out.worst_segment = i;
             out.worst_position = x;
             out.worst_variance = v_x;
         }
-        if (e > e_ci) out.holds = false;
+        if (upper_excess > 0.0) out.holds = false;
     }
     if (!std::isfinite(out.excess)) out.excess = 0.0;
     return out;
