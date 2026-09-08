@@ -705,6 +705,86 @@ void AtomicDimerTest::clearDimerForTest()
     dimer.clear();
 }
 
+void AtomicDimerTest::evaluateInitialMidpointForTest(
+    gpr::Observation& midpoint, pot::PotentialWrapper& potential)
+{
+    dimer.evaluateAccurateEnergyAndForceAtMidPoint(midpoint, potential);
+}
+
+TEST_F(AtomicDimerTest, SuppliedMidpointKeepsOneTrainingRowAndSharedEnergyZero)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0, 0, 0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    gpr::Observation seed;
+    seed.R = reference;
+    seed.E = gpr::FieldMatrixd::Constant(1, 1, 4.0);
+    seed.G = gpr::Coord::Constant(1, 9, 0.2);
+    gpr::Observation observations = seed;
+    auto second = seed;
+    second.R(0, 3) += 0.1;
+    second.E(0, 0) = 8.0;
+    observations.append(second);
+    initializeTriatomicDimerForHssvdTest(dimer, reference, nullptr,
+                                         &observations, &seed);
+    int calls = 0;
+    pot::PotentialWrapper potential(
+        [&](long n, const double*, const int*, double* force, double* energy,
+            double*, const double*) {
+            ++calls;
+            *energy = 9.0;
+            std::fill(force, force + 3 * n, 0.25);
+        });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    evaluateInitialMidpointForTest(midpoint, potential);
+    EXPECT_EQ(calls, 0);
+    EXPECT_EQ(dimer.getTotalForceCalls(), 0);
+    ASSERT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(), 2);
+    EXPECT_DOUBLE_EQ(dimer.getEnergyForAllObservationPointsRef()(0, 0), 0.0);
+    EXPECT_DOUBLE_EQ(dimer.getEnergyForAllObservationPointsRef()(1, 0), 4.0);
+    EXPECT_DOUBLE_EQ(midpoint.E(0, 0), 0.0);
+    EXPECT_TRUE(midpoint.G.isApprox(seed.G, 0.0));
+}
+
+TEST_F(AtomicDimerTest, InvalidSuppliedMidpointUsesTheOracleMeasurement)
+{
+    for (int invalid = 0; invalid < 4; ++invalid) {
+        SCOPED_TRACE(invalid);
+        gpr::Coord reference(1, 9);
+        reference << 0, 0, 0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+        gpr::Observation seed;
+        seed.R = reference;
+        seed.E = gpr::FieldMatrixd::Constant(1, 1, 4.0);
+        seed.G = gpr::Coord::Constant(1, 9, 0.2);
+        if (invalid == 0) seed.G.resize(0, 0);
+        if (invalid == 1)
+            seed.G(0, 0) = std::numeric_limits<double>::quiet_NaN();
+        if (invalid == 2)
+            seed.E(0, 0) = std::numeric_limits<double>::infinity();
+        initializeTriatomicDimerForHssvdTest(dimer, reference, nullptr,
+                                             nullptr, &seed);
+        int calls = 0;
+        pot::PotentialWrapper potential(
+            [&](long n, const double*, const int*, double* force,
+                double* energy, double*, const double*) {
+                ++calls;
+                *energy = 9.0;
+                std::fill(force, force + 3 * n, 0.25);
+            });
+        gpr::Observation midpoint;
+        midpoint.R = reference;
+        if (invalid == 3) midpoint.R(0, 3) += 0.1;
+        evaluateInitialMidpointForTest(midpoint, potential);
+        EXPECT_EQ(calls, 1);
+        ASSERT_EQ(midpoint.E.size(), 1);
+        EXPECT_DOUBLE_EQ(midpoint.E(0, 0), 0.0);
+        ASSERT_EQ(midpoint.G.rows(), 1);
+        ASSERT_EQ(midpoint.G.cols(), 9);
+        EXPECT_TRUE(midpoint.G.isApprox(gpr::Coord::Constant(1, 9, -0.25),
+                                       0.0));
+    }
+}
+
 TEST(DimerPhaseBudgetTest, NonpositiveLimitIsConditionDriven)
 {
     EXPECT_TRUE(atmd::dimerPhaseBudgetAllows(/*phase=*/0, /*limit=*/0));
