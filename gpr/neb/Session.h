@@ -561,11 +561,12 @@ struct ActiveLearningSession {
             if (!(noise_sigma > 0.0) || !std::isfinite(noise_sigma)) return 0;
             Eigen::Index r_min = -1;
             double v_min = std::numeric_limits<double>::infinity();
-            const Eigen::Index recent = std::min(band_positions.rows(), training_obs.R.rows());
-        for (Eigen::Index r = training_obs.R.rows() - recent;
-             r < training_obs.R.rows(); ++r)
-            protected_row[static_cast<std::size_t>(r)] = 1;
-        for (Eigen::Index r = 0; r < influence.size(); ++r) {
+            const Eigen::Index recent =
+                std::min(band_positions.rows(), training_obs.R.rows());
+            for (Eigen::Index r = training_obs.R.rows() - recent;
+                 r < training_obs.R.rows(); ++r)
+                protected_row[static_cast<std::size_t>(r)] = 1;
+            for (Eigen::Index r = 0; r < influence.size(); ++r) {
                 if (influence(r) < v_min) {
                     v_min = influence(r);
                     r_min = r;
@@ -927,7 +928,8 @@ struct ActiveLearningSession {
         gpr::FieldMatrixd distances;
         const auto& covariance = gp.getSexpAtCovarianceFunction();
         const auto& scales = covariance.getLengthScaleRef();
-        if (scales.size() > 0 && scales.allFinite() && scales.minCoeff() > 0.0) {
+        if (scales.size() > 0 && scales.allFinite() &&
+            scales.minCoeff() > 0.0) {
             covariance.correlationDistances(band_positions, training_obs.R,
                                             atoms_config, distances);
         } else {
@@ -935,7 +937,8 @@ struct ActiveLearningSession {
             metric.dist_emd(band_positions, training_obs.R, atoms_config,
                             distances);
         }
-        if (distances.rows() != band_positions.rows() || distances.cols() != rows)
+        if (distances.rows() != band_positions.rows() ||
+            distances.cols() != rows)
             return 0;
 
         std::vector<char> protected_row(static_cast<std::size_t>(rows), 0);
@@ -959,7 +962,8 @@ struct ActiveLearningSession {
         for (Eigen::Index row = 0; row < rows; ++row) {
             if (protected_row[static_cast<std::size_t>(row)]) continue;
             double distance = distances.col(row).minCoeff();
-            if (!std::isfinite(distance)) distance = std::numeric_limits<double>::infinity();
+            if (!std::isfinite(distance))
+                distance = std::numeric_limits<double>::infinity();
             candidates.emplace_back(distance, row);
         }
         std::stable_sort(candidates.begin(), candidates.end(),
@@ -969,12 +973,14 @@ struct ActiveLearningSession {
         std::vector<Eigen::Index> removed_rows;
         const Eigen::Index removed = rows - max_rows;
         for (Eigen::Index i = 0; i < removed; ++i)
-            removed_rows.push_back(candidates[static_cast<std::size_t>(i)].second);
+            removed_rows.push_back(
+                candidates[static_cast<std::size_t>(i)].second);
         std::sort(removed_rows.begin(), removed_rows.end(), std::greater<>());
         for (const Eigen::Index row: removed_rows) {
             detail::eraseObservationRow(training_obs, row);
             if (static_cast<std::size_t>(row) < training_multiplicity.size())
-                training_multiplicity.erase(training_multiplicity.begin() + row);
+                training_multiplicity.erase(training_multiplicity.begin() +
+                                            row);
             for (auto& model: image_models)
                 model.compactAfterRowRemoval(static_cast<int>(row));
         }
