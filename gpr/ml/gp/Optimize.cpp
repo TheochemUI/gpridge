@@ -254,8 +254,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 {
     detail::requireJointTrainingObservation(
         observation, "GaussianProcessRegression::optimize");
-    const bool require_full_budget =
-        std::exchange(mode_refit_requires_full_budget_, false);
     // The leave-one-out objectives use the pair-distance training geometry
     // that a composite chart kernel does not have; a charted Sexpat is
     // fitted on the marginal likelihood, whose gradient the chart kernel
@@ -299,34 +297,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     const Eigen::VectorXd fallback_parameters =
         sexpat_cov_func->combineParameters();
 
-    // Bounded INLA-style trust update via SCG cap. Accepted warm-start
-    // parameters seed SCG with a small NLML budget, so each outer dimer
-    // iteration does only a few NLML evaluations. A numerical failure
-    // (not an iteration-budget stop) retries the full budget and raises
-    // warm_start_recently_failed_ so the capped path stays disabled for one
-    // call.
-    const int saved_max_iter = scg_opt_settings.common.max_iter;
-    bool warm_start_capped = false;
-    // A capped warm start is a trust step from a certified optimum: it
-    // only makes sense when the previous fit was closed by the NLML
-    // stationarity machinery (cached Hessian / BB scale). LOO and
-    // LOCAL_LOO cache no curvature model, so their previous fit is not
-    // certified and a 3-iteration SCG from a collapsed seed creeps for the
-    // whole run (Baker 01_hcn: 25 capped refits, lmin 0.005 -> 0.04, 142
-    // oracle calls against 49). They run the full SCG every refit.
-    const bool warm_start_certifiable =
-        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::NLML;
-    if (!require_full_budget && warm_start_certifiable &&
-        prev_optimization_succeeded_ && !warm_start_recently_failed_ &&
-        warm_start_max_iter_ > 0 && warm_start_max_iter_ < saved_max_iter) {
-        scg_opt_settings.common.max_iter = warm_start_max_iter_;
-        warm_start_capped = true;
-        if (report_level >= 1) {
-            log_man << "Warm-start trust update active: SCG capped at "
-                    << warm_start_max_iter_ << " iters.\n";
-        }
-    }
-
     while (retry_count <= max_retries) {
         // 1. Select a subset of data for efficient optimization based on the
         // current history size.
@@ -342,30 +312,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         Eigen::VectorXd optimized_parameters =
             performHyperparameterOptimization(optimization_observation);
         sexpat_cov_func->clearDistanceCache();
-
-        // Warm-start: hitting the iteration cap is the bounded INLA
-        // step. Retry the full budget only on a numerical failure.
-        if (failedOptimizer && warm_start_capped) {
-            if (last_scg_exhausted_iteration_budget_) {
-                failedOptimizer = false;
-                warm_start_capped = false;
-                if (report_level >= 1) {
-                    log_man << "Warm-start trust update accepted at SCG "
-                               "iteration budget.\n";
-                }
-            } else {
-                warm_start_capped = false;
-                warm_start_recently_failed_ = true;
-                scg_opt_settings.common.max_iter = saved_max_iter;
-                failedOptimizer = false;
-                if (report_level >= 1) {
-                    log_man << "Warm-start trust step failed; retrying SCG "
-                               "with full max_iter = "
-                            << saved_max_iter << ".\n";
-                }
-                continue;  // do not increment retry_count
-            }
-        }
 
         // If the numerical optimization itself fails, retrying with more data
         // is unlikely to help. We break the loop and proceed with the failed
@@ -485,17 +431,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         }
     }
 
-    // Restore the SCG max_iter override (if any) and update the
-    // warm-start eligibility flags for the next call.
-    scg_opt_settings.common.max_iter = saved_max_iter;
-    if (!failedOptimizer && is_decomposed_succesfully) {
-        prev_optimization_succeeded_ = true;
-        // One successful re-run with the full budget clears the recent-
-        // failure flag so the next call gets the warm-start cap again.
-        warm_start_recently_failed_ = false;
-    } else {
-        prev_optimization_succeeded_ = false;
-    }
+
 }
 
 /**
@@ -797,7 +733,6 @@ bool GaussianProcessRegression::configureModeRefit(const Observation& oracle,
                                                    double force_tolerance)
 {
     clearModeRefitHint();
-    mode_refit_requires_full_budget_ = true;
     const bool supported = hyperparameter_optimization_mode_ ==
                                HyperparameterOptimizationMode::SCG ||
                            hyperparameter_optimization_mode_ ==
@@ -834,13 +769,12 @@ bool GaussianProcessRegression::configureModeRefit(const Observation& oracle,
         force_error, force_tolerance);
     if (active.empty()) {
         if (report_level >= 1) {
-            log_man << "Mode refit: full length scales and optimizer budget, "
+            log_man << "Mode refit: full length scales, "
                     << "force uncertainty " << force_sd
                     << ", measured force error " << force_error << "\n";
         }
         return false;
     }
-    mode_refit_requires_full_budget_ = false;
     auto& mask = scg_opt_settings.active_parameters;
     mask.assign(1 + active.size() +
                     (lik_gaussian && lik_gaussian->getOptimizeSigma2() ? 1 : 0),

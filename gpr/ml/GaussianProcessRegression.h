@@ -313,7 +313,6 @@ public:
     void clearModeRefitHint() noexcept
     {
         scg_opt_settings.active_parameters.clear();
-        mode_refit_requires_full_budget_ = false;
     }
 
     /**
@@ -1337,14 +1336,6 @@ public:
         return hyperparameter_objective_mode_;
     }
 
-    void setWarmStartMaxIterations(int max_iter) noexcept
-    {
-        warm_start_max_iter_ = max_iter > 0 ? max_iter : 0;
-    }
-    [[nodiscard]] int getWarmStartMaxIterations() const noexcept
-    {
-        return warm_start_max_iter_;
-    }
     /// Rows the hyperparameter optimizer fits on: the farthest-point
     /// subset of this many rows (plus the latest points) when the training
     /// set is larger, the full set otherwise. Nonpositive means every row.
@@ -2549,17 +2540,6 @@ private:
     bool principled_nugget_ = false;
     double kappa_max_ = 0.0;
 
-    // Warm-start trust update for SCG hyperparameter optimisation.
-    // Once the first SCG fit succeeds we cap subsequent fits at
-    // warm_start_max_iter_ NLML evaluations (typical 2-3); this is the
-    // INLA-style bounded predictor step that exploits theta_*(t+1) ~
-    // theta_*(t) on slowly-evolving training sets. A numerical failure
-    // (lambda limit, non-finite) with the cap active drops the cap once
-    // and retries the full budget. Hitting the iteration cap is a
-    // completed bounded step, not a retry.
-    int warm_start_max_iter_ = 3;
-    bool warm_start_recently_failed_ = false;
-    bool prev_optimization_succeeded_ = false;
     bool last_scg_exhausted_iteration_budget_ = false;
     bool last_warm_start_infeasible_ = false;
 
@@ -3074,7 +3054,6 @@ private:
 #endif
     ScgOptimizationSettings scg_opt_settings;
     ModeRefitPolicy mode_refit_policy_;
-    bool mode_refit_requires_full_budget_ = false;
     CeresOptimizationSettings ceres_opt_settings;
 
 protected:

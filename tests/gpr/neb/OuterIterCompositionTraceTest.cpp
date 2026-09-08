@@ -306,7 +306,6 @@ TEST(OuterIterCompositionTraceGolden, HarmonicGpOie)
     cfg.per_image_min_train = 5;
     cfg.per_image_knn = 13;
     cfg.disable_output_normalization = true;
-    cfg.gp_warm_start_max_iter = 1;
     cfg.record_composition_trace = true;
 
     const Eigen::VectorXd initial = initial_path.row(0).transpose();
@@ -392,7 +391,6 @@ gpr::neb::GPNEBConfig makeHarmonicOieConfig(
     cfg.per_image_min_train = 5;
     cfg.per_image_knn = 13;
     cfg.disable_output_normalization = true;
-    cfg.gp_warm_start_max_iter = 1;
     cfg.record_composition_trace = true;
     return cfg;
 }

@@ -6977,7 +6977,6 @@ void applyConfigToGP(const GPNEBConfig& config,
     if (config.theta_shift_skip_tol > 0.0)
         gp.setObjectiveStationaritySkipThreshold(config.theta_shift_skip_tol);
     gp.setObjectiveStationaritySkipAuto(config.theta_shift_skip_auto);
-    gp.setWarmStartMaxIterations(config.gp_warm_start_max_iter);
     gp.setOptimizationSubsetHistory(config.gp_fps_history);
     if (config.uncertainty_mode == gpr::UncertaintyMode::LAPLACE_SLICE) {
         gp.setUsePsisLaplace(config.use_psis_laplace);
