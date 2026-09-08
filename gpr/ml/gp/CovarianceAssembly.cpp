@@ -254,8 +254,8 @@ namespace {
 
     if (covariance_derivatives != nullptr) {
         if (derivative_indices == nullptr) return false;
-        covariance_derivatives->assign(
-            1 + derivative_indices->size(), EigenMatrix::Zero(n, n));
+        covariance_derivatives->assign(1 + derivative_indices->size(),
+                                       EigenMatrix::Zero(n, n));
     }
     FieldMatrixd block_out;
     std::vector<FieldMatrixd> block_derivatives;
@@ -311,19 +311,22 @@ namespace {
                     block_derivatives, derivative_indices);
             } else if (block.derivative_options ==
                        OptionsForGradCalculation::D1) {
-                valid = sexpat_cf
-                    .calculateGradOfCovMatrixWithDerivativesFromGeometry(
-                        *block_geometry, shared_kernel,
-                        geom.shared_distance_neg_per_pt, theta,
-                        block_derivatives, derivative_indices);
+                valid =
+                    sexpat_cf
+                        .calculateGradOfCovMatrixWithDerivativesFromGeometry(
+                            *block_geometry, shared_kernel,
+                            geom.shared_distance_neg_per_pt, theta,
+                            block_derivatives, derivative_indices);
             } else {
-                valid = sexpat_cf
-                    .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                        *block_geometry, shared_kernel,
-                        geom.shared_distance_neg_per_pt, theta,
-                        block_derivatives, derivative_indices);
+                valid =
+                    sexpat_cf
+                        .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+                            *block_geometry, shared_kernel,
+                            geom.shared_distance_neg_per_pt, theta,
+                            block_derivatives, derivative_indices);
             }
-            if (!valid || block_derivatives.size() != derivative_indices->size())
+            if (!valid ||
+                block_derivatives.size() != derivative_indices->size())
                 return false;
             for (std::size_t i = 0; i < block_derivatives.size(); ++i)
                 assign(block_derivatives[i], (*covariance_derivatives)[i + 1]);
@@ -340,7 +343,7 @@ namespace {
             for (std::size_t i = 1; i < covariance_derivatives->size(); ++i) {
                 auto& derivative = (*covariance_derivatives)[i];
                 linalg::disjoint_sum_bcast(derivative.data(),
-                                          static_cast<int>(derivative.size()));
+                                           static_cast<int>(derivative.size()));
             }
     }
 #else
@@ -1293,11 +1296,10 @@ bool GaussianProcessRegression::evaluateActiveCovarianceFromGeometry(
             derivative_indices.push_back(index + 1);
         }
     }
-    if (!assembleSexpatCovFromGeometry(*this, geom, *sexpat_cov_func, x_ind,
-                                       covariance, /*do_reduce=*/true,
-                                       serial_per_rank, &active_theta,
-                                       covariance_derivatives,
-                                       &derivative_indices) ||
+    if (!assembleSexpatCovFromGeometry(
+            *this, geom, *sexpat_cov_func, x_ind, covariance,
+            /*do_reduce=*/true, serial_per_rank, &active_theta,
+            covariance_derivatives, &derivative_indices) ||
         !covariance.allFinite())
         return fail();
     if (covariance_derivatives != nullptr)
