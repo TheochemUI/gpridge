@@ -3271,7 +3271,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
 
         const bool reinitialize_hyperparameters =
             (!uses_external_gp_ && !preserve_seed_kernel_ &&
-             outer_iter < num_bigiter_initparam) ||
+             (!gpr_model->hasBeenOptimized() ||
+              outer_iter < num_bigiter_initparam)) ||
             atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
                                     .getLengthScaleRef()
                                     .cols();
