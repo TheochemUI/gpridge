@@ -252,6 +252,8 @@ struct ScgOptimizationSettings {
     double map_lengthscale_prior_mu;
     double map_lengthscale_prior_s2;
     double map_lengthscale_prior_nu;
+    /// Empty selects every parameter; false entries remain fixed during fitting.
+    std::vector<bool> active_parameters;
 
     ScgOptimizationSettings()
     {
@@ -276,6 +278,7 @@ struct ScgOptimizationSettings {
         map_lengthscale_prior_mu = 0.;
         map_lengthscale_prior_s2 = 0.;
         map_lengthscale_prior_nu = 0.;
+        active_parameters.clear();
     }
 };
 
