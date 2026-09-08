@@ -74,7 +74,10 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     rgmin::OptimizeControl ctrl;
     ctrl.max_iterations = static_cast<std::size_t>(settings.common.max_iter);
     if (ctrl.max_iterations == 0) ctrl.max_iterations = 1;
-    ctrl.gtol = gtol;
+    ctrl.gtol = gtol > 0.0
+                    ? gtol
+                    : std::min(settings.common.tolerance_func,
+                               settings.common.tolerance_sol);
     ctrl.istep = 1.0;
     ctrl.memory = memory;
     ctrl.maxmove = maxmove;
@@ -101,10 +104,11 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     rgmin_tensor_free(xt);
     w = Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size());
 
-    if (report.steps >= ctrl.max_iterations) {
-        failedOptim = true;
-        exhaustedIterationBudget = true;
-    }
+    const bool converged = std::isfinite(report.value) &&
+                           std::isfinite(report.grad_norm) &&
+                           report.grad_norm <= ctrl.gtol;
+    failedOptim = !converged;
+    exhaustedIterationBudget = !converged && report.steps >= ctrl.max_iterations;
 }
 
 }  // namespace funcmin
