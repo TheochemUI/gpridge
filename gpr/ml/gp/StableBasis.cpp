@@ -427,8 +427,8 @@ bool dispatchAllEigenpairs(const Eigen::MatrixXd& sym,
     st.initialize();
     if (st.nprocs() > 1 &&
         sym.rows() >= gpr::linalg::kMinDistributedSymmetricEigenOrder &&
-        gpr::linalg::distributed_symmetric_eigen(sym, evals_asc, evecs_asc)) {
-        if (driver_name != nullptr) *driver_name = "pdsyev";
+        gpr::linalg::distributed_symmetric_eigen(sym, evals_asc, evecs_asc,
+                                                 driver_name)) {
         return true;
     }
 #endif
@@ -437,10 +437,14 @@ bool dispatchAllEigenpairs(const Eigen::MatrixXd& sym,
 }
 
 bool fastAllEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
-                       Eigen::MatrixXd& evecs)
+                       Eigen::MatrixXd& evecs,
+                       const char** driver_name = nullptr)
 {
     auto* cusolver = availableGpuEigensolver();
-    if (cusolver && cusolver->allEigenpairs(sym, evals, evecs)) return true;
+    if (cusolver && cusolver->allEigenpairs(sym, evals, evecs)) {
+        if (driver_name != nullptr) *driver_name = "cusolver_syevd";
+        return true;
+    }
     // MRRR, not the two-stage path in TwoStageEigen.h. The argument for
     // two-stage was that one-stage reduction spends itself in dsymv, a
     // matrix-vector product a profile put at 56% of a Baker cell, and
@@ -456,7 +460,9 @@ bool fastAllEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
     // fallback for a LAPACK whose dsyevr is not this good, and the
     // numbers above are the reason it is not the default rather than a
     // claim about every BLAS.
-    return LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
+    const bool valid = LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
+    if (valid && driver_name != nullptr) *driver_name = "dsyevr";
+    return valid;
 }
 
 // Eigenpairs with eigenvalue > min_eval, ascending. cuSOLVER syevd computes the
@@ -464,7 +470,8 @@ bool fastAllEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
 // semantics by filtering the full ascending decomposition with the same strict
 // lower bound. Falls back to MRRR range='V' when the GPU path is unavailable.
 bool fastEigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
-                         Eigen::VectorXd& evals, Eigen::MatrixXd& evecs)
+                         Eigen::VectorXd& evals, Eigen::MatrixXd& evecs,
+                         const char** driver_name = nullptr)
 {
     auto* cusolver = availableGpuEigensolver();
     if (cusolver) {
@@ -484,11 +491,14 @@ bool fastEigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
                     ++c;
                 }
             }
+            if (driver_name != nullptr) *driver_name = "cusolver_syevd";
             return true;
         }
     }
-    return LapackRrrLib::instance().eigenpairsAbove(sym, min_eval, evals,
-                                                    evecs);
+    const bool valid = LapackRrrLib::instance().eigenpairsAbove(
+        sym, min_eval, evals, evecs);
+    if (valid && driver_name != nullptr) *driver_name = "dsyevr";
+    return valid;
 }
 
 }  // namespace
@@ -876,6 +886,7 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
     g_stable_basis_factorizations.fetch_add(1, std::memory_order_relaxed);
     lapack_rrr_value_range_used_ = false;
     fast_kernel_eigensolver_used_ = false;
+    last_kernel_factorize_driver_ = "eigen";
     condition_number_ = 0.0;
     dim_ = 0;
     M_ = static_cast<int>(kernel.rows());
@@ -1036,6 +1047,7 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
 {
     ScopedPhaseTimer factorization_timer(PhaseTimers::factorization_seconds);
     lapack_rrr_value_range_used_ = false;
+    last_kernel_factorize_driver_ = "unset";
     condition_number_ = 0.0;
     dim_ = 0;
     M_ = static_cast<int>(kernel.rows());
@@ -1071,11 +1083,13 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
         if (std::isfinite(upper_singular) &&
             sv_abs_tol >= sv_rtol * upper_singular &&
             fastEigenpairsAbove(sym, sv_abs_tol * sv_abs_tol, evals_asc,
-                                evecs_asc)) {
+                                evecs_asc, &last_kernel_factorize_driver_)) {
             used_value_range = true;
         }
     }
-    if (!used_value_range && !fastAllEigenpairs(sym, evals_asc, evecs_asc)) {
+    if (!used_value_range &&
+        !fastAllEigenpairs(sym, evals_asc, evecs_asc,
+                           &last_kernel_factorize_driver_)) {
         rank_ = 0;
         Psi_.resize(kernel.rows(), 0);
         Sr_.resize(0);
