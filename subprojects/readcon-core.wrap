@@ -5,4 +5,4 @@ url = https://github.com/lode-org/readcon-core.git
 # explicit ABI stamp (rkr_abi_version_major/minor, rkr_abi_layout_revision).
 # Additive over 0.14.7: no symbol we call was removed. cbindgen is
 # maintainer-only.
-revision = 72757e9a4bd4366d5324d00e60094a25a3e7438c
+revision = 8830d33be4568e3ae7680327c33fdf590b09f566
