@@ -1092,9 +1092,17 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     Eigen::VectorXd& hessian_vector) const
 {
     ++hssvd_hessian_vector_calls_for_testing_;
-    if (hssvd_dual_kernel_)
-        return calculateMeanHessianVectorHssvdDual(R, direction,
-                                                   hessian_vector);
+    const auto add_physical_prior = [&]() {
+        if (zblPriorMeanActive())
+            hessian_vector += priors::ZBLPriorMean::applyHessianPairs(
+                zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+        return hessian_vector.allFinite();
+    };
+    if (hssvd_dual_kernel_) {
+        if (!calculateMeanHessianVectorHssvdDual(R, direction, hessian_vector))
+            return false;
+        return add_physical_prior();
+    }
 
     if (!use_hssvd_backend_ || !hssvd_basis_valid_ || hssvd_p_.size() == 0 ||
         hssvd_mean_feat_.size() == 0 || R.rows() != 1 ||
@@ -1137,7 +1145,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     hessian_vector = Jtil.transpose() * Hdesc_direction.row(0).transpose() +
                      HJtil.transpose() * Gdesc.row(0).transpose();
     hessian_vector *= y_scale_;
-    return true;
+    return add_physical_prior();
 }
 
 std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
@@ -1433,6 +1441,8 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     prepared.energy_kernel_weight_sum = energy_kernel_weight_sum;
     prepared.force_kernel_residual_dot_sum = force_kernel_residual_dot_sum;
     prepared.y_scale = y_scale_;
+    if (zblPriorMeanActive())
+        prepared.prior_hessian_pairs = zbl_prior_mean_->hessianPairs(R.row(0));
     prepared.valid = true;
     return true;
 }
@@ -1561,6 +1571,9 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
             HJ_direction.transpose() * prepared.desc_grad.transpose();
     }
     hessian_block *= prepared.y_scale;
+    if (!prepared.prior_hessian_pairs.empty())
+        hessian_block += priors::ZBLPriorMean::applyHessianPairs(
+            prepared.prior_hessian_pairs, directions);
     return hessian_block.allFinite();
 }
 

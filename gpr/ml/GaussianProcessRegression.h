@@ -719,6 +719,7 @@ public:
         Eigen::VectorXd force_kernel_weights;
         Eigen::VectorXd force_residual_dots;
         Eigen::VectorXd length_scales;
+        std::vector<priors::ZBLPriorMean::HessianPair> prior_hessian_pairs;
         double energy_kernel_weight_sum = 0.0;
         double force_kernel_residual_dot_sum = 0.0;
         double y_scale = 1.0;
