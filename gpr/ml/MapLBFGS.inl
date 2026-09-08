@@ -251,7 +251,9 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     std::deque<double> f_ref_hist;
     f_ref_hist.push_back(f);
 
-    for (gpr::Index_t iter = 0; iter < settings.common.max_iter; ++iter) {
+    for (gpr::Index_t iter = 0;
+         settings.common.max_iter == 0 || iter < settings.common.max_iter;
+         ++iter) {
         if (settings.common.report_level >= 1) {
             log_man << " MAP-LBFGS iteration: " << iter << "\n";
         }
