@@ -1461,6 +1461,11 @@ public:
     {
         return hssvd_objective_basis_valid_;
     }
+    [[nodiscard]] bool hssvdObjectiveTraceBasisMaterializedForTesting()
+        const noexcept
+    {
+        return hssvd_objective_trace_basis_.size() > 0;
+    }
     [[nodiscard]] double hssvdObjectiveConditionNumberForTesting()
         const noexcept
     {
