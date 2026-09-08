@@ -3,13 +3,14 @@
 // See LICENSE for details.
 
 #include "InternalCoordinates.h"
-#include "MinImage.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <set>
 #include <stdexcept>
+
+#include "MinImage.h"
 
 namespace gpr {
 namespace geometry {
@@ -342,8 +343,8 @@ PrimitiveInternal PrimitiveInternal::dihedral(int a, int b, int c, int d)
     return out;
 }
 
-PrimitiveInternal PrimitiveInternal::linearBend(int a, int b, int c,
-                                                const Eigen::Vector3d& reference)
+PrimitiveInternal PrimitiveInternal::linearBend(
+    int a, int b, int c, const Eigen::Vector3d& reference)
 {
     PrimitiveInternal out;
     out.kind = PrimitiveKind::LinearBend;
@@ -415,12 +416,12 @@ std::vector<PrimitiveInternal> resolveCollinearAngles(
             if (!tripleIsCollinear(positions, box, p.atoms[0], p.atoms[1],
                                    p.atoms[2], &axis)) {
                 PrimitiveInternal kept = p;
-                const Eigen::Vector3d u = box.displacement(
-                    atomPosition(positions, p.atoms[1]),
-                    atomPosition(positions, p.atoms[0]));
-                const Eigen::Vector3d v = box.displacement(
-                    atomPosition(positions, p.atoms[1]),
-                    atomPosition(positions, p.atoms[2]));
+                const Eigen::Vector3d u =
+                    box.displacement(atomPosition(positions, p.atoms[1]),
+                                     atomPosition(positions, p.atoms[0]));
+                const Eigen::Vector3d v =
+                    box.displacement(atomPosition(positions, p.atoms[1]),
+                                     atomPosition(positions, p.atoms[2]));
                 const Eigen::Vector3d nrm = u.cross(v);
                 const double nn = nrm.norm();
                 if (nn > std::numeric_limits<double>::min())
@@ -585,8 +586,8 @@ std::vector<std::pair<int, int>> pairwiseBondGraph(
                     if (!(sorted[q].dist2 < dab2)) break;
                     const Eigen::Vector3d xq =
                         positions.segment<3>(3 * sorted[q].atom);
-                    blocked = std::max(sorted[q].dist2, box.dist2(xb, xq)) <
-                              dab2;
+                    blocked =
+                        std::max(sorted[q].dist2, box.dist2(xb, xq)) < dab2;
                 }
             }
             if (!blocked) bonds.emplace_back(a, b);
@@ -638,10 +639,12 @@ std::vector<PrimitiveInternal> resolveCollinearAngles(
                 // gradient should a later query meet the triple collinear.
                 PrimitiveInternal kept = p;
                 for (const auto& x: geometries) {
-                    const Eigen::Vector3d u = box.displacement(
-                        atomPosition(x, p.atoms[1]), atomPosition(x, p.atoms[0]));
-                    const Eigen::Vector3d v = box.displacement(
-                        atomPosition(x, p.atoms[1]), atomPosition(x, p.atoms[2]));
+                    const Eigen::Vector3d u =
+                        box.displacement(atomPosition(x, p.atoms[1]),
+                                         atomPosition(x, p.atoms[0]));
+                    const Eigen::Vector3d v =
+                        box.displacement(atomPosition(x, p.atoms[1]),
+                                         atomPosition(x, p.atoms[2]));
                     const Eigen::Vector3d nrm = u.cross(v);
                     const double nn = nrm.norm();
                     if (nn > std::numeric_limits<double>::min()) {
@@ -894,7 +897,8 @@ InternalCoordinateSet::retractLinearizedReport(
     Eigen::VectorXd full_gradient(positions.size());
     for (std::size_t row = 0; row < primitives_.size(); ++row) {
         try {
-            const double value = primitiveValue(primitives_[row], positions, box);
+            const double value =
+                primitiveValue(primitives_[row], positions, box);
             primitiveGradient(primitives_[row], positions, box, full_gradient);
             Eigen::VectorXd active_gradient(
                 static_cast<Eigen::Index>(active_columns_.size()));
@@ -964,7 +968,8 @@ InternalCoordinateSet::retractLinearizedReport(
             const std::size_t primitive_row =
                 regular_rows[static_cast<std::size_t>(row)];
             try {
-                primitiveGradient(primitives_[primitive_row], pos, box, gradient);
+                primitiveGradient(primitives_[primitive_row], pos, box,
+                                  gradient);
             } catch (const std::invalid_argument&) {
                 return false;
             }
@@ -1086,7 +1091,8 @@ InternalCoordinateChart::InternalCoordinateChart(
         // are collinear at this anchor; the chart takes the smooth linear
         // bend pair for those (and drops the undefined dihedrals).
         if (anchor_positions_.size() !=
-                static_cast<Eigen::Index>(3 * internal_coordinates_->numAtoms()) ||
+                static_cast<Eigen::Index>(3 *
+                                          internal_coordinates_->numAtoms()) ||
             !anchor_positions_.allFinite()) {
             throw std::invalid_argument(
                 "internal coordinate chart anchor has invalid shape or values");
@@ -1094,16 +1100,18 @@ InternalCoordinateChart::InternalCoordinateChart(
         std::vector<PrimitiveInternal> resolved = resolveCollinearAngles(
             internal_coordinates_->primitives(), anchor_positions_,
             internal_coordinates_->cell());
-        bool changed = resolved.size() != internal_coordinates_->primitives().size();
+        bool changed =
+            resolved.size() != internal_coordinates_->primitives().size();
         for (std::size_t i = 0; !changed && i < resolved.size(); ++i) {
-            changed = resolved[i].kind !=
-                      internal_coordinates_->primitives()[i].kind;
+            changed =
+                resolved[i].kind != internal_coordinates_->primitives()[i].kind;
         }
         if (changed) {
-            internal_coordinates_ = std::make_shared<const InternalCoordinateSet>(
-                internal_coordinates_->numAtoms(),
-                internal_coordinates_->movingAtoms(), std::move(resolved),
-                internal_coordinates_->cell());
+            internal_coordinates_ =
+                std::make_shared<const InternalCoordinateSet>(
+                    internal_coordinates_->numAtoms(),
+                    internal_coordinates_->movingAtoms(), std::move(resolved),
+                    internal_coordinates_->cell());
         }
     }
 

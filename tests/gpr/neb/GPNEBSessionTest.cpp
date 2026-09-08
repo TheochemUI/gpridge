@@ -1141,7 +1141,8 @@ void expectClassicGlobalManifoldChart(gpr::neb::ActiveLearningSession& session)
 TEST(GPNEBTest, GpOieClassicGprdZblAttachesGlobalManifoldChart)
 {
     gpr::neb::ActiveLearningSession session;
-    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::GPRD_ZBL, true);
+    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::GPRD_ZBL,
+                            true);
     expectClassicGlobalManifoldChart(session);
 }
 
@@ -1155,7 +1156,8 @@ TEST(GPNEBTest, GpOieClassicChemgpAttachesGlobalManifoldChart)
 TEST(GPNEBTest, GpOieClassicGlobalForcePriorHasZeroOffManifoldVariance)
 {
     gpr::neb::ActiveLearningSession session;
-    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::GPRD_ZBL, true);
+    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::GPRD_ZBL,
+                            true);
 
     auto& covariance = session.gp.getSexpAtCovarianceFunction();
     ASSERT_TRUE(covariance.usesManifoldChart());
@@ -2583,13 +2585,16 @@ TEST(GPNEBTest, KernelSupportMatchesManifoldCorrelation)
 
 TEST(GPNEBTest, ClassicMolecularProfilesKeepCartesianCovarianceByDefault)
 {
-    for (const auto profile : {gpr::GPModelProfile::GPRD_ZBL,
-                               gpr::GPModelProfile::CHEMGP}) {
+    for (const auto profile:
+         {gpr::GPModelProfile::GPRD_ZBL, gpr::GPModelProfile::CHEMGP}) {
         gpr::neb::ActiveLearningSession session;
         runOneOuterTwoAtomGpOie(session, false, profile);
-        EXPECT_FALSE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
+        EXPECT_FALSE(
+            session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
         EXPECT_EQ(session.globalInternalCoordinateChart(), nullptr);
-        EXPECT_GT(session.gp.getSexpAtCovarianceFunction().getLengthScaleRef().size(), 0);
+        EXPECT_GT(
+            session.gp.getSexpAtCovarianceFunction().getLengthScaleRef().size(),
+            0);
     }
 }
 
@@ -2620,13 +2625,14 @@ TEST(GPNEBTest, LooRefitFromCollapsedSeedMovesScales)
         position(2) += 0.05 * static_cast<double>(i + 1);
         position(5) -= 0.04 * static_cast<double>(i + 1);
         position(0) += 0.02 * static_cast<double>((i % 3) - 1);
-        const double energy = 0.5 * position.squaredNorm() +
-                              0.3 * std::sin(2.0 * position(2));
+        const double energy =
+            0.5 * position.squaredNorm() + 0.3 * std::sin(2.0 * position(2));
         Eigen::VectorXd gradient = position;
         gradient(2) += 0.6 * std::cos(2.0 * position(2));
         session.appendObservation(position, energy, gradient);
     };
-    for (int i = 0; i < 6; ++i) add(i);
+    for (int i = 0; i < 6; ++i)
+        add(i);
     session.refitGP(/*reinit_seeds=*/true);
 
     // Collapse the kernel support to the seed the runs were stuck at.

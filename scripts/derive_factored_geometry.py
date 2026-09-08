@@ -15,6 +15,7 @@ factors Q (n_conf x d_feat) and J_n (n_conf x d_feat) by three small products.
 The cached geometry stored three n_conf x n_conf fields per pair type for every
 one of the (1+D)(2+D)/2 blocks; the factors are O(n_conf d_feat D).
 """
+
 import sympy as sp
 
 F = 3  # features in the pair type
@@ -33,9 +34,15 @@ d12 = sp.diff(d, xn, xm).subs({xn: 0, xm: 0})
 cn = sum(Jn[f] * qi[f] for f in range(F))
 cm = sum(Jm[f] * qj[f] for f in range(F))
 claims = {
-    "d1 = 2 c_n - 2 sum_f Jn_f q_f(j)": sp.simplify(d1 - (2 * cn - 2 * sum(Jn[f] * qj[f] for f in range(F)))),
-    "d2 = 2 c_m - 2 sum_f q_f(i) Jm_f": sp.simplify(d2 - (2 * cm - 2 * sum(qi[f] * Jm[f] for f in range(F)))),
-    "d12 = -2 sum_f Jn_f Jm_f": sp.simplify(d12 - (-2 * sum(Jn[f] * Jm[f] for f in range(F)))),
+    "d1 = 2 c_n - 2 sum_f Jn_f q_f(j)": sp.simplify(
+        d1 - (2 * cn - 2 * sum(Jn[f] * qj[f] for f in range(F)))
+    ),
+    "d2 = 2 c_m - 2 sum_f q_f(i) Jm_f": sp.simplify(
+        d2 - (2 * cm - 2 * sum(qi[f] * Jm[f] for f in range(F)))
+    ),
+    "d12 = -2 sum_f Jn_f Jm_f": sp.simplify(
+        d12 - (-2 * sum(Jn[f] * Jm[f] for f in range(F)))
+    ),
 }
 ok = True
 for name, residual in claims.items():

@@ -1,7 +1,7 @@
-#include <limits>
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <tuple>
 #include <utility>
@@ -31,7 +31,6 @@
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/Session.h"
 #include "gpr/potentials/PotentialWrapper.h"
-#include "rgpot/Potential.hpp"
 #include "gpr/prior/PriorBase.h"
 #include "gpr/prior/PriorGaussian.h"
 #include "gpr/prior/PriorLogNormal.h"
@@ -39,6 +38,7 @@
 #include "gpr/prior/PriorSqrtt.h"
 #include "gpr/prior/PriorT.h"
 #include "gpr/prior/PriorUnif.h"
+#include "rgpot/Potential.hpp"
 #include "structures/Structures.h"
 
 namespace nb = nanobind;
@@ -276,10 +276,10 @@ static void validate_parameters(nb::dict d) { make_input_parameters(d); }
 struct PyRgPotAdapter {
   nb::object pot;
 
-  std::tuple<double, rgpot::types::AtomMatrix, double, double> operator()(
-      const rgpot::types::AtomMatrix &positions,
-      const std::vector<int> &atmtypes,
-      const std::array<std::array<double, 3>, 3> &cell) const {
+  std::tuple<double, rgpot::types::AtomMatrix, double, double>
+  operator()(const rgpot::types::AtomMatrix &positions,
+             const std::vector<int> &atmtypes,
+             const std::array<std::array<double, 3>, 3> &cell) const {
     nb::gil_scoped_acquire gil;
 
     const size_t n = positions.rows();
@@ -289,8 +289,7 @@ struct PyRgPotAdapter {
 
     auto pos =
         nb::ndarray<nb::numpy, const double>(positions.data(), 2, shape_n3);
-    auto atnrs =
-        nb::ndarray<nb::numpy, const int>(atmtypes.data(), 1, shape_n);
+    auto atnrs = nb::ndarray<nb::numpy, const int>(atmtypes.data(), 1, shape_n);
 
     double cell_flat[9];
     for (int r = 0; r < 3; ++r) {
@@ -299,8 +298,7 @@ struct PyRgPotAdapter {
             cell[static_cast<size_t>(r)][static_cast<size_t>(c)];
       }
     }
-    auto box_arr =
-        nb::ndarray<nb::numpy, const double>(cell_flat, 2, shape_33);
+    auto box_arr = nb::ndarray<nb::numpy, const double>(cell_flat, 2, shape_33);
 
     nb::object result = pot(pos, atnrs, box_arr);
     const size_t arity = nb::len(result);
@@ -311,8 +309,7 @@ struct PyRgPotAdapter {
           "(energy, forces, energy_noise_rms, force_noise_rms)");
 
     const double energy = nb::cast<double>(result[0]);
-    auto forces_nd =
-        nb::cast<nb::ndarray<const double, nb::numpy>>(result[1]);
+    auto forces_nd = nb::cast<nb::ndarray<const double, nb::numpy>>(result[1]);
     if (forces_nd.ndim() != 2 || forces_nd.shape(0) != n ||
         forces_nd.shape(1) != 3)
       throw nb::value_error("from_rgpot: forces must have shape (N, 3)");
@@ -342,10 +339,10 @@ public:
   // inheriting constructors here as well redeclares them.
   NB_TRAMPOLINE(rgpot::PotentialBase, 1);
 
-  std::tuple<double, rgpot::types::AtomMatrix, double> operator()(
-      const rgpot::types::AtomMatrix &positions,
-      const std::vector<int> &atmtypes,
-      const std::array<std::array<double, 3>, 3> &box) override {
+  std::tuple<double, rgpot::types::AtomMatrix, double>
+  operator()(const rgpot::types::AtomMatrix &positions,
+             const std::vector<int> &atmtypes,
+             const std::array<std::array<double, 3>, 3> &box) override {
     NB_OVERRIDE_PURE_NAME("__call__", operator(), positions, atmtypes, box);
   }
 };
@@ -354,20 +351,21 @@ class ConstantPotentialBase final : public rgpot::PotentialBase {
 public:
   ConstantPotentialBase() : PotentialBase(rgpot::PotType::UNKNOWN) {}
 
-  std::tuple<double, rgpot::types::AtomMatrix, double> operator()(
-      const rgpot::types::AtomMatrix &positions, const std::vector<int> &,
-      const std::array<std::array<double, 3>, 3> &) override {
+  std::tuple<double, rgpot::types::AtomMatrix, double>
+  operator()(const rgpot::types::AtomMatrix &positions,
+             const std::vector<int> &,
+             const std::array<std::array<double, 3>, 3> &) override {
     rgpot::types::AtomMatrix forces(positions.rows(), 3);
     std::fill(forces.data(), forces.data() + forces.size(), 2.0);
     return {3.5, std::move(forces), 0.125};
   }
 };
 
-static std::pair<double, nb::object> call_wrapper_force(
-    pot::PotentialWrapper &pot,
-    nb::ndarray<const double, nb::numpy> positions,
-    nb::ndarray<const int, nb::numpy> atomic_numbers,
-    nb::ndarray<const double, nb::numpy> box) {
+static std::pair<double, nb::object>
+call_wrapper_force(pot::PotentialWrapper &pot,
+                   nb::ndarray<const double, nb::numpy> positions,
+                   nb::ndarray<const int, nb::numpy> atomic_numbers,
+                   nb::ndarray<const double, nb::numpy> box) {
   size_t n = positions.shape(0);
   std::vector<double> forces(3 * n, 0.0);
   double energy = 0.0;
@@ -379,8 +377,7 @@ static std::pair<double, nb::object> call_wrapper_force(
 }
 
 static nb::tuple call_wrapper_force_with_uncertainty(
-    pot::PotentialWrapper &pot,
-    nb::ndarray<const double, nb::numpy> positions,
+    pot::PotentialWrapper &pot, nb::ndarray<const double, nb::numpy> positions,
     nb::ndarray<const int, nb::numpy> atomic_numbers,
     nb::ndarray<const double, nb::numpy> box) {
   size_t n = positions.shape(0);
@@ -693,7 +690,8 @@ NB_MODULE(_core, m) {
                   "(positions, atomic_numbers, cell) -> "
                   "(energy, forces[, energy_noise_rms[, force_noise_rms]])");
             return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<PyRgPotAdapter>(PyRgPotAdapter{nb::object(pot)}));
+                std::make_shared<PyRgPotAdapter>(
+                    PyRgPotAdapter{nb::object(pot)}));
           },
           "pot"_a,
           "Wrap an rgpot PotentialBase or rgpot-style callable.\n\n"
@@ -722,12 +720,10 @@ NB_MODULE(_core, m) {
           },
           "positions"_a, "atomic_numbers"_a, "box"_a,
           "Evaluate energy and forces. Returns (energy, forces[N,3]).")
-      .def(
-          "force_with_uncertainty",
-          &call_wrapper_force_with_uncertainty, "positions"_a,
-          "atomic_numbers"_a, "box"_a,
-          "Evaluate energy, forces, and both noise channels.\n"
-          "Returns (energy, forces[N,3], energy_noise_rms, force_noise_rms).");
+      .def("force_with_uncertainty", &call_wrapper_force_with_uncertainty,
+           "positions"_a, "atomic_numbers"_a, "box"_a,
+           "Evaluate energy, forces, and both noise channels.\n"
+           "Returns (energy, forces[N,3], energy_noise_rms, force_noise_rms).");
 
   // --- _test_force_call (regression test helper) ---
   m.def(
@@ -1007,71 +1003,76 @@ NB_MODULE(_core, m) {
            "mode"_a, "Objective the hyperparameters are fitted on.")
       .def("get_hyperparameter_objective_mode",
            &gpr::GaussianProcessRegression::getHyperparameterObjectiveMode)
-      .def("set_model_profile", &gpr::GaussianProcessRegression::setModelProfile,
-           "profile"_a, "Apply a kernel/prior profile (chemgp, gprd_zbl, extended).")
+      .def("set_model_profile",
+           &gpr::GaussianProcessRegression::setModelProfile, "profile"_a,
+           "Apply a kernel/prior profile (chemgp, gprd_zbl, extended).")
       .def("set_use_zbl_prior_mean",
            &gpr::GaussianProcessRegression::setUseZBLPriorMean, "use"_a,
            "Subtract the ZBL repulsive prior mean from the targets.")
       .def(
           "refresh_full_data_posterior_if_objective_stationary",
-          [](gpr::GaussianProcessRegression& gp, const gpr::Observation& obs) {
-              double shift = std::numeric_limits<double>::quiet_NaN();
-              const bool held = gp.refreshFullDataPosteriorIfObjectiveStationary(obs, &shift);
-              return std::make_pair(held, shift);
+          [](gpr::GaussianProcessRegression &gp, const gpr::Observation &obs) {
+            double shift = std::numeric_limits<double>::quiet_NaN();
+            const bool held =
+                gp.refreshFullDataPosteriorIfObjectiveStationary(obs, &shift);
+            return std::make_pair(held, shift);
           },
           "observations"_a,
-          "Stationarity check of the fitted objective on new data; returns (held_or_stepped, shift_norm).")
+          "Stationarity check of the fitted objective on new data; returns "
+          "(held_or_stepped, shift_norm).")
       .def(
           "set_optimize_noise",
-          [](gpr::GaussianProcessRegression& gp, bool enabled) {
-              gp.getLikGaussian().setOptimizeSigma2(enabled);
+          [](gpr::GaussianProcessRegression &gp, bool enabled) {
+            gp.getLikGaussian().setOptimizeSigma2(enabled);
           },
           "enabled"_a,
           "Let the optimizer move the likelihood noise variance (NLML only).")
       .def(
           "get_noise_sigma2",
-          [](const gpr::GaussianProcessRegression& gp) {
-              return gp.getLikGaussian().getSigma2();
+          [](const gpr::GaussianProcessRegression &gp) {
+            return gp.getLikGaussian().getSigma2();
           },
           "Fitted likelihood noise variance.")
       .def(
           "set_noise_sigma2",
-          [](gpr::GaussianProcessRegression& gp, double sigma2) {
-              gp.getLikGaussian().setSigma2(sigma2);
+          [](gpr::GaussianProcessRegression &gp, double sigma2) {
+            gp.getLikGaussian().setSigma2(sigma2);
           },
           "sigma2"_a)
       .def(
           "set_magn_sigma2",
-          [](gpr::GaussianProcessRegression& gp, double magn_sigma2) {
-              gp.getSexpAtCovarianceFunction().setMagnSigma2(magn_sigma2);
+          [](gpr::GaussianProcessRegression &gp, double magn_sigma2) {
+            gp.getSexpAtCovarianceFunction().setMagnSigma2(magn_sigma2);
           },
           "magn_sigma2"_a, "Seed the Sexpat signal variance.")
       .def(
           "get_magn_sigma2",
-          [](const gpr::GaussianProcessRegression& gp) {
-              return gp.getSexpAtCovarianceFunction().getMagnSigma2();
+          [](const gpr::GaussianProcessRegression &gp) {
+            return gp.getSexpAtCovarianceFunction().getMagnSigma2();
           },
           "Fitted signal variance of the Sexpat kernel.")
       .def("set_use_ls_prior", &gpr::GaussianProcessRegression::setUseLsPrior,
            "use"_a, "Karvonen length-scale prior on the fit (gprn --ls-prior).")
       .def(
           "set_length_scales",
-          [](gpr::GaussianProcessRegression& gp, const std::vector<double>& ls) {
-              auto& ref = gp.getSexpAtCovarianceFunction().getLengthScaleRef();
-              if (static_cast<Eigen::Index>(ls.size()) != ref.size())
-                  throw std::invalid_argument("length scale count mismatch");
-              for (Eigen::Index i = 0; i < ref.size(); ++i)
-                  ref(i) = ls[static_cast<std::size_t>(i)];
+          [](gpr::GaussianProcessRegression &gp,
+             const std::vector<double> &ls) {
+            auto &ref = gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+            if (static_cast<Eigen::Index>(ls.size()) != ref.size())
+              throw std::invalid_argument("length scale count mismatch");
+            for (Eigen::Index i = 0; i < ref.size(); ++i)
+              ref(i) = ls[static_cast<std::size_t>(i)];
           },
           "length_scales"_a, "Set the Sexpat length scales, one per pair type.")
       .def(
           "get_length_scales",
-          [](const gpr::GaussianProcessRegression& gp) {
-              const auto& ls = gp.getSexpAtCovarianceFunction().getLengthScaleRef();
-              std::vector<double> out(static_cast<std::size_t>(ls.size()));
-              for (Eigen::Index i = 0; i < ls.size(); ++i)
-                  out[static_cast<std::size_t>(i)] = ls(i);
-              return out;
+          [](const gpr::GaussianProcessRegression &gp) {
+            const auto &ls =
+                gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+            std::vector<double> out(static_cast<std::size_t>(ls.size()));
+            for (Eigen::Index i = 0; i < ls.size(); ++i)
+              out[static_cast<std::size_t>(i)] = ls(i);
+            return out;
           },
           "Fitted Sexpat length scales, one per pair type.")
       .def("set_hssvd_backend",
@@ -1445,8 +1446,7 @@ NB_MODULE(_core, m) {
       .def("highest_energy_image_index",
            &gpr::neb::NEBPath::highestEnergyImageIndex)
       .def("highest_energy_image_index_preferring",
-           &gpr::neb::NEBPath::highestEnergyImageIndexPreferring,
-           "preferred"_a,
+           &gpr::neb::NEBPath::highestEnergyImageIndexPreferring, "preferred"_a,
            "Highest interior energy image, keeping preferred if still a local "
            "max.")
       .def(
@@ -1518,10 +1518,9 @@ NB_MODULE(_core, m) {
           "included.");
 
   // --- free functions: path init (same engines NEBPath / gprn use) ---
-  auto stack_full_path = [](const Eigen::VectorXd &initial,
-                            const Eigen::VectorXd &final_state,
-                            const std::vector<Eigen::VectorXd> &mids)
-      -> gpr::EigenMatrix {
+  auto stack_full_path =
+      [](const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
+         const std::vector<Eigen::VectorXd> &mids) -> gpr::EigenMatrix {
     const int n = static_cast<int>(mids.size()) + 2;
     const int d = static_cast<int>(initial.size());
     gpr::EigenMatrix M(n, d);
@@ -1560,21 +1559,22 @@ NB_MODULE(_core, m) {
         {
           nb::gil_scoped_release release;
           mids = gpr::neb::idppInterpolation(initial, final_state,
-                                              n_intermediate, n_atoms, max_iter,
-                                              force_tol, step_size);
+                                             n_intermediate, n_atoms, max_iter,
+                                             force_tol, step_size);
         }
         return stack_full_path(initial, final_state, mids);
       },
       "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
       "max_iter"_a = 200, "force_tol"_a = 0.01, "step_size"_a = 0.1,
-      "Step: per-image IDPP path (eOn NEBInit.IDPP). Returns full path matrix.");
+      "Step: per-image IDPP path (eOn NEBInit.IDPP). Returns full path "
+      "matrix.");
 
   m.def(
       "neb_idpp_collective_path",
-      [stack_full_path](const Eigen::VectorXd &initial,
-                        const Eigen::VectorXd &final_state, int n_intermediate,
-                        int n_atoms, double spring_constant, int max_iter,
-                        double force_tol, double step_size) -> gpr::EigenMatrix {
+      [stack_full_path](
+          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
+          int n_intermediate, int n_atoms, double spring_constant, int max_iter,
+          double force_tol, double step_size) -> gpr::EigenMatrix {
         std::vector<Eigen::VectorXd> mids;
         {
           nb::gil_scoped_release release;
@@ -1760,16 +1760,14 @@ NB_MODULE(_core, m) {
       m, "OCINEBConfig", "Configuration for the OCINEB MMF dimer-burst phase.")
       .def(nb::init<>())
       .def_rw("use_mmf", &gpr::neb::OCINEBConfig::use_mmf)
-      .def_rw("dest_minmode_dimer",
-              &gpr::neb::OCINEBConfig::dest_minmode_dimer,
+      .def_rw("dest_minmode_dimer", &gpr::neb::OCINEBConfig::dest_minmode_dimer,
               "Dest MinMode dimer for the climbing-image burst. Default "
               "false keeps AtomicDimer. When true the burst binds "
               "DestMinMode::kOciBurstKind (Dimer, not Lanczos).")
       .def_rw("trigger_force", &gpr::neb::OCINEBConfig::trigger_force)
       .def_rw("trigger_factor", &gpr::neb::OCINEBConfig::trigger_factor)
       .def_rw("max_steps", &gpr::neb::OCINEBConfig::max_steps)
-      .def_rw("alignment_cos_tol",
-              &gpr::neb::OCINEBConfig::alignment_cos_tol)
+      .def_rw("alignment_cos_tol", &gpr::neb::OCINEBConfig::alignment_cos_tol)
       .def_rw("force_tolerance", &gpr::neb::OCINEBConfig::force_tolerance)
       .def_rw("dimer_max_phases", &gpr::neb::OCINEBConfig::dimer_max_phases)
       .def_rw("dimer_max_inner_iter",

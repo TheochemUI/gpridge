@@ -9,8 +9,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <iomanip>
+#include <limits>
 #include <vector>
 
 #include "../../../gpr/ml/MapLBFGS.h"
@@ -58,8 +58,8 @@ void setupScgFixture(ScgFixtureData& data)
     // re-pinned 2026-07-24 (v0.3.0): accumulated objective evolution since the
     // original pin (lengthscale-derivative sign fix, chop-tolerance default)
     // shifted it 8e-4 along a flat direction. The point is verified stationary
-    // -- final gradient norm 9e-5, well under the 1e-3 check below -- so this is
-    // the current correct optimum, not a masked regression.
+    // -- final gradient norm 9e-5, well under the 1e-3 check below -- so this
+    // is the current correct optimum, not a masked regression.
     data.w_ref << -13.55952457750427e+000, -1.6416851582501406e+000,
         -3.9835835162291908e+000;
     data.w << -18.7861445569979e+000, -7.02546595438817e+000,
@@ -665,7 +665,8 @@ TEST_F(SCGTest, identicalFitsInOneProcessAgreeBitwise)
     first.model.setScgMaxIterationsForTesting(400);
     first.model.setWarmStartMaxIterations(1);
     first.model.setLaplaceSkipScgThreshold(0.0);
-    const gpr::Observation obs_train = makeTwoPointObservation(first.x, first.y);
+    const gpr::Observation obs_train =
+        makeTwoPointObservation(first.x, first.y);
     first.model.optimize(obs_train);
     ASSERT_TRUE(first.model.hasBeenOptimized());
     ASSERT_FALSE(first.model.failedOptim());
@@ -692,9 +693,9 @@ TEST_F(SCGTest, identicalFitsInOneProcessAgreeBitwise)
     ASSERT_EQ(theta_first.size(), theta_second.size());
     for (Eigen::Index i = 0; i < theta_first.size(); ++i) {
         EXPECT_EQ(theta_first(i), theta_second(i))
-            << "hyperparameter " << i << " differs between identical fits: "
-            << std::setprecision(17) << theta_first(i) << " vs "
-            << theta_second(i);
+            << "hyperparameter " << i
+            << " differs between identical fits: " << std::setprecision(17)
+            << theta_first(i) << " vs " << theta_second(i);
     }
     gpr::Observation second_probe = probe;
     second.model.calculatePotentialDispatched(second_probe);
@@ -1156,7 +1157,8 @@ TEST_F(SCGTest, mapLbfgsLineSearchAcceptsNonmonotoneRecentReference)
     EXPECT_NEAR(w(0), 2.0, 1.0e-12);
 }
 
-TEST_F(SCGTest, mapLbfgsLineSearchFallsBackToEnergyGradientWithoutObjectiveValue)
+TEST_F(SCGTest,
+       mapLbfgsLineSearchFallsBackToEnergyGradientWithoutObjectiveValue)
 {
     LineSearchNoObjectiveValueHolder holder;
     Eigen::VectorXd w(1);
@@ -1469,8 +1471,8 @@ TEST_F(SCGTest, ObjectiveStationarityReadsTheFittedObjectiveUnderLoo)
     data.model.evaluateHyperparameterObjectiveEnergyAndGradient(
         theta, data.x, data.x_ind, data.y, eg_loo);
     gpr::TrainingKernelGeometry geometry;
-    ASSERT_TRUE(data.model.prepareTrainingKernelGeometry(data.x, data.x_ind,
-                                                         geometry));
+    ASSERT_TRUE(
+        data.model.prepareTrainingKernelGeometry(data.x, data.x_ind, geometry));
     Eigen::VectorXd g_loo_ref(theta.size());
     double e_loo_ref = 0.0;
     gpr::EnergyAndGradient eg_loo_ref(e_loo_ref, g_loo_ref);
@@ -2055,12 +2057,13 @@ void expectMatchingNlmlTraces(const NlmlTrace& tree, const NlmlTrace& ffi,
         const bool ffi_nan = !std::isfinite(ffi.visits[i].energy);
         if (tree_nan || ffi_nan) {
             EXPECT_EQ(tree_nan, ffi_nan)
-                << label << " visit " << i << " energy tree="
-                << tree.visits[i].energy << " rgmin=" << ffi.visits[i].energy;
+                << label << " visit " << i
+                << " energy tree=" << tree.visits[i].energy
+                << " rgmin=" << ffi.visits[i].energy;
         } else {
             EXPECT_NEAR(ffi.visits[i].energy, tree.visits[i].energy, visit_tol)
-                << label << " visit " << i << " energy tree="
-                << tree.visits[i].energy
+                << label << " visit " << i
+                << " energy tree=" << tree.visits[i].energy
                 << " rgmin=" << ffi.visits[i].energy;
         }
     }
@@ -2104,21 +2107,20 @@ void compareRgminToInTreeFixture(funcmin::SCG& scg, gpr::ScgCurvatureMode mode,
     rgmin_scg.setAlgorithmSettings(ffi.settings);
 
     scg.optimize(tree.x, tree.x_ind, tree.y, tree.w,
-                 &RecordingNlml<gpr::GaussianProcessRegression>::
-                     evaluateEnergyAndGradient,
+                 &RecordingNlml<
+                     gpr::GaussianProcessRegression>::evaluateEnergyAndGradient,
                  tree_rec, barrier);
-    rgmin_scg.optimize(ffi.x, ffi.x_ind, ffi.y, ffi.w,
-                       &RecordingNlml<gpr::GaussianProcessRegression>::
-                           evaluateEnergyAndGradient,
-                       ffi_rec, barrier);
+    rgmin_scg.optimize(
+        ffi.x, ffi.x_ind, ffi.y, ffi.w,
+        &RecordingNlml<
+            gpr::GaussianProcessRegression>::evaluateEnergyAndGradient,
+        ffi_rec, barrier);
 
     ASSERT_FALSE(scg.failedOptim);
     ASSERT_FALSE(rgmin_scg.failedOptim);
     const bool exact = mode == gpr::ScgCurvatureMode::EXACT;
-    const double visit_tol =
-        exact ? kRgminExactVisitTol : kRgminFdVisitTol;
-    const double final_tol =
-        exact ? kRgminExactFinalTol : kRgminFdVisitTol;
+    const double visit_tol = exact ? kRgminExactVisitTol : kRgminFdVisitTol;
+    const double final_tol = exact ? kRgminExactFinalTol : kRgminFdVisitTol;
     expectMatchingNlmlTraces(tree_trace, ffi_trace, "NLML trajectory",
                              visit_tol, exact ? 5 : 0, exact ? 6 : 0);
     ASSERT_EQ(tree.w.size(), ffi.w.size());

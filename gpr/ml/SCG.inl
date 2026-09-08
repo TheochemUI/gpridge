@@ -98,9 +98,9 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // off rather than pinning to an arbitrary constant. The floor value
     // itself still serves the half-Cauchy magnitude-prior scale, which is
     // unconditional on the ceiling.
-    const bool have_signal_variance =
-        use_magn_ceiling && std::isfinite(signal_variance) &&
-        signal_variance > 1e-6;
+    const bool have_signal_variance = use_magn_ceiling &&
+                                      std::isfinite(signal_variance) &&
+                                      signal_variance > 1e-6;
     const double max_log_magnSigma2 = mapMaxLogMagnSigma2(signal_variance);
     const double barrier_strength = std::min(current_barrier_strength, 0.5);
     MapObjectiveConfig map_cfg;
@@ -328,12 +328,10 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
         if (success) {
             const bool solution_converged =
-                findMaxAbsValue(p * alpha) <
-                settings.common.tolerance_sol;
+                findMaxAbsValue(p * alpha) < settings.common.tolerance_sol;
             const bool objective_converged =
                 std::fabs(f_new - f_old) <
-                settings.common.tolerance_func *
-                    (std::fabs(f_old) + 1.0);
+                settings.common.tolerance_func * (std::fabs(f_old) + 1.0);
             if (solution_converged && objective_converged) {
                 exit_code = 2;
                 this->failedOptim = false;
@@ -425,8 +423,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                      "[GPR_TRACE_SCG] iter=%lld max_iter=%llu failed=%d "
                      "exit=%u f=%.17g grad_inf=%.17g\n",
                      static_cast<long long>(iter_counter),
-                     static_cast<unsigned long long>(
-                         settings.common.max_iter),
+                     static_cast<unsigned long long>(settings.common.max_iter),
                      this->failedOptim ? 1 : 0,
                      static_cast<unsigned>(exit_code), f_new,
                      r.size() > 0 ? r.lpNorm<Eigen::Infinity>() : 0.0);

@@ -77,8 +77,8 @@ class SteinVariational;  // fwd
 /// so a block is three small matrix products of rank <= |F| + 1 instead of a
 /// walk over atom pairs, and the factors are O(n_conf d_feat D) in memory.
 struct FactoredTrainingGeometry {
-    EigenMatrix Q;                              ///< n_conf x d_feat
-    std::vector<EigenMatrix> J;                 ///< per dimension, n_conf x d_feat
+    EigenMatrix Q;               ///< n_conf x d_feat
+    std::vector<EigenMatrix> J;  ///< per dimension, n_conf x d_feat
     std::vector<std::vector<Index_t>> features_by_pt;
     Index_t n_pt = 0;
     bool valid = false;
@@ -457,14 +457,26 @@ public:
         Eigen::VectorXd* gradient_out = nullptr);
     /// How the last refresh set the hyperparameters: 0 held theta
     /// (stationary), 1 took the one Newton step, 2 ran the optimizer.
-    [[nodiscard]] int lastRefitKind() const noexcept { return last_refit_kind_; }
+    [[nodiscard]] int lastRefitKind() const noexcept
+    {
+        return last_refit_kind_;
+    }
 
     /// Last stationarity decision: predicted shift, its threshold, and
     /// which curvature model supplied it (0 none, 1 Laplace, 2 Hessian,
     /// 3 inverse Hessian, 4 BB scalar, 5 same-objective gradient probe).
-    [[nodiscard]] double lastStationarityShift() const noexcept { return last_stationarity_shift_; }
-    [[nodiscard]] double lastStationarityThreshold() const noexcept { return last_stationarity_threshold_; }
-    [[nodiscard]] int lastStationarityModel() const noexcept { return last_stationarity_model_; }
+    [[nodiscard]] double lastStationarityShift() const noexcept
+    {
+        return last_stationarity_shift_;
+    }
+    [[nodiscard]] double lastStationarityThreshold() const noexcept
+    {
+        return last_stationarity_threshold_;
+    }
+    [[nodiscard]] int lastStationarityModel() const noexcept
+    {
+        return last_stationarity_model_;
+    }
 
     /// Refresh the full-data posterior at fixed theta when the cached
     /// objective-stationarity predictor says the MAP shift is smaller than
@@ -657,8 +669,7 @@ public:
     {
         physics_collocation_path_ = path_points;
     }
-    [[nodiscard]] inline bool getChemFactorizedHyperparameters()
-        const noexcept
+    [[nodiscard]] inline bool getChemFactorizedHyperparameters() const noexcept
     {
         return use_chem_factorized_hyper_;
     }
@@ -1015,8 +1026,14 @@ public:
     /// posterior coefficients, its Cartesian gradient.
     void synchronizeOutputTransformFrom(
         const GaussianProcessRegression& source);
-    [[nodiscard]] double outputMean() const noexcept { return y_mean_; }
-    [[nodiscard]] double outputScale() const noexcept { return y_scale_; }
+    [[nodiscard]] double outputMean() const noexcept
+    {
+        return y_mean_;
+    }
+    [[nodiscard]] double outputScale() const noexcept
+    {
+        return y_scale_;
+    }
 
     // Two-sided log-Gaussian length-scale prior (was env GPR_LS_PRIOR).
     void setUseLsPrior(bool use) noexcept
@@ -1323,8 +1340,7 @@ public:
     /// rows every outer iteration.
     void setOptimizationSubsetHistory(int rows) noexcept
     {
-        fps_options.history =
-            rows > 0 ? rows : std::numeric_limits<int>::max();
+        fps_options.history = rows > 0 ? rows : std::numeric_limits<int>::max();
     }
     [[nodiscard]] int getOptimizationSubsetHistory() const noexcept
     {
@@ -1453,8 +1469,7 @@ public:
     {
         return hssvd_objective_trace_direct_inverse_;
     }
-    [[nodiscard]] bool hssvdObjectiveTraceViaCholeskyForTesting()
-        const noexcept
+    [[nodiscard]] bool hssvdObjectiveTraceViaCholeskyForTesting() const noexcept
     {
         return hssvd_objective_trace_via_cholesky_;
     }
@@ -1535,16 +1550,22 @@ public:
         return variance_convention_;
     }
     /// Name of the hyperparameter fit in force, for the run report.
-    [[nodiscard]] const char* hyperparameterOptimizationModeName() const noexcept
+    [[nodiscard]] const char* hyperparameterOptimizationModeName()
+        const noexcept
     {
         switch (hyperparameter_optimization_mode_) {
-            case HyperparameterOptimizationMode::INLA: return "inla";
-            case HyperparameterOptimizationMode::MAP_LBFGS: return "map_lbfgs";
+            case HyperparameterOptimizationMode::INLA:
+                return "inla";
+            case HyperparameterOptimizationMode::MAP_LBFGS:
+                return "map_lbfgs";
 #ifdef USE_RGMIN
-            case HyperparameterOptimizationMode::RGMIN_SCG: return "rgmin_scg";
-            case HyperparameterOptimizationMode::RGMIN_OPT: return "rgmin";
+            case HyperparameterOptimizationMode::RGMIN_SCG:
+                return "rgmin_scg";
+            case HyperparameterOptimizationMode::RGMIN_OPT:
+                return "rgmin";
 #endif
-            case HyperparameterOptimizationMode::SCG: return "scg";
+            case HyperparameterOptimizationMode::SCG:
+                return "scg";
         }
         return "unknown";
     }
@@ -1690,9 +1711,9 @@ public:
     /// channels at query positions in physical output units. Channel order
     /// matches Observation: energies for every query, followed by each
     /// gradient column.
-    void calculateObservationPosteriorCovariance(
-        const EigenMatrix& positions, EigenMatrix& K_post,
-        bool allow_hssvd_local = true);
+    void calculateObservationPosteriorCovariance(const EigenMatrix& positions,
+                                                 EigenMatrix& K_post,
+                                                 bool allow_hssvd_local = true);
 
     /// Has optimize() been called at least once in this lifetime?
     /// Some callers (tests, telemetry) gate on whether SCG has produced
@@ -1751,8 +1772,8 @@ public:
     /// against the current noisy atomistic GP by exact joint energy-gradient
     /// marginal likelihood, then materialize the resulting posterior. A zero
     /// optimum preserves the atomistic model exactly.
-    [[nodiscard]] double fitGeodesicHeatPrior(
-        const Coord& reference_path, const Observation& training_data);
+    [[nodiscard]] double fitGeodesicHeatPrior(const Coord& reference_path,
+                                              const Observation& training_data);
 
     /// Remove the additive geodesic covariance and restore the configured
     /// base-kernel execution backend for hyperparameter fitting.
@@ -2016,7 +2037,6 @@ private:
         const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
         CovFunc& cov_func, EigenMatrix& Ktemp, bool do_reduce = true) const;
 
-
 #ifdef GPR_LINALG_SCALAPACK
     bool decomposeCovarianceMatrixScalapack(const EigenMatrix& x,
                                             const Eigen::VectorXd& x_ind);
@@ -2031,8 +2051,9 @@ private:
 
 public:
     /// Derivative tensors dC/dtheta_j of the composite joint covariance under
-    /// a manifold chart, ordered as SexpatCF::combineParameters (log magnSigma2,
-    /// then log lengthScale entries; only entry (0,0) enters the chart kernel).
+    /// a manifold chart, ordered as SexpatCF::combineParameters (log
+    /// magnSigma2, then log lengthScale entries; only entry (0,0) enters the
+    /// chart kernel).
     [[nodiscard]] bool assembleCompositeJointCovariance(
         const EigenMatrix& x, const Eigen::VectorXd& indices,
         SexpatCF& covariance, EigenMatrix& result) const;
@@ -2833,9 +2854,9 @@ private:
     /// eta2 - eta2^2 diag((K_r+eta2 I)^{-1}). Dual prior minus rank-r
     /// projection leaves O(prior) force residual on observed rows and
     /// deadlocks joint force readiness once the band is fully observed.
-    void applyHssvdTrainingRowLatentVariance(
-        const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
-        double likelihood_sigma2) const;
+    void applyHssvdTrainingRowLatentVariance(const EigenMatrix& query_positions,
+                                             Eigen::VectorXd& VarEG_R,
+                                             double likelihood_sigma2) const;
     void applyHssvdTrainingRowLatentCovariance(
         const EigenMatrix& query_positions, EigenMatrix& covariance,
         double likelihood_sigma2) const;
@@ -2923,7 +2944,8 @@ private:
     std::size_t last_inla_iterations_ = 0;
     int last_refit_kind_ = 2;
     double last_stationarity_shift_ = std::numeric_limits<double>::quiet_NaN();
-    double last_stationarity_threshold_ = std::numeric_limits<double>::quiet_NaN();
+    double last_stationarity_threshold_ =
+        std::numeric_limits<double>::quiet_NaN();
     int last_stationarity_model_ = 0;
     VarianceConvention variance_convention_ = VarianceConvention::Predictive;
     bool descriptor_predictor_enabled_ = true;
@@ -2943,22 +2965,24 @@ private:
     void prepareDescriptorPredictor();
     void refreshPosteriorWeightsImpl(const Eigen::VectorXd& y);
     /// Diagonal of the likelihood covariance for query rows in the joint
-    /// (energy, gradient) layout produced by assembleMatrixOfRepetitiveCoordinates.
+    /// (energy, gradient) layout produced by
+    /// assembleMatrixOfRepetitiveCoordinates.
     [[nodiscard]] Eigen::VectorXd likelihoodDiagonal(const Coord& rows) const;
     /// prior_diag holds the kernel-only prior: add the likelihood diagonal
     /// under the Predictive convention.
-    void priorFromKernelDiagonal(const Coord& rows, Eigen::VectorXd& prior_diag) const;
+    void priorFromKernelDiagonal(const Coord& rows,
+                                 Eigen::VectorXd& prior_diag) const;
     /// prior_diag holds the training-covariance prior (kernel plus
     /// likelihood): remove the likelihood diagonal under Latent.
-    void priorFromTrainingDiagonal(const Coord& rows, Eigen::VectorXd& prior_diag) const;
+    void priorFromTrainingDiagonal(const Coord& rows,
+                                   Eigen::VectorXd& prior_diag) const;
     std::optional<HyperparameterOptimizationMode> hyperparameter_mode_override_;
     mutable std::size_t inla_warm_start_misses_for_testing_ = 0;
 #ifdef GPR_LINALG_SCALAPACK
     // True when member L represents the process-wide ScaLAPACK cached
     // Cholesky factor instead of an Eigen dense factor.
     bool training_cholesky_is_distributed_ = false;
-    linalg::DistributedState::CholeskyFactorSnapshot
-        parked_training_cholesky_;
+    linalg::DistributedState::CholeskyFactorSnapshot parked_training_cholesky_;
 #endif
 
     // Physical output-noise variance. LikGaussian stores the corresponding

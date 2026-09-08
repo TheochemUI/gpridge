@@ -256,7 +256,8 @@ TEST_F(DimerIntegrationTest, ForceConvergedStartAtMinimumIsNotASaddle)
             if (r < 1e-10) r = 1e-10;
             double dr = r - r0;
             if (U) *U = 0.5 * k * dr * dr;
-            // Force F = -dE/dR: on atom 0, dE/dx0 = k dr (x0 - x1)/r, so F0 = k dr dx / r.
+            // Force F = -dE/dR: on atom 0, dE/dx0 = k dr (x0 - x1)/r, so F0 = k
+            // dr dx / r.
             double f_mag = k * dr / r;
             F[0] = f_mag * dx;
             F[1] = f_mag * dy;
@@ -305,7 +306,8 @@ TEST_F(DimerIntegrationTest, ForceConvergedStartAtSaddleIsCertifiedByCurvature)
             if (r < 1e-10) r = 1e-10;
             double dr = r - r0;
             if (U) *U = 0.5 * k * dr * dr;
-            // Force F = -dE/dR: on atom 0, dE/dx0 = k dr (x0 - x1)/r, so F0 = k dr dx / r.
+            // Force F = -dE/dR: on atom 0, dE/dx0 = k dr (x0 - x1)/r, so F0 = k
+            // dr dx / r.
             double f_mag = k * dr / r;
             F[0] = f_mag * dx;
             F[1] = f_mag * dy;

@@ -698,7 +698,8 @@ TEST(ScalapackBackendTest, DistributedThinSvdTsqrMatchesSerial)
     EXPECT_LT((UtU - gpr::EigenMatrix::Identity(k, k)).norm(), 1e-10);
 }
 
-TEST(ScalapackBackendTest, DistributedThinSvdTsqrKeepsSmallSingularModesOrthonormal)
+TEST(ScalapackBackendTest,
+     DistributedThinSvdTsqrKeepsSmallSingularModesOrthonormal)
 {
     // A = U diag(S) V^T with S spanning eleven decades. Forming the right
     // singular vectors as A^T U S^-1 divides the rounding of A^T U, of order
@@ -720,7 +721,8 @@ TEST(ScalapackBackendTest, DistributedThinSvdTsqrKeepsSmallSingularModesOrthonor
         Eigen::HouseholderQR<gpr::EigenMatrix>(H).householderQ() *
         gpr::EigenMatrix::Identity(m, m);
     Eigen::VectorXd S_ref(m);
-    for (int i = 0; i < m; ++i) S_ref(i) = std::pow(10.0, -i);
+    for (int i = 0; i < m; ++i)
+        S_ref(i) = std::pow(10.0, -i);
     const gpr::EigenMatrix A = U_ref * S_ref.asDiagonal() * V_ref.transpose();
 
     auto& st = gpr::linalg::DistributedState::instance();
@@ -736,7 +738,8 @@ TEST(ScalapackBackendTest, DistributedThinSvdTsqrKeepsSmallSingularModesOrthonor
     ASSERT_EQ(U.rows(), m);
     ASSERT_EQ(V.rows(), n);
     ASSERT_EQ(V.cols(), m);
-    for (int i = 0; i < m; ++i) EXPECT_NEAR(S(i), S_ref(i), 1e-13);
+    for (int i = 0; i < m; ++i)
+        EXPECT_NEAR(S(i), S_ref(i), 1e-13);
     const gpr::EigenMatrix VtV = V.transpose() * V;
     EXPECT_LT((VtV - gpr::EigenMatrix::Identity(m, m)).norm(), 1e-10);
     const gpr::EigenMatrix UtU = U.transpose() * U;
@@ -816,7 +819,8 @@ TEST(ScalapackBackendTest, FactorizeGPCartesianDistributedMatchesSerial)
     EXPECT_LT((mu_s - mu_d).norm(), 1e-9);
 }
 
-TEST(ScalapackBackendTest, DistributedSymmetricEigenHasSerialFloorAboveHermes187)
+TEST(ScalapackBackendTest,
+     DistributedSymmetricEigenHasSerialFloorAboveHermes187)
 {
     EXPECT_GT(gpr::linalg::kMinDistributedSymmetricEigenOrder, 237);
     EXPECT_LE(gpr::linalg::kMinDistributedSymmetricEigenOrder, 1024);

@@ -46,7 +46,8 @@ gpr::AtomsConfiguration makeConfig(const Eigen::VectorXd& x0)
     gpr::AtomsConfiguration cfg;
     const gpr::Index_t n_atoms = 3;
     cfg.positions.resize(1, 3 * n_atoms);
-    for (gpr::Index_t i = 0; i < 3 * n_atoms; ++i) cfg.positions(0, i) = x0(i);
+    for (gpr::Index_t i = 0; i < 3 * n_atoms; ++i)
+        cfg.positions(0, i) = x0(i);
     cfg.is_frozen.resize(1, n_atoms);
     cfg.is_frozen.setConstant(MOVING_ATOM);
     cfg.id.resize(1, n_atoms);
@@ -72,13 +73,15 @@ struct InternalOracle {
     std::shared_ptr<gpr::geometry::InternalCoordinateSet> set;
     Eigen::Vector3d k;
     Eigen::Vector3d q0;
-    std::pair<double, Eigen::VectorXd> operator()(const Eigen::VectorXd& x) const
+    std::pair<double, Eigen::VectorXd> operator()(
+        const Eigen::VectorXd& x) const
     {
         const Eigen::VectorXd q = set->values(x);
         const Eigen::MatrixXd J = set->jacobian(x);
         const Eigen::Vector3d d = q - q0;
         const double e = 0.5 * (k.array() * d.array() * d.array()).sum();
-        const Eigen::VectorXd g = J.transpose() * (k.array() * d.array()).matrix();
+        const Eigen::VectorXd g =
+            J.transpose() * (k.array() * d.array()).matrix();
         return {e, g};
     }
 };
@@ -118,7 +121,8 @@ gpr::neb::ClimbingImageIndexCertificate runCertificate(const Eigen::Vector3d& k,
     for (int s = 0; s < 14; ++s) {
         Eigen::VectorXd x = x0;
         if (s > 0 && !radial_only) {
-            for (Eigen::Index i = 0; i < x.size(); ++i) x(i) += noise(rng);
+            for (Eigen::Index i = 0; i < x.size(); ++i)
+                x(i) += noise(rng);
         } else if (s > 0) {
             // Stretch the two bonds only: the angle is never sampled, so the
             // surrogate cannot know its curvature and orders the modes wrong.
@@ -171,7 +175,8 @@ TEST(ClimbingImageIndexCertificate, IndexOneSaddleIsCertified)
     EXPECT_EQ(cert.displaced_positions.size(), 0);
 }
 
-TEST(ClimbingImageIndexCertificate, LanczosFindsTheNegativeModeTheSurrogateMissed)
+TEST(ClimbingImageIndexCertificate,
+     LanczosFindsTheNegativeModeTheSurrogateMissed)
 {
     // Negative along the first bond and along the angle; the surrogate was
     // trained on bond stretches only and ranks the angle mode wrong. The
@@ -224,7 +229,8 @@ TEST(BandMidpointCertificate, RidgeHiddenBetweenTwoImagesFails)
     path_hidden.image(0).energy = 0.0;
     path_hidden.image(1).energy = 0.1;
     path_hidden.image(2).energy = 0.0;
-    const auto fails = gpr::neb::certifyBandMidpoints(session, path_hidden, /*force_tol=*/0.0);
+    const auto fails =
+        gpr::neb::certifyBandMidpoints(session, path_hidden, /*force_tol=*/0.0);
     ASSERT_TRUE(fails.evaluated);
     EXPECT_FALSE(fails.holds);
     EXPECT_EQ(fails.worst_segment, 1);
@@ -238,7 +244,8 @@ TEST(BandMidpointCertificate, RidgeHiddenBetweenTwoImagesFails)
     path_through.image(0).energy = 0.0;
     path_through.image(1).energy = 1.0;
     path_through.image(2).energy = 0.0;
-    const auto holds = gpr::neb::certifyBandMidpoints(session, path_through, /*force_tol=*/0.0);
+    const auto holds = gpr::neb::certifyBandMidpoints(session, path_through,
+                                                      /*force_tol=*/0.0);
     ASSERT_TRUE(holds.evaluated);
     EXPECT_TRUE(holds.holds);
     EXPECT_LT(holds.excess, 0.0);
@@ -313,7 +320,8 @@ TEST(BandMidpointCertificate, UnsampledRidgeIsMeasuredBeforeItIsBelieved)
         return std::make_pair(0.9, Eigen::VectorXd(Eigen::VectorXd::Zero(9)));
     };
     const auto refused = gpr::neb::certifyBandMidpointsMeasured(
-        session2, path, /*force_tol=*/0.0, ridge, /*max_measurements=*/3, &calls2);
+        session2, path, /*force_tol=*/0.0, ridge, /*max_measurements=*/3,
+        &calls2);
     ASSERT_TRUE(refused.evaluated);
     EXPECT_FALSE(refused.holds);
     EXPECT_TRUE(refused.true_ridge);
@@ -455,7 +463,8 @@ struct DoubleWellOracle {
     std::shared_ptr<gpr::geometry::InternalCoordinateSet> set;
     Eigen::Vector3d q0;
     double k1, a, b, k3;
-    std::pair<double, Eigen::VectorXd> operator()(const Eigen::VectorXd& x) const
+    std::pair<double, Eigen::VectorXd> operator()(
+        const Eigen::VectorXd& x) const
     {
         const Eigen::VectorXd q = set->values(x);
         const Eigen::MatrixXd J = set->jacobian(x);
@@ -477,7 +486,8 @@ struct DoubleWellOracle {
 // phase refits the model. The mechanism test below runs a bounded search
 // and checks the contracts; this one, kept for manual runs, checks that the
 // saddle is reached.
-TEST(ClimbingImageIndexCertificateTest, DISABLED_RefusedIndexTwoPointEscapesToTheSaddleWithTheGpDimer)
+TEST(ClimbingImageIndexCertificateTest,
+     DISABLED_RefusedIndexTwoPointEscapesToTheSaddleWithTheGpDimer)
 {
     using gpr::geometry::PrimitiveInternal;
     auto set = std::make_shared<gpr::geometry::InternalCoordinateSet>(
@@ -510,7 +520,8 @@ TEST(ClimbingImageIndexCertificateTest, DISABLED_RefusedIndexTwoPointEscapesToTh
     for (int s = 0; s < 14; ++s) {
         Eigen::VectorXd x = x0;
         if (s > 0)
-            for (Eigen::Index i = 0; i < x.size(); ++i) x(i) += noise(rng);
+            for (Eigen::Index i = 0; i < x.size(); ++i)
+                x(i) += noise(rng);
         const auto [e, g] = oracle(x);
         session.appendObservation(x, e, g);
     }
@@ -532,7 +543,7 @@ TEST(ClimbingImageIndexCertificateTest, DISABLED_RefusedIndexTwoPointEscapesToTh
     {
         const Eigen::VectorXd& mode =
             (cert.oracle_curvature2 < 0.0) ? cert.mode2 : cert.mode1;
-        for (const double s : {-0.2, -0.15, -0.1, -0.05, 0.05, 0.1, 0.15, 0.2}) {
+        for (const double s: {-0.2, -0.15, -0.1, -0.05, 0.05, 0.1, 0.15, 0.2}) {
             const Eigen::VectorXd x = x0 + s * mode;
             const auto [e, g] = oracle(x);
             session.appendObservation(x, e, g);
@@ -548,9 +559,9 @@ TEST(ClimbingImageIndexCertificateTest, DISABLED_RefusedIndexTwoPointEscapesToTh
     const auto esc = gpr::neb::runIndexEscapeGpDimer(
         oci, neb, session, neb_oracle, cert.displaced_positions, e_d, g_d,
         cert.mode1, e0);
-    ASSERT_TRUE(esc.converged) << "force=" << esc.force
-                               << " phases=" << esc.phases
-                               << " calls=" << esc.oracle_calls;
+    ASSERT_TRUE(esc.converged)
+        << "force=" << esc.force << " phases=" << esc.phases
+        << " calls=" << esc.oracle_calls;
     ASSERT_EQ(esc.positions.size(), x0.size());
     const Eigen::Vector3d d = set->values(esc.positions) - set->values(x0);
     // The dimer slid down the offending mode to an index-1 saddle.
@@ -570,9 +581,9 @@ TEST(ClimbingImageIndexCertificateTest, DISABLED_RefusedIndexTwoPointEscapesToTh
         neb_oracle, session, esc.positions, e_s, g_s, 1e-3, 0.1, 0.05);
     EXPECT_TRUE(cert2.certified)
         << "evaluated=" << cert2.evaluated << " verified=" << cert2.verified
-        << " c1=" << cert2.oracle_curvature1 << " c2=" << cert2.oracle_curvature2
-        << " d=" << d.transpose() << " force=" << esc.force
-        << " phases=" << esc.phases;
+        << " c1=" << cert2.oracle_curvature1
+        << " c2=" << cert2.oracle_curvature2 << " d=" << d.transpose()
+        << " force=" << esc.force << " phases=" << esc.phases;
 }
 
 // Bounded escape from the refused index-two point: the search keeps the
@@ -580,7 +591,8 @@ TEST(ClimbingImageIndexCertificateTest, DISABLED_RefusedIndexTwoPointEscapesToTh
 // never returns the refused point itself as a converged saddle (a force-
 // converged midpoint with two negative surrogate curvatures steps along
 // the second mode instead of stopping).
-TEST(ClimbingImageIndexCertificateTest, RefusedIndexTwoPointEscapeKeepsRowsAndRejectsTheRefusedPoint)
+TEST(ClimbingImageIndexCertificateTest,
+     RefusedIndexTwoPointEscapeKeepsRowsAndRejectsTheRefusedPoint)
 {
     using gpr::geometry::PrimitiveInternal;
     auto set = std::make_shared<gpr::geometry::InternalCoordinateSet>(
@@ -609,7 +621,8 @@ TEST(ClimbingImageIndexCertificateTest, RefusedIndexTwoPointEscapeKeepsRowsAndRe
     for (int s = 0; s < 14; ++s) {
         Eigen::VectorXd x = x0;
         if (s > 0)
-            for (Eigen::Index i = 0; i < x.size(); ++i) x(i) += noise(rng);
+            for (Eigen::Index i = 0; i < x.size(); ++i)
+                x(i) += noise(rng);
         const auto [e, g] = oracle(x);
         session.appendObservation(x, e, g);
     }
@@ -625,7 +638,7 @@ TEST(ClimbingImageIndexCertificateTest, RefusedIndexTwoPointEscapeKeepsRowsAndRe
     {
         const Eigen::VectorXd& mode =
             (cert.oracle_curvature2 < 0.0) ? cert.mode2 : cert.mode1;
-        for (const double s : {-0.2, -0.15, -0.1, -0.05, 0.05, 0.1, 0.15, 0.2}) {
+        for (const double s: {-0.2, -0.15, -0.1, -0.05, 0.05, 0.1, 0.15, 0.2}) {
             const Eigen::VectorXd x = x0 + s * mode;
             const auto [e, g] = oracle(x);
             session.appendObservation(x, e, g);

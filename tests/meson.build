@@ -129,8 +129,14 @@ test_array = [  #
     ['test_eon_relax_client', files('gpr/neb/EonRelaxClientTest.cpp')],
     ['test_dest_eon_neb_engine', files('gpr/neb/DestEonNebEngineTest.cpp')],
     ['test_active_gp', files('gpr/potentials/ActiveGPTest.cpp')],
-    ['test_active_gp_potential', files('gpr/potentials/ActiveGPPotentialTest.cpp')],
-    ['test_gpr_engine_loader_contract', files('gpr/potentials/GprEngineLoaderContractTest.cpp')],
+    [
+        'test_active_gp_potential',
+        files('gpr/potentials/ActiveGPPotentialTest.cpp'),
+    ],
+    [
+        'test_gpr_engine_loader_contract',
+        files('gpr/potentials/GprEngineLoaderContractTest.cpp'),
+    ],
     ['test_derivative_ski', files('gpr/ml/gp/DerivativeSKITest.cpp')],
     ['test_itergp', files('gpr/ml/gp/IterGPTest.cpp')],
     ['test_ua_saddle', files('gpr/ml/UncertaintyAwareSaddleTest.cpp')],
@@ -169,13 +175,22 @@ test_array = [  #
     ['test_two_stage_eigen', files('gpr/linalg/TwoStageEigenTest.cpp')],
     ['test_arrowhead_eigen', files('gpr/linalg/ArrowheadEigenTest.cpp')],
     ['test_irc_driver', files('gpr/irc/IRCDriverTest.cpp')],
-    ['test_hssvd_cholesky_agreement', files('gpr/ml/gp/HssvdCholeskyAgreementTest.cpp')],
-    ['test_band_variance_resolved', files('gpr/neb/BandVarianceResolvedTest.cpp')],
+    [
+        'test_hssvd_cholesky_agreement',
+        files('gpr/ml/gp/HssvdCholeskyAgreementTest.cpp'),
+    ],
+    [
+        'test_band_variance_resolved',
+        files('gpr/neb/BandVarianceResolvedTest.cpp'),
+    ],
     ['test_fp_contraction', files('gpr/FpContractionTest.cpp')],
 ]
 if rgpot_rpc_enabled
     test_array += [
-        ['test_gpr_params_oracle', files('gpr/potentials/GprParamsOracleTest.cpp')],
+        [
+            'test_gpr_params_oracle',
+            files('gpr/potentials/GprParamsOracleTest.cpp'),
+        ],
     ]
 endif
 
@@ -394,7 +409,10 @@ foreach slow_test : [
     ['test_gpr', files('gpr/ml/GaussianProcessRegressionTest.cpp')],
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
     ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
-    ['test_ci_index_certificate', files('gpr/neb/ClimbingImageIndexCertificateTest.cpp')],
+    [
+        'test_ci_index_certificate',
+        files('gpr/neb/ClimbingImageIndexCertificateTest.cpp'),
+    ],
     ['test_gpminimizer', files('gpr/optimization/GPMinimizerTest.cpp')],
     ['test_thread_scaling', files('gpr/ml/ThreadScalingIntegrationTest.cpp')],
 ]
@@ -581,7 +599,10 @@ endif
 # The public forwarding headers under include/gpr_optim are never compiled by
 # this build, so a header missing from meson.build's install list only shows up
 # when a downstream consumer includes the installed package. Gate it here.
-python_for_checks = import('python').find_installation('python3', required: false)
+python_for_checks = import('python').find_installation(
+    'python3',
+    required: false,
+)
 if python_for_checks.found()
     test(
         'test_install_closure',

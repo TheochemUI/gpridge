@@ -120,8 +120,8 @@ TEST(GprdCliTest, PotentialWithoutPosReturnsError)
         nullptr,
     };
 
-    EXPECT_EQ(gprd_main_for_test(static_cast<int>(argv.size()) - 1, argv.data()),
-              1);
+    EXPECT_EQ(
+        gprd_main_for_test(static_cast<int>(argv.size()) - 1, argv.data()), 1);
 }
 
 TEST(GprdCliTest, GpDimerTraceDefaultsOffAndParsesAutoAndDir)
@@ -137,10 +137,8 @@ TEST(GprdCliTest, GpDimerTraceDefaultsOffAndParsesAutoAndDir)
     EXPECT_EQ(defaults.gp_observation_archive, "auto");
 
     std::array<char*, 5> argv_auto = {
-        const_cast<char*>("gprd"),
-        const_cast<char*>("--pos"),
-        const_cast<char*>("run/pos.con"),
-        const_cast<char*>("--gp-dimer-trace"),
+        const_cast<char*>("gprd"),        const_cast<char*>("--pos"),
+        const_cast<char*>("run/pos.con"), const_cast<char*>("--gp-dimer-trace"),
         const_cast<char*>("auto"),
     };
     CliArgs auto_cli =

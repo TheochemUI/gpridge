@@ -4,8 +4,6 @@
 
 #include "NEBPath.h"
 
-#include "gpr/ml/UncertaintyAwareSaddle.h"
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -14,6 +12,7 @@
 #include <utility>
 
 #include "IDPP.h"
+#include "gpr/ml/UncertaintyAwareSaddle.h"
 
 namespace gpr {
 namespace neb {
@@ -1136,11 +1135,12 @@ double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s,
     std::vector<double> c(N, 0.0);
     if (static_cast<int>(spring_rest_lengths_.size()) == N - 1) {
         double total = 0.0;
-        for (double rest: spring_rest_lengths_) total += rest;
+        for (double rest: spring_rest_lengths_)
+            total += rest;
         for (int i = 1; i < N; ++i)
-            c[i] = c[i - 1] +
-                   spring_rest_lengths_[static_cast<std::size_t>(i - 1)] /
-                       total;
+            c[i] =
+                c[i - 1] +
+                spring_rest_lengths_[static_cast<std::size_t>(i - 1)] / total;
     } else {
         for (int i = 0; i < N; ++i)
             c[i] = static_cast<double>(i) / static_cast<double>(N - 1);
@@ -1153,17 +1153,17 @@ double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s,
         const double c_a = c[anchor_index];
         for (int i = 0; i < N - 1; ++i) {
             if (i < anchor_index) {
-                target[i] = (c_a > 0.0)
-                                ? (c[i + 1] - c[i]) / c_a * left_length
-                                : s[i + 1] - s[i];
-            } else {
-                target[i] = (c_a < 1.0) ? (c[i + 1] - c[i]) / (1.0 - c_a) *
-                                              right_length
+                target[i] = (c_a > 0.0) ? (c[i + 1] - c[i]) / c_a * left_length
                                         : s[i + 1] - s[i];
+            } else {
+                target[i] = (c_a < 1.0)
+                                ? (c[i + 1] - c[i]) / (1.0 - c_a) * right_length
+                                : s[i + 1] - s[i];
             }
         }
     } else {
-        for (int i = 0; i < N - 1; ++i) target[i] = (c[i + 1] - c[i]) * L;
+        for (int i = 0; i < N - 1; ++i)
+            target[i] = (c[i + 1] - c[i]) * L;
     }
 
     double max_dev = 0.0;
@@ -1185,7 +1185,8 @@ double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s,
     for (int j = 1; j < N - 1; ++j) {
         if (keep_anchor && j == anchor_index) continue;
         double s_target = s[0];
-        for (int i = 0; i < j; ++i) s_target += target[i];
+        for (int i = 0; i < j; ++i)
+            s_target += target[i];
         int k = 0;
         while (k < N - 2 && s[k + 1] < s_target)
             ++k;

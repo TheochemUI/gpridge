@@ -90,20 +90,24 @@ public:
         LogLengthScale = 2,
         LogLengthScale2 = 3
     };
-    void setDerivative(Derivative d) noexcept { derivative_ = d; }
-    [[nodiscard]] Derivative derivative() const noexcept { return derivative_; }
+    void setDerivative(Derivative d) noexcept
+    {
+        derivative_ = d;
+    }
+    [[nodiscard]] Derivative derivative() const noexcept
+    {
+        return derivative_;
+    }
 
 private:
-
-    [[nodiscard]] double covariance(
-        const ChartPoint& left, const ChartPoint& right,
-        Eigen::Index left_channel, Eigen::Index right_channel) const;
+    [[nodiscard]] double covariance(const ChartPoint& left,
+                                    const ChartPoint& right,
+                                    Eigen::Index left_channel,
+                                    Eigen::Index right_channel) const;
     [[nodiscard]] Eigen::MatrixXd assembleJointEnergyGradientCovariance(
         const std::vector<ChartPoint>& left,
-        const std::vector<ChartPoint>& right,
-        Eigen::Index dimensions) const;
-    void validateChannel(Eigen::Index channel,
-                         Eigen::Index dimensions) const;
+        const std::vector<ChartPoint>& right, Eigen::Index dimensions) const;
+    void validateChannel(Eigen::Index channel, Eigen::Index dimensions) const;
 
     std::shared_ptr<const geometry::InternalCoordinateChart> chart_;
     double magnitude_variance_ = 0.0;

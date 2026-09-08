@@ -7,9 +7,6 @@
 // interpolant). See StableBasis.h for the references / DOIs.
 
 #include "StableBasis.h"
-#include "../PhaseTimers.h"
-
-#include <atomic>
 
 #include <dlfcn.h>
 
@@ -17,6 +14,7 @@
 #include <Eigen/QR>
 #include <Eigen/SVD>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -25,6 +23,7 @@
 #include <vector>
 
 #include "../../linalg/CusolverEigh.h"
+#include "../PhaseTimers.h"
 
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/DistributedState.h"  // col_block_range
@@ -49,9 +48,8 @@ bool useRankBlockKernelAppend(bool gpu_full_eigensolver_available) noexcept
 
 namespace {
 
-void validateJointJacobians(
-    const Eigen::MatrixXd& points,
-    const std::vector<Eigen::MatrixXd>& jacobians)
+void validateJointJacobians(const Eigen::MatrixXd& points,
+                            const std::vector<Eigen::MatrixXd>& jacobians)
 {
     if (points.rows() <= 0 ||
         jacobians.size() != static_cast<std::size_t>(points.rows())) {
@@ -152,7 +150,8 @@ Eigen::Index keptSingularRankWithChop(const Eigen::VectorXd& S, double cutoff,
     // everything above that stays, whatever the plateau says.
     if (sigma2 > 0.0 && std::isfinite(sigma2)) {
         const double keep_below = chop_tol * sigma2;
-        while (kept < rank && S(kept) * S(kept) > keep_below) ++kept;
+        while (kept < rank && S(kept) * S(kept) > keep_below)
+            ++kept;
     }
     return kept;
 }
@@ -421,8 +420,7 @@ linalg::CusolverEighLib* availableGpuEigensolver()
 /// along.
 bool dispatchAllEigenpairs(const Eigen::MatrixXd& sym,
                            Eigen::VectorXd& evals_asc,
-                           Eigen::MatrixXd& evecs_asc,
-                           const char** driver_name)
+                           Eigen::MatrixXd& evecs_asc, const char** driver_name)
 {
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = gpr::linalg::DistributedState::instance();
@@ -442,8 +440,7 @@ bool fastAllEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
                        Eigen::MatrixXd& evecs)
 {
     auto* cusolver = availableGpuEigensolver();
-    if (cusolver && cusolver->allEigenpairs(sym, evals, evecs))
-        return true;
+    if (cusolver && cusolver->allEigenpairs(sym, evals, evecs)) return true;
     // MRRR, not the two-stage path in TwoStageEigen.h. The argument for
     // two-stage was that one-stage reduction spends itself in dsymv, a
     // matrix-vector product a profile put at 56% of a Baker cell, and
@@ -1324,7 +1321,6 @@ void StableBasisND::factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
 
         rank_ = static_cast<int>(rk);
 
-
         recordDroppedSpectrum(S);
         Sr_ = S.head(rk);
         Psi_ = Q * Z.leftCols(rk);
@@ -1465,8 +1461,8 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     }
 
     rank_ = static_cast<int>(keptSingularRankWithChop(
-        Snew, dualKernelSingularCutoff(Snew, sv_rtol, sv_abs_tol),
-        sv_chop_tol, chop_sigma2_));
+        Snew, dualKernelSingularCutoff(Snew, sv_rtol, sv_abs_tol), sv_chop_tol,
+        chop_sigma2_));
     recordDroppedSpectrum(Snew);
     Sr_ = Snew.head(rank_);
 
@@ -2209,7 +2205,6 @@ void StableBasisND::factorizeFromDesignRandomized(const Eigen::MatrixXd& A,
 
         rank_ = static_cast<int>(rk);
 
-
         recordDroppedSpectrum(S);
         // A = Q B = Q (U_b S V_b^T) = (Q U_b) S V_b^T, so U = Q U_b, V = V_b.
         Psi_ = Q * svdB.matrixU().leftCols(rk);  // nobs x rank
@@ -2741,16 +2736,15 @@ double looVarianceCalibrationFactor(const Eigen::VectorXd& alpha,
     }
     std::sort(z2.begin(), z2.end());
     const std::size_t n = z2.size();
-    const double median_z2 = (n % 2 == 1)
-                                 ? z2[n / 2]
-                                 : 0.5 * (z2[n / 2 - 1] + z2[n / 2]);
+    const double median_z2 =
+        (n % 2 == 1) ? z2[n / 2] : 0.5 * (z2[n / 2 - 1] + z2[n / 2]);
     constexpr double kChiSquare1Median = 0.4549364231195727;
     const double c = median_z2 / kChiSquare1Median;
     return (std::isfinite(c) && c > 1.0) ? c : 1.0;
 }
 
-double StableBasisND::computeVarianceCalibrationFactor(
-    const Eigen::VectorXd& y, double sigma2) const
+double StableBasisND::computeVarianceCalibrationFactor(const Eigen::VectorXd& y,
+                                                       double sigma2) const
 {
     if (y.size() < 2 || y.size() != Psi_.rows()) return 1.0;
     const Eigen::VectorXd alpha = solveNoisy(y, sigma2);
