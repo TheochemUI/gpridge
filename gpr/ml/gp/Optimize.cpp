@@ -996,7 +996,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             current_barrier_strength, lengthscale_rho0, scg_opt_settings,
             hyperparameter_optimization_mode_ !=
                 HyperparameterOptimizationMode::MAP_LBFGS);
-    funcmin::restoreMapAmplitudeFeasibility(parameters_cf, map_objective_config);
+    funcmin::restoreMapAmplitudeFeasibility(parameters_cf,
+                                            map_objective_config);
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,
                                  auto callback) {
         const Eigen::VectorXd initial_parameters = parameters_cf;
