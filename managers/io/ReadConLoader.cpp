@@ -140,6 +140,7 @@ void initializeAtomsConfiguration(
     atoms_config.pairtype.resize((gpr::Index_t)atomtypes.size(),
                                  (gpr::Index_t)atomtypes.size());
     atoms_config.pairtype.setConstant(EMPTY);
+    atoms_config.n_pt = 0;
 
     problem_setup.setPairtypeForMovingAtoms(
         atoms_config.atoms_mov.type, atoms_config.n_pt, atoms_config.pairtype);
