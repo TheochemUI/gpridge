@@ -35,6 +35,7 @@
 #include "../observation_models/LikGaussian.h"
 #include "../prior/ZBLPriorMean.h"
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
+#include "ModeRefitPolicy.h"
 #include "RFFModel.h"  // RFFModel for the layered RFF predict path
 #include "gpr/Enums.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -302,6 +303,15 @@ public:
                             const bool update_sexpat_cf_param = true,
                             const bool update_const_cf_param = true,
                             const bool update_sqrt_prior_param = true);
+
+    /// Restrict one refit using a minimum-mode estimate and an oracle force.
+    /// Uncertain predictions and measured force errors request the full fit.
+    bool configureModeRefit(const Observation& oracle, const Coord& mode,
+                            double force_tolerance);
+    void clearModeRefitHint() noexcept
+    {
+        scg_opt_settings.active_parameters.clear();
+    }
 
     /**
      * @brief Set up default parameters.
@@ -3060,6 +3070,7 @@ private:
     bool rgmin_method_set_ = false;
 #endif
     ScgOptimizationSettings scg_opt_settings;
+    ModeRefitPolicy mode_refit_policy_;
     CeresOptimizationSettings ceres_opt_settings;
 
 protected:
