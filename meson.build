@@ -797,7 +797,7 @@ rgpot_rpc_enabled = (
     or get_option('use_rgpot_skala')
     or get_option(
     'use_rgpot_nwchem',
-    )
+            )
 )
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
@@ -951,7 +951,9 @@ if get_option('with_tests')
                     'python3',
                     '-c',
                     'import hashlib, sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16])',
-                    ' '.join(ira_fortran.cmd_array()) + ':' + ira_fortran.version() + ':' + ' '.join(ira_c.cmd_array()) + ':' + ira_c.version(),
+                    ' '.join(ira_fortran.cmd_array()) + ':' + ira_fortran.version() + ':' + ' '.join(
+                        ira_c.cmd_array(),
+                    ) + ':' + ira_c.version(),
                     check: true,
                 ).stdout().strip()
                 ira_cmake_options = [

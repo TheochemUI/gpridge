@@ -1777,21 +1777,30 @@ TEST_F(SCGTest, ModeRefitsPreservePairIdentityAndRefreshOnUncertainty)
     mode(3) = std::sqrt(0.5);
     gpr::ModeRefitPolicy policy;
     const std::vector<bool> expected{true, false, false};
-    EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, mode,
-                            0.01, 0.01, 0.05), expected);
+    EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, mode, 0.01,
+                            0.01, 0.05),
+              expected);
     EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, -mode,
-                            0.01, 0.01, 0.05), expected);
-    EXPECT_TRUE(policy.select(conf.atoms_mov.positions, conf, lengths, mode,
-                              0.1, 0.01, 0.05).empty());
-    EXPECT_TRUE(policy.select(conf.atoms_mov.positions, conf, lengths, mode,
-                              0.01, 0.1, 0.05).empty());
-    EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, mode,
-                            0.01, 0.01, 0.05), expected);
+                            0.01, 0.01, 0.05),
+              expected);
+    EXPECT_TRUE(policy
+                    .select(conf.atoms_mov.positions, conf, lengths, mode, 0.1,
+                            0.01, 0.05)
+                    .empty());
+    EXPECT_TRUE(policy
+                    .select(conf.atoms_mov.positions, conf, lengths, mode, 0.01,
+                            0.1, 0.05)
+                    .empty());
+    EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, mode, 0.01,
+                            0.01, 0.05),
+              expected);
     Eigen::VectorXd rotated = Eigen::VectorXd::Zero(9);
     rotated(1) = -std::sqrt(0.5);
     rotated(4) = std::sqrt(0.5);
-    EXPECT_TRUE(policy.select(conf.atoms_mov.positions, conf, lengths, rotated,
-                              0.01, 0.01, 0.05).empty());
+    EXPECT_TRUE(policy
+                    .select(conf.atoms_mov.positions, conf, lengths, rotated,
+                            0.01, 0.01, 0.05)
+                    .empty());
 }
 
 TEST_F(SCGTest, ModeRefitsIncludeMovingFrozenPairsAndFullRefreshes)
@@ -1816,13 +1825,16 @@ TEST_F(SCGTest, ModeRefitsIncludeMovingFrozenPairsAndFullRefreshes)
                                 0.01, 0.01, 0.05),
                   (std::vector<bool>{true, false}));
     }
-    EXPECT_TRUE(policy.select(conf.atoms_mov.positions, conf, lengths, mode,
-                              0.01, 0.01, 0.05).empty());
-    EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, mode,
-                            0.01, 0.01, 0.05),
+    EXPECT_TRUE(policy
+                    .select(conf.atoms_mov.positions, conf, lengths, mode, 0.01,
+                            0.01, 0.05)
+                    .empty());
+    EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, mode, 0.01,
+                            0.01, 0.05),
               (std::vector<bool>{true, false}));
-    EXPECT_TRUE(policy.select(conf.atoms_mov.positions, conf, lengths,
-                              Eigen::Vector3d::Zero(), 0.01, 0.01, 0.05)
+    EXPECT_TRUE(policy
+                    .select(conf.atoms_mov.positions, conf, lengths,
+                            Eigen::Vector3d::Zero(), 0.01, 0.01, 0.05)
                     .empty());
 }
 
