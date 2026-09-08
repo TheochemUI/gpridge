@@ -2542,6 +2542,8 @@ TEST_F(GaussianProcessRegressionTest,
     streamed.cols_rows.clear();
     streamed.x_loc_by_dim.resize(static_cast<std::size_t>(x1.cols()) + 1);
     for (Eigen::Index dim = 0; dim <= x1.cols(); ++dim) {
+        streamed.x_loc_by_dim[dim] = gpr::FieldMatrixd::Zero(
+            cached.num_repetitive_indices, x1.cols() + 1);
         extractCoordinatesByIndex(x1, x1_ind, dim,
                                   streamed.x_loc_by_dim[dim]);
     }
