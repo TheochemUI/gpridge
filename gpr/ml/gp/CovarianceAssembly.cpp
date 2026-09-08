@@ -220,7 +220,8 @@ namespace {
 [[nodiscard]] bool assembleSexpatCovFromGeometry(
     GaussianProcessRegression& gpr, const TrainingKernelGeometry& geom,
     SexpatCF& sexpat_cf, const Eigen::VectorXd& ind_Ddim, EigenMatrix& Ktemp,
-    bool do_reduce, bool serial_per_rank)
+    bool do_reduce, bool serial_per_rank,
+    const Eigen::VectorXd* supplied_theta = nullptr)
 {
     const Index_t n = static_cast<Index_t>(geom.n);
     Ktemp.resize(n, n);
@@ -232,7 +233,9 @@ namespace {
                      PhaseTimers::residentMegabytes());
     std::size_t geom_dbg_block = 0;
 
-    const Eigen::VectorXd theta = sexpat_cf.combineParameters();
+    const Eigen::VectorXd theta = supplied_theta != nullptr
+                                     ? *supplied_theta
+                                     : sexpat_cf.combineParameters();
     if (theta.size() < 2) return false;
 
     // Build the shared kernel once per inner iter: exp(theta(0)) *
@@ -1232,6 +1235,42 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     // over ( " << cov_matrix.rows() << ", " << cov_matrix.cols() << " )" <<
     // "\n";
     is_training_cov_matrix_evaluated = true;
+}
+
+bool GaussianProcessRegression::evaluateActiveCovarianceFromGeometry(
+    const TrainingKernelGeometry& geom, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& theta, const std::vector<bool>& active_lengths,
+    EigenMatrix& covariance, bool serial_per_rank)
+{
+    const auto fail = [&]() {
+        covariance.resize(0, 0);
+        return false;
+    };
+    if (!geom.valid || geom.n <= 0 || geom.n != x_ind.size() ||
+        sexpat_cov_func == nullptr || sexpat_cov_func->usesManifoldChart())
+        return fail();
+    const Eigen::Index count = sexpat_cov_func->getLengthScaleRef().size();
+    if (count <= 0 || theta.size() != count + 1 ||
+        active_lengths.size() != static_cast<std::size_t>(count) ||
+        !theta.allFinite() || !x_ind.allFinite())
+        return fail();
+    const double amplitude = std::exp(theta(0));
+    if (!(amplitude > 0.0) || !std::isfinite(amplitude)) return fail();
+    Eigen::VectorXd active_theta = theta;
+    for (Eigen::Index index = 0; index < count; ++index) {
+        if (!active_lengths[static_cast<std::size_t>(index)]) {
+            // Infinite length is the exact zero weight in the SE metric.
+            active_theta(index + 1) = std::numeric_limits<double>::infinity();
+        } else if (!std::isfinite(std::exp(-2.0 * theta(index + 1)))) {
+            return fail();
+        }
+    }
+    if (!assembleSexpatCovFromGeometry(*this, geom, *sexpat_cov_func, x_ind,
+                                       covariance, /*do_reduce=*/true,
+                                       serial_per_rank, &active_theta) ||
+        !covariance.allFinite())
+        return fail();
+    return true;
 }
 
 bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
