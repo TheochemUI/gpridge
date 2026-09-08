@@ -1278,6 +1278,7 @@ if get_option('do_install')
             'ConstantCF.h',
             'ConstantCF.inl',
             'ConstrainedChartCovariance.h',
+            'FeatomicEnvironmentDescriptor.h',
             'GeodesicHeatEnergyForceKernel.h',
             'KernelOperator.h',
             'ManifoldEnergyForceKernel.h',
