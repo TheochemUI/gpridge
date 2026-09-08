@@ -867,7 +867,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         scg_opt_settings.active_parameters.size() ==
             static_cast<std::size_t>(parameters_cf.size())) {
         for (Eigen::Index i = 1; i < covariance_parameter_count; ++i) {
-            if (!scg_opt_settings.active_parameters[static_cast<std::size_t>(i)] &&
+            if (!scg_opt_settings
+                     .active_parameters[static_cast<std::size_t>(i)] &&
                 !(parameters_cf(i) > log_lengthscale_lower)) {
                 scg_opt_settings.active_parameters.clear();
                 mode_refit_policy_.reset();
@@ -884,15 +885,18 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     Eigen::VectorXd parameter_lower = Eigen::VectorXd::Constant(
         parameters_cf.size(), -std::numeric_limits<double>::infinity());
     Eigen::VectorXd parameter_upper = -parameter_lower;
-    if (std::isfinite(log_lengthscale_lower) && covariance_parameter_count > 1) {
-        parameter_lower.segment(1, covariance_parameter_count - 1).setConstant(
-            std::nextafter(log_lengthscale_lower,
-                           std::numeric_limits<double>::infinity()));
+    if (std::isfinite(log_lengthscale_lower) &&
+        covariance_parameter_count > 1) {
+        parameter_lower.segment(1, covariance_parameter_count - 1)
+            .setConstant(
+                std::nextafter(log_lengthscale_lower,
+                               std::numeric_limits<double>::infinity()));
     }
     if (scg_opt_settings.active_parameters.size() ==
         static_cast<std::size_t>(parameters_cf.size())) {
         for (Eigen::Index i = 0; i < parameters_cf.size(); ++i) {
-            if (!scg_opt_settings.active_parameters[static_cast<std::size_t>(i)]) {
+            if (!scg_opt_settings
+                     .active_parameters[static_cast<std::size_t>(i)]) {
                 parameter_lower(i) = parameters_cf(i);
                 parameter_upper(i) = parameters_cf(i);
             }
@@ -1074,8 +1078,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             const double gradient_tolerance =
                 std::min(scg_opt_settings.common.tolerance_func,
                          scg_opt_settings.common.tolerance_sol);
-            bool needs_alternative = optimizer.failedOptim ||
-                !parameters_cf.allFinite() ||
+            bool needs_alternative =
+                optimizer.failedOptim || !parameters_cf.allFinite() ||
                 (parameters_cf.array() < parameter_lower.array()).any() ||
                 (parameters_cf.array() > parameter_upper.array()).any();
             if (!needs_alternative) {
