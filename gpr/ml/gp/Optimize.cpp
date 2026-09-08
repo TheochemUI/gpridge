@@ -319,15 +319,17 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             performHyperparameterOptimization(optimization_observation);
         sexpat_cov_func->clearDistanceCache();
 
-        // If the numerical optimization itself fails, retrying with more data
-        // is unlikely to help. We break the loop and proceed with the failed
-        // state.
+        // A failed stationarity check can still leave a feasible improvement
+        // of the same MAP objective. Preserve it without reporting convergence.
         if (failedOptimizer) {
             if (report_level >= 1) {
-                log_man << "Numerical optimization failed. Aborting "
-                           "optimization attempts.\n";
+                log_man << "Hyperparameter optimizer did not converge; "
+                        << (last_failed_fit_improved_
+                                ? "retaining its feasible MAP improvement.\n"
+                                : "retaining the input hyperparameters.\n");
             }
-            setParameters(fallback_parameters);
+            setParameters(last_failed_fit_improved_ ? optimized_parameters
+                                                    : fallback_parameters);
             break;
         }
 
@@ -799,6 +801,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const Observation& opt_observation)
 {
     last_scg_fallback_used_ = false;
+    last_failed_fit_improved_ = false;
     struct OneRefitMask {
         std::vector<bool>& mask;
         ~OneRefitMask()
@@ -1021,6 +1024,32 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                                 MAP_LBFGS);
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,
                                  auto callback) {
+        const Eigen::VectorXd initial_parameters = parameters_cf;
+        const auto retain_feasible_improvement = [&](bool failed) {
+            if (!failed || !parameters_cf.allFinite()) return failed;
+            project_lengthscales_to_domain(parameters_cf);
+            const auto objective_value = [&](const Eigen::VectorXd& theta) {
+                double value = 0.0;
+                Eigen::VectorXd gradient(theta.size());
+                EnergyAndGradient result(value, gradient);
+                (objective.*callback)(theta, opt_R_matrix, opt_R_indices,
+                                      opt_energy_and_gradient, result);
+                funcmin::applyMapPenalty(theta, map_objective_config, value,
+                                         &gradient);
+                return gradient.allFinite() && std::isfinite(value)
+                           ? value
+                           : std::numeric_limits<double>::infinity();
+            };
+            const double fitted_value = objective_value(parameters_cf);
+            if (!std::isfinite(fitted_value)) return failed;
+            const double initial_value = objective_value(initial_parameters);
+            last_failed_fit_improved_ = fitted_value < initial_value;
+            if (last_failed_fit_improved_ && report_level >= 1) {
+                log_man << "Feasible MAP objective decrease: " << initial_value
+                        << " -> " << fitted_value << ".\n";
+            }
+            return failed;
+        };
         optimizer.optimize(opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
                            parameters_cf, callback, objective,
                            current_barrier_strength, lengthscale_rho0,
@@ -1068,11 +1097,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                      callback, objective,
                                      current_barrier_strength, lengthscale_rho0,
                                      &map_objective_config);
-                return alternative.failedOptim;
+                return retain_feasible_improvement(alternative.failedOptim);
             }
         }
 #endif
-        return optimizer.failedOptim;
+        return retain_feasible_improvement(optimizer.failedOptim);
     };
 
     if (training_geom_ready) {
@@ -1124,7 +1153,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                                  funcmin::SCG>) {
                         last_warm_start_infeasible_ =
                             last_warm_start_infeasible_ ||
-                            (_popt.warmStartInfeasible && failedOptimizer);
+                            (_popt.warmStartInfeasible && failedOptimizer &&
+                             !last_failed_fit_improved_);
                     }
                 },
                 popt);
