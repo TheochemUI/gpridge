@@ -6920,6 +6920,35 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_DOUBLE_EQ(getSigma2(), 0.4);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       WarmOutputRescalingPreservesThePhysicalKernel)
+{
+    gpr::InputParameters parameters;
+    parameters.gp_sigma2.value = 0.4;
+    parameters.sigma2.value = 0.4;
+    parameters.jitter_sigma2.value = 0.0;
+    parameters.magnSigma2.value = 3.0;
+    parameters.constSigma2.value = 0.7;
+    initialize(parameters, conf_info);
+    setDisableOutputNormalization(false);
+    auto observation = makeLikelihoodNoiseFloorObservation(x1);
+    const auto lengths = getSexpAtCovarianceFunction().getLengthScaleRef();
+    const double amplitude = getSexpAtCovarianceFunction().getMagnSigma2();
+    const double constant = getConstantCovarianceFunction().getConstSigma2();
+    for (const double factor: {1.0, 10.0, 0.01}) {
+        observation.E *= factor;
+        setHyperparameters(observation, conf_info, false, false, false);
+        const double scale2 = outputScale() * outputScale();
+        EXPECT_NEAR(scale2 * getSexpAtCovarianceFunction().getMagnSigma2(),
+                    amplitude, 1e-13);
+        EXPECT_NEAR(scale2 * getConstantCovarianceFunction().getConstSigma2(),
+                    constant, 1e-13);
+        EXPECT_TRUE(getSexpAtCovarianceFunction().getLengthScaleRef()
+                        .isApprox(lengths, 0.0));
+        EXPECT_DOUBLE_EQ(getSigma2(), 0.4);
+    }
+}
+
 }  // namespace gpr::tests
 
 namespace gpr::tests {
