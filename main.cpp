@@ -416,6 +416,8 @@ struct CliArgs {
     std::string gp_observation_archive = "auto";
     std::string gp_seed_archive;  // --gp-seed-archive <dir>
     std::string gp_fit_only;
+    bool gp_fit_warm_start = false;
+    bool gp_fit_full_data = false;
     // --gp-dimer-trace off|auto|<dir>. auto = <pos dir>/dimer-trace.
     // Distinct from the training observation archive.
     std::string gp_dimer_trace = "off";
@@ -623,6 +625,12 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.gp_fit_only = std::string(value);
                    }));
+    parser.add(Option("--gp-fit-warm-start")
+                   .help("fit-only: start from the checked archived kernel")
+                   .handler([&]() { args.gp_fit_warm_start = true; }));
+    parser.add(Option("--gp-fit-full-data")
+                   .help("fit-only: optimize on every archived observation")
+                   .handler([&]() { args.gp_fit_full_data = true; }));
     parser.add(Option("--gp-dimer-trace")
                    .argName("MODE")
                    .help("off|auto|<dir>: readcon-db dimer trajectory corpus "
@@ -1065,6 +1073,10 @@ CliArgs parseCli(int argc, char** argv)
         (args.pos_file.empty() || args.gp_seed_archive.empty()))
         throw std::invalid_argument(
             "--gp-fit-only requires --pos and --gp-seed-archive");
+    if ((args.gp_fit_warm_start || args.gp_fit_full_data) &&
+        args.gp_fit_only.empty())
+        throw std::invalid_argument(
+            "fit policy flags require --gp-fit-only");
     return args;
 }
 
@@ -1305,20 +1317,20 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 /// band writes kernel.txt beside its observation archive; a matching
 /// lengthscale vector (same atom types) is taken over together with the
 /// signal and constant variances. The likelihood noise stays the profile's.
-static void applySeedKernel(const char* seed_archive_dir,
+static bool applySeedKernel(const char* seed_archive_dir,
                             atmd::AtomicDimer& dimer,
                             bool require_identity = false)
 {
-    if (!seed_archive_dir || !*seed_archive_dir) return;
+    if (!seed_archive_dir || !*seed_archive_dir) return false;
     gpr::GaussianProcessRegression* gp = dimer.getGPRModel();
-    if (!gp) return;
+    if (!gp) return false;
     std::ifstream in(std::string(seed_archive_dir) + "/kernel.txt");
-    if (!in) return;
+    if (!in) return false;
     if (!gpr::io::readSeedKernel(in, *gp, dimer.atoms_config,
                                  require_identity)) {
         std::cerr << "Seed kernel is incompatible with the atomic model: "
                   << seed_archive_dir << "/kernel.txt\n";
-        return;
+        return false;
     }
     dimer.preserveSeedKernel();
     const auto& cov = gp->getSexpAtCovarianceFunction();
@@ -1326,6 +1338,7 @@ static void applySeedKernel(const char* seed_archive_dir,
               << "/kernel.txt: magnSigma2=" << cov.getMagnSigma2()
               << " lengthscales=" << cov.getLengthScaleRef().size()
               << std::endl;
+    return true;
 }
 
 void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
@@ -1486,7 +1499,8 @@ void finalizeMpiIfNeeded()
 }
 
 int fitSeededObservations(atmd::AtomicDimer& dimer,
-                          const std::string& report_path)
+                          const std::string& report_path, bool warm_start,
+                          bool full_data)
 {
     gpr::Observation observations;
     observations.R = dimer.getMidPointCoordForAllObservationPointsRef();
@@ -1502,7 +1516,10 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
         return 2;
     }
     auto* gp = dimer.getGPRModel();
-    gp->setHyperparameters(observations, dimer.atoms_config, true, true, true);
+    if (!warm_start)
+        gp->setHyperparameters(observations, dimer.atoms_config, true, true,
+                               true);
+    if (full_data) gp->setOptimizationSubsetHistory(0);
     const Eigen::VectorXd initial_parameters =
         gp->getSexpAtCovarianceFunction().combineParameters();
     const auto start = std::chrono::steady_clock::now();
@@ -1545,7 +1562,12 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
             }
             report << ']';
         };
-        report << "{\n  \"fit_kind\": \"cold\",\n  \"oracle_calls\": "
+        report << "{\n  \"fit_kind\": \"" << (warm_start ? "warm" : "cold")
+               << "\",\n  \"configured_subset_history\": "
+               << gp->getOptimizationSubsetHistory()
+               << ",\n  \"full_data_requested\": "
+               << (full_data ? "true" : "false")
+               << ",\n  \"oracle_calls\": "
                << dimer.getTotalForceCalls()
                << ",\n  \"observations\": " << observations.R.rows()
                << ",\n  \"optimizer_failed\": "
@@ -1641,11 +1663,18 @@ int main(int argc, char** argv)
                             nullableCStr(cli.gp_environment_types));
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
-        applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer,
-                        !cli.gp_environment_types.empty());
+        const bool has_seed_kernel = applySeedKernel(
+            nullableCStr(cli.gp_seed_archive), atomic_dimer,
+            !cli.gp_environment_types.empty());
         if (!cli.gp_fit_only.empty()) {
-            const int status =
-                fitSeededObservations(atomic_dimer, cli.gp_fit_only);
+            if (cli.gp_fit_warm_start && !has_seed_kernel) {
+                std::cerr << "Error: a warm fit requires a compatible seed kernel.\n";
+                finalizeMpiIfNeeded();
+                return 2;
+            }
+            const int status = fitSeededObservations(
+                atomic_dimer, cli.gp_fit_only, cli.gp_fit_warm_start,
+                cli.gp_fit_full_data);
             finalizeMpiIfNeeded();
             return status;
         }
