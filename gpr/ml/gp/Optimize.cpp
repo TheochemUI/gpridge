@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <limits>
 #include <optional>
 #include <type_traits>
@@ -1061,6 +1062,84 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
 #endif
         const Eigen::VectorXd initial_parameters = parameters_cf;
         const auto retain_feasible_improvement = [&](bool failed) {
+            if (scg_opt_settings.common.check_derivative &&
+                parameters_cf.allFinite()) {
+                const Eigen::VectorXd theta = parameters_cf;
+                struct ObjectiveSample {
+                    double raw_value = 0.0;
+                    double map_value = 0.0;
+                    Eigen::VectorXd raw_gradient;
+                    Eigen::VectorXd map_gradient;
+                };
+                const auto sample = [&](const Eigen::VectorXd& point) {
+                    ObjectiveSample result;
+                    result.raw_gradient.resize(point.size());
+                    EnergyAndGradient eg(result.raw_value,
+                                         result.raw_gradient);
+                    (objective.*callback)(point, opt_R_matrix, opt_R_indices,
+                                          opt_energy_and_gradient, eg);
+                    result.map_value = result.raw_value;
+                    result.map_gradient = result.raw_gradient;
+                    funcmin::applyMapPenalty(point, map_objective_config,
+                                             result.map_value,
+                                             &result.map_gradient);
+                    return result;
+                };
+                const auto center = sample(theta);
+                for (Eigen::Index index = 0; index < theta.size(); ++index) {
+                    for (double step : {1e-2, 1e-3, 1e-4, 1e-5, 1e-6}) {
+                        Eigen::VectorXd first = theta, second = theta;
+                        double c1 = 0.0, c2 = 0.0;
+                        const char* stencil = nullptr;
+                        if (theta(index) - step >= parameter_lower(index) &&
+                            theta(index) + step <= parameter_upper(index)) {
+                            first(index) += step;
+                            second(index) -= step;
+                            c1 = 1.0;
+                            c2 = -1.0;
+                            stencil = "central";
+                        } else if (theta(index) + 2.0 * step <=
+                                   parameter_upper(index)) {
+                            first(index) += step;
+                            second(index) += 2.0 * step;
+                            c1 = 4.0;
+                            c2 = -1.0;
+                            stencil = "forward";
+                        } else if (theta(index) - 2.0 * step >=
+                                   parameter_lower(index)) {
+                            first(index) -= step;
+                            second(index) -= 2.0 * step;
+                            c1 = -4.0;
+                            c2 = 1.0;
+                            stencil = "backward";
+                        } else {
+                            continue;
+                        }
+                        const auto a = sample(first), b = sample(second);
+                        const double derivative =
+                            (c1 * (a.map_value - center.map_value) +
+                             c2 * (b.map_value - center.map_value)) /
+                            (2.0 * step);
+                        const double raw_derivative =
+                            (c1 * (a.raw_value - center.raw_value) +
+                             c2 * (b.raw_value - center.raw_value)) /
+                            (2.0 * step);
+                        std::fprintf(
+                            stderr,
+                            "[map-gradient] index=%lld step=%.17g "
+                            "stencil=%s theta=%.17g value=%.17g "
+                            "gradient=%.17g derivative=%.17g "
+                            "raw_gradient=%.17g raw_derivative=%.17g\n",
+                            static_cast<long long>(index), step, stencil,
+                            theta(index), center.map_value,
+                            center.map_gradient(index), derivative,
+                            center.raw_gradient(index), raw_derivative);
+                    }
+                }
+                // Restore the covariance and objective caches at the fitted
+                // parameters so diagnostics preserve the model state.
+                sample(theta);
+            }
             if (!failed || !parameters_cf.allFinite()) return failed;
             project_lengthscales_to_domain(parameters_cf);
             const auto objective_value = [&](const Eigen::VectorXd& theta) {
