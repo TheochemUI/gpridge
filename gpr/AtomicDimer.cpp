@@ -3294,8 +3294,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                     .getLengthScaleRef()
                                     .cols();
         if (!hasOptimizedCurrentObservedData()) {
+            bool restricted_refit = false;
             if (!reinitialize_hyperparameters) {
-                gpr_model->configureModeRefit(
+                restricted_refit = gpr_model->configureModeRefit(
                     middle_point, orient, stop_citeria_dimer.force);
             } else {
                 gpr_model->clearModeRefitHint();
@@ -3303,7 +3304,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             gpr_model->setHyperparameters(
                 all_obs, atoms_config, reinitialize_hyperparameters,
                 reinitialize_hyperparameters, reinitialize_hyperparameters);
-            if (!refreshGPRModelFixedThetaIfObjectiveStationary())
+            if (!restricted_refit ||
+                !refreshGPRModelFixedThetaIfObjectiveStationary())
                 optimizeGPRModel();
             gpr_model->clearModeRefitHint();
             applyLikelihoodNoiseFloorAfterRefit();
