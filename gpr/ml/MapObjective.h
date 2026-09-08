@@ -97,6 +97,19 @@ inline double mapMaxLogMagnSigma2(double signal_variance) noexcept
     return std::log(100.0 * signal_variance);
 }
 
+/// Preserve a feasible warm start. An amplitude outside the fitted MAP
+/// domain returns to the half-Cauchy prior scale, with every other parameter
+/// unchanged. The gap to the ceiling is log(100*s)-log(2*s)=log(50)>0.
+inline void restoreMapAmplitudeFeasibility(Eigen::VectorXd& w,
+                                           const MapObjectiveConfig& cfg)
+{
+    if (cfg.use_magn_ceiling && w.size() > 0 && w.allFinite() &&
+        !detail::isLogBarrierInterior(cfg.max_log_magnSigma2 - w(0)) &&
+        (cfg.active_parameters.empty() || cfg.active_parameters.front())) {
+        w(0) = std::log(mapHalfCauchyASq(cfg.signal_variance));
+    }
+}
+
 /// rho0_k lookup for w(i), i = 1..w.size()-1 (lengthscale block). Returns
 /// cfg.lengthscale_rho0(i - 1) when that entry is finite and positive;
 /// otherwise returns 1.0, exactly reproducing the pre-anchor Student-t prior
