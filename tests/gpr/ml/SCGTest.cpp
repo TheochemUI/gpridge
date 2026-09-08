@@ -2092,8 +2092,8 @@ TEST_F(SCGTest, RgminMapStepRequiresObjectiveDecrease)
     const gpr::EigenMatrix x(0, 0);
     const Eigen::VectorXd index(0), y(0);
     optimizer.optimize(x, index, y, theta,
-                       &ScaledBowl::evaluateEnergyAndGradient, objective,
-                       0.0, Eigen::VectorXd(), &cfg);
+                       &ScaledBowl::evaluateEnergyAndGradient, objective, 0.0,
+                       Eigen::VectorXd(), &cfg);
     EXPECT_LT(5.0 * theta.squaredNorm(), initial_value);
 }
 
