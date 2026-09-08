@@ -1120,14 +1120,14 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             if (needs_alternative) {
                 last_scg_fallback_used_ = true;
                 if (report_level >= 2) {
-                    log_man << "MAP input parameters: "
-                            << initial_parameters.transpose()
-                            << "\nSCG returned parameters: "
-                            << parameters_cf.transpose()
-                            << "\nMAP lower bounds: "
-                            << parameter_lower.transpose()
-                            << "\nMAP upper bounds: "
-                            << parameter_upper.transpose() << "\n";
+                    log_man
+                        << "MAP input parameters: "
+                        << initial_parameters.transpose()
+                        << "\nSCG returned parameters: "
+                        << parameters_cf.transpose()
+                        << "\nMAP lower bounds: " << parameter_lower.transpose()
+                        << "\nMAP upper bounds: " << parameter_upper.transpose()
+                        << "\n";
                 }
                 if (report_level >= 1) {
                     log_man << "SCG did not converge; retrying the MAP fit "
