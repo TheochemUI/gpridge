@@ -9,7 +9,7 @@
 
 TEST(GprdCliTest, ClassicProfilesRetainAnExplicitMapOptimizer)
 {
-    for (const char* profile : {"chemgp", "gprd_zbl"}) {
+    for (const char* profile: {"chemgp", "gprd_zbl"}) {
         atmd::AtomicDimer dimer;
         auto* gp = dimer.getGPRModel();
         ASSERT_NE(gp, nullptr);
@@ -29,7 +29,7 @@ TEST(GprdCliTest, ClassicProfilesRetainAnExplicitMapOptimizer)
 #ifdef USE_RGMIN
 TEST(GprdCliTest, ClassicProfilesRetainAnExplicitRgminOptimizer)
 {
-    for (const char* profile : {"chemgp", "gprd_zbl"}) {
+    for (const char* profile: {"chemgp", "gprd_zbl"}) {
         atmd::AtomicDimer dimer;
         auto* gp = dimer.getGPRModel();
         ASSERT_NE(gp, nullptr);
