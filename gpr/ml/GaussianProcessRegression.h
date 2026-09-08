@@ -1457,23 +1457,22 @@ public:
     {
         return hssvd_variance_calibration_factor_;
     }
-    [[nodiscard]] bool hssvdObjectiveBasisValidForTesting() const noexcept
+    [[nodiscard]] bool hssvdObjectiveBasisValidForTesting() const
     {
-        return hssvd_objective_basis_valid_;
+        return ensureHssvdObjectiveTraceBasis();
     }
     [[nodiscard]] bool hssvdObjectiveTraceBasisMaterializedForTesting()
         const noexcept
     {
         return hssvd_objective_trace_basis_.size() > 0;
     }
-    [[nodiscard]] double hssvdObjectiveConditionNumberForTesting()
-        const noexcept
+    [[nodiscard]] double hssvdObjectiveConditionNumberForTesting() const
     {
-        return hssvd_objective_basis_valid_ ? 1.0 : 0.0;
+        return ensureHssvdObjectiveTraceBasis() ? 1.0 : 0.0;
     }
-    [[nodiscard]] Eigen::Index hssvdObjectiveRankForTesting() const noexcept
+    [[nodiscard]] Eigen::Index hssvdObjectiveRankForTesting() const
     {
-        return hssvd_objective_basis_valid_
+        return ensureHssvdObjectiveTraceBasis()
                    ? hssvd_objective_trace_basis_.cols()
                    : 0;
     }
@@ -2702,8 +2701,15 @@ private:
     bool hssvd_dual_lapack_rrr_ = true;
     mutable std::size_t hssvd_hessian_vector_calls_for_testing_ = 0;
     Eigen::VectorXd hssvd_objective_alpha_;
-    EigenMatrix hssvd_objective_trace_basis_;
-    EigenMatrix hssvd_objective_trace_weighted_basis_;
+    mutable EigenMatrix hssvd_objective_trace_basis_;
+    mutable EigenMatrix hssvd_objective_trace_weighted_basis_;
+    // The Cholesky objective needs no eigenbasis. Its covariance and row
+    // layout are retained so diagnostics can materialize the same basis.
+    mutable EigenMatrix hssvd_objective_pending_covariance_;
+    StructuredPermutation hssvd_objective_pending_permutation_;
+    double hssvd_objective_pending_noise_ = 0.0;
+    bool hssvd_objective_pending_lapack_rrr_ = false;
+    bool ensureHssvdObjectiveTraceBasis() const;
     double hssvd_objective_trace_inv_noise_ = 0.0;
     bool hssvd_objective_trace_direct_inverse_ = false;
     bool hssvd_objective_basis_valid_ = false;

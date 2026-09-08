@@ -222,6 +222,7 @@ void GaussianProcessRegression::clearHssvdBasisState()
     hssvd_full_data_cache_signature_.resize(0);
     hssvd_full_data_cache_valid_ = false;
     hssvd_objective_basis_valid_ = false;
+    hssvd_objective_pending_covariance_.resize(0, 0);
     hssvd_objective_alpha_.resize(0);
     hssvd_objective_trace_basis_.resize(0, 0);
     hssvd_objective_trace_weighted_basis_.resize(0, 0);
