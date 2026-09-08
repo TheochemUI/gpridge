@@ -2382,6 +2382,64 @@ struct RecordingBowl {
     }
 };
 
+TEST_F(SCGTest, RgminWarmAmplitudeRecoveryRetainsFittedLengthscales)
+{
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd index(0);
+    const Eigen::VectorXd y = (Eigen::Vector2d() << 0.0, 2.0).finished();
+    for (const double amplitude : {0.25, 8.0}) {
+        LengthscaleSubspaceBowl bowl;
+        NlmlTrace trace;
+        RecordingNlml<LengthscaleSubspaceBowl> objective{&bowl, &trace};
+        Eigen::VectorXd theta(3);
+        theta << amplitude, 9.0, -4.0;
+        const double anchor =
+            funcmin::mapRobustSignalVarianceAnchor(x, y.size(), y, theta);
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = 200;
+        settings.common.tolerance_func = 1e-12;
+        settings.common.tolerance_sol = 1e-12;
+        settings.active_parameters = {true, false, true};
+        funcmin::RgminOpt optimizer;
+        optimizer.setAlgorithmSettings(settings);
+        optimizer.optimize(
+            x, index, y, theta,
+            &RecordingNlml<LengthscaleSubspaceBowl>::evaluateEnergyAndGradient,
+            objective, 0.0);
+        ASSERT_FALSE(optimizer.failedOptim);
+        ASSERT_FALSE(trace.visits.empty());
+        const auto& initial = trace.visits.front().w;
+        EXPECT_EQ(initial(0), amplitude == 8.0
+                                  ? std::log(funcmin::mapHalfCauchyASq(anchor))
+                                  : amplitude);
+        EXPECT_EQ(initial(1), 9.0);
+        EXPECT_EQ(initial(2), -4.0);
+        EXPECT_NEAR(theta(0), 0.0, 1e-10);
+        EXPECT_EQ(theta(1), 9.0);
+        EXPECT_NEAR(theta(2), 2.0, 1e-10);
+    }
+}
+
+TEST_F(SCGTest, RgminWarmAmplitudeRecoveryRespectsAFixedAmplitude)
+{
+    LengthscaleSubspaceBowl objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 200;
+    settings.active_parameters = {false, true, true};
+    funcmin::RgminOpt optimizer;
+    optimizer.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta(3);
+    theta << 8.0, 9.0, -4.0;
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd index(0);
+    const Eigen::VectorXd y = (Eigen::Vector2d() << 0.0, 2.0).finished();
+    optimizer.optimize(x, index, y, theta,
+                       &LengthscaleSubspaceBowl::evaluateEnergyAndGradient,
+                       objective, 0.0);
+    EXPECT_TRUE(optimizer.failedOptim);
+    EXPECT_EQ(theta(0), 8.0);
+}
+
 void expectMatchingNlmlTraces(const NlmlTrace& tree, const NlmlTrace& ffi,
                               const char* label, double visit_tol,
                               size_t max_count_delta, size_t max_prefix)
