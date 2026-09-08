@@ -96,6 +96,8 @@ public:
     void appendPhaseRecordForTest(double curvature);
     void assignFinalResultsForTest(const gpr::Observation& middle_point);
     void clearDimerForTest();
+    void evaluateInitialMidpointForTest(gpr::Observation& midpoint,
+                                        pot::PotentialWrapper& potential);
 
     atmd::AtomicDimer dimer;
 
