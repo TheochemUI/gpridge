@@ -9,7 +9,7 @@
 namespace gpr {
 
 /** Force magnitude in the selected convergence norm. */
-template<class Derived>
+template <class Derived>
 double forceNorm(const Eigen::MatrixBase<Derived>& force,
                  ConvergenceNormType norm)
 {
@@ -23,7 +23,8 @@ double forceNorm(const Eigen::MatrixBase<Derived>& force,
                 return std::numeric_limits<double>::infinity();
             double maximum = 0.0;
             for (Eigen::Index i = 0; i < force.size(); i += 3)
-                maximum = std::max(maximum, force.template segment<3>(i).norm());
+                maximum =
+                    std::max(maximum, force.template segment<3>(i).norm());
             return maximum;
         }
         case ConvergenceNormType::L2_NORM:
