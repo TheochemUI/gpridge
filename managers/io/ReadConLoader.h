@@ -43,10 +43,19 @@ void setCellDimensionsFromLengthsAndAngles(const std::array<double, 3>& cell,
                                            gpr::InputParameters& parameters);
 
 #ifdef USE_READCON
+/// Fill the configuration from a readcon frame: positions, frozen flags,
+/// ids, atomic numbers, one atom type per element, the cell, then the
+/// moving/frozen split and pair types. With a @p product frame of the same
+/// atoms, every atom whose covalent bond set differs between the two frames
+/// is moved to its element's reactive type (gpr::geometry::assignReactiveAtomTypes)
+/// before the pair types are built, so the reactive pairs get their own
+/// kernel length scales; @p reactive_atoms receives their indices.
 void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
                                      gpr::AtomsConfiguration& atoms_config,
                                      gpr::Coord& R_init,
-                                     gpr::InputParameters& parameters);
+                                     gpr::InputParameters& parameters,
+                                     const readcon::CFrame* product = nullptr,
+                                     std::vector<int>* reactive_atoms = nullptr);
 #endif
 
 }  // namespace gpr::io

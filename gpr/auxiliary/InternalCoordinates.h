@@ -18,17 +18,50 @@ enum class PrimitiveKind {
     Bond,
     Angle,
     Dihedral,
+    /// Linear bend n . (u_hat + v_hat) for a collinear triple a-b-c with
+    /// u = a - b, v = c - b and a fixed unit reference n orthogonal to the
+    /// axis. The valence angle has a cone singularity at collinearity (its
+    /// Jacobian carries 1/sin theta); the two linear bends with orthogonal
+    /// references are the smooth chart of the same bending manifold.
+    LinearBend,
 };
 
 struct PrimitiveInternal {
     PrimitiveKind kind = PrimitiveKind::Bond;
     std::array<int, 4> atoms = {-1, -1, -1, -1};
+    /// Reference direction of a LinearBend; unused by the other kinds.
+    Eigen::Vector3d reference = Eigen::Vector3d::Zero();
 
     [[nodiscard]] static PrimitiveInternal bond(int a, int b);
     [[nodiscard]] static PrimitiveInternal angle(int a, int b, int c);
     [[nodiscard]] static PrimitiveInternal dihedral(int a, int b, int c, int d);
+    [[nodiscard]] static PrimitiveInternal linearBend(
+        int a, int b, int c, const Eigen::Vector3d& reference);
     [[nodiscard]] int arity() const;
 };
+
+/// Floating-point collinearity test for a valence angle: true when sin^2 of
+/// the angle is below its own rounding-error bound (Higham gamma_n for the
+/// dot product, two norms and the quotient), i.e. when the sine cannot be
+/// distinguished from zero in double precision.
+[[nodiscard]] bool angleIsCollinear(double sin2);
+
+/// Replace every valence angle that is collinear at ~positions~ by the pair
+/// of linear bends with orthogonal references, and drop every dihedral whose
+/// inner triple is collinear (its plane is undefined). Angles that are not
+/// collinear are returned unchanged.
+[[nodiscard]] std::vector<PrimitiveInternal> resolveCollinearAngles(
+    const std::vector<PrimitiveInternal>& primitives,
+    const Eigen::VectorXd& positions, const std::array<double, 9>& cell = {});
+/// Same over several geometries (a path): an angle collinear at ANY of them
+/// becomes the bend pair (references from the first geometry where it is
+/// collinear), a dihedral with an inner triple collinear at any is dropped.
+/// A chart built from a path topology is evaluated at every geometry of the
+/// path, so collinearity anywhere on it breaks the valence angle there.
+[[nodiscard]] std::vector<PrimitiveInternal> resolveCollinearAngles(
+    const std::vector<PrimitiveInternal>& primitives,
+    const std::vector<Eigen::VectorXd>& geometries,
+    const std::array<double, 9>& cell = {});
 
 enum class BondGraphKind {
     Gabriel,
@@ -42,27 +75,34 @@ enum class BondGraphKind {
 /// mask is supplied.
 [[nodiscard]] std::vector<std::pair<int, int>> gabrielBondGraph(
     int n_atoms, const Eigen::VectorXd& positions,
-    const std::vector<char>& moving_atoms = {});
+    const std::vector<char>& moving_atoms = {},
+    const std::array<double, 9>& cell = {});
 /// Relative neighborhood graph (Toussaint 1980). Strict Gabriel
 /// subgraph: edge (a,b) exists iff no k satisfies
 /// max(|a-k|, |b-k|) < |a-b|. Same moving-atom rule, no cutoff.
 [[nodiscard]] std::vector<std::pair<int, int>> relativeNeighborhoodBondGraph(
     int n_atoms, const Eigen::VectorXd& positions,
-    const std::vector<char>& moving_atoms = {});
+    const std::vector<char>& moving_atoms = {},
+    const std::array<double, 9>& cell = {});
+/// All distances, the Gabriel diametric ball and the lune test use the
+/// minimum-image convention of ~cell~ (minimage); an all-zero cell is vacuum.
 [[nodiscard]] std::vector<std::pair<int, int>> bondGraph(
     int n_atoms, const Eigen::VectorXd& positions,
     const std::vector<char>& moving_atoms = {},
-    BondGraphKind kind = BondGraphKind::Gabriel);
+    BondGraphKind kind = BondGraphKind::Gabriel,
+    const std::array<double, 9>& cell = {});
 /// Union of per-geometry bond graphs. A forming or breaking pair that
 /// is an edge at any listed geometry stays in the set.
 [[nodiscard]] std::vector<std::pair<int, int>> unionBondGraph(
     int n_atoms, const std::vector<Eigen::VectorXd>& geometries,
     const std::vector<char>& moving_atoms = {},
-    BondGraphKind kind = BondGraphKind::Gabriel);
+    BondGraphKind kind = BondGraphKind::Gabriel,
+    const std::array<double, 9>& cell = {});
 [[nodiscard]] std::vector<PrimitiveInternal> primitiveTopologyFromGeometry(
     int n_atoms, const Eigen::VectorXd& positions,
     const std::vector<char>& moving_atoms = {},
-    BondGraphKind kind = BondGraphKind::Gabriel);
+    BondGraphKind kind = BondGraphKind::Gabriel,
+    const std::array<double, 9>& cell = {});
 
 [[nodiscard]] int countBonds(const std::vector<PrimitiveInternal>& primitives);
 [[nodiscard]] int countAngles(const std::vector<PrimitiveInternal>& primitives);
@@ -78,6 +118,10 @@ public:
     [[nodiscard]] int numAtoms() const noexcept
     {
         return n_atoms_;
+    }
+    [[nodiscard]] const std::vector<char>& movingAtoms() const noexcept
+    {
+        return moving_atoms_;
     }
     [[nodiscard]] const std::vector<PrimitiveInternal>& primitives() const
     {

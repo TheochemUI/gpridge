@@ -111,13 +111,17 @@ TEST(GprdCliTest, NwchemScfTheoryWithXcPromotesToDft)
 
 TEST(GprdCliTest, PotentialWithoutPosReturnsError)
 {
-    std::array<char*, 3> argv = {
+    // argv[argc] must be a null pointer: MPI_Init walks the vector on MPI
+    // builds and a missing terminator reads past the array.
+    std::array<char*, 4> argv = {
         const_cast<char*>("gprd"),
         const_cast<char*>("--potential"),
         const_cast<char*>("lj"),
+        nullptr,
     };
 
-    EXPECT_EQ(gprd_main_for_test(static_cast<int>(argv.size()), argv.data()), 1);
+    EXPECT_EQ(gprd_main_for_test(static_cast<int>(argv.size()) - 1, argv.data()),
+              1);
 }
 
 TEST(GprdCliTest, GpDimerTraceDefaultsOffAndParsesAutoAndDir)

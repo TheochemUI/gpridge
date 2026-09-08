@@ -163,6 +163,10 @@ TEST(NEBPathTest, ClimbingImage)
 
 TEST(NEBPathTest, IncompleteEnergyProfileUsesNominalSpring)
 {
+    // A predicted (unevaluated) energy does not weight the springs: the
+    // weighting is reserved for fully measured profiles; a GP-OIE band's
+    // resolution is set at refinement time by the chord-leak
+    // equidistribution instead.
     gpr::EigenMatrix image_positions(4, 1);
     image_positions << 0.0, 1.0, 3.0, 6.0;
     gpr::neb::NEBPath path(image_positions, 2.0);

@@ -403,6 +403,7 @@ gpr_optim_sources = files(
     'gpr/auxiliary/Gradient.cpp',
     'gpr/auxiliary/InverseDistanceDescriptor.cpp',
     'gpr/auxiliary/InternalCoordinates.cpp',
+    'gpr/auxiliary/ReactiveAtomTypes.cpp',
     'gpr/auxiliary/ProblemSetUp.cpp',
     'gpr/covariance_functions/ConstantCF.cpp',
     'gpr/covariance_functions/GeodesicHeatEnergyForceKernel.cpp',
@@ -430,6 +431,7 @@ gpr_optim_sources = files(
     'gpr/neb/OCINEBController.cpp',
     'gpr/neb/OuterIterCompositionTrace.cpp',
     'gpr/neb/TrustGuard.cpp',
+    'gpr/neb/SaddlePolish.cpp',
     'gpr/ml/ARDGridSearch.cpp',
     'gpr/ml/FactorizedLikelihood.cpp',
     'gpr/ml/GaussianProcessRegression.cpp',
@@ -792,9 +794,17 @@ if get_option('use_rgpot_nwchem')
         )
     endif
 endif
+# rgpot's Cap'n Proto RPC stack (Potentials.capnp) is generated only when a
+# frontend that needs it is on; tests that include it are gated on this.
+rgpot_rpc_enabled = (get_option('use_rgpot_uma') or get_option('use_rgpot_skala') or get_option('use_rgpot_nwchem'))
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 gpr_optim_deps += rgpot_dep
+# rgpot's Fortran kernels reach every executable as static archives through
+# the transitive link, but the Fortran runtime they need does not; carry it
+# explicitly so tests and tools that link no other Fortran-bearing dependency
+# resolve _gfortran_* symbols.
+gpr_optim_deps += rgpot_proj.get_variable('fortran_rt_deps', [])
 if get_option('use_rgpot_uma') or get_option('use_rgpot_nwchem') or get_option(
     'use_rgpot_skala',
 )
@@ -1293,6 +1303,11 @@ if get_option('do_install')
             'SCG.h',
             'SCG.inl',
             'StudentTProcessRegression.h',
+            'PhaseTimers.h',
+            'RgminOpt.h',
+            'RgminScg.h',
+            'RgminOpt.inl',
+            'RgminScg.inl',
         ],
         'gpr/ml/gp': [
             'StableBasis.h',
@@ -1313,6 +1328,7 @@ if get_option('do_install')
         'gpr/optimization': [
             'GPMinimizer.h',
             'LBFGS.h',
+            'RgminStep.h',
         ],
         'gpr/potentials': [
             'ActiveGP.h',

@@ -170,6 +170,7 @@ add_library(gpr_optim
     gpr/auxiliary/Gradient.cpp
     gpr/auxiliary/InverseDistanceDescriptor.cpp
     gpr/auxiliary/InternalCoordinates.cpp
+    gpr/auxiliary/ReactiveAtomTypes.cpp
     gpr/auxiliary/ProblemSetUp.cpp
     gpr/covariance_functions/ConstantCF.cpp
     gpr/covariance_functions/GeodesicHeatEnergyForceKernel.cpp
@@ -197,6 +198,7 @@ add_library(gpr_optim
     gpr/neb/OCINEBController.cpp
     gpr/neb/OuterIterCompositionTrace.cpp
     gpr/neb/TrustGuard.cpp
+    gpr/neb/SaddlePolish.cpp
     gpr/ml/ARDGridSearch.cpp
     gpr/ml/FactorizedLikelihood.cpp
     gpr/ml/GaussianProcessRegression.cpp
@@ -347,6 +349,7 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_prior_unif tests/gpr/prior/PriorUnifTest.cpp)
     gpr_add_test(test_atomic_dimer tests/gpr/AtomicDimerTest.cpp)
     gpr_add_test(test_dimer_integration tests/gpr/DimerIntegrationTest.cpp)
+    gpr_add_test(test_ci_index_certificate tests/gpr/neb/ClimbingImageIndexCertificateTest.cpp)
     gpr_add_test(test_distfuncs tests/backend/DistributionFunctionsTest.cpp)
     gpr_add_test(test_managers_io tests/managers/io/FileManagerTest.cpp)
     gpr_add_test(test_readcon_loader tests/managers/io/ReadConLoaderTest.cpp)
@@ -366,6 +369,7 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_capi_uq_dispatch tests/gpr/capi/CapiUqDispatchTest.cpp)
     gpr_add_test(test_capi_lifecycle tests/gpr/capi/CapiLifecycleTest.cpp)
     gpr_add_test(test_capi_potential tests/gpr/capi/CapiPotentialTest.cpp)
+    gpr_add_test(test_reactive_atom_types tests/gpr/auxiliary/ReactiveAtomTypesTest.cpp)
 
     if(GPR_OPTIM_USE_HIGHWAY)
         gpr_add_test(test_sexpatcf_hwy

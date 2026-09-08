@@ -492,6 +492,15 @@ void NEBPath::computeNEBForces()
     const double k_max = spring_constant_;
     const double k_min =
         (spring_constant_min_ >= 0.0) ? spring_constant_min_ : 0.1 * k_max;
+    // Energy weighting only on a fully measured (or fully legacy) profile.
+    // Enabling it on GP-OIE bands (measured endpoints, predicted interior)
+    // was tried on 2026-09-07 and rejected: eOn's rule weights against the
+    // lower endpoint, so on an exothermic cell (02_hcch, product 2.2 eV
+    // below the reactant) every image crowded onto the reactant plateau,
+    // the descent was left to two images, and the climbing image settled
+    // on a 0.107 eV plateau saddle while the 0.21 eV ridge sat unresolved
+    // between them. The band's resolution is set at refinement time by the
+    // chord-leak equidistribution instead (resamplePathByRestLengths).
     const bool any_measured =
         std::any_of(images_.begin(), images_.end(),
                     [](const Image& image) { return image.evaluated; });
@@ -580,7 +589,17 @@ void NEBPath::computeNEBForces()
             const double d_minus =
                 (images_[i].positions - images_[i - 1].positions).norm();
             double F_spring;
-            if (use_geometric_spring_) {
+            if (static_cast<int>(spring_rest_lengths_.size()) == n - 1) {
+                // Rest lengths: uniform k_max, each segment pulled toward
+                // its own rest length, so the equilibrium spacing is the
+                // rest length plus a common offset.
+                const double rest_plus =
+                    spring_rest_lengths_[static_cast<std::size_t>(i)];
+                const double rest_minus =
+                    spring_rest_lengths_[static_cast<std::size_t>(i - 1)];
+                F_spring =
+                    k_max * ((d_plus - rest_plus) - (d_minus - rest_minus));
+            } else if (use_geometric_spring_) {
                 // Geometric (cubic-potential) spring: U_s = (k/3)
                 // sum ||R_{i+1}-R_i||^3 -> F_par = k*(d_n^2 - d_p^2)
                 // tau. Perpendicular cancels exactly; K_eff = 4 k s
@@ -598,6 +617,25 @@ void NEBPath::computeNEBForces()
             neb_forces_[i] = F_perp + F_spring * tau;
         }
     }
+}
+
+void NEBPath::setSpringRestLengths(std::vector<double> rest_lengths)
+{
+    if (rest_lengths.empty()) {
+        spring_rest_lengths_.clear();
+        return;
+    }
+    if (static_cast<int>(rest_lengths.size()) != numImages() - 1) {
+        throw std::invalid_argument(
+            "NEBPath spring rest lengths need one entry per segment");
+    }
+    for (double rest: rest_lengths) {
+        if (!(rest > 0.0) || !std::isfinite(rest)) {
+            throw std::invalid_argument(
+                "NEBPath spring rest lengths must be positive and finite");
+        }
+    }
+    spring_rest_lengths_ = std::move(rest_lengths);
 }
 
 void NEBPath::enableClimbingImage()
@@ -1091,42 +1129,51 @@ double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s,
     const double L = s[N - 1];
     if (L <= std::numeric_limits<double>::min()) return 0.0;
     const bool keep_anchor = anchor_index > 0 && anchor_index < N - 1;
-    const double h = L / static_cast<double>(N - 1);
-    const double left_length = keep_anchor ? s[anchor_index] - s[0] : 0.0;
-    const double right_length = keep_anchor ? s[N - 1] - s[anchor_index] : 0.0;
-    const double left_h =
-        keep_anchor ? left_length / static_cast<double>(anchor_index) : h;
-    const double right_h =
-        keep_anchor ? right_length / static_cast<double>(N - 1 - anchor_index)
-                    : h;
 
-    // Pre-reparam spacing deviation. The post-reparam chain is by
-    // construction uniform within fp tolerance, so returning the
-    // pre-reparam value is the meaningful number for callers gating
-    // on "do we even need to reparam?".
-    double max_dev = 0.0;
+    // Target cumulative fractions c_j: the rest-length fractions when
+    // spring rest lengths are set, equal spacing otherwise. With an anchor
+    // each side keeps its own arc and the fractions are renormalised on it.
+    std::vector<double> c(N, 0.0);
+    if (static_cast<int>(spring_rest_lengths_.size()) == N - 1) {
+        double total = 0.0;
+        for (double rest: spring_rest_lengths_) total += rest;
+        for (int i = 1; i < N; ++i)
+            c[i] = c[i - 1] +
+                   spring_rest_lengths_[static_cast<std::size_t>(i - 1)] /
+                       total;
+    } else {
+        for (int i = 0; i < N; ++i)
+            c[i] = static_cast<double>(i) / static_cast<double>(N - 1);
+    }
+    c[N - 1] = 1.0;
+    std::vector<double> target(N - 1, 0.0);
     if (keep_anchor) {
-        if (left_h > std::numeric_limits<double>::min()) {
-            for (int i = 0; i < anchor_index; ++i) {
-                max_dev = std::max(
-                    max_dev, std::abs((s[i + 1] - s[i]) - left_h) / left_h);
-            }
-        }
-        if (right_h > std::numeric_limits<double>::min()) {
-            for (int i = anchor_index; i < N - 1; ++i) {
-                max_dev = std::max(
-                    max_dev, std::abs((s[i + 1] - s[i]) - right_h) / right_h);
+        const double left_length = s[anchor_index] - s[0];
+        const double right_length = s[N - 1] - s[anchor_index];
+        const double c_a = c[anchor_index];
+        for (int i = 0; i < N - 1; ++i) {
+            if (i < anchor_index) {
+                target[i] = (c_a > 0.0)
+                                ? (c[i + 1] - c[i]) / c_a * left_length
+                                : s[i + 1] - s[i];
+            } else {
+                target[i] = (c_a < 1.0) ? (c[i + 1] - c[i]) / (1.0 - c_a) *
+                                              right_length
+                                        : s[i + 1] - s[i];
             }
         }
     } else {
-        for (int i = 0; i < N - 1; ++i) {
-            max_dev = std::max(max_dev, std::abs((s[i + 1] - s[i]) - h) / h);
+        for (int i = 0; i < N - 1; ++i) target[i] = (c[i + 1] - c[i]) * L;
+    }
+
+    double max_dev = 0.0;
+    for (int i = 0; i < N - 1; ++i) {
+        if (target[i] > std::numeric_limits<double>::min()) {
+            max_dev = std::max(
+                max_dev, std::abs((s[i + 1] - s[i]) - target[i]) / target[i]);
         }
     }
 
-    // Snapshot original positions before resampling so the
-    // interpolation reads pre-reparam positions even after we start
-    // overwriting in place.
     std::vector<Eigen::VectorXd> orig(N);
     for (int i = 0; i < N; ++i)
         orig[i] = images_[i].positions;
@@ -1137,17 +1184,8 @@ double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s,
     // so j=1 and j=N-2 are not edge cases.
     for (int j = 1; j < N - 1; ++j) {
         if (keep_anchor && j == anchor_index) continue;
-        double s_target = j * h;
-        if (keep_anchor && j < anchor_index) {
-            s_target = (left_h > std::numeric_limits<double>::min())
-                           ? s[0] + static_cast<double>(j) * left_h
-                           : s[j];
-        } else if (keep_anchor && j > anchor_index) {
-            s_target = (right_h > std::numeric_limits<double>::min())
-                           ? s[anchor_index] +
-                                 static_cast<double>(j - anchor_index) * right_h
-                           : s[j];
-        }
+        double s_target = s[0];
+        for (int i = 0; i < j; ++i) s_target += target[i];
         int k = 0;
         while (k < N - 2 && s[k + 1] < s_target)
             ++k;

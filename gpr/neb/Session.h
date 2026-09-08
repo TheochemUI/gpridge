@@ -1097,6 +1097,23 @@ struct ActiveLearningSession {
         resolution_dedup_enabled_ = on;
     }
 
+    /// True when ~appendObservation~ would refuse a row at @p positions
+    /// under the resolution gate: a training row already lies closer than
+    /// the model's own resolution floor, so a measurement there is
+    /// informationless and the posterior at @p positions is the data.
+    /// Certificates that demand "current oracle data" at an image must
+    /// accept this state as observed, or they wait forever for a row the
+    /// session will never store.
+    [[nodiscard]] bool withinTrainingResolution(
+        const Eigen::VectorXd& positions) const
+    {
+        if (!resolution_dedup_enabled_ || training_obs.R.rows() == 0) {
+            return false;
+        }
+        const double floor_d = observationResolutionFloor();
+        return floor_d > 0.0 && nearestTrainingDistance(positions) < floor_d;
+    }
+
     [[nodiscard]] long resolutionDedupRejected() const noexcept
     {
         return resolution_dedup_rejected_;
@@ -2209,6 +2226,14 @@ struct ActiveLearningSession {
         (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                    training_obs);
         if (global_internal_coordinate_chart_) {
+            // The charted kernel is fitted on the marginal likelihood (its
+            // closed-form gradient); the stationarity shortcut reads the
+            // pair-distance geometry and does not apply here. Skipping the
+            // fit left the chart arm on its seed theta for whole boards
+            // (elbEc3: refits=0, calibration 25x, band forces of 10^4).
+            gp.optimize(training_obs);
+            (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                       training_obs);
             materializeWithNoiseFloor(gp, training_obs, noise_floor_sigma2);
         } else {
             // The objective's stationarity test runs first: a stationary

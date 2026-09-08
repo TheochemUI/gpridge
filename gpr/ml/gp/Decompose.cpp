@@ -334,6 +334,8 @@ bool GaussianProcessRegression::tryUpdateStableBasisAppend(
         new_kernel.diagonal().array() -= lik_gaussian->getSigma2();
 
     StableBasisND appended_basis;
+    appended_basis.setChopNoiseVariance(
+        (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2);
     if (!appended_basis.factorizeKernelAppend(
             hssvd_basis_, cross, new_kernel,
             /*sv_rtol=*/std::sqrt(std::numeric_limits<double>::epsilon()),
@@ -582,6 +584,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     // otherwise amplify.
     const double hssvd_sv_rtol =
         std::sqrt(std::numeric_limits<double>::epsilon());
+    hssvd_basis_.setChopNoiseVariance(total_sigma2);
     const char* hssvd_dual_driver = "eigen";
     bool hssvd_dual_factorized = false;
     if (hssvd_dual_randomized_sketch_ > 0) {
@@ -1776,8 +1779,10 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCovariance(
         !noisy_eigenvalues.isFinite().all()) {
         return;
     }
+    const double complement_weight =
+        hssvd_basis_.complementWeight(factored_sigma2);
     const Eigen::ArrayXd inverse_correction =
-        noisy_eigenvalues.inverse() - (1.0 / factored_sigma2);
+        noisy_eigenvalues.inverse() - complement_weight;
 
     for (Eigen::Index row = 0; row < training_channels.size(); ++row) {
         const Eigen::Index train_row = training_channels(row);
@@ -1786,7 +1791,7 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCovariance(
             const Eigen::Index train_col = training_channels(col);
             if (train_col < 0 || train_col >= psi.rows()) continue;
             double inverse_entry =
-                train_row == train_col ? 1.0 / factored_sigma2 : 0.0;
+                train_row == train_col ? complement_weight : 0.0;
             inverse_entry +=
                 (psi.row(train_row).array() * inverse_correction.transpose() *
                  psi.row(train_col).array())

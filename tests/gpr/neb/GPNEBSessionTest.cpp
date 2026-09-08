@@ -2592,3 +2592,60 @@ TEST(GPNEBTest, ClassicMolecularProfilesKeepCartesianCovarianceByDefault)
         EXPECT_GT(session.gp.getSexpAtCovarianceFunction().getLengthScaleRef().size(), 0);
     }
 }
+
+// LOO caches no curvature model of its objective, so the stationarity
+// skip has nothing sound to test against. The refit path must then fit,
+// not hold: from a collapsed seed (length scales at the lower bound) a
+// LOO refit has to move every scale, which the one-probe secant that used
+// to stand in for a Newton step never did.
+TEST(GPNEBTest, LooRefitFromCollapsedSeedMovesScales)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    session.gp.setHyperparameterObjectiveMode(
+        gpr::HyperparameterObjectiveMode::LOO);
+    session.gp.setHssvdBackend(true);
+    session.gp.setHssvdObjectiveContractions(true);
+    session.gp.setUseTrainingGeometryHandle(true);
+    session.gp.setDisableOutputNormalization(true);
+    session.gp.setObjectiveStationaritySkipAuto(true);
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    auto add = [&](int i) {
+        Eigen::VectorXd position = base;
+        position(2) += 0.05 * static_cast<double>(i + 1);
+        position(5) -= 0.04 * static_cast<double>(i + 1);
+        position(0) += 0.02 * static_cast<double>((i % 3) - 1);
+        const double energy = 0.5 * position.squaredNorm() +
+                              0.3 * std::sin(2.0 * position(2));
+        Eigen::VectorXd gradient = position;
+        gradient(2) += 0.6 * std::cos(2.0 * position(2));
+        session.appendObservation(position, energy, gradient);
+    };
+    for (int i = 0; i < 6; ++i) add(i);
+    session.refitGP(/*reinit_seeds=*/true);
+
+    // Collapse the kernel support to the seed the runs were stuck at.
+    auto& ls = session.gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+    const double seed = 0.005;
+    ls.setConstant(seed);
+    session.gp.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+
+    add(6);
+    session.refitGP(/*reinit_seeds=*/false);
+    EXPECT_EQ(session.gp.lastRefitKind(), 2)
+        << "LOO has no cached curvature model: the refit must run";
+    EXPECT_EQ(session.gp.lastStationarityModel(), 0)
+        << "no curvature model of the LOO objective exists, so none may be "
+           "reported as having tested stationarity";
+    const auto& fitted =
+        session.gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+    for (Eigen::Index k = 0; k < fitted.size(); ++k) {
+        EXPECT_NE(*(fitted.data() + k), seed) << "length scale " << k;
+        EXPECT_GT(*(fitted.data() + k), seed) << "length scale " << k;
+    }
+}

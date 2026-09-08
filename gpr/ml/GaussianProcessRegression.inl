@@ -521,6 +521,89 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #else
     (void)serial_per_rank;
 #endif
+    if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
+        if (cov_func.usesManifoldChart()) {
+            // Composite (charted) covariance: exact marginal-likelihood
+            // gradient dNLML/dtheta_j = 1/2 tr(C^-1 dC_j) - 1/2 b^T dC_j b
+            // from the operator-algebra derivative tensors. invC and b are
+            // the dense whole-rank objects (HS-SVD is off under a chart).
+            std::vector<EigenMatrix> dC;
+            if (!assembleCompositeJointCovarianceDerivatives(x, ind_Ddim,
+                                                             cov_func, dC)) {
+                throw std::logic_error(
+                    "charted Sexpat gradient requires the composite "
+                    "derivative assembly");
+            }
+            const Eigen::Index n_joint = dC.front().rows();
+            // Under ScaLAPACK the whole-rank inverse is never materialised
+            // (the ambient path contracts against the distributed factor);
+            // a charted kernel is small, so form it from the dense training
+            // covariance, which under a chart is the composite block.
+            EigenMatrix invC_chart;
+            if (invC.rows() == n_joint && invC.cols() == n_joint) {
+                invC_chart = invC;
+            }
+#ifdef GPR_LINALG_SCALAPACK
+            else if (const EigenMatrix L_whole = wholeRankCachedCholeskyFactor();
+                     L_whole.rows() == n_joint) {
+                // The factor the energy used (jitter and every diagonal
+                // regularizer included), in the factor's row order.
+                const EigenMatrix L_inv =
+                    L_whole.template triangularView<Eigen::Lower>().solve(
+                        EigenMatrix::Identity(n_joint, n_joint));
+                invC_chart.noalias() = L_inv.transpose() * L_inv;
+                if (hasTrainingPermutation())
+                    invC_chart = gpr::unpermuteSymmetricMatrix(
+                        invC_chart, training_permutation_);
+            }
+#endif
+            else {
+                EigenMatrix C_chart;
+                evaluateTrainingCovarianceMatrix(x, ind_Ddim, C_chart,
+                                                 /*serial_per_rank=*/true);
+                if (jitter_sigma2 > 0.0)
+                    C_chart.diagonal().array() += jitter_sigma2;
+                if (C_chart.rows() != n_joint || C_chart.cols() != n_joint) {
+                    throw std::logic_error(
+                        "charted Sexpat gradient: training covariance and "
+                        "derivative tensor shapes disagree (C=" +
+                        std::to_string(C_chart.rows()) + ", dC=" +
+                        std::to_string(n_joint) + ")");
+                }
+                Eigen::LLT<EigenMatrix> llt(C_chart);
+                if (llt.info() != Eigen::Success) {
+                    throw std::runtime_error(
+                        "charted Sexpat gradient: training covariance is "
+                        "not positive definite");
+                }
+                invC_chart = llt.solve(
+                    EigenMatrix::Identity(n_joint, n_joint));
+            }
+            Eigen::VectorXd alpha_chart = b;
+#ifdef GPR_LINALG_SCALAPACK
+            if (!serial_per_rank && hasTrainingPermutation())
+                alpha_chart = unpermuteTrainingVector(b);
+#endif
+            if (alpha_chart.size() != n_joint) {
+                throw std::logic_error(
+                    "charted Sexpat gradient: posterior weights and "
+                    "derivative tensor shapes disagree (alpha=" +
+                    std::to_string(alpha_chart.size()) + ", dC=" +
+                    std::to_string(n_joint) + ")");
+            }
+            gdata.resize(1, static_cast<Index_t>(dC.size()));
+            for (std::size_t j = 0; j < dC.size(); ++j) {
+                const double trace_term =
+                    invC_chart.cwiseProduct(dC[j]).sum();
+                const double quad_term = alpha_chart.dot(dC[j] * alpha_chart);
+                *(gdata.data() + j) = 0.5 * (trace_term - quad_term);
+            }
+            FieldMatrixd gprior_chart = cov_func.calculateLogPriorGradient();
+            gprior_chart *= -1.;
+            gpr::field::appendRows(gprior, gprior_chart);
+            return;
+        }
+    }
     std::vector<FieldMatrixd> DKffa;
     FieldMatrixd x_loc_0, x_loc_1, x_loc_2;
     FieldMatrixIdx dims1, dims2;
@@ -1581,7 +1664,12 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
     int mpi_blk = 0;
 
     FieldMatrixd block_first, block_second;
+    SexpatCF::CrossBlockGeometry streamed_scratch;
     for (const auto& block: geom.blocks) {
+        const SexpatCF::CrossBlockGeometry* block_geometry =
+            resolveTrainingBlockGeometry(*sexpat_cov_func, geom, block,
+                                         streamed_scratch);
+        if (block_geometry == nullptr) return false;
         const bool own =
             ownsBlock(mpi_blk++, mpi_rank, mpi_np, serial_per_rank);
         if (!own) continue;
@@ -1596,14 +1684,14 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
             ok =
                 sexpat_cov_func
                     ->calculateDirectionalCovarianceMatrixWithDerivativesFromGeometry(
-                        block.geometry, shared_kernel,
+                        *block_geometry, shared_kernel,
                         geom.shared_distance_neg_per_pt, theta, direction,
                         block_first, block_second);
         } else {
             ok =
                 sexpat_cov_func
                     ->calculateDirectionalCovarianceMatrixWithDerivatives2FromGeometry(
-                        block.geometry, shared_kernel,
+                        *block_geometry, shared_kernel,
                         geom.shared_distance_neg_per_pt, theta, direction,
                         block_first, block_second);
         }

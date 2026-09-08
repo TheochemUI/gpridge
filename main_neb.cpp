@@ -55,6 +55,7 @@
 #include "gpr/neb/LazyPotentialOracle.h"
 #include "gpr/neb/NEBPath.h"
 #include "gpr/neb/OCINEBController.h"
+#include "gpr/neb/SaddlePolish.h"
 #include "gpr/neb/OieOracleConsensus.h"
 #include "gpr/neb/Session.h"
 #include "gpr/potentials/PotentialWrapper.h"
@@ -381,7 +382,13 @@ struct CliArgs {
     // refinement instead of spending the whole cell.
     int band_refinements = 0;             // --band-refinements
     double band_certificate_force_scale = 1.0;  // --band-certificate-force-scale
-    bool gp_manifold_chart = false;
+    bool gp_manifold_chart = false;              // --gp-manifold-chart
+    double saddle_polish_force = 0.0;           // --saddle-polish-force
+    bool ci_index_certificate = true;           // --ci-index-certificate
+    bool hold_refined_spacing = true;           // --neb-hold-refined-spacing
+    bool band_leak_bound = false;               // --band-leak-bound
+    bool gp_reactive_types = true;              // --gp-reactive-types
+    int saddle_polish_max_steps = 8;            // --saddle-polish-max-steps
     double first_attempt_wall_seconds = 0.0;    // --first-attempt-wall-seconds
     // --metatomic-uncertainty thr (eV). Any value > 0 requests the model's
     // own per-atom energy_uncertainty head (silently disabled when the model
@@ -408,6 +415,7 @@ struct CliArgs {
     bool use_psis_deterministic = true;  // --use-psis-deterministic
     bool use_delta_method = false;       // --use-delta-method
     int rff_features = 0;                // --rff-features
+    bool gp_local_tier = false;          // --gp-local-tier
     bool use_hssvd_solver = true;        // --gp-hssvd
     bool use_hssvd_objective_contractions =
         true;  // --gp-hssvd-objective-contractions
@@ -458,6 +466,7 @@ struct CliArgs {
     double theta_shift_skip_tol = 0.0;    // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;   // --theta-shift-skip-auto
     int gp_warm_start_max_iter = 3;       // --gp-warm-start-max-iter
+    int gp_fps_history = 10;              // --gp-fps-history (0 = all rows)
     double gp_opt_tol = 1e-3;             // --gp-opt-tol (SCG func+sol)
     int gp_report_level = 0;              // --gp-report-level (0 quiet,
                                           // 1 warnings, 2 fit summaries,
@@ -511,6 +520,7 @@ struct CliArgs {
         false;  // --scalefree-trust (off: image-count invariant)
     double scalefree_tau = 0.5;     // --scalefree-tau
     bool ls_prior = true;           // --ls-prior (default on; Karvonen)
+    bool ls_seed_chemical_floor = false;  // --gp-ls-seed-chemical-floor
     bool principled_nugget = true;  // --principled-nugget (Marchildon)
     double kappa_max = 0.0;         // --kappa-max
     std::string nwchem_basis = "sto-3g";  // --nwchem-basis
@@ -704,11 +714,17 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Runtime", "--linalg-threads <N>",
      "Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). Default 1."},
     // -- L-BFGS inner relaxation --------------------------------------
+    {"NEB core", "--ci-index-certificate <bool>",
+     "First-order-saddle certificate on the converged climbing image: the "
+     "true-PES curvature along the two lowest surrogate modes must be "
+     "c1 < 0 <= c2 (3 oracle calls); a higher-index stationary point is "
+     "left along the offending mode and the band warm-started. Default true."},
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
      "Inner-band stepper: dest-lbfgs (production default when dest rgmin "
      "is linked), dest-fire (dest rgmin FIRE2), dest-rgsaddle (dest "
-     "rgsaddle BandSession, needs --rgsaddle-library), or "
-     "internal-lbfgs (parity harness)."},
+     "rgsaddle BandSession, needs --rgsaddle-library), dest-rgsaddle-rtr "
+     "(rgsaddle Riemannian trust region RTR-tCG on the band, same "
+     "library), or internal-lbfgs (parity harness)."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-max-move <A>",
      "Maximum per-step displacement (eOn nebmmf parity). Default 0.1."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-memory N",
@@ -785,6 +801,12 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Acquisition / OIE", "--rff-features N",
      "Random Fourier Features count; 0 disables the RFF model. Default "
      "0."},
+    {"GP model", "--gp-local-tier <bool>",
+     "Run the per-image local tier under the classic joint profiles: each "
+     "interior image predicts from its own model of its k nearest rows, and "
+     "the global model is promoted to a prior-mean-aware random-feature "
+     "regulariser once every interior image is local, so the exact global "
+     "model stops growing with the training set. Default false."},
     // -- GP model (unified: every --gp-* flag plus the GP-adjacent
     //    acquisition / uncertainty / hyperparameter / trust / seeding
     //    knobs, so the GP configuration story reads as one section) ---
@@ -932,6 +954,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Neighbor count for per-image local GP conditioning. Default 10."},
     {"GP model", "--gp-warm-start-max-iter N",
      "Max iterations for warm-started hyperparameter refits. Default 3."},
+    {"GP model", "--gp-fps-history N",
+     "Rows the hyperparameter optimizer fits on: the farthest-point subset "
+     "of N rows plus the latest points when the training set is larger. "
+     "0 fits every row. Default 10 (the canonical gprd value)."},
     {"GP model", "--gp-opt-tol <tol>",
      "SCG function and solution tolerance for hyperparameter "
      "optimization. Default 1e-3."},
@@ -949,6 +975,10 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--ls-prior <bool>",
      "Two-sided chemistry-centered log-Gaussian length-scale prior "
      "(Karvonen). Default true."},
+    {"GP model", "--gp-ls-seed-chemical-floor <bool>",
+     "Floor each pair type's length-scale seed and MAP anchor at the "
+     "covalent descriptor scale 1/r_bond; the measured spread of a barely "
+     "moving pair otherwise seeds at ~0.003 A^-1. Default false."},
     {"GP model", "--principled-nugget <bool>",
      "Marchildon-Zingg diagonal nugget. Default true."},
     {"GP model", "--kappa-max <k>",
@@ -1060,6 +1090,14 @@ constexpr FlagDoc kFlagDocs[] = {
     {"NEB core", "--first-attempt-wall-seconds S",
      "Wall budget for the coarsest refinement attempt so a grinding band "
      "yields to refinement. 0 uses --max-wall-seconds unchanged. Default 0."},
+    {"NEB core", "--saddle-polish-force F",
+     "After convergence, Newton-polish the climbing image on the surrogate "
+     "(true-force verified, one oracle call per step) until its max true "
+     "force component is <= F eV/A. The energy uncertainty left at force F "
+     "is F^2/(2 lambda); pick F from the barrier resolution wanted "
+     "(F = sqrt(2 lambda w)). 0 disables. Default 0."},
+    {"NEB core", "--saddle-polish-max-steps N",
+     "Accepted Newton steps the polish may take. Default 8."},
     {"GP model", "--gp-manifold-chart <bool>",
      "Attach a molecular internal-coordinate chart to the classic global covariance. "
      "Default false preserves the Cartesian pair kernel and its chemical length scales."},
@@ -1251,6 +1289,10 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--nimages", a.n_images);
     strOpt("--nebmode", a.nebmode);
     boolOpt("--climbing-image", a.climbing_image);
+    boolOpt("--ci-index-certificate", a.ci_index_certificate);
+    boolOpt("--neb-hold-refined-spacing", a.hold_refined_spacing);
+    boolOpt("--band-leak-bound", a.band_leak_bound);
+    boolOpt("--gp-reactive-types", a.gp_reactive_types);
     boolOpt("--climbing-image-converged-only", a.climbing_image_converged_only);
     boolOpt("--kernel-support-freezes-band", a.kernel_support_freezes_band);
     doubleOpt("--ci-activation-tol", a.ci_activation_tol);
@@ -1321,6 +1363,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--use-psis-deterministic", a.use_psis_deterministic);
     boolOpt("--use-delta-method", a.use_delta_method);
     intOpt("--rff-features", a.rff_features);
+    boolOpt("--gp-local-tier", a.gp_local_tier);
 
     // -- GP model (unified section; see printGroupedHelp) --
     parser.add(Option("--acquisition").argName("VALUE").handler(
@@ -1369,12 +1412,14 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--neb-per-image-min-train", a.per_image_min_train);
     intOpt("--neb-per-image-knn", a.per_image_knn);
     intOpt("--gp-warm-start-max-iter", a.gp_warm_start_max_iter);
+    intOpt("--gp-fps-history", a.gp_fps_history);
     doubleOpt("--gp-opt-tol", a.gp_opt_tol);
     doubleOpt("--theta-shift-skip-tol", a.theta_shift_skip_tol);
     boolOpt("--theta-shift-skip-auto", a.theta_shift_skip_auto);
     boolOpt("--scalefree-trust", a.scalefree_trust);
     doubleOpt("--scalefree-tau", a.scalefree_tau);
     boolOpt("--ls-prior", a.ls_prior);
+    boolOpt("--gp-ls-seed-chemical-floor", a.ls_seed_chemical_floor);
     boolOpt("--principled-nugget", a.principled_nugget);
     doubleOpt("--kappa-max", a.kappa_max);
     intOpt("--scalapack-block-size", a.scalapack_block_size);
@@ -1429,6 +1474,8 @@ CliArgs parseCli(int argc, char** argv)
               a.band_certificate_force_scale);
     doubleOpt("--first-attempt-wall-seconds", a.first_attempt_wall_seconds);
     boolOpt("--gp-manifold-chart", a.gp_manifold_chart);
+    doubleOpt("--saddle-polish-force", a.saddle_polish_force);
+    intOpt("--saddle-polish-max-steps", a.saddle_polish_max_steps);
     doubleOpt("--metatomic-uncertainty", a.metatomic_uncertainty);
     strOpt("--nwchem-basis", a.nwchem_basis);
     strOpt("--nwchem-theory", a.nwchem_theory);
@@ -1603,6 +1650,7 @@ void dumpCliArgs(const CliArgs& a)
     add("use_psis_deterministic", bstr(a.use_psis_deterministic));
     add("use_delta_method", bstr(a.use_delta_method));
     add("rff_features", std::to_string(a.rff_features));
+    add("gp_local_tier", bstr(a.gp_local_tier));
     add("use_hssvd_solver", bstr(a.use_hssvd_solver));
     add("use_hssvd_objective_contractions",
         bstr(a.use_hssvd_objective_contractions));
@@ -1630,6 +1678,7 @@ void dumpCliArgs(const CliArgs& a)
     add("theta_shift_skip_tol", dstr(a.theta_shift_skip_tol));
     add("theta_shift_skip_auto", bstr(a.theta_shift_skip_auto));
     add("gp_warm_start_max_iter", std::to_string(a.gp_warm_start_max_iter));
+    add("gp_fps_history", std::to_string(a.gp_fps_history));
     add("gp_opt_tol", dstr(a.gp_opt_tol));
     add("gp_report_level", std::to_string(a.gp_report_level));
     add("trust_metric", a.trust_metric);
@@ -1662,6 +1711,7 @@ void dumpCliArgs(const CliArgs& a)
     add("scalefree_trust", bstr(a.scalefree_trust));
     add("scalefree_tau", dstr(a.scalefree_tau));
     add("ls_prior", bstr(a.ls_prior));
+    add("gp_ls_seed_chemical_floor", bstr(a.ls_seed_chemical_floor));
     add("principled_nugget", bstr(a.principled_nugget));
     add("kappa_max", dstr(a.kappa_max));
     add("nwchem_basis", a.nwchem_basis);
@@ -1882,11 +1932,12 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
             bool use_prune, int scalapack_block_size,
             int scalapack_nprow, bool profile_predict_mean,
             bool profile_energy_split, bool profile_gradient_split,
-            double gp_opt_tol = 1e-3, int gp_report_level = 0)
+            double gp_opt_tol = 1e-3, int gp_report_level = 0,
+            const char* product_path = nullptr, bool reactive_types = false)
 {
     return [reactant_path, environment_types_path, use_prune, scalapack_block_size, scalapack_nprow,
             profile_predict_mean, profile_energy_split, profile_gradient_split,
-            gp_opt_tol, gp_report_level](
+            gp_opt_tol, gp_report_level, product_path, reactive_types](
                gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
@@ -1902,8 +1953,29 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
                       << reactant_path << "\n";
             std::exit(1);
         }
+        readcon::RKRConFrame* product_frame = nullptr;
+        readcon::CFrame* product_cf = nullptr;
+        if (reactive_types && product_path) {
+            product_frame = readcon::rkr_read_first_frame(product_path);
+            if (product_frame)
+                product_cf = readcon::rkr_frame_to_c_frame(product_frame);
+            if (!product_cf)
+                std::cerr << "gp_setup: could not read product .con for "
+                             "reactive atom types: "
+                          << product_path << "\n";
+        }
         gpr::Coord R_init;
-        gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms, R_init, params);
+        std::vector<int> reactive_atoms;
+        gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms, R_init, params,
+                                                 product_cf, &reactive_atoms);
+        if (product_cf) {
+            std::cout << "GP atom types: " << reactive_atoms.size()
+                      << " reactive atom(s)";
+            for (int a: reactive_atoms) std::cout << " " << a;
+            std::cout << "; pair types=" << atoms.n_pt << "\n";
+        }
+        if (product_cf) readcon::free_c_frame(product_cf);
+        if (product_frame) readcon::free_rkr_frame(product_frame);
         readcon::free_c_frame(cf);
         readcon::free_rkr_frame(frame);
 
@@ -1968,9 +2040,41 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
 #ifdef WITH_HDF5
 void writePathH5(
     const std::string& path, const gpr::neb::GPNEBResult& result,
-    const gpr::neb::OCINEBOracleCallSummary& oracle_summary)
+    const gpr::neb::OCINEBOracleCallSummary& oracle_summary,
+    const gpr::Observation* training = nullptr)
 {
     gpr::io::H5Dumper dump(path, gpr::io::H5Dumper::Mode::Overwrite);
+    // The whole training set the run bought (row-major R and G, one energy
+    // per row) so the fitted GP can be rebuilt offline from the band file
+    // alone, without the readcon-db archive.
+    if (training && training->R.rows() > 0 && training->R.cols() > 0 &&
+        training->G.rows() == training->R.rows() &&
+        training->G.cols() == training->R.cols()) {
+        const Eigen::Index rows = training->R.rows();
+        const Eigen::Index dof = training->R.cols();
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+            R = training->R;
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+            G = training->G;
+        Eigen::VectorXd E(rows);
+        for (Eigen::Index i = 0; i < rows; ++i) {
+            E(i) = (training->E.rows() == 1 && training->E.cols() > i)
+                       ? training->E(0, i)
+                       : (training->E.rows() > i && training->E.cols() > 0
+                              ? training->E(i, 0)
+                              : std::numeric_limits<double>::quiet_NaN());
+        }
+        const double n_rows = static_cast<double>(rows);
+        const double n_dof = static_cast<double>(dof);
+        dump.dump("/training/n_rows", &n_rows, 1);
+        dump.dump("/training/dof", &n_dof, 1);
+        dump.dump("/training/positions", R.data(),
+                  static_cast<std::size_t>(rows * dof));
+        dump.dump("/training/gradients", G.data(),
+                  static_cast<std::size_t>(rows * dof));
+        dump.dump("/training/energies", E.data(),
+                  static_cast<std::size_t>(rows));
+    }
     if (!result.path) return;
     const int n = result.path->numImages();
     for (int i = 0; i < n; ++i) {
@@ -2313,11 +2417,14 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.oie_fixed_point_reparam = cli.oie_fixed_point_reparam;
     config.oie_hook_reparam = cli.oie_hook_reparam;
     config.lbfgs_max_move = cli.lbfgs_max_move;
+    config.ci_index_certificate = cli.ci_index_certificate;
+    config.hold_refined_spacing = cli.hold_refined_spacing;
+    config.band_leak_bound = cli.band_leak_bound;
     config.lbfgs_memory = cli.lbfgs_memory;
     if (!gpr::neb::GPNEBConfig::parseBandEngineKind(cli.band_engine,
                                                     config.band_engine)) {
         std::cerr << "unknown --neb-band-engine: " << cli.band_engine
-                  << " (internal-lbfgs|dest-lbfgs|dest-fire|dest-rgsaddle)\n";
+                  << " (internal-lbfgs|dest-lbfgs|dest-fire|dest-rgsaddle|dest-rgsaddle-rtr)\n";
         std::exit(1);
     }
     config.lbfgs_inverse_curvature = cli.lbfgs_inverse_curvature;
@@ -2404,6 +2511,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_psis_deterministic = cli.use_psis_deterministic;
     config.use_delta_method = cli.use_delta_method;
     config.rff_features = cli.rff_features;
+    config.local_tier_classic = cli.gp_local_tier;
     config.use_hssvd_solver = cli.use_hssvd_solver;
     config.use_hssvd_objective_contractions =
         cli.use_hssvd_objective_contractions;
@@ -2435,6 +2543,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.theta_shift_skip_tol = cli.theta_shift_skip_tol;
     config.theta_shift_skip_auto = cli.theta_shift_skip_auto;
     config.gp_warm_start_max_iter = cli.gp_warm_start_max_iter;
+    config.gp_fps_history = cli.gp_fps_history;
     // Classic profiles default to SCG while retaining an explicit solver
     // choice for their joint NLML objective.
     config.hyperparameter_mode =
@@ -2458,6 +2567,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
 #endif
     config.hyperparameter_objective =
         parseHyperparameterObjectiveMode(cli.hyperparameter_objective);
+    config.hyperparameter_objective_explicit =
+        cli.hyperparameter_objective != nullptr;
     config.trust_metric = parseTrustMetric(cli.trust_metric);
     config.use_adaptive_trust = cli.use_adaptive_trust;
     config.rho_trust = cli.rho_trust;
@@ -2472,6 +2583,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.scalefree_trust = cli.scalefree_trust;
     config.scalefree_tau = cli.scalefree_tau;
     config.use_ls_prior = cli.ls_prior;
+    config.ls_seed_chemical_floor = cli.ls_seed_chemical_floor;
     if (cli.rgsaddle_library != nullptr)
         config.rgsaddle_library = cli.rgsaddle_library;
     config.rgsaddle_refine = cli.rgsaddle_refine;
@@ -3034,7 +3146,8 @@ int main(int argc, char** argv)
             cli.reactant_file, cli.gp_environment_types, cli.use_prune, cli.scalapack_block_size,
             cli.scalapack_nprow, cli.profile_predict_mean,
             cli.profile_energy_split, cli.profile_gradient_split,
-            cli.gp_opt_tol, cli.gp_report_level);
+            cli.gp_opt_tol, cli.gp_report_level, cli.product_file,
+            cli.gp_reactive_types);
     }
 
     // Per-image atom-id tracking (readcon spec-v2 column 5). Every
@@ -3317,6 +3430,78 @@ int main(int argc, char** argv)
     // parallelEvaluate shards the PES across ranks. The ledger stores
     // the global batch sizes; the provider counter is rank-local until
     // this reduction.
+    // Saddle polish: the climbing image is converged to the band tolerance
+    // only; refine it to the requested force on the surrogate with true-
+    // force verification. Runs on the converged geometry, spends one oracle
+    // call per accepted step, and rewrites the reported saddle.
+    if (oci.band_certificate_evaluated) {
+        std::cout << "Band discretization certificate: "
+                  << (oci.band_certificate_holds ? "holds" : "FAILS")
+                  << " leak=" << oci.band_certificate_leak
+                  << " residual=" << oci.band_certificate_residual
+                  << " tol=" << config.conv_tol << " eV/A"
+                  << (config.band_leak_bound ? " (leak bound on)" : "") << "\n";
+    }
+    if (oci.band_midpoint_evaluated) {
+        std::cout << "Band midpoint certificate: "
+                  << (oci.band_midpoint_holds ? "holds" : "FAILS")
+                  << " max(E_mid - E_ci)=" << oci.band_midpoint_excess
+                  << " eV segment=" << oci.band_midpoint_segment << "\n";
+    }
+    if (oci.ci_index_evaluated) {
+        std::cout << "Climbing-image index certificate: "
+                  << (oci.ci_index_certified
+                          ? "index-1"
+                          : (oci.ci_index_verified ? "NOT index-1"
+                                                   : "unverified"))
+                  << " c1=" << oci.ci_index_curvature1
+                  << " c2=" << oci.ci_index_curvature2
+                  << " eV/A^2 residuals=" << oci.ci_index_residual1 << ","
+                  << oci.ci_index_residual2 << " eV/A attempts="
+                  << oci.ci_index_attempts << " calls="
+                  << oci.ci_index_oracle_calls << "\n";
+        oracle_call_ledger.recordCertificate(oci.ci_index_oracle_calls);
+    }
+    gpr::neb::SaddlePolishResult polish;
+    if (cli.saddle_polish_force > 0.0 && oci.neb_result.path &&
+        oci.neb_result.converged && !oci.dimer_ran &&
+        oci.neb_result.max_energy_image > 0 &&
+        oci.neb_result.max_energy_image <
+            oci.neb_result.path->numImages() - 1) {
+        auto& ci = oci.neb_result.path->image(oci.neb_result.max_energy_image);
+        if (ci.evaluated && ci.gradient.size() == ci.positions.size()) {
+            polish = gpr::neb::polishSaddleOnSurrogate(
+                oracle, *session_owner, ci.positions, ci.energy, ci.gradient,
+                cli.saddle_polish_force, cli.saddle_polish_max_steps,
+                cli.lbfgs_max_move, cli.lbfgs_sketch_h0_eps > 0.0
+                                        ? cli.lbfgs_sketch_h0_eps
+                                        : 1e-3);
+            if (polish.steps > 0) {
+                ci.positions = polish.positions;
+                ci.energy = polish.energy;
+                ci.gradient = polish.gradient;
+                ci.evaluated = true;
+                const double e_reactant = oci.neb_result.path->image(0).energy;
+                const double e_product =
+                    oci.neb_result.path
+                        ->image(oci.neb_result.path->numImages() - 1)
+                        .energy;
+                oci.neb_result.barrier_energy = polish.energy - e_reactant;
+                oci.neb_result.reverse_barrier_energy =
+                    polish.energy - e_product;
+                oci.barrier_energy = oci.neb_result.barrier_energy;
+                oci.ci_final_position = polish.positions;
+            }
+            std::cout << "Saddle polish: steps=" << polish.steps
+                      << " calls=" << polish.oracle_calls << " |F|inf "
+                      << polish.initial_force_inf << " -> "
+                      << polish.final_force_inf << " eV/A"
+                      << " quadratic_correction=" << polish.quadratic_correction
+                      << " eV converged=" << (polish.converged ? "yes" : "no")
+                      << "\n";
+            oracle_call_ledger.recordPolish(polish.oracle_calls);
+        }
+    }
     const auto oracle_summary = oracle_call_ledger.reconcile(
         gpr::neb::reduceOracleProviderCalls(oracle_calls));
     const int oracle_to_conv = oracle_summary.to_convergence;
@@ -3371,6 +3556,7 @@ int main(int argc, char** argv)
                   << ", initial=" << oracle_summary.initial
                   << ", outer=" << oracle_summary.outer
                   << ", dimer=" << oracle_summary.dimer
+                  << ", certificate=" << oracle_summary.certificate
                   << ", transition=" << oracle_summary.transition
                   << ")\n";
         std::cout << "Oracle calls (with validation): " << total_oracle
@@ -3386,6 +3572,7 @@ int main(int argc, char** argv)
                   << oracle_summary.endpoints + oracle_summary.initial +
                          oracle_summary.outer + oracle_summary.validation
                   << ", dimer=" << oracle_summary.dimer
+                  << ", certificate=" << oracle_summary.certificate
                   << ", transition=" << oracle_summary.transition
                   << ")\n";
         // Both stages, both directions. Dimer refinement moves the saddle
@@ -3596,6 +3783,36 @@ int main(int argc, char** argv)
                                                : "yes")
                                         : "no")
                   << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
+        // A run is certified only when the band converged, the band
+        // discretization certificate holds and, when it was evaluated, the
+        // climbing image is index-1 on the oracle.
+        // The chord-discretization report enters the verdict only when
+        // the caller asked to bound the leak or selected the measured band
+        // tier; otherwise it is reported above and the verdict rests on the
+        // surrogate midpoint certificate and the true-PES index certificate
+        // (the reference eight-image band carries the same chord leak).
+        const bool discretization_required =
+            cli.band_leak_bound || config.band_certificate_force_scale > 0.0;
+        const bool discretization_ok =
+            !discretization_required || !oci.band_certificate_evaluated ||
+            oci.band_certificate_holds;
+        const bool certified =
+            overall_converged && discretization_ok &&
+            (!oci.band_midpoint_evaluated || oci.band_midpoint_holds) &&
+            (!oci.ci_index_evaluated || oci.ci_index_certified);
+        std::cout << "Certified: " << (certified ? "yes" : "no");
+        if (!certified) {
+            std::cout << "  (";
+            if (!overall_converged) std::cout << "not converged";
+            else if (!discretization_ok)
+                std::cout << "band under-resolved at the ridge";
+            else if (oci.band_midpoint_evaluated && !oci.band_midpoint_holds)
+                std::cout << "a segment midpoint tops the climbing image";
+            else
+                std::cout << "climbing image not index-1";
+            std::cout << ")";
+        }
+        std::cout << "\n";
     }
 
     // Hand-off for a single-ended search seeded from this band: the final
@@ -3603,6 +3820,7 @@ int main(int argc, char** argv)
     // and the fitted kernel, so the dimer starts from the band's model
     // instead of re-ingesting every archived oracle call and refitting
     // from the profile seed.
+#ifdef USE_READCON_DB
     if (writer_rank == 0 && observation_archive && session_owner &&
         !archive_dir.empty()) {
         try {
@@ -3644,12 +3862,14 @@ int main(int argc, char** argv)
             std::cerr << "training hand-off skipped: " << e.what() << "\n";
         }
     }
+#endif /* USE_READCON_DB */
 
     // HDF5 single-writer: only rank 0 performs the filesystem side effect.
     // Other MPI ranks wait below before finalizing MPI.
 #ifdef WITH_HDF5
     if (writer_rank == 0) {
-        writePathH5(cli.output, result, oracle_summary);
+        writePathH5(cli.output, result, oracle_summary,
+                    session_owner ? &session_owner->training_obs : nullptr);
         std::cout << "Path written to: " << cli.output << "\n";
     }
 #else

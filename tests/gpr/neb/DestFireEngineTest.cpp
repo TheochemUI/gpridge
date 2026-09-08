@@ -522,6 +522,9 @@ TEST(DestFireEngineTest, ParseBandEngineKind)
     EXPECT_TRUE(
         gpr::neb::GPNEBConfig::parseBandEngineKind("internal-lbfgs", kind));
     EXPECT_EQ(kind, Kind::InternalLbfgs);
+    EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("dest-rgsaddle-rtr",
+                                                            kind));
+    EXPECT_EQ(kind, gpr::neb::GPNEBConfig::BandEngineKind::DestRgsaddleRtr);
     EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("dest-lbfgs", kind));
     EXPECT_EQ(kind, Kind::DestLbfgs);
     EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("dest-fire", kind));
@@ -529,8 +532,9 @@ TEST(DestFireEngineTest, ParseBandEngineKind)
     EXPECT_TRUE(
         gpr::neb::GPNEBConfig::parseBandEngineKind("dest-rgsaddle", kind));
     EXPECT_EQ(kind, Kind::DestRgsaddle);
+    // An unknown name is rejected and leaves the output untouched.
     EXPECT_FALSE(gpr::neb::GPNEBConfig::parseBandEngineKind("petsc", kind));
-    EXPECT_EQ(kind, Kind::DestFire);
+    EXPECT_EQ(kind, Kind::DestRgsaddle);
 }
 
 TEST(DestFireEngineTest, DefaultConfigIsProductionDestWhenRgmin)

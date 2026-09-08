@@ -22,6 +22,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <unistd.h>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -409,6 +413,19 @@ bool oracleContextRequestsAdaptiveSo3(const NEBOracleEvaluationContext& context)
 }
 
 namespace detail {
+
+/// Resident set size of this process in MB (Linux /proc; 0 elsewhere), for
+/// the outer-iteration log: where a long run's memory goes.
+inline double residentSetMegabytes()
+{
+    std::ifstream statm("/proc/self/statm");
+    long pages = 0, resident = 0;
+    if (!(statm >> pages >> resident)) return 0.0;
+    const long page = sysconf(_SC_PAGESIZE);
+    return static_cast<double>(resident) * static_cast<double>(page) /
+           (1024.0 * 1024.0);
+}
+
 
 OieFixedImageLease resolveOieFixedImageLease(const GPNEBConfig& config,
                                              const NEBPath& path,
@@ -2226,6 +2243,273 @@ bool bandPathCertificateHolds(const NEBPath& path, double band_force_scale)
         if (std::isfinite(residual)) worst = std::max(worst, residual);
     }
     return worst <= band_force_scale;
+}
+
+double chordTangentPerpendicularLeak(const NEBPath& path, int image_idx,
+                                    double tangential_force)
+{
+    if (image_idx <= 0 || image_idx >= path.numImages() - 1 ||
+        !std::isfinite(tangential_force)) {
+        return 0.0;
+    }
+    const Eigen::VectorXd forward =
+        path.image(image_idx + 1).positions - path.image(image_idx).positions;
+    const Eigen::VectorXd backward =
+        path.image(image_idx).positions - path.image(image_idx - 1).positions;
+    const double nf = forward.norm();
+    const double nb = backward.norm();
+    if (!(nf > 0.0) || !(nb > 0.0) || forward.size() != backward.size()) {
+        return 0.0;
+    }
+    // Turning angle phi between consecutive chords. For a C^3 curve with arc
+    // spacing h, phi = kappa*h + O(h^3) and the angle between the chord and
+    // the true tangent at the image is kappa*h/2 + O(h^2)
+    // (scripts/derive_chord_tangent_bound.py); the identity is exact on a
+    // circular arc. A force parallel to the true tangent projects onto the
+    // chord as |F| cos(phi/2) along and |F| sin(phi/2) across, so the across
+    // component equals the MEASURED along-chord component times tan(phi/2).
+    // Using the along-chord component (not |F|) keeps an off-path image from
+    // inflating its own allowance: its extra perpendicular force does not
+    // enter the tangential projection.
+    const double cos_phi =
+        std::clamp(forward.dot(backward) / (nf * nb), -1.0, 1.0);
+    const double phi = std::acos(cos_phi);
+    return std::abs(tangential_force) * std::tan(0.5 * phi);
+}
+
+BandDiscretizationCertificate bandDiscretizationCertificateReport(
+    const NEBPath& path, double force_tol, bool bound_leak)
+{
+    BandDiscretizationCertificate out;
+    if (!(std::isfinite(force_tol) && force_tol > 0.0)) {
+        out.holds = true;
+        return out;
+    }
+    const int ci = path.highestEnergyImageIndex();
+    if (ci <= 0 || ci >= path.numImages() - 1) {
+        out.holds = true;
+        return out;
+    }
+    out.holds = true;
+    for (const int j: {ci - 1, ci + 1}) {
+        if (j <= 0 || j >= path.numImages() - 1) continue;
+        const auto& image = path.image(j);
+        if (image.gradient.size() == 0 || !image.gradient.allFinite()) continue;
+        Eigen::VectorXd tangent = path.tangentAt(j);
+        Eigen::VectorXd force = -image.gradient;
+        const double tangent_norm = tangent.norm();
+        double tangential_force = 0.0;
+        if (tangent_norm > 0.0 && tangent.size() == force.size()) {
+            tangent /= tangent_norm;
+            tangential_force = force.dot(tangent);
+            force -= tangential_force * tangent;
+        }
+        const double residual = force.lpNorm<Eigen::Infinity>();
+        if (!std::isfinite(residual)) continue;
+        out.evaluated = true;
+        // An image on the MEP carries a true force parallel to the true
+        // tangent; seen through the chord tangent that force leaks a vector
+        // of 2-norm exactly |F_along| tan(phi/2) into the chord-perpendicular
+        // residual, so every component of that residual is bounded by the
+        // leak plus the per-component convergence tolerance. Anything above
+        // it is a perpendicular force the discretization cannot explain: the
+        // image is off the path, so the band is under-resolved at the ridge.
+        // The leak itself is the chord discretization error of the
+        // perpendicular force, O(h) in the image spacing and O(h^2) next to
+        // the saddle where |F_along| ~ |lambda_1| h; a band certified to
+        // force_tol needs that error below force_tol too, otherwise the
+        // residual it admits is set by the spike it is meant to detect (a
+        // neighbour 2 eV below its climbing image carries |F_along| of
+        // several eV/A and a turning angle near pi/2, so leak + tol admits
+        // any perpendicular force). Every quantity is measured on this band.
+        const double leak =
+            chordTangentPerpendicularLeak(path, j, tangential_force);
+        // The residual must be explained by the band's own geometry. The
+        // leak itself is bounded only on request: the reference CI-NEB is an
+        // eight-image band with the same leak at its climbing-image
+        // neighbours, and a certificate stricter than the reference bought
+        // refinements on every sharp ridge (01_hcn: leak 0.15 at 0.07 A
+        // spacing after four of them) without changing the barrier.
+        const bool image_ok = residual <= leak + force_tol &&
+                              (!bound_leak || leak <= force_tol);
+        if (leak > out.leak_max || residual > out.residual_max) {
+            out.worst_image = j;
+        }
+        out.leak_max = std::max(out.leak_max, leak);
+        out.residual_max = std::max(out.residual_max, residual);
+        if (!image_ok) out.holds = false;
+    }
+    return out;
+}
+
+bool bandDiscretizationCertificateHolds(const NEBPath& path, double force_tol,
+                                        bool bound_leak)
+{
+    return bandDiscretizationCertificateReport(path, force_tol, bound_leak).holds;
+}
+
+std::vector<double> chordLeakSpringRestLengths(const NEBPath& path,
+                                               double force_tol)
+{
+    std::vector<double> rest;
+    const int n = path.numImages();
+    if (n < 3 || !(force_tol > 0.0) || !std::isfinite(force_tol)) return rest;
+    std::vector<double> d(static_cast<std::size_t>(n - 1), 0.0);
+    double total_length = 0.0;
+    for (int i = 0; i + 1 < n; ++i) {
+        d[static_cast<std::size_t>(i)] =
+            (path.image(i + 1).positions - path.image(i).positions).norm();
+        if (!(d[static_cast<std::size_t>(i)] > 0.0)) return rest;
+        total_length += d[static_cast<std::size_t>(i)];
+    }
+    if (!(total_length > 0.0)) return rest;
+    // Image monitor m_j = 2 leak_j / h_j with h_j the mean adjacent
+    // spacing: the leak per unit spacing, |F_along| times the path
+    // curvature to leading order.
+    std::vector<double> m(static_cast<std::size_t>(n), 0.0);
+    bool any = false;
+    for (int j = 1; j + 1 < n; ++j) {
+        const auto& image = path.image(j);
+        if (image.gradient.size() != image.positions.size() ||
+            !image.gradient.allFinite())
+            continue;
+        Eigen::VectorXd tangent = path.tangentAt(j);
+        const double tangent_norm = tangent.norm();
+        if (!(tangent_norm > 0.0)) continue;
+        const double tangential_force =
+            -image.gradient.dot(tangent) / tangent_norm;
+        const double leak =
+            chordTangentPerpendicularLeak(path, j, tangential_force);
+        const double h = 0.5 * (d[static_cast<std::size_t>(j - 1)] +
+                                d[static_cast<std::size_t>(j)]);
+        if (!std::isfinite(leak) || !(h > 0.0)) continue;
+        m[static_cast<std::size_t>(j)] = 2.0 * leak / h;
+        any = true;
+    }
+    if (!any) return rest;
+    m[0] = m[1];
+    m[static_cast<std::size_t>(n - 1)] = m[static_cast<std::size_t>(n - 2)];
+    const double monitor_floor = 2.0 * force_tol / total_length;
+    std::vector<double> weight(static_cast<std::size_t>(n - 1), 0.0);
+    double weight_sum = 0.0;
+    for (int i = 0; i + 1 < n; ++i) {
+        const double monitor =
+            std::max({m[static_cast<std::size_t>(i)],
+                      m[static_cast<std::size_t>(i + 1)], monitor_floor});
+        weight[static_cast<std::size_t>(i)] = 1.0 / monitor;
+        weight_sum += weight[static_cast<std::size_t>(i)];
+    }
+    if (!(weight_sum > 0.0) || !std::isfinite(weight_sum)) return rest;
+    rest.resize(static_cast<std::size_t>(n - 1));
+    for (int i = 0; i + 1 < n; ++i) {
+        rest[static_cast<std::size_t>(i)] =
+            total_length * weight[static_cast<std::size_t>(i)] / weight_sum;
+    }
+    return rest;
+}
+
+EigenMatrix resamplePathByRestLengths(const NEBPath& path, int n_images_total,
+                                      const std::vector<double>& rest_lengths)
+{
+    const int n = path.numImages();
+    const Eigen::Index dof = n > 0 ? path.image(0).positions.size() : 0;
+    EigenMatrix out(std::max(n_images_total, 0), dof);
+    if (n < 2 || n_images_total < 2 || dof == 0) return out;
+    // Cumulative arc length of the polyline and cumulative rest fractions.
+    std::vector<double> s(static_cast<std::size_t>(n), 0.0);
+    for (int i = 1; i < n; ++i)
+        s[static_cast<std::size_t>(i)] =
+            s[static_cast<std::size_t>(i - 1)] +
+            (path.image(i).positions - path.image(i - 1).positions).norm();
+    std::vector<double> c(static_cast<std::size_t>(n), 0.0);
+    const bool use_rest =
+        static_cast<int>(rest_lengths.size()) == n - 1 &&
+        std::all_of(rest_lengths.begin(), rest_lengths.end(),
+                    [](double r) { return std::isfinite(r) && r > 0.0; });
+    if (use_rest) {
+        double total = 0.0;
+        for (double r: rest_lengths) total += r;
+        for (int i = 1; i < n; ++i)
+            c[static_cast<std::size_t>(i)] =
+                c[static_cast<std::size_t>(i - 1)] +
+                rest_lengths[static_cast<std::size_t>(i - 1)] / total;
+    } else {
+        for (int i = 0; i < n; ++i)
+            c[static_cast<std::size_t>(i)] =
+                static_cast<double>(i) / static_cast<double>(n - 1);
+    }
+    c[static_cast<std::size_t>(n - 1)] = 1.0;
+    const double L = s[static_cast<std::size_t>(n - 1)];
+    for (int k = 0; k < n_images_total; ++k) {
+        // Fraction of the new image: the cumulative rest fraction
+        // interpolated linearly in the coarse image index.
+        const double u = static_cast<double>(k) /
+                         static_cast<double>(n_images_total - 1) *
+                         static_cast<double>(n - 1);
+        const int j = std::min(static_cast<int>(std::floor(u)), n - 2);
+        const double t = u - static_cast<double>(j);
+        const double frac = c[static_cast<std::size_t>(j)] +
+                            t * (c[static_cast<std::size_t>(j + 1)] -
+                                 c[static_cast<std::size_t>(j)]);
+        const double target = frac * L;
+        int m = 0;
+        while (m < n - 2 && s[static_cast<std::size_t>(m + 1)] < target) ++m;
+        const double denom =
+            s[static_cast<std::size_t>(m + 1)] - s[static_cast<std::size_t>(m)];
+        const double alpha =
+            denom > std::numeric_limits<double>::min()
+                ? (target - s[static_cast<std::size_t>(m)]) / denom
+                : 0.0;
+        out.row(k) = (path.image(m).positions +
+                      alpha * (path.image(m + 1).positions -
+                               path.image(m).positions))
+                         .transpose();
+    }
+    out.row(0) = path.image(0).positions.transpose();
+    out.row(n_images_total - 1) = path.image(n - 1).positions.transpose();
+    return out;
+}
+
+int ridgeSubdivisionsForLeak(double leak, double force_tol)
+{
+    if (!(force_tol > 0.0) || !std::isfinite(leak) || !(leak > force_tol))
+        return 1;
+    const double pieces = std::ceil(std::sqrt(leak / force_tol));
+    return static_cast<int>(std::clamp(pieces, 1.0, 8.0));
+}
+
+EigenMatrix insertMidpointsAroundClimbingImage(const NEBPath& path,
+                                               std::vector<double>* rest_lengths,
+                                               int subdivisions)
+{
+    const int n = path.numImages();
+    const int ci = path.highestEnergyImageIndex();
+    const int m = std::max(1, subdivisions);
+    if (n < 3 || ci <= 0 || ci >= n - 1) return EigenMatrix();
+    const Eigen::Index dof = path.image(0).positions.size();
+    const int added = 2 * (m - 1) + 2;
+    EigenMatrix out(n + added, dof);
+    int row = 0;
+    for (int i = 0; i < n; ++i) {
+        out.row(row++) = path.image(i).positions.transpose();
+        if (i == ci - 1 || i == ci) {
+            // `m` points at the fractions k/(m+1) cut the segment into
+            // m + 1 pieces; m = 1 is the midpoint.
+            for (int k = 1; k <= m; ++k) {
+                const double t = static_cast<double>(k) / (m + 1.0);
+                out.row(row++) = ((1.0 - t) * path.image(i).positions +
+                                  t * path.image(i + 1).positions)
+                                     .transpose();
+            }
+        }
+    }
+    if (rest_lengths) {
+        rest_lengths->assign(static_cast<std::size_t>(n + added - 1), 0.0);
+        for (int i = 0; i + 1 < n + added; ++i)
+            (*rest_lengths)[static_cast<std::size_t>(i)] =
+                (out.row(i + 1) - out.row(i)).norm();
+    }
+    return out;
 }
 
 int selectLargestFailingCiAdjacentPerpendicularForce(const NEBPath& path,
@@ -4768,10 +5052,17 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     // that drift below exact-match resolution) otherwise re-fires the
     // current-chain arm every outer forever while the variance arm
     // starves.
+    // The activation stencil is exempt from the noise-floor gate: while it
+    // is pending the inner relaxation is skipped, so refusing the purchase
+    // leaves nothing else to change and the outer map is the identity
+    // (measured on the HEAD Baker board: 1000 outers at arm=none, 0 oracle
+    // calls). Each activation purchase either stores a row at the stencil
+    // member or is refused by the session's resolution gate, and the
+    // observation mask counts both as observed, so the pending set shrinks
+    // by one per outer: the arm fires at most three times per candidate.
     const bool activation_priority =
         !ci_active_ && isInterior(current_chain_priority_idx) &&
-        !hasTrueCurrentOracleData(current_chain_priority_idx) &&
-        clearsNoiseFloor(current_chain_priority_idx);
+        !hasTrueCurrentOracleData(current_chain_priority_idx);
     if (activation_priority) {
         return decision(current_chain_priority_idx,
                         OieOracleSelectionArm::ActivationPriority);
@@ -4860,9 +5151,18 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
         return decision(variance_target, OieOracleSelectionArm::Variance);
     }
 
+    // A geometric trust-boundary stop is a distance-to-data bound: the band
+    // cannot move past the frontier image until an oracle row exists there,
+    // and no other observation changes that distance. The posterior-variance
+    // floor therefore does not gate it (ioykF 04_ch3o: 295 of 419 inner
+    // exits were drift stops, the frontier failed the floor, and the
+    // climbing image was re-evaluated 267 times within 0.03 A of rows it
+    // already had). A drift of any other kind keeps the floor.
     if (isInterior(accepted_drift.image_index) &&
         !hasTrueCurrentOracleData(accepted_drift.image_index) &&
-        clearsNoiseFloor(accepted_drift.image_index)) {
+        (accepted_drift.kind ==
+             OieAcceptedDriftKind::GeometricTrustBoundary ||
+         clearsNoiseFloor(accepted_drift.image_index))) {
         // Kernel-boundary drift targets are consumed at the dedicated
         // top-ranked kernel arm; any drift reaching here takes the
         // fallback arm.
@@ -5192,6 +5492,50 @@ void NEBBandObjective::setPositions(const Eigen::VectorXd& positions)
         if (!imageIsActive(i)) continue;
         path_.image(i).positions = canonical_positions.segment(
             static_cast<Eigen::Index>(i - 1) * per, per);
+        path_.image(i).evaluated = false;
+    }
+    clean_ = false;
+}
+
+double NEBBandObjective::merit() const
+{
+    double sum = 0.0;
+    bool any = false;
+    for (int i = 1; i < path_.numImages() - 1; ++i) {
+        if (!imageIsActive(i)) continue;
+        const double e = path_.image(i).energy;
+        if (!std::isfinite(e)) return std::numeric_limits<double>::quiet_NaN();
+        sum += e;
+        any = true;
+    }
+    return any ? sum : std::numeric_limits<double>::quiet_NaN();
+}
+
+Eigen::VectorXd NEBBandObjective::projectPerpendicular(
+    const Eigen::VectorXd& v) const
+{
+    const int n_interior = path_.numImages() - 2;
+    if (n_interior <= 0) return v;
+    const Eigen::Index per = path_.image(1).positions.size();
+    if (v.size() != static_cast<Eigen::Index>(n_interior) * per) return v;
+    Eigen::VectorXd out = v;
+    for (int i = 1; i < path_.numImages() - 1; ++i) {
+        if (!imageIsActive(i)) continue;
+        Eigen::VectorXd tau = path_.tangentAt(i);
+        const double nt = tau.norm();
+        if (!(nt > 0.0) || tau.size() != per) continue;
+        tau /= nt;
+        auto seg = out.segment(static_cast<Eigen::Index>(i - 1) * per, per);
+        seg -= tau.dot(seg) * tau;
+    }
+    return out;
+}
+
+void NEBBandObjective::respace()
+{
+    if (path_.numImages() < 3) return;
+    (void)path_.reparametrizeByArcLength();
+    for (int i = 1; i < path_.numImages() - 1; ++i) {
         path_.image(i).evaluated = false;
     }
     clean_ = false;
@@ -5730,13 +6074,17 @@ makeMolecularInternalCoordinatesForPath(const NEBPath& path,
         // breaking pair that is a Gabriel (or RNG) edge at either
         // endpoint stays in the redundant set so the SVD chart rank
         // does not jump at the TS.
+        const std::array<double, 9> lattice =
+            gpr::geometry::micLattice(config.cell);
         const auto union_bonds = gpr::geometry::unionBondGraph(
-            config.n_atoms, geometries, config.moving_atoms, kind);
+            config.n_atoms, geometries, config.moving_atoms, kind, lattice);
         return std::make_shared<gpr::geometry::InternalCoordinateSet>(
             config.n_atoms, config.moving_atoms,
-            gpr::geometry::primitiveTopologyFromBondGraph(config.n_atoms,
-                                                          union_bonds),
-            gpr::geometry::micLattice(config.cell));
+            gpr::geometry::resolveCollinearAngles(
+                gpr::geometry::primitiveTopologyFromBondGraph(config.n_atoms,
+                                                              union_bonds),
+                geometries, lattice),
+            lattice);
     } catch (const std::invalid_argument&) {
         return {};
     }
@@ -6599,6 +6947,8 @@ void appendObservation(gpr::Observation& obs, const Eigen::VectorXd& positions,
         obs.G(k, j) = gradient(j);
 }
 
+}  // namespace
+
 // Wire layered-chain knobs from a GPNEBConfig onto a constructed
 // GaussianProcessRegression: hyperparameter mode/objective, uncertainty
 // mode, HS-SVD, ZBL/nugget/kappa, ScaLAPACK, theta-shift skip, PSIS /
@@ -6628,6 +6978,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setDisableOutputNormalization(config.disable_output_normalization);
     gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
     gp.setUseLsPrior(config.use_ls_prior);
+    gp.setLengthScaleSeedChemicalFloor(config.ls_seed_chemical_floor);
     gp.setPrincipledNugget(config.principled_nugget);
     gp.setKappaMax(config.kappa_max);
     if (config.scalapack_block_size > 0)
@@ -6638,6 +6989,7 @@ void applyConfigToGP(const GPNEBConfig& config,
         gp.setObjectiveStationaritySkipThreshold(config.theta_shift_skip_tol);
     gp.setObjectiveStationaritySkipAuto(config.theta_shift_skip_auto);
     gp.setWarmStartMaxIterations(config.gp_warm_start_max_iter);
+    gp.setOptimizationSubsetHistory(config.gp_fps_history);
     if (config.uncertainty_mode == gpr::UncertaintyMode::LAPLACE_SLICE) {
         gp.setUsePsisLaplace(config.use_psis_laplace);
         gp.setUsePsisDeterministicGrid(config.use_psis_deterministic);
@@ -6653,6 +7005,28 @@ void applyConfigToGP(const GPNEBConfig& config,
     // Classic profiles select the joint prior, objective and normalization.
     // The configured solver optimizes that objective independently.
     gp.setModelProfile(config.model_profile);
+    // The classic profiles reset the objective to NLML. An objective named
+    // on the command line is a decision, not a default: re-apply it after
+    // the profile so `--hyperparameter-objective loo` fits LOO under
+    // gprd_zbl instead of silently fitting NLML (every downstream switch
+    // below keys on the effective mode, so it must be settled here).
+    if (config.hyperparameter_objective_explicit &&
+        gp.getHyperparameterObjectiveMode() != config.hyperparameter_objective) {
+        gp.setHyperparameterObjectiveMode(config.hyperparameter_objective);
+    }
+    {
+        const auto effective = gp.getHyperparameterObjectiveMode();
+        const char* name =
+            effective == gpr::HyperparameterObjectiveMode::LOO ? "loo"
+            : effective == gpr::HyperparameterObjectiveMode::LOCAL_LOO
+                ? "local_loo"
+                : "nlml";
+        neb_log() << "GP objective: " << name
+                  << (config.hyperparameter_objective_explicit
+                          ? " (command line)"
+                          : " (model profile default)")
+                  << "\n";
+    }
     if (gp.getHyperparameterOptimizationMode() != config.hyperparameter_mode) {
         gp.setHyperparameterOptimizationMode(config.hyperparameter_mode);
     }
@@ -6680,6 +7054,8 @@ void applyConfigToGP(const GPNEBConfig& config,
                                      effective_objective_requires_hssvd);
     gp.setChemFactorizedHyperparameters(config.use_chem_factorized_hyper);
 }
+
+namespace {
 
 bool isGpOieMode(NEBMode mode)
 {
@@ -7395,7 +7771,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         // certification from a different model than the energy
         // probe). The published formulation conditions every decision
         // on the single global GP.
-        if (usesClassicJointEnergyForcePrior(config.model_profile)) {
+        if (usesClassicJointEnergyForcePrior(config.model_profile) &&
+            !config.local_tier_classic) {
             return false;
         }
         return session && session->imageModelEligibleForPrediction(i);
@@ -7840,7 +8217,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
     DestRgsaddleClient dest_rgsaddle_client;
     detail::DestRgsaddleBandEngine dest_rgsaddle_engine;
     GprRgsaddleUser dest_rgsaddle_user;
-    if (config.band_engine == GPNEBConfig::BandEngineKind::DestRgsaddle) {
+    const bool use_dest_rgsaddle =
+        config.band_engine == GPNEBConfig::BandEngineKind::DestRgsaddle ||
+        config.band_engine == GPNEBConfig::BandEngineKind::DestRgsaddleRtr;
+    if (use_dest_rgsaddle) {
         if (config.rgsaddle_library.empty() ||
             !dest_rgsaddle_client.load(config.rgsaddle_library)) {
             neb_log() << "dest-rgsaddle requested but rgsaddle library "
@@ -7867,7 +8247,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         }
         if (!dest_rgsaddle_engine.bind(
                 dest_rgsaddle_client, n_im, dof / 3, packed.data(),
-                detail::DestRgsaddleBandEngine::Method::Fire)) {
+                config.band_engine ==
+                        GPNEBConfig::BandEngineKind::DestRgsaddleRtr
+                    ? detail::DestRgsaddleBandEngine::Method::Rtr
+                    : detail::DestRgsaddleBandEngine::Method::Fire)) {
             neb_log() << "dest-rgsaddle bind refused\n";
             return std::move(result);
         }
@@ -7879,7 +8262,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
     detail::DestFireEngine dest_fire_engine;
     detail::DestLbfgsEngine dest_lbfgs_engine(band_options);
     detail::BandRelaxationEngine& band_stepper =
-        (config.band_engine == GPNEBConfig::BandEngineKind::DestRgsaddle)
+        use_dest_rgsaddle
             ? static_cast<detail::BandRelaxationEngine&>(dest_rgsaddle_engine)
             : (config.band_engine == GPNEBConfig::BandEngineKind::DestFire)
                   ? static_cast<detail::BandRelaxationEngine&>(dest_fire_engine)
@@ -7899,7 +8282,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         return std::move(result);
     }
     detail::BandRelaxationEngine& band_stepper =
-        (config.band_engine == GPNEBConfig::BandEngineKind::DestRgsaddle)
+        (config.band_engine == GPNEBConfig::BandEngineKind::DestRgsaddle ||
+         config.band_engine == GPNEBConfig::BandEngineKind::DestRgsaddleRtr)
             ? static_cast<detail::BandRelaxationEngine&>(dest_rgsaddle_engine)
             : static_cast<detail::BandRelaxationEngine&>(band_optimizer);
 #endif
@@ -8527,9 +8911,42 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         // posterior (localEligible is false). The global Sexpat still
         // receives the molecular chart so the campaign tensor is
         // ManifoldEnergyForceKernel. The geodesic image prior stays off.
-        if (usesClassicJointEnergyForcePrior(config.model_profile)) {
+        if (usesClassicJointEnergyForcePrior(config.model_profile) &&
+            !config.local_tier_classic) {
             detail::attachClassicGlobalManifoldChart(config, path, session, gp,
                                                      training_obs);
+        } else if (session &&
+                   usesClassicJointEnergyForcePrior(config.model_profile)) {
+            // Local tier under a classic profile: plain per-image models of
+            // the k nearest rows (no chart, no geodesic prior), and the
+            // global posterior becomes a random-feature regulariser once
+            // every interior image has its own model. Its feature count is
+            // the capacity of one local model, k (1 + dof) design rows.
+            bool all_local = path.numImages() > 2;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                const std::vector<int> neigh = trust.kNearestIndices(
+                    path.image(i).positions, session->per_image_knn);
+                session->setImageNeighborhood(i, neigh,
+                                              &path.image(i).positions);
+                // "Enough points at each image" means rows bought at that
+                // image, not the k nearest rows of the global set, which
+                // every image has from the first outer iteration.
+                all_local = all_local && localEligible(i) &&
+                            session->image_models[i].directObservationCount() >=
+                                session->min_per_image_n_train;
+            }
+            if (all_local && gp.getRFFFeaturesRequested() <= 0) {
+                const int dof =
+                    static_cast<int>(path.image(0).positions.size());
+                const int d_rff = session->per_image_knn * (1 + dof);
+                gp.setRFFFeaturesRequested(d_rff);
+                if (log_rank == 0) {
+                    neb_log() << "[local-tier] outer=" << outer
+                              << " every interior image is local; global "
+                                 "model promoted to RFF regulariser, D_rff="
+                              << d_rff << std::endl;
+                }
+            }
         } else if (session) {
             gpr::Coord geodesic_reference_path;
             bool path_is_finite =
@@ -8886,11 +9303,21 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         auto currentBandObservationMask = [&]() {
             std::vector<char> observed(path.numImages(), 0);
             for (int i = 1; i < path.numImages() - 1; ++i) {
-                observed[i] =
-                    detail::findRestorableObservationRow(
-                        training_obs, path.image(i)) >= 0
-                        ? 1
-                        : 0;
+                // An image is observed when a row sits at its exact
+                // position, or when the session's resolution gate would
+                // refuse to store one there (a row already lies within the
+                // model's resolution floor). The second case is not
+                // optional: the gate silently drops such purchases, so a
+                // stencil that keeps demanding the row never sees it and
+                // the outer loop spins without moving (HEAD Baker board:
+                // every cell ran 1000 outers at arm=none).
+                const bool exact = detail::findRestorableObservationRow(
+                                       training_obs, path.image(i)) >= 0;
+                const bool resolved =
+                    session != nullptr &&
+                    session->withinTrainingResolution(
+                        path.image(i).positions);
+                observed[i] = (exact || resolved) ? 1 : 0;
             }
             return observed;
         };
@@ -10318,6 +10745,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             {
                 const std::vector<double> ei_energy_variance =
                     computeGlobalEnergyVariances();
+                gpr::PhaseTimers::notePeak("after_variance");
                 std::vector<double> ei_energy(path.numImages(),
                                               std::numeric_limits<double>::
                                                   quiet_NaN());
@@ -10381,6 +10809,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     max_force_image = i;
                 }
             }
+            gpr::PhaseTimers::notePeak("after_inner");
             neb_log() << "[inner-exit] outer=" << outer << " exit=" << inner_exit
                       << " inner=" << inner << " accepted=" << accepted_inner_steps
                       << " force_inf="
@@ -10944,17 +11373,41 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         // posterior-confident; diverting it to the acquisition pick is
         // self-reinforcing and starves CI activation on the systems that
         // converge via CI.
+        // Same observation predicate as the pre-inner stencil gate
+        // (currentBandObservationMask: a stored row at this exact position,
+        // or a position the session's resolution gate would refuse to
+        // store). The per-image evaluated/observed flags can disagree with
+        // it (a flag survives a GP-side refresh; the mask does not), and a
+        // gate that blocks the inner loop on one predicate while the selector
+        // buys on another has no fixed point (ioykB 09_parentdielsalder:
+        // 300 outers at arm=none, calls frozen at 16).
+        const std::vector<char> activation_observation_mask =
+            !ci_active ? currentBandObservationMask() : std::vector<char>{};
         const auto ci_activation_triplet_targets =
             !ci_active
                 ? detail::selectOieActivationTripletOracleTargets(
-                      ci_candidate_idx, path.numImages(), image_evaluated,
-                      image_observed_current, per_image_var)
+                      ci_candidate_idx, path.numImages(),
+                      activation_observation_mask,
+                      activation_observation_mask, per_image_var)
                 : std::vector<int>{};
         const int ci_activation_triplet_idx =
             ci_activation_triplet_targets.empty()
                 ? -1
                 : ci_activation_triplet_targets.front();
+        // The activation stencil is binding: while a triplet member reads
+        // unobserved the inner relaxation is skipped (activation_stencil_pending
+        // -> shouldSkipOieInnerForPendingAcquisition), so the only action that
+        // changes the outer state is to buy that member. The eOn-style
+        // activation-force rule alone left the selector at -1 whenever the
+        // stencil was pending but the force rule was quiet, and the outer map
+        // became the identity (HEAD Baker board: every cell spent 1000 outers
+        // at arm=none with zero oracle calls). Buying the stencil member
+        // terminates: each purchase converts one unobserved member to observed,
+        // and a triplet has three.
+        const bool ci_activation_stencil_needs_oracle =
+            !ci_active && ci_activation_triplet_idx > 0;
         const bool ci_activation_needs_oracle =
+            ci_activation_stencil_needs_oracle ||
             detail::shouldSampleCurrentChainForCiActivation(
                 config, ci_active, outer, current_true_activation_force,
                 f0_baseline);
@@ -11929,10 +12382,12 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     rho_pred_gradient = fidelity_probe.G.row(0).transpose();
                 }
             }
+            gpr::PhaseTimers::notePeak("before_oracle");
             const auto oracle_results = parallelEvaluate(
                 oracle_positions_batch, oracle, &oracle_context_batch,
                 config.oracle_evaluation_context,
                 config.oracle_session_restart_requested);
+            gpr::PhaseTimers::notePeak("after_oracle");
             result.oracle_calls +=
                 static_cast<int>(oracle_positions_batch.size());
             result.oracle_calls_outer +=
@@ -12278,6 +12733,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         session->refreshCovarianceCache();
                     } else {
                         session->refitGP(reinit_hyperparams);
+                        gpr::PhaseTimers::notePeak("after_refit");
                         // No MAD amplitude clamp; see cold-start refit
                         // note.
                     }
@@ -12833,6 +13289,21 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     // with true oracle data before certifying.
                     std::vector<int> rest_targets;
                     for (int ti = 1; ti < path.numImages() - 1; ++ti) {
+                        // Climbing-image-only convergence reads the two
+                        // neighbours; the rest of the band is not bought.
+                        if (config.climbing_image_converged_only &&
+                            std::abs(ti - best_climb_ci_idx) != 1) {
+                            continue;
+                        }
+                        // A row already bought at exactly this position
+                        // is the same observation of the same PES: restore
+                        // it from the training set instead of purchasing it
+                        // again.
+                        if (session &&
+                            detail::restoreObservedImageIfPresent(
+                                session->training_obs, path.image(ti))) {
+                            continue;
+                        }
                         rest_targets.push_back(ti);
                     }
                     if (!rest_targets.empty()) {
@@ -12882,8 +13353,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             path, best_climb_ci_idx, config.conv_tol) &&
                         detail::ciAdjacentPerpendicularForceConverged(
                             path, best_climb_ci_idx, model_noise_tol) &&
-                        detail::bandPerpendicularForceConverged(
-                            path, model_noise_tol) &&
+                        (config.climbing_image_converged_only ||
+                         detail::bandPerpendicularForceConverged(
+                             path, model_noise_tol)) &&
                         std::isfinite(rest_ci_f) &&
                         rest_ci_f < model_noise_tol) {
                         result.converged = true;
@@ -12929,8 +13401,17 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             // bandPerpendicularForceConverged): fill EVERY interior
             // image lacking true data at the current geometry, not
             // just the CI stencil.
+            // Climbing-image-only convergence certifies the saddle and the
+            // MEP through its two neighbours; the rest of the band stays a
+            // coarse discretization whose perpendicular residual the chord
+            // leak bounds from below. Only the two neighbours are bought at
+            // true cost here: a whole-band stencil on every pass of the
+            // climbing image through the tolerance was three or four oracle
+            // calls per outer on 04_ch3o for a certificate the coarse band
+            // could not satisfy.
             std::vector<int> missing_conv_stencil;
-            for (int i = 1; i < path.numImages() - 1; ++i) {
+            for (int i = conv_ci_idx - 1; i <= conv_ci_idx + 1; i += 2) {
+                if (i < 1 || i >= path.numImages() - 1) continue;
                 if (conv_image_evaluated[static_cast<std::size_t>(i)] ==
                     0) {
                     missing_conv_stencil.push_back(i);
@@ -12997,9 +13478,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 std::isfinite(ci_force_now) &&
                 ci_force_now < model_noise_tol &&
                 detail::ciAdjacentPerpendicularForceConverged(
-                    path, conv_ci_idx, model_noise_tol) &&
-                detail::bandPerpendicularForceConverged(path,
-                                                        model_noise_tol);
+                    path, conv_ci_idx, model_noise_tol);
             ci_adjacent_mep_checked = true;
             ci_adjacent_mep_ok = adj_perp_ok;
             (void)refreshAdjacentMepRecovery();
@@ -13049,6 +13528,17 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         std::vector<int> rest_targets;
                         for (int ti = 1; ti < path.numImages() - 1;
                              ++ti) {
+                            if (config.climbing_image_converged_only &&
+                                std::abs(ti - best_climb_ci_idx) != 1) {
+                                continue;
+                            }
+                            // Same reuse rule as the restore path above.
+                            if (session &&
+                                detail::restoreObservedImageIfPresent(
+                                    session->training_obs,
+                                    path.image(ti))) {
+                                continue;
+                            }
                             rest_targets.push_back(ti);
                         }
                         if (!rest_targets.empty()) {
@@ -13104,8 +13594,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         const bool rest_adj_ok =
                             detail::ciAdjacentPerpendicularForceConverged(
                                 path, best_climb_ci_idx, model_noise_tol) &&
-                            detail::bandPerpendicularForceConverged(
-                                path, model_noise_tol);
+                            (config.climbing_image_converged_only ||
+                             detail::bandPerpendicularForceConverged(
+                                 path, model_noise_tol));
                         if (rest_energy_ok && rest_adj_ok &&
                             belowPathCeiling(best_climb_ci_idx) &&
                             std::isfinite(rest_ci_f) &&
@@ -13538,8 +14029,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             // and the terminal accepts below evaluate and decide.
             const bool hook_certified =
                 hook_below_path_ceiling && hook_would_certify &&
-                detail::bandPerpendicularForceConverged(
-                    path, hook_effective_force_tol);
+                (config.climbing_image_converged_only ||
+                 detail::bandPerpendicularForceConverged(
+                     path, hook_effective_force_tol));
             // Above-ceiling rejection reroutes rather than refuses:
             // the certified-but-too-high saddle proves the search left
             // the channel, and the witness band that DEFINES the
@@ -13884,8 +14376,19 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                       << " pt_fac=" << gpr::PhaseTimers::factorization_seconds
                       << " nobj=" << gpr::PhaseTimers::objective_count
                       << " pt_obj=" << gpr::PhaseTimers::objective_seconds
-                      << " pt_grad=" << gpr::PhaseTimers::gradient_seconds;
+                      << " pt_grad=" << gpr::PhaseTimers::gradient_seconds
+                      << " rss_mb=" << detail::residentSetMegabytes()
+                      << " rss_peak_mb=" << gpr::PhaseTimers::rss_peak_mb
+                      << " rss_peak_phase=" << gpr::PhaseTimers::rss_peak_phase;
             gpr::PhaseTimers::reset();
+            // Return freed heap to the system at the outer boundary: the
+            // dense temporaries of a refit (n x n kernel, factors, per-
+            // direction derivative matrices) are released here, and glibc
+            // otherwise keeps their arenas mapped, so the resident size of
+            // a long run reads fragmentation rather than live data.
+#if defined(__GLIBC__)
+            malloc_trim(0);
+#endif
             neb_log() << " dt="
                       << std::chrono::duration<double>(
                              std::chrono::steady_clock::now() -
@@ -14476,6 +14979,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                              config.spring_constant);
         path_ptr->setSpringBounds(config.spring_constant,
                                   config.spring_constant_min);
+        // A warm-started band holds the spacing it was given (a local
+        // refinement at the ridge) for the whole attempt; the rest lengths
+        // are a fixed target, never refreshed under the relaxation.
+        if (config.hold_refined_spacing &&
+            static_cast<int>(config.initial_rest_lengths.size()) ==
+                path_ptr->numImages() - 1) {
+            path_ptr->setSpringRestLengths(config.initial_rest_lengths);
+        }
     } else {
         path_ptr = std::make_unique<NEBPath>(initial, final_state, n_images,
                                              config.spring_constant);

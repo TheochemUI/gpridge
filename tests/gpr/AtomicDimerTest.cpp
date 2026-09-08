@@ -262,7 +262,9 @@ void appendTriatomicQuadraticObservation(gpr::Observation& observed_data,
 
 void initializeTriatomicDimerForHssvdTest(
     atmd::AtomicDimer& dimer, const gpr::Coord& positions,
-    gpr::GaussianProcessRegression* external_gp = nullptr)
+    gpr::GaussianProcessRegression* external_gp = nullptr,
+    const gpr::Observation* init_obs_override = nullptr,
+    const gpr::Observation* init_mid_override = nullptr)
 {
     gpr::InputParameters params;
     params.dimer_sep.value = 0.01;
@@ -300,6 +302,8 @@ void initializeTriatomicDimerForHssvdTest(
     gpr::Observation init_obs;
     gpr::Observation init_mid;
     init_mid.R = positions;
+    if (init_obs_override != nullptr) init_obs = *init_obs_override;
+    if (init_mid_override != nullptr) init_mid = *init_mid_override;
     gpr::AtomsConfiguration config = makeTriatomicConfig(positions);
     if (external_gp != nullptr) {
         external_gp->initialize(params, config);
@@ -1505,8 +1509,9 @@ TEST_F(AtomicDimerTest, FailedCertificateCoalescesEmdNearRepresentative)
 
     const auto rows_before = dimer.getEnergyForAllObservationPointsRef().rows();
     ASSERT_TRUE(appendObservationIfInformativeForTest(certificate));
+    // Coalesced into its representative: a re-visit, so it counts.
     ASSERT_EQ(consecutiveDegenerateProbesForTest(),
-              static_cast<gpr::Index_t>(0));
+              static_cast<gpr::Index_t>(1));
 
     appendConvergenceCertificateObservationForTest(certificate);
 
@@ -1527,8 +1532,12 @@ TEST_F(AtomicDimerTest, FailedCertificateCoalescesEmdNearRepresentative)
     ASSERT_TRUE(found_coalesced_row);
     EXPECT_DOUBLE_EQ(gradients(coalesced_row, 2), certificate.G(0, 2));
     EXPECT_DOUBLE_EQ(gradients(coalesced_row, 5), certificate.G(0, 5));
+    // The first coalescence counted as a re-visit (a burst bounced 200
+    // outer iterations on one representative while a reset here kept the
+    // handback disarmed); the certificate at the identical position is a
+    // fixed-point witness, not a second coalescence.
     EXPECT_EQ(consecutiveDegenerateProbesForTest(),
-              static_cast<gpr::Index_t>(0));
+              static_cast<gpr::Index_t>(1));
 }
 
 TEST_F(AtomicDimerTest, SelfOwnedGpTakesStencilLengthscaleFloor)
@@ -1653,8 +1662,9 @@ TEST_F(AtomicDimerTest, RejectedEmdNearOracleRowCoalescesResidual)
     EXPECT_DOUBLE_EQ(energies(coalesced_row, 0), probe.E(0, 0));
     EXPECT_DOUBLE_EQ(gradients(coalesced_row, 2), probe.G(0, 2));
     EXPECT_DOUBLE_EQ(gradients(coalesced_row, 5), probe.G(0, 5));
+    // The residual is in the model; the probe still counts as a re-visit.
     EXPECT_EQ(consecutiveDegenerateProbesForTest(),
-              static_cast<gpr::Index_t>(0));
+              static_cast<gpr::Index_t>(1));
 }
 
 TEST_F(AtomicDimerTest, HssvdEmdNearOracleKeepsForceResidual)
@@ -3204,6 +3214,135 @@ TEST_F(AtomicDimerTest, PureStepKeepsFiniteRotationForSelfOwnedHssvdMode)
               std::string::npos);
     EXPECT_EQ(output.find("Skipped iterative dimer rotation"),
               std::string::npos);
+}
+
+// An attached session model is fitted on absolute energies. The dimer's
+// zero-level cut (every row shifted by the midpoint energy, a gprd
+// convention for its self-owned model) left such a model a constant of
+// tens of eV to absorb: on 10_tetrazine the surrogate gradient at the
+// escape seed fell from 0.29 to 0.006 eV/A after the cut and the search
+// reported convergence where the oracle measured 0.29 eV/A. Attached
+// models keep absolute energies; the self-owned model keeps its cut.
+TEST_F(AtomicDimerTest, AttachedModelKeepsAbsoluteEnergies)
+{
+    gpr::GaussianProcessRegression external_gp;
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference, &external_gp);
+
+    const double offset = -50.0;
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+    observed_data.E.array() += offset;
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    const Eigen::VectorXd curvature =
+        (Eigen::VectorXd(reference.cols()) << -1.7, 0.8, 1.2, 1.9, -0.6, 0.7,
+         0.5, 1.4, -0.9)
+            .finished();
+    pot::PotentialWrapper quadratic([reference, curvature, offset](
+                                        long N, const double* R,
+                                        const int* /*atomicNrs*/, double* F,
+                                        double* U, double* /*variance*/,
+                                        const double* /*box*/) {
+        const Eigen::Map<const Eigen::VectorXd> x(R, 3 * N);
+        const Eigen::VectorXd displacement = x - reference.row(0).transpose();
+        const Eigen::VectorXd gradient = curvature.cwiseProduct(displacement);
+        U[0] = offset + 0.5 * displacement.dot(gradient);
+        for (long i = 0; i < 3 * N; ++i)
+            F[i] = gradient(i);
+    });
+    dimer.execute(quadratic);
+
+    ASSERT_GT(dimer.getEnergyZeroLevel().size(), 0);
+    EXPECT_DOUBLE_EQ(dimer.getEnergyZeroLevel()(0, 0), 0.0);
+    // Rows the search added carry absolute energies next to the fitted set.
+    const auto& energies = dimer.getEnergyForAllObservationPointsRef();
+    for (Eigen::Index r = 0; r < energies.rows(); ++r)
+        EXPECT_LT(energies(r, 0), offset + 5.0) << "row " << r;
+    EXPECT_LT(dimer.getFinalEnergy(), offset + 5.0);
+}
+
+// A search seeded on an existing training set with an already evaluated
+// midpoint (the index-certificate escape) keeps that set. The
+// "initial point already evaluated" branch replaced the set with the one
+// row: on 10_tetrazine the attached model was refit on 2 rows.
+TEST_F(AtomicDimerTest, EvaluatedSeedAppendsToTheAttachedTrainingSet)
+{
+    gpr::GaussianProcessRegression external_gp;
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 5> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+    const Eigen::Index n_init = observed_data.R.rows();
+    gpr::Observation seeded_mid;
+    seeded_mid.R = reference;
+    seeded_mid.R(0, 3) += 0.02;
+    const Eigen::VectorXd curvature =
+        (Eigen::VectorXd(reference.cols()) << -1.7, 0.8, 1.2, 1.9, -0.6, 0.7,
+         0.5, 1.4, -0.9)
+            .finished();
+    {
+        const Eigen::VectorXd d =
+            seeded_mid.R.row(0).transpose() - reference.row(0).transpose();
+        const Eigen::VectorXd g = curvature.cwiseProduct(d);
+        seeded_mid.E.resize(1, 1);
+        seeded_mid.E(0, 0) = 0.5 * d.dot(g);
+        seeded_mid.G = g.transpose();
+    }
+    initializeTriatomicDimerForHssvdTest(dimer, reference, &external_gp,
+                                         &observed_data, &seeded_mid);
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    pot::PotentialWrapper quadratic([reference, curvature](
+                                        long N, const double* R,
+                                        const int* /*atomicNrs*/, double* F,
+                                        double* U, double* /*variance*/,
+                                        const double* /*box*/) {
+        const Eigen::Map<const Eigen::VectorXd> x(R, 3 * N);
+        const Eigen::VectorXd displacement = x - reference.row(0).transpose();
+        const Eigen::VectorXd gradient = curvature.cwiseProduct(displacement);
+        U[0] = 0.5 * displacement.dot(gradient);
+        for (long i = 0; i < 3 * N; ++i)
+            F[i] = gradient(i);
+    });
+    dimer.execute(quadratic);
+    EXPECT_GE(dimer.getEnergyForAllObservationPointsRef().rows(), n_init + 1);
 }
 
 TEST_F(AtomicDimerTest, PureStepKeepsFiniteRotationForExternalHssvdMode)

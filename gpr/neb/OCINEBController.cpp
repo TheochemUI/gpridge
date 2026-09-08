@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include "OCINEBController.h"
+#include "SaddlePolish.h"
 
 #include <Eigen/Dense>
 #include <algorithm>
@@ -22,6 +23,7 @@
 #include "DestRgsaddleClient.h"
 #include "NEBOraclePotential.h"
 #include "gpr/AtomicDimer.h"
+#include "../ml/PhaseTimers.h"
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/neb/oie/AcquisitionPolicy.h"
@@ -1782,6 +1784,46 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
         parameters.check_derivative.value = "false";
     }
 
+    // A GP setup that only configures the kernel leaves the dimer's own
+    // parameters at their zero defaults; a zero translation step makes
+    // every relaxation phase a period-one cycle at the seed. Fill what the
+    // setup did not set from the canonical gprd defaults.
+    {
+        gpr::InputParameters canonical;
+        gpr::CanonicalDimerDefaultOptions dd;
+        gpr::applyCanonicalReadconDimerDefaults(canonical, dd);
+        if (!(parameters.dimer_sep.value > 0.0))
+            parameters.dimer_sep.value = canonical.dimer_sep.value;
+        if (!(parameters.param_trans.value[0] > 0.0))
+            parameters.param_trans.value[0] = canonical.param_trans.value[0];
+        if (!(parameters.param_trans.value[1] > 0.0))
+            parameters.param_trans.value[1] = canonical.param_trans.value[1];
+        if (parameters.method_rot.value.empty() ||
+            parameters.method_rot.value == "none")
+            parameters.method_rot.value = canonical.method_rot.value;
+        if (parameters.method_trans.value.empty() ||
+            parameters.method_trans.value == "none")
+            parameters.method_trans.value = canonical.method_trans.value;
+        if (parameters.rot_opt.value.empty() ||
+            parameters.rot_opt.value == "none")
+            parameters.rot_opt.value = canonical.rot_opt.value;
+        if (!(parameters.T_anglerot_init.value > 0.0))
+            parameters.T_anglerot_init.value = canonical.T_anglerot_init.value;
+        if (!(parameters.T_anglerot_gp.value > 0.0))
+            parameters.T_anglerot_gp.value = canonical.T_anglerot_gp.value;
+        if (!(parameters.divisor_T_dimer_gp.value > 0.0))
+            parameters.divisor_T_dimer_gp.value =
+                canonical.divisor_T_dimer_gp.value;
+        if (!(parameters.disp_max.value > 0.0))
+            parameters.disp_max.value = canonical.disp_max.value;
+        if (!(parameters.ratio_at_limit.value > 0.0))
+            parameters.ratio_at_limit.value = canonical.ratio_at_limit.value;
+        if (parameters.num_iter_initrot.value <= 0)
+            parameters.num_iter_initrot.value =
+                canonical.num_iter_initrot.value;
+        if (!(parameters.dist_sp.value[0] > 0.0))
+            parameters.dist_sp.value[0] = canonical.dist_sp.value[0];
+    }
     parameters.T_dimer.value = resolveOciForceTolerance(oci_config);
     parameters.num_iter_rot_gp.value = oci_config.dimer_max_rot_iter;
     parameters.num_bigiter.value = oci_config.dimer_max_phases;
@@ -4553,6 +4595,7 @@ void runOciNebOuterIteration(
         neb_config.oracle_noise_updates_enabled);
     auto burst = controller->run(path, ci_image_idx, oracle, neb_config,
                                  sess, effective_trap);
+    gpr::PhaseTimers::notePeak("after_burst");
     total_oracle_calls += burst.oracle_calls;
     ++bursts_fired;
     (void)detail::publishOracleSessionPathCheckpoint(neb_config,
@@ -4896,6 +4939,164 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     return result;
 }
 
+IndexEscapeResult runIndexEscapeGpDimer(const OCINEBConfig& oci_config,
+                                        const GPNEBConfig& neb_config,
+                                        ActiveLearningSession& session,
+                                        NEBOracle& oracle,
+                                        const Eigen::VectorXd& x_seed,
+                                        double e_seed,
+                                        const Eigen::VectorXd& g_seed,
+                                        const Eigen::VectorXd& mode_seed,
+                                        double energy_ceiling)
+{
+    IndexEscapeResult out;
+    if (x_seed.size() == 0 || g_seed.size() != x_seed.size() ||
+        mode_seed.size() != x_seed.size() || !std::isfinite(e_seed))
+        return out;
+    // The seed row was appended by the caller; the surrogate (and its
+    // HS-SVD basis) must cover it before the dimer reads curvature there.
+    (void)session.refitGPIfTrainingChanged(/*reinit_seeds=*/false);
+    ActiveLearningSession::ModelLease model = session.acquireGlobalModel();
+    auto restore_model = model.scopedParameterRestore();
+    {
+        // The surrogate at its own newest row: a residual above the
+        // tolerance here means the search cannot converge on this model
+        // (it reports convergence where the oracle disagrees).
+        gpr::Observation probe;
+        probe.R = flatToCoord1xD(x_seed);
+        model.gp().calculatePotentialDispatched(probe);
+        double resid = std::numeric_limits<double>::quiet_NaN();
+        double e_gp = std::numeric_limits<double>::quiet_NaN();
+        if (probe.G.rows() > 0 && probe.G.cols() == x_seed.size()) {
+            Eigen::VectorXd g_gp(x_seed.size());
+            for (Eigen::Index j = 0; j < x_seed.size(); ++j)
+                g_gp(j) = probe.G(0, j);
+            resid = (g_gp - g_seed).norm();
+        }
+        if (probe.E.size() > 0) e_gp = probe.E(0, 0);
+        // The dimer predicts the midpoint and image 1 in one two-row batch;
+        // compare that batch's row 0 with the single-row prediction.
+        double batch_resid = std::numeric_limits<double>::quiet_NaN();
+        {
+            gpr::Observation batch;
+            batch.R.resize(2, x_seed.size());
+            batch.R.row(0) = x_seed.transpose();
+            Eigen::VectorXd shifted = x_seed;
+            Eigen::VectorXd dir = mode_seed;
+            if (dir.norm() > 0.0) shifted += 0.01 * dir.normalized();
+            batch.R.row(1) = shifted.transpose();
+            model.gp().calculatePotentialDispatched(batch);
+            if (batch.G.rows() > 1 && batch.G.cols() == x_seed.size()) {
+                Eigen::VectorXd g0(x_seed.size());
+                for (Eigen::Index j = 0; j < x_seed.size(); ++j)
+                    g0(j) = batch.G(0, j);
+                batch_resid = (g0 - g_seed).norm();
+            }
+        }
+        gpr::Observation vprobe;
+        vprobe.R = flatToCoord1xD(x_seed);
+        vprobe.E.resize(1, 1);
+        vprobe.G.resize(1, x_seed.size());
+        model.gp().calculateVarianceDispatched(vprobe);
+        std::cout << "[ocineb] index escape seed: rows="
+                  << model.observations().E.rows()
+                  << " gp_force_residual=" << resid
+                  << " batch_row0_force_residual=" << batch_resid
+                  << " gp_energy_error=" << (e_gp - e_seed)
+                  << " energy_variance="
+                  << (vprobe.E.size() > 0 ? vprobe.E(0, 0)
+                                          : std::numeric_limits<double>::quiet_NaN())
+                  << " sigma2=" << model.gp().getSigma2()
+                  << " true_force=" << g_seed.norm()
+                  << " ceiling=" << energy_ceiling << std::endl;
+    }
+
+    gpr::Observation init_observations = model.observations();
+    const gpr::Index_t pre_count =
+        static_cast<gpr::Index_t>(init_observations.E.rows());
+    gpr::Observation middle_point;
+    middle_point.R = flatToCoord1xD(x_seed);
+    middle_point.E.resize(1, 1);
+    middle_point.E(0, 0) = e_seed;
+    middle_point.G = flatToCoord1xD(g_seed);
+
+    gpr::AtomsConfiguration tmp;
+    const bool use_analytic_hssvd =
+        detail::shouldUseHssvdAnalyticDimerCurvature(neb_config) &&
+        model.gp().hasReusableHssvdPosterior();
+    gpr::InputParameters parameters = detail::buildDimerParameters(
+        neb_config, oci_config, tmp, use_analytic_hssvd);
+    // The standalone search takes gprd's phase budget, not the burst's
+    // condition-driven one: the burst stops on its path-leash contract,
+    // the escape stops on true-force convergence.
+    if (parameters.num_bigiter.value <= 0) {
+        gpr::InputParameters canonical;
+        gpr::CanonicalDimerDefaultOptions dd;
+        gpr::applyCanonicalReadconDimerDefaults(canonical, dd);
+        parameters.num_bigiter.value = canonical.num_bigiter.value;
+    }
+
+    atmd::AtomicDimer dimer;
+    dimer.setProjectRigidModesForConvergence(true);
+    dimer.attachExternalGP(&model.gp());
+    Eigen::VectorXd orient = mode_seed;
+    if (orient.norm() > 0.0) orient.normalize();
+    dimer.initialize(parameters, init_observations, middle_point,
+                     flatToCoord1xD(orient), session.atoms_config);
+    dimer.setUseHssvdAnalyticCurvature(use_analytic_hssvd);
+    dimer.setHssvdModeSelectionPolicy(
+        atmd::HssvdModeSelectionPolicy::LowestCurvature);
+    dimer.setPreserveInitialAlignmentReference(false);
+    dimer.setAlignmentAbortTol(0.0);
+    dimer.setAbortOnDegenerateProbes(true);
+    dimer.setMeasuredEnergyCeiling(energy_ceiling);
+    dimer.setAbortOnInteratomicCollapse(true);
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    {
+        atmd::AtomicDimer::VarianceGateConfig vg =
+            dimer.getVarianceGateConfig();
+        vg.accept_tau = oci_config.dimer_variance_tau_abs;
+        vg.accept_tau_relative =
+            detail::resolveDimerVarianceTauRelative(neb_config, oci_config);
+        vg.imspe_soft_threshold = oci_config.dimer_imspe_soft_threshold;
+        vg.imspe_history_size =
+            std::max(1, oci_config.dimer_imspe_history_size);
+        dimer.setVarianceGateConfig(vg);
+    }
+    pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
+    dimer.execute(potential);
+
+    out.oracle_calls = static_cast<int>(dimer.getTotalForceCalls());
+    out.phases = static_cast<int>(dimer.getPhaseHistory().size());
+    const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
+    const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
+    {
+        gpr::Coord& dimer_R =
+            dimer.getMidPointCoordForAllObservationPointsRef();
+        gpr::FieldMatrixd& dimer_E = dimer.getEnergyForAllObservationPointsRef();
+        gpr::Coord& dimer_G = dimer.getGradientForAllObservationPointsRef();
+        const gpr::Index_t n_total =
+            static_cast<gpr::Index_t>(dimer_E.rows());
+        for (gpr::Index_t k = pre_count; k < n_total; ++k) {
+            Eigen::VectorXd pos(dimer_R.cols());
+            for (Eigen::Index j = 0; j < dimer_R.cols(); ++j)
+                pos(j) = dimer_R(k, j);
+            Eigen::VectorXd grad(dimer_G.cols());
+            for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
+                grad(j) = dimer_G(k, j);
+            session.appendObservation(pos, dimer_E(k, 0) + e0, grad);
+        }
+    }
+    out.converged = dimer.getConverged();
+    out.force = dimer.getFinalForceNormForConvergence();
+    out.curvature = dimer.getFinalCurvature();
+    out.positions = dimer.getFinalCoordOfMidPoint();
+    out.gradient = dimer.getFinalForceAtMidPoint();
+    out.energy = dimer.getFinalEnergy() + e0;
+    restore_model.restore();
+    return out;
+}
+
 OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                               const Eigen::VectorXd& final_state, int n_images,
                               GPNEBConfig neb_config,
@@ -4929,22 +5130,327 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
     for (int refinement = 0; refinement < max_refinements; ++refinement) {
         const bool converged = result.dimer_ran ? result.dimer_converged
                                                  : result.neb_result.converged;
-        const bool certificate_holds =
+        // band_scale > 0 keeps the measured tier; a non-positive scale
+        // selects the derived chord-discretization certificate, which has no
+        // free constant beyond the band's own convergence tolerance.
+        const bool discretization_holds =
             result.neb_result.path == nullptr ||
-            detail::bandPathCertificateHolds(*result.neb_result.path,
-                                             band_scale);
-        if (converged && certificate_holds) break;
+            (band_scale > 0.0
+                 ? detail::bandPathCertificateHolds(*result.neb_result.path,
+                                                    band_scale)
+                 : detail::bandDiscretizationCertificateHolds(
+                       *result.neb_result.path, neb_config.conv_tol,
+                       neb_config.band_leak_bound));
+        // The climbing image must top every segment midpoint on the
+        // surrogate; a ridge hidden between two images fails here, and
+        // h-refinement at the ridge is its remedy. The chord-discretization
+        // report (leak, residual) is recorded for the verdict but drives a
+        // refinement pass only when the caller bounds the leak or selected
+        // the measured band tier: a pass costs a coarse search over again
+        // (04_ch3o: 62 calls to the converged climbing image, then 137
+        // more over four passes that left the band under-resolved).
+        bool midpoint_holds = true;
+        double midpoint_excess = 0.0;
+        double midpoint_raw_excess = 0.0;
+        int midpoint_segment = -1;
+        if (result.neb_result.path) {
+            int midpoint_calls = 0;
+            const auto mid = certifyBandMidpointsMeasured(
+                session, *result.neb_result.path, neb_config.conv_tol, oracle,
+                result.neb_result.path->numImages() - 1, &midpoint_calls);
+            result.neb_result.oracle_calls += midpoint_calls;
+            result.neb_result.oracle_calls_validation += midpoint_calls;
+            if (mid.evaluated && !mid.holds) midpoint_holds = false;
+            midpoint_excess = mid.excess;
+            midpoint_raw_excess = mid.raw_excess;
+            midpoint_segment = mid.worst_segment;
+        }
+        const bool refine_for_discretization =
+            !discretization_holds &&
+            (band_scale > 0.0 || neb_config.band_leak_bound);
+        std::cout << "[ocineb] attempt " << (refinement + 1)
+                  << " converged=" << (converged ? 1 : 0) << " status="
+                  << static_cast<int>(result.neb_result.convergence_status)
+                  << " midpoint=" << (midpoint_holds ? 1 : 0)
+                  << " midpoint_excess=" << midpoint_excess
+                  << " midpoint_raw=" << midpoint_raw_excess
+                  << " midpoint_segment=" << midpoint_segment
+                  << " discretization=" << (discretization_holds ? 1 : 0)
+                  << " refine_for_discretization="
+                  << (refine_for_discretization ? 1 : 0) << " calls="
+                  << result.neb_result.oracle_calls << std::endl;
+        if (converged && midpoint_holds && !refine_for_discretization) break;
 
-        active_n_images *= 2;
-        // Fresh session for the refined band: the active-learning session
-        // carries per-image models indexed to the previous image count, so a
-        // refined band mismatches them and the climbing image never activates.
-        // The surface is unchanged, only its discretization.
+        // Local h-refinement at the ridge when a coarse band exists (the
+        // certificate reads the two climbing-image neighbours, so those two
+        // segments are halved and the spacing is held); a whole-band
+        // doubling only when there is no band to refine.
+        bool local_refined = false;
+        // Fresh per-image state for the refined band: the active-learning
+        // session carries per-image models indexed to the previous image
+        // count, so a refined band mismatches them and the climbing image
+        // never activates. The surface is unchanged, only its
+        // discretization, so every oracle row the coarse attempt bought
+        // remains a valid observation of the same PES: carry the global
+        // training set (and its virtual rows) into the refined session
+        // instead of re-purchasing it. The refined attempt's initial design
+        // restores endpoint and coincident rows through
+        // restoreObservedImageIfPresent and the first refit sees the whole
+        // history, so the coarse attempt is a prefix of one Bayesian run,
+        // not a discarded one.
+        // Warm-start the refined band from the converged coarse band: the
+        // polyline is resampled at the doubled image count with new images
+        // placed in proportion to the coarse rest lengths (the chord-leak
+        // equidistribution measured on the coarse band), so the refinement
+        // starts where its parent ended instead of from a fresh
+        // interpolation that must be relaxed again over a training set of
+        // hundreds of rows (elbBKH 03_hcn: 45 calls coarse, then 700 rows
+        // and the hour on the re-interpolated refinement).
+        if (result.neb_result.path && result.neb_result.path->numImages() >= 3) {
+            const NEBPath& coarse = *result.neb_result.path;
+            // Where the band needs images is where the chord leak is
+            // measured: the equidistribution of the leak over the converged
+            // band gives the segment rest lengths, and the image count grows
+            // by the O(h^2) law so that the measured leak at the ridge comes
+            // down to the tolerance in one step (at most a tripling).
+            const auto leak_report = detail::bandDiscretizationCertificateReport(
+                coarse, neb_config.conv_tol, neb_config.band_leak_bound);
+            const double ratio =
+                (neb_config.band_leak_bound &&
+                 std::isfinite(leak_report.leak_max) && neb_config.conv_tol > 0.0)
+                    ? leak_report.leak_max / neb_config.conv_tol
+                    : 1.0;
+            const double factor = std::clamp(std::sqrt(std::max(ratio, 1.0)), 1.0, 3.0);
+            const int n_interior = coarse.numImages() - 2;
+            const int n_new_interior = std::max(
+                n_interior + 2,
+                static_cast<int>(std::ceil(static_cast<double>(n_interior) * factor)));
+            const std::vector<double> rest =
+                detail::chordLeakSpringRestLengths(coarse, neb_config.conv_tol);
+            const EigenMatrix refined = detail::resamplePathByRestLengths(
+                coarse, n_new_interior + 2, rest);
+            if (refined.rows() == n_new_interior + 2) {
+                neb_config.initial_path = refined;
+                neb_config.has_initial_path = true;
+                std::vector<double> chord(static_cast<std::size_t>(n_new_interior + 1));
+                for (int k = 0; k + 1 < refined.rows(); ++k)
+                    chord[static_cast<std::size_t>(k)] =
+                        (refined.row(k + 1) - refined.row(k)).norm();
+                neb_config.initial_rest_lengths =
+                    neb_config.hold_refined_spacing ? chord : std::vector<double>{};
+                active_n_images = n_new_interior;
+                local_refined = true;
+            }
+        }
+        if (!local_refined) active_n_images *= 2;
         ActiveLearningSession refined_session;
         refined_session.gp_setup = neb_config.gp_setup;
+        refined_session.training_obs = session.training_obs;
+        refined_session.virtual_obs = session.virtual_obs;
+        refined_session.virtual_retire_radii = session.virtual_retire_radii;
+        struct CoarseCounts {
+            int oracle_calls, endpoints, initial, outer, validation;
+            int outer_iterations, refits, refreshes, dimer_calls, refinements;
+        } coarse{result.neb_result.oracle_calls,
+                 result.neb_result.oracle_calls_endpoints,
+                 result.neb_result.oracle_calls_initial,
+                 result.neb_result.oracle_calls_outer,
+                 result.neb_result.oracle_calls_validation,
+                 result.neb_result.outer_iterations,
+                 result.neb_result.hyperparameter_refits,
+                 result.neb_result.fixed_theta_refreshes,
+                 result.dimer_oracle_calls,
+                 result.refinements};
         result = runOCINEB(oracle, initial, final_state, active_n_images,
                            neb_config, oci_config, refined_session);
+        // The coarse attempt's oracle calls and iterations are part of
+        // this search: fold them into the refined result so the ledger
+        // reports them as band work rather than as an unexplained
+        // remainder.
+        result.neb_result.oracle_calls += coarse.oracle_calls;
+        result.neb_result.oracle_calls_endpoints += coarse.endpoints;
+        result.neb_result.oracle_calls_initial += coarse.initial;
+        result.neb_result.oracle_calls_outer += coarse.outer;
+        result.neb_result.oracle_calls_validation += coarse.validation;
+        result.neb_result.outer_iterations += coarse.outer_iterations;
+        result.neb_result.hyperparameter_refits += coarse.refits;
+        result.neb_result.fixed_theta_refreshes += coarse.refreshes;
+        result.dimer_oracle_calls += coarse.dimer_calls;
+        result.refinements = coarse.refinements + 1;
+        // Hand the merged history back so the caller's session (and any
+        // archive hand-off) reflects every row the whole search bought.
+        session.training_obs = refined_session.training_obs;
+        session.virtual_obs = refined_session.virtual_obs;
+        session.virtual_retire_radii = refined_session.virtual_retire_radii;
     }
+
+    // Index-1 certificate on the converged climbing image. A stationary
+    // point of any index is a fixed point of the CI-NEB force, so the band
+    // certificate alone accepts higher-index saddles; measure the two
+    // lowest curvatures on the oracle and, on failure, warm-start the band
+    // with the image displaced along the offending mode. Each attempt can
+    // remove at most one negative direction, so 3N attempts bound the loop.
+    auto record_band_certificate = [&]() {
+        if (!result.neb_result.path) return;
+        const auto report = detail::bandDiscretizationCertificateReport(
+            *result.neb_result.path, neb_config.conv_tol,
+            neb_config.band_leak_bound);
+        result.band_certificate_evaluated = report.evaluated;
+        result.band_certificate_holds =
+            band_scale > 0.0 ? detail::bandPathCertificateHolds(
+                                   *result.neb_result.path, band_scale)
+                             : report.holds;
+        result.band_certificate_leak = report.leak_max;
+        result.band_certificate_residual = report.residual_max;
+        int midpoint_calls = 0;
+        const auto mid = certifyBandMidpointsMeasured(
+            session, *result.neb_result.path, neb_config.conv_tol, oracle,
+            result.neb_result.path->numImages() - 1, &midpoint_calls);
+        result.neb_result.oracle_calls += midpoint_calls;
+        result.neb_result.oracle_calls_validation += midpoint_calls;
+        result.band_midpoint_evaluated = mid.evaluated;
+        result.band_midpoint_holds = mid.holds;
+        result.band_midpoint_excess = mid.excess;
+        result.band_midpoint_segment = mid.worst_segment;
+    };
+    record_band_certificate();
+    if (neb_config.ci_index_certificate && !result.dimer_ran) {
+        const int max_attempts = std::max(1, 3 * neb_config.n_atoms);
+        int certificate_calls = 0;
+        for (int attempt = 0; attempt < max_attempts; ++attempt) {
+            const bool converged = result.neb_result.converged;
+            // The index certificate needs a converged climbing image that
+            // tops the surrogate band; the chord-discretization report
+            // withholds it only under the leak bound or the measured band
+            // tier (the refinement loop's rule).
+            const bool discretization_holds =
+                result.neb_result.path == nullptr ||
+                (band_scale > 0.0
+                     ? detail::bandPathCertificateHolds(*result.neb_result.path,
+                                                        band_scale)
+                     : detail::bandDiscretizationCertificateHolds(
+                           *result.neb_result.path, neb_config.conv_tol,
+                           neb_config.band_leak_bound));
+            const bool midpoint_holds =
+                !result.band_midpoint_evaluated || result.band_midpoint_holds;
+            const bool discretization_required =
+                band_scale > 0.0 || neb_config.band_leak_bound;
+            if (!converged || !midpoint_holds ||
+                (discretization_required && !discretization_holds) ||
+                !result.neb_result.path)
+                break;
+            NEBPath& path = *result.neb_result.path;
+            const int ci = result.neb_result.max_energy_image;
+            if (ci <= 0 || ci >= path.numImages() - 1) break;
+            auto& image = path.image(ci);
+            if (!image.evaluated ||
+                image.gradient.size() != image.positions.size())
+                break;
+            const auto cert = certifyClimbingImageIndex(
+                oracle, session, image.positions, image.energy, image.gradient,
+                neb_config.lbfgs_sketch_h0_eps > 0.0
+                    ? neb_config.lbfgs_sketch_h0_eps
+                    : 1e-3,
+                neb_config.lbfgs_max_move, neb_config.conv_tol);
+            gpr::PhaseTimers::notePeak("after_certificate");
+            certificate_calls += cert.oracle_calls;
+            result.ci_index_evaluated = cert.evaluated;
+            result.ci_index_certified = cert.certified;
+            result.ci_index_attempts = attempt + 1;
+            // Certificate calls plus the calls of every earlier attempt: the
+            // driver's ledger records them (recordPolish) next to the final
+            // run's own breakdown, so the provider count reconciles.
+            result.ci_index_oracle_calls = certificate_calls;
+            result.ci_index_curvature1 = cert.oracle_curvature1;
+            result.ci_index_curvature2 = cert.oracle_curvature2;
+            result.ci_index_verified = cert.verified;
+            result.ci_index_residual1 = cert.residual1;
+            result.ci_index_residual2 = cert.residual2;
+            if (!cert.evaluated || !cert.verified || cert.certified ||
+                cert.displaced_positions.size() != image.positions.size())
+                break;
+            // The refused point is a stationary point of index two or more
+            // (or minimum-like) and the saddle sought lies downhill along
+            // the offending mode. The GP-dimer of the ChemPhysChem set
+            // (gprd) runs from the displaced image on the shared session:
+            // it follows the lowest mode to the adjacent index-1 saddle in
+            // a handful of oracle rows, where relaunching the band from
+            // the displaced image let the climbing image run up a wall
+            // (10_tetrazine: 80 outer iterations to a 12 eV barrier) and
+            // the band's own MMF burst, with its path leash and
+            // non-descent handback, gave up after two phases (16_h2po4,
+            // 17_claisen). The band restart below is the fallback when the
+            // dimer does not converge or the moved climbing image breaks
+            // the band's midpoint certificate.
+            const double e_refused = image.energy;
+            const auto [e_d, g_d] = oracle(cert.displaced_positions);
+            ++certificate_calls;
+            if (!std::isfinite(e_d) || g_d.size() != image.positions.size() ||
+                !g_d.allFinite())
+                break;
+            session.appendObservation(cert.displaced_positions, e_d, g_d);
+            image.positions = cert.displaced_positions;
+            image.energy = e_d;
+            image.gradient = g_d;
+            image.evaluated = true;
+            path.computeNEBForces();
+            const Eigen::VectorXd escape_mode =
+                cert.mode1.size() == image.positions.size()
+                    ? cert.mode1
+                    : path.tangentAt(ci);
+            const IndexEscapeResult esc = runIndexEscapeGpDimer(
+                oci_config, neb_config, session, oracle,
+                cert.displaced_positions, e_d, g_d, escape_mode, e_refused);
+            certificate_calls += esc.oracle_calls;
+            std::cout << "[ocineb] index escape (gprd): converged="
+                      << (esc.converged ? 1 : 0) << " force=" << esc.force
+                      << " curvature=" << esc.curvature
+                      << " phases=" << esc.phases
+                      << " calls=" << esc.oracle_calls
+                      << " energy=" << esc.energy << std::endl;
+            if (esc.converged &&
+                esc.positions.size() == image.positions.size() &&
+                esc.gradient.size() == image.positions.size() &&
+                std::isfinite(esc.energy)) {
+                image.positions = esc.positions;
+                image.energy = esc.energy;
+                image.gradient = esc.gradient;
+                image.evaluated = true;
+                path.computeNEBForces();
+                record_band_certificate();
+                if (!result.band_midpoint_evaluated ||
+                    result.band_midpoint_holds)
+                    continue;
+                std::cout << "[ocineb] index escape: band midpoint "
+                             "certificate fails around the dimer saddle "
+                             "(excess="
+                          << result.band_midpoint_excess
+                          << " segment=" << result.band_midpoint_segment
+                          << "); relaxing the band from it" << std::endl;
+            }
+            // Warm start from the converged band with the climbing image
+            // moved off the higher-index point (as far as the dimer got).
+            GPNEBConfig warm = neb_config;
+            warm.has_initial_path = true;
+            warm.initial_path.resize(path.numImages(),
+                                     image.positions.size());
+            for (int i = 0; i < path.numImages(); ++i)
+                warm.initial_path.row(i) = path.image(i).positions.transpose();
+            certificate_calls += result.neb_result.oracle_calls;
+            result = runOCINEB(oracle, initial, final_state, active_n_images,
+                               warm, oci_config, session);
+            result.ci_index_evaluated = cert.evaluated;
+            result.ci_index_certified = false;
+            result.ci_index_attempts = attempt + 1;
+            result.ci_index_oracle_calls = certificate_calls;
+            result.ci_index_curvature1 = cert.oracle_curvature1;
+            result.ci_index_curvature2 = cert.oracle_curvature2;
+            result.ci_index_verified = cert.verified;
+            result.ci_index_residual1 = cert.residual1;
+            result.ci_index_residual2 = cert.residual2;
+        }
+    }
+    record_band_certificate();
     return result;
 }
 

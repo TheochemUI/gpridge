@@ -397,3 +397,36 @@ TEST(GPNEBConfigTest, HookReparamQueuesOnlyOracleSupportedRedistribution)
 
 
 }  // namespace
+
+// A model profile carries a default objective; the classic profiles reset
+// it to NLML. An objective named on the command line has to survive that
+// reset, and every switch keyed on the effective objective (learned noise
+// is NLML-only, LOO needs the HS-SVD dual factor) has to follow it.
+TEST(GPNEBConfigTest, ExplicitObjectiveOutranksModelProfileDefault)
+{
+    gpr::GaussianProcessRegression gp;
+    gpr::InputParameters params = makeTwoAtomGPParams();
+    gpr::AtomsConfiguration atoms = makeTwoAtomGPConfig();
+    gp.initialize(params, atoms);
+
+    gpr::neb::GPNEBConfig config;
+    config.model_profile = gpr::GPModelProfile::GPRD_ZBL;
+    config.hyperparameter_objective = gpr::HyperparameterObjectiveMode::LOO;
+    config.learn_likelihood_noise = true;
+    config.use_hssvd_solver = false;
+
+    config.hyperparameter_objective_explicit = false;
+    gpr::neb::applyConfigToGP(config, gp);
+    EXPECT_EQ(gp.getHyperparameterObjectiveMode(),
+              gpr::HyperparameterObjectiveMode::NLML)
+        << "without an explicit request the profile default stands";
+    EXPECT_TRUE(gp.getLikGaussian().getOptimizeSigma2());
+
+    config.hyperparameter_objective_explicit = true;
+    gpr::neb::applyConfigToGP(config, gp);
+    EXPECT_EQ(gp.getHyperparameterObjectiveMode(),
+              gpr::HyperparameterObjectiveMode::LOO);
+    EXPECT_FALSE(gp.getLikGaussian().getOptimizeSigma2())
+        << "LOO does not fit the likelihood noise";
+    EXPECT_TRUE(gp.getHssvdBackend()) << "LOO needs the HS-SVD dual factor";
+}

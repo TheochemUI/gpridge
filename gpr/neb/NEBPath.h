@@ -240,6 +240,25 @@ public:
     }
 
     /**
+     * @brief Per-segment spring rest lengths (numImages()-1 entries).
+     *
+     * When set, the intermediate-image spring force is
+     * ~k_max ((d_plus - l_plus) - (d_minus - l_minus))~ with the uniform
+     * ~k_max~, so the relaxed band reproduces the rest lengths up to a
+     * common offset, and every arc-length reparametrization places the
+     * images at the cumulative rest-length fractions instead of at equal
+     * spacing. An empty vector restores the zero-rest-length
+     * energy-weighted spring and equal-spacing reparametrization. The
+     * rest lengths are the equidistribution of the chord-tangent leak
+     * (gpr::neb::detail::chordLeakSpringRestLengths).
+     */
+    void setSpringRestLengths(std::vector<double> rest_lengths);
+    const std::vector<double>& springRestLengths() const
+    {
+        return spring_rest_lengths_;
+    }
+
+    /**
      * @brief Maximum relative deviation of image spacing from uniform.
      *
      * For a chain of total arc length L with N images, the uniform
@@ -414,6 +433,7 @@ private:
     double posterior_variance_threshold_ =
         std::numeric_limits<double>::infinity();
     double spring_constant_;             // k_max for the energy-weighted spring
+    std::vector<double> spring_rest_lengths_;  // per segment; empty = zero
     double spring_constant_min_ = -1.0;  // k_min; if < 0, falls back
                                          // to 0.1 * spring_constant_
     bool use_geometric_spring_ = false;

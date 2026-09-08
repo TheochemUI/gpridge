@@ -412,7 +412,8 @@ gpr::EigenMatrix makeHarmonicBand(int n_images)
     return band;
 }
 
-gpr::neb::GPNEBResult runHarmonicOie(bool uncertainty_aware)
+gpr::neb::GPNEBResult runHarmonicOie(bool uncertainty_aware,
+                                     bool bent_band = false)
 {
     gpr::neb::ActiveLearningSession session;
     session.gp_setup = [](gpr::InputParameters& params,
@@ -421,7 +422,19 @@ gpr::neb::GPNEBResult runHarmonicOie(bool uncertainty_aware)
         atoms_config = makeTwoAtomGPConfig();
     };
     const int n_images = 5;
-    const gpr::EigenMatrix band = makeHarmonicBand(n_images);
+    gpr::EigenMatrix band = makeHarmonicBand(n_images);
+    if (bent_band) {
+        // Lift the interior images off the bond axis: on the straight band
+        // the tangent and the forces live on the z components of a symmetric
+        // diatomic, the Sigma^-1-weighted tangent is parallel to the plain
+        // one and the weighted projection collapses to the isotropic one. A
+        // y offset gives the tangent a component whose variance differs.
+        for (Eigen::Index r = 1; r + 1 < band.rows(); ++r) {
+            band(r, 1) += 0.05;
+            band(r, 4) -= 0.05;
+        }
+    }
+
     gpr::neb::GPNEBConfig cfg = makeHarmonicOieConfig(band, session);
     cfg.uncertainty_aware_projection = uncertainty_aware;
     const Eigen::VectorXd initial = band.row(0).transpose();
@@ -443,8 +456,8 @@ TEST(UncertaintyAwareBand, DefaultRunIsUnchangedAndTheFlagIsHonoured)
 
 TEST(UncertaintyAwareBand, ProjectionReachesTheRunAndStaysWellPosed)
 {
-    const gpr::neb::GPNEBResult off = runHarmonicOie(false);
-    const gpr::neb::GPNEBResult on = runHarmonicOie(true);
+    const gpr::neb::GPNEBResult off = runHarmonicOie(false, /*bent_band=*/true);
+    const gpr::neb::GPNEBResult on = runHarmonicOie(true, /*bent_band=*/true);
 
     // Whatever it does, it must not produce a broken band.
     EXPECT_TRUE(std::isfinite(on.barrier_energy));

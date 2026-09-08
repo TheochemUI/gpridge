@@ -136,13 +136,25 @@ Eigen::Index keptSingularRank(const Eigen::VectorXd& S, double cutoff)
 }
 
 Eigen::Index keptSingularRankWithChop(const Eigen::VectorXd& S, double cutoff,
-                                      double chop_tol)
+                                      double chop_tol, double sigma2)
 {
     Eigen::Index rank = keptSingularRank(S, cutoff);
     if (rank <= 0 || !(chop_tol > 0.0 && chop_tol < 1.0)) return rank;
     const Eigen::Index chopped = StableBasisND::standardChop(S, chop_tol);
     if (chopped <= 0) return rank;
-    return std::min(rank, chopped);
+    Eigen::Index kept = std::min(rank, chopped);
+    // The chop is a plateau test on the spectrum alone. A dropped component
+    // with signal eigenvalue s^2 is treated as s^2 = 0 by every posterior
+    // formula (its shrinkage s^2/(s^2 + sigma2) becomes 0), which perturbs
+    // (K + sigma2 I)^-1 by s^2 / (sigma2 (s^2 + sigma2)) <= s^2 / sigma2^2,
+    // i.e. by a relative s^2 / sigma2 of the noise-dominated inverse. So a
+    // component may leave the basis only when s^2 <= chop_tol * sigma2;
+    // everything above that stays, whatever the plateau says.
+    if (sigma2 > 0.0 && std::isfinite(sigma2)) {
+        const double keep_below = chop_tol * sigma2;
+        while (kept < rank && S(kept) * S(kept) > keep_below) ++kept;
+    }
+    return kept;
 }
 
 Eigen::ArrayXd stablePosteriorShrinkage(const Eigen::ArrayXd& signal_eigvals,
@@ -844,6 +856,21 @@ std::size_t StableBasisND::factorizationCount() noexcept
 {
     return g_stable_basis_factorizations.load(std::memory_order_relaxed);
 }
+void StableBasisND::recordDroppedSpectrum(const Eigen::VectorXd& S)
+{
+    // Largest eigenvalue s^2 the truncation discarded: the exact weight of a
+    // discarded component in (K + sigma2 I)^-1 lies in
+    // [1/(dropped_s2_max_ + sigma2), 1/sigma2]; the posterior formulas use
+    // the lower end, which never overshoots the explicit posterior and is
+    // exact to dropped_s2_max_/sigma2 relative (eps s2_max/sigma2 for the
+    // resolution cutoff).
+    dropped_s2_max_ = 0.0;
+    if (rank_ >= 0 && rank_ < S.size()) {
+        const double s = S(rank_);
+        dropped_s2_max_ = std::isfinite(s) ? s * s : 0.0;
+    }
+}
+
 void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
                                     double sv_rtol, double sv_abs_tol,
                                     double sv_chop_tol)
@@ -890,7 +917,9 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
     }
 
     rank_ = static_cast<int>(keptSingularRankWithChop(
-        S, dualKernelSingularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
+        S, dualKernelSingularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol,
+        chop_sigma2_));
+    recordDroppedSpectrum(S);
     Sr_ = S.head(rank_);
     Psi_.resize(kernel.rows(), rank_);
     for (Eigen::Index i = 0; i < rank_; ++i) {
@@ -989,7 +1018,9 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
     }
 
     rank_ = static_cast<int>(keptSingularRankWithChop(
-        S, dualKernelSingularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
+        S, dualKernelSingularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol,
+        chop_sigma2_));
+    recordDroppedSpectrum(S);
     Sr_ = S.head(rank_);
     Psi_.resize(kernel.rows(), rank_);
     for (Eigen::Index i = 0; i < rank_; ++i) {
@@ -1069,7 +1100,9 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
     }
 
     rank_ = static_cast<int>(keptSingularRankWithChop(
-        S, dualKernelSingularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
+        S, dualKernelSingularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol,
+        chop_sigma2_));
+    recordDroppedSpectrum(S);
     Sr_ = S.head(rank_);
     Psi_.resize(kernel.rows(), rank_);
     for (Eigen::Index i = 0; i < rank_; ++i) {
@@ -1282,13 +1315,17 @@ void StableBasisND::factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
         }
 
         const Eigen::Index rk = keptSingularRankWithChop(
-            S, dualKernelSingularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol);
+            S, dualKernelSingularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol,
+            chop_sigma2_);
         if (rk == l && l < n) {
             l = std::min<Eigen::Index>(2 * l, n);
             continue;
         }
 
         rank_ = static_cast<int>(rk);
+
+
+        recordDroppedSpectrum(S);
         Sr_ = S.head(rk);
         Psi_ = Q * Z.leftCols(rk);
         condition_number_ = rank_ > 0 ? 1.0 : 0.0;
@@ -1429,7 +1466,8 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
 
     rank_ = static_cast<int>(keptSingularRankWithChop(
         Snew, dualKernelSingularCutoff(Snew, sv_rtol, sv_abs_tol),
-        sv_chop_tol));
+        sv_chop_tol, chop_sigma2_));
+    recordDroppedSpectrum(Snew);
     Sr_ = Snew.head(rank_);
 
     Eigen::MatrixXd P = Eigen::MatrixXd::Zero(n_old + n_new, m_small);
@@ -2170,6 +2208,9 @@ void StableBasisND::factorizeFromDesignRandomized(const Eigen::MatrixXd& A,
         }
 
         rank_ = static_cast<int>(rk);
+
+
+        recordDroppedSpectrum(S);
         // A = Q B = Q (U_b S V_b^T) = (Q U_b) S V_b^T, so U = Q U_b, V = V_b.
         Psi_ = Q * svdB.matrixU().leftCols(rk);  // nobs x rank
         Sr_ = S.head(rk);
@@ -2461,36 +2502,34 @@ Eigen::VectorXd StableBasisND::posteriorMeanReducedCoeffs(
 }
 
 namespace {
-// Condition-capped noise floor (opt-in: GPR_COND_CAP). The np>1 trajectory
-// divergence on ill-conditioned kernels (e.g. silylene 18) traces to the
-// smallest singular values S_min^2 -- which collapse toward 0 when a near-
-// constant pairtype's length scale collapses -- being perturbed at the ulp
-// level by the distributed factorization's rank grouping; the SCG then
-// amplifies that into a different theta optimum. Lifting the effective noise so
-// the eigenvalue condition number kappa = (S_max^2 + sigma2)/(S_min^2 + sigma2)
-// cannot exceed a numerical-reliability bound makes the marginal-likelihood
-// insensitive to those divergent tiny modes (so np>1 reproduces np=1) while
-// leaving WELL-conditioned kernels untouched (floor <= 0 -> no change), so it
-// does not trade systems the way a uniform length-scale prior does.
+// Resolution floor for the likelihood variance in the stable basis.
 //
-// kappa_target is machine-derived, NOT tuned: a symmetric eigensolve loses
-// ~log10(kappa) digits, so capping at 1/sqrt(eps) retains ~half the float64
-// mantissa -- the standard well-posedness threshold. No magic constant.
-inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2)
+// The retained eigenvalues s^2 of the kernel Gram matrix carry the backward
+// error of a symmetric eigensolver, |delta s^2| <= c n eps ||K||_2, so a
+// noisy eigenvalue s^2 + sigma2 is resolvable only when sigma2 (or s^2)
+// exceeds n eps s2_max. Below that, every dropped or near-null component
+// would be weighted 1/sigma2 against a spectrum that cannot represent it;
+// the floor is the smallest noise the double-precision spectrum resolves.
+// Written as a condition bound on the SQUARED spectrum,
+//   (s2_max + f)/(s2_min + f) <= kappa,   kappa = 1/(n eps),
+// so f >= (s2_max - kappa s2_min)/(kappa - 1). The earlier version applied
+// the singular-value bound 1/sqrt(eps) to the eigenvalues, i.e. it raised
+// sigma2 to sqrt(eps) s2_max whenever the kernel had any near-null
+// direction: on the two-geometry CuH2 fixture (s2_max ~ 1, sigma2 = 1e-8)
+// that put the dual training-row latent variance at 1.66x the exact
+// posterior and the LOO calibration at 2.15 against 1.0 on the dense
+// factor. The test LatentEnergyVarianceMatchesExplicitDenseReference pins
+// both backends to the explicit posterior.
+inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2,
+                                     Eigen::Index nobs)
 {
-    // Always on: the floor is a no-op on well-conditioned kernels (floor <= 0
-    // -> the well-posedness bound kappa <= 1/sqrt(eps) already holds, so it
-    // returns sigma2 unchanged) and only lifts the noise on ill-conditioned
-    // kernels whose tiny modes drive the np>1 / FP-sensitive saddle drift.
-    // Because it does not perturb well-conditioned systems it cannot trade
-    // them (unlike a uniform length-scale prior).
     if (Sr.size() == 0) return sigma2;
-    const double kappa_target =
-        1.0 / std::sqrt(std::numeric_limits<double>::epsilon());
+    const double neps = static_cast<double>(std::max<Eigen::Index>(1, nobs)) *
+                        std::numeric_limits<double>::epsilon();
+    if (!(neps > 0.0 && neps < 1.0)) return sigma2;
+    const double kappa_target = 1.0 / neps;
     const double s2_max = Sr(0) * Sr(0);  // Sr is descending
     const double s2_min = Sr(Sr.size() - 1) * Sr(Sr.size() - 1);
-    // (s2_max + f)/(s2_min + f) <= kappa_target  =>
-    //   f >= (s2_max - kappa_target s2_min)/(kappa_target - 1).
     const double floor =
         (s2_max - kappa_target * s2_min) / (kappa_target - 1.0);
     return (std::isfinite(floor) && floor > sigma2) ? floor : sigma2;
@@ -2500,13 +2539,13 @@ inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2)
 
 double StableBasisND::conditionFlooredNoise(double sigma2) const
 {
-    return conditionFlooredSigma2(Sr_, sigma2);
+    return conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
 }
 
 StableBasisPosteriorWeights StableBasisND::noisyPosteriorWeights(
     const Eigen::VectorXd& y, double sigma2) const
 {
-    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     const Eigen::VectorXd z = Psi_.transpose() * y;
     // mu_i = S_i^2 + sigma2, the eigenvalues of K + sigma2 I. When the basis
     // was built from the noisy kernel directly (factorizeNoisyKernel), use the
@@ -2528,7 +2567,7 @@ StableBasisPosteriorWeights StableBasisND::noisyPosteriorWeights(
 
     StableBasisPosteriorWeights weights;
     weights.alpha =
-        noisy_projected + (1.0 / sigma2) * (y - orthogonal_projected);
+        noisy_projected + complementWeight(sigma2) * (y - orthogonal_projected);
     weights.reduced = (shrink * z.array()).matrix();
     return weights;
 }
@@ -2536,7 +2575,7 @@ StableBasisPosteriorWeights StableBasisND::noisyPosteriorWeights(
 Eigen::VectorXd StableBasisND::solveNoisy(const Eigen::VectorXd& y,
                                           double sigma2) const
 {
-    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     // (K + sigma2 I)^{-1} y with K = Psi diag(S^2) Psi^T (Psi orthonormal):
     //   = Psi diag(1/(S^2+sigma2)) (Psi^T y) + (1/sigma2)(y - Psi (Psi^T y)).
     // mu_i = S_i^2 + sigma2; the noisy-objective path stores mu_i directly so
@@ -2547,7 +2586,7 @@ Eigen::VectorXd StableBasisND::solveNoisy(const Eigen::VectorXd& y,
                               : Eigen::ArrayXd(Sr_.array().square() + sigma2);
     const Eigen::ArrayXd d = mu.inverse();
     return Psi_ * (d.matrix().asDiagonal() * p) +
-           (1.0 / sigma2) * (y - Psi_ * p);
+           complementWeight(sigma2) * (y - Psi_ * p);
 }
 
 Eigen::VectorXd StableBasisND::noisySelfQuadratic(const Eigen::MatrixXd& rhs,
@@ -2566,9 +2605,8 @@ Eigen::VectorXd StableBasisND::noisySelfQuadratic(const Eigen::MatrixXd& rhs,
     for (Eigen::Index j = 0; j < rhs.cols(); ++j) {
         const double projected =
             (z.col(j).array().square() * inv_projected).sum();
-        const double rhs_norm2 = rhs.col(j).squaredNorm();
-        const double z_norm2 = z.col(j).squaredNorm();
-        quad(j) = projected + (rhs_norm2 - z_norm2) / sigma2;
+        const double residual2 = (rhs.col(j) - Psi_ * z.col(j)).squaredNorm();
+        quad(j) = projected + residual2 * complementWeight(sigma2);
     }
     return quad;
 }
@@ -2580,7 +2618,7 @@ Eigen::VectorXd StableBasisND::noisyRangeSelfQuadratic(
     // and LOO route floors sigma2 through conditionFlooredSigma2; a raw
     // sigma2 here yields moments of a DIFFERENT posterior (systematic
     // overconfidence exactly when the floor is active).
-    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     if (rhs.rows() != Psi_.rows() || Psi_.cols() != Sr_.size() ||
         !(sigma2 > 0.0)) {
         return Eigen::VectorXd();
@@ -2603,16 +2641,21 @@ Eigen::VectorXd StableBasisND::noisyInverseDiagonal(double sigma2) const
     // and LOO route floors sigma2 through conditionFlooredSigma2; a raw
     // sigma2 here yields moments of a DIFFERENT posterior (systematic
     // overconfidence exactly when the floor is active).
-    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     if (Psi_.rows() == 0 || Psi_.cols() != Sr_.size() || !(sigma2 > 0.0)) {
         return Eigen::VectorXd();
     }
 
     const Eigen::ArrayXd shrink =
         Sr_.array().square() / (Sr_.array().square() + sigma2);
-    Eigen::VectorXd diag = Eigen::VectorXd::Constant(Psi_.rows(), 1.0 / sigma2);
+    // diag_i = sum_j psi_ij^2/(s_j^2 + sigma2) + w_c (1 - sum_j psi_ij^2),
+    // w_c the complement weight (1/sigma2 when nothing above the resolution
+    // cutoff was dropped).
+    const double w_c = complementWeight(sigma2);
+    Eigen::VectorXd diag = Eigen::VectorXd::Constant(Psi_.rows(), w_c);
     for (Eigen::Index j = 0; j < Psi_.cols(); ++j) {
-        diag.array() -= (shrink(j) / sigma2) * Psi_.col(j).array().square();
+        const double inv_noisy = 1.0 / (Sr_(j) * Sr_(j) + sigma2);
+        diag.array() += (inv_noisy - w_c) * Psi_.col(j).array().square();
     }
     return diag;
 }
@@ -2622,7 +2665,7 @@ Eigen::VectorXd StableBasisND::noisyInverseDiagonalEntries(
 {
     // Floored identically to noisyInverseDiagonal; the two must describe
     // the same posterior or a caller mixing them sees two noise models.
-    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     if (Psi_.rows() == 0 || Psi_.cols() != Sr_.size() || !(sigma2 > 0.0)) {
         return Eigen::VectorXd();
     }
@@ -2637,9 +2680,15 @@ Eigen::VectorXd StableBasisND::noisyInverseDiagonalEntries(
             out(r) = std::numeric_limits<double>::quiet_NaN();
             continue;
         }
-        const double projected =
-            (Psi_.row(row).transpose().array().square() * shrink).sum();
-        out(r) = inv_sigma2 * (1.0 - projected);
+        double value = complementWeight(sigma2);
+        for (Eigen::Index j = 0; j < Psi_.cols(); ++j) {
+            const double inv_noisy = 1.0 / (Sr_(j) * Sr_(j) + sigma2);
+            value += (inv_noisy - complementWeight(sigma2)) * Psi_(row, j) *
+                     Psi_(row, j);
+        }
+        (void)inv_sigma2;
+        (void)shrink;
+        out(r) = value;
     }
     return out;
 }
@@ -2669,47 +2718,44 @@ double StableBasisND::leaveOneOutNegativeLogPredictiveDensity(
     return nlp;
 }
 
-double StableBasisND::computeVarianceCalibrationFactor(
-    const Eigen::VectorXd& y, double sigma2) const
+double looVarianceCalibrationFactor(const Eigen::VectorXd& alpha,
+                                    const Eigen::VectorXd& inv_diag)
 {
-    // Same z_i^2 = alpha_i^2/q_i the LOO score (above) sums; see that
-    // function for the derivation of alpha and q. A calibrated posterior has
-    // z_i marginally standard normal, so z_i^2 ~ chi-square(1) and
-    // E[z_i^2] = 1. c rescales the REPORTED variance by how far the observed
-    // spread sits above that reference; guard rails below leave calibrated
-    // or under-confident models (c would come out <= 1) untouched.
-    if (y.size() < 2 || y.size() != Psi_.rows()) return 1.0;
-
-    const Eigen::VectorXd alpha = solveNoisy(y, sigma2);
-    const Eigen::VectorXd q = noisyInverseDiagonal(sigma2);
-    if (alpha.size() != y.size() || q.size() != y.size()) return 1.0;
-
+    // z_i^2 = alpha_i^2 / q_i with alpha = (K + sigma2 I)^-1 y and
+    // q_i = [(K + sigma2 I)^-1]_ii is the squared leave-one-out z-score of
+    // row i (Sundararajan-Keerthi). A calibrated posterior has z_i marginally
+    // standard normal, so z_i^2 ~ chi-square(1) with population median
+    // Phi^-1(0.75)^2 = 0.4549364231195727 (a distributional constant). The
+    // factor is the median z^2 over that reference; calibrated or
+    // under-confident models (c <= 1) are left untouched. Backend-independent
+    // on purpose: the dense Cholesky and the HS-SVD dual basis must report
+    // the same calibrated variance for the same data.
+    if (alpha.size() < 2 || alpha.size() != inv_diag.size()) return 1.0;
     std::vector<double> z2;
-    z2.reserve(static_cast<std::size_t>(y.size()));
-    for (Eigen::Index i = 0; i < y.size(); ++i) {
-        if (!(q(i) > 0.0) || !std::isfinite(q(i)) || !std::isfinite(alpha(i)))
+    z2.reserve(static_cast<std::size_t>(alpha.size()));
+    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
+        const double q = inv_diag(i);
+        if (!(q > 0.0) || !std::isfinite(q) || !std::isfinite(alpha(i)))
             return 1.0;
-        z2.push_back(alpha(i) * alpha(i) / q(i));
+        z2.push_back(alpha(i) * alpha(i) / q);
     }
-
-    // Median, not mean: a handful of catastrophically underfit rows (the
-    // defect this factor targets) would let a mean run away while the bulk
-    // of well-fit rows stays near z_i^2=1, and conversely a mean over mostly
-    // well-fit rows could mask a few very badly fit ones -- the median
-    // reports the TYPICAL row's miscalibration either way.
     std::sort(z2.begin(), z2.end());
     const std::size_t n = z2.size();
     const double median_z2 = (n % 2 == 1)
                                  ? z2[n / 2]
                                  : 0.5 * (z2[n / 2 - 1] + z2[n / 2]);
-
-    // chi-square(1) population median: for standard normal Z, Z^2's median m
-    // solves P(|Z|<=sqrt(m))=1/2, i.e. Phi(sqrt(m))=0.75, so
-    // m = Phi^-1(0.75)^2 = 0.6744897501960817^2 (standard normal 0.75
-    // quantile, a fixed distributional constant, not a tuned threshold).
     constexpr double kChiSquare1Median = 0.4549364231195727;
     const double c = median_z2 / kChiSquare1Median;
     return (std::isfinite(c) && c > 1.0) ? c : 1.0;
+}
+
+double StableBasisND::computeVarianceCalibrationFactor(
+    const Eigen::VectorXd& y, double sigma2) const
+{
+    if (y.size() < 2 || y.size() != Psi_.rows()) return 1.0;
+    const Eigen::VectorXd alpha = solveNoisy(y, sigma2);
+    const Eigen::VectorXd q = noisyInverseDiagonal(sigma2);
+    return looVarianceCalibrationFactor(alpha, q);
 }
 
 Eigen::VectorXd StableBasisND::noisyInverseSandwichDiagonal(
@@ -2719,7 +2765,7 @@ Eigen::VectorXd StableBasisND::noisyInverseSandwichDiagonal(
     // and LOO route floors sigma2 through conditionFlooredSigma2; a raw
     // sigma2 here yields moments of a DIFFERENT posterior (systematic
     // overconfidence exactly when the floor is active).
-    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     if (Psi_.rows() == 0 || Psi_.cols() != Sr_.size() || !(sigma2 > 0.0) ||
         dK.rows() != Psi_.rows() || dK.cols() != Psi_.rows()) {
         return Eigen::VectorXd();
@@ -2778,7 +2824,7 @@ StableBasisND::leaveOneOutNegativeLogPredictiveDensityDirectionalDerivative(
 
 Eigen::MatrixXd StableBasisND::noisyInverse(double sigma2) const
 {
-    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     // (K+sigma2 I)^-1 = Psi diag(1/(S^2+sigma2)) Psi^T + (1/sigma2)(I-Psi
     // Psi^T)
     const Eigen::Index n = Psi_.rows();
@@ -2812,7 +2858,7 @@ double StableBasisND::leaveOneOutNegativeLogPredictiveDensityGrouped(
     // Psi_B^T. This is O(sum_B b^2 r) with no O(n^2 r) inverse assembly and no
     // O(n^2) storage -- the per-eval cost the earlier dense path made O(n^3) at
     // full rank.
-    const double sig_f = conditionFlooredSigma2(Sr_, sigma2);
+    const double sig_f = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     const Eigen::Index rrank = Sr_.size();
     if (Psi_.rows() != y.size() || Psi_.cols() != rrank || !(sig_f > 0.0)) {
         return std::numeric_limits<double>::quiet_NaN();
@@ -2877,7 +2923,7 @@ double StableBasisND::
     //   P_B^T
     // with dKP = dK P (n x r) and G = P^T dK P (r x r) formed once. Cost O(n^2
     // r) (r = retained HS-SVD rank), replacing the dense Cinv dK Cinv sandwich.
-    const double sig_f = conditionFlooredSigma2(Sr_, sigma2);
+    const double sig_f = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     const Eigen::Index rrank = Sr_.size();
     if (alpha.size() != y.size() || dalpha.size() != y.size() ||
         Psi_.rows() != y.size() || Psi_.cols() != rrank || !(sig_f > 0.0)) {
@@ -2939,7 +2985,7 @@ double StableBasisND::
 
 double StableBasisND::logDetNoisy(double sigma2) const
 {
-    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     // eigenvalues of K+sigma2 I: S_i^2+sigma2 (i<rank), sigma2 (the rest).
     // The noisy-objective path stores mu_i = eig(K+sigma2 I) directly (no mode
     // dropped, rank == nobs), so sum log(mu_i) is the exact log-determinant.
@@ -2983,7 +3029,7 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
     // and LOO route floors sigma2 through conditionFlooredSigma2; a raw
     // sigma2 here yields moments of a DIFFERENT posterior (systematic
     // overconfidence exactly when the floor is active).
-    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     // Exact noisy-GP posterior variance in the eigenbasis:
     //   var(x*) = k(x*,x*) - k*^T (K+sigma2 I)^{-1} k*
     //           = kself - sum_r p_r^2/(S_r^2+sigma2) - ||kperp||^2/sigma2,

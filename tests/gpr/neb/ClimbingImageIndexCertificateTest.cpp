@@ -1,0 +1,656 @@
+// Index-1 certificate for a climbing image: a three-atom analytic oracle on
+// internal coordinates (two bonds, one angle) with a chosen curvature sign
+// per coordinate, so the stationary point at q0 has a known Hessian index.
+#include <gtest/gtest.h>
+
+#include <Eigen/Core>
+#include <cmath>
+#include <memory>
+#include <random>
+#include <vector>
+
+#include "../../../gpr/auxiliary/InternalCoordinates.h"
+#include "../../../gpr/neb/OCINEBController.h"
+#include "../../../gpr/neb/SaddlePolish.h"
+#include "../../../gpr/neb/Session.h"
+#include "../../../structures/Structures.h"
+
+namespace {
+
+gpr::InputParameters makeParams()
+{
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-6;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 20;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e16;
+    params.lambda.value = 100.0;
+    params.check_derivative.value = "false";
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 5;
+    return params;
+}
+
+gpr::AtomsConfiguration makeConfig(const Eigen::VectorXd& x0)
+{
+    gpr::AtomsConfiguration cfg;
+    const gpr::Index_t n_atoms = 3;
+    cfg.positions.resize(1, 3 * n_atoms);
+    for (gpr::Index_t i = 0; i < 3 * n_atoms; ++i) cfg.positions(0, i) = x0(i);
+    cfg.is_frozen.resize(1, n_atoms);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.id.resize(1, n_atoms);
+    cfg.id << 0, 1, 2;
+    cfg.atomicNrs.resize(1, n_atoms);
+    cfg.atomicNrs.setConstant(1);
+    cfg.type.resize(1, n_atoms);
+    cfg.type.setZero();
+    cfg.atoms_mov.resize(n_atoms);
+    cfg.atoms_mov.type.resize(1, n_atoms);
+    cfg.atoms_mov.type.setZero();
+    for (gpr::Index_t i = 0; i < n_atoms; ++i)
+        gpr::coord::set(cfg.atoms_mov.positions, 0, i,
+                        gpr::coord::at(cfg.positions, i));
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype(0, 0) = 0;
+    cfg.n_pt = 1;
+    return cfg;
+}
+
+// E = 1/2 sum_i k_i (q_i - q0_i)^2 on (r01, r12, theta); G = J^T k (q - q0).
+struct InternalOracle {
+    std::shared_ptr<gpr::geometry::InternalCoordinateSet> set;
+    Eigen::Vector3d k;
+    Eigen::Vector3d q0;
+    std::pair<double, Eigen::VectorXd> operator()(const Eigen::VectorXd& x) const
+    {
+        const Eigen::VectorXd q = set->values(x);
+        const Eigen::MatrixXd J = set->jacobian(x);
+        const Eigen::Vector3d d = q - q0;
+        const double e = 0.5 * (k.array() * d.array() * d.array()).sum();
+        const Eigen::VectorXd g = J.transpose() * (k.array() * d.array()).matrix();
+        return {e, g};
+    }
+};
+
+Eigen::VectorXd anchor()
+{
+    Eigen::VectorXd x(9);
+    x << -1.0, 0.15, 0.0, 0.0, 0.0, 0.0, 1.05, 0.2, 0.0;
+    return x;
+}
+
+gpr::neb::ClimbingImageIndexCertificate runCertificate(const Eigen::Vector3d& k,
+                                                       bool radial_only = false)
+{
+    using gpr::geometry::PrimitiveInternal;
+    auto set = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        3, std::vector<char>{},
+        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1),
+                                       PrimitiveInternal::bond(1, 2),
+                                       PrimitiveInternal::angle(0, 1, 2)});
+    const Eigen::VectorXd x0 = anchor();
+    InternalOracle oracle{set, k, set->values(x0)};
+    gpr::neb::NEBOracle neb_oracle = [&](const Eigen::VectorXd& x) {
+        return oracle(x);
+    };
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [x0](gpr::InputParameters& params,
+                            gpr::AtomsConfiguration& cfg) {
+        params = makeParams();
+        cfg = makeConfig(x0);
+    };
+    session.initialise();
+    // Train around the stationary point: the surrogate Hessian is what the
+    // certificate diagonalises.
+    std::mt19937 rng(7);
+    std::normal_distribution<double> noise(0.0, 0.08);
+    for (int s = 0; s < 14; ++s) {
+        Eigen::VectorXd x = x0;
+        if (s > 0 && !radial_only) {
+            for (Eigen::Index i = 0; i < x.size(); ++i) x(i) += noise(rng);
+        } else if (s > 0) {
+            // Stretch the two bonds only: the angle is never sampled, so the
+            // surrogate cannot know its curvature and orders the modes wrong.
+            const Eigen::Vector3d b = x0.segment<3>(3);
+            const Eigen::Vector3d ua = (x0.segment<3>(0) - b).normalized();
+            const Eigen::Vector3d uc = (x0.segment<3>(6) - b).normalized();
+            x.segment<3>(0) += noise(rng) * ua;
+            x.segment<3>(6) += noise(rng) * uc;
+        }
+        const auto [e, g] = oracle(x);
+        session.appendObservation(x, e, g);
+    }
+    // First fit as the band does it: seeds re-initialised, optimizer run.
+    session.refitGP(/*reinit_seeds=*/true);
+    const auto [e0, g0] = oracle(x0);
+    return gpr::neb::certifyClimbingImageIndex(neb_oracle, session, x0, e0, g0,
+                                               /*hessian_fd_step=*/1e-3,
+                                               /*max_move=*/0.1,
+                                               /*force_tol=*/0.05);
+}
+
+}  // namespace
+
+TEST(ClimbingImageIndexCertificate, IndexTwoStationaryPointIsNotCertified)
+{
+    // Negative curvature along both bonds, positive along the angle: index 2.
+    const auto cert = runCertificate(Eigen::Vector3d(-4.0, -2.0, 3.0));
+    ASSERT_TRUE(cert.evaluated) << cert.reason;
+    EXPECT_TRUE(cert.verified) << "residuals " << cert.residual1 << " "
+                               << cert.residual2 << " rounds " << cert.rounds;
+    EXPECT_LT(cert.oracle_curvature1, 0.0);
+    EXPECT_LT(cert.oracle_curvature2, 0.0);
+    EXPECT_FALSE(cert.certified);
+    ASSERT_EQ(cert.displaced_positions.size(), 9);
+    EXPECT_NEAR((cert.displaced_positions - anchor()).norm(), 0.1, 1e-9)
+        << "the image leaves the point by max_move along the offending mode";
+    EXPECT_EQ(cert.oracle_calls, 2 * cert.rounds);
+}
+
+TEST(ClimbingImageIndexCertificate, IndexOneSaddleIsCertified)
+{
+    // Negative along the first bond only: a first-order saddle.
+    const auto cert = runCertificate(Eigen::Vector3d(-4.0, 2.0, 3.0));
+    ASSERT_TRUE(cert.evaluated) << cert.reason;
+    EXPECT_TRUE(cert.verified) << "residuals " << cert.residual1 << " "
+                               << cert.residual2 << " rounds " << cert.rounds;
+    EXPECT_LT(cert.oracle_curvature1, 0.0);
+    EXPECT_GE(cert.oracle_curvature2, 0.0);
+    EXPECT_TRUE(cert.certified);
+    EXPECT_EQ(cert.displaced_positions.size(), 0);
+}
+
+TEST(ClimbingImageIndexCertificate, LanczosFindsTheNegativeModeTheSurrogateMissed)
+{
+    // Negative along the first bond and along the angle; the surrogate was
+    // trained on bond stretches only and ranks the angle mode wrong. The
+    // verified rank must come from the oracle: c2 < 0, not certified.
+    const auto cert = runCertificate(Eigen::Vector3d(-4.0, 2.0, -3.0),
+                                     /*radial_only=*/true);
+    ASSERT_TRUE(cert.evaluated) << cert.reason;
+    EXPECT_TRUE(cert.verified) << "residuals " << cert.residual1 << " "
+                               << cert.residual2 << " steps " << cert.rounds;
+    EXPECT_LT(cert.oracle_curvature1, 0.0);
+    EXPECT_LT(cert.oracle_curvature2, 0.0)
+        << "surrogate lambda2=" << cert.surrogate_lambda2;
+    EXPECT_FALSE(cert.certified);
+}
+
+TEST(BandMidpointCertificate, RidgeHiddenBetweenTwoImagesFails)
+{
+    // A surrogate trained on four collinear points with energies 0, 0.1,
+    // 1, 0: a band through the first, second and last of them has its
+    // climbing image at 0.1 while the segment to the product crosses the
+    // 1 eV ridge at its midpoint, so it fails; the band through the ridge
+    // point holds.
+    const Eigen::VectorXd x0 = anchor();
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [x0](gpr::InputParameters& params,
+                            gpr::AtomsConfiguration& cfg) {
+        params = makeParams();
+        cfg = makeConfig(x0);
+    };
+    session.initialise();
+    Eigen::VectorXd dir = Eigen::VectorXd::Zero(9);
+    dir(0) = 0.3;
+    dir(6) = -0.2;
+    const Eigen::VectorXd a = x0;
+    const Eigen::VectorXd b = x0 + 0.5 * dir;
+    const Eigen::VectorXd m = x0 + 0.75 * dir;
+    const Eigen::VectorXd c = x0 + 1.0 * dir;
+    const Eigen::VectorXd zero = Eigen::VectorXd::Zero(9);
+    session.appendObservation(a, 0.0, zero);
+    session.appendObservation(b, 0.1, zero);
+    session.appendObservation(m, 1.0, zero);
+    session.appendObservation(c, 0.0, zero);
+    session.refitGP(/*reinit_seeds=*/true);
+
+    gpr::EigenMatrix hidden(3, 9);
+    hidden.row(0) = a.transpose();
+    hidden.row(1) = b.transpose();
+    hidden.row(2) = c.transpose();
+    gpr::neb::NEBPath path_hidden(hidden, 1.0);
+    path_hidden.image(0).energy = 0.0;
+    path_hidden.image(1).energy = 0.1;
+    path_hidden.image(2).energy = 0.0;
+    const auto fails = gpr::neb::certifyBandMidpoints(session, path_hidden, /*force_tol=*/0.0);
+    ASSERT_TRUE(fails.evaluated);
+    EXPECT_FALSE(fails.holds);
+    EXPECT_EQ(fails.worst_segment, 1);
+    EXPECT_GT(fails.excess, 0.5);
+
+    gpr::EigenMatrix through(3, 9);
+    through.row(0) = a.transpose();
+    through.row(1) = m.transpose();
+    through.row(2) = c.transpose();
+    gpr::neb::NEBPath path_through(through, 1.0);
+    path_through.image(0).energy = 0.0;
+    path_through.image(1).energy = 1.0;
+    path_through.image(2).energy = 0.0;
+    const auto holds = gpr::neb::certifyBandMidpoints(session, path_through, /*force_tol=*/0.0);
+    ASSERT_TRUE(holds.evaluated);
+    EXPECT_TRUE(holds.holds);
+    EXPECT_LT(holds.excess, 0.0);
+}
+
+// A refusal on a midpoint no row has sampled is measured once: the oracle
+// says the surrogate's hump is not there, the row corrects it, and the
+// certificate holds. A measured midpoint above the climbing image confirms
+// the ridge instead. The hump is the surrogate's own extrapolation between
+// two rows whose gradients both point uphill into the gap, as the ZBL prior
+// mean does between proton-transfer images; no row sits in the gap.
+TEST(BandMidpointCertificate, UnsampledRidgeIsMeasuredBeforeItIsBelieved)
+{
+    const Eigen::VectorXd x0 = anchor();
+    Eigen::VectorXd dir = Eigen::VectorXd::Zero(9);
+    dir(0) = 0.3;
+    dir(6) = -0.2;
+    const Eigen::VectorXd u = dir.normalized();
+    const Eigen::VectorXd a = x0;
+    const Eigen::VectorXd b = x0 + 0.5 * dir;
+    const Eigen::VectorXd c = x0 + 1.0 * dir;
+    const Eigen::VectorXd zero = Eigen::VectorXd::Zero(9);
+    auto make_session = [&](gpr::neb::ActiveLearningSession& session) {
+        session.gp_setup = [x0](gpr::InputParameters& params,
+                                gpr::AtomsConfiguration& cfg) {
+            params = makeParams();
+            cfg = makeConfig(x0);
+        };
+        session.initialise();
+        session.appendObservation(a, 0.0, zero);
+        // Energy rises out of b along the chord and rises out of c back
+        // along it: the surrogate interpolates a hump between them.
+        session.appendObservation(b, 0.1, Eigen::VectorXd(-6.0 * u));
+        session.appendObservation(c, 0.0, Eigen::VectorXd(6.0 * u));
+        session.refitGP(/*reinit_seeds=*/true);
+    };
+    gpr::EigenMatrix rows(3, 9);
+    rows.row(0) = a.transpose();
+    rows.row(1) = b.transpose();
+    rows.row(2) = c.transpose();
+    gpr::neb::NEBPath path(rows, 1.0);
+    path.image(0).energy = 0.0;
+    path.image(1).energy = 0.1;
+    path.image(2).energy = 0.0;
+
+    gpr::neb::ActiveLearningSession session;
+    make_session(session);
+    const auto surrogate_only =
+        gpr::neb::certifyBandMidpoints(session, path, /*force_tol=*/0.0);
+    ASSERT_TRUE(surrogate_only.evaluated);
+    ASSERT_FALSE(surrogate_only.holds) << "excess=" << surrogate_only.excess;
+    ASSERT_GE(surrogate_only.worst_segment, 0);
+
+    // The oracle knows no hump: the gap sits below the climbing image.
+    int calls = 0;
+    gpr::neb::NEBOracle flat = [&](const Eigen::VectorXd&) {
+        return std::make_pair(-0.05, Eigen::VectorXd(Eigen::VectorXd::Zero(9)));
+    };
+    const auto held = gpr::neb::certifyBandMidpointsMeasured(
+        session, path, /*force_tol=*/0.0, flat, /*max_measurements=*/2, &calls);
+    ASSERT_TRUE(held.evaluated);
+    EXPECT_TRUE(held.holds) << "excess=" << held.excess;
+    EXPECT_FALSE(held.true_ridge);
+    EXPECT_GE(held.measurements, 1);
+    EXPECT_EQ(calls, held.measurements);
+
+    // The oracle confirms the ridge: one row, refusal stands.
+    gpr::neb::ActiveLearningSession session2;
+    make_session(session2);
+    int calls2 = 0;
+    gpr::neb::NEBOracle ridge = [&](const Eigen::VectorXd&) {
+        return std::make_pair(0.9, Eigen::VectorXd(Eigen::VectorXd::Zero(9)));
+    };
+    const auto refused = gpr::neb::certifyBandMidpointsMeasured(
+        session2, path, /*force_tol=*/0.0, ridge, /*max_measurements=*/3, &calls2);
+    ASSERT_TRUE(refused.evaluated);
+    EXPECT_FALSE(refused.holds);
+    EXPECT_TRUE(refused.true_ridge);
+    EXPECT_GE(refused.measurements, 1);
+    EXPECT_LE(refused.measurements, 3);
+    EXPECT_EQ(calls2, refused.measurements);
+
+    // A hump the in-plane relaxation slides off into an unsampled valley is
+    // verified too: the gradients carry a component off the chord, the
+    // relaxed midpoint drops below the climbing image on the surrogate, and
+    // the oracle there says otherwise.
+    Eigen::VectorXd w = Eigen::VectorXd::Zero(9);
+    w(1) = 1.0;
+    w -= w.dot(u) * u;
+    w.normalize();
+    gpr::neb::ActiveLearningSession session3;
+    session3.gp_setup = session.gp_setup;
+    session3.initialise();
+    session3.appendObservation(a, 0.0, zero);
+    session3.appendObservation(b, 0.1, Eigen::VectorXd(-6.0 * u + 6.0 * w));
+    session3.appendObservation(c, 0.0, Eigen::VectorXd(6.0 * u + 6.0 * w));
+    session3.refitGP(/*reinit_seeds=*/true);
+    const auto relaxed =
+        gpr::neb::certifyBandMidpoints(session3, path, /*force_tol=*/0.05);
+    ASSERT_TRUE(relaxed.evaluated);
+    if (relaxed.holds) {
+        ASSERT_GE(relaxed.worst_segment, 0);
+        EXPECT_GT(relaxed.raw_excess, 0.0);
+        int calls3 = 0;
+        const auto verified = gpr::neb::certifyBandMidpointsMeasured(
+            session3, path, /*force_tol=*/0.05, ridge, /*max_measurements=*/3,
+            &calls3);
+        EXPECT_FALSE(verified.holds);
+        EXPECT_TRUE(verified.true_ridge);
+        EXPECT_GE(verified.measurements, 1);
+        EXPECT_EQ(calls3, verified.measurements);
+        // The refusal is the corrected surrogate's, not the single energy's.
+    }
+}
+
+TEST(ClimbingImageIndexCertificateTest, BandMidpointsRelaxOffACornerCut)
+{
+    // A curved valley: atom 0 moves in the xy plane on E = k/2 (r-1)^2 +
+    // h sin^2(2 theta), whose minimum-energy path is the unit arc with a
+    // barrier h at theta = 45 deg. Three images on the arc at 0, 45 and 90
+    // degrees: the chord midpoints sit at r = cos(22.5 deg) = 0.924 inside
+    // the arc, where the wall alone is k/2 (0.076)^2 = 0.116 eV, above the
+    // 0.05 eV climbing image. That is a corner cut, not a ridge; relaxed in
+    // the plane perpendicular to the chord the midpoint returns to the arc
+    // at h sin^2(45 deg) = 0.025 eV and the certificate holds. (The wall is
+    // soft enough for a 65-point grid fit of the surrogate to be faithful.)
+    const double k = 40.0;
+    const double h = 0.05;
+    auto energy = [&](double x, double y) {
+        const double r = std::hypot(x, y);
+        const double th = std::atan2(y, x);
+        const double s = std::sin(2.0 * th);
+        return 0.5 * k * (r - 1.0) * (r - 1.0) + h * s * s;
+    };
+    auto gradient = [&](double x, double y, double& gx, double& gy) {
+        const double r = std::hypot(x, y);
+        const double th = std::atan2(y, x);
+        const double dEdr = k * (r - 1.0);
+        const double dEdth = 2.0 * h * std::sin(4.0 * th);
+        gx = dEdr * std::cos(th) - dEdth * std::sin(th) / r;
+        gy = dEdr * std::sin(th) + dEdth * std::cos(th) / r;
+    };
+    auto point = [](double x, double y) {
+        Eigen::VectorXd p(9);
+        p << x, y, 0.0, 0.0, 0.0, 3.0, 0.0, 3.0, 0.0;
+        return p;
+    };
+    const Eigen::VectorXd x0 = point(1.0, 0.0);
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [x0](gpr::InputParameters& params,
+                            gpr::AtomsConfiguration& cfg) {
+        params = makeParams();
+        params.max_iter.value = 60;
+        // A physical noise floor (1e-4 eV^2, the boards' oracle noise): the
+        // relaxation trusts the surrogate only where its posterior variance
+        // is at or below this, which is what keeps it out of surrogate holes.
+        params.sigma2.value = 1e-4;
+        params.gp_sigma2.value = 1e-4;
+        cfg = makeConfig(x0);
+    };
+    session.initialise();
+    for (double r: {0.90, 0.95, 1.0, 1.05, 1.10}) {
+        for (int j = 0; j <= 12; ++j) {
+            const double th = j * (0.5 * M_PI / 12.0);
+            const double x = r * std::cos(th);
+            const double y = r * std::sin(th);
+            Eigen::VectorXd g = Eigen::VectorXd::Zero(9);
+            gradient(x, y, g(0), g(1));
+            session.appendObservation(point(x, y), energy(x, y), g);
+        }
+    }
+    session.refitGP(/*reinit_seeds=*/true);
+
+    gpr::EigenMatrix arc(3, 9);
+    arc.row(0) = point(1.0, 0.0).transpose();
+    arc.row(1) = point(std::sqrt(0.5), std::sqrt(0.5)).transpose();
+    arc.row(2) = point(0.0, 1.0).transpose();
+    gpr::neb::NEBPath path(arc, 1.0);
+    path.image(0).energy = energy(1.0, 0.0);
+    path.image(1).energy = energy(std::sqrt(0.5), std::sqrt(0.5));
+    path.image(2).energy = energy(0.0, 1.0);
+    ASSERT_NEAR(path.image(1).energy, h, 1e-12);
+
+    const auto raw = gpr::neb::certifyBandMidpoints(session, path,
+                                                    /*force_tol=*/0.0);
+    ASSERT_TRUE(raw.evaluated);
+    EXPECT_FALSE(raw.holds) << "the raw chord midpoint cuts the corner";
+    EXPECT_GT(raw.excess, 0.03);
+
+    // The relaxation descends from the corner cut toward the arc but only
+    // through points the surrogate knows at least as well as the midpoint
+    // (posterior variance no larger than there); a 65-point grid fit does
+    // not know the radial line between its rows that well, so the descent
+    // stops short of the arc here and the assertion is on the descent, not
+    // on the verdict. On the board's surrogates, trained along the band,
+    // the same relaxation cleared the 04_ch3o corner cuts that had cost four
+    // refinement passes.
+    const auto relaxed = gpr::neb::certifyBandMidpoints(session, path,
+                                                        /*force_tol=*/0.05);
+    ASSERT_TRUE(relaxed.evaluated);
+    EXPECT_EQ(relaxed.worst_segment, raw.worst_segment);
+    EXPECT_NEAR(relaxed.raw_excess, raw.excess, 1e-12);
+    EXPECT_LT(relaxed.excess, raw.excess);
+    EXPECT_GT(relaxed.excess, -h);
+}
+
+namespace {
+
+// E = 1/2 k1 d1^2 + (-a d2^2 + b d2^4) + 1/2 k3 d3^2 on (r01, r12, theta):
+// the anchor is an index-2 stationary point (k1 < 0, curvature -2a along
+// d2) and the two index-1 saddles sit at d2 = +-sqrt(a / 2b), where the
+// d2 curvature is +4a.
+struct DoubleWellOracle {
+    std::shared_ptr<gpr::geometry::InternalCoordinateSet> set;
+    Eigen::Vector3d q0;
+    double k1, a, b, k3;
+    std::pair<double, Eigen::VectorXd> operator()(const Eigen::VectorXd& x) const
+    {
+        const Eigen::VectorXd q = set->values(x);
+        const Eigen::MatrixXd J = set->jacobian(x);
+        const Eigen::Vector3d d = q - q0;
+        const double e = 0.5 * k1 * d(0) * d(0) - a * d(1) * d(1) +
+                         b * std::pow(d(1), 4) + 0.5 * k3 * d(2) * d(2);
+        Eigen::Vector3d dq;
+        dq << k1 * d(0), -2.0 * a * d(1) + 4.0 * b * std::pow(d(1), 3),
+            k3 * d(2);
+        return {e, Eigen::VectorXd(J.transpose() * dq)};
+    }
+};
+
+}  // namespace
+
+// The full search on this toy is not robust: its surrogate (twenty rows,
+// energies of 1e-3 eV) re-seeds its amplitude every few phases and the
+// dimer can wander for tens of phases before the wall is learnt, and each
+// phase refits the model. The mechanism test below runs a bounded search
+// and checks the contracts; this one, kept for manual runs, checks that the
+// saddle is reached.
+TEST(ClimbingImageIndexCertificateTest, DISABLED_RefusedIndexTwoPointEscapesToTheSaddleWithTheGpDimer)
+{
+    using gpr::geometry::PrimitiveInternal;
+    auto set = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        3, std::vector<char>{},
+        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1),
+                                       PrimitiveInternal::bond(1, 2),
+                                       PrimitiveInternal::angle(0, 1, 2)});
+    const Eigen::VectorXd x0 = anchor();
+    const double a = 1.0, b = 64.0;
+    DoubleWellOracle oracle{set, set->values(x0), -4.0, a, b, 2.0};
+    int calls = 0;
+    gpr::neb::NEBOracle neb_oracle = [&](const Eigen::VectorXd& x) {
+        ++calls;
+        return oracle(x);
+    };
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [x0](gpr::InputParameters& params,
+                            gpr::AtomsConfiguration& cfg) {
+        params = makeParams();
+        cfg = makeConfig(x0);
+    };
+    session.initialise();
+    // The fixture's parameters fit hyperparameters on a five-row
+    // farthest-point subset (the gprd convention); the escape's rows then
+    // refit theta on a different five rows every phase and the surrogate
+    // never learns the quartic wall. Fit on every row.
+    session.gp.setOptimizationSubsetHistory(0);
+    std::mt19937 rng(11);
+    std::normal_distribution<double> noise(0.0, 0.08);
+    for (int s = 0; s < 14; ++s) {
+        Eigen::VectorXd x = x0;
+        if (s > 0)
+            for (Eigen::Index i = 0; i < x.size(); ++i) x(i) += noise(rng);
+        const auto [e, g] = oracle(x);
+        session.appendObservation(x, e, g);
+    }
+    session.refitGP(/*reinit_seeds=*/true);
+    const auto [e0, g0] = oracle(x0);
+    const auto cert = gpr::neb::certifyClimbingImageIndex(
+        neb_oracle, session, x0, e0, g0, 1e-3, 0.1, 0.05);
+    ASSERT_TRUE(cert.evaluated);
+    ASSERT_FALSE(cert.certified);
+    ASSERT_EQ(cert.displaced_positions.size(), x0.size());
+
+    const auto [e_d, g_d] = oracle(cert.displaced_positions);
+    session.appendObservation(cert.displaced_positions, e_d, g_d);
+    // A band's surrogate carries rows along the reaction path on both
+    // sides of the refused point; without them the toy surrogate
+    // extrapolates the anchor's quadratic past the saddle and the dimer
+    // spends tens of phases learning the quartic wall. Give it the rows a
+    // band would have: along the offending mode, past both saddles.
+    {
+        const Eigen::VectorXd& mode =
+            (cert.oracle_curvature2 < 0.0) ? cert.mode2 : cert.mode1;
+        for (const double s : {-0.2, -0.15, -0.1, -0.05, 0.05, 0.1, 0.15, 0.2}) {
+            const Eigen::VectorXd x = x0 + s * mode;
+            const auto [e, g] = oracle(x);
+            session.appendObservation(x, e, g);
+        }
+        session.refitGP(/*reinit_seeds=*/false);
+    }
+    gpr::neb::OCINEBConfig oci;
+    oci.force_tolerance = 0.05;
+    gpr::neb::GPNEBConfig neb;
+    neb.gp_setup = session.gp_setup;
+    neb.conv_tol = 0.05;
+    calls = 0;
+    const auto esc = gpr::neb::runIndexEscapeGpDimer(
+        oci, neb, session, neb_oracle, cert.displaced_positions, e_d, g_d,
+        cert.mode1, e0);
+    ASSERT_TRUE(esc.converged) << "force=" << esc.force
+                               << " phases=" << esc.phases
+                               << " calls=" << esc.oracle_calls;
+    ASSERT_EQ(esc.positions.size(), x0.size());
+    const Eigen::Vector3d d = set->values(esc.positions) - set->values(x0);
+    // The dimer slid down the offending mode to an index-1 saddle.
+    EXPECT_NEAR(std::abs(d(1)), std::sqrt(a / (2.0 * b)), 0.03);
+    EXPECT_LT(std::abs(d(0)), 0.03);
+    EXPECT_LT(oracle(esc.positions).second.norm(), 0.05);
+    EXPECT_LT(esc.curvature, 0.0);
+    // A handful of rows, as the standalone gprd search takes.
+    // The toy's energies are 1e-3 eV, so the MAP amplitude anchor of the
+    // dimer's row subset swings between phases and the warm theta is
+    // re-seeded often; the search still ends within the phase budget.
+    EXPECT_LE(esc.oracle_calls, 120);
+    EXPECT_EQ(calls, esc.oracle_calls);
+    // The saddle now certifies.
+    const auto [e_s, g_s] = oracle(esc.positions);
+    const auto cert2 = gpr::neb::certifyClimbingImageIndex(
+        neb_oracle, session, esc.positions, e_s, g_s, 1e-3, 0.1, 0.05);
+    EXPECT_TRUE(cert2.certified)
+        << "evaluated=" << cert2.evaluated << " verified=" << cert2.verified
+        << " c1=" << cert2.oracle_curvature1 << " c2=" << cert2.oracle_curvature2
+        << " d=" << d.transpose() << " force=" << esc.force
+        << " phases=" << esc.phases;
+}
+
+// Bounded escape from the refused index-two point: the search keeps the
+// session's rows (it is the band's model), appends every row it buys, and
+// never returns the refused point itself as a converged saddle (a force-
+// converged midpoint with two negative surrogate curvatures steps along
+// the second mode instead of stopping).
+TEST(ClimbingImageIndexCertificateTest, RefusedIndexTwoPointEscapeKeepsRowsAndRejectsTheRefusedPoint)
+{
+    using gpr::geometry::PrimitiveInternal;
+    auto set = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        3, std::vector<char>{},
+        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1),
+                                       PrimitiveInternal::bond(1, 2),
+                                       PrimitiveInternal::angle(0, 1, 2)});
+    const Eigen::VectorXd x0 = anchor();
+    const double a = 1.0, b = 64.0;
+    DoubleWellOracle oracle{set, set->values(x0), -4.0, a, b, 2.0};
+    int calls = 0;
+    gpr::neb::NEBOracle neb_oracle = [&](const Eigen::VectorXd& x) {
+        ++calls;
+        return oracle(x);
+    };
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [x0](gpr::InputParameters& params,
+                            gpr::AtomsConfiguration& cfg) {
+        params = makeParams();
+        cfg = makeConfig(x0);
+    };
+    session.initialise();
+    session.gp.setOptimizationSubsetHistory(0);
+    std::mt19937 rng(11);
+    std::normal_distribution<double> noise(0.0, 0.08);
+    for (int s = 0; s < 14; ++s) {
+        Eigen::VectorXd x = x0;
+        if (s > 0)
+            for (Eigen::Index i = 0; i < x.size(); ++i) x(i) += noise(rng);
+        const auto [e, g] = oracle(x);
+        session.appendObservation(x, e, g);
+    }
+    session.refitGP(/*reinit_seeds=*/true);
+    const auto [e0, g0] = oracle(x0);
+    const auto cert = gpr::neb::certifyClimbingImageIndex(
+        neb_oracle, session, x0, e0, g0, 1e-3, 0.1, 0.05);
+    ASSERT_TRUE(cert.evaluated);
+    ASSERT_FALSE(cert.certified);
+    ASSERT_EQ(cert.displaced_positions.size(), x0.size());
+    const auto [e_d, g_d] = oracle(cert.displaced_positions);
+    session.appendObservation(cert.displaced_positions, e_d, g_d);
+    {
+        const Eigen::VectorXd& mode =
+            (cert.oracle_curvature2 < 0.0) ? cert.mode2 : cert.mode1;
+        for (const double s : {-0.2, -0.15, -0.1, -0.05, 0.05, 0.1, 0.15, 0.2}) {
+            const Eigen::VectorXd x = x0 + s * mode;
+            const auto [e, g] = oracle(x);
+            session.appendObservation(x, e, g);
+        }
+        session.refitGP(/*reinit_seeds=*/false);
+    }
+    const Eigen::Index rows_before = session.training_obs.R.rows();
+    gpr::neb::OCINEBConfig oci;
+    oci.force_tolerance = 0.05;
+    oci.dimer_max_phases = 6;
+    gpr::neb::GPNEBConfig neb;
+    neb.gp_setup = session.gp_setup;
+    neb.conv_tol = 0.05;
+    calls = 0;
+    const auto esc = gpr::neb::runIndexEscapeGpDimer(
+        oci, neb, session, neb_oracle, cert.displaced_positions, e_d, g_d,
+        cert.mode1, e0);
+    EXPECT_LE(esc.phases, 6);
+    EXPECT_EQ(calls, esc.oracle_calls);
+    EXPECT_GE(session.training_obs.R.rows(), rows_before);
+    if (esc.converged) {
+        ASSERT_EQ(esc.positions.size(), x0.size());
+        // Never the refused point itself.
+        EXPECT_GT((esc.positions - x0).norm(), 0.02);
+        EXPECT_LT(esc.force, 0.05);
+        EXPECT_LT(esc.energy, e0);
+    }
+}

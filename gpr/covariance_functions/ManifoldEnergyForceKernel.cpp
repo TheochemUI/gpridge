@@ -88,11 +88,28 @@ double ManifoldEnergyForceKernel::covariance(
     Eigen::Index left_channel, Eigen::Index right_channel) const
 {
     const Eigen::VectorXd delta = left.coordinates - right.coordinates;
-    const double inverse_length2 = 1.0 / (length_scale_ * length_scale_);
-    const double kernel = magnitude_variance_ *
-                          std::exp(-0.5 * inverse_length2 *
-                                   delta.squaredNorm());
-    if (left_channel < 0 && right_channel < 0) return kernel;
+    const double a = 1.0 / (length_scale_ * length_scale_);
+    const double r2 = delta.squaredNorm();
+    const double kernel = magnitude_variance_ * std::exp(-0.5 * a * r2);
+    // With a = 1/l^2, d_L = J_L . delta, d_R = J_R . delta, t = J_L . J_R:
+    //   EE = k, EG = k a d_R, GE = -k a d_L, GG = k (a t - a^2 d_L d_R).
+    // d/dlog sigma^2 multiplies every entry by 1 (the tensor itself). For
+    // d/dlog l use da/dlog l = -2a and dk/dlog l = k a r^2, which gives
+    //   EE' = k a r^2, EG' = k a d_R (a r^2 - 2), GE' = -k a d_L (a r^2 - 2),
+    //   GG' = k [a t (a r^2 - 2) - a^2 d_L d_R (a r^2 - 4)].
+    // Hyperparameter derivatives commute with the chart pull-back, so the
+    // same Jacobian sandwich applies to every mode.
+    // Second derivative in log l (scripts/derive_chart_second_derivatives.py):
+    //   EE'' = k s (s - 2), EG'' = k a d_R (s^2 - 6 s + 4),
+    //   GE'' = -k a d_L (s^2 - 6 s + 4),
+    //   GG'' = k [a t (s^2 - 6 s + 4) - a^2 d_L d_R (s^2 - 10 s + 16)].
+    const bool dl = derivative_ == Derivative::LogLengthScale;
+    const bool dl2 = derivative_ == Derivative::LogLengthScale2;
+    const double s = a * r2;
+    const double q2 = s * s - 6.0 * s + 4.0;
+    if (left_channel < 0 && right_channel < 0) {
+        return dl2 ? kernel * s * (s - 2.0) : (dl ? kernel * s : kernel);
+    }
 
     const double left_delta =
         left_channel < 0
@@ -103,18 +120,25 @@ double ManifoldEnergyForceKernel::covariance(
             ? 0.0
             : right.jacobian.col(right_channel).dot(delta);
     if (left_channel < 0) {
-        return kernel * inverse_length2 * right_delta;
+        return kernel * a * right_delta * (dl2 ? q2 : (dl ? (s - 2.0) : 1.0));
     }
     if (right_channel < 0) {
-        return -kernel * inverse_length2 * left_delta;
+        return -kernel * a * left_delta * (dl2 ? q2 : (dl ? (s - 2.0) : 1.0));
     }
 
     const double tangent_inner =
         left.jacobian.col(left_channel)
             .dot(right.jacobian.col(right_channel));
-    return kernel *
-           (inverse_length2 * tangent_inner -
-            inverse_length2 * inverse_length2 * left_delta * right_delta);
+    if (dl2) {
+        return kernel * (a * tangent_inner * q2 -
+                         a * a * left_delta * right_delta *
+                             (s * s - 10.0 * s + 16.0));
+    }
+    if (!dl) {
+        return kernel * (a * tangent_inner - a * a * left_delta * right_delta);
+    }
+    return kernel * (a * tangent_inner * (s - 2.0) -
+                     a * a * left_delta * right_delta * (s - 4.0));
 }
 
 Eigen::MatrixXd ManifoldEnergyForceKernel::covarianceBlock(

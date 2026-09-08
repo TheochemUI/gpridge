@@ -38,6 +38,12 @@ public:
     /// curvature). A warm-start cap uses this as a completed bounded
     /// step rather than a reason to retry the full budget.
     bool exhaustedIterationBudget;
+    /// True when the warm start handed to ~optimize~ sat outside the MAP
+    /// amplitude barrier of the rows being fitted (the ceiling follows the
+    /// signal-variance anchor, so a theta fitted on another row set can
+    /// land above it). Every trial step then crosses the barrier and the
+    /// fit cannot move; the caller decides whether to re-seed.
+    bool warmStartInfeasible;
     virtual ~SCG();
 
     /**

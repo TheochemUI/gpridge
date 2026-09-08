@@ -66,6 +66,34 @@ class SteinVariational;  // fwd
 // per-pair derivative work. Each entry stores a SexpatCF cross-block geometry
 // at unit lengthscale; the apply step multiplies by magnSigma2 *
 // exp(-0.5 * inv_l^2 * ...) with the current theta.
+/// Factored training geometry: the inverse-distance features Q (n_conf x
+/// d_feat) and their Jacobian per coordinate dimension J[d] (n_conf x
+/// d_feat). Every derivative block of the pair-type distance
+/// d_pt(i,j) = sum_{f in pt} (Q(i,f) - Q(j,f))^2 is a sum of separable terms
+/// in (i,j):
+///   d12 = -2 J_n[:,F] J_m[:,F]^T,
+///   d1  =  2 c_n 1^T - 2 J_n[:,F] Q[:,F]^T,   c_n(i) = sum_f J_n(i,f) Q(i,f),
+///   d2  =  2 1 c_m^T - 2 Q[:,F] J_m[:,F]^T,
+/// so a block is three small matrix products of rank <= |F| + 1 instead of a
+/// walk over atom pairs, and the factors are O(n_conf d_feat D) in memory.
+struct FactoredTrainingGeometry {
+    EigenMatrix Q;                              ///< n_conf x d_feat
+    std::vector<EigenMatrix> J;                 ///< per dimension, n_conf x d_feat
+    std::vector<std::vector<Index_t>> features_by_pt;
+    Index_t n_pt = 0;
+    bool valid = false;
+};
+
+[[nodiscard]] bool buildFactoredTrainingGeometry(
+    const AtomsConfiguration& conf_info, const FieldMatrixd& x_loc,
+    FactoredTrainingGeometry& out);
+
+/// Rebuild one block's d1/d2/d12 fields from the factors, in the layout
+/// and sign convention of SexpatCF::buildCrossBlockDerivativesOnly.
+[[nodiscard]] bool buildCrossBlockDerivativesFactored(
+    const FactoredTrainingGeometry& factors, Index_t block_n, Index_t block_m,
+    uint8_t derivative_options, SexpatCF::CrossBlockGeometry& out);
+
 struct TrainingKernelGeometryBlock {
     // Block coordinates in (block_n, block_m) -- the derivative-dim
     // indices that applyCovarianceFunction walks. block_n == block_m == 0
@@ -143,8 +171,22 @@ struct TrainingKernelGeometry {
     TrainingKernelGeometrySubset rows_cols;  // shape (owned_rows, owned_cols)
     TrainingKernelGeometrySubset cols_rows;  // shape (owned_cols, owned_rows)
     bool has_per_rank_subset = false;
+    /// Streamed geometry: the per-block derivative tensors (three
+    /// per-pair-type n_conf x n_conf fields for each of the (1+D)(2+D)/2
+    /// blocks) are not cached; each consumer rebuilds a block's tensors
+    /// from the stored per-dimension coordinate blocks as it walks the
+    /// blocks. Chosen when the cache would not fit the available memory
+    /// (16_h2po4_anion: 15 GB at 225 rows and 22 dof, the OOM killer at
+    /// 300); costs one geometry build per assembly instead of one per
+    /// prepare.
+    bool streamed = false;
+    std::vector<FieldMatrixd> x_loc_by_dim;  ///< indexed by dimension value
+    FactoredTrainingGeometry factors;        ///< streamed blocks come from here
     void clear()
     {
+        streamed = false;
+        x_loc_by_dim.clear();
+        factors = FactoredTrainingGeometry{};
         blocks.clear();
         shared_distance_neg_per_pt.clear();
         uDdim.resize(0);
@@ -166,6 +208,14 @@ struct TrainingKernelGeometry {
         return &blocks[it->second];
     }
 };
+
+/// The derivative tensors of one geometry block: the cached copy, or, for a
+/// streamed geometry, a rebuild into `scratch` from the stored coordinate
+/// blocks. Returns nullptr when the block cannot be built.
+[[nodiscard]] const SexpatCF::CrossBlockGeometry* resolveTrainingBlockGeometry(
+    const SexpatCF& covariance, const TrainingKernelGeometry& geom,
+    const TrainingKernelGeometryBlock& block,
+    SexpatCF::CrossBlockGeometry& scratch);
 
 /// Lower edge of the feasible kernel length-scale domain for the MAP
 /// projection in optimize(). Two floors compose: a numerical collapse
@@ -388,6 +438,18 @@ public:
     /// Predicted Newton shift ||H^-1 g_new|| at theta_reference. The
     /// optional outputs return the shift vector, the objective and its
     /// gradient at theta_reference, so a caller can take the step.
+    /// Energy and gradient of the objective the hyperparameters are
+    /// actually fitted on: the leave-one-out objectives (through the
+    /// training-geometry handle) when they are selected, the marginal
+    /// likelihood otherwise. The stationarity test that decides whether a
+    /// refit can be skipped must read this gradient; reading the marginal
+    /// likelihood's under a LOO fit reported a large shift at every outer
+    /// iteration and forced a full SCG refit each time.
+    void evaluateHyperparameterObjectiveEnergyAndGradient(
+        const Eigen::VectorXd& w, const EigenMatrix& x,
+        const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+        EnergyAndGradient& energy_and_gradient);
+
     [[nodiscard]] double computeObjectiveStationarityShiftNorm(
         const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
         const Eigen::VectorXd& opt_y, const Eigen::VectorXd& theta_reference,
@@ -965,6 +1027,21 @@ public:
     {
         return use_ls_prior_;
     }
+    /// Floor each pair type's length-scale seed (and the MAP prior anchor
+    /// rho0) at the covalent-bond descriptor scale 1/r_bond. The measured
+    /// seed is the pair type's inverse-distance spread over the rows; a
+    /// spectator pair that barely moves in the first rows gets a spread of
+    /// 0.003 A^-1 where the fitted value is 0.1-0.3 (a static pair already
+    /// falls back to the chemical scale, so the floor removes a cliff
+    /// between "static" and "barely moving").
+    void setLengthScaleSeedChemicalFloor(bool enabled) noexcept
+    {
+        ls_seed_chemical_floor_ = enabled;
+    }
+    [[nodiscard]] bool getLengthScaleSeedChemicalFloor() const noexcept
+    {
+        return ls_seed_chemical_floor_;
+    }
 
     // Marchildon-Zingg principled diagonal nugget (was env
     // GPR_PRINCIPLED_NUGGET).
@@ -1238,6 +1315,28 @@ public:
     {
         return warm_start_max_iter_;
     }
+    /// Rows the hyperparameter optimizer fits on: the farthest-point
+    /// subset of this many rows (plus the latest points) when the training
+    /// set is larger, the full set otherwise. Nonpositive means every row.
+    /// The canonical gprd value is 10, adaptively grown to 30 on detected
+    /// instability; a 300-row band model then had its theta fitted on 10
+    /// rows every outer iteration.
+    void setOptimizationSubsetHistory(int rows) noexcept
+    {
+        fps_options.history =
+            rows > 0 ? rows : std::numeric_limits<int>::max();
+    }
+    [[nodiscard]] int getOptimizationSubsetHistory() const noexcept
+    {
+        return fps_options.history;
+    }
+    /// True when the last ~optimize~ started from a theta outside the MAP
+    /// amplitude barrier of the rows it fitted; such a fit cannot move and
+    /// the caller should re-seed the hyperparameters.
+    [[nodiscard]] bool lastWarmStartInfeasible() const noexcept
+    {
+        return last_warm_start_infeasible_;
+    }
 
     void setScgMaxIterationsForTesting(Index_t max_iter) noexcept
     {
@@ -1307,6 +1406,15 @@ public:
         const noexcept
     {
         return hssvd_basis_valid_ ? hssvd_basis_.numObs() : 0;
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    /// One-rank ScaLAPACK: the cached distributed Cholesky factor as a dense
+    /// lower-triangular matrix (empty when absent or when nprocs > 1).
+    [[nodiscard]] EigenMatrix wholeRankCachedCholeskyFactor() const;
+#endif
+    [[nodiscard]] const StableBasisND& hssvdBasisForTesting() const noexcept
+    {
+        return hssvd_basis_;
     }
     [[nodiscard]] double hssvdBasisConditionNumberForTesting() const noexcept
     {
@@ -1908,14 +2016,6 @@ private:
         const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
         CovFunc& cov_func, EigenMatrix& Ktemp, bool do_reduce = true) const;
 
-    [[nodiscard]] bool assembleCompositeJointCovariance(
-        const EigenMatrix& x, const Eigen::VectorXd& indices,
-        SexpatCF& covariance, EigenMatrix& result) const;
-    [[nodiscard]] bool assembleCompositeJointCrossCovariance(
-        const EigenMatrix& left, const EigenMatrix& right,
-        const Eigen::VectorXd& left_indices,
-        const Eigen::VectorXd& right_indices, SexpatCF& covariance,
-        EigenMatrix& result) const;
 
 #ifdef GPR_LINALG_SCALAPACK
     bool decomposeCovarianceMatrixScalapack(const EigenMatrix& x,
@@ -1930,6 +2030,30 @@ private:
 #endif
 
 public:
+    /// Derivative tensors dC/dtheta_j of the composite joint covariance under
+    /// a manifold chart, ordered as SexpatCF::combineParameters (log magnSigma2,
+    /// then log lengthScale entries; only entry (0,0) enters the chart kernel).
+    [[nodiscard]] bool assembleCompositeJointCovariance(
+        const EigenMatrix& x, const Eigen::VectorXd& indices,
+        SexpatCF& covariance, EigenMatrix& result) const;
+    [[nodiscard]] bool assembleCompositeJointCrossCovariance(
+        const EigenMatrix& left, const EigenMatrix& right,
+        const Eigen::VectorXd& left_indices,
+        const Eigen::VectorXd& right_indices, SexpatCF& covariance,
+        EigenMatrix& result) const;
+    /// Second directional derivative of the charted joint covariance along
+    /// a hyperparameter direction p = (p_u, p_v, ...) in the
+    /// combineParameters order (log magnitude, log length scale):
+    /// C_pp = p_u^2 K + 2 p_u p_v K_v + p_v^2 K_vv, since the log-magnitude
+    /// derivative of every block is the block itself.
+    [[nodiscard]] bool assembleCompositeJointCovarianceSecondDerivative(
+        const EigenMatrix& x, const Eigen::VectorXd& indices,
+        SexpatCF& covariance, const Eigen::VectorXd& direction,
+        EigenMatrix& second) const;
+
+    [[nodiscard]] bool assembleCompositeJointCovarianceDerivatives(
+        const EigenMatrix& x, const Eigen::VectorXd& indices,
+        SexpatCF& covariance, std::vector<EigenMatrix>& derivatives) const;
     /**
      * @brief Accumulate local K(x1, x2)^T * weights contributions without
      * materializing the full cross-covariance matrix.
@@ -2387,6 +2511,7 @@ private:
     // Length-scale prior / principled-nugget conditioning knobs. Config-routed
     // (GPRSetup or applyConfigToGP), never env vars.
     bool use_ls_prior_ = false;
+    bool ls_seed_chemical_floor_ = false;
     bool principled_nugget_ = false;
     double kappa_max_ = 0.0;
 
@@ -2402,6 +2527,7 @@ private:
     bool warm_start_recently_failed_ = false;
     bool prev_optimization_succeeded_ = false;
     bool last_scg_exhausted_iteration_budget_ = false;
+    bool last_warm_start_infeasible_ = false;
 
     // Local-LLT factor cache. evaluateEnergyLocalOnly populates this on
     // every successful LLT (theta + lower-triangular factor of K(theta) +
