@@ -1510,8 +1510,8 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
         return false;
     }
     if (std::find(scg_opt_settings.active_parameters.begin(),
-                  scg_opt_settings.active_parameters.end(), false) !=
-        scg_opt_settings.active_parameters.end()) {
+                  scg_opt_settings.active_parameters.end(),
+                  false) != scg_opt_settings.active_parameters.end()) {
         // The full inverse Hessian does not solve the restricted quadratic:
         // its cross terms can move frozen length scales. The selected
         // optimizer owns stationarity and warm steps in the active subspace.
