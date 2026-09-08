@@ -2877,9 +2877,10 @@ TEST_F(GaussianProcessRegressionTest,
     const Eigen::VectorXd residual =
         Eigen::VectorXd::LinSpaced(channels, -0.3, 0.7);
     const Eigen::VectorXd noise = Eigen::VectorXd::Constant(channels, 0.01);
-    for (const std::vector<bool> mask:
-         {std::vector<bool>{true, false}, {false, true}, {false, false},
-          {true, true}}) {
+    for (const std::vector<bool> mask: {std::vector<bool>{true, false},
+                                        {false, true},
+                                        {false, false},
+                                        {true, true}}) {
         EigenMatrix covariance;
         std::vector<EigenMatrix> derivatives;
         ASSERT_TRUE(evaluateActiveCovarianceFromGeometry(
@@ -2915,8 +2916,10 @@ TEST_F(GaussianProcessRegressionTest,
                         1e-7 * std::max(1.0, std::abs(gradient)));
         }
     }
-    EXPECT_EQ((getSexpAtCovarianceFunction().combineParameters() -
-               background_theta).norm(), 0.0);
+    EXPECT_EQ(
+        (getSexpAtCovarianceFunction().combineParameters() - background_theta)
+            .norm(),
+        0.0);
 }
 
 TEST_F(GaussianProcessRegressionTest,
