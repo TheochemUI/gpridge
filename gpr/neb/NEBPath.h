@@ -27,6 +27,9 @@
 namespace gpr {
 namespace neb {
 
+/** Maximum atomic force for Cartesian systems, Euclidean norm for toy PESs. */
+double saddleForceMagnitude(const Eigen::VectorXd& gradient);
+
 /**
  * @brief A single image on the NEB path.
  */
@@ -153,6 +156,12 @@ public:
     const Eigen::VectorXd& nebForce(int i) const
     {
         return neb_forces_[i];
+    }
+
+    /** Physical force magnitude without the climbing-image reflection. */
+    double saddleForce(int i) const
+    {
+        return saddleForceMagnitude(images_[i].gradient);
     }
 
     /**
