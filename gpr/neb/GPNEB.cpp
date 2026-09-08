@@ -5072,10 +5072,19 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     // only measurement that restores motion. Ordinary trust-boundary drift
     // keeps its usual (lower) rank below -- there the band did move.
     if (accepted_drift.kind == OieAcceptedDriftKind::PredictionKernelBoundary &&
-        isInterior(accepted_drift.image_index) &&
-        !hasTrueCurrentOracleData(accepted_drift.image_index)) {
-        return decision(accepted_drift.image_index,
-                        OieOracleSelectionArm::PredictionKernelDrift);
+        isInterior(accepted_drift.image_index)) {
+        if (!hasTrueCurrentOracleData(accepted_drift.image_index)) {
+            return decision(accepted_drift.image_index,
+                            OieOracleSelectionArm::PredictionKernelDrift);
+        }
+        // A measured current image can still have an unmeasured proposal
+        // beyond its kernel support. That proposal restores room to relax.
+        if (rejected_proposal_acquisition &&
+            rejected_proposal_acquisition.image_index ==
+                accepted_drift.image_index) {
+            return decision(accepted_drift.image_index,
+                            OieOracleSelectionArm::RejectedProposal);
+        }
     }
 
     if (current_chain_required && isInterior(current_chain_priority_idx) &&
@@ -5221,9 +5230,17 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPosteriorActionTarget(
 
 OieOracleTargetDecision
 OieOracleTargetPlanner::selectRequiredCurrentChainMeasurementTarget(
-    const OieOracleTargetDecision& fallback, int image_index) const
+    const OieOracleTargetDecision& fallback, int image_index,
+    OieAcceptedDriftTarget blocking_drift) const
 {
     if (!isInterior(image_index)) return fallback;
+    if (blocking_drift.kind == OieAcceptedDriftKind::PredictionKernelBoundary &&
+        isInterior(blocking_drift.image_index) &&
+        fallback.image_index == blocking_drift.image_index &&
+        (fallback.arm == OieOracleSelectionArm::PredictionKernelDrift ||
+         fallback.selectedByRejectedProposal())) {
+        return fallback;
+    }
     return decision(image_index, OieOracleSelectionArm::CurrentChainPriority);
 }
 
@@ -11537,7 +11554,9 @@ GPNEBResult runGpOieNeb(
             local_oracle_decision =
                 oracle_target_planner
                     .selectRequiredCurrentChainMeasurementTarget(
-                        local_oracle_decision, current_band_acquisition_image);
+                        local_oracle_decision, current_band_acquisition_image,
+                        detail::OieAcceptedDriftTarget{
+                            accepted_drift_priority_idx, accepted_drift_kind});
         }
         if (recovery_stencil_measurement_image >= 0) {
             local_oracle_decision =

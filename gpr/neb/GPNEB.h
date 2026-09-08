@@ -2279,9 +2279,11 @@ public:
 
     /// Select exact current-chain data required by a recovery certificate.
     /// Coarse per-image evaluation flags do not satisfy this request.
+    /// A blocking drift preserves the target that restores kernel support.
     [[nodiscard]] OieOracleTargetDecision
     selectRequiredCurrentChainMeasurementTarget(
-        const OieOracleTargetDecision& fallback, int image_index) const;
+        const OieOracleTargetDecision& fallback, int image_index,
+        OieAcceptedDriftTarget blocking_drift = {}) const;
 
     [[nodiscard]] OieOracleTargetDecision selectRecoveryModelGrowthTarget(
         const OieOracleTargetDecision& fallback, int image_index) const;
