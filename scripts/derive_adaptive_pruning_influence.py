@@ -57,7 +57,7 @@ import sympy as sp
 def check_variance_inflation_symbolic():
     """sigma^2_{-J} - sigma^2 = w^T (E^T P E)^{-1} w, and it is >= 0."""
     n = 3
-    Csym = sp.Matrix(n, n, lambda i, j: sp.Symbol(f"c{min(i,j)}{max(i,j)}"))
+    Csym = sp.Matrix(n, n, lambda i, j: sp.Symbol(f"c{min(i, j)}{max(i, j)}"))
     kstar = sp.Matrix(1, n, lambda _, j: sp.Symbol(f"k{j}"))
     kss = sp.Symbol("kss")
     P = Csym.inv()
@@ -65,8 +65,7 @@ def check_variance_inflation_symbolic():
     for j in range(n):
         keep = [i for i in range(n) if i != j]
         var_full = kss - (kstar * P * kstar.T)[0]
-        var_down = kss - (kstar[:, keep] * Csym[keep, keep].inv()
-                          * kstar[:, keep].T)[0]
+        var_down = kss - (kstar[:, keep] * Csym[keep, keep].inv() * kstar[:, keep].T)[0]
         e_j = sp.zeros(n, 1)
         e_j[j] = 1
         w = (e_j.T * P * kstar.T)[0]
@@ -94,7 +93,7 @@ def check_scalar_downdate_symbolic():
     n = 3
     # Symmetric C via C = M with symbolic entries, kept symbolic (no PD
     # assumption needed: the identity is algebraic in C^{-1}).
-    Csym = sp.Matrix(n, n, lambda i, j: sp.Symbol(f"c{min(i,j)}{max(i,j)}"))
+    Csym = sp.Matrix(n, n, lambda i, j: sp.Symbol(f"c{min(i, j)}{max(i, j)}"))
     y = sp.Matrix(n, 1, lambda i, _: sp.Symbol(f"y{i}"))
     kstar = sp.Matrix(1, n, lambda _, j: sp.Symbol(f"k{j}"))
 
@@ -165,8 +164,7 @@ def check_block_downdate_numeric():
         formula = kstar @ PEj @ np.linalg.solve(gram, E.T @ alpha)
 
         assert abs((mu_full - mu_down) - formula) < 1e-8, (
-            f"block downdate mismatch at b={b}: "
-            f"{(mu_full - mu_down) - formula}"
+            f"block downdate mismatch at b={b}: {(mu_full - mu_down) - formula}"
         )
     print("block_downdate_identity: ok")
 
@@ -181,9 +179,7 @@ def check_block_downdate_numeric():
     for j in range(n1):
         e = np.zeros(n1)
         e[j] = 1.0
-        block_form = ks1 @ (P1 @ e[:, None]) * (1.0 / (e @ P1 @ e)) * (
-            e @ a1
-        )
+        block_form = ks1 @ (P1 @ e[:, None]) * (1.0 / (e @ P1 @ e)) * (e @ a1)
         scalar_form = (a1[j] / P1[j, j]) * (ks1 @ P1 @ e)
         assert abs(block_form - scalar_form) < 1e-10
     print("block_reduces_to_scalar: ok")
@@ -195,8 +191,6 @@ def check_band_influence_is_prunable_signal():
     # target (a poisoning row). Its band influence must be smaller than a
     # near-band point's, so the influence criterion prunes the outlier
     # and keeps the informative rows.
-    rng = np.random.default_rng(7)
-
     def se(a, b, ell=0.4):
         return np.exp(-0.5 * ((a[:, None] - b[None, :]) / ell) ** 2)
 
@@ -220,8 +214,7 @@ def check_band_influence_is_prunable_signal():
     outlier_infl = infl[-1]
     near_infl = infl[:-1].max()
     assert outlier_infl < near_infl, (
-        f"outlier influence {outlier_infl} not below "
-        f"near-band {near_infl}"
+        f"outlier influence {outlier_infl} not below near-band {near_infl}"
     )
     print(
         f"band_influence_ranks_outlier_lowest: ok "

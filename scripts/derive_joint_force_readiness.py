@@ -53,8 +53,8 @@ def theorem1_latent_covariance_identity() -> None:
     l11, l21, l22 = sp.symbols("l11 l21 l22", positive=True)
     L = sp.Matrix([[l11, 0], [l21, l22]])
     K = sp.simplify(L * L.T)
-    I = sp.eye(2)
-    Kreg = K + eta2 * I
+    identity = sp.eye(2)
+    Kreg = K + eta2 * identity
     Kreg_inv = sp.simplify(Kreg.inv())
     lhs = sp.simplify(K - K * Kreg_inv * K)
     rhs = sp.simplify(eta2 * K * Kreg_inv)
@@ -65,7 +65,7 @@ def theorem1_latent_covariance_identity() -> None:
     #   = K (K+eta2 I)^{-1} [(K+eta2 I) - K]
     #   = K (K+eta2 I)^{-1} (eta2 I)
     #   = eta2 K (K+eta2 I)^{-1}.
-    factor_mid = sp.simplify(K * Kreg_inv * (eta2 * I))
+    factor_mid = sp.simplify(K * Kreg_inv * (eta2 * identity))
     require("thm1_factorisation_midpoint", matrix_exact_zero(lhs - factor_mid))
     require("thm1_factorisation_rhs", matrix_exact_zero(factor_mid - rhs))
     print("Theorem 1: PASS")
@@ -110,11 +110,7 @@ def theorem2_eigenchannel_and_force_trace() -> None:
     tr3 = sp.simplify(sum(posts))
     require(
         "thm2_trace3_le_3eta2_gap_nonneg",
-        exact_zero(
-            3 * eta2
-            - tr3
-            - sum(eta2**2 / (li + eta2) for li in lams)
-        ),
+        exact_zero(3 * eta2 - tr3 - sum(eta2**2 / (li + eta2) for li in lams)),
     )
     # Force-block ceiling used by assessOieBandPosteriorReadiness is D * eta2
     # (likelihood noise in the same frame), combined with tau_eff^2 in Thm 3.
@@ -156,17 +152,11 @@ def theorem3_force_readiness_ceiling() -> None:
     ceiling_case_noise = D * eta2
     require(
         "thm3_ceiling_case_tau_dominates_noise_gap",
-        exact_zero(
-            (ceiling_case_tau - D * eta2)
-            - (tau_eff**2 - D * eta2)
-        ),
+        exact_zero((ceiling_case_tau - D * eta2) - (tau_eff**2 - D * eta2)),
     )
     require(
         "thm3_ceiling_case_noise_dominates_tau_gap",
-        exact_zero(
-            (ceiling_case_noise - tau_eff**2)
-            - (D * eta2 - tau_eff**2)
-        ),
+        exact_zero((ceiling_case_noise - tau_eff**2) - (D * eta2 - tau_eff**2)),
     )
     # Implementation ceiling is max(tau_eff^2, D eta2).
     ceiling = sp.Max(tau_eff**2, D * eta2)
@@ -206,15 +196,11 @@ def theorem3_force_readiness_ceiling() -> None:
     # Ratio on each branch is invariant.
     require(
         "thm3_ratio_tau_branch_invariant",
-        exact_zero(
-            (alpha**2 * E_sq) / (alpha**2 * tau_eff**2) - E_sq / tau_eff**2
-        ),
+        exact_zero((alpha**2 * E_sq) / (alpha**2 * tau_eff**2) - E_sq / tau_eff**2),
     )
     require(
         "thm3_ratio_noise_branch_invariant",
-        exact_zero(
-            (alpha**2 * E_sq) / (alpha**2 * D * eta2) - E_sq / (D * eta2)
-        ),
+        exact_zero((alpha**2 * E_sq) / (alpha**2 * D * eta2) - E_sq / (D * eta2)),
     )
     print("Theorem 3: PASS")
 
@@ -247,9 +233,7 @@ def theorem4_loo_reporting_multiplier() -> None:
     reported_big = sp.simplify(c_big * latent)
     require(
         "thm4_reported_can_exceed_eta2",
-        exact_zero(
-            reported_big - eta2 - eta2 * delta * lam / (lam + eta2)
-        ),
+        exact_zero(reported_big - eta2 - eta2 * delta * lam / (lam + eta2)),
     )
     # Conditioning (predictive mean) uses (K+eta2 I)^{-1} y and does not depend
     # on the reporting multiplier c: c is a post-hoc scale on variance only.
@@ -295,7 +279,9 @@ def theorem5_schur_psd_reduction() -> None:
     L_inv = sp.simplify(L_A.inv())
     M = sp.simplify(L_inv * B.T)
     gram = sp.simplify(M.T * M)
-    require("thm5_cholesky_sum_of_squares_identity", matrix_exact_zero(reduction - gram))
+    require(
+        "thm5_cholesky_sum_of_squares_identity", matrix_exact_zero(reduction - gram)
+    )
 
     # Gram matrix M^T M is PSD: for any vector x, x^T gram x = ||M x||^2 >= 0.
     x1, x2 = sp.symbols("x1 x2", real=True)
@@ -308,7 +294,10 @@ def theorem5_schur_psd_reduction() -> None:
     # Hence Sigma_old - Sigma_new = reduction is PSD (Loewner reduction).
     # With symbolic Sigma_old SPD and reduction PSD, the update is a contraction
     # of predictive variance in every direction.
-    require("thm5_reduction_equals_B_Ainv_BT", matrix_exact_zero(reduction - B * A_inv * B.T))
+    require(
+        "thm5_reduction_equals_B_Ainv_BT",
+        matrix_exact_zero(reduction - B * A_inv * B.T),
+    )
     print("Theorem 5: PASS")
 
 
@@ -318,7 +307,6 @@ def theorem6_joint_dominates_energy_only() -> None:
     # Partition observation block A (2x2): energy scalar alpha and one gradient
     # channel for an explicit square. A = [[alpha, beta], [beta, gamma]].
     alpha, gamma = sp.symbols("alpha gamma", positive=True)
-    beta = sp.symbols("beta", real=True)
     # SPD condition: alpha>0 and alpha*gamma - beta^2 > 0, enforced via Cholesky.
     # Let A = L L^T with L = [[la, 0], [lb, lc]], la,lc>0.
     la, lb, lc = sp.symbols("la lb lc", real=True)
@@ -356,7 +344,10 @@ def theorem6_joint_dominates_energy_only() -> None:
         exact_zero(extra - residual_g**2 / schur),
     )
     # Full reduction = energy + nonnegative square => full >= energy-only.
-    require("thm6_full_equals_energy_plus_extra", exact_zero(red_full - (red_energy + extra)))
+    require(
+        "thm6_full_equals_energy_plus_extra",
+        exact_zero(red_full - (red_energy + extra)),
+    )
     # Nonnegativity of extra: residual_g^2 >= 0 and schur = lc_p^2 > 0.
     require("thm6_schur_positive", schur.is_positive or exact_zero(schur - lc_p**2))
 
@@ -390,12 +381,15 @@ def theorem7_rational_spd_fixture() -> None:
     require("thm7_det_is_positive_rational", detK.is_rational and detK > 0)
 
     eta2 = sp.Rational(1, 2)
-    I = sp.eye(3)
-    Kreg = K + eta2 * I
+    identity = sp.eye(3)
+    Kreg = K + eta2 * identity
     Kreg_inv = sp.simplify(Kreg.inv())
     # Ensure inverse is Rational (exact).
     for e in Kreg_inv:
-        require("thm7_inv_entry_rational", e.is_rational is True or sp.simplify(e).is_rational)
+        require(
+            "thm7_inv_entry_rational",
+            e.is_rational is True or sp.simplify(e).is_rational,
+        )
 
     lhs = sp.simplify(K - K * Kreg_inv * K)
     rhs = sp.simplify(eta2 * K * Kreg_inv)
@@ -409,7 +403,7 @@ def theorem7_rational_spd_fixture() -> None:
     # Both Sigma and eta2 I - Sigma are congruent to SPD matrices, hence PD,
     # so every eigenvalue lies in (0, eta2). Trace bound follows by summing.
     Sigma = rhs
-    gap_matrix = sp.simplify(eta2 * I - Sigma)
+    gap_matrix = sp.simplify(eta2 * identity - Sigma)
     gap_via_inv = sp.simplify(eta2**2 * Kreg_inv)
     require(
         "thm7_eta2I_minus_Sigma_is_eta2_sq_inv",
@@ -444,10 +438,12 @@ def theorem7_rational_spd_fixture() -> None:
     tr_f = sp.simplify(force_block.trace())
     force_gap = sp.simplify(2 * eta2 - tr_f)
     require("thm7_force_trace_rational", tr_f.is_rational)
-    require("thm7_force_block_trace_le_D_eta2", force_gap.is_rational and force_gap >= 0)
+    require(
+        "thm7_force_block_trace_le_D_eta2", force_gap.is_rational and force_gap >= 0
+    )
 
     # Schur PSD reduction on this fixture via Cholesky sum-of-squares.
-    A = sp.simplify(Sigma + eta2 * I)
+    A = sp.simplify(Sigma + eta2 * identity)
     L_A = A.cholesky()
     B = Sigma
     reduction = sp.simplify(B * A.inv() * B.T)

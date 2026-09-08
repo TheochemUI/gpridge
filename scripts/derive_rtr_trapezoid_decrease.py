@@ -19,8 +19,16 @@ eta = sp.Matrix(sp.symbols("e1:4", real=True))
 g = sp.Matrix(sp.symbols("g1:4", real=True))
 Hs = sp.symbols("h11 h12 h13 h22 h23 h33", real=True)
 H = sp.Matrix([[Hs[0], Hs[1], Hs[2]], [Hs[1], Hs[3], Hs[4]], [Hs[2], Hs[4], Hs[5]]])
-f = lambda p: (g.T * p)[0, 0] + sp.Rational(1, 2) * (p.T * H * p)[0, 0]
-grad = lambda p: g + H * p
+
+
+def f(p):
+    return (g.T * p)[0, 0] + sp.Rational(1, 2) * (p.T * H * p)[0, 0]
+
+
+def grad(p):
+    return g + H * p
+
+
 exact = f(x) - f(x + eta)
 trap = -sp.Rational(1, 2) * ((grad(x) + grad(x + eta)).T * eta)[0, 0]
 assert sp.simplify(exact - trap) == 0

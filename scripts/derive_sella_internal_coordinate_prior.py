@@ -58,12 +58,9 @@ def theorem_joint_energy_force_blocks() -> None:
     kernel = sigma2 * sp.exp(-delta.dot(delta) / (2 * ell**2))
 
     # F = -grad E.  The two minus signs cancel in the force-force block.
-    k_ee = kernel
     k_ef = -sp.Matrix([[sp.diff(kernel, yi) for yi in y]])
     k_fe = -sp.Matrix([sp.diff(kernel, xi) for xi in x])
-    k_ff = sp.Matrix(
-        [[sp.diff(kernel, xi, yi) for yi in y] for xi in x]
-    )
+    k_ff = sp.Matrix([[sp.diff(kernel, xi, yi) for yi in y] for xi in x])
 
     swapped = kernel.xreplace({x1: y1, x2: y2, y1: x1, y2: x2})
     require_zero("energy_kernel_is_symmetric", kernel - swapped)
@@ -76,7 +73,10 @@ def theorem_joint_energy_force_blocks() -> None:
         k_ff - k_ff.xreplace({x1: y1, x2: y2, y1: x1, y2: x2}).T,
     )
     require("joint_block_has_every_channel", k_ff.shape == (2, 2))
-    require("force_is_not_an_independent_symbol", not ({*k_ff.free_symbols} - kernel.free_symbols))
+    require(
+        "force_is_not_an_independent_symbol",
+        not ({*k_ff.free_symbols} - kernel.free_symbols),
+    )
     print("Joint energy-force blocks: PASS")
 
 
@@ -84,23 +84,24 @@ def theorem_joint_covariance_is_psd() -> None:
     """Any scalar feature covariance stays PSD after E/F operators."""
     print("== Positive semidefinite joint observation tensor ==")
     z1, z2 = sp.symbols("z1 z2", real=True)
+
     # A finite scalar feature map is enough to prove the operator structure:
     # rows are E(z1), F(z1), E(z2), F(z2), all applied to the same features.
-    phi = lambda z: sp.Matrix([1, z, z**2, z**3])
-    force_phi = lambda z: -phi(z).diff(z)
+    def phi(z):
+        return sp.Matrix([1, z, z**2, z**3])
+
+    def force_phi(z):
+        return -phi(z).diff(z)
+
     observation_features = sp.Matrix.vstack(
         phi(z1).T, force_phi(z1).T, phi(z2).T, force_phi(z2).T
     )
     covariance = sp.simplify(observation_features * observation_features.T)
     c = sp.Matrix(sp.symbols("c0:4", real=True))
     quadratic = sp.expand((c.T * covariance * c)[0])
-    gram_norm = sp.expand(
-        (observation_features.T * c).dot(observation_features.T * c)
-    )
+    gram_norm = sp.expand((observation_features.T * c).dot(observation_features.T * c))
     require_zero("joint_covariance_is_a_gram_matrix", quadratic - gram_norm)
-    require_zero_matrix(
-        "joint_covariance_is_symmetric", covariance - covariance.T
-    )
+    require_zero_matrix("joint_covariance_is_symmetric", covariance - covariance.T)
     print("Positive semidefinite tensor: PASS")
 
 
@@ -113,16 +114,12 @@ def theorem_sella_normal_chart() -> None:
     Bplus = sp.simplify(B.pinv())
     projector = sp.simplify(Bplus * B)
     require_zero_matrix("projector_is_symmetric", projector - projector.T)
-    require_zero_matrix(
-        "projector_is_idempotent", projector * projector - projector
-    )
+    require_zero_matrix("projector_is_idempotent", projector * projector - projector)
     require_zero_matrix("wilson_moore_penrose_identity", B * Bplus * B - B)
 
     rigid = sp.Matrix([0, 0, 1])
     require_zero_matrix("rigid_direction_is_wilson_null", B * rigid)
-    require_zero_matrix(
-        "normal_chart_annihilates_rigid_direction", projector * rigid
-    )
+    require_zero_matrix("normal_chart_annihilates_rigid_direction", projector * rigid)
 
     # Bplus*dq is the ambient representation V*z of the compact SVD chart.
     dq1, dq2, dq3 = sp.symbols("dq1 dq2 dq3", real=True)
@@ -164,40 +161,30 @@ def theorem_chart_gauge_invariance() -> None:
 def theorem_tangent_metric_length_inheritance() -> None:
     """One intrinsic length matches the global tangent force variance."""
     print("== Tangent-metric scalar length inheritance ==")
-    sigma2, k1, k2, k3 = sp.symbols(
-        "sigma2 k1 k2 k3", positive=True
-    )
+    sigma2, k1, k2, k3 = sp.symbols("sigma2 k1 k2 k3", positive=True)
     theta = sp.symbols("theta", real=True)
     c, s = sp.cos(theta), sp.sin(theta)
     basis = sp.Matrix([[1, 0], [0, 1], [0, 0]])
     rotation = sp.Matrix([[c, -s], [s, c]])
     global_force_covariance = sp.diag(k1, k2, k3)
     rank = basis.cols
-    tangent_trace = sp.trace(
-        basis.T * global_force_covariance * basis
-    )
+    tangent_trace = sp.trace(basis.T * global_force_covariance * basis)
     ell2 = sp.simplify(sigma2 * rank / tangent_trace)
     local_force_covariance = sigma2 / ell2 * basis * basis.T
 
     require_zero(
         "intrinsic_kernel_matches_mean_tangent_force_variance",
-        sp.trace(basis.T * local_force_covariance * basis)
-        - tangent_trace,
+        sp.trace(basis.T * local_force_covariance * basis) - tangent_trace,
     )
     rotated_basis = basis * rotation
     require_zero(
         "inherited_length_is_tangent_gauge_invariant",
-        sp.trace(
-            rotated_basis.T
-            * global_force_covariance
-            * rotated_basis
-        )
+        sp.trace(rotated_basis.T * global_force_covariance * rotated_basis)
         - tangent_trace,
     )
     require_zero_matrix(
         "matched_intrinsic_force_prior_is_gauge_invariant",
-        sigma2 / ell2 * rotated_basis * rotated_basis.T
-        - local_force_covariance,
+        sigma2 / ell2 * rotated_basis * rotated_basis.T - local_force_covariance,
     )
     print("Tangent-metric length inheritance: PASS")
 
