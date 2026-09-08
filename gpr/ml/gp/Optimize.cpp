@@ -1509,6 +1509,16 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
     if (!objectiveStationaritySkipMayBeActive() || sexpat_cov_func == nullptr) {
         return false;
     }
+    if (std::find(scg_opt_settings.active_parameters.begin(),
+                  scg_opt_settings.active_parameters.end(), false) !=
+        scg_opt_settings.active_parameters.end()) {
+        // The full inverse Hessian does not solve the restricted quadratic:
+        // its cross terms can move frozen length scales. The selected
+        // optimizer owns stationarity and warm steps in the active subspace.
+        last_refit_kind_ = 2;
+        last_stationarity_shift_ = std::numeric_limits<double>::infinity();
+        return false;
+    }
 
     // The stationarity question is asked of the objective the optimizer
     // minimizes: the FPS subset when the training set exceeds the fit
