@@ -419,7 +419,6 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
     cfg.per_image_min_train = 5;
     cfg.per_image_knn = 13;
     cfg.disable_output_normalization = true;
-    cfg.gp_warm_start_max_iter = 1;
 
     const Eigen::VectorXd initial = initial_path.row(0).transpose();
     const Eigen::VectorXd final_state =
@@ -440,7 +439,6 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
               gpr::HyperparameterOptimizationMode::MAP_LBFGS);
     EXPECT_EQ(session.gp.getHyperparameterObjectiveMode(),
               gpr::HyperparameterObjectiveMode::LOO);
-    EXPECT_EQ(session.gp.getWarmStartMaxIterations(), 1);
 
     for (const auto& model: session.image_models) {
         ASSERT_NE(model.gp(), nullptr);
@@ -454,7 +452,6 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
                   gpr::HyperparameterOptimizationMode::MAP_LBFGS);
         EXPECT_EQ(model.gp()->getHyperparameterObjectiveMode(),
                   gpr::HyperparameterObjectiveMode::LOO);
-        EXPECT_EQ(model.gp()->getWarmStartMaxIterations(), 1);
     }
 }
 
@@ -1052,7 +1049,6 @@ void runOneOuterTwoAtomGpOie(
     config.verbose = false;
     config.per_image_min_train = 1;
     config.per_image_knn = 5;
-    config.gp_warm_start_max_iter = 1;
     config.gp_setup = session.gp_setup;
 
     (void)gpr::neb::gpNEB(harmonic_oracle, reactant.transpose(),
@@ -1101,7 +1097,6 @@ TEST(GPNEBTest, ClassicJointProfileRetainsRequestedInlaFit)
     config.verbose = false;
     config.per_image_min_train = 1;
     config.per_image_knn = 5;
-    config.gp_warm_start_max_iter = 1;
     config.gp_setup = session.gp_setup;
 
     (void)gpr::neb::gpNEB(harmonic_oracle, reactant.transpose(),
@@ -1365,7 +1360,6 @@ TEST(GPNEBTest, GpOieLeavesImageModelsCartesianWithoutMolecularTopology)
     config.verbose = false;
     config.per_image_min_train = 1;
     config.per_image_knn = 5;
-    config.gp_warm_start_max_iter = 1;
     config.gp_setup = session.gp_setup;
 
     (void)gpr::neb::gpNEB(harmonic_oracle, reactant.transpose(),
@@ -1420,7 +1414,6 @@ TEST(GPNEBTest, GpOieClassicLeavesGlobalCartesianWithoutMolecularTopology)
     config.verbose = false;
     config.per_image_min_train = 1;
     config.per_image_knn = 5;
-    config.gp_warm_start_max_iter = 1;
     config.gp_setup = session.gp_setup;
 
     (void)gpr::neb::gpNEB(harmonic_oracle, reactant.transpose(),

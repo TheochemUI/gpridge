@@ -161,7 +161,6 @@ def test_gpneb_config_layered_knobs_roundtrip():
     cfg.theta_shift_skip_auto = True
     cfg.hyperparameter_mode = HyperparameterOptimizationMode.SCG
     cfg.hyperparameter_objective = HyperparameterObjectiveMode.LOO
-    cfg.gp_warm_start_max_iter = 8
     cfg.max_inner_iter_gp = 123
     cfg.oie_fixed_point_measured_step = False
     cfg.oie_fixed_point_reparam = False
@@ -201,7 +200,6 @@ def test_gpneb_config_layered_knobs_roundtrip():
     assert cfg.theta_shift_skip_auto is True
     assert cfg.hyperparameter_mode == HyperparameterOptimizationMode.SCG
     assert cfg.hyperparameter_objective == HyperparameterObjectiveMode.LOO
-    assert cfg.gp_warm_start_max_iter == 8
     assert cfg.max_inner_iter_gp == 123
     assert cfg.oie_fixed_point_measured_step is False
     assert cfg.oie_fixed_point_reparam is False

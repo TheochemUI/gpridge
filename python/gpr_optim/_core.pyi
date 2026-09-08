@@ -445,7 +445,6 @@ class GPNEBConfig:
     hyperparameter_objective: HyperparameterObjectiveMode
     model_profile: GPModelProfile
     seed_full_chain: bool
-    gp_warm_start_max_iter: int
     max_inner_iter_gp: int
     oie_fixed_point_measured_step: bool
     oie_fixed_point_reparam: bool

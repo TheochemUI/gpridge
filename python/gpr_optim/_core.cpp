@@ -1310,8 +1310,6 @@ NB_MODULE(_core, m) {
               "Baker board uses GPRD_ZBL.")
       .def_rw("seed_full_chain", &gpr::neb::GPNEBConfig::seed_full_chain,
               "Seed the GP from the full initial chain (classic board option).")
-      .def_rw("gp_warm_start_max_iter",
-              &gpr::neb::GPNEBConfig::gp_warm_start_max_iter)
       .def_rw("max_inner_iter_gp", &gpr::neb::GPNEBConfig::max_inner_iter_gp)
       .def_rw("oie_fixed_point_measured_step",
               &gpr::neb::GPNEBConfig::oie_fixed_point_measured_step)

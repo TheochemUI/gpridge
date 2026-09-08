@@ -690,12 +690,11 @@ TEST_F(SCGTest, IterationBudgetSetsExhaustedFlag)
     EXPECT_TRUE(scg.exhaustedIterationBudget);
 }
 
-TEST_F(SCGTest, WarmStartIterationBudgetDoesNotTriggerFullRetry)
+TEST_F(SCGTest, RepeatedRefitsConvergeWithoutIterationCaps)
 {
     ScgFixtureData data;
     setupScgFixture(data);
     data.model.setScgMaxIterationsForTesting(400);
-    data.model.setWarmStartMaxIterations(1);
     data.model.setLaplaceSkipScgThreshold(0.0);
 
     const gpr::Observation obs_train = makeTwoPointObservation(data.x, data.y);
@@ -707,7 +706,7 @@ TEST_F(SCGTest, WarmStartIterationBudgetDoesNotTriggerFullRetry)
     obs_next.E(0, 0) += 0.05;
     data.model.optimize(obs_next);
     EXPECT_FALSE(data.model.failedOptim());
-    EXPECT_TRUE(data.model.lastScgHitIterationBudgetForTesting());
+    EXPECT_FALSE(data.model.lastScgHitIterationBudgetForTesting());
 }
 
 TEST_F(SCGTest, UncertainModeRefitUsesFullIterationBudget)
@@ -715,7 +714,6 @@ TEST_F(SCGTest, UncertainModeRefitUsesFullIterationBudget)
     ScgFixtureData data;
     setupScgFixture(data);
     data.model.setScgMaxIterationsForTesting(400);
-    data.model.setWarmStartMaxIterations(1);
     data.model.setLaplaceSkipScgThreshold(0.0);
     const gpr::Observation training = makeTwoPointObservation(data.x, data.y);
     data.model.optimize(training);
@@ -738,7 +736,7 @@ TEST_F(SCGTest, UncertainModeRefitUsesFullIterationBudget)
     updated.E(0, 0) += 0.05;
     data.model.optimize(updated);
     EXPECT_FALSE(data.model.failedOptim());
-    EXPECT_TRUE(data.model.lastScgHitIterationBudgetForTesting());
+    EXPECT_FALSE(data.model.lastScgHitIterationBudgetForTesting());
 }
 
 TEST_F(SCGTest, identicalFitsInOneProcessAgreeBitwise)
@@ -751,7 +749,6 @@ TEST_F(SCGTest, identicalFitsInOneProcessAgreeBitwise)
     ScgFixtureData first;
     setupScgFixture(first);
     first.model.setScgMaxIterationsForTesting(400);
-    first.model.setWarmStartMaxIterations(1);
     first.model.setLaplaceSkipScgThreshold(0.0);
     const gpr::Observation obs_train =
         makeTwoPointObservation(first.x, first.y);
@@ -771,7 +768,6 @@ TEST_F(SCGTest, identicalFitsInOneProcessAgreeBitwise)
     ScgFixtureData second;
     setupScgFixture(second);
     second.model.setScgMaxIterationsForTesting(400);
-    second.model.setWarmStartMaxIterations(1);
     second.model.setLaplaceSkipScgThreshold(0.0);
     second.model.optimize(obs_train);
     ASSERT_TRUE(second.model.hasBeenOptimized());
