@@ -20,6 +20,7 @@
 
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/ml/ConditionalPosterior.h"
+#include "../../../gpr/ml/MapObjective.h"
 #include "../../../gpr/ml/gp/Helpers.h"
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "../../../gpr/prior/CovalentBondPrior.h"
@@ -161,6 +162,21 @@ public:
     using gpr::GaussianProcessRegression::calculatePosteriorMeanPrediction;
     using gpr::GaussianProcessRegression::decomposeCovarianceMatrix;
     using gpr::GaussianProcessRegression::unpermuteTrainingVector;
+};
+
+class RecordedWarmStartRegression : public NonFiniteEnergyRegression {
+public:
+    Eigen::VectorXd first_parameters;
+
+protected:
+    double evaluateEnergy(const EigenMatrix&, const Eigen::VectorXd&,
+                          const Eigen::VectorXd&) override
+    {
+        if (first_parameters.size() == 0)
+            first_parameters =
+                getSexpAtCovarianceFunction().combineParameters();
+        return std::numeric_limits<double>::quiet_NaN();
+    }
 };
 
 double centralDifferenceEnergy(gpr::GaussianProcessRegression& model,
@@ -3739,6 +3755,45 @@ TEST_F(GaussianProcessRegressionTest,
     for (Eigen::Index i = 0; i < initial_parameters.size(); ++i) {
         EXPECT_DOUBLE_EQ(initial_parameters(i), final_parameters(i));
     }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       FeasibleWarmAmplitudeIsNotClampedToAnEnergyOnlyCeiling)
+{
+    RecordedWarmStartRegression model;
+    gpr::InputParameters parameters;
+    model.initialize(parameters, conf_info);
+    const auto inputs = configureTrainingGeometryModel(model, conf_info);
+    model.setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::SCG);
+    model.setLaplaceSkipScgThreshold(0.0);
+    gpr::Observation observation;
+    observation.R = x1.topRows(2);
+    observation.E = inputs.y.head(2);
+    observation.G.resize(2, x1.cols());
+    for (Eigen::Index dim = 0; dim < observation.G.cols(); ++dim)
+        observation.G.col(dim) = inputs.y.segment(2 + 2 * dim, 2);
+
+    Eigen::VectorXd theta(3);
+    theta << 0.0, 0.0, 0.0;
+    aux::AuxiliaryFunctionality auxiliary;
+    EigenMatrix packed;
+    Eigen::VectorXd indices;
+    auxiliary.assembleMatrixOfRepetitiveCoordinates(observation.R, packed,
+                                                     indices);
+    const gpr::ScgOptimizationSettings settings;
+    const auto objective = funcmin::makeMapObjectiveConfig(
+        packed, inputs.y, theta, 0.0021, Eigen::VectorXd(), settings);
+    const double energy_variance =
+        (observation.E.array() - observation.E.mean()).square().mean();
+    const double energy_ceiling = funcmin::mapMaxLogMagnSigma2(energy_variance);
+    ASSERT_TRUE(objective.use_magn_ceiling);
+    ASSERT_GT(objective.max_log_magnSigma2, energy_ceiling);
+    theta(0) = 0.5 * (energy_ceiling + objective.max_log_magnSigma2);
+    model.setParameters(theta);
+    model.optimize(observation);
+    ASSERT_EQ(model.first_parameters.size(), theta.size());
+    EXPECT_EQ((model.first_parameters - theta).norm(), 0.0);
 }
 
 TEST_F(GaussianProcessRegressionTest,
