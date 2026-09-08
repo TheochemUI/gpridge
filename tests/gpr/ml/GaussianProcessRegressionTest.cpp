@@ -2523,6 +2523,7 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        StreamedHssvdGradientUsesFactoredGeometry)
 {
+    conf_info.atoms_mov.positions = x1.topRows(1);
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
     this->setHssvdBackend(true);
