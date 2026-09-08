@@ -580,6 +580,64 @@ TEST(ScalapackBackendTest, RecommendedProcessGridStaysCloseToSquare)
 
 #ifdef GPR_LINALG_SCALAPACK
 #include <Eigen/SVD>
+
+TEST(ScalapackBackendTest, DistributedColumnProductCoversUnevenAndEmptyBlocks)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    for (int n : {0, 1, 2, 7, 2 * state.nprocs() + 1}) {
+        gpr::EigenMatrix A(5, 3), B(3, n), C;
+        for (int i = 0; i < A.rows(); ++i)
+            for (int j = 0; j < A.cols(); ++j)
+                A(i, j) = i - 2 * j;
+        for (int i = 0; i < B.rows(); ++i)
+            for (int j = 0; j < B.cols(); ++j)
+                B(i, j) = 3 * i + j - 4;
+        ASSERT_TRUE(gpr::linalg::distributed_gemm_nn(A, B, C));
+        ASSERT_EQ(C.rows(), 5);
+        ASSERT_EQ(C.cols(), n);
+        const gpr::EigenMatrix expected = A * B;
+        EXPECT_EQ((C - expected).squaredNorm(), 0.0);
+    }
+}
+
+TEST(ScalapackBackendTest, DistributedColumnProductMatchesLongDoubleDots)
+{
+    constexpr int m = 129, k = 137, n = 133;
+    gpr::EigenMatrix A(m, k), B(k, n), C;
+    for (int i = 0; i < m; ++i)
+        for (int j = 0; j < k; ++j)
+            A(i, j) = std::sin(0.13 * i + 0.17 * j);
+    for (int i = 0; i < k; ++i)
+        for (int j = 0; j < n; ++j)
+            B(i, j) = std::cos(0.23 * i - 0.11 * j);
+    ASSERT_TRUE(gpr::linalg::distributed_gemm_nn(A, B, C));
+    ASSERT_EQ(C.rows(), m);
+    ASSERT_EQ(C.cols(), n);
+    for (int i = 0; i < m; ++i) {
+        for (int j = 0; j < n; ++j) {
+            long double expected = 0.0L;
+            for (int l = 0; l < k; ++l)
+                expected += static_cast<long double>(A(i, l)) * B(l, j);
+            EXPECT_NEAR(C(i, j), static_cast<double>(expected), 2e-13);
+        }
+    }
+}
+
+TEST(ScalapackBackendTest, DistributedColumnProductRejectsAliasingAndBadShapes)
+{
+    gpr::EigenMatrix A = gpr::EigenMatrix::Identity(3, 3);
+    gpr::EigenMatrix B = gpr::EigenMatrix::Ones(3, 2);
+    gpr::EigenMatrix C = gpr::EigenMatrix::Constant(1, 1, 7.0);
+    EXPECT_FALSE(gpr::linalg::distributed_gemm_nn(A, B, A));
+    EXPECT_FALSE(gpr::linalg::distributed_gemm_nn(A, B, B));
+    EXPECT_FALSE(gpr::linalg::distributed_gemm_nn(B, A, C));
+    EXPECT_EQ((A - gpr::EigenMatrix::Identity(3, 3)).squaredNorm(), 0.0);
+    EXPECT_EQ((B - gpr::EigenMatrix::Ones(3, 2)).squaredNorm(), 0.0);
+    ASSERT_EQ(C.size(), 1);
+    EXPECT_EQ(C(0, 0), 7.0);
+}
+
 // Distributed thin SVD (pdgesvd) must reproduce the serial Eigen SVD: same
 // singular values and a reconstruction U S V^T == A. Runs at np=1 and np=4
 // (the harness wires both); the result is gathered to replicated, so every rank
@@ -756,6 +814,41 @@ TEST(ScalapackBackendTest,
 }
 
 #include "../../../gpr/ml/gp/StableBasis.h"
+
+TEST(ScalapackBackendTest, DistributedKernelAppendPreservesCovarianceAndSolve)
+{
+    constexpr int old_n = 513, added_n = 9, n = old_n + added_n;
+    gpr::EigenMatrix features(n, 23);
+    for (int i = 0; i < features.rows(); ++i)
+        for (int j = 0; j < features.cols(); ++j)
+            features(i, j) = std::sin(0.17 * i + 0.31 * j) +
+                             std::cos(0.11 * i * (j + 1));
+    gpr::EigenMatrix K = features * features.transpose() / features.cols();
+    for (int i = 0; i < n; ++i)
+        K(i, i) += 0.4 + 0.001 * i;
+
+    gpr::StableBasisND old_basis, appended;
+    old_basis.factorizeKernel(K.topLeftCorner(old_n, old_n), 1e-13, 0.0);
+    ASSERT_TRUE(appended.factorizeKernelAppend(
+        old_basis, K.topRightCorner(old_n, added_n),
+        K.bottomRightCorner(added_n, added_n), 1e-13, 0.0));
+    ASSERT_EQ(appended.rank(), n);
+    const auto& U = appended.leftSingularVectors();
+    const auto& S = appended.singularValues();
+    const gpr::EigenMatrix reconstructed =
+        U * S.array().square().matrix().asDiagonal() * U.transpose();
+    EXPECT_LT((reconstructed - K).norm() / K.norm(), 1e-11);
+    EXPECT_LT((U.transpose() * U - gpr::EigenMatrix::Identity(n, n)).norm(),
+              1e-10);
+
+    const Eigen::VectorXd y = Eigen::VectorXd::LinSpaced(n, -1.0, 1.0);
+    constexpr double noise = 1e-4;
+    const Eigen::VectorXd projected = U.transpose() * y;
+    const Eigen::VectorXd solved =
+        U * (projected.array() / (S.array().square() + noise)).matrix();
+    const Eigen::VectorXd residual = (K * solved + noise * solved) - y;
+    EXPECT_LT(residual.norm() / y.norm(), 1e-11);
+}
 
 TEST(ScalapackBackendTest, GpuEigensolverPolicyMatchesMpiWorldSize)
 {
