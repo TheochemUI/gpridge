@@ -91,9 +91,11 @@ struct ClimbingImageIndexCertificate {
     const Eigen::VectorXd& x_ci, double e_ci, const Eigen::VectorXd& g_ci,
     double hessian_fd_step, double max_move, double force_tol);
 
-/// Whole-band resolution check on the surrogate, with no free constant:
-/// the climbing image must be at least as high as the surrogate energy at
-/// the midpoint of every segment. A band whose polyline crosses a higher
+/// Whole-band resolution check on the surrogate: the climbing image must
+/// be at least as high as each segment midpoint's energy mean plus two
+/// posterior standard deviations above the likelihood noise floor.
+/// The measured certificate samples gaps whose upper bound exceeds the CI.
+/// A band whose polyline crosses a higher
 /// ridge between two images (02_hcch: images 2.2 eV apart straddling the
 /// 0.21 eV ridge while the climbing image sat on a 0.107 eV plateau
 /// saddle) fails here although its climbing-image neighbours pass the
@@ -120,8 +122,8 @@ struct BandMidpointCertificate {
 
 /// The chord midpoint of every segment is relaxed on the surrogate in the
 /// hyperplane perpendicular to the chord (no oracle call) until its in-plane
-/// force is below force_tol, and that valley-floor point must not exceed the
-/// climbing image. force_tol <= 0 compares the raw chord midpoints.
+/// force is below force_tol, and that valley-floor energy upper bound must
+/// not exceed the climbing image. force_tol <= 0 checks raw chord midpoints.
 [[nodiscard]] BandMidpointCertificate certifyBandMidpoints(
     ActiveLearningSession& session, const NEBPath& path, double force_tol);
 
