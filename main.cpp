@@ -1075,8 +1075,7 @@ CliArgs parseCli(int argc, char** argv)
             "--gp-fit-only requires --pos and --gp-seed-archive");
     if ((args.gp_fit_warm_start || args.gp_fit_full_data) &&
         args.gp_fit_only.empty())
-        throw std::invalid_argument(
-            "fit policy flags require --gp-fit-only");
+        throw std::invalid_argument("fit policy flags require --gp-fit-only");
     return args;
 }
 
@@ -1567,8 +1566,7 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
                << gp->getOptimizationSubsetHistory()
                << ",\n  \"full_data_requested\": "
                << (full_data ? "true" : "false")
-               << ",\n  \"oracle_calls\": "
-               << dimer.getTotalForceCalls()
+               << ",\n  \"oracle_calls\": " << dimer.getTotalForceCalls()
                << ",\n  \"observations\": " << observations.R.rows()
                << ",\n  \"optimizer_failed\": "
                << (gp->failedOptim() ? "true" : "false")
@@ -1663,12 +1661,13 @@ int main(int argc, char** argv)
                             nullableCStr(cli.gp_environment_types));
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
-        const bool has_seed_kernel = applySeedKernel(
-            nullableCStr(cli.gp_seed_archive), atomic_dimer,
-            !cli.gp_environment_types.empty());
+        const bool has_seed_kernel =
+            applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer,
+                            !cli.gp_environment_types.empty());
         if (!cli.gp_fit_only.empty()) {
             if (cli.gp_fit_warm_start && !has_seed_kernel) {
-                std::cerr << "Error: a warm fit requires a compatible seed kernel.\n";
+                std::cerr
+                    << "Error: a warm fit requires a compatible seed kernel.\n";
                 finalizeMpiIfNeeded();
                 return 2;
             }
