@@ -3780,7 +3780,7 @@ TEST_F(GaussianProcessRegressionTest,
     EigenMatrix packed;
     Eigen::VectorXd indices;
     auxiliary.assembleMatrixOfRepetitiveCoordinates(observation.R, packed,
-                                                     indices);
+                                                    indices);
     const gpr::ScgOptimizationSettings settings;
     const auto objective = funcmin::makeMapObjectiveConfig(
         packed, inputs.y, theta, 0.0021, Eigen::VectorXd(), settings);
