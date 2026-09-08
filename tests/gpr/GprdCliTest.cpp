@@ -7,6 +7,52 @@
 #include "../../main.cpp"
 #undef main
 
+namespace {
+
+struct SeedKernelFile {
+    std::filesystem::path directory =
+        std::filesystem::temp_directory_path() /
+        ("gprd-seed-" + std::to_string(std::random_device{}()) + "-" +
+         std::to_string(std::random_device{}()));
+
+    explicit SeedKernelFile(const std::string& contents)
+    {
+        if (!std::filesystem::create_directory(directory))
+            throw std::runtime_error("could not create seed fixture directory");
+        std::ofstream(directory / "kernel.txt") << contents;
+    }
+
+    ~SeedKernelFile()
+    {
+        std::filesystem::remove_all(directory);
+    }
+};
+
+}  // namespace
+
+TEST(GprdCliTest, IncompatibleSeedKernelDoesNotPartiallyReplaceParameters)
+{
+    for (const std::string& invalid : {
+             "lengthScale 2 0.2 0.3\n",
+             "lengthScale 1 -0.2\n",
+             "lengthScale 1 0.2\nidentity incompatible-mapping\n",
+             "lengthScale 1\n"}) {
+        atmd::AtomicDimer dimer;
+        auto* gp = dimer.getGPRModel();
+        auto& covariance = gp->getSexpAtCovarianceFunction();
+        covariance.getLengthScaleRef() = gpr::FieldMatrixd::Constant(1, 1, 1.4);
+        covariance.setMagnSigma2(2.0);
+        gp->getConstantCovarianceFunction().setConstSigma2(0.3);
+        dimer.atoms_config.n_pt = 1;
+        SeedKernelFile file("magnSigma2 5\nconstSigma2 0.7\n" + invalid);
+        applySeedKernel(file.directory.c_str(), dimer);
+        EXPECT_DOUBLE_EQ(covariance.getMagnSigma2(), 2.0) << invalid;
+        EXPECT_DOUBLE_EQ(covariance.getLengthScaleRef()(0, 0), 1.4) << invalid;
+        EXPECT_DOUBLE_EQ(gp->getConstantCovarianceFunction().getConstSigma2(),
+                         0.3) << invalid;
+    }
+}
+
 TEST(GprdCliTest, ClassicProfilesRetainAnExplicitMapOptimizer)
 {
     for (const char* profile: {"chemgp", "gprd_zbl"}) {
