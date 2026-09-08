@@ -56,7 +56,9 @@ def check_joint_block_closed_form(dim: int = 4) -> None:
     ls = sp.symbols(f"l1:{dim + 1}", positive=True)
     x = sp.symbols(f"x1:{dim + 1}", real=True)
     xp = sp.symbols(f"xp1:{dim + 1}", real=True)
-    k = sf2 * sp.exp(-sp.Rational(1, 2) * sum(((x[i] - xp[i]) / ls[i]) ** 2 for i in range(dim)))
+    k = sf2 * sp.exp(
+        -sp.Rational(1, 2) * sum(((x[i] - xp[i]) / ls[i]) ** 2 for i in range(dim))
+    )
     d = [(x[i] - xp[i]) / ls[i] ** 2 for i in range(dim)]
     for j in range(dim):
         assert sp.simplify(sp.diff(k, xp[j]) - k * d[j]) == 0
@@ -72,11 +74,21 @@ def check_prequential_decomposition() -> None:
     y1, y2 = sp.symbols("y1 y2", real=True)
     K = sp.Matrix([[k11, k12], [k12, k22]])
     y = sp.Matrix([y1, y2])
-    joint = -sp.Rational(1, 2) * (y.T * K.inv() * y)[0] - sp.Rational(1, 2) * sp.log(K.det()) - sp.log(2 * sp.pi)
+    joint = (
+        -sp.Rational(1, 2) * (y.T * K.inv() * y)[0]
+        - sp.Rational(1, 2) * sp.log(K.det())
+        - sp.log(2 * sp.pi)
+    )
     mu = k12 / k11 * y1
     v = k22 - k12**2 / k11
-    seq = (-sp.Rational(1, 2) * y1**2 / k11 - sp.Rational(1, 2) * sp.log(k11) - sp.Rational(1, 2) * sp.log(2 * sp.pi)
-           - sp.Rational(1, 2) * (y2 - mu) ** 2 / v - sp.Rational(1, 2) * sp.log(v) - sp.Rational(1, 2) * sp.log(2 * sp.pi))
+    seq = (
+        -sp.Rational(1, 2) * y1**2 / k11
+        - sp.Rational(1, 2) * sp.log(k11)
+        - sp.Rational(1, 2) * sp.log(2 * sp.pi)
+        - sp.Rational(1, 2) * (y2 - mu) ** 2 / v
+        - sp.Rational(1, 2) * sp.log(v)
+        - sp.Rational(1, 2) * sp.log(2 * sp.pi)
+    )
     assert sp.simplify(sp.expand_log(joint - seq, force=True)) == 0
 
 
@@ -107,12 +119,19 @@ def check_one_newton_step_tracks_optimum() -> None:
     rng = np.random.default_rng(7)
     x_all = np.sort(rng.uniform(0.0, 20.0, 400))
     ell_true = 1.3
-    K = np.exp(-0.5 * (x_all[:, None] - x_all[None, :]) ** 2 / ell_true**2) + 1e-2 * np.eye(x_all.size)
+    K = np.exp(
+        -0.5 * (x_all[:, None] - x_all[None, :]) ** 2 / ell_true**2
+    ) + 1e-2 * np.eye(x_all.size)
     y_all = np.linalg.cholesky(K) @ rng.standard_normal(x_all.size)
     ratios = []
     for n in (50, 100, 200, 399):
-        f_n = lambda t, n=n: _nlml(t, x_all[:n], y_all[:n])
-        f_n1 = lambda t, n=n: _nlml(t, x_all[: n + 1], y_all[: n + 1])
+
+        def f_n(t, n=n):
+            return _nlml(t, x_all[:n], y_all[:n])
+
+        def f_n1(t, n=n):
+            return _nlml(t, x_all[: n + 1], y_all[: n + 1])
+
         theta_n = _newton_to_convergence(f_n, np.log(ell_true))
         theta_n1 = _newton_to_convergence(f_n1, theta_n)
         g, H = _grad_hess(f_n1, theta_n)
