@@ -1,8 +1,8 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/HaoZeke/rgmin.git
-# SCG runs to convergence; L-BFGS resolves steps below energy resolution.
-revision = fa608bdb6cdabede5b69049cb121545e2ce74080
+# Box constraints apply to every trial and the convergence certificate.
+revision = 985dd2a1895641769ee3e12c05bff762433fc8a1
 
 [provide]
 dependency_names = rgmin
