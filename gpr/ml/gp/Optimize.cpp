@@ -757,7 +757,7 @@ bool GaussianProcessRegression::configureModeRefit(const Observation& oracle,
     prediction.R = oracle.R;
     prediction.E.resize(1, 1);
     prediction.G.resize(1, oracle.R.cols());
-    calculatePotential(prediction);
+    calculatePotentialDispatched(prediction);
     if (prediction.G.rows() != oracle.G.rows() ||
         prediction.G.cols() != oracle.G.cols() || !prediction.G.allFinite()) {
         mode_refit_policy_.reset();
