@@ -1308,7 +1308,8 @@ static void applySeedKernel(const char* seed_archive_dir,
     if (!gp) return;
     std::ifstream in(std::string(seed_archive_dir) + "/kernel.txt");
     if (!in) return;
-    if (!gpr::io::readSeedKernel(in, *gp, dimer.atoms_config, require_identity)) {
+    if (!gpr::io::readSeedKernel(in, *gp, dimer.atoms_config,
+                                 require_identity)) {
         std::cerr << "Seed kernel is incompatible with the atomic model: "
                   << seed_archive_dir << "/kernel.txt\n";
         return;
@@ -1317,7 +1318,8 @@ static void applySeedKernel(const char* seed_archive_dir,
     const auto& cov = gp->getSexpAtCovarianceFunction();
     std::cerr << "Seed kernel from " << seed_archive_dir
               << "/kernel.txt: magnSigma2=" << cov.getMagnSigma2()
-              << " lengthscales=" << cov.getLengthScaleRef().size() << std::endl;
+              << " lengthscales=" << cov.getLengthScaleRef().size()
+              << std::endl;
 }
 
 void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
