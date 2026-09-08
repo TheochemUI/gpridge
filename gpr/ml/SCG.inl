@@ -288,8 +288,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             delta = settings.lambda * kappa;
             settings.lambda -= gamma / kappa;
         }
-        if (!std::isfinite(delta) || !(delta > 0.0) ||
-            !std::isfinite(mu) || !std::isfinite(settings.lambda)) {
+        if (!std::isfinite(delta) || !(delta > 0.0) || !std::isfinite(mu) ||
+            !std::isfinite(settings.lambda)) {
             this->failedOptim = true;
             break;
         }
