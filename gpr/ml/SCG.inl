@@ -142,6 +142,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
 
         applyMapPenalty(w_current, map_cfg, energy, &gradient);
+        projectMapGradient(map_cfg, gradient);
     };
 
     auto log_nonfinite_step_reason = [&](const Eigen::VectorXd& trial) {

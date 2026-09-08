@@ -84,6 +84,7 @@ rgmin_status_t rgminGrad(void* user, const DLManagedTensorVersioned* x,
         g.setConstant(std::numeric_limits<double>::quiet_NaN());
     } else {
         applyMapPenalty(w, ctx->map_cfg, energy, &g);
+        projectMapGradient(ctx->map_cfg, g);
     }
     auto* gp = reinterpret_cast<double*>(
         static_cast<uint8_t*>(grad_out->dl_tensor.data) +
