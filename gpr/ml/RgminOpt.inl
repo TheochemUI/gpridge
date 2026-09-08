@@ -12,10 +12,8 @@
 #include <cstdio>
 #include <cstdint>
 
-// The eval and grad callbacks, the tensor view and the objective context
-// are the SCG waist's. Only the entry point differs: this one drives
-// rgmin_minimize over the solver axis instead of rgmin_minimize_scg with
-// SCG parameters and a curvature callback.
+// MAP callbacks and tensor views are shared with SCG. A persistent rgmin
+// session retains the solver history across minimization iterations.
 #include "RgminScg.h"
 
 namespace funcmin {
@@ -74,7 +72,6 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     rgmin::OptimizeControl ctrl;
     ctrl.max_iterations = static_cast<std::size_t>(settings.common.max_iter);
-    if (ctrl.max_iterations == 0) ctrl.max_iterations = 1;
     ctrl.gtol = gtol > 0.0 ? gtol
                            : std::min(settings.common.tolerance_func,
                                       settings.common.tolerance_sol);
@@ -95,7 +92,16 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     rgmin::Report report{};
     try {
-        report = session.step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt);
+        for (std::size_t iteration = 0;
+             ctrl.max_iterations == 0 || iteration < ctrl.max_iterations;
+             ++iteration) {
+            report = session.step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt);
+            if (!std::isfinite(report.value) ||
+                !std::isfinite(report.grad_norm) ||
+                report.grad_norm <= ctrl.gtol) {
+                break;
+            }
+        }
     } catch (const std::exception& error) {
         if (settings.common.report_level >= 1) {
             std::fprintf(stderr, "rgmin MAP optimizer failed: %s\n", error.what());
@@ -112,7 +118,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                            report.grad_norm <= ctrl.gtol;
     failedOptim = !converged;
     exhaustedIterationBudget =
-        !converged && report.steps >= ctrl.max_iterations;
+        !converged && ctrl.max_iterations > 0 &&
+        report.steps >= ctrl.max_iterations;
     if (failedOptim && settings.common.report_level >= 1) {
         std::fprintf(stderr,
                      "rgmin MAP optimizer did not converge: value=%.17g "
