@@ -12796,11 +12796,10 @@ GPNEBResult runGpOieNeb(
         // Saddle convergence uses the maximum atomic force on the true PES.
         // The climbing reflection preserves the global L2 norm but can
         // redistribute that force among atoms and Cartesian components.
-        double ci_force_now =
-            (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1 &&
-             path.nebForce(conv_ci_idx).size() > 0)
-                ? path.saddleForce(conv_ci_idx)
-                : std::numeric_limits<double>::infinity();
+        double ci_force_now = (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1 &&
+                               path.nebForce(conv_ci_idx).size() > 0)
+                                  ? path.saddleForce(conv_ci_idx)
+                                  : std::numeric_limits<double>::infinity();
         // CI-image GP fixed-point trap: the climbing image's own GP
         // NEB force has fallen below inner_conv_tol while its true
         // oracle force stays above conv_tol -- the surrogate is
