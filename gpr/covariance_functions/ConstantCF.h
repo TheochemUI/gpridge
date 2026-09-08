@@ -168,6 +168,10 @@ public:
     inline void setParameters(const Eigen::VectorXd &w);
 
     inline double getConstSigma2();
+    [[nodiscard]] inline double getConstSigma2() const noexcept
+    {
+        return constSigma2;
+    }
 
     /**
      * @brief Combine parameters of the covariance function into one Eigen
