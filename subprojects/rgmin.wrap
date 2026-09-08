@@ -2,7 +2,7 @@
 directory = rgmin
 url = https://github.com/HaoZeke/rgmin.git
 # Box constraints apply to every trial and the convergence certificate.
-revision = 985dd2a1895641769ee3e12c05bff762433fc8a1
+revision = ce4712944d77b5bd060230cf9767a56710074569
 
 [provide]
 dependency_names = rgmin
