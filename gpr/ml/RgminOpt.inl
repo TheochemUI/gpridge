@@ -51,6 +51,17 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     map_cfg.lengthscale_rho0 = lengthscale_rho0;
     mapConfigFromSettings(settings, map_cfg);
 
+    // A changed observation set can lower the amplitude ceiling below the
+    // fitted value. Restore a feasible amplitude at the signal prior scale
+    // and optimize the complete MAP objective while retaining every fitted
+    // length scale and noise parameter.
+    if (map_cfg.use_magn_ceiling && w.size() > 0 && w.allFinite() &&
+        !detail::isLogBarrierInterior(map_cfg.max_log_magnSigma2 - w(0)) &&
+        (map_cfg.active_parameters.empty() ||
+         map_cfg.active_parameters.front())) {
+        w(0) = std::log(mapHalfCauchyASq(map_cfg.signal_variance));
+    }
+
     using Ctx = RgminNlmlCtx<ClassName, FuncName>;
     Ctx ctx;
     ctx.x = &x;
