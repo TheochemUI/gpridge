@@ -572,6 +572,16 @@ struct OneDimensionalQuadraticHolder {
 };
 
 struct LengthscaleSubspaceBowl {
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature)
+    {
+        curvature = direction.squaredNorm();
+        return true;
+    }
+
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
                                    const gpr::EigenMatrix&,
                                    const Eigen::VectorXd&,
