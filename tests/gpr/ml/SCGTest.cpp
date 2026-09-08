@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../../../gpr/ml/MapLBFGS.h"
+#include "../../../gpr/ml/ModeRefitPolicy.h"
 #ifdef USE_RGMIN
 #include "../../../gpr/ml/RgminScg.h"
 #endif
@@ -1748,6 +1749,70 @@ TEST_F(SCGTest, AutomaticStationarityDoesNotBuildDenseHessianAfterScg)
 TEST_F(SCGTest, ActiveLengthscalesRemainFixedUntilFullRefit)
 {
     checkFixedLengthscaleSubspace(scg);
+}
+
+TEST_F(SCGTest, ModeRefitsPreservePairIdentityAndRefreshOnUncertainty)
+{
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.positions.resize(1, 9);
+    conf.atoms_mov.positions << 0, 0, 0, 1, 0, 0, 4, 0, 0;
+    conf.atoms_mov.type.resize(1, 3);
+    conf.atoms_mov.type << 0, 1, 2;
+    conf.pairtype.resize(3, 3);
+    conf.pairtype << EMPTY, 0, 1, 0, EMPTY, 2, 1, 2, EMPTY;
+    conf.n_pt = 3;
+    const gpr::FieldMatrixd lengths = gpr::FieldMatrixd::Ones(1, 3);
+    Eigen::VectorXd mode = Eigen::VectorXd::Zero(9);
+    mode(0) = -std::sqrt(0.5);
+    mode(3) = std::sqrt(0.5);
+    gpr::ModeRefitPolicy policy;
+    const std::vector<bool> expected{true, false, false};
+    EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, mode,
+                            0.01, 0.01, 0.05), expected);
+    EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, -mode,
+                            0.01, 0.01, 0.05), expected);
+    EXPECT_TRUE(policy.select(conf.atoms_mov.positions, conf, lengths, mode,
+                              0.1, 0.01, 0.05).empty());
+    EXPECT_TRUE(policy.select(conf.atoms_mov.positions, conf, lengths, mode,
+                              0.01, 0.1, 0.05).empty());
+    EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, mode,
+                            0.01, 0.01, 0.05), expected);
+    Eigen::VectorXd rotated = Eigen::VectorXd::Zero(9);
+    rotated(1) = -std::sqrt(0.5);
+    rotated(4) = std::sqrt(0.5);
+    EXPECT_TRUE(policy.select(conf.atoms_mov.positions, conf, lengths, rotated,
+                              0.01, 0.01, 0.05).empty());
+}
+
+TEST_F(SCGTest, ModeRefitsIncludeMovingFrozenPairsAndFullRefreshes)
+{
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.positions = gpr::Coord::Zero(1, 3);
+    conf.atoms_mov.type = gpr::FieldMatrixIdx::Zero(1, 1);
+    conf.atoms_froz_active.positions.resize(1, 6);
+    conf.atoms_froz_active.positions << 1, 0, 0, 4, 0, 0;
+    conf.atoms_froz_active.type.resize(1, 2);
+    conf.atoms_froz_active.type << 1, 2;
+    conf.pairtype = gpr::FieldMatrixIdx::Constant(3, 3, EMPTY);
+    conf.pairtype(0, 1) = conf.pairtype(1, 0) = 0;
+    conf.pairtype(0, 2) = conf.pairtype(2, 0) = 1;
+    conf.n_pt = 2;
+    const gpr::FieldMatrixd lengths = gpr::FieldMatrixd::Ones(1, 2);
+    const Eigen::Vector3d mode(1, 0, 0);
+    gpr::ModeRefitPolicy policy;
+    for (int i = 0; i < 7; ++i) {
+        EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, mode,
+                                0.01, 0.01, 0.05),
+                  (std::vector<bool>{true, false}));
+    }
+    EXPECT_TRUE(policy.select(conf.atoms_mov.positions, conf, lengths, mode,
+                              0.01, 0.01, 0.05).empty());
+    EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, mode,
+                            0.01, 0.01, 0.05),
+              (std::vector<bool>{true, false}));
+    EXPECT_TRUE(policy.select(conf.atoms_mov.positions, conf, lengths,
+                              Eigen::Vector3d::Zero(), 0.01, 0.01, 0.05)
+                    .empty());
 }
 
 TEST_F(SCGTest, MapLbfgsActiveLengthscalesRemainFixedUntilFullRefit)
