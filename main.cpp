@@ -1576,7 +1576,8 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
         parameters(fitted_parameters);
         report << "\n}\n";
     }
-    return finite && !gp->failedOptim() && dimer.getTotalForceCalls() == 0 ? 0 : 2;
+    return finite && !gp->failedOptim() && dimer.getTotalForceCalls() == 0 ? 0
+                                                                           : 2;
 }
 
 // ---------------------------------------------------------------------------
