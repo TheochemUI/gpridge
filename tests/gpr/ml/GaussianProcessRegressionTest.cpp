@@ -2521,6 +2521,49 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       StreamedHssvdGradientUsesFactoredGeometry)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    gpr::TrainingKernelGeometry cached;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(x1, x1_ind, cached));
+    double reference_energy = 0.0;
+    Eigen::VectorXd reference_gradient;
+    gpr::EnergyAndGradient reference(reference_energy, reference_gradient);
+    this->evaluateEnergyAndGradientFromGeometry(
+        inputs.w, cached, x1, x1_ind, inputs.y, reference);
+
+    gpr::TrainingKernelGeometry streamed = cached;
+    streamed.streamed = true;
+    streamed.has_per_rank_subset = false;
+    streamed.rows_cols.clear();
+    streamed.cols_rows.clear();
+    streamed.x_loc_by_dim.resize(static_cast<std::size_t>(x1.cols()) + 1);
+    for (Eigen::Index dim = 0; dim <= x1.cols(); ++dim) {
+        extractCoordinatesByIndex(x1, x1_ind, dim,
+                                  streamed.x_loc_by_dim[dim]);
+    }
+    ASSERT_TRUE(gpr::buildFactoredTrainingGeometry(
+        conf_info, streamed.x_loc_by_dim[0], streamed.factors));
+    for (auto& block: streamed.blocks) {
+        if (block.derivative_options != 0) block.geometry = {};
+    }
+    double streamed_energy = 0.0;
+    Eigen::VectorXd streamed_gradient;
+    gpr::EnergyAndGradient actual(streamed_energy, streamed_gradient);
+    this->evaluateEnergyAndGradientFromGeometry(
+        inputs.w, streamed, x1, x1_ind, inputs.y, actual);
+    EXPECT_EQ(streamed.gradient_live_geometry_builds_for_testing, 0U);
+    EXPECT_NEAR(streamed_energy, reference_energy,
+                1e-10 * std::max(1.0, std::abs(reference_energy)));
+    ASSERT_EQ(streamed_gradient.size(), reference_gradient.size());
+    EXPECT_LE((streamed_gradient - reference_gradient).cwiseAbs().maxCoeff(),
+              1e-10);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryDirectionalDerivativesMatchLivePath)
 {
     const TrainingGeometryInputs inputs =
