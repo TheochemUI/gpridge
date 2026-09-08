@@ -101,8 +101,8 @@ struct ClimbingImageIndexCertificate {
 struct BandMidpointCertificate {
     bool evaluated = false;
     bool holds = false;
-    int worst_segment = -1;   ///< segment whose midpoint rises highest
-    double excess = 0.0;      ///< max over segments of E_mid - E_ci (eV)
+    int worst_segment = -1;   ///< segment with the highest energy upper bound
+    double excess = 0.0;      ///< mean E_mid - E_ci for that segment (eV)
     double raw_excess = 0.0;  ///< the same segment's chord midpoint, unrelaxed
     Eigen::VectorXd worst_position;  ///< the relaxed midpoint of worst_segment
     double worst_variance =
