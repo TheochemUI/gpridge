@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem
+// See LICENSE for details.
+#ifndef GPR_ML_CONDITIONAL_POSTERIOR_H_
+#define GPR_ML_CONDITIONAL_POSTERIOR_H_
+
+#include <Eigen/Cholesky>
+#include <Eigen/Core>
+#include <cmath>
+#include <stdexcept>
+#include <utility>
+
+namespace gpr {
+
+/// Conditions a frozen GP posterior on disjoint new observation channels.
+///
+/// The background covariance and residual y - m_background are fixed during
+/// an active-kernel fit. Only the new-channel covariance is factorized.
+/// Means, covariances and noise must use the same physical output units.
+class ConditionalPosterior {
+public:
+    ConditionalPosterior(Eigen::MatrixXd background_covariance,
+                         Eigen::VectorXd residual,
+                         Eigen::VectorXd noise_variance)
+        : background_covariance_(std::move(background_covariance)),
+          residual_(std::move(residual)),
+          noise_variance_(std::move(noise_variance))
+    {
+        const Eigen::Index n = residual_.size();
+        if (background_covariance_.rows() != n ||
+            background_covariance_.cols() != n || noise_variance_.size() != n ||
+            !background_covariance_.allFinite() || !residual_.allFinite() ||
+            !noise_variance_.allFinite() ||
+            (noise_variance_.array() < 0.0).any() ||
+            !background_covariance_.isApprox(background_covariance_.transpose(),
+                                             1e-12)) {
+            throw std::invalid_argument("invalid conditional GP background");
+        }
+    }
+
+    /// Fit an additive active kernel; a zero matrix gives exact sequential
+    /// conditioning under the background kernel alone. False marks an invalid
+    /// posterior and requires a feasible covariance before prediction.
+    [[nodiscard]] bool condition(const Eigen::MatrixXd& active_covariance)
+    {
+        valid_ = false;
+        const Eigen::Index n = channels();
+        if (active_covariance.rows() != n || active_covariance.cols() != n ||
+            !active_covariance.allFinite() ||
+            !active_covariance.isApprox(active_covariance.transpose(), 1e-12))
+            return false;
+        if (n == 0) {
+            alpha_.resize(0);
+            negative_log_likelihood_ = 0.0;
+            valid_ = true;
+            return true;
+        }
+        Eigen::MatrixXd covariance = background_covariance_ + active_covariance;
+        covariance.diagonal() += noise_variance_;
+        factor_.compute(covariance);
+        if (factor_.info() != Eigen::Success) return false;
+        alpha_ = factor_.solve(residual_);
+        negative_log_likelihood_ =
+            0.5 * residual_.dot(alpha_) +
+            factor_.matrixL().toDenseMatrix().diagonal().array().log().sum() +
+            0.5 * static_cast<double>(n) * std::log(2.0 * std::acos(-1.0));
+        valid_ = alpha_.allFinite() && std::isfinite(negative_log_likelihood_);
+        return valid_;
+    }
+
+    [[nodiscard]] Eigen::Index channels() const noexcept
+    {
+        return residual_.size();
+    }
+
+    [[nodiscard]] bool valid() const noexcept
+    {
+        return valid_;
+    }
+
+    [[nodiscard]] double negativeLogLikelihood() const
+    {
+        requireValid();
+        return negative_log_likelihood_;
+    }
+
+    /// d(-log p(y_new | D_background))/d theta for one active parameter.
+    /// The caller forms only the derivatives selected for optimization.
+    [[nodiscard]] double negativeLogLikelihoodDerivative(
+        const Eigen::MatrixXd& covariance_derivative) const
+    {
+        requireValid();
+        if (covariance_derivative.rows() != channels() ||
+            covariance_derivative.cols() != channels() ||
+            !covariance_derivative.allFinite())
+            throw std::invalid_argument("invalid conditional covariance derivative");
+        if (channels() == 0) return 0.0;
+        return 0.5 * (factor_.solve(covariance_derivative).trace() -
+                      alpha_.dot(covariance_derivative * alpha_));
+    }
+
+    /// Cross covariance is C_background(X,B) + K_active(X,B).
+    [[nodiscard]] Eigen::VectorXd predictMean(
+        const Eigen::VectorXd& background_mean,
+        const Eigen::MatrixXd& cross_covariance) const
+    {
+        requireCross(cross_covariance, background_mean.size());
+        if (!background_mean.allFinite())
+            throw std::invalid_argument("invalid conditional background mean");
+        return background_mean + cross_covariance * alpha_;
+    }
+
+    /// Query prior is C_background(X,X) + K_active(X,X). Observation noise
+    /// is added by the caller only when a predictive, rather than latent,
+    /// covariance is requested.
+    [[nodiscard]] Eigen::MatrixXd predictCovariance(
+        const Eigen::MatrixXd& query_prior,
+        const Eigen::MatrixXd& cross_covariance) const
+    {
+        requireCross(cross_covariance, query_prior.rows());
+        if (query_prior.cols() != query_prior.rows() || !query_prior.allFinite())
+            throw std::invalid_argument("invalid conditional query covariance");
+        if (channels() == 0) return query_prior;
+        const Eigen::MatrixXd solved =
+            factor_.matrixL().solve(cross_covariance.transpose());
+        Eigen::MatrixXd posterior = query_prior - solved.transpose() * solved;
+        return 0.5 * (posterior + posterior.transpose()).eval();
+    }
+
+private:
+    void requireValid() const
+    {
+        if (!valid_)
+            throw std::logic_error("conditional GP has no positive definite posterior");
+    }
+
+    void requireCross(const Eigen::MatrixXd& cross, Eigen::Index queries) const
+    {
+        requireValid();
+        if (cross.rows() != queries || cross.cols() != channels() ||
+            !cross.allFinite())
+            throw std::invalid_argument("invalid conditional cross covariance");
+    }
+
+    Eigen::MatrixXd background_covariance_;
+    Eigen::VectorXd residual_;
+    Eigen::VectorXd noise_variance_;
+    Eigen::LLT<Eigen::MatrixXd> factor_;
+    Eigen::VectorXd alpha_;
+    double negative_log_likelihood_ = 0.0;
+    bool valid_ = false;
+};
+
+}  // namespace gpr
+
+#endif
