@@ -2068,6 +2068,61 @@ TEST_F(SCGTest, RgminLbfgsActiveLengthscalesRemainFixedUntilFullRefit)
     checkFixedLengthscaleSubspace(optimizer);
 }
 
+TEST_F(SCGTest, RgminMapStepRequiresObjectiveDecrease)
+{
+    struct ScaledBowl {
+        void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                       const gpr::EigenMatrix&,
+                                       const Eigen::VectorXd&,
+                                       const Eigen::VectorXd&,
+                                       gpr::EnergyAndGradient& eg)
+        {
+            eg.gradient = 10.0 * w;
+            eg.energy = 5.0 * w.squaredNorm();
+        }
+    } objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 1;
+    settings.common.report_level = 0;
+    funcmin::RgminOpt optimizer;
+    optimizer.setAlgorithmSettings(settings);
+    funcmin::MapObjectiveConfig cfg;
+    Eigen::VectorXd theta = Eigen::Vector3d(2.0, -4.0, 5.0);
+    const double initial_value = 5.0 * theta.squaredNorm();
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd index(0), y(0);
+    optimizer.optimize(x, index, y, theta,
+                       &ScaledBowl::evaluateEnergyAndGradient, objective,
+                       0.0, Eigen::VectorXd(), &cfg);
+    EXPECT_LT(5.0 * theta.squaredNorm(), initial_value);
+}
+
+TEST_F(SCGTest, RgminBoxFitConvergesWithAnInactiveLengthscale)
+{
+    LengthscaleSubspaceBowl objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 200;
+    settings.common.tolerance_func = 1e-10;
+    settings.common.tolerance_sol = 1e-10;
+    settings.active_parameters = {true, true, false};
+    funcmin::RgminOpt optimizer;
+    optimizer.setAlgorithmSettings(settings);
+    const double inf = std::numeric_limits<double>::infinity();
+    optimizer.setBox(Eigen::Vector3d(0.5, -inf, -5.0),
+                     Eigen::Vector3d(inf, 0.5, -5.0));
+    Eigen::VectorXd theta = Eigen::Vector3d(3.0, -4.0, -5.0);
+    const gpr::EigenMatrix x = gpr::EigenMatrix::Zero(1, 1);
+    const Eigen::VectorXd index = Eigen::VectorXd::Zero(1);
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(1);
+    optimizer.optimize(x, index, y, theta,
+                       &LengthscaleSubspaceBowl::evaluateEnergyAndGradient,
+                       objective, 0.0);
+    ASSERT_FALSE(optimizer.failedOptim);
+    EXPECT_NEAR(theta(0), 0.5, 1e-10);
+    EXPECT_NEAR(theta(1), 0.5, 1e-10);
+    EXPECT_EQ(theta(2), -5.0);
+}
+
 TEST_F(SCGTest, RgminSolversRetainTheSuppliedMapObjective)
 {
     funcmin::RgminScg scg_optimizer;
