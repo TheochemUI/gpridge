@@ -12898,8 +12898,8 @@ GPNEBResult runGpOieNeb(
                 pending_band_action.active(), ci_active,
                 config.climbing_image_converged_only,
                 current_ci_oracle_updates_path, ci_true_saddle_energy_ok,
-                belowPathCeiling(conv_ci_idx), ci_force_now,
-                model_noise_tol, ci_only_barrier_action, ci_only_adj_perp)) {
+                belowPathCeiling(conv_ci_idx), ci_force_now, model_noise_tol,
+                ci_only_barrier_action, ci_only_adj_perp)) {
             result.converged = true;
             result.convergence_status =
                 detail::convergenceStatusForCurrentTolerance(config);

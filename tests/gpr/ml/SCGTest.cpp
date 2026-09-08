@@ -1677,7 +1677,8 @@ TEST_F(SCGTest, AutomaticStationarityDoesNotBuildDenseHessianAfterScg)
     data.model.setHssvdObjectiveContractions(true);
     data.model.setLaplaceSkipScgThreshold(0.0);
     data.model.setObjectiveStationaritySkipAuto(true);
-    const gpr::Observation observation = makeTwoPointObservation(data.x, data.y);
+    const gpr::Observation observation =
+        makeTwoPointObservation(data.x, data.y);
 
     data.model.optimize(observation);
     ASSERT_FALSE(data.model.failedOptim());
