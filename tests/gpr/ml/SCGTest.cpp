@@ -690,6 +690,37 @@ TEST_F(SCGTest, IterationBudgetSetsExhaustedFlag)
     EXPECT_TRUE(scg.exhaustedIterationBudget);
 }
 
+TEST_F(SCGTest, NoIterationLimitConverges)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    data.settings.common.max_iter = 0;
+    scg.setAlgorithmSettings(data.settings);
+    scg.optimize(data.x, data.x_ind, data.y, data.w,
+                 &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
+                 data.model, 0.0);
+    ASSERT_FALSE(scg.failedOptim);
+    EXPECT_FALSE(scg.exhaustedIterationBudget);
+    EXPECT_LT((data.w - data.w_ref).norm(), 1e-4);
+}
+
+#ifdef USE_RGMIN
+TEST_F(SCGTest, RgminScgNoIterationLimitConverges)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    data.settings.common.max_iter = 0;
+    funcmin::RgminScg optimizer;
+    optimizer.setAlgorithmSettings(data.settings);
+    optimizer.optimize(data.x, data.x_ind, data.y, data.w,
+                       &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
+                       data.model, 0.0);
+    ASSERT_FALSE(optimizer.failedOptim);
+    EXPECT_FALSE(optimizer.exhaustedIterationBudget);
+    EXPECT_LT((data.w - data.w_ref).norm(), 1e-4);
+}
+#endif
+
 TEST_F(SCGTest, RepeatedRefitsConvergeWithoutIterationCaps)
 {
     ScgFixtureData data;
