@@ -119,30 +119,16 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                         const Eigen::VectorXd& y, Eigen::VectorXd& w,
                         FuncName func_to_min, ClassName& holder,
                         double current_barrier_strength,
-                        const Eigen::VectorXd& lengthscale_rho0)
+                        const Eigen::VectorXd& lengthscale_rho0,
+                        const MapObjectiveConfig* objective_config)
 {
     failedOptim = false;
     exhaustedIterationBudget = false;
 
-    const bool use_magn_ceiling = y.size() > 0;
-    double signal_variance = 1.0;
-    if (use_magn_ceiling) {
-        const Eigen::Index dcol = x.cols();
-        Eigen::Index n_e = dcol > 0 ? y.size() / dcol : 0;
-        if (!(n_e > 0 && n_e < y.size() && n_e * dcol == y.size()))
-            n_e = y.size();
-        signal_variance = mapRobustSignalVarianceAnchor(x, n_e, y, w);
-    }
-    const bool have_signal_variance = use_magn_ceiling &&
-                                      std::isfinite(signal_variance) &&
-                                      signal_variance > 1e-6;
-    MapObjectiveConfig map_cfg;
-    map_cfg.signal_variance = signal_variance;
-    map_cfg.barrier_strength = std::min(current_barrier_strength, 0.5);
-    map_cfg.use_magn_ceiling = have_signal_variance;
-    map_cfg.max_log_magnSigma2 = mapMaxLogMagnSigma2(signal_variance);
-    map_cfg.lengthscale_rho0 = lengthscale_rho0;
-    mapConfigFromSettings(settings, map_cfg);
+    const MapObjectiveConfig map_cfg = objective_config != nullptr
+        ? *objective_config
+        : makeMapObjectiveConfig(x, y, w, current_barrier_strength,
+                                 lengthscale_rho0, settings);
 
     using Ctx = RgminNlmlCtx<ClassName, FuncName>;
     Ctx ctx;

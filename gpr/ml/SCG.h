@@ -67,7 +67,8 @@ public:
     void optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                   const Eigen::VectorXd& y, Eigen::VectorXd& w,
                   FuncName func_to_min, ClassName& holder, double,
-                  const Eigen::VectorXd& lengthscale_rho0 = Eigen::VectorXd());
+                  const Eigen::VectorXd& lengthscale_rho0 = Eigen::VectorXd(),
+                  const MapObjectiveConfig* objective_config = nullptr);
 
     /**
      * @brief Set parameters of the optimization algorithm.

@@ -1012,11 +1012,16 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         return old_parameters_cf;
     }
 
+    const funcmin::MapObjectiveConfig map_objective_config =
+        funcmin::makeMapObjectiveConfig(
+            opt_R_matrix, opt_energy_and_gradient, parameters_cf,
+            current_barrier_strength, lengthscale_rho0, scg_opt_settings);
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,
                                  auto callback) {
         optimizer.optimize(opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
                            parameters_cf, callback, objective,
-                           current_barrier_strength, lengthscale_rho0);
+                           current_barrier_strength, lengthscale_rho0,
+                           &map_objective_config);
 #ifdef USE_RGMIN
         using Optimizer = std::decay_t<decltype(optimizer)>;
         if constexpr (kUsesScg<Optimizer>) {
@@ -1035,7 +1040,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 alternative.optimize(
                     opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
                     parameters_cf, callback, objective,
-                    current_barrier_strength, lengthscale_rho0);
+                    current_barrier_strength, lengthscale_rho0,
+                    &map_objective_config);
                 return alternative.failedOptim;
             }
         }
@@ -1056,14 +1062,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 [&](auto& _popt) {
                     using OptType = std::decay_t<decltype(_popt)>;
                     if constexpr (std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                        _popt.optimize(opt_R_matrix, opt_R_indices,
-                                       opt_energy_and_gradient, parameters_cf,
-                                       &CanonicalDistributedMapObjective::
-                                           evaluateEnergyAndGradient,
-                                       distributed_objective,
-                                       current_barrier_strength,
-                                       lengthscale_rho0);
-                        failedOptimizer = _popt.failedOptim;
+                        failedOptimizer = run_map_optimizer(
+                            _popt, distributed_objective,
+                            &CanonicalDistributedMapObjective::
+                                evaluateEnergyAndGradient);
                     }
                 },
                 popt);
