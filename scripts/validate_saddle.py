@@ -224,6 +224,12 @@ def main() -> int:
         help="if > 0, displace +/- along imaginary mode and "
         "minimize to trace the MEP basins (Angstrom)",
     )
+    p.add_argument(
+        "--irc-force",
+        type=float,
+        default=0.005,
+        help="maximum atomic force for basin relaxation (eV/Angstrom)",
+    )
     args = p.parse_args()
 
     atoms = load_geometry(args.geometry, args.reference)
@@ -285,7 +291,7 @@ def main() -> int:
         for direction, label in [(+1.0, "forward"), (-1.0, "reverse")]:
             atoms.set_positions(ts_pos + direction * args.irc_step * ts_mode)
             opt = LBFGS(atoms, logfile=None)
-            opt.run(fmax=0.05, steps=200)
+            converged = opt.run(fmax=args.irc_force, steps=200)
             e = float(atoms.get_potential_energy())
             report.setdefault("irc", {})[label] = {
                 "energy_eV": e,
@@ -294,6 +300,8 @@ def main() -> int:
                     np.max(np.linalg.norm(atoms.get_forces(), axis=1))
                 ),
                 "steps": int(opt.get_number_of_steps()),
+                "converged": bool(converged),
+                "force_tolerance_eV_per_A": args.irc_force,
                 "positions_A": atoms.get_positions().tolist(),
                 "atomic_numbers": atoms.get_atomic_numbers().tolist(),
             }
