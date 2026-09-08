@@ -136,10 +136,10 @@ TEST(ReadConLoaderTest, CellLengthsAndAnglesExpandToFullMatrix)
 TEST(ReadConLoaderTest, OrthogonalAnglesStayBitExactDiagonal)
 {
     gpr::InputParameters parameters;
-    gpr::io::setCellDimensionsFromLengthsAndAngles({25.0, 25.0, 25.0},
-                                                   {90.0, 90.0, 90.0},
-                                                   parameters);
-    EXPECT_TRUE(gpr::geometry::cellIsVacuumBox(parameters.cell_dimensions.value));
+    gpr::io::setCellDimensionsFromLengthsAndAngles(
+        {25.0, 25.0, 25.0}, {90.0, 90.0, 90.0}, parameters);
+    EXPECT_TRUE(
+        gpr::geometry::cellIsVacuumBox(parameters.cell_dimensions.value));
     EXPECT_EQ(parameters.cell_dimensions.value[0], 25.0);
     EXPECT_EQ(parameters.cell_dimensions.value[1], 0.0);
     EXPECT_EQ(parameters.cell_dimensions.value[3], 0.0);
@@ -286,8 +286,8 @@ TEST(ReadConLoaderTest, EnvironmentTypesReplaceTheChemicalPairCount)
 {
     gpr::AtomsConfiguration config;
     config.positions.resize(1, 12);
-    config.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
-        0.0, 1.0;
+    config.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0,
+        1.0;
     config.is_frozen.resize(1, 4);
     config.is_frozen.setConstant(MOVING_ATOM);
     config.type.resize(1, 4);
@@ -342,13 +342,15 @@ TEST(ReadConLoaderTest, ReloadedEnvironmentTypesKeepOnlyPopulatedFrozenPairs)
 TEST(ReadConLoaderTest, InvalidEnvironmentTypesLeaveTheConfigurationIntact)
 {
     gpr::InputParameters parameters;
-    for (const char* text : {"0 1 0\n1 1 1\n", "0 1 0\n0 1 1\n2 1 1\n",
-                              "0 1 0\n1 8 1\n2 1 1\n", "0 1 -1\n1 1 1\n2 1 1\n",
-                              "0 1 0 junk\n1 1 1\n2 1 1\n"}) {
+    for (const char* text:
+         {"0 1 0\n1 1 1\n", "0 1 0\n0 1 1\n2 1 1\n", "0 1 0\n1 8 1\n2 1 1\n",
+          "0 1 -1\n1 1 1\n2 1 1\n", "0 1 0 junk\n1 1 1\n2 1 1\n"}) {
         auto config = environmentLoaderConfig();
         std::istringstream input(text);
-        EXPECT_THROW(gpr::io::loadEnvironmentAtomTypes(input, config, parameters),
-                     std::invalid_argument) << text;
+        EXPECT_THROW(
+            gpr::io::loadEnvironmentAtomTypes(input, config, parameters),
+            std::invalid_argument)
+            << text;
         EXPECT_EQ(config.type.sum(), 0u);
         EXPECT_DOUBLE_EQ(config.positions(0, 6), 2.0);
     }
