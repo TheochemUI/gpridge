@@ -480,14 +480,9 @@ struct DoubleWellOracle {
 
 }  // namespace
 
-// The full search on this toy is not robust: its surrogate (twenty rows,
-// energies of 1e-3 eV) re-seeds its amplitude every few phases and the
-// dimer can wander for tens of phases before the wall is learnt, and each
-// phase refits the model. The mechanism test below runs a bounded search
-// and checks the contracts; this one, kept for manual runs, checks that the
-// saddle is reached.
+// The search must leave the index-two point and reach an index-one saddle.
 TEST(ClimbingImageIndexCertificateTest,
-     DISABLED_RefusedIndexTwoPointEscapesToTheSaddleWithTheGpDimer)
+     RefusedIndexTwoPointEscapesToTheSaddleWithTheGpDimer)
 {
     using gpr::geometry::PrimitiveInternal;
     auto set = std::make_shared<gpr::geometry::InternalCoordinateSet>(
