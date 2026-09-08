@@ -3294,11 +3294,18 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                     .getLengthScaleRef()
                                     .cols();
         if (!hasOptimizedCurrentObservedData()) {
+            if (!reinitialize_hyperparameters) {
+                gpr_model->configureModeRefit(
+                    middle_point, orient, stop_citeria_dimer.force);
+            } else {
+                gpr_model->clearModeRefitHint();
+            }
             gpr_model->setHyperparameters(
                 all_obs, atoms_config, reinitialize_hyperparameters,
                 reinitialize_hyperparameters, reinitialize_hyperparameters);
             if (!refreshGPRModelFixedThetaIfObjectiveStationary())
                 optimizeGPRModel();
+            gpr_model->clearModeRefitHint();
             applyLikelihoodNoiseFloorAfterRefit();
             reseedAttachedModelIfWarmStartInfeasible();
         } else if (profile_phase_timing_) {

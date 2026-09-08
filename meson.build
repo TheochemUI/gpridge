@@ -1315,6 +1315,7 @@ if get_option('do_install')
             'MapLBFGS.h',
             'MapLBFGS.inl',
             'MapObjective.h',
+            'ModeRefitPolicy.h',
             'MapPriorBarrier.h',
             'ParamOpt.h',
             'PermutationUtils.h',

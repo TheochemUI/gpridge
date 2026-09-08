@@ -790,9 +790,57 @@ void GaussianProcessRegression::leaveOptimizationObjectiveFrame(
  * @param opt_observation The subset of data to use for optimization.
  * @return An Eigen::VectorXd containing the optimized hyperparameters.
  */
+bool GaussianProcessRegression::configureModeRefit(
+    const Observation& oracle, const Coord& mode, double force_tolerance)
+{
+    clearModeRefitHint();
+    const bool supported =
+        hyperparameter_optimization_mode_ == HyperparameterOptimizationMode::SCG ||
+        hyperparameter_optimization_mode_ == HyperparameterOptimizationMode::RGMIN_SCG ||
+        hyperparameter_optimization_mode_ == HyperparameterOptimizationMode::MAP_LBFGS;
+    if (!supported || !has_been_optimized_ || !is_decomposed_succesfully ||
+        !sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
+        oracle.R.rows() != 1 || oracle.G.rows() != 1 ||
+        oracle.G.cols() != oracle.R.cols() || !oracle.G.allFinite() ||
+        mode.rows() != 1 || mode.cols() != oracle.R.cols()) {
+        mode_refit_policy_.reset();
+        return false;
+    }
+    Observation prediction;
+    prediction.R = oracle.R;
+    calculatePotential(prediction);
+    const double force_error = (prediction.G - oracle.G).norm();
+    calculateVarianceDispatched(prediction);
+    const double force_sd = prediction.G.allFinite() &&
+                                    prediction.G.size() == oracle.G.size()
+                                ? std::sqrt(prediction.G.cwiseMax(0.0).sum())
+                                : std::numeric_limits<double>::infinity();
+    const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+    const auto active = mode_refit_policy_.select(
+        oracle.R, atoms_config, lengths, mode.transpose(), force_sd,
+        force_error, force_tolerance);
+    if (active.empty()) return false;
+    auto& mask = scg_opt_settings.active_parameters;
+    mask.assign(1 + active.size() +
+                    (lik_gaussian && lik_gaussian->getOptimizeSigma2() ? 1 : 0),
+                true);
+    std::copy(active.begin(), active.end(), mask.begin() + 1);
+    if (report_level >= 1) {
+        log_man << "Mode refit: active length scales "
+                << std::count(active.begin(), active.end(), true) << "/"
+                << active.size() << ", force uncertainty " << force_sd
+                << ", measured force error " << force_error << "\n";
+    }
+    return true;
+}
+
 Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const Observation& opt_observation)
 {
+    struct OneRefitMask {
+        std::vector<bool>& mask;
+        ~OneRefitMask() { mask.clear(); }
+    } one_refit_mask{scg_opt_settings.active_parameters};
     aux::AuxiliaryFunctionality aux_func;
     Eigen::MatrixXd opt_R_matrix;
     Eigen::VectorXd opt_R_indices;
