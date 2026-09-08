@@ -66,7 +66,8 @@ TEST(GprdCliTest, SeedKernelRoundTripPreservesOutputUnitsAndDestinationNoise)
     auto* source_gp = source.getGPRModel();
     source_gp->restoreOutputTransform(-3.0, 2.0, true);
     source_gp->getSexpAtCovarianceFunction().setMagnSigma2(5.0);
-    source_gp->getSexpAtCovarianceFunction().getLengthScaleRef() << 0.2, 0.4, 0.8;
+    source_gp->getSexpAtCovarianceFunction().getLengthScaleRef() << 0.2, 0.4,
+        0.8;
     std::ostringstream contents;
     gpr::io::writeSeedKernel(contents, *source_gp, source.atoms_config);
     SeedKernelFile file(contents.str());
@@ -92,7 +93,8 @@ TEST(GprdCliTest, SeedKernelChecksElementPairAndFrozenEnvironmentIdentity)
         configureSeedKernelDimer(destination);
         source.getGPRModel()->getSexpAtCovarianceFunction().setMagnSigma2(5.0);
         std::ostringstream contents;
-        gpr::io::writeSeedKernel(contents, *source.getGPRModel(), source.atoms_config);
+        gpr::io::writeSeedKernel(contents, *source.getGPRModel(),
+                                 source.atoms_config);
         SeedKernelFile file(contents.str());
         auto& atoms = destination.atoms_config;
         if (mutation == 0) atoms.atomicNrs(0, 0) = 7;
@@ -104,7 +106,8 @@ TEST(GprdCliTest, SeedKernelChecksElementPairAndFrozenEnvironmentIdentity)
         if (mutation == 3) atoms.atoms_froz_active.positions(0, 0) += 0.1;
         applySeedKernel(file.directory.c_str(), destination, true);
         const auto* gp = destination.getGPRModel();
-        EXPECT_DOUBLE_EQ(gp->getSexpAtCovarianceFunction().getMagnSigma2(), 2.0);
+        EXPECT_DOUBLE_EQ(gp->getSexpAtCovarianceFunction().getMagnSigma2(),
+                         2.0);
         EXPECT_DOUBLE_EQ(gp->outputScale(), 1.0);
     }
 }
