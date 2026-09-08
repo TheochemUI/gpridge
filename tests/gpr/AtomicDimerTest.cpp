@@ -727,13 +727,13 @@ TEST_F(AtomicDimerTest, SuppliedMidpointKeepsOneTrainingRowAndSharedEnergyZero)
     initializeTriatomicDimerForHssvdTest(dimer, reference, nullptr,
                                          &observations, &seed);
     int calls = 0;
-    pot::PotentialWrapper potential(
-        [&](long n, const double*, const int*, double* force, double* energy,
-            double*, const double*) {
-            ++calls;
-            *energy = 9.0;
-            std::fill(force, force + 3 * n, 0.25);
-        });
+    pot::PotentialWrapper potential([&](long n, const double*, const int*,
+                                        double* force, double* energy, double*,
+                                        const double*) {
+        ++calls;
+        *energy = 9.0;
+        std::fill(force, force + 3 * n, 0.25);
+    });
     gpr::Observation midpoint;
     midpoint.R = reference;
     evaluateInitialMidpointForTest(midpoint, potential);
@@ -761,16 +761,16 @@ TEST_F(AtomicDimerTest, InvalidSuppliedMidpointUsesTheOracleMeasurement)
             seed.G(0, 0) = std::numeric_limits<double>::quiet_NaN();
         if (invalid == 2)
             seed.E(0, 0) = std::numeric_limits<double>::infinity();
-        initializeTriatomicDimerForHssvdTest(dimer, reference, nullptr,
-                                             nullptr, &seed);
+        initializeTriatomicDimerForHssvdTest(dimer, reference, nullptr, nullptr,
+                                             &seed);
         int calls = 0;
-        pot::PotentialWrapper potential(
-            [&](long n, const double*, const int*, double* force,
-                double* energy, double*, const double*) {
-                ++calls;
-                *energy = 9.0;
-                std::fill(force, force + 3 * n, 0.25);
-            });
+        pot::PotentialWrapper potential([&](long n, const double*, const int*,
+                                            double* force, double* energy,
+                                            double*, const double*) {
+            ++calls;
+            *energy = 9.0;
+            std::fill(force, force + 3 * n, 0.25);
+        });
         gpr::Observation midpoint;
         midpoint.R = reference;
         if (invalid == 3) midpoint.R(0, 3) += 0.1;
@@ -780,8 +780,8 @@ TEST_F(AtomicDimerTest, InvalidSuppliedMidpointUsesTheOracleMeasurement)
         EXPECT_DOUBLE_EQ(midpoint.E(0, 0), 0.0);
         ASSERT_EQ(midpoint.G.rows(), 1);
         ASSERT_EQ(midpoint.G.cols(), 9);
-        EXPECT_TRUE(midpoint.G.isApprox(gpr::Coord::Constant(1, 9, -0.25),
-                                       0.0));
+        EXPECT_TRUE(
+            midpoint.G.isApprox(gpr::Coord::Constant(1, 9, -0.25), 0.0));
     }
 }
 
