@@ -2375,8 +2375,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
         middle_point_init.R.allFinite() &&
         (middle_point_init.R.array() == middle_point.R.array()).all() &&
         middle_point_init.E.rows() == 1 && middle_point_init.E.cols() == 1 &&
-        middle_point_init.E.allFinite() &&
-        middle_point_init.G.rows() == 1 &&
+        middle_point_init.E.allFinite() && middle_point_init.G.rows() == 1 &&
         middle_point_init.G.cols() == middle_point.R.cols() &&
         middle_point_init.G.allFinite();
     if (supplied_measurement) {
@@ -2392,7 +2391,6 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
                     .count();
             ++accurate_potential_calls_;
         }
-
     }
 
     // Every training energy shares the midpoint's origin. Session models
