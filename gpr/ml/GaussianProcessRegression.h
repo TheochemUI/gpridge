@@ -366,6 +366,15 @@ public:
         const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
         bool serial_per_rank = false);
 
+    /// Latent energy-gradient covariance for an independent active correction.
+    /// The supplied log parameters use the correction's output units. Inactive
+    /// length scales have zero inverse-square weight; background parameters,
+    /// noise and cached posterior factors remain owned by the fitted GP.
+    [[nodiscard]] bool evaluateActiveCovarianceFromGeometry(
+        const TrainingKernelGeometry& geom, const Eigen::VectorXd& x_ind,
+        const Eigen::VectorXd& theta, const std::vector<bool>& active_lengths,
+        EigenMatrix& covariance, bool serial_per_rank = false);
+
     // Companion to evaluateEnergyAndGradient that reaches the same energy /
     // gradient values but routes the K assembly through the geometry
     // handle. Used by the SCG / ADAM driver in Optimize.cpp after a single

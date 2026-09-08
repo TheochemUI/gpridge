@@ -2772,6 +2772,77 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       ActiveCorrectionCovariancePreservesTheBackgroundAndCartesianDerivatives)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    gpr::TrainingKernelGeometry geometry;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(x1, x1_ind, geometry));
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient result(energy, gradient);
+    this->evaluateEnergyAndGradientFromGeometry(
+        inputs.w, geometry, x1, x1_ind, inputs.y, result);
+    ASSERT_TRUE(std::isfinite(energy));
+    const auto background_theta =
+        this->getSexpAtCovarianceFunction().combineParameters();
+    const auto epoch = this->factorEpoch();
+    const double noise = this->getLikGaussian().getSigma2();
+    const double constant = this->getConstantCovarianceFunction().getConstSigma2();
+
+    Eigen::VectorXd theta(3);
+    theta << std::log(0.3), std::log(0.2), std::log(0.4);
+    EigenMatrix full, active, changed, constant_kernel;
+    ASSERT_TRUE(this->evaluateActiveCovarianceFromGeometry(
+        geometry, x1_ind, theta, {true, true}, full));
+    ASSERT_TRUE(this->evaluateActiveCovarianceFromGeometry(
+        geometry, x1_ind, theta, {true, false}, active));
+    ASSERT_GT((full - active).norm(), 0.0);
+    theta(2) += 2.0;
+    ASSERT_TRUE(this->evaluateActiveCovarianceFromGeometry(
+        geometry, x1_ind, theta, {true, false}, changed));
+    EXPECT_EQ((changed - active).norm(), 0.0);
+    EXPECT_EQ((active - active.transpose()).norm(), 0.0);
+    Eigen::SelfAdjointEigenSolver<EigenMatrix> eigensystem(active);
+    ASSERT_EQ(eigensystem.info(), Eigen::Success);
+    EXPECT_GE(eigensystem.eigenvalues().minCoeff(), -1e-12 * active.norm());
+
+    ASSERT_TRUE(this->evaluateActiveCovarianceFromGeometry(
+        geometry, x1_ind, theta, {false, false}, constant_kernel));
+    EigenMatrix expected_constant = EigenMatrix::Zero(x1.rows(), x1.rows());
+    expected_constant.topLeftCorner(2, 2).setConstant(std::exp(theta(0)));
+    EXPECT_EQ((constant_kernel - expected_constant).norm(), 0.0);
+
+    constexpr double step = 1e-6;
+    EigenMatrix displaced[2];
+    for (int sign : {-1, 1}) {
+        EigenMatrix positions = x1;
+        for (Eigen::Index row = 0; row < positions.rows(); row += 2)
+            positions(row, 0) += sign * step;
+        gpr::TrainingKernelGeometry displaced_geometry;
+        ASSERT_TRUE(this->prepareTrainingKernelGeometry(
+            positions, x1_ind, displaced_geometry));
+        ASSERT_TRUE(this->evaluateActiveCovarianceFromGeometry(
+            displaced_geometry, x1_ind, theta, {true, false},
+            displaced[(sign + 1) / 2]));
+    }
+    const double difference =
+        (displaced[1](0, 1) - displaced[0](0, 1)) / (2.0 * step);
+    EXPECT_NEAR(difference, active(2, 1),
+                1e-7 * std::max(1.0, std::abs(active(2, 1))));
+
+    EXPECT_EQ((this->getSexpAtCovarianceFunction().combineParameters() -
+               background_theta).norm(), 0.0);
+    EXPECT_EQ(this->factorEpoch(), epoch);
+    EXPECT_EQ(this->getLikGaussian().getSigma2(), noise);
+    EXPECT_EQ(this->getConstantCovarianceFunction().getConstSigma2(), constant);
+    Eigen::VectorXd gradient_after;
+    ASSERT_TRUE(this->evaluateGradientAfterEnergyFromGeometry(
+        inputs.w, geometry, x1, x1_ind, inputs.y, gradient_after));
+    EXPECT_EQ((gradient_after - gradient).norm(), 0.0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        ObjectiveTraceBasisIsBuiltOnDemandAndInvalidatedByNewParameters)
 {
     const TrainingGeometryInputs inputs =
