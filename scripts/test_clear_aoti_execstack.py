@@ -70,7 +70,7 @@ def main() -> int:
             return 1
     wrap = Path(__file__).resolve().parents[1] / "subprojects" / "rgpot.wrap"
     text = wrap.read_text()
-    if "b5ad5a729d45ffb2a5ae7d39ffc81da604324ab0" not in text:
+    if "324153d3e51260759e4e6ea113825e429b35e3df" not in text:
         print("rgpot.wrap is not pinned to dest UmaPot execstack clearer", file=sys.stderr)
         return 1
     print("test_clear_aoti_execstack: ok")
