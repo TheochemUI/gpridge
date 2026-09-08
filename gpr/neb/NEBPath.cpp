@@ -12,10 +12,19 @@
 #include <utility>
 
 #include "IDPP.h"
+#include "gpr/auxiliary/ForceNorm.h"
 #include "gpr/ml/UncertaintyAwareSaddle.h"
 
 namespace gpr {
 namespace neb {
+
+double saddleForceMagnitude(const Eigen::VectorXd& gradient)
+{
+    const auto norm = gradient.size() % 3 == 0
+                          ? ConvergenceNormType::MAX_FORCE_ON_ATOM
+                          : ConvergenceNormType::L2_NORM;
+    return gpr::forceNorm(gradient, norm);
+}
 
 namespace {
 

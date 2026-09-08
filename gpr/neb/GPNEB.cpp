@@ -1509,7 +1509,7 @@ OieChainCertificateTarget selectCurrentOieChainCertificateTarget(
         if (image_index == ci_idx) {
             const Eigen::VectorXd& ci_force = path.nebForce(image_index);
             if (ci_force.size() > 0) {
-                force = ci_force.cwiseAbs().maxCoeff();
+                force = path.saddleForce(image_index);
             }
         } else {
             force = ciPerpendicularForceResidual(path, image_index);
@@ -12126,12 +12126,12 @@ GPNEBResult runGpOieNeb(
         if (ci_active && ci_idx > 0 && ci_idx < path.numImages() - 1 &&
             !current_ci_oracle_updates_path) {
             const auto ci_surrogate_force = path.nebForce(ci_idx);
-            const double ci_surrogate_linf =
+            const double ci_surrogate_force_magnitude =
                 ci_surrogate_force.size() > 0
-                    ? ci_surrogate_force.cwiseAbs().maxCoeff()
+                    ? path.saddleForce(ci_idx)
                     : std::numeric_limits<double>::infinity();
-            if (std::isfinite(ci_surrogate_linf) &&
-                ci_surrogate_linf <
+            if (std::isfinite(ci_surrogate_force_magnitude) &&
+                ci_surrogate_force_magnitude <
                     detail::effectiveModelNoiseTolerance(config)) {
                 appendOracleTarget(ci_idx, path.image(ci_idx).positions,
                                    /*rejected_position=*/false,
@@ -12793,19 +12793,13 @@ GPNEBResult runGpOieNeb(
         }
         const int conv_ci_idx =
             detail::selectOieClimbingImageIndex(ci_active, path);
-        // Convergence is the MAX FORCE COMPONENT (eOn/ASE standard), not
-        // the L2 norm of the full 3N force vector. The L2 norm sums all 3N
-        // components and scales with sqrt(atoms), so it is far stricter
-        // than the physical per-atom criterion and rejects
-        // already-converged saddles on multi-atom cells: Baker 24's
-        // converged CI has max component 0.049 < conv_tol 0.0514 but L2
-        // norm 0.082, so the L2 check looped forever on a saddle that is
-        // converged by the standard criterion (confirmed by the standalone
-        // gprd: 301 dimer phases -> max component 0.049, L2 0.082).
+        // Saddle convergence uses the maximum atomic force on the true PES.
+        // The climbing reflection preserves the global L2 norm but can
+        // redistribute that force among atoms and Cartesian components.
         double ci_force_now =
             (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1 &&
              path.nebForce(conv_ci_idx).size() > 0)
-                ? path.nebForce(conv_ci_idx).cwiseAbs().maxCoeff()
+                ? path.saddleForce(conv_ci_idx)
                 : std::numeric_limits<double>::infinity();
         // CI-image GP fixed-point trap: the climbing image's own GP
         // NEB force has fallen below inner_conv_tol while its true
@@ -12829,21 +12823,8 @@ GPNEBResult runGpOieNeb(
                 config.conv_tol, config.inner_conv_tol, inner_exit)) {
             clearLatestClimbRestartSnapshot();
         }
-        // eOn climbing_image_converged_only parity. eOn's
-        // convergenceForce() (NudgedElasticBand.cpp): when
-        // nebClimbingImageConvergedOnly is set and the CI is active, it
-        // jumps to i=climbingImage and breaks -- convergence is the
-        // climbing image's projected-force norm ALONE, every other image
-        // ignored. The CI's projected force is force-2(force.tau)tau, whose
-        // norm equals the full true-force norm; ci_force_now is the same
-        // reflection-preserved norm. The canonical N_uneval==0 whole-band
-        // sweep below ignored this flag and demanded every image converge,
-        // which is image-count-dependent (more images = more neighbours to
-        // drive down) and stranded the saddle-converged band (01_hcn
-        // 18-image: CI true force well under conv_tol, a neighbour's spring
-        // force above it, Converged:no at the outer cap). The CI must carry
-        // a true gradient (be evaluated this outer) for ci_force_now to be
-        // a true-PES quantity.
+        // CI-only convergence requires a true gradient at this geometry.
+        // Off-saddle spring residuals do not determine saddle stationarity.
         const bool ci_true_saddle_energy_ok =
             detail::hasTruePesSaddleEnergyCertificate(path, conv_ci_idx,
                                                       config.conv_tol);
@@ -12943,7 +12924,7 @@ GPNEBResult runGpOieNeb(
         const double ci_only_true_force =
             current_ci_oracle_updates_path &&
                     current_ci_oracle_force_vector.size() > 0
-                ? current_ci_oracle_force_vector.cwiseAbs().maxCoeff()
+                ? saddleForceMagnitude(current_ci_oracle_force_vector)
                 : ci_force_now;
         if (detail::shouldAcceptOieCiOnlyConvergence(
                 pending_band_action.active(), ci_active,
@@ -13093,7 +13074,7 @@ GPNEBResult runGpOieNeb(
                     const auto f_rest = path.nebForce(best_climb_ci_idx);
                     const double rest_ci_f =
                         f_rest.size() > 0
-                            ? f_rest.cwiseAbs().maxCoeff()
+                            ? path.saddleForce(best_climb_ci_idx)
                             : std::numeric_limits<double>::infinity();
                     if (detail::hasTruePesSaddleEnergyCertificate(
                             path, best_climb_ci_idx, config.conv_tol) &&
@@ -13208,13 +13189,7 @@ GPNEBResult runGpOieNeb(
                 }
                 path.computeNEBForces();
                 if (conv_ci_idx > 0 && conv_ci_idx < path.numImages() - 1) {
-                    // Match the pre-fill gate: conv_tol uses the max force
-                    // component (L_inf), not the Euclidean norm.
-                    const auto f_ci = path.nebForce(conv_ci_idx);
-                    ci_force_now =
-                        f_ci.size() > 0
-                            ? f_ci.cwiseAbs().maxCoeff()
-                            : std::numeric_limits<double>::infinity();
+                    ci_force_now = path.saddleForce(conv_ci_idx);
                 }
             }
             const bool adj_perp_ok =
@@ -13321,7 +13296,7 @@ GPNEBResult runGpOieNeb(
                         const auto f_rest = path.nebForce(best_climb_ci_idx);
                         const double rest_ci_f =
                             f_rest.size() > 0
-                                ? f_rest.cwiseAbs().maxCoeff()
+                                ? path.saddleForce(best_climb_ci_idx)
                                 : std::numeric_limits<double>::infinity();
                         const bool rest_energy_ok =
                             detail::hasTruePesSaddleEnergyCertificate(
@@ -13707,10 +13682,10 @@ GPNEBResult runGpOieNeb(
             // acceptance. Neighbor spring/perp residuals after a single-
             // image burst must not veto (Baker 12: Helped F->0.039 then
             // hook_reject via adj-perp, mat26 greened the same help).
-            const double hook_ci_force_linf =
+            const double hook_ci_force_magnitude =
                 (hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1 &&
                  path.nebForce(hook_ci_idx).size() > 0)
-                    ? path.nebForce(hook_ci_idx).cwiseAbs().maxCoeff()
+                    ? path.saddleForce(hook_ci_idx)
                     : std::numeric_limits<double>::infinity();
             const bool hook_energy_ok =
                 detail::hasTruePesSaddleEnergyCertificate(
@@ -13720,7 +13695,7 @@ GPNEBResult runGpOieNeb(
                 detail::effectiveModelNoiseTolerance(config);
             const bool hook_chemistry_quiet =
                 detail::oieHookChemistryQuietAtTolerance(
-                    hook_converged, hook_energy_ok, hook_ci_force_linf,
+                    hook_converged, hook_energy_ok, hook_ci_force_magnitude,
                     hook_effective_force_tol);
             // Connecting-path ceiling: the seeded initial band is a
             // true-PES path from reactant to product, so its maximum
@@ -14174,7 +14149,7 @@ GPNEBResult runGpOieNeb(
                 const double fp_ci_force =
                     (ci_active && fp_ci > 0 && fp_ci < path.numImages() - 1 &&
                      path.nebForce(fp_ci).size() > 0)
-                        ? path.nebForce(fp_ci).cwiseAbs().maxCoeff()
+                        ? path.saddleForce(fp_ci)
                         : std::numeric_limits<double>::infinity();
                 const double fp_noise_tol =
                     detail::effectiveModelNoiseTolerance(config);
@@ -14956,7 +14931,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         if (config.climbing_image_converged_only && ci_active) {
             const int hi = path.highestEnergyImageIndex();
             if (hi > 0 && hi < path.numImages() - 1) {
-                convergence_force = path.nebForce(hi).norm();
+                convergence_force = path.saddleForce(hi);
             }
         }
         result.max_force_history.push_back(convergence_force);
@@ -15208,13 +15183,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             rec.certificates.ci_force_ok =
                 (!ci_active ||
                  (ci_active &&
-                  path.nebForce(path.highestEnergyImageIndex()).norm() <
+                  path.saddleForce(path.highestEnergyImageIndex()) <
                       model_tol));
             rec.certificates.force_tolerance =
                 detail::outerConvergenceCertifiedByTolerance(
                     config, path, ci_active,
                     (config.climbing_image_converged_only && ci_active)
-                        ? path.nebForce(path.highestEnergyImageIndex()).norm()
+                        ? path.saddleForce(path.highestEnergyImageIndex())
                         : post_max_force);
             result.composition_trace.push_back(std::move(rec));
         }

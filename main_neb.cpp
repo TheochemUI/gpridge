@@ -2851,11 +2851,11 @@ int main(int argc, char** argv)
     const bool metatomic_so3_geometry_sensitive =
         gpr::neb::AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
             reactant.positions, product.positions, reactant.atomic_numbers);
-    const bool componentwise_neb_convergence =
+    const bool atomic_neb_convergence =
         !cli.use_mmf && (neb_mode == gpr::neb::NEBMode::GP_OIE ||
                          neb_mode == gpr::neb::NEBMode::GP_AIE);
     const ConvergenceNormType adaptive_so3_force_norm =
-        componentwise_neb_convergence ? ConvergenceNormType::LINF_NORM
+        atomic_neb_convergence ? ConvergenceNormType::MAX_FORCE_ON_ATOM
                                       : ConvergenceNormType::L2_NORM;
     auto adaptive_so3_session =
         std::make_shared<gpr::neb::AdaptiveSo3SessionPolicy>(
