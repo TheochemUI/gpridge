@@ -1803,7 +1803,8 @@ TEST_F(SCGTest, ModeRefitsIncludeMovingFrozenPairsAndFullRefreshes)
     conf.atoms_froz_active.positions << 1, 0, 0, 4, 0, 0;
     conf.atoms_froz_active.type.resize(1, 2);
     conf.atoms_froz_active.type << 1, 2;
-    conf.pairtype = gpr::FieldMatrixIdx::Constant(3, 3, EMPTY);
+    conf.pairtype.resize(3, 3);
+    conf.pairtype.setConstant(EMPTY);
     conf.pairtype(0, 1) = conf.pairtype(1, 0) = 0;
     conf.pairtype(0, 2) = conf.pairtype(2, 0) = 1;
     conf.n_pt = 2;
