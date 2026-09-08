@@ -125,10 +125,11 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     failedOptim = false;
     exhaustedIterationBudget = false;
 
-    const MapObjectiveConfig map_cfg = objective_config != nullptr
-        ? *objective_config
-        : makeMapObjectiveConfig(x, y, w, current_barrier_strength,
-                                 lengthscale_rho0, settings);
+    const MapObjectiveConfig map_cfg =
+        objective_config != nullptr
+            ? *objective_config
+            : makeMapObjectiveConfig(x, y, w, current_barrier_strength,
+                                     lengthscale_rho0, settings);
 
     using Ctx = RgminNlmlCtx<ClassName, FuncName>;
     Ctx ctx;
