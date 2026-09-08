@@ -1074,8 +1074,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 const auto sample = [&](const Eigen::VectorXd& point) {
                     ObjectiveSample result;
                     result.raw_gradient.resize(point.size());
-                    EnergyAndGradient eg(result.raw_value,
-                                         result.raw_gradient);
+                    EnergyAndGradient eg(result.raw_value, result.raw_gradient);
                     (objective.*callback)(point, opt_R_matrix, opt_R_indices,
                                           opt_energy_and_gradient, eg);
                     result.map_value = result.raw_value;
@@ -1087,7 +1086,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 };
                 const auto center = sample(theta);
                 for (Eigen::Index index = 0; index < theta.size(); ++index) {
-                    for (double step : {1e-2, 1e-3, 1e-4, 1e-5, 1e-6}) {
+                    for (double step: {1e-2, 1e-3, 1e-4, 1e-5, 1e-6}) {
                         Eigen::VectorXd first = theta, second = theta;
                         double c1 = 0.0, c2 = 0.0;
                         const char* stencil = nullptr;
