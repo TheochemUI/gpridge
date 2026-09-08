@@ -37,6 +37,13 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     restoreMapAmplitudeFeasibility(w, map_cfg);
 
+    const bool has_box = box_lo.size() != 0 || box_hi.size() != 0;
+    if ((box_lo.size() != 0 && box_lo.size() != w.size()) ||
+        (box_hi.size() != 0 && box_hi.size() != w.size())) {
+        failedOptim = true;
+        return;
+    }
+
     using Ctx = RgminNlmlCtx<ClassName, FuncName>;
     Ctx ctx;
     ctx.x = &x;
@@ -67,13 +74,21 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     rgmin::Solver session(method, ctrl.to_control(),
                           static_cast<std::size_t>(w.size()));
-    session.set_highs(true);
+    const int highs_status = session.set_highs(true);
     if (maxmove > 0.0) session.set_maxmove(maxmove);
-    if (box_lo.size() == static_cast<Eigen::Index>(w.size()) ||
-        box_hi.size() == static_cast<Eigen::Index>(w.size())) {
-        session.set_box(box_lo.size() ? box_lo.data() : nullptr,
+    if (has_box) {
+        const int box_status = session.set_box(
+                        box_lo.size() ? box_lo.data() : nullptr,
                         box_hi.size() ? box_hi.data() : nullptr,
                         static_cast<std::size_t>(w.size()));
+        if (highs_status != 0 || box_status != 0) {
+            rgmin_tensor_free(xt);
+            failedOptim = true;
+            if (settings.common.report_level >= 1) {
+                std::fprintf(stderr, "rgmin MAP optimizer cannot enforce its coordinate box.\n");
+            }
+            return;
+        }
     }
 
     rgmin::Report report{};
