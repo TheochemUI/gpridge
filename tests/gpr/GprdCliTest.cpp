@@ -7,6 +7,46 @@
 #include "../../main.cpp"
 #undef main
 
+TEST(GprdCliTest, ClassicProfilesRetainAnExplicitMapOptimizer)
+{
+    for (const char* profile : {"chemgp", "gprd_zbl"}) {
+        atmd::AtomicDimer dimer;
+        auto* gp = dimer.getGPRModel();
+        ASSERT_NE(gp, nullptr);
+        gp->setModelProfile(parseModelProfile(profile));
+        CliArgs cli;
+        cli.model_profile = profile;
+        cli.hyperparameter_mode = "map_lbfgs";
+        applyHyperparameterMode(cli, dimer);
+        EXPECT_EQ(gp->getModelProfile(), parseModelProfile(profile));
+        EXPECT_EQ(gp->getHyperparameterObjectiveMode(),
+                  gpr::HyperparameterObjectiveMode::NLML);
+        EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+                  gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+    }
+}
+
+#ifdef USE_RGMIN
+TEST(GprdCliTest, ClassicProfilesRetainAnExplicitRgminOptimizer)
+{
+    for (const char* profile : {"chemgp", "gprd_zbl"}) {
+        atmd::AtomicDimer dimer;
+        auto* gp = dimer.getGPRModel();
+        ASSERT_NE(gp, nullptr);
+        gp->setModelProfile(parseModelProfile(profile));
+        CliArgs cli;
+        cli.model_profile = profile;
+        cli.hyperparameter_mode = "rgmin:lbfgs";
+        applyHyperparameterMode(cli, dimer);
+        EXPECT_EQ(gp->getModelProfile(), parseModelProfile(profile));
+        EXPECT_EQ(gp->getHyperparameterObjectiveMode(),
+                  gpr::HyperparameterObjectiveMode::NLML);
+        EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+                  gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+    }
+}
+#endif
+
 TEST(GprdCliTest, ParserOwnsStringOptionValues)
 {
     std::array<char*, 11> argv = {
