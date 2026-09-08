@@ -4054,6 +4054,41 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       RestrictedRefitRejectsAnUnrestrictedStationarityCertificate)
+{
+    auto cfg = conf_info;
+    cfg.atoms_mov.positions = x1.topRows(1);
+    const auto training = makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, training, cfg, false, 0.1, 0.05);
+    this->optimize(training);
+    auto& covariance = this->getSexpAtCovarianceFunction();
+    covariance.getLengthScaleRef()(0, 0) = 0.2;
+    covariance.getLengthScaleRef()(0, 1) = 200.0;
+    covariance.setMagnSigma2(1.0);
+    this->updateModelWithFullData(training);
+    const Eigen::VectorXd theta = covariance.combineParameters();
+
+    gpr::Observation oracle;
+    oracle.R = training.R.topRows(1);
+    this->calculatePotentialDispatched(oracle);
+    gpr::Coord mode = gpr::Coord::Zero(1, 6);
+    mode.leftCols(3) = oracle.R.leftCols(3) - oracle.R.rightCols(3);
+    mode.rightCols(3) = -mode.leftCols(3);
+    ASSERT_TRUE(this->configureModeRefit(oracle, mode, 100.0));
+    Eigen::MatrixXd inverse_hessian(3, 3);
+    inverse_hessian << 0.8, 0.1, -0.05, 0.1, 0.6, 0.02, -0.05, 0.02, 0.4;
+    this->setObjectiveStationarityInverseHessianForTesting(inverse_hessian);
+    this->setObjectiveStationaritySkipThreshold(
+        std::numeric_limits<double>::max());
+    this->resetFullDataRebuildCountersForTesting();
+    EXPECT_FALSE(this->refreshFullDataPosteriorIfObjectiveStationary(training));
+    EXPECT_EQ((covariance.combineParameters() - theta).norm(), 0.0);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 0U);
+    this->clearModeRefitHint();
+    EXPECT_TRUE(this->refreshFullDataPosteriorIfObjectiveStationary(training));
+}
+
+TEST_F(GaussianProcessRegressionTest,
        LikelihoodNoiseVarianceFloorUsesTrainingUnitsWithOutputNormalization)
 {
     const gpr::Observation observation =
