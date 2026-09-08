@@ -6943,8 +6943,8 @@ TEST_F(GaussianProcessRegressionTest,
                     amplitude, 1e-13);
         EXPECT_NEAR(scale2 * getConstantCovarianceFunction().getConstSigma2(),
                     constant, 1e-13);
-        EXPECT_TRUE(getSexpAtCovarianceFunction().getLengthScaleRef()
-                        .isApprox(lengths, 0.0));
+        EXPECT_TRUE(getSexpAtCovarianceFunction().getLengthScaleRef().isApprox(
+            lengths, 0.0));
         EXPECT_DOUBLE_EQ(getSigma2(), 0.4);
     }
 }
