@@ -1560,8 +1560,9 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
             }
             report << ']';
         };
-        report << "{\n  \"fit_kind\": \"cold\",\n  \"oracle_calls\": 0,\n"
-               << "  \"observations\": " << observations.R.rows()
+        report << "{\n  \"fit_kind\": \"cold\",\n  \"oracle_calls\": "
+               << dimer.getTotalForceCalls()
+               << ",\n  \"observations\": " << observations.R.rows()
                << ",\n  \"optimizer_failed\": "
                << (gp->failedOptim() ? "true" : "false")
                << ",\n  \"fit_seconds\": " << fit_seconds
@@ -1575,7 +1576,7 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
         parameters(fitted_parameters);
         report << "\n}\n";
     }
-    return finite && !gp->failedOptim() ? 0 : 2;
+    return finite && !gp->failedOptim() && dimer.getTotalForceCalls() == 0 ? 0 : 2;
 }
 
 // ---------------------------------------------------------------------------
