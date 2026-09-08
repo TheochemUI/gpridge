@@ -3673,12 +3673,11 @@ TEST_F(GaussianProcessRegressionTest,
         this->setUseZBLPriorMean(use_prior);
         this->setDisableOutputNormalization(false);
         this->setHyperparameters(training, cfg, false, false, false);
+        this->optimize(training);
         this->getSexpAtCovarianceFunction().getLengthScaleRef().setOnes(1, 3);
         this->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
         this->getConstantCovarianceFunction().setConstSigma2(0.0);
         this->updateModelWithFullData(training);
-        // The supplied kernel is fitted by conditioning on the training data.
-        this->has_been_optimized_ = true;
         ASSERT_NE(this->outputScale(), 1.0);
 
         gpr::Observation oracle;
