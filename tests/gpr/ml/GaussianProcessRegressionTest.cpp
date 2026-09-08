@@ -1012,7 +1012,8 @@ TEST_F(GaussianProcessRegressionTest,
     gpr::AtomsConfiguration cfg = makeH2ZblConfig();
     cfg.positions = h2ZblPositions(0.36);
     cfg.atoms_mov.positions = cfg.positions;
-    cfg.is_frozen = gpr::FieldMatrixIdx::Constant(1, 2, MOVING_ATOM);
+    cfg.is_frozen.resize(1, 2);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
     cfg.id.resize(1, 2);
     cfg.id << 0, 1;
     cfg.type = cfg.atoms_mov.type;
