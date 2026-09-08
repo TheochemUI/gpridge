@@ -26,6 +26,7 @@
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/io/FileManager.h"
 #include "managers/io/ReadConLoader.h"
+#include "managers/io/SeedKernel.h"
 #if __has_include("rgpot/CuH2/CuH2Pot.hpp")
 #define GPRD_HAS_RGPOT_CUH2 1
 #include "rgpot/CuH2/CuH2Pot.hpp"
@@ -1299,49 +1300,24 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 /// lengthscale vector (same atom types) is taken over together with the
 /// signal and constant variances. The likelihood noise stays the profile's.
 static void applySeedKernel(const char* seed_archive_dir,
-                            atmd::AtomicDimer& dimer)
+                            atmd::AtomicDimer& dimer,
+                            bool require_identity = false)
 {
     if (!seed_archive_dir || !*seed_archive_dir) return;
     gpr::GaussianProcessRegression* gp = dimer.getGPRModel();
     if (!gp) return;
     std::ifstream in(std::string(seed_archive_dir) + "/kernel.txt");
     if (!in) return;
-    double magn = -1.0, const_sigma2 = -1.0;
-    std::vector<double> ls;
-    std::string key;
-    while (in >> key) {
-        if (key == "magnSigma2") {
-            in >> magn;
-        } else if (key == "constSigma2") {
-            in >> const_sigma2;
-        } else if (key == "sigma2") {
-            double ignored;
-            in >> ignored;
-        } else if (key == "lengthScale") {
-            std::size_t n = 0;
-            in >> n;
-            ls.resize(n);
-            for (std::size_t k = 0; k < n; ++k)
-                in >> ls[k];
-        } else {
-            std::string rest;
-            std::getline(in, rest);
-        }
+    if (!gpr::io::readSeedKernel(in, *gp, dimer.atoms_config, require_identity)) {
+        std::cerr << "Seed kernel is incompatible with the atomic model: "
+                  << seed_archive_dir << "/kernel.txt\n";
+        return;
     }
-    auto& cov = gp->getSexpAtCovarianceFunction();
-    auto& ls_ref = cov.getLengthScaleRef();
-    if (static_cast<std::size_t>(ls_ref.size()) == ls.size() && !ls.empty()) {
-        for (std::size_t k = 0; k < ls.size(); ++k) {
-            if (std::isfinite(ls[k]) && ls[k] > 0.0)
-                *(ls_ref.data() + k) = ls[k];
-        }
-    }
-    if (std::isfinite(magn) && magn > 0.0) cov.setMagnSigma2(magn);
-    if (std::isfinite(const_sigma2) && const_sigma2 >= 0.0)
-        gp->getConstantCovarianceFunction().setConstSigma2(const_sigma2);
+    dimer.preserveSeedKernel();
+    const auto& cov = gp->getSexpAtCovarianceFunction();
     std::cerr << "Seed kernel from " << seed_archive_dir
-              << "/kernel.txt: magnSigma2=" << magn
-              << " lengthscales=" << ls.size() << std::endl;
+              << "/kernel.txt: magnSigma2=" << cov.getMagnSigma2()
+              << " lengthscales=" << cov.getLengthScaleRef().size() << std::endl;
 }
 
 void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
@@ -1656,8 +1632,8 @@ int main(int argc, char** argv)
                             nullableCStr(cli.gp_environment_types));
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
-        if (cli.gp_environment_types.empty())
-            applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer);
+        applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer,
+                        !cli.gp_environment_types.empty());
         if (!cli.gp_fit_only.empty()) {
             const int status =
                 fitSeededObservations(atomic_dimer, cli.gp_fit_only);
