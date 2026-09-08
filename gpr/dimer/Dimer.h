@@ -298,8 +298,12 @@ private:
         const gpr::TransitionParameters& param_trans, const gpr::Coord& F_trans,
         Eigen::VectorXd& r, gpr::LBFGSInfo& transinfo);
 
+public:
     /**
      * @brief Calculate curvature of the energy along the dimer.
+     *
+     * Two-point estimate from the gradients at the midpoint and at image 1;
+     * also the index-1 witness a force-converged start must pass.
      *
      * @param G01 Gradient at the middle point and image 1 of the dimer.
      * @param orient Unit vector along the direction of the dimer.
@@ -307,7 +311,6 @@ private:
      */
     double calculateCurvature(const gpr::Coord& G01, const gpr::Coord& orient);
 
-public:
     /**
      * @brief Optimize rotation angle with modified Newton method.
      *

@@ -7,6 +7,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <random>
@@ -1693,6 +1694,26 @@ int main(int argc, char** argv)
 #endif
     }
 
+    // Final saddle estimate in a parseable block so single-ended campaigns
+    // can align it against a reference geometry (IRA) without re-deriving
+    // it from the trajectory.
+    {
+        const Eigen::VectorXd x_final = atomic_dimer.getFinalCoordOfMidPoint();
+        std::cout << "Final midpoint energy (eV): " << std::setprecision(12)
+                  << atomic_dimer.getFinalEnergy() << "\n";
+        std::cout << "Final midpoint force norm: "
+                  << atomic_dimer.getFinalForceNormForConvergence() << "\n";
+        std::cout << "Final midpoint curvature: "
+                  << atomic_dimer.getFinalCurvature()
+                  << "  (dimer lowest mode; negative at a first-order saddle)\n";
+        std::cout << "Final midpoint coordinates (" << x_final.size() / 3
+                  << " atoms):\n";
+        for (Eigen::Index a = 0; a + 2 < x_final.size(); a += 3) {
+            std::cout << "  " << std::setprecision(17) << x_final(a) << " "
+                      << x_final(a + 1) << " " << x_final(a + 2) << "\n";
+        }
+        std::cout << "End of final midpoint coordinates\n";
+    }
     const int exit_code = atmd::convergenceExitCode(atomic_dimer);
     if (exit_code != EXIT_SUCCESS && shouldReportProcessStatus()) {
         std::cerr << "Error: dimer search did not converge after "

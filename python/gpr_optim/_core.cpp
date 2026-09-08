@@ -1,3 +1,4 @@
+#include <limits>
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -1001,6 +1002,78 @@ NB_MODULE(_core, m) {
       .def("get_cutlass_plugin_path",
            &gpr::GaussianProcessRegression::getCutlassPluginPath,
            "Return the CUTLASS GEMM plugin path.")
+      .def("set_hyperparameter_objective_mode",
+           &gpr::GaussianProcessRegression::setHyperparameterObjectiveMode,
+           "mode"_a, "Objective the hyperparameters are fitted on.")
+      .def("get_hyperparameter_objective_mode",
+           &gpr::GaussianProcessRegression::getHyperparameterObjectiveMode)
+      .def("set_model_profile", &gpr::GaussianProcessRegression::setModelProfile,
+           "profile"_a, "Apply a kernel/prior profile (chemgp, gprd_zbl, extended).")
+      .def("set_use_zbl_prior_mean",
+           &gpr::GaussianProcessRegression::setUseZBLPriorMean, "use"_a,
+           "Subtract the ZBL repulsive prior mean from the targets.")
+      .def(
+          "refresh_full_data_posterior_if_objective_stationary",
+          [](gpr::GaussianProcessRegression& gp, const gpr::Observation& obs) {
+              double shift = std::numeric_limits<double>::quiet_NaN();
+              const bool held = gp.refreshFullDataPosteriorIfObjectiveStationary(obs, &shift);
+              return std::make_pair(held, shift);
+          },
+          "observations"_a,
+          "Stationarity check of the fitted objective on new data; returns (held_or_stepped, shift_norm).")
+      .def(
+          "set_optimize_noise",
+          [](gpr::GaussianProcessRegression& gp, bool enabled) {
+              gp.getLikGaussian().setOptimizeSigma2(enabled);
+          },
+          "enabled"_a,
+          "Let the optimizer move the likelihood noise variance (NLML only).")
+      .def(
+          "get_noise_sigma2",
+          [](const gpr::GaussianProcessRegression& gp) {
+              return gp.getLikGaussian().getSigma2();
+          },
+          "Fitted likelihood noise variance.")
+      .def(
+          "set_noise_sigma2",
+          [](gpr::GaussianProcessRegression& gp, double sigma2) {
+              gp.getLikGaussian().setSigma2(sigma2);
+          },
+          "sigma2"_a)
+      .def(
+          "set_magn_sigma2",
+          [](gpr::GaussianProcessRegression& gp, double magn_sigma2) {
+              gp.getSexpAtCovarianceFunction().setMagnSigma2(magn_sigma2);
+          },
+          "magn_sigma2"_a, "Seed the Sexpat signal variance.")
+      .def(
+          "get_magn_sigma2",
+          [](const gpr::GaussianProcessRegression& gp) {
+              return gp.getSexpAtCovarianceFunction().getMagnSigma2();
+          },
+          "Fitted signal variance of the Sexpat kernel.")
+      .def("set_use_ls_prior", &gpr::GaussianProcessRegression::setUseLsPrior,
+           "use"_a, "Karvonen length-scale prior on the fit (gprn --ls-prior).")
+      .def(
+          "set_length_scales",
+          [](gpr::GaussianProcessRegression& gp, const std::vector<double>& ls) {
+              auto& ref = gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+              if (static_cast<Eigen::Index>(ls.size()) != ref.size())
+                  throw std::invalid_argument("length scale count mismatch");
+              for (Eigen::Index i = 0; i < ref.size(); ++i)
+                  ref(i) = ls[static_cast<std::size_t>(i)];
+          },
+          "length_scales"_a, "Set the Sexpat length scales, one per pair type.")
+      .def(
+          "get_length_scales",
+          [](const gpr::GaussianProcessRegression& gp) {
+              const auto& ls = gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+              std::vector<double> out(static_cast<std::size_t>(ls.size()));
+              for (Eigen::Index i = 0; i < ls.size(); ++i)
+                  out[static_cast<std::size_t>(i)] = ls(i);
+              return out;
+          },
+          "Fitted Sexpat length scales, one per pair type.")
       .def("set_hssvd_backend",
            &gpr::GaussianProcessRegression::setHssvdBackend, "enabled"_a,
            "Enable the HS-SVD stable-basis solver backend.")

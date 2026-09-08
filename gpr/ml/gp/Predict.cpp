@@ -326,11 +326,83 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
     }
     a = permuteTrainingVector(pcg_result.x);
     b.resize(0);
+    // LOO calibration from the same factor the mean used: q = diag(K^-1)
+    // as the column norms of L^-1, alpha = the natural-order PCG solution
+    // (the median z^2 is order-free). Previously this branch never set the
+    // factor, so the dense backend reported 1.0 while the stable basis
+    // reported the statistic.
+    if (m >= 2) {
+        const EigenMatrix L_dense = full_llt.matrixL();
+        const Eigen::VectorXd q = linalg::forward_solve_mat_colwise_squared_norm(
+            L_dense, EigenMatrix::Identity(m, m));
+        if (q.size() == pcg_result.x.size()) {
+            hssvd_variance_calibration_factor_ =
+                looVarianceCalibrationFactor(pcg_result.x, q);
+        }
+    }
 #else
     calculateMeanPrediction(y);
     calculatePosteriorMeanPrediction();
+    // Same LOO calibration the HS-SVD backend reports, from the dense
+    // factor: q = diag((K + C)^-1) as the column norms of L^-1, alpha = a.
+    // A 1-rank ScaLAPACK factor is the whole matrix; a training permutation
+    // reorders alpha and q consistently (the median z^2 is order-free).
+#ifdef GPR_LINALG_SCALAPACK
+    const bool factor_is_whole =
+        !training_cholesky_is_distributed_ ||
+        linalg::DistributedState::instance().nprocs() == 1;
+#else
+    const bool factor_is_whole = true;
+#endif
+    if (factor_is_whole && L.rows() == L.cols() && L.rows() == a.size() &&
+        a.size() >= 2) {
+        const Eigen::VectorXd q = linalg::forward_solve_mat_colwise_squared_norm(
+            L, EigenMatrix::Identity(L.rows(), L.cols()));
+        if (q.size() == a.size()) {
+            hssvd_variance_calibration_factor_ =
+                looVarianceCalibrationFactor(a, q);
+        }
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    else if (factor_is_whole && L.rows() == 0 && a.size() >= 2) {
+        // One-rank ScaLAPACK keeps the factor in the distributed cache (the
+        // local block is the whole lower triangle, column-major with the
+        // descriptor's leading dimension); alpha is in the same (permuted)
+        // order as that factor.
+        const EigenMatrix L_whole = wholeRankCachedCholeskyFactor();
+        if (L_whole.rows() == a.size() && L_whole.cols() == a.size()) {
+            // Plain Eigen triangular solve: the backend entry points route
+            // through the distributed cache, which must stay untouched.
+            const EigenMatrix L_inv =
+                L_whole.template triangularView<Eigen::Lower>().solve(
+                    EigenMatrix::Identity(a.size(), a.size()));
+            const Eigen::VectorXd q = L_inv.colwise().squaredNorm().transpose();
+            if (q.size() == a.size()) {
+                hssvd_variance_calibration_factor_ =
+                    looVarianceCalibrationFactor(a, q);
+            }
+        }
+    }
+#endif
 #endif
 }
+
+#ifdef GPR_LINALG_SCALAPACK
+EigenMatrix GaussianProcessRegression::wholeRankCachedCholeskyFactor() const
+{
+    auto& st = linalg::DistributedState::instance();
+    if (st.nprocs() != 1 || !st.has_cached_L() || st.cached_n() <= 0)
+        return EigenMatrix();
+    const int n = st.cached_n();
+    const int* desc = st.cached_L_desc();
+    const int lld = desc ? std::max(desc[8], n) : n;
+    Eigen::Map<const Eigen::MatrixXd, 0, Eigen::OuterStride<>> whole(
+        st.cached_L(), n, n, Eigen::OuterStride<>(lld));
+    EigenMatrix L_whole = EigenMatrix::Zero(n, n);
+    L_whole.template triangularView<Eigen::Lower>() = whole;
+    return L_whole;
+}
+#endif
 
 void GaussianProcessRegression::refreshHssvdDualForceJacobianWeights()
 {
@@ -636,7 +708,7 @@ void GaussianProcessRegression::calculatePotentialDispatched(
     // uncertainty_mode_. Below the cutoff this is false and the
     // mode-specific dispatch below runs unchanged (the LAPLACE_SLICE arm
     // keeps its own layered-RFF fast path).
-    if (rff_replaces_exact_ && rff_model_.isBuilt() && !zblPriorMeanActive()) {
+    if (rff_replaces_exact_ && rff_model_.isBuilt()) {
         calculatePotentialRFF(image1);
         return;
     }
@@ -664,8 +736,7 @@ void GaussianProcessRegression::calculatePotentialDispatched(
             // calculatePotentialLaplaceSlice() (the slice mixture mean)
             // is kept reachable for off-dispatch benches and the unit
             // test fixture; it just isn't on the production hot path.
-            if (rff_features_ > 0 && rff_model_.isBuilt() &&
-                !zblPriorMeanActive()) {
+            if (rff_features_ > 0 && rff_model_.isBuilt()) {
                 // The RFF model trains on the raw observation and centers
                 // internally on its own e_ref_, so its predict already
                 // returns PHYSICAL energies. Return before the y_mean_ /

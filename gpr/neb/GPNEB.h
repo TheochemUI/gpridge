@@ -462,6 +462,10 @@ struct GPNEBConfig {
     bool dimer_use_global_gp = true;
     bool has_initial_path = false;
     EigenMatrix initial_path;
+    /// Spring rest lengths (one per segment of initial_path) a warm-started
+    /// band holds for its whole attempt; empty keeps the zero-rest-length
+    /// energy-weighted spring.
+    std::vector<double> initial_rest_lengths;
     // A fidelity transition can carry a measured saddle neighborhood into a
     // clean session. Outer zero refines this image while its current oracle
     // stencil remains certified, then normal CI reassignment resumes.
@@ -602,6 +606,9 @@ struct GPNEBConfig {
     /// the true surface. Needs rgsaddle_library.
     bool rgsaddle_refine = false;
     bool use_ls_prior = true;
+    // Floor the per-pair length-scale seed and MAP anchor at the covalent
+    // descriptor scale (see GaussianProcessRegression::setLengthScaleSeedChemicalFloor).
+    bool ls_seed_chemical_floor = false;
     // Default ON: Marchildon–Zingg GE-GP conditioning (Baker kappa audit).
     bool principled_nugget = true;
     double kappa_max = 0.0;
@@ -620,6 +627,13 @@ struct GPNEBConfig {
     bool hssvd_dual_lapack_rrr = false;
     int hssvd_local_active_set_size = 0;
     int hssvd_local_posterior_active_set_size = 0;
+    /// Run the per-image local tier under the classic joint [E,F]
+    /// profiles too: each interior image predicts from its own model of
+    /// its k nearest rows once it has per_image_min_train of them, and
+    /// the single global posterior is promoted to a random-feature
+    /// regulariser (prior-mean aware) once every interior image is local.
+    /// The exact global model then stops growing with the training set.
+    bool local_tier_classic = false;
     int per_image_min_train = 3;
     int per_image_knn = 10;
     int scalapack_block_size = 0;
@@ -641,7 +655,15 @@ struct GPNEBConfig {
         gpr::HyperparameterOptimizationMode::SCG;
     gpr::HyperparameterObjectiveMode hyperparameter_objective =
         gpr::HyperparameterObjectiveMode::NLML;
+    /// True when the objective was named on the command line. A model
+    /// profile (gprd_zbl, chemgp) carries its own default objective; an
+    /// explicit request outranks that default instead of being silently
+    /// replaced by it.
+    bool hyperparameter_objective_explicit = false;
     int gp_warm_start_max_iter = 3;  // SCG warm-refit NLML cap;
+    // Rows the hyperparameter optimizer fits on (farthest-point subset);
+    // 0 = every row. Canonical gprd: 10.
+    int gp_fps_history = 10;
                                      // 0 disables the capped step.
     int max_inner_iter_gp = 0;  // GP-OIE inner relaxation budget. Nonpositive
                                 // selects condition-driven stopping; positive
@@ -656,6 +678,22 @@ struct GPNEBConfig {
     bool oie_hook_reparam =
         true;  // Reparametrize after retained local OIE path motions when the
                // redistributed band already has exact oracle support.
+    /// First-order-saddle certificate on the converged climbing image: the
+    /// true-PES curvature along the two lowest surrogate modes must satisfy
+    /// c1 < 0 <= c2; otherwise the image is displaced along the offending
+    /// mode and the band is warm-started again (bounded by 3N attempts).
+    bool ci_index_certificate = true;
+    /// A refinement resamples the converged band at the chord-leak
+    /// equidistribution (images where the path turns under force) with the
+    /// count set by the O(h^2) law, and the refined attempt holds that
+    /// spacing through spring rest lengths (initial_rest_lengths) so the
+    /// uniform springs cannot spread it out again. Off: the resampled band
+    /// relaxes under the plain springs.
+    bool hold_refined_spacing = true;
+    /// Require the chord leak at the climbing-image neighbours to be within
+    /// the force tolerance as well (stricter than the eight-image reference
+    /// band, which carries the same leak); the leak is always reported.
+    bool band_leak_bound = false;
     double lbfgs_max_move = 0.1;  // GP-OIE band L-BFGS max per-atom
                                   // displacement. Matches the eOn
                                   // nebmmf reference config:
@@ -686,6 +724,8 @@ struct GPNEBConfig {
         DestLbfgs,
         DestFire,
         DestRgsaddle,
+        /// rgsaddle's Riemannian trust region on the band (RTR-tCG).
+        DestRgsaddleRtr,
     };
 #ifdef USE_RGMIN
     BandEngineKind band_engine = BandEngineKind::DestLbfgs;
@@ -726,6 +766,10 @@ struct GPNEBConfig {
         }
         if (name == "dest-rgsaddle") {
             out = BandEngineKind::DestRgsaddle;
+            return true;
+        }
+        if (name == "dest-rgsaddle-rtr") {
+            out = BandEngineKind::DestRgsaddleRtr;
             return true;
         }
         return false;
@@ -1363,8 +1407,82 @@ enum class OieRelaxationRestartSource {
 /// the minimum energy path only when the band runs through it; measured over
 /// the Baker board this separates every on-reference saddle (worst neighbour
 /// <= 0.775 eV/A) from every off-minimum-energy-path one (>= 1.7).
+/// Perpendicular-force leak of a force parallel to the true path tangent when
+/// it is projected with the chord tangent at @p image_idx, expressed through
+/// its measured along-chord component: |F_along| tan(phi/2) with phi the
+/// turning angle between the two chords meeting there. Derived, not tuned
+/// (scripts/derive_chord_tangent_bound.py).
+[[nodiscard]] double chordTangentPerpendicularLeak(const NEBPath& path,
+                                                   int image_idx,
+                                                   double tangential_force);
+
+/// Constant-free band-resolution certificate: both CI-adjacent images carry
+/// a chord-perpendicular true-force residual (max component) no larger than
+/// the chord discretization leak plus the per-component convergence
+/// tolerance. Replaces the measured
+/// band_certificate_force_scale tier when that scale is non-positive.
+/// @p bound_leak adds the condition leak <= force_tol at both neighbours:
+/// stricter than the reference CI-NEB, whose eight-image band carries the
+/// same leak, so it is off unless asked for (--band-leak-bound).
+[[nodiscard]] bool bandDiscretizationCertificateHolds(const NEBPath& path,
+                                                      double force_tol,
+                                                      bool bound_leak = false);
+
+/// The quantities behind bandDiscretizationCertificateHolds, for reporting:
+/// the larger chord leak and the larger chord-perpendicular residual over
+/// the two climbing-image neighbours, and which neighbour set them.
+struct BandDiscretizationCertificate {
+    bool evaluated = false;  ///< a climbing image with two neighbours existed
+    bool holds = false;
+    double leak_max = 0.0;
+    double residual_max = 0.0;
+    int worst_image = -1;
+};
+[[nodiscard]] BandDiscretizationCertificate bandDiscretizationCertificateReport(
+    const NEBPath& path, double force_tol, bool bound_leak = false);
+
 [[nodiscard]] bool bandPathCertificateHolds(const NEBPath& path,
                                             double band_force_scale);
+
+/// Spring rest lengths that equidistribute the chord-tangent leak. At image
+/// j the leak is |F_along| tan(phi_j/2) at the current spacing h_j, i.e.
+/// (1/2) m_j h_j with the monitor m_j = 2 leak_j / h_j (force times path
+/// curvature); a segment's monitor is the larger of its two images' and the
+/// rest lengths are proportional to 1/M_i with the total path length kept,
+/// so every segment carries the same leak. A segment whose monitor is below
+/// 2 force_tol / L already satisfies the leak bound at the whole path length,
+/// so the monitor is floored there (derived, not tuned). Returns an empty
+/// vector when the band has no usable gradients.
+[[nodiscard]] std::vector<double> chordLeakSpringRestLengths(
+    const NEBPath& path, double force_tol);
+
+/// Resample the band's polyline to @p n_images_total images (endpoints
+/// kept) so that each coarse segment receives new images in proportion to
+/// its rest length: the cumulative rest-length fraction is interpolated
+/// linearly in the image index. With empty @p rest_lengths the spacing is
+/// equal arc length. Used to warm-start a refined band from its converged
+/// coarse parent.
+[[nodiscard]] EigenMatrix resamplePathByRestLengths(
+    const NEBPath& path, int n_images_total,
+    const std::vector<double>& rest_lengths);
+
+/// Local h-refinement at the ridge: insert the midpoint of the two segments
+/// adjacent to the highest-energy image (the images the certificate reads)
+/// and return the new positions, @p rest_lengths receiving the chord lengths
+/// of the new polyline so springs with those rest lengths hold the refined
+/// spacing. The leak at the climbing-image neighbours is O(h^2) next to the
+/// saddle, so one insertion quarters it. Returns an empty matrix when the
+/// band has no interior climbing image.
+[[nodiscard]] EigenMatrix insertMidpointsAroundClimbingImage(
+    const NEBPath& path, std::vector<double>* rest_lengths,
+    int subdivisions = 1);
+
+/// Number of subdivisions of each ridge segment that brings a chord leak
+/// down to the tolerance in one refinement: the leak next to the saddle is
+/// O(h^2), so a leak of `leak` at spacing h needs spacing h / sqrt(leak/tol),
+/// i.e. ceil(sqrt(leak / tol)) pieces per segment (at least one, at most
+/// eight so a spike of any size adds a bounded number of images).
+[[nodiscard]] int ridgeSubdivisionsForLeak(double leak, double force_tol);
 
 [[nodiscard]] int selectLargestFailingCiAdjacentPerpendicularForce(
     const NEBPath& path, int ci_idx, double force_tol);
@@ -2376,6 +2494,26 @@ public:
     [[nodiscard]] virtual double maxMotion(const Eigen::VectorXd& step) const;
     [[nodiscard]] virtual Eigen::VectorXd limitMotion(
         const Eigen::VectorXd& step, double max_move) const;
+    /// Merit function value at the current positions (after refresh): the
+    /// sum of the surrogate energies of the images this objective moves.
+    /// NaN when the objective has no energy (the default), in which case a
+    /// trust-region engine cannot form a reduction ratio and must decline.
+    [[nodiscard]] virtual double merit() const
+    {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    /// Remove, image by image, the component of @p v along the band
+    /// tangent (the nudging projector P_perp). The identity when the
+    /// objective has no band structure.
+    [[nodiscard]] virtual Eigen::VectorXd projectPerpendicular(
+        const Eigen::VectorXd& v) const
+    {
+        return v;
+    }
+    /// Retraction onto equal arc-length spacing after a perpendicular step
+    /// (the string method's re-spacing). Surrogate data must be refreshed
+    /// afterwards. No-op by default.
+    virtual void respace() {}
 };
 
 class NEBBandObjective final : public GlobalLBFGSObjective {
@@ -2393,6 +2531,10 @@ public:
     [[nodiscard]] Eigen::VectorXd stepPositions(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& step) const override;
+    [[nodiscard]] double merit() const override;
+    [[nodiscard]] Eigen::VectorXd projectPerpendicular(
+        const Eigen::VectorXd& v) const override;
+    void respace() override;
 
     /// Replace the active-image mask. The optimisation vector is
     /// n_interior * per whatever the mask holds, so narrowing it mid-relaxation
@@ -2702,6 +2844,11 @@ struct MeasuredBandProposalAssessment {
     const std::vector<double>& anchor_force_profile) noexcept;
 
 }  // namespace detail
+
+/// Push a GPNEBConfig onto a GP: profile first, then the explicit
+/// objective and every switch keyed on the effective objective.
+void applyConfigToGP(const GPNEBConfig& config,
+                     gpr::GaussianProcessRegression& gp);
 
 /**
  * @brief Per-outer-iteration diagnostic snapshot of the GP-OIE band.

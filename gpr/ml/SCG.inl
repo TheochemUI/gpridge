@@ -38,6 +38,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     bool success = true;
     this->failedOptim = false;
     this->exhaustedIterationBudget = false;
+    this->warmStartInfeasible = false;
     gpr::Index_t nsuccess = 0;
     gpr::Index_t nparams = (gpr::Index_t)w.rows();
     gpr::io::LogManager log_man;
@@ -172,6 +173,24 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     };
 
     // Initial function value and gradient
+    // A warm start can sit outside the MAP amplitude barrier: the ceiling
+    // follows the signal-variance anchor of the rows being fitted, so a
+    // theta fitted on another row set (a session GP attached to a dimer
+    // whose rows span a smaller energy range) lands above it, every trial
+    // step then crosses the barrier, lambda climbs to its limit and the
+    // fit never moves. Projecting the amplitude alone leaves the rest of
+    // theta inconsistent with it (the escape dimer's curvature went to
+    // -2918 eV/A^2 on such a state); the flag lets the caller re-seed.
+    if (map_cfg.use_magn_ceiling && w.size() > 0 &&
+        !detail::isLogBarrierInterior(max_log_magnSigma2 - w(0))) {
+        this->warmStartInfeasible = true;
+        if (settings.common.report_level >= 1) {
+            log_man << " Warm start log(magnSigma2)=" << w(0)
+                    << " is outside the barrier at " << max_log_magnSigma2
+                    << "; the fit cannot move from it\n";
+        }
+    }
+
     evaluate_penalized(w, f_old, r_old);
 
     r = r_old;

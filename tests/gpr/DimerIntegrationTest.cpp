@@ -237,6 +237,106 @@ TEST_F(DimerIntegrationTest, ExecuteRunsWithoutCrash)
         << "Should have made GPR surrogate evaluations.";
 }
 
+// A first-order saddle certificate needs |F| below tolerance AND a negative
+// curvature along the converged lowest mode. Starting at the minimum of the
+// harmonic bond gives a zero force, which used to be accepted as "converged
+// in the beginning" with a zero curvature; the dimer must now establish the
+// mode, measure a positive curvature and refuse the certificate.
+TEST_F(DimerIntegrationTest, ForceConvergedStartAtMinimumIsNotASaddle)
+{
+    auto params = makeParams();
+    auto atoms_config = makeConfig();
+    constexpr double r0 = 2.9;
+    pot::PotentialWrapper harmonic_pot(
+        []([[maybe_unused]] long N, const double* R, const int* /*atomicNrs*/,
+           double* F, double* U, double* /*variance*/, const double* /*box*/) {
+            const double k = 1.0;
+            double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
+            double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (r < 1e-10) r = 1e-10;
+            double dr = r - r0;
+            if (U) *U = 0.5 * k * dr * dr;
+            // Force F = -dE/dR: on atom 0, dE/dx0 = k dr (x0 - x1)/r, so F0 = k dr dx / r.
+            double f_mag = k * dr / r;
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
+        });
+    gpr::Observation init_mid;
+    init_mid.R.resize(1, 6);
+    init_mid.R.setZero();
+    init_mid.R(0, 5) = r0;  // exactly at the minimum: zero force
+    gpr::Observation init_obs;
+    init_obs.clear();
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+
+    atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
+    dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
+    dimer.execute(harmonic_pot);
+
+    EXPECT_GE(dimer.getTotalForceCalls(), 2)
+        << "the mode must be established on the oracle before any verdict";
+    EXPECT_FALSE(dimer.getConverged())
+        << "a zero force at a minimum is not a first-order saddle";
+}
+
+// The inverted bond potential E = -k/2 (r - r0)^2 has a zero force at r0
+// with a negative curvature along the bond: the force-converged start is a
+// saddle along the dimer direction and is certified at the start.
+TEST_F(DimerIntegrationTest, ForceConvergedStartAtSaddleIsCertifiedByCurvature)
+{
+    auto params = makeParams();
+    auto atoms_config = makeConfig();
+    constexpr double r0 = 2.9;
+    pot::PotentialWrapper inverted_pot(
+        []([[maybe_unused]] long N, const double* R, const int* /*atomicNrs*/,
+           double* F, double* U, double* /*variance*/, const double* /*box*/) {
+            const double k = -1.0;
+            double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
+            double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (r < 1e-10) r = 1e-10;
+            double dr = r - r0;
+            if (U) *U = 0.5 * k * dr * dr;
+            // Force F = -dE/dR: on atom 0, dE/dx0 = k dr (x0 - x1)/r, so F0 = k dr dx / r.
+            double f_mag = k * dr / r;
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
+        });
+    gpr::Observation init_mid;
+    init_mid.R.resize(1, 6);
+    init_mid.R.setZero();
+    init_mid.R(0, 5) = r0;
+    gpr::Observation init_obs;
+    init_obs.clear();
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+
+    atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
+    dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
+    dimer.execute(inverted_pot);
+
+    EXPECT_TRUE(dimer.getConverged());
+    EXPECT_LT(dimer.getLatestModeCurvature(), 0.0)
+        << "the certificate carries the measured lowest-mode curvature";
+    EXPECT_GE(dimer.getTotalForceCalls(), 2);
+}
+
 TEST_F(DimerIntegrationTest, ForceCalls_GreaterThan_GPRCalls)
 {
     auto params = makeParams();

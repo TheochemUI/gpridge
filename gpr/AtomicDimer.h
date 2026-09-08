@@ -219,6 +219,7 @@ enum class DimerRelaxationTerminationReason {
     UninformativeRotation,
     AlignmentLoss,
     PhaseBudget,
+    InteratomicCollapse,
 };
 
 /// Categorical outcome of the first GP-surrogate relaxation action. The
@@ -931,6 +932,11 @@ private:
         optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
     }
 
+    void reseedAttachedModelIfWarmStartInfeasible();
+    /// True when training energies stay absolute (no cut by the midpoint
+    /// energy): an attached model was fitted on absolute energies, and a
+    /// ZBL prior mean is absolute.
+    [[nodiscard]] bool keepsAbsoluteEnergies() const noexcept;
     void markGPRModelOptimizedForObservedData() noexcept
     {
         optimized_all_obs_revision_ = all_obs_revision_;
@@ -1156,6 +1162,18 @@ private:
 
     bool profile_phase_timing_ = false;
     bool use_hssvd_analytic_curvature_ = false;
+    /// Escape mode: the full HS-SVD subspace spectrum is solved at every
+    /// mode estimate, the second negative mode is kept, and a force-
+    /// converged midpoint with two negative surrogate curvatures is not
+    /// accepted: the search steps to the surrogate minimum along that
+    /// second mode and continues (the dimer condition alone accepts any
+    /// stationary point of index >= 1).
+    bool want_second_negative_mode_ = false;
+    Eigen::Index last_negative_mode_count_ = -1;
+    bool second_mode_step_taken_ = false;
+    Eigen::VectorXd second_negative_mode_;
+    double second_negative_curvature_ =
+        std::numeric_limits<double>::quiet_NaN();
     /// UA-Dimer: remove the axial component of the rotational force in the
     /// surrogate's Sigma^{-1} force-variance metric rather than the Euclidean
     /// one (DOI 10.48550/arxiv.2605.24401). Costs one extra variance probe
@@ -1364,6 +1382,47 @@ public:
     {
         alignment_abort_tol_ = tol;
     }
+    /// Abort the search after ~kMaxConsecutiveDegenerateProbes~ EMD
+    /// near-duplicate probes even without an alignment reference. The
+    /// burst gets this through its alignment tolerance; a standalone
+    /// search (the index-certificate escape) has no reference axis but
+    /// the same degenerate-probe loop: the surrogate reports convergence
+    /// at a point whose row it already holds, the oracle disagrees, and
+    /// every re-measurement coalesces into that row.
+    void setAbortOnDegenerateProbes(bool enabled) noexcept
+    {
+        abort_on_degenerate_probes_ = enabled;
+    }
+    /// See want_second_negative_mode_.
+    void setRejectHigherIndexSurrogateConvergence(bool enabled) noexcept
+    {
+        want_second_negative_mode_ = enabled;
+    }
+    [[nodiscard]] Eigen::Index lastNegativeModeCount() const noexcept
+    {
+        return last_negative_mode_count_;
+    }
+    /// A converged midpoint whose measured (absolute) energy lies above
+    /// ~ceiling~ is not accepted as converged. The escape from a refused
+    /// index certificate looks for the saddle downhill of the refused
+    /// point along its offending mode, so the saddle it may return lies
+    /// below that point; a surrogate overshoot above it during the search
+    /// is corrected by its own row and is not an abort. NaN disables.
+    void setMeasuredEnergyCeiling(double ceiling) noexcept
+    {
+        measured_energy_ceiling_ = ceiling;
+    }
+    /// Abort the search when a measured midpoint's shortest interatomic
+    /// distance drops below ~ratio_at_limit~ times the seed's: the
+    /// canonical gprd bound on interatomic distances, applied to the
+    /// measured trajectory. A standalone search on a surrogate that does
+    /// not hold its rows can slide into a repulsive wall phase after phase
+    /// (10_tetrazine: 300 phases to 336 eV/A); the bound ends it at the
+    /// first measured collapse.
+    void setAbortOnInteratomicCollapse(bool enabled) noexcept
+    {
+        abort_on_interatomic_collapse_ = enabled;
+    }
     /// Keep the caller-supplied dimer axis as the alignment reference when
     /// analytic HS-SVD installs a minimum mode. OCI-NEB enables this because
     /// its supplied axis is the reaction-path tangent: a minimum mode that
@@ -1531,6 +1590,12 @@ private:
     gpr::GPModelProfile self_owned_model_profile_ = gpr::GPModelProfile::EXTENDED;
     bool self_owned_use_zbl_prior_mean_ = false;
     double alignment_abort_tol_ = 0.0;
+    bool abort_on_degenerate_probes_ = false;
+    bool abort_on_interatomic_collapse_ = false;
+    bool converged_above_energy_ceiling_ = false;
+    double seed_min_interatomic_ = std::numeric_limits<double>::quiet_NaN();
+    double measured_energy_ceiling_ =
+        std::numeric_limits<double>::quiet_NaN();
     bool preserve_initial_alignment_reference_ = false;
     bool leash_relax_when_close_ = false;
     gpr::Index_t variance_skipped_accurate_calls_ = 0;
@@ -1609,6 +1674,15 @@ private:
     // curvature handback criteria.
     static constexpr gpr::Index_t kMaxConsecutiveDegenerateProbes = 3;
     gpr::Index_t consecutive_degenerate_probes_ = 0;
+    /// Position of the last nonterminal convergence certificate (a true
+    /// midpoint measurement that missed the force criterion and could not
+    /// change the training set). A second certificate at the identical
+    /// position is a fixed point of the outer map: the surrogate already
+    /// reproduces that row to its noise and cannot move the dimer, so the
+    /// search stops instead of spinning to the outer cap (Birkholz 03_hcn:
+    /// 300 outers with 11 rows at |F| = 0.028).
+    Eigen::VectorXd last_nonterminal_certificate_r_;
+    bool certificate_fixed_point_ = false;
 
     // Consecutive burst phases whose GP-surrogate rotation ended without
     // a finite negative-curvature mode. The dimer rotation force is a finite
@@ -1643,7 +1717,7 @@ private:
 
     [[nodiscard]] bool shouldAbortDegenerateProbeBurst() const noexcept
     {
-        return alignment_abort_tol_ > 0.0 &&
+        return (alignment_abort_tol_ > 0.0 || abort_on_degenerate_probes_) &&
                consecutive_degenerate_probes_ >=
                    kMaxConsecutiveDegenerateProbes;
     }

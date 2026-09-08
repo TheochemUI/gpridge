@@ -173,14 +173,26 @@ TEST(InternalCoordinateTest, GabrielGraphUsesActiveAtomsWithoutDistanceCutoff)
 
 TEST(InternalCoordinateTest, GeometryTopologyExpandsGabrielGraph)
 {
+    // Zig-zag chain: three Gabriel bonds, two valence angles, one dihedral.
     Eigen::VectorXd x(12);
-    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.5, 0.9, 0.0, 2.5, 0.9, 0.3;
 
     const auto primitives = gpr::geometry::primitiveTopologyFromGeometry(4, x);
 
     EXPECT_EQ(gpr::geometry::countBonds(primitives), 3);
     EXPECT_EQ(gpr::geometry::countAngles(primitives), 2);
     EXPECT_EQ(gpr::geometry::countDihedrals(primitives), 1);
+
+    // On the exactly linear chain the angles are cones and the dihedral
+    // plane is undefined: the topology carries linear bends instead.
+    Eigen::VectorXd linear(12);
+    linear << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    const auto resolved =
+        gpr::geometry::primitiveTopologyFromGeometry(4, linear);
+    EXPECT_EQ(gpr::geometry::countBonds(resolved), 3);
+    EXPECT_EQ(gpr::geometry::countAngles(resolved), 0);
+    EXPECT_EQ(gpr::geometry::countDihedrals(resolved), 0);
+    EXPECT_EQ(static_cast<int>(resolved.size()), 3 + 4);
 }
 
 bool hasNormalizedBond(const std::vector<std::pair<int, int>>& bonds, int a,
@@ -741,6 +753,193 @@ TEST(InternalCoordinateTest, BakerConLoadStaysCartesian)
     }
 }
 #endif
+
+TEST(InternalCoordinateTest, LinearBendJacobianMatchesCentralDifference)
+{
+    // Slightly bent triple: the valence angle is defined here too, so the
+    // linear bend must reproduce its own central difference exactly.
+    Eigen::VectorXd x(9);
+    x << -1.1, 0.02, -0.01, 0.0, 0.0, 0.0, 1.05, 0.03, 0.02;
+    const Eigen::Vector3d n1(0.0, 1.0, 0.0);
+    const Eigen::Vector3d n2(0.0, 0.0, 1.0);
+    const gpr::geometry::InternalCoordinateSet set(
+        3, {},
+        {gpr::geometry::PrimitiveInternal::linearBend(0, 1, 2, n1),
+         gpr::geometry::PrimitiveInternal::linearBend(0, 1, 2, n2)});
+    const Eigen::MatrixXd J = set.jacobian(x);
+    ASSERT_EQ(J.rows(), 2);
+    constexpr double h = 1.0e-6;
+    for (Eigen::Index col = 0; col < x.size(); ++col) {
+        Eigen::VectorXd xp = x, xm = x;
+        xp(col) += h;
+        xm(col) -= h;
+        const Eigen::VectorXd fd = (set.values(xp) - set.values(xm)) / (2.0 * h);
+        for (Eigen::Index row = 0; row < 2; ++row) {
+            EXPECT_NEAR(J(row, col), fd(row), 1.0e-8) << row << "," << col;
+        }
+    }
+}
+
+TEST(InternalCoordinateTest, CollinearAnglesResolveToLinearBendPairs)
+{
+    // Exactly linear H-C-C-H: both valence angles are collinear and the
+    // dihedral plane is undefined. The resolved topology carries two linear
+    // bends per angle and no dihedral, and its chart is valid with the
+    // 3N - 5 = 7 internal dimensions of a linear molecule.
+    Eigen::VectorXd x(12);
+    x << -1.06, 0.0, 0.0, 0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 2.26, 0.0, 0.0;
+    const auto primitives =
+        gpr::geometry::primitiveTopologyFromGeometry(4, x);
+    EXPECT_EQ(gpr::geometry::countBonds(primitives), 3);
+    EXPECT_EQ(gpr::geometry::countAngles(primitives), 0);
+    EXPECT_EQ(gpr::geometry::countDihedrals(primitives), 0);
+    int linear_bends = 0;
+    for (const auto& p: primitives) {
+        if (p.kind == gpr::geometry::PrimitiveKind::LinearBend) {
+            ++linear_bends;
+            EXPECT_NEAR(p.reference.norm(), 1.0, 1.0e-12);
+            EXPECT_NEAR(p.reference(0), 0.0, 1.0e-12);
+        }
+    }
+    EXPECT_EQ(linear_bends, 4);
+
+    // A topology built without positions (bond graph only) must be repaired
+    // by the chart at a collinear anchor instead of throwing.
+    auto raw = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        4, std::vector<char>{},
+        gpr::geometry::primitiveTopologyFromBondGraph(
+            4, gpr::geometry::gabrielBondGraph(4, x)));
+    EXPECT_THROW((void)raw->jacobian(x), std::invalid_argument);
+    const gpr::geometry::InternalCoordinateChart chart(raw, x);
+    ASSERT_TRUE(chart.valid());
+    EXPECT_EQ(chart.tangentBasis().cols(), 7);
+    EXPECT_EQ(gpr::geometry::countDihedrals(
+                  chart.internalCoordinates().primitives()),
+              0);
+    // Bending the molecule out of line is a smooth chart move.
+    Eigen::VectorXd bent = x;
+    bent(1) += 0.05;
+    bent(10) -= 0.03;
+    const Eigen::VectorXd q = chart.coordinates(bent);
+    EXPECT_TRUE(q.allFinite());
+    EXPECT_GT(q.norm(), 0.0);
+}
+
+TEST(InternalCoordinateTest, CollinearityAnywhereOnAPathResolvesTheAngle)
+{
+    // Bent at the first geometry, exactly linear at the second: a chart
+    // built from the path topology is evaluated at both, so the valence
+    // angle must already be the bend pair even though the anchor is bent.
+    Eigen::VectorXd bent(9), linear(9);
+    bent << -1.0, 0.1, 0.0, 0.0, 0.0, 0.0, 1.0, 0.1, 0.0;
+    linear << -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    const std::vector<gpr::geometry::PrimitiveInternal> raw = {
+        gpr::geometry::PrimitiveInternal::bond(0, 1),
+        gpr::geometry::PrimitiveInternal::bond(1, 2),
+        gpr::geometry::PrimitiveInternal::angle(0, 1, 2)};
+    const auto at_bent = gpr::geometry::resolveCollinearAngles(raw, bent);
+    EXPECT_EQ(gpr::geometry::countAngles(at_bent), 1);
+    const auto on_path = gpr::geometry::resolveCollinearAngles(
+        raw, std::vector<Eigen::VectorXd>{bent, linear});
+    EXPECT_EQ(gpr::geometry::countAngles(on_path), 0);
+    EXPECT_EQ(static_cast<int>(on_path.size()), 4);
+    auto set = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        3, std::vector<char>{}, on_path);
+    const gpr::geometry::InternalCoordinateChart chart(set, bent);
+    ASSERT_TRUE(chart.valid());
+    EXPECT_TRUE(chart.coordinates(linear).allFinite());
+    EXPECT_TRUE(chart.coordinates(bent).allFinite());
+}
+
+TEST(InternalCoordinateTest, CollinearQueryUsesTheLimitGradient)
+{
+    // An angle bent on the path but exactly linear at a later query: the
+    // Jacobian at the query is the finite one-sided limit in the recorded
+    // bending plane, matching the analytic gradient just off the cone.
+    Eigen::VectorXd bent(9), linear(9);
+    bent << -1.0, 0.1, 0.0, 0.0, 0.0, 0.0, 1.0, 0.1, 0.0;
+    linear << -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    const std::vector<gpr::geometry::PrimitiveInternal> raw = {
+        gpr::geometry::PrimitiveInternal::angle(0, 1, 2)};
+    const auto kept = gpr::geometry::resolveCollinearAngles(raw, bent);
+    ASSERT_EQ(kept.size(), 1u);
+    EXPECT_NEAR(kept[0].reference.norm(), 1.0, 1e-12);
+    const gpr::geometry::InternalCoordinateSet set(3, {}, kept);
+    const Eigen::MatrixXd J_lin = set.jacobian(linear);
+    ASSERT_TRUE(J_lin.allFinite());
+    // Compare with the analytic gradient slightly off the cone on the bent
+    // side: the limit must be approached continuously.
+    Eigen::VectorXd almost = linear;
+    almost(1) += 1e-4;
+    almost(7) += 1e-4;
+    const Eigen::MatrixXd J_near = set.jacobian(almost);
+    EXPECT_LT((J_lin - J_near).norm(), 1e-3 * J_near.norm());
+    EXPECT_NEAR(set.values(linear)(0), M_PI, 1e-12);
+}
+
+TEST(InternalCoordinateTest, PeriodicGabrielGraphUsesMinimumImage)
+{
+    // Cubic box of edge 10: atoms at x = 0.5 and x = 9.5 are 1.0 apart under
+    // the minimum image and 9.0 apart in vacuum, where the atom at x = 5.0
+    // sits inside their diametric ball.
+    Eigen::VectorXd x(9);
+    x << 0.5, 0.0, 0.0, 9.5, 0.0, 0.0, 5.0, 0.0, 0.0;
+    const std::array<double, 9> cell = {10.0, 0.0, 0.0, 0.0, 10.0, 0.0,
+                                        0.0,  0.0, 10.0};
+    const auto vacuum = gpr::geometry::gabrielBondGraph(3, x);
+    const auto periodic = gpr::geometry::gabrielBondGraph(3, x, {}, cell);
+    ASSERT_EQ(vacuum.size(), 2u);
+    EXPECT_EQ(vacuum[0], std::make_pair(0, 2));
+    EXPECT_EQ(vacuum[1], std::make_pair(1, 2));
+    ASSERT_EQ(periodic.size(), 3u);
+    EXPECT_EQ(periodic[0], std::make_pair(0, 1));
+    EXPECT_EQ(periodic[1], std::make_pair(0, 2));
+    EXPECT_EQ(periodic[2], std::make_pair(1, 2));
+}
+
+TEST(InternalCoordinateTest, SortedPrefixGraphsMatchBruteForce)
+{
+    // The sorted-prefix blocker scan must reproduce the all-atoms definition
+    // of both graphs, in vacuum and under a periodic cell.
+    constexpr int n = 14;
+    Eigen::VectorXd x(3 * n);
+    std::uint64_t state = 0x9E3779B97F4A7C15ull;
+    for (Eigen::Index i = 0; i < x.size(); ++i) {
+        state = state * 6364136223846793005ull + 1442695040888963407ull;
+        x(i) = 6.0 * static_cast<double>(state >> 11) /
+               static_cast<double>(1ull << 53);
+    }
+    const std::array<double, 9> vacuum_cell = {};
+    const std::array<double, 9> periodic_cell = {6.0, 0.0, 0.0, 0.0, 6.0,
+                                                 0.0, 0.0, 0.0, 6.0};
+    for (const auto& cell: {vacuum_cell, periodic_cell}) {
+        const gpr::geometry::PairBox box(cell);
+        std::vector<std::pair<int, int>> gabriel_ref, rng_ref;
+        for (int a = 0; a < n; ++a) {
+            const Eigen::Vector3d xa = x.segment<3>(3 * a);
+            for (int b = a + 1; b < n; ++b) {
+                const Eigen::Vector3d d =
+                    box.displacement(xa, x.segment<3>(3 * b));
+                const double dab2 = d.squaredNorm();
+                const Eigen::Vector3d mid = xa + 0.5 * d;
+                const Eigen::Vector3d xb = xa + d;
+                bool gabriel_blocked = false, rng_blocked = false;
+                for (int c = 0; c < n; ++c) {
+                    if (c == a || c == b) continue;
+                    const Eigen::Vector3d xc = x.segment<3>(3 * c);
+                    if (box.dist2(mid, xc) < 0.25 * dab2) gabriel_blocked = true;
+                    if (std::max(box.dist2(xa, xc), box.dist2(xb, xc)) < dab2)
+                        rng_blocked = true;
+                }
+                if (!gabriel_blocked) gabriel_ref.emplace_back(a, b);
+                if (!rng_blocked) rng_ref.emplace_back(a, b);
+            }
+        }
+        EXPECT_EQ(gpr::geometry::gabrielBondGraph(n, x, {}, cell), gabriel_ref);
+        EXPECT_EQ(gpr::geometry::relativeNeighborhoodBondGraph(n, x, {}, cell),
+                  rng_ref);
+    }
+}
 
 }  // namespace
 

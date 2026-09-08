@@ -25,7 +25,7 @@ namespace detail {
 /// not need dest rgmin.
 class DestRgsaddleBandEngine final : public BandRelaxationEngine {
 public:
-    enum class Method { Fire = 0, Lbfgs = 1 };
+    enum class Method { Fire = 0, Lbfgs = 1, Rtr = 2 };
 
     DestRgsaddleBandEngine() = default;
     ~DestRgsaddleBandEngine() override { release(); }
@@ -34,7 +34,8 @@ public:
     DestRgsaddleBandEngine& operator=(const DestRgsaddleBandEngine&) = delete;
 
     /// Bind a loaded dest client and a full band (endpoints included).
-    /// n_images >= 3. method is dest FIRE (0) or L-BFGS (1).
+    /// n_images >= 3. method is dest FIRE (0), L-BFGS (1) or the band
+    /// Riemannian trust region RTR-tCG (2).
     bool bind(DestRgsaddleClient& client, int64_t n_images, int64_t n_atoms,
               const double* positions, Method method = Method::Fire)
     {
@@ -49,7 +50,7 @@ public:
         cfg.tangent = 1;
         cfg.spring = 0;
         cfg.projection = 1;
-        cfg.method = method == Method::Lbfgs ? 1 : 0;
+        cfg.method = method == Method::Lbfgs ? 1 : (method == Method::Rtr ? 2 : 0);
         cfg.spring_k = 0.1;
         cfg.ci_trigger_factor = 0.0;
         cfg.force_tol = 1e-3;

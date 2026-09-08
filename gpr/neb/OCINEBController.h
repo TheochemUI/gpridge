@@ -1332,6 +1332,29 @@ struct OCINEBResult {
     int mmf_bursts = 0;
     double barrier_energy = 0.0;
     Eigen::VectorXd ci_final_position;
+    /// Climbing-image index certificate (see certifyClimbingImageIndex).
+    bool ci_index_evaluated = false;
+    /// Number of band refinements (image doublings) folded into this result.
+    int refinements = 0;
+    /// Band discretization certificate on the returned band (leak and
+    /// chord-perpendicular residual at the climbing-image neighbours).
+    bool band_certificate_evaluated = false;
+    bool band_certificate_holds = false;
+    double band_certificate_leak = 0.0;
+    double band_certificate_residual = 0.0;
+    /// Surrogate midpoint check of the returned band (certifyBandMidpoints).
+    bool band_midpoint_evaluated = false;
+    bool band_midpoint_holds = false;
+    double band_midpoint_excess = 0.0;
+    int band_midpoint_segment = -1;
+    bool ci_index_certified = false;
+    int ci_index_attempts = 0;
+    int ci_index_oracle_calls = 0;
+    double ci_index_curvature1 = 0.0;
+    double ci_index_curvature2 = 0.0;
+    bool ci_index_verified = false;
+    double ci_index_residual1 = 0.0;
+    double ci_index_residual2 = 0.0;
 };
 
 struct OCINEBOracleCallSummary {
@@ -1341,6 +1364,7 @@ struct OCINEBOracleCallSummary {
     int outer = 0;
     int validation = 0;
     int dimer = 0;
+    int certificate = 0;
     int transition = 0;
     int to_convergence = 0;
     int total = 0;
@@ -1381,10 +1405,29 @@ class OCINEBOracleCallLedger {
         fixed_theta_refreshes_ += neb.fixed_theta_refreshes;
     }
 
+    /// Saddle-polish oracle calls made after the band converged. They are
+    /// part of the search that produces the reported barrier, so they count
+    /// as outer calls (to convergence), never as validation.
+    void recordPolish(int calls)
+    {
+        if (calls < 0) throw std::logic_error("negative polish oracle count");
+        outer_ += calls;
+    }
+
+    /// Oracle calls spent on the climbing-image index certificate
+    /// (Hessian-vector probes); they are part of the converged answer, not
+    /// of the band relaxation, so they are reported on their own.
+    void recordCertificate(int calls)
+    {
+        if (calls < 0)
+            throw std::logic_error("negative certificate oracle count");
+        certificate_ += calls;
+    }
+
     [[nodiscard]] OCINEBOracleCallSummary reconcile(int provider_calls) const
     {
-        const int completed_calls =
-            endpoints_ + initial_ + outer_ + validation_ + dimer_;
+        const int completed_calls = endpoints_ + initial_ + outer_ +
+                                    validation_ + dimer_ + certificate_;
         if (provider_calls < completed_calls) {
             throw std::logic_error(
                 "provider oracle count is smaller than completed attempts (" +
@@ -1398,6 +1441,7 @@ class OCINEBOracleCallLedger {
         summary.outer = outer_;
         summary.validation = validation_;
         summary.dimer = dimer_;
+        summary.certificate = certificate_;
         summary.transition = provider_calls - completed_calls;
         summary.to_convergence = provider_calls - validation_;
         summary.total = provider_calls;
@@ -1414,6 +1458,7 @@ class OCINEBOracleCallLedger {
     int outer_ = 0;
     int validation_ = 0;
     int dimer_ = 0;
+    int certificate_ = 0;
     int outer_iterations_ = 0;
     int hyperparameter_refits_ = 0;
     int fixed_theta_refreshes_ = 0;
@@ -1443,6 +1488,44 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                               GPNEBConfig neb_config,
                               const OCINEBConfig& oci_config,
                               ActiveLearningSession& session);
+
+/// Outcome of the GP-dimer search launched when the climbing-image index
+/// certificate refuses a point (index two or more, or a minimum-like
+/// stationary point). The search is the standalone gprd algorithm on the
+/// session's global surrogate: relax the dimer on the surrogate, pay the
+/// oracle at the midpoint, refit, repeat until the true force at the
+/// midpoint is below the tolerance. Every oracle row it took is appended
+/// to the session before returning.
+struct IndexEscapeResult {
+    bool converged = false;      ///< true-force convergence at the midpoint
+    int oracle_calls = 0;        ///< oracle rows the search paid
+    int phases = 0;              ///< measured dimer phases
+    double force = std::numeric_limits<double>::quiet_NaN();
+    double curvature = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd positions;   ///< final midpoint
+    double energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd gradient;    ///< true gradient at the final midpoint
+};
+
+/// Run the gprd search from ~x_seed~ (a point with a true row ~e_seed~,
+/// ~g_seed~ already in the session) with the dimer oriented along
+/// ~mode_seed~ (the lowest oracle curvature mode at the refused point).
+/// Unlike the band's MMF burst there is no path leash, no alignment abort
+/// and no non-descent handback: the search is free to follow the lowest
+/// mode wherever the adjacent index-1 saddle lies. ~energy_ceiling~ is
+/// the refused point's energy: the saddle sought lies below it, so a
+/// force-converged midpoint above it is not accepted (NaN disables);
+/// the search aborts when a measured midpoint's shortest interatomic
+/// distance falls below the dimer's ratio_at_limit times the seed's.
+IndexEscapeResult runIndexEscapeGpDimer(const OCINEBConfig& oci_config,
+                                        const GPNEBConfig& neb_config,
+                                        ActiveLearningSession& session,
+                                        NEBOracle& oracle,
+                                        const Eigen::VectorXd& x_seed,
+                                        double e_seed,
+                                        const Eigen::VectorXd& g_seed,
+                                        const Eigen::VectorXd& mode_seed,
+                                        double energy_ceiling);
 
 }  // namespace neb
 }  // namespace gpr
