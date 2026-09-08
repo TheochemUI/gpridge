@@ -1159,11 +1159,13 @@ void GaussianProcessRegression::clearHierarchicalPrior()
 void GaussianProcessRegression::synchronizeOutputTransformFrom(
     const GaussianProcessRegression& source)
 {
-    restoreOutputTransform(source.y_mean_, source.y_scale_, source.y_mean_frozen_);
+    restoreOutputTransform(source.y_mean_, source.y_scale_,
+                           source.y_mean_frozen_);
 }
 
-void GaussianProcessRegression::restoreOutputTransform(
-    double mean, double scale, bool frozen_mean)
+void GaussianProcessRegression::restoreOutputTransform(double mean,
+                                                       double scale,
+                                                       bool frozen_mean)
 {
     if (!std::isfinite(mean) || !std::isfinite(scale) || !(scale > 0.0)) {
         throw std::invalid_argument(
