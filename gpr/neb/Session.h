@@ -561,7 +561,11 @@ struct ActiveLearningSession {
             if (!(noise_sigma > 0.0) || !std::isfinite(noise_sigma)) return 0;
             Eigen::Index r_min = -1;
             double v_min = std::numeric_limits<double>::infinity();
-            for (Eigen::Index r = 0; r < influence.size(); ++r) {
+            const Eigen::Index recent = std::min(band_positions.rows(), training_obs.R.rows());
+        for (Eigen::Index r = training_obs.R.rows() - recent;
+             r < training_obs.R.rows(); ++r)
+            protected_row[static_cast<std::size_t>(r)] = 1;
+        for (Eigen::Index r = 0; r < influence.size(); ++r) {
                 if (influence(r) < v_min) {
                     v_min = influence(r);
                     r_min = r;
@@ -905,71 +909,77 @@ struct ActiveLearningSession {
         markActiveModel(-1);
     }
 
-    /// Bound the global active set to the rows nearest the band, dropping
-    /// the farthest.
-    ///
-    /// The active set otherwise only grows: appendObservation adds and
-    /// nothing removes, so the kernel order climbs as the row count times
-    /// (1 + 3 natoms) and the O(m^3) factorisation with it. A dedup
-    /// criterion cannot answer that, because the acquisition picks the
-    /// highest-variance image, which is by construction the point farthest
-    /// from existing data -- the rows are not redundant, there are simply
-    /// more of them than the factorisation can carry.
-    ///
-    /// The archive is what makes dropping free. Every acquisition is
-    /// recorded there before any admission decision and nothing removes
-    /// from it, so a dropped row is not lost: the per-image models can
-    /// re-select it, and it is still the record of what was sampled.
-    ///
-    /// Rows go out through the same single-row removal the threshold prune
-    /// uses, because the image models hold INDICES into training_obs and
-    /// compactAfterRowRemoval is what keeps them pointing at the same
-    /// geometries. Replacing the matrix wholesale would leave those indices
-    /// silently addressing different rows.
-    ///
-    /// Distance is EMD to the nearest band image, the metric the archive's
-    /// own neighbourhood selection uses: a row far from every image cannot
-    /// shape the band.
-    ///
-    /// @return rows removed.
+    /// Retain band support and acquired corrections within a row budget.
+    /// A sweep of recent acquisitions protects rejected trial and dimer
+    /// observations outside the retained band. Each band image then reserves
+    /// its nearest row in the prediction kernel's metric. Remaining capacity
+    /// keeps the rows closest to the band; the observation archive is intact.
     int boundActiveSetToBand(const gpr::Coord& band_positions,
                              Eigen::Index max_rows)
     {
-        if (!initialised || max_rows <= 0) return 0;
-        const Eigen::Index D = training_obs.R.cols();
-        if (D <= 0 || band_positions.cols() != D) return 0;
+        const Eigen::Index rows = training_obs.R.rows();
+        if (!initialised || max_rows <= 0 || rows <= max_rows) return 0;
+        const Eigen::Index dimensions = training_obs.R.cols();
+        if (dimensions <= 0 || band_positions.cols() != dimensions ||
+            band_positions.rows() == 0)
+            return 0;
 
-        int removed = 0;
-        while (training_obs.R.rows() > max_rows) {
-            aux::Distance distance;
-            gpr::FieldMatrixd d;
-            distance.dist_emd(band_positions, training_obs.R, atoms_config, d);
-            if (d.rows() != band_positions.rows() ||
-                d.cols() != training_obs.R.rows())
-                break;
-            // Farthest row from the band, by its own nearest image.
-            Eigen::Index worst = -1;
-            double worst_d = -1.0;
-            for (Eigen::Index r = 0; r < training_obs.R.rows(); ++r) {
-                const double s = d.col(r).minCoeff();
-                if (std::isfinite(s) && s > worst_d) {
-                    worst_d = s;
-                    worst = r;
-                }
-            }
-            if (worst < 0) break;
-            detail::eraseObservationRow(training_obs, worst);
-            if (static_cast<size_t>(worst) < training_multiplicity.size()) {
-                training_multiplicity.erase(training_multiplicity.begin() +
-                                            worst);
-            }
-            for (auto& model: image_models) {
-                model.compactAfterRowRemoval(static_cast<int>(worst));
-            }
-            ++removed;
+        gpr::FieldMatrixd distances;
+        const auto& covariance = gp.getSexpAtCovarianceFunction();
+        const auto& scales = covariance.getLengthScaleRef();
+        if (scales.size() > 0 && scales.allFinite() && scales.minCoeff() > 0.0) {
+            covariance.correlationDistances(band_positions, training_obs.R,
+                                            atoms_config, distances);
+        } else {
+            aux::Distance metric;
+            metric.dist_emd(band_positions, training_obs.R, atoms_config,
+                            distances);
         }
-        if (removed > 0) recordTrainingMutation();
-        return removed;
+        if (distances.rows() != band_positions.rows() || distances.cols() != rows)
+            return 0;
+
+        std::vector<char> protected_row(static_cast<std::size_t>(rows), 0);
+        const Eigen::Index recent = std::min(
+            band_positions.rows(), std::max<Eigen::Index>(1, max_rows / 2));
+        for (Eigen::Index row = rows - recent; row < rows; ++row)
+            protected_row[static_cast<std::size_t>(row)] = 1;
+        Eigen::Index protected_count = recent;
+        for (Eigen::Index image = 0;
+             image < distances.rows() && protected_count < max_rows; ++image) {
+            Eigen::Index nearest;
+            const double distance = distances.row(image).minCoeff(&nearest);
+            if (std::isfinite(distance) &&
+                !protected_row[static_cast<std::size_t>(nearest)]) {
+                protected_row[static_cast<std::size_t>(nearest)] = 1;
+                ++protected_count;
+            }
+        }
+
+        std::vector<std::pair<double, Eigen::Index>> candidates;
+        for (Eigen::Index row = 0; row < rows; ++row) {
+            if (protected_row[static_cast<std::size_t>(row)]) continue;
+            double distance = distances.col(row).minCoeff();
+            if (!std::isfinite(distance)) distance = std::numeric_limits<double>::infinity();
+            candidates.emplace_back(distance, row);
+        }
+        std::stable_sort(candidates.begin(), candidates.end(),
+                         [](const auto& left, const auto& right) {
+                             return left.first > right.first;
+                         });
+        std::vector<Eigen::Index> removed_rows;
+        const Eigen::Index removed = rows - max_rows;
+        for (Eigen::Index i = 0; i < removed; ++i)
+            removed_rows.push_back(candidates[static_cast<std::size_t>(i)].second);
+        std::sort(removed_rows.begin(), removed_rows.end(), std::greater<>());
+        for (const Eigen::Index row: removed_rows) {
+            detail::eraseObservationRow(training_obs, row);
+            if (static_cast<std::size_t>(row) < training_multiplicity.size())
+                training_multiplicity.erase(training_multiplicity.begin() + row);
+            for (auto& model: image_models)
+                model.compactAfterRowRemoval(static_cast<int>(row));
+        }
+        recordTrainingMutation();
+        return static_cast<int>(removed);
     }
 
     /// Spacing below which a new row carries no information the model can
