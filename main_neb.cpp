@@ -464,7 +464,6 @@ struct CliArgs {
     bool profile_gradient_split = false;  // --profile-gradient-split
     double theta_shift_skip_tol = 0.0;    // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;   // --theta-shift-skip-auto
-    int gp_warm_start_max_iter = 3;       // --gp-warm-start-max-iter
     int gp_fps_history = 10;              // --gp-fps-history (0 = all rows)
     double gp_opt_tol = 1e-3;             // --gp-opt-tol (SCG func+sol)
     int gp_report_level = 0;              // --gp-report-level (0 quiet,
@@ -953,8 +952,6 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 3."},
     {"GP model", "--neb-per-image-knn N",
      "Neighbor count for per-image local GP conditioning. Default 10."},
-    {"GP model", "--gp-warm-start-max-iter N",
-     "Max iterations for warm-started hyperparameter refits. Default 3."},
     {"GP model", "--gp-fps-history N",
      "Rows the hyperparameter optimizer fits on: the farthest-point subset "
      "of N rows plus the latest points when the training set is larger. "
@@ -1413,7 +1410,6 @@ CliArgs parseCli(int argc, char** argv)
            a.hssvd_local_posterior_active_set_size);
     intOpt("--neb-per-image-min-train", a.per_image_min_train);
     intOpt("--neb-per-image-knn", a.per_image_knn);
-    intOpt("--gp-warm-start-max-iter", a.gp_warm_start_max_iter);
     intOpt("--gp-fps-history", a.gp_fps_history);
     doubleOpt("--gp-opt-tol", a.gp_opt_tol);
     doubleOpt("--theta-shift-skip-tol", a.theta_shift_skip_tol);
@@ -1678,7 +1674,6 @@ void dumpCliArgs(const CliArgs& a)
     add("profile_gradient_split", bstr(a.profile_gradient_split));
     add("theta_shift_skip_tol", dstr(a.theta_shift_skip_tol));
     add("theta_shift_skip_auto", bstr(a.theta_shift_skip_auto));
-    add("gp_warm_start_max_iter", std::to_string(a.gp_warm_start_max_iter));
     add("gp_fps_history", std::to_string(a.gp_fps_history));
     add("gp_opt_tol", dstr(a.gp_opt_tol));
     add("gp_report_level", std::to_string(a.gp_report_level));
@@ -2540,7 +2535,6 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.scalapack_nprow = cli.scalapack_nprow;
     config.theta_shift_skip_tol = cli.theta_shift_skip_tol;
     config.theta_shift_skip_auto = cli.theta_shift_skip_auto;
-    config.gp_warm_start_max_iter = cli.gp_warm_start_max_iter;
     config.gp_fps_history = cli.gp_fps_history;
     // Classic profiles default to SCG while retaining an explicit solver
     // choice for their joint NLML objective.

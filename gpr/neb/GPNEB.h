@@ -661,7 +661,6 @@ struct GPNEBConfig {
     /// explicit request outranks that default instead of being silently
     /// replaced by it.
     bool hyperparameter_objective_explicit = false;
-    int gp_warm_start_max_iter = 3;  // SCG warm-refit NLML cap;
     // Rows the hyperparameter optimizer fits on (farthest-point subset);
     // 0 = every row. Canonical gprd: 10.
     int gp_fps_history = 10;
