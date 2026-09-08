@@ -430,8 +430,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             }
         }
     }
-
-
 }
 
 /**
