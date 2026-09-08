@@ -55,7 +55,8 @@ public:
             valid_ = true;
             return true;
         }
-        Eigen::MatrixXd covariance = background_covariance_ + active_covariance;
+        latent_covariance_ = background_covariance_ + active_covariance;
+        Eigen::MatrixXd covariance = latent_covariance_;
         covariance.diagonal() += noise_variance_;
         factor_.compute(covariance);
         if (factor_.info() != Eigen::Success) return false;
@@ -123,6 +124,17 @@ public:
             !query_prior.allFinite())
             throw std::invalid_argument("invalid conditional query covariance");
         if (channels() == 0) return query_prior;
+        if (query_prior.rows() == channels() &&
+            (query_prior.array() == latent_covariance_.array()).all() &&
+            (cross_covariance.array() == latent_covariance_.array()).all()) {
+            // On the conditioning channels, K - K(K+N)^-1 K equals
+            // K(K+N)^-1 N. The product retains small posterior variances
+            // without subtracting two terms at the signal scale.
+            Eigen::MatrixXd posterior =
+                factor_.solve(latent_covariance_).transpose() *
+                noise_variance_.asDiagonal();
+            return 0.5 * (posterior + posterior.transpose()).eval();
+        }
         const Eigen::MatrixXd solved =
             factor_.matrixL().solve(cross_covariance.transpose());
         Eigen::MatrixXd posterior = query_prior - solved.transpose() * solved;
@@ -146,6 +158,7 @@ private:
     }
 
     Eigen::MatrixXd background_covariance_;
+    Eigen::MatrixXd latent_covariance_;
     Eigen::VectorXd residual_;
     Eigen::VectorXd noise_variance_;
     Eigen::LLT<Eigen::MatrixXd> factor_;
