@@ -264,7 +264,8 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
                          std::vector<int>* z_out = nullptr,
                          std::array<double, 9>* box_out = nullptr,
                          const char* seed_archive_dir = nullptr,
-                         const char* environment_types_path = nullptr)
+                         const char* environment_types_path = nullptr,
+                         bool check_gradient = false)
 {
     // Load parameters
 #ifdef USE_CAPNP
@@ -278,6 +279,7 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
     }
     (void)config_file;
 #endif
+    if (check_gradient) parameters.check_derivative.value = "true";
 
     // Read geometry from .con file
     readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(con_file);
@@ -418,6 +420,7 @@ struct CliArgs {
     std::string gp_fit_only;
     bool gp_fit_warm_start = false;
     bool gp_fit_full_data = false;
+    bool gp_fit_check_gradient = false;
     // --gp-dimer-trace off|auto|<dir>. auto = <pos dir>/dimer-trace.
     // Distinct from the training observation archive.
     std::string gp_dimer_trace = "off";
@@ -631,6 +634,10 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--gp-fit-full-data")
                    .help("fit-only: optimize on every archived observation")
                    .handler([&]() { args.gp_fit_full_data = true; }));
+    parser.add(Option("--gp-fit-check-gradient")
+                   .help("fit-only: audit the fitted MAP gradient with bounded "
+                         "finite differences")
+                   .handler([&]() { args.gp_fit_check_gradient = true; }));
     parser.add(Option("--gp-dimer-trace")
                    .argName("MODE")
                    .help("off|auto|<dir>: readcon-db dimer trajectory corpus "
@@ -1073,7 +1080,8 @@ CliArgs parseCli(int argc, char** argv)
         (args.pos_file.empty() || args.gp_seed_archive.empty()))
         throw std::invalid_argument(
             "--gp-fit-only requires --pos and --gp-seed-archive");
-    if ((args.gp_fit_warm_start || args.gp_fit_full_data) &&
+    if ((args.gp_fit_warm_start || args.gp_fit_full_data ||
+         args.gp_fit_check_gradient) &&
         args.gp_fit_only.empty())
         throw std::invalid_argument("fit policy flags require --gp-fit-only");
     return args;
@@ -1658,7 +1666,8 @@ int main(int argc, char** argv)
                             nullableCStr(cli.orient_file), atomic_dimer,
                             parameters, &archive_z, &archive_box,
                             nullableCStr(cli.gp_seed_archive),
-                            nullableCStr(cli.gp_environment_types));
+                            nullableCStr(cli.gp_environment_types),
+                            cli.gp_fit_check_gradient);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
         const bool has_seed_kernel =
