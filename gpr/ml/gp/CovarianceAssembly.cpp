@@ -863,9 +863,12 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         // the coordinates, so this is bit-identical; np>1 partial subsets
         // skip the reuse and rebuild as before.
         const auto is_full_obs = [&](const std::vector<Index_t>& inds) {
-            if (static_cast<Index_t>(inds.size()) != out.num_repetitive_indices)
-                if (std::getenv("GPR_GEOM_DEBUG")) std::fprintf(stderr, "[geom] fallback at prepare line %d\n", __LINE__);
+            if (static_cast<Index_t>(inds.size()) != out.num_repetitive_indices) {
+                if (std::getenv("GPR_GEOM_DEBUG"))
+                    std::fprintf(stderr, "[geom] subset contains %zu of %lld observations\n",
+                                 inds.size(), static_cast<long long>(out.num_repetitive_indices));
                 return false;
+            }
             for (std::size_t i = 0; i < inds.size(); ++i)
                 if (inds[i] != static_cast<Index_t>(i)) return false;
             return true;
