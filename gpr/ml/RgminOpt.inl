@@ -9,8 +9,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <cstdint>
+#include <cstdio>
 
 // MAP callbacks and tensor views are shared with SCG. A persistent rgmin
 // session retains the solver history across minimization iterations.
@@ -104,7 +104,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
     } catch (const std::exception& error) {
         if (settings.common.report_level >= 1) {
-            std::fprintf(stderr, "rgmin MAP optimizer failed: %s\n", error.what());
+            std::fprintf(stderr, "rgmin MAP optimizer failed: %s\n",
+                         error.what());
         }
         rgmin_tensor_free(xt);
         failedOptim = true;
@@ -117,9 +118,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                            std::isfinite(report.grad_norm) &&
                            report.grad_norm <= ctrl.gtol;
     failedOptim = !converged;
-    exhaustedIterationBudget =
-        !converged && ctrl.max_iterations > 0 &&
-        report.steps >= ctrl.max_iterations;
+    exhaustedIterationBudget = !converged && ctrl.max_iterations > 0 &&
+                               report.steps >= ctrl.max_iterations;
     if (failedOptim && settings.common.report_level >= 1) {
         std::fprintf(stderr,
                      "rgmin MAP optimizer did not converge: value=%.17g "
