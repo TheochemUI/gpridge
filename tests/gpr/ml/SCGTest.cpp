@@ -1668,6 +1668,36 @@ TEST_F(SCGTest, ObjectiveStationarityAutoThresholdUsesOptimizerStepScale)
     EXPECT_LT(shift_norm, auto_threshold);
 }
 
+TEST_F(SCGTest, AutomaticStationarityDoesNotBuildDenseHessianAfterScg)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    data.model.setScgMaxIterationsForTesting(400);
+    data.model.setHssvdBackend(true);
+    data.model.setHssvdObjectiveContractions(true);
+    data.model.setLaplaceSkipScgThreshold(0.0);
+    data.model.setObjectiveStationaritySkipAuto(true);
+    const gpr::Observation observation = makeTwoPointObservation(data.x, data.y);
+
+    data.model.optimize(observation);
+    ASSERT_FALSE(data.model.failedOptim());
+    EXPECT_FALSE(data.model.hasObjectiveStationarityHessianForTesting());
+
+    ScgFixtureData reference;
+    setupScgFixture(reference);
+    reference.model.setScgMaxIterationsForTesting(400);
+    reference.model.setHssvdBackend(true);
+    reference.model.setHssvdObjectiveContractions(true);
+    reference.model.setLaplaceSkipScgThreshold(0.0);
+    reference.model.optimize(observation);
+    ASSERT_FALSE(reference.model.failedOptim());
+    const Eigen::VectorXd fitted =
+        data.model.getSexpAtCovarianceFunction().combineParameters();
+    const Eigen::VectorXd expected =
+        reference.model.getSexpAtCovarianceFunction().combineParameters();
+    EXPECT_EQ((fitted - expected).norm(), 0.0);
+}
+
 TEST_F(SCGTest, FullObservationOptimizationPredicateTracksSubsetCap)
 {
     ScgFixtureData data;
