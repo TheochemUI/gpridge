@@ -1930,6 +1930,13 @@ TEST_F(SCGTest, RgminScgActiveLengthscalesRemainFixedUntilFullRefit)
     funcmin::RgminScg optimizer;
     checkFixedLengthscaleSubspace(optimizer);
 }
+
+TEST_F(SCGTest, RgminLbfgsActiveLengthscalesRemainFixedUntilFullRefit)
+{
+    funcmin::RgminOpt optimizer;
+    optimizer.setMethod(RGMIN_LBFGS);
+    checkFixedLengthscaleSubspace(optimizer);
+}
 #endif
 
 TEST_F(SCGTest, FullObservationOptimizationPredicateTracksSubsetCap)
