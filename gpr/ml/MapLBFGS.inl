@@ -192,7 +192,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     auto apply_map_penalty_gradient = [&](const Eigen::VectorXd& w_current,
                                           Eigen::VectorXd& gradient) {
-        const bool valid = applyMapPenaltyGradient(w_current, map_cfg, gradient);
+        const bool valid =
+            applyMapPenaltyGradient(w_current, map_cfg, gradient);
         projectMapGradient(map_cfg, gradient);
         return valid && gradient.allFinite();
     };

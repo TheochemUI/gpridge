@@ -184,11 +184,7 @@ enum class UncertaintyMode {
 /// or local active-set posterior).
 /// EXTENDED: current experimental stack — solver, objective, normalization,
 /// and prior choices stay under their existing independent controls.
-enum class GPModelProfile : uint8_t {
-    CHEMGP = 0,
-    GPRD_ZBL = 1,
-    EXTENDED = 2
-};
+enum class GPModelProfile : uint8_t { CHEMGP = 0, GPRD_ZBL = 1, EXTENDED = 2 };
 
 /// Classic joint [E, F] inverse-distance profiles share the original Sexpat
 /// prior density (PriorSqrtt on magnSigma2, PriorGaussian on length scales,
@@ -252,7 +248,8 @@ struct ScgOptimizationSettings {
     double map_lengthscale_prior_mu;
     double map_lengthscale_prior_s2;
     double map_lengthscale_prior_nu;
-    /// Empty selects every parameter; false entries remain fixed during fitting.
+    /// Empty selects every parameter; false entries remain fixed during
+    /// fitting.
     std::vector<bool> active_parameters;
 
     ScgOptimizationSettings()
@@ -880,7 +877,8 @@ struct AtomsConfiguration {
         atoms_mov.clear();
         pairtype.resize(0, 0);
         n_pt = 0;
-        for (int i = 0; i < 9; ++i) cell[i] = 0.0;
+        for (int i = 0; i < 9; ++i)
+            cell[i] = 0.0;
     }
 
     void clearDistribution()
@@ -904,7 +902,8 @@ struct AtomsConfiguration {
         atoms_mov = other.atoms_mov;
         pairtype = other.pairtype;
         n_pt = other.n_pt;
-        for (int i = 0; i < 9; ++i) cell[i] = other.cell[i];
+        for (int i = 0; i < 9; ++i)
+            cell[i] = other.cell[i];
     }
 
     Index_t countMovingAtoms()
