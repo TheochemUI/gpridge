@@ -1025,18 +1025,41 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
 #ifdef USE_RGMIN
         using Optimizer = std::decay_t<decltype(optimizer)>;
         if constexpr (kUsesScg<Optimizer>) {
-            if (optimizer.failedOptim) {
+            const double gradient_tolerance =
+                std::min(scg_opt_settings.common.tolerance_func,
+                         scg_opt_settings.common.tolerance_sol);
+            bool needs_alternative = optimizer.failedOptim;
+            if (!needs_alternative) {
+                double value = 0.0;
+                Eigen::VectorXd gradient(parameters_cf.size());
+                EnergyAndGradient result(value, gradient);
+                (objective.*callback)(parameters_cf, opt_R_matrix,
+                                      opt_R_indices, opt_energy_and_gradient,
+                                      result);
+                funcmin::applyMapPenalty(parameters_cf, map_objective_config,
+                                         value, &gradient);
+                funcmin::projectMapGradient(map_objective_config, gradient);
+                needs_alternative = !std::isfinite(value) ||
+                                    !gradient.allFinite() ||
+                                    gradient.norm() > gradient_tolerance;
+                if (needs_alternative && report_level >= 1) {
+                    log_man << "SCG stopped with MAP gradient norm "
+                            << gradient.norm() << " above tolerance "
+                            << gradient_tolerance << ".\n";
+                }
+            }
+            if (needs_alternative) {
                 last_scg_fallback_used_ = true;
                 if (report_level >= 1) {
                     log_man << "SCG did not converge; retrying the MAP fit "
                                "with rgmin L-BFGS.\n";
                 }
                 funcmin::RgminOpt alternative;
-                alternative.setAlgorithmSettings(scg_opt_settings);
+                auto alternative_settings = scg_opt_settings;
+                alternative_settings.common.max_iter = 0;
+                alternative.setAlgorithmSettings(alternative_settings);
                 alternative.setMethod(RGMIN_LBFGS);
-                alternative.setGradTol(
-                    std::min(scg_opt_settings.common.tolerance_func,
-                             scg_opt_settings.common.tolerance_sol));
+                alternative.setGradTol(gradient_tolerance);
                 alternative.optimize(opt_R_matrix, opt_R_indices,
                                      opt_energy_and_gradient, parameters_cf,
                                      callback, objective,
