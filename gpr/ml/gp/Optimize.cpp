@@ -33,6 +33,12 @@
 #include "LaplacePosteriorTypes.h"
 
 namespace {
+template <typename T>
+inline constexpr bool kUsesScg = std::is_same_v<T, funcmin::SCG>
+#ifdef USE_RGMIN
+                                 || std::is_same_v<T, funcmin::RgminScg>
+#endif
+    ;
 // The rgmin SCG carries the same settings, MAP objective and
 // exhausted-budget flag as the in-tree one, so every site that keys on
 // "is this an SCG" must accept both. A single trait keeps the four
@@ -736,6 +742,8 @@ bool GaussianProcessRegression::configureModeRefit(const Observation& oracle,
                            hyperparameter_optimization_mode_ ==
                                HyperparameterOptimizationMode::RGMIN_SCG ||
                            hyperparameter_optimization_mode_ ==
+                               HyperparameterOptimizationMode::RGMIN_OPT ||
+                           hyperparameter_optimization_mode_ ==
                                HyperparameterOptimizationMode::MAP_LBFGS;
     if (!supported || !has_been_optimized_ || !is_decomposed_succesfully ||
         !sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
@@ -790,6 +798,7 @@ bool GaussianProcessRegression::configureModeRefit(const Observation& oracle,
 Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const Observation& opt_observation)
 {
+    last_scg_fallback_used_ = false;
     struct OneRefitMask {
         std::vector<bool>& mask;
         ~OneRefitMask()
@@ -935,7 +944,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         [&](auto& opt) {
             using OptType = std::decay_t<decltype(opt)>;
             if constexpr (kIsScgLike<OptType>) {
-                opt.setAlgorithmSettings(scg_opt_settings);
+                auto settings = scg_opt_settings;
+                if constexpr (kUsesScg<OptType>) settings.common.max_iter = 0;
+                opt.setAlgorithmSettings(settings);
             } else if constexpr (std::is_same_v<OptType, funcmin::MapLBFGS>) {
                 opt.setAlgorithmSettings(scg_opt_settings);
             }
@@ -1001,6 +1012,39 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         return old_parameters_cf;
     }
 
+    auto run_map_optimizer = [&](auto& optimizer, auto& objective,
+                                 auto callback) {
+        optimizer.optimize(opt_R_matrix, opt_R_indices,
+                           opt_energy_and_gradient, parameters_cf, callback,
+                           objective, current_barrier_strength,
+                           lengthscale_rho0);
+#ifdef USE_RGMIN
+        using Optimizer = std::decay_t<decltype(optimizer)>;
+        if constexpr (kUsesScg<Optimizer>) {
+            if (optimizer.failedOptim) {
+                last_scg_fallback_used_ = true;
+                if (report_level >= 1) {
+                    log_man << "SCG did not converge; retrying the MAP fit "
+                               "with rgmin L-BFGS.\n";
+                }
+                funcmin::RgminOpt alternative;
+                alternative.setAlgorithmSettings(scg_opt_settings);
+                alternative.setMethod(RGMIN_LBFGS);
+                alternative.setGradTol(std::min(
+                    scg_opt_settings.common.tolerance_func,
+                    scg_opt_settings.common.tolerance_sol));
+                alternative.optimize(opt_R_matrix, opt_R_indices,
+                                     opt_energy_and_gradient, parameters_cf,
+                                     callback, objective,
+                                     current_barrier_strength,
+                                     lengthscale_rho0);
+                return alternative.failedOptim;
+            }
+        }
+#endif
+        return optimizer.failedOptim;
+    };
+
     if (training_geom_ready) {
 #ifdef GPR_LINALG_SCALAPACK
         auto& st = linalg::DistributedState::instance();
@@ -1037,13 +1081,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     // prior); only SCG/MapLBFGS take the scale-free anchor.
                     if constexpr (kIsScgLike<OptType> ||
                                   std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                        _popt.optimize(opt_R_matrix, opt_R_indices,
-                                       opt_energy_and_gradient, parameters_cf,
-                                       &TrainingGeometryObjective::
-                                           evaluateEnergyAndGradient,
-                                       geometry_objective,
-                                       current_barrier_strength,
-                                       lengthscale_rho0);
+                        failedOptimizer = run_map_optimizer(
+                            _popt, geometry_objective,
+                            &TrainingGeometryObjective::evaluateEnergyAndGradient);
                     } else {
                         _popt.optimize(opt_R_matrix, opt_R_indices,
                                        opt_energy_and_gradient, parameters_cf,
@@ -1051,13 +1091,13 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                            evaluateEnergyAndGradient,
                                        geometry_objective,
                                        current_barrier_strength);
+                        failedOptimizer = _popt.failedOptim;
                     }
-                    failedOptimizer = _popt.failedOptim;
                     if constexpr (std::is_same_v<std::decay_t<decltype(_popt)>,
                                                  funcmin::SCG>) {
                         last_warm_start_infeasible_ =
                             last_warm_start_infeasible_ ||
-                            _popt.warmStartInfeasible;
+                            (_popt.warmStartInfeasible && failedOptimizer);
                     }
                 },
                 popt);
@@ -1068,20 +1108,17 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 using OptType = std::decay_t<decltype(_popt)>;
                 if constexpr (kIsScgLike<OptType> ||
                               std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                    _popt.optimize(opt_R_matrix, opt_R_indices,
-                                   opt_energy_and_gradient, parameters_cf,
-                                   &gpr::GaussianProcessRegression::
-                                       evaluateEnergyAndGradient,
-                                   *this, current_barrier_strength,
-                                   lengthscale_rho0);
+                    failedOptimizer = run_map_optimizer(
+                        _popt, *this,
+                        &GaussianProcessRegression::evaluateEnergyAndGradient);
                 } else {
                     _popt.optimize(opt_R_matrix, opt_R_indices,
                                    opt_energy_and_gradient, parameters_cf,
                                    &gpr::GaussianProcessRegression::
                                        evaluateEnergyAndGradient,
                                    *this, current_barrier_strength);
+                    failedOptimizer = _popt.failedOptim;
                 }
-                failedOptimizer = _popt.failedOptim;
             },
             popt);
     }
