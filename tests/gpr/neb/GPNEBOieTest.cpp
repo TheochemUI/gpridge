@@ -23,10 +23,10 @@
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/neb/GPNEB.h"
-#include "BandObjectiveHelpers.h"
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
+#include "BandObjectiveHelpers.h"
 
 #ifdef USE_READCON
 #include "readcon-core.h"
@@ -244,7 +244,6 @@ TEST(GPNEBTest, OIEMode)
     EXPECT_TRUE(std::isfinite(result.barrier_energy));
 }
 
-
 TEST(GPNEBTest, OIEDoesNotPreEvaluateAllIntermediates)
 {
     Eigen::VectorXd initial(2), final_state(2);
@@ -278,7 +277,6 @@ TEST(GPNEBTest, OIEDoesNotPreEvaluateAllIntermediates)
     EXPECT_EQ(result.oracle_calls, 2 + cfg.evals_per_iter);
     EXPECT_EQ(oracle_calls, result.oracle_calls);
 }
-
 
 TEST(GPNEBTest, TpeCurrentPathCorrectionUsesFixedThetaPosteriorRefresh)
 {
@@ -318,7 +316,6 @@ TEST(GPNEBTest, TpeCurrentPathCorrectionUsesFixedThetaPosteriorRefresh)
         /*oracle_updates_current_path=*/false));
 }
 
-
 TEST(GPNEBTest, TpeBatchedPathCertificatesUseFixedThetaPosteriorRefresh)
 {
     gpr::neb::GPNEBConfig cfg;
@@ -352,7 +349,6 @@ TEST(GPNEBTest, TpeBatchedPathCertificatesUseFixedThetaPosteriorRefresh)
         /*model_boundary_evidence=*/false));
 }
 
-
 TEST(GPNEBTest, TpeDriftBoundaryEvidenceRefitsHyperparameters)
 {
     gpr::neb::GPNEBConfig cfg;
@@ -368,7 +364,6 @@ TEST(GPNEBTest, TpeDriftBoundaryEvidenceRefitsHyperparameters)
         /*oracle_updates_current_path=*/true,
         /*model_boundary_evidence=*/true));
 }
-
 
 TEST(GPNEBTest, RecoveryModelGrowthUsesFixedThetaPosteriorRefresh)
 {
@@ -386,7 +381,6 @@ TEST(GPNEBTest, RecoveryModelGrowthUsesFixedThetaPosteriorRefresh)
         /*model_boundary_evidence=*/false,
         /*recovery_model_growth=*/true));
 }
-
 
 TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
 {
@@ -508,7 +502,6 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
         /*ci_force=*/0.01, /*max_band_force=*/0.02, /*conv_tol=*/0.051));
 }
 
-
 TEST(GPNEBTest, OciMmfHookHonorsExplicitControllerHandoff)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
@@ -530,7 +523,6 @@ TEST(GPNEBTest, OciMmfHookHonorsExplicitControllerHandoff)
         /*inner_unc_relative=*/0.5,
         /*controller_requests_handoff=*/true));
 }
-
 
 TEST(GPNEBTest, OieQuietMmfHandoffPrioritizesCurrentCiOracle)
 {
@@ -565,7 +557,6 @@ TEST(GPNEBTest, OieQuietMmfHandoffPrioritizesCurrentCiOracle)
         /*posterior_variance_threshold=*/6.54755));
 }
 
-
 TEST(GPNEBTest, CurrentChainObservationRecordsGeometryCertificate)
 {
     gpr::neb::ActiveLearningSession session;
@@ -583,7 +574,6 @@ TEST(GPNEBTest, CurrentChainObservationRecordsGeometryCertificate)
     moved(0) += 0.1;
     EXPECT_FALSE(session.hasCurrentChainCertificate(2, moved));
 }
-
 
 TEST(GPNEBTest, CurrentChainGeometryMarkerRequiresExactMeasurement)
 {
@@ -603,7 +593,6 @@ TEST(GPNEBTest, CurrentChainGeometryMarkerRequiresExactMeasurement)
     EXPECT_TRUE(session.hasCurrentChainCertificate(2, position));
 }
 
-
 TEST(GPNEBTest, AdaptiveBaselineActivatesClimbingImage)
 {
     gpr::neb::GPNEBConfig cfg;
@@ -620,7 +609,6 @@ TEST(GPNEBTest, AdaptiveBaselineActivatesClimbingImage)
         /*ci_candidate_variance=*/0.01));
 }
 
-
 TEST(GPNEBTest, AdaptiveActivationHasNoOuterCountLatch)
 {
     gpr::neb::GPNEBConfig cfg;
@@ -632,7 +620,6 @@ TEST(GPNEBTest, AdaptiveActivationHasNoOuterCountLatch)
         cfg, false, 0, /*true_force=*/0.9, /*f0=*/5.0,
         /*ci_candidate_variance=*/0.01));
 }
-
 
 TEST(GPNEBTest, BestPathSnapshotRequiresSaddleBracket)
 {
@@ -663,7 +650,6 @@ TEST(GPNEBTest, BestPathSnapshotRequiresSaddleBracket)
     EXPECT_FALSE(gpr::neb::detail::bandBracketsSaddle(path));
 }
 
-
 TEST(GPNEBTest, OieActivationDoesNotWaitForPosteriorPeakResolution)
 {
     Eigen::VectorXd init(1), final_state(1);
@@ -684,8 +670,7 @@ TEST(GPNEBTest, OieActivationDoesNotWaitForPosteriorPeakResolution)
     ambiguous_variance[2] = 100.0;
     ambiguous_variance[3] = 100.0;
     const auto ambiguous = gpr::neb::detail::updateOieClimbingImageActivation(
-        cfg, path, /*ci_active=*/false,
-        ambiguous_variance,
+        cfg, path, /*ci_active=*/false, ambiguous_variance,
         /*confidence_width=*/1.0,
         /*variance_ceiling=*/1.0);
     EXPECT_TRUE(ambiguous.ci_active);
@@ -696,8 +681,7 @@ TEST(GPNEBTest, OieActivationDoesNotWaitForPosteriorPeakResolution)
     confident_variance[2] = 0.04;
     confident_variance[3] = 0.04;
     const auto confident = gpr::neb::detail::updateOieClimbingImageActivation(
-        cfg, path, /*ci_active=*/false,
-        confident_variance,
+        cfg, path, /*ci_active=*/false, confident_variance,
         /*confidence_width=*/1.0,
         /*variance_ceiling=*/1.0);
     EXPECT_TRUE(confident.ci_active);
@@ -705,8 +689,7 @@ TEST(GPNEBTest, OieActivationDoesNotWaitForPosteriorPeakResolution)
     path.image(1).evaluated = true;
     path.image(2).evaluated = true;
     path.image(3).evaluated = true;
-    std::vector<gpr::neb::ObservationVariance> joint_variance(
-        path.numImages());
+    std::vector<gpr::neb::ObservationVariance> joint_variance(path.numImages());
     for (auto& variance: joint_variance) {
         variance.energy = 0.04;
         variance.gradient = Eigen::VectorXd::Constant(1, 4.0);
@@ -718,8 +701,7 @@ TEST(GPNEBTest, OieActivationDoesNotWaitForPosteriorPeakResolution)
     EXPECT_FALSE(force_readiness.force_resolved);
     const auto force_uncertain =
         gpr::neb::detail::updateOieClimbingImageActivation(
-            cfg, path, /*ci_active=*/false,
-            confident_variance,
+            cfg, path, /*ci_active=*/false, confident_variance,
             /*confidence_width=*/1.0,
             /*variance_ceiling=*/1.0,
             /*certified_ci_idx=*/-1);
@@ -728,14 +710,12 @@ TEST(GPNEBTest, OieActivationDoesNotWaitForPosteriorPeakResolution)
 
     const auto certified_triplet =
         gpr::neb::detail::updateOieClimbingImageActivation(
-            cfg, path, /*ci_active=*/false,
-            confident_variance,
+            cfg, path, /*ci_active=*/false, confident_variance,
             /*confidence_width=*/1.0,
             /*variance_ceiling=*/1.0);
     EXPECT_TRUE(certified_triplet.ci_active);
     EXPECT_EQ(certified_triplet.ci_idx, 2);
 }
-
 
 TEST(GPNEBTest, OieClimbingActivationNeedsRelaxedBandAndInteriorMaximum)
 {
@@ -758,7 +738,6 @@ TEST(GPNEBTest, OieClimbingActivationNeedsRelaxedBandAndInteriorMaximum)
     EXPECT_FALSE(oieClimbingImageActivationCertificate(
         /*band_force_gate_ready=*/false, /*saddle_exists=*/false));
 }
-
 
 TEST(GPNEBTest, OieResolvedSaddleWaitsForBandForceGate)
 {
@@ -783,8 +762,7 @@ TEST(GPNEBTest, OieResolvedSaddleWaitsForBandForceGate)
     const std::vector<double> variance(path.numImages(), 0.0);
     const auto hard_residual =
         gpr::neb::detail::updateOieClimbingImageActivation(
-            cfg, path, /*ci_active=*/false,
-            variance,
+            cfg, path, /*ci_active=*/false, variance,
             /*confidence_width=*/0.0, /*variance_ceiling=*/1.0,
             /*certified_ci_idx=*/-1,
             /*band_force_gate_ready=*/false);
@@ -793,8 +771,7 @@ TEST(GPNEBTest, OieResolvedSaddleWaitsForBandForceGate)
     EXPECT_EQ(hard_residual.ci_idx, 2);
 
     const auto relaxed = gpr::neb::detail::updateOieClimbingImageActivation(
-        cfg, path, /*ci_active=*/false,
-        variance,
+        cfg, path, /*ci_active=*/false, variance,
         /*confidence_width=*/0.0, /*variance_ceiling=*/1.0,
         /*certified_ci_idx=*/-1,
         /*band_force_gate_ready=*/true);
@@ -802,7 +779,6 @@ TEST(GPNEBTest, OieResolvedSaddleWaitsForBandForceGate)
     EXPECT_TRUE(relaxed.ci_active);
     EXPECT_EQ(relaxed.ci_idx, 2);
 }
-
 
 TEST(GPNEBTest, OieAcquisitionCannotStartClimbingBeforeForceGate)
 {
@@ -827,17 +803,15 @@ TEST(GPNEBTest, OieAcquisitionCannotStartClimbingBeforeForceGate)
     gpr::neb::GPNEBConfig config;
     config.climbing_image = true;
     const std::vector<double> variance(path.numImages(), 0.0);
-    for (const auto acquisition : {gpr::neb::AcquisitionType::TPE,
-                                   gpr::neb::AcquisitionType::PSBAX}) {
+    for (const auto acquisition:
+         {gpr::neb::AcquisitionType::TPE, gpr::neb::AcquisitionType::PSBAX}) {
         config.acquisition = acquisition;
-        const auto state =
-            gpr::neb::detail::updateOieClimbingImageActivation(
-                config, path, /*ci_active=*/false,
-                variance,
-                /*confidence_width=*/1.0,
-                /*variance_ceiling=*/1.0,
-                /*certified_ci_idx=*/-1,
-                /*band_force_gate_ready=*/false);
+        const auto state = gpr::neb::detail::updateOieClimbingImageActivation(
+            config, path, /*ci_active=*/false, variance,
+            /*confidence_width=*/1.0,
+            /*variance_ceiling=*/1.0,
+            /*certified_ci_idx=*/-1,
+            /*band_force_gate_ready=*/false);
         EXPECT_FALSE(state.ci_active);
         EXPECT_EQ(state.ci_idx, 2);
         for (int i = 0; i < path.numImages(); ++i) {
@@ -879,8 +853,7 @@ TEST(GPNEBTest, OieActivationClimbsInteriorEnergyMaximumWithoutTripletData)
     const std::vector<double> variance(path.numImages(), 0.0);
     const auto endpoint_adjacent =
         gpr::neb::detail::updateOieClimbingImageActivation(
-            cfg, path, /*ci_active=*/false,
-            variance,
+            cfg, path, /*ci_active=*/false, variance,
             /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
     EXPECT_TRUE(endpoint_adjacent.ci_active);
     EXPECT_EQ(endpoint_adjacent.ci_idx, 1);
@@ -889,13 +862,11 @@ TEST(GPNEBTest, OieActivationClimbsInteriorEnergyMaximumWithoutTripletData)
     path.image(2).energy = 2.0;
     path.image(3).evaluated = true;
     const auto interior = gpr::neb::detail::updateOieClimbingImageActivation(
-        cfg, path, /*ci_active=*/false,
-        variance,
+        cfg, path, /*ci_active=*/false, variance,
         /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
     EXPECT_TRUE(interior.ci_active);
     EXPECT_EQ(interior.ci_idx, 2);
 }
-
 
 TEST(GPNEBTest, AdaptiveActivationRejectsUnrelaxedAndInactiveCases)
 {
@@ -933,7 +904,6 @@ TEST(GPNEBTest, AdaptiveActivationRejectsUnrelaxedAndInactiveCases)
         /*ci_candidate_variance=*/0.01));
 }
 
-
 TEST(GPNEBTest, AdaptiveActivationUsesEonThresholdWithWholeBandForce)
 {
     gpr::neb::GPNEBConfig cfg;
@@ -951,7 +921,6 @@ TEST(GPNEBTest, AdaptiveActivationUsesEonThresholdWithWholeBandForce)
         cfg, false, 27, /*true_force=*/65.0, /*f0=*/247.0,
         /*ci_candidate_variance=*/1.0, std::nullopt));
 }
-
 
 TEST(GPNEBTest, AdaptiveActivationRequestsCurrentChainForceWhenGateIsStale)
 {
@@ -986,7 +955,6 @@ TEST(GPNEBTest, AdaptiveActivationRequestsCurrentChainForceWhenGateIsStale)
         /*f0=*/5.0));
 }
 
-
 TEST(GPNEBTest, OieActivationUpdateRefreshesMarkerFromCurrentCertificate)
 {
     gpr::neb::GPNEBConfig cfg;
@@ -1012,8 +980,7 @@ TEST(GPNEBTest, OieActivationUpdateRefreshesMarkerFromCurrentCertificate)
 
     const std::vector<double> variance(path.numImages(), 0.0);
     const auto state = gpr::neb::detail::updateOieClimbingImageActivation(
-        cfg, path, /*ci_active=*/false,
-        variance,
+        cfg, path, /*ci_active=*/false, variance,
         /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
 
     EXPECT_TRUE(state.ci_active);
@@ -1021,7 +988,6 @@ TEST(GPNEBTest, OieActivationUpdateRefreshesMarkerFromCurrentCertificate)
     EXPECT_FALSE(path.image(1).is_climbing);
     EXPECT_TRUE(path.image(2).is_climbing);
 }
-
 
 TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
 {
@@ -1105,7 +1071,6 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
               -1);
 }
 
-
 TEST(GPNEBTest, OieConvergenceCertificatePreemptsPosteriorAcquisition)
 {
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
@@ -1118,7 +1083,6 @@ TEST(GPNEBTest, OieConvergenceCertificatePreemptsPosteriorAcquisition)
                   /*ci_convergence_needs_oracle=*/true),
               7);
 }
-
 
 TEST(GPNEBTest, OieAcceptedDriftPreemptsRedundantSaddleConfirmation)
 {
@@ -1183,7 +1147,6 @@ TEST(GPNEBTest, OieAcceptedDriftPreemptsRedundantSaddleConfirmation)
               6);
 }
 
-
 TEST(GPNEBTest, OieCurrentChainPriorityReturnsBindingAdjacentMepImage)
 {
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
@@ -1197,7 +1160,6 @@ TEST(GPNEBTest, OieCurrentChainPriorityReturnsBindingAdjacentMepImage)
                   /*chain_certificate_idx=*/6),
               6);
 }
-
 
 TEST(GPNEBTest, OieChainCertificateTargetTracksBindingForceImage)
 {
@@ -1226,7 +1188,6 @@ TEST(GPNEBTest, OieChainCertificateTargetTracksBindingForceImage)
     EXPECT_NEAR(target.deficit, 8.0, 1e-12);
 }
 
-
 TEST(GPNEBTest, OieChainCertificateTargetKeepsWholeBandDuringSaddleHandoff)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -1254,7 +1215,6 @@ TEST(GPNEBTest, OieChainCertificateTargetKeepsWholeBandDuringSaddleHandoff)
     EXPECT_EQ(target.image_index, 4);
     EXPECT_NEAR(target.deficit, 8.0, 1e-12);
 }
-
 
 TEST(GPNEBTest, OieCiOnlyChainCertificateIgnoresAdjacentSpringResidual)
 {
@@ -1289,7 +1249,6 @@ TEST(GPNEBTest, OieCiOnlyChainCertificateIgnoresAdjacentSpringResidual)
     EXPECT_DOUBLE_EQ(target.deficit, 0.0);
 }
 
-
 TEST(GPNEBTest, OieChainCertificateTargetTracksBindingVarianceImage)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -1316,7 +1275,6 @@ TEST(GPNEBTest, OieChainCertificateTargetTracksBindingVarianceImage)
     EXPECT_EQ(target.image_index, 4);
     EXPECT_NEAR(target.deficit, 4.0, 1e-12);
 }
-
 
 TEST(GPNEBTest, OieChainCertificateTargetTracksAdjacentRecoveryImage)
 {
@@ -1345,7 +1303,6 @@ TEST(GPNEBTest, OieChainCertificateTargetTracksAdjacentRecoveryImage)
     EXPECT_EQ(target.image_index, 1);
     EXPECT_NEAR(target.deficit, 5.0, 1e-12);
 }
-
 
 TEST(GPNEBTest, OieActivationOracleTargetAdvancesCandidateStencilOneAtATime)
 {
@@ -1380,7 +1337,6 @@ TEST(GPNEBTest, OieActivationOracleTargetAdvancesCandidateStencilOneAtATime)
                     .empty());
 }
 
-
 TEST(GPNEBTest, OieActivationTripletRequiresInteriorCandidate)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 0, 1};
@@ -1401,7 +1357,6 @@ TEST(GPNEBTest, OieActivationTripletRequiresInteriorCandidate)
                      .empty());
 }
 
-
 TEST(GPNEBTest, OieCurrentChainPriorityServesBindingChainDeficitInCiOnlyMode)
 {
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
@@ -1412,7 +1367,6 @@ TEST(GPNEBTest, OieCurrentChainPriorityServesBindingChainDeficitInCiOnlyMode)
                   /*saddle_handoff_needs_ci_oracle=*/false),
               -1);
 }
-
 
 TEST(GPNEBTest, OieCurrentChainPriorityConfirmsConfidentMarkerHandover)
 {
@@ -1425,7 +1379,6 @@ TEST(GPNEBTest, OieCurrentChainPriorityConfirmsConfidentMarkerHandover)
                   /*ci_candidate_handover_needs_oracle=*/true),
               4);
 }
-
 
 TEST(GPNEBTest, OieSaddleCertificateDeficitUsesPredictedCandidate)
 {
@@ -1467,7 +1420,6 @@ TEST(GPNEBTest, OieSaddleCertificateDeficitUsesPredictedCandidate)
               -1);
 }
 
-
 TEST(GPNEBTest, OieSaddleCertificateDeficitKeepsForceOutOfVarianceDeficit)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -1503,7 +1455,6 @@ TEST(GPNEBTest, OieSaddleCertificateDeficitKeepsForceOutOfVarianceDeficit)
               candidate_idx);
 }
 
-
 TEST(GPNEBTest,
      OieSaddleCertificateForceConfirmationDeficitBindsHighForceCandidate)
 {
@@ -1536,7 +1487,6 @@ TEST(GPNEBTest,
         candidate_idx);
 }
 
-
 TEST(GPNEBTest, OieSaddleForceConfirmationWaitsForConvergenceScale)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldRequestOieSaddleForceConfirmation(
@@ -1549,7 +1499,6 @@ TEST(GPNEBTest, OieSaddleForceConfirmationWaitsForConvergenceScale)
     EXPECT_FALSE(gpr::neb::detail::shouldRequestOieSaddleForceConfirmation(
         /*predicted_force=*/0.04, /*conv_tol=*/0.0));
 }
-
 
 TEST(GPNEBTest, OieCurrentTrueForceCertificateIgnoresGpOnlyImages)
 {
@@ -1580,7 +1529,6 @@ TEST(GPNEBTest, OieCurrentTrueForceCertificateIgnoresGpOnlyImages)
     EXPECT_NEAR(force, 7.5, 1e-12);
 }
 
-
 TEST(GPNEBTest, OciHandoffStencilTargetsOnlyMissingCurrentTrueRows)
 {
     std::vector<char> evaluated = {1, 0, 1, 0, 0, 1};
@@ -1608,7 +1556,6 @@ TEST(GPNEBTest, OciHandoffStencilTargetsOnlyMissingCurrentTrueRows)
                     /*ci_idx=*/3, /*n_images=*/6, evaluated, observed_current)
                     .empty());
 }
-
 
 TEST(GPNEBTest, ActiveCiCertificatePreemptsRejectedProposal)
 {
@@ -1650,14 +1597,12 @@ TEST(GPNEBTest, ActiveCiCertificatePreemptsRejectedProposal)
               3);
 }
 
-
 TEST(GPNEBTest, TruePesSaddleEnergyRejectsNegativeEndpointBarriers)
 {
     EXPECT_FALSE(gpr::neb::detail::isTruePesSaddleEnergyCandidate(
         /*saddle_energy=*/-0.590321, /*reactant_energy=*/-0.584145,
         /*product_energy=*/-0.281186));
 }
-
 
 TEST(GPNEBTest, TruePesSaddleEnergyAllowsRoundoffEquality)
 {
@@ -1668,7 +1613,6 @@ TEST(GPNEBTest, TruePesSaddleEnergyAllowsRoundoffEquality)
     EXPECT_TRUE(gpr::neb::detail::isTruePesSaddleEnergyCandidate(
         saddle, reactant, product));
 }
-
 
 TEST(GPNEBTest, TruePesSaddleCertificateRequiresOracleData)
 {
@@ -1687,7 +1631,6 @@ TEST(GPNEBTest, TruePesSaddleCertificateRequiresOracleData)
     EXPECT_TRUE(
         gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
 }
-
 
 TEST(GPNEBTest, OieHookConvergenceRequiresAdjacentMepForces)
 {
@@ -1720,7 +1663,6 @@ TEST(GPNEBTest, OieHookConvergenceRequiresAdjacentMepForces)
         /*mep_force_tol=*/0.05));
 }
 
-
 TEST(GPNEBTest, OieHookConvergenceAllowsMissingAdjacentMepEvidence)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -1751,7 +1693,6 @@ TEST(GPNEBTest, OieHookConvergenceAllowsMissingAdjacentMepEvidence)
         /*mep_force_tol=*/0.05));
 }
 
-
 TEST(GPNEBTest, OieHookRejectDiagnosticReportsCertificateResiduals)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -1780,7 +1721,6 @@ TEST(GPNEBTest, OieHookRejectDiagnosticReportsCertificateResiduals)
     EXPECT_NE(diagnostic.find("mep_tol=0.05"), std::string::npos);
 }
 
-
 TEST(GPNEBTest, OieAdjacentMepRecoverySelectsLargestExactResidual)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -1801,7 +1741,6 @@ TEST(GPNEBTest, OieAdjacentMepRecoverySelectsLargestExactResidual)
             path, /*ci_idx=*/2, /*force_tol=*/0.05),
         3);
 }
-
 
 TEST(GPNEBTest, OieAdjacentMepRecoveryRequiresExactFailingResidual)
 {
@@ -1827,7 +1766,6 @@ TEST(GPNEBTest, OieAdjacentMepRecoveryRequiresExactFailingResidual)
             path, /*ci_idx=*/2, /*force_tol=*/0.051),
         -1);
 }
-
 
 TEST(GPNEBTest, OieMepRecoveryServicesNonAdjacentBandViolator)
 {
@@ -1859,7 +1797,6 @@ TEST(GPNEBTest, OieMepRecoveryServicesNonAdjacentBandViolator)
               5);
 }
 
-
 TEST(GPNEBTest, OieAdjacentMepRecoveryDoesNotWaitForCiForceTolerance)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -1883,7 +1820,6 @@ TEST(GPNEBTest, OieAdjacentMepRecoveryDoesNotWaitForCiForceTolerance)
               1);
 }
 
-
 TEST(GPNEBTest, OieAdjacentMepRecoveryDefersToBindingCiResidual)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -1905,7 +1841,6 @@ TEST(GPNEBTest, OieAdjacentMepRecoveryDefersToBindingCiResidual)
                   /*mep_force_tol=*/0.20),
               -1);
 }
-
 
 TEST(GPNEBTest, OieAdjacentMepRecoveryDefersToLocalRecoveryOwner)
 {
@@ -1929,7 +1864,6 @@ TEST(GPNEBTest, OieAdjacentMepRecoveryDefersToLocalRecoveryOwner)
               -1);
 }
 
-
 TEST(GPNEBTest, OieAdjacentMepRecoveryTakesOverFromQuietLocalOwner)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -1952,7 +1886,6 @@ TEST(GPNEBTest, OieAdjacentMepRecoveryTakesOverFromQuietLocalOwner)
               1);
 }
 
-
 TEST(GPNEBTest, MeasuredResidualStepRequiresCertificateForAcceptance)
 {
     Eigen::VectorXd source_position(1), source_force(1);
@@ -1972,7 +1905,6 @@ TEST(GPNEBTest, MeasuredResidualStepRequiresCertificateForAcceptance)
     ASSERT_TRUE(assessment.backtrack_fraction.has_value());
     EXPECT_DOUBLE_EQ(*assessment.backtrack_fraction, 0.5);
 }
-
 
 TEST(GPNEBTest, AdjacentMepRecoveryRejectsTrialAboveCertifiedSaddle)
 {
@@ -2003,7 +1935,6 @@ TEST(GPNEBTest, AdjacentMepRecoveryRejectsTrialAboveCertifiedSaddle)
     EXPECT_NE(assessment.step.action,
               gpr::neb::detail::MeasuredResidualStepAction::Accept);
 }
-
 
 TEST(GPNEBTest, AdjacentMepRecoveryRestoresCertifiedSourceBand)
 {
@@ -2039,7 +1970,6 @@ TEST(GPNEBTest, AdjacentMepRecoveryRestoresCertifiedSourceBand)
     }
 }
 
-
 TEST(GPNEBTest, OieHookAcceptanceRequiresMepCertificate)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -2072,7 +2002,6 @@ TEST(GPNEBTest, OieHookAcceptanceRequiresMepCertificate)
         /*energy_force_tol=*/0.05, /*mep_force_tol=*/0.05));
 }
 
-
 TEST(GPNEBTest, OieHookChemistryQuietUsesLiveModelNoiseTolerance)
 {
     EXPECT_TRUE(gpr::neb::detail::oieHookChemistryQuietAtTolerance(
@@ -2089,7 +2018,6 @@ TEST(GPNEBTest, OieHookChemistryQuietUsesLiveModelNoiseTolerance)
         /*ci_force=*/0.01, /*effective_force_tol=*/0.181363));
 }
 
-
 TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
 {
     Eigen::VectorXd init(1), final_state(1);
@@ -2104,7 +2032,6 @@ TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
     EXPECT_FALSE(
         gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
 }
-
 
 TEST(GPNEBTest, TruePesSaddleCertificateRejectsHighEnergyNeighbor)
 {
@@ -2135,7 +2062,6 @@ TEST(GPNEBTest, TruePesSaddleCertificateRejectsHighEnergyNeighbor)
         path, /*saddle_index=*/2, /*force_quiet_tol=*/0.05));
 }
 
-
 TEST(GPNEBTest, OieHookCertificateRejectsHigherEnergyBandImage)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -2161,7 +2087,6 @@ TEST(GPNEBTest, OieHookCertificateRejectsHigherEnergyBandImage)
         path, /*saddle_index=*/2, /*energy_force_tol=*/0.05,
         /*mep_force_tol=*/0.05));
 }
-
 
 TEST(GPNEBTest, CiAdjacentPerpForceCertificateUsesEvaluatedRefutations)
 {
@@ -2192,7 +2117,6 @@ TEST(GPNEBTest, CiAdjacentPerpForceCertificateUsesEvaluatedRefutations)
         path, /*ci_idx=*/2, tol));
 }
 
-
 TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
 {
     gpr::neb::GPNEBConfig cfg;
@@ -2216,7 +2140,6 @@ TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
         cfg, true, 10, /*true_force=*/0.4, /*f0=*/5.0,
         /*ci_candidate_variance=*/0.08, std::nullopt));
 }
-
 
 TEST(GPNEBTest, EffectivePosteriorVarianceThresholdScalesWithSignalVariance)
 {
@@ -2242,7 +2165,6 @@ TEST(GPNEBTest, EffectivePosteriorVarianceThresholdScalesWithSignalVariance)
         0.05);
 }
 
-
 TEST(GPNEBTest, JointBandReadinessRejectsUnresolvedForcePosterior)
 {
     std::vector<gpr::neb::ObservationVariance> variance(5);
@@ -2256,11 +2178,10 @@ TEST(GPNEBTest, JointBandReadinessRejectsUnresolvedForcePosterior)
     variance[3].energy = 0.01;
     variance[3].gradient << 0.0005, 0.0005;
 
-    const auto readiness =
-        gpr::neb::detail::assessOieBandPosteriorReadiness(
-            variance, /*energy_variance_threshold=*/0.05,
-            /*force_tolerance=*/0.05,
-            /*likelihood_noise_variance=*/1.0e-5);
+    const auto readiness = gpr::neb::detail::assessOieBandPosteriorReadiness(
+        variance, /*energy_variance_threshold=*/0.05,
+        /*force_tolerance=*/0.05,
+        /*likelihood_noise_variance=*/1.0e-5);
 
     EXPECT_TRUE(readiness.energy_resolved);
     EXPECT_FALSE(readiness.force_resolved);
@@ -2272,7 +2193,6 @@ TEST(GPNEBTest, JointBandReadinessRejectsUnresolvedForcePosterior)
     // coordinate count, as the noise floor below already scales.
     EXPECT_DOUBLE_EQ(readiness.max_force_ratio, 8.0);
 }
-
 
 TEST(GPNEBTest, JointBandReadinessUsesForceToleranceOrNoiseFloor)
 {
@@ -2298,7 +2218,6 @@ TEST(GPNEBTest, JointBandReadinessUsesForceToleranceOrNoiseFloor)
     EXPECT_FALSE(readiness.force_resolved);
     EXPECT_EQ(readiness.acquisition_image, 1);
 }
-
 
 TEST(GPNEBTest, JointBandReadinessDoesNotReacquireCurrentObservations)
 {
@@ -2332,7 +2251,6 @@ TEST(GPNEBTest, JointBandReadinessDoesNotReacquireCurrentObservations)
     EXPECT_GT(readiness.max_force_ratio, 1.0);
 }
 
-
 TEST(GPNEBTest, JointBandReadinessTargetsConservativeInfiniteVariance)
 {
     std::vector<gpr::neb::ObservationVariance> variance(3);
@@ -2341,17 +2259,15 @@ TEST(GPNEBTest, JointBandReadinessTargetsConservativeInfiniteVariance)
     }
     variance[1].gradient(0) = std::numeric_limits<double>::infinity();
 
-    const auto readiness =
-        gpr::neb::detail::assessOieBandPosteriorReadiness(
-            variance, /*energy_variance_threshold=*/0.05,
-            /*force_tolerance=*/0.05,
-            /*likelihood_noise_variance=*/1.0e-5);
+    const auto readiness = gpr::neb::detail::assessOieBandPosteriorReadiness(
+        variance, /*energy_variance_threshold=*/0.05,
+        /*force_tolerance=*/0.05,
+        /*likelihood_noise_variance=*/1.0e-5);
 
     EXPECT_FALSE(readiness.force_resolved);
     EXPECT_TRUE(std::isinf(readiness.max_force_ratio));
     EXPECT_EQ(readiness.acquisition_image, 1);
 }
-
 
 TEST(GPNEBTest, JointForceCertificateRemovesReportedCalibrationOnlyFromForce)
 {
@@ -2360,15 +2276,13 @@ TEST(GPNEBTest, JointForceCertificateRemovesReportedCalibrationOnlyFromForce)
     reported.gradient.resize(3);
     reported.gradient << 4.0, 8.0, 12.0;
 
-    const auto latent =
-        gpr::neb::detail::jointForceCertificationVariance(
-            reported, /*reported_variance_calibration=*/4.0);
+    const auto latent = gpr::neb::detail::jointForceCertificationVariance(
+        reported, /*reported_variance_calibration=*/4.0);
 
     EXPECT_DOUBLE_EQ(latent.energy, 3.0);
     EXPECT_TRUE(latent.gradient.isApprox(
         (Eigen::Vector3d() << 1.0, 2.0, 3.0).finished()));
 }
-
 
 TEST(GPNEBTest, JointForceCertificatePreservesUnscaledVariance)
 {
@@ -2376,16 +2290,14 @@ TEST(GPNEBTest, JointForceCertificatePreservesUnscaledVariance)
     reported.energy = 3.0;
     reported.gradient = Eigen::Vector2d(4.0, 8.0);
 
-    for (const double scale: {
-             1.0, 0.0, std::numeric_limits<double>::quiet_NaN()}) {
+    for (const double scale:
+         {1.0, 0.0, std::numeric_limits<double>::quiet_NaN()}) {
         const auto latent =
-            gpr::neb::detail::jointForceCertificationVariance(reported,
-                                                               scale);
+            gpr::neb::detail::jointForceCertificationVariance(reported, scale);
         EXPECT_DOUBLE_EQ(latent.energy, reported.energy);
         EXPECT_TRUE(latent.gradient.isApprox(reported.gradient));
     }
 }
-
 
 TEST(GPNEBTest, CiCandidateVarianceUsesEffectiveSignalScale)
 {
@@ -2401,7 +2313,6 @@ TEST(GPNEBTest, CiCandidateVarianceUsesEffectiveSignalScale)
         cfg, false, 10, /*true_force=*/0.4, /*f0=*/5.0,
         /*ci_candidate_variance=*/12.0, std::optional<double>{200.0}));
 }
-
 
 TEST(GPNEBTest, CiActivationForceUsesOnlyCurrentTrueOracleRows)
 {
@@ -2426,7 +2337,6 @@ TEST(GPNEBTest, CiActivationForceUsesOnlyCurrentTrueOracleRows)
                          /*current_ci_oracle_force=*/2.5),
                      2.5);
 }
-
 
 TEST(GPNEBTest, GpMinTrapDecisionRequiresGpFixedPointAndOracleMismatch)
 {
@@ -2461,7 +2371,6 @@ TEST(GPNEBTest, GpMinTrapDecisionRequiresGpFixedPointAndOracleMismatch)
         /*inner_conv_tol=*/0.0));
 }
 
-
 TEST(GPNEBTest, MmfHandoffTrapUsesAdaptiveThreshold)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldFlagMmfHandoffTrap(
@@ -2478,7 +2387,6 @@ TEST(GPNEBTest, MmfHandoffTrapUsesAdaptiveThreshold)
         /*handoff_threshold=*/0.0));
 }
 
-
 TEST(GPNEBTest, CurrentCiHandoffMismatchWaitsForPosteriorUpdate)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldPromoteCurrentCiHandoffMismatchToTrap(
@@ -2494,7 +2402,6 @@ TEST(GPNEBTest, CurrentCiHandoffMismatchWaitsForPosteriorUpdate)
         /*gp_force=*/0.5, /*oracle_force=*/1.30934,
         /*handoff_threshold=*/0.398152));
 }
-
 
 TEST(GPNEBTest, CurrentCiHandoffPredictionSurvivesUntilComparableHook)
 {
@@ -2514,7 +2421,6 @@ TEST(GPNEBTest, CurrentCiHandoffPredictionSurvivesUntilComparableHook)
         /*current_request=*/false, /*current_ci=*/5));
 }
 
-
 TEST(GPNEBTest, InternalTrustFromPathSpacingIsMedianAdjacentChange)
 {
     // Two atoms on the x-axis; the band stretches the bond 1.0 -> 1.8, so
@@ -2531,7 +2437,6 @@ TEST(GPNEBTest, InternalTrustFromPathSpacingIsMedianAdjacentChange)
     ASSERT_EQ(trust.size(), 1);
     EXPECT_NEAR(trust(0), 0.2, 1e-12);
 }
-
 
 TEST(GPNEBTest, GpMinTrapInvalidatesClimbRestartSnapshot)
 {
@@ -2568,7 +2473,6 @@ TEST(GPNEBTest, GpMinTrapInvalidatesClimbRestartSnapshot)
         /*inner_conv_tol=*/0.05));
 }
 
-
 TEST(GPNEBTest, OieBbForceStepIsExactForScalarLinearForce)
 {
     Eigen::VectorXd previous_position(1), current_position(1);
@@ -2586,7 +2490,6 @@ TEST(GPNEBTest, OieBbForceStepIsExactForScalarLinearForce)
     EXPECT_DOUBLE_EQ((current_position + *alpha * current_force)(0), 0.0);
 }
 
-
 TEST(GPNEBTest, OieBbForceCorrectionRejectsInvalidCurvature)
 {
     Eigen::VectorXd previous_position(1), current_position(1);
@@ -2601,7 +2504,6 @@ TEST(GPNEBTest, OieBbForceCorrectionRejectsInvalidCurvature)
             previous_position, previous_force, current_position, current_force)
             .has_value());
 }
-
 
 TEST(GPNEBTest, MeasuredBandCommitPreservesOracleState)
 {
@@ -2621,7 +2523,6 @@ TEST(GPNEBTest, MeasuredBandCommitPreservesOracleState)
     EXPECT_DOUBLE_EQ(accepted.image(1).gradient(0), -0.5);
     EXPECT_TRUE(accepted.image(1).evaluated);
 }
-
 
 TEST(GPNEBTest, OieBbForceCorrectionMovesAndClipsCurrentImage)
 {
@@ -2643,7 +2544,6 @@ TEST(GPNEBTest, OieBbForceCorrectionMovesAndClipsCurrentImage)
     EXPECT_DOUBLE_EQ(path.image(1).positions(0), 0.3);
     EXPECT_FALSE(path.image(1).evaluated);
 }
-
 
 TEST(GPNEBTest, TrueForceBbCorrectionRequiresSameActiveCiWorsening)
 {
@@ -2675,7 +2575,6 @@ TEST(GPNEBTest, TrueForceBbCorrectionRequiresSameActiveCiWorsening)
         /*true_saddle_energy_certificate=*/false));
 }
 
-
 TEST(GPNEBTest, ActiveOieRestartUsesBestCertifiedClimbByDominance)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldUseOieBestClimbRestart(
@@ -2692,7 +2591,6 @@ TEST(GPNEBTest, ActiveOieRestartUsesBestCertifiedClimbByDominance)
         /*best_climb_force=*/std::numeric_limits<double>::infinity()));
 }
 
-
 TEST(GPNEBTest, ActiveOieRestartPrefersLowerForceLatestClimb)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldUseOieBestClimbRestart(
@@ -2707,7 +2605,6 @@ TEST(GPNEBTest, ActiveOieRestartPrefersLowerForceLatestClimb)
         /*latest_climb_force=*/std::numeric_limits<double>::infinity()));
 }
 
-
 TEST(GPNEBTest, ActiveOieRestartKeepsLowerBarrierLatestClimbBranch)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldUseOieBestClimbRestart(
@@ -2716,7 +2613,6 @@ TEST(GPNEBTest, ActiveOieRestartKeepsLowerBarrierLatestClimbBranch)
         /*best_climb_ci_idx=*/10, /*best_climb_barrier=*/5.28,
         /*latest_climb_ci_idx=*/15, /*latest_climb_barrier=*/0.015));
 }
-
 
 TEST(GPNEBTest, ActiveOieRestartKeepsCertifiedBestOverUncertifiedLatest)
 {
@@ -2728,7 +2624,6 @@ TEST(GPNEBTest, ActiveOieRestartKeepsCertifiedBestOverUncertifiedLatest)
         /*best_climb_ci_idx=*/5, /*best_climb_barrier=*/2.17,
         /*latest_climb_ci_idx=*/-1, /*latest_climb_barrier=*/0.53));
 }
-
 
 TEST(GPNEBTest, RejectsCiOnlyAcceptOnCollapsedLowerBarrier)
 {
@@ -2825,7 +2720,6 @@ TEST(GPNEBTest, ClassifiesLowerBarrierByPhysicalCertificate)
               OieLowerBarrierAction::KeepCurrent);
 }
 
-
 TEST(GPNEBTest, RejectsLowerBarrierWhenMepCertificateFails)
 {
     gpr::neb::detail::OieLowerBarrierEvidence evidence;
@@ -2839,7 +2733,6 @@ TEST(GPNEBTest, RejectsLowerBarrierWhenMepCertificateFails)
               gpr::neb::detail::OieLowerBarrierAction::RestoreCertifiedBest);
 }
 
-
 TEST(GPNEBTest, ActiveOieRestartPrefersFreshDriftClimbOnce)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldPreferLatestOieClimbRestart(
@@ -2852,7 +2745,6 @@ TEST(GPNEBTest, ActiveOieRestartPrefersFreshDriftClimbOnce)
         /*ci_active=*/false, /*have_latest_climb_positions=*/true,
         /*latest_climb_from_drift=*/true));
 }
-
 
 TEST(GPNEBTest, OieRestartDefaultsToCurrentAcceptedPath)
 {
@@ -2889,7 +2781,6 @@ TEST(GPNEBTest, OieRestartDefaultsToCurrentAcceptedPath)
               OieRelaxationRestartSource::BestPath);
 }
 
-
 TEST(GPNEBTest, BestPathRestartUsesClimbingPhaseMerit)
 {
     const double climb_reference = gpr::neb::detail::oieRestartReferenceForce(
@@ -2919,7 +2810,6 @@ TEST(GPNEBTest, BestPathRestartUsesClimbingPhaseMerit)
                      5.0);
 }
 
-
 TEST(GPNEBTest, OieHookRestartSnapshotRetainsUnfinishedCiHook)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldRetainOieHookRestartSnapshot(
@@ -2935,7 +2825,6 @@ TEST(GPNEBTest, OieHookRestartSnapshotRetainsUnfinishedCiHook)
         /*ci_active=*/true, /*hook_ran=*/true,
         /*hook_converged=*/true));
 }
-
 
 TEST(GPNEBTest, OieHookRestartPromotesRetainedMmfGeometry)
 {
@@ -2953,7 +2842,6 @@ TEST(GPNEBTest, OieHookRestartPromotesRetainedMmfGeometry)
         /*hook_left_chain_moved=*/false));
 }
 
-
 TEST(GPNEBTest, RejectedOieHookConvergenceRestoresPreHookPath)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
@@ -2965,7 +2853,6 @@ TEST(GPNEBTest, RejectedOieHookConvergenceRestoresPreHookPath)
     EXPECT_FALSE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
         /*hook_converged=*/false, /*hook_certified=*/true));
 }
-
 
 TEST(GPNEBTest, EnergyCertifiedHookRejectCanRethreadPath)
 {
@@ -2986,7 +2873,6 @@ TEST(GPNEBTest, EnergyCertifiedHookRejectCanRethreadPath)
         /*saddle_energy_ok=*/true, /*adjacent_mep_ok=*/true));
 }
 
-
 TEST(GPNEBTest, RejectedOieHookConvergenceSkipsNextInnerRelaxation)
 {
     EXPECT_TRUE(
@@ -2999,7 +2885,6 @@ TEST(GPNEBTest, RejectedOieHookConvergenceSkipsNextInnerRelaxation)
         gpr::neb::detail::shouldSkipOieInnerAfterRejectedHookConvergence(
             /*hook_converged=*/false, /*hook_certified=*/false));
 }
-
 
 TEST(GPNEBTest, RejectedOieHookAttemptSkipsNextInnerRelaxation)
 {
@@ -3025,7 +2910,6 @@ TEST(GPNEBTest, RejectedOieHookAttemptSkipsNextInnerRelaxation)
         /*hook_moved_chain=*/false));
 }
 
-
 TEST(GPNEBTest, CurrentCiCorrectionRequiresBandForceMaximumAtCi)
 {
     EXPECT_TRUE(gpr::neb::detail::isOieCurrentCiForceAnchor(
@@ -3045,7 +2929,6 @@ TEST(GPNEBTest, CurrentCiCorrectionRequiresBandForceMaximumAtCi)
         /*ci_active=*/true, /*oracle_updates_current_path=*/true,
         /*oracle_idx=*/7, /*ci_idx=*/8, /*max_force_idx=*/8));
 }
-
 
 TEST(GPNEBTest, ClimbingMeritUsesCurrentCiForceForCiOnlyConvergence)
 {
@@ -3080,7 +2963,6 @@ TEST(GPNEBTest, ClimbingMeritUsesCurrentCiForceForCiOnlyConvergence)
         /*convergence_uses_ci_only=*/true)));
 }
 
-
 TEST(GPNEBTest, CiOnlyClimbMeritFollowsConfiguredConvergenceNorm)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldUseCiOnlyClimbMerit(
@@ -3096,7 +2978,6 @@ TEST(GPNEBTest, CiOnlyClimbMeritFollowsConfiguredConvergenceNorm)
         /*mmf_handoff_snapshot=*/false,
         /*convergence_uses_ci_only=*/false));
 }
-
 
 TEST(GPNEBTest, BestClimbSnapshotRequiresSaddleEnergyCertificate)
 {
@@ -3132,7 +3013,6 @@ TEST(GPNEBTest, BestClimbSnapshotRequiresSaddleEnergyCertificate)
         /*candidate_barrier=*/0.53, /*best_climb_barrier=*/2.17));
 }
 
-
 TEST(GPNEBTest, OieRefreshTracksHighestEnergyImage)
 {
     Eigen::VectorXd init(1), final_state(1);
@@ -3160,7 +3040,6 @@ TEST(GPNEBTest, OieRefreshTracksHighestEnergyImage)
     EXPECT_FALSE(path.image(1).is_climbing);
     EXPECT_TRUE(path.image(3).is_climbing);
 }
-
 
 TEST(GPNEBTest, OieActiveClimbClimbsEvaluatedEnergyMaxNotGpSpike)
 {
@@ -3203,7 +3082,6 @@ TEST(GPNEBTest, OieActiveClimbClimbsEvaluatedEnergyMaxNotGpSpike)
               3);
 }
 
-
 TEST(GPNEBTest, OiePosteriorCandidateIgnoresUnrelatedOracleMaximum)
 {
     Eigen::VectorXd init(1), final_state(1);
@@ -3233,7 +3111,6 @@ TEST(GPNEBTest, OiePosteriorCandidateIgnoresUnrelatedOracleMaximum)
               2);
 }
 
-
 TEST(GPNEBTest, OiePosteriorCandidateSwitchesAfterBayesCertificate)
 {
     Eigen::VectorXd init(1), final_state(1);
@@ -3260,7 +3137,6 @@ TEST(GPNEBTest, OiePosteriorCandidateSwitchesAfterBayesCertificate)
     EXPECT_TRUE(path.image(3).is_climbing);
 }
 
-
 TEST(GPNEBTest, OiePosteriorRefreshKeepsAmbiguousMarker)
 {
     Eigen::VectorXd init(1), final_state(1);
@@ -3286,7 +3162,6 @@ TEST(GPNEBTest, OiePosteriorRefreshKeepsAmbiguousMarker)
     EXPECT_TRUE(path.image(2).is_climbing);
     EXPECT_FALSE(path.image(3).is_climbing);
 }
-
 
 TEST(GPNEBTest, OieCurrentObservationStateUsesRestoredCiMarker)
 {
@@ -3337,7 +3212,6 @@ TEST(GPNEBTest, OieCurrentObservationStateUsesRestoredCiMarker)
     EXPECT_EQ(observed_current[3], 1);
     EXPECT_EQ(evaluated[3], 1);
 }
-
 
 TEST(GPNEBTest, OieCurrentObservationStateRequiresTrueTripletForHandover)
 {
@@ -3413,7 +3287,6 @@ TEST(GPNEBTest, OieCurrentObservationStateRequiresTrueTripletForHandover)
     EXPECT_FALSE(path.image(3).is_climbing);
 }
 
-
 TEST(GPNEBTest, OieCurrentObservationRestoreUsesCertifiedOuterMarker)
 {
     Eigen::VectorXd init(1), final_state(1);
@@ -3455,7 +3328,6 @@ TEST(GPNEBTest, OieCurrentObservationRestoreUsesCertifiedOuterMarker)
     EXPECT_FALSE(path.image(3).is_climbing);
 }
 
-
 TEST(GPNEBTest, OieRestorePreservesActiveClimbingMarker)
 {
     Eigen::VectorXd init(1), final_state(1);
@@ -3485,7 +3357,6 @@ TEST(GPNEBTest, OieRestorePreservesActiveClimbingMarker)
     EXPECT_FALSE(path.image(2).is_climbing);
 }
 
-
 TEST(GPNEBTest, OieGpInnerToleranceFloorsBelowOuterTolerance)
 {
     gpr::neb::GPNEBConfig cfg;
@@ -3505,7 +3376,6 @@ TEST(GPNEBTest, OieGpInnerToleranceFloorsBelowOuterTolerance)
                                                            /*ci_active=*/false),
                      floor_tol);
 }
-
 
 TEST(GPNEBTest, OieGpInnerToleranceMatchesOracleTolInCiOnlyClimbPhase)
 {
@@ -3528,7 +3398,6 @@ TEST(GPNEBTest, OieGpInnerToleranceMatchesOracleTolInCiOnlyClimbPhase)
         gpr::neb::detail::oieGpInnerTolerance(cfg, 5.0, /*ci_active=*/true),
         2.5, 1e-12);
 }
-
 
 TEST(GPNEBTest, OieGpRelaxationForceUsesClimbingForceWhenConfigured)
 {
@@ -3558,7 +3427,6 @@ TEST(GPNEBTest, OieGpRelaxationForceUsesClimbingForceWhenConfigured)
                      chain_force);
 }
 
-
 TEST(GPNEBTest, PosteriorVarianceToleranceUsesClosedCertificateInterval)
 {
     EXPECT_TRUE(gpr::neb::detail::posteriorVarianceExceedsTolerance(
@@ -3584,7 +3452,6 @@ TEST(GPNEBTest, PosteriorVarianceToleranceUsesClosedCertificateInterval)
         /*threshold=*/0.05));
 }
 
-
 TEST(GPNEBTest, AcquisitionSkipsObservedBestCandidate)
 {
     std::vector<double> scores = {-std::numeric_limits<double>::infinity(),
@@ -3607,7 +3474,6 @@ TEST(GPNEBTest, AcquisitionSkipsObservedBestCandidate)
                   scores, eligible, positions, observed, /*current_idx=*/1),
               2);
 }
-
 
 TEST(GPNEBTest, AcquisitionKeepsObservedCandidateWhenAllEligibleObserved)
 {
@@ -3632,7 +3498,6 @@ TEST(GPNEBTest, AcquisitionKeepsObservedCandidateWhenAllEligibleObserved)
               1);
 }
 
-
 TEST(GPNEBTest, CurrentChainIsObservedOnlyWhenAllInteriorImagesHaveRows)
 {
     Eigen::VectorXd initial(1), final_state(1);
@@ -3650,7 +3515,6 @@ TEST(GPNEBTest, CurrentChainIsObservedOnlyWhenAllInteriorImagesHaveRows)
                                            0.0, gradient);
     EXPECT_TRUE(gpr::neb::detail::allInteriorImagesObserved(path, observed));
 }
-
 
 TEST(GPNEBTest, RejectedProposalAcquisitionSkipsObservedCurrentProposalPosition)
 {
@@ -3680,7 +3544,6 @@ TEST(GPNEBTest, RejectedProposalAcquisitionSkipsObservedCurrentProposalPosition)
     EXPECT_TRUE(target.positions.isApprox(expected));
 }
 
-
 TEST(GPNEBTest, TerminalSweepStartsWithExactZeroVarianceCertificate)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldStartTerminalSweep(
@@ -3689,7 +3552,6 @@ TEST(GPNEBTest, TerminalSweepStartsWithExactZeroVarianceCertificate)
         /*max_true_force_eval=*/0.045, /*conv_tol=*/0.05,
         /*ci_force_confident=*/false));
 }
-
 
 TEST(GPNEBTest, TerminalSweepStartsFromCiOnlyPosteriorCertificate)
 {
@@ -3700,7 +3562,6 @@ TEST(GPNEBTest, TerminalSweepStartsFromCiOnlyPosteriorCertificate)
         /*ci_force_confident=*/true));
 }
 
-
 TEST(GPNEBTest, TerminalSweepWaitsForCiOnlyConvergencePath)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldStartTerminalSweep(
@@ -3710,7 +3571,6 @@ TEST(GPNEBTest, TerminalSweepWaitsForCiOnlyConvergencePath)
         /*ci_force_confident=*/true,
         /*ci_only_convergence_active=*/true));
 }
-
 
 TEST(GPNEBTest, CiPosteriorForceCertificateUsesCurrentForce)
 {
@@ -3723,7 +3583,6 @@ TEST(GPNEBTest, CiPosteriorForceCertificateUsesCurrentForce)
         /*ci_variance=*/0.001, /*conv_tol=*/0.05,
         /*variance_threshold=*/0.003));
 }
-
 
 TEST(GPNEBTest, ModelNoiseOuterConvergenceRequiresTrueSaddleCertificate)
 {
@@ -3745,7 +3604,6 @@ TEST(GPNEBTest, ModelNoiseOuterConvergenceRequiresTrueSaddleCertificate)
         config, path, /*ci_active=*/true, /*convergence_force=*/0.6));
 }
 
-
 TEST(GPNEBTest, RawOuterConvergenceDoesNotNeedModelNoiseCertificate)
 {
     Eigen::VectorXd init(1), final_state(1);
@@ -3762,7 +3620,6 @@ TEST(GPNEBTest, RawOuterConvergenceDoesNotNeedModelNoiseCertificate)
     EXPECT_TRUE(gpr::neb::detail::outerConvergenceCertifiedByTolerance(
         config, path, /*ci_active=*/true, /*convergence_force=*/0.03));
 }
-
 
 TEST(GPNEBTest, ModelNoiseOuterConvergenceAcceptsTrueSaddleCertificate)
 {
@@ -3785,7 +3642,6 @@ TEST(GPNEBTest, ModelNoiseOuterConvergenceAcceptsTrueSaddleCertificate)
         config, path, /*ci_active=*/true, /*convergence_force=*/0.6));
 }
 
-
 TEST(GPNEBTest, TerminalSweepKeepsWholeBandGateWithoutCiCertificate)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldStartTerminalSweep(
@@ -3794,7 +3650,6 @@ TEST(GPNEBTest, TerminalSweepKeepsWholeBandGateWithoutCiCertificate)
         /*max_true_force_eval=*/3.5, /*conv_tol=*/0.05,
         /*ci_force_confident=*/false));
 }
-
 
 TEST(GPNEBTest, OieOracleTargetUsesCurrentChainPriorityBeforeVariance)
 {
@@ -3812,7 +3667,6 @@ TEST(GPNEBTest, OieOracleTargetUsesCurrentChainPriorityBeforeVariance)
                   /*current_chain_priority_idx=*/2),
               2);
 }
-
 
 TEST(GPNEBTest, OieOracleTargetReportsSelectingArmOnIndexCollision)
 {
@@ -3851,7 +3705,6 @@ TEST(GPNEBTest, OieOracleTargetReportsSelectingArmOnIndexCollision)
     EXPECT_FALSE(from_rejected_arm);
 }
 
-
 TEST(GPNEBTest,
      OieOracleTargetKeepsRejectedProposalAfterCurrentCertificatesAreServed)
 {
@@ -3870,7 +3723,6 @@ TEST(GPNEBTest,
                   /*max_var_idx=*/3),
               1);
 }
-
 
 TEST(GPNEBTest, OieOracleTargetServesRejectedProposalBeforeBindingVariance)
 {
@@ -3891,7 +3743,6 @@ TEST(GPNEBTest, OieOracleTargetServesRejectedProposalBeforeBindingVariance)
               1);
 }
 
-
 TEST(GPNEBTest, OieOracleTargetServesCurrentChainBeforeRejectedProposal)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
@@ -3910,7 +3761,6 @@ TEST(GPNEBTest, OieOracleTargetServesCurrentChainBeforeRejectedProposal)
                   /*current_chain_priority_idx=*/2),
               2);
 }
-
 
 TEST(GPNEBTest, OieRejectedProposalRequestsForceQuality)
 {
@@ -3934,7 +3784,6 @@ TEST(GPNEBTest, OieRejectedProposalRequestsForceQuality)
               gpr::neb::detail::OieOracleSelectionArm::RejectedProposal);
     EXPECT_TRUE(decision.requires_force_quality);
 }
-
 
 TEST(GPNEBTest, PendingReparamAcquisitionBypassesInnerRelaxation)
 {
@@ -3968,7 +3817,6 @@ TEST(GPNEBTest, PendingReparamAcquisitionBypassesInnerRelaxation)
         /*activation_stencil_pending=*/true));
 }
 
-
 TEST(GPNEBTest, UnresolvedForcePosteriorBlocksInnerWithoutAcquisitionImage)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldSkipOieInnerForUnresolvedForcePosterior(
@@ -3983,7 +3831,6 @@ TEST(GPNEBTest, UnresolvedForcePosteriorBlocksInnerWithoutAcquisitionImage)
             /*force_resolved=*/false, /*current_band_acquisition_image=*/3));
 }
 
-
 TEST(GPNEBTest, UnresolvedInnerProposalQueuesJointCurrentChainAcquisition)
 {
     gpr::neb::detail::OieBandPosteriorReadiness readiness;
@@ -3991,22 +3838,19 @@ TEST(GPNEBTest, UnresolvedInnerProposalQueuesJointCurrentChainAcquisition)
     readiness.force_resolved = true;
     readiness.acquisition_image = 3;
     EXPECT_EQ(
-        gpr::neb::detail::selectOieInnerProposalAcquisitionImage(readiness),
-        3);
+        gpr::neb::detail::selectOieInnerProposalAcquisitionImage(readiness), 3);
 
     readiness.energy_resolved = true;
     readiness.force_resolved = false;
     readiness.acquisition_image = 2;
     EXPECT_EQ(
-        gpr::neb::detail::selectOieInnerProposalAcquisitionImage(readiness),
-        2);
+        gpr::neb::detail::selectOieInnerProposalAcquisitionImage(readiness), 2);
 
     readiness.force_resolved = true;
     EXPECT_EQ(
         gpr::neb::detail::selectOieInnerProposalAcquisitionImage(readiness),
         -1);
 }
-
 
 TEST(GPNEBTest, PendingBandActionRetainsTheCompleteTrial)
 {
@@ -4033,7 +3877,6 @@ TEST(GPNEBTest, PendingBandActionRetainsTheCompleteTrial)
     EXPECT_FALSE(action.active());
 }
 
-
 TEST(GPNEBTest, PendingBandActionRejectsClassicAcquisitionPolicies)
 {
     Eigen::VectorXd source(4);
@@ -4047,7 +3890,6 @@ TEST(GPNEBTest, PendingBandActionRejectsClassicAcquisitionPolicies)
     EXPECT_FALSE(action.active());
 }
 
-
 TEST(GPNEBTest, ClassicMaxVarianceUsesTrustWithoutJointPosteriorAdmission)
 {
     EXPECT_TRUE(gpr::neb::detail::usesClassicOieRelaxation(
@@ -4055,7 +3897,6 @@ TEST(GPNEBTest, ClassicMaxVarianceUsesTrustWithoutJointPosteriorAdmission)
     EXPECT_FALSE(gpr::neb::detail::usesClassicOieRelaxation(
         gpr::neb::AcquisitionType::PSBAX));
 }
-
 
 TEST(GPNEBTest, BandActionAcquisitionMaximizesForceRiskReduction)
 {
@@ -4072,10 +3913,9 @@ TEST(GPNEBTest, BandActionAcquisitionMaximizesForceRiskReduction)
     positions << 10.0, 20.0;
     gpr::Observation observations;
 
-    const auto acquisition =
-        gpr::neb::detail::selectOieBandActionAcquisition(
-            positions, /*image_dof=*/1, covariance, observations,
-            /*noise_variance=*/1.0);
+    const auto acquisition = gpr::neb::detail::selectOieBandActionAcquisition(
+        positions, /*image_dof=*/1, covariance, observations,
+        /*noise_variance=*/1.0);
 
     ASSERT_TRUE(acquisition.target);
     EXPECT_EQ(acquisition.target.image_index, 2);
@@ -4084,7 +3924,6 @@ TEST(GPNEBTest, BandActionAcquisitionMaximizesForceRiskReduction)
     EXPECT_DOUBLE_EQ(acquisition.target_force_variance, 41.0);
     EXPECT_GT(acquisition.force_variance_reduction, 24.0);
 }
-
 
 TEST(GPNEBTest, BandActionAcquisitionSkipsObservedOracleAtoms)
 {
@@ -4099,16 +3938,14 @@ TEST(GPNEBTest, BandActionAcquisitionSkipsObservedOracleAtoms)
     observations.R.resize(1, 1);
     observations.R(0, 0) = 20.0;
 
-    const auto acquisition =
-        gpr::neb::detail::selectOieBandActionAcquisition(
-            positions, /*image_dof=*/1, covariance, observations,
-            /*noise_variance=*/1.0);
+    const auto acquisition = gpr::neb::detail::selectOieBandActionAcquisition(
+        positions, /*image_dof=*/1, covariance, observations,
+        /*noise_variance=*/1.0);
 
     ASSERT_TRUE(acquisition.target);
     EXPECT_EQ(acquisition.target.image_index, 1);
     EXPECT_DOUBLE_EQ(acquisition.target.positions(0), 10.0);
 }
-
 
 TEST(GPNEBTest, PsBaxActionPreemptsOnlyUnresolvedForcePosterior)
 {
@@ -4134,7 +3971,6 @@ TEST(GPNEBTest, PsBaxActionPreemptsOnlyUnresolvedForcePosterior)
         gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/false,
         /*force_posterior_resolved=*/false, action));
 }
-
 
 TEST(GPNEBTest, ClearedRejectedProposalDoesNotPreemptCurrentChain)
 {
@@ -4166,7 +4002,6 @@ TEST(GPNEBTest, ClearedRejectedProposalDoesNotPreemptCurrentChain)
               gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
 }
 
-
 TEST(GPNEBTest, OieOraclePlannerMarksTpeOverrideForForceQuality)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
@@ -4195,7 +4030,6 @@ TEST(GPNEBTest, OieOraclePlannerMarksTpeOverrideForForceQuality)
     EXPECT_FALSE(tpe.selectedByRejectedProposal());
 }
 
-
 TEST(GPNEBTest, OieOraclePlannerDefersPsBaxActionUntilClimbingActive)
 {
     std::vector<char> evaluated = {1, 0, 1, 0, 1};
@@ -4221,8 +4055,7 @@ TEST(GPNEBTest, OieOraclePlannerDefersPsBaxActionUntilClimbingActive)
         gpr::neb::detail::OieOracleSelectionArm::PSBAX);
     EXPECT_EQ(selected.image_index, fallback.image_index);
     EXPECT_EQ(selected.arm, fallback.arm);
-    EXPECT_EQ(selected.requires_force_quality,
-              fallback.requires_force_quality);
+    EXPECT_EQ(selected.requires_force_quality, fallback.requires_force_quality);
 
     const auto below_noise = planner.selectPosteriorActionTarget(
         fallback, action_target, /*target_within_training_trust=*/true,
@@ -4254,7 +4087,6 @@ TEST(GPNEBTest, OieOraclePlannerDefersPsBaxActionUntilClimbingActive)
     EXPECT_EQ(preserved.arm, mandatory.arm);
 }
 
-
 TEST(GPNEBTest, OieSelectionClassifiesPosteriorAcquisitionContext)
 {
     using Arm = gpr::neb::detail::OieOracleSelectionArm;
@@ -4276,7 +4108,6 @@ TEST(GPNEBTest, OieSelectionClassifiesPosteriorAcquisitionContext)
         Arm::CurrentChainPriority));
 }
 
-
 TEST(GPNEBTest, OieInnerBypassRequiresQuietCertifiedHandoff)
 {
     gpr::neb::detail::OieInnerHandoffPrecheck state;
@@ -4291,7 +4122,6 @@ TEST(GPNEBTest, OieInnerBypassRequiresQuietCertifiedHandoff)
     state.trusted_recovery_active = true;
     EXPECT_TRUE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
 }
-
 
 TEST(GPNEBTest, OieInnerBypassBlocksPosteriorWorkAndReplays)
 {
@@ -4315,7 +4145,6 @@ TEST(GPNEBTest, OieInnerBypassBlocksPosteriorWorkAndReplays)
     EXPECT_FALSE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
 }
 
-
 TEST(GPNEBTest, OieInnerBypassRequiresForceWithinHandoffThreshold)
 {
     gpr::neb::detail::OieInnerHandoffPrecheck state;
@@ -4333,7 +4162,6 @@ TEST(GPNEBTest, OieInnerBypassRequiresForceWithinHandoffThreshold)
     EXPECT_TRUE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
 }
 
-
 TEST(GPNEBTest, ExactSaddleStencilWaitsForAdaptiveForceThreshold)
 {
     gpr::neb::detail::OieInnerHandoffPrecheck state;
@@ -4350,7 +4178,6 @@ TEST(GPNEBTest, ExactSaddleStencilWaitsForAdaptiveForceThreshold)
     EXPECT_TRUE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
     EXPECT_FALSE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 1));
 }
-
 
 TEST(GPNEBTest, AdaptiveSo3PolicyUsesCurrentChainForceQualityContext)
 {
@@ -4384,7 +4211,6 @@ TEST(GPNEBTest, AdaptiveSo3PolicyUsesCurrentChainForceQualityContext)
     EXPECT_TRUE(linear_endpoint_policy.shouldUse(context));
 }
 
-
 TEST(GPNEBTest, AdaptiveSo3PolicyUsesMinimumModeForceQualityContext)
 {
     const gpr::neb::AdaptiveSo3Policy policy(false);
@@ -4400,7 +4226,6 @@ TEST(GPNEBTest, AdaptiveSo3PolicyUsesMinimumModeForceQualityContext)
     EXPECT_TRUE(policy.shouldUse(context, /*force_noise_rms=*/0.06,
                                  /*force_tolerance=*/0.05));
 }
-
 
 TEST(GPNEBTest, AdaptiveSo3PolicyUsesObservedForceNoiseAtCertificateScale)
 {
@@ -4424,7 +4249,6 @@ TEST(GPNEBTest, AdaptiveSo3PolicyUsesObservedForceNoiseAtCertificateScale)
                                           /*force_tolerance=*/0.05));
 }
 
-
 TEST(GPNEBTest, AdaptiveSo3PolicyCalibratesPosteriorForceNoise)
 {
     const gpr::neb::AdaptiveSo3Policy policy(false);
@@ -4440,7 +4264,6 @@ TEST(GPNEBTest, AdaptiveSo3PolicyCalibratesPosteriorForceNoise)
     EXPECT_TRUE(policy.shouldUse(context, /*force_noise_rms=*/0.06,
                                  /*force_tolerance=*/0.05));
 }
-
 
 TEST(GPNEBTest, OracleSurfaceBootstrapSeedsFocalNebStencil)
 {
@@ -4485,7 +4308,6 @@ TEST(GPNEBTest, OracleSurfaceBootstrapSeedsFocalNebStencil)
     }
 }
 
-
 TEST(GPNEBTest, OracleTransitionRefinesCertifiedFocalStencilFirst)
 {
     Eigen::VectorXd initial = Eigen::VectorXd::Zero(3);
@@ -4516,7 +4338,6 @@ TEST(GPNEBTest, OracleTransitionRefinesCertifiedFocalStencilFirst)
     EXPECT_FALSE(gpr::neb::detail::activateOracleTransitionFocalClimbingImage(
         config, path, session, /*outer_iteration=*/1));
 }
-
 
 TEST(GPNEBTest, OracleTransitionRestoresCertifiedFocalStencilBeforeRelaxation)
 {
@@ -4562,15 +4383,13 @@ TEST(GPNEBTest, OracleTransitionRestoresCertifiedFocalStencilBeforeRelaxation)
     path.image(1).energy = 20.0;
     std::vector<double> posterior_variance(path.numImages(), 0.01);
     const auto activation = gpr::neb::detail::updateOieClimbingImageActivation(
-        config, path, /*ci_active=*/true,
-        posterior_variance,
+        config, path, /*ci_active=*/true, posterior_variance,
         /*confidence_width=*/1.0,
         /*variance_ceiling=*/1.0, /*certified_ci_idx=*/2);
     EXPECT_TRUE(activation.ci_active);
     EXPECT_EQ(activation.ci_idx, 2);
     EXPECT_TRUE(path.image(2).is_climbing);
 }
-
 
 TEST(GPNEBTest, AdaptiveSo3PolicyDetectsNearLinearEndpointGeometry)
 {
@@ -4596,7 +4415,6 @@ TEST(GPNEBTest, AdaptiveSo3PolicyDetectsNearLinearEndpointGeometry)
             bent, linear, atomic_numbers));
 }
 
-
 TEST(GPNEBTest, OieOracleSelectionArmNameIsStableForTraceLogs)
 {
     EXPECT_STREQ(gpr::neb::detail::oieOracleSelectionArmName(
@@ -4613,11 +4431,11 @@ TEST(GPNEBTest, OieOracleSelectionArmNameIsStableForTraceLogs)
         gpr::neb::detail::oieOracleSelectionArmName(
             gpr::neb::detail::OieOracleSelectionArm::RecoveryModelGrowth),
         "recovery_growth");
-    EXPECT_STREQ(gpr::neb::detail::oieOracleSelectionArmName(
-                     gpr::neb::detail::OieOracleSelectionArm::ExpectedImprovement),
-                 "ei");
+    EXPECT_STREQ(
+        gpr::neb::detail::oieOracleSelectionArmName(
+            gpr::neb::detail::OieOracleSelectionArm::ExpectedImprovement),
+        "ei");
 }
-
 
 TEST(GPNEBTest, ExpectedImprovementScoreIsJonesFormula)
 {
@@ -4645,7 +4463,6 @@ TEST(GPNEBTest, ExpectedImprovementScoreIsJonesFormula)
               2);
 }
 
-
 TEST(GPNEBTest, ExpectedImprovementReplacesCurrentChainPriority)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
@@ -4665,8 +4482,8 @@ TEST(GPNEBTest, ExpectedImprovementReplacesCurrentChainPriority)
     ASSERT_EQ(fallback.arm,
               gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
 
-    const auto decision = planner.selectExpectedImprovementTarget(
-        fallback, /*image_index=*/1);
+    const auto decision =
+        planner.selectExpectedImprovementTarget(fallback, /*image_index=*/1);
     EXPECT_EQ(decision.image_index, 1);
     EXPECT_EQ(decision.arm,
               gpr::neb::detail::OieOracleSelectionArm::ExpectedImprovement);
@@ -4692,13 +4509,12 @@ TEST(GPNEBTest, ExpectedImprovementReplacesAcceptedDrift)
     ASSERT_EQ(fallback.arm,
               gpr::neb::detail::OieOracleSelectionArm::AcceptedDrift);
 
-    const auto decision = planner.selectExpectedImprovementTarget(
-        fallback, /*image_index=*/1);
+    const auto decision =
+        planner.selectExpectedImprovementTarget(fallback, /*image_index=*/1);
     EXPECT_EQ(decision.image_index, 1);
     EXPECT_EQ(decision.arm,
               gpr::neb::detail::OieOracleSelectionArm::ExpectedImprovement);
 }
-
 
 TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotRepeatCurrentTrueData)
 {
@@ -4725,7 +4541,6 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotRepeatCurrentTrueData)
     EXPECT_EQ(decision.image_index, 3);
     EXPECT_FALSE(decision.selectedByPosteriorAcquisition());
 }
-
 
 TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotOverrideCurrentChainPriority)
 {
@@ -4756,9 +4571,7 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotOverrideCurrentChainPriority)
               gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
 }
 
-
-TEST(GPNEBTest,
-     OiePosteriorAcquisitionCanReplaceResolvedBandCertificateDeficit)
+TEST(GPNEBTest, OiePosteriorAcquisitionCanReplaceResolvedBandCertificateDeficit)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
     std::vector<char> observed_current = {1, 0, 0, 0, 1};
@@ -4787,7 +4600,6 @@ TEST(GPNEBTest,
     EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::TPE);
 }
 
-
 TEST(GPNEBTest, OieRecoveryGrowthSelectsDistinctCandidateCertificate)
 {
     using gpr::neb::detail::selectOieRecoveryCandidateCertificateImage;
@@ -4813,7 +4625,6 @@ TEST(GPNEBTest, OieRecoveryGrowthSelectsDistinctCandidateCertificate)
                   /*candidate_handover_certified=*/false),
               -1);
 }
-
 
 TEST(GPNEBTest, OieRecoveryGrowthProposalCannotBeReplacedByTpe)
 {
@@ -4847,7 +4658,6 @@ TEST(GPNEBTest, OieRecoveryGrowthProposalCannotBeReplacedByTpe)
               gpr::neb::detail::OieOracleSelectionArm::RecoveryModelGrowth);
     EXPECT_EQ(tpe.image_index, 2);
 }
-
 
 TEST(GPNEBTest, OieRecoveryStencilAnchorSurvivesBandRestart)
 {
@@ -4890,7 +4700,6 @@ TEST(GPNEBTest, OieRecoveryStencilAnchorSurvivesBandRestart)
     EXPECT_EQ(active_images[4], 1);
 }
 
-
 TEST(GPNEBTest, OieRecoveryGrowthTrialCommitsExactForceImprovement)
 {
     auto path = makeHarmonicBand(3);
@@ -4919,7 +4728,6 @@ TEST(GPNEBTest, OieRecoveryGrowthTrialCommitsExactForceImprovement)
     EXPECT_LT(path.nebForce(owner).norm(), trial->source_force);
 }
 
-
 TEST(GPNEBTest, OieLocalRecoveryKeepsReplaceableWorkOwnerScoped)
 {
     using gpr::neb::detail::oieLocalRecoverySuppressesReplaceableWork;
@@ -4940,7 +4748,6 @@ TEST(GPNEBTest, OieLocalRecoveryKeepsReplaceableWorkOwnerScoped)
         /*local_recovery_owns_replaceable_work=*/false,
         /*allow_replaceable_acquisition=*/false));
 }
-
 
 TEST(GPNEBTest, OieBandResolutionPrecedesAcceptedDriftEvidence)
 {
@@ -4978,7 +4785,6 @@ TEST(GPNEBTest, OieBandResolutionPrecedesAcceptedDriftEvidence)
               gpr::neb::detail::OieOracleSelectionArm::AcceptedDrift);
 }
 
-
 TEST(GPNEBTest, OiePsBaxActionReplacesIdlePlannerWhenForceUnresolved)
 {
     // The variance arm has no unobserved current target. PS-BAX must still
@@ -5011,7 +4817,6 @@ TEST(GPNEBTest, OiePsBaxActionReplacesIdlePlannerWhenForceUnresolved)
     EXPECT_EQ(selected.arm, gpr::neb::detail::OieOracleSelectionArm::PSBAX);
 }
 
-
 TEST(GPNEBTest, OiePendingBandActionKeepsPsBaxOwnershipBeforeClimbing)
 {
     std::vector<char> evaluated = {1, 1, 1, 1, 1};
@@ -5025,8 +4830,8 @@ TEST(GPNEBTest, OiePendingBandActionKeepsPsBaxOwnershipBeforeClimbing)
 
     const gpr::neb::detail::OieOracleTargetPlanner planner(
         /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/false,
-        /*ci_idx=*/-1, evaluated, observed_current,
-        posterior_certified_current, variances);
+        /*ci_idx=*/-1, evaluated, observed_current, posterior_certified_current,
+        variances);
     const auto decision = planner.selectPriorityTarget(
         rejected, /*variance_exceeded=*/false, /*max_var_idx=*/-1,
         /*current_chain_priority_idx=*/-1, /*accepted_drift=*/{},
@@ -5036,7 +4841,6 @@ TEST(GPNEBTest, OiePendingBandActionKeepsPsBaxOwnershipBeforeClimbing)
     EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::PSBAX);
     EXPECT_TRUE(decision.requires_force_quality);
 }
-
 
 TEST(GPNEBTest, OiePsBaxActionReplacesPredictionKernelDriftEvidence)
 {
@@ -5086,7 +4890,6 @@ TEST(GPNEBTest, OiePsBaxActionReplacesPredictionKernelDriftEvidence)
     EXPECT_EQ(tpe.arm, fallback.arm);
 }
 
-
 TEST(GPNEBTest, OiePsBaxActionPreservesGeometricDriftEvidence)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
@@ -5119,7 +4922,6 @@ TEST(GPNEBTest, OiePsBaxActionPreservesGeometricDriftEvidence)
     EXPECT_EQ(selected.image_index, fallback.image_index);
     EXPECT_EQ(selected.arm, fallback.arm);
 }
-
 
 TEST(GPNEBTest, OieGeometricDriftFrontierBypassesVarianceFloor)
 {
@@ -5161,7 +4963,6 @@ TEST(GPNEBTest, OieGeometricDriftFrontierBypassesVarianceFloor)
               gpr::neb::detail::OieOracleSelectionArm::CurrentClimbingImage);
 }
 
-
 TEST(GPNEBTest, OieRejectedProposalPreemptsAcceptedDriftEvidence)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
@@ -5184,7 +4985,6 @@ TEST(GPNEBTest, OieRejectedProposalPreemptsAcceptedDriftEvidence)
     EXPECT_EQ(decision.arm,
               gpr::neb::detail::OieOracleSelectionArm::RejectedProposal);
 }
-
 
 TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotReplaceCurrentCiConfirmation)
 {
@@ -5214,7 +5014,6 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotReplaceCurrentCiConfirmation)
               gpr::neb::detail::OieOracleSelectionArm::CurrentClimbingImage);
 }
 
-
 TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotReplaceOciHandoffCertificate)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
@@ -5242,7 +5041,6 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotReplaceOciHandoffCertificate)
     EXPECT_EQ(decision.arm,
               gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
 }
-
 
 TEST(GPNEBTest, OieOracleTargetResolvesBandBeforeActivationPriority)
 {
@@ -5272,7 +5070,6 @@ TEST(GPNEBTest, OieOracleTargetResolvesBandBeforeActivationPriority)
               2);
 }
 
-
 TEST(GPNEBTest, OieOracleTargetServesRejectedProposalBeforeCurrentClimbingImage)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
@@ -5291,7 +5088,6 @@ TEST(GPNEBTest, OieOracleTargetServesRejectedProposalBeforeCurrentClimbingImage)
                   /*current_chain_priority_idx=*/-1),
               1);
 }
-
 
 TEST(GPNEBTest, OieOracleTargetServesRejectedProposalWhenPreCiPriorityIsCurrent)
 {
@@ -5312,7 +5108,6 @@ TEST(GPNEBTest, OieOracleTargetServesRejectedProposalWhenPreCiPriorityIsCurrent)
               1);
 }
 
-
 TEST(GPNEBTest, OieOracleTargetFallsBackToVarianceWhenClimbingImageEvaluated)
 {
     std::vector<char> evaluated = {1, 0, 1, 0, 1};
@@ -5328,7 +5123,6 @@ TEST(GPNEBTest, OieOracleTargetFallsBackToVarianceWhenClimbingImageEvaluated)
                   /*max_var_idx=*/3),
               3);
 }
-
 
 TEST(GPNEBTest, OieOracleTargetServesRejectedProposalBeforeCurrentVariance)
 {
@@ -5350,7 +5144,6 @@ TEST(GPNEBTest, OieOracleTargetServesRejectedProposalBeforeCurrentVariance)
               1);
 }
 
-
 TEST(GPNEBTest,
      OieOracleTargetFallsBackToVarianceWhenClimbingImageAlreadyObserved)
 {
@@ -5367,7 +5160,6 @@ TEST(GPNEBTest,
               3);
 }
 
-
 TEST(GPNEBTest, OieOracleTargetReturnsNoTargetWhenCurrentChainAlreadyObserved)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
@@ -5382,7 +5174,6 @@ TEST(GPNEBTest, OieOracleTargetReturnsNoTargetWhenCurrentChainAlreadyObserved)
                   /*variance_exceeded=*/true, /*max_var_idx=*/3),
               -1);
 }
-
 
 TEST(GPNEBTest, OieOracleTargetSkipsPosteriorCertifiedNonCiImage)
 {
@@ -5401,7 +5192,6 @@ TEST(GPNEBTest, OieOracleTargetSkipsPosteriorCertifiedNonCiImage)
               3);
 }
 
-
 TEST(GPNEBTest, OieOracleTargetKeepsPosteriorCertifiedClimbingImage)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
@@ -5419,7 +5209,6 @@ TEST(GPNEBTest, OieOracleTargetKeepsPosteriorCertifiedClimbingImage)
                   /*current_chain_priority_idx=*/2),
               2);
 }
-
 
 TEST(GPNEBTest, TerminalSweepConfirmsPosteriorCertifiedImagesWithTrueData)
 {
@@ -5442,7 +5231,6 @@ TEST(GPNEBTest, TerminalSweepConfirmsPosteriorCertifiedImagesWithTrueData)
               2);
 }
 
-
 TEST(GPNEBTest, OieOracleTargetUsesFirstUnobservedWhenVarianceIsUnavailable)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
@@ -5462,7 +5250,6 @@ TEST(GPNEBTest, OieOracleTargetUsesFirstUnobservedWhenVarianceIsUnavailable)
               2);
 }
 
-
 TEST(GPNEBTest, OieOracleTargetUsesVarianceWhenNoClimbingImageIsActive)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
@@ -5479,7 +5266,6 @@ TEST(GPNEBTest, OieOracleTargetUsesVarianceWhenNoClimbingImageIsActive)
               3);
 }
 
-
 TEST(GPNEBTest, OieOracleTargetSweepConfirmsClimbingImageFirst)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
@@ -5495,7 +5281,6 @@ TEST(GPNEBTest, OieOracleTargetSweepConfirmsClimbingImageFirst)
                   /*max_var_idx=*/3),
               2);
 }
-
 
 TEST(GPNEBTest, OieRestartSnapshotKeepsTrustedClimbProgress)
 {
@@ -5528,7 +5313,6 @@ TEST(GPNEBTest, OieRestartSnapshotKeepsTrustedClimbProgress)
         /*relaxed_gp_force=*/0.03));
 }
 
-
 TEST(GPNEBTest, PosteriorVarianceSanitizerRejectsNegativeArtifacts)
 {
     EXPECT_DOUBLE_EQ(gpr::neb::detail::sanitizePosteriorVariance(0.12), 0.12);
@@ -5539,7 +5323,6 @@ TEST(GPNEBTest, PosteriorVarianceSanitizerRejectsNegativeArtifacts)
                          std::numeric_limits<double>::quiet_NaN()),
                      0.0);
 }
-
 
 TEST(GPNEBTest, RestrictedVarianceCertificateUsesNoiseFloor)
 {
@@ -5564,7 +5347,6 @@ TEST(GPNEBTest, RestrictedVarianceCertificateUsesNoiseFloor)
         /*variance=*/10.0, /*noise_variance=*/0.0));
 }
 
-
 TEST(GPNEBTest, RestrictedVarianceCertificateChecksInteriorChain)
 {
     const std::vector<double> certified = {100.0, 0.01, 0.0, 0.008, 100.0};
@@ -5584,12 +5366,10 @@ TEST(GPNEBTest, RestrictedVarianceCertificateChecksInteriorChain)
         uncertain, /*n_images=*/5, /*noise_variance=*/0.0));
 }
 
-
 TEST(GPNEBTest, RestrictedVarianceAcquisitionDefaultOff)
 {
     EXPECT_FALSE(gpr::neb::GPNEBConfig{}.restricted_variance_acquisition);
 }
-
 
 TEST(GPNEBTest, RestrictedVarianceAcquisitionOraclesBaker05ClassExtrapolation)
 {
@@ -5617,7 +5397,6 @@ TEST(GPNEBTest, RestrictedVarianceAcquisitionOraclesBaker05ClassExtrapolation)
     EXPECT_TRUE(target.positions.isApprox(expected));
 }
 
-
 TEST(GPNEBTest, RestrictedVarianceAcquisitionSkipsObservedBaker03Residual)
 {
     gpr::Observation training;
@@ -5628,8 +5407,7 @@ TEST(GPNEBTest, RestrictedVarianceAcquisitionSkipsObservedBaker03Residual)
 
     Eigen::VectorXd proposed_positions(2);
     proposed_positions << 1.0, 0.0;
-    const std::vector<double> energy_var = {
-        100.0, 3.14717e-05, 100.0};
+    const std::vector<double> energy_var = {100.0, 3.14717e-05, 100.0};
 
     const auto target =
         gpr::neb::detail::selectRestrictedVarianceAcquisitionTarget(
@@ -5638,7 +5416,6 @@ TEST(GPNEBTest, RestrictedVarianceAcquisitionSkipsObservedBaker03Residual)
 
     EXPECT_FALSE(target);
 }
-
 
 TEST(GPNEBTest, RestrictedVarianceAcquisitionTreatsNanInfAsUncertified)
 {
@@ -5657,7 +5434,6 @@ TEST(GPNEBTest, RestrictedVarianceAcquisitionTreatsNanInfAsUncertified)
     ASSERT_TRUE(target);
     EXPECT_EQ(target.image_index, 1);
 }
-
 
 TEST(GPNEBTest, ReparametrizationProposalPreservesAcceptedBand)
 {
@@ -5684,7 +5460,6 @@ TEST(GPNEBTest, ReparametrizationProposalPreservesAcceptedBand)
     EXPECT_TRUE(path.image(2).evaluated);
 }
 
-
 TEST(GPNEBTest, ReparametrizationNeedsNoAcquisitionWhenProposalIsTrusted)
 {
     gpr::Observation training;
@@ -5704,7 +5479,6 @@ TEST(GPNEBTest, ReparametrizationNeedsNoAcquisitionWhenProposalIsTrusted)
 
     EXPECT_FALSE(target);
 }
-
 
 TEST(GPNEBTest, ReparametrizationCombinesGeometryAndPosteriorSupport)
 {
@@ -5741,7 +5515,6 @@ TEST(GPNEBTest, ReparametrizationCombinesGeometryAndPosteriorSupport)
     EXPECT_TRUE(target.positions.isApprox(proposed[2]));
 }
 
-
 TEST(GPNEBTest, MeasuredReparametrizationRequiresTangentialBandResidual)
 {
     gpr::EigenMatrix image_positions(4, 2);
@@ -5760,7 +5533,6 @@ TEST(GPNEBTest, MeasuredReparametrizationRequiresTangentialBandResidual)
     }
     EXPECT_FALSE(gpr::neb::detail::hasMeasuredReparametrizationNeed(path));
 }
-
 
 TEST(GPNEBTest, FixedPointReparametrizationRejectsUnsupportedBand)
 {
@@ -5798,7 +5570,6 @@ TEST(GPNEBTest, FixedPointReparametrizationRejectsUnsupportedBand)
         path, proposal, supported));
 }
 
-
 TEST(GPNEBTest, ReparametrizationRequiresExplicitCandidateObservation)
 {
     std::vector<Eigen::VectorXd> proposed(5, Eigen::VectorXd::Zero(2));
@@ -5822,7 +5593,6 @@ TEST(GPNEBTest, ReparametrizationRequiresExplicitCandidateObservation)
     EXPECT_TRUE(target.positions.isApprox(proposed[2]));
 }
 
-
 TEST(GPNEBTest, ReparametrizationNeedsNoAcquisitionWhenCandidatesObserved)
 {
     std::vector<Eigen::VectorXd> proposed(4, Eigen::VectorXd::Zero(2));
@@ -5840,7 +5610,6 @@ TEST(GPNEBTest, ReparametrizationNeedsNoAcquisitionWhenCandidatesObserved)
 
     EXPECT_FALSE(target);
 }
-
 
 TEST(GPNEBTest, BandProposalUsesUnobservedTpePreference)
 {
@@ -5864,7 +5633,6 @@ TEST(GPNEBTest, BandProposalUsesUnobservedTpePreference)
     EXPECT_EQ(target.image_index, 1);
     EXPECT_TRUE(target.positions.isApprox(proposed[1]));
 }
-
 
 TEST(GPNEBTest, BandProposalFallsBackWhenTpePreferenceIsObserved)
 {
@@ -5891,7 +5659,6 @@ TEST(GPNEBTest, BandProposalFallsBackWhenTpePreferenceIsObserved)
     EXPECT_TRUE(target.positions.isApprox(proposed[3]));
 }
 
-
 TEST(GPNEBTest, PrecisionPoolingIgnoresInvalidLocalPosterior)
 {
     Eigen::VectorXd global_grad(2);
@@ -5910,7 +5677,6 @@ TEST(GPNEBTest, PrecisionPoolingIgnoresInvalidLocalPosterior)
     EXPECT_DOUBLE_EQ(pooled_energy, 3.0);
     EXPECT_TRUE(pooled_grad.isApprox(global_grad));
 }
-
 
 TEST(GPNEBTest, PrecisionPoolingIgnoresInvalidVariance)
 {
@@ -5939,7 +5705,6 @@ TEST(GPNEBTest, PrecisionPoolingIgnoresInvalidVariance)
     EXPECT_DOUBLE_EQ(pooled_variance, 0.25);
 }
 
-
 TEST(GPNEBTest, PrecisionPoolingUsesProductGaussianFormula)
 {
     Eigen::VectorXd global_grad(2);
@@ -5966,7 +5731,6 @@ TEST(GPNEBTest, PrecisionPoolingUsesProductGaussianFormula)
     EXPECT_DOUBLE_EQ(pooled_variance, 0.1875);
 }
 
-
 TEST(GPNEBTest, PrecisionPoolingPoolsEnergyWithUnequalGradientDimensions)
 {
     Eigen::VectorXd global_grad(1);
@@ -5985,7 +5749,6 @@ TEST(GPNEBTest, PrecisionPoolingPoolsEnergyWithUnequalGradientDimensions)
     EXPECT_DOUBLE_EQ(pooled_energy, 4.5);
     EXPECT_TRUE(pooled_grad.isApprox(global_grad));
 }
-
 
 TEST(GPNEBTest, PrecisionPoolingTreatsZeroVarianceAsExactObservation)
 {
@@ -6011,7 +5774,6 @@ TEST(GPNEBTest, PrecisionPoolingTreatsZeroVarianceAsExactObservation)
     EXPECT_DOUBLE_EQ(pooled_variance, 0.0);
 }
 
-
 TEST(GPNEBTest, PrecisionPoolingRejectsInconsistentExactObservations)
 {
     Eigen::VectorXd global_grad(2);
@@ -6032,7 +5794,6 @@ TEST(GPNEBTest, PrecisionPoolingRejectsInconsistentExactObservations)
         /*global_variance=*/0.0, /*local_variance=*/0.0, pooled_variance));
     EXPECT_DOUBLE_EQ(pooled_variance, 0.0);
 }
-
 
 TEST(GPNEBTest, PrecisionPoolingRejectsNegativeVarianceArtifact)
 {
@@ -6057,7 +5818,6 @@ TEST(GPNEBTest, PrecisionPoolingRejectsNegativeVarianceArtifact)
         /*global_variance=*/0.25, /*local_variance=*/-0.01, pooled_variance));
     EXPECT_DOUBLE_EQ(pooled_variance, 0.25);
 }
-
 
 TEST(GPNEBTest, OIEUsesForcePosteriorVarianceForClassicMaxVariance)
 {
@@ -6085,8 +5845,7 @@ TEST(GPNEBTest, OIEUsesForcePosteriorVarianceForClassicMaxVariance)
         const double target_t =
             static_cast<double>(target_idx + 1) / (n_intermediate + 1);
         const double energy_t =
-            static_cast<double>(energy_variance_idx + 1) /
-            (n_intermediate + 1);
+            static_cast<double>(energy_variance_idx + 1) / (n_intermediate + 1);
         const Eigen::VectorXd target = min1 + target_t * (min2 - min1);
         const Eigen::VectorXd energy_target = min1 + energy_t * (min2 - min1);
         gpr::neb::ObservationVariance variance;
@@ -6136,7 +5895,6 @@ TEST(GPNEBTest, OIEUsesForcePosteriorVarianceForClassicMaxVariance)
         << " best_other_dist=" << best_other_dist;
 }
 
-
 TEST(GPNEBTest, OracleCallsOIELessThanStandard)
 {
     Eigen::VectorXd min1(2), min2(2);
@@ -6172,8 +5930,6 @@ TEST(GPNEBTest, OracleCallsOIELessThanStandard)
     EXPECT_LT(res_oie.oracle_calls, res_std.oracle_calls)
         << "OIE should use fewer oracle calls than standard NEB";
 }
-
-
 
 TEST(GPNEBTest, OieMarkerFlipResetsInnerLbfgsHistory)
 {
@@ -6217,7 +5973,6 @@ TEST(GPNEBTest, OieMarkerFlipResetsInnerLbfgsHistory)
     EXPECT_TRUE(path.image(3).is_climbing);
 }
 
-
 TEST(GPNEBTest, OieProtectedMarkerRetainsInnerLbfgsHistory)
 {
     Eigen::VectorXd init(1), final_state(1);
@@ -6259,8 +6014,6 @@ TEST(GPNEBTest, OieProtectedMarkerRetainsInnerLbfgsHistory)
     EXPECT_FALSE(path.image(3).is_climbing);
 }
 
-
-
 TEST(GPNEBTest, TrustRejectedBandProposalRestoresAcceptedBand)
 {
     Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
@@ -6282,7 +6035,6 @@ TEST(GPNEBTest, TrustRejectedBandProposalRestoresAcceptedBand)
     EXPECT_TRUE(objective.positions().isApprox(accepted, 1e-12));
 }
 
-
 TEST(GPNEBTest, TrustCertifiedBandProposalKeepsProposedPositions)
 {
     Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
@@ -6297,7 +6049,6 @@ TEST(GPNEBTest, TrustCertifiedBandProposalKeepsProposedPositions)
         objective, accepted, trusted, /*max_bisections=*/6));
     EXPECT_TRUE(objective.positions().isApprox(proposed, 1e-12));
 }
-
 
 TEST(GPNEBTest, TrustLimitedBandProposalBacktracksAlongStep)
 {
@@ -6319,7 +6070,6 @@ TEST(GPNEBTest, TrustLimitedBandProposalBacktracksAlongStep)
               (accepted - proposed).norm());
 }
 
-
 TEST(GPNEBTest, PosteriorLimitedBandProposalUsesCertifiedSegment)
 {
     Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
@@ -6338,7 +6088,6 @@ TEST(GPNEBTest, PosteriorLimitedBandProposalUsesCertifiedSegment)
     EXPECT_LE(objective.positions().squaredNorm(), 0.25);
     EXPECT_DOUBLE_EQ(objective.positions()(0), 0.5);
 }
-
 
 TEST(GPNEBTest, TrustCertifiedStepMustResolveFromAcceptedBand)
 {
@@ -6362,7 +6111,6 @@ TEST(GPNEBTest, TrustCertifiedStepMustResolveFromAcceptedBand)
     EXPECT_TRUE(rejected_positions.isApprox(proposed, 0.0));
 }
 
-
 TEST(GPNEBTest, RejectedProposalVarianceProbeIsAcquisitionOnly)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldProbeRejectedProposalVariance(
@@ -6375,7 +6123,6 @@ TEST(GPNEBTest, RejectedProposalVarianceProbeIsAcquisitionOnly)
         /*step_certified=*/false, /*drift_break=*/false));
 }
 
-
 TEST(GPNEBTest, CertifiedDriftAdvanceDoesNotLatchRejectedProposal)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldLatchRejectedProposalAcquisition(
@@ -6387,7 +6134,6 @@ TEST(GPNEBTest, CertifiedDriftAdvanceDoesNotLatchRejectedProposal)
     EXPECT_TRUE(gpr::neb::detail::shouldLatchRejectedProposalAcquisition(
         /*step_certified=*/false, /*drift_break=*/false));
 }
-
 
 TEST(GPNEBTest, CertifiedDriftAdvanceRequestsCurrentChainOracle)
 {
@@ -6423,7 +6169,6 @@ TEST(GPNEBTest, CertifiedDriftAdvanceRequestsCurrentChainOracle)
         /*drift_image=*/4, /*n_images=*/5, evaluated, observed_current));
 }
 
-
 TEST(GPNEBTest, TrustCertificationReportsAcceptedBandWhenAcceptedIsUntrusted)
 {
     Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
@@ -6448,7 +6193,6 @@ TEST(GPNEBTest, TrustCertificationReportsAcceptedBandWhenAcceptedIsUntrusted)
     EXPECT_TRUE(trust_checked);
 }
 
-
 TEST(GPNEBTest, OieInnerRelaxationStopsAtCoordinateResolution)
 {
     Eigen::VectorXd accepted(1), unresolved(1), resolved(1);
@@ -6461,7 +6205,6 @@ TEST(GPNEBTest, OieInnerRelaxationStopsAtCoordinateResolution)
     EXPECT_FALSE(gpr::neb::detail::shouldStopOieInnerAtCoordinateResolution(
         accepted, resolved));
 }
-
 
 TEST(GPNEBTest, PsBaxExecutesProductionNebActionOnJointPosteriorSample)
 {
@@ -6507,7 +6250,6 @@ TEST(GPNEBTest, PsBaxExecutesProductionNebActionOnJointPosteriorSample)
     }
 }
 
-
 TEST(GPNEBTest, RecoveryMeasuredStepNeedsOnlySelectedSaddleStencil)
 {
     auto path = makeHarmonicBand(5);
@@ -6531,7 +6273,6 @@ TEST(GPNEBTest, RecoveryMeasuredStepNeedsOnlySelectedSaddleStencil)
     EXPECT_TRUE(
         proposal[selected_image].isApprox(source + 0.01 * force, 1e-12));
 }
-
 
 TEST(GPNEBTest, RecoveryMeasuredStepMovesOnlySelectedSaddle)
 {
@@ -6561,7 +6302,6 @@ TEST(GPNEBTest, RecoveryMeasuredStepMovesOnlySelectedSaddle)
     }
 }
 
-
 TEST(GPNEBTest, RecoveryMeasuredStepReportsMissingCertifiedStencil)
 {
     auto path = makeHarmonicBand(5);
@@ -6581,7 +6321,6 @@ TEST(GPNEBTest, RecoveryMeasuredStepReportsMissingCertifiedStencil)
     EXPECT_EQ(status,
               gpr::neb::detail::MeasuredNebStepStatus::MissingMeasurement);
 }
-
 
 TEST(GPNEBTest, FixedPointForceProfileRanksFullyMeasuredBandResiduals)
 {
@@ -6603,13 +6342,11 @@ TEST(GPNEBTest, FixedPointForceProfileRanksFullyMeasuredBandResiduals)
     EXPECT_TRUE(gpr::neb::detail::measuredBandForceProfile(path).empty());
 }
 
-
 TEST(GPNEBTest, MeasuredBandProposalDerivesExactTrueForceCurvature)
 {
     auto source = makeHarmonicBand(/*n_interior=*/1, /*dof=*/1);
     source.image(1).positions(0) = 0.5;
-    source.image(1).energy =
-        0.5 * source.image(1).positions.squaredNorm();
+    source.image(1).energy = 0.5 * source.image(1).positions.squaredNorm();
     source.image(1).gradient = source.image(1).positions;
     source.setSpringBounds(/*k_max=*/0.1, /*k_min=*/0.1);
     source.computeNEBForces();
@@ -6630,7 +6367,6 @@ TEST(GPNEBTest, MeasuredBandProposalDerivesExactTrueForceCurvature)
     EXPECT_NEAR(*assessment.inverse_curvature, 5.0, 1e-12);
 }
 
-
 TEST(GPNEBTest, MeasuredBandProposalRejectsIncompleteOracleState)
 {
     auto source = makeHarmonicBand(/*n_interior=*/1);
@@ -6645,7 +6381,6 @@ TEST(GPNEBTest, MeasuredBandProposalRejectsIncompleteOracleState)
     EXPECT_FALSE(assessment.accept);
     EXPECT_FALSE(assessment.inverse_curvature.has_value());
 }
-
 
 TEST(GPNEBTest, NEBBandObjectiveKeepsFixedImageCoordinates)
 {
@@ -6676,7 +6411,6 @@ TEST(GPNEBTest, NEBBandObjectiveKeepsFixedImageCoordinates)
         path.image(1).positions.isApprox(positions.segment(0, image_dof)));
 }
 
-
 TEST(GPNEBTest, OieInnerForceMeasureExcludesFixedImage)
 {
     auto path = makeHarmonicBand(3);
@@ -6701,7 +6435,6 @@ TEST(GPNEBTest, OieInnerForceMeasureExcludesFixedImage)
     EXPECT_DOUBLE_EQ(movable_ci.max_force, movable_max);
     EXPECT_DOUBLE_EQ(movable_ci.climbing_force, path.nebForce(1).norm());
 }
-
 
 TEST(GPNEBTest, NEBBandObjectiveMovesOnlyActiveRecoveryImage)
 {
@@ -6733,7 +6466,6 @@ TEST(GPNEBTest, NEBBandObjectiveMovesOnlyActiveRecoveryImage)
     EXPECT_TRUE(path.image(3).positions.isApprox(initial[3]));
 }
 
-
 TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicTrialStep)
 {
     gpr::EigenMatrix image_positions(3, 9);
@@ -6762,7 +6494,6 @@ TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicTrialStep)
     EXPECT_TRUE(trial.segment(0, 9).isApprox(expected, 1.0e-12));
     EXPECT_TRUE(trial.segment<3>(6).isApprox(positions.segment<3>(6), 1.0e-14));
 }
-
 
 TEST(GPNEBTest, NEBBandObjectiveUsesSharedInternalCoordinateTrialStep)
 {
@@ -6798,7 +6529,6 @@ TEST(GPNEBTest, NEBBandObjectiveUsesSharedInternalCoordinateTrialStep)
     EXPECT_TRUE(trial.segment(0, 9).isApprox(expected, 1.0e-12));
     EXPECT_TRUE(trial.segment<3>(6).isApprox(positions.segment<3>(6), 1.0e-14));
 }
-
 
 TEST(GPNEBTest, MolecularInternalsForwardCubicCellToBonds)
 {
@@ -6901,8 +6631,9 @@ TEST(GPNEBTest, GeodesicConfigBuildsSharedInternalCoordinatesFromBand)
     EXPECT_TRUE(trial.segment<3>(9).isApprox(positions.segment<3>(9), 1.0e-14));
 }
 
-bool pathHasBond(const std::vector<gpr::geometry::PrimitiveInternal>& primitives,
-                 int a, int b)
+bool pathHasBond(
+    const std::vector<gpr::geometry::PrimitiveInternal>& primitives, int a,
+    int b)
 {
     const int lo = std::min(a, b);
     const int hi = std::max(a, b);
@@ -6947,8 +6678,7 @@ TEST(GPNEBTest, PathAwareUnionKeepsEndpointBondAndStableChartRank)
     gpr::neb::NEBPath path(image_positions, 0.1);
     path.image(2).is_climbing = true;
 
-    const auto indices =
-        gpr::neb::detail::pathAwareTopologyImageIndices(path);
+    const auto indices = gpr::neb::detail::pathAwareTopologyImageIndices(path);
     ASSERT_GE(indices.size(), 3u);
     EXPECT_EQ(indices[0], 0);
     EXPECT_EQ(indices[1], path.numImages() - 1);
@@ -6960,8 +6690,7 @@ TEST(GPNEBTest, PathAwareUnionKeepsEndpointBondAndStableChartRank)
     EXPECT_FALSE(config.use_relative_neighborhood_graph);
 
     const auto internals =
-        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(path,
-                                                                  config);
+        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(path, config);
     ASSERT_NE(internals, nullptr);
     EXPECT_TRUE(pathHasBond(internals->primitives(), 0, 2));
 
@@ -6971,12 +6700,12 @@ TEST(GPNEBTest, PathAwareUnionKeepsEndpointBondAndStableChartRank)
     EXPECT_TRUE(std::find(interior_only.begin(), interior_only.end(),
                           std::make_pair(0, 2)) == interior_only.end());
 
-    const auto chart_r = gpr::neb::detail::makeImageInternalCoordinateChart(
-        internals, reactant);
-    const auto chart_ts = gpr::neb::detail::makeImageInternalCoordinateChart(
-        internals, ts);
-    const auto chart_p = gpr::neb::detail::makeImageInternalCoordinateChart(
-        internals, product);
+    const auto chart_r =
+        gpr::neb::detail::makeImageInternalCoordinateChart(internals, reactant);
+    const auto chart_ts =
+        gpr::neb::detail::makeImageInternalCoordinateChart(internals, ts);
+    const auto chart_p =
+        gpr::neb::detail::makeImageInternalCoordinateChart(internals, product);
     ASSERT_NE(chart_r, nullptr);
     ASSERT_NE(chart_ts, nullptr);
     ASSERT_NE(chart_p, nullptr);
@@ -7012,9 +6741,8 @@ TEST(GPNEBTest, PathAwareUnionRngIsGabrielSubgraph)
     const auto gabriel =
         gpr::neb::detail::makeMolecularInternalCoordinatesForPath(
             path, gabriel_config);
-    const auto rng =
-        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(path,
-                                                                  rng_config);
+    const auto rng = gpr::neb::detail::makeMolecularInternalCoordinatesForPath(
+        path, rng_config);
     ASSERT_NE(gabriel, nullptr);
     ASSERT_NE(rng, nullptr);
     EXPECT_LE(gpr::geometry::countBonds(rng->primitives()),
@@ -7029,8 +6757,7 @@ TEST(GPNEBTest, PathAwareUnionRngIsGabrielSubgraph)
 TEST(GPNEBTest, PathUnionKeepsEndpointBondsMissingFromClimbingImage)
 {
     Eigen::VectorXd reactant(12);
-    reactant << 0.0, 0.0, 0.0, 1.0, 0.15, 0.0, 2.0, -0.12, 0.0, 3.0, 0.08,
-        0.0;
+    reactant << 0.0, 0.0, 0.0, 1.0, 0.15, 0.0, 2.0, -0.12, 0.0, 3.0, 0.08, 0.0;
     Eigen::VectorXd product(12);
     product << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.1, 0.9, 0.0, 0.15, 0.85, 0.0;
     const Eigen::VectorXd climbing = 0.5 * (reactant + product);
@@ -7047,8 +6774,7 @@ TEST(GPNEBTest, PathUnionKeepsEndpointBondsMissingFromClimbingImage)
     config.moving_atoms = {1, 1, 1, 1};
 
     const auto internals =
-        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(path,
-                                                                  config);
+        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(path, config);
     ASSERT_NE(internals, nullptr);
     EXPECT_TRUE(pathHasBond(internals->primitives(), 0, 3));
     EXPECT_TRUE(pathHasBond(internals->primitives(), 1, 2));
@@ -7072,8 +6798,7 @@ TEST(GPNEBTest, PathUnionKeepsEndpointBondsMissingFromClimbingImage)
 
     config.use_relative_neighborhood_graph = true;
     const auto rng_internals =
-        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(path,
-                                                                  config);
+        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(path, config);
     ASSERT_NE(rng_internals, nullptr);
     EXPECT_TRUE(pathHasBond(rng_internals->primitives(), 0, 3));
     EXPECT_LE(gpr::geometry::countBonds(rng_internals->primitives()),
@@ -7083,20 +6808,19 @@ TEST(GPNEBTest, PathUnionKeepsEndpointBondsMissingFromClimbingImage)
 TEST(GPNEBTest, MolecularGpChartDoesNotRequireGeodesicBandRetraction)
 {
     gpr::EigenMatrix image_positions(3, 6);
-    image_positions << 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0,
-        0.0, 1.1, 0.0, 0.0, 0.0, 0.0, 0.0, 1.2;
+    image_positions << 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+        1.1, 0.0, 0.0, 0.0, 0.0, 0.0, 1.2;
     gpr::neb::NEBPath path(image_positions, 0.1);
     gpr::neb::GPNEBConfig config;
     config.sidpp_geodesic = false;
     config.n_atoms = 2;
     config.moving_atoms = {1, 1};
 
-    EXPECT_EQ(gpr::neb::detail::makeGeodesicInternalCoordinatesForPath(
-                  path, config),
-              nullptr);
+    EXPECT_EQ(
+        gpr::neb::detail::makeGeodesicInternalCoordinatesForPath(path, config),
+        nullptr);
     const auto internals =
-        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(path,
-                                                                  config);
+        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(path, config);
     ASSERT_NE(internals, nullptr);
     EXPECT_EQ(gpr::geometry::countBonds(internals->primitives()), 1);
 
@@ -7167,14 +6891,17 @@ TEST(GPNEBTest, BandPathCertificateRefusesOffMepNeighbour)
 // The derived certificate (bandDiscretizationCertificateHolds) carries no
 // measured tier: an image on the MEP holds a true force parallel to the true
 // tangent, and the chord tangent can only leak |F| sin(phi/2) of it into the
-// perpendicular residual (scripts/derive_chord_tangent_bound.py). On a straight band
-// phi = 0, so the residual must sit inside the convergence tolerance alone.
+// perpendicular residual (scripts/derive_chord_tangent_bound.py). On a straight
+// band phi = 0, so the residual must sit inside the convergence tolerance
+// alone.
 TEST(GPNEBTest, BandDiscretizationCertificateStraightBandUsesToleranceOnly)
 {
-    gpr::neb::NEBPath relaxed = makeCertificateBand(/*neighbour_perp_force=*/0.04);
+    gpr::neb::NEBPath relaxed =
+        makeCertificateBand(/*neighbour_perp_force=*/0.04);
     EXPECT_TRUE(gpr::neb::detail::bandDiscretizationCertificateHolds(
         relaxed, /*force_tol=*/0.05));
-    gpr::neb::NEBPath off_path = makeCertificateBand(/*neighbour_perp_force=*/0.06);
+    gpr::neb::NEBPath off_path =
+        makeCertificateBand(/*neighbour_perp_force=*/0.06);
     EXPECT_FALSE(gpr::neb::detail::bandDiscretizationCertificateHolds(
         off_path, /*force_tol=*/0.05));
 }
@@ -7205,7 +6932,8 @@ gpr::neb::NEBPath makeArcBand(double radius, double delta, double force_norm,
         tangent << std::cos(t), std::sin(t);
         Eigen::VectorXd normal(dof);
         normal << -std::sin(t), std::cos(t);
-        path.image(i).gradient = -(force_norm * tangent + radial_force * normal);
+        path.image(i).gradient =
+            -(force_norm * tangent + radial_force * normal);
         path.image(i).evaluated = true;
     }
     path.computeNEBForces();
@@ -7371,7 +7099,8 @@ TEST(GPNEBTest, ChordLeakRestLengthsConcentrateAtTheSpike)
     for (int i = 0; i + 1 < wide.numImages(); ++i)
         L += (wide.image(i + 1).positions - wide.image(i).positions).norm();
     double sum = 0.0;
-    for (double r: rest) sum += r;
+    for (double r: rest)
+        sum += r;
     EXPECT_NEAR(sum, L, 1e-12);
     EXPECT_GT(rest[0], rest[1]);
     EXPECT_GT(rest[5], rest[4]);
@@ -7457,10 +7186,12 @@ std::pair<Eigen::VectorXd, double> polylinePoint(const gpr::neb::NEBPath& path,
             s[static_cast<std::size_t>(i - 1)] +
             (path.image(i).positions - path.image(i - 1).positions).norm();
     int m = 0;
-    while (m < path.numImages() - 2 && s[static_cast<std::size_t>(m + 1)] < s_target)
+    while (m < path.numImages() - 2 &&
+           s[static_cast<std::size_t>(m + 1)] < s_target)
         ++m;
-    const double a = (s_target - s[static_cast<std::size_t>(m)]) /
-                     (s[static_cast<std::size_t>(m + 1)] - s[static_cast<std::size_t>(m)]);
+    const double a =
+        (s_target - s[static_cast<std::size_t>(m)]) /
+        (s[static_cast<std::size_t>(m + 1)] - s[static_cast<std::size_t>(m)]);
     return {path.image(m).positions +
                 a * (path.image(m + 1).positions - path.image(m).positions),
             s.back()};
@@ -7485,9 +7216,11 @@ TEST(GPNEBTest, ResamplePathByRestLengthsRefinesInProportion)
     EXPECT_EQ(fine.row(0), wide.image(0).positions.transpose());
     EXPECT_EQ(fine.row(12), wide.image(6).positions.transpose());
     double total = 0.0;
-    for (double r: rest) total += r;
+    for (double r: rest)
+        total += r;
     std::vector<double> c(7, 0.0);
-    for (int i = 1; i < 7; ++i) c[i] = c[i - 1] + rest[i - 1] / total;
+    for (int i = 1; i < 7; ++i)
+        c[i] = c[i - 1] + rest[i - 1] / total;
     const double L = polylinePoint(wide, 0.0).second;
     for (int k = 1; k < 12; ++k) {
         const double u = k / 12.0 * 6.0;
@@ -7524,14 +7257,18 @@ TEST(GPNEBTest, InsertMidpointsAroundClimbingImageHalvesTheRidgeSegments)
     for (int i = 0; i <= 2; ++i)
         EXPECT_NEAR((fine.row(i).transpose() - wide.image(i).positions).norm(),
                     0.0, 1e-12);
-    Eigen::VectorXd mid_a = 0.5 * (wide.image(2).positions + wide.image(3).positions);
-    Eigen::VectorXd mid_b = 0.5 * (wide.image(3).positions + wide.image(4).positions);
+    Eigen::VectorXd mid_a =
+        0.5 * (wide.image(2).positions + wide.image(3).positions);
+    Eigen::VectorXd mid_b =
+        0.5 * (wide.image(3).positions + wide.image(4).positions);
     EXPECT_NEAR((fine.row(3).transpose() - mid_a).norm(), 0.0, 1e-12);
-    EXPECT_NEAR((fine.row(4).transpose() - wide.image(3).positions).norm(), 0.0, 1e-12);
+    EXPECT_NEAR((fine.row(4).transpose() - wide.image(3).positions).norm(), 0.0,
+                1e-12);
     EXPECT_NEAR((fine.row(5).transpose() - mid_b).norm(), 0.0, 1e-12);
     for (int i = 4; i < 7; ++i)
-        EXPECT_NEAR((fine.row(i + 2).transpose() - wide.image(i).positions).norm(),
-                    0.0, 1e-12);
+        EXPECT_NEAR(
+            (fine.row(i + 2).transpose() - wide.image(i).positions).norm(), 0.0,
+            1e-12);
     for (int i = 0; i < 8; ++i)
         EXPECT_NEAR(rest[static_cast<std::size_t>(i)],
                     (fine.row(i + 1) - fine.row(i)).norm(), 1e-12);
@@ -7547,14 +7284,17 @@ TEST(GPNEBTest, InsertMidpointsAroundClimbingImageHalvesTheRidgeSegments)
     const gpr::EigenMatrix fine2 =
         gpr::neb::detail::insertMidpointsAroundClimbingImage(wide, &rest2, 2);
     ASSERT_EQ(fine2.rows(), 11);
-    Eigen::VectorXd third_a = (2.0 * wide.image(2).positions + wide.image(3).positions) / 3.0;
+    Eigen::VectorXd third_a =
+        (2.0 * wide.image(2).positions + wide.image(3).positions) / 3.0;
     EXPECT_NEAR((fine2.row(3).transpose() - third_a).norm(), 0.0, 1e-12);
-    EXPECT_NEAR((fine2.row(5).transpose() - wide.image(3).positions).norm(), 0.0, 1e-12);
+    EXPECT_NEAR((fine2.row(5).transpose() - wide.image(3).positions).norm(),
+                0.0, 1e-12);
     // The refinement follows the band's own climbing-image choice
     // (highestEnergyImageIndex), so a monotone band refines around its
     // highest interior image, the one the certificate reads.
     gpr::neb::NEBPath flat = makeCertificateBand(/*neighbour_perp_force=*/0.0);
-    for (int i = 0; i < flat.numImages(); ++i) flat.image(i).energy = -1.0 * i;
+    for (int i = 0; i < flat.numImages(); ++i)
+        flat.image(i).energy = -1.0 * i;
     std::vector<double> mono;
     const gpr::EigenMatrix mono_fine =
         gpr::neb::detail::insertMidpointsAroundClimbingImage(flat, &mono);
@@ -7574,6 +7314,5 @@ TEST(GPNEBTest, BandPathCertificateReadsClearedEvaluatedFlag)
     EXPECT_FALSE(
         gpr::neb::detail::bandPathCertificateHolds(path, /*scale=*/1.0));
 }
-
 
 }  // namespace

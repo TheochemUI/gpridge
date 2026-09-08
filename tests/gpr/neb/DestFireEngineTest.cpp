@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
+#include <gtest/gtest.h>
+
 #include <algorithm>
 #include <fstream>
 #include <functional>
-#include <gtest/gtest.h>
 #include <iterator>
 #include <limits>
 #include <string>
@@ -22,16 +23,28 @@ namespace {
 #ifdef USE_RGMIN
 class BowlBand : public gpr::neb::detail::GlobalLBFGSObjective {
 public:
-    explicit BowlBand(Eigen::VectorXd x) : x_(std::move(x)) {}
+    explicit BowlBand(Eigen::VectorXd x) : x_(std::move(x)) { }
 
-    [[nodiscard]] Eigen::VectorXd positions() const override { return x_; }
-    [[nodiscard]] Eigen::VectorXd force() const override { return -2.0 * x_; }
+    [[nodiscard]] Eigen::VectorXd positions() const override
+    {
+        return x_;
+    }
+    [[nodiscard]] Eigen::VectorXd force() const override
+    {
+        return -2.0 * x_;
+    }
     void setPositions(const Eigen::VectorXd& positions) override
     {
         x_ = positions;
     }
-    bool refresh(bool) override { return true; }
-    [[nodiscard]] Eigen::Index imageDof() const override { return x_.size(); }
+    bool refresh(bool) override
+    {
+        return true;
+    }
+    [[nodiscard]] Eigen::Index imageDof() const override
+    {
+        return x_.size();
+    }
 
 private:
     Eigen::VectorXd x_;
@@ -83,15 +96,15 @@ TEST(DestFireEngineTest, HostRetractsDestTrial)
 {
     class Retract : public BowlBand {
     public:
-        explicit Retract(Eigen::VectorXd x)
-            : BowlBand(x), start_(std::move(x))
+        explicit Retract(Eigen::VectorXd x) : BowlBand(x), start_(std::move(x))
         {
         }
         mutable int step_calls = 0;
         mutable std::vector<Eigen::VectorXd> retracted;
         bool wrote_raw_dest_trial = false;
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             ++step_calls;
             Eigen::VectorXd out = positions + 0.5 * step;
@@ -101,7 +114,7 @@ TEST(DestFireEngineTest, HostRetractsDestTrial)
         void setPositions(const Eigen::VectorXd& positions) override
         {
             bool from_step = false;
-            for (const auto& r : retracted) {
+            for (const auto& r: retracted) {
                 if (positions.isApprox(r, 1e-14)) {
                     from_step = true;
                     break;
@@ -133,8 +146,9 @@ TEST(DestFireEngineTest, AppliesThroughStepPositions)
     public:
         using BowlBand::BowlBand;
         mutable int step_calls = 0;
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             ++step_calls;
             return positions + step;
@@ -156,8 +170,9 @@ TEST(DestFireEngineTest, NonPositiveMaxMoveAppliesHostZeroStep)
     public:
         using BowlBand::BowlBand;
         mutable Eigen::VectorXd last_step;
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             last_step = step;
             return positions + step;
@@ -165,11 +180,10 @@ TEST(DestFireEngineTest, NonPositiveMaxMoveAppliesHostZeroStep)
     };
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
-    const double caps[] = {0.0, -1.0,
-                           std::numeric_limits<double>::quiet_NaN(),
+    const double caps[] = {0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
                            std::numeric_limits<double>::infinity(),
                            -std::numeric_limits<double>::infinity()};
-    for (const double cap : caps) {
+    for (const double cap: caps) {
         CountedStep bowl(x);
         gpr::neb::detail::DestFireEngine engine;
         ASSERT_TRUE(engine.step(bowl, cap)) << "cap=" << cap;
@@ -179,8 +193,7 @@ TEST(DestFireEngineTest, NonPositiveMaxMoveAppliesHostZeroStep)
                "cap="
             << cap << " step=" << bowl.last_step.transpose();
         EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
-            << "non-positive/non-finite max_move moved the band, cap="
-            << cap;
+            << "non-positive/non-finite max_move moved the band, cap=" << cap;
         EXPECT_EQ(engine.iteration(), 1);
     }
 }
@@ -270,8 +283,7 @@ TEST(DestFireEngineTest, RefreshFalseRestoresSnapshot)
         int restore_refresh = 0;
         void setPositions(const Eigen::VectorXd& positions) override
         {
-            if (positions.size() == start_.size() &&
-                positions.allFinite() &&
+            if (positions.size() == start_.size() && positions.allFinite() &&
                 !positions.isApprox(start_, 1e-14)) {
                 ++plants;
             }
@@ -342,8 +354,9 @@ TEST(DestFireEngineTest, VelocityLivesAtHostRetractedGeometry)
     public:
         using BowlBand::BowlBand;
         mutable std::vector<Eigen::VectorXd> steps;
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             steps.push_back(step);
             return positions + 0.25 * step;
@@ -391,12 +404,18 @@ TEST(DestFireEngineTest, StepsNebBandObjectiveThroughHostRefresh)
               start_(inner_.positions())
         {
         }
-        Eigen::VectorXd positions() const override { return inner_.positions(); }
-        Eigen::VectorXd force() const override { return inner_.force(); }
+        Eigen::VectorXd positions() const override
+        {
+            return inner_.positions();
+        }
+        Eigen::VectorXd force() const override
+        {
+            return inner_.force();
+        }
         void setPositions(const Eigen::VectorXd& positions) override
         {
             bool from_step = false;
-            for (const auto& r : retracted) {
+            for (const auto& r: retracted) {
                 if (positions.isApprox(r, 1e-14)) {
                     from_step = true;
                     break;
@@ -411,9 +430,13 @@ TEST(DestFireEngineTest, StepsNebBandObjectiveThroughHostRefresh)
         {
             return inner_.refresh(finite_difference_step);
         }
-        Eigen::Index imageDof() const override { return inner_.imageDof(); }
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::Index imageDof() const override
+        {
+            return inner_.imageDof();
+        }
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             ++step_calls;
             last_step = step;
@@ -447,8 +470,7 @@ TEST(DestFireEngineTest, StepsNebBandObjectiveThroughHostRefresh)
     gpr::neb::NEBPath path(init, fin, 3, 0.1);
     auto refresh = [&path]() {
         for (int i = 0; i < path.numImages(); ++i) {
-            path.image(i).energy =
-                0.5 * path.image(i).positions.squaredNorm();
+            path.image(i).energy = 0.5 * path.image(i).positions.squaredNorm();
             path.image(i).gradient = path.image(i).positions;
             path.image(i).evaluated = true;
         }
@@ -522,8 +544,8 @@ TEST(DestFireEngineTest, ParseBandEngineKind)
     EXPECT_TRUE(
         gpr::neb::GPNEBConfig::parseBandEngineKind("internal-lbfgs", kind));
     EXPECT_EQ(kind, Kind::InternalLbfgs);
-    EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("dest-rgsaddle-rtr",
-                                                            kind));
+    EXPECT_TRUE(
+        gpr::neb::GPNEBConfig::parseBandEngineKind("dest-rgsaddle-rtr", kind));
     EXPECT_EQ(kind, gpr::neb::GPNEBConfig::BandEngineKind::DestRgsaddleRtr);
     EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("dest-lbfgs", kind));
     EXPECT_EQ(kind, Kind::DestLbfgs);

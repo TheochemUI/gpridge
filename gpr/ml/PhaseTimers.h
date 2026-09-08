@@ -1,9 +1,10 @@
 #ifndef GPR_ML_PHASE_TIMERS_H_
 #define GPR_ML_PHASE_TIMERS_H_
 
+#include <unistd.h>
+
 #include <chrono>
 #include <fstream>
-#include <unistd.h>
 
 namespace gpr {
 
@@ -56,8 +57,7 @@ struct PhaseTimers {
 class ScopedPhaseTimer {
 public:
     explicit ScopedPhaseTimer(double& accumulator) noexcept
-        : accumulator_(accumulator),
-          start_(std::chrono::steady_clock::now())
+        : accumulator_(accumulator), start_(std::chrono::steady_clock::now())
     {
     }
     ~ScopedPhaseTimer()
@@ -70,8 +70,8 @@ public:
             : &accumulator_ == &PhaseTimers::factorization_seconds
                 ? "factorization"
             : &accumulator_ == &PhaseTimers::objective_seconds ? "objective"
-            : &accumulator_ == &PhaseTimers::gradient_seconds ? "gradient"
-                                                              : "phase");
+            : &accumulator_ == &PhaseTimers::gradient_seconds  ? "gradient"
+                                                               : "phase");
     }
     ScopedPhaseTimer(const ScopedPhaseTimer&) = delete;
     ScopedPhaseTimer& operator=(const ScopedPhaseTimer&) = delete;

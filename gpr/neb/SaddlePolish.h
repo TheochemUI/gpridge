@@ -3,20 +3,21 @@
 // See LICENSE for details.
 #pragma once
 
-#include "GPNEB.h"
-#include "Session.h"
-
 #include <Eigen/Core>
 #include <limits>
-#include <vector>
 #include <string>
+#include <vector>
+
+#include "GPNEB.h"
+#include "Session.h"
 
 namespace gpr {
 namespace neb {
 
 /// Outcome of a saddle polish (see polishSaddleOnSurrogate).
 struct SaddlePolishResult {
-    Eigen::VectorXd positions;  ///< final geometry (equals the input if no step was accepted)
+    Eigen::VectorXd positions;  ///< final geometry (equals the input if no step
+                                ///< was accepted)
     double energy = 0.0;        ///< true energy at positions
     Eigen::VectorXd gradient;   ///< true gradient at positions
     int steps = 0;              ///< accepted Newton steps
@@ -65,9 +66,9 @@ struct SaddlePolishResult {
 /// mode by ~max_move~ toward the lower surrogate energy, so a warm-started
 /// band leaves the higher-index stationary point.
 struct ClimbingImageIndexCertificate {
-    bool evaluated = false;   ///< the surrogate Hessian was available
-    std::string reason;       ///< why it could not be evaluated
-    bool certified = false;   ///< c1 < 0 and c2 >= 0 on the oracle
+    bool evaluated = false;  ///< the surrogate Hessian was available
+    std::string reason;      ///< why it could not be evaluated
+    bool certified = false;  ///< c1 < 0 and c2 >= 0 on the oracle
     double surrogate_lambda1 = 0.0;
     double surrogate_lambda2 = 0.0;
     double oracle_curvature1 = 0.0;
@@ -77,8 +78,8 @@ struct ClimbingImageIndexCertificate {
     /// step: zero once the subspace is exhausted.
     double residual1 = 0.0;
     double residual2 = 0.0;
-    int rounds = 0;           ///< Hessian-vector products taken
-    bool verified = false;    ///< the non-rigid subspace was exhausted
+    int rounds = 0;         ///< Hessian-vector products taken
+    bool verified = false;  ///< the non-rigid subspace was exhausted
     int oracle_calls = 0;
     Eigen::VectorXd mode1;
     Eigen::VectorXd mode2;
@@ -106,8 +107,9 @@ struct BandMidpointCertificate {
     Eigen::VectorXd worst_position;  ///< the relaxed midpoint of worst_segment
     double worst_variance =
         std::numeric_limits<double>::quiet_NaN();  ///< posterior variance there
-    int measurements = 0;     ///< oracle rows bought by the measured variant
-    bool true_ridge = false;  ///< refused after a measured midpoint above the CI
+    int measurements = 0;  ///< oracle rows bought by the measured variant
+    bool true_ridge =
+        false;  ///< refused after a measured midpoint above the CI
     /// Per segment: relaxed excess, raw chord excess, relaxed position and
     /// its posterior variance (NaN / empty where the segment was skipped).
     std::vector<double> segment_excess;
@@ -143,8 +145,7 @@ struct BandMidpointCertificate {
 [[nodiscard]] SaddlePolishResult polishSaddleOnSurrogate(
     const NEBOracle& oracle, ActiveLearningSession& session,
     const Eigen::VectorXd& x0, double e0, const Eigen::VectorXd& g0,
-    double force_tol, int max_steps, double max_move,
-    double hessian_fd_step);
+    double force_tol, int max_steps, double max_move, double hessian_fd_step);
 
 }  // namespace neb
 }  // namespace gpr

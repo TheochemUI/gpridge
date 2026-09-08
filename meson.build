@@ -101,8 +101,7 @@ if simd_baseline != ''
         gpr_optim_args += [simd_arg]
     else
         warning(
-            'Compiler rejects ' + simd_arg
-            + '; building at the default ISA level, where Eigen is limited to 2-wide doubles.',
+            'Compiler rejects ' + simd_arg + '; building at the default ISA level, where Eigen is limited to 2-wide doubles.',
         )
     endif
 endif
@@ -145,8 +144,11 @@ endif
 gpr_optim_deps += eigen_dep
 
 featomic_dep = dependency(
-    'featomic', method: 'cmake', modules: ['featomic::shared'],
-    version: ['>=0.6.5', '<0.6.6'], required: get_option('use_featomic'),
+    'featomic',
+    method: 'cmake',
+    modules: ['featomic::shared'],
+    version: ['>=0.6.5', '<0.6.6'],
+    required: get_option('use_featomic'),
 )
 if featomic_dep.found()
     gpr_optim_deps += featomic_dep
@@ -219,13 +221,7 @@ if get_option('use_openblas')
                 _ob_hint = env_libdir
             endif
             error(
-                'use_openblas=true with use_rgpot_uma/use_rgpot_metatomic '
-                + 'needs static libopenblas.a so cblas_sgemm_batch is not '
-                + 'exported ahead of libtorch_cpu. Shared libopenblas '
-                + 'SIGSEGVs at 0x160 in inner_small_matrix_thread on the '
-                + 'first UmaPot force. Install libopenblas.a under '
-                + _ob_hint
-                + ' or keep use_openblas=false.',
+                'use_openblas=true with use_rgpot_uma/use_rgpot_metatomic ' + 'needs static libopenblas.a so cblas_sgemm_batch is not ' + 'exported ahead of libtorch_cpu. Shared libopenblas ' + 'SIGSEGVs at 0x160 in inner_small_matrix_thread on the ' + 'first UmaPot force. Install libopenblas.a under ' + _ob_hint + ' or keep use_openblas=false.',
             )
         endif
         # Do not pass --exclude-libs,libopenblas.a: that hides dgesvd_/
@@ -796,7 +792,13 @@ if get_option('use_rgpot_nwchem')
 endif
 # rgpot's Cap'n Proto RPC stack (Potentials.capnp) is generated only when a
 # frontend that needs it is on; tests that include it are gated on this.
-rgpot_rpc_enabled = (get_option('use_rgpot_uma') or get_option('use_rgpot_skala') or get_option('use_rgpot_nwchem'))
+rgpot_rpc_enabled = (
+    get_option('use_rgpot_uma')
+    or get_option('use_rgpot_skala')
+    or get_option(
+    'use_rgpot_nwchem',
+    )
+)
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 gpr_optim_deps += rgpot_dep
@@ -943,13 +945,17 @@ if get_option('with_tests')
                 endif
                 ira_bld = meson.project_build_root() / 'subprojects' / '_ira_cmake_build'
                 ira_cmake_options = []
-                if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
+                if get_option('use_rgpot_uma') or get_option(
+                    'use_rgpot_metatomic',
+                )
                     # Keep IRA's BLAS symbols private so Torch resolves its
                     # batched CBLAS calls against its own implementation.
                     ira_bld = meson.project_build_root() / 'subprojects' / '_ira_cmake_static_build'
                     ira_cmake_options += ['-DBLA_STATIC=ON']
                     if host_machine.system() == 'linux'
-                        ira_cmake_options += ['-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--exclude-libs,ALL']
+                        ira_cmake_options += [
+                            '-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--exclude-libs,ALL',
+                        ]
                     endif
                 endif
                 message(
@@ -1025,14 +1031,14 @@ if get_option('with_tests')
             )
         )
             _ira_so = ''
-            if ira_libdir_used != '' and fs.is_file(ira_libdir_used / 'libira.so')
+            if ira_libdir_used != '' and fs.is_file(
+                ira_libdir_used / 'libira.so',
+            )
                 _ira_so = ira_libdir_used / 'libira.so'
             endif
             if _ira_so == ''
                 error(
-                    'use_openblas=true with UMA/metatomic and IRA needs '
-                    + 'libira.so so DT_NEEDED libopenblas can be dropped. '
-                    + 'Pass -Dira_libdir=... or keep use_openblas=false.',
+                    'use_openblas=true with UMA/metatomic and IRA needs ' + 'libira.so so DT_NEEDED libopenblas can be dropped. ' + 'Pass -Dira_libdir=... or keep use_openblas=false.',
                 )
             endif
             _ira_patch_dir = meson.project_build_root() / 'subprojects' / 'ira_stripped'
@@ -1046,11 +1052,7 @@ if get_option('with_tests')
             )
             if _ira_strip.returncode() != 0
                 error(
-                    'use_openblas=true with UMA/IRA cannot drop libira '
-                    + 'DT_NEEDED libopenblas (shared OpenBLAS SIGSEGVs at '
-                    + '0x160 in inner_small_matrix_thread). '
-                    + _ira_strip.stderr().strip()
-                    + ' Keep use_openblas=false.',
+                    'use_openblas=true with UMA/IRA cannot drop libira ' + 'DT_NEEDED libopenblas (shared OpenBLAS SIGSEGVs at ' + '0x160 in inner_small_matrix_thread). ' + _ira_strip.stderr().strip() + ' Keep use_openblas=false.',
                 )
             endif
             ira_libdir_used = _ira_patch_dir

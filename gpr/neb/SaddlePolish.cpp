@@ -61,12 +61,14 @@ Eigen::MatrixXd rigidBodyBasis(const Eigen::VectorXd& x)
     const Eigen::Index n = x.size();
     const Eigen::Index n_atoms = n / 3;
     Eigen::Vector3d centroid = Eigen::Vector3d::Zero();
-    for (Eigen::Index a = 0; a < n_atoms; ++a) centroid += x.segment<3>(3 * a);
+    for (Eigen::Index a = 0; a < n_atoms; ++a)
+        centroid += x.segment<3>(3 * a);
     centroid /= static_cast<double>(std::max<Eigen::Index>(n_atoms, 1));
     std::vector<Eigen::VectorXd> raw;
     for (int d = 0; d < 3; ++d) {
         Eigen::VectorXd t = Eigen::VectorXd::Zero(n);
-        for (Eigen::Index a = 0; a < n_atoms; ++a) t(3 * a + d) = 1.0;
+        for (Eigen::Index a = 0; a < n_atoms; ++a)
+            t(3 * a + d) = 1.0;
         raw.push_back(t);
     }
     for (int d = 0; d < 3; ++d) {
@@ -79,17 +81,20 @@ Eigen::MatrixXd rigidBodyBasis(const Eigen::VectorXd& x)
         raw.push_back(r);
     }
     double vmax = 0.0;
-    for (const auto& v: raw) vmax = std::max(vmax, v.norm());
-    const double cutoff = std::numeric_limits<double>::epsilon() *
-                          static_cast<double>(n) * vmax;
+    for (const auto& v: raw)
+        vmax = std::max(vmax, v.norm());
+    const double cutoff =
+        std::numeric_limits<double>::epsilon() * static_cast<double>(n) * vmax;
     std::vector<Eigen::VectorXd> basis;
     for (Eigen::VectorXd v: raw) {
-        for (const auto& b: basis) v -= b.dot(v) * b;
+        for (const auto& b: basis)
+            v -= b.dot(v) * b;
         const double nv = v.norm();
         if (nv > cutoff) basis.push_back(v / nv);
     }
     Eigen::MatrixXd B(n, static_cast<Eigen::Index>(basis.size()));
-    for (Eigen::Index k = 0; k < B.cols(); ++k) B.col(k) = basis[k];
+    for (Eigen::Index k = 0; k < B.cols(); ++k)
+        B.col(k) = basis[k];
     return B;
 }
 
@@ -185,9 +190,8 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
     if (n < 3 || ci <= 0 || ci >= n - 1) return out;
     const double e_ci = path.image(ci).energy;
     if (!std::isfinite(e_ci)) return out;
-    const double tol = (std::isfinite(force_tol) && force_tol > 0.0)
-                           ? force_tol
-                           : 0.0;
+    const double tol =
+        (std::isfinite(force_tol) && force_tol > 0.0) ? force_tol : 0.0;
     constexpr int kMaxRelaxSteps = 200;
     constexpr int kMaxBacktracks = 24;
     constexpr double kArmijo = 1e-4;
@@ -215,9 +219,9 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
         if (!std::isfinite(e)) continue;
         const double e_raw = e;
         const double v_mid = surrogateEnergyVariance(session, mid);
-        const double trust_cap =
-            std::isfinite(v_mid) ? std::max(variance_floor, v_mid)
-                                 : variance_floor;
+        const double trust_cap = std::isfinite(v_mid)
+                                     ? std::max(variance_floor, v_mid)
+                                     : variance_floor;
         double step = 0.5 * chord;
         for (int it = 0; it < kMaxRelaxSteps && tol > 0.0 && e > e_ci; ++it) {
             const Eigen::VectorXd g = surrogateGradient(session, x);
@@ -256,8 +260,9 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
         }
         if (std::getenv("GPR_MIDPOINT_DEBUG")) {
             std::cerr << "[midpoint] seg=" << i << " final e=" << e
-                      << " e_ci=" << e_ci << " e_raw="
-                      << surrogateEnergy(session, mid) << std::endl;
+                      << " e_ci=" << e_ci
+                      << " e_raw=" << surrogateEnergy(session, mid)
+                      << std::endl;
         }
         const double excess = e - e_ci;
         const double v_x = surrogateEnergyVariance(session, x);
@@ -282,7 +287,8 @@ BandMidpointCertificate certifyBandMidpointsMeasured(
     ActiveLearningSession& session, const NEBPath& path, double force_tol,
     NEBOracle& oracle, int max_measurements, int* oracle_calls)
 {
-    BandMidpointCertificate mid = certifyBandMidpoints(session, path, force_tol);
+    BandMidpointCertificate mid =
+        certifyBandMidpoints(session, path, force_tol);
     int measured = 0;
     // A measured energy above the climbing image does not prove a ridge:
     // the surrogate-relaxed point need not be the true in-plane minimum.
@@ -298,7 +304,7 @@ BandMidpointCertificate certifyBandMidpointsMeasured(
     // above the climbing image and bought a refinement pass instead).
     std::vector<Eigen::VectorXd> measured_at;
     auto already_measured = [&](const Eigen::VectorXd& x) {
-        for (const auto& m : measured_at)
+        for (const auto& m: measured_at)
             if (m.size() == x.size() && (m - x).norm() < 1e-6) return true;
         return false;
     };
@@ -451,8 +457,9 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     // early exit is an invariant subspace found to roundoff.
     const Eigen::MatrixXd H = surrogateHessian(session, x_ci, hessian_fd_step);
     if (H.rows() != n || !H.allFinite()) {
-        out.reason = "surrogate Hessian unavailable (rows=" +
-                     std::to_string(H.rows()) + ")";
+        out.reason =
+            "surrogate Hessian unavailable (rows=" + std::to_string(H.rows()) +
+            ")";
         return out;
     }
     const Eigen::MatrixXd Hp = P * H * P;
@@ -470,8 +477,9 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
         picked.push_back(k);
     }
     if (picked.size() < 2) {
-        out.reason = "fewer than two non-rigid modes (|H|=" +
-                     std::to_string(H.norm()) + ")";
+        out.reason =
+            "fewer than two non-rigid modes (|H|=" + std::to_string(H.norm()) +
+            ")";
         return out;
     }
     out.evaluated = true;
@@ -502,11 +510,14 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
         w = P * w;
         alpha.push_back(q.dot(w));
         // Full reorthogonalisation (dimensions are small).
-        for (const auto& qi: Q) w -= qi * qi.dot(w);
-        for (const auto& qi: Q) w -= qi * qi.dot(w);
+        for (const auto& qi: Q)
+            w -= qi * qi.dot(w);
+        for (const auto& qi: Q)
+            w -= qi * qi.dot(w);
         const double b_j = w.norm();
         double alpha_scale = 0.0;
-        for (double a: alpha) alpha_scale = std::max(alpha_scale, std::abs(a));
+        for (double a: alpha)
+            alpha_scale = std::max(alpha_scale, std::abs(a));
         // An invariant subspace to working precision: the Krylov space is
         // exhausted early and the Ritz values are exact on it; the
         // complement then carries no coupling to the explored modes, so
@@ -517,8 +528,10 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
             if (static_cast<int>(Q.size()) >= subspace_dim) break;
             // Restart in the complement of what has been seen.
             Eigen::VectorXd r = P * Eigen::VectorXd::Ones(n);
-            for (const auto& qi: Q) r -= qi * qi.dot(r);
-            for (const auto& qi: Q) r -= qi * qi.dot(r);
+            for (const auto& qi: Q)
+                r -= qi * qi.dot(r);
+            for (const auto& qi: Q)
+                r -= qi * qi.dot(r);
             if (!(r.norm() > 0.0)) break;
             beta.push_back(0.0);
             q = r / r.norm();
@@ -567,10 +580,8 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
         const double b_m = (static_cast<int>(beta.size()) >= m)
                                ? beta[static_cast<std::size_t>(m - 1)]
                                : 0.0;
-        out.residual1 =
-            b_m * std::abs(et.eigenvectors()(m - 1, 0)) * h;
-        out.residual2 =
-            b_m * std::abs(et.eigenvectors()(m - 1, 1)) * h;
+        out.residual1 = b_m * std::abs(et.eigenvectors()(m - 1, 0)) * h;
+        out.residual2 = b_m * std::abs(et.eigenvectors()(m - 1, 1)) * h;
     }
     out.rounds = m;
     out.verified = (m >= subspace_dim) || invariant;
@@ -601,8 +612,7 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
 SaddlePolishResult polishSaddleOnSurrogate(
     const NEBOracle& oracle, ActiveLearningSession& session,
     const Eigen::VectorXd& x0, double e0, const Eigen::VectorXd& g0,
-    double force_tol, int max_steps, double max_move,
-    double hessian_fd_step)
+    double force_tol, int max_steps, double max_move, double hessian_fd_step)
 {
     SaddlePolishResult out;
     out.positions = x0;

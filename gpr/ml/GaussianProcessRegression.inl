@@ -13,11 +13,12 @@
 #ifndef GPR_ML_GAUSSIANPROCESSREGRESSION_INL_
 #define GPR_ML_GAUSSIANPROCESSREGRESSION_INL_
 
-#include "gpr/linalg/Backend.h"
-#include "PhaseTimers.h"
-#include "gpr/ml/BlockOwnership.h"
 #include <stdexcept>
 #include <type_traits>
+
+#include "PhaseTimers.h"
+#include "gpr/linalg/Backend.h"
+#include "gpr/ml/BlockOwnership.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
@@ -203,8 +204,8 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
 {
     if constexpr (std::is_same<typename std::decay<CovFunc>::type,
                                SexpatCF>::value) {
-        if (assembleCompositeJointCrossCovariance(
-                x1, x2, ind_Ddim, ind_Ddim2, cov_func, Ktemp)) {
+        if (assembleCompositeJointCrossCovariance(x1, x2, ind_Ddim, ind_Ddim2,
+                                                  cov_func, Ktemp)) {
             return;
         }
     }
@@ -338,9 +339,8 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     if constexpr (std::is_same<typename std::decay<CovFunc>::type,
                                SexpatCF>::value) {
         EigenMatrix joint_covariance;
-        if (assembleCompositeJointCrossCovariance(
-                x1, x2, ind_Ddim, ind_Ddim2, cov_func,
-                joint_covariance)) {
+        if (assembleCompositeJointCrossCovariance(x1, x2, ind_Ddim, ind_Ddim2,
+                                                  cov_func, joint_covariance)) {
             if (weights.size() != joint_covariance.rows()) {
                 throw std::invalid_argument(
                     "manifold covariance weights do not match joint rows");
@@ -544,7 +544,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 invC_chart = invC;
             }
 #ifdef GPR_LINALG_SCALAPACK
-            else if (const EigenMatrix L_whole = wholeRankCachedCholeskyFactor();
+            else if (const EigenMatrix L_whole =
+                         wholeRankCachedCholeskyFactor();
                      L_whole.rows() == n_joint) {
                 // The factor the energy used (jitter and every diagonal
                 // regularizer included), in the factor's row order.
@@ -567,8 +568,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     throw std::logic_error(
                         "charted Sexpat gradient: training covariance and "
                         "derivative tensor shapes disagree (C=" +
-                        std::to_string(C_chart.rows()) + ", dC=" +
-                        std::to_string(n_joint) + ")");
+                        std::to_string(C_chart.rows()) +
+                        ", dC=" + std::to_string(n_joint) + ")");
                 }
                 Eigen::LLT<EigenMatrix> llt(C_chart);
                 if (llt.info() != Eigen::Success) {
@@ -576,8 +577,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         "charted Sexpat gradient: training covariance is "
                         "not positive definite");
                 }
-                invC_chart = llt.solve(
-                    EigenMatrix::Identity(n_joint, n_joint));
+                invC_chart = llt.solve(EigenMatrix::Identity(n_joint, n_joint));
             }
             Eigen::VectorXd alpha_chart = b;
 #ifdef GPR_LINALG_SCALAPACK
@@ -588,13 +588,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 throw std::logic_error(
                     "charted Sexpat gradient: posterior weights and "
                     "derivative tensor shapes disagree (alpha=" +
-                    std::to_string(alpha_chart.size()) + ", dC=" +
-                    std::to_string(n_joint) + ")");
+                    std::to_string(alpha_chart.size()) +
+                    ", dC=" + std::to_string(n_joint) + ")");
             }
             gdata.resize(1, static_cast<Index_t>(dC.size()));
             for (std::size_t j = 0; j < dC.size(); ++j) {
-                const double trace_term =
-                    invC_chart.cwiseProduct(dC[j]).sum();
+                const double trace_term = invC_chart.cwiseProduct(dC[j]).sum();
                 const double quad_term = alpha_chart.dot(dC[j] * alpha_chart);
                 *(gdata.data() + j) = 0.5 * (trace_term - quad_term);
             }

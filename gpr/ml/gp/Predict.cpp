@@ -108,8 +108,9 @@ void GaussianProcessRegression::prepareDescriptorPredictor()
     hssvd_train_qtil_ = Q;
     hssvd_train_jtil_ = jac;
     hssvd_dual_predict_weights_ =
-        hasTrainingPermutation() ? gpr::unpermuteVector(a, training_permutation_)
-                                 : a;
+        hasTrainingPermutation()
+            ? gpr::unpermuteVector(a, training_permutation_)
+            : a;
     descriptor_predictor_ready_ = true;
     refreshHssvdDualForceJacobianWeights();
 }
@@ -333,8 +334,9 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
     // reported the statistic.
     if (m >= 2) {
         const EigenMatrix L_dense = full_llt.matrixL();
-        const Eigen::VectorXd q = linalg::forward_solve_mat_colwise_squared_norm(
-            L_dense, EigenMatrix::Identity(m, m));
+        const Eigen::VectorXd q =
+            linalg::forward_solve_mat_colwise_squared_norm(
+                L_dense, EigenMatrix::Identity(m, m));
         if (q.size() == pcg_result.x.size()) {
             hssvd_variance_calibration_factor_ =
                 looVarianceCalibrationFactor(pcg_result.x, q);
@@ -356,8 +358,9 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
 #endif
     if (factor_is_whole && L.rows() == L.cols() && L.rows() == a.size() &&
         a.size() >= 2) {
-        const Eigen::VectorXd q = linalg::forward_solve_mat_colwise_squared_norm(
-            L, EigenMatrix::Identity(L.rows(), L.cols()));
+        const Eigen::VectorXd q =
+            linalg::forward_solve_mat_colwise_squared_norm(
+                L, EigenMatrix::Identity(L.rows(), L.cols()));
         if (q.size() == a.size()) {
             hssvd_variance_calibration_factor_ =
                 looVarianceCalibrationFactor(a, q);

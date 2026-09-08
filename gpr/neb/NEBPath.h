@@ -432,10 +432,10 @@ private:
     std::vector<Eigen::VectorXd> force_variance_;
     double posterior_variance_threshold_ =
         std::numeric_limits<double>::infinity();
-    double spring_constant_;             // k_max for the energy-weighted spring
+    double spring_constant_;  // k_max for the energy-weighted spring
     std::vector<double> spring_rest_lengths_;  // per segment; empty = zero
-    double spring_constant_min_ = -1.0;  // k_min; if < 0, falls back
-                                         // to 0.1 * spring_constant_
+    double spring_constant_min_ = -1.0;        // k_min; if < 0, falls back
+                                               // to 0.1 * spring_constant_
     bool use_geometric_spring_ = false;
     double reparametrizeFromCumulativeArc(const std::vector<double>& arc);
     double reparametrizeFromCumulativeArc(const std::vector<double>& arc,

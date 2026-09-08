@@ -105,8 +105,8 @@ TEST(ReactiveAtomTypes, BondsAcrossTheCellBoundaryCount)
                                                                  {"Z1", 1}};
     ASSERT_EQ(gpr::geometry::covalentBondGraph(wrapped, Z, cell).size(), 1u);
     ASSERT_TRUE(gpr::geometry::covalentBondGraph(wrapped, Z).empty());
-    const auto out = gpr::geometry::assignReactiveAtomTypes(wrapped, unwrapped, Z,
-                                                       types, names, cell);
+    const auto out = gpr::geometry::assignReactiveAtomTypes(
+        wrapped, unwrapped, Z, types, names, cell);
     EXPECT_TRUE(out.reactive_atoms.empty());
 }
 

@@ -135,10 +135,19 @@ public:
     /// Likelihood variance (noise + jitter) the plateau chop must respect:
     /// a component with s^2 > chop_tol * sigma2 is never dropped, because
     /// its removal perturbs (K + sigma2 I)^-1 by s^2/sigma2 relative.
-    void setChopNoiseVariance(double sigma2) noexcept { chop_sigma2_ = sigma2; }
-    [[nodiscard]] double chopNoiseVariance() const noexcept { return chop_sigma2_; }
+    void setChopNoiseVariance(double sigma2) noexcept
+    {
+        chop_sigma2_ = sigma2;
+    }
+    [[nodiscard]] double chopNoiseVariance() const noexcept
+    {
+        return chop_sigma2_;
+    }
     /// Largest eigenvalue discarded by the last truncation (0 when none).
-    [[nodiscard]] double droppedEigenvalueMax() const noexcept { return dropped_s2_max_; }
+    [[nodiscard]] double droppedEigenvalueMax() const noexcept
+    {
+        return dropped_s2_max_;
+    }
     /// Weight of the complement (I - Psi Psi^T) in (K + sigma2 I)^-1:
     /// 1/(dropped_s2_max + sigma2), the lower end of the exact range.
     [[nodiscard]] double complementWeight(double sigma2) const noexcept
