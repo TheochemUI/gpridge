@@ -2569,11 +2569,12 @@ StableBasisPosteriorWeights StableBasisND::noisyPosteriorWeights(
     }
     const Eigen::VectorXd noisy_projected =
         Psi_ * (projected_inverse * z.array()).matrix();
-    const Eigen::VectorXd orthogonal_projected = Psi_ * z;
-
     StableBasisPosteriorWeights weights;
-    weights.alpha =
-        noisy_projected + complementWeight(sigma2) * (y - orthogonal_projected);
+    weights.alpha = noisy_projected;
+    const double complement = complementWeight(sigma2);
+    if (complement > 0.0) {
+        weights.alpha += complement * (y - Psi_ * z);
+    }
     weights.reduced = (shrink * z.array()).matrix();
     return weights;
 }
@@ -2591,8 +2592,12 @@ Eigen::VectorXd StableBasisND::solveNoisy(const Eigen::VectorXd& y,
         hasNoisyEigenvalues() ? Eigen::ArrayXd(noisy_eigvals_.array())
                               : Eigen::ArrayXd(Sr_.array().square() + sigma2);
     const Eigen::ArrayXd d = mu.inverse();
-    return Psi_ * (d.matrix().asDiagonal() * p) +
-           complementWeight(sigma2) * (y - Psi_ * p);
+    Eigen::VectorXd solved = Psi_ * (d.matrix().asDiagonal() * p);
+    const double complement = complementWeight(sigma2);
+    if (complement > 0.0) {
+        solved += complement * (y - Psi_ * p);
+    }
+    return solved;
 }
 
 Eigen::VectorXd StableBasisND::noisySelfQuadratic(const Eigen::MatrixXd& rhs,
@@ -2774,6 +2779,20 @@ Eigen::VectorXd StableBasisND::noisyInverseSandwichDiagonal(
     if (Psi_.rows() == 0 || Psi_.cols() != Sr_.size() || !(sigma2 > 0.0) ||
         dK.rows() != Psi_.rows() || dK.cols() != Psi_.rows()) {
         return Eigen::VectorXd();
+    }
+
+    if (Psi_.cols() == Psi_.rows()) {
+        // With no orthogonal complement, contract the inverse spectrum
+        // directly instead of subtracting four noise-scaled projector terms.
+        const Eigen::ArrayXd mu =
+            hasNoisyEigenvalues()
+                ? Eigen::ArrayXd(noisy_eigvals_.array())
+                : Eigen::ArrayXd(Sr_.array().square() + sigma2);
+        const Eigen::MatrixXd scaled =
+            Psi_ * mu.inverse().matrix().asDiagonal();
+        const Eigen::MatrixXd projected = Psi_.transpose() * dK * Psi_;
+        const Eigen::MatrixXd action = scaled * projected;
+        return (action.array() * scaled.array()).rowwise().sum();
     }
 
     const double inv_noise = 1.0 / sigma2;
