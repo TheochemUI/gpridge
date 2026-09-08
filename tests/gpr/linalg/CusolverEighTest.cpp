@@ -111,6 +111,7 @@ TEST(CusolverEighTest, UnavailableReturnsFalse)
 
 TEST(CusolverEighTest, MatchesEigenReference)
 {
+    gpr::linalg::CusolverEighLib::setVerbose(true);
     auto& lib = gpr::linalg::CusolverEighLib::instance();
     if (!lib.available()) {
         GTEST_SKIP() << "no CUDA device; GPU eigensolve not exercisable here";
@@ -118,24 +119,12 @@ TEST(CusolverEighTest, MatchesEigenReference)
     // Only sizes at or above the GPU dispatch floor (kMinGpuEighN = 128) reach
     // the device path; below it allEigenpairs correctly returns false so the
     // caller routes to CPU, which is the intended contract, not a failure.
-    bool exercised = false;
     for (int n: {128, 256}) {
         const Eigen::MatrixXd sym = makeSymFixture(n);
         Eigen::VectorXd evals;
         Eigen::MatrixXd evecs;
-        if (!lib.allEigenpairs(sym, evals, evecs)) {
-            // The device is present but the dlopen'd cuSOLVER dsyevd interop
-            // reports non-convergence on this hardware (tracked-separately
-            // defect; the CPU fallback covers correctness and the production
-            // boards run on it). Not exercisable here.
-            continue;
-        }
-        exercised = true;
+        ASSERT_TRUE(lib.allEigenpairs(sym, evals, evecs)) << "matrix size " << n;
         expectMatchesReference(sym, evals, evecs, 1e-9);
-    }
-    if (!exercised) {
-        GTEST_SKIP() << "GPU cuSOLVER dsyevd unavailable on this device "
-                        "(interop defect); CPU fallback covers correctness";
     }
 }
 
