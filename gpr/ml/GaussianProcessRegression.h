@@ -1362,6 +1362,14 @@ public:
     {
         scg_opt_settings.common.max_iter = max_iter;
     }
+    void setScgDampingLimitForTesting(double limit) noexcept
+    {
+        scg_opt_settings.lambda_limit = limit;
+    }
+    [[nodiscard]] bool lastScgFallbackUsedForTesting() const noexcept
+    {
+        return last_scg_fallback_used_;
+    }
     [[nodiscard]] bool lastScgHitIterationBudgetForTesting() const noexcept
     {
         return last_scg_exhausted_iteration_budget_;
@@ -2541,6 +2549,7 @@ private:
     double kappa_max_ = 0.0;
 
     bool last_scg_exhausted_iteration_budget_ = false;
+    bool last_scg_fallback_used_ = false;
     bool last_warm_start_infeasible_ = false;
 
     // Local-LLT factor cache. evaluateEnergyLocalOnly populates this on
