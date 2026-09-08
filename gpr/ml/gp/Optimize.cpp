@@ -1119,6 +1119,16 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             }
             if (needs_alternative) {
                 last_scg_fallback_used_ = true;
+                if (report_level >= 2) {
+                    log_man << "MAP input parameters: "
+                            << initial_parameters.transpose()
+                            << "\nSCG returned parameters: "
+                            << parameters_cf.transpose()
+                            << "\nMAP lower bounds: "
+                            << parameter_lower.transpose()
+                            << "\nMAP upper bounds: "
+                            << parameter_upper.transpose() << "\n";
+                }
                 if (report_level >= 1) {
                     log_man << "SCG did not converge; retrying the MAP fit "
                                "with rgmin L-BFGS.\n";
@@ -1135,6 +1145,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                      callback, objective,
                                      current_barrier_strength, lengthscale_rho0,
                                      &map_objective_config);
+                if (alternative.failedOptim && report_level >= 2) {
+                    log_man << "Failed rgmin MAP parameters: "
+                            << parameters_cf.transpose() << "\n";
+                }
                 return retain_feasible_improvement(alternative.failedOptim);
             }
         }
