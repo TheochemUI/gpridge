@@ -5121,6 +5121,47 @@ TEST(GPNEBTest, OiePsBaxActionPreservesGeometricDriftEvidence)
 }
 
 
+TEST(GPNEBTest, OieGeometricDriftFrontierBypassesVarianceFloor)
+{
+    // ioykF 04_ch3o: 295 of 419 inner exits were trust-radius stops whose
+    // frontier image sat below the acquisition noise floor, so the arm fell
+    // through to the climbing image and re-bought it within 0.03 A of rows
+    // it already had (267 of 550 rows). The trust radius is a
+    // distance-to-data bound; only a row at the frontier moves it, so the
+    // floor does not gate a geometric drift.
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
+    std::vector<double> variances = {0.0, 0.1, 0.1, 0.1, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
+        variances, /*acquisition_noise_floor=*/1.0);
+    const auto geometric = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/false, /*max_var_idx=*/3,
+        /*current_chain_priority_idx=*/-1,
+        gpr::neb::detail::OieAcceptedDriftTarget{
+            /*image_index=*/3,
+            gpr::neb::detail::OieAcceptedDriftKind::GeometricTrustBoundary},
+        /*current_chain_required=*/false);
+    EXPECT_EQ(geometric.image_index, 3);
+    EXPECT_EQ(geometric.arm,
+              gpr::neb::detail::OieOracleSelectionArm::AcceptedDrift);
+
+    // Without a drift on record the climbing image, which has no row at
+    // its current position, is the target: the floor is not what changed.
+    const auto none = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/false, /*max_var_idx=*/3,
+        /*current_chain_priority_idx=*/-1,
+        gpr::neb::detail::OieAcceptedDriftTarget{},
+        /*current_chain_required=*/false);
+    EXPECT_EQ(none.image_index, 2);
+    EXPECT_EQ(none.arm,
+              gpr::neb::detail::OieOracleSelectionArm::CurrentClimbingImage);
+}
+
+
 TEST(GPNEBTest, OieRejectedProposalPreemptsAcceptedDriftEvidence)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
@@ -6827,9 +6868,17 @@ TEST(GPNEBTest, GeodesicConfigBuildsSharedInternalCoordinatesFromBand)
         gpr::neb::detail::makeGeodesicInternalCoordinatesForPath(path, config);
     ASSERT_NE(internals, nullptr);
     EXPECT_EQ(internals->numAtoms(), config.n_atoms);
+    // Image 0 is exactly linear: the valence angles are cones and the
+    // dihedral plane is undefined there, so the path topology carries the
+    // smooth linear-bend pair per angle and no dihedral.
     EXPECT_EQ(gpr::geometry::countBonds(internals->primitives()), 3);
-    EXPECT_EQ(gpr::geometry::countAngles(internals->primitives()), 2);
-    EXPECT_EQ(gpr::geometry::countDihedrals(internals->primitives()), 1);
+    EXPECT_EQ(gpr::geometry::countAngles(internals->primitives()), 0);
+    EXPECT_EQ(gpr::geometry::countDihedrals(internals->primitives()), 0);
+    int linear_bends = 0;
+    for (const auto& p: internals->primitives()) {
+        if (p.kind == gpr::geometry::PrimitiveKind::LinearBend) ++linear_bends;
+    }
+    EXPECT_EQ(linear_bends, 4);
 
     gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
     options.enabled = true;
@@ -7113,6 +7162,404 @@ TEST(GPNEBTest, BandPathCertificateRefusesOffMepNeighbour)
     gpr::neb::NEBPath path = makeCertificateBand(/*neighbour_perp_force=*/2.2);
     EXPECT_FALSE(
         gpr::neb::detail::bandPathCertificateHolds(path, /*scale=*/1.0));
+}
+
+// The derived certificate (bandDiscretizationCertificateHolds) carries no
+// measured tier: an image on the MEP holds a true force parallel to the true
+// tangent, and the chord tangent can only leak |F| sin(phi/2) of it into the
+// perpendicular residual (scripts/derive_chord_tangent_bound.py). On a straight band
+// phi = 0, so the residual must sit inside the convergence tolerance alone.
+TEST(GPNEBTest, BandDiscretizationCertificateStraightBandUsesToleranceOnly)
+{
+    gpr::neb::NEBPath relaxed = makeCertificateBand(/*neighbour_perp_force=*/0.04);
+    EXPECT_TRUE(gpr::neb::detail::bandDiscretizationCertificateHolds(
+        relaxed, /*force_tol=*/0.05));
+    gpr::neb::NEBPath off_path = makeCertificateBand(/*neighbour_perp_force=*/0.06);
+    EXPECT_FALSE(gpr::neb::detail::bandDiscretizationCertificateHolds(
+        off_path, /*force_tol=*/0.05));
+}
+
+namespace {
+
+// Images on a circular arc of radius r with equal angular spacing delta; the
+// energy peaks at the middle image. The stored gradient at every image is
+// tangent to the circle (an image exactly on a curved MEP), optionally with
+// an extra radial (off-path) component.
+gpr::neb::NEBPath makeArcBand(double radius, double delta, double force_norm,
+                              double radial_force)
+{
+    const int n_images = 7;
+    const int dof = 2;
+    auto point = [&](int i) {
+        const double t = (i - n_images / 2) * delta;
+        Eigen::VectorXd p(dof);
+        p << radius * std::sin(t), radius * (1.0 - std::cos(t));
+        return p;
+    };
+    gpr::neb::NEBPath path(point(0), point(n_images - 1), n_images - 2, 0.1);
+    for (int i = 0; i < n_images; ++i) {
+        const double t = (i - n_images / 2) * delta;
+        path.image(i).positions = point(i);
+        path.image(i).energy = -(t * t);
+        Eigen::VectorXd tangent(dof);
+        tangent << std::cos(t), std::sin(t);
+        Eigen::VectorXd normal(dof);
+        normal << -std::sin(t), std::cos(t);
+        path.image(i).gradient = -(force_norm * tangent + radial_force * normal);
+        path.image(i).evaluated = true;
+    }
+    path.computeNEBForces();
+    return path;
+}
+
+}  // namespace
+
+TEST(GPNEBTest, ChordTangentLeakMatchesCircularArcIdentity)
+{
+    const double delta = 0.3;
+    gpr::neb::NEBPath path = makeArcBand(/*radius=*/2.0, delta,
+                                         /*force_norm=*/1.0,
+                                         /*radial_force=*/0.0);
+    const int ci = path.highestEnergyImageIndex();
+    ASSERT_GT(ci, 0);
+    // Exact on a circle: phi = delta; a unit tangential force projects
+    // cos(delta/2) along the chord and sin(delta/2) across it, so the leak
+    // recovered from the along-chord component is tan(delta/2) cos(delta/2).
+    EXPECT_NEAR(gpr::neb::detail::chordTangentPerpendicularLeak(
+                    path, ci - 1, std::cos(0.5 * delta)),
+                std::sin(0.5 * delta), 1e-12);
+}
+
+TEST(GPNEBTest, BandDiscretizationCertificateExplainsCurvatureLeak)
+{
+    // A force parallel to the true tangent of a curved path leaks
+    // |F_along| tan(delta / 2) into the chord-perpendicular residual. With
+    // delta = 0.08 the leak is 0.040 eV/A, inside a 0.05 tolerance, and the
+    // derived certificate admits the 0.040 residual because the band's own
+    // geometry explains all of it.
+    gpr::neb::NEBPath on_path = makeArcBand(/*radius=*/2.0, /*delta=*/0.08,
+                                            /*force_norm=*/1.0,
+                                            /*radial_force=*/0.0);
+    EXPECT_TRUE(gpr::neb::detail::bandDiscretizationCertificateHolds(
+        on_path, /*force_tol=*/0.05));
+    // The same band with a radial force the curvature cannot explain fails.
+    gpr::neb::NEBPath off_path = makeArcBand(/*radius=*/2.0, /*delta=*/0.08,
+                                             /*force_norm=*/1.0,
+                                             /*radial_force=*/0.3);
+    EXPECT_FALSE(gpr::neb::detail::bandDiscretizationCertificateHolds(
+        off_path, /*force_tol=*/0.05));
+}
+
+TEST(GPNEBTest, BandDiscretizationCertificateRefusesLeakAboveTolerance)
+{
+    // The leak is the chord discretization error of the perpendicular
+    // force. On the same arc with delta = 0.3 it is 0.149 eV/A, three times
+    // the tolerance: the image may well sit on the MEP, but the band cannot
+    // certify its perpendicular force to 0.05, so the certificate demands
+    // refinement. Halving the spacing (delta = 0.15, leak 0.075) is still
+    // too coarse; a second halving (delta = 0.075, leak 0.037) certifies.
+    for (double delta: {0.3, 0.15}) {
+        gpr::neb::NEBPath coarse = makeArcBand(/*radius=*/2.0, delta,
+                                               /*force_norm=*/1.0,
+                                               /*radial_force=*/0.0);
+        EXPECT_FALSE(gpr::neb::detail::bandDiscretizationCertificateHolds(
+            coarse, /*force_tol=*/0.05, /*bound_leak=*/true))
+            << "delta " << delta;
+        // Without the bound the same on-path band is accepted: its residual
+        // is exactly the leak, which the geometry explains, and the
+        // eight-image reference carries the same leak.
+        EXPECT_TRUE(gpr::neb::detail::bandDiscretizationCertificateHolds(
+            coarse, /*force_tol=*/0.05))
+            << "delta " << delta;
+    }
+    gpr::neb::NEBPath fine = makeArcBand(/*radius=*/2.0, /*delta=*/0.075,
+                                         /*force_norm=*/1.0,
+                                         /*radial_force=*/0.0);
+    EXPECT_TRUE(gpr::neb::detail::bandDiscretizationCertificateHolds(
+        fine, /*force_tol=*/0.05, /*bound_leak=*/true));
+}
+
+TEST(GPNEBTest, BandDiscretizationCertificateRefusesASpike)
+{
+    // A one-image spike: the neighbours of the climbing image sit 2 eV
+    // below it with a tangential force of 3 eV/A each and the chords turn
+    // by nearly pi/2 at them. The leak alone is 3 tan(pi/4) ~ 3 eV/A, so
+    // the old rule (residual <= leak + tol) admitted any perpendicular
+    // force there; the certificate now refuses the band as under-resolved
+    // whatever the residual.
+    const int n_images = 5;
+    const int dof = 2;
+    Eigen::VectorXd a(dof), b(dof);
+    a << 0.0, 0.0;
+    b << 4.0, 0.0;
+    gpr::neb::NEBPath path(a, b, n_images - 2, 0.1);
+    for (int i = 0; i < n_images; ++i) {
+        Eigen::VectorXd p(dof);
+        p << 1.0 * i, (i == 2) ? 1.0 : 0.0;
+        path.image(i).positions = p;
+        path.image(i).energy = (i == 2) ? 2.0 : 0.0;
+    }
+    // Gradients after every position is in place: the force at image 1
+    // points along the chord toward the spike image at (2, 1), not toward
+    // the interpolated (2, 0) the constructor left there.
+    for (int i = 0; i < n_images; ++i) {
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(dof);
+        if (i == 1 || i == 3) {
+            // Force of 3 eV/A pointing up the spike along the local chord
+            // toward image 2; no perpendicular component at all.
+            Eigen::VectorXd t =
+                path.image(2).positions - path.image(i).positions;
+            t /= t.norm();
+            g = -3.0 * t;
+        }
+        path.image(i).gradient = g;
+        path.image(i).evaluated = true;
+    }
+    path.computeNEBForces();
+    ASSERT_EQ(path.highestEnergyImageIndex(), 2);
+    EXPECT_FALSE(gpr::neb::detail::bandDiscretizationCertificateHolds(
+        path, /*force_tol=*/0.05, /*bound_leak=*/true));
+    // Without the bound the spike passes the chord test (its residual is
+    // zero); the midpoint certificate is what refuses it on a surrogate.
+    EXPECT_TRUE(gpr::neb::detail::bandDiscretizationCertificateHolds(
+        path, /*force_tol=*/0.05));
+}
+
+namespace {
+
+// Seven-image band with a one-image spike at image 3; the spike neighbours
+// (2 and 4) carry a 3 eV/A force up the spike along their local chord, the
+// outer images carry none.
+gpr::neb::NEBPath makeWideSpikeBand()
+{
+    const int n_images = 7;
+    Eigen::VectorXd a(2), b(2);
+    a << 0.0, 0.0;
+    b << 6.0, 0.0;
+    gpr::neb::NEBPath wide(a, b, n_images - 2, 0.1);
+    for (int i = 0; i < n_images; ++i) {
+        Eigen::VectorXd p(2);
+        p << 1.0 * i, (i == 3) ? 1.0 : 0.0;
+        wide.image(i).positions = p;
+        wide.image(i).energy = (i == 3) ? 2.0 : 0.0;
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(2);
+        if (i == 2 || i == 4) {
+            Eigen::VectorXd t = wide.image(3).positions - p;
+            t /= t.norm();
+            g = -3.0 * t;
+        }
+        wide.image(i).gradient = g;
+        wide.image(i).evaluated = true;
+    }
+    wide.computeNEBForces();
+    return wide;
+}
+
+}  // namespace
+
+TEST(GPNEBTest, ChordLeakRestLengthsConcentrateAtTheSpike)
+{
+    // The monitor is the leak per unit spacing; it is large only at the two
+    // spike neighbours, so the four segments touching them get the short
+    // rest lengths and the two outer segments, at the monitor floor
+    // 2 tol / L, are the longest. The total path length is preserved.
+    gpr::neb::NEBPath wide = makeWideSpikeBand();
+    const std::vector<double> rest =
+        gpr::neb::detail::chordLeakSpringRestLengths(wide, /*force_tol=*/0.05);
+    ASSERT_EQ(rest.size(), 6u);
+    double L = 0.0;
+    for (int i = 0; i + 1 < wide.numImages(); ++i)
+        L += (wide.image(i + 1).positions - wide.image(i).positions).norm();
+    double sum = 0.0;
+    for (double r: rest) sum += r;
+    EXPECT_NEAR(sum, L, 1e-12);
+    EXPECT_GT(rest[0], rest[1]);
+    EXPECT_GT(rest[5], rest[4]);
+    EXPECT_NEAR(rest[0], rest[5], 1e-12);
+    EXPECT_NEAR(rest[1], rest[2], 1e-12);
+    // Monitor at a neighbour: twice its chord-tangent leak (measured with
+    // the band's own tangent) over its mean spacing h = (1 + sqrt 2)/2; the
+    // ratio of rest lengths is the inverse ratio of the monitors, the outer
+    // segments sitting at the floor 2 tol / L.
+    Eigen::VectorXd tangent = wide.tangentAt(2);
+    tangent /= tangent.norm();
+    const double f_par = (-wide.image(2).gradient).dot(tangent);
+    const double leak =
+        gpr::neb::detail::chordTangentPerpendicularLeak(wide, 2, f_par);
+    EXPECT_GT(leak, 0.05);
+    const double h = 0.5 * (1.0 + std::sqrt(2.0));
+    const double monitor = 2.0 * leak / h;
+    const double floor = 2.0 * 0.05 / L;
+    EXPECT_NEAR(rest[0] / rest[1], monitor / floor, 1e-9);
+}
+
+TEST(GPNEBTest, ChordLeakRestLengthsAreUniformOnAStraightBand)
+{
+    // No turning angle, no leak: every segment sits at the floor and the
+    // rest lengths are equal, the same distribution the zero-rest-length
+    // spring produces.
+    gpr::neb::NEBPath path = makeCertificateBand(/*neighbour_perp_force=*/0.0);
+    const std::vector<double> rest =
+        gpr::neb::detail::chordLeakSpringRestLengths(path, /*force_tol=*/0.05);
+    ASSERT_EQ(static_cast<int>(rest.size()), path.numImages() - 1);
+    for (std::size_t i = 1; i < rest.size(); ++i)
+        EXPECT_NEAR(rest[i], rest[0], 1e-12);
+}
+
+TEST(GPNEBTest, SpringRestLengthsAreTheEquilibriumSpacing)
+{
+    // A straight band with no potential force and rest lengths (1, 2, 1):
+    // images placed at those spacings feel no spring force, images at
+    // equal spacing are pushed toward them, and the arc-length
+    // reparametrization lands on them exactly.
+    Eigen::VectorXd a(1), b(1);
+    a << 0.0;
+    b << 4.0;
+    gpr::neb::NEBPath path(a, b, /*n_images=*/2, /*spring_constant=*/1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).gradient = Eigen::VectorXd::Zero(1);
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+    }
+    path.setSpringRestLengths({1.0, 2.0, 1.0});
+    path.image(1).positions << 1.0;
+    path.image(2).positions << 3.0;
+    path.computeNEBForces();
+    EXPECT_NEAR(path.nebForce(1)(0), 0.0, 1e-12);
+    EXPECT_NEAR(path.nebForce(2)(0), 0.0, 1e-12);
+    path.image(1).positions << 4.0 / 3.0;
+    path.image(2).positions << 8.0 / 3.0;
+    path.computeNEBForces();
+    // Image 1: d_plus = 4/3 (rest 2), d_minus = 4/3 (rest 1):
+    // k ((4/3 - 2) - (4/3 - 1)) = -1 -> pushed toward the origin.
+    EXPECT_NEAR(path.nebForce(1)(0), -1.0, 1e-12);
+    EXPECT_NEAR(path.nebForce(2)(0), 1.0, 1e-12);
+    (void)path.reparametrizeByArcLength();
+    EXPECT_NEAR(path.image(1).positions(0), 1.0, 1e-12);
+    EXPECT_NEAR(path.image(2).positions(0), 3.0, 1e-12);
+    // Keeping image 2 fixed splits each side by its own rest fractions.
+    path.image(1).positions << 0.5;
+    path.image(2).positions << 3.5;
+    (void)path.reparametrizeByArcLengthKeepingImage(2);
+    EXPECT_NEAR(path.image(2).positions(0), 3.5, 1e-12);
+    EXPECT_NEAR(path.image(1).positions(0), 3.5 / 3.0, 1e-12);
+}
+
+namespace {
+
+// Point of the band's polyline at arc position s, and the polyline's length.
+std::pair<Eigen::VectorXd, double> polylinePoint(const gpr::neb::NEBPath& path,
+                                                 double s_target)
+{
+    std::vector<double> s(static_cast<std::size_t>(path.numImages()), 0.0);
+    for (int i = 1; i < path.numImages(); ++i)
+        s[static_cast<std::size_t>(i)] =
+            s[static_cast<std::size_t>(i - 1)] +
+            (path.image(i).positions - path.image(i - 1).positions).norm();
+    int m = 0;
+    while (m < path.numImages() - 2 && s[static_cast<std::size_t>(m + 1)] < s_target)
+        ++m;
+    const double a = (s_target - s[static_cast<std::size_t>(m)]) /
+                     (s[static_cast<std::size_t>(m + 1)] - s[static_cast<std::size_t>(m)]);
+    return {path.image(m).positions +
+                a * (path.image(m + 1).positions - path.image(m).positions),
+            s.back()};
+}
+
+}  // namespace
+
+TEST(GPNEBTest, ResamplePathByRestLengthsRefinesInProportion)
+{
+    // Doubling the spike band: the endpoints are kept, every new image lies
+    // on the coarse polyline at the arc position given by the cumulative
+    // rest-length fraction interpolated in the image index, and without
+    // rest lengths the images sit at equal arc length.
+    gpr::neb::NEBPath wide = makeWideSpikeBand();
+    const std::vector<double> rest =
+        gpr::neb::detail::chordLeakSpringRestLengths(wide, /*force_tol=*/0.05);
+    ASSERT_EQ(rest.size(), 6u);
+    const gpr::EigenMatrix fine =
+        gpr::neb::detail::resamplePathByRestLengths(wide, 13, rest);
+    ASSERT_EQ(fine.rows(), 13);
+    ASSERT_EQ(fine.cols(), 2);
+    EXPECT_EQ(fine.row(0), wide.image(0).positions.transpose());
+    EXPECT_EQ(fine.row(12), wide.image(6).positions.transpose());
+    double total = 0.0;
+    for (double r: rest) total += r;
+    std::vector<double> c(7, 0.0);
+    for (int i = 1; i < 7; ++i) c[i] = c[i - 1] + rest[i - 1] / total;
+    const double L = polylinePoint(wide, 0.0).second;
+    for (int k = 1; k < 12; ++k) {
+        const double u = k / 12.0 * 6.0;
+        const int j = static_cast<int>(std::floor(u));
+        const double frac = c[j] + (u - j) * (c[j + 1] - c[j]);
+        const Eigen::VectorXd expect = polylinePoint(wide, frac * L).first;
+        EXPECT_NEAR((fine.row(k).transpose() - expect).norm(), 0.0, 1e-12)
+            << "image " << k;
+    }
+    // The short rest lengths at the spike put the fine images closer
+    // together there than on the flat outer segments.
+    const double near_spike = (fine.row(6) - fine.row(5)).norm();
+    const double outer = (fine.row(1) - fine.row(0)).norm();
+    EXPECT_LT(near_spike, outer);
+    const gpr::EigenMatrix even =
+        gpr::neb::detail::resamplePathByRestLengths(wide, 13, {});
+    for (int k = 1; k < 12; ++k) {
+        const Eigen::VectorXd expect = polylinePoint(wide, k / 12.0 * L).first;
+        EXPECT_NEAR((even.row(k).transpose() - expect).norm(), 0.0, 1e-12);
+    }
+}
+
+TEST(GPNEBTest, InsertMidpointsAroundClimbingImageHalvesTheRidgeSegments)
+{
+    // Seven-image spike band, peak at image 3: the two segments meeting
+    // there are halved, nothing else moves, and the rest lengths are the
+    // chord lengths of the nine-image polyline.
+    gpr::neb::NEBPath wide = makeWideSpikeBand();
+    std::vector<double> rest;
+    const gpr::EigenMatrix fine =
+        gpr::neb::detail::insertMidpointsAroundClimbingImage(wide, &rest);
+    ASSERT_EQ(fine.rows(), 9);
+    ASSERT_EQ(rest.size(), 8u);
+    for (int i = 0; i <= 2; ++i)
+        EXPECT_NEAR((fine.row(i).transpose() - wide.image(i).positions).norm(),
+                    0.0, 1e-12);
+    Eigen::VectorXd mid_a = 0.5 * (wide.image(2).positions + wide.image(3).positions);
+    Eigen::VectorXd mid_b = 0.5 * (wide.image(3).positions + wide.image(4).positions);
+    EXPECT_NEAR((fine.row(3).transpose() - mid_a).norm(), 0.0, 1e-12);
+    EXPECT_NEAR((fine.row(4).transpose() - wide.image(3).positions).norm(), 0.0, 1e-12);
+    EXPECT_NEAR((fine.row(5).transpose() - mid_b).norm(), 0.0, 1e-12);
+    for (int i = 4; i < 7; ++i)
+        EXPECT_NEAR((fine.row(i + 2).transpose() - wide.image(i).positions).norm(),
+                    0.0, 1e-12);
+    for (int i = 0; i < 8; ++i)
+        EXPECT_NEAR(rest[static_cast<std::size_t>(i)],
+                    (fine.row(i + 1) - fine.row(i)).norm(), 1e-12);
+    EXPECT_NEAR(rest[3], 0.5 * std::sqrt(2.0), 1e-12);
+    EXPECT_NEAR(rest[0], 1.0, 1e-12);
+    // Several points per ridge segment: the O(h^2) law asks for
+    // ceil(sqrt(leak/tol)) pieces; with leak 0.15 and tol 0.05 that is 2,
+    // and the points sit at the thirds of each ridge segment.
+    EXPECT_EQ(gpr::neb::detail::ridgeSubdivisionsForLeak(0.15, 0.05), 2);
+    EXPECT_EQ(gpr::neb::detail::ridgeSubdivisionsForLeak(0.04, 0.05), 1);
+    EXPECT_EQ(gpr::neb::detail::ridgeSubdivisionsForLeak(5.0, 0.05), 8);
+    std::vector<double> rest2;
+    const gpr::EigenMatrix fine2 =
+        gpr::neb::detail::insertMidpointsAroundClimbingImage(wide, &rest2, 2);
+    ASSERT_EQ(fine2.rows(), 11);
+    Eigen::VectorXd third_a = (2.0 * wide.image(2).positions + wide.image(3).positions) / 3.0;
+    EXPECT_NEAR((fine2.row(3).transpose() - third_a).norm(), 0.0, 1e-12);
+    EXPECT_NEAR((fine2.row(5).transpose() - wide.image(3).positions).norm(), 0.0, 1e-12);
+    // The refinement follows the band's own climbing-image choice
+    // (highestEnergyImageIndex), so a monotone band refines around its
+    // highest interior image, the one the certificate reads.
+    gpr::neb::NEBPath flat = makeCertificateBand(/*neighbour_perp_force=*/0.0);
+    for (int i = 0; i < flat.numImages(); ++i) flat.image(i).energy = -1.0 * i;
+    std::vector<double> mono;
+    const gpr::EigenMatrix mono_fine =
+        gpr::neb::detail::insertMidpointsAroundClimbingImage(flat, &mono);
+    EXPECT_EQ(mono_fine.rows(), flat.numImages() + 2);
+    EXPECT_EQ(static_cast<int>(mono.size()), flat.numImages() + 1);
 }
 
 TEST(GPNEBTest, BandPathCertificateReadsClearedEvaluatedFlag)

@@ -53,3 +53,20 @@ setup = ['-Dwrap_mode=forcefallback', '-Ddefault_library=static',
          '-Duse_openblas=true', '-Duse_openmp=true', '-Duse_mpi=false']
 install = ['--skip-subprojects']
 dist = ['--include-subprojects']
+
+[dependency-groups]
+# Kept in the environment by `uv sync` so the meson-python editable loader
+# (which rebuilds on import) finds its meson and ninja; the build itself runs
+# without isolation so those tools persist.
+dev = [
+    "meson-python>=0.17",
+    "meson>=1.4",
+    "ninja",
+    "nanobind>=2.0",
+    "h5py",
+    "featomic>=0.6.7",
+    "ase>=3.29.0",
+]
+
+[tool.uv]
+no-build-isolation-package = ["gpr_optim"]

@@ -853,6 +853,10 @@ void GaussianProcessRegression::setHyperparameters(
         for (Index_t k = 0; k < conf_info.n_pt; ++k) {
             if (!std::isfinite(ls_k(k)) || ls_k(k) <= 0.0)
                 ls_k(k) = chemical_scales(k);
+            else if (ls_seed_chemical_floor_ &&
+                     std::isfinite(chemical_scales(k)) &&
+                     chemical_scales(k) > 0.0)
+                ls_k(k) = std::max(ls_k(k), chemical_scales(k));
             sexpat_cov_func->getLengthScaleRef()(0, k) = ls_k(k);
         }
         if (conf_info.n_pt > 0) seed_length_scale_ = ls_k.mean();

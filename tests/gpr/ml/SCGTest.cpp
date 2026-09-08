@@ -1434,6 +1434,58 @@ TEST_F(SCGTest, assembleExactHessianMatchesFiniteDifferenceOfGradient)
     }
 }
 
+TEST_F(SCGTest, ObjectiveStationarityReadsTheFittedObjectiveUnderLoo)
+{
+    // The refit-skip test must read the gradient of the objective the
+    // hyperparameters were fitted on. Under the leave-one-out objective the
+    // marginal-likelihood gradient is not small at the LOO optimum, which
+    // made every outer iteration refit; the dispatcher returns the LOO
+    // gradient there and the marginal-likelihood gradient otherwise.
+    ScgFixtureData data;
+    setupScgFixture(data);
+    const Eigen::VectorXd theta = data.w;
+    data.model.setUseTrainingGeometryHandle(true);
+
+    Eigen::VectorXd g_nlml(theta.size());
+    double e_nlml = 0.0;
+    gpr::EnergyAndGradient eg_nlml(e_nlml, g_nlml);
+    data.model.setHyperparameterObjectiveMode(
+        gpr::HyperparameterObjectiveMode::NLML);
+    data.model.evaluateHyperparameterObjectiveEnergyAndGradient(
+        theta, data.x, data.x_ind, data.y, eg_nlml);
+    Eigen::VectorXd g_ref(theta.size());
+    double e_ref = 0.0;
+    gpr::EnergyAndGradient eg_ref(e_ref, g_ref);
+    data.model.evaluateEnergyAndGradient(theta, data.x, data.x_ind, data.y,
+                                         eg_ref);
+    ASSERT_TRUE(g_nlml.allFinite());
+    EXPECT_NEAR((g_nlml - g_ref).norm(), 0.0, 1e-12 * (1.0 + g_ref.norm()));
+
+    data.model.setHyperparameterObjectiveMode(
+        gpr::HyperparameterObjectiveMode::LOO);
+    Eigen::VectorXd g_loo(theta.size());
+    double e_loo = 0.0;
+    gpr::EnergyAndGradient eg_loo(e_loo, g_loo);
+    data.model.evaluateHyperparameterObjectiveEnergyAndGradient(
+        theta, data.x, data.x_ind, data.y, eg_loo);
+    gpr::TrainingKernelGeometry geometry;
+    ASSERT_TRUE(data.model.prepareTrainingKernelGeometry(data.x, data.x_ind,
+                                                         geometry));
+    Eigen::VectorXd g_loo_ref(theta.size());
+    double e_loo_ref = 0.0;
+    gpr::EnergyAndGradient eg_loo_ref(e_loo_ref, g_loo_ref);
+    data.model.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+        theta, geometry, data.x, data.x_ind, data.y, eg_loo_ref);
+    ASSERT_TRUE(g_loo.allFinite());
+    EXPECT_NEAR(e_loo, e_loo_ref, 1e-12 * (1.0 + std::abs(e_loo_ref)));
+    EXPECT_NEAR((g_loo - g_loo_ref).norm(), 0.0,
+                1e-12 * (1.0 + g_loo_ref.norm()));
+    // And it is a different objective: the two gradients disagree.
+    EXPECT_GT((g_loo - g_nlml).norm(), 1e-6 * (1.0 + g_nlml.norm()));
+    data.model.setHyperparameterObjectiveMode(
+        gpr::HyperparameterObjectiveMode::NLML);
+}
+
 TEST_F(SCGTest, ObjectiveStationaritySliceHessianUsesPredictedMapShiftNorm)
 {
     ScgFixtureData data;

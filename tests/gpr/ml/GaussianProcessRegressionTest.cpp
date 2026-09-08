@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <random>
 #include <cstdlib>
 #include <limits>
 #include <string>
@@ -17,8 +18,10 @@
 #include <utility>
 #include <vector>
 
+#include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/ml/gp/Helpers.h"
 #include "../../../gpr/observation_models/LikGaussian.h"
+#include "../../../gpr/prior/CovalentBondPrior.h"
 #include "../../../gpr/prior/ZBLPriorMean.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -986,6 +989,125 @@ TEST_F(GaussianProcessRegressionTest,
                                  expected.gradient.norm() * 1.0e-12));
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       RFFReplacementHonoursTheZBLPriorMean)
+{
+    // The random-feature regression fits the residual about the ZBL prior
+    // mean and adds it back at predict, so it can stand in for the exact
+    // posterior under the prior mean (the local-tier promotion of the
+    // global model relies on this). Zero-residual targets: the RFF replace
+    // path must return the prior mean itself.
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    // The random-feature model sizes its descriptor from the moving-atom
+    // block of the configuration.
+    cfg.atoms_mov.positions.resize(1, 6);
+    cfg.atoms_mov.positions.row(0) = h2ZblPositions(0.36);
+    cfg.atoms_froz_active.positions.resize(0, 0);
+    cfg.atoms_froz_active.type.resize(0, 0);
+    const gpr::priors::ZBLPriorMean prior(cfg);
+    const gpr::Observation obs =
+        makeZblPriorObservation(prior, {0.30, 0.36, 0.42});
+    gpr::InputParameters params;
+    this->initialize(params, cfg);
+    this->setUseZBLPriorMean(true);
+    this->setDisableOutputNormalization(true);
+    this->setHyperparameters(obs, cfg);
+    // 3 rows x (1 + 6) = 21 design rows: D_rff = 8 satisfies the 2x guard.
+    this->setRFFFeaturesRequested(8);
+    this->updateModelWithFullData(obs);
+    EXPECT_EQ(this->getRFFFeatures(), 8) << "the RFF model replaced the exact solve";
+    gpr::Observation query;
+    query.R.resize(1, 6);
+    query.R.row(0) = h2ZblPositions(0.38);
+    query.E.resize(1, 1);
+    query.E.setZero();
+    query.G.resize(1, 6);
+    query.G.setZero();
+    this->calculatePotentialDispatched(query);
+    const auto expected = prior.evaluate(query.R.row(0));
+    EXPECT_NEAR(query.E(0, 0), expected.energy,
+                std::abs(expected.energy) * 1.0e-6);
+    EXPECT_TRUE(query.G.isApprox(expected.gradient,
+                                 expected.gradient.norm() * 1.0e-6))
+        << query.G << "\n vs \n" << expected.gradient;
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       FactoredBlockDerivativesMatchTheWalkedGeometry)
+{
+    // Three atoms of two types (pair types 0: A-A, 1: A-B, 2: B-B is absent
+    // with one B), five random configurations. Every derivative block the
+    // geometry cache stores is rebuilt from the inverse-distance features
+    // and their Jacobians by three small matrix products; it must equal
+    // the block obtained by walking the atom pairs.
+    gpr::AtomsConfiguration cfg;
+    cfg.atoms_mov.positions.resize(1, 9);
+    cfg.atoms_mov.positions << 0.0, 0.0, 0.0, 1.1, 0.2, 0.0, 0.3, 1.4, 0.5;
+    cfg.atoms_mov.type.resize(1, 3);
+    cfg.atoms_mov.type << 0, 0, 1;
+    cfg.atomicNrs.resize(1, 3);
+    cfg.atomicNrs.setConstant(1);
+    cfg.atoms_froz_active.positions.resize(0, 0);
+    cfg.atoms_froz_active.type.resize(0, 0);
+    cfg.pairtype.resize(2, 2);
+    cfg.pairtype << 0, 1, 1, 2;
+    cfg.n_pt = 3;
+    gpr::SexpatCF kernel;
+    kernel.setMagnSigma2(1.0);
+    kernel.getLengthScaleRef().resize(1, 3);
+    kernel.getLengthScaleRef().setConstant(0.7);
+    kernel.setConfInfo(cfg);
+    std::mt19937 rng(3);
+    std::normal_distribution<double> noise(0.0, 0.15);
+    const Eigen::Index n_conf = 5;
+    gpr::FieldMatrixd x_loc(n_conf, 10);
+    x_loc.setZero();
+    for (Eigen::Index i = 0; i < n_conf; ++i)
+        for (Eigen::Index c = 0; c < 9; ++c)
+            x_loc(i, c) = cfg.atoms_mov.positions(0, c) + noise(rng);
+    gpr::FactoredTrainingGeometry factors;
+    ASSERT_TRUE(gpr::buildFactoredTrainingGeometry(cfg, x_loc, factors));
+    const uint8_t full = OptionsForGradCalculation::D1 |
+                         OptionsForGradCalculation::D2 |
+                         OptionsForGradCalculation::D12;
+    gpr::FieldMatrixIdx dims1(1, 1), dims2(1, 1);
+    int compared = 0;
+    for (Index_t bn = 1; bn <= 9; ++bn) {
+        for (Index_t bm = 0; bm <= 9; bm += (bm == 0 ? bn : 1)) {
+            const uint8_t opts = bm == 0 ? OptionsForGradCalculation::D1 : full;
+            dims1(0, 0) = bn;
+            dims2(0, 0) = bm == 0 ? bn : bm;
+            gpr::SexpatCF::CrossBlockGeometry walked, factored;
+            ASSERT_TRUE(kernel.buildCrossBlockDerivativesOnly(
+                x_loc, x_loc, opts, dims1, dims2, walked));
+            ASSERT_TRUE(gpr::buildCrossBlockDerivativesFactored(
+                factors, bn, bm, opts, factored));
+            ASSERT_EQ(factored.d1.size(), walked.d1.size());
+            for (std::size_t pt = 0; pt < walked.d1.size(); ++pt) {
+                EXPECT_TRUE(factored.d1[pt].isApprox(walked.d1[pt], 1e-10))
+                    << "d1 block " << bn << "," << bm << " pt " << pt << "\n"
+                    << factored.d1[pt] << "\n---\n" << walked.d1[pt];
+            }
+            if (bm != 0) {
+                ASSERT_EQ(factored.d2.size(), walked.d2.size());
+                ASSERT_EQ(factored.d12.size(), walked.d12.size());
+                for (std::size_t pt = 0; pt < walked.d2.size(); ++pt) {
+                    EXPECT_TRUE(factored.d2[pt].isApprox(walked.d2[pt], 1e-10))
+                        << "d2 block " << bn << "," << bm << " pt " << pt;
+                    EXPECT_TRUE(
+                        factored.d12[pt].isApprox(walked.d12[pt], 1e-10))
+                        << "d12 block " << bn << "," << bm << " pt " << pt
+                        << "\n" << factored.d12[pt] << "\n---\n"
+                        << walked.d12[pt];
+                }
+            }
+            ++compared;
+            if (bm >= bn && bm != 0 && bm == 9) break;
+        }
+    }
+    EXPECT_GE(compared, 9);
+}
+
 TEST_F(GaussianProcessRegressionTest, DefaultsUseHssvdStableObjective)
 {
     EXPECT_TRUE(this->getHssvdBackend());
@@ -1057,6 +1179,82 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(this->hssvdAppendUpdatesForTesting(), 1u);
     EXPECT_EQ(this->hssvdBasisObservationCountForTesting(), X3.rows());
     EXPECT_NEAR(this->hssvdBasisConditionNumberForTesting(), 1.0, 1.0e-8);
+}
+
+// The dimer predicts its midpoint and image 1 in one two-row batch and
+// reads the surrogate force from row 0; the band and the escape's seed
+// diagnostic predict one row at a time. The two must agree, with and
+// without the ZBL prior mean (10_tetrazine: the batch reported a converged
+// surrogate force at a seed where the single-row residual was 0.07 eV/A
+// against a true force of 0.29 eV/A).
+TEST_F(GaussianProcessRegressionTest,
+       BatchedDispatchedPredictionMatchesSingleRowsUnderHssvd)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, hssvd_conf);
+    this->setHssvdBackend(true);
+    this->setDisableOutputNormalization(true);
+#ifdef GPR_LINALG_SCALAPACK
+    this->setScalapackBlockSize(7);
+    this->setScalapackNprow(1);
+#endif
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+
+    gpr::EigenMatrix R3(3, x1.cols());
+    R3.topRows(2) = R2;
+    R3.row(2) = R2.row(1);
+    R3(2, 0) += 2.5e-3;
+    R3(2, 3) -= 1.5e-3;
+    gpr::Observation obs;
+    obs.R = R3;
+    obs.E.resize(1, R3.rows());
+    obs.G.resize(R3.rows(), R3.cols());
+    for (Eigen::Index i = 0; i < R3.rows(); ++i) {
+        obs.E(0, i) = 0.01 * static_cast<double>(i + 1);
+        for (Eigen::Index j = 0; j < R3.cols(); ++j)
+            obs.G(i, j) = 0.001 * static_cast<double>((i + 1) * (j + 2));
+    }
+    for (const bool zbl : {false, true}) {
+        this->setUseZBLPriorMean(zbl);
+        this->updateModelWithFullData(obs);
+        ASSERT_TRUE(this->is_decomposed_succesfully);
+        gpr::EigenMatrix probes(2, x1.cols());
+        probes.row(0) = R3.row(2);
+        probes(0, 0) += 2.0e-3;
+        probes.row(1) = R3.row(1);
+        probes(1, 3) -= 1.5e-3;
+        gpr::Observation batch;
+        batch.R = probes;
+        this->calculatePotentialDispatched(batch);
+        ASSERT_EQ(batch.G.rows(), 2);
+        for (Eigen::Index r = 0; r < 2; ++r) {
+            gpr::Observation single;
+            single.R = probes.row(r);
+            this->calculatePotentialDispatched(single);
+            ASSERT_EQ(single.G.rows(), 1);
+            EXPECT_NEAR(batch.E(0, r), single.E(0, 0),
+                        1e-9 * (1.0 + std::abs(single.E(0, 0))))
+                << "zbl=" << zbl << " row " << r;
+            for (Eigen::Index j = 0; j < probes.cols(); ++j)
+                EXPECT_NEAR(batch.G(r, j), single.G(0, j),
+                            1e-9 * (1.0 + std::abs(single.G(0, j))))
+                    << "zbl=" << zbl << " row " << r << " col " << j;
+        }
+    }
 }
 
 TEST_F(GaussianProcessRegressionTest,
@@ -1647,6 +1845,162 @@ TEST_F(GaussianProcessRegressionTest,
                 1.0e-9 * std::max(1.0, slow.G.norm()));
 }
 
+// Arbiter for the dual-basis vs Cholesky disagreement: the latent energy
+// variance computed with explicit dense algebra from the same kernel,
+//   var_E(x*) = k(x*,x*) - k*^T (K + C)^{-1} k*,
+// with K the joint [E;G] training kernel, C the likelihood diagonal and k*
+// the joint cross-covariance column of the energy channel. Both backends must
+// reproduce it to the arithmetic of the factorisation; whichever does not is
+// the one that is wrong.
+TEST_F(GaussianProcessRegressionTest,
+       LatentEnergyVarianceMatchesExplicitDenseReference)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration conf = conf_info;
+    conf.atoms_mov.positions = R2.topRows(1);
+    auto configure = [&](bool hssvd) {
+        this->initialize(params, conf);
+        this->setHssvdBackend(hssvd);
+        if (hssvd) this->setHssvdDualLapackRrr(true);
+        this->setDisableOutputNormalization(true);
+        gpr::GPRSetup gpr_parameters;
+        gpr_parameters.jitter_sigma2 = 0.0;
+        this->setParameters(gpr_parameters);
+        this->getLikGaussian().setSigma2(1.0e-8);
+        this->getConstantCovarianceFunction().setConstSigma2(1.0);
+        this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+        this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+            1.01550784341955e+000;
+        this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+            31.8205633854612e-003;
+        this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+        this->getSexpAtCovarianceFunction().setConfInfo(conf);
+    };
+    gpr::Observation obs;
+    obs.R = R2;
+    obs.E.resize(1, 2);
+    obs.E(0, 0) = 0.0;
+    obs.E(0, 1) = 370.498489473903e-006;
+    obs.G.resize(2, R2.cols());
+    obs.G.setZero();
+    obs.G(0, 0) = 22.2174753484639e-003;
+    obs.G(0, 1) = -22.2402530044595e-003;
+    obs.G(0, 2) = 18.5353722102027e-003;
+    obs.G(0, 3) = -17.3837548235882e-003;
+    obs.G(0, 4) = 21.9137885404279e-003;
+    obs.G(0, 5) = -25.8161071576406e-003;
+    obs.G(1, 0) = 21.4452456338877e-003;
+    obs.G(1, 1) = -33.1231900862804e-003;
+    obs.G(1, 2) = 28.3157675762483e-003;
+    obs.G(1, 3) = -15.8030003032378e-003;
+    obs.G(1, 4) = 20.8628464314946e-003;
+    obs.G(1, 5) = -38.3251019392285e-003;
+
+    gpr::Observation query;
+    query.R.resize(3, R2.cols());
+    query.R.row(0) = R2.row(0);
+    query.R.row(1) = R2.row(0);
+    query.R(1, 0) += 1.0e-3;
+    query.R.row(2) = 0.5 * (R2.row(0) + R2.row(1));
+    query.R(2, 2) -= 2.0e-2;
+
+    // Explicit reference from the dense Cholesky configuration's kernel.
+    configure(false);
+    this->updateModelWithFullData(obs);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    aux::AuxiliaryFunctionality aux_func;
+    gpr::EigenMatrix Xq;
+    Eigen::VectorXd Xq_ind;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(query.R, Xq, Xq_ind);
+    gpr::EigenMatrix Ktt, Kqq, Ktq;
+    this->evaluateCovarianceMatrix(this->R_matrix, this->R_matrix,
+                                   this->R_indices, this->R_indices, Ktt,
+                                   /*serial_per_rank=*/true);
+    this->evaluateCovarianceMatrix(Xq, Xq, Xq_ind, Xq_ind, Kqq,
+                                   /*serial_per_rank=*/true);
+    this->evaluateCovarianceMatrix(this->R_matrix, Xq, this->R_indices,
+                                   Xq_ind, Ktq, /*serial_per_rank=*/true);
+    const Eigen::Index m = this->R_matrix.rows();
+    ASSERT_EQ(Ktt.rows(), m);
+    ASSERT_EQ(Ktq.rows(), m);
+    ASSERT_EQ(Ktq.cols(), Xq.rows());
+    Eigen::MatrixXd A = Ktt;
+    {
+        gpr::FieldMatrixd C;
+        this->getLikGaussian().evaluateTrainingCovarianceMatrix(this->R_matrix,
+                                                                 C);
+        ASSERT_EQ(C.rows(), m);
+        A.diagonal() += C.diagonal();
+    }
+    const Eigen::LDLT<Eigen::MatrixXd> ldlt(A);
+    ASSERT_EQ(ldlt.info(), Eigen::Success);
+    const Eigen::MatrixXd S = ldlt.solve(Ktq);
+    const Eigen::VectorXd projected = (Ktq.array() * S.array()).colwise().sum();
+    const Eigen::VectorXd reference =
+        (Kqq.diagonal() - projected).head(query.R.rows());
+
+    this->setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Latent);
+    Eigen::RowVectorXd dense_gate;
+    ASSERT_TRUE(this->tryGateEnergyVariance(query, dense_gate));
+    ASSERT_EQ(dense_gate.size(), 3);
+    const double dense_calibration = this->reportedVarianceCalibrationFactor();
+    const Eigen::VectorXd dense_alpha = this->a;
+    // Explicit (K + C)^-1 diagonal: the LOO variance denominators.
+    const Eigen::VectorXd explicit_inverse_diagonal =
+        ldlt.solve(Eigen::MatrixXd::Identity(m, m)).diagonal();
+    ASSERT_EQ(dense_alpha.size(), m);
+
+    configure(true);
+    this->updateModelWithFullData(obs);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    this->setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Latent);
+    Eigen::RowVectorXd dual_gate;
+    ASSERT_TRUE(this->tryGateEnergyVariance(query, dual_gate));
+    ASSERT_EQ(dual_gate.size(), 3);
+    const double dual_calibration = this->reportedVarianceCalibrationFactor();
+
+    // The dual basis represents the same (K + C)^-1: posterior weights and
+    // the inverse diagonal must match the explicit factor before any
+    // statistic built from them can.
+    ASSERT_EQ(this->a.size(), m);
+    EXPECT_NEAR((this->a - dense_alpha).norm(), 0.0,
+                1.0e-6 * std::max(1.0, dense_alpha.norm()))
+        << "dual posterior weights differ from the dense solve; rank="
+        << this->hssvdBasisForTesting().rank() << " of " << m;
+    const Eigen::VectorXd dual_inverse_diagonal =
+        this->hssvdBasisForTesting().noisyInverseDiagonal(
+            this->getLikGaussian().getSigma2());
+    ASSERT_EQ(dual_inverse_diagonal.size(), m);
+    for (Eigen::Index i = 0; i < m; ++i) {
+        EXPECT_NEAR(dual_inverse_diagonal(i), explicit_inverse_diagonal(i),
+                    1.0e-6 * std::abs(explicit_inverse_diagonal(i)))
+            << "dual inverse diagonal differs at row " << i << "; rank="
+            << this->hssvdBasisForTesting().rank() << " of " << m;
+    }
+
+    // Both backends report posterior * LOO calibration; the calibration is
+    // one statistic of the same data and must agree, and dividing it out
+    // must recover the explicit posterior on both.
+    EXPECT_NEAR(dense_calibration, dual_calibration,
+                1.0e-6 * std::max(1.0, dual_calibration))
+        << "dense factor L is " << this->L.rows() << "x" << this->L.cols()
+        << ", alpha has " << dense_alpha.size() << " rows";
+    for (Eigen::Index i = 0; i < 3; ++i) {
+        const double scale = std::max(1.0e-12, std::abs(reference(i)));
+        EXPECT_NEAR(dense_gate(i) / dense_calibration, reference(i),
+                    1.0e-6 * scale)
+            << "dense Cholesky latent energy variance differs from the explicit "
+               "reference at query " << i;
+        EXPECT_NEAR(dual_gate(i) / dual_calibration, reference(i),
+                    1.0e-6 * scale)
+            << "HS-SVD dual latent energy variance differs from the explicit "
+               "reference at query " << i;
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest,
        LatentEnergyVarianceAgreesAcrossDualBasisAndCholesky)
 {
@@ -1730,11 +2084,17 @@ TEST_F(GaussianProcessRegressionTest,
         gpr::GaussianProcessRegression::VarianceConvention::Predictive);
     Eigen::RowVectorXd predictive_gate;
     ASSERT_TRUE(this->tryGateEnergyVariance(dual_query, predictive_gate));
+    // The LOO calibration factor is estimated on leave-one-out PREDICTIVE
+    // variances (1/q_ii includes the likelihood diagonal), so it scales the
+    // whole predictive variance: predictive - latent = c * sigma2.
     const double nugget = this->getLikGaussian().getSigma2();
+    const double calibration = this->reportedVarianceCalibrationFactor();
+    ASSERT_GE(calibration, 1.0);
     for (Eigen::Index i = 0; i < 3; ++i) {
-        EXPECT_NEAR(predictive_gate(i) - dense_gate(i), nugget,
-                    1.0e-9 * std::max(1.0, nugget))
-            << "predictive minus latent is the likelihood diagonal at " << i;
+        EXPECT_NEAR(predictive_gate(i) - dense_gate(i), calibration * nugget,
+                    1.0e-9 * std::max(1.0, calibration * nugget))
+            << "predictive minus latent is the calibrated likelihood "
+               "diagonal at " << i << " (c=" << calibration << ")";
     }
 }
 
@@ -4026,7 +4386,12 @@ TEST_F(GaussianProcessRegressionTest, tryGateEnergyVarianceEmptyTrainingIsFalse)
     EXPECT_EQ(missing.size(), 0);
 }
 
-TEST_F(GaussianProcessRegressionTest, tryGateEnergyVarianceWithoutFactorIsFalse)
+// The gate is the energy marginal of the joint [E, F] posterior (energy and
+// gradient are one observation; no energy-only kernel query exists). Without
+// a training factor it therefore answers exactly what the dispatched joint
+// variance answers, row for row, instead of declining.
+TEST_F(GaussianProcessRegressionTest,
+       tryGateEnergyVarianceWithoutFactorMatchesDispatchedJoint)
 {
     configureNonTileScalapackBlock(*this, conf_info);
     this->setHssvdBackend(false);
@@ -4039,8 +4404,18 @@ TEST_F(GaussianProcessRegressionTest, tryGateEnergyVarianceWithoutFactorIsFalse)
 
     gpr::Observation query;
     query.R = train.R;
-    Eigen::RowVectorXd missing;
-    EXPECT_FALSE(this->tryGateEnergyVariance(query, missing));
+    Eigen::RowVectorXd gate;
+    const bool gate_ok = this->tryGateEnergyVariance(query, gate);
+    gpr::Observation joint;
+    joint.R = train.R;
+    this->calculateVarianceDispatched(joint);
+    const bool joint_ok = joint.E.rows() > 0 && joint.E.cols() == train.R.rows();
+    EXPECT_EQ(gate_ok, joint_ok);
+    if (gate_ok && joint_ok) {
+        for (Eigen::Index i = 0; i < gate.size(); ++i) {
+            EXPECT_EQ(gate(i), joint.E(0, i));
+        }
+    }
 }
 
 TEST_F(GaussianProcessRegressionTest,
@@ -5254,6 +5629,439 @@ TEST_F(GaussianProcessRegressionTest, ClassicModelProfilesClearExperimentalStack
               HyperparameterObjectiveMode::LOO);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       CompositeChartDerivativeTensorsMatchFiniteDifference)
+{
+    // d/d log s^2 and d/d log l of the charted joint covariance from the
+    // operator algebra against central differences of the assembled block.
+    gpr::InputParameters params;
+    // x1 is channel-blocked (rows 0 and 1 are the two fixture geometries);
+    // a third geometry is a small displacement of the first.
+    gpr::EigenMatrix R2(3, x1.cols());
+    R2.row(0) = x1.row(0);
+    R2.row(1) = x1.row(1);
+    R2.row(2) = x1.row(0);
+    R2(2, 0) += 0.04;
+    R2(2, 4) -= 0.03;
+    gpr::AtomsConfiguration conf = conf_info;
+    conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, conf);
+    this->setHssvdBackend(false);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
+    this->getSexpAtCovarianceFunction().setConfInfo(conf);
+    Eigen::VectorXd anchor = R2.row(0).transpose();
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1)});
+    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        internals, anchor);
+    ASSERT_TRUE(chart->valid());
+    this->getSexpAtCovarianceFunction().setManifoldChart(chart, 0.7);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.3);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-6);
+    gpr::Observation obs;
+    obs.R = R2;
+    obs.E.resize(1, 3);
+    obs.E << 0.0, 3.7e-3, -2.1e-3;
+    obs.G = Eigen::MatrixXd::Zero(3, R2.cols());
+    this->updateModelWithFullData(obs);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    const gpr::EigenMatrix X = this->R_matrix;
+    const Eigen::VectorXd X_ind = this->R_indices;
+
+    std::vector<gpr::EigenMatrix> dC;
+    ASSERT_TRUE(this->assembleCompositeJointCovarianceDerivatives(
+        X, X_ind, this->getSexpAtCovarianceFunction(), dC));
+    // A charted Sexpat packs (log s^2, log l): the chart owns one length.
+    ASSERT_EQ(dC.size(), 2u);
+
+    const Eigen::VectorXd theta0 =
+        this->getSexpAtCovarianceFunction().combineParameters();
+    const auto block_at = [&](const Eigen::VectorXd& theta,
+                              gpr::EigenMatrix& K) {
+        this->getSexpAtCovarianceFunction().setParameters(theta);
+        return this->assembleCompositeJointCovariance(
+            X, X_ind, this->getSexpAtCovarianceFunction(), K);
+    };
+    constexpr double h = 1.0e-5;
+    for (Eigen::Index j = 0; j < 2; ++j) {
+        Eigen::VectorXd tp = theta0, tm = theta0;
+        tp(j) += h;
+        tm(j) -= h;
+        gpr::EigenMatrix Kp, Km;
+        ASSERT_TRUE(block_at(tp, Kp));
+        ASSERT_TRUE(block_at(tm, Km));
+        const gpr::EigenMatrix fd = (Kp - Km) / (2.0 * h);
+        ASSERT_EQ(fd.rows(), dC[static_cast<std::size_t>(j)].rows());
+        EXPECT_NEAR((fd - dC[static_cast<std::size_t>(j)]).norm(), 0.0,
+                    1.0e-7 * std::max(1.0, fd.norm()))
+            << "parameter " << j;
+    }
+    this->getSexpAtCovarianceFunction().setParameters(theta0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       CompositeChartMarginalLikelihoodGradientMatchesFiniteDifference)
+{
+    // The charted (composite) kernel now carries an exact NLML gradient:
+    // 1/2 tr(C^-1 dC_j) - 1/2 b^T dC_j b. Check it against central
+    // differences of the NLML the same entry point evaluates.
+    gpr::InputParameters params;
+    // x1 is channel-blocked (rows 0 and 1 are the two fixture geometries);
+    // a third geometry is a small displacement of the first.
+    gpr::EigenMatrix R2(3, x1.cols());
+    R2.row(0) = x1.row(0);
+    R2.row(1) = x1.row(1);
+    R2.row(2) = x1.row(0);
+    R2(2, 0) += 0.04;
+    R2(2, 4) -= 0.03;
+    gpr::AtomsConfiguration conf = conf_info;
+    conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, conf);
+    this->setHssvdBackend(false);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    // A one-dimensional chart on six Cartesian coordinates leaves the joint
+    // kernel rank deficient, so the NLML condition number is s^2/sigma2; the
+    // finite-difference reference carries eps * kappa / h of roundoff, and
+    // sigma2 = 1e-2 keeps that below the 1e-6 tolerance. The analytic
+    // gradient is checked against the explicit formula independently.
+    this->getLikGaussian().setSigma2(1.0e-2);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
+    this->getSexpAtCovarianceFunction().setConfInfo(conf);
+    Eigen::VectorXd anchor = R2.row(0).transpose();
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1)});
+    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        internals, anchor);
+    ASSERT_TRUE(chart->valid());
+    this->getSexpAtCovarianceFunction().setManifoldChart(chart, 0.7);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.3);
+
+    gpr::Observation obs;
+    obs.R = R2;
+    obs.E.resize(1, 3);
+    obs.E << 0.0, 3.7e-3, -2.1e-3;
+    obs.G.resize(3, R2.cols());
+    obs.G.setZero();
+    for (Eigen::Index i = 0; i < obs.G.rows(); ++i) {
+        for (Eigen::Index k = 0; k < obs.G.cols(); ++k) {
+            obs.G(i, k) = 1.0e-2 * std::sin(1.0 + 0.7 * i + 0.3 * k);
+        }
+    }
+    this->updateModelWithFullData(obs);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    Eigen::VectorXd y;
+    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(obs, y);
+    const Eigen::VectorXd w0 =
+        this->getSexpAtCovarianceFunction().combineParameters();
+    const auto energy_at = [&](const Eigen::VectorXd& w) {
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        gpr::EnergyAndGradient eg(energy, gradient);
+        this->evaluateEnergyAndGradient(w, this->R_matrix, this->R_indices, y,
+                                        eg);
+        return std::make_pair(energy, gradient);
+    };
+    const auto [e0, g0] = energy_at(w0);
+    ASSERT_TRUE(std::isfinite(e0));
+    ASSERT_EQ(g0.size(), w0.size());
+    ASSERT_EQ(w0.size(), 2);
+
+    // Explicit reference: C = K_chart + K_const + sigma2 I from the same
+    // assembly, NLML and its gradient by dense linear algebra.
+    {
+        this->getSexpAtCovarianceFunction().setParameters(w0);
+        gpr::EigenMatrix C_explicit;
+        this->evaluateTrainingCovarianceMatrix(this->R_matrix, this->R_indices,
+                                               C_explicit,
+                                               /*serial_per_rank=*/true);
+        const Eigen::Index n = C_explicit.rows();
+        ASSERT_EQ(n, y.size());
+        const Eigen::LLT<Eigen::MatrixXd> llt(C_explicit);
+        ASSERT_EQ(llt.info(), Eigen::Success);
+        const Eigen::VectorXd alpha = llt.solve(y);
+        const double logdet =
+            2.0 * llt.matrixL().toDenseMatrix().diagonal().array().log().sum();
+        const double nlml_explicit = 0.5 * y.dot(alpha) + 0.5 * logdet +
+                                     0.5 * static_cast<double>(n) *
+                                         std::log(2.0 * M_PI);
+        const double prior =
+            -this->getConstantCovarianceFunction().calculateLogPrior() -
+            this->getSexpAtCovarianceFunction().calculateLogPrior() -
+            this->getLikGaussian().evaluateLogPrior();
+        EXPECT_NEAR(e0, nlml_explicit + prior,
+                    1.0e-8 * std::max(1.0, std::fabs(nlml_explicit)))
+            << "entry-point NLML differs from the explicit NLML";
+        std::vector<gpr::EigenMatrix> dC;
+        ASSERT_TRUE(this->assembleCompositeJointCovarianceDerivatives(
+            this->R_matrix, this->R_indices,
+            this->getSexpAtCovarianceFunction(), dC));
+        const Eigen::MatrixXd Cinv =
+            llt.solve(Eigen::MatrixXd::Identity(n, n));
+        for (std::size_t j = 0; j < dC.size(); ++j) {
+            const double explicit_grad =
+                0.5 * (Cinv.cwiseProduct(dC[j]).sum() -
+                       alpha.dot(dC[j] * alpha));
+            EXPECT_NEAR(g0(static_cast<Eigen::Index>(j)), explicit_grad,
+                        1.0e-8 * std::max(1.0, std::fabs(explicit_grad)))
+                << "entry-point gradient differs from the explicit gradient "
+                   "at parameter " << j;
+        }
+    }
+    // Explicit NLML(theta) + prior from the dense assembly, for a second
+    // finite difference that does not go through the entry point.
+    const auto explicit_energy = [&](const Eigen::VectorXd& w) {
+        this->getSexpAtCovarianceFunction().setParameters(w);
+        gpr::EigenMatrix C_w;
+        this->evaluateTrainingCovarianceMatrix(this->R_matrix, this->R_indices,
+                                               C_w, /*serial_per_rank=*/true);
+        const Eigen::LLT<Eigen::MatrixXd> llt_w(C_w);
+        const Eigen::VectorXd alpha_w = llt_w.solve(y);
+        const double logdet_w =
+            2.0 *
+            llt_w.matrixL().toDenseMatrix().diagonal().array().log().sum();
+        const double prior_w =
+            -this->getConstantCovarianceFunction().calculateLogPrior() -
+            this->getSexpAtCovarianceFunction().calculateLogPrior() -
+            this->getLikGaussian().evaluateLogPrior();
+        return std::make_pair(
+            0.5 * y.dot(alpha_w) + 0.5 * logdet_w +
+                0.5 * static_cast<double>(C_w.rows()) * std::log(2.0 * M_PI),
+            prior_w);
+    };
+    // Richardson-extrapolated central differences (O(h^4)): the NLML of a
+    // near-singular joint kernel has large third derivatives in log-theta.
+    const auto central = [&](Eigen::Index j, double h, bool via_entry_point) {
+        Eigen::VectorXd wp = w0, wm = w0;
+        wp(j) += h;
+        wm(j) -= h;
+        if (via_entry_point)
+            return (energy_at(wp).first - energy_at(wm).first) / (2.0 * h);
+        const auto ep = explicit_energy(wp);
+        const auto em = explicit_energy(wm);
+        return ((ep.first + ep.second) - (em.first + em.second)) / (2.0 * h);
+    };
+    constexpr double h = 2.0e-4;
+    for (Eigen::Index j = 0; j < 2; ++j) {
+        const double fd_entry =
+            (4.0 * central(j, 0.5 * h, true) - central(j, h, true)) / 3.0;
+        const double fd_explicit =
+            (4.0 * central(j, 0.5 * h, false) - central(j, h, false)) / 3.0;
+        Eigen::VectorXd wp = w0;
+        wp(j) += h;
+        const double prior_shift =
+            explicit_energy(wp).second - explicit_energy(w0).second;
+        EXPECT_NEAR(fd_entry, fd_explicit,
+                    1.0e-6 * std::max(1.0, std::fabs(fd_explicit)))
+            << "entry-point NLML and explicit NLML differ in their theta "
+               "dependence at parameter " << j
+            << " (prior shift over h: " << prior_shift << ")";
+        EXPECT_NEAR(g0(j), fd_explicit,
+                    1.0e-6 * std::max(1.0, std::fabs(fd_explicit)))
+            << "parameter " << j << " (prior shift over h: " << prior_shift
+            << ")";
+    }
+    this->getSexpAtCovarianceFunction().setParameters(w0);
+    this->getSexpAtCovarianceFunction().setParameters(w0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       CompositeChartDirectionalCurvatureMatchesFiniteDifference)
+{
+    // The exact directional curvature of the marginal likelihood along a
+    // hyperparameter direction, from the second-order chart tensors, against
+    // a central difference of the exact gradient.
+    gpr::InputParameters params;
+    // x1 is channel-blocked (rows 0 and 1 are the two fixture geometries);
+    // a third geometry is a small displacement of the first.
+    gpr::EigenMatrix R2(3, x1.cols());
+    R2.row(0) = x1.row(0);
+    R2.row(1) = x1.row(1);
+    R2.row(2) = x1.row(0);
+    R2(2, 0) += 0.04;
+    R2(2, 4) -= 0.03;
+    gpr::AtomsConfiguration conf = conf_info;
+    conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, conf);
+    this->setHssvdBackend(false);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    // A one-dimensional chart on six Cartesian coordinates leaves the joint
+    // kernel rank deficient, so the NLML condition number is s^2/sigma2; the
+    // finite-difference reference carries eps * kappa / h of roundoff, and
+    // sigma2 = 1e-2 keeps that below the 1e-6 tolerance. The analytic
+    // gradient is checked against the explicit formula independently.
+    this->getLikGaussian().setSigma2(1.0e-2);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
+    this->getSexpAtCovarianceFunction().setConfInfo(conf);
+    Eigen::VectorXd anchor = R2.row(0).transpose();
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1)});
+    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        internals, anchor);
+    ASSERT_TRUE(chart->valid());
+    this->getSexpAtCovarianceFunction().setManifoldChart(chart, 0.7);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.3);
+
+    gpr::Observation obs;
+    obs.R = R2;
+    obs.E.resize(1, 3);
+    obs.E << 0.0, 3.7e-3, -2.1e-3;
+    obs.G.resize(3, R2.cols());
+    obs.G.setZero();
+    for (Eigen::Index i = 0; i < obs.G.rows(); ++i) {
+        for (Eigen::Index k = 0; k < obs.G.cols(); ++k) {
+            obs.G(i, k) = 1.0e-2 * std::sin(1.0 + 0.7 * i + 0.3 * k);
+        }
+    }
+    this->updateModelWithFullData(obs);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    Eigen::VectorXd y;
+    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(obs, y);
+    const Eigen::VectorXd w0 =
+        this->getSexpAtCovarianceFunction().combineParameters();
+    const auto energy_at = [&](const Eigen::VectorXd& w) {
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        gpr::EnergyAndGradient eg(energy, gradient);
+        this->evaluateEnergyAndGradient(w, this->R_matrix, this->R_indices, y,
+                                        eg);
+        return std::make_pair(energy, gradient);
+    };
+    const auto [e0, g0] = energy_at(w0);
+    ASSERT_TRUE(std::isfinite(e0));
+    ASSERT_EQ(g0.size(), w0.size());
+    ASSERT_EQ(w0.size(), 2);
+    Eigen::VectorXd p(2);
+    p << 0.6, -0.8;
+    double curvature = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(this->evaluateDirectionalCurvature(this->R_indices, this->R_matrix,
+                                                   y, p, curvature, nullptr));
+    ASSERT_TRUE(std::isfinite(curvature));
+    const double eps = 1.0e-4;
+    const auto [ep, gp_] = energy_at(w0 + eps * p);
+    const auto [em, gm] = energy_at(w0 - eps * p);
+    (void)ep;
+    (void)em;
+    const double fd = (gp_ - gm).dot(p) / (2.0 * eps);
+    EXPECT_NEAR(curvature, fd, 1.0e-4 * (1.0 + std::abs(fd)))
+        << "exact " << curvature << " fd " << fd;
+    (void)e0;
+    (void)g0;
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       CompositeChartOptimizeFitsOnTheMarginalLikelihood)
+{
+    // A charted kernel has no pair-distance training geometry, so the
+    // leave-one-out objectives do not apply; optimize() fits it on the
+    // marginal likelihood for the duration of the call (the caller's
+    // objective mode is restored) instead of refusing, and the fitted
+    // parameters do not raise the NLML above the seed.
+    gpr::InputParameters params;
+    // x1 is channel-blocked (rows 0 and 1 are the two fixture geometries);
+    // a third geometry is a small displacement of the first.
+    gpr::EigenMatrix R2(3, x1.cols());
+    R2.row(0) = x1.row(0);
+    R2.row(1) = x1.row(1);
+    R2.row(2) = x1.row(0);
+    R2(2, 0) += 0.04;
+    R2(2, 4) -= 0.03;
+    gpr::AtomsConfiguration conf = conf_info;
+    conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, conf);
+    this->setHssvdBackend(false);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    // A one-dimensional chart on six Cartesian coordinates leaves the joint
+    // kernel rank deficient, so the NLML condition number is s^2/sigma2; the
+    // finite-difference reference carries eps * kappa / h of roundoff, and
+    // sigma2 = 1e-2 keeps that below the 1e-6 tolerance. The analytic
+    // gradient is checked against the explicit formula independently.
+    this->getLikGaussian().setSigma2(1.0e-2);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
+    this->getSexpAtCovarianceFunction().setConfInfo(conf);
+    Eigen::VectorXd anchor = R2.row(0).transpose();
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1)});
+    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        internals, anchor);
+    ASSERT_TRUE(chart->valid());
+    this->getSexpAtCovarianceFunction().setManifoldChart(chart, 0.7);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.3);
+
+    gpr::Observation obs;
+    obs.R = R2;
+    obs.E.resize(1, 3);
+    obs.E << 0.0, 3.7e-3, -2.1e-3;
+    obs.G.resize(3, R2.cols());
+    obs.G.setZero();
+    for (Eigen::Index i = 0; i < obs.G.rows(); ++i) {
+        for (Eigen::Index k = 0; k < obs.G.cols(); ++k) {
+            obs.G(i, k) = 1.0e-2 * std::sin(1.0 + 0.7 * i + 0.3 * k);
+        }
+    }
+    this->updateModelWithFullData(obs);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    Eigen::VectorXd y;
+    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(obs, y);
+    const Eigen::VectorXd w0 =
+        this->getSexpAtCovarianceFunction().combineParameters();
+    const auto energy_at = [&](const Eigen::VectorXd& w) {
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        gpr::EnergyAndGradient eg(energy, gradient);
+        this->evaluateEnergyAndGradient(w, this->R_matrix, this->R_indices, y,
+                                        eg);
+        return std::make_pair(energy, gradient);
+    };
+    const auto [e0, g0] = energy_at(w0);
+    ASSERT_TRUE(std::isfinite(e0));
+    ASSERT_EQ(g0.size(), w0.size());
+    ASSERT_EQ(w0.size(), 2);
+    this->setHyperparameterObjectiveMode(gpr::HyperparameterObjectiveMode::LOO);
+    EXPECT_NO_THROW(this->optimize(obs));
+    EXPECT_EQ(this->getHyperparameterObjectiveMode(),
+              gpr::HyperparameterObjectiveMode::LOO);
+    const Eigen::VectorXd w_fit =
+        this->getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_EQ(w_fit.size(), w0.size());
+    ASSERT_TRUE(w_fit.allFinite());
+    const auto [e_fit, g_fit] = energy_at(w_fit);
+    ASSERT_TRUE(std::isfinite(e_fit));
+    EXPECT_LE(e_fit, e0 + 1.0e-9) << "seed " << e0 << " fitted " << e_fit;
+    (void)g_fit;
+    (void)g0;
+}
+
 } /* namespace tests */
 } /* namespace gpr */
 
@@ -5384,6 +6192,43 @@ TEST_F(PairMotionScaleTest, StaticUnequalBondsDoNotCreateMotion)
                                                 scales));
     ASSERT_EQ(scales.size(), 1);
     EXPECT_DOUBLE_EQ(scales(0), 0.0);
+}
+
+TEST_F(PairMotionScaleTest, BarelyMovingPairSeedsAtTheChemicalScaleWhenFloored)
+{
+    // Two rows whose only motion is a 1e-3 A stretch: the measured spread
+    // seeds the length scale at ~5e-4 A^-1, three orders below the
+    // covalent descriptor scale 1/1.5 A the static case already takes.
+    gpr::AtomsConfiguration conf = threeHydrogens();
+    conf.positions.resize(1, 9);
+    conf.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 4.0, 0.0, 0.0;
+    conf.atoms_mov.positions = conf.positions;
+    gpr::Observation obs;
+    obs.R.resize(2, 9);
+    obs.R.row(0) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 4.0, 0.0, 0.0;
+    obs.R.row(1) << 0.0, 0.0, 0.0, 1.001, 0.0, 0.0, 4.0, 0.0, 0.0;
+    obs.E.resize(1, 2);
+    obs.E << 0.0, 1.0e-4;
+    obs.G.resize(2, 9);
+    obs.G.setZero();
+    gpr::InputParameters params;
+    this->initialize(params, conf);
+    Eigen::VectorXd spread;
+    ASSERT_TRUE(computePairtypeDescriptorScale(obs.R, conf, spread));
+    ASSERT_EQ(spread.size(), 1);
+    ASSERT_LT(spread(0), 1.0e-2);
+
+    this->setLengthScaleSeedChemicalFloor(false);
+    this->setHyperparameters(obs, conf, true, true, true);
+    EXPECT_NEAR(this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0),
+                spread(0), 1e-12);
+
+    this->setLengthScaleSeedChemicalFloor(true);
+    this->setHyperparameters(obs, conf, true, true, true);
+    const priors::CovalentBondPrior bond_prior(conf);
+    const double chemical = 1.0 / bond_prior.lengthScalePerPairtype()(0);
+    EXPECT_NEAR(this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0),
+                chemical, 1e-12);
 }
 
 TEST_F(PairMotionScaleTest, ScaleMeasuresChangesOfEachPair)

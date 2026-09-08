@@ -74,6 +74,27 @@ private:
 
     [[nodiscard]] std::vector<ChartPoint> evaluatePoints(
         const Eigen::MatrixXd& positions) const;
+    /// Which quantity the kernel entries evaluate: the covariance, or its
+    /// derivative with respect to a log hyperparameter. Hyperparameter
+    /// derivatives commute with the chart pull-back, so every joint [E; G]
+    /// entry differentiates through the same Jacobian sandwich; the
+    /// derivative tensors are what a marginal-likelihood or LOO gradient
+    /// needs to fit the composed kernel.
+public:
+    /// Value, first derivatives in log magnitude and log length scale, and
+    /// the second derivative in log length scale (the second derivative in
+    /// log magnitude is the value, the mixed one the log-length derivative).
+    enum class Derivative {
+        Value = 0,
+        LogMagnitudeVariance = 1,
+        LogLengthScale = 2,
+        LogLengthScale2 = 3
+    };
+    void setDerivative(Derivative d) noexcept { derivative_ = d; }
+    [[nodiscard]] Derivative derivative() const noexcept { return derivative_; }
+
+private:
+
     [[nodiscard]] double covariance(
         const ChartPoint& left, const ChartPoint& right,
         Eigen::Index left_channel, Eigen::Index right_channel) const;
@@ -87,6 +108,7 @@ private:
     std::shared_ptr<const geometry::InternalCoordinateChart> chart_;
     double magnitude_variance_ = 0.0;
     double length_scale_ = 0.0;
+    Derivative derivative_ = Derivative::Value;
 };
 
 }  // namespace gpr

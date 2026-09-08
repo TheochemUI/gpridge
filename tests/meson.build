@@ -31,6 +31,10 @@ test_array = [  #
         'test_internal_coordinates',
         files('gpr/auxiliary/InternalCoordinateTest.cpp'),
     ],
+    [
+        'test_reactive_atom_types',
+        files('gpr/auxiliary/ReactiveAtomTypesTest.cpp'),
+    ],
     ['test_problemsetup', 'gpr/auxiliary/ProblemSetUpTest.cpp'],
     ['test_sexpatcf', files('gpr/covariance_functions/SexpatCFTest.cpp')],
     [
@@ -127,7 +131,6 @@ test_array = [  #
     ['test_active_gp', files('gpr/potentials/ActiveGPTest.cpp')],
     ['test_active_gp_potential', files('gpr/potentials/ActiveGPPotentialTest.cpp')],
     ['test_gpr_engine_loader_contract', files('gpr/potentials/GprEngineLoaderContractTest.cpp')],
-    ['test_gpr_params_oracle', files('gpr/potentials/GprParamsOracleTest.cpp')],
     ['test_derivative_ski', files('gpr/ml/gp/DerivativeSKITest.cpp')],
     ['test_itergp', files('gpr/ml/gp/IterGPTest.cpp')],
     ['test_ua_saddle', files('gpr/ml/UncertaintyAwareSaddleTest.cpp')],
@@ -170,6 +173,11 @@ test_array = [  #
     ['test_band_variance_resolved', files('gpr/neb/BandVarianceResolvedTest.cpp')],
     ['test_fp_contraction', files('gpr/FpContractionTest.cpp')],
 ]
+if rgpot_rpc_enabled
+    test_array += [
+        ['test_gpr_params_oracle', files('gpr/potentials/GprParamsOracleTest.cpp')],
+    ]
+endif
 
 # KernelInverseTest.cpp under a distributed backend gates four tests on
 # GPR_LINALG_SCALAPACK and routes through distributed factor / solve /
@@ -386,6 +394,7 @@ foreach slow_test : [
     ['test_gpr', files('gpr/ml/GaussianProcessRegressionTest.cpp')],
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
     ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
+    ['test_ci_index_certificate', files('gpr/neb/ClimbingImageIndexCertificateTest.cpp')],
     ['test_gpminimizer', files('gpr/optimization/GPMinimizerTest.cpp')],
     ['test_thread_scaling', files('gpr/ml/ThreadScalingIntegrationTest.cpp')],
 ]

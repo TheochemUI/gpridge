@@ -698,6 +698,60 @@ TEST(ScalapackBackendTest, DistributedThinSvdTsqrMatchesSerial)
     EXPECT_LT((UtU - gpr::EigenMatrix::Identity(k, k)).norm(), 1e-10);
 }
 
+TEST(ScalapackBackendTest, DistributedThinSvdTsqrKeepsSmallSingularModesOrthonormal)
+{
+    // A = U diag(S) V^T with S spanning eleven decades. Forming the right
+    // singular vectors as A^T U S^-1 divides the rounding of A^T U, of order
+    // eps ||A||, by s_min, so the small-mode columns of V lose orthogonality
+    // at eps s_max / s_min (about 1e-5 here); composing the local and stacked
+    // Householder factors with U_R keeps every column orthonormal to eps.
+    const int m = 12, n = 30;  // nobs x N modes, k = m
+    gpr::EigenMatrix G(n, m), H(m, m);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < m; ++j)
+            G(i, j) = std::sin(0.7 * i + 0.3 * j + 1.0) + std::cos(0.2 * i * j);
+    for (int i = 0; i < m; ++i)
+        for (int j = 0; j < m; ++j)
+            H(i, j) = std::cos(0.5 * i - 0.4 * j) + 0.1 * (i == j);
+    const gpr::EigenMatrix V_ref =
+        Eigen::HouseholderQR<gpr::EigenMatrix>(G).householderQ() *
+        gpr::EigenMatrix::Identity(n, m);
+    const gpr::EigenMatrix U_ref =
+        Eigen::HouseholderQR<gpr::EigenMatrix>(H).householderQ() *
+        gpr::EigenMatrix::Identity(m, m);
+    Eigen::VectorXd S_ref(m);
+    for (int i = 0; i < m; ++i) S_ref(i) = std::pow(10.0, -i);
+    const gpr::EigenMatrix A = U_ref * S_ref.asDiagonal() * V_ref.transpose();
+
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.initialize();
+    int start = 0, count = 0;
+    st.col_block_range(n, start, count);
+    const gpr::EigenMatrix A_local = A.middleCols(start, count);
+
+    gpr::EigenMatrix U, V;
+    Eigen::VectorXd S;
+    ASSERT_TRUE(gpr::linalg::distributed_thin_svd_tsqr(A_local, m, n, U, S, V));
+    ASSERT_EQ(S.size(), m);
+    ASSERT_EQ(U.rows(), m);
+    ASSERT_EQ(V.rows(), n);
+    ASSERT_EQ(V.cols(), m);
+    for (int i = 0; i < m; ++i) EXPECT_NEAR(S(i), S_ref(i), 1e-13);
+    const gpr::EigenMatrix VtV = V.transpose() * V;
+    EXPECT_LT((VtV - gpr::EigenMatrix::Identity(m, m)).norm(), 1e-10);
+    const gpr::EigenMatrix UtU = U.transpose() * U;
+    EXPECT_LT((UtU - gpr::EigenMatrix::Identity(m, m)).norm(), 1e-10);
+    const gpr::EigenMatrix rec = U * S.asDiagonal() * V.transpose();
+    EXPECT_LT((rec - A).norm() / A.norm(), 1e-10);
+    // Well separated modes are recovered up to sign; the subspace angle of
+    // mode i is bounded by eps s_max / gap_i, so the check stops where the
+    // gap reaches 1e-7.
+    for (int i = 0; i < m && S_ref(i) >= 1e-6; ++i) {
+        EXPECT_NEAR(std::abs(V.col(i).dot(V_ref.col(i))), 1.0, 1e-8);
+        EXPECT_NEAR(std::abs(U.col(i).dot(U_ref.col(i))), 1.0, 1e-8);
+    }
+}
+
 #include "../../../gpr/ml/gp/StableBasis.h"
 
 TEST(ScalapackBackendTest, GpuEigensolverPolicyMatchesMpiWorldSize)

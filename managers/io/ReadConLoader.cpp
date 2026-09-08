@@ -4,6 +4,8 @@
 
 #include "ReadConLoader.h"
 
+#include "../../gpr/auxiliary/ReactiveAtomTypes.h"
+
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -205,7 +207,9 @@ void setCellDimensionsFromLengthsAndAngles(const std::array<double, 3>& cell,
 void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
                                      gpr::AtomsConfiguration& atoms_config,
                                      gpr::Coord& R_init,
-                                     gpr::InputParameters& parameters)
+                                     gpr::InputParameters& parameters,
+                                     const readcon::CFrame* product,
+                                     std::vector<int>* reactive_atoms)
 {
     const int n_atoms = static_cast<int>(frame.num_atoms);
     atoms_config.clear();
@@ -267,6 +271,48 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
     setCellDimensionsFromLengthsAndAngles(
         {frame.cell[0], frame.cell[1], frame.cell[2]},
         {frame.angles[0], frame.angles[1], frame.angles[2]}, parameters);
+
+    if (reactive_atoms) reactive_atoms->clear();
+    if (product) {
+        if (static_cast<int>(product->num_atoms) != n_atoms) {
+            std::cerr << "ReadConLoader: product frame has "
+                      << product->num_atoms << " atoms, reactant " << n_atoms
+                      << "; reactive atom types skipped\n";
+        } else {
+            bool same_elements = true;
+            std::vector<int> Z(static_cast<std::size_t>(n_atoms));
+            std::vector<gpr::Index_t> types(static_cast<std::size_t>(n_atoms));
+            Eigen::VectorXd x_react(3 * n_atoms), x_prod(3 * n_atoms);
+            for (int i = 0; i < n_atoms; ++i) {
+                Z[static_cast<std::size_t>(i)] =
+                    static_cast<int>(frame.atoms[i].atomic_number);
+                same_elements = same_elements &&
+                                product->atoms[i].atomic_number ==
+                                    frame.atoms[i].atomic_number;
+                types[static_cast<std::size_t>(i)] = atoms_config.type(0, i);
+                x_react.segment<3>(3 * i) << frame.atoms[i].x, frame.atoms[i].y,
+                    frame.atoms[i].z;
+                x_prod.segment<3>(3 * i) << product->atoms[i].x,
+                    product->atoms[i].y, product->atoms[i].z;
+            }
+            if (!same_elements) {
+                std::cerr << "ReadConLoader: product elements differ from "
+                             "the reactant; reactive atom types skipped\n";
+            } else {
+                std::array<double, 9> cell{};
+                std::copy(std::begin(parameters.cell_dimensions.value),
+                          std::begin(parameters.cell_dimensions.value) + 9,
+                          cell.begin());
+                const auto reactive = gpr::geometry::assignReactiveAtomTypes(
+                    x_react, x_prod, Z, types, atomtypes, cell);
+                for (int i = 0; i < n_atoms; ++i)
+                    atoms_config.type(0, i) =
+                        reactive.types[static_cast<std::size_t>(i)];
+                atomtypes = reactive.atomtypes;
+                if (reactive_atoms) *reactive_atoms = reactive.reactive_atoms;
+            }
+        }
+    }
 
     initializeAtomsConfiguration(R_init, parameters, atomtypes, atoms_config);
 }

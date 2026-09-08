@@ -11,6 +11,7 @@
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
 #include "../GaussianProcessRegression.h"
+#include "../PhaseTimers.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/Backend.h"
@@ -63,10 +64,41 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     Eigen::VectorXd uDdim;
     extractUniqueIndices(x_ind, uDdim);
 
-    // The directional covariance derivatives are assembled from the
-    // pair-distance geometry; a charted (composite) Sexpat has none, so the
-    // optimizer takes its secant curvature instead.
-    if (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) return false;
+    // A charted (composite) Sexpat has no pair-distance geometry; its
+    // curvature comes from the composite tensors instead:
+    //   d^2 L[p,p] = 1/2 tr(C^-1 C_pp) - 1/2 tr(C^-1 C_p C^-1 C_p)
+    //                - 1/2 a^T C_pp a + a^T C_p C^-1 C_p a,   a = C^-1 y,
+    // with C_p = p_u K + p_v K_v and C_pp from the second-order tensors
+    // (scripts/derive_chart_second_derivatives.py).
+    if (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) {
+        std::vector<EigenMatrix> dC;
+        EigenMatrix Cpp;
+        if (!assembleCompositeJointCovarianceDerivatives(x, x_ind,
+                                                         *sexpat_cov_func, dC) ||
+            dC.size() < 2 ||
+            !assembleCompositeJointCovarianceSecondDerivative(
+                x, x_ind, *sexpat_cov_func, direction, Cpp)) {
+            return false;
+        }
+        EigenMatrix C;
+        evaluateTrainingCovarianceMatrix(x, x_ind, C, /*serial_per_rank=*/true);
+        if (jitter_sigma2 > 0.0) C.diagonal().array() += jitter_sigma2;
+        const Eigen::Index n = C.rows();
+        if (n == 0 || y.size() != n || dC[0].rows() != n || Cpp.rows() != n)
+            return false;
+        Eigen::LLT<EigenMatrix> llt(C);
+        if (llt.info() != Eigen::Success) return false;
+        const EigenMatrix Cp = direction(0) * dC[0] + direction(1) * dC[1];
+        const Eigen::VectorXd alpha = llt.solve(y);
+        const EigenMatrix CinvCp = llt.solve(Cp);
+        const EigenMatrix CinvCpp = llt.solve(Cpp);
+        const Eigen::VectorXd Cp_alpha = Cp * alpha;
+        curvature = 0.5 * CinvCpp.trace() -
+                    0.5 * (CinvCp.cwiseProduct(CinvCp.transpose())).sum() -
+                    0.5 * alpha.dot(Cpp * alpha) +
+                    Cp_alpha.dot(llt.solve(Cp_alpha));
+        return std::isfinite(curvature);
+    }
     EigenMatrix first, second;
     bool derivatives_ready = false;
     // Prefer the precomputed-geometry derivative assembly even when the caller
@@ -293,6 +325,23 @@ bool GaussianProcessRegression::assembleExactHessian(
                 return hssvd_curvature_ready();
             };
 
+        // The HS-SVD basis the posterior is fitted with is the curvature
+        // model consistent with that posterior, and it is rank-sized (n x
+        // r). It is tried first. The full-spectrum rebuild below is the
+        // fallback when no valid basis exists: it materialises the dense
+        // noisy kernel, its symmetrised copy and a complete eigenvector
+        // matrix (n x n each), which on a 16-image, 14-atom band with 200
+        // rows (8600 joint rows) took the process to 17 GB and the OOM
+        // killer (17_claisen), for a curvature the truncated model does not
+        // even use.
+        if (!use_hssvd_curvature && hssvd_basis_valid_ &&
+            hssvd_basis_.rank() > 0 && hssvd_basis_.numObs() == y.size() &&
+            total_sigma2 > 0.0) {
+            use_hssvd_curvature =
+                install_noisy_hssvd_objective(hssvd_basis_, y,
+                                              /*unpermute_from_factor_layout=*/
+                                              false);
+        }
         // Rebuild a self-contained Q-form objective at theta* from the noisy
         // kernel C (full spectrum mu_i = eig(C)). This leaves no Cholesky-trace
         // flag or cached factor, so the Laplace mean path that follows is not
@@ -343,14 +392,6 @@ bool GaussianProcessRegression::assembleExactHessian(
                 }
             }
         }
-        if (!use_hssvd_curvature && hssvd_basis_valid_ &&
-            hssvd_basis_.rank() > 0 && hssvd_basis_.numObs() == y.size() &&
-            total_sigma2 > 0.0) {
-            use_hssvd_curvature =
-                install_noisy_hssvd_objective(hssvd_basis_, y,
-                                              /*unpermute_from_factor_layout=*/
-                                              false);
-        }
         if (!use_hssvd_curvature) return false;
     }
 
@@ -385,6 +426,7 @@ bool GaussianProcessRegression::assembleExactHessian(
     if (!use_hssvd_curvature) extractUniqueIndices(x_ind, uDdim);
 
     auto probe = [&](const Eigen::VectorXd& direction) -> double {
+        PhaseTimers::notePeak("curvature_probe");
         if (use_hssvd_curvature) {
             double curvature = std::numeric_limits<double>::quiet_NaN();
             return evaluateDirectionalCurvature(x_ind, x, y, direction,

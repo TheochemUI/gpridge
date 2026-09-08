@@ -8,6 +8,10 @@
 // GaussianProcessRegression; their definitions move into this TU so the
 // monolithic .cpp can keep shrinking.
 
+#include <type_traits>
+
+#include "gpr/prior/CovalentBondPrior.h"
+#include <optional>
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
 #include <algorithm>
@@ -253,14 +257,29 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 {
     detail::requireJointTrainingObservation(
         observation, "GaussianProcessRegression::optimize");
-    if (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) {
-        // Charted Sexpat (image-local or classic global) inherits its
-        // scalar length and only conditions the joint [E, F] posterior.
-        has_been_optimized_ = true;
-        updateModelWithFullData(observation);
-        return;
+    // The leave-one-out objectives use the pair-distance training geometry
+    // that a composite chart kernel does not have; a charted Sexpat is
+    // fitted on the marginal likelihood, whose gradient the chart kernel
+    // provides in closed form, for the duration of this call.
+    struct ObjectiveOverride {
+        HyperparameterObjectiveMode& slot;
+        const HyperparameterObjectiveMode saved;
+        ObjectiveOverride(HyperparameterObjectiveMode& s,
+                          HyperparameterObjectiveMode mode)
+            : slot(s), saved(s)
+        {
+            slot = mode;
+        }
+        ~ObjectiveOverride() { slot = saved; }
+    };
+    std::optional<ObjectiveOverride> chart_objective;
+    if (sexpat_cov_func && sexpat_cov_func->usesManifoldChart() &&
+        hyperparameter_objective_mode_ != HyperparameterObjectiveMode::NLML) {
+        chart_objective.emplace(hyperparameter_objective_mode_,
+                                HyperparameterObjectiveMode::NLML);
     }
     has_been_optimized_ = true;
+    last_warm_start_infeasible_ = false;
 
     if (hyperparameter_optimization_mode_ ==
         HyperparameterOptimizationMode::INLA) {
@@ -286,8 +305,18 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // call.
     const int saved_max_iter = scg_opt_settings.common.max_iter;
     bool warm_start_capped = false;
-    if (prev_optimization_succeeded_ && !warm_start_recently_failed_ &&
-        warm_start_max_iter_ > 0 && warm_start_max_iter_ < saved_max_iter) {
+    // A capped warm start is a trust step from a certified optimum: it
+    // only makes sense when the previous fit was closed by the NLML
+    // stationarity machinery (cached Hessian / BB scale). LOO and
+    // LOCAL_LOO cache no curvature model, so their previous fit is not
+    // certified and a 3-iteration SCG from a collapsed seed creeps for the
+    // whole run (Baker 01_hcn: 25 capped refits, lmin 0.005 -> 0.04, 142
+    // oracle calls against 49). They run the full SCG every refit.
+    const bool warm_start_certifiable =
+        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::NLML;
+    if (warm_start_certifiable && prev_optimization_succeeded_ &&
+        !warm_start_recently_failed_ && warm_start_max_iter_ > 0 &&
+        warm_start_max_iter_ < saved_max_iter) {
         scg_opt_settings.common.max_iter = warm_start_max_iter_;
         warm_start_capped = true;
         if (report_level >= 1) {
@@ -410,8 +439,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // redundant work. The layered path remains for the below-cutoff case
     // where the exact decompose ran and RFF only accelerates the mean.
     if (rff_features_requested_ > 0 && is_decomposed_succesfully &&
-        observation.E.size() > 0 && !rff_replaces_exact_ &&
-        !zblPriorMeanActive()) {
+        observation.E.size() > 0 && !rff_replaces_exact_) {
         // Overdetermined-BLR guard: the RFF design matrix has
         // n_obs * (1 + D) rows and D_rff columns. The Bayesian linear
         // regression needs the system to be at least 2x overdetermined
@@ -857,6 +885,19 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     Eigen::VectorXd lengthscale_rho0;
     computePairtypeDescriptorScale(opt_observation.R, atoms_config,
                                    lengthscale_rho0);
+    if (ls_seed_chemical_floor_ && lengthscale_rho0.size() > 0 &&
+        lengthscale_rho0.size() == atoms_config.n_pt) {
+        // The MAP prior anchors each length scale at rho0_k; floor it the
+        // way the seed is floored so the prior does not pull a barely
+        // moving pair back to its collapsed spread.
+        const priors::CovalentBondPrior bond_prior(atoms_config);
+        const Eigen::VectorXd chemical =
+            bond_prior.lengthScalePerPairtype().cwiseInverse();
+        for (Eigen::Index k = 0; k < lengthscale_rho0.size(); ++k) {
+            if (std::isfinite(chemical(k)) && chemical(k) > 0.0)
+                lengthscale_rho0(k) = std::max(lengthscale_rho0(k), chemical(k));
+        }
+    }
 
     // The feasible log-lengthscale domain matches the INLA mode box.
     // Projection keeps SCG/L-BFGS away from collapsed kernels without adding a
@@ -1004,6 +1045,12 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                             geometry_objective, current_barrier_strength);
                     }
                     failedOptimizer = _popt.failedOptim;
+                    if constexpr (std::is_same_v<std::decay_t<decltype(_popt)>,
+                                                 funcmin::SCG>) {
+                        last_warm_start_infeasible_ =
+                            last_warm_start_infeasible_ ||
+                            _popt.warmStartInfeasible;
+                    }
                 },
                 popt);
         }
@@ -1159,8 +1206,12 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
         }
 
         int old_history = fps_options.history;
-        fps_options.history =
-            std::min(old_history + history_increment_, max_history_);
+        // A history already at or beyond the cap (the full-set setting is
+        // INT_MAX) stays: old_history + increment would overflow.
+        if (old_history < max_history_) {
+            fps_options.history =
+                std::min(old_history + history_increment_, max_history_);
+        }
 
         if (report_level >= 1) {
             log_man << "Increasing FPS history size from " << old_history
@@ -1226,6 +1277,33 @@ double GaussianProcessRegression::objectiveStationaritySkipThreshold(
     return threshold;
 }
 
+void GaussianProcessRegression::evaluateHyperparameterObjectiveEnergyAndGradient(
+    const Eigen::VectorXd& w, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+    EnergyAndGradient& energy_and_gradient)
+{
+    const bool loo =
+        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO;
+    const bool local_loo = hyperparameter_objective_mode_ ==
+                           HyperparameterObjectiveMode::LOCAL_LOO;
+    if (loo || local_loo) {
+        TrainingKernelGeometry geometry;
+        if (canUseTrainingGeometryObjective() &&
+            use_training_geometry_handle_ &&
+            prepareTrainingKernelGeometry(x, x_ind, geometry)) {
+            if (loo) {
+                evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+                    w, geometry, x, x_ind, y, energy_and_gradient);
+            } else {
+                evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
+                    w, geometry, x, x_ind, y, energy_and_gradient);
+            }
+            return;
+        }
+    }
+    evaluateEnergyAndGradient(w, x, x_ind, y, energy_and_gradient);
+}
+
 double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
     const Eigen::VectorXd& opt_y, const Eigen::VectorXd& theta_reference,
@@ -1288,8 +1366,8 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     double energy_buf = 0.0;
     Eigen::VectorXd grad_buf = Eigen::VectorXd::Zero(theta_reference.size());
     EnergyAndGradient eg(energy_buf, grad_buf);
-    evaluateEnergyAndGradient(theta_reference, opt_R_matrix, opt_R_indices,
-                              opt_y, eg);
+    evaluateHyperparameterObjectiveEnergyAndGradient(
+        theta_reference, opt_R_matrix, opt_R_indices, opt_y, eg);
     const Eigen::Index hdim =
         L_posterior != nullptr
             ? L_posterior->rows()
@@ -1368,7 +1446,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
 
     const Eigen::VectorXd raw_theta = sexpat_cov_func->combineParameters();
     Eigen::VectorXd theta_reference = raw_theta;
-    const OptimizationObjectiveFrame objective_frame =
+    OptimizationObjectiveFrame objective_frame =
         enterOptimizationObjectiveFrame(opt_y, fit_observation.E.size(),
                                         &theta_reference);
     const double skip_threshold =
@@ -1384,12 +1462,19 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
     double shift_norm = computeObjectiveStationarityShiftNorm(
         opt_R_matrix, opt_R_indices, opt_y, theta_reference, &shift,
         &energy_reference, &gradient_reference);
-    if (!std::isfinite(shift_norm)) {
-        // No cached curvature model (a secant between two optima of
-        // different objectives has y ~ 0 and never validates). Take the
-        // curvature of THIS objective along its gradient: one probe at a
-        // finite-difference distance gives the Barzilai-Borwein scale
-        // s.s / s.y, and alpha g is the step it implies.
+    // No cached curvature model of the objective being fitted. Under the
+    // leave-one-out objectives the refit runs: a one-probe secant along the
+    // gradient measures curvature along that direction only and, from a
+    // collapsed seed where the LOO gradient is flat, reported a
+    // microscopic shift and held the seed for a whole run (Baker 01_hcn
+    // under LOO, oracle count tripled). Under the marginal likelihood the
+    // secant is the Barzilai-Borwein scale of the objective whose optimum
+    // the previous fit certified, and it is what kept every refit at a
+    // fraction of a second on the boards: without it every refit ran the
+    // exact-Hessian probes (24-34 s each on 17_claisen and 16_h2po4_anion,
+    // with the dense kernel rebuild that took both cells to the OOM killer).
+    if (!std::isfinite(shift_norm) &&
+        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::NLML) {
         if (gradient_reference.size() == 0) {
             double energy_here = std::numeric_limits<double>::quiet_NaN();
             gradient_reference =
@@ -1431,6 +1516,21 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
             }
         }
     }
+    // Still no curvature model (leave-one-out objectives, or a secant that
+    // did not validate): the refit runs.
+    if (!std::isfinite(shift_norm)) {
+        if (shift_norm_out != nullptr) *shift_norm_out = shift_norm;
+        last_stationarity_shift_ = shift_norm;
+        last_stationarity_threshold_ = skip_threshold;
+        leaveOptimizationObjectiveFrame(objective_frame, &theta_reference);
+        setParameters(raw_theta);
+        if (report_level >= 1) {
+            log_man << "Objective refit: no cached curvature model for the "
+                       "fitted objective.\n";
+        }
+        last_refit_kind_ = 2;
+        return false;
+    }
     if (shift_norm_out != nullptr) *shift_norm_out = shift_norm;
     last_stationarity_shift_ = shift_norm;
     last_stationarity_threshold_ = skip_threshold;
@@ -1451,15 +1551,37 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
             Eigen::VectorXd grad_trial =
                 Eigen::VectorXd::Zero(theta_trial.size());
             EnergyAndGradient eg_trial(energy_trial, grad_trial);
-            evaluateEnergyAndGradient(theta_trial, opt_R_matrix,
-                                      opt_R_indices, opt_y, eg_trial);
-            if (std::isfinite(energy_trial) && grad_trial.allFinite() &&
-                energy_trial < energy_reference) {
+            // The trial is judged on the objective the reference was
+            // measured on; the parameters it maps to must be finite and
+            // positive (a secant step scaled by a wild curvature estimate
+            // can send log-parameters past the exponent range, which
+            // setParameters rejects: 01_hcn aborted there).
+            bool trial_ok = theta_trial.allFinite();
+            if (trial_ok) {
+                evaluateHyperparameterObjectiveEnergyAndGradient(
+                    theta_trial, opt_R_matrix, opt_R_indices, opt_y,
+                    eg_trial);
+            }
+            if (trial_ok && std::isfinite(energy_trial) &&
+                grad_trial.allFinite() && energy_trial < energy_reference) {
                 Eigen::VectorXd theta_accepted = theta_trial;
                 leaveOptimizationObjectiveFrame(objective_frame,
                                                 &theta_accepted);
-                setParameters(theta_accepted);
-                newton_accepted = true;
+                bool applied = theta_accepted.allFinite();
+                if (applied) {
+                    try {
+                        setParameters(theta_accepted);
+                    } catch (const std::invalid_argument&) {
+                        applied = false;
+                    }
+                }
+                if (!applied) {
+                    // Re-enter the frame so the refit branch below can
+                    // leave it and restore the raw parameters.
+                    objective_frame = enterOptimizationObjectiveFrame(
+                        opt_y, fit_observation.E.size(), &theta_reference);
+                }
+                newton_accepted = applied;
                 if (report_level >= 1) {
                     log_man << "Objective warm start: ||H^-1 g_new||="
                             << shift_norm << " >= " << skip_threshold
@@ -1512,8 +1634,8 @@ bool GaussianProcessRegression::cacheObjectiveStationarityHessian(
     double energy_buf = 0.0;
     Eigen::VectorXd grad_buf = Eigen::VectorXd::Zero(theta_reference.size());
     EnergyAndGradient eg(energy_buf, grad_buf);
-    evaluateEnergyAndGradient(theta_reference, opt_R_matrix, opt_R_indices,
-                              opt_y, eg);
+    evaluateHyperparameterObjectiveEnergyAndGradient(
+        theta_reference, opt_R_matrix, opt_R_indices, opt_y, eg);
     if (!std::isfinite(energy_buf) || !grad_buf.allFinite()) return false;
 
     Eigen::MatrixXd H;
@@ -1633,8 +1755,7 @@ void GaussianProcessRegression::updateModelWithFullData(
     // posterior well-conditioned (matches the layered-RFF gate). RFF
     // build failure falls through to the exact decompose.
     rff_replaces_exact_ = false;
-    if (rff_features_requested_ > 0 && full_observation.E.size() > 0 &&
-        !zblPriorMeanActive()) {
+    if (rff_features_requested_ > 0 && full_observation.E.size() > 0) {
         const Eigen::Index n_design =
             full_observation.R.rows() * (1 + full_observation.R.cols());
         if (n_design >=

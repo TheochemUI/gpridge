@@ -2,6 +2,8 @@
 #define GPR_ML_PHASE_TIMERS_H_
 
 #include <chrono>
+#include <fstream>
+#include <unistd.h>
 
 namespace gpr {
 
@@ -16,6 +18,28 @@ struct PhaseTimers {
     static inline double objective_seconds = 0.0;
     static inline int objective_count = 0;
     static inline double gradient_seconds = 0.0;
+    /// Peak resident size seen at the end of any timed phase since the last
+    /// reset (MB), and the phase that set it: where an outer iteration's
+    /// memory goes (a refit's dense temporaries are freed before the outer
+    /// line is printed, so the per-outer resident size alone hides them).
+    static inline double rss_peak_mb = 0.0;
+    static inline const char* rss_peak_phase = "";
+    static double residentMegabytes() noexcept
+    {
+        std::ifstream statm("/proc/self/statm");
+        long pages = 0, resident = 0;
+        if (!(statm >> pages >> resident)) return 0.0;
+        return static_cast<double>(resident) *
+               static_cast<double>(sysconf(_SC_PAGESIZE)) / (1024.0 * 1024.0);
+    }
+    static void notePeak(const char* phase) noexcept
+    {
+        const double mb = residentMegabytes();
+        if (mb > rss_peak_mb) {
+            rss_peak_mb = mb;
+            rss_peak_phase = phase;
+        }
+    }
     static void reset() noexcept
     {
         assembly_seconds = 0.0;
@@ -23,6 +47,8 @@ struct PhaseTimers {
         objective_seconds = 0.0;
         objective_count = 0;
         gradient_seconds = 0.0;
+        rss_peak_mb = 0.0;
+        rss_peak_phase = "";
     }
 };
 
@@ -39,6 +65,13 @@ public:
         accumulator_ += std::chrono::duration<double>(
                             std::chrono::steady_clock::now() - start_)
                             .count();
+        PhaseTimers::notePeak(
+            &accumulator_ == &PhaseTimers::assembly_seconds ? "assembly"
+            : &accumulator_ == &PhaseTimers::factorization_seconds
+                ? "factorization"
+            : &accumulator_ == &PhaseTimers::objective_seconds ? "objective"
+            : &accumulator_ == &PhaseTimers::gradient_seconds ? "gradient"
+                                                              : "phase");
     }
     ScopedPhaseTimer(const ScopedPhaseTimer&) = delete;
     ScopedPhaseTimer& operator=(const ScopedPhaseTimer&) = delete;
