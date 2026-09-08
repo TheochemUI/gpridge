@@ -61,6 +61,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     ratio_at_limit = parameters.ratio_at_limit.value;
     actdist_fro = parameters.actdist_fro.value;
     num_bigiter_initloc = parameters.num_bigiter_initloc.value;
+    num_bigiter_initparam = parameters.num_bigiter_initparam.value;
 
     // ====================================================================== //
     // ====================================================================== //
