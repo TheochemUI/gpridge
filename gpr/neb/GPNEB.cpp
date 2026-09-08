@@ -12894,16 +12894,11 @@ GPNEBResult runGpOieNeb(
         const bool ci_only_adj_perp =
             ci_active && detail::ciAdjacentPerpendicularForceConverged(
                              path, conv_ci_idx, model_noise_tol);
-        const double ci_only_true_force =
-            current_ci_oracle_updates_path &&
-                    current_ci_oracle_force_vector.size() > 0
-                ? saddleForceMagnitude(current_ci_oracle_force_vector)
-                : ci_force_now;
         if (detail::shouldAcceptOieCiOnlyConvergence(
                 pending_band_action.active(), ci_active,
                 config.climbing_image_converged_only,
                 current_ci_oracle_updates_path, ci_true_saddle_energy_ok,
-                belowPathCeiling(conv_ci_idx), ci_only_true_force,
+                belowPathCeiling(conv_ci_idx), ci_force_now,
                 model_noise_tol, ci_only_barrier_action, ci_only_adj_perp)) {
             result.converged = true;
             result.convergence_status =
