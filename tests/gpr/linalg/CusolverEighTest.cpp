@@ -123,7 +123,8 @@ TEST(CusolverEighTest, MatchesEigenReference)
         const Eigen::MatrixXd sym = makeSymFixture(n);
         Eigen::VectorXd evals;
         Eigen::MatrixXd evecs;
-        ASSERT_TRUE(lib.allEigenpairs(sym, evals, evecs)) << "matrix size " << n;
+        ASSERT_TRUE(lib.allEigenpairs(sym, evals, evecs))
+            << "matrix size " << n;
         expectMatchesReference(sym, evals, evecs, 1e-9);
     }
 }
