@@ -946,8 +946,15 @@ if get_option('with_tests')
                 ira_bld = meson.project_build_root() / 'subprojects' / '_ira_cmake_build'
                 add_languages('fortran', required: true)
                 ira_fortran = meson.get_compiler('fortran')
+                ira_toolchain_key = run_command(
+                    'python3',
+                    '-c',
+                    'import hashlib, sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16])',
+                    ' '.join(ira_fortran.cmd_array()) + ':' + ira_fortran.version(),
+                    check: true,
+                ).stdout().strip()
                 ira_cmake_options = [
-                    '-DCMAKE_Fortran_COMPILER=' + ira_fortran.cmd_array()[0],
+                    '-DCMAKE_Fortran_COMPILER=' + ira_fortran.cmd_array()[-1],
                 ]
                 if get_option('use_rgpot_uma') or get_option(
                     'use_rgpot_metatomic',
@@ -962,6 +969,9 @@ if get_option('with_tests')
                         ]
                     endif
                 endif
+                # CMake clears command-line cache options when a cached
+                # compiler changes. Each toolchain owns its build cache.
+                ira_bld += '_' + ira_toolchain_key
                 message(
                     'IRA: building subproject via cmake (meson Fortran scanner workaround)',
                 )
