@@ -2387,7 +2387,7 @@ TEST_F(SCGTest, RgminWarmAmplitudeRecoveryRetainsFittedLengthscales)
     const gpr::EigenMatrix x(0, 0);
     const Eigen::VectorXd index(0);
     const Eigen::VectorXd y = (Eigen::Vector2d() << 0.0, 2.0).finished();
-    for (const double amplitude : {0.25, 8.0}) {
+    for (const double amplitude: {0.25, 8.0}) {
         LengthscaleSubspaceBowl bowl;
         NlmlTrace trace;
         RecordingNlml<LengthscaleSubspaceBowl> objective{&bowl, &trace};
