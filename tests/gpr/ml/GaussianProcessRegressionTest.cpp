@@ -3695,6 +3695,59 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       ActiveRefitGradientMatchesFullGradientAndRestoresEveryParameter)
+{
+    auto cfg = conf_info;
+    cfg.atoms_mov.positions = x1.topRows(1);
+    const auto training = makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, training, cfg, false, 0.1, 0.05);
+    this->optimize(training);
+    auto& covariance = this->getSexpAtCovarianceFunction();
+    covariance.getLengthScaleRef()(0, 0) = 0.2;
+    covariance.getLengthScaleRef()(0, 1) = 200.0;
+    covariance.setMagnSigma2(1.0);
+    this->updateModelWithFullData(training);
+    const Eigen::VectorXd theta = covariance.combineParameters();
+    Eigen::VectorXd targets = Eigen::VectorXd::Zero(x1.rows());
+    targets.head(2) << -1.0, 1.0;
+    gpr::TrainingKernelGeometry geometry;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(x1, x1_ind, geometry));
+    double full_value = 0.0;
+    Eigen::VectorXd full_gradient;
+    gpr::EnergyAndGradient full(full_value, full_gradient);
+    this->evaluateEnergyAndGradientFromGeometry(theta, geometry, x1, x1_ind,
+                                                targets, full);
+    ASSERT_EQ(full_gradient.size(), 3);
+
+    gpr::Observation oracle;
+    oracle.R = training.R.topRows(1);
+    this->updateModelWithFullData(training);
+    this->calculatePotentialDispatched(oracle);
+    gpr::Coord mode = gpr::Coord::Zero(1, 6);
+    mode.leftCols(3) = oracle.R.leftCols(3) - oracle.R.rightCols(3);
+    mode.rightCols(3) = -mode.leftCols(3);
+    ASSERT_TRUE(this->configureModeRefit(oracle, mode, 100.0));
+    double active_value = 0.0;
+    Eigen::VectorXd active_gradient;
+    gpr::EnergyAndGradient active(active_value, active_gradient);
+    this->evaluateEnergyAndGradientFromGeometry(theta, geometry, x1, x1_ind,
+                                                targets, active);
+    EXPECT_DOUBLE_EQ(active_value, full_value);
+    ASSERT_EQ(active_gradient.size(), full_gradient.size());
+    for (Eigen::Index parameter: {0, 1})
+        EXPECT_NEAR(active_gradient(parameter), full_gradient(parameter),
+                    1e-12 * std::max(1.0, std::abs(full_gradient(parameter))));
+    const auto prior_gradient = covariance.calculateLogPriorGradient();
+    EXPECT_DOUBLE_EQ(active_gradient(2), -prior_gradient.data()[2]);
+
+    this->clearModeRefitHint();
+    this->evaluateEnergyAndGradientFromGeometry(theta, geometry, x1, x1_ind,
+                                                targets, active);
+    EXPECT_DOUBLE_EQ(active_value, full_value);
+    EXPECT_TRUE(active_gradient.isApprox(full_gradient, 1e-12));
+}
+
+TEST_F(GaussianProcessRegressionTest,
        LikelihoodNoiseVarianceFloorUsesTrainingUnitsWithOutputNormalization)
 {
     const gpr::Observation observation =
