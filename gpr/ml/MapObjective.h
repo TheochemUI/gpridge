@@ -22,10 +22,8 @@
 
 namespace funcmin {
 
-/// Inputs for the shared MAP prior + barrier penalty applied on top of the
-/// base NLML energy/gradient. Callers compute signal_variance themselves
-/// (SCG uses robust MAD; MapLBFGS uses plain variance) so each optimizer keeps
-/// the annealed default path identical to its local signal-scale convention.
+/// Inputs for the MAP prior and barrier penalty applied to the base NLML.
+/// A GP fit holds this configuration fixed across solver changes.
 struct MapObjectiveConfig {
     double signal_variance = 1.0;
     /// Already capped with min(current_barrier_strength, 0.5) by the caller.
@@ -290,6 +288,41 @@ inline void mapConfigFromSettings(const gpr::ScgOptimizationSettings& settings,
         cfg.lengthscale_prior.setS2(settings.map_lengthscale_prior_s2);
         cfg.lengthscale_prior.setNu(settings.map_lengthscale_prior_nu);
     }
+}
+
+/// Build the objective once from the observations and initial parameters.
+/// The raw MapLBFGS entry point supports its joint-target variance convention;
+/// GP fits use the robust energy and force anchor with every minimizer.
+inline MapObjectiveConfig makeMapObjectiveConfig(
+    const gpr::EigenMatrix& x, const Eigen::VectorXd& y,
+    const Eigen::VectorXd& w, double current_barrier_strength,
+    const Eigen::VectorXd& lengthscale_rho0,
+    const gpr::ScgOptimizationSettings& settings,
+    bool robust_signal_anchor = true)
+{
+    MapObjectiveConfig cfg;
+    if (y.size() > 0) {
+        if (robust_signal_anchor) {
+            const Eigen::Index columns = x.cols();
+            Eigen::Index energies = columns > 0 ? y.size() / columns : 0;
+            if (!(energies > 0 && energies < y.size() &&
+                  energies * columns == y.size()))
+                energies = y.size();
+            cfg.signal_variance =
+                mapRobustSignalVarianceAnchor(x, energies, y, w);
+            cfg.use_magn_ceiling = std::isfinite(cfg.signal_variance) &&
+                                   cfg.signal_variance > 1e-6;
+        } else {
+            const double variance = (y.array() - y.mean()).square().mean();
+            cfg.signal_variance = std::max(variance, 1e-6);
+            cfg.use_magn_ceiling = std::isfinite(variance) && variance > 0.0;
+        }
+    }
+    cfg.barrier_strength = std::min(current_barrier_strength, 0.5);
+    cfg.max_log_magnSigma2 = mapMaxLogMagnSigma2(cfg.signal_variance);
+    cfg.lengthscale_rho0 = lengthscale_rho0;
+    mapConfigFromSettings(settings, cfg);
+    return cfg;
 }
 
 /// Apply MAP prior penalties (energy + optional gradient) and log-barriers.

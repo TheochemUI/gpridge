@@ -26,7 +26,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                    const Eigen::VectorXd& y, Eigen::VectorXd& w,
                    FuncName func_to_min, ClassName& holder,
                    double current_barrier_strength,
-                   const Eigen::VectorXd& lengthscale_rho0)
+                   const Eigen::VectorXd& lengthscale_rho0,
+                        const MapObjectiveConfig* objective_config)
 {
     double sigma0 = 1e-4;
     gpr::Index_t func_count = 1;
@@ -55,61 +56,13 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     [[maybe_unused]] uint8_t exit_code = 0;
 
-    // --- Lambda wrapper for priors and adaptive barriers ---
-    //
-    // Data-driven ceiling on log(magnSigma2): tie the barrier to the
-    // empirical target variance so it scales with the actual signal
-    // (Rasmussen-Williams sec. 5.4.1). c=100 leaves headroom for
-    // damped-Newton steps while still preventing kernel-rank collapse at
-    // magnSigma2 ~ 1e3 * Var(y). No absolute floor: an eV-scale constant
-    // like log(2.0) is unit-carrying and wrong whenever the target scale is
-    // not eV (standardized targets, other units, or a genuinely tiny-signal
-    // system). The ceiling is 100*signal_variance alone; see
-    // have_signal_variance below for the degenerate case.
-    const bool use_magn_ceiling = y.size() > 0;
-    double signal_variance = 1.0;
-    if (use_magn_ceiling) {
-        // Split y into its energy and gradient blocks, not Var([E; G]). y
-        // concatenates the energies (one per configuration, contiguous head)
-        // with the Cartesian gradients; x is N_cfg*(D+1) x (D+1), so the
-        // energy block is the leading y.size()/x.cols() entries. Peel the
-        // energy block when the [E;G] split is exact; fall back to the whole
-        // vector otherwise (mapRobustSignalVarianceAnchor then uses a robust
-        // variance over the complete target vector).
-        const Eigen::Index dcol = x.cols();
-        Eigen::Index n_e = dcol > 0 ? y.size() / dcol : 0;
-        if (!(n_e > 0 && n_e < y.size() && n_e * dcol == y.size()))
-            n_e = y.size();
-        // Anchor to the larger of the energy-block MAD variance and the
-        // gradient-implied amplitude floor (mapRobustSignalVarianceAnchor,
-        // gpr/ml/MapObjective.h): the GP fits energies AND gradients under
-        // one shared amplitude, so an energy-channel anchor can pin magnSigma2
-        // (and thus the posterior variance, which is bounded by it) below
-        // what the observed force residuals need to be representable as
-        // uncertainty (Baker 21). The MAD (both blocks) tracks the physical
-        // spread and ignores the active-learning band's clash tail.
-        signal_variance = mapRobustSignalVarianceAnchor(x, n_e, y, w);
-    }
-    // have_signal_variance is true only when the anchor carries a real,
-    // data-derived scale. mapRobustSignalVarianceAnchor floors at 1e-6, and
-    // a fully degenerate observation (identical energies AND negligible
-    // gradients) returns exactly that floor: there is then no data-derived
-    // scale to bound magnSigma2 against, so the ceiling barrier switches
-    // off rather than pinning to an arbitrary constant. The floor value
-    // itself still serves the half-Cauchy magnitude-prior scale, which is
-    // unconditional on the ceiling.
-    const bool have_signal_variance = use_magn_ceiling &&
-                                      std::isfinite(signal_variance) &&
-                                      signal_variance > 1e-6;
-    const double max_log_magnSigma2 = mapMaxLogMagnSigma2(signal_variance);
-    const double barrier_strength = std::min(current_barrier_strength, 0.5);
-    MapObjectiveConfig map_cfg;
-    map_cfg.signal_variance = signal_variance;
-    map_cfg.barrier_strength = barrier_strength;
-    map_cfg.use_magn_ceiling = have_signal_variance;
-    map_cfg.max_log_magnSigma2 = max_log_magnSigma2;
-    map_cfg.lengthscale_rho0 = lengthscale_rho0;
-    mapConfigFromSettings(settings, map_cfg);
+    const MapObjectiveConfig map_cfg = objective_config != nullptr
+        ? *objective_config
+        : makeMapObjectiveConfig(x, y, w, current_barrier_strength,
+                                 lengthscale_rho0, settings);
+    const double barrier_strength = map_cfg.barrier_strength;
+    const double max_log_magnSigma2 = map_cfg.max_log_magnSigma2;
+    const bool have_signal_variance = map_cfg.use_magn_ceiling;
     if (settings.common.report_level >= 1)
         log_man << "Effective barrier strength " << barrier_strength << "\n";
     if (settings.common.report_level >= 1 && have_signal_variance)

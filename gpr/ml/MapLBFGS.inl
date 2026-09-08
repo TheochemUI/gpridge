@@ -150,7 +150,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                         const Eigen::VectorXd& y, Eigen::VectorXd& w,
                         FuncName func_to_min, ClassName& holder,
                         double current_barrier_strength,
-                        const Eigen::VectorXd& lengthscale_rho0)
+                        const Eigen::VectorXd& lengthscale_rho0,
+                        const MapObjectiveConfig* objective_config)
 {
     this->failedOptim = false;
     clearInverseHessianApproximation();
@@ -161,28 +162,10 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         return;
     }
 
-    const bool use_magn_ceiling = y.size() > 0;
-    double y_var = 0.0;
-    if (use_magn_ceiling) {
-        const double y_mean = y.mean();
-        y_var = (y.array() - y_mean).square().mean();
-    }
-    // See SCG.inl for the have_signal_variance rationale: the ceiling is
-    // 100*signal_variance with no absolute floor, switched off (not pinned
-    // to a unit-carrying constant) when the target has no real spread.
-    const bool have_signal_variance =
-        use_magn_ceiling && std::isfinite(y_var) && y_var > 0.0;
-    const double signal_variance =
-        use_magn_ceiling ? std::max(y_var, 1e-6) : 1.0;
-    const double max_log_magnSigma2 = mapMaxLogMagnSigma2(signal_variance);
-    const double barrier_strength = std::min(current_barrier_strength, 0.5);
-    MapObjectiveConfig map_cfg;
-    map_cfg.signal_variance = signal_variance;
-    map_cfg.barrier_strength = barrier_strength;
-    map_cfg.use_magn_ceiling = have_signal_variance;
-    map_cfg.max_log_magnSigma2 = max_log_magnSigma2;
-    map_cfg.lengthscale_rho0 = lengthscale_rho0;
-    mapConfigFromSettings(settings, map_cfg);
+    const MapObjectiveConfig map_cfg = objective_config != nullptr
+        ? *objective_config
+        : makeMapObjectiveConfig(x, y, w, current_barrier_strength,
+                                 lengthscale_rho0, settings, false);
 
     auto apply_map_penalty = [&](const Eigen::VectorXd& w_current,
                                  double& energy, Eigen::VectorXd* gradient) {
