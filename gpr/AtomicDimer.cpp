@@ -3841,6 +3841,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     // and the translation phase climbs along the mode as usual.
     const bool force_converged_at_start =
         isFinalConvergenceReached(middle_point, stop_citeria_dimer.force);
+    gpr::Observation initial_oracle_image;
     if (force_converged_at_start) {
         log_man << "Force below tolerance at the start (" << getNumEvaluations()
                 << " image evaluations): certifying the lowest mode before "
@@ -3854,6 +3855,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
         // EMD-deduped.
         evaluateAccurateEnergyAndForce(image1, general_potential,
                                        /*apply_emd_dedup=*/false);
+        if (force_converged_at_start) initial_oracle_image = image1;
 
         // 5) Repeat initial rotations until rotational convergence
         performInitialRotations(middle_point, orient, general_potential);
@@ -3866,6 +3868,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
         // EMD-deduped.
         evaluateAccurateEnergyAndForce(image1, general_potential,
                                        /*apply_emd_dedup=*/false);
+        if (force_converged_at_start) initial_oracle_image = image1;
         log_man << "Evaluated image 1 of the dimer for the initial GP model.\n";
     }
 
@@ -3873,8 +3876,19 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     if (force_converged_at_start) {
         // Oracle two-point curvature along the rotated mode.
         updateLocation(orient, middle_point.R, image1.R);
-        evaluateAccurateEnergyAndForce(image1, general_potential,
-                                       /*apply_emd_dedup=*/false);
+        // Reuse the measured force when rotation leaves the certificate at
+        // the identical point. The saved row remains independent of any
+        // surrogate prediction assigned to image1 during rotation.
+        if (initial_oracle_image.R.rows() == image1.R.rows() &&
+            initial_oracle_image.R.cols() == image1.R.cols() &&
+            initial_oracle_image.G.allFinite() &&
+            initial_oracle_image.E.allFinite() &&
+            (initial_oracle_image.R.array() == image1.R.array()).all()) {
+            image1 = initial_oracle_image;
+        } else {
+            evaluateAccurateEnergyAndForce(image1, general_potential,
+                                           /*apply_emd_dedup=*/false);
+        }
         dimer::Dimer certificate_dimer(dimer_sep, is_subsystem(atoms_config));
         gpr::Coord G01_start = middle_point.G;
         gpr::field::appendRows(G01_start, image1.G);
