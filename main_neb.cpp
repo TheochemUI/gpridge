@@ -2421,9 +2421,10 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.lbfgs_memory = cli.lbfgs_memory;
     if (!gpr::neb::GPNEBConfig::parseBandEngineKind(cli.band_engine,
                                                     config.band_engine)) {
-        std::cerr << "unknown --neb-band-engine: " << cli.band_engine
-                  << R"( (internal-lbfgs|dest-lbfgs|dest-fire|dest-rgsaddle|dest-rgsaddle-rtr))"
-                  << '\n';
+        std::cerr
+            << "unknown --neb-band-engine: " << cli.band_engine
+            << R"( (internal-lbfgs|dest-lbfgs|dest-fire|dest-rgsaddle|dest-rgsaddle-rtr))"
+            << '\n';
         std::exit(1);
     }
     config.lbfgs_inverse_curvature = cli.lbfgs_inverse_curvature;
@@ -2856,7 +2857,7 @@ int main(int argc, char** argv)
                          neb_mode == gpr::neb::NEBMode::GP_AIE);
     const ConvergenceNormType adaptive_so3_force_norm =
         atomic_neb_convergence ? ConvergenceNormType::MAX_FORCE_ON_ATOM
-                                      : ConvergenceNormType::L2_NORM;
+                               : ConvergenceNormType::L2_NORM;
     auto adaptive_so3_session =
         std::make_shared<gpr::neb::AdaptiveSo3SessionPolicy>(
             metatomic_so3_geometry_sensitive, cli.converged_force,

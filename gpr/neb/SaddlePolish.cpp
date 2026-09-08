@@ -261,13 +261,16 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
             }
         }
         if (std::getenv("GPR_MIDPOINT_DEBUG")) {
-            std::cerr << "[midpoint] seg=" << i << " final e=" << e
-                      << " e_ci=" << e_ci
-                      << " e_raw=" << surrogateEnergy(session, mid)
-                      << " variance=" << surrogateEnergyVariance(session, x)
-                      << " magn=" << session.gp.getSexpAtCovarianceFunction().getMagnSigma2()
-                      << " lengths=" << session.gp.getSexpAtCovarianceFunction().getLengthScaleRef()
-                      << std::endl;
+            std::cerr
+                << "[midpoint] seg=" << i << " final e=" << e
+                << " e_ci=" << e_ci
+                << " e_raw=" << surrogateEnergy(session, mid)
+                << " variance=" << surrogateEnergyVariance(session, x)
+                << " magn="
+                << session.gp.getSexpAtCovarianceFunction().getMagnSigma2()
+                << " lengths="
+                << session.gp.getSexpAtCovarianceFunction().getLengthScaleRef()
+                << std::endl;
         }
         const double excess = e - e_ci;
         const double v_x = surrogateEnergyVariance(session, x);
@@ -276,7 +279,8 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
         // certificate resolves these two-standard-deviation upper bounds.
         const double uncertainty =
             std::isfinite(v_x)
-                ? kEnergyConfidence * std::sqrt(std::max(0.0, v_x - variance_floor))
+                ? kEnergyConfidence *
+                      std::sqrt(std::max(0.0, v_x - variance_floor))
                 : std::numeric_limits<double>::infinity();
         const double upper_excess = excess + uncertainty;
         out.segment_excess[static_cast<std::size_t>(i)] = excess;
