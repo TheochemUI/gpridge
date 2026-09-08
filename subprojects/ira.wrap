@@ -1,7 +1,7 @@
 [wrap-git]
 directory=ira
 url=https://github.com/HaoZeke/IterativeRotationsAssignments.git
-revision=b7508dffd7bd45a4d69877ec0178a4158ab139d2
+revision=090494425310fb8ee39115fb1ce3bda93c3b1aa2
 depth=1
 
 [provide]
