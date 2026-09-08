@@ -1052,6 +1052,61 @@ TEST_CASE("StableBasisND: full-rank inverse avoids amplified projector error",
               .maxCoeff() < 1e-10);
 }
 
+TEST_CASE("StableBasisND: full-rank grouped prediction matches conditioning",
+          "[hssvd][dual][noise][blockloo]")
+{
+    constexpr Eigen::Index n = 13;
+    Eigen::MatrixXd features(n, 5);
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j < features.cols(); ++j)
+            features(i, j) = std::sin(0.19 * i + 0.27 * j) +
+                             0.3 * std::cos(0.07 * i * (j + 1));
+    Eigen::MatrixXd kernel = features * features.transpose() / features.cols();
+    kernel.diagonal().array() += 0.4;
+    constexpr double noise = 1e-10;
+    const Eigen::VectorXd y = Eigen::VectorXd::LinSpaced(n, -1.0, 1.0);
+    const std::vector<std::vector<Eigen::Index>> groups = {
+        {0, 1, 2, 3}, {4, 5, 6, 7}, {8, 9, 10, 11, 12}};
+    const Eigen::MatrixXd direction =
+        kernel / 7.0 + 0.2 * Eigen::MatrixXd::Identity(n, n);
+    auto conditional_score = [&](const Eigen::MatrixXd& covariance) {
+        double score = 0.0;
+        for (const auto& held : groups) {
+            std::vector<Eigen::Index> kept;
+            for (Eigen::Index i = 0; i < n; ++i)
+                if (std::find(held.begin(), held.end(), i) == held.end())
+                    kept.push_back(i);
+            const Eigen::MatrixXd cross = covariance(held, kept);
+            const Eigen::MatrixXd observed = covariance(kept, kept);
+            const Eigen::LDLT<Eigen::MatrixXd> factor(observed);
+            const Eigen::VectorXd residual = y(held) - cross * factor.solve(y(kept));
+            const Eigen::MatrixXd conditional =
+                covariance(held, held) - cross * factor.solve(cross.transpose());
+            const Eigen::LDLT<Eigen::MatrixXd> conditional_factor(conditional);
+            score += 0.5 * (held.size() * std::log(2.0 * std::acos(-1.0)) +
+                            conditional_factor.vectorD().array().log().sum() +
+                            residual.dot(conditional_factor.solve(residual)));
+        }
+        return score;
+    };
+    Eigen::MatrixXd noisy = kernel;
+    noisy.diagonal().array() += noise;
+    const Eigen::LDLT<Eigen::MatrixXd> factor(noisy);
+    const Eigen::MatrixXd inverse = factor.solve(Eigen::MatrixXd::Identity(n, n));
+    gpr::StableBasisND basis;
+    basis.factorizeKernel(kernel, 0.0, 0.0, 0.0);
+    REQUIRE(basis.rank() == n);
+    CHECK((basis.noisyInverse(noise) - inverse).cwiseAbs().maxCoeff() < 1e-11);
+    const double score = basis.leaveOneOutNegativeLogPredictiveDensityGrouped(y, noise, groups);
+    CHECK(std::abs(score - conditional_score(noisy)) < 1e-6);
+    constexpr double step = 1e-5;
+    const double numerical = (conditional_score(noisy + step * direction) -
+                              conditional_score(noisy - step * direction)) / (2.0 * step);
+    const double analytical = basis.leaveOneOutNegativeLogPredictiveDensityGroupedDirectionalDerivative(
+        y, noise, direction, groups);
+    CHECK(std::abs(analytical - numerical) < 1e-6);
+}
+
 TEST_CASE("StableBasisND: batched noisy quadratic matches column solves",
           "[hssvd][dual][variance]")
 {
