@@ -13,6 +13,48 @@
 
 namespace {
 
+TEST(NEBPathTest, SaddleConvergenceUsesAtomicVectors)
+{
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+    gradient << 0.04, 0.04, 0.0, 0.01, 0.0, 0.0;
+    const double expected = std::sqrt(2.0) * 0.04;
+    EXPECT_NEAR(gpr::neb::saddleForceMagnitude(gradient), expected, 1e-15);
+    gradient.head<3>() << expected, 0.0, 0.0;
+    EXPECT_NEAR(gpr::neb::saddleForceMagnitude(gradient), expected, 1e-15);
+}
+
+TEST(NEBPathTest, ClimbingReflectionCannotCertifyPhysicalForce)
+{
+    Eigen::VectorXd tangent = Eigen::VectorXd::Zero(6);
+    const double angle = std::acos(-1.0) / 8.0;
+    tangent(0) = std::cos(angle);
+    tangent(3) = std::sin(angle);
+    const Eigen::VectorXd initial = Eigen::VectorXd::Zero(6);
+    gpr::neb::NEBPath path(initial, 2.0 * tangent, 1);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = i == 1 ? 1.0 : 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(6);
+        path.image(i).evaluated = true;
+    }
+    path.image(1).gradient(0) = 0.06;
+    path.enableClimbingImage();
+    path.computeNEBForces();
+    EXPECT_LT(gpr::neb::saddleForceMagnitude(path.nebForce(1)), 0.0514221);
+    EXPECT_NEAR(path.saddleForce(1), 0.06, 1e-15);
+}
+
+TEST(NEBPathTest, SaddleForceSupportsToySurfacesAndRejectsInvalidGradients)
+{
+    Eigen::VectorXd gradient(2);
+    gradient << 0.03, 0.04;
+    EXPECT_NEAR(gpr::neb::saddleForceMagnitude(gradient), 0.05, 1e-15);
+    gradient(0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ(gpr::neb::saddleForceMagnitude(gradient),
+              std::numeric_limits<double>::infinity());
+    EXPECT_EQ(gpr::neb::saddleForceMagnitude(Eigen::VectorXd()),
+              std::numeric_limits<double>::infinity());
+}
+
 TEST(NEBPathTest, LinearInterpolation)
 {
     Eigen::VectorXd initial(2), final_state(2);

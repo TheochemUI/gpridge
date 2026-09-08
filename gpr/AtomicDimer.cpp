@@ -34,6 +34,7 @@
 
 #include "../managers/io/FileManager.h"
 #include "auxiliary/Distance.h"
+#include "auxiliary/ForceNorm.h"
 #include "dimer/Dimer.h"
 #include "gpr/Enums.h"
 #include "linalg/RayleighRitz.h"
@@ -731,25 +732,7 @@ bool AtomicDimer::isFinalConvergenceReached(
 double AtomicDimer::forceNormForConvergence(
     const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const
 {
-    if (gradient.size() == 0 || !gradient.allFinite())
-        return std::numeric_limits<double>::infinity();
-
-    switch (convergence_force_norm) {
-        case ConvergenceNormType::LINF_NORM:
-            return gradient.cwiseAbs().maxCoeff();
-        case ConvergenceNormType::MAX_FORCE_ON_ATOM: {
-            if (gradient.size() % 3 != 0)
-                return std::numeric_limits<double>::infinity();
-            const Eigen::Index num_atoms = gradient.size() / 3;
-            Eigen::Map<
-                const Eigen::Matrix<double, Eigen::Dynamic, 3, Eigen::RowMajor>>
-                forces(gradient.data(), num_atoms, 3);
-            return forces.rowwise().norm().maxCoeff();
-        }
-        case ConvergenceNormType::L2_NORM:
-        default:
-            return gradient.norm();
-    }
+    return gpr::forceNorm(gradient, convergence_force_norm);
 }
 
 double AtomicDimer::forceNormForConvergence(
