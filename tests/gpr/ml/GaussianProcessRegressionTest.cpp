@@ -2520,8 +2520,7 @@ TEST_F(GaussianProcessRegressionTest,
     expectTrainingGeometryMatchesLivePath(*this, inputs);
 }
 
-TEST_F(GaussianProcessRegressionTest,
-       StreamedHssvdGradientUsesFactoredGeometry)
+TEST_F(GaussianProcessRegressionTest, StreamedHssvdGradientUsesFactoredGeometry)
 {
     conf_info.atoms_mov.positions = x1.topRows(1);
     const TrainingGeometryInputs inputs =
@@ -2533,8 +2532,8 @@ TEST_F(GaussianProcessRegressionTest,
     double reference_energy = 0.0;
     Eigen::VectorXd reference_gradient;
     gpr::EnergyAndGradient reference(reference_energy, reference_gradient);
-    this->evaluateEnergyAndGradientFromGeometry(
-        inputs.w, cached, x1, x1_ind, inputs.y, reference);
+    this->evaluateEnergyAndGradientFromGeometry(inputs.w, cached, x1, x1_ind,
+                                                inputs.y, reference);
 
     gpr::TrainingKernelGeometry streamed = cached;
     streamed.streamed = true;
@@ -2545,8 +2544,7 @@ TEST_F(GaussianProcessRegressionTest,
     for (Eigen::Index dim = 0; dim <= x1.cols(); ++dim) {
         streamed.x_loc_by_dim[dim] = gpr::FieldMatrixd::Zero(
             cached.num_repetitive_indices, x1.cols() + 1);
-        extractCoordinatesByIndex(x1, x1_ind, dim,
-                                  streamed.x_loc_by_dim[dim]);
+        extractCoordinatesByIndex(x1, x1_ind, dim, streamed.x_loc_by_dim[dim]);
     }
     ASSERT_TRUE(gpr::buildFactoredTrainingGeometry(
         conf_info, streamed.x_loc_by_dim[0], streamed.factors));
@@ -2556,8 +2554,8 @@ TEST_F(GaussianProcessRegressionTest,
     double streamed_energy = 0.0;
     Eigen::VectorXd streamed_gradient;
     gpr::EnergyAndGradient actual(streamed_energy, streamed_gradient);
-    this->evaluateEnergyAndGradientFromGeometry(
-        inputs.w, streamed, x1, x1_ind, inputs.y, actual);
+    this->evaluateEnergyAndGradientFromGeometry(inputs.w, streamed, x1, x1_ind,
+                                                inputs.y, actual);
     EXPECT_EQ(streamed.gradient_live_geometry_builds_for_testing, 0U);
     EXPECT_NEAR(streamed_energy, reference_energy,
                 1e-10 * std::max(1.0, std::abs(reference_energy)));
