@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 
 // The eval and grad callbacks, the tensor view and the objective context
@@ -95,7 +96,10 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     rgmin::Report report{};
     try {
         report = session.step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt);
-    } catch (...) {
+    } catch (const std::exception& error) {
+        if (settings.common.report_level >= 1) {
+            std::fprintf(stderr, "rgmin MAP optimizer failed: %s\n", error.what());
+        }
         rgmin_tensor_free(xt);
         failedOptim = true;
         return;
@@ -109,6 +113,12 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     failedOptim = !converged;
     exhaustedIterationBudget =
         !converged && report.steps >= ctrl.max_iterations;
+    if (failedOptim && settings.common.report_level >= 1) {
+        std::fprintf(stderr,
+                     "rgmin MAP optimizer did not converge: value=%.17g "
+                     "gradient_norm=%.17g tolerance=%.17g steps=%zu\n",
+                     report.value, report.grad_norm, ctrl.gtol, report.steps);
+    }
 }
 
 }  // namespace funcmin
