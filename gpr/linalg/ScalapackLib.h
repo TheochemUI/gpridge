@@ -264,11 +264,11 @@ inline bool pdsyevd_available_()
 {
     return gpr::linalg::ScalapackLib::instance().pdsyevd != nullptr;
 }
-inline void pdsyevd_(const char* jobz, const char* uplo, const int* n, double* a,
-                     const int* ia, const int* ja, const int* desca, double* w,
-                     double* z, const int* iz, const int* jz, const int* descz,
-                     double* work, const int* lwork, int* iwork,
-                     const int* liwork, int* info)
+inline void pdsyevd_(const char* jobz, const char* uplo, const int* n,
+                     double* a, const int* ia, const int* ja, const int* desca,
+                     double* w, double* z, const int* iz, const int* jz,
+                     const int* descz, double* work, const int* lwork,
+                     int* iwork, const int* liwork, int* info)
 {
     gpr::linalg::ScalapackLib::instance().pdsyevd(
         jobz, uplo, n, a, ia, ja, desca, w, z, iz, jz, descz, work, lwork,
