@@ -29,13 +29,14 @@ public:
         const double norm = mode.norm();
         if (positions.rows() != 1 || positions.cols() != mode.size() ||
             positions.size() != configuration.atoms_mov.positions.size() ||
-            !positions.allFinite() || !mode.allFinite() ||
-            !(norm > 0.0) || !std::isfinite(norm) || lengths.size() <= 1 ||
+            !positions.allFinite() || !mode.allFinite() || !(norm > 0.0) ||
+            !std::isfinite(norm) || lengths.size() <= 1 ||
             lengths.size() != configuration.n_pt || !lengths.allFinite() ||
             !(lengths.minCoeff() > 0.0) || !(force_tolerance > 0.0) ||
             !std::isfinite(force_tolerance) || !std::isfinite(force_sd) ||
-            !std::isfinite(force_error) || force_sd < 0.0 || force_error < 0.0 ||
-            force_sd >= force_tolerance || force_error >= force_tolerance) {
+            !std::isfinite(force_error) || force_sd < 0.0 ||
+            force_error < 0.0 || force_sd >= force_tolerance ||
+            force_error >= force_tolerance) {
             reset();
             return {};
         }
@@ -50,8 +51,8 @@ public:
 
         Eigen::VectorXd features;
         EigenMatrix jacobian;
-        InverseDistanceDescriptor::computeWithJacobian(
-            positions, configuration, features, jacobian);
+        InverseDistanceDescriptor::computeWithJacobian(positions, configuration,
+                                                       features, jacobian);
         const auto pairtypes =
             InverseDistanceDescriptor::featurePairtypes(configuration);
         const Eigen::VectorXd derivative = jacobian * direction;
@@ -66,7 +67,8 @@ public:
             reset();
             return {};
         }
-        std::vector<Eigen::Index> order(static_cast<std::size_t>(scores.size()));
+        std::vector<Eigen::Index> order(
+            static_cast<std::size_t>(scores.size()));
         std::iota(order.begin(), order.end(), 0);
         std::stable_sort(order.begin(), order.end(),
                          [&](auto a, auto b) { return scores(a) > scores(b); });

@@ -62,7 +62,7 @@ struct MapObjectiveConfig {
 /// Restrict the optimizer gradient while retaining the full objective and
 /// covariance. Empty masks leave the complete parameter space available.
 inline void projectMapGradient(const MapObjectiveConfig& cfg,
-                                Eigen::VectorXd& gradient)
+                               Eigen::VectorXd& gradient)
 {
     if (cfg.active_parameters.empty()) return;
     if (cfg.active_parameters.size() !=
@@ -71,7 +71,8 @@ inline void projectMapGradient(const MapObjectiveConfig& cfg,
         return;
     }
     for (Eigen::Index i = 0; i < gradient.size(); ++i) {
-        if (!cfg.active_parameters[static_cast<std::size_t>(i)]) gradient(i) = 0.0;
+        if (!cfg.active_parameters[static_cast<std::size_t>(i)])
+            gradient(i) = 0.0;
     }
 }
 
@@ -368,18 +369,19 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
         }
     } else {
         // Default: half-Student-t(nu=4, sigma_t^2=1) on the DIMENSIONLESS
-        // ratio r = ell/rho0, r^2 = exp(2*w) / rho0^2. rho0 (mapLengthscaleRho0)
-        // is the per-pairtype descriptor spread -- a chemistry scale, not an
-        // arbitrary unit -- so "sigma_t^2=1" is now a legitimate unit scale on
-        // a dimensionless quantity instead of an implicit 1-Angstrom-equivalent
-        // constant. Energy also carries the log|dr/dw| - log|d(ell)/dw|
-        // correction +log(rho0): treating the natural variable as r (not ell)
-        // while parameterizing in w=log(ell) shifts the reparameterization
-        // Jacobian by log(rho0), which is what keeps the whole prior
-        // contribution invariant when ell and rho0 are rescaled by the same
-        // constant (descriptor units are arbitrary; the ratio and this prior
-        // are not). rho0=1 (the no-descriptor-scale fallback) makes
-        // log(rho0)=0 and r=ell, reproducing the historical formula exactly.
+        // ratio r = ell/rho0, r^2 = exp(2*w) / rho0^2. rho0
+        // (mapLengthscaleRho0) is the per-pairtype descriptor spread -- a
+        // chemistry scale, not an arbitrary unit -- so "sigma_t^2=1" is now a
+        // legitimate unit scale on a dimensionless quantity instead of an
+        // implicit 1-Angstrom-equivalent constant. Energy also carries the
+        // log|dr/dw| - log|d(ell)/dw| correction +log(rho0): treating the
+        // natural variable as r (not ell) while parameterizing in w=log(ell)
+        // shifts the reparameterization Jacobian by log(rho0), which is what
+        // keeps the whole prior contribution invariant when ell and rho0 are
+        // rescaled by the same constant (descriptor units are arbitrary; the
+        // ratio and this prior are not). rho0=1 (the no-descriptor-scale
+        // fallback) makes log(rho0)=0 and r=ell, reproducing the historical
+        // formula exactly.
         for (Eigen::Index i = 1; i < w.size(); ++i) {
             const double rho0 = mapLengthscaleRho0(cfg, i);
             const double r_sq = std::exp(2.0 * w(i)) / (rho0 * rho0);

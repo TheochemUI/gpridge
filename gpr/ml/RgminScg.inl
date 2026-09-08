@@ -133,13 +133,12 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             n_e = y.size();
         signal_variance = mapRobustSignalVarianceAnchor(x, n_e, y, w);
     }
-    const bool have_signal_variance =
-        use_magn_ceiling && std::isfinite(signal_variance) &&
-        signal_variance > 1e-6;
+    const bool have_signal_variance = use_magn_ceiling &&
+                                      std::isfinite(signal_variance) &&
+                                      signal_variance > 1e-6;
     MapObjectiveConfig map_cfg;
     map_cfg.signal_variance = signal_variance;
-    map_cfg.barrier_strength =
-        std::min(current_barrier_strength, 0.5);
+    map_cfg.barrier_strength = std::min(current_barrier_strength, 0.5);
     map_cfg.use_magn_ceiling = have_signal_variance;
     map_cfg.max_log_magnSigma2 = mapMaxLogMagnSigma2(signal_variance);
     map_cfg.lengthscale_rho0 = lengthscale_rho0;
@@ -184,10 +183,10 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     params.conjugacy = RGMIN_CONJUGACY_LIU_STOREY;
 
     rgmin_report_t report{};
-    const rgmin_status_t st = rgmin_minimize_scg(
-        &rgminEval<Ctx>, &rgminGrad<Ctx>,
-        ctx.exact_curvature ? &rgminCurv<Ctx> : nullptr, &ctx, xt, &ctrl,
-        &params, &report);
+    const rgmin_status_t st =
+        rgmin_minimize_scg(&rgminEval<Ctx>, &rgminGrad<Ctx>,
+                           ctx.exact_curvature ? &rgminCurv<Ctx> : nullptr,
+                           &ctx, xt, &ctrl, &params, &report);
     rgmin_tensor_free(xt);
     w = Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size());
 
