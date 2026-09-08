@@ -4890,6 +4890,39 @@ TEST(GPNEBTest, OiePsBaxActionReplacesPredictionKernelDriftEvidence)
     EXPECT_EQ(tpe.arm, fallback.arm);
 }
 
+TEST(GPNEBTest, OieKernelBoundaryProposalPreemptsBandUncertaintyMeasurement)
+{
+    std::vector<char> evaluated = {1, 1, 1, 0, 1};
+    std::vector<char> observed = evaluated;
+    std::vector<char> certified(5, 0);
+    std::vector<double> variances = {0.0, 0.01, 0.01, 10.0, 0.0};
+    gpr::neb::detail::ProposalAcquisitionTarget boundary;
+    boundary.image_index = 1;
+    boundary.positions = Eigen::VectorXd::Ones(2);
+    const gpr::neb::detail::OieAcceptedDriftTarget drift{
+        1, gpr::neb::detail::OieAcceptedDriftKind::PredictionKernelBoundary};
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        5, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/2,
+        evaluated, observed, certified, variances);
+
+    const auto selected = planner.selectPriorityTarget(
+        boundary, /*variance_exceeded=*/true, /*max_var_idx=*/3,
+        /*current_chain_priority_idx=*/3, drift,
+        /*current_chain_required=*/true);
+    ASSERT_EQ(selected.image_index, 1);
+    ASSERT_TRUE(selected.selectedByRejectedProposal());
+    const auto retained = planner.selectRequiredCurrentChainMeasurementTarget(
+        selected, /*image_index=*/3, drift);
+    EXPECT_EQ(retained.image_index, 1);
+    EXPECT_TRUE(retained.selectedByRejectedProposal());
+
+    const auto ordinary = planner.selectRequiredCurrentChainMeasurementTarget(
+        selected, /*image_index=*/3);
+    EXPECT_EQ(ordinary.image_index, 3);
+    EXPECT_EQ(ordinary.arm,
+              gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
+}
+
 TEST(GPNEBTest, OiePsBaxActionPreservesGeometricDriftEvidence)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
