@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <vector>
 
 #include "DistributedState.h"
@@ -138,6 +139,49 @@ inline void disjoint_sum_bcast(double* data, int count)
     MPI_Allreduce(MPI_IN_PLACE, data, count, MPI_DOUBLE, MPI_SUM,
                   st.world_comm());
 }
+
+// Replicated inputs and output, with each rank computing disjoint output
+// columns. Column-major storage makes each contribution contiguous; gathering
+// these blocks requires no floating-point reduction. All ranks must provide
+// identical input matrices, and C must be distinct from A and B.
+inline bool distributed_gemm_nn(const EigenMatrix& A, const EigenMatrix& B,
+                                 EigenMatrix& C)
+{
+    if (A.cols() != B.rows() || &C == &A || &C == &B) return false;
+    constexpr Eigen::Index max_count = std::numeric_limits<int>::max();
+    if (B.cols() > max_count ||
+        A.rows() > max_count / std::max<Eigen::Index>(1, B.cols()))
+        return false;
+
+    auto& st = DistributedState::instance();
+    st.initialize();
+    C.resize(A.rows(), B.cols());
+    if (C.size() == 0) return true;
+    if (A.cols() == 0) {
+        C.setZero();
+        return true;
+    }
+    const Eigen::Index width = (B.cols() + st.nprocs() - 1) / st.nprocs();
+    const Eigen::Index start = std::min(B.cols(), st.myrank() * width);
+    const Eigen::Index count = std::min(width, B.cols() - start);
+    if (count > 0)
+        C.middleCols(start, count).noalias() = A * B.middleCols(start, count);
+    if (st.nprocs() == 1) return true;
+
+    std::vector<int> counts(st.nprocs()), displacements(st.nprocs());
+    for (int rank = 0; rank < st.nprocs(); ++rank) {
+        const Eigen::Index offset = std::min(B.cols(), rank * width);
+        const Eigen::Index columns = std::min(width, B.cols() - offset);
+        counts[rank] = static_cast<int>(A.rows() * columns);
+        displacements[rank] = static_cast<int>(A.rows() * offset);
+    }
+    MPI_Allgatherv(MPI_IN_PLACE, 0, MPI_DOUBLE, C.data(), counts.data(),
+                   displacements.data(), MPI_DOUBLE, st.world_comm());
+    return true;
+}
+
+// Small products keep the local BLAS path to avoid collective latency.
+inline constexpr Eigen::Index kMinDistributedGemmOrder = 512;
 
 inline void cached_trsm_left_lower(int m, int ncols, double* b_buf,
                                    const int* desc_b, bool transpose,
