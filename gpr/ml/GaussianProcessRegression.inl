@@ -962,8 +962,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                        grad_geom_handle->num_repetitive_indices;
                         };
                     if (use_rc_subset) {
-                        shared_distances_rc =
-                            &grad_geom_handle->rows_cols.shared_distance_neg_per_pt;
+                        shared_distances_rc = &grad_geom_handle->rows_cols
+                                                   .shared_distance_neg_per_pt;
                         if (subset_is_full(grad_geom_handle->rows_cols)) {
                             shared_kernel_rc = &grad_geom_shared_kernel;
                         } else if (cov_func.buildSharedKernel(
@@ -975,8 +975,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         }
                     }
                     if (use_cr_subset) {
-                        shared_distances_cr =
-                            &grad_geom_handle->cols_rows.shared_distance_neg_per_pt;
+                        shared_distances_cr = &grad_geom_handle->cols_rows
+                                                   .shared_distance_neg_per_pt;
                         if (subset_is_full(grad_geom_handle->cols_rows)) {
                             shared_kernel_cr = &grad_geom_shared_kernel;
                         } else if (cov_func.buildSharedKernel(
@@ -995,61 +995,76 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 std::vector<FieldMatrixd>& distances_storage,
                                 const FieldMatrixd*& kernel,
                                 const std::vector<FieldMatrixd>*& distances) {
-                                if (rows.size() == static_cast<std::size_t>(num_rep) &&
-                                    cols.size() == static_cast<std::size_t>(num_rep)) {
+                                if (rows.size() ==
+                                        static_cast<std::size_t>(num_rep) &&
+                                    cols.size() ==
+                                        static_cast<std::size_t>(num_rep)) {
                                     kernel = &grad_geom_shared_kernel;
-                                    distances = &grad_geom_handle->shared_distance_neg_per_pt;
+                                    distances =
+                                        &grad_geom_handle
+                                             ->shared_distance_neg_per_pt;
                                     return;
                                 }
                                 kernel_storage = select_owned_field(
                                     grad_geom_shared_kernel, rows, cols);
-                                for (const auto& field : grad_geom_handle->shared_distance_neg_per_pt)
-                                    distances_storage.push_back(select_owned_field(field, rows, cols));
+                                for (const auto& field:
+                                     grad_geom_handle
+                                         ->shared_distance_neg_per_pt)
+                                    distances_storage.push_back(
+                                        select_owned_field(field, rows, cols));
                                 kernel = &kernel_storage;
                                 distances = &distances_storage;
                             };
-                        prepare_streamed_subset(
-                            owned_obs_rows, owned_obs_cols,
-                            shared_kernel_rc_storage, shared_distances_rc_storage,
-                            shared_kernel_rc, shared_distances_rc);
-                        prepare_streamed_subset(
-                            owned_obs_cols, owned_obs_rows,
-                            shared_kernel_cr_storage, shared_distances_cr_storage,
-                            shared_kernel_cr, shared_distances_cr);
+                        prepare_streamed_subset(owned_obs_rows, owned_obs_cols,
+                                                shared_kernel_rc_storage,
+                                                shared_distances_rc_storage,
+                                                shared_kernel_rc,
+                                                shared_distances_rc);
+                        prepare_streamed_subset(owned_obs_cols, owned_obs_rows,
+                                                shared_kernel_cr_storage,
+                                                shared_distances_cr_storage,
+                                                shared_kernel_cr,
+                                                shared_distances_cr);
                     }
                 }
-                const bool rc_ready =
-                    shared_distances_rc != nullptr && shared_kernel_rc != nullptr;
-                const bool cr_ready =
-                    shared_distances_cr != nullptr && shared_kernel_cr != nullptr;
+                const bool rc_ready = shared_distances_rc != nullptr &&
+                                      shared_kernel_rc != nullptr;
+                const bool cr_ready = shared_distances_cr != nullptr &&
+                                      shared_kernel_cr != nullptr;
                 const auto resolve_owned_geometry =
                     [&](Index_t block_n, Index_t block_m, bool transpose,
                         SexpatCF::CrossBlockGeometry& scratch)
                     -> const SexpatCF::CrossBlockGeometry* {
-                        if (use_streamed_subset) {
-                            const uint8_t options = block_m == 0
-                                ? OptionsForGradCalculation::D1
-                                : OptionsForGradCalculation::D1 |
-                                  OptionsForGradCalculation::D2 |
-                                  OptionsForGradCalculation::D12;
-                            if (!buildCrossBlockDerivativesFactored(
-                                    grad_geom_handle->factors, block_n, block_m,
-                                    options, scratch)) return nullptr;
-                            const auto& rows = transpose ? owned_obs_cols : owned_obs_rows;
-                            const auto& cols = transpose ? owned_obs_rows : owned_obs_cols;
-                            if (rows.size() != static_cast<std::size_t>(num_rep) ||
-                                cols.size() != static_cast<std::size_t>(num_rep)) {
-                                for (auto* fields : {&scratch.d1, &scratch.d2, &scratch.d12})
-                                    for (auto& field : *fields)
-                                        field = select_owned_field(field, rows, cols);
-                            }
-                            return &scratch;
+                    if (use_streamed_subset) {
+                        const uint8_t options =
+                            block_m == 0 ? OptionsForGradCalculation::D1
+                                         : OptionsForGradCalculation::D1 |
+                                               OptionsForGradCalculation::D2 |
+                                               OptionsForGradCalculation::D12;
+                        if (!buildCrossBlockDerivativesFactored(
+                                grad_geom_handle->factors, block_n, block_m,
+                                options, scratch))
+                            return nullptr;
+                        const auto& rows =
+                            transpose ? owned_obs_cols : owned_obs_rows;
+                        const auto& cols =
+                            transpose ? owned_obs_rows : owned_obs_cols;
+                        if (rows.size() != static_cast<std::size_t>(num_rep) ||
+                            cols.size() != static_cast<std::size_t>(num_rep)) {
+                            for (auto* fields:
+                                 {&scratch.d1, &scratch.d2, &scratch.d12})
+                                for (auto& field: *fields)
+                                    field =
+                                        select_owned_field(field, rows, cols);
                         }
-                        const auto& subset = transpose ? grad_geom_handle->cols_rows
-                                                       : grad_geom_handle->rows_cols;
-                        const auto* block = subset.find(block_n, block_m);
-                        return block == nullptr ? nullptr : &block->geometry;
-                    };
+                        return &scratch;
+                    }
+                    const auto& subset = transpose
+                                             ? grad_geom_handle->cols_rows
+                                             : grad_geom_handle->rows_cols;
+                    const auto* block = subset.find(block_n, block_m);
+                    return block == nullptr ? nullptr : &block->geometry;
+                };
 
                 pair_lower.clear();
                 bool kff_geom = false;
@@ -1057,8 +1072,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     if (rc_ready) {
                         kff_geom =
                             cov_func.calculateGradOfCovMatrixFromGeometry(
-                                *shared_kernel_rc,
-                                *shared_distances_rc,
+                                *shared_kernel_rc, *shared_distances_rc,
                                 grad_geom_theta, pair_lower);
                     }
                 }
@@ -1080,13 +1094,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         if (rc_ready) {
                             SexpatCF::CrossBlockGeometry scratch;
                             const auto* kdf_block = resolve_owned_geometry(
-                                static_cast<Index_t>(uDdim[n]), 0, false, scratch);
+                                static_cast<Index_t>(uDdim[n]), 0, false,
+                                scratch);
                             if (kdf_block != nullptr) {
                                 kdf_geom =
                                     cov_func
                                         .calculateGradOfCovMatrixWithDerivativesFromGeometry(
-                                            *kdf_block,
-                                            *shared_kernel_rc,
+                                            *kdf_block, *shared_kernel_rc,
                                             *shared_distances_rc,
                                             grad_geom_theta, pair_lower);
                             }
@@ -1108,13 +1122,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             // subset block (uDdim[n], 0).
                             SexpatCF::CrossBlockGeometry scratch;
                             const auto* kdf_block = resolve_owned_geometry(
-                                static_cast<Index_t>(uDdim[n]), 0, true, scratch);
+                                static_cast<Index_t>(uDdim[n]), 0, true,
+                                scratch);
                             if (kdf_block != nullptr) {
                                 kdf_t_geom =
                                     cov_func
                                         .calculateGradOfCovMatrixWithDerivativesFromGeometry(
-                                            *kdf_block,
-                                            *shared_kernel_cr,
+                                            *kdf_block, *shared_kernel_cr,
                                             *shared_distances_cr,
                                             grad_geom_theta, pair_lower);
                             }
@@ -1140,8 +1154,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 d_geom =
                                     cov_func
                                         .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                                            *d_block,
-                                            *shared_kernel_rc,
+                                            *d_block, *shared_kernel_rc,
                                             *shared_distances_rc,
                                             grad_geom_theta, pair_lower);
                             }
@@ -1170,13 +1183,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 SexpatCF::CrossBlockGeometry scratch;
                                 const auto* kdf2_block = resolve_owned_geometry(
                                     static_cast<Index_t>(uDdim[n]),
-                                    static_cast<Index_t>(uDdim[m]), false, scratch);
+                                    static_cast<Index_t>(uDdim[m]), false,
+                                    scratch);
                                 if (kdf2_block != nullptr) {
                                     kdf2_geom =
                                         cov_func
                                             .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                                                *kdf2_block,
-                                                *shared_kernel_rc,
+                                                *kdf2_block, *shared_kernel_rc,
                                                 *shared_distances_rc,
                                                 grad_geom_theta, pair_lower);
                                 }
@@ -1199,9 +1212,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 // subset block (uDdim[m], uDdim[n]) provided
                                 // by fill_subset.
                                 SexpatCF::CrossBlockGeometry scratch;
-                                const auto* kdf2_t_block = resolve_owned_geometry(
-                                    static_cast<Index_t>(uDdim[m]),
-                                    static_cast<Index_t>(uDdim[n]), false, scratch);
+                                const auto* kdf2_t_block =
+                                    resolve_owned_geometry(
+                                        static_cast<Index_t>(uDdim[m]),
+                                        static_cast<Index_t>(uDdim[n]), false,
+                                        scratch);
                                 if (kdf2_t_block != nullptr) {
                                     kdf2_t_geom =
                                         cov_func
