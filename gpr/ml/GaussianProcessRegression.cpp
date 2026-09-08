@@ -723,6 +723,10 @@ void GaussianProcessRegression::setHyperparameters(
         lik_gaussian != nullptr
             ? trainingToPhysicalNoiseVariance(lik_gaussian->getSigma2())
             : 0.0;
+    const double physical_signal_variance =
+        trainingToPhysicalNoiseVariance(sexpat_cov_func->getMagnSigma2());
+    const double physical_constant_variance =
+        trainingToPhysicalNoiseVariance(const_cov_fun->getConstSigma2());
     double mean_y = 0.0;
     double target_variance = 0.0;
     double sigma_E = 0.0;
@@ -774,6 +778,17 @@ void GaussianProcessRegression::setHyperparameters(
             lik_gaussian->setSigma2(training_variance);
             invalidateLikelihoodNoiseDependentState();
         }
+    }
+
+    // A warm kernel retains its covariance in physical output units.
+    // Signal and constant variances follow the same transform as noise.
+    if (!(update_sexpat && update_constant)) {
+        sexpat_cov_func->setMagnSigma2(
+            physicalToTrainingNoiseVariance(physical_signal_variance));
+    }
+    if (!update_constant) {
+        const_cov_fun->setConstSigma2(
+            physicalToTrainingNoiseVariance(physical_constant_variance));
     }
 
     if (update_constant) {
