@@ -944,7 +944,11 @@ if get_option('with_tests')
                     )
                 endif
                 ira_bld = meson.project_build_root() / 'subprojects' / '_ira_cmake_build'
-                ira_cmake_options = []
+                add_languages('fortran', required: true)
+                ira_fortran = meson.get_compiler('fortran')
+                ira_cmake_options = [
+                    '-DCMAKE_Fortran_COMPILER=' + ira_fortran.cmd_array()[0],
+                ]
                 if get_option('use_rgpot_uma') or get_option(
                     'use_rgpot_metatomic',
                 )
