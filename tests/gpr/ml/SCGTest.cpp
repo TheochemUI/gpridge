@@ -650,8 +650,10 @@ void checkSuppliedMapObjective(Optimizer& optimizer)
     ASSERT_GT(derivative(upper), 0.0);
     for (int iteration = 0; iteration < 80; ++iteration) {
         const double middle = 0.5 * (lower + upper);
-        if (derivative(middle) > 0.0) upper = middle;
-        else lower = middle;
+        if (derivative(middle) > 0.0)
+            upper = middle;
+        else
+            lower = middle;
     }
     Eigen::VectorXd theta(3);
     theta << -1.0, 1.0, 2.0;
