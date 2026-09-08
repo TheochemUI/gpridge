@@ -5034,12 +5034,6 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     const ProposalAcquisitionTarget& pending_band_action) const
 {
     const int variance_target = bestVarianceTarget(max_var_idx);
-    // CI activation depends on a resolved whole-band posterior. An unresolved
-    // band owns pre-CI acquisition ahead of the local activation stencil and
-    // off-path proposals.
-    if (!ci_active_ && variance_exceeded && isInterior(variance_target)) {
-        return decision(variance_target, OieOracleSelectionArm::Variance);
-    }
 
     // Certificate arms are subject to the same noise-floor information
     // gate as the exploration arms: a target whose predictive variance
@@ -5077,6 +5071,11 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
             return decision(accepted_drift.image_index,
                             OieOracleSelectionArm::RejectedProposal);
         }
+    }
+
+    // A supported band needs a resolved posterior to activate its CI.
+    if (!ci_active_ && variance_exceeded && isInterior(variance_target)) {
+        return decision(variance_target, OieOracleSelectionArm::Variance);
     }
 
     const bool activation_priority =
