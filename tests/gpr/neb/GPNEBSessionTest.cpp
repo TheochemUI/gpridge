@@ -308,6 +308,46 @@ TEST(GPNEBTest, ActiveLearningSessionRetainsAcquiredJointObservation)
         acquired_gradient));
 }
 
+TEST(GPNEBTest, ActiveSetBudgetRetainsAcquiredCorrectionsAndBandAnchors)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        atoms = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    session.image_models.resize(3);
+    const Eigen::VectorXd base = session.atoms_config.positions.row(0);
+    std::vector<Eigen::VectorXd> positions;
+    for (int i = 0; i < 8; ++i) {
+        Eigen::VectorXd x = base;
+        x(3) += i < 6 ? 0.1 * i : 1.5 + 0.2 * (i - 6);
+        positions.push_back(x);
+        session.appendObservation(1, x, static_cast<double>(i), x);
+    }
+    ASSERT_EQ(session.training_obs.R.rows(), 8);
+    gpr::Coord band(3, base.size());
+    band.row(0) = positions[0].transpose();
+    band.row(1) = positions[2].transpose();
+    band.row(2) = positions[4].transpose();
+    EXPECT_EQ(session.boundActiveSetToBand(band, 6), 2);
+    ASSERT_EQ(session.training_obs.R.rows(), 6);
+    for (int i: {0, 2, 4, 5, 6, 7}) {
+        bool found = false;
+        for (Eigen::Index row = 0; row < session.training_obs.R.rows(); ++row) {
+            if (session.training_obs.R.row(row).transpose().isApprox(positions[i])) {
+                found = true;
+                EXPECT_DOUBLE_EQ(session.training_obs.E(0, row), i);
+                EXPECT_TRUE(session.training_obs.G.row(row).transpose().isApprox(positions[i]));
+            }
+        }
+        EXPECT_TRUE(found) << "missing acquired row " << i;
+    }
+    EXPECT_EQ(session.image_models[1].selectedIndices().size(), 6U);
+    EXPECT_EQ(session.image_models[1].selectedIndices().back(), 5);
+}
+
 TEST(GPNEBTest, InitializePerImageReusesSessionSetup)
 {
     gpr::neb::ActiveLearningSession session;
