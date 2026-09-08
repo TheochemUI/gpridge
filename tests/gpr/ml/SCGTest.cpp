@@ -694,6 +694,9 @@ TEST_F(SCGTest, NoIterationLimitConverges)
 {
     ScgFixtureData data;
     setupScgFixture(data);
+    data.settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+    data.settings.common.tolerance_func = 1e-8;
+    data.settings.common.tolerance_sol = 1e-8;
     data.settings.common.max_iter = 0;
     scg.setAlgorithmSettings(data.settings);
     scg.optimize(data.x, data.x_ind, data.y, data.w,
@@ -730,6 +733,9 @@ TEST_F(SCGTest, RgminScgNoIterationLimitConverges)
 {
     ScgFixtureData data;
     setupScgFixture(data);
+    data.settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+    data.settings.common.tolerance_func = 1e-8;
+    data.settings.common.tolerance_sol = 1e-8;
     data.settings.common.max_iter = 0;
     funcmin::RgminScg optimizer;
     optimizer.setAlgorithmSettings(data.settings);
