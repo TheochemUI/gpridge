@@ -6,6 +6,9 @@
 #define GPR_KERNELOPERATOR_H_
 
 #include <Eigen/Dense>
+#include <cstddef>
+
+#include "../../data_types/Coord.h"
 #include <memory>
 #include <vector>
 
@@ -170,12 +173,62 @@ class SexpatCF;
 /// manifold dispatch are assembled outside Sexpat as Sum and Pullback.
 class Sexpat : public KernelOperator {
 public:
+    struct AlphaKPairInfo {
+        Eigen::Index atom_a = 0;
+        Eigen::Index atom_b = 0;
+        bool is_frozen = false;
+        double inv_l2 = 0.0;
+        Eigen::Index length_index = 0;
+    };
+
+    struct PreparedAlphaK {
+        Eigen::Index num_train = 0;
+        Eigen::Index dof = 0;
+        std::vector<AlphaKPairInfo> pairs;
+        std::vector<double> alpha_E;
+        std::vector<double> inv_r_train;
+        std::vector<double> c_p_train;
+        bool valid = false;
+    };
+
     explicit Sexpat(const SexpatCF& primitive);
 
     [[nodiscard]] Eigen::MatrixXd covarianceBlock(
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
         Eigen::Index right_channel) const override;
+
+    /// Prepare Cartesian derivative weights in active pair coordinates.
+    /// Uniform translation weights vanish exactly for moving-moving pairs.
+    [[nodiscard]] bool prepareAlphaK(
+        const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
+        const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
+        PreparedAlphaK& prepared) const;
+
+    /// Add the joint kernel action at query geometries to the output arrays.
+    void predictMeanAlphaK(
+        const Coord& x_train, const Coord& x_test,
+        const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
+        const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
+        Eigen::Ref<Eigen::VectorXd> mu_E_out,
+        Eigen::Ref<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor>> mu_G_out) const;
+
+    /// Apply cached training weights with the same kernel parameters.
+    void predictMeanAlphaKPrepared(
+        const PreparedAlphaK& prepared, const Coord& x_test,
+        Eigen::Ref<Eigen::VectorXd> mu_E_out,
+        Eigen::Ref<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor>> mu_G_out) const;
+
+    /// Add alpha^T (dK/dtheta) alpha for log amplitude and log lengths.
+    /// Local evaluation enters no MPI collectives. Distributed evaluation
+    /// assigns each symmetric training pair to one rank and reduces once.
+    void trainingGradientAlphaK(
+        const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
+        const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
+        Eigen::Ref<Eigen::VectorXd> quad_out, bool distributed = false,
+        std::size_t* local_pair_count = nullptr) const;
 
 private:
     const SexpatCF* primitive_;
