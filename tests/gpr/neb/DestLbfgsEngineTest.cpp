@@ -2,12 +2,13 @@
 // Copyright (c) 2022 Theochem @ Háskóli Íslands
 // See LICENSE for details.
 
+#include <gtest/gtest.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <deque>
 #include <functional>
-#include <gtest/gtest.h>
 #include <limits>
 #include <numeric>
 #include <vector>
@@ -16,13 +17,13 @@
 #define GPR_DEST_LBFGS_ENGINE_TEST
 #include "../../../gpr/neb/DestLbfgsEngine.h"
 #endif
-#include "../../../gpr/neb/GPNEB.h"
-#include "../../../gpr/optimization/LBFGS.h"
-#include "BandObjectiveHelpers.h"
-
 #include <fstream>
 #include <iterator>
 #include <string>
+
+#include "../../../gpr/neb/GPNEB.h"
+#include "../../../gpr/optimization/LBFGS.h"
+#include "BandObjectiveHelpers.h"
 
 namespace {
 
@@ -47,10 +48,16 @@ gpr::neb::detail::GlobalLBFGSOptions autoScaleOptions()
 
 class BowlBand : public gpr::neb::detail::GlobalLBFGSObjective {
 public:
-    explicit BowlBand(Eigen::VectorXd x) : x_(std::move(x)) {}
+    explicit BowlBand(Eigen::VectorXd x) : x_(std::move(x)) { }
 
-    [[nodiscard]] Eigen::VectorXd positions() const override { return x_; }
-    [[nodiscard]] Eigen::VectorXd force() const override { return -2.0 * x_; }
+    [[nodiscard]] Eigen::VectorXd positions() const override
+    {
+        return x_;
+    }
+    [[nodiscard]] Eigen::VectorXd force() const override
+    {
+        return -2.0 * x_;
+    }
     void setPositions(const Eigen::VectorXd& positions) override
     {
         x_ = positions;
@@ -61,7 +68,10 @@ public:
         ++refreshes;
         return true;
     }
-    [[nodiscard]] Eigen::Index imageDof() const override { return x_.size(); }
+    [[nodiscard]] Eigen::Index imageDof() const override
+    {
+        return x_.size();
+    }
 
 private:
     Eigen::VectorXd x_;
@@ -80,9 +90,12 @@ Eigen::VectorXd anisoForce(const Eigen::VectorXd& x)
 
 class AnisoBowl : public gpr::neb::detail::GlobalLBFGSObjective {
 public:
-    explicit AnisoBowl(Eigen::VectorXd x) : x_(std::move(x)) {}
+    explicit AnisoBowl(Eigen::VectorXd x) : x_(std::move(x)) { }
 
-    [[nodiscard]] Eigen::VectorXd positions() const override { return x_; }
+    [[nodiscard]] Eigen::VectorXd positions() const override
+    {
+        return x_;
+    }
     [[nodiscard]] Eigen::VectorXd force() const override
     {
         return anisoForce(x_);
@@ -91,8 +104,14 @@ public:
     {
         x_ = positions;
     }
-    bool refresh(bool) override { return true; }
-    [[nodiscard]] Eigen::Index imageDof() const override { return x_.size(); }
+    bool refresh(bool) override
+    {
+        return true;
+    }
+    [[nodiscard]] Eigen::Index imageDof() const override
+    {
+        return x_.size();
+    }
 
 private:
     Eigen::VectorXd x_;
@@ -263,8 +282,8 @@ TEST(DestLbfgsEngineTest, FirstStepMatchesGpminTwoLoopEmptyHistory)
     gpr::neb::detail::DestLbfgsEngine dest(twoLoopOnlyOptions());
     ASSERT_TRUE(dest.step(dest_band, 100.0));
     const Eigen::VectorXd force = -2.0 * x;
-    const Eigen::VectorXd z = gpr::optim::twoLoopRecursion(
-        {}, {}, {}, force, /*H0=*/1.0);
+    const Eigen::VectorXd z =
+        gpr::optim::twoLoopRecursion({}, {}, {}, force, /*H0=*/1.0);
     const Eigen::VectorXd expect = x - z;
     EXPECT_TRUE(dest_band.positions().isApprox(expect, 1e-10))
         << "dest " << dest_band.positions().transpose() << " gpmin two-loop "
@@ -290,7 +309,8 @@ TEST(DestLbfgsEngineTest, FirstStepUsesHostMeasuredInverseCurvature)
         << "dest first step must apply host measured H0; dest "
         << dest_band.positions().transpose() << " expect "
         << expect.transpose();
-    EXPECT_TRUE(dest_band.positions().isApprox(internal_band.positions(), 1e-12))
+    EXPECT_TRUE(
+        dest_band.positions().isApprox(internal_band.positions(), 1e-12))
         << "dest first step must match InternalLbfgsEngine measured H0; dest "
         << dest_band.positions().transpose() << " internal "
         << internal_band.positions().transpose();
@@ -431,11 +451,13 @@ TEST(DestLbfgsEngineTest, DistanceResetUsesHostMeasuredInverseCurvature)
     EXPECT_TRUE(dest_band.positions().isApprox(x + reset_step, 1e-12))
         << "distance reset must take measured H0 * force; dest "
         << dest_band.positions().transpose();
-    EXPECT_TRUE(dest_band.positions().isApprox(internal_band.positions(), 1e-12))
+    EXPECT_TRUE(
+        dest_band.positions().isApprox(internal_band.positions(), 1e-12))
         << "dest distance-reset first step must match InternalLbfgsEngine";
     const Eigen::VectorXd options_step = 0.01 * force;
     EXPECT_GT((dest_band.positions() - (x + options_step)).norm(), 1e-6)
-        << "distance reset still used options inverse_curvature, not measured H0";
+        << "distance reset still used options inverse_curvature, not measured "
+           "H0";
 }
 
 TEST(DestLbfgsEngineTest, BeatsEonLikeFirstScaleOnBowl)
@@ -488,7 +510,10 @@ TEST(DestLbfgsEngineTest, RefreshFalseFailsClosed)
     class FailRefresh : public BowlBand {
     public:
         using BowlBand::BowlBand;
-        bool refresh(bool) override { return false; }
+        bool refresh(bool) override
+        {
+            return false;
+        }
     };
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
@@ -506,8 +531,9 @@ TEST(DestLbfgsEngineTest, RefreshFailAfterPairForgetsDest)
         using AnisoBowl::AnisoBowl;
         mutable int step_calls = 0;
         mutable Eigen::VectorXd last_step;
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             ++step_calls;
             last_step = step;
@@ -548,9 +574,8 @@ TEST(DestLbfgsEngineTest, RefreshFailAfterPairForgetsDest)
     ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
     ASSERT_TRUE(cold.step(cold_band, kUnclippedMove));
     EXPECT_TRUE(bowl.positions().isApprox(cold_band.positions(), 1e-12))
-        << "dest kept the rejected pair; dest "
-        << bowl.positions().transpose() << " cold "
-        << cold_band.positions().transpose();
+        << "dest kept the rejected pair; dest " << bowl.positions().transpose()
+        << " cold " << cold_band.positions().transpose();
     EXPECT_TRUE(bowl.last_step.isApprox(anisoForce(after_first), 1e-12))
         << "forgotten dest dir should be empty-history -g; dest "
         << bowl.last_step.transpose();
@@ -566,15 +591,15 @@ TEST(DestLbfgsEngineTest, NonFiniteStepPositionsAfterPairForgetsDest)
         using AnisoBowl::AnisoBowl;
         mutable int step_calls = 0;
         mutable Eigen::VectorXd last_step;
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             ++step_calls;
             last_step = step;
             if (step_calls == 2) {
                 return Eigen::VectorXd::Constant(
-                    positions.size(),
-                    std::numeric_limits<double>::quiet_NaN());
+                    positions.size(), std::numeric_limits<double>::quiet_NaN());
             }
             return positions + step;
         }
@@ -597,9 +622,8 @@ TEST(DestLbfgsEngineTest, NonFiniteStepPositionsAfterPairForgetsDest)
     ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
     ASSERT_TRUE(cold.step(cold_band, kUnclippedMove));
     EXPECT_TRUE(bowl.positions().isApprox(cold_band.positions(), 1e-12))
-        << "dest kept the rejected pair; dest "
-        << bowl.positions().transpose() << " cold "
-        << cold_band.positions().transpose();
+        << "dest kept the rejected pair; dest " << bowl.positions().transpose()
+        << " cold " << cold_band.positions().transpose();
     EXPECT_TRUE(bowl.last_step.isApprox(anisoForce(after_first), 1e-12))
         << "forgotten dest dir should be empty-history -g; dest "
         << bowl.last_step.transpose();
@@ -636,8 +660,9 @@ TEST(DestLbfgsEngineTest, SearchDirectionFailAfterPairForgetsDest)
         using AnisoBowl::AnisoBowl;
         mutable int step_calls = 0;
         mutable Eigen::VectorXd last_step;
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             ++step_calls;
             last_step = step;
@@ -666,9 +691,8 @@ TEST(DestLbfgsEngineTest, SearchDirectionFailAfterPairForgetsDest)
     ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
     ASSERT_TRUE(cold.step(cold_band, kUnclippedMove));
     EXPECT_TRUE(bowl.positions().isApprox(cold_band.positions(), 1e-12))
-        << "dest kept the rejected pair; dest "
-        << bowl.positions().transpose() << " cold "
-        << cold_band.positions().transpose();
+        << "dest kept the rejected pair; dest " << bowl.positions().transpose()
+        << " cold " << cold_band.positions().transpose();
     EXPECT_TRUE(bowl.last_step.isApprox(anisoForce(after_first), 1e-12))
         << "forgotten dest dir should be empty-history -g; dest "
         << bowl.last_step.transpose();
@@ -685,8 +709,9 @@ TEST(DestLbfgsEngineTest, NanClipAfterPairForgetsDest)
         mutable int step_calls = 0;
         mutable Eigen::VectorXd last_step;
         bool poison_limit = false;
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             ++step_calls;
             last_step = step;
@@ -697,8 +722,7 @@ TEST(DestLbfgsEngineTest, NanClipAfterPairForgetsDest)
         {
             if (poison_limit) {
                 return Eigen::VectorXd::Constant(
-                    step.size(),
-                    std::numeric_limits<double>::quiet_NaN());
+                    step.size(), std::numeric_limits<double>::quiet_NaN());
             }
             return gpr::neb::detail::limitBandMotion(step, imageDof(),
                                                      max_move);
@@ -780,8 +804,8 @@ TEST(DestLbfgsEngineTest, AtomMaxmoveClipsPerAtom)
     const Eigen::VectorXd d = x - bowl.positions();
     EXPECT_LE(d.head(3).norm(), 0.2 + 1e-9);
     EXPECT_LE(d.tail(3).norm(), 0.2 + 1e-9);
-    EXPECT_GT(d.norm(), 0.2 + 1e-6)
-        << "Euclidean clip would keep ||d|| <= 0.2; dest per-atom clip does not";
+    EXPECT_GT(d.norm(), 0.2 + 1e-6) << "Euclidean clip would keep ||d|| <= "
+                                       "0.2; dest per-atom clip does not";
 }
 
 TEST(DestLbfgsEngineTest, ProductionDefaultIsDestLbfgs)
@@ -819,10 +843,10 @@ TEST(DestLbfgsEngineTest, ProductionDefaultIsDestLbfgs)
         << "dest rho backstop must match GlobalLBFGSOptimizer::update 1e-30";
     EXPECT_NE(dest_src.find("applyCurvatureExclusion"), std::string::npos)
         << "dest setCurvatureExclusion must drop CI dof from dest (s, y)";
-    EXPECT_EQ(dest_src.find(
-                  "void setCurvatureExclusion(Eigen::Index, Eigen::Index) "
-                  "noexcept override {}"),
-              std::string::npos)
+    EXPECT_EQ(
+        dest_src.find("void setCurvatureExclusion(Eigen::Index, Eigen::Index) "
+                      "noexcept override {}"),
+        std::string::npos)
         << "dest setCurvatureExclusion must not stay an empty override";
     EXPECT_NE(dest_src.find("options_.sketch_history"), std::string::npos)
         << "dest must apply GlobalLBFGSOptions::sketch_history";
@@ -838,8 +862,9 @@ TEST(DestLbfgsEngineTest, AppliesThroughStepPositions)
     public:
         using BowlBand::BowlBand;
         mutable int step_calls = 0;
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             ++step_calls;
             return positions + step;
@@ -901,15 +926,15 @@ TEST(DestLbfgsEngineTest, HostRetractsDestTrial)
 {
     class Retract : public BowlBand {
     public:
-        explicit Retract(Eigen::VectorXd x)
-            : BowlBand(x), start_(std::move(x))
+        explicit Retract(Eigen::VectorXd x) : BowlBand(x), start_(std::move(x))
         {
         }
         mutable int step_calls = 0;
         mutable std::vector<Eigen::VectorXd> retracted;
         bool wrote_raw_dest_trial = false;
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             ++step_calls;
             Eigen::VectorXd out = positions + 0.5 * step;
@@ -919,7 +944,7 @@ TEST(DestLbfgsEngineTest, HostRetractsDestTrial)
         void setPositions(const Eigen::VectorXd& positions) override
         {
             bool from_step = false;
-            for (const auto& r : retracted) {
+            for (const auto& r: retracted) {
                 if (positions.isApprox(r, 1e-14)) {
                     from_step = true;
                     break;
@@ -951,8 +976,9 @@ TEST(DestLbfgsEngineTest, PairLivesAtHostRetractedGeometry)
     public:
         using BowlBand::BowlBand;
         mutable std::vector<Eigen::VectorXd> steps;
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             steps.push_back(step);
             return positions + 0.25 * step;
@@ -988,8 +1014,8 @@ TEST(DestLbfgsEngineTest, PairLivesAtHostRetractedGeometry)
     const Eigen::VectorXd trial_dir = -gpr::optim::twoLoopRecursion(
         s_trial_h, y_h, rho_trial, force1, sy_trial / yy);
     EXPECT_TRUE(bowl.steps[1].isApprox(host_dir, 1e-12))
-        << "dest second dir " << bowl.steps[1].transpose()
-        << " host-pair dir " << host_dir.transpose();
+        << "dest second dir " << bowl.steps[1].transpose() << " host-pair dir "
+        << host_dir.transpose();
     EXPECT_FALSE(bowl.steps[1].isApprox(trial_dir, 1e-8))
         << "dest second dir still matches dest-trial s against retracted y";
 }
@@ -1008,12 +1034,18 @@ TEST(DestLbfgsEngineTest, StepsNebBandObjectiveThroughHostRefresh)
               start_(inner_.positions())
         {
         }
-        Eigen::VectorXd positions() const override { return inner_.positions(); }
-        Eigen::VectorXd force() const override { return inner_.force(); }
+        Eigen::VectorXd positions() const override
+        {
+            return inner_.positions();
+        }
+        Eigen::VectorXd force() const override
+        {
+            return inner_.force();
+        }
         void setPositions(const Eigen::VectorXd& positions) override
         {
             bool from_step = false;
-            for (const auto& r : retracted) {
+            for (const auto& r: retracted) {
                 if (positions.isApprox(r, 1e-14)) {
                     from_step = true;
                     break;
@@ -1028,9 +1060,13 @@ TEST(DestLbfgsEngineTest, StepsNebBandObjectiveThroughHostRefresh)
         {
             return inner_.refresh(finite_difference_step);
         }
-        Eigen::Index imageDof() const override { return inner_.imageDof(); }
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::Index imageDof() const override
+        {
+            return inner_.imageDof();
+        }
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             ++step_calls;
             last_step = step;
@@ -1064,8 +1100,7 @@ TEST(DestLbfgsEngineTest, StepsNebBandObjectiveThroughHostRefresh)
     gpr::neb::NEBPath path(init, fin, 3, 0.1);
     auto refresh = [&path]() {
         for (int i = 0; i < path.numImages(); ++i) {
-            path.image(i).energy =
-                0.5 * path.image(i).positions.squaredNorm();
+            path.image(i).energy = 0.5 * path.image(i).positions.squaredNorm();
             path.image(i).gradient = path.image(i).positions;
             path.image(i).evaluated = true;
         }
@@ -1109,8 +1144,9 @@ TEST(DestLbfgsEngineTest, RefreshFailRestoresThroughStepPositions)
         mutable int step_calls = 0;
         mutable std::vector<Eigen::VectorXd> retracted;
         bool wrote_raw_snapshot = false;
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             ++step_calls;
             Eigen::VectorXd out = positions + 0.5 * step;
@@ -1120,7 +1156,7 @@ TEST(DestLbfgsEngineTest, RefreshFailRestoresThroughStepPositions)
         void setPositions(const Eigen::VectorXd& positions) override
         {
             bool from_step = false;
-            for (const auto& r : retracted) {
+            for (const auto& r: retracted) {
                 if (positions.isApprox(r, 1e-14)) {
                     from_step = true;
                     break;
@@ -1164,8 +1200,14 @@ TEST(DestLbfgsEngineTest, NebBandRefreshFalseFailsClosed)
             : inner_(path, std::move(refresh)), start_(inner_.positions())
         {
         }
-        Eigen::VectorXd positions() const override { return inner_.positions(); }
-        Eigen::VectorXd force() const override { return inner_.force(); }
+        Eigen::VectorXd positions() const override
+        {
+            return inner_.positions();
+        }
+        Eigen::VectorXd force() const override
+        {
+            return inner_.force();
+        }
         void setPositions(const Eigen::VectorXd& positions) override
         {
             if (positions.size() == start_.size() && positions.allFinite() &&
@@ -1181,9 +1223,13 @@ TEST(DestLbfgsEngineTest, NebBandRefreshFalseFailsClosed)
             }
             return positions().isApprox(start_, 1e-14);
         }
-        Eigen::Index imageDof() const override { return inner_.imageDof(); }
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::Index imageDof() const override
+        {
+            return inner_.imageDof();
+        }
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             ++step_calls;
             return inner_.stepPositions(positions, step);
@@ -1204,8 +1250,7 @@ TEST(DestLbfgsEngineTest, NebBandRefreshFalseFailsClosed)
     }
     auto refresh = [&path]() {
         for (int i = 0; i < path.numImages(); ++i) {
-            path.image(i).energy =
-                0.5 * path.image(i).positions.squaredNorm();
+            path.image(i).energy = 0.5 * path.image(i).positions.squaredNorm();
             path.image(i).gradient = path.image(i).positions;
             path.image(i).evaluated = true;
         }
@@ -1282,8 +1327,7 @@ TEST(DestLbfgsEngineTest, PairScaleAutoScaleUpdatesHostH0)
     ASSERT_TRUE(dest_on.step(on_band, 0.2));
     ASSERT_TRUE(dest_off.step(off_band, 0.2));
     const Eigen::VectorXd on_expect = on_band.limitMotion(bb * force1, 0.2);
-    const Eigen::VectorXd off_expect =
-        off_band.limitMotion(0.01 * force1, 0.2);
+    const Eigen::VectorXd off_expect = off_band.limitMotion(0.01 * force1, 0.2);
     EXPECT_TRUE(on_band.positions().isApprox(x1 + on_expect, 1e-12))
         << "dest pair-scale auto_scale must reset with BB H0; dest "
         << on_band.positions().transpose();
@@ -1307,8 +1351,14 @@ TEST(DestLbfgsEngineTest, AngleResetDoesNotOverrideNonPositiveSyForceStep)
         {
             force_ = forces_.front();
         }
-        Eigen::VectorXd positions() const override { return positions_; }
-        Eigen::VectorXd force() const override { return force_; }
+        Eigen::VectorXd positions() const override
+        {
+            return positions_;
+        }
+        Eigen::VectorXd force() const override
+        {
+            return force_;
+        }
         void setPositions(const Eigen::VectorXd& positions) override
         {
             if (!positions.isApprox(positions_, 1e-15) &&
@@ -1318,8 +1368,14 @@ TEST(DestLbfgsEngineTest, AngleResetDoesNotOverrideNonPositiveSyForceStep)
             positions_ = positions;
             force_ = forces_[idx_];
         }
-        bool refresh(bool) override { return true; }
-        Eigen::Index imageDof() const override { return positions_.size(); }
+        bool refresh(bool) override
+        {
+            return true;
+        }
+        Eigen::Index imageDof() const override
+        {
+            return positions_.size();
+        }
 
     private:
         Eigen::VectorXd positions_;
@@ -1378,8 +1434,14 @@ TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStep)
         {
             force_ = forces_.front();
         }
-        Eigen::VectorXd positions() const override { return positions_; }
-        Eigen::VectorXd force() const override { return force_; }
+        Eigen::VectorXd positions() const override
+        {
+            return positions_;
+        }
+        Eigen::VectorXd force() const override
+        {
+            return force_;
+        }
         void setPositions(const Eigen::VectorXd& positions) override
         {
             if (!positions.isApprox(positions_, 1e-15) &&
@@ -1389,11 +1451,18 @@ TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStep)
             positions_ = positions;
             force_ = forces_[idx_];
         }
-        bool refresh(bool) override { return true; }
-        Eigen::Index imageDof() const override { return positions_.size(); }
+        bool refresh(bool) override
+        {
+            return true;
+        }
+        Eigen::Index imageDof() const override
+        {
+            return positions_.size();
+        }
         mutable Eigen::VectorXd last_step;
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             last_step = step;
             return positions + step;
@@ -1423,8 +1492,7 @@ TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStep)
     ASSERT_TRUE(dest.step(dest_obj, kUnclippedMove));
     EXPECT_TRUE(dest_obj.last_step.isApprox(expected, 1e-12))
         << "non-positive s.y must take host limitMotion(1000*force); dest "
-        << dest_obj.last_step.transpose() << " expect "
-        << expected.transpose();
+        << dest_obj.last_step.transpose() << " expect " << expected.transpose();
     EXPECT_TRUE(dest_obj.positions().isApprox(before + expected, 1e-12));
 }
 
@@ -1432,7 +1500,7 @@ TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStepAndForgetsDest)
 {
     class AnisoThenFlip : public AnisoBowl {
     public:
-        explicit AnisoThenFlip(Eigen::VectorXd x) : AnisoBowl(std::move(x)) {}
+        explicit AnisoThenFlip(Eigen::VectorXd x) : AnisoBowl(std::move(x)) { }
         Eigen::VectorXd force() const override
         {
             return override_ ? force_override_ : AnisoBowl::force();
@@ -1461,8 +1529,9 @@ TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStepAndForgetsDest)
             }
             AnisoBowl::setPositions(positions);
         }
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             last_step = step;
             return positions + step;
@@ -1543,8 +1612,14 @@ TEST(DestLbfgsEngineTest, DegenerateSySkipsDestPushPair)
             force_ = Eigen::VectorXd::Zero(2);
             force_ << 1.0, 0.0;
         }
-        Eigen::VectorXd positions() const override { return positions_; }
-        Eigen::VectorXd force() const override { return force_; }
+        Eigen::VectorXd positions() const override
+        {
+            return positions_;
+        }
+        Eigen::VectorXd force() const override
+        {
+            return force_;
+        }
         void setPositions(const Eigen::VectorXd& positions) override
         {
             if (!positions.isApprox(positions_, 1e-15)) {
@@ -1570,10 +1645,17 @@ TEST(DestLbfgsEngineTest, DegenerateSySkipsDestPushPair)
             }
             return a - b;
         }
-        bool refresh(bool) override { return true; }
-        Eigen::Index imageDof() const override { return positions_.size(); }
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        bool refresh(bool) override
+        {
+            return true;
+        }
+        Eigen::Index imageDof() const override
+        {
+            return positions_.size();
+        }
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             last_step = step;
             return positions + step;
@@ -1664,8 +1746,11 @@ TEST(DestLbfgsEngineTest, SetCurvatureExclusionDropsCiDofFromDestPair)
     // CI segment so dest still records the conservative pair.
     class ClimbingBowl : public gpr::neb::detail::GlobalLBFGSObjective {
     public:
-        explicit ClimbingBowl(Eigen::VectorXd x) : x_(std::move(x)) {}
-        Eigen::VectorXd positions() const override { return x_; }
+        explicit ClimbingBowl(Eigen::VectorXd x) : x_(std::move(x)) { }
+        Eigen::VectorXd positions() const override
+        {
+            return x_;
+        }
         Eigen::VectorXd force() const override
         {
             Eigen::VectorXd f = Eigen::VectorXd::Zero(x_.size());
@@ -1679,10 +1764,17 @@ TEST(DestLbfgsEngineTest, SetCurvatureExclusionDropsCiDofFromDestPair)
         {
             x_ = positions;
         }
-        bool refresh(bool) override { return true; }
-        Eigen::Index imageDof() const override { return 2; }
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        bool refresh(bool) override
+        {
+            return true;
+        }
+        Eigen::Index imageDof() const override
+        {
+            return 2;
+        }
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             last_step = step;
             return positions + step;
@@ -1791,15 +1883,17 @@ TEST(DestLbfgsEngineTest, ClimbingImageRetainsPositiveReflectedSecant)
         };
         ASSERT_TRUE(refresh());
         gpr::neb::detail::NEBBandObjective objective(path, refresh);
-        ASSERT_TRUE(objective.force().isApprox(-2.0 * objective.positions(),
-                                               1e-14));
+        ASSERT_TRUE(
+            objective.force().isApprox(-2.0 * objective.positions(), 1e-14));
         std::unique_ptr<gpr::neb::detail::BandRelaxationEngine> engine;
         auto options = twoLoopOnlyOptions();
         options.inverse_curvature = 1.0;
         if (use_dest)
-            engine = std::make_unique<gpr::neb::detail::DestLbfgsEngine>(options);
+            engine =
+                std::make_unique<gpr::neb::detail::DestLbfgsEngine>(options);
         else
-            engine = std::make_unique<gpr::neb::detail::InternalLbfgsEngine>(options);
+            engine = std::make_unique<gpr::neb::detail::InternalLbfgsEngine>(
+                options);
         engine->setCurvatureExclusion(0, 3);
         const Eigen::VectorXd x0 = objective.positions();
         const Eigen::VectorXd f0 = objective.force();
@@ -1972,8 +2066,7 @@ TEST(DestLbfgsEngineTest, SketchHistoryMatchesHostTwoLoopOnSketchedPairs)
         std::deque<double>{rho_hist[pick]}, force, sy / yy);
     EXPECT_TRUE(band.last_step.isApprox(expect, 1e-12))
         << "dest search_direction must two-loop the sketched dest pair; dest "
-        << band.last_step.transpose() << " sketched "
-        << expect.transpose();
+        << band.last_step.transpose() << " sketched " << expect.transpose();
     const Eigen::VectorXd full = -gpr::optim::twoLoopRecursion(
         s_hist, y_hist, rho_hist, force, s1.dot(y1) / y1.squaredNorm());
     EXPECT_FALSE(band.last_step.isApprox(full, 1e-8))
@@ -1982,8 +2075,9 @@ TEST(DestLbfgsEngineTest, SketchHistoryMatchesHostTwoLoopOnSketchedPairs)
 
 TEST(DestLbfgsEngineTest, PetscTaoLmvmNotTheAseOracle)
 {
-    GTEST_SKIP() << "PETSc TAOLMVM is not linked into test_dest_lbfgs_engine; "
-                    "oracles are gpmin twoLoopRecursion and InternalLbfgsEngine";
+    GTEST_SKIP()
+        << "PETSc TAOLMVM is not linked into test_dest_lbfgs_engine; "
+           "oracles are gpmin twoLoopRecursion and InternalLbfgsEngine";
 }
 #else
 TEST(DestLbfgsEngineTest, RequiresDestAbi)
