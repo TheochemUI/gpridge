@@ -563,12 +563,16 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
                             .norm();
     out.rounds = static_cast<int>(dimension);
     out.verified = true;
-    (void)session.refitGPIfTrainingChanged(false);
 
     out.certified = out.verified && std::isfinite(out.oracle_curvature1) &&
                     std::isfinite(out.oracle_curvature2) &&
                     out.oracle_curvature1 < 0.0 &&
                     !(out.oracle_curvature2 < 0.0);
+    if (out.certified) {
+        session.conditionGPOnTrainingData();
+    } else {
+        (void)session.refitGPIfTrainingChanged(false);
+    }
     if (out.certified || !(max_move > 0.0)) return out;
 
     // Leave the higher-index stationary point along the offending mode

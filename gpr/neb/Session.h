@@ -2333,6 +2333,15 @@ struct ActiveLearningSession {
                 return;
             }
         }
+        conditionGPOnTrainingData();
+    }
+
+    /// Condition every retained observation at the fitted kernel parameters.
+    /// The fitted training revision remains unchanged so a continued search
+    /// can distinguish posterior conditioning from hyperparameter fitting.
+    void conditionGPOnTrainingData()
+    {
+        if (!initialised || training_obs.R.rows() == 0) return;
         if (!gp_model_ready_) {
             gp.setHyperparameters(training_obs, atoms_config, true, true, true);
         }
