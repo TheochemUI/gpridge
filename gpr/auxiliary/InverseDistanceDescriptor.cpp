@@ -107,6 +107,105 @@ void fillDenseCutoffDescriptor(const Coord& positions,
 
 }  // namespace
 
+void InverseDistanceDescriptor::computeDirectionalFeatures(
+    const Coord& x, const AtomsConfiguration& configuration,
+    const Eigen::VectorXd& direction, Eigen::VectorXd& phi,
+    Eigen::VectorXd& rates, std::vector<int>& pairtypes)
+{
+    if (x.rows() != 1 || direction.size() != x.cols() ||
+        !direction.allFinite())
+        throw std::invalid_argument(
+            "descriptor direction has incompatible dimensions");
+    if (!(configuration.pair_cutoff > 0.0)) {
+        EigenMatrix jacobian;
+        computeWithJacobian(x, configuration, phi, jacobian);
+        rates = jacobian * direction;
+        pairtypes = featurePairtypes(configuration);
+        return;
+    }
+    const auto rows = cutoffPairFeatures(x, configuration);
+    const auto& pairs = rows.front();
+    phi.resize(pairs.size());
+    rates.resize(pairs.size());
+    pairtypes.resize(pairs.size());
+    for (std::size_t i = 0; i < pairs.size(); ++i) {
+        const auto& pair = pairs[i];
+        Eigen::Vector3d relative = direction.segment<3>(3 * pair.first);
+        if (pair.second < x.cols() / 3)
+            relative -= direction.segment<3>(3 * pair.second);
+        phi(i) = pair.value;
+        rates(i) = pair.gradient.dot(relative);
+        pairtypes[i] = static_cast<int>(pair.type);
+    }
+}
+
+bool InverseDistanceDescriptor::pairtypeMotionScales(
+    const Coord& positions, const AtomsConfiguration& configuration,
+    Eigen::VectorXd& scales)
+{
+    if (configuration.n_pt <= 0 || positions.rows() <= 0 ||
+        positions.cols() <= 0)
+        return false;
+    scales = Eigen::VectorXd::Zero(configuration.n_pt);
+    if (configuration.pair_cutoff > 0.0) {
+        struct Moment {
+            Eigen::Index count = 0;
+            Eigen::Index type = 0;
+            double mean = 0.0;
+            double second = 0.0;
+            void zeros(Eigen::Index amount)
+            {
+                if (amount == 0) return;
+                const double ratio =
+                    static_cast<double>(count) / (count + amount);
+                second += mean * mean * ratio * amount;
+                mean *= ratio;
+                count += amount;
+            }
+            void append(double value)
+            {
+                const double delta = value - mean;
+                mean += delta / ++count;
+                second += delta * (value - mean);
+            }
+        };
+        std::map<std::pair<Eigen::Index, Eigen::Index>, Moment> moments;
+        const auto rows = cutoffPairFeatures(positions, configuration);
+        for (Eigen::Index row = 0; row < positions.rows(); ++row) {
+            for (const auto& pair: rows[row]) {
+                auto& moment = moments[{pair.first, pair.second}];
+                moment.type = pair.type;
+                moment.zeros(row - moment.count);
+                moment.append(pair.value);
+            }
+        }
+        for (auto& [pair, moment]: moments) {
+            moment.zeros(positions.rows() - moment.count);
+            scales(moment.type) +=
+                std::max(0.0, moment.second / positions.rows());
+        }
+    } else {
+        const auto types = featurePairtypes(configuration);
+        Eigen::VectorXd mean = Eigen::VectorXd::Zero(types.size());
+        Eigen::VectorXd second = Eigen::VectorXd::Zero(types.size());
+        Eigen::VectorXd phi;
+        for (Eigen::Index row = 0; row < positions.rows(); ++row) {
+            compute(positions.row(row), configuration, phi);
+            if (phi.size() != mean.size() || !phi.allFinite()) {
+                scales.resize(0);
+                return false;
+            }
+            const Eigen::VectorXd delta = phi - mean;
+            mean += delta / static_cast<double>(row + 1);
+            second.array() += delta.array() * (phi - mean).array();
+        }
+        for (std::size_t i = 0; i < types.size(); ++i)
+            scales(types[i]) += std::max(0.0, second(i) / positions.rows());
+    }
+    scales = scales.array().sqrt();
+    return scales.allFinite() && (scales.array() > 0.0).all();
+}
+
 int InverseDistanceDescriptor::featureDimension(
     const AtomsConfiguration& conf_info)
 {

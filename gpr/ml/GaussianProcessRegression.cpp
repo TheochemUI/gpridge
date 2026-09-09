@@ -677,40 +677,7 @@ void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
 bool GaussianProcessRegression::computePairtypeDescriptorScale(
     const Coord& R, const AtomsConfiguration& conf_info, Eigen::VectorXd& ls_k)
 {
-    if (conf_info.n_pt <= 0 || R.rows() <= 0 || R.cols() <= 0) return false;
-
-    const std::vector<int> fpt =
-        InverseDistanceDescriptor::featurePairtypes(conf_info);
-    const int d_feat = static_cast<int>(fpt.size());
-    Eigen::VectorXd mean = Eigen::VectorXd::Zero(d_feat);
-    Eigen::VectorXd second_moment = Eigen::VectorXd::Zero(d_feat);
-    Eigen::VectorXd phi;
-    for (Eigen::Index r = 0; r < R.rows(); ++r) {
-        Coord xr = R.row(r);
-        InverseDistanceDescriptor::compute(xr, conf_info, phi);
-        if (phi.size() != d_feat || !phi.allFinite()) {
-            ls_k.resize(0);
-            return false;
-        }
-        // Center each pair across configurations. Fixed differences between
-        // short bonds and distant pairs do not contribute to kernel motion.
-        const Eigen::VectorXd delta = phi - mean;
-        mean += delta / static_cast<double>(r + 1);
-        second_moment.array() += delta.array() * (phi - mean).array();
-    }
-
-    ls_k = Eigen::VectorXd::Zero(conf_info.n_pt);
-    for (int f = 0; f < d_feat; ++f) {
-        const int k = fpt[f];
-        if (k < 0 || k >= static_cast<int>(conf_info.n_pt)) continue;
-        // The kernel sums squared feature changes within each pair type,
-        // so its natural scale is the square root of the variance sum.
-        ls_k(k) += std::max(0.0, second_moment(f) / R.rows());
-    }
-    ls_k = ls_k.array().sqrt();
-    const bool have_descriptor_scale =
-        ls_k.allFinite() && (ls_k.array() > 0.0).all();
-    return have_descriptor_scale;
+    return InverseDistanceDescriptor::pairtypeMotionScales(R, conf_info, ls_k);
 }
 
 // calculation for R_all2 should be moved out

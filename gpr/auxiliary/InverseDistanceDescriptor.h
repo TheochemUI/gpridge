@@ -88,6 +88,22 @@ public:
                                     const AtomsConfiguration& conf_info,
                                     Eigen::VectorXd& phi, EigenMatrix& J_phi);
 
+    /// Feature values, directional rates, and pair types in matching order.
+    /// Finite cutoffs include only present pairs and contract their Cartesian
+    /// gradients directly, without allocating the dense feature Jacobian.
+    static void computeDirectionalFeatures(
+        const Coord& x, const AtomsConfiguration& conf_info,
+        const Eigen::VectorXd& direction, Eigen::VectorXd& phi,
+        Eigen::VectorXd& rates, std::vector<int>& pairtypes);
+
+    /// Square root of the sum of per-pair variances within each pair type.
+    /// Absent cutoff pairs contribute zero on their missing geometry rows.
+    /// Returns true when every type has positive finite motion; static types
+    /// retain zero in scales, and invalid features clear the output.
+    static bool pairtypeMotionScales(const Coord& positions,
+                                     const AtomsConfiguration& configuration,
+                                     Eigen::VectorXd& scales);
+
     /**
      * @brief Compute phi(x), d(phi)/d(x), and D_direction d(phi)/d(x).
      *
