@@ -2963,16 +2963,15 @@ void SexpatCF::trainingGradientAlphaK(
         const auto& pair = pairs[p];
         for (Eigen::Index i = 0; i < num_train; ++i) {
             const double* left = x_data + i * x_train.cols() + 3 * pair.atom_a;
-            const double* right = pair.is_frozen
-                                      ? frozen + 3 * pair.atom_b
-                                      : x_data + i * x_train.cols() +
-                                            3 * pair.atom_b;
+            const double* right =
+                pair.is_frozen ? frozen + 3 * pair.atom_b
+                               : x_data + i * x_train.cols() + 3 * pair.atom_b;
             double displacement[3];
             box.displacement(right, left, displacement);
             Sum distance_squared;
             for (int dim = 0; dim < 3; ++dim)
                 distance_squared.addProduct(displacement[dim],
-                                             displacement[dim]);
+                                            displacement[dim]);
             const double inverse = 1.0 / std::sqrt(distance_squared.value());
             inverse_distance[p][i] = inverse;
             const double inverse_cubed = inverse * inverse * inverse;
@@ -2985,7 +2984,7 @@ void SexpatCF::trainingGradientAlphaK(
                     alpha_g(pair.atom_a, dim, i) -
                     (pair.is_frozen ? 0.0 : alpha_g(pair.atom_b, dim, i));
                 contraction.addProduct(difference,
-                                         -displacement[dim] * inverse_cubed);
+                                       -displacement[dim] * inverse_cubed);
             }
             contracted_force[p][i] = contraction.value();
         }
@@ -3003,8 +3002,8 @@ void SexpatCF::trainingGradientAlphaK(
             for (Eigen::Index p = 0; p < n_pairs; ++p) {
                 const auto& pair = pairs[p];
                 const Eigen::Index h = pair.length_index;
-                const double delta = inverse_distance[p][i] -
-                                     inverse_distance[p][j];
+                const double delta =
+                    inverse_distance[p][i] - inverse_distance[p][j];
                 const double weighted_delta = 2.0 * pair.inv_l2 * delta;
                 const double ci = contracted_force[p][i];
                 const double cj = contracted_force[p][j];
