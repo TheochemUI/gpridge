@@ -1061,7 +1061,8 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
                                  gpr::LBFGSInfo& trans_info, gpr::Coord& R_new)
 {
     dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
-    dimer.setProjectRotations(!gpr::geometry::cellIsMicLattice(atoms_config.cell));
+    dimer.setProjectRotations(
+        !gpr::geometry::cellIsMicLattice(atoms_config.cell));
 #ifdef USE_RGMIN
     dimer.bindRgminTranslation(&rgmin_trans_);
 #endif
