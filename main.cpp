@@ -556,6 +556,7 @@ struct CliArgs {
     bool profile_dimer_times = false;  // --profile-dimer-times [true|false]
     // --uncertainty-aware-rotation: UA-Dimer rotational projection in the
     // surrogate's Sigma^-1 force-variance metric (arXiv 2605.24401).
+    double dimer_kappa_beta = 0.0;
     bool uncertainty_aware_rotation = false;
     bool profile_energy_split = false;  // --profile-energy-split [true|false]
     bool profile_gradient_split =
@@ -1079,6 +1080,14 @@ CliArgs parseCli(int argc, char** argv)
                                args.profile_dimer_times = false;
                        }
                    }));
+    parser.add(Option("--dimer-kappa-beta")
+                   .argName("LENGTH")
+                   .help("Basin constrained kappa dimer switching length (0 disables; paper uses 5 A)")
+                   .handler([&](std::string_view value) {
+                       args.dimer_kappa_beta = parseCliDouble(value);
+                       if (!std::isfinite(args.dimer_kappa_beta) || args.dimer_kappa_beta < 0.0)
+                           throw std::invalid_argument("dimer-kappa-beta must be finite and nonnegative");
+                   }));
     parser.add(Option("--uncertainty-aware-rotation")
                    .argName("[BOOL]")
                    .help("UA-Dimer: rotate against the surrogate's force"
@@ -1458,6 +1467,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
             cli.use_hssvd, use_hssvd_analytic_curvature));
     dimer.setUseHssvdAnalyticCurvature(use_hssvd_analytic_curvature);
     // UA-Dimer: rotate against the surrogate's force-variance metric.
+    dimer.setKappaDimer(cli.dimer_kappa_beta);
     dimer.setUncertaintyAwareRotation(cli.uncertainty_aware_rotation);
     dimer.setUseRgminTranslation(cli.dimer_rgmin_translation);
     if (cli.profile_dimer_times) dimer.setProfileDimerTimes(true);

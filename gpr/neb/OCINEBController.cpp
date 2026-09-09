@@ -1848,6 +1848,7 @@ MmfPosteriorActionFingerprint probeMmfPosteriorAction(
     dimer.attachExternalGP(&model.gp());
     dimer.initialize(parameters, model.observations(), middle_point,
                      orientation, session.atoms_config);
+    dimer.setKappaDimer(oci_config.dimer_kappa_beta);
     dimer.setUseHssvdAnalyticCurvature(use_analytic_hssvd);
     dimer.setHssvdModeSelectionPolicy(
         atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
@@ -2707,6 +2708,7 @@ void OCINEBController::runBurstUnderSessionModelLease(
     dimer.attachExternalGP(&model.gp());
     dimer.initialize(parameters, init_observations, middle_point,
                      init_orient_coord, session.atoms_config);
+    dimer.setKappaDimer(cfg_.dimer_kappa_beta);
     dimer.setUseHssvdAnalyticCurvature(use_analytic_hssvd);
     dimer.setHssvdModeSelectionPolicy(
         atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
@@ -2813,6 +2815,7 @@ void OCINEBController::runBurstOnTruePotential(
                 std::max(parameters.gp_sigma2.value, rms * rms);
         }
     }
+    dimer.setKappaDimer(cfg_.dimer_kappa_beta);
     dimer.setSelfOwnedModelProfile(neb_config.model_profile);
     dimer.setSelfOwnedUseZblPriorMean(neb_config.use_zbl_prior_mean);
     dimer.setSelfOwnedUseFfPriorMean(neb_config.use_ff_prior_mean);
@@ -4833,6 +4836,7 @@ IndexEscapeResult runIndexEscapeGpDimer(
     if (orient.norm() > 0.0) orient.normalize();
     dimer.initialize(parameters, init_observations, middle_point,
                      flatToCoord1xD(orient), session.atoms_config);
+    dimer.setKappaDimer(oci_config.dimer_kappa_beta);
     dimer.setUseHssvdAnalyticCurvature(use_analytic_hssvd);
     dimer.setHssvdModeSelectionPolicy(
         atmd::HssvdModeSelectionPolicy::LowestCurvature);

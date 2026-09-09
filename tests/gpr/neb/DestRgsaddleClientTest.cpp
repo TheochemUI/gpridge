@@ -247,6 +247,22 @@ TEST(DestRgsaddleClientTest, LoadsWhenLibrarySet)
     ASSERT_TRUE(client.load(dest)) << client.lastMessage();
     EXPECT_TRUE(client.loaded());
     EXPECT_EQ(client.abiMajor(), GPR_RGSADDLE_ABI_MAJOR);
+    ASSERT_TRUE(client.hasKappaDimer());
+    const double gradient[3] = {3.0, 0.0, 0.0};
+    const double mode[3] = {1.0, 0.0, 0.0};
+    const auto hvp = [](void*, int64_t n, const double* v, double* hv) -> int {
+        if (n != 3) return -1;
+        hv[0] = -4.0 * v[0]; hv[1] = 2.0 * v[1]; hv[2] = 6.0 * v[2];
+        return 0;
+    };
+    gpr_rgsaddle_kappa_config_t cfg{{GPR_RGSADDLE_ABI_MAJOR, 13}, 5.0, 1e-6, 100, 12, 14};
+    gpr_rgsaddle_kappa_report_t report{};
+    double force[3] = {};
+    ASSERT_EQ(client.kappaDimerForce(&cfg, 3, gradient, mode, 0, nullptr,
+        hvp, nullptr, force, &report), 0);
+    EXPECT_NEAR(report.kappa, -2.0/3.0, 1e-8);
+    EXPECT_EQ(report.tangent_dimension, 2);
+    EXPECT_GT(force[0], 0.0);
 }
 
 TEST(DestRgsaddleClientTest, ProductionGpnebConstructsDestRgsaddle)

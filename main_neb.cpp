@@ -304,6 +304,7 @@ struct CliArgs {
     double mmf_angle_tol = 0.85;        // --mmf-angle-tol
     int mmf_max_phases = 0;             // --mmf-max-phases (0 = condition)
     int mmf_max_inner_iter = 0;         // --mmf-max-inner-iter (dimer inner)
+    double dimer_kappa_beta = 0.0;
     int mmf_max_rot_iter = 10;          // --mmf-max-rot-iter
     bool mmf_eval_image1 = true;        // --mmf-eval-image1
     double mmf_perturb = 0.05;          // --mmf-perturb (A along mode)
@@ -778,6 +779,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Max burst phases; 0 uses condition-driven stopping. Default 0."},
     {"OCINEB / MMF burst", "--mmf-max-inner-iter N",
      "Max dimer inner iterations per phase. Default 0."},
+    {"OCINEB / MMF burst", "--dimer-kappa-beta LENGTH",
+     "Basin constrained dimer switching length; 0 disables, paper uses 5 A"},
     {"OCINEB / MMF burst", "--mmf-max-rot-iter N",
      "Max dimer rotation iterations. Default 10."},
     {"OCINEB / MMF burst", "--mmf-eval-image1 <bool>",
@@ -1377,6 +1380,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--mmf-angle-tol", a.mmf_angle_tol);
     intOpt("--mmf-max-phases", a.mmf_max_phases);
     intOpt("--mmf-max-inner-iter", a.mmf_max_inner_iter);
+    doubleOpt("--dimer-kappa-beta", a.dimer_kappa_beta);
     intOpt("--mmf-max-rot-iter", a.mmf_max_rot_iter);
     boolOpt("--mmf-eval-image1", a.mmf_eval_image1);
     doubleOpt("--mmf-perturb", a.mmf_perturb);
@@ -1637,6 +1641,7 @@ void dumpCliArgs(const CliArgs& a)
     add("mmf_angle_tol", dstr(a.mmf_angle_tol));
     add("mmf_max_phases", std::to_string(a.mmf_max_phases));
     add("mmf_max_inner_iter", std::to_string(a.mmf_max_inner_iter));
+    add("dimer_kappa_beta", std::to_string(a.dimer_kappa_beta));
     add("mmf_max_rot_iter", std::to_string(a.mmf_max_rot_iter));
     add("mmf_eval_image1", bstr(a.mmf_eval_image1));
     add("mmf_perturb", dstr(a.mmf_perturb));
@@ -3313,6 +3318,7 @@ int main(int argc, char** argv)
     oci_config.force_tolerance = config.conv_tol;
     oci_config.dimer_max_phases = cli.mmf_max_phases;
     oci_config.dimer_max_inner_iter = cli.mmf_max_inner_iter;
+    oci_config.dimer_kappa_beta = cli.dimer_kappa_beta;
     oci_config.dimer_max_rot_iter = cli.mmf_max_rot_iter;
     oci_config.dimer_eval_image1 = cli.mmf_eval_image1;
     oci_config.perturb_along_tangent = cli.mmf_perturb;
