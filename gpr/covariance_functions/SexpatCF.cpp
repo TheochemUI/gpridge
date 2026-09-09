@@ -2520,7 +2520,7 @@ void SexpatCF::predictMeanAlphaK(
         mu_G_out)
 {
     Sexpat(*this).predictMeanAlphaK(x_train, x_test, alpha_E, alpha_G_flat,
-                                   mu_E_out, mu_G_out);
+                                    mu_E_out, mu_G_out);
 }
 
 bool SexpatCF::prepareAlphaK(
@@ -2528,7 +2528,8 @@ bool SexpatCF::prepareAlphaK(
     const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
     PreparedAlphaK& prepared) const
 {
-    return Sexpat(*this).prepareAlphaK(x_train, alpha_E, alpha_G_flat, prepared);
+    return Sexpat(*this).prepareAlphaK(x_train, alpha_E, alpha_G_flat,
+                                       prepared);
 }
 
 void SexpatCF::predictMeanAlphaKPrepared(
@@ -2538,7 +2539,8 @@ void SexpatCF::predictMeanAlphaKPrepared(
         Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>
         mu_G_out) const
 {
-    Sexpat(*this).predictMeanAlphaKPrepared(prepared, x_test, mu_E_out, mu_G_out);
+    Sexpat(*this).predictMeanAlphaKPrepared(prepared, x_test, mu_E_out,
+                                            mu_G_out);
 }
 
 void SexpatCF::trainingGradientAlphaK(
@@ -2548,7 +2550,8 @@ void SexpatCF::trainingGradientAlphaK(
     std::size_t* local_pair_count)
 {
     Sexpat(*this).trainingGradientAlphaK(x_train, alpha_E, alpha_G_flat,
-                                        quad_out, distributed, local_pair_count);
+                                         quad_out, distributed,
+                                         local_pair_count);
 }
 
 void SexpatCF::cacheDistances(const Coord& x1, const Coord& x2)

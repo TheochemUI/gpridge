@@ -7,11 +7,10 @@
 
 #include <Eigen/Dense>
 #include <cstddef>
-
-#include "../../data_types/Coord.h"
 #include <memory>
 #include <vector>
 
+#include "../../data_types/Coord.h"
 #include "../auxiliary/InternalCoordinates.h"
 #include "ConstrainedChartCovariance.h"
 #include "GeodesicHeatEnergyForceKernel.h"
@@ -212,14 +211,16 @@ public:
         const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
         Eigen::Ref<Eigen::VectorXd> mu_E_out,
         Eigen::Ref<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
-                                 Eigen::RowMajor>> mu_G_out) const;
+                                 Eigen::RowMajor>>
+            mu_G_out) const;
 
     /// Apply cached training weights with the same kernel parameters.
     void predictMeanAlphaKPrepared(
         const PreparedAlphaK& prepared, const Coord& x_test,
         Eigen::Ref<Eigen::VectorXd> mu_E_out,
         Eigen::Ref<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
-                                 Eigen::RowMajor>> mu_G_out) const;
+                                 Eigen::RowMajor>>
+            mu_G_out) const;
 
     /// Add alpha^T (dK/dtheta) alpha for log amplitude and log lengths.
     /// Local evaluation enters no MPI collectives. Distributed evaluation
