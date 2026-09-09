@@ -6,6 +6,7 @@
 #include <cmath>
 #include <iomanip>
 #include <istream>
+#include <map>
 #include <ostream>
 #include <set>
 #include <sstream>
@@ -14,18 +15,15 @@
 #include <vector>
 
 #include "../../gpr/ml/GaussianProcessRegression.h"
+#include "ReadConLoader.h"
 
 namespace gpr::io {
 
-/// Exact descriptor identity; moving positions belong to the observations.
-inline std::string seedKernelIdentity(const GaussianProcessRegression& gp,
-                                      const AtomsConfiguration& atoms)
+/// Atomic descriptor identity; moving positions belong to the observations.
+inline std::string seedKernelAtomsIdentity(const AtomsConfiguration& atoms)
 {
     std::ostringstream out;
-    out << std::setprecision(17) << "v1 "
-        << static_cast<int>(gp.getModelProfile()) << ' '
-        << gp.getUseZBLPriorMean() << ' ' << gp.getUseFFPriorMean() << ' '
-        << gp.getSexpAtCovarianceFunction().usesManifoldChart();
+    out << std::setprecision(17);
     const auto matrix = [&](const auto& value) {
         out << ' ' << value.rows() << ' ' << value.cols();
         for (Eigen::Index i = 0; i < value.rows(); ++i)
@@ -42,6 +40,104 @@ inline std::string seedKernelIdentity(const GaussianProcessRegression& gp,
     for (const double entry: atoms.cell)
         out << ' ' << entry;
     return out.str();
+}
+
+inline std::string seedKernelIdentity(const GaussianProcessRegression& gp,
+                                      const AtomsConfiguration& atoms)
+{
+    std::ostringstream out;
+    out << "v1 " << static_cast<int>(gp.getModelProfile()) << ' '
+        << gp.getUseZBLPriorMean() << ' ' << gp.getUseFFPriorMean() << ' '
+        << gp.getSexpAtCovarianceFunction().usesManifoldChart()
+        << seedKernelAtomsIdentity(atoms);
+    return out.str();
+}
+
+/// Restore a saved type map before GP initialization. Physical composition,
+/// frozen geometry, cell, and the rebuilt pair ordering must match exactly.
+/// Kernel parameters and model-profile compatibility are checked separately
+/// by readSeedKernel after the destination GP is initialized.
+inline bool readSeedKernelAtomTypes(std::istream& input,
+                                    AtomsConfiguration& atoms,
+                                    const InputParameters& parameters)
+{
+    const Eigen::Index n = atoms.atomicNrs.size();
+    if (n <= 0) return false;
+    std::string line, identity;
+    while (std::getline(input, line)) {
+        std::istringstream row(line);
+        std::string key;
+        if (row >> key && key == "identity") {
+            if (!identity.empty()) return false;
+            std::getline(row >> std::ws, identity);
+            if (identity.empty()) return false;
+        }
+    }
+    if (input.bad() || identity.empty()) return false;
+    std::istringstream row(identity);
+    std::string version;
+    int profile, zbl, ff, manifold;
+    if (!(row >> version >> profile >> zbl >> ff >> manifold) ||
+        version != "v1")
+        return false;
+    const auto read_matrix = [&](auto& matrix, Eigen::Index max_entries) {
+        Eigen::Index rows, cols;
+        if (!(row >> rows >> cols) || rows < 0 || cols < 0 ||
+            rows > max_entries || cols > max_entries ||
+            (cols > 0 && rows > max_entries / cols))
+            return false;
+        matrix.resize(rows, cols);
+        for (Eigen::Index i = 0; i < rows; ++i)
+            for (Eigen::Index j = 0; j < cols; ++j)
+                if (!(row >> matrix(i, j))) return false;
+        return matrix.allFinite();
+    };
+    AtomsConfiguration archived;
+    FieldMatrixi frozen;
+    if (!read_matrix(archived.atomicNrs, n) || !read_matrix(frozen, n) ||
+        !read_matrix(archived.type, n) ||
+        !read_matrix(archived.atoms_mov.type, n) ||
+        !read_matrix(archived.atoms_froz_active.type, n) ||
+        !read_matrix(archived.atoms_froz_active.positions, 3 * n) ||
+        !read_matrix(archived.pairtype,
+                     static_cast<Eigen::Index>(identity.size())))
+        return false;
+    for (double& entry: archived.cell)
+        if (!(row >> entry) || !std::isfinite(entry)) return false;
+    std::string extra;
+    if (row >> extra) return false;
+    const auto same = [](const auto& a, const auto& b) {
+        return a.rows() == b.rows() && a.cols() == b.cols() &&
+               (a.template cast<double>().array() ==
+                b.template cast<double>().array())
+                   .all();
+    };
+    if (!same(archived.atomicNrs, atoms.atomicNrs) ||
+        !same(frozen, atoms.is_frozen) || archived.type.rows() != 1 ||
+        archived.type.cols() != n || archived.pairtype.rows() <= 0 ||
+        archived.pairtype.rows() != archived.pairtype.cols())
+        return false;
+    archived.is_frozen = atoms.is_frozen;
+    std::map<int, int> elements;
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const int type = archived.type(0, i);
+        const int element = archived.atomicNrs(0, i);
+        if (type < 0 || type >= archived.pairtype.rows()) return false;
+        const auto [it, inserted] = elements.emplace(type, element);
+        if (!inserted && it->second != element) return false;
+    }
+    std::unordered_map<std::string, Index_t> names;
+    for (Eigen::Index i = 0; i < archived.pairtype.rows(); ++i)
+        names.emplace("seed:" + std::to_string(i), static_cast<Index_t>(i));
+    AtomsConfiguration typed;
+    typed.copy(atoms);
+    typed.type = archived.type;
+    typed.atoms_froz_active.clear();
+    initializeAtomsConfiguration(typed.positions, parameters, names, typed);
+    if (seedKernelAtomsIdentity(typed) != seedKernelAtomsIdentity(archived))
+        return false;
+    atoms.copy(typed);
+    return true;
 }
 
 inline void writeSeedKernel(std::ostream& out,
