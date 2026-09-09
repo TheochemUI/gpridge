@@ -168,6 +168,7 @@ add_library(gpr_optim
     gpr/potentials/GprMeanPotential.cpp
     gpr/auxiliary/Distance.cpp
     gpr/auxiliary/CutoffNeighbors.cpp
+    gpr/auxiliary/PairCutoff.cpp
     gpr/auxiliary/Gradient.cpp
     gpr/auxiliary/InverseDistanceDescriptor.cpp
     gpr/auxiliary/InternalCoordinates.cpp

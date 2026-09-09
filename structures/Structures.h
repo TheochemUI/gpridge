@@ -802,6 +802,11 @@ struct AtomsConfiguration {
     //!< LODE minimage mi_* ABI.
     double cell[9] = {0., 0., 0., 0., 0., 0., 0., 0., 0.};
 
+    //!< Zero retains the unbounded inverse-distance kernel. Positive values
+    //!< use a C2 switching shell; zero width selects min(1 A, cutoff / 5).
+    double pair_cutoff = 0.0;
+    double pair_cutoff_width = 0.0;
+
     //!< Active-frozen-set policy (config options; default monotonic radius).
     //!< evict_frozen returns active atoms that leave actdist_fro to the
     //!< inactive set (non-monotonic radius window). nn_frozen, when > 0, keeps
