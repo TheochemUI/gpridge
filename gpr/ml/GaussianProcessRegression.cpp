@@ -689,9 +689,8 @@ void GaussianProcessRegression::setHyperparameters(
         all_obs, "GaussianProcessRegression::setHyperparameters",
         /*allow_empty=*/true);
     if ((hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit()) &&
-        !update_sexpat_cf_param &&
-        !update_const_cf_param && !update_sqrt_prior_param &&
-        canConditionActivePosterior(all_obs)) {
+        !update_sexpat_cf_param && !update_const_cf_param &&
+        !update_sqrt_prior_param && canConditionActivePosterior(all_obs)) {
         active_refit_setup_skipped_ = true;
         return;
     }

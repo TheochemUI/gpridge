@@ -7379,12 +7379,15 @@ TEST(ActivePosteriorTest, CartesianResidualFitsAllowedNormalForces)
     const auto rebuilds = model.fullDataRebuildsForTesting();
     ASSERT_TRUE(model.fitActivePosterior(full, {true}, true));
     EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
-    EXPECT_EQ((theta - model.getSexpAtCovarianceFunction().combineParameters()).norm(), 0.0);
+    EXPECT_EQ((theta - model.getSexpAtCovarianceFunction().combineParameters())
+                  .norm(),
+              0.0);
     bool selected_cartesian = false;
     const auto& evidence = model.activeKernelEvidence();
     ASSERT_EQ(evidence.size(), 3);
     for (const auto& score: evidence) {
-        if (score.selected && score.kernel.find("cartesian") != std::string::npos) {
+        if (score.selected &&
+            score.kernel.find("cartesian") != std::string::npos) {
             selected_cartesian = true;
             EXPECT_TRUE(score.optimized);
             EXPECT_LT(score.nlml, evidence.front().nlml);
@@ -7408,7 +7411,8 @@ TEST(ActivePosteriorTest, CartesianResidualFitsAllowedNormalForces)
     EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / 2e-5, query.G(0, 4), 2e-7);
     EXPECT_NEAR(query.G(0, 1) + query.G(0, 4), 0.0, 1e-12);
     Eigen::VectorXd action, direction = Eigen::VectorXd::Unit(6, 4);
-    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(query.R, direction, action));
+    ASSERT_TRUE(
+        model.calculateMeanHessianVectorDispatched(query.R, direction, action));
     EXPECT_LT((action - (plus.G - minus.G).transpose() / 2e-5).norm(), 2e-6);
 }
 

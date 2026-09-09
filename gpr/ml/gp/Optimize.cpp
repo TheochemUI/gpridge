@@ -266,9 +266,11 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     detail::requireJointTrainingObservation(
         observation, "GaussianProcessRegression::optimize");
     if (hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit()) {
-        const auto active = hasPendingResidualModelRefit() ?
-            std::vector<bool>(sexpat_cov_func->getLengthScaleRef().size(), true) :
-            active_refit_lengths_;
+        const auto active =
+            hasPendingResidualModelRefit()
+                ? std::vector<bool>(sexpat_cov_func->getLengthScaleRef().size(),
+                                    true)
+                : active_refit_lengths_;
         const bool skipped_setup = active_refit_setup_skipped_;
         clearModeRefitHint();
         if (fitActivePosterior(observation, active, true)) {
@@ -924,9 +926,10 @@ bool GaussianProcessRegression::selectModeRefit(const Observation& oracle,
         oracle.R, atoms_config, lengths, mode.transpose(), force_sd,
         force_error, force_tolerance);
     if (active.empty()) {
-        residual_model_refit_ = active_posterior_refits_ &&
-            std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
-            force_sd < force_tolerance && force_error >= force_tolerance;
+        residual_model_refit_ =
+            active_posterior_refits_ && std::isfinite(force_tolerance) &&
+            force_tolerance > 0.0 && force_sd < force_tolerance &&
+            force_error >= force_tolerance;
         if (report_level >= 1) {
             log_man << "Mode refit: full length scales, "
                     << "force uncertainty " << force_sd
@@ -1934,7 +1937,8 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
     if (shift_norm_out != nullptr)
         *shift_norm_out = std::numeric_limits<double>::infinity();
     if (hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit() ||
-        active_posterior_) return false;
+        active_posterior_)
+        return false;
     last_stationarity_model_ = -1;
     if (!objectiveStationaritySkipMayBeActive() || sexpat_cov_func == nullptr) {
         return false;
