@@ -236,9 +236,20 @@ void GaussianProcessRegression::priorFromKernelDiagonal(
 void GaussianProcessRegression::priorFromTrainingDiagonal(
     const Coord& rows, Eigen::VectorXd& prior_diag) const
 {
+    removeKernelNuggetFromDiagonal(rows, prior_diag);
     if (variance_convention_ == VarianceConvention::Latent &&
         prior_diag.size() == rows.rows()) {
         prior_diag -= likelihoodDiagonal(rows);
+    }
+}
+
+void GaussianProcessRegression::removeKernelNuggetFromDiagonal(
+    const Coord& rows, Eigen::VectorXd& diagonal) const
+{
+    const double eta = kernelNuggetCoefficient(rows.rows());
+    if (eta > 0.0 && diagonal.size() == rows.rows()) {
+        const Eigen::VectorXd noise = likelihoodDiagonal(rows);
+        diagonal = ((diagonal - noise) / (1.0 + eta) + noise).eval();
     }
 }
 
@@ -644,7 +655,8 @@ void GaussianProcessRegression::calculateVarianceLocal(
     evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix,
                                      /*serial_per_rank=*/true);
 
-    const Eigen::VectorXd V = cov_matrix.diagonal();
+    Eigen::VectorXd V = cov_matrix.diagonal();
+    removeKernelNuggetFromDiagonal(R_mod, V);
     const EigenMatrix W = L_local.triangularView<Eigen::Lower>().solve(KK);
     const Eigen::VectorXd VarEG_R = V - W.colwise().squaredNorm().transpose();
 

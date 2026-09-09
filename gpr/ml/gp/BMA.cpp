@@ -89,6 +89,7 @@ bool GaussianProcessRegression::runBMAGrid(Observation& image1,
         EigenMatrix K_query_query;
         evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, K_query_query);
         Eigen::VectorXd k_diag = K_query_query.diagonal();
+        removeKernelNuggetFromDiagonal(R_mod, k_diag);
 
         return {K_train, K_cross, k_diag};
     };
