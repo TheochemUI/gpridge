@@ -1095,8 +1095,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                         HyperparameterObjectiveMode::NLML) {
 #ifdef GPR_LINALG_SCALAPACK
                     auto& state = linalg::DistributedState::instance();
-                    if (state.has_cached_L() && state.cached_n() ==
-                                                   opt_energy_and_gradient.size())
+                    if (state.has_cached_L() &&
+                        state.cached_n() == opt_energy_and_gradient.size())
                         audit_factor = state.gather(
                             state.cached_L(), state.cached_L_desc(),
                             state.cached_n(), state.cached_n(), true);
@@ -1176,9 +1176,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                         audit_factor.rows() == covariance.rows() &&
                         b.size() == covariance.rows() &&
                         hssvd_objective_alpha_.size() == covariance.rows()) {
-                        audit_factor.template triangularView<Eigen::StrictlyUpper>()
+                        audit_factor
+                            .template triangularView<Eigen::StrictlyUpper>()
                             .setZero();
-                        std::vector<std::int64_t> permutation(covariance.rows());
+                        std::vector<std::int64_t> permutation(
+                            covariance.rows());
                         for (Eigen::Index i = 0; i < covariance.rows(); ++i)
                             permutation[i] = hasTrainingPermutation()
                                                  ? training_permutation_.perm[i]
@@ -1192,11 +1194,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                         factor_snapshot.write(
                             reinterpret_cast<const char*>(permutation.data()),
                             permutation.size() * sizeof(std::int64_t));
-                        for (const auto* matrix : {&audit_factor})
+                        for (const auto* matrix: {&audit_factor})
                             factor_snapshot.write(
                                 reinterpret_cast<const char*>(matrix->data()),
                                 matrix->size() * sizeof(double));
-                        for (const auto* vector : {&b, &hssvd_objective_alpha_})
+                        for (const auto* vector: {&b, &hssvd_objective_alpha_})
                             factor_snapshot.write(
                                 reinterpret_cast<const char*>(vector->data()),
                                 vector->size() * sizeof(double));
