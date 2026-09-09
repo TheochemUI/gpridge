@@ -37,12 +37,37 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     restoreMapAmplitudeFeasibility(w, map_cfg);
 
-    const bool has_box = box_lo.size() != 0 || box_hi.size() != 0;
-    if ((box_lo.size() != 0 && box_lo.size() != w.size()) ||
-        (box_hi.size() != 0 && box_hi.size() != w.size())) {
+    Eigen::VectorXd lower = Eigen::VectorXd::Constant(
+        w.size(), -std::numeric_limits<double>::infinity());
+    Eigen::VectorXd upper = -lower;
+    const auto intersect = [&](const Eigen::VectorXd& side, bool is_lower) {
+        if (side.size() == 0) return true;
+        if (side.size() != w.size() || side.array().isNaN().any()) return false;
+        if (is_lower)
+            lower = lower.cwiseMax(side);
+        else
+            upper = upper.cwiseMin(side);
+        return true;
+    };
+    if (!intersect(box_lo, true) || !intersect(box_hi, false) ||
+        !intersect(map_cfg.parameter_lower, true) ||
+        !intersect(map_cfg.parameter_upper, false)) {
         failedOptim = true;
         return;
     }
+    const bool inertial = method == rgmin::Method::Fire ||
+                          method == rgmin::Method::Fire2;
+    if (inertial && map_cfg.use_magn_ceiling && w.size() > 0) {
+        upper(0) = std::min(
+            upper(0), std::nextafter(map_cfg.max_log_magnSigma2,
+                                     -std::numeric_limits<double>::infinity()));
+    }
+    if ((lower.array() > upper.array()).any()) {
+        failedOptim = true;
+        return;
+    }
+    const bool has_box = lower.array().isFinite().any() ||
+                         upper.array().isFinite().any();
 
     using Ctx = RgminNlmlCtx<ClassName, FuncName>;
     Ctx ctx;
@@ -68,7 +93,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     ctrl.gtol = gtol > 0.0 ? gtol
                            : std::min(settings.common.tolerance_func,
                                       settings.common.tolerance_sol);
-    ctrl.istep = 1.0;
+    ctrl.istep = inertial ? 0.1 : 1.0;
     ctrl.memory = memory;
     ctrl.maxmove = maxmove;
 
@@ -78,8 +103,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     if (maxmove > 0.0) session.set_maxmove(maxmove);
     if (has_box) {
         const int box_status =
-            session.set_box(box_lo.size() ? box_lo.data() : nullptr,
-                            box_hi.size() ? box_hi.data() : nullptr,
+            session.set_box(lower.data(), upper.data(),
                             static_cast<std::size_t>(w.size()));
         if (highs_status != 0 || box_status != 0) {
             rgmin_tensor_free(xt);
