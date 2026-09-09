@@ -2183,35 +2183,39 @@ TEST_F(AtomicDimerTest,
 
 TEST_F(AtomicDimerTest, PeriodicLowestModeRetainsRotationRelativeToTheCell)
 {
-    gpr::Coord R(1,6);
-    R << -0.5,0.,0.,0.5,0.,0.;
+    gpr::Coord R(1, 6);
+    R << -0.5, 0., 0., 0.5, 0., 0.;
     dimer.atoms_config.cell[0] = 6.0;
     dimer.atoms_config.cell[4] = 8.0;
     dimer.atoms_config.cell[8] = 10.0;
     Eigen::VectorXd translation(6), rotation(6), stretch(6);
-    translation << 1.,0.,0.,1.,0.,0.;
-    rotation << 0.,-1.,0.,0.,1.,0.;
-    stretch << -1.,0.,0.,1.,0.,0.;
-    translation.normalize(); rotation.normalize(); stretch.normalize();
-    gpr::FieldMatrixd h = -10.*translation*translation.transpose()
-                         -3.*rotation*rotation.transpose()-stretch*stretch.transpose();
-    const auto mode=lowestModeFromGradientJacobian(h,R);
-    ASSERT_EQ(mode.size(),6);
-    EXPECT_NEAR(std::abs(mode.row(0).dot(rotation)),1.0,1e-12);
+    translation << 1., 0., 0., 1., 0., 0.;
+    rotation << 0., -1., 0., 0., 1., 0.;
+    stretch << -1., 0., 0., 1., 0., 0.;
+    translation.normalize();
+    rotation.normalize();
+    stretch.normalize();
+    gpr::FieldMatrixd h = -10. * translation * translation.transpose() -
+                          3. * rotation * rotation.transpose() -
+                          stretch * stretch.transpose();
+    const auto mode = lowestModeFromGradientJacobian(h, R);
+    ASSERT_EQ(mode.size(), 6);
+    EXPECT_NEAR(std::abs(mode.row(0).dot(rotation)), 1.0, 1e-12);
 }
 
 TEST_F(AtomicDimerTest, AnchoredLowestModeRetainsMotionRelativeToFrozenAtoms)
 {
-    gpr::Coord R(1,6);
-    R << -0.5,0.,0.,0.5,0.,0.;
-    dimer.atoms_config.atoms_froz_active.positions = gpr::Coord::Zero(1,3);
+    gpr::Coord R(1, 6);
+    R << -0.5, 0., 0., 0.5, 0., 0.;
+    dimer.atoms_config.atoms_froz_active.positions = gpr::Coord::Zero(1, 3);
     Eigen::VectorXd translation(6);
-    translation << 1.,0.,0.,1.,0.,0.;
+    translation << 1., 0., 0., 1., 0., 0.;
     translation.normalize();
-    gpr::FieldMatrixd h = Eigen::MatrixXd::Identity(6,6)-10.*translation*translation.transpose();
-    const auto mode=lowestModeFromGradientJacobian(h,R);
-    ASSERT_EQ(mode.size(),6);
-    EXPECT_NEAR(std::abs(mode.row(0).dot(translation)),1.0,1e-12);
+    gpr::FieldMatrixd h = Eigen::MatrixXd::Identity(6, 6) -
+                          10. * translation * translation.transpose();
+    const auto mode = lowestModeFromGradientJacobian(h, R);
+    ASSERT_EQ(mode.size(), 6);
+    EXPECT_NEAR(std::abs(mode.row(0).dot(translation)), 1.0, 1e-12);
 }
 
 TEST_F(AtomicDimerTest, LowestModeSelectionProjectsRigidBodyModes)
