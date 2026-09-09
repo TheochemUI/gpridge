@@ -313,7 +313,10 @@ public:
     bool configureModeRefit(const Observation& oracle, const Coord& mode,
                             double force_tolerance);
     /// Select the active lengths using the lowest eigenvector of the
-    /// Cartesian mean Hessian at a trusted oracle observation.
+    /// Cartesian mean Hessian at the least trusted acquired observation.
+    /// Every acquired row must satisfy the force uncertainty and error
+    /// tolerances; any untrusted row requests a full fit. One Hessian is
+    /// formed for a trusted batch, at its maximum uncertainty/error witness.
     bool configureMinimumModeRefit(const Observation& oracle,
                                    double force_tolerance);
     void clearModeRefitHint() noexcept
