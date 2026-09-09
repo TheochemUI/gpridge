@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 //
-// gpr_optim-0nwl: Baker 01_hcn (HCN -> HNC) zero-mean vs Teng Morse FF
+// Baker 01_hcn (HCN -> HNC) zero-mean vs Teng Morse FF
 // prior. Default stays off. Reports residual variance and whether a
 // prior-gradient step collapses a bond. Not a campaign oracle count.
 
@@ -203,9 +203,9 @@ TEST(TengPriorMeanBaker, ResidualVarianceOnHcnBandIsNotWorseThanZeroMean)
 
     // Literature TEST: record the ratio. Do not flip the default.
     RecordProperty("zero_var_ueV2",
-                   static_cast<int>(std::lround(zero_var * 1.0e6)));
+                   std::to_string(zero_var * 1.0e6));
     RecordProperty("ff_var_ueV2",
-                   static_cast<int>(std::lround(ff_var * 1.0e6)));
+                   std::to_string(ff_var * 1.0e6));
     EXPECT_GE(zero_var, 0.0);
     EXPECT_GE(ff_var, 0.0);
 }

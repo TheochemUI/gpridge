@@ -17,10 +17,8 @@
 // A C^2 quintic switch kills the pair for r >= 1.5 r_e so non-bonded
 // contacts are inert (an all-pairs Morse would pull every contact to
 // r_e and collapse the molecule). Compression r < r_e stays on the
-// Morse wall at eV scale, not the nuclear keV ZBL wall that cancelled
-// gpr_optim-tdre. This is a literature TEST prior (gpr_optim-0nwl);
-// do not flip the production default and do not reopen tdre unless
-// Baker numbers say so.
+// Morse wall at eV scale. The single-bond radius model is experimental;
+// multiple-bond environments require a calibrated equilibrium distance.
 
 #ifndef GPR_PRIOR_MORSE_PRIOR_MEAN_H_
 #define GPR_PRIOR_MORSE_PRIOR_MEAN_H_
