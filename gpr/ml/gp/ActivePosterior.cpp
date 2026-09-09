@@ -562,8 +562,8 @@ void GaussianProcessRegression::selectCartesianResidual(
         initial_length * initial_length *
         (residual_gradient * chart->tangentBasis()).squaredNorm() /
         (count * chart->rank());
-    const double residual_magnitude = std::max(
-        targets.head(count).squaredNorm() / count, gradient_magnitude);
+    const double residual_magnitude =
+        std::max(targets.head(count).squaredNorm() / count, gradient_magnitude);
     const double initial_log_magnitude =
         residual_magnitude > 0.0 ? std::log(residual_magnitude)
                                  : sexpat_cov_func->combineParameters()(0);
@@ -647,8 +647,8 @@ void GaussianProcessRegression::selectCartesianResidual(
             best_nlml = nlml;
         }
         active_kernel_evidence_.push_back(
-            {include_pairs ? retained_name + "+cartesian" : "cartesian", nlml, loo,
-             optimized, selected});
+            {include_pairs ? retained_name + "+cartesian" : "cartesian", nlml,
+             loo, optimized, selected});
     }
     if (report_level >= 1)
         for (const auto& evidence: active_kernel_evidence_)
