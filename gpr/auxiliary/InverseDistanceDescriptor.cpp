@@ -112,8 +112,7 @@ void InverseDistanceDescriptor::computeDirectionalFeatures(
     const Eigen::VectorXd& direction, Eigen::VectorXd& phi,
     Eigen::VectorXd& rates, std::vector<int>& pairtypes)
 {
-    if (x.rows() != 1 || direction.size() != x.cols() ||
-        !direction.allFinite())
+    if (x.rows() != 1 || direction.size() != x.cols() || !direction.allFinite())
         throw std::invalid_argument(
             "descriptor direction has incompatible dimensions");
     if (!(configuration.pair_cutoff > 0.0)) {
