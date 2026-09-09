@@ -289,8 +289,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         if (skipped_setup)
             setHyperparameters(observation, atoms_config, false, false, false);
         if (report_level >= 1)
-            log_man << "Active correction did not converge; fitting the full "
-                       "GP on every retained observation.\n";
+            log_man << "Active correction did not converge; refitting all GP "
+                       "hyperparameters.\n";
     }
     active_posterior_.reset();
     // The leave-one-out objectives use the pair-distance training geometry
