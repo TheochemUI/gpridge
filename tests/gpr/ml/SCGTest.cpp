@@ -924,6 +924,55 @@ TEST_F(SCGTest, RgminScgNoIterationLimitConverges)
     EXPECT_FALSE(optimizer.exhaustedIterationBudget);
     EXPECT_LT((data.w - data.w_ref).norm(), 1e-4);
 }
+
+TEST_F(SCGTest, TrustedModeRefitPreservesBackgroundThroughOptimize)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    const auto configuration =
+        data.model.getSexpAtCovarianceFunction().getConfInfo();
+    auto history = makeTwoPointObservation(data.x, data.y);
+    data.model.optimize(history);
+    ASSERT_FALSE(data.model.failedOptim());
+    const auto rebuilds = data.model.fullDataRebuildsForTesting();
+    const auto theta =
+        data.model.getSexpAtCovarianceFunction().combineParameters();
+    const double mean = data.model.outputMean();
+    const double scale = data.model.outputScale();
+    gpr::Observation oracle;
+    oracle.R = history.R.bottomRows(1);
+    oracle.R(0, 0) += 1e-4;
+    oracle.R(0, 3) += 1e-4;
+    data.model.calculatePotentialDispatched(oracle);
+    gpr::Coord mode = gpr::Coord::Zero(1, 6);
+    mode(0, 0) = mode(0, 3) = std::sqrt(0.5);
+    data.model.setActivePosteriorRefits(true);
+    ASSERT_TRUE(data.model.configureModeRefit(oracle, mode, 1.0));
+    ASSERT_TRUE(data.model.hasPendingActivePosteriorRefit());
+    history.R.conservativeResize(3, 6);
+    history.G.conservativeResize(3, 6);
+    history.E.conservativeResize(1, 3);
+    history.R.row(2) = oracle.R;
+    history.G.row(2) = oracle.G;
+    history.E(0, 2) = oracle.E(0, 0);
+    data.model.setHyperparameters(history, configuration, false, false, false);
+    EXPECT_EQ(data.model.outputMean(), mean);
+    EXPECT_EQ(data.model.outputScale(), scale);
+    data.model.optimize(history);
+    ASSERT_TRUE(data.model.hasActivePosterior());
+    EXPECT_EQ(data.model.activePosteriorObservationCount(), 1);
+    EXPECT_EQ(data.model.fullDataRebuildsForTesting(), rebuilds);
+    EXPECT_EQ((data.model.getSexpAtCovarianceFunction().combineParameters() - theta)
+                  .norm(), 0.0);
+
+    oracle.G.array() += 100.0;
+    EXPECT_FALSE(data.model.configureModeRefit(oracle, mode, 1.0));
+    EXPECT_FALSE(data.model.hasPendingActivePosteriorRefit());
+    data.model.setHyperparameters(history, configuration, false, false, false);
+    data.model.optimize(history);
+    EXPECT_FALSE(data.model.hasActivePosterior());
+    EXPECT_GT(data.model.fullDataRebuildsForTesting(), rebuilds);
+}
 #endif
 
 TEST_F(SCGTest, RepeatedRefitsConvergeWithoutIterationCaps)
