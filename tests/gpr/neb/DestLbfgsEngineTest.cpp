@@ -1898,11 +1898,13 @@ TEST(DestLbfgsEngineTest, ClimbingImageRetainsPositiveReflectedSecant)
         const Eigen::VectorXd x0 = objective.positions();
         const Eigen::VectorXd f0 = objective.force();
         ASSERT_TRUE(engine->step(objective, kUnclippedMove, 1.0));
+        ASSERT_TRUE(objective.refresh(false));
         const Eigen::VectorXd s = objective.positions() - x0;
         const Eigen::VectorXd y = f0 - objective.force();
         ASSERT_GT(s.dot(y), 0.0);
         ASSERT_TRUE(y.isApprox(2.0 * s, 1e-14));
         ASSERT_TRUE(engine->step(objective, kUnclippedMove));
+        ASSERT_TRUE(objective.refresh(false));
         EXPECT_LT(objective.force().norm(), 1e-12);
         EXPECT_EQ(engine->historySize(), 1);
         EXPECT_NEAR(engine->lastCurvatureDot(), s.dot(y), 1e-14);
