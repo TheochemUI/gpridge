@@ -687,7 +687,8 @@ TEST(ClimbingImageIndexCertificateTest,
     for (int row = 0; row < 14; ++row) {
         Eigen::VectorXd x = x0;
         if (row > 0)
-            for (Eigen::Index i = 0; i < x.size(); ++i) x(i) += noise(rng);
+            for (Eigen::Index i = 0; i < x.size(); ++i)
+                x(i) += noise(rng);
         const auto [energy, gradient] = oracle(x);
         session.appendObservation(x, energy, gradient);
     }
@@ -701,7 +702,8 @@ TEST(ClimbingImageIndexCertificateTest,
         oracle(certificate.displaced_positions);
     session.appendObservation(certificate.displaced_positions, seed_energy,
                               seed_gradient);
-    for (const double offset: {-0.2, -0.15, -0.1, -0.05, 0.05, 0.1, 0.15, 0.2}) {
+    for (const double offset:
+         {-0.2, -0.15, -0.1, -0.05, 0.05, 0.1, 0.15, 0.2}) {
         const Eigen::VectorXd x = x0 + offset * certificate.mode2;
         const auto [e, g] = oracle(x);
         session.appendObservation(x, e, g);
@@ -712,8 +714,8 @@ TEST(ClimbingImageIndexCertificateTest,
         const Eigen::VectorXd x =
             certificate.displaced_positions + offset * certificate.mode1;
         gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
-        ASSERT_TRUE(session.gp.prepareMeanHessianVectorHssvd(x.transpose(),
-                                                            prepared));
+        ASSERT_TRUE(
+            session.gp.prepareMeanHessianVectorHssvd(x.transpose(), prepared));
         Eigen::MatrixXd analytic;
         ASSERT_TRUE(session.gp.applyMeanHessianBlockHssvd(
             prepared, Eigen::MatrixXd::Identity(x.size(), x.size()), analytic));
@@ -729,7 +731,8 @@ TEST(ClimbingImageIndexCertificateTest,
         for (Eigen::Index axis = 0; axis < x.size(); ++axis)
             reference.col(axis) =
                 (queries.G.row(2 * axis) - queries.G.row(2 * axis + 1))
-                    .transpose() / (2.0 * step);
+                    .transpose() /
+                (2.0 * step);
         const double scale = std::max(1.0, reference.norm());
         EXPECT_LE((analytic - reference).norm(), 1e-5 * scale);
         EXPECT_LE((analytic - analytic.transpose()).norm(), 1e-8 * scale);
