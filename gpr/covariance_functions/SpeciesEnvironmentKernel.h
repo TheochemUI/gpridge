@@ -32,7 +32,8 @@ struct AtomicEnvironments {
 class SpeciesEnvironmentKernel : public KernelOperator {
 public:
     using LengthScales = std::map<int, double>;
-    using Descriptor = std::function<AtomicEnvironments(const Eigen::VectorXd&)>;
+    using Descriptor =
+        std::function<AtomicEnvironments(const Eigen::VectorXd&)>;
 
     SpeciesEnvironmentKernel(Descriptor descriptor, LengthScales length_scales,
                              double magnitude_variance = 1.0)
@@ -40,7 +41,8 @@ public:
           length_scales_(std::move(length_scales)),
           magnitude_variance_(magnitude_variance)
     {
-        if (!descriptor_) throw std::invalid_argument("atomic descriptor is required");
+        if (!descriptor_)
+            throw std::invalid_argument("atomic descriptor is required");
         validateParameters(length_scales_, magnitude_variance_);
     }
 
@@ -54,7 +56,8 @@ public:
         const Eigen::Index dl = validateEnvironments(left);
         const Eigen::Index dr = validateEnvironments(right);
         if (left.values.cols() != right.values.cols())
-            throw std::invalid_argument("atomic descriptor feature dimensions differ");
+            throw std::invalid_argument(
+                "atomic descriptor feature dimensions differ");
         validateParameters(length_scales, magnitude_variance);
         Eigen::MatrixXd result = Eigen::MatrixXd::Zero(1 + dl, 1 + dr);
         if (magnitude_variance == 0.0) return result;
@@ -63,31 +66,36 @@ public:
             if (log_length_species != 0 && species != log_length_species)
                 continue;
             const auto found = length_scales.find(species);
-            const double length = found == length_scales.end() ? 1.0 : found->second;
+            const double length =
+                found == length_scales.end() ? 1.0 : found->second;
             const double inverse_variance = 1.0 / (length * length);
             for (Eigen::Index b = 0; b < right.values.rows(); ++b) {
                 if (species != right.atomic_numbers[b]) continue;
                 const Eigen::VectorXd difference =
                     (left.values.row(a) - right.values.row(b)).transpose();
-                const double k = magnitude_variance *
-                    std::exp(-0.5 * inverse_variance * difference.squaredNorm());
+                const double k =
+                    magnitude_variance * std::exp(-0.5 * inverse_variance *
+                                                  difference.squaredNorm());
                 const auto& ja = left.jacobians[a];
                 const auto& jb = right.jacobians[b];
                 const Eigen::VectorXd l = ja * difference;
                 const Eigen::VectorXd r = jb * difference;
                 const bool derivative = log_length_species != 0;
-                const double distance = inverse_variance * difference.squaredNorm();
+                const double distance =
+                    inverse_variance * difference.squaredNorm();
                 const double energy_weight = derivative ? distance : 1.0;
-                const double gradient_weight = derivative ? distance - 2.0 : 1.0;
+                const double gradient_weight =
+                    derivative ? distance - 2.0 : 1.0;
                 const double product_weight = derivative ? distance - 4.0 : 1.0;
                 result(0, 0) += energy_weight * k;
                 result.block(1, 0, dl, 1).noalias() -=
                     gradient_weight * k * inverse_variance * l;
                 result.block(0, 1, 1, dr).noalias() +=
                     gradient_weight * k * inverse_variance * r.transpose();
-                result.bottomRightCorner(dl, dr).noalias() += k * inverse_variance *
-                    (gradient_weight * ja * jb.transpose()
-                     - product_weight * inverse_variance * l * r.transpose());
+                result.bottomRightCorner(dl, dr).noalias() +=
+                    k * inverse_variance *
+                    (gradient_weight * ja * jb.transpose() -
+                     product_weight * inverse_variance * l * r.transpose());
             }
         }
         return result;
@@ -106,9 +114,9 @@ public:
         Eigen::MatrixXd result(left_positions.rows(), right_positions.rows());
         for (Eigen::Index i = 0; i < result.rows(); ++i)
             for (Eigen::Index j = 0; j < result.cols(); ++j)
-                result(i, j) = energyGradientBlock(left[i], right[j], length_scales_,
-                                                   magnitude_variance_)
-                                   (left_channel + 1, right_channel + 1);
+                result(i, j) = energyGradientBlock(
+                    left[i], right[j], length_scales_, magnitude_variance_)(
+                    left_channel + 1, right_channel + 1);
         return result;
     }
 
@@ -124,7 +132,8 @@ public:
         const Eigen::MatrixXd& positions) const override
     {
         const auto environments = evaluate(positions);
-        return assemble(environments, environments, positions.cols(), positions.cols());
+        return assemble(environments, environments, positions.cols(),
+                        positions.cols());
     }
 
     /// Fit-scoped descriptor rows can be reused across hyperparameter trials.
@@ -136,12 +145,15 @@ public:
         int log_length_species = 0)
     {
         if (environments.empty()) return Eigen::MatrixXd();
-        const Eigen::Index dimensions = validateEnvironments(environments.front());
+        const Eigen::Index dimensions =
+            validateEnvironments(environments.front());
         const Eigen::Index count = environments.size();
-        Eigen::MatrixXd result(count * (dimensions + 1), count * (dimensions + 1));
+        Eigen::MatrixXd result(count * (dimensions + 1),
+                               count * (dimensions + 1));
         for (Eigen::Index i = 0; i < count; ++i) {
             if (validateEnvironments(environments[i]) != dimensions)
-                throw std::invalid_argument("environment rows have different coordinate counts");
+                throw std::invalid_argument(
+                    "environment rows have different coordinate counts");
             for (Eigen::Index j = 0; j <= i; ++j) {
                 const Eigen::MatrixXd block = energyGradientBlock(
                     environments[i], environments[j], length_scales,
@@ -160,27 +172,35 @@ private:
     static void validateParameters(const LengthScales& scales, double magnitude)
     {
         if (!std::isfinite(magnitude) || magnitude < 0.0)
-            throw std::invalid_argument("atomic covariance weight must be finite and nonnegative");
-        for (const auto& [species, length] : scales)
+            throw std::invalid_argument(
+                "atomic covariance weight must be finite and nonnegative");
+        for (const auto& [species, length]: scales)
             if (species <= 0 || !std::isfinite(length) || length <= 0.0 ||
                 !std::isfinite(1.0 / (length * length)))
-                throw std::invalid_argument("atomic length scales must be finite and positive");
+                throw std::invalid_argument(
+                    "atomic length scales must be finite and positive");
     }
 
-    static Eigen::Index validateEnvironments(const AtomicEnvironments& environments)
+    static Eigen::Index validateEnvironments(
+        const AtomicEnvironments& environments)
     {
         const Eigen::Index count = environments.values.rows();
         if (count <= 0 || environments.values.cols() <= 0 ||
-            static_cast<Eigen::Index>(environments.atomic_numbers.size()) != count ||
+            static_cast<Eigen::Index>(environments.atomic_numbers.size()) !=
+                count ||
             static_cast<Eigen::Index>(environments.jacobians.size()) != count ||
             !environments.values.allFinite())
-            throw std::invalid_argument("atomic environments have invalid dimensions or values");
+            throw std::invalid_argument(
+                "atomic environments have invalid dimensions or values");
         const Eigen::Index dimensions = environments.jacobians.front().rows();
         for (Eigen::Index atom = 0; atom < count; ++atom) {
             const auto& jacobian = environments.jacobians[atom];
-            if (environments.atomic_numbers[atom] <= 0 || jacobian.rows() != dimensions ||
-                jacobian.cols() != environments.values.cols() || !jacobian.allFinite())
-                throw std::invalid_argument("atomic environment species or Jacobian is invalid");
+            if (environments.atomic_numbers[atom] <= 0 ||
+                jacobian.rows() != dimensions ||
+                jacobian.cols() != environments.values.cols() ||
+                !jacobian.allFinite())
+                throw std::invalid_argument(
+                    "atomic environment species or Jacobian is invalid");
         }
         return dimensions;
     }
@@ -189,13 +209,16 @@ private:
         const Eigen::MatrixXd& positions) const
     {
         if (positions.cols() <= 0 || !positions.allFinite())
-            throw std::invalid_argument("atomic covariance positions are invalid");
+            throw std::invalid_argument(
+                "atomic covariance positions are invalid");
         std::vector<AtomicEnvironments> result;
         result.reserve(positions.rows());
         for (Eigen::Index i = 0; i < positions.rows(); ++i) {
             auto environment = descriptor_(positions.row(i).transpose());
             if (validateEnvironments(environment) != positions.cols())
-                throw std::invalid_argument("atomic descriptor Jacobian has incompatible Cartesian dimensions");
+                throw std::invalid_argument(
+                    "atomic descriptor Jacobian has incompatible Cartesian "
+                    "dimensions");
             result.push_back(std::move(environment));
         }
         return result;
@@ -203,15 +226,15 @@ private:
 
     [[nodiscard]] Eigen::MatrixXd assemble(
         const std::vector<AtomicEnvironments>& left,
-        const std::vector<AtomicEnvironments>& right,
-        Eigen::Index dl, Eigen::Index dr) const
+        const std::vector<AtomicEnvironments>& right, Eigen::Index dl,
+        Eigen::Index dr) const
     {
         const Eigen::Index nl = left.size(), nr = right.size();
         Eigen::MatrixXd result(nl * (1 + dl), nr * (1 + dr));
         for (Eigen::Index i = 0; i < nl; ++i) {
             for (Eigen::Index j = 0; j < nr; ++j) {
-                const auto block = energyGradientBlock(left[i], right[j], length_scales_,
-                                                        magnitude_variance_);
+                const auto block = energyGradientBlock(
+                    left[i], right[j], length_scales_, magnitude_variance_);
                 for (Eigen::Index a = 0; a <= dl; ++a)
                     for (Eigen::Index b = 0; b <= dr; ++b)
                         result(a * nl + i, b * nr + j) = block(a, b);
