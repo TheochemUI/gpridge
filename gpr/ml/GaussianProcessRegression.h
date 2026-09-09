@@ -1765,6 +1765,13 @@ public:
     }
     [[nodiscard]] Eigen::Index activePosteriorObservationCount() const noexcept;
 
+    /// Own a fixed pair-kernel snapshot with zero metric weights for inactive
+    /// lengths. Theta contains log signal variance in physical output units,
+    /// followed by log descriptor lengths in the full pair-type order.
+    [[nodiscard]] std::shared_ptr<const KernelOperator>
+    makeActiveCovarianceOperator(const Eigen::VectorXd& theta,
+                                  const std::vector<bool>& active_lengths) const;
+
     /// Has optimize() been called at least once in this lifetime?
     /// Some callers (tests, telemetry) gate on whether SCG has produced
     /// a defensible MAP estimate.
