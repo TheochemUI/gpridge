@@ -386,6 +386,7 @@ struct CliArgs {
     double band_certificate_force_scale =
         1.0;                                  // --band-certificate-force-scale
     bool gp_manifold_chart = false;           // --gp-manifold-chart
+    bool gp_active_posterior = false;
     double saddle_polish_force = 0.0;         // --saddle-polish-force
     bool ci_index_certificate = true;         // --ci-index-certificate
     bool hold_refined_spacing = true;         // --neb-hold-refined-spacing
@@ -1109,6 +1110,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Fixed atom environment types: one index, atomic number, and type per "
      "row. "
      "Preserves atomic numbers and selects the Cartesian pair kernel."},
+    {"GP model", "--gp-active-posterior <bool>",
+     "Fit active corrections to the retained full GP when minimum-mode "
+     "predictions remain trusted. Default false."},
     {"Oracle / potential", "--nwchem-basis <name>",
      "NWChem Gaussian basis (default sto-3g). Needs -Duse_rgpot_nwchem=true "
      "and NWCHEMC_LIBRARY / RGPOT_NWCHEMC_ENGINE at runtime."},
@@ -1392,6 +1396,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--seed-full-chain", a.seed_full_chain);
     flagFalse("--no-seed-full-chain", a.seed_full_chain);
     strOpt("--gp-model-profile", a.model_profile);
+    boolOpt("--gp-active-posterior", a.gp_active_posterior);
     boolOpt("--gp-zbl-prior-mean", a.use_zbl_prior_mean);
     boolOpt("--gp-learn-noise", a.gp_learn_noise);
     boolOpt("--gp-no-output-norm", a.disable_output_norm);
@@ -1686,6 +1691,7 @@ void dumpCliArgs(const CliArgs& a)
     add("gp_virtual_obs", bstr(a.gp_virtual_obs));
     add("gp_virtual_obs_noise", dstr(a.gp_virtual_obs_noise));
     add("model_profile", a.model_profile);
+    add("gp_active_posterior", bstr(a.gp_active_posterior));
     add("scalapack_block_size", std::to_string(a.scalapack_block_size));
     add("scalapack_nprow", std::to_string(a.scalapack_nprow));
     add("profile_predict_mean", bstr(a.profile_predict_mean));
@@ -2550,6 +2556,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_resolution_dedup = cli.gp_resolution_dedup;
     config.refit_training_revisions = cli.gp_refit_cadence;
     config.model_profile = parseModelProfile(cli.model_profile);
+    config.active_posterior_refits = cli.gp_active_posterior;
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;
     config.theta_shift_skip_tol = cli.theta_shift_skip_tol;
