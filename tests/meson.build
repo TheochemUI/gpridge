@@ -26,6 +26,7 @@ test_array = [  #
     ['test_field', files('data_types/FieldTest.cpp')],
     ['test_observation', files('data_types/ObservationTest.cpp')],
     ['test_distance', files('gpr/auxiliary/DistanceTest.cpp')],
+    ['test_pair_cutoff', files('gpr/auxiliary/PairCutoffTest.cpp')],
     ['test_gradient', files('gpr/auxiliary/GradientTest.cpp')],
     [
         'test_internal_coordinates',

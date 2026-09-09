@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include <gtest/gtest.h>
+
+#include "gpr/auxiliary/Distance.h"
+#include "gpr/auxiliary/InverseDistanceDescriptor.h"
+#include "gpr/auxiliary/PairCutoff.h"
+#include "gpr/covariance_functions/KernelOperator.h"
+#include "gpr/covariance_functions/SexpatCF.h"
+
+namespace {
+
+gpr::AtomsConfiguration configuration()
+{
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.positions = gpr::Coord::Zero(1, 6);
+    conf.atoms_mov.type.resize(1, 2);
+    conf.atoms_mov.type << 0, 1;
+    conf.atoms_froz_active.positions.resize(1, 3);
+    conf.atoms_froz_active.positions << 0.0, 1.1, 0.2;
+    conf.atoms_froz_active.type = gpr::FieldMatrixIdx::Ones(1, 1);
+    conf.pairtype.resize(2, 2);
+    conf.pairtype << 0, 1, 1, 2;
+    conf.n_pt = 3;
+    conf.cell[0] = conf.cell[4] = conf.cell[8] = 20.0;
+    conf.pair_cutoff = 5.0;
+    conf.pair_cutoff_width = 1.0;
+    return conf;
+}
+
+gpr::Coord positions(double separation)
+{
+    gpr::Coord result(1, 6);
+    result << 0.0, 0.0, 0.0, separation, 0.1, 0.0;
+    return result;
+}
+
+gpr::SexpatCF covariance(const gpr::AtomsConfiguration& conf)
+{
+    gpr::SexpatCF result;
+    result.setConfInfo(conf);
+    result.setMagnSigma2(1.2);
+    result.getLengthScaleRef().resize(1, 3);
+    result.getLengthScaleRef() << 0.3, 0.4, 0.5;
+    return result;
+}
+
+TEST(PairCutoffTest, RadialFeatureMatchesValueSlopeAndCurvature)
+{
+    const gpr::PairCutoff cutoff(5.0, 1.0);
+    const auto inner = cutoff(4.0), outer = cutoff(5.0);
+    EXPECT_DOUBLE_EQ(inner.value, 0.25);
+    EXPECT_DOUBLE_EQ(inner.first, -0.0625);
+    EXPECT_DOUBLE_EQ(inner.second, 0.03125);
+    EXPECT_DOUBLE_EQ(outer.value, 0.0);
+    EXPECT_DOUBLE_EQ(outer.first, 0.0);
+    EXPECT_DOUBLE_EQ(outer.second, 0.0);
+    constexpr double step = 1e-5;
+    for (double radius: {4.1, 4.5, 4.9}) {
+        const auto center = cutoff(radius), plus = cutoff(radius + step), minus = cutoff(radius - step);
+        EXPECT_NEAR(center.first, (plus.value - minus.value) / (2 * step), 1e-8);
+        EXPECT_NEAR(center.second, (plus.first - minus.first) / (2 * step), 1e-8);
+    }
+}
+
+TEST(PairCutoffTest, SparseListsDropRemotePairsAndPreserveMinimumImages)
+{
+    const auto conf = configuration();
+    auto x = positions(7.0);
+    const auto far = gpr::cutoffPairFeatures(x, conf);
+    ASSERT_EQ(far.size(), 1);
+    ASSERT_EQ(far[0].size(), 1);
+    EXPECT_EQ(far[0][0].first, 0);
+    EXPECT_EQ(far[0][0].second, 2);
+    x = positions(19.5);
+    auto wrapped = x;
+    wrapped(0, 3) -= 20.0;
+    const auto a = gpr::cutoffPairFeatures(x, conf);
+    const auto b = gpr::cutoffPairFeatures(wrapped, conf);
+    ASSERT_EQ(a[0].size(), b[0].size());
+    for (std::size_t i = 0; i < a[0].size(); ++i) {
+        EXPECT_NEAR(a[0][i].value, b[0][i].value, 1e-12);
+        EXPECT_LT((a[0][i].gradient - b[0][i].gradient).norm(), 1e-12);
+    }
+}
+
+TEST(PairCutoffTest, InteriorDistancesMatchTheUnboundedKernel)
+{
+    auto bounded = configuration(), unbounded = bounded;
+    unbounded.pair_cutoff = 0.0;
+    const auto left = positions(0.74), right = positions(0.91);
+    auto kernel = covariance(bounded);
+    const auto lengths = kernel.getLengthScaleRef();
+    aux::Distance distance;
+    gpr::FieldMatrixd actual, expected;
+    distance.dist_at(left, right, bounded, lengths, actual);
+    distance.dist_at(left, right, unbounded, lengths, expected);
+    EXPECT_LT((actual - expected).norm(), 1e-12);
+    std::vector<gpr::FieldMatrixd> parts;
+    distance.dist_at_vec(left, right, bounded, lengths, parts);
+    double squared = 0.0;
+    for (const auto& part: parts) squared -= part(0, 0);
+    EXPECT_NEAR(squared, actual(0, 0) * actual(0, 0), 1e-12);
+    distance.cacheInverseDistances(left, right, unbounded);
+    distance.dist_at_cached_sq(left, right, bounded, lengths, actual);
+    EXPECT_NEAR(actual(0, 0), squared, 1e-12);
+}
+
+TEST(PairCutoffTest, JointCovarianceDifferentiatesAcrossPairCutoffs)
+{
+    auto primitive = covariance(configuration());
+    gpr::Sexpat kernel(primitive);
+    const auto left = positions(4.4), right = positions(5.2);
+    constexpr double step = 1e-5;
+    for (Eigen::Index dimension = 0; dimension < 6; ++dimension) {
+        auto plus = left, minus = left;
+        plus(0, dimension) += step;
+        minus(0, dimension) -= step;
+        const double numerical =
+            (kernel.covarianceBlock(plus, right, -1, -1)(0, 0) -
+             kernel.covarianceBlock(minus, right, -1, -1)(0, 0)) / (2 * step);
+        EXPECT_NEAR(kernel.covarianceBlock(left, right, dimension, -1)(0, 0), numerical, 1e-7);
+        for (Eigen::Index other = 0; other < 6; ++other) {
+            const double mixed =
+                (kernel.covarianceBlock(plus, right, -1, other)(0, 0) -
+                 kernel.covarianceBlock(minus, right, -1, other)(0, 0)) / (2 * step);
+            EXPECT_NEAR(kernel.covarianceBlock(left, right, dimension, other)(0, 0), mixed, 1e-7);
+        }
+    }
+    gpr::Coord rows(3, 6);
+    rows << positions(3.8), positions(4.4), positions(5.2);
+    const Eigen::MatrixXd joint = kernel.jointEnergyGradientCovariance(rows);
+    EXPECT_LT((joint - joint.transpose()).norm(), 1e-12);
+    EXPECT_GT(Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(joint).eigenvalues().minCoeff(), -1e-10);
+}
+
+TEST(PairCutoffTest, DenseDescriptorUsesTheSameCutoffAndCartesianDerivatives)
+{
+    const auto conf = configuration();
+    const auto x = positions(4.4);
+    Eigen::VectorXd phi;
+    gpr::EigenMatrix jacobian, hessian;
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(6, -0.2, 0.3);
+    gpr::InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
+        x, conf, direction, phi, jacobian, hessian);
+    const double radius = (x.block<1, 3>(0, 3) - x.block<1, 3>(0, 0)).norm();
+    EXPECT_NEAR(phi(0), gpr::PairCutoff(5.0, 1.0)(radius).value, 1e-13);
+    constexpr double step = 1e-5;
+    const gpr::Coord plus = x + step * direction.transpose();
+    const gpr::Coord minus = x - step * direction.transpose();
+    Eigen::VectorXd a, b;
+    gpr::EigenMatrix ja, jb;
+    gpr::InverseDistanceDescriptor::computeWithJacobian(plus, conf, a, ja);
+    gpr::InverseDistanceDescriptor::computeWithJacobian(minus, conf, b, jb);
+    EXPECT_LT((jacobian * direction - (a - b) / (2 * step)).norm(), 1e-8);
+    EXPECT_LT((hessian - (ja - jb) / (2 * step)).norm(), 1e-8);
+}
+
+TEST(PairCutoffTest, PreparedPredictionMatchesJointCovariance)
+{
+    auto primitive = covariance(configuration());
+    gpr::Sexpat kernel(primitive);
+    gpr::Coord training(2, 6), query(2, 6);
+    training << positions(4.3), positions(5.2);
+    query << positions(3.9), positions(5.3);
+    Eigen::VectorXd alpha = Eigen::VectorXd::LinSpaced(14, -0.8, 1.2);
+    const Eigen::VectorXd alpha_energy = alpha.head(2);
+    alpha.head(2).setZero();
+    Eigen::VectorXd energy = Eigen::VectorXd::Zero(2);
+    gpr::FieldMatrixd gradient = gpr::FieldMatrixd::Zero(2, 6);
+    kernel.predictMeanAlphaK(training, query, alpha_energy, alpha, energy, gradient);
+    alpha.head(2) = alpha_energy;
+    const Eigen::VectorXd expected = kernel.jointEnergyGradientCrossCovariance(query, training) * alpha;
+    EXPECT_LT((energy - expected.head(2)).norm(), 1e-11);
+    for (Eigen::Index d = 0; d < 6; ++d)
+        EXPECT_LT((gradient.col(d) - expected.segment(2 * (d + 1), 2)).norm(), 1e-11);
+}
+
+}  // namespace
