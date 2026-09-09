@@ -97,6 +97,7 @@ public:
     void clearDimerForTest();
     void evaluateInitialMidpointForTest(gpr::Observation& midpoint,
                                         pot::PotentialWrapper& potential);
+    void verifyInitialRotationResidualFit();
 
     atmd::AtomicDimer dimer;
 
