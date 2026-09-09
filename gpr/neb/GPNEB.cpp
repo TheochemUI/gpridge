@@ -5086,6 +5086,11 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     if (current_chain_required && isInterior(current_chain_priority_idx) &&
         !hasTrueCurrentOracleData(current_chain_priority_idx) &&
         clearsNoiseFloor(current_chain_priority_idx)) {
+        if (climbing_image_converged_only_ && ci_active_ &&
+            current_chain_priority_idx == ci_idx_) {
+            return decision(ci_idx_,
+                            OieOracleSelectionArm::CurrentClimbingImage);
+        }
         return decision(current_chain_priority_idx,
                         OieOracleSelectionArm::CurrentChainPriority);
     }
@@ -5146,6 +5151,22 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
                 image_observed_current_),
             allow_replaceable_acquisition_)) {
         return decision(-1, OieOracleSelectionArm::None);
+    }
+
+    // The convergence target needs its measured force before ordinary
+    // uncertainty elsewhere can decide which data the supported band needs.
+    // A current CI measurement releases this priority to the band certificate.
+    if (climbing_image_converged_only_ && ci_active_ && isInterior(ci_idx_)) {
+        if (!hasTrueCurrentOracleData(ci_idx_)) {
+            return decision(ci_idx_,
+                            OieOracleSelectionArm::CurrentClimbingImage);
+        }
+        if (isInterior(current_chain_priority_idx) &&
+            !hasTrueCurrentOracleData(current_chain_priority_idx) &&
+            clearsNoiseFloor(current_chain_priority_idx)) {
+            return decision(current_chain_priority_idx,
+                            OieOracleSelectionArm::CertificateDeficit);
+        }
     }
 
     if (variance_exceeded && isInterior(variance_target)) {
@@ -5235,6 +5256,11 @@ OieOracleTargetPlanner::selectRequiredCurrentChainMeasurementTarget(
         fallback.image_index == blocking_drift.image_index &&
         (fallback.arm == OieOracleSelectionArm::PredictionKernelDrift ||
          fallback.selectedByRejectedProposal())) {
+        return fallback;
+    }
+    if (climbing_image_converged_only_ && ci_active_ &&
+        fallback.arm == OieOracleSelectionArm::CurrentClimbingImage &&
+        fallback.image_index == ci_idx_ && !hasTrueCurrentOracleData(ci_idx_)) {
         return fallback;
     }
     return decision(image_index, OieOracleSelectionArm::CurrentChainPriority);
@@ -11549,7 +11575,8 @@ GPNEBResult runGpOieNeb(
             path.numImages(), frozen_sweep, ci_active, ci_idx, image_evaluated,
             image_observed_current, image_posterior_certified_current,
             per_image_var, std::max(0.0, gp.getSigma2()), local_recovery_image,
-            fixed_image_lease.allow_replaceable_acquisition);
+            fixed_image_lease.allow_replaceable_acquisition,
+            config.climbing_image_converged_only);
         const detail::ProposalAcquisitionTarget no_rejected_action;
         const detail::ProposalAcquisitionTarget& planner_rejected_target =
             pending_band_action_acquisition ? no_rejected_action
