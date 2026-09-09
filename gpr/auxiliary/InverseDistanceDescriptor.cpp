@@ -4,6 +4,9 @@
 
 #include "InverseDistanceDescriptor.h"
 #include "MinImage.h"
+#include "PairCutoff.h"
+
+#include <map>
 
 namespace gpr {
 
@@ -33,6 +36,60 @@ Index_t frozen_pairtype(const AtomsConfiguration& conf_info, Eigen::Index i_fro,
 {
     return conf_info.pairtype(conf_info.atoms_froz_active.type(0, i_fro),
                               conf_info.atoms_mov.type(0, j_mov));
+}
+
+
+void fillDenseCutoffDescriptor(
+    const Coord& positions, const AtomsConfiguration& configuration,
+    Eigen::VectorXd* values, EigenMatrix* jacobian, EigenMatrix* hessian,
+    const Eigen::VectorXd* direction)
+{
+    if (positions.rows() != 1)
+        throw std::invalid_argument("a descriptor requires one geometry row");
+    const Eigen::Index moving = configuration.atoms_mov.type.size();
+    const Eigen::Index frozen = configuration.atoms_froz_active.type.size();
+    const Eigen::Index size = InverseDistanceDescriptor::featureDimension(configuration);
+    if (values) *values = Eigen::VectorXd::Zero(size);
+    if (jacobian) *jacobian = EigenMatrix::Zero(size, 3 * moving);
+    if (hessian) {
+        if (!direction || direction->size() != 3 * moving || !direction->allFinite())
+            throw std::invalid_argument("descriptor Hessian direction has incompatible dimensions");
+        *hessian = EigenMatrix::Zero(size, 3 * moving);
+    }
+    const auto rows = cutoffPairFeatures(positions, configuration);
+    std::map<std::pair<Eigen::Index, Eigen::Index>, const CutoffPairFeature*> pairs;
+    for (const auto& pair: rows.front()) pairs[{pair.first, pair.second}] = &pair;
+    Eigen::Index index = 0;
+    const auto append = [&](Eigen::Index first, Eigen::Index second) {
+        const auto found = pairs.find({first, second});
+        if (found != pairs.end()) {
+            const auto& pair = *found->second;
+            if (values) (*values)(index) = pair.value;
+            if (jacobian) {
+                jacobian->block<1, 3>(index, 3 * first) = pair.gradient.transpose();
+                if (second < moving)
+                    jacobian->block<1, 3>(index, 3 * second) = -pair.gradient.transpose();
+            }
+            if (hessian) {
+                Eigen::Vector3d relative = direction->segment<3>(3 * first);
+                if (second < moving) relative -= direction->segment<3>(3 * second);
+                const Eigen::RowVector3d derivative = (pair.hessian * relative).transpose();
+                hessian->block<1, 3>(index, 3 * first) = derivative;
+                if (second < moving) hessian->block<1, 3>(index, 3 * second) = -derivative;
+            }
+        }
+        ++index;
+    };
+    // Dense callers retain the complete pair vocabulary; sparse assembly
+    // never allocates rows for absent pairs.
+    for (Eigen::Index j = 0; j < moving; ++j)
+        for (Eigen::Index i = j + 1; i < moving; ++i)
+            if (is_active_pairtype(configuration, moving_pairtype(configuration, i, j)))
+                append(j, i);
+    for (Eigen::Index j = 0; j < moving; ++j)
+        for (Eigen::Index i = 0; i < frozen; ++i)
+            if (is_active_pairtype(configuration, frozen_pairtype(configuration, i, j)))
+                append(j, moving + i);
 }
 
 }  // namespace
@@ -80,6 +137,11 @@ void InverseDistanceDescriptor::compute(const Coord& x,
                                         const AtomsConfiguration& conf_info,
                                         Eigen::VectorXd& phi)
 {
+    if (conf_info.pair_cutoff > 0.0) {
+        fillDenseCutoffDescriptor(x, conf_info, &phi, nullptr, nullptr, nullptr);
+        return;
+    }
+
     Eigen::Index N_mov =
         static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
     Eigen::Index N_fro = static_cast<Eigen::Index>(
@@ -123,6 +185,11 @@ void InverseDistanceDescriptor::computeWithJacobian(
     const Coord& x, const AtomsConfiguration& conf_info, Eigen::VectorXd& phi,
     EigenMatrix& J_phi)
 {
+    if (conf_info.pair_cutoff > 0.0) {
+        fillDenseCutoffDescriptor(x, conf_info, &phi, &J_phi, nullptr, nullptr);
+        return;
+    }
+
     Eigen::Index N_mov =
         static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
     Eigen::Index N_fro = static_cast<Eigen::Index>(
@@ -193,6 +260,11 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
     const Eigen::VectorXd& direction, Eigen::VectorXd& phi, EigenMatrix& J_phi,
     EigenMatrix& H_phi_direction)
 {
+    if (conf_info.pair_cutoff > 0.0) {
+        fillDenseCutoffDescriptor(x, conf_info, &phi, &J_phi, &H_phi_direction, &direction);
+        return;
+    }
+
     Eigen::Index N_mov =
         static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
     Eigen::Index N_fro = static_cast<Eigen::Index>(
@@ -277,6 +349,11 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
     const Coord& x, const AtomsConfiguration& conf_info,
     const Eigen::VectorXd& direction, EigenMatrix& H_phi_direction)
 {
+    if (conf_info.pair_cutoff > 0.0) {
+        fillDenseCutoffDescriptor(x, conf_info, nullptr, nullptr, &H_phi_direction, &direction);
+        return;
+    }
+
     Eigen::Index N_mov =
         static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
     Eigen::Index N_fro = static_cast<Eigen::Index>(
