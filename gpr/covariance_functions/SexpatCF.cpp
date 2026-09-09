@@ -2946,217 +2946,113 @@ void SexpatCF::trainingGradientAlphaK(
     const Eigen::Index n_pairs = static_cast<Eigen::Index>(pairs.size());
     if (n_pairs == 0) return;
 
-    const double* const x_train_data = x_train.data();
-    const Eigen::Index x_train_cols = x_train.cols();
-    const double* const froz_data =
-        conf_info.atoms_froz_active.positions.data();
+    using Sum = linalg::CompensatedSum;
     const geometry::PairBox box(conf_info.cell);
-
-    auto alpha_G_at = [&](Eigen::Index atom_a, int xyz,
-                          Eigen::Index i) -> double {
-        const Eigen::Index d_global = atom_a * 3 + xyz + 1;
-        const Eigen::Index idx = d_global * num_train + i;
-        if (idx < 0 || idx >= alpha_G_flat.size()) return 0.0;
-        return alpha_G_flat(idx);
+    const double* const x_data = x_train.data();
+    const double* const frozen = conf_info.atoms_froz_active.positions.data();
+    const auto alpha_g = [&](Eigen::Index atom, int dim, Eigen::Index row) {
+        const Eigen::Index index = (1 + 3 * atom + dim) * num_train + row;
+        return index < alpha_G_flat.size() ? alpha_G_flat(index) : 0.0;
     };
 
-    std::vector<std::vector<double>> inv_r_train(n_pairs);
-    std::vector<std::vector<double>> du_train(n_pairs);
-    std::vector<std::vector<double>> c_p_train(n_pairs);
-
+    std::vector<std::vector<double>> inverse_distance(
+        n_pairs, std::vector<double>(num_train));
+    std::vector<std::vector<double>> contracted_force(
+        n_pairs, std::vector<double>(num_train));
     for (Eigen::Index p = 0; p < n_pairs; ++p) {
-        inv_r_train[static_cast<size_t>(p)].resize(num_train);
-        du_train[static_cast<size_t>(p)].assign(num_train * 6, 0.0);
-        c_p_train[static_cast<size_t>(p)].resize(num_train, 0.0);
-    }
-
-    for (Eigen::Index p = 0; p < n_pairs; ++p) {
-        const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
-        const Eigen::Index off_a = 3 * pinfo.atom_a;
-        const Eigen::Index off_b = 3 * pinfo.atom_b;
-        double* dup = du_train[static_cast<size_t>(p)].data();
-        double* invrp = inv_r_train[static_cast<size_t>(p)].data();
-        double* cp = c_p_train[static_cast<size_t>(p)].data();
-
+        const auto& pair = pairs[p];
         for (Eigen::Index i = 0; i < num_train; ++i) {
-            const double* pa = x_train_data + i * x_train_cols + off_a;
-            double bx, by, bz;
-            if (pinfo.is_frozen) {
-                const double* pf = froz_data + 3 * pinfo.atom_b;
-                bx = pf[0];
-                by = pf[1];
-                bz = pf[2];
-            } else {
-                const double* pb = x_train_data + i * x_train_cols + off_b;
-                bx = pb[0];
-                by = pb[1];
-                bz = pb[2];
+            const double* left = x_data + i * x_train.cols() + 3 * pair.atom_a;
+            const double* right = pair.is_frozen
+                                      ? frozen + 3 * pair.atom_b
+                                      : x_data + i * x_train.cols() +
+                                            3 * pair.atom_b;
+            double displacement[3];
+            box.displacement(right, left, displacement);
+            Sum distance_squared;
+            for (int dim = 0; dim < 3; ++dim)
+                distance_squared.addProduct(displacement[dim],
+                                             displacement[dim]);
+            const double inverse = 1.0 / std::sqrt(distance_squared.value());
+            inverse_distance[p][i] = inverse;
+            const double inverse_cubed = inverse * inverse * inverse;
+            Sum contraction;
+            for (int dim = 0; dim < 3; ++dim) {
+                // Pair derivatives have opposite signs on movable atoms.
+                // Subtract their weights before contracting so a uniform
+                // Cartesian translation remains an exact null mode.
+                const double difference =
+                    alpha_g(pair.atom_a, dim, i) -
+                    (pair.is_frozen ? 0.0 : alpha_g(pair.atom_b, dim, i));
+                contraction.addProduct(difference,
+                                         -displacement[dim] * inverse_cubed);
             }
-            const double bpos[3] = {bx, by, bz};
-            double dr[3];
-            box.displacement(bpos, pa, dr);
-            const double dx = dr[0];
-            const double dy = dr[1];
-            const double dz = dr[2];
-            const double inv_r = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
-            invrp[i] = inv_r;
-            const double inv_r3 = inv_r * inv_r * inv_r;
-            const double da[3] = {-dx * inv_r3, -dy * inv_r3, -dz * inv_r3};
-            const Eigen::Index row6 = i * 6;
-            dup[row6 + 0] = da[0];
-            dup[row6 + 1] = da[1];
-            dup[row6 + 2] = da[2];
-            if (!pinfo.is_frozen) {
-                dup[row6 + 3] = -da[0];
-                dup[row6 + 4] = -da[1];
-                dup[row6 + 5] = -da[2];
-            }
-
-            double c = 0.0;
-            c += alpha_G_at(pinfo.atom_a, 0, i) * dup[row6 + 0];
-            c += alpha_G_at(pinfo.atom_a, 1, i) * dup[row6 + 1];
-            c += alpha_G_at(pinfo.atom_a, 2, i) * dup[row6 + 2];
-            if (!pinfo.is_frozen) {
-                c += alpha_G_at(pinfo.atom_b, 0, i) * dup[row6 + 3];
-                c += alpha_G_at(pinfo.atom_b, 1, i) * dup[row6 + 4];
-                c += alpha_G_at(pinfo.atom_b, 2, i) * dup[row6 + 5];
-            }
-            cp[i] = c;
+            contracted_force[p][i] = contraction.value();
         }
     }
 
-    std::vector<double> inv_r_test(static_cast<size_t>(n_pairs));
-    std::vector<double> A_p(static_cast<size_t>(n_pairs));
-    std::vector<double> dv_test(static_cast<size_t>(n_pairs) * 6);
-    std::vector<double> dA_dp(
-        static_cast<size_t>(n_pairs) * static_cast<size_t>(n_hp), 0.0);
-    std::vector<double> dmu_E(static_cast<size_t>(n_hp), 0.0);
-    std::vector<double> dk_factor(static_cast<size_t>(n_hp), 0.0);
-    std::vector<double> dscalar(static_cast<size_t>(n_hp), 0.0);
-
-    auto dA_at = [&](Eigen::Index p, Eigen::Index h) -> double& {
-        return dA_dp[static_cast<size_t>(p) * static_cast<size_t>(n_hp) +
-                     static_cast<size_t>(h)];
-    };
-
-    for (Eigen::Index m = 0; m < num_train; ++m) {
-        for (Eigen::Index p = 0; p < n_pairs; ++p) {
-            const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
-            const Eigen::Index off_a = 3 * pinfo.atom_a;
-            const Eigen::Index off_b = 3 * pinfo.atom_b;
-            const double* pa = x_train_data + m * x_train_cols + off_a;
-            double bx, by, bz;
-            if (pinfo.is_frozen) {
-                const double* pf = froz_data + 3 * pinfo.atom_b;
-                bx = pf[0];
-                by = pf[1];
-                bz = pf[2];
-            } else {
-                const double* pb = x_train_data + m * x_train_cols + off_b;
-                bx = pb[0];
-                by = pb[1];
-                bz = pb[2];
-            }
-            const double bpos[3] = {bx, by, bz};
-            double dr[3];
-            box.displacement(bpos, pa, dr);
-            const double dx = dr[0];
-            const double dy = dr[1];
-            const double dz = dr[2];
-            const double inv_r = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
-            inv_r_test[static_cast<size_t>(p)] = inv_r;
-            const double inv_r3 = inv_r * inv_r * inv_r;
-            const Eigen::Index row6 = p * 6;
-            dv_test[row6 + 0] = -dx * inv_r3;
-            dv_test[row6 + 1] = -dy * inv_r3;
-            dv_test[row6 + 2] = -dz * inv_r3;
-            if (!pinfo.is_frozen) {
-                dv_test[row6 + 3] = dx * inv_r3;
-                dv_test[row6 + 4] = dy * inv_r3;
-                dv_test[row6 + 5] = dz * inv_r3;
-            }
-        }
-
-        std::fill(A_p.begin(), A_p.end(), 0.0);
-        std::fill(dA_dp.begin(), dA_dp.end(), 0.0);
-        std::fill(dmu_E.begin(), dmu_E.end(), 0.0);
-        double mu_E = 0.0;
-
-        for (Eigen::Index i = 0; i < num_train; ++i) {
-            std::fill(dk_factor.begin(), dk_factor.end(), 0.0);
-            std::fill(dscalar.begin(), dscalar.end(), 0.0);
-
-            double dist_sq = 0.0;
-            double scalar_i = alpha_E(i);
+    std::vector<Sum> quadratic(n_hp);
+    std::vector<Sum> distance(n_hp - 1), left_linear(n_hp - 1),
+        right_linear(n_hp - 1), mixed(n_hp - 1);
+    for (Eigen::Index j = 0; j < num_train; ++j) {
+        for (Eigen::Index i = 0; i <= j; ++i) {
+            std::fill(distance.begin(), distance.end(), Sum{});
+            std::fill(left_linear.begin(), left_linear.end(), Sum{});
+            std::fill(right_linear.begin(), right_linear.end(), Sum{});
+            std::fill(mixed.begin(), mixed.end(), Sum{});
             for (Eigen::Index p = 0; p < n_pairs; ++p) {
-                const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
-                const double uv = inv_r_train[static_cast<size_t>(p)][i] -
-                                  inv_r_test[static_cast<size_t>(p)];
-                const double s_uv = pinfo.inv_l2 * uv;
-                dist_sq += 2.0 * s_uv * uv;
-                scalar_i -= 2.0 * s_uv * c_p_train[static_cast<size_t>(p)][i];
-
-                const Eigen::Index h = 1 + pinfo.length_index;
-                dk_factor[static_cast<size_t>(h)] += 2.0 * s_uv * uv;
-                dscalar[static_cast<size_t>(h)] +=
-                    4.0 * s_uv * c_p_train[static_cast<size_t>(p)][i];
+                const auto& pair = pairs[p];
+                const Eigen::Index h = pair.length_index;
+                const double delta = inverse_distance[p][i] -
+                                     inverse_distance[p][j];
+                const double weighted_delta = 2.0 * pair.inv_l2 * delta;
+                const double ci = contracted_force[p][i];
+                const double cj = contracted_force[p][j];
+                distance[h].addProduct(weighted_delta, delta);
+                left_linear[h].addProduct(weighted_delta, ci);
+                right_linear[h].addProduct(weighted_delta, cj);
+                mixed[h].addProduct(2.0 * pair.inv_l2 * ci, cj);
             }
-
-            const double k_i_m = magnSigma2 * std::exp(-0.5 * dist_sq);
-            mu_E += k_i_m * scalar_i;
-            for (Eigen::Index h = 1; h < n_hp; ++h) {
-                dmu_E[static_cast<size_t>(h)] +=
-                    k_i_m * (dk_factor[static_cast<size_t>(h)] * scalar_i +
-                             dscalar[static_cast<size_t>(h)]);
+            Sum exponent, left, right;
+            left.add(alpha_E(i));
+            right.add(alpha_E(j));
+            for (Eigen::Index h = 0; h < n_hp - 1; ++h) {
+                exponent.add(distance[h].sum);
+                exponent.add(distance[h].corr);
+                left.add(-left_linear[h].sum);
+                left.add(-left_linear[h].corr);
+                right.add(right_linear[h].sum);
+                right.add(right_linear[h].corr);
             }
-
-            for (Eigen::Index p = 0; p < n_pairs; ++p) {
-                const double uv = inv_r_train[static_cast<size_t>(p)][i] -
-                                  inv_r_test[static_cast<size_t>(p)];
-                const double c = c_p_train[static_cast<size_t>(p)][i];
-                const double base = scalar_i * uv + c;
-                A_p[static_cast<size_t>(p)] += k_i_m * base;
-                for (Eigen::Index h = 1; h < n_hp; ++h) {
-                    dA_at(p, h) +=
-                        k_i_m * (dk_factor[static_cast<size_t>(h)] * base +
-                                 dscalar[static_cast<size_t>(h)] * uv);
-                }
+            const double ai = left.value();
+            const double bj = right.value();
+            Sum block;
+            block.addProduct(ai, bj);
+            for (const auto& term: mixed) {
+                block.add(term.sum);
+                block.add(term.corr);
             }
-        }
-
-        quad_out(0) += alpha_E(m) * mu_E;
-        for (Eigen::Index h = 1; h < n_hp; ++h)
-            quad_out(h) += alpha_E(m) * dmu_E[static_cast<size_t>(h)];
-
-        for (Eigen::Index p = 0; p < n_pairs; ++p) {
-            const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
-            const Eigen::Index row6 = p * 6;
-            const double prefac =
-                2.0 * pinfo.inv_l2 * A_p[static_cast<size_t>(p)];
-
-            auto accumulate_slot = [&](Eigen::Index atom, int xyz,
-                                       Eigen::Index slot) {
-                const double alpha_slot = alpha_G_at(atom, xyz, m);
-                if (alpha_slot == 0.0) return;
-                const double dv = dv_test[static_cast<size_t>(row6 + slot)];
-                quad_out(0) += alpha_slot * prefac * dv;
-                for (Eigen::Index h = 1; h < n_hp; ++h) {
-                    double dprefac = 2.0 * pinfo.inv_l2 * dA_at(p, h);
-                    if (h == 1 + pinfo.length_index)
-                        dprefac +=
-                            -4.0 * pinfo.inv_l2 * A_p[static_cast<size_t>(p)];
-                    quad_out(h) += alpha_slot * dprefac * dv;
-                }
-            };
-
-            for (int xyz = 0; xyz < 3; ++xyz)
-                accumulate_slot(pinfo.atom_a, xyz, xyz);
-            if (!pinfo.is_frozen) {
-                for (int xyz = 0; xyz < 3; ++xyz)
-                    accumulate_slot(pinfo.atom_b, xyz, 3 + xyz);
+            // The two symmetric blocks share one contraction. The diagonal
+            // contributes once and an off-diagonal block contributes twice.
+            const double kernel = (i == j ? 1.0 : 2.0) * magnSigma2 *
+                                  std::exp(-0.5 * exponent.value());
+            quadratic[0].addProduct(kernel, block.sum);
+            quadratic[0].addProduct(kernel, block.corr);
+            for (Eigen::Index h = 0; h < n_hp - 1; ++h) {
+                Sum derivative;
+                derivative.addProduct(distance[h].value(), block.sum);
+                derivative.addProduct(distance[h].value(), block.corr);
+                derivative.addProduct(2.0 * left_linear[h].value(), bj);
+                derivative.addProduct(-2.0 * right_linear[h].value(), ai);
+                derivative.add(-2.0 * mixed[h].sum);
+                derivative.add(-2.0 * mixed[h].corr);
+                quadratic[h + 1].addProduct(kernel, derivative.sum);
+                quadratic[h + 1].addProduct(kernel, derivative.corr);
             }
         }
     }
+    for (Eigen::Index h = 0; h < n_hp; ++h)
+        quad_out(h) += quadratic[h].value();
 }
 
 void SexpatCF::cacheDistances(const Coord& x1, const Coord& x2)
