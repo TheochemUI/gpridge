@@ -140,6 +140,16 @@ TEST(GprdCliTest, ArchiveNoiseHandoffPreservesThePhysicalPosterior)
     EXPECT_TRUE(actual.G.isApprox(expected.G, 1e-12));
 }
 
+TEST(GprdCliTest, ArchiveNoiseRequiresAnArchiveArgument)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"), const_cast<char*>("--gp-seed-noise"),
+        const_cast<char*>("archive"),
+    };
+    EXPECT_THROW(parseCli(argv.size(), argv.data()), std::invalid_argument);
+}
+
 TEST(GprdCliTest, ArchiveNoiseRequiresAValidRecordedVariance)
 {
     for (const std::string replacement: {"", "sigma2 0\n"}) {
