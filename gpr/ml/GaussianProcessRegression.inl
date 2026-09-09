@@ -19,6 +19,7 @@
 
 #include "PhaseTimers.h"
 #include "gpr/linalg/Backend.h"
+#include "gpr/linalg/CompensatedSum.h"
 #include "gpr/ml/BlockOwnership.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -807,6 +808,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         if (!serial_per_rank) _mpi_st.make_desc(dk_n, dk_n, dk_desc);
         bool use_cached_inverse_trace = false;
         bool release_cached_inverse_trace = false;
+        std::vector<linalg::CompensatedSum> cached_inverse_trace(n_hp);
         if (use_observation_tile_fast_path) {
             const bool had_usable_cached_inverse =
                 _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
@@ -852,11 +854,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                                static_cast<int>(global_col)))
                     return;
                 const double weight = (global_row == global_col) ? 1.0 : 2.0;
-                Cdl[elt] += weight *
-                            _mpi_st.cached_inv_local_entry(
-                                static_cast<int>(global_row),
-                                static_cast<int>(global_col)) *
-                            value;
+                cached_inverse_trace[elt].addProduct(
+                    weight * _mpi_st.cached_inv_local_entry(
+                                 static_cast<int>(global_row),
+                                 static_cast<int>(global_col)),
+                    value);
                 return;
             }
             assign_owned_entry(DKdist[elt], global_row, global_col, value);
@@ -1643,8 +1645,24 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         // Evaluate the gradient with respect to covariance function parameters.
         {
 #ifdef GPR_LINALG_SCALAPACK
+            if (use_cached_inverse_trace && n_hp > 0) {
+                std::vector<double> trace_parts(2 * n_hp);
+                for (Index_t elt = 0; elt < n_hp; ++elt) {
+                    trace_parts[elt] = cached_inverse_trace[elt].sum;
+                    trace_parts[n_hp + elt] = cached_inverse_trace[elt].corr;
+                }
+                if (_mpi_np > 1)
+                    linalg::ordered_sum_bcast(trace_parts.data(),
+                                              static_cast<int>(trace_parts.size()));
+                for (Index_t elt = 0; elt < n_hp; ++elt)
+                    Cdl[elt] = trace_parts[elt] + trace_parts[n_hp + elt];
+            }
             if (!serial_per_rank && _mpi_np > 1 && n_hp > 0) {
-                if (!alpha_k_quadratic.empty()) {
+                if (use_cached_inverse_trace) {
+                    if (alpha_k_quadratic.empty())
+                        linalg::ordered_sum_bcast(Bdl.data(),
+                                                  static_cast<int>(n_hp));
+                } else if (!alpha_k_quadratic.empty()) {
                     linalg::ordered_sum_bcast(Cdl.data(),
                                               static_cast<int>(n_hp));
                 } else {
