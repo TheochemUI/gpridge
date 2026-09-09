@@ -187,11 +187,16 @@ private:
 class CoordinateChart {
 public:
     virtual ~CoordinateChart() = default;
-    [[nodiscard]] bool valid() const noexcept { return rank() > 0; }
+    [[nodiscard]] bool valid() const noexcept
+    {
+        return rank() > 0;
+    }
     [[nodiscard]] virtual Eigen::Index rank() const noexcept = 0;
     [[nodiscard]] virtual const Eigen::VectorXd& anchor() const noexcept = 0;
-    [[nodiscard]] virtual const Eigen::MatrixXd& tangentBasis() const noexcept = 0;
-    [[nodiscard]] virtual const Eigen::MatrixXd& tangentProjector() const noexcept = 0;
+    [[nodiscard]] virtual const Eigen::MatrixXd& tangentBasis()
+        const noexcept = 0;
+    [[nodiscard]] virtual const Eigen::MatrixXd& tangentProjector()
+        const noexcept = 0;
     [[nodiscard]] virtual Eigen::VectorXd coordinates(
         const Eigen::VectorXd& positions) const = 0;
     [[nodiscard]] virtual Eigen::MatrixXd jacobian(
@@ -206,13 +211,22 @@ public:
     AffineCoordinateChart(Eigen::VectorXd anchor,
                           const Eigen::MatrixXd& constraint_jacobian);
     [[nodiscard]] Eigen::Index rank() const noexcept override
-    { return tangent_basis_.cols(); }
+    {
+        return tangent_basis_.cols();
+    }
     [[nodiscard]] const Eigen::VectorXd& anchor() const noexcept override
-    { return anchor_; }
+    {
+        return anchor_;
+    }
     [[nodiscard]] const Eigen::MatrixXd& tangentBasis() const noexcept override
-    { return tangent_basis_; }
-    [[nodiscard]] const Eigen::MatrixXd& tangentProjector() const noexcept override
-    { return tangent_projector_; }
+    {
+        return tangent_basis_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& tangentProjector()
+        const noexcept override
+    {
+        return tangent_projector_;
+    }
     [[nodiscard]] Eigen::VectorXd coordinates(
         const Eigen::VectorXd& positions) const override;
     [[nodiscard]] Eigen::MatrixXd jacobian(
@@ -258,7 +272,8 @@ public:
     {
         return tangent_basis_;
     }
-    [[nodiscard]] const Eigen::MatrixXd& tangentProjector() const noexcept override
+    [[nodiscard]] const Eigen::MatrixXd& tangentProjector()
+        const noexcept override
     {
         return tangent_projector_;
     }
