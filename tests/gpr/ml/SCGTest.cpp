@@ -962,8 +962,10 @@ TEST_F(SCGTest, TrustedModeRefitPreservesBackgroundThroughOptimize)
     ASSERT_TRUE(data.model.hasActivePosterior());
     EXPECT_EQ(data.model.activePosteriorObservationCount(), 1);
     EXPECT_EQ(data.model.fullDataRebuildsForTesting(), rebuilds);
-    EXPECT_EQ((data.model.getSexpAtCovarianceFunction().combineParameters() - theta)
-                  .norm(), 0.0);
+    EXPECT_EQ(
+        (data.model.getSexpAtCovarianceFunction().combineParameters() - theta)
+            .norm(),
+        0.0);
 
     oracle.G.array() += 100.0;
     EXPECT_FALSE(data.model.configureModeRefit(oracle, mode, 1.0));
