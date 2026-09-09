@@ -3344,6 +3344,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     // real bursts at one or two phases and no burst ever converged.
     const double seed_oracle_force = best_oracle_force;
     gpr::Observation best_oracle_midpoint = middle_point;
+    gpr::Observation accepted_oracle_midpoint = middle_point;
     gpr::Coord best_oracle_orientation = orient;
     bool use_first_hssvd_mode_as_alignment_reference =
         use_hssvd_analytic_curvature_ && !preserve_initial_alignment_reference_;
@@ -3421,6 +3422,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // not a degenerate probe (no oracle call was made), so it does
         // not advance the handback counter; only an actual EMD-rejected
         // oracle row does.
+        gpr::Observation predicted_endpoint;
+        predicted_endpoint.R = middle_point.R;
+        calculateApproximatePotential(predicted_endpoint);
         bool midpoint_appended = false;
         bool midpoint_from_surrogate =
             !require_midpoint_oracle &&
@@ -3648,6 +3652,36 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             best_oracle_force = trial_oracle_force;
             best_oracle_midpoint = middle_point;
             best_oracle_orientation = orient;
+        }
+        if (midpoint_oracle_certified && !path_leashed_recovery) {
+            double prediction_error = std::numeric_limits<double>::infinity();
+            double measured_change = std::numeric_limits<double>::infinity();
+            if (predicted_endpoint.G.rows() == middle_point.G.rows() &&
+                predicted_endpoint.G.cols() == middle_point.G.cols() &&
+                accepted_oracle_midpoint.G.rows() == middle_point.G.rows() &&
+                accepted_oracle_midpoint.G.cols() == middle_point.G.cols()) {
+                const gpr::Coord error = middle_point.G - predicted_endpoint.G;
+                const gpr::Coord change =
+                    middle_point.G - accepted_oracle_midpoint.G;
+                prediction_error = forceNormForConvergence(middle_point.R, error);
+                measured_change = forceNormForConvergence(middle_point.R, change);
+            }
+            const double reference_force =
+                forceNormForConvergence(accepted_oracle_midpoint);
+            if (!final_force_converged && dimerOracleTrialNeedsRefit(
+                    reference_force, trial_oracle_force, measured_change,
+                    prediction_error, stop_citeria_dimer.force)) {
+                log_man << "GP trial requires refit: measured force "
+                        << trial_oracle_force << " exceeds " << reference_force
+                        << ", prediction error " << prediction_error
+                        << ", measured force change " << measured_change
+                        << "; retaining the observation and accepted center.\n";
+                middle_point = accepted_oracle_midpoint;
+                R_previous = middle_point.R;
+                orient_previous = orient;
+            } else {
+                accepted_oracle_midpoint = middle_point;
+            }
         }
 
         // The surrogate declared convergence without moving while the
