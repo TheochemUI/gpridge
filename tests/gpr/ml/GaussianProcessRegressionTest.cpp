@@ -7184,8 +7184,10 @@ TEST(ActivePosteriorTest, ReportedVariancePreservesCalibration)
         }
         expected *= calibration;
         EXPECT_NEAR(query.E(0, 0), expected(0), 2e-10);
-        EXPECT_LT((query.G.row(0).transpose() - expected.tail(6)).norm(), 2e-10);
-        EXPECT_DOUBLE_EQ(model.reportedVarianceCalibrationFactor(), calibration);
+        EXPECT_LT((query.G.row(0).transpose() - expected.tail(6)).norm(),
+                  2e-10);
+        EXPECT_DOUBLE_EQ(model.reportedVarianceCalibrationFactor(),
+                         calibration);
     }
 }
 
