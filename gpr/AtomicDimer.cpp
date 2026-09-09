@@ -561,7 +561,7 @@ void AtomicDimer::applyLikelihoodNoiseFloorAfterRefit()
 
 bool AtomicDimer::keepsAbsoluteEnergies() const noexcept
 {
-    return uses_external_gp_ ||
+    return uses_external_gp_ || preserve_seed_kernel_ ||
            (gpr_model != nullptr && (gpr_model->getUseZBLPriorMean() ||
                                      gpr_model->getUseFFPriorMean()));
 }
@@ -2512,8 +2512,8 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
         }
     }
 
-    // Every training energy shares the midpoint's origin. Session models
-    // and absolute prior means retain the physical energy origin.
+    // Every training energy shares its model's origin. Imported kernels,
+    // attached models, and physical prior means retain absolute energies.
     E_zero_level = middle_point.E;
     if (keepsAbsoluteEnergies()) E_zero_level.setZero();
     problem_setup.cutOffEnergy(E_zero_level, middle_point.E);
