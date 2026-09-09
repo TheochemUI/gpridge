@@ -28,7 +28,10 @@ public:
     DestRgsaddleClient& operator=(const DestRgsaddleClient&) = delete;
 
     bool load(const std::string& path = {});
-    [[nodiscard]] bool loaded() const noexcept { return band_create_ != nullptr; }
+    [[nodiscard]] bool loaded() const noexcept
+    {
+        return band_create_ != nullptr;
+    }
 
     using Band = void*;
     using SellaMin = void*;
@@ -47,8 +50,8 @@ public:
     SellaMin sellaMinCreate(const gpr_rgsaddle_sella_min_config_t* cfg,
                             int64_t n_atoms, const double* position,
                             const double* masses);
-    int sellaMinStep(SellaMin sess, gpr_rgsaddle_surface_fn surface,
-                     void* user, gpr_rgsaddle_report_t* out);
+    int sellaMinStep(SellaMin sess, gpr_rgsaddle_surface_fn surface, void* user,
+                     gpr_rgsaddle_report_t* out);
     int sellaMinPosition(SellaMin sess, double* out);
     void sellaMinFree(SellaMin sess);
 
@@ -85,14 +88,19 @@ public:
     {
         return kappa_force_ != nullptr;
     }
-    int kappaDimerForce(const gpr_rgsaddle_kappa_config_t* config,
-                        int64_t dof, const double* gradient,
-                        const double* mode, int64_t n_excluded,
-                        const double* excluded, gpr_rgsaddle_hessian_fn hessian,
-                        void* user, double* force,
-                        gpr_rgsaddle_kappa_report_t* report);
-    [[nodiscard]] uint32_t abiMajor() const noexcept { return major_; }
-    [[nodiscard]] uint32_t abiMinor() const noexcept { return minor_; }
+    int kappaDimerForce(const gpr_rgsaddle_kappa_config_t* config, int64_t dof,
+                        const double* gradient, const double* mode,
+                        int64_t n_excluded, const double* excluded,
+                        gpr_rgsaddle_hessian_fn hessian, void* user,
+                        double* force, gpr_rgsaddle_kappa_report_t* report);
+    [[nodiscard]] uint32_t abiMajor() const noexcept
+    {
+        return major_;
+    }
+    [[nodiscard]] uint32_t abiMinor() const noexcept
+    {
+        return minor_;
+    }
 
 private:
     void* lib_ = nullptr;
@@ -101,8 +109,8 @@ private:
     uint32_t minor_ = 0;
 
     using stamp_fn = int (*)(gpr_rgsaddle_version_t*);
-    using band_create_fn = void* (*)(const gpr_rgsaddle_band_config_t*,
-                                     int64_t, int64_t, const double*);
+    using band_create_fn = void* (*)(const gpr_rgsaddle_band_config_t*, int64_t,
+                                     int64_t, const double*);
     using band_step_fn = int (*)(void*, gpr_rgsaddle_surface_fn, void*,
                                  gpr_rgsaddle_report_t*);
     using band_vec_fn = int (*)(void*, double*);
@@ -146,9 +154,11 @@ private:
     mmode_step_fn mmode_step_ = nullptr;
     mmode_pos_fn mmode_pos_ = nullptr;
     mmode_free_fn mmode_free_ = nullptr;
-    using kappa_force_fn = int (*)(const gpr_rgsaddle_kappa_config_t*,
-        int64_t, const double*, const double*, int64_t, const double*,
-        gpr_rgsaddle_hessian_fn, void*, double*, gpr_rgsaddle_kappa_report_t*);
+    using kappa_force_fn = int (*)(const gpr_rgsaddle_kappa_config_t*, int64_t,
+                                   const double*, const double*, int64_t,
+                                   const double*, gpr_rgsaddle_hessian_fn,
+                                   void*, double*,
+                                   gpr_rgsaddle_kappa_report_t*);
     kappa_force_fn kappa_force_ = nullptr;
 };
 
