@@ -5085,8 +5085,8 @@ TEST(GPNEBTest, OieCiOnlyMeasurementPrecedesUncertainTail)
     std::vector<double> variances(20, 0.01);
     variances[17] = 10.0;
     const OieOracleTargetPlanner planner(
-        20, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/6,
-        evaluated, observed, certified, variances,
+        20, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/6, evaluated,
+        observed, certified, variances,
         /*acquisition_noise_floor=*/0.0, /*local_recovery_image=*/-1,
         /*allow_replaceable_acquisition=*/false,
         /*climbing_image_converged_only=*/true);
