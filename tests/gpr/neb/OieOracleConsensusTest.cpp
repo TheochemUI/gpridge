@@ -85,9 +85,12 @@ TEST(OieOracleConsensusTest, EvaluatesEachCartesianStencilPositionOnce)
     ASSERT_EQ(measured.energy.size(), probes);
     for (int i = 0; i < probes; ++i) {
         EXPECT_TRUE(measured.valid[i]);
-        const Eigen::VectorXd expected = stiffness.asDiagonal() * positions.col(i);
-        EXPECT_EQ((measured.gradient.row(i).transpose() - expected).norm(), 0.0);
-        EXPECT_DOUBLE_EQ(measured.energy[i], 0.5 * positions.col(i).dot(expected));
+        const Eigen::VectorXd expected =
+            stiffness.asDiagonal() * positions.col(i);
+        EXPECT_EQ((measured.gradient.row(i).transpose() - expected).norm(),
+                  0.0);
+        EXPECT_DOUBLE_EQ(measured.energy[i],
+                         0.5 * positions.col(i).dot(expected));
     }
 }
 
