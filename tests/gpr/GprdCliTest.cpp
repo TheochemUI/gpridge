@@ -229,6 +229,27 @@ TEST(GprdCliTest, PairCutoffOptionsReachTheDimerAndItsGp)
     EXPECT_DOUBLE_EQ(defaults.gp_pair_cutoff_width, 0.0);
 }
 
+TEST(GprdCliTest, EnvironmentResidualOptionReachesTheGp)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"), const_cast<char*>("--gp-environment-residuals"),
+        const_cast<char*>("true"),
+    };
+    const auto selected = parseCli(argv.size(), argv.data());
+    EXPECT_TRUE(selected.gp_environment_residuals);
+    EXPECT_FALSE(parseCli(3, argv.data()).gp_environment_residuals);
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+#if defined(GPR_USE_FEATOMIC) && defined(USE_RGMIN)
+    applyGpCliOptions(selected, dimer);
+    EXPECT_TRUE(dimer.getGPRModel()->environmentResidualsEnabled());
+    EXPECT_TRUE(dimer.getGPRModel()->activePosteriorRefitsEnabled());
+#else
+    EXPECT_THROW(applyGpCliOptions(selected, dimer), std::invalid_argument);
+#endif
+}
+
 TEST(GprdCliTest, NwchemCliOptionsAreParsed)
 {
     std::array<char*, 17> argv = {

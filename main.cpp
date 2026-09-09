@@ -411,6 +411,7 @@ struct CliArgs {
     std::string config_file;  // --config params.bin
     std::string gp_environment_types;
     bool gp_active_posterior = false;
+    bool gp_environment_residuals = false;
     double gp_pair_cutoff = 0.0;
     double gp_pair_cutoff_width = 0.0;
     std::string orient_file;  // --orient direction.dat
@@ -618,6 +619,16 @@ CliArgs parseCli(int argc, char** argv)
                            throw std::invalid_argument(
                                "--gp-active-posterior expects true or false");
                        args.gp_active_posterior = value == "true";
+                   }));
+    parser.add(Option("--gp-environment-residuals")
+                   .argName("BOOL")
+                   .help("compare pair, SOAP and pair+SOAP active corrections "
+                         "using conditional NLML and whole-geometry LOO")
+                   .handler([&](std::string_view value) {
+                       if (value != "true" && value != "false")
+                           throw std::invalid_argument(
+                               "--gp-environment-residuals expects true or false");
+                       args.gp_environment_residuals = value == "true";
                    }));
     parser.add(Option("--gp-observation-archive")
                    .argName("MODE")
@@ -1346,6 +1357,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     // knobs above as one indivisible GP configuration.
     gp->setModelProfile(parseModelProfile(cli.model_profile));
     gp->setActivePosteriorRefits(cli.gp_active_posterior);
+    gp->setEnvironmentResiduals(cli.gp_environment_residuals);
     // Keyed on the effective objective after the profile: the
     // trailing-noise gradient lives in the NLML paths only.
     gp->getLikGaussian().setOptimizeSigma2(
