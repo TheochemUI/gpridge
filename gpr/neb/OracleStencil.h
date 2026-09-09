@@ -55,11 +55,13 @@ CartesianOracleStencil evaluateCartesianOracleStencil(
     return result;
 }
 
-/// Write measured gradients in eV/A without Hessian projection or mass weighting.
-inline void writeCartesianOracleStencil(
-    const std::string& path, const CartesianOracleStencil& stencil,
-    const std::vector<int>& atomic_numbers, const std::array<double, 9>& cell,
-    int oracle_calls)
+/// Write measured gradients in eV/A without Hessian projection or mass
+/// weighting.
+inline void writeCartesianOracleStencil(const std::string& path,
+                                        const CartesianOracleStencil& stencil,
+                                        const std::vector<int>& atomic_numbers,
+                                        const std::array<double, 9>& cell,
+                                        int oracle_calls)
 {
     std::ofstream output(path);
     output << std::setprecision(17);
@@ -75,7 +77,8 @@ inline void writeCartesianOracleStencil(
         output << '[';
         for (Eigen::Index row = 0; row < matrix.rows(); ++row) {
             if (row) output << ',';
-            write_array(matrix.cols(), [&](auto col) { return matrix(row, col); });
+            write_array(matrix.cols(),
+                        [&](auto col) { return matrix(row, col); });
         }
         output << ']';
     };
@@ -84,7 +87,8 @@ inline void writeCartesianOracleStencil(
            << ",\"displacement_A\":" << stencil.displacement
            << ",\"wall_s\":" << stencil.wall_seconds
            << ",\"oracle_calls\":" << oracle_calls << ",\"atomic_numbers\":";
-    write_array(atomic_numbers.size(), [&](auto i) { return atomic_numbers[i]; });
+    write_array(atomic_numbers.size(),
+                [&](auto i) { return atomic_numbers[i]; });
     output << ",\"cell_A\":";
     write_array(cell.size(), [&](auto i) { return cell[i]; });
     output << ",\"positions_A\":";
@@ -96,7 +100,8 @@ inline void writeCartesianOracleStencil(
     write_rows(stencil.observations.gradient);
     output << "}\n";
     output.close();
-    if (!output) throw std::runtime_error("cannot write Cartesian oracle stencil");
+    if (!output)
+        throw std::runtime_error("cannot write Cartesian oracle stencil");
 }
 
 }  // namespace gpr::neb
