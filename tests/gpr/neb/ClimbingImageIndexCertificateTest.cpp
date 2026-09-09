@@ -5,6 +5,8 @@
 
 #include <Eigen/Core>
 #include <cmath>
+#include <fstream>
+#include <iomanip>
 #include <memory>
 #include <random>
 #include <vector>
@@ -717,6 +719,29 @@ TEST(ClimbingImageIndexCertificateTest,
         session.appendObservation(x, e, g);
     }
     session.refitGP(false);
+    const char* audit_path = std::getenv("GPR_INDEX_ESCAPE_AUDIT");
+    std::ofstream audit;
+    if (audit_path != nullptr) {
+        audit.open(audit_path);
+        ASSERT_TRUE(audit.good());
+        audit << std::setprecision(17);
+        audit << "theta " << session.gp.packInlaHyperparameters().transpose() << '\n';
+        audit << "output_transform " << session.gp.outputMean() << ' '
+              << session.gp.outputScale() << '\n';
+        audit << "likelihood " << session.gp.getLikGaussian().getSigma2() << '\n';
+        const auto dump = [&](const char* label, const gpr::Observation& values) {
+            for (Eigen::Index row = 0; row < values.R.rows(); ++row)
+                audit << label << ' ' << row << ' ' << values.R.row(row) << ' '
+                      << values.E(row, 0) << ' ' << values.G.row(row) << '\n';
+        };
+        dump("training", session.training_obs);
+        gpr::Observation fitted;
+        fitted.R = session.training_obs.R;
+        session.gp.calculatePotentialDispatched(fitted);
+        dump("fitted", fitted);
+        audit << "oracle_modes " << certificate.oracle_curvature1 << ' '
+              << certificate.oracle_curvature2 << '\n';
+    }
     for (const double offset: {-0.02, 0.0, 0.02}) {
         SCOPED_TRACE(offset);
         const Eigen::VectorXd x =
@@ -744,5 +769,40 @@ TEST(ClimbingImageIndexCertificateTest,
         const double scale = std::max(1.0, reference.norm());
         EXPECT_LE((analytic - reference).norm(), 1e-5 * scale);
         EXPECT_LE((analytic - analytic.transpose()).norm(), 1e-8 * scale);
+        if (audit.is_open()) {
+            for (Eigen::Index axis = 0; axis < x.size(); ++axis) {
+                const Eigen::VectorXd plus = queries.R.row(2 * axis).transpose();
+                const Eigen::VectorXd minus = queries.R.row(2 * axis + 1).transpose();
+                const Eigen::VectorXd true_hv =
+                    (oracle(plus).second - oracle(minus).second) / (2.0 * step);
+                audit << "hessian " << offset << ' ' << axis << ' '
+                      << analytic.col(axis).transpose() << ' '
+                      << true_hv.transpose() << '\n';
+            }
+        }
+    }
+    if (audit.is_open()) {
+        gpr::Observation query;
+        query.R = session.training_obs.R;
+        const Eigen::Index seed_row = query.R.rows();
+        query.R.conservativeResize(seed_row + 19, query.R.cols());
+        const Eigen::VectorXd seed = certificate.displaced_positions;
+        query.R.row(seed_row) = seed.transpose();
+        for (Eigen::Index axis = 0; axis < seed.size(); ++axis) {
+            query.R.row(seed_row + 1 + 2 * axis) = seed.transpose();
+            query.R(seed_row + 1 + 2 * axis, axis) += 1e-6;
+            query.R.row(seed_row + 2 + 2 * axis) = seed.transpose();
+            query.R(seed_row + 2 + 2 * axis, axis) -= 1e-6;
+        }
+        session.gp.calculatePotentialDispatched(query);
+        for (Eigen::Index row = 0; row < query.R.rows(); ++row)
+            audit << "hssvd_query " << row << ' ' << query.R.row(row) << ' '
+                  << query.E(row, 0) << ' ' << query.G.row(row) << '\n';
+        session.gp.setHssvdBackend(false);
+        session.gp.updateModelWithFullData(session.training_obs);
+        session.gp.calculatePotentialDispatched(query);
+        for (Eigen::Index row = 0; row < query.R.rows(); ++row)
+            audit << "dense_query " << row << ' ' << query.R.row(row) << ' '
+                  << query.E(row, 0) << ' ' << query.G.row(row) << '\n';
     }
 }
