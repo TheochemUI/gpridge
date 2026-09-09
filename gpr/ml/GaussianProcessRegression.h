@@ -899,10 +899,7 @@ public:
                 std::isfinite(laplace_skip_scg_threshold_));
     }
     [[nodiscard]] bool usesFullObservationForHyperparameterOptimization(
-        const Observation& observation) const noexcept
-    {
-        return observation.R.rows() <= fps_options.history;
-    }
+        const Observation& observation) const noexcept;
     [[nodiscard]] double objectiveStationaritySkipThresholdForTesting(
         const Eigen::VectorXd& theta_reference) const noexcept
     {
@@ -1424,12 +1421,9 @@ public:
         return hyperparameter_objective_mode_;
     }
 
-    /// Rows the hyperparameter optimizer fits on: the farthest-point
-    /// subset of this many rows (plus the latest points) when the training
-    /// set is larger, the full set otherwise. Nonpositive means every row.
-    /// The canonical gprd value is 10, adaptively grown to 30 on detected
-    /// instability; a 300-row band model then had its theta fitted on 10
-    /// rows every outer iteration.
+    /// Farthest-point subset size for independent hyperparameter fits.
+    /// Nonpositive means every row. Active-posterior mode fits its full
+    /// background on every retained row and its correction on added rows.
     void setOptimizationSubsetHistory(int rows) noexcept
     {
         fps_options.history = rows > 0 ? rows : std::numeric_limits<int>::max();
