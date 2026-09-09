@@ -1083,6 +1083,10 @@ GaussianProcessRegression::currentLaplacePosteriorSignature() const
 
 void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
 {
+    if (active_posterior_) {
+        calculateActivePosteriorVariance(image1);
+        return;
+    }
     // RFF-replace path: above the design cutoff the exact dual-kernel
     // eigensolve was skipped (rff_replaces_exact_), so the RFF Bayesian
     // linear-regression posterior is the only model -- take the variance

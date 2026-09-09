@@ -869,6 +869,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector) const
 {
+    if (active_posterior_) return false;
     ++hssvd_hessian_vector_calls_for_testing_;
     const auto add_physical_prior = [&]() {
         if (zblPriorMeanActive())
@@ -1229,6 +1230,7 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
     const Coord& R, PreparedHssvdHessianVector& prepared) const
 {
     prepared = PreparedHssvdHessianVector{};
+    if (active_posterior_) return false;
     hssvd_last_local_active_set_config_count_for_testing_ = 0;
     hssvd_last_local_active_set_observation_count_for_testing_ = 0;
     hssvd_last_local_active_set_condition_for_testing_ = 0.0;
@@ -1296,6 +1298,7 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
     const PreparedHssvdHessianVector& prepared,
     const Eigen::MatrixXd& directions, Eigen::MatrixXd& hessian_block) const
 {
+    if (active_posterior_) return false;
     if (!prepared.valid || prepared.R.rows() != 1 ||
         directions.rows() != prepared.R.cols() || directions.cols() == 0 ||
         !directions.allFinite() || prepared.Jtil.cols() != directions.rows() ||

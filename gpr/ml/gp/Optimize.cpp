@@ -2058,6 +2058,8 @@ void GaussianProcessRegression::updateModelWithFullData(
 {
     detail::requireJointTrainingObservation(
         full_observation, "GaussianProcessRegression::updateModelWithFullData");
+    active_posterior_.reset();
+    full_fit_observations_ = full_observation;
 #ifdef GPR_LINALG_SCALAPACK
     parked_training_cholesky_.clear();
 #endif
