@@ -954,7 +954,10 @@ TEST_F(SCGTest, RgminFireRespectsTheAmplitudeBarrierDomain)
 TEST_F(SCGTest, StalledScgUsesRgminToConverge)
 {
     ScgFixtureData data;
-    setupScgFixture(data);
+    gpr::InputParameters fit_settings;
+    fit_settings.tolerance_func.value = 1e-6;
+    fit_settings.tolerance_sol.value = 1e-6;
+    setupScgFixture(data, fit_settings);
     data.model.setScgDampingLimitForTesting(1e-30);
     data.model.setLaplaceSkipScgThreshold(0.0);
     const gpr::Observation training = makeTwoPointObservation(data.x, data.y);
@@ -968,8 +971,18 @@ TEST_F(SCGTest, StalledScgUsesRgminToConverge)
     gpr::EnergyAndGradient objective(energy, gradient);
     data.model.evaluateEnergyAndGradient(fitted, data.x, data.x_ind, data.y,
                                          objective);
+    // Independent 50-digit joint-kernel MAP reference. The model's two
+    // descriptor spreads set the prior anchors in inverse-distance units.
+    funcmin::MapObjectiveConfig map;
+    map.signal_variance = 1e-6;
+    map.barrier_strength = 0.0041;
+    map.lengthscale_rho0.resize(2);
+    map.lengthscale_rho0 << 2.0011508421172393e-6, 0.0013979104939210466;
+    funcmin::applyMapPenalty(fitted, map, energy, &gradient);
+    const Eigen::Vector3d reference(-13.613927155640024, -1.9463815018658307,
+                                     -3.9978521573986193);
     EXPECT_LT(gradient.norm(), 1e-3);
-    EXPECT_LT((fitted - data.w_ref).norm(), 1e-4);
+    EXPECT_LT((fitted - reference).norm(), 1e-4);
 }
 
 TEST_F(SCGTest, RgminScgNoIterationLimitConverges)
