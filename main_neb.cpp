@@ -3568,11 +3568,12 @@ int main(int argc, char** argv)
                           : 0.0)
                   << "% of wall)\n";
         std::cout << "Oracle time: " << search_oracle_seconds << "s ("
-                  << (elapsed_s > 0.0 ? 100.0 * search_oracle_seconds / elapsed_s
-                                      : 0.0)
+                  << (elapsed_s > 0.0
+                          ? 100.0 * search_oracle_seconds / elapsed_s
+                          : 0.0)
                   << "% of wall, " << oracle_to_conv
-                  << " calls); GP/host time: " << (elapsed_s - search_oracle_seconds)
-                  << "s\n";
+                  << " calls); GP/host time: "
+                  << (elapsed_s - search_oracle_seconds) << "s\n";
         std::cout << "Conditioning: max cond(K)=" << gpr::g_max_cond_k
                   << ", max|alpha|=" << gpr::g_max_abs_alpha << "\n";
         std::cout << "Outer relaxation iterations: "
