@@ -34,7 +34,8 @@ struct ScgFixtureData {
     gpr::ScgOptimizationSettings settings;
 };
 
-void setupScgFixture(ScgFixtureData& data)
+void setupScgFixture(ScgFixtureData& data,
+                     const gpr::InputParameters& input_parameters = {})
 {
     gpr::EigenMatrix tmp_matrix(14, 7);
     gpr::FieldMatrixd tmp;
@@ -92,7 +93,6 @@ void setupScgFixture(ScgFixtureData& data)
     conf_info.pairtype(1, 1) = EMPTY;
     conf_info.n_pt = 2;
 
-    gpr::InputParameters input_parameters;
     data.model.initialize(input_parameters, conf_info);
 
     data.model.getLikGaussian().setSigma2(10.0000000000000e-009);
@@ -996,7 +996,10 @@ TEST_F(SCGTest, ClassicGpFitIsStationaryForTheModelPrior)
     for (const auto profile:
          {gpr::GPModelProfile::GPRD_ZBL, gpr::GPModelProfile::CHEMGP}) {
         ScgFixtureData data;
-        setupScgFixture(data);
+        gpr::InputParameters fit_settings;
+        fit_settings.tolerance_func.value = 1e-6;
+        fit_settings.tolerance_sol.value = 1e-6;
+        setupScgFixture(data, fit_settings);
         data.model.setModelProfile(profile);
         data.model.setScgDampingLimitForTesting(1e-30);
         data.model.setLaplaceSkipScgThreshold(0.0);
