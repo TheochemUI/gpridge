@@ -7384,7 +7384,8 @@ TEST(ActivePosteriorTest, SingleLengthModeRetainsTheConditionalFit)
     EXPECT_EQ(model.activePosteriorObservationCount(), 1);
     EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
     EXPECT_EQ((theta - model.getSexpAtCovarianceFunction().combineParameters())
-                  .norm(), 0.0);
+                  .norm(),
+              0.0);
 }
 
 TEST(ActivePosteriorTest, CartesianResidualFitsAllowedNormalForces)
