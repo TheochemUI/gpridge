@@ -1059,6 +1059,9 @@ GaussianProcessRegression::currentLaplacePosteriorStamp() const
             sexpat_cov_func->getPriorParametersGaussian());
         stamp.sexpat_sqrtt_prior =
             priorParametersVector(sexpat_cov_func->getPriorParametersSqrtt());
+        stamp.sexpat_pair_cutoff = sexpat_cov_func->getConfInfo().pair_cutoff;
+        stamp.sexpat_pair_cutoff_width =
+            sexpat_cov_func->getConfInfo().pair_cutoff_width;
     }
     stamp.R_rows = R_matrix.rows();
     stamp.R_cols = R_matrix.cols();
