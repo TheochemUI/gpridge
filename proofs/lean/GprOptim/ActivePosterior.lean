@@ -65,7 +65,7 @@ theorem activeConditionalCovariance_null
     (hquery : (Cxx + Axx) *ᵥ v = 0)
     (hcross : (Cbx + Abx) *ᵥ v = 0) :
     activeConditionalCovariance Cbb Abb N Cbx Abx Cxx Axx *ᵥ v = 0 := by
-  simp [activeConditionalCovariance, Matrix.sub_mulVec,
-    Matrix.mulVec_mulVec, hquery, hcross]
+  rw [activeConditionalCovariance, Matrix.sub_mulVec, hquery,
+    ← Matrix.mulVec_mulVec, hcross, Matrix.mulVec_zero, sub_self]
 
 end
