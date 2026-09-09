@@ -209,6 +209,12 @@ public:
                                    const gpr::Coord& F_rot_oriented);
 
 public:
+    /// A fixed periodic cell admits translations but not rigid rotations.
+    void setProjectRotations(bool enabled) noexcept
+    {
+        project_rotations_ = enabled;
+    }
+
     /// Take the translation step from a bounded rgmin session instead of
     /// the in-tree two-loop. Off by default: the in-tree path is what
     /// the published campaigns measured, and the two do not produce the
