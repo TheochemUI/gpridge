@@ -800,13 +800,13 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
     const int local_rows = st.local_rows(order);
     const int local_cols = st.local_cols(order);
     for (int local_j = 0; local_j < local_cols; ++local_j) {
-        const int global_j = st.global_index_for_local(
-            local_j, st.block_size(), st.mycol(), st.npcol());
+        const int global_j = st.global_index_for_local(local_j, st.block_size(),
+                                                       st.mycol(), st.npcol());
         if (global_j >= order ||
             (global_j / st.block_size()) % st.nprow() != st.myrow())
             continue;
-        const int local_i = st.local_index_for_global(
-            global_j, st.block_size(), st.myrow(), st.nprow());
+        const int local_i = st.local_index_for_global(global_j, st.block_size(),
+                                                      st.myrow(), st.nprow());
         if (local_i >= 0 && local_i < local_rows) {
             identity[static_cast<size_t>(local_j) * local_rows + local_i] = 1.0;
         }
