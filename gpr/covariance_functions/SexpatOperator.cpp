@@ -69,17 +69,21 @@ bool Sexpat::prepareAlphaK(
         prepared.num_train = num_train;
         prepared.dof = dof;
         prepared.alpha_E.assign(alpha_E.data(), alpha_E.data() + num_train);
-        prepared.cutoff_rows = cutoffPairFeatures(x_train.leftCols(dof), conf_info);
+        prepared.cutoff_rows =
+            cutoffPairFeatures(x_train.leftCols(dof), conf_info);
         prepared.cutoff_gradient_weights.resize(num_train);
         for (Eigen::Index i = 0; i < num_train; ++i) {
             auto& weights = prepared.cutoff_gradient_weights[i];
             for (const auto& pair: prepared.cutoff_rows[i]) {
                 linalg::CompensatedSum contraction;
                 for (Eigen::Index dim = 0; dim < 3; ++dim) {
-                    const double first = alpha_G_flat((3 * pair.first + dim + 1) * num_train + i);
-                    const double second = pair.second < dof / 3
-                                              ? alpha_G_flat((3 * pair.second + dim + 1) * num_train + i)
-                                              : 0.0;
+                    const double first = alpha_G_flat(
+                        (3 * pair.first + dim + 1) * num_train + i);
+                    const double second =
+                        pair.second < dof / 3
+                            ? alpha_G_flat(
+                                  (3 * pair.second + dim + 1) * num_train + i)
+                            : 0.0;
                     contraction.addProduct(first - second, pair.gradient(dim));
                 }
                 weights.push_back(contraction.value());
@@ -258,9 +262,10 @@ void Sexpat::predictMeanAlphaKPrepared(
         return;
 
     if (!prepared.cutoff_rows.empty()) {
-        if (mu_E_out.size() < x_test.rows() || mu_G_out.rows() < x_test.rows() ||
-            mu_G_out.cols() < prepared.dof)
-            throw std::invalid_argument("cutoff prediction output has incompatible dimensions");
+        if (mu_E_out.size() < x_test.rows() ||
+            mu_G_out.rows() < x_test.rows() || mu_G_out.cols() < prepared.dof)
+            throw std::invalid_argument(
+                "cutoff prediction output has incompatible dimensions");
         const auto query = cutoffPairFeatures(x_test, conf_info);
         const auto& lengths = primitive_->lengthScale;
         for (Eigen::Index m = 0; m < x_test.rows(); ++m) {
@@ -268,34 +273,48 @@ void Sexpat::predictMeanAlphaKPrepared(
                 const auto& training = prepared.cutoff_rows[i];
                 const auto& weights = prepared.cutoff_gradient_weights[i];
                 const auto inverse_length_squared = [&](Eigen::Index type) {
-                    if (lengths.size() != 1 && type >= lengths.size()) return 0.0;
-                    const double length = lengths.data()[lengths.size() == 1 ? 0 : type];
+                    if (lengths.size() != 1 && type >= lengths.size())
+                        return 0.0;
+                    const double length =
+                        lengths.data()[lengths.size() == 1 ? 0 : type];
                     return 1.0 / (length * length);
                 };
                 linalg::CompensatedSum distance, linear;
-                forEachCutoffPair(training, query[m], [&](const CutoffPairFeature* a,
-                                                         const CutoffPairFeature* b) {
-                    const double inverse = inverse_length_squared(a ? a->type : b->type);
-                    const double delta = (a ? a->value : 0.0) - (b ? b->value : 0.0);
-                    const double weight = a ? weights[a - training.data()] : 0.0;
-                    distance.addProduct(inverse * delta, delta);
-                    linear.addProduct(2.0 * inverse * delta, weight);
-                });
+                forEachCutoffPair(
+                    training, query[m],
+                    [&](const CutoffPairFeature* a,
+                        const CutoffPairFeature* b) {
+                        const double inverse =
+                            inverse_length_squared(a ? a->type : b->type);
+                        const double delta =
+                            (a ? a->value : 0.0) - (b ? b->value : 0.0);
+                        const double weight =
+                            a ? weights[a - training.data()] : 0.0;
+                        distance.addProduct(inverse * delta, delta);
+                        linear.addProduct(2.0 * inverse * delta, weight);
+                    });
                 const double kernel = magnSigma2 * std::exp(-distance.value());
                 const double coefficient = prepared.alpha_E[i] - linear.value();
                 mu_E_out(m) += kernel * coefficient;
-                forEachCutoffPair(training, query[m], [&](const CutoffPairFeature* a,
-                                                         const CutoffPairFeature* b) {
-                    if (!b) return;
-                    const double inverse = inverse_length_squared(b->type);
-                    const double delta = (a ? a->value : 0.0) - b->value;
-                    const double weight = a ? weights[a - training.data()] : 0.0;
-                    const Eigen::RowVector3d contribution =
-                        (2.0 * kernel * inverse * (delta * coefficient + weight)) * b->gradient.transpose();
-                    mu_G_out.template block<1, 3>(m, 3 * b->first) += contribution;
-                    if (b->second < prepared.dof / 3)
-                        mu_G_out.template block<1, 3>(m, 3 * b->second) -= contribution;
-                });
+                forEachCutoffPair(
+                    training, query[m],
+                    [&](const CutoffPairFeature* a,
+                        const CutoffPairFeature* b) {
+                        if (!b) return;
+                        const double inverse = inverse_length_squared(b->type);
+                        const double delta = (a ? a->value : 0.0) - b->value;
+                        const double weight =
+                            a ? weights[a - training.data()] : 0.0;
+                        const Eigen::RowVector3d contribution =
+                            (2.0 * kernel * inverse *
+                             (delta * coefficient + weight)) *
+                            b->gradient.transpose();
+                        mu_G_out.template block<1, 3>(m, 3 * b->first) +=
+                            contribution;
+                        if (b->second < prepared.dof / 3)
+                            mu_G_out.template block<1, 3>(m, 3 * b->second) -=
+                                contribution;
+                    });
             }
         }
         return;
@@ -493,7 +512,8 @@ void Sexpat::trainingGradientAlphaK(
             std::fill(right_linear.begin(), right_linear.end(), Sum{});
             std::fill(mixed.begin(), mixed.end(), Sum{});
             const auto accumulate_pair = [&](Eigen::Index h, double inverse,
-                                               double delta, double ci, double cj) {
+                                             double delta, double ci,
+                                             double cj) {
                 const double weighted_delta = 2.0 * inverse * delta;
                 distance[h].addProduct(weighted_delta, delta);
                 left_linear[h].addProduct(weighted_delta, ci);
@@ -503,25 +523,39 @@ void Sexpat::trainingGradientAlphaK(
             if (!prepared.cutoff_rows.empty()) {
                 const auto& left_row = prepared.cutoff_rows[i];
                 const auto& right_row = prepared.cutoff_rows[j];
-                forEachCutoffPair(left_row, right_row, [&](const CutoffPairFeature* a,
-                                                         const CutoffPairFeature* b) {
-                    const Eigen::Index type = a ? a->type : b->type;
-                    const Eigen::Index h = lengthScale.size() == 1 ? 0 : type;
-                    if (h >= lengthScale.size()) return;
-                    const double length = lengthScale.data()[h];
-                    const double delta = (a ? a->value : 0.0) - (b ? b->value : 0.0);
-                    const double ci = a ? prepared.cutoff_gradient_weights[i][a - left_row.data()] : 0.0;
-                    const double cj = b ? prepared.cutoff_gradient_weights[j][b - right_row.data()] : 0.0;
-                    accumulate_pair(h, 1.0 / (length * length), delta, ci, cj);
-                });
+                forEachCutoffPair(
+                    left_row, right_row,
+                    [&](const CutoffPairFeature* a,
+                        const CutoffPairFeature* b) {
+                        const Eigen::Index type = a ? a->type : b->type;
+                        const Eigen::Index h =
+                            lengthScale.size() == 1 ? 0 : type;
+                        if (h >= lengthScale.size()) return;
+                        const double length = lengthScale.data()[h];
+                        const double delta =
+                            (a ? a->value : 0.0) - (b ? b->value : 0.0);
+                        const double ci =
+                            a ? prepared
+                                    .cutoff_gradient_weights[i][a -
+                                                                left_row.data()]
+                              : 0.0;
+                        const double cj = b ? prepared.cutoff_gradient_weights
+                                                  [j][b - right_row.data()]
+                                            : 0.0;
+                        accumulate_pair(h, 1.0 / (length * length), delta, ci,
+                                        cj);
+                    });
             } else {
                 for (Eigen::Index p = 0; p < n_pairs; ++p) {
                     const auto& pair = pairs[p];
                     const auto left_slot = static_cast<size_t>(i * n_pairs + p);
-                    const auto right_slot = static_cast<size_t>(j * n_pairs + p);
+                    const auto right_slot =
+                        static_cast<size_t>(j * n_pairs + p);
                     accumulate_pair(pair.length_index, pair.inv_l2,
-                                    prepared.inv_r_train[left_slot] - prepared.inv_r_train[right_slot],
-                                    prepared.c_p_train[left_slot], prepared.c_p_train[right_slot]);
+                                    prepared.inv_r_train[left_slot] -
+                                        prepared.inv_r_train[right_slot],
+                                    prepared.c_p_train[left_slot],
+                                    prepared.c_p_train[right_slot]);
                 }
             }
             Sum exponent, left, right;
