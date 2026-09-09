@@ -1939,9 +1939,9 @@ int main(int argc, char** argv)
         setUpProblemCuH2(atomic_dimer);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
-        const bool has_seed_kernel = applySeedKernel(
-            nullableCStr(cli.gp_seed_archive), atomic_dimer, false,
-            cli.gp_seed_noise == "archive");
+        const bool has_seed_kernel =
+            applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer,
+                            false, cli.gp_seed_noise == "archive");
         if (cli.gp_seed_noise == "archive" && !has_seed_kernel) {
             std::cerr << "Error: archive noise requires a compatible seed "
                          "kernel with a positive recorded variance.\n";
