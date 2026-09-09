@@ -1931,6 +1931,29 @@ TEST(DestLbfgsEngineTest, ReportsAcceptedCurvatureAndClearsItOnReset)
     EXPECT_DOUBLE_EQ(engine.lastCurvatureScale(), 0.0);
 }
 
+TEST(DestLbfgsEngineTest, BothEnginesUseTheAdmittedCurvatureForStepScaling)
+{
+    for (bool use_dest: {false, true}) {
+        SCOPED_TRACE(use_dest ? "dest" : "internal");
+        Eigen::Vector4d x(1.0, 1.0, 4.0, 0.0), stiffness(2.0, 2.0, -2.0, -2.0);
+        QuadraticBandObjective objective(x, stiffness, 2);
+        auto options = twoLoopOnlyOptions();
+        options.auto_scale = true;
+        std::unique_ptr<gpr::neb::detail::BandRelaxationEngine> engine;
+        if (use_dest)
+            engine = std::make_unique<gpr::neb::detail::DestLbfgsEngine>(options);
+        else
+            engine = std::make_unique<gpr::neb::detail::InternalLbfgsEngine>(options);
+        engine->setCurvatureExclusion(2, 2);
+        ASSERT_TRUE(engine->step(objective, kUnclippedMove, 1.0));
+        ASSERT_TRUE(objective.refresh(false));
+        const Eigen::VectorXd x1 = objective.positions();
+        const Eigen::VectorXd f1 = objective.force();
+        ASSERT_TRUE(engine->step(objective, kUnclippedMove));
+        EXPECT_TRUE((objective.positions() - x1).isApprox(0.5 * f1, 1e-14));
+    }
+}
+
 std::vector<std::size_t> sampleSketchHistoryIndices(std::size_t m, int k,
                                                     uint64_t seed)
 {
