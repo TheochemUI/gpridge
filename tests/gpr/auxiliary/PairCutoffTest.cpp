@@ -193,4 +193,29 @@ TEST(PairCutoffTest, PreparedPredictionMatchesJointCovariance)
                   1e-11);
 }
 
+
+TEST(PairCutoffTest, PreparedMapGradientDifferentiatesTheJointKernel)
+{
+    auto primitive = covariance(configuration());
+    gpr::Sexpat kernel(primitive);
+    gpr::Coord training(2, 6);
+    training << positions(4.3), positions(5.2);
+    Eigen::VectorXd alpha = Eigen::VectorXd::LinSpaced(14, -0.8, 1.2);
+    const Eigen::VectorXd alpha_energy = alpha.head(2);
+    const Eigen::VectorXd theta = primitive.combineParameters();
+    Eigen::VectorXd quadratic = Eigen::VectorXd::Zero(theta.size());
+    kernel.trainingGradientAlphaK(training, alpha_energy, alpha, quadratic);
+    const auto evaluate = [&](const Eigen::VectorXd& parameters) {
+        primitive.setParameters(parameters);
+        return alpha.dot(kernel.jointEnergyGradientCovariance(training) * alpha);
+    };
+    constexpr double step = 1e-5;
+    for (Eigen::Index i = 0; i < theta.size(); ++i) {
+        Eigen::VectorXd plus = theta, minus = theta;
+        plus(i) += step;
+        minus(i) -= step;
+        EXPECT_NEAR(quadratic(i), (evaluate(plus) - evaluate(minus)) / (2 * step), 1e-7);
+    }
+}
+
 }  // namespace
