@@ -1778,7 +1778,7 @@ public:
     /// followed by log descriptor lengths in the full pair-type order.
     [[nodiscard]] std::shared_ptr<const KernelOperator>
     makeActiveCovarianceOperator(const Eigen::VectorXd& theta,
-                                  const std::vector<bool>& active_lengths) const;
+                                 const std::vector<bool>& active_lengths) const;
 
     /// Has optimize() been called at least once in this lifetime?
     /// Some callers (tests, telemetry) gate on whether SCG has produced
