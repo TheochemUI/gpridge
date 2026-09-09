@@ -896,8 +896,8 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
             if (have_prepared_hssvd)
                 return gpr_model->applyMeanHessianVectorHssvd(prepared_hssvd,
                                                               dx, hv);
-            return gpr_model->calculateMeanHessianVectorDispatched(middle_point.R,
-                                                              dx, hv);
+            return gpr_model->calculateMeanHessianVectorDispatched(
+                middle_point.R, dx, hv);
         };
         auto image1_evaluator = [&](gpr::Observation& candidate) -> bool {
             if (candidate.R.rows() != 1 ||
@@ -915,8 +915,8 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
                 !hv_midpoint.allFinite())
                 return false;
             Eigen::VectorXd hv_candidate;
-            if (!gpr_model->calculateMeanHessianVectorDispatched(candidate.R, dx,
-                                                            hv_candidate) ||
+            if (!gpr_model->calculateMeanHessianVectorDispatched(
+                    candidate.R, dx, hv_candidate) ||
                 hv_candidate.size() != middle_point.R.cols() ||
                 !hv_candidate.allFinite())
                 return false;
@@ -2147,7 +2147,8 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         if (have_prepared_hssvd)
             return gpr_model->applyMeanHessianVectorHssvd(prepared_hssvd,
                                                           q_cart, hv_cart);
-        return gpr_model->calculateMeanHessianVectorDispatched(R, q_cart, hv_cart);
+        return gpr_model->calculateMeanHessianVectorDispatched(R, q_cart,
+                                                               hv_cart);
     };
 
     auto projected_seed = [&](const gpr::Coord* seed) -> Eigen::VectorXd {

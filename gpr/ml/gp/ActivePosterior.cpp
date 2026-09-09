@@ -334,8 +334,10 @@ bool GaussianProcessRegression::fitActivePosterior(
         return false;
     state->kernel = makeActiveCovarianceOperator(
         objective.physicalParameters(reduced), active_lengths);
-    state->fitted_lengths =
-        objective.physicalParameters(reduced).tail(active_lengths.size()).array().exp();
+    state->fitted_lengths = objective.physicalParameters(reduced)
+                                .tail(active_lengths.size())
+                                .array()
+                                .exp();
     for (std::size_t i = 0; i < active_lengths.size(); ++i)
         if (!active_lengths[i])
             state->fitted_lengths(static_cast<Eigen::Index>(i)) =
@@ -393,21 +395,25 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     Eigen::VectorXd features;
     EigenMatrix jacobian;
     InverseDistanceDescriptor::computeWithJacobian(R, atoms_config, features,
-                                                 jacobian);
-    const auto types = InverseDistanceDescriptor::featurePairtypes(atoms_config);
+                                                   jacobian);
+    const auto types =
+        InverseDistanceDescriptor::featurePairtypes(atoms_config);
     const Eigen::VectorXd rate = jacobian * unit;
     const auto& lengths = sexpat_cov_func->getLengthScaleRef();
     double inverse_step_scale = 0.0;
     for (Eigen::Index i = 0; i < rate.size(); ++i) {
         const Eigen::Index type = lengths.size() == 1 ? 0 : types[i];
-        if (type >= lengths.size() || !(lengths.data()[type] > 0.0)) return false;
-        inverse_step_scale = std::max(
-            inverse_step_scale, std::abs(rate(i)) / lengths.data()[type]);
+        if (type >= lengths.size() || !(lengths.data()[type] > 0.0))
+            return false;
+        inverse_step_scale = std::max(inverse_step_scale,
+                                      std::abs(rate(i)) / lengths.data()[type]);
         if (features(i) > 0.0)
+            inverse_step_scale =
+                std::max(inverse_step_scale, std::abs(rate(i)) / features(i));
+        if (active_posterior_ &&
+            type < active_posterior_->fitted_lengths.size())
             inverse_step_scale = std::max(
-                inverse_step_scale, std::abs(rate(i)) / features(i));
-        if (active_posterior_ && type < active_posterior_->fitted_lengths.size())
-            inverse_step_scale = std::max(inverse_step_scale,
+                inverse_step_scale,
                 std::abs(rate(i)) / active_posterior_->fitted_lengths(type));
     }
     if (!std::isfinite(inverse_step_scale)) return false;
@@ -422,9 +428,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     if (stencil.G.rows() != 4 || stencil.G.cols() != R.cols() ||
         !stencil.G.allFinite())
         return false;
-    hessian_vector = (norm / (12.0 * step)) *
-        (8.0 * (stencil.G.row(2) - stencil.G.row(1)) -
-         (stencil.G.row(3) - stencil.G.row(0))).transpose();
+    hessian_vector =
+        (norm / (12.0 * step)) * (8.0 * (stencil.G.row(2) - stencil.G.row(1)) -
+                                  (stencil.G.row(3) - stencil.G.row(0)))
+                                     .transpose();
     return hessian_vector.allFinite();
 }
 

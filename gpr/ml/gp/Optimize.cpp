@@ -781,11 +781,13 @@ bool GaussianProcessRegression::configureModeRefit(const Observation& oracle,
         mode_refit_policy_.reset();
         return false;
     }
-    return selectModeRefit(oracle, mode, force_tolerance, force_sd, force_error);
+    return selectModeRefit(oracle, mode, force_tolerance, force_sd,
+                           force_error);
 }
 
-bool GaussianProcessRegression::measureModeRefitTrust(
-    const Observation& oracle, double& force_sd, double& force_error)
+bool GaussianProcessRegression::measureModeRefitTrust(const Observation& oracle,
+                                                      double& force_sd,
+                                                      double& force_error)
 {
     const bool supported = hyperparameter_optimization_mode_ ==
                                HyperparameterOptimizationMode::SCG ||
@@ -837,8 +839,8 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
     EigenMatrix hessian;
     PreparedHssvdHessianVector prepared;
     if (!(prepareMeanHessianVectorHssvd(oracle.R, prepared) &&
-          applyMeanHessianBlockHssvd(prepared,
-                                    EigenMatrix::Identity(dof, dof), hessian))) {
+          applyMeanHessianBlockHssvd(prepared, EigenMatrix::Identity(dof, dof),
+                                     hessian))) {
         hessian.resize(dof, dof);
         for (Eigen::Index column = 0; column < dof; ++column) {
             Eigen::VectorXd action;
@@ -854,17 +856,21 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
     Eigen::SelfAdjointEigenSolver<EigenMatrix> modes(hessian);
     if (modes.info() != Eigen::Success || !modes.eigenvalues().allFinite() ||
         modes.eigenvalues()(0) >=
-            -std::sqrt(std::numeric_limits<double>::epsilon()) * hessian.norm()) {
+            -std::sqrt(std::numeric_limits<double>::epsilon()) *
+                hessian.norm()) {
         mode_refit_policy_.reset();
         return false;
     }
     const Coord mode = modes.eigenvectors().col(0).transpose();
-    return selectModeRefit(oracle, mode, force_tolerance, force_sd, force_error);
+    return selectModeRefit(oracle, mode, force_tolerance, force_sd,
+                           force_error);
 }
 
-bool GaussianProcessRegression::selectModeRefit(
-    const Observation& oracle, const Coord& mode, double force_tolerance,
-    double force_sd, double force_error)
+bool GaussianProcessRegression::selectModeRefit(const Observation& oracle,
+                                                const Coord& mode,
+                                                double force_tolerance,
+                                                double force_sd,
+                                                double force_error)
 {
     const auto& lengths = sexpat_cov_func->getLengthScaleRef();
     const auto active = mode_refit_policy_.select(
