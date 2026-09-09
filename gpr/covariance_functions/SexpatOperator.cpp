@@ -2,14 +2,13 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-#include "KernelOperator.h"
-
 #include <algorithm>
 #include <cmath>
 #include <utility>
 
 #include "../auxiliary/MinImage.h"
 #include "../linalg/CompensatedSum.h"
+#include "KernelOperator.h"
 #include "SexpatCF.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../linalg/Backend.h"
