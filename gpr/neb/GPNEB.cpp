@@ -12485,7 +12485,27 @@ GPNEBResult runGpOieNeb(
             }
         }
         if (!oracle_positions_batch.empty() || ceiling_dropped > 0) {
-            if (fixed_theta_refresh) {
+            if (config.active_posterior_refits) {
+                gp.clearModeRefitHint();
+                if (!reinit_hyperparams && ceiling_dropped == 0 &&
+                    training_obs.R.rows() > 0) {
+                    Observation oracle;
+                    oracle.R = training_obs.R.bottomRows(1);
+                    oracle.G = training_obs.G.bottomRows(1);
+                    oracle.E = training_obs.E.bottomRows(1);
+                    (void)gp.configureMinimumModeRefit(oracle, config.conv_tol);
+                }
+                if (session) {
+                    session->refitGP(reinit_hyperparams);
+                } else {
+                    gp.setHyperparameters(training_obs, atoms_config,
+                                          reinit_hyperparams,
+                                          reinit_hyperparams,
+                                          reinit_hyperparams);
+                    gp.optimize(training_obs);
+                }
+                ++result.hyperparameter_refits;
+            } else if (fixed_theta_refresh) {
                 if (session) {
                     session->refreshCovarianceCache();
                 } else {
