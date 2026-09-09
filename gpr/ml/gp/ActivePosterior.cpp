@@ -99,6 +99,7 @@ struct GaussianProcessRegression::ActivePosteriorState {
     Observation observations;
     std::shared_ptr<const KernelOperator> kernel;
     ConditionalPosterior posterior;
+    Eigen::VectorXd fitted_lengths;
     LaplacePosteriorStamp background;
     double output_mean;
     double output_scale;
@@ -333,6 +334,12 @@ bool GaussianProcessRegression::fitActivePosterior(
         return false;
     state->kernel = makeActiveCovarianceOperator(
         objective.physicalParameters(reduced), active_lengths);
+    state->fitted_lengths =
+        objective.physicalParameters(reduced).tail(active_lengths.size()).array().exp();
+    for (std::size_t i = 0; i < active_lengths.size(); ++i)
+        if (!active_lengths[i])
+            state->fitted_lengths(static_cast<Eigen::Index>(i)) =
+                std::numeric_limits<double>::infinity();
     active_posterior_ = std::move(state);
     ++factor_epoch_;
     failedOptimizer = false;
@@ -349,8 +356,76 @@ bool GaussianProcessRegression::refreshActivePosterior(
     const Observation& full_observation)
 {
     if (!active_posterior_) return false;
-    return conditionActivePosterior(full_observation,
-                                    active_posterior_->kernel);
+    const auto retained = active_posterior_;
+    auto state = prepareActivePosterior(full_observation);
+    if (!state) return false;
+    EigenMatrix covariance = EigenMatrix::Zero(state->posterior.channels(),
+                                               state->posterior.channels());
+    if (retained->kernel)
+        covariance = retained->kernel->jointEnergyGradientCovariance(
+            state->observations.R);
+    if (!state->posterior.condition(covariance)) return false;
+    state->kernel = retained->kernel;
+    state->fitted_lengths = retained->fitted_lengths;
+    active_posterior_ = std::move(state);
+    ++factor_epoch_;
+    return true;
+}
+
+bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
+    const Coord& R, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& hessian_vector)
+{
+    if (!active_posterior_ &&
+        calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
+        return true;
+    hessian_vector.resize(0);
+    if (R.rows() != 1 || R.cols() != direction.size() || !R.allFinite() ||
+        !direction.allFinite() || !sexpat_cov_func)
+        return false;
+    const double norm = direction.norm();
+    if (!std::isfinite(norm)) return false;
+    if (norm == 0.0) {
+        hessian_vector = Eigen::VectorXd::Zero(direction.size());
+        return true;
+    }
+    const Eigen::VectorXd unit = direction / norm;
+    Eigen::VectorXd features;
+    EigenMatrix jacobian;
+    InverseDistanceDescriptor::computeWithJacobian(R, atoms_config, features,
+                                                 jacobian);
+    const auto types = InverseDistanceDescriptor::featurePairtypes(atoms_config);
+    const Eigen::VectorXd rate = jacobian * unit;
+    const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+    double inverse_step_scale = 0.0;
+    for (Eigen::Index i = 0; i < rate.size(); ++i) {
+        const Eigen::Index type = lengths.size() == 1 ? 0 : types[i];
+        if (type >= lengths.size() || !(lengths.data()[type] > 0.0)) return false;
+        inverse_step_scale = std::max(
+            inverse_step_scale, std::abs(rate(i)) / lengths.data()[type]);
+        if (features(i) > 0.0)
+            inverse_step_scale = std::max(
+                inverse_step_scale, std::abs(rate(i)) / features(i));
+        if (active_posterior_ && type < active_posterior_->fitted_lengths.size())
+            inverse_step_scale = std::max(inverse_step_scale,
+                std::abs(rate(i)) / active_posterior_->fitted_lengths(type));
+    }
+    if (!std::isfinite(inverse_step_scale)) return false;
+    const double step = std::pow(std::numeric_limits<double>::epsilon(), 0.2) /
+                        (inverse_step_scale > 0.0 ? inverse_step_scale : 1.0);
+    Observation stencil;
+    stencil.R.resize(4, R.cols());
+    constexpr double shifts[] = {-2.0, -1.0, 1.0, 2.0};
+    for (Eigen::Index i = 0; i < 4; ++i)
+        stencil.R.row(i) = R.row(0) + shifts[i] * step * unit.transpose();
+    calculatePotentialDispatched(stencil);
+    if (stencil.G.rows() != 4 || stencil.G.cols() != R.cols() ||
+        !stencil.G.allFinite())
+        return false;
+    hessian_vector = (norm / (12.0 * step)) *
+        (8.0 * (stencil.G.row(2) - stencil.G.row(1)) -
+         (stencil.G.row(3) - stencil.G.row(0))).transpose();
+    return hessian_vector.allFinite();
 }
 
 void GaussianProcessRegression::activePosteriorCovarianceBlocks(

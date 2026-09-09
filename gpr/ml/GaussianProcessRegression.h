@@ -745,6 +745,12 @@ public:
     [[nodiscard]] bool calculateMeanHessianVectorHssvd(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
+    /// Differentiate the physical posterior mean. Uses analytic HSSVD
+    /// curvature where available and a fourth-order Cartesian stencil for
+    /// composed means without a matching analytic Hessian contraction.
+    [[nodiscard]] bool calculateMeanHessianVectorDispatched(
+        const Coord& R, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& hessian_vector);
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(
         const Coord& R, PreparedHssvdHessianVector& prepared) const;
     [[nodiscard]] bool applyMeanHessianVectorHssvd(
