@@ -331,6 +331,24 @@ public:
     {
         return active_posterior_refits_;
     }
+    /// Compare pair, SOAP and pair+SOAP corrections on the same conditional
+    /// observations. SOAP is selected only if NLML and geometry LOO improve.
+    void setEnvironmentResiduals(bool enabled);
+    [[nodiscard]] bool environmentResidualsEnabled() const noexcept
+    {
+        return environment_residuals_;
+    }
+    struct ActiveKernelEvidence {
+        std::string kernel;
+        double nlml;
+        double geometry_loo;
+        bool optimized;
+        bool selected;
+    };
+    [[nodiscard]] const std::vector<ActiveKernelEvidence>& activeKernelEvidence() const noexcept
+    {
+        return active_kernel_evidence_;
+    }
     [[nodiscard]] bool hasPendingActivePosteriorRefit() const noexcept
     {
         return !active_refit_lengths_.empty();
@@ -2468,6 +2486,8 @@ private:
     std::shared_ptr<const ActivePosteriorState> active_posterior_;
     Observation full_fit_observations_;
     bool active_posterior_refits_ = false;
+    bool environment_residuals_ = false;
+    std::vector<ActiveKernelEvidence> active_kernel_evidence_;
     bool active_refit_setup_skipped_ = false;
     std::vector<bool> active_refit_lengths_;
     [[nodiscard]] bool canConditionActivePosterior(
@@ -2479,6 +2499,7 @@ private:
                          double force_error);
     [[nodiscard]] std::shared_ptr<ActivePosteriorState> prepareActivePosterior(
         const Observation& full_observation);
+    void selectEnvironmentResidual(ActivePosteriorState& state);
     void requireActivePosteriorBackground() const;
     void calculateBackgroundPotentialDispatched(Observation& observation);
     void calculateBackgroundObservationPosteriorCovariance(
