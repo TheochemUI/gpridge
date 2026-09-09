@@ -314,6 +314,21 @@ public:
     void clearModeRefitHint() noexcept
     {
         scg_opt_settings.active_parameters.clear();
+        active_refit_lengths_.clear();
+        active_refit_setup_skipped_ = false;
+    }
+    void setActivePosteriorRefits(bool enabled) noexcept
+    {
+        active_posterior_refits_ = enabled;
+        clearModeRefitHint();
+    }
+    [[nodiscard]] bool activePosteriorRefitsEnabled() const noexcept
+    {
+        return active_posterior_refits_;
+    }
+    [[nodiscard]] bool hasPendingActivePosteriorRefit() const noexcept
+    {
+        return !active_refit_lengths_.empty();
     }
 
     /**
@@ -2422,6 +2437,11 @@ private:
     struct ActivePosteriorState;
     std::shared_ptr<const ActivePosteriorState> active_posterior_;
     Observation full_fit_observations_;
+    bool active_posterior_refits_ = false;
+    bool active_refit_setup_skipped_ = false;
+    std::vector<bool> active_refit_lengths_;
+    [[nodiscard]] bool canConditionActivePosterior(
+        const Observation& full_observation) const;
     [[nodiscard]] std::shared_ptr<ActivePosteriorState> prepareActivePosterior(
         const Observation& full_observation);
     void requireActivePosteriorBackground() const;
