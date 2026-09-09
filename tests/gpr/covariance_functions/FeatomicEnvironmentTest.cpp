@@ -46,6 +46,37 @@ TEST(FeatomicEnvironmentTest, NeighborSpeciesVocabularySurvivesCutoffCrossings)
         EXPECT_TRUE(repeated.jacobians[atom].isApprox(bonded.jacobians[atom], 1e-13));
 }
 
+TEST(FeatomicEnvironmentTest, FrozenEnvironmentRetainsOnlyMovingDerivatives)
+{
+    gpr::AtomsConfiguration configuration;
+    configuration.positions.resize(1, 9);
+    configuration.positions << 0, 0, 0, 0.96, 0, 0, -0.24, 0.93, 0;
+    configuration.atomicNrs.resize(1, 3);
+    configuration.atomicNrs << 8, 1, 1;
+    configuration.is_frozen.resize(1, 3);
+    configuration.is_frozen << FROZEN_ATOM, MOVING_ATOM, FROZEN_ATOM;
+    configuration.atoms_mov.resize(1);
+    const auto descriptor = gpr::FeatomicEnvironmentDescriptor::forConfiguration(configuration);
+    Eigen::VectorXd positions = configuration.positions.middleCols(3, 3).transpose();
+    const auto center = descriptor(positions);
+    ASSERT_EQ(center.values.rows(), 3);
+    ASSERT_EQ(center.jacobians[0].rows(), 3);
+    EXPECT_GT(center.jacobians[0].norm(), 0.0);
+    constexpr double step = 1e-5;
+    for (Eigen::Index dimension = 0; dimension < 3; ++dimension) {
+        auto plus = positions, minus = positions;
+        plus(dimension) += step;
+        minus(dimension) -= step;
+        const auto left = descriptor(plus), right = descriptor(minus);
+        for (Eigen::Index atom = 0; atom < 3; ++atom)
+            EXPECT_LT((center.jacobians[atom].row(dimension) -
+                       (left.values.row(atom) - right.values.row(atom)) / (2 * step)).norm(),
+                      2e-8);
+    }
+    const gpr::SpeciesEnvironmentKernel kernel(descriptor, {{1, 0.3}, {8, 0.4}});
+    EXPECT_GT(kernel.jointEnergyGradientCovariance(positions.transpose()).bottomRightCorner(3, 3).norm(), 0.0);
+}
+
 TEST(FeatomicEnvironmentTest, SlabWrappingPreservesDescriptorsAndJacobians)
 {
     Eigen::Matrix3d cell = Eigen::Matrix3d::Zero();
