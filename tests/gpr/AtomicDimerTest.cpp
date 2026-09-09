@@ -3885,14 +3885,13 @@ TEST(DimerRelaxationProgressCertificateTest,
 {
     for (const double scale: {1e-3, 1.0, 1e3}) {
         EXPECT_TRUE(atmd::dimerOracleTrialNeedsRefit(
-            0.265575 * scale, 0.268247 * scale, 0.003 * scale,
-            0.306133 * scale, 0.05 * scale));
+            0.265575 * scale, 0.268247 * scale, 0.003 * scale, 0.306133 * scale,
+            0.05 * scale));
         EXPECT_FALSE(atmd::dimerOracleTrialNeedsRefit(
             0.1 * scale, 0.2 * scale, 0.1 * scale, 0.005 * scale,
             0.05 * scale));
         EXPECT_FALSE(atmd::dimerOracleTrialNeedsRefit(
-            0.2 * scale, 0.1 * scale, 0.1 * scale, 0.3 * scale,
-            0.05 * scale));
+            0.2 * scale, 0.1 * scale, 0.1 * scale, 0.3 * scale, 0.05 * scale));
     }
 }
 

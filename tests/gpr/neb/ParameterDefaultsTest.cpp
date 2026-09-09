@@ -257,7 +257,6 @@ TEST(ParameterDefaultsTest, CanonicalReadconDimerDefaultsPopulateControls)
                      50000.0);
 }
 
-
 TEST(ParameterDefaultsTest, HssvdAnalyticCurvatureRetainsImage1Default)
 {
     EXPECT_TRUE(gpr::defaultDimerImage1EachPhase(
@@ -267,6 +266,5 @@ TEST(ParameterDefaultsTest, HssvdAnalyticCurvatureRetainsImage1Default)
     EXPECT_FALSE(gpr::defaultDimerImage1EachPhase(
         /*use_hssvd=*/false, /*use_hssvd_analytic_curvature=*/false));
 }
-
 
 }  // namespace
