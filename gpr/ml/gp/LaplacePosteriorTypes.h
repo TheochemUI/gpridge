@@ -39,6 +39,8 @@ struct GaussianProcessRegression::LaplacePosteriorStamp {
     double sigma2_value = 0.0;
     double likelihood_sigma2 = 0.0;
     double jitter_sigma2_value = 0.0;
+    double sexpat_pair_cutoff = 0.0;
+    double sexpat_pair_cutoff_width = 0.0;
     Index_t atom_n_pt = 0;
     Eigen::Index R_rows = 0;
     Eigen::Index R_cols = 0;
@@ -66,6 +68,8 @@ struct GaussianProcessRegression::LaplacePosteriorStamp {
                sigma2_value == other.sigma2_value &&
                likelihood_sigma2 == other.likelihood_sigma2 &&
                jitter_sigma2_value == other.jitter_sigma2_value &&
+               sexpat_pair_cutoff == other.sexpat_pair_cutoff &&
+               sexpat_pair_cutoff_width == other.sexpat_pair_cutoff_width &&
                atom_n_pt == other.atom_n_pt && R_rows == other.R_rows &&
                R_cols == other.R_cols &&
                R_indices_size == other.R_indices_size &&
