@@ -72,17 +72,11 @@ if conda_prefix != '' and fs.is_dir(conda_prefix / 'lib')
     )
 endif
 
-# Build-to-build FP reproducibility. GCC and Clang default to
-# -ffp-contract=fast for C++, which fuses a*b+c into a single FMA whenever
-# the target ISA exposes one. Whether a given expression gets contracted
-# then depends on the -march level (FMA absent on e.g. -march=nocona,
-# present on AVX2+ targets) and on inlining decisions, so two builds of
-# identical source can round differently. The GP kernel solve here is
-# ill-conditioned, so an FMA-level rounding change (~1e-15) amplifies into
-# percent-level posterior-variance shifts and flips the convergence verdict
-# on borderline NEB systems. Pinning contraction off makes every build
-# evaluate a*b+c with two roundings regardless of -march or inlining, so
-# any two builds of the same source produce bit-identical trajectories.
+# Keep compiler-generated multiply/add contraction explicit in GP algebra.
+# This flag does not disable Eigen's SIMD FMA intrinsics or BLAS reductions;
+# their rounding and summation order can still depend on the implementation.
+# Symmetry-sensitive kernel actions therefore require stable contractions
+# independently of this compiler setting.
 if cpp_compiler.has_argument('-ffp-contract=off')
     gpr_optim_args += ['-ffp-contract=off']
 endif
@@ -91,9 +85,8 @@ endif
 # and the x86-64 default is plain SSE2, so every dense kernel runs 2-wide
 # doubles on hardware that offers four or eight. The assembly and solve
 # paths are where this code spends its time, so the baseline is raised
-# here rather than left to each caller's command line. Contraction stays
-# pinned off above, which is what makes the level free of reproducibility
-# consequences; see that comment.
+# here rather than left to each caller's command line. Packet widths and
+# explicit vector instructions can change floating-point reduction results.
 simd_baseline = get_option('simd_baseline')
 if simd_baseline != ''
     simd_arg = '-march=' + simd_baseline
