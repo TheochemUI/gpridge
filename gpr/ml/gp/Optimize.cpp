@@ -493,6 +493,14 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     }
 }
 
+bool GaussianProcessRegression::
+    usesFullObservationForHyperparameterOptimization(
+        const Observation& observation) const noexcept
+{
+    return active_posterior_refits_ ||
+           observation.R.rows() <= fps_options.history;
+}
+
 /**
  * @brief Select a hyperparameter-optimization subset via FPS-EMD.
  *
@@ -504,16 +512,9 @@ void GaussianProcessRegression::optimize(const Observation& observation)
  * force_threshold gate is +inf and does not drop points.
  *
  * @param full_observation The complete set of observations.
- * @return An Observation object containing the selected subset.
+ * @return Every retained observation for an active background fit, or the
+ * selected subset for an independent fit.
  */
-bool GaussianProcessRegression::
-    usesFullObservationForHyperparameterOptimization(
-        const Observation& observation) const noexcept
-{
-    return active_posterior_refits_ ||
-           observation.R.rows() <= fps_options.history;
-}
-
 Observation GaussianProcessRegression::selectOptimizationSubset(
     const Observation& full_observation) const
 {
