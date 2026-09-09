@@ -52,7 +52,8 @@ public:
         const Eigen::Index atoms = configuration.atomicNrs.size();
         if (atoms == 0 || configuration.positions.size() != 3 * atoms ||
             configuration.is_frozen.size() != atoms)
-            throw std::invalid_argument("SOAP requires atomic numbers and frozen-atom flags");
+            throw std::invalid_argument(
+                "SOAP requires atomic numbers and frozen-atom flags");
         std::vector<int> numbers(atoms);
         std::vector<Eigen::Index> moving;
         for (Eigen::Index atom = 0; atom < atoms; ++atom) {
@@ -60,8 +61,10 @@ public:
             if (configuration.is_frozen.data()[atom] == MOVING_ATOM)
                 moving.push_back(atom);
         }
-        if (moving.empty() || moving.size() != configuration.atoms_mov.type.size())
-            throw std::invalid_argument("SOAP moving-atom order does not match the GP");
+        if (moving.empty() ||
+            moving.size() != configuration.atoms_mov.type.size())
+            throw std::invalid_argument(
+                "SOAP moving-atom order does not match the GP");
         Eigen::Matrix3d cell = Eigen::Matrix3d::Zero();
         std::array<bool, 3> periodic{false, false, false};
         if (geometry::cellIsMicLattice(configuration.cell)) {
@@ -75,18 +78,22 @@ public:
             std::move(numbers), cutoff, cell, periodic);
         const Eigen::VectorXd fixed = Eigen::Map<const Eigen::VectorXd>(
             configuration.positions.data(), configuration.positions.size());
-        return [descriptor, moving = std::move(moving), fixed](
-                   const Eigen::VectorXd& positions) {
-            if (positions.size() != 3 * static_cast<Eigen::Index>(moving.size()))
-                throw std::invalid_argument("SOAP query has incompatible Cartesian dimensions");
+        return [descriptor, moving = std::move(moving),
+                fixed](const Eigen::VectorXd& positions) {
+            if (positions.size() !=
+                3 * static_cast<Eigen::Index>(moving.size()))
+                throw std::invalid_argument(
+                    "SOAP query has incompatible Cartesian dimensions");
             Eigen::VectorXd all = fixed;
             for (std::size_t atom = 0; atom < moving.size(); ++atom)
-                all.segment<3>(3 * moving[atom]) = positions.segment<3>(3 * atom);
+                all.segment<3>(3 * moving[atom]) =
+                    positions.segment<3>(3 * atom);
             auto result = (*descriptor)(all);
             for (auto& jacobian: result.jacobians) {
                 Eigen::MatrixXd selected(positions.size(), jacobian.cols());
                 for (std::size_t atom = 0; atom < moving.size(); ++atom)
-                    selected.middleRows<3>(3 * atom) = jacobian.middleRows<3>(3 * moving[atom]);
+                    selected.middleRows<3>(3 * atom) =
+                        jacobian.middleRows<3>(3 * moving[atom]);
                 jacobian = std::move(selected);
             }
             return result;
