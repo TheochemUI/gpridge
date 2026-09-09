@@ -1396,6 +1396,13 @@ public:
         certificate_ += calls;
     }
 
+    /// Independent force measurements made solely to validate the final saddle.
+    void recordValidation(int calls)
+    {
+        if (calls < 0) throw std::logic_error("negative validation oracle count");
+        validation_ += calls;
+    }
+
     [[nodiscard]] OCINEBOracleCallSummary reconcile(int provider_calls) const
     {
         const int completed_calls = endpoints_ + initial_ + outer_ +
