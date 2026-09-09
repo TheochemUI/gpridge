@@ -389,6 +389,7 @@ gpr_optim_sources = files(
     'gpr/potentials/NestedEngineOracle.cpp',
     'gpr/potentials/GprMeanPotential.cpp',
     'gpr/auxiliary/Distance.cpp',
+    'gpr/auxiliary/CutoffNeighbors.cpp',
     'gpr/auxiliary/Gradient.cpp',
     'gpr/auxiliary/InverseDistanceDescriptor.cpp',
     'gpr/auxiliary/InternalCoordinates.cpp',
@@ -812,12 +813,8 @@ if get_option('use_rgpot_uma') or get_option('use_rgpot_nwchem') or get_option(
     # must fold them in exactly once.
     gpr_optim_deps += rgpot_proj.get_variable('ptlrpc_dep')
 endif
-if get_option('use_rgpot_metatomic') or get_option('use_rgpot_uma')
-    # MetatomicPot is compiled against rgpot's vendored vesin (>=0.6)
-    # headers. The pixi wheel is vesin 0.5 with a different VesinOptions
-    # / VesinDevice layout; linking that .so segfaults in vesin_neighbors.
-    gpr_optim_deps += rgpot_proj.get_variable('vesin_dep')
-endif
+# GP cutoff lists and potential frontends share rgpot's Vesin ABI.
+gpr_optim_deps += rgpot_proj.get_variable('vesin_dep')
 
 libgpr_optim = library(
     'gpr_optim',

@@ -11,13 +11,13 @@
 #include <cmath>
 #include <cstdint>
 #include <featomic.hpp>
-#include <limits>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "../auxiliary/CutoffNeighbors.h"
 #include "SpeciesEnvironmentKernel.h"
 
 namespace gpr {
@@ -132,7 +132,6 @@ private:
             if (decomposition.rank() != basis.cols())
                 throw std::invalid_argument(
                     "periodic SOAP cell vectors must be independent");
-            inverse_basis_ = decomposition.pseudoInverse();
             // featomic's cell metadata requires a full-rank periodic cell.
             // Nonperiodic vectors complete its basis; every neighbor shift
             // along those vectors remains zero.
@@ -184,56 +183,34 @@ private:
             pairs_.clear();
             for (auto& list: containing_)
                 list.clear();
-            for (uintptr_t first = 0; first < size(); ++first) {
-                for (uintptr_t second = first; second < size(); ++second) {
-                    const Eigen::Vector3d delta =
-                        positions_.segment<3>(3 * second) -
-                        positions_.segment<3>(3 * first);
-                    std::array<int, 3> lower{}, upper{};
-                    for (std::size_t index = 0; index < periodic_axes_.size();
-                         ++index) {
-                        const int axis = periodic_axes_[index];
-                        const double center =
-                            -inverse_basis_.row(index).dot(delta);
-                        const double radius =
-                            cutoff * inverse_basis_.row(index).norm();
-                        const double low = std::ceil(center - radius);
-                        const double high = std::floor(center + radius);
-                        if (low < std::numeric_limits<int>::min() ||
-                            high >= std::numeric_limits<int>::max())
-                            throw std::invalid_argument(
-                                "SOAP periodic image range overflows");
-                        lower[axis] = static_cast<int>(low);
-                        upper[axis] = static_cast<int>(high);
-                    }
-                    for (int a = lower[0]; a <= upper[0]; ++a)
-                        for (int b = lower[1]; b <= upper[1]; ++b)
-                            for (int c = lower[2]; c <= upper[2]; ++c) {
-                                const std::array<int, 3> shift{a, b, c};
-                                if (first == second &&
-                                    !(shift < std::array<int, 3>{0, 0, 0}))
-                                    continue;
-                                const Eigen::Vector3d vector =
-                                    delta + cell_.transpose() *
-                                                Eigen::Vector3d(a, b, c);
-                                const double distance = vector.norm();
-                                if (distance >= cutoff) continue;
-                                if (!(distance > 0.0))
-                                    throw std::invalid_argument(
-                                        "SOAP neighbor atoms overlap");
-                                featomic_pair_t pair{};
-                                pair.first = first;
-                                pair.second = second;
-                                pair.distance = distance;
-                                for (int axis = 0; axis < 3; ++axis) {
-                                    pair.vector[axis] = vector(axis);
-                                    pair.cell_shift_indices[axis] = shift[axis];
-                                }
-                                pairs_.push_back(pair);
-                                containing_[first].push_back(pair);
-                                containing_[second].push_back(pair);
-                            }
+            std::array<double, 9> cell{};
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j)
+                    cell[3 * i + j] = cell_metadata_(i, j);
+            for (const auto& neighbor: geometry::cutoffNeighbors(
+                     positions_.data(), size(), cell, periodic_, cutoff)) {
+                const auto first = neighbor.first;
+                const auto second = neighbor.second;
+                const auto& shift = neighbor.shift;
+                const Eigen::Vector3d vector =
+                    positions_.segment<3>(3 * second) -
+                    positions_.segment<3>(3 * first) +
+                    cell_.transpose() *
+                        Eigen::Vector3d(shift[0], shift[1], shift[2]);
+                const double distance = vector.norm();
+                if (!(distance > 0.0))
+                    throw std::invalid_argument("SOAP neighbor atoms overlap");
+                featomic_pair_t pair{};
+                pair.first = first;
+                pair.second = second;
+                pair.distance = distance;
+                for (int axis = 0; axis < 3; ++axis) {
+                    pair.vector[axis] = vector(axis);
+                    pair.cell_shift_indices[axis] = shift[axis];
                 }
+                pairs_.push_back(pair);
+                containing_[first].push_back(pair);
+                containing_[second].push_back(pair);
             }
         }
 
@@ -253,7 +230,6 @@ private:
         Eigen::Matrix3d cell_, cell_metadata_;
         std::array<bool, 3> periodic_;
         std::vector<int> periodic_axes_;
-        Eigen::MatrixXd inverse_basis_;
         std::vector<featomic_pair_t> pairs_;
         std::vector<std::vector<featomic_pair_t>> containing_;
     };

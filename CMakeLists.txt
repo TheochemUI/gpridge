@@ -167,6 +167,7 @@ add_library(gpr_optim
     gpr/potentials/NestedEngineOracle.cpp
     gpr/potentials/GprMeanPotential.cpp
     gpr/auxiliary/Distance.cpp
+    gpr/auxiliary/CutoffNeighbors.cpp
     gpr/auxiliary/Gradient.cpp
     gpr/auxiliary/InverseDistanceDescriptor.cpp
     gpr/auxiliary/InternalCoordinates.cpp
@@ -259,6 +260,19 @@ target_include_directories(gpr_optim PUBLIC
 )
 
 target_link_libraries(gpr_optim PUBLIC Eigen3::Eigen)
+# Cutoff lists use the same Vesin source and ABI as the potential frontends.
+if(TARGET rgpot::vesin)
+    target_link_libraries(gpr_optim PRIVATE rgpot::vesin)
+else()
+    set(_gpr_vesin_source "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/rgpot/third_party/vesin")
+    if(DEFINED rgpot_SOURCE_DIR)
+        set(_gpr_vesin_source "${rgpot_SOURCE_DIR}/third_party/vesin")
+    endif()
+    find_package(Threads REQUIRED)
+    target_sources(gpr_optim PRIVATE "${_gpr_vesin_source}/vesin-single-build.cpp")
+    target_include_directories(gpr_optim PRIVATE "${_gpr_vesin_source}")
+    target_link_libraries(gpr_optim PRIVATE Threads::Threads)
+endif()
 if(GPR_OPTIM_USE_FEATOMIC)
     find_package(featomic 0.6.5 EXACT CONFIG REQUIRED)
     target_link_libraries(gpr_optim PUBLIC featomic::shared)
