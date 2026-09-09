@@ -491,3 +491,21 @@ TEST(GprdCliTest, KappaDimerSwitchingLengthIsSelectable)
     EXPECT_DOUBLE_EQ(parseCli(argv.size(), argv.data()).dimer_kappa_beta, 5.0);
     EXPECT_DOUBLE_EQ(parseCli(3, argv.data()).dimer_kappa_beta, 0.0);
 }
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST(GprdCliTest, NativeEntryPreservesBorrowedMpi)
+{
+    gpr::linalg::DistributedState::instance().initialize();
+    std::array<char*, 4> argv = {
+        const_cast<char*>("gprd"), const_cast<char*>("--potential"),
+        const_cast<char*>("lj"), nullptr,
+    };
+    ASSERT_EQ(gprd_main_for_test(argv.size() - 1, argv.data()), 1);
+    int finalized = 0;
+    ASSERT_EQ(MPI_Finalized(&finalized), MPI_SUCCESS);
+    ASSERT_EQ(finalized, 0);
+    int size = 0;
+    ASSERT_EQ(MPI_Comm_size(MPI_COMM_WORLD, &size), MPI_SUCCESS);
+    EXPECT_GE(size, 1);
+}
+#endif
