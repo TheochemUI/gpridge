@@ -429,6 +429,17 @@ void GaussianProcessRegression::
         return;
     }
 
+    // A fitted model retains its observations even when another model owns
+    // the distributed factor. Its posterior covariance requires its own
+    // factor; an absent process-wide factor does not make it an unfitted GP.
+    if (is_decomposed_succesfully && !canUseHssvdVariance() &&
+        !activateMaterializedPosterior()) {
+        if (!decomposeCovarianceMatrix(R_matrix, R_indices))
+            throw std::runtime_error(
+                "cannot materialize the fitted posterior covariance");
+        refreshPosteriorWeights(energy_and_gradient);
+    }
+
     aux::AuxiliaryFunctionality aux_func;
     EigenMatrix query_rows;
     Eigen::VectorXd query_indices;

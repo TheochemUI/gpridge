@@ -27,7 +27,8 @@ void assignObservationChannels(const Eigen::VectorXd& values,
                                Observation& observation)
 {
     const Eigen::Index n = observation.R.rows();
-    observation.E = values.head(n);
+    observation.E.resize(1, n);
+    observation.E.row(0) = values.head(n).transpose();
     observation.G.resize(n, observation.R.cols());
     for (Eigen::Index d = 0; d < observation.R.cols(); ++d)
         observation.G.col(d) = values.segment((d + 1) * n, n);
@@ -195,7 +196,7 @@ void GaussianProcessRegression::calculateActivePosteriorMean(
 {
     requireActivePosteriorBackground();
     if (observation.R.rows() == 0) {
-        observation.E.resize(0, 1);
+        observation.E.resize(1, 0);
         observation.G.resize(0, observation.R.cols());
         return;
     }
