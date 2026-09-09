@@ -868,6 +868,9 @@ struct OCINEBConfig {
     /// relaxation-phase rotations are part of the OCI-NEB control law.
     int dimer_max_rot_iter = 10;
 
+    /// Xiao contour curvature restraint; zero disables, paper uses 5 Angstrom.
+    double dimer_kappa_beta = 0.0;
+
     /// Evaluate the forward dimer image through the oracle at each
     /// dimer phase. The improved dimer curvature is a one-sided
     /// finite difference, so molecular OCINEB keeps this enabled.
