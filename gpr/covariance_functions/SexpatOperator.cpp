@@ -1,0 +1,495 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include "KernelOperator.h"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+#include "../auxiliary/MinImage.h"
+#include "../linalg/CompensatedSum.h"
+#include "SexpatCF.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "../linalg/Backend.h"
+#endif
+
+namespace gpr {
+
+namespace {
+#ifdef GPR_PLAIN_PREDICT_SUM
+struct CompSum {
+    double sum = 0.0;
+    double corr = 0.0;
+    inline void add(double x)
+    {
+        sum += x;
+    }
+    inline double value() const
+    {
+        return sum + corr;
+    }
+};
+#else
+using CompSum = gpr::linalg::CompensatedSum;
+#endif
+}  // namespace
+
+void Sexpat::predictMeanAlphaK(
+    const Coord& x_train, const Coord& x_test,
+    const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
+    const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
+    Eigen::Ref<Eigen::VectorXd> mu_E_out,
+    Eigen::Ref<
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>
+        mu_G_out) const
+{
+    PreparedAlphaK prepared;
+    if (!prepareAlphaK(x_train, alpha_E, alpha_G_flat, prepared)) return;
+    predictMeanAlphaKPrepared(prepared, x_test, mu_E_out, mu_G_out);
+}
+
+bool Sexpat::prepareAlphaK(
+    const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
+    const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
+    PreparedAlphaK& prepared) const
+{
+    const auto& conf_info = primitive_->conf_info;
+    const auto& lengthScale = primitive_->lengthScale;
+    prepared = PreparedAlphaK{};
+    const Eigen::Index num_train = x_train.rows();
+    if (num_train == 0 || alpha_G_flat.size() % num_train != 0) return false;
+    const Eigen::Index dof = alpha_G_flat.size() / num_train - 1;
+    if (dof <= 0 || x_train.cols() < dof) return false;
+    if (alpha_E.size() < num_train ||
+        alpha_G_flat.size() < num_train * (dof + 1))
+        return false;
+
+    const Eigen::Index N_mov =
+        static_cast<Eigen::Index>(conf_info.atoms_mov.type.cols());
+    const Eigen::Index N_fro =
+        static_cast<Eigen::Index>(conf_info.atoms_froz_active.type.cols());
+
+    // Enumerate pairs (moving-moving + moving-frozen) and their pairtype +
+    // atomic indices. Layout matches Distance::cacheInverseDistances:
+    // triangular j<i over moving-moving, then moving x frozen.
+    std::vector<AlphaKPairInfo> pairs;
+    pairs.reserve(
+        static_cast<size_t>((N_mov * (N_mov - 1)) / 2 + N_mov * N_fro));
+
+    const bool scalar_length = lengthScale.size() == 1;
+    auto inv_l2_for_pairtype = [&](Index_t pt) {
+        const double l =
+            scalar_length ? lengthScale(0, 0) : *(lengthScale.data() + pt);
+        return 1.0 / (l * l);
+    };
+    auto active_pairtype = [&](Index_t pt) {
+        // Index_t is unsigned: `pt < 0` is dead and EMPTY (-1) arrives
+        // as UINT32_MAX, which the equality catches.
+        if (pt == static_cast<Index_t>(EMPTY)) return false;
+        if (!scalar_length && pt >= lengthScale.size()) return false;
+        if (conf_info.n_pt > 0 && pt >= conf_info.n_pt) return false;
+        return true;
+    };
+
+    if (N_mov > 1) {
+        for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
+            for (Eigen::Index i = j + 1; i < N_mov; ++i) {
+                const Index_t pt =
+                    conf_info.pairtype(conf_info.atoms_mov.type(0, i),
+                                       conf_info.atoms_mov.type(0, j));
+                if (!active_pairtype(pt)) continue;
+                pairs.push_back(AlphaKPairInfo{
+                    i, j, false, inv_l2_for_pairtype(pt),
+                    scalar_length ? 0 : static_cast<Eigen::Index>(pt)});
+            }
+        }
+    }
+    if (N_fro > 0) {
+        for (Eigen::Index j = 0; j < N_mov; ++j) {
+            for (Eigen::Index i = 0; i < N_fro; ++i) {
+                const Index_t pt =
+                    conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
+                                       conf_info.atoms_mov.type(0, j));
+                if (!active_pairtype(pt)) continue;
+                pairs.push_back(AlphaKPairInfo{
+                    j, i, true, inv_l2_for_pairtype(pt),
+                    scalar_length ? 0 : static_cast<Eigen::Index>(pt)});
+            }
+        }
+    }
+
+    const Eigen::Index n_pairs = static_cast<Eigen::Index>(pairs.size());
+    if (n_pairs == 0) return false;
+
+    // Storage layout: row-major-of-packed-3D, mirrors aux::Distance.
+    const double* const x_train_data = x_train.data();
+    const Eigen::Index x_train_cols = x_train.cols();
+    const double* const froz_data =
+        conf_info.atoms_froz_active.positions.data();
+    const geometry::PairBox box(conf_info.cell);
+
+    // Per-test-point work. For each (m, i, p) we update:
+    //   k_i_m, scalar_i_m, A_p[m]
+    // then per d_test_atomic = (atom, xyz) we collect mu_G[m, d].
+    //
+    // alpha_G_flat layout: alpha_G_flat[d_global * num_train + i] where
+    // d_global is the 1-based atomic-coord index per SexpAt convention:
+    //   d_global = atom_a * 3 + xyz + 1  (atom_a in 0..N_mov-1; xyz in 0..2)
+    // d_global == 0 is reserved for alpha_E (handled separately).
+    auto alpha_G_at = [&](Eigen::Index atom_a, int xyz,
+                          Eigen::Index i) -> double {
+        const Eigen::Index d_global = atom_a * 3 + xyz + 1;
+        const Eigen::Index idx = d_global * num_train + i;
+        if (idx < 0 || idx >= alpha_G_flat.size()) return 0.0;
+        return alpha_G_flat(idx);
+    };
+
+    // Per-pair x_train side scratch, stored train-point major:
+    //   inv_r_train[i * n_pairs + p] = 1 / ||x_train[i, a] - x_train[i, b]
+    //                                        (or frozen)||
+    //   c_p_train[i * n_pairs + p] = (alpha_G_a - alpha_G_b) dot du/dx_a
+    // Frozen atoms have zero force-observation weight.
+    //
+    // The prediction hot loop walks p innermost for a fixed train point i, so
+    // point-major keeps that walk contiguous. This fill is the transposed
+    // access, run once per model refresh against once per predicted point.
+    prepared.inv_r_train.assign(static_cast<size_t>(n_pairs * num_train), 0.0);
+    prepared.c_p_train.assign(static_cast<size_t>(n_pairs * num_train), 0.0);
+    double* const invr_base = prepared.inv_r_train.data();
+    double* const cp_base = prepared.c_p_train.data();
+
+    for (Eigen::Index p = 0; p < n_pairs; ++p) {
+        const AlphaKPairInfo& pinfo = pairs[static_cast<size_t>(p)];
+        const Eigen::Index off_a = 3 * pinfo.atom_a;
+        const Eigen::Index off_b = 3 * pinfo.atom_b;
+
+        for (Eigen::Index i = 0; i < num_train; ++i) {
+            const size_t slot = static_cast<size_t>(i * n_pairs + p);
+            const double* pa = x_train_data + i * x_train_cols + off_a;
+            double bx, by, bz;
+            if (pinfo.is_frozen) {
+                const double* pf = froz_data + 3 * pinfo.atom_b;
+                bx = pf[0];
+                by = pf[1];
+                bz = pf[2];
+            } else {
+                const double* pb = x_train_data + i * x_train_cols + off_b;
+                bx = pb[0];
+                by = pb[1];
+                bz = pb[2];
+            }
+            const double bpos[3] = {bx, by, bz};
+            double dr[3];
+            box.displacement(bpos, pa, dr);
+            const double dx = dr[0];
+            const double dy = dr[1];
+            const double dz = dr[2];
+            const double r2 = dx * dx + dy * dy + dz * dz;
+            const double r = std::sqrt(r2);
+            const double inv_r = 1.0 / r;
+            invr_base[slot] = inv_r;
+            const double inv_r3 = inv_r * inv_r * inv_r;
+            // du/dx_a = -(x_a - x_b) * inv_r3
+            const double da[3] = {-dx * inv_r3, -dy * inv_r3, -dz * inv_r3};
+            linalg::CompensatedSum contraction;
+            for (int dim = 0; dim < 3; ++dim) {
+                // Pair derivatives have opposite signs on movable atoms.
+                // Subtract their weights before contracting so a uniform
+                // Cartesian translation remains an exact null mode.
+                const double difference =
+                    alpha_G_at(pinfo.atom_a, dim, i) -
+                    (pinfo.is_frozen ? 0.0 : alpha_G_at(pinfo.atom_b, dim, i));
+                contraction.addProduct(difference, da[dim]);
+            }
+            cp_base[slot] = contraction.value();
+        }
+    }
+
+    prepared.num_train = num_train;
+    prepared.dof = dof;
+    prepared.pairs = std::move(pairs);
+    prepared.alpha_E.assign(alpha_E.data(), alpha_E.data() + num_train);
+    prepared.valid = true;
+    return true;
+}
+
+void Sexpat::predictMeanAlphaKPrepared(
+    const PreparedAlphaK& prepared, const Coord& x_test,
+    Eigen::Ref<Eigen::VectorXd> mu_E_out,
+    Eigen::Ref<
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>
+        mu_G_out) const
+{
+    const auto& conf_info = primitive_->conf_info;
+    const double magnSigma2 = primitive_->magnSigma2;
+    // Per-pair alpha-K predict (Schmitz/Chmiela JPCL 2022 eq.6).
+    // For each test point m, accumulate:
+    //   mu_E[m]     += Sum_i k_i_m * scalar_i_m
+    //   mu_G[m, b]  += 2 * Sum_p touching b of (1/l_p^2) *
+    //                  (dv_p/dx_m^b) * A_p_m
+    if (!prepared.valid || prepared.num_train <= 0 || prepared.dof <= 0 ||
+        x_test.cols() != prepared.dof ||
+        static_cast<Eigen::Index>(prepared.alpha_E.size()) < prepared.num_train)
+        return;
+
+    const Eigen::Index num_train = prepared.num_train;
+    const Eigen::Index num_test = x_test.rows();
+    const Eigen::Index n_pairs =
+        static_cast<Eigen::Index>(prepared.pairs.size());
+    if (num_test == 0 || n_pairs == 0 || mu_E_out.size() < num_test ||
+        mu_G_out.rows() < num_test)
+        return;
+
+    const double* const x_test_data = x_test.data();
+    const Eigen::Index x_test_cols = x_test.cols();
+    const double* const froz_data =
+        conf_info.atoms_froz_active.positions.data();
+    const geometry::PairBox box(conf_info.cell);
+
+    // Per-test-point loop.
+    std::vector<double> inv_r_test(static_cast<size_t>(n_pairs));
+    // Pair differences for one train point, shared by the two pair passes:
+    // the second needs scalar_i, which only the first can finish.
+    std::vector<double> uv_scratch(static_cast<size_t>(n_pairs));
+    // Compensated accumulators (see CompSum above): A_p and mu_E sum
+    // k_i*scalar_i terms whose scalar_i carry max|alpha|~1e5 and cancel to an
+    // O(1) result (~6 digits). Pure-double Neumaier summation keeps the
+    // cancelled low-order bits deterministically.
+    std::vector<CompSum> A_p(static_cast<size_t>(n_pairs));
+    std::vector<double> dv_test(static_cast<size_t>(n_pairs) * 6);
+
+    for (Eigen::Index m = 0; m < num_test; ++m) {
+        // Per-pair v_p_m and dv_p/dx_test_m.
+        for (Eigen::Index p = 0; p < n_pairs; ++p) {
+            const AlphaKPairInfo& pinfo =
+                prepared.pairs[static_cast<size_t>(p)];
+            const Eigen::Index off_a = 3 * pinfo.atom_a;
+            const Eigen::Index off_b = 3 * pinfo.atom_b;
+            const double* pa = x_test_data + m * x_test_cols + off_a;
+            double bx, by, bz;
+            if (pinfo.is_frozen) {
+                const double* pf = froz_data + 3 * pinfo.atom_b;
+                bx = pf[0];
+                by = pf[1];
+                bz = pf[2];
+            } else {
+                const double* pb = x_test_data + m * x_test_cols + off_b;
+                bx = pb[0];
+                by = pb[1];
+                bz = pb[2];
+            }
+            const double bpos[3] = {bx, by, bz};
+            double dr[3];
+            box.displacement(bpos, pa, dr);
+            const double dx = dr[0];
+            const double dy = dr[1];
+            const double dz = dr[2];
+            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const double inv_r = 1.0 / r;
+            inv_r_test[static_cast<size_t>(p)] = inv_r;
+            const double inv_r3 = inv_r * inv_r * inv_r;
+            const Eigen::Index row6 = p * 6;
+            dv_test[row6 + 0] = -dx * inv_r3;
+            dv_test[row6 + 1] = -dy * inv_r3;
+            dv_test[row6 + 2] = -dz * inv_r3;
+            if (!pinfo.is_frozen) {
+                dv_test[row6 + 3] = dx * inv_r3;
+                dv_test[row6 + 4] = dy * inv_r3;
+                dv_test[row6 + 5] = dz * inv_r3;
+            }
+        }
+
+        // Reset A_p for this test point.
+        std::fill(A_p.begin(), A_p.end(), CompSum{});
+
+        CompSum mu_E_acc;
+        // Sum over training points.
+        for (Eigen::Index i = 0; i < num_train; ++i) {
+            // Compute dist_sq_i_m = 2 * Sum_p inv_l2_p * (u_p_i - v_p_m)^2
+            // (matches dist_at_cached_sq convention) and k_i_m.
+            double dist_sq = 0.0;
+            // scalar_i = alpha_E[i] - 2*Sum_p inv_l2*uv*c cancels the large
+            // alpha against the kernel-weighted gradient term; accumulate with
+            // compensation so the cancelled low-order bits survive.
+            CompSum scalar_acc;
+            scalar_acc.add(prepared.alpha_E[static_cast<size_t>(i)]);
+            // Row base for this train point; p is contiguous from here.
+            const double* const invr_row =
+                prepared.inv_r_train.data() + static_cast<size_t>(i * n_pairs);
+            const double* const cp_row =
+                prepared.c_p_train.data() + static_cast<size_t>(i * n_pairs);
+            for (Eigen::Index p = 0; p < n_pairs; ++p) {
+                const AlphaKPairInfo& pinfo =
+                    prepared.pairs[static_cast<size_t>(p)];
+                const double uv = invr_row[static_cast<size_t>(p)] -
+                                  inv_r_test[static_cast<size_t>(p)];
+                // Held for the A_p pass below, which needs the same
+                // difference once scalar_i is known.
+                uv_scratch[static_cast<size_t>(p)] = uv;
+                dist_sq += 2.0 * pinfo.inv_l2 * uv * uv;
+                scalar_acc.add(-(2.0 * pinfo.inv_l2 * uv *
+                                 cp_row[static_cast<size_t>(p)]));
+            }
+            const double scalar_i = scalar_acc.value();
+            const double k_i_m = magnSigma2 * std::exp(-0.5 * dist_sq);
+            mu_E_acc.add(k_i_m * scalar_i);
+
+            // A_p[m] += k_i_m * [scalar_i * uv + c_p_train[i][p]]
+            for (Eigen::Index p = 0; p < n_pairs; ++p) {
+                A_p[static_cast<size_t>(p)].add(
+                    k_i_m * (scalar_i * uv_scratch[static_cast<size_t>(p)] +
+                             cp_row[static_cast<size_t>(p)]));
+            }
+        }
+        mu_E_out(m) += mu_E_acc.value();
+
+        // Reduce per pair into mu_G_out(m, d_global) for each of the 6
+        // (or 3 for moving-frozen) atomic-coord slots.
+        // Note: d_global here is the 1-based atomic coord index; matches
+        // the existing accumulator's pred_block = uDdim2[j] (1..D).
+        // mu_G_out is sized num_test x D_global (where D_global == 3 * N_mov,
+        // the max coord index uDdim2 can hit, indexed 0..D-1 by atomic
+        // coord 1..D shifted down). The caller is responsible for the
+        // mapping.
+        const Eigen::Index n_g_cols = mu_G_out.cols();
+        for (Eigen::Index p = 0; p < n_pairs; ++p) {
+            const AlphaKPairInfo& pinfo =
+                prepared.pairs[static_cast<size_t>(p)];
+            const Eigen::Index row6 = p * 6;
+            const double prefac =
+                2.0 * pinfo.inv_l2 * A_p[static_cast<size_t>(p)].value();
+            // atom_a slots
+            for (int xyz = 0; xyz < 3; ++xyz) {
+                const Eigen::Index d_global =
+                    pinfo.atom_a * 3 + xyz;  // 0-based for mu_G_out columns
+                if (d_global < n_g_cols) {
+                    mu_G_out(m, d_global) += prefac * dv_test[row6 + xyz];
+                }
+            }
+            if (!pinfo.is_frozen) {
+                for (int xyz = 0; xyz < 3; ++xyz) {
+                    const Eigen::Index d_global = pinfo.atom_b * 3 + xyz;
+                    if (d_global < n_g_cols) {
+                        mu_G_out(m, d_global) +=
+                            prefac * dv_test[row6 + 3 + xyz];
+                    }
+                }
+            }
+        }
+    }
+}
+
+void Sexpat::trainingGradientAlphaK(
+    const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
+    const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
+    Eigen::Ref<Eigen::VectorXd> quad_out, bool distributed,
+    std::size_t* local_pair_count) const
+{
+    const auto& lengthScale = primitive_->lengthScale;
+    const double magnSigma2 = primitive_->magnSigma2;
+    if (local_pair_count != nullptr) *local_pair_count = 0;
+    const Eigen::Index n_hp = 1 + lengthScale.size();
+    if (quad_out.size() < n_hp) return;
+    PreparedAlphaK prepared;
+    if (!prepareAlphaK(x_train, alpha_E, alpha_G_flat, prepared)) return;
+    const Eigen::Index num_train = prepared.num_train;
+    const auto& pairs = prepared.pairs;
+    const Eigen::Index n_pairs = static_cast<Eigen::Index>(pairs.size());
+
+    using Sum = linalg::CompensatedSum;
+    Eigen::Index rank = 0, ranks = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    if (distributed) {
+        auto& state = linalg::DistributedState::instance();
+        state.initialize();
+        rank = state.myrank();
+        ranks = state.nprocs();
+    }
+#else
+    (void)distributed;
+#endif
+    std::vector<Sum> quadratic(n_hp);
+    std::vector<Sum> distance(n_hp - 1), left_linear(n_hp - 1),
+        right_linear(n_hp - 1), mixed(n_hp - 1);
+    std::size_t evaluated_pairs = 0;
+    for (Eigen::Index j = 0; j < num_train; ++j) {
+        // Number the lower triangle consecutively. Cyclic ownership gives
+        // every pair one owner and balances counts to within one pair.
+        const Eigen::Index pair_offset = j * (j + 1) / 2;
+        const Eigen::Index first = (rank + ranks - pair_offset % ranks) % ranks;
+        for (Eigen::Index i = first; i <= j; i += ranks) {
+            ++evaluated_pairs;
+            std::fill(distance.begin(), distance.end(), Sum{});
+            std::fill(left_linear.begin(), left_linear.end(), Sum{});
+            std::fill(right_linear.begin(), right_linear.end(), Sum{});
+            std::fill(mixed.begin(), mixed.end(), Sum{});
+            for (Eigen::Index p = 0; p < n_pairs; ++p) {
+                const auto& pair = pairs[p];
+                const Eigen::Index h = pair.length_index;
+                const auto left_slot = static_cast<size_t>(i * n_pairs + p);
+                const auto right_slot = static_cast<size_t>(j * n_pairs + p);
+                const double delta = prepared.inv_r_train[left_slot] -
+                                     prepared.inv_r_train[right_slot];
+                const double weighted_delta = 2.0 * pair.inv_l2 * delta;
+                const double ci = prepared.c_p_train[left_slot];
+                const double cj = prepared.c_p_train[right_slot];
+                distance[h].addProduct(weighted_delta, delta);
+                left_linear[h].addProduct(weighted_delta, ci);
+                right_linear[h].addProduct(weighted_delta, cj);
+                mixed[h].addProduct(2.0 * pair.inv_l2 * ci, cj);
+            }
+            Sum exponent, left, right;
+            left.add(alpha_E(i));
+            right.add(alpha_E(j));
+            for (Eigen::Index h = 0; h < n_hp - 1; ++h) {
+                exponent.add(distance[h].sum);
+                exponent.add(distance[h].corr);
+                left.add(-left_linear[h].sum);
+                left.add(-left_linear[h].corr);
+                right.add(right_linear[h].sum);
+                right.add(right_linear[h].corr);
+            }
+            const double ai = left.value();
+            const double bj = right.value();
+            Sum block;
+            block.addProduct(ai, bj);
+            for (const auto& term: mixed) {
+                block.add(term.sum);
+                block.add(term.corr);
+            }
+            // The two symmetric blocks share one contraction. The diagonal
+            // contributes once and an off-diagonal block contributes twice.
+            const double kernel = (i == j ? 1.0 : 2.0) * magnSigma2 *
+                                  std::exp(-0.5 * exponent.value());
+            quadratic[0].addProduct(kernel, block.sum);
+            quadratic[0].addProduct(kernel, block.corr);
+            for (Eigen::Index h = 0; h < n_hp - 1; ++h) {
+                Sum derivative;
+                derivative.addProduct(distance[h].value(), block.sum);
+                derivative.addProduct(distance[h].value(), block.corr);
+                derivative.addProduct(2.0 * left_linear[h].value(), bj);
+                derivative.addProduct(-2.0 * right_linear[h].value(), ai);
+                derivative.add(-2.0 * mixed[h].sum);
+                derivative.add(-2.0 * mixed[h].corr);
+                quadratic[h + 1].addProduct(kernel, derivative.sum);
+                quadratic[h + 1].addProduct(kernel, derivative.corr);
+            }
+        }
+    }
+    if (local_pair_count != nullptr) *local_pair_count = evaluated_pairs;
+    std::vector<double> parts(2 * n_hp);
+    for (Eigen::Index h = 0; h < n_hp; ++h) {
+        parts[h] = quadratic[h].sum;
+        parts[n_hp + h] = quadratic[h].corr;
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    if (ranks > 1)
+        linalg::ordered_sum_bcast(parts.data(), static_cast<int>(parts.size()));
+#endif
+    for (Eigen::Index h = 0; h < n_hp; ++h)
+        quad_out(h) += parts[h] + parts[n_hp + h];
+}
+
+}  // namespace gpr

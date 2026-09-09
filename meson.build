@@ -408,6 +408,7 @@ gpr_optim_sources = files(
     'gpr/covariance_functions/KernelOperator.cpp',
     'gpr/covariance_functions/ManifoldEnergyForceKernel.cpp',
     'gpr/covariance_functions/SexpatCF.cpp',
+    'gpr/covariance_functions/SexpatOperator.cpp',
     'gpr/dimer/Dimer.cpp',
     'gpr/irc/IRCDriver.cpp',
     'gpr/linalg/DenseLLTInverse.cpp',

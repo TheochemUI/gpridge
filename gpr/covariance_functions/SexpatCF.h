@@ -25,6 +25,7 @@
 #include "../prior/PriorBase.h"
 #include "GeodesicHeatEnergyForceKernel.h"
 #include "ManifoldEnergyForceKernel.h"
+#include "KernelOperator.h"
 
 namespace gpr {
 
@@ -76,23 +77,8 @@ public:
     SexpatCF();
     virtual ~SexpatCF();
 
-    struct AlphaKPairInfo {
-        Eigen::Index atom_a = 0;
-        Eigen::Index atom_b = 0;
-        bool is_frozen = false;
-        double inv_l2 = 0.0;
-        Eigen::Index length_index = 0;
-    };
-
-    struct PreparedAlphaK {
-        Eigen::Index num_train = 0;
-        Eigen::Index dof = 0;
-        std::vector<AlphaKPairInfo> pairs;
-        std::vector<double> alpha_E;
-        std::vector<double> inv_r_train;
-        std::vector<double> c_p_train;
-        bool valid = false;
-    };
+    using AlphaKPairInfo = Sexpat::AlphaKPairInfo;
+    using PreparedAlphaK = Sexpat::PreparedAlphaK;
 
     /**
      * @brief Evaluate the log prior density of the parameters.
