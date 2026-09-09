@@ -82,8 +82,7 @@ Eigen::Index GaussianProcessRegression::activePosteriorObservationCount()
 
 std::shared_ptr<const KernelOperator>
 GaussianProcessRegression::makeActiveCovarianceOperator(
-    const Eigen::VectorXd& theta,
-    const std::vector<bool>& active_lengths) const
+    const Eigen::VectorXd& theta, const std::vector<bool>& active_lengths) const
 {
     if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
         theta.size() != sexpat_cov_func->getLengthScaleRef().size() + 1 ||
