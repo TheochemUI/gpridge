@@ -3345,6 +3345,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     const double seed_oracle_force = best_oracle_force;
     gpr::Observation best_oracle_midpoint = middle_point;
     gpr::Observation accepted_oracle_midpoint = middle_point;
+    gpr::Observation refit_oracle_midpoint = middle_point;
     gpr::Coord best_oracle_orientation = orient;
     bool use_first_hssvd_mode_as_alignment_reference =
         use_hssvd_analytic_curvature_ && !preserve_initial_alignment_reference_;
@@ -3368,7 +3369,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             bool restricted_refit = false;
             if (!reinitialize_hyperparameters) {
                 restricted_refit = gpr_model->configureModeRefit(
-                    middle_point, orient, stop_citeria_dimer.force);
+                    refit_oracle_midpoint, orient, stop_citeria_dimer.force);
             } else {
                 gpr_model->clearModeRefitHint();
             }
@@ -3558,6 +3559,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         broadcastObservation(middle_point);
         broadcastObservation(all_obs);
         markObservedDataChanged();
+
+        // Refit trust uses measured data at the trial, including a trial
+        // rejected by the accepted-center policy. Surrogate-filled values
+        // cannot establish agreement with the true surface.
+        if (midpoint_oracle_certified) refit_oracle_midpoint = middle_point;
 
         const double trial_oracle_force = forceNormForConvergence(middle_point);
         if (midpoint_oracle_certified && final_force_converged &&
