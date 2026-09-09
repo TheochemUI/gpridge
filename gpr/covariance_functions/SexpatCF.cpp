@@ -528,6 +528,13 @@ FieldMatrixd SexpatCF::inverseDistanceCovarianceBlock(
 
 Sexpat::Sexpat(const SexpatCF& primitive) : primitive_(&primitive) { }
 
+Sexpat::Sexpat(std::shared_ptr<const SexpatCF> primitive)
+    : owned_primitive_(std::move(primitive)), primitive_(owned_primitive_.get())
+{
+    if (primitive_ == nullptr)
+        throw std::invalid_argument("Sexpat requires a covariance primitive");
+}
+
 Eigen::MatrixXd Sexpat::covarianceBlock(const Eigen::MatrixXd& left_positions,
                                         const Eigen::MatrixXd& right_positions,
                                         Eigen::Index left_channel,
