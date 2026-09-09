@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
+#include "../../../gpr/covariance_functions/KernelOperator.h"
 #include "../../../gpr/ml/ConditionalPosterior.h"
 #include "../../../gpr/ml/MapObjective.h"
 #include "../../../gpr/ml/gp/Helpers.h"
@@ -6974,6 +6975,180 @@ TEST_F(ChartHyperparameterDomainTest, InvalidProposalsPreserveAcceptedState)
                 evaluateEnergy(theta, R_matrix, R_indices, targets), reference);
         }
     }
+}
+
+namespace {
+
+Observation activePosteriorTraining()
+{
+    Observation observation;
+    observation.R.resize(3, 6);
+    observation.E.resize(3, 1);
+    observation.G = Coord::Zero(3, 6);
+    for (Eigen::Index row = 0; row < 3; ++row) {
+        const double distance = 0.9 + 0.2 * row;
+        observation.R.row(row) = h2ZblPositions(distance);
+        observation.E(row, 0) = (distance - 1.0) * (distance - 1.0);
+        observation.G(row, 0) = -2.0 * (distance - 1.0);
+        observation.G(row, 3) = 2.0 * (distance - 1.0);
+    }
+    return observation;
+}
+
+void configureActivePosteriorModel(GaussianProcessRegression& model)
+{
+    const auto config = makeH2ZblConfig();
+    GPRSetup settings;
+    settings.jitter_sigma2 = 0.0;
+    model.setParameters(settings);
+    model.updateConfiguration(config);
+    model.setHssvdBackend(false);
+    model.setUncertaintyMode(UncertaintyMode::MAP);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(1.2);
+    model.getSexpAtCovarianceFunction().setLengthScale(0.7);
+    model.getConstantCovarianceFunction().setConstSigma2(0.3);
+    model.getLikGaussian().setSigma2(0.02);
+    model.restoreOutputTransform(-3.0, 2.5, true);
+}
+
+class RelativeCoordinateCorrection final : public KernelOperator {
+public:
+    Eigen::MatrixXd covarianceBlock(
+        const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
+        Eigen::Index left_channel, Eigen::Index right_channel) const override
+    {
+        const auto feature = [](const Eigen::MatrixXd& positions,
+                                Eigen::Index channel) -> Eigen::VectorXd {
+            if (channel == -1) return positions.col(3) - positions.col(0);
+            return Eigen::VectorXd::Constant(
+                positions.rows(), channel == 3 ? 1.0 : (channel == 0 ? -1.0 : 0.0));
+        };
+        return 0.4 * feature(left, left_channel) *
+               feature(right, right_channel).transpose();
+    }
+};
+
+}  // namespace
+
+TEST(ActivePosteriorTest, DispatchMatchesDenseSequentialConditioning)
+{
+    GaussianProcessRegression model, dense;
+    configureActivePosteriorModel(model);
+    configureActivePosteriorModel(dense);
+    const Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    dense.updateModelWithFullData(full);
+    const auto rebuilds = model.fullDataRebuildsForTesting();
+    ASSERT_TRUE(model.conditionActivePosterior(full));
+    EXPECT_EQ(model.activePosteriorObservationCount(), 2);
+    EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
+
+    Observation query;
+    query.R.resize(2, 6);
+    query.R.row(0) = h2ZblPositions(1.01);
+    query.R.row(1) = h2ZblPositions(1.27);
+    Observation reference = query;
+    model.calculatePotentialDispatched(query);
+    dense.calculatePotentialDispatched(reference);
+    EXPECT_LT((query.E - reference.E).norm(), 2e-10);
+    EXPECT_LT((query.G - reference.G).norm(), 2e-10);
+    EigenMatrix actual_covariance, expected_covariance;
+    model.calculateObservationPosteriorCovariance(query.R, actual_covariance);
+    dense.calculateObservationPosteriorCovariance(query.R, expected_covariance);
+    EXPECT_LT((actual_covariance - expected_covariance).norm(), 2e-10);
+
+    const Observation first_prediction = query;
+    ASSERT_TRUE(model.conditionActivePosterior(full));
+    model.calculatePotentialDispatched(query);
+    EXPECT_LT((query.E - first_prediction.E).norm(), 2e-12);
+    EXPECT_LT((query.G - first_prediction.G).norm(), 2e-12);
+    EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
+    Observation replaced = full;
+    replaced.E(0, 0) += 1.0;
+    EXPECT_FALSE(model.conditionActivePosterior(replaced));
+    EXPECT_EQ(model.activePosteriorObservationCount(), 2);
+
+    model.updateModelWithFullData(full);
+    EXPECT_FALSE(model.hasActivePosterior());
+    EXPECT_EQ(model.activePosteriorObservationCount(), 0);
+    EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds + 1);
+    model.calculatePotentialDispatched(query);
+    EXPECT_LT((query.E - reference.E).norm(), 2e-10);
+    EXPECT_LT((query.G - reference.G).norm(), 2e-10);
+}
+
+TEST(ActivePosteriorTest, CorrectionUsesOneConservativePhysicalPosterior)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    const Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    auto kernel = std::make_shared<RelativeCoordinateCorrection>();
+
+    Observation stacked;
+    stacked.R.resize(3, 6);
+    stacked.R.topRows(2) = full.R.bottomRows(2);
+    stacked.R.row(2) = h2ZblPositions(1.17);
+    model.calculatePotentialDispatched(stacked);
+    EigenMatrix background;
+    model.calculateObservationPosteriorCovariance(stacked.R, background, false);
+    const EigenMatrix prior = background +
+        kernel->jointEnergyGradientCovariance(stacked.R);
+    EigenMatrix S(14, 14), cross(7, 14), query_prior(7, 7);
+    Eigen::VectorXd residual(14), background_mean(7);
+    for (Eigen::Index channel = 0; channel < 7; ++channel) {
+        background_mean(channel) = channel == 0 ? stacked.E(2, 0)
+                                                 : stacked.G(2, channel - 1);
+        residual.segment(2 * channel, 2) = channel == 0
+            ? (full.E.bottomRows(2) - stacked.E.topRows(2)).eval()
+            : (full.G.bottomRows(2).col(channel - 1) -
+               stacked.G.topRows(2).col(channel - 1)).eval();
+        for (Eigen::Index other = 0; other < 7; ++other) {
+            S.block(2 * channel, 2 * other, 2, 2) =
+                prior.block(3 * channel, 3 * other, 2, 2);
+            cross.block(channel, 2 * other, 1, 2) =
+                prior.block(3 * channel + 2, 3 * other, 1, 2);
+            query_prior(channel, other) = prior(3 * channel + 2, 3 * other + 2);
+        }
+    }
+    S.diagonal().array() += 0.02 * 2.5 * 2.5;
+    const Eigen::LDLT<EigenMatrix> reference(S);
+    const Eigen::VectorXd expected_mean = background_mean + cross * reference.solve(residual);
+    const EigenMatrix expected_covariance = query_prior - cross * reference.solve(cross.transpose());
+
+    ASSERT_TRUE(model.conditionActivePosterior(full, kernel));
+    Observation query;
+    query.R = stacked.R.bottomRows(1);
+    model.calculatePotentialDispatched(query);
+    EXPECT_NEAR(query.E(0, 0), expected_mean(0), 2e-10);
+    EXPECT_LT((query.G.row(0).transpose() - expected_mean.tail(6)).norm(), 2e-10);
+    EigenMatrix covariance;
+    model.calculateObservationPosteriorCovariance(query.R, covariance);
+    EXPECT_LT((covariance - expected_covariance).norm(), 2e-10);
+    Observation variance = query;
+    model.calculateVarianceDispatched(variance);
+    EXPECT_NEAR(variance.E(0, 0), covariance(0, 0), 2e-12);
+    EXPECT_LT((variance.G.row(0).transpose() - covariance.diagonal().tail(6)).norm(), 2e-12);
+
+    constexpr double step = 1e-5;
+    Observation plus = query, minus = query;
+    plus.R(0, 3) += step;
+    minus.R(0, 3) -= step;
+    model.calculatePotentialDispatched(plus);
+    model.calculatePotentialDispatched(minus);
+    EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / (2.0 * step), query.G(0, 3), 2e-7);
+    EXPECT_FALSE(model.hasReusableHssvdPosterior());
+
+    model.getSexpAtCovarianceFunction().setLengthScale(0.8);
+    EXPECT_THROW(model.calculatePotentialDispatched(query), std::logic_error);
 }
 
 TEST(ConditionalPosteriorTest, FrozenBackgroundMatchesDenseJointConditioning)
