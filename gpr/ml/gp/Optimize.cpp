@@ -800,8 +800,8 @@ bool GaussianProcessRegression::measureModeRefitTrust(const Observation& oracle,
     if (!supported || !has_been_optimized_ || !is_decomposed_succesfully ||
         !sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
         oracle.R.rows() != 1 || oracle.R.cols() <= 0 || !oracle.R.allFinite() ||
-        oracle.G.rows() != 1 ||
-        oracle.G.cols() != oracle.R.cols() || !oracle.G.allFinite()) {
+        oracle.G.rows() != 1 || oracle.G.cols() != oracle.R.cols() ||
+        !oracle.G.allFinite()) {
         mode_refit_policy_.reset();
         return false;
     }
