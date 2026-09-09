@@ -232,8 +232,10 @@ TEST(GprdCliTest, PairCutoffOptionsReachTheDimerAndItsGp)
 TEST(GprdCliTest, EnvironmentResidualOptionReachesTheGp)
 {
     std::array<char*, 5> argv = {
-        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
-        const_cast<char*>("pos.con"), const_cast<char*>("--gp-environment-residuals"),
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--gp-environment-residuals"),
         const_cast<char*>("true"),
     };
     const auto selected = parseCli(argv.size(), argv.data());
