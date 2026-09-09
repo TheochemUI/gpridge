@@ -3,27 +3,27 @@
 # requires-python = ">=3.11"
 # dependencies = ["sympy>=1.13"]
 # ///
-"""Geodesic vs step-following retraction (p0fy gap 3), symbolic backing.
+"""Minimum-norm linear steps versus step-following retraction.
 
 The C++ test RetractionIsStepFollowingNotMinimumNorm measures that the linearized
 retraction keeps a non-zero constraint-nullspace component in its displacement, so
-it is not the minimum-norm (geodesic) step. This script proves the underlying
-linear algebra so the numerical observation is not a coincidence of one geometry:
+it is not the minimum-norm linearized step. This script proves the underlying
+linear algebra in a full-row-rank example:
 
 Let J (m x d, full row rank m < d) be the active internal-coordinate Jacobian and
 dq the requested internal change. Any displacement realizing the change solves
 J x = dq; the solution set is x = x_min + n, n in null(J).
 
 Proved:
-  (1) the minimum-norm (geodesic) step x_min = J^+ dq satisfies J x_min = dq and
+  (1) the minimum-norm linearized step x_min = J^+ dq satisfies J x_min = dq and
       lies in the row space, N^T x_min = 0 (no nullspace component);
   (2) the step-following retraction x_sf = x_min + P_null s (it preserves the
       requested step s's nullspace projection P_null = N N^T) also solves
       J x_sf = dq, but carries the nullspace component N^T x_sf = N^T s;
   (3) Pythagoras: ||x_sf||^2 = ||x_min||^2 + ||P_null s||^2, so ||x_sf|| >= ||x_min||
-      with equality iff N^T s = 0. Hence the geodesic step is strictly shorter
-      whenever the requested step has nullspace mass -- exactly what the C++ test
-      sees (nullspace component ~0.05, not 0).
+      with equality iff N^T s = 0. Hence the linear minimum-norm step is strictly shorter
+      whenever the requested step has nullspace mass. This does not establish a
+      shortest nonlinear geodesic, or convergence of a finite-step retraction.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def main() -> None:
     require("nullspace_in_kernel", sp.simplify(J * N) == sp.zeros(1, 2))
     require("nullspace_orthonormal", sp.simplify(N.T * N - sp.eye(2)) == sp.zeros(2, 2))
 
-    # (1) minimum-norm (geodesic) step via the pseudoinverse.
+    # (1) minimum-norm linearized step via the pseudoinverse.
     x_min = J.pinv() * sp.Matrix([dq])
     require(
         "min_norm_realizes_change",
@@ -83,7 +83,7 @@ def main() -> None:
     null_mass = sp.simplify(((P_null * s).T * (P_null * s))[0])
     require("excess_is_nonneg", null_mass.is_nonnegative)
     require(
-        "geodesic_strictly_shorter_when_nullspace_mass",
+        "linear_minimum_norm_strictly_shorter_when_nullspace_mass",
         sp.simplify(null_mass.subs({s1: 1, s2: -1, s3: 0})) > 0,
     )
     require(
