@@ -878,10 +878,10 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
             if (report_level >= 1)
                 log_man << "Minimum-mode refit: full fit, acquired row " << row
                         << "/" << oracle.R.rows() << ", eligible " << eligible
-                        << ", fitted " << has_been_optimized_
-                        << ", decomposed " << is_decomposed_succesfully
-                        << ", force uncertainty " << row_sd
-                        << ", measured force error " << row_error << "\n";
+                        << ", fitted " << has_been_optimized_ << ", decomposed "
+                        << is_decomposed_succesfully << ", force uncertainty "
+                        << row_sd << ", measured force error " << row_error
+                        << "\n";
             mode_refit_policy_.reset();
             return false;
         }
