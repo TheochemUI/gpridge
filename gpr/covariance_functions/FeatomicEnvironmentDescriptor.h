@@ -11,13 +11,16 @@
 #include <cmath>
 #include <cstdint>
 #include <featomic.hpp>
+#include <memory>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "../../structures/Structures.h"
 #include "../auxiliary/CutoffNeighbors.h"
+#include "../auxiliary/MinImage.h"
 #include "SpeciesEnvironmentKernel.h"
 
 namespace gpr {
@@ -39,6 +42,55 @@ public:
     {
         if (!cell_.allFinite())
             throw std::invalid_argument("SOAP cell must be finite");
+    }
+
+    /// Keep frozen environments in the energy sum while differentiating only
+    /// the moving Cartesian coordinates supplied by the GP.
+    static SpeciesEnvironmentKernel::Descriptor forConfiguration(
+        const AtomsConfiguration& configuration, double cutoff = 4.0)
+    {
+        const Eigen::Index atoms = configuration.atomicNrs.size();
+        if (atoms == 0 || configuration.positions.size() != 3 * atoms ||
+            configuration.is_frozen.size() != atoms)
+            throw std::invalid_argument("SOAP requires atomic numbers and frozen-atom flags");
+        std::vector<int> numbers(atoms);
+        std::vector<Eigen::Index> moving;
+        for (Eigen::Index atom = 0; atom < atoms; ++atom) {
+            numbers[atom] = configuration.atomicNrs.data()[atom];
+            if (configuration.is_frozen.data()[atom] == MOVING_ATOM)
+                moving.push_back(atom);
+        }
+        if (moving.empty() || moving.size() != configuration.atoms_mov.type.size())
+            throw std::invalid_argument("SOAP moving-atom order does not match the GP");
+        Eigen::Matrix3d cell = Eigen::Matrix3d::Zero();
+        std::array<bool, 3> periodic{false, false, false};
+        if (geometry::cellIsMicLattice(configuration.cell)) {
+            for (int axis = 0; axis < 3; ++axis) {
+                for (int other = 0; other < 3; ++other)
+                    cell(axis, other) = configuration.cell[3 * axis + other];
+                periodic[axis] = cell.row(axis).squaredNorm() > 0.0;
+            }
+        }
+        auto descriptor = std::make_shared<FeatomicEnvironmentDescriptor>(
+            std::move(numbers), cutoff, cell, periodic);
+        const Eigen::VectorXd fixed = Eigen::Map<const Eigen::VectorXd>(
+            configuration.positions.data(), configuration.positions.size());
+        return [descriptor, moving = std::move(moving), fixed](
+                   const Eigen::VectorXd& positions) {
+            if (positions.size() != 3 * static_cast<Eigen::Index>(moving.size()))
+                throw std::invalid_argument("SOAP query has incompatible Cartesian dimensions");
+            Eigen::VectorXd all = fixed;
+            for (std::size_t atom = 0; atom < moving.size(); ++atom)
+                all.segment<3>(3 * moving[atom]) = positions.segment<3>(3 * atom);
+            auto result = (*descriptor)(all);
+            for (auto& jacobian: result.jacobians) {
+                Eigen::MatrixXd selected(positions.size(), jacobian.cols());
+                for (std::size_t atom = 0; atom < moving.size(); ++atom)
+                    selected.middleRows<3>(3 * atom) = jacobian.middleRows<3>(3 * moving[atom]);
+                jacobian = std::move(selected);
+            }
+            return result;
+        };
     }
 
     [[nodiscard]] AtomicEnvironments operator()(
