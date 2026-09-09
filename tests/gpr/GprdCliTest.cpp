@@ -85,6 +85,84 @@ TEST(GprdCliTest, SeedKernelRoundTripPreservesOutputUnitsAndDestinationNoise)
     EXPECT_DOUBLE_EQ(gp->getSigma2(), 0.1);
 }
 
+TEST(GprdCliTest, ArchiveNoiseHandoffPreservesThePhysicalPosterior)
+{
+    atmd::AtomicDimer source, destination;
+    configureSeedKernelDimer(source);
+    configureSeedKernelDimer(destination);
+    auto* source_gp = source.getGPRModel();
+    auto* destination_gp = destination.getGPRModel();
+    source_gp->restoreOutputTransform(-3.0, 2.0, true);
+    ASSERT_EQ(source_gp->setLikelihoodNoiseVariance(0.004),
+              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
+    source_gp->getSexpAtCovarianceFunction().setMagnSigma2(5.0);
+    std::ostringstream contents;
+    gpr::io::writeSeedKernel(contents, *source_gp, source.atoms_config);
+    SeedKernelFile file(contents.str());
+    std::string directory = file.directory.string();
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"), const_cast<char*>("--gp-seed-archive"),
+        directory.data(), const_cast<char*>("--gp-seed-noise"),
+        const_cast<char*>("archive"),
+    };
+    const auto cli = parseCli(argv.size(), argv.data());
+    ASSERT_TRUE(applySeedKernel(cli.gp_seed_archive.c_str(), destination,
+                               true, cli.gp_seed_noise == "archive"));
+    EXPECT_DOUBLE_EQ(destination_gp->getLikGaussian().getSigma2(), 0.001);
+    EXPECT_DOUBLE_EQ(destination_gp->getSigma2(), 0.004);
+    EXPECT_DOUBLE_EQ(destination_gp->outputScale(), 2.0);
+
+    gpr::Observation training;
+    training.R.resize(2, 6);
+    training.R << 0.0, 0.2, 0.1, 1.1, -0.1, 0.2,
+        0.1, 0.1, -0.1, 1.2, 0.2, 0.1;
+    training.E.resize(1, 2);
+    training.E << -3.2, -2.8;
+    training.G.resize(2, 6);
+    training.G << 0.2, -0.1, 0.3, -0.3, 0.1, -0.2,
+        0.1, 0.2, -0.1, -0.2, -0.1, 0.3;
+    source_gp->updateModelWithFullData(training);
+    destination_gp->updateModelWithFullData(training);
+    gpr::Observation expected, actual;
+    expected.R = 0.5 * (training.R.topRows(1) + training.R.bottomRows(1));
+    actual.R = expected.R;
+    source_gp->calculatePotentialDispatched(expected);
+    destination_gp->calculatePotentialDispatched(actual);
+    EXPECT_TRUE(actual.E.isApprox(expected.E, 1e-12));
+    EXPECT_TRUE(actual.G.isApprox(expected.G, 1e-12));
+    source_gp->calculateVarianceDispatched(expected);
+    destination_gp->calculateVarianceDispatched(actual);
+    EXPECT_TRUE(actual.E.isApprox(expected.E, 1e-12));
+    EXPECT_TRUE(actual.G.isApprox(expected.G, 1e-12));
+}
+
+TEST(GprdCliTest, ArchiveNoiseRequiresAValidRecordedVariance)
+{
+    for (const std::string replacement: {"", "sigma2 0\n"}) {
+        atmd::AtomicDimer source, destination;
+        configureSeedKernelDimer(source);
+        configureSeedKernelDimer(destination);
+        source.getGPRModel()->restoreOutputTransform(-3.0, 2.0, true);
+        std::ostringstream contents;
+        gpr::io::writeSeedKernel(contents, *source.getGPRModel(),
+                                 source.atoms_config);
+        std::string seed = contents.str();
+        const auto begin = seed.find("sigma2 ");
+        ASSERT_NE(begin, std::string::npos);
+        seed.replace(begin, seed.find('\n', begin) - begin + 1, replacement);
+        SeedKernelFile file(seed);
+        ASSERT_FALSE(applySeedKernel(file.directory.c_str(), destination,
+                                    true, true));
+        const auto* gp = destination.getGPRModel();
+        EXPECT_DOUBLE_EQ(gp->outputMean(), 0.0);
+        EXPECT_DOUBLE_EQ(gp->outputScale(), 1.0);
+        EXPECT_DOUBLE_EQ(gp->getSigma2(), 0.1);
+        EXPECT_DOUBLE_EQ(gp->getLikGaussian().getSigma2(), 0.1);
+        EXPECT_DOUBLE_EQ(gp->getSexpAtCovarianceFunction().getMagnSigma2(), 2.0);
+    }
+}
+
 TEST(GprdCliTest, SeedKernelChecksElementPairAndFrozenEnvironmentIdentity)
 {
     for (int mutation = 0; mutation < 4; ++mutation) {

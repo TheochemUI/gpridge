@@ -68,9 +68,11 @@ inline void writeSeedKernel(std::ostream& out,
 /// Validate the complete seed before changing any model parameter.
 inline bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
                            const AtomsConfiguration& atoms,
-                           bool require_identity)
+                           bool require_identity,
+                           bool preserve_source_noise = false)
 {
     double magnitude = -1.0, constant = -1.0;
+    double source_noise = -1.0;
     double mean = gp.outputMean(), scale = gp.outputScale();
     int frozen_mean = gp.outputMeanFrozen();
     std::vector<double> lengths;
@@ -101,9 +103,8 @@ inline bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
         } else if (key == "outputTransform") {
             row >> mean >> scale >> frozen_mean;
         } else if (key == "sigma2") {
-            double noise = 0.0;
-            row >> noise;
-            if (!std::isfinite(noise) || noise < 0.0) return false;
+            row >> source_noise;
+            if (!std::isfinite(source_noise) || source_noise < 0.0) return false;
         } else {
             return false;
         }
@@ -124,13 +125,28 @@ inline bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
     for (const double length: lengths)
         if (!std::isfinite(length) || length <= 0.0) return false;
 
-    // The destination's physical likelihood resolution remains its own.
+    // An archive handoff preserves its physical likelihood variance. An
+    // independent fit keeps the destination's configured resolution.
+    const double scale_squared = scale * scale;
+    if (preserve_source_noise &&
+        (!seen.count("sigma2") || !seen.count("outputTransform") ||
+         !(source_noise > 0.0) || !std::isfinite(scale_squared) ||
+         !(scale_squared > 0.0)))
+        return false;
     const double physical_noise =
-        gp.getLikGaussian().getSigma2() * gp.outputScale() * gp.outputScale();
+        preserve_source_noise
+            ? source_noise * scale_squared
+            : gp.getLikGaussian().getSigma2() * gp.outputScale() * gp.outputScale();
     const double training_noise = physical_noise / scale / scale;
-    if (!std::isfinite(training_noise) || training_noise < 0.0) return false;
+    if (!std::isfinite(physical_noise) || !std::isfinite(training_noise) ||
+        training_noise < 0.0 ||
+        (preserve_source_noise && !(training_noise > 0.0)))
+        return false;
     gp.restoreOutputTransform(mean, scale, frozen_mean != 0);
-    gp.getLikGaussian().setSigma2(training_noise);
+    if (preserve_source_noise)
+        (void)gp.setLikelihoodNoiseVariance(physical_noise);
+    else
+        gp.getLikGaussian().setSigma2(training_noise);
     auto& covariance = gp.getSexpAtCovarianceFunction();
     covariance.setMagnSigma2(magnitude);
     gp.getConstantCovarianceFunction().setConstSigma2(constant);
