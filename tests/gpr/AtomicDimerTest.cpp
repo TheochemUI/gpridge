@@ -759,19 +759,20 @@ void AtomicDimerTest::verifyInitialRotationResidualFit()
     model.optimize(old);
     ASSERT_FALSE(model.failedOptim());
     dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = old.E;
     const auto rebuilds = model.fullDataRebuildsForTesting();
     const auto theta = model.getSexpAtCovarianceFunction().combineParameters();
     pot::PotentialWrapper potential([](long, const double* R, const int*,
-                                       double* G, double* E, double*,
+                                       double* F, double* E, double*,
                                        const double*) {
         const double dx = R[3] - R[0] - 0.9;
         const double dy = R[4] - R[1];
         E[0] = 10 * dx * dy;
-        std::fill(G, G + 6, 0.0);
-        G[0] = -10 * dy;
-        G[3] = 10 * dy;
-        G[1] = -10 * dx;
-        G[4] = 10 * dx;
+        std::fill(F, F + 6, 0.0);
+        F[0] = 10 * dy;
+        F[3] = -10 * dy;
+        F[1] = 10 * dx;
+        F[4] = -10 * dx;
     });
     gpr::Observation midpoint;
     midpoint.R = old.R;
@@ -780,6 +781,10 @@ void AtomicDimerTest::verifyInitialRotationResidualFit()
     dimer.image1.R = old.R;
     dimer.image1.R(0, 3) = 0.92;
     dimer.evaluateAccurateEnergyAndForce(dimer.image1, potential, false);
+    ASSERT_EQ(dimer.all_obs.R.rows(), 3);
+    ASSERT_EQ(dimer.all_obs.E.size(), 3);
+    ASSERT_EQ(dimer.all_obs.G.rows(), 3);
+    EXPECT_NEAR(midpoint.G(0, 4), 0.1, 1e-13);
     dimer.use_gpr_initial_rotations_ = true;
     dimer.max_iter_init_rot.outer = 1;
     dimer.max_iter_init_rot.inner = 0;
