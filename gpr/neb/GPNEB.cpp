@@ -2579,15 +2579,9 @@ int selectOieAdjacentMepRecoveryTarget(bool ci_active,
         selectLargestFailingBandPerpendicularForce(path, ci_idx, mep_force_tol);
     if (target < 0) return -1;
 
-    const Image& ci_image = path.image(ci_idx);
-    Eigen::VectorXd ci_force = -ci_image.gradient;
-    const Eigen::VectorXd ci_tangent = path.tangentAt(ci_idx);
-    if (ci_force.size() == ci_tangent.size() && ci_tangent.allFinite()) {
-        ci_force += 2.0 * ci_image.gradient.dot(ci_tangent) * ci_tangent;
-    }
-    const double ci_residual = ci_force.size() > 0 && ci_force.allFinite()
-                                   ? ci_force.lpNorm<Eigen::Infinity>()
-                                   : std::numeric_limits<double>::infinity();
+    // Recovery ownership uses the saddle convergence norm. The climbing
+    // reflection preserves L2 but can redistribute force between atoms.
+    const double ci_residual = path.saddleForce(ci_idx);
     if (local_recovery_owner && ci_residual >= mep_force_tol) return -1;
     const double adjacent_residual = ciPerpendicularForceResidual(path, target);
     return std::isfinite(adjacent_residual) && adjacent_residual > ci_residual
