@@ -444,8 +444,8 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     // Projected coordinate axes give independent stencils for parallel work.
     Eigen::MatrixXd Q = Eigen::MatrixXd::Zero(n, dimension);
     Eigen::Index columns = 0;
-    const double cutoff = static_cast<double>(n) *
-                          std::numeric_limits<double>::epsilon();
+    const double cutoff =
+        static_cast<double>(n) * std::numeric_limits<double>::epsilon();
     for (Eigen::Index axis = 0; axis < n && columns < dimension; ++axis) {
         Eigen::VectorXd q = P.col(axis);
         for (int pass = 0; pass < 2; ++pass)
@@ -462,8 +462,9 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     const double h = hessian_fd_step;
     const Eigen::MatrixXd H = surrogateHessian(session, x, h);
     if (H.rows() != n || !H.allFinite()) {
-        out.reason = "surrogate Hessian unavailable (rows=" +
-                     std::to_string(H.rows()) + ")";
+        out.reason =
+            "surrogate Hessian unavailable (rows=" + std::to_string(H.rows()) +
+            ")";
         return out;
     }
     const Eigen::MatrixXd surrogate = Q.transpose() * H * Q;
@@ -532,7 +533,9 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     Eigen::MatrixXd HQ(n, dimension);
     for (Eigen::Index j = 0; j < dimension; ++j)
         HQ.col(j) = (observations.gradient.row(2 * j) -
-                     observations.gradient.row(2 * j + 1)).transpose() / (2.0 * h);
+                     observations.gradient.row(2 * j + 1))
+                        .transpose() /
+                    (2.0 * h);
     const Eigen::MatrixXd projected = Q.transpose() * HQ;
     const Eigen::MatrixXd reduced = 0.5 * (projected + projected.transpose());
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> exact(reduced);
@@ -548,9 +551,11 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     // The residual measures the unsymmetrised force-difference operator,
     // including its finite-difference asymmetry, in force units.
     out.residual1 = h * (projected * exact.eigenvectors().col(0) -
-                        out.oracle_curvature1 * exact.eigenvectors().col(0)).norm();
+                         out.oracle_curvature1 * exact.eigenvectors().col(0))
+                            .norm();
     out.residual2 = h * (projected * exact.eigenvectors().col(1) -
-                        out.oracle_curvature2 * exact.eigenvectors().col(1)).norm();
+                         out.oracle_curvature2 * exact.eigenvectors().col(1))
+                            .norm();
     out.rounds = static_cast<int>(dimension);
     out.verified = true;
     (void)session.refitGPIfTrainingChanged(false);
