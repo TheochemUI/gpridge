@@ -118,7 +118,7 @@ Eigen::MatrixXd Sum::jointEnergyGradientCrossCovariance(
 }
 
 Pullback::Pullback(
-    std::shared_ptr<const geometry::InternalCoordinateChart> chart,
+    std::shared_ptr<const geometry::CoordinateChart> chart,
     double magnitude_variance, double length_scale)
     : squared_exponential_(std::make_shared<ManifoldEnergyForceKernel>(
           std::move(chart), magnitude_variance, length_scale))

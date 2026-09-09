@@ -181,6 +181,50 @@ private:
     void validatePositions(const Eigen::VectorXd& positions) const;
 };
 
+/// A differentiable scalar-coordinate map on Cartesian positions.
+/// The anchor basis describes local directions; it does not impose constraints
+/// on atomic motion unless those constraints define the chart explicitly.
+class CoordinateChart {
+public:
+    virtual ~CoordinateChart() = default;
+    [[nodiscard]] bool valid() const noexcept { return rank() > 0; }
+    [[nodiscard]] virtual Eigen::Index rank() const noexcept = 0;
+    [[nodiscard]] virtual const Eigen::VectorXd& anchor() const noexcept = 0;
+    [[nodiscard]] virtual const Eigen::MatrixXd& tangentBasis() const noexcept = 0;
+    [[nodiscard]] virtual const Eigen::MatrixXd& tangentProjector() const noexcept = 0;
+    [[nodiscard]] virtual Eigen::VectorXd coordinates(
+        const Eigen::VectorXd& positions) const = 0;
+    [[nodiscard]] virtual Eigen::MatrixXd jacobian(
+        const Eigen::VectorXd& positions) const = 0;
+};
+
+/// Affine coordinates z = N^T (x - anchor), with orthonormal N spanning ker A.
+/// A contains explicit linear constraints. An empty A retains every Cartesian
+/// direction, including normal motion at planar and linear geometries.
+class AffineCoordinateChart final : public CoordinateChart {
+public:
+    AffineCoordinateChart(Eigen::VectorXd anchor,
+                          const Eigen::MatrixXd& constraint_jacobian);
+    [[nodiscard]] Eigen::Index rank() const noexcept override
+    { return tangent_basis_.cols(); }
+    [[nodiscard]] const Eigen::VectorXd& anchor() const noexcept override
+    { return anchor_; }
+    [[nodiscard]] const Eigen::MatrixXd& tangentBasis() const noexcept override
+    { return tangent_basis_; }
+    [[nodiscard]] const Eigen::MatrixXd& tangentProjector() const noexcept override
+    { return tangent_projector_; }
+    [[nodiscard]] Eigen::VectorXd coordinates(
+        const Eigen::VectorXd& positions) const override;
+    [[nodiscard]] Eigen::MatrixXd jacobian(
+        const Eigen::VectorXd& positions) const override;
+
+private:
+    void validatePositions(const Eigen::VectorXd& positions) const;
+    Eigen::VectorXd anchor_;
+    Eigen::MatrixXd tangent_basis_;
+    Eigen::MatrixXd tangent_projector_;
+};
+
 /// Fixed nonredundant tangent chart for one molecular-geometry neighbourhood.
 ///
 /// At the anchor x0, the thin SVD of the Wilson matrix is B0 = U S V^T. The
@@ -192,7 +236,7 @@ private:
 /// Its anchor Jacobian is V^T and its Cartesian pullback metric is the
 /// projector V V^T. Rigid translations and rotations therefore lie in the
 /// null space without a bond-specific scale or penalty.
-class InternalCoordinateChart {
+class InternalCoordinateChart : public CoordinateChart {
 public:
     InternalCoordinateChart(
         std::shared_ptr<const InternalCoordinateSet> internal_coordinates,
@@ -202,19 +246,19 @@ public:
     {
         return rank() > 0;
     }
-    [[nodiscard]] Eigen::Index rank() const noexcept
+    [[nodiscard]] Eigen::Index rank() const noexcept override
     {
         return tangent_basis_.cols();
     }
-    [[nodiscard]] const Eigen::VectorXd& anchor() const noexcept
+    [[nodiscard]] const Eigen::VectorXd& anchor() const noexcept override
     {
         return anchor_positions_;
     }
-    [[nodiscard]] const Eigen::MatrixXd& tangentBasis() const noexcept
+    [[nodiscard]] const Eigen::MatrixXd& tangentBasis() const noexcept override
     {
         return tangent_basis_;
     }
-    [[nodiscard]] const Eigen::MatrixXd& tangentProjector() const noexcept
+    [[nodiscard]] const Eigen::MatrixXd& tangentProjector() const noexcept override
     {
         return tangent_projector_;
     }
@@ -224,9 +268,9 @@ public:
     }
 
     [[nodiscard]] Eigen::VectorXd coordinates(
-        const Eigen::VectorXd& positions) const;
+        const Eigen::VectorXd& positions) const override;
     [[nodiscard]] Eigen::MatrixXd jacobian(
-        const Eigen::VectorXd& positions) const;
+        const Eigen::VectorXd& positions) const override;
 
 private:
     std::shared_ptr<const InternalCoordinateSet> internal_coordinates_;

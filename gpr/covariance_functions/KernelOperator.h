@@ -78,7 +78,7 @@ private:
 /// object.
 class Pullback : public KernelOperator {
 public:
-    Pullback(std::shared_ptr<const geometry::InternalCoordinateChart> chart,
+    Pullback(std::shared_ptr<const geometry::CoordinateChart> chart,
              double magnitude_variance, double length_scale);
     explicit Pullback(
         std::shared_ptr<const ManifoldEnergyForceKernel> squared_exponential);
@@ -87,7 +87,7 @@ public:
     {
         return *squared_exponential_;
     }
-    [[nodiscard]] const geometry::InternalCoordinateChart& chart() const
+    [[nodiscard]] const geometry::CoordinateChart& chart() const
     {
         return squared_exponential_->chart();
     }

@@ -14,7 +14,7 @@
 namespace gpr {
 
 /// Squared-exponential scalar energy kernel pulled back through a fixed
-/// molecular internal-coordinate tangent chart.
+/// differentiable Cartesian or molecular internal-coordinate chart.
 ///
 /// The scalar process E(x) = f(z(x)) induces Cartesian gradients through
 /// G(x) = Dz(x)^T grad_z f. Consequently all energy, gradient, and physical
@@ -24,7 +24,7 @@ namespace gpr {
 class ManifoldEnergyForceKernel {
 public:
     ManifoldEnergyForceKernel(
-        std::shared_ptr<const geometry::InternalCoordinateChart> chart,
+        std::shared_ptr<const geometry::CoordinateChart> chart,
         double magnitude_variance, double length_scale);
 
     [[nodiscard]] double magnitudeVariance() const noexcept
@@ -35,7 +35,7 @@ public:
     {
         return length_scale_;
     }
-    [[nodiscard]] const geometry::InternalCoordinateChart& chart() const
+    [[nodiscard]] const geometry::CoordinateChart& chart() const
     {
         return *chart_;
     }
@@ -109,7 +109,7 @@ private:
         const std::vector<ChartPoint>& right, Eigen::Index dimensions) const;
     void validateChannel(Eigen::Index channel, Eigen::Index dimensions) const;
 
-    std::shared_ptr<const geometry::InternalCoordinateChart> chart_;
+    std::shared_ptr<const geometry::CoordinateChart> chart_;
     double magnitude_variance_ = 0.0;
     double length_scale_ = 0.0;
     Derivative derivative_ = Derivative::Value;
