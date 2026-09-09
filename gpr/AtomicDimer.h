@@ -13,7 +13,6 @@
 #ifndef GPR_GPR_H_
 #define GPR_GPR_H_
 
-#include "neb/DestRgsaddleClient.h"
 #include <Eigen/Dense>
 #include <algorithm>
 #include <chrono>
@@ -35,6 +34,7 @@
 #include "covariance_functions/SexpatCF.h"
 #include "gpr/Enums.h"
 #include "ml/GaussianProcessRegression.h"
+#include "neb/DestRgsaddleClient.h"
 #include "neb/ObservationArchive.h"
 #ifdef USE_RGMIN
 #include "optimization/RgminStep.h"
@@ -1554,7 +1554,10 @@ public:
     /// Take the dimer translation step from a bounded rgmin session
     /// instead of the in-tree two-loop.
     void setKappaDimer(double beta);
-    [[nodiscard]] double kappaDimerBeta() const noexcept { return kappa_dimer_beta_; }
+    [[nodiscard]] double kappaDimerBeta() const noexcept
+    {
+        return kappa_dimer_beta_;
+    }
 
     void setUseRgminTranslation(bool enabled) noexcept
     {
