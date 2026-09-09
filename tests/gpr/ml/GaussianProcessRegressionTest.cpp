@@ -7143,11 +7143,17 @@ TEST(ActivePosteriorTest, CorrectionUsesOneConservativePhysicalPosterior)
     model.calculateObservationPosteriorCovariance(query.R, covariance);
     EXPECT_LT((covariance - expected_covariance).norm(), 2e-10);
     Observation variance = query;
+    model.setVarianceConvention(GaussianProcessRegression::VarianceConvention::Latent);
     model.calculateVarianceDispatched(variance);
     EXPECT_NEAR(variance.E(0, 0), covariance(0, 0), 2e-12);
     EXPECT_LT(
         (variance.G.row(0).transpose() - covariance.diagonal().tail(6)).norm(),
         2e-12);
+    model.setVarianceConvention(GaussianProcessRegression::VarianceConvention::Predictive);
+    model.calculateVarianceDispatched(variance);
+    EXPECT_NEAR(variance.E(0, 0) - covariance(0, 0), 0.125, 2e-12);
+    for (Eigen::Index d = 0; d < 6; ++d)
+        EXPECT_NEAR(variance.G(0, d) - covariance(d + 1, d + 1), 0.125, 2e-12);
 
     constexpr double step = 1e-5;
     Observation plus = query, minus = query;
