@@ -12467,10 +12467,23 @@ GPNEBResult runGpOieNeb(
                 oracle_updates_current_path, model_boundary_evidence,
                 oracle_uses_recovery_growth_proposal);
         const auto refit_phase_t0 = std::chrono::steady_clock::now();
+        if (config.active_posterior_refits) {
+            gp.clearModeRefitHint();
+            if (!reinit_hyperparams && !oracle_positions_batch.empty() &&
+                training_obs.R.rows() > 0) {
+                Observation oracle;
+                oracle.R = training_obs.R.bottomRows(1);
+                oracle.G = training_obs.G.bottomRows(1);
+                oracle.E = training_obs.E.bottomRows(1);
+                (void)gp.configureMinimumModeRefit(oracle, config.conv_tol);
+            }
+        }
         // The posterior and image-row indices must describe the retained set.
+        // A trusted correction retains the full-fit prefix. Pruning belongs
+        // to a full refit so it cannot discard data owned by the background.
         int ceiling_dropped = 0;
         if (session != nullptr && config.adaptive_prune_max_observations > 0 &&
-            path.numImages() > 0) {
+            path.numImages() > 0 && !gp.hasPendingActivePosteriorRefit()) {
             gpr::Coord ceiling_band(path.numImages(),
                                     path.image(0).positions.size());
             for (int i = 0; i < path.numImages(); ++i) {
@@ -12486,15 +12499,6 @@ GPNEBResult runGpOieNeb(
         }
         if (!oracle_positions_batch.empty() || ceiling_dropped > 0) {
             if (config.active_posterior_refits) {
-                gp.clearModeRefitHint();
-                if (!reinit_hyperparams && ceiling_dropped == 0 &&
-                    training_obs.R.rows() > 0) {
-                    Observation oracle;
-                    oracle.R = training_obs.R.bottomRows(1);
-                    oracle.G = training_obs.G.bottomRows(1);
-                    oracle.E = training_obs.E.bottomRows(1);
-                    (void)gp.configureMinimumModeRefit(oracle, config.conv_tol);
-                }
                 if (session) {
                     session->refitGP(reinit_hyperparams);
                 } else {
