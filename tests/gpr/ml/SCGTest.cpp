@@ -860,8 +860,8 @@ void checkScgRespectsObjectiveDomain(Optimizer& optimizer)
     optimizer.setAlgorithmSettings(settings);
     funcmin::MapObjectiveConfig domain;
     domain.parameter_lower = Eigen::VectorXd::Zero(1);
-    domain.parameter_upper = Eigen::VectorXd::Constant(
-        1, std::numeric_limits<double>::infinity());
+    domain.parameter_upper =
+        Eigen::VectorXd::Constant(1, std::numeric_limits<double>::infinity());
     Eigen::VectorXd w = Eigen::VectorXd::Constant(1, 0.25);
     const gpr::EigenMatrix x(0, 0);
     const Eigen::VectorXd empty(0);
