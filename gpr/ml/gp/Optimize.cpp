@@ -822,7 +822,8 @@ bool GaussianProcessRegression::measureModeRefitTrust(const Observation& oracle,
     const bool conditional = active_posterior_refits_ &&
                              uncertainty_mode_ == UncertaintyMode::MAP &&
                              !rff_replaces_exact_;
-    const bool supported = conditional || hyperparameter_optimization_mode_ ==
+    const bool supported = conditional ||
+                           hyperparameter_optimization_mode_ ==
                                HyperparameterOptimizationMode::SCG ||
                            hyperparameter_optimization_mode_ ==
                                HyperparameterOptimizationMode::RGMIN_SCG ||
