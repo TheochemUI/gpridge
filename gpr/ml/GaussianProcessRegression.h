@@ -324,6 +324,7 @@ public:
         scg_opt_settings.active_parameters.clear();
         active_refit_lengths_.clear();
         active_refit_setup_skipped_ = false;
+        residual_model_refit_ = false;
     }
     void setActivePosteriorRefits(bool enabled) noexcept
     {
@@ -356,6 +357,12 @@ public:
     [[nodiscard]] bool hasPendingActivePosteriorRefit() const noexcept
     {
         return !active_refit_lengths_.empty();
+    }
+    /// Model expansion for a measured error despite small force uncertainty.
+    /// This does not certify the force or restrict fitting to active lengths.
+    [[nodiscard]] bool hasPendingResidualModelRefit() const noexcept
+    {
+        return residual_model_refit_;
     }
 
     /**
@@ -1832,7 +1839,8 @@ public:
     /// refit when the correction cannot reach stationarity.
     [[nodiscard]] bool fitActivePosterior(
         const Observation& full_observation,
-        const std::vector<bool>& active_lengths);
+        const std::vector<bool>& active_lengths,
+        bool compare_cartesian_residual = false);
 
     /// Condition the fixed active kernel on an extended observation suffix.
     /// Returns false when a full fit must replace the retained background.
@@ -2493,6 +2501,7 @@ private:
     bool environment_residuals_ = false;
     std::vector<ActiveKernelEvidence> active_kernel_evidence_;
     bool active_refit_setup_skipped_ = false;
+    bool residual_model_refit_ = false;
     std::vector<bool> active_refit_lengths_;
     [[nodiscard]] bool canConditionActivePosterior(
         const Observation& full_observation) const;
@@ -2504,6 +2513,9 @@ private:
     [[nodiscard]] std::shared_ptr<ActivePosteriorState> prepareActivePosterior(
         const Observation& full_observation);
     void selectEnvironmentResidual(ActivePosteriorState& state);
+    void selectCartesianResidual(
+        ActivePosteriorState& state,
+        const std::shared_ptr<const KernelOperator>& pair_kernel);
     void requireActivePosteriorBackground() const;
     void calculateBackgroundPotentialDispatched(Observation& observation);
     void calculateBackgroundObservationPosteriorCovariance(

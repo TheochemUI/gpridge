@@ -688,13 +688,15 @@ void GaussianProcessRegression::setHyperparameters(
     detail::requireJointTrainingObservation(
         all_obs, "GaussianProcessRegression::setHyperparameters",
         /*allow_empty=*/true);
-    if (hasPendingActivePosteriorRefit() && !update_sexpat_cf_param &&
+    if ((hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit()) &&
+        !update_sexpat_cf_param &&
         !update_const_cf_param && !update_sqrt_prior_param &&
         canConditionActivePosterior(all_obs)) {
         active_refit_setup_skipped_ = true;
         return;
     }
-    if (hasPendingActivePosteriorRefit()) clearModeRefitHint();
+    if (hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit())
+        clearModeRefitHint();
     active_posterior_.reset();
     const bool fixed_chart =
         sexpat_cov_func != nullptr && sexpat_cov_func->usesManifoldChart();

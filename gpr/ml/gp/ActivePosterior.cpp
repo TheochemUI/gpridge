@@ -56,6 +56,39 @@ bool hasFullFitPrefix(const Observation& full, const Observation& background)
 }
 
 #ifdef USE_RGMIN
+struct ChartFitObjective {
+    ConditionalPosterior& posterior;
+    const EigenMatrix& positions;
+    const EigenMatrix& fixed_covariance;
+    std::shared_ptr<const geometry::CoordinateChart> chart;
+    double log_output_variance;
+
+    void evaluate(const Eigen::VectorXd& theta, const EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  EnergyAndGradient& result)
+    {
+        result.energy = std::numeric_limits<double>::infinity();
+        result.gradient = Eigen::VectorXd::Constant(
+            2, std::numeric_limits<double>::quiet_NaN());
+        const double magnitude = std::exp(theta(0) + log_output_variance);
+        const double length = std::exp(theta(1));
+        if (!theta.allFinite() || !(magnitude > 0.0) ||
+            !std::isfinite(magnitude) || !(length > 0.0) ||
+            !std::isfinite(length) || !std::isfinite(1.0 / (length * length)))
+            return;
+        ManifoldEnergyForceKernel kernel(chart, magnitude, length);
+        std::vector<EigenMatrix> derivatives;
+        derivatives.push_back(kernel.jointEnergyGradientCovariance(positions));
+        if (!posterior.condition(fixed_covariance + derivatives.front()))
+            return;
+        kernel.setDerivative(
+            ManifoldEnergyForceKernel::Derivative::LogLengthScale);
+        derivatives.push_back(kernel.jointEnergyGradientCovariance(positions));
+        result.energy = posterior.negativeLogLikelihood();
+        result.gradient = posterior.negativeLogLikelihoodDerivatives(derivatives);
+    }
+};
+
 struct ActiveFitObjective {
     GaussianProcessRegression& model;
     ConditionalPosterior& posterior;
@@ -183,6 +216,7 @@ struct GaussianProcessRegression::ActivePosteriorState {
     Observation observations;
     std::shared_ptr<const KernelOperator> kernel;
     std::shared_ptr<const SpeciesEnvironmentKernel> environment_kernel;
+    std::shared_ptr<const ManifoldEnergyForceKernel> cartesian_kernel;
     ConditionalPosterior posterior;
     Eigen::VectorXd fitted_lengths;
     LaplacePosteriorStamp background;
@@ -342,12 +376,13 @@ bool GaussianProcessRegression::conditionActivePosterior(
 
 bool GaussianProcessRegression::fitActivePosterior(
     const Observation& full_observation,
-    const std::vector<bool>& active_lengths)
+    const std::vector<bool>& active_lengths, bool compare_cartesian_residual)
 {
     active_kernel_evidence_.clear();
 #ifndef USE_RGMIN
     (void)full_observation;
     (void)active_lengths;
+    (void)compare_cartesian_residual;
     return false;
 #else
     if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
@@ -425,15 +460,20 @@ bool GaussianProcessRegression::fitActivePosterior(
     optimizer.setAlgorithmSettings(settings);
     optimizer.setBox(lower, upper);
     optimizer.setMethod(rgmin_method_set_ ? rgmin_method_ : RGMIN_LBFGS);
+    const Eigen::VectorXd initial_reduced = reduced;
     optimizer.optimize(rows, indices, targets, reduced,
                        &ActiveFitObjective::evaluate, objective, strength, rho0,
                        &config);
-    if (optimizer.failedOptim) return false;
+    bool pair_optimized = !optimizer.failedOptim;
     double value = 0.0;
     evaluate_map(reduced, value, gradient);
     if (!std::isfinite(value) || !gradient.allFinite() ||
-        value > initial_value || !state->posterior.valid())
-        return false;
+        value > initial_value || !state->posterior.valid()) {
+        pair_optimized = false;
+        reduced = initial_reduced;
+        evaluate_map(reduced, value, gradient);
+    }
+    if (!state->posterior.valid()) return false;
     state->kernel = makeActiveCovarianceOperator(
         objective.physicalParameters(reduced), active_lengths);
     state->fitted_lengths = objective.physicalParameters(reduced)
@@ -444,7 +484,16 @@ bool GaussianProcessRegression::fitActivePosterior(
         if (!active_lengths[i])
             state->fitted_lengths(static_cast<Eigen::Index>(i)) =
                 std::numeric_limits<double>::infinity();
+    const auto pair_kernel = state->kernel;
+    active_kernel_evidence_.push_back(
+        {"pair", state->posterior.negativeLogLikelihood(),
+         state->posterior.negativeLogLeaveOneGeometryOut(state->observations.R.rows()),
+         pair_optimized, pair_optimized});
     if (environment_residuals_) selectEnvironmentResidual(*state);
+    if (compare_cartesian_residual) selectCartesianResidual(*state, pair_kernel);
+    if (std::none_of(active_kernel_evidence_.begin(), active_kernel_evidence_.end(),
+                     [](const auto& evidence) { return evidence.selected; }))
+        return false;
     active_posterior_ = std::move(state);
     ++factor_epoch_;
     failedOptimizer = false;
@@ -457,6 +506,120 @@ bool GaussianProcessRegression::fitActivePosterior(
 #endif
 }
 
+void GaussianProcessRegression::selectCartesianResidual(
+    ActivePosteriorState& state,
+    const std::shared_ptr<const KernelOperator>& pair_kernel)
+{
+#ifdef USE_RGMIN
+    const Eigen::Index count = state.observations.R.rows();
+    const Eigen::Index dimension = state.observations.R.cols();
+    if (dimension % 3 != 0 || dimension <= 0) return;
+    const bool has_frozen_atoms = atoms_config.is_frozen.size() > 0 &&
+        (atoms_config.is_frozen.array() != MOVING_ATOM).any();
+    EigenMatrix constraints = EigenMatrix::Zero(has_frozen_atoms ? 0 : 3,
+                                                dimension);
+    if (!has_frozen_atoms)
+        for (Eigen::Index atom = 0; atom < dimension / 3; ++atom)
+            constraints.middleCols(3 * atom, 3).setIdentity();
+    const auto chart = std::make_shared<geometry::AffineCoordinateChart>(
+        state.observations.R.colwise().mean().transpose(), constraints);
+    if (!chart->valid()) return;
+
+    double squared_motion = 0.0;
+    for (Eigen::Index row = 0; row < count; ++row)
+        squared_motion += chart->coordinates(
+            state.observations.R.row(row).transpose()).squaredNorm();
+    squared_motion += chart->coordinates(
+        full_fit_observations_.R.bottomRows(1).transpose()).squaredNorm();
+    const double motion = std::sqrt(2.0 * squared_motion /
+                                    ((count + 1) * chart->rank()));
+    const double initial_length = motion > 0.0 ? motion : 1.0;
+    const EigenMatrix pair_covariance =
+        pair_kernel->jointEnergyGradientCovariance(state.observations.R);
+    const auto background = state.posterior;
+    const double baseline_loo = active_kernel_evidence_.front().geometry_loo;
+    double best_nlml = state.posterior.negativeLogLikelihood();
+    EigenMatrix rows;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        state.observations.R, rows, indices);
+    const Eigen::VectorXd targets = state.posterior.residual() / y_scale_;
+    ScgOptimizationSettings settings = scg_opt_settings;
+    settings.active_parameters.clear();
+    settings.common.max_iter = 0;
+    settings.use_tail_lower_barrier = false;
+    const double log_output_variance = std::log(outputVarianceScaleSquared());
+    for (const bool include_pairs: {false, true}) {
+        ConditionalPosterior posterior = background;
+        const EigenMatrix fixed = include_pairs ? pair_covariance :
+            EigenMatrix::Zero(pair_covariance.rows(), pair_covariance.cols());
+        ChartFitObjective objective{posterior, state.observations.R, fixed,
+                                     chart, log_output_variance};
+        Eigen::VectorXd theta(2), rho0(1);
+        theta << sexpat_cov_func->combineParameters()(0), std::log(initial_length);
+        rho0 << initial_length;
+        const double strength = 1e-4 + 1e-3 * count;
+        auto config = funcmin::makeMapObjectiveConfig(rows, targets, theta,
+                                                      strength, rho0, settings);
+        config.parameter_lower = Eigen::VectorXd::Constant(
+            2, -std::numeric_limits<double>::infinity());
+        config.parameter_lower(1) = std::log(initial_length) +
+            0.5 * std::log(std::numeric_limits<double>::epsilon());
+        funcmin::restoreMapAmplitudeFeasibility(theta, config);
+        double initial = 0.0;
+        Eigen::VectorXd gradient;
+        EnergyAndGradient result(initial, gradient);
+        objective.evaluate(theta, rows, indices, targets, result);
+        funcmin::applyMapPenalty(theta, config, initial, &gradient);
+        bool optimized = std::isfinite(initial) && gradient.allFinite();
+        if (optimized) {
+            funcmin::RgminOpt optimizer;
+            optimizer.setAlgorithmSettings(settings);
+            optimizer.setMethod(rgmin_method_set_ ? rgmin_method_ : RGMIN_LBFGS);
+            optimizer.optimize(rows, indices, targets, theta,
+                               &ChartFitObjective::evaluate, objective,
+                               strength, rho0, &config);
+            optimized = !optimizer.failedOptim;
+        }
+        double value = 0.0;
+        EnergyAndGradient final_result(value, gradient);
+        objective.evaluate(theta, rows, indices, targets, final_result);
+        funcmin::applyMapPenalty(theta, config, value, &gradient);
+        optimized = optimized && std::isfinite(value) && value <= initial &&
+                    gradient.allFinite() && posterior.valid();
+        const bool feasible = std::isfinite(value) && posterior.valid();
+        const double nlml = feasible ? posterior.negativeLogLikelihood() :
+            std::numeric_limits<double>::infinity();
+        const double loo = feasible ? posterior.negativeLogLeaveOneGeometryOut(count) :
+            std::numeric_limits<double>::infinity();
+        const bool selected = optimized && nlml < best_nlml && loo < baseline_loo;
+        if (selected) {
+            for (auto& evidence: active_kernel_evidence_) evidence.selected = false;
+            state.posterior = std::move(posterior);
+            state.environment_kernel.reset();
+            state.cartesian_kernel = std::make_shared<ManifoldEnergyForceKernel>(
+                chart, std::exp(theta(0) + log_output_variance), std::exp(theta(1)));
+            const auto cartesian = std::make_shared<Pullback>(state.cartesian_kernel);
+            state.kernel = include_pairs ? std::make_shared<Sum>(
+                std::vector<std::shared_ptr<const KernelOperator>>{pair_kernel, cartesian}) :
+                std::shared_ptr<const KernelOperator>(cartesian);
+            best_nlml = nlml;
+        }
+        active_kernel_evidence_.push_back(
+            {include_pairs ? "pair+cartesian" : "cartesian", nlml, loo, optimized, selected});
+    }
+    if (report_level >= 1)
+        for (const auto& evidence: active_kernel_evidence_)
+            log_man << "Active kernel evidence: " << evidence.kernel << " NLML "
+                    << evidence.nlml << " geometry_LOO " << evidence.geometry_loo
+                    << " optimized " << evidence.optimized << " selected "
+                    << evidence.selected << "\n";
+#else
+    (void)state;
+    (void)pair_kernel;
+#endif
+}
+
 void GaussianProcessRegression::selectEnvironmentResidual(
     ActivePosteriorState& state)
 {
@@ -466,8 +629,6 @@ void GaussianProcessRegression::selectEnvironmentResidual(
     const double baseline_nlml = state.posterior.negativeLogLikelihood();
     const double baseline_loo =
         state.posterior.negativeLogLeaveOneGeometryOut(count);
-    active_kernel_evidence_.push_back(
-        {"pair", baseline_nlml, baseline_loo, true, true});
     const auto descriptor =
         FeatomicEnvironmentDescriptor::forConfiguration(atoms_config);
     std::vector<AtomicEnvironments> environments;
@@ -599,6 +760,7 @@ bool GaussianProcessRegression::refreshActivePosterior(
     if (!state->posterior.condition(covariance)) return false;
     state->kernel = retained->kernel;
     state->environment_kernel = retained->environment_kernel;
+    state->cartesian_kernel = retained->cartesian_kernel;
     state->fitted_lengths = retained->fitted_lengths;
     active_posterior_ = std::move(state);
     ++factor_epoch_;
@@ -649,6 +811,12 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
             inverse_step_scale,
             active_posterior_->environment_kernel->directionalInverseLength(
                 R.row(0).transpose(), unit));
+    if (active_posterior_ && active_posterior_->cartesian_kernel) {
+        const auto& kernel = *active_posterior_->cartesian_kernel;
+        inverse_step_scale = std::max(inverse_step_scale,
+            (kernel.chart().jacobian(R.row(0).transpose()) * unit).norm() /
+            kernel.lengthScale());
+    }
     if (!std::isfinite(inverse_step_scale)) return false;
     const double step = std::pow(std::numeric_limits<double>::epsilon(), 0.2) /
                         (inverse_step_scale > 0.0 ? inverse_step_scale : 1.0);
