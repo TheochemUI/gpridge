@@ -298,6 +298,8 @@ struct CliArgs {
     // Faithful port of the eOn OCINEBController; every state knob
     // present in eOn is exposed.
     bool use_mmf = false;              // --use-mmf
+    gpr::neb::MmfHandoffPolicy mmf_handoff_policy =
+        gpr::neb::MmfHandoffPolicy::Auto;
     bool dest_minmode_dimer = false;   // --dest-minmode-dimer
     double mmf_trigger_force = 0.0;    // --mmf-trigger-force (0 = off)
     double mmf_trigger_factor = 0.31;  // --mmf-trigger-factor (lambda_rel)
