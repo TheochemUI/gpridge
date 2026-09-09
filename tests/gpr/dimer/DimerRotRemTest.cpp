@@ -148,8 +148,14 @@ TEST_F(DimerProjectionTest, LinearAndPeriodicConstraintRanks)
     R << -1., 0., 0., 0., 0., 0., 2., 0., 0.;
     const Eigen::MatrixXd molecular = dimer::rigid_motion_basis(R);
     ASSERT_EQ(molecular.cols(), 5);
-    EXPECT_LT((molecular.transpose()*molecular-Eigen::MatrixXd::Identity(5,5)).norm(), 1e-12);
+    EXPECT_LT(
+        (molecular.transpose() * molecular - Eigen::MatrixXd::Identity(5, 5))
+            .norm(),
+        1e-12);
     const Eigen::MatrixXd periodic = dimer::rigid_motion_basis(R, false);
     ASSERT_EQ(periodic.cols(), 3);
-    EXPECT_LT((periodic.transpose()*periodic-Eigen::MatrixXd::Identity(3,3)).norm(), 1e-12);
+    EXPECT_LT(
+        (periodic.transpose() * periodic - Eigen::MatrixXd::Identity(3, 3))
+            .norm(),
+        1e-12);
 }

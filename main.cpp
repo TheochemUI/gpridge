@@ -1080,14 +1080,18 @@ CliArgs parseCli(int argc, char** argv)
                                args.profile_dimer_times = false;
                        }
                    }));
-    parser.add(Option("--dimer-kappa-beta")
-                   .argName("LENGTH")
-                   .help("Basin constrained kappa dimer switching length (0 disables; paper uses 5 A)")
-                   .handler([&](std::string_view value) {
-                       args.dimer_kappa_beta = parseCliDouble(value);
-                       if (!std::isfinite(args.dimer_kappa_beta) || args.dimer_kappa_beta < 0.0)
-                           throw std::invalid_argument("dimer-kappa-beta must be finite and nonnegative");
-                   }));
+    parser.add(
+        Option("--dimer-kappa-beta")
+            .argName("LENGTH")
+            .help("Basin constrained kappa dimer switching length (0 disables; "
+                  "paper uses 5 A)")
+            .handler([&](std::string_view value) {
+                args.dimer_kappa_beta = parseCliDouble(value);
+                if (!std::isfinite(args.dimer_kappa_beta) ||
+                    args.dimer_kappa_beta < 0.0)
+                    throw std::invalid_argument(
+                        "dimer-kappa-beta must be finite and nonnegative");
+            }));
     parser.add(Option("--uncertainty-aware-rotation")
                    .argName("[BOOL]")
                    .help("UA-Dimer: rotate against the surrogate's force"
