@@ -143,7 +143,7 @@ TEST(GprdCliTest, ArchiveNoiseHandoffPreservesThePhysicalPosterior)
 TEST(GprdCliTest, ArchiveNoiseRequiresAnArchiveArgument)
 {
     std::array<char*, 5> argv = {
-        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("gprd"),    const_cast<char*>("--pos"),
         const_cast<char*>("pos.con"), const_cast<char*>("--gp-seed-noise"),
         const_cast<char*>("archive"),
     };
