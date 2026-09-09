@@ -732,6 +732,17 @@ GaussianProcessRegression::enterOptimizationObjectiveFrame(
         if (const_cov_fun) {
             const_cov_fun->setConstSigma2(frame.saved_const_sigma2 * inv_c2);
         }
+        if (sexpat_cov_func && usesClassicJointEnergyForcePrior(model_profile_)) {
+            // The prior is a Student-t density on sqrt(signal variance).
+            // Its location and scale follow the target units; the induced
+            // log-variance density and its derivatives are invariant.
+            frame.saved_magnitude_prior =
+                sexpat_cov_func->getPriorParametersSqrtt();
+            PriorBase prior = *frame.saved_magnitude_prior;
+            prior.setMu(prior.getMu() / frame.target_scale);
+            prior.setS2(prior.getS2() * inv_c2);
+            sexpat_cov_func->setPriorParametersSqrtt(prior);
+        }
     }
 
     return frame;
@@ -748,6 +759,9 @@ void GaussianProcessRegression::leaveOptimizationObjectiveFrame(
     jitter_sigma2 = frame.saved_jitter_sigma2;
     if (frame.has_const_covariance && const_cov_fun) {
         const_cov_fun->setConstSigma2(frame.saved_const_sigma2);
+    }
+    if (frame.saved_magnitude_prior && sexpat_cov_func) {
+        sexpat_cov_func->setPriorParametersSqrtt(*frame.saved_magnitude_prior);
     }
 
     if (theta != nullptr && theta->size() > 0) {
