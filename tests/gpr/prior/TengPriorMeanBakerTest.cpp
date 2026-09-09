@@ -97,9 +97,8 @@ double min_pair_distance(const Eigen::RowVectorXd& positions)
     double min_r = 1e300;
     for (int i = 0; i < 3; ++i) {
         for (int j = i + 1; j < 3; ++j) {
-            const Eigen::Vector3d d =
-                positions.segment(3 * i, 3).transpose() -
-                positions.segment(3 * j, 3).transpose();
+            const Eigen::Vector3d d = positions.segment(3 * i, 3).transpose() -
+                                      positions.segment(3 * j, 3).transpose();
             min_r = std::min(min_r, d.norm());
         }
     }
@@ -142,8 +141,7 @@ TEST(TengPriorMeanBaker, MorsePriorDoesNotCollapseHcnBonds)
     Eigen::RowVectorXd stepped = reactant.positions;
     const double step = 0.02;
     if (at_reactant.gradient.norm() > 0.0)
-        stepped -= step * at_reactant.gradient /
-                   at_reactant.gradient.norm();
+        stepped -= step * at_reactant.gradient / at_reactant.gradient.norm();
     const double stepped_min = min_pair_distance(stepped);
     EXPECT_GT(stepped_min, 0.50) << "FF prior-gradient step collapsed a bond "
                                  << stepped_min << " from " << reactant_min;
@@ -202,10 +200,8 @@ TEST(TengPriorMeanBaker, ResidualVarianceOnHcnBandIsNotWorseThanZeroMean)
         (ff_sumsq - ff_sum * ff_sum / n) / static_cast<double>(n - 1);
 
     // Literature TEST: record the ratio. Do not flip the default.
-    RecordProperty("zero_var_ueV2",
-                   std::to_string(zero_var * 1.0e6));
-    RecordProperty("ff_var_ueV2",
-                   std::to_string(ff_var * 1.0e6));
+    RecordProperty("zero_var_ueV2", std::to_string(zero_var * 1.0e6));
+    RecordProperty("ff_var_ueV2", std::to_string(ff_var * 1.0e6));
     EXPECT_GE(zero_var, 0.0);
     EXPECT_GE(ff_var, 0.0);
 }
