@@ -57,6 +57,7 @@
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OieOracleConsensus.h"
 #include "gpr/neb/SaddlePolish.h"
+#include "gpr/neb/OracleStencil.h"
 #include "gpr/neb/Session.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/io/H5Dump.h"
@@ -231,6 +232,8 @@ struct CliArgs {
     const char* gp_environment_types = nullptr;
     const char* reactant_file = nullptr;  // --reactant r.con
     const char* product_file = nullptr;   // --product p.con
+    const char* oracle_stencil_output = nullptr;
+    double oracle_stencil_step = 0.01;
     // Unified-schema (params.capnp) binary config. When set, its NebParams +
     // GP-conditioning blocks override the NEB knobs after CLI parsing (capnp
     // is authoritative for the NEB config; path/potential flags still apply).
@@ -1132,6 +1135,11 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Output / report", "--write-con <neb.con>",
      "Write a multi-frame readcon spec-v2 file with per-image energy "
      "and neb_band/neb_bead metadata."},
+    {"Output / report", "--oracle-stencil <measurements.json>",
+     "Measure a full Cartesian validation stencil on MPI ranks at the final "
+     "saddle and retain energies and gradients."},
+    {"Output / report", "--oracle-stencil-step <Angstrom>",
+     "Central-difference displacement for the validation stencil. Default 0.01."},
     {"Output / report", "--trace-band-history <bool>",
      "Record a per-outer-iteration band trace into the HDF5 /trace "
      "group and, when --write-con is also given, into the con-v2 trace "
@@ -1487,6 +1495,8 @@ CliArgs parseCli(int argc, char** argv)
     // -- Output / report --
     cstrOpt("--output", a.output);
     cstrOpt("--write-con", a.con_output);
+    cstrOpt("--oracle-stencil", a.oracle_stencil_output);
+    doubleOpt("--oracle-stencil-step", a.oracle_stencil_step);
     boolOpt("--trace-band-history", a.trace_band_history);
     flagFalse("--no-trace-band-history", a.trace_band_history);
     cstrOpt("--trace-con", a.trace_con_output);
@@ -1502,6 +1512,10 @@ CliArgs parseCli(int argc, char** argv)
         std::exit(1);
     }
 
+    if (!(a.oracle_stencil_step > 0.0) || !std::isfinite(a.oracle_stencil_step)) {
+        std::cerr << "--oracle-stencil-step must be finite and positive\n";
+        std::exit(1);
+    }
     if (!a.reactant_file || !a.product_file) {
         std::cerr
             << "Usage: gprn --reactant <r.con> --product <p.con> "
@@ -1621,6 +1635,8 @@ void dumpCliArgs(const CliArgs& a)
     add("linalg_threads", std::to_string(a.linalg_threads));
     add("output", cstr(a.output));
     add("con_output", cstr(a.con_output));
+    add("oracle_stencil_output", cstr(a.oracle_stencil_output));
+    add("oracle_stencil_step", dstr(a.oracle_stencil_step));
     add("trace_band_history", bstr(a.trace_band_history));
     add("trace_con_output", cstr(a.trace_con_output));
     add("device", a.device);
@@ -3477,6 +3493,37 @@ int main(int argc, char** argv)
             oracle_call_ledger.recordPolish(polish.oracle_calls);
         }
     }
+    bool oracle_stencil_ok = cli.oracle_stencil_output == nullptr;
+    if (cli.oracle_stencil_output && result.path &&
+        (oci.dimer_ran ? oci.dimer_converged : result.converged) &&
+        result.max_energy_image > 0 &&
+        result.max_energy_image < result.path->numImages()) {
+        const int calls_before = gpr::neb::reduceOracleProviderCalls(oracle_calls);
+        const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
+            result.path->image(result.max_energy_image).positions,
+            cli.oracle_stencil_step, oracle);
+        const int validation_calls =
+            gpr::neb::reduceOracleProviderCalls(oracle_calls) - calls_before;
+        oracle_call_ledger.recordValidation(validation_calls);
+        int written = 1;
+        if (writer_rank == 0) {
+            try {
+                gpr::neb::writeCartesianOracleStencil(
+                    cli.oracle_stencil_output, stencil, reactant.atomic_numbers,
+                    reactant.box, validation_calls);
+            } catch (const std::exception& error) {
+                std::cerr << error.what() << '\n';
+                written = 0;
+            }
+            std::cout << "Cartesian validation stencil: calls=" << validation_calls
+                      << " wall_s=" << stencil.wall_seconds
+                      << " complete=" << stencil.complete() << '\n';
+        }
+#ifdef GPR_LINALG_SCALAPACK
+        if (mpi_active) MPI_Bcast(&written, 1, MPI_INT, 0, MPI_COMM_WORLD);
+#endif
+        oracle_stencil_ok = written && stencil.complete();
+    }
     const auto oracle_summary = oracle_call_ledger.reconcile(
         gpr::neb::reduceOracleProviderCalls(oracle_calls));
     const int oracle_to_conv = oracle_summary.to_convergence;
@@ -3858,7 +3905,7 @@ int main(int argc, char** argv)
         if (finalized == 0) MPI_Finalize();
     }
 #endif
-    const int exit_code = overall_converged ? 0 : 2;
+    const int exit_code = overall_converged && oracle_stencil_ok ? 0 : 2;
     // All results are computed, written, and the HDF5 file is closed (the
     // H5Dumper in writePathH5 is scope-destroyed); MPI is finalized. The
     // remaining C++ static-destructor phase tears down dlopen'd
