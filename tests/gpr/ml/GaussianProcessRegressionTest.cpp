@@ -1701,7 +1701,9 @@ TEST_F(GaussianProcessRegressionTest, HssvdDualPredictionMatchesDenseSexpat)
 
     gpr::GaussianProcessRegression dense_model;
     configure(dense_model);
+    dense_model.setHssvdBackend(false);
     dense_model.updateModelWithFullData(observation_all);
+    ASSERT_FALSE(dense_model.hasReusableHssvdPosterior());
 
     gpr::GaussianProcessRegression hssvd_model;
     configure(hssvd_model);
