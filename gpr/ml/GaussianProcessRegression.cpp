@@ -415,10 +415,30 @@ void GaussianProcessRegression::configureZBLPriorMean(
     }
 }
 
+void GaussianProcessRegression::configureFFPriorMean(
+    const AtomsConfiguration& conf_info)
+{
+    if (!use_ff_prior_mean_) {
+        ff_prior_mean_.reset();
+        return;
+    }
+
+    auto prior = std::make_unique<priors::MorsePriorMean>(conf_info);
+    if (prior->active()) {
+        ff_prior_mean_ = std::move(prior);
+    } else {
+        ff_prior_mean_.reset();
+    }
+}
+
 void GaussianProcessRegression::subtractPriorMeanFromTargets(
     const Coord& positions, Eigen::Index energy_count,
     Eigen::VectorXd& targets) const
 {
+    if (ffPriorMeanActive()) {
+        ff_prior_mean_->subtractFromTargets(positions, energy_count, targets);
+        return;
+    }
     if (!zblPriorMeanActive()) return;
     zbl_prior_mean_->subtractFromTargets(positions, energy_count, targets);
 }
@@ -426,6 +446,10 @@ void GaussianProcessRegression::subtractPriorMeanFromTargets(
 void GaussianProcessRegression::addPriorMeanToObservation(
     Observation& observation) const
 {
+    if (ffPriorMeanActive()) {
+        ff_prior_mean_->addToObservation(observation);
+        return;
+    }
     if (!zblPriorMeanActive()) return;
     zbl_prior_mean_->addToObservation(observation);
 }
@@ -436,6 +460,12 @@ void GaussianProcessRegression::evaluatePriorMeanTargets(
 {
     energy = 0.0;
     gradient = Eigen::VectorXd::Zero(positions.size());
+    if (ffPriorMeanActive()) {
+        const auto evaluation = ff_prior_mean_->evaluate(positions.transpose());
+        energy = evaluation.energy;
+        gradient = evaluation.gradient.transpose();
+        return;
+    }
     if (!zblPriorMeanActive()) return;
     const auto evaluation = zbl_prior_mean_->evaluate(positions.transpose());
     energy = evaluation.energy;
@@ -452,11 +482,15 @@ void GaussianProcessRegression::residualEnergyStatistics(
 
     double sum = 0.0;
     double sumsq = 0.0;
-    const bool subtract_prior =
-        zblPriorMeanActive() && observation.R.rows() == n;
+    const bool subtract_ff =
+        ffPriorMeanActive() && observation.R.rows() == n;
+    const bool subtract_zbl =
+        !subtract_ff && zblPriorMeanActive() && observation.R.rows() == n;
     for (Eigen::Index i = 0; i < n; ++i) {
         double energy = observation.E(i);
-        if (subtract_prior)
+        if (subtract_ff)
+            energy -= ff_prior_mean_->energy(observation.R.row(i));
+        else if (subtract_zbl)
             energy -= zbl_prior_mean_->energy(observation.R.row(i));
         sum += energy;
         sumsq += energy * energy;
@@ -487,6 +521,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                  parameters.cell_dimensions.value);
     }
     configureZBLPriorMean(conf_info);
+    configureFFPriorMean(conf_info);
     fps_options.history = parameters.fps_history.value;
     fps_options.metric = parameters.fps_metric.value;
     PriorBase prior_parameters;
@@ -704,6 +739,7 @@ void GaussianProcessRegression::setHyperparameters(
         invalidateObjectiveStationarityHessian();
     }
     configureZBLPriorMean(conf_info);
+    configureFFPriorMean(conf_info);
 
     PriorBase prior_parameters;
 

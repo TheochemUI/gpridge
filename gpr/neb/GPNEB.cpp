@@ -6976,6 +6976,7 @@ void applyConfigToGP(const GPNEBConfig& config,
         config.hssvd_local_posterior_active_set_size);
     gp.setDisableOutputNormalization(config.disable_output_normalization);
     gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
+    gp.setUseFFPriorMean(config.use_ff_prior_mean);
     gp.setUseLsPrior(config.use_ls_prior);
     gp.setLengthScaleSeedChemicalFloor(config.ls_seed_chemical_floor);
     gp.setPrincipledNugget(config.principled_nugget);

@@ -25,6 +25,7 @@ inline std::string seedKernelIdentity(const GaussianProcessRegression& gp,
     out << std::setprecision(17) << "v1 "
         << static_cast<int>(gp.getModelProfile()) << ' '
         << gp.getUseZBLPriorMean() << ' '
+        << gp.getUseFFPriorMean() << ' '
         << gp.getSexpAtCovarianceFunction().usesManifoldChart();
     const auto matrix = [&](const auto& value) {
         out << ' ' << value.rows() << ' ' << value.cols();

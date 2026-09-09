@@ -472,6 +472,7 @@ struct CliArgs {
         0;  // --gp-hssvd-local-posterior-active-set-size
     bool disable_output_norm = false;  // --gp-no-output-norm
     bool use_zbl_prior_mean = false;   // --gp-zbl-prior-mean
+    bool use_ff_prior_mean = false;    // --gp-ff-prior-mean
     bool learn_noise = false;          // --gp-learn-noise (NLML only)
     // Two-sided log-Gaussian length-scale prior. The band path enables this
     // (GPNEB.h use_ls_prior, default true) while GaussianProcessRegression
@@ -973,6 +974,18 @@ CliArgs parseCli(int argc, char** argv)
                                args.use_zbl_prior_mean = false;
                        }
                    }));
+    parser.add(Option("--gp-ff-prior-mean")
+                   .argName("[BOOL]")
+                   .help("gp-ff-prior-mean [true|false] (bare=true); Teng "
+                         "Morse force-field prior, default off")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.use_ff_prior_mean = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0")
+                               args.use_ff_prior_mean = false;
+                       }
+                   }));
     parser.add(Option("--gp-learn-noise")
                    .argName("[BOOL]")
                    .help("gp-learn-noise [true|false] (bare=true); learn the "
@@ -1297,6 +1310,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
             cli.hssvd_local_posterior_active_set_size);
     if (cli.disable_output_norm) gp->setDisableOutputNormalization(true);
     gp->setUseZBLPriorMean(cli.use_zbl_prior_mean);
+    gp->setUseFFPriorMean(cli.use_ff_prior_mean);
     gp->setUseLsPrior(cli.ls_prior);
     if (cli.theta_shift_skip_tol > 0.0) {
         gp->setObjectiveStationaritySkipThreshold(cli.theta_shift_skip_tol);

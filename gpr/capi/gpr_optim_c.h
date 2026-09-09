@@ -226,6 +226,7 @@ typedef struct {
     double tp_hyperprior_a; /**< TP inverse-gamma shape. Default: 1e-20 */
     double tp_hyperprior_b; /**< TP inverse-gamma scale. Default: 1e-20 */
     int use_zbl_prior_mean; /**< Residual ZBL GP prior mean. Default: 0 */
+    int use_ff_prior_mean;  /**< Teng Morse FF prior mean. Default: 0 */
 } gpr_model_config_t;
 
 gpr_model_config_t gpr_model_config_defaults(void);
@@ -348,6 +349,7 @@ typedef struct {
         es_delta_explore; /**< Adaptive threshold growth span. Default: 0.35 */
     int es_half_life;     /**< Adaptive threshold half-life in observations.
                              Default: 50 */
+    int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
 } gpr_dimer_config_t;
 
 /**
@@ -499,6 +501,7 @@ typedef struct {
                            compatibility. Default: 0 */
     double reparam_tol; /**< Legacy spacing control, retained for ABI
                            compatibility. Default: -1 */
+    int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
 
 } gpr_neb_config_t;
 

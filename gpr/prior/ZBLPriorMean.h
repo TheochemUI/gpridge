@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "../../structures/Structures.h"
+#include "PriorMeanHessian.h"
 
 namespace gpr {
 namespace priors {
@@ -43,11 +44,7 @@ struct ZBLPriorMeanEvaluation {
 
 class ZBLPriorMean {
 public:
-    struct HessianPair {
-        Eigen::Index first;
-        Eigen::Index second;
-        Eigen::Matrix3d block;
-    };
+    using HessianPair = PriorHessianPair;
 
     explicit ZBLPriorMean(const AtomsConfiguration& atoms_config)
     {
@@ -113,16 +110,7 @@ public:
         const std::vector<HessianPair>& pairs,
         const Eigen::MatrixBase<Derived>& directions)
     {
-        Eigen::MatrixXd result =
-            Eigen::MatrixXd::Zero(directions.rows(), directions.cols());
-        for (const auto& pair: pairs) {
-            const Eigen::MatrixXd value =
-                pair.block * (directions.middleRows(pair.first, 3) -
-                              directions.middleRows(pair.second, 3));
-            result.middleRows(pair.first, 3) += value;
-            result.middleRows(pair.second, 3) -= value;
-        }
-        return result;
+        return applyPriorHessianPairs(pairs, directions);
     }
 
     void subtractFromTargets(const Coord& positions, Eigen::Index energy_count,

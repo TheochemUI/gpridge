@@ -33,6 +33,7 @@
 #include "../covariance_functions/ConstantCF.h"
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
+#include "../prior/MorsePriorMean.h"
 #include "../prior/ZBLPriorMean.h"
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "ModeRefitPolicy.h"
@@ -739,7 +740,7 @@ public:
         Eigen::VectorXd force_kernel_weights;
         Eigen::VectorXd force_residual_dots;
         Eigen::VectorXd length_scales;
-        std::vector<priors::ZBLPriorMean::HessianPair> prior_hessian_pairs;
+        std::vector<priors::PriorHessianPair> prior_hessian_pairs;
         double energy_kernel_weight_sum = 0.0;
         double force_kernel_residual_dot_sum = 0.0;
         double y_scale = 1.0;
@@ -1147,6 +1148,19 @@ public:
     [[nodiscard]] bool getUseZBLPriorMean() const noexcept
     {
         return use_zbl_prior_mean_;
+    }
+
+    /// Teng/Bao first-level Morse force-field prior mean. Default off.
+    /// Mutually exclusive with ZBL at evaluation: Morse wins if both
+    /// flags are set so the residual is not ZBL+Morse stacked.
+    void setUseFFPriorMean(bool use)
+    {
+        use_ff_prior_mean_ = use;
+        configureFFPriorMean(atoms_config);
+    }
+    [[nodiscard]] bool getUseFFPriorMean() const noexcept
+    {
+        return use_ff_prior_mean_;
     }
 
     void setLogTrainingGeometry(bool enabled) noexcept
@@ -2853,11 +2867,24 @@ private:
     bool disable_output_normalization_ = false;
     bool use_zbl_prior_mean_ = false;
     std::unique_ptr<priors::ZBLPriorMean> zbl_prior_mean_;
+    bool use_ff_prior_mean_ = false;
+    std::unique_ptr<priors::MorsePriorMean> ff_prior_mean_;
     void configureZBLPriorMean(const AtomsConfiguration& conf_info);
+    void configureFFPriorMean(const AtomsConfiguration& conf_info);
     [[nodiscard]] bool zblPriorMeanActive() const noexcept
     {
         return use_zbl_prior_mean_ && zbl_prior_mean_ &&
                zbl_prior_mean_->active();
+    }
+    [[nodiscard]] bool ffPriorMeanActive() const noexcept
+    {
+        return use_ff_prior_mean_ && ff_prior_mean_ &&
+               ff_prior_mean_->active();
+    }
+    /// Morse/FF takes precedence so both-on does not stack nuclear + chemical.
+    [[nodiscard]] bool priorMeanActive() const noexcept
+    {
+        return ffPriorMeanActive() || zblPriorMeanActive();
     }
     void subtractPriorMeanFromTargets(const Coord& positions,
                                       Eigen::Index energy_count,
