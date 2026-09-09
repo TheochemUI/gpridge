@@ -1770,6 +1770,71 @@ TEST(DestLbfgsEngineTest, SetCurvatureExclusionDropsCiDofFromDestPair)
         << "CI exclusion must not empty dest history";
 }
 
+TEST(DestLbfgsEngineTest, ClimbingImageRetainsPositiveReflectedSecant)
+{
+    for (bool use_dest: {false, true}) {
+        SCOPED_TRACE(use_dest ? "dest" : "internal");
+        Eigen::Vector3d initial(-1.0, 0.0, 0.0), final(1.0, 0.0, 0.0);
+        gpr::neb::NEBPath path(initial, final, 1);
+        path.image(1).positions << 0.125, 0.25, -0.125;
+        const auto refresh = [&]() {
+            for (int i = 0; i < path.numImages(); ++i) {
+                auto& image = path.image(i);
+                const auto& x = image.positions;
+                image.energy = -x[0] * x[0] + x[1] * x[1] + x[2] * x[2];
+                image.gradient = 2.0 * x;
+                image.gradient[0] *= -1.0;
+            }
+            path.enableClimbingImage();
+            path.computeNEBForces();
+            return true;
+        };
+        ASSERT_TRUE(refresh());
+        gpr::neb::detail::NEBBandObjective objective(path, refresh);
+        ASSERT_TRUE(objective.force().isApprox(-2.0 * objective.positions(),
+                                               1e-14));
+        std::unique_ptr<gpr::neb::detail::BandRelaxationEngine> engine;
+        auto options = twoLoopOnlyOptions();
+        options.inverse_curvature = 1.0;
+        if (use_dest)
+            engine = std::make_unique<gpr::neb::detail::DestLbfgsEngine>(options);
+        else
+            engine = std::make_unique<gpr::neb::detail::InternalLbfgsEngine>(options);
+        engine->setCurvatureExclusion(0, 3);
+        const Eigen::VectorXd x0 = objective.positions();
+        const Eigen::VectorXd f0 = objective.force();
+        ASSERT_TRUE(engine->step(objective, kUnclippedMove, 1.0));
+        const Eigen::VectorXd s = objective.positions() - x0;
+        const Eigen::VectorXd y = f0 - objective.force();
+        ASSERT_GT(s.dot(y), 0.0);
+        ASSERT_TRUE(y.isApprox(2.0 * s, 1e-14));
+        ASSERT_TRUE(engine->step(objective, kUnclippedMove));
+        EXPECT_LT(objective.force().norm(), 1e-12);
+        EXPECT_EQ(engine->historySize(), 1);
+        EXPECT_NEAR(engine->lastCurvatureDot(), s.dot(y), 1e-14);
+        EXPECT_NEAR(engine->lastCurvatureScale(), 2.0, 1e-14);
+    }
+}
+
+TEST(DestLbfgsEngineTest, ReportsAcceptedCurvatureAndClearsItOnReset)
+{
+    BowlBand objective(Eigen::Vector3d(0.125, 0.25, -0.125));
+    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    const Eigen::VectorXd x0 = objective.positions();
+    const Eigen::VectorXd f0 = objective.force();
+    ASSERT_TRUE(engine.step(objective, kUnclippedMove));
+    const Eigen::VectorXd s = objective.positions() - x0;
+    const Eigen::VectorXd y = f0 - objective.force();
+    ASSERT_TRUE(engine.step(objective, kUnclippedMove));
+    EXPECT_EQ(engine.historySize(), 1);
+    EXPECT_DOUBLE_EQ(engine.lastCurvatureDot(), s.dot(y));
+    EXPECT_DOUBLE_EQ(engine.lastCurvatureScale(), 2.0);
+    engine.reset();
+    EXPECT_EQ(engine.historySize(), 0);
+    EXPECT_DOUBLE_EQ(engine.lastCurvatureDot(), 0.0);
+    EXPECT_DOUBLE_EQ(engine.lastCurvatureScale(), 0.0);
+}
+
 std::vector<std::size_t> sampleSketchHistoryIndices(std::size_t m, int k,
                                                     uint64_t seed)
 {
