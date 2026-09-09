@@ -388,6 +388,7 @@ struct CliArgs {
         1.0;                         // --band-certificate-force-scale
     bool gp_manifold_chart = false;  // --gp-manifold-chart
     bool gp_active_posterior = false;
+    bool gp_environment_residuals = false;
     double gp_pair_cutoff = 0.0;
     double gp_pair_cutoff_width = 0.0;
     double saddle_polish_force = 0.0;         // --saddle-polish-force
@@ -1123,6 +1124,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-active-posterior <bool>",
      "Fit active corrections to the retained full GP when minimum-mode "
      "predictions remain trusted. Default false."},
+    {"GP model", "--gp-environment-residuals <bool>",
+     "Enable active corrections and compare pair, SOAP and pair+SOAP using "
+     "conditional NLML and whole-geometry LOO. Requires featomic. Default false."},
     {"Oracle / potential", "--nwchem-basis <name>",
      "NWChem Gaussian basis (default sto-3g). Needs -Duse_rgpot_nwchem=true "
      "and NWCHEMC_LIBRARY / RGPOT_NWCHEMC_ENGINE at runtime."},
@@ -1407,6 +1411,7 @@ CliArgs parseCli(int argc, char** argv)
     flagFalse("--no-seed-full-chain", a.seed_full_chain);
     strOpt("--gp-model-profile", a.model_profile);
     boolOpt("--gp-active-posterior", a.gp_active_posterior);
+    boolOpt("--gp-environment-residuals", a.gp_environment_residuals);
     doubleOpt("--gp-pair-cutoff", a.gp_pair_cutoff);
     doubleOpt("--gp-pair-cutoff-width", a.gp_pair_cutoff_width);
     boolOpt("--gp-zbl-prior-mean", a.use_zbl_prior_mean);
@@ -1706,6 +1711,7 @@ void dumpCliArgs(const CliArgs& a)
     add("gp_virtual_obs_noise", dstr(a.gp_virtual_obs_noise));
     add("model_profile", a.model_profile);
     add("gp_active_posterior", bstr(a.gp_active_posterior));
+    add("gp_environment_residuals", bstr(a.gp_environment_residuals));
     add("gp_pair_cutoff", dstr(a.gp_pair_cutoff));
     add("gp_pair_cutoff_width", dstr(a.gp_pair_cutoff_width));
     add("scalapack_block_size", std::to_string(a.scalapack_block_size));
@@ -2573,7 +2579,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_resolution_dedup = cli.gp_resolution_dedup;
     config.refit_training_revisions = cli.gp_refit_cadence;
     config.model_profile = parseModelProfile(cli.model_profile);
-    config.active_posterior_refits = cli.gp_active_posterior;
+    config.active_posterior_refits = cli.gp_active_posterior || cli.gp_environment_residuals;
+    config.environment_residuals = cli.gp_environment_residuals;
     const gpr::PairCutoff validate_cutoff(cli.gp_pair_cutoff,
                                           cli.gp_pair_cutoff_width);
     config.pair_cutoff = cli.gp_pair_cutoff;
