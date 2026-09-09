@@ -5214,10 +5214,8 @@ TEST(OCINEBControllerTest, DimerParametersPreserveGpSetupControls)
     EXPECT_EQ(params.eval_image1.value, 0);
 }
 
-// The analytic HS-SVD curvature branch suppresses only the GP rotation
-// phases and eval_image1; the accurate initial-rotation phase passes
-// through from gp_setup so the min mode is corrected before the first
-// translation commits.
+// Analytic GP curvature replaces surrogate rotations. Accurate companion
+// observations constrain the surrogate Hessian independently of its evaluator.
 
 TEST(OCINEBControllerTest, HssvdAnalyticCurvatureKeepsAccurateInitialRotations)
 {
@@ -5243,7 +5241,12 @@ TEST(OCINEBControllerTest, HssvdAnalyticCurvatureKeepsAccurateInitialRotations)
     EXPECT_EQ(params.initrot_nogp.value, 0);
     EXPECT_EQ(params.num_iter_initrot.value, 7);
     EXPECT_EQ(params.num_iter_rot_gp.value, 0);
-    EXPECT_EQ(params.eval_image1.value, 0);
+    EXPECT_EQ(params.eval_image1.value, 1);
+
+    cfg.dimer_eval_image1 = false;
+    const auto without_companion =
+        gpr::neb::detail::buildDimerParameters(neb_cfg, cfg, atoms);
+    EXPECT_EQ(without_companion.eval_image1.value, 0);
 }
 
 
