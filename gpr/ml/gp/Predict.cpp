@@ -698,6 +698,16 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
 void GaussianProcessRegression::calculatePotentialDispatched(
     Observation& image1)
 {
+    if (active_posterior_) {
+        calculateActivePosteriorMean(image1);
+        return;
+    }
+    calculateBackgroundPotentialDispatched(image1);
+}
+
+void GaussianProcessRegression::calculateBackgroundPotentialDispatched(
+    Observation& image1)
+{
     // The trained model is in standardized output coordinates (targets
     // E~=(E-y_mean_)/y_scale_, G~=G/y_scale_), so the inner predicts below
     // return E~ and its raw-descriptor gradient. Un-normalize once after
