@@ -193,7 +193,6 @@ TEST(PairCutoffTest, PreparedPredictionMatchesJointCovariance)
                   1e-11);
 }
 
-
 TEST(PairCutoffTest, PreparedMapGradientDifferentiatesTheJointKernel)
 {
     auto primitive = covariance(configuration());
@@ -207,14 +206,16 @@ TEST(PairCutoffTest, PreparedMapGradientDifferentiatesTheJointKernel)
     kernel.trainingGradientAlphaK(training, alpha_energy, alpha, quadratic);
     const auto evaluate = [&](const Eigen::VectorXd& parameters) {
         primitive.setParameters(parameters);
-        return alpha.dot(kernel.jointEnergyGradientCovariance(training) * alpha);
+        return alpha.dot(kernel.jointEnergyGradientCovariance(training) *
+                         alpha);
     };
     constexpr double step = 1e-5;
     for (Eigen::Index i = 0; i < theta.size(); ++i) {
         Eigen::VectorXd plus = theta, minus = theta;
         plus(i) += step;
         minus(i) -= step;
-        EXPECT_NEAR(quadratic(i), (evaluate(plus) - evaluate(minus)) / (2 * step), 1e-7);
+        EXPECT_NEAR(quadratic(i),
+                    (evaluate(plus) - evaluate(minus)) / (2 * step), 1e-7);
     }
 }
 
