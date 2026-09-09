@@ -7125,6 +7125,16 @@ TEST(ActivePosteriorTest, MinimumModeRefitChecksEveryAcquiredForce)
 {
     GaussianProcessRegression model;
     configureActivePosteriorModel(model);
+    auto configuration = makeH2ZblConfig();
+    configuration.atomicNrs(0, 1) = 2;
+    configuration.type(0, 1) = 1;
+    configuration.atoms_mov.type(0, 1) = 1;
+    configuration.pairtype.resize(2, 2);
+    configuration.pairtype << 0, 1, 1, 2;
+    configuration.n_pt = 3;
+    model.updateConfiguration(configuration);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 3,
+                                                                      0.7);
     model.setActivePosteriorRefits(true);
     Observation training = activePosteriorTraining();
     training.E *= -1.0;
