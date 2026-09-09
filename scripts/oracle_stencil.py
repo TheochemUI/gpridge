@@ -50,8 +50,8 @@ class OracleStencilCalculator(Calculator):
             )
         ):
             raise ValueError("invalid Cartesian oracle measurements or call count")
-        self._tolerance = 64 * np.finfo(float).eps * max(
-            1.0, float(np.max(np.abs(self.positions)))
+        self._tolerance = (
+            64 * np.finfo(float).eps * max(1.0, float(np.max(np.abs(self.positions))))
         )
         if self.displacement <= 4 * self._tolerance:
             raise ValueError("Cartesian stencil displacement is not resolvable")
