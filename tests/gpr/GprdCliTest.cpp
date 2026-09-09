@@ -497,8 +497,10 @@ TEST(GprdCliTest, NativeEntryPreservesBorrowedMpi)
 {
     gpr::linalg::DistributedState::instance().initialize();
     std::array<char*, 4> argv = {
-        const_cast<char*>("gprd"), const_cast<char*>("--potential"),
-        const_cast<char*>("lj"), nullptr,
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--potential"),
+        const_cast<char*>("lj"),
+        nullptr,
     };
     ASSERT_EQ(gprd_main_for_test(argv.size() - 1, argv.data()), 1);
     int finalized = 0;
