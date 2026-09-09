@@ -12498,10 +12498,9 @@ GPNEBResult runGpOieNeb(
                 if (session) {
                     session->refitGP(reinit_hyperparams);
                 } else {
-                    gp.setHyperparameters(training_obs, atoms_config,
-                                          reinit_hyperparams,
-                                          reinit_hyperparams,
-                                          reinit_hyperparams);
+                    gp.setHyperparameters(
+                        training_obs, atoms_config, reinit_hyperparams,
+                        reinit_hyperparams, reinit_hyperparams);
                     gp.optimize(training_obs);
                 }
                 ++result.hyperparameter_refits;
