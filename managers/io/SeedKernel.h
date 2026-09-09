@@ -24,8 +24,7 @@ inline std::string seedKernelIdentity(const GaussianProcessRegression& gp,
     std::ostringstream out;
     out << std::setprecision(17) << "v1 "
         << static_cast<int>(gp.getModelProfile()) << ' '
-        << gp.getUseZBLPriorMean() << ' '
-        << gp.getUseFFPriorMean() << ' '
+        << gp.getUseZBLPriorMean() << ' ' << gp.getUseFFPriorMean() << ' '
         << gp.getSexpAtCovarianceFunction().usesManifoldChart();
     const auto matrix = [&](const auto& value) {
         out << ' ' << value.rows() << ' ' << value.cols();
@@ -104,7 +103,8 @@ inline bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
             row >> mean >> scale >> frozen_mean;
         } else if (key == "sigma2") {
             row >> source_noise;
-            if (!std::isfinite(source_noise) || source_noise < 0.0) return false;
+            if (!std::isfinite(source_noise) || source_noise < 0.0)
+                return false;
         } else {
             return false;
         }
@@ -133,10 +133,10 @@ inline bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
          !(source_noise > 0.0) || !std::isfinite(scale_squared) ||
          !(scale_squared > 0.0)))
         return false;
-    const double physical_noise =
-        preserve_source_noise
-            ? source_noise * scale_squared
-            : gp.getLikGaussian().getSigma2() * gp.outputScale() * gp.outputScale();
+    const double physical_noise = preserve_source_noise
+                                      ? source_noise * scale_squared
+                                      : gp.getLikGaussian().getSigma2() *
+                                            gp.outputScale() * gp.outputScale();
     const double training_noise = physical_noise / scale / scale;
     if (!std::isfinite(physical_noise) || !std::isfinite(training_noise) ||
         training_noise < 0.0 ||
