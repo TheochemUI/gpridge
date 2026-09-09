@@ -2595,9 +2595,9 @@ bool SexpatCF::prepareAlphaK(
                     conf_info.pairtype(conf_info.atoms_mov.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
                 if (!active_pairtype(pt)) continue;
-                pairs.push_back(
-                    AlphaKPairInfo{i, j, false, inv_l2_for_pairtype(pt),
-                                   scalar_length ? 0 : static_cast<Eigen::Index>(pt)});
+                pairs.push_back(AlphaKPairInfo{
+                    i, j, false, inv_l2_for_pairtype(pt),
+                    scalar_length ? 0 : static_cast<Eigen::Index>(pt)});
             }
         }
     }
@@ -2608,9 +2608,9 @@ bool SexpatCF::prepareAlphaK(
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
                 if (!active_pairtype(pt)) continue;
-                pairs.push_back(
-                    AlphaKPairInfo{j, i, true, inv_l2_for_pairtype(pt),
-                                   scalar_length ? 0 : static_cast<Eigen::Index>(pt)});
+                pairs.push_back(AlphaKPairInfo{
+                    j, i, true, inv_l2_for_pairtype(pt),
+                    scalar_length ? 0 : static_cast<Eigen::Index>(pt)});
             }
         }
     }
@@ -2921,9 +2921,8 @@ void SexpatCF::trainingGradientAlphaK(
                 const Eigen::Index h = pair.length_index;
                 const auto left_slot = static_cast<size_t>(i * n_pairs + p);
                 const auto right_slot = static_cast<size_t>(j * n_pairs + p);
-                const double delta =
-                    prepared.inv_r_train[left_slot] -
-                    prepared.inv_r_train[right_slot];
+                const double delta = prepared.inv_r_train[left_slot] -
+                                     prepared.inv_r_train[right_slot];
                 const double weighted_delta = 2.0 * pair.inv_l2 * delta;
                 const double ci = prepared.c_p_train[left_slot];
                 const double cj = prepared.c_p_train[right_slot];
