@@ -68,6 +68,7 @@ The h5: scheme reads a single image from an HDF5 chain dump:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -250,7 +251,6 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "--geometry",
-        required=True,
         help="ASE-readable file, or h5:<path>:<image_idx>[:<group>]",
     )
     p.add_argument(
@@ -259,7 +259,12 @@ def main() -> int:
         help="reference geometry for h5: species + cell"
         " (typically reactant_minimized.con)",
     )
-    p.add_argument("--model", required=True, help="metatomic .pt or UMA .pt2 path")
+    p.add_argument("--model", help="metatomic .pt or UMA .pt2 path")
+    p.add_argument(
+        "--oracle-stencil",
+        type=Path,
+        help="native Cartesian measurements; analyze without loading the model",
+    )
     p.add_argument("--uma-engine", help="rgpot libuma_engine shared library")
     p.add_argument(
         "--uma-schema",
@@ -300,7 +305,31 @@ def main() -> int:
     )
     args = p.parse_args()
 
-    atoms = load_geometry(args.geometry, args.reference)
+    if args.oracle_stencil:
+        if args.model or args.uma_engine:
+            p.error("--oracle-stencil supplies the measured energies and forces")
+        if args.irc_step > 0:
+            p.error("--irc-step requires a live model for measurements beyond the stencil")
+        from oracle_stencil import OracleStencilCalculator
+
+        calculator = OracleStencilCalculator(args.oracle_stencil)
+        if calculator.displacement != args.displacement:
+            p.error("--displacement must match the measured oracle stencil")
+        atoms = (
+            load_geometry(args.geometry, args.reference)
+            if args.geometry
+            else Atoms(
+                numbers=calculator.numbers,
+                positions=calculator.positions[0].reshape(-1, 3),
+                cell=calculator.cell,
+            )
+        )
+        calculator.attach(atoms)
+    elif not args.geometry or not args.model:
+        p.error("provide --geometry and --model, or --oracle-stencil")
+    else:
+        atoms = load_geometry(args.geometry, args.reference)
+
     if args.uma_engine:
         from rgpot_uma_calculator import UmaEngineCalculator
 
@@ -312,17 +341,33 @@ def main() -> int:
             spin=args.uma_spin,
             task=args.uma_task,
         )
-    else:
+    elif not args.oracle_stencil:
         attach_metatomic(atoms, args.model)
 
     report = analyze_saddle(
         atoms, args.displacement, args.freq_tol, args.irc_step, args.irc_force
     )
     report.update(
-        geometry=args.geometry,
+        geometry=args.geometry or str(args.oracle_stencil),
         model=args.model,
-        potential_backend="uma" if args.uma_engine else "metatomic",
+        potential_backend=(
+            "oracle_stencil"
+            if args.oracle_stencil
+            else "uma" if args.uma_engine else "metatomic"
+        ),
     )
+
+    if args.oracle_stencil:
+        with args.oracle_stencil.open("rb") as stream:
+            checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+        report["oracle_stencil"] = {
+            "path": str(args.oracle_stencil),
+            "sha256": checksum,
+            "oracle_calls": atoms.calc.recorded_oracle_calls,
+            "additional_oracle_calls": atoms.calc.oracle_calls,
+            "measurements_used": atoms.calc.measurements_used,
+            "measurement_wall_s": atoms.calc.wall_s,
+        }
 
     if args.uma_engine:
         report["uma"] = {
