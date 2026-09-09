@@ -204,6 +204,65 @@ TEST(GprdCliTest, SeedKernelChecksElementPairAndFrozenEnvironmentIdentity)
     }
 }
 
+#ifdef USE_READCON
+TEST(GprdCliTest, SeededConSetupRetainsReactiveTypesAndUnusedTypeSlots)
+{
+    SeedKernelFile file("");
+    const auto geometry = (file.directory / "pos.con").string();
+    std::ofstream(geometry)
+        << "Reactive type handoff\n0\n30 30 30\n90 90 90\n0 0\n0 0 0\n"
+           "2\n1 2\n12.011 1.008\nC\nCoordinates of Component 1\n"
+           "0 0 0 0 0\nH\nCoordinates of Component 2\n"
+           "1.3 0 0 0 1\n-1.5 0 0 0 2\n";
+    gpr::InputParameters parameters;
+    gpr::applyCanonicalReadconDimerDefaults(parameters, {});
+    parameters.magnSigma2.value = 2.0;
+    atmd::AtomicDimer source;
+    setUpProblemFromCon(geometry.c_str(), nullptr, nullptr, source, parameters);
+    auto& atoms = source.atoms_config;
+    ASSERT_EQ(atoms.type.size(), 3);
+    // Carbon and one hydrogen are reactive; the other hydrogen is a
+    // spectator. The unused carbon label is part of the pair-table layout.
+    atoms.type << 2, 3, 1;
+    const std::unordered_map<std::string, gpr::Index_t> names = {
+        {"Z6", 0}, {"Z1", 1}, {"Z6*", 2}, {"Z1*", 3}};
+    gpr::io::initializeAtomsConfiguration(atoms.positions, parameters, names,
+                                          atoms);
+    auto* source_gp = source.getGPRModel();
+    source_gp->initialize(parameters, atoms);
+    source_gp->getSexpAtCovarianceFunction().getLengthScaleRef() << 0.2, 0.4,
+        0.8;
+    {
+        std::ofstream kernel(file.directory / "kernel.txt");
+        gpr::io::writeSeedKernel(kernel, *source_gp, atoms);
+    }
+
+    atmd::AtomicDimer destination;
+    setUpProblemFromCon(geometry.c_str(), nullptr, nullptr, destination,
+                        parameters, nullptr, nullptr, file.directory.c_str());
+    ASSERT_TRUE(destination.atoms_config.type.isApprox(atoms.type, 0));
+    ASSERT_TRUE(destination.atoms_config.pairtype.isApprox(atoms.pairtype, 0));
+    ASSERT_EQ(destination.atoms_config.n_pt, 3u);
+    ASSERT_TRUE(applySeedKernel(file.directory.c_str(), destination, true, true));
+    EXPECT_TRUE(destination.getGPRModel()
+                    ->getSexpAtCovarianceFunction()
+                    .getLengthScaleRef()
+                    .isApprox(source_gp->getSexpAtCovarianceFunction()
+                                  .getLengthScaleRef(),
+                              0.0));
+
+    const auto explicit_types = (file.directory / "types.dat").string();
+    std::ofstream(explicit_types) << "0 6 0\n1 1 1\n2 1 1\n";
+    atmd::AtomicDimer overridden;
+    setUpProblemFromCon(geometry.c_str(), nullptr, nullptr, overridden,
+                        parameters, nullptr, nullptr, file.directory.c_str(),
+                        explicit_types.c_str());
+    EXPECT_EQ(overridden.atoms_config.type(0, 1),
+              overridden.atoms_config.type(0, 2));
+    EXPECT_FALSE(applySeedKernel(file.directory.c_str(), overridden, true, true));
+}
+#endif
+
 TEST(GprdCliTest, IncompatibleSeedKernelDoesNotPartiallyReplaceParameters)
 {
     for (const std::string& invalid:
