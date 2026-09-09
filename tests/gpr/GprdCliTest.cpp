@@ -266,6 +266,40 @@ TEST(GprdCliTest, SeededConSetupRetainsReactiveTypesAndUnusedTypeSlots)
 }
 #endif
 
+TEST(GprdCliTest, InvalidSeedTypeRestorationLeavesTheAtomicDescriptorIntact)
+{
+    for (int mutation = 0; mutation < 7; ++mutation) {
+        atmd::AtomicDimer source, destination;
+        configureSeedKernelDimer(source);
+        configureSeedKernelDimer(destination);
+        const auto original =
+            gpr::io::seedKernelAtomsIdentity(destination.atoms_config);
+        auto& atoms = source.atoms_config;
+        if (mutation == 0) atoms.atomicNrs(0, 0) = 7;
+        if (mutation == 1) atoms.is_frozen(0, 0) = FROZEN_ATOM;
+        if (mutation == 2) atoms.type(0, 0) = atoms.type(0, 1);
+        if (mutation == 3) atoms.type(0, 0) = atoms.pairtype.rows();
+        if (mutation == 4) atoms.atoms_froz_active.positions(0, 0) += 0.1;
+        if (mutation == 5) {
+            std::swap(atoms.pairtype(0, 1), atoms.pairtype(0, 2));
+            std::swap(atoms.pairtype(1, 0), atoms.pairtype(2, 0));
+        }
+        std::ostringstream contents;
+        gpr::io::writeSeedKernel(contents, *source.getGPRModel(), atoms);
+        auto text = contents.str();
+        if (mutation == 6) text.erase(text.size() - 5);
+        std::istringstream input(text);
+        gpr::InputParameters parameters;
+        parameters.actdist_fro.value = 5.0;
+        EXPECT_FALSE(gpr::io::readSeedKernelAtomTypes(
+            input, destination.atoms_config, parameters))
+            << mutation;
+        EXPECT_EQ(gpr::io::seedKernelAtomsIdentity(destination.atoms_config),
+                  original)
+            << mutation;
+    }
+}
+
 TEST(GprdCliTest, IncompatibleSeedKernelDoesNotPartiallyReplaceParameters)
 {
     for (const std::string& invalid:
