@@ -999,13 +999,24 @@ InternalCoordinateSet::retractLinearizedReport(
     };
     if (best_residual <= residual_tol) return finish(best);
 
+    // Corrections lie in the anchor Jacobian's row space. Its nullspace
+    // contains allowed Cartesian motion that the primitives cannot resolve
+    // to first order; fitting their nonlinear residual must preserve it.
+    Eigen::MatrixXd anchor_jacobian;
+    if (!subsetActiveJacobian(positions, anchor_jacobian) ||
+        anchor_jacobian.cols() == 0) {
+        return finish(best);
+    }
+    Eigen::JacobiSVD<Eigen::MatrixXd> anchor_svd(anchor_jacobian,
+                                               Eigen::ComputeThinV);
+    if (anchor_svd.rank() == 0) return finish(best);
+    const Eigen::MatrixXd correction_basis =
+        anchor_svd.matrixV().leftCols(anchor_svd.rank());
+
     const int max_steps =
         std::max<int>(1, static_cast<int>(active_columns_.size()));
     const double eps = std::numeric_limits<double>::epsilon();
-    // current_values stays valid for the live x: it is seeded above and
-    // re-seeded from the accepted trial's values below, which are the
-    // same primitives at the same geometry. Re-evaluating here repeated
-    // that whole pass every iteration.
+    // current_values contains the primitives at the accepted geometry x.
     for (int iter = 0; iter < max_steps; ++iter) {
         report.iterations = iter + 1;
         const Eigen::VectorXd residual = subsetResidual(current_values);
@@ -1013,17 +1024,20 @@ InternalCoordinateSet::retractLinearizedReport(
         Eigen::MatrixXd J;
         if (!subsetActiveJacobian(x, J)) break;
         if (J.rows() == 0 || J.cols() == 0) break;
+        const Eigen::MatrixXd correction_jacobian = J * correction_basis;
         // First-order stationarity of the least-squares objective: the
-        // residual is orthogonal to the range of J up to the resolution of
-        // the product. This is the fixed point of the Gauss-Newton map for
-        // an inconsistent (redundant) target.
-        if ((J.transpose() * residual).norm() <=
-            eps * J.norm() * residual.norm()) {
+        // residual is orthogonal to the allowed correction derivatives up
+        // to the resolution of the product. A redundant target need not
+        // have a zero residual at this fixed point.
+        if ((correction_jacobian.transpose() * residual).norm() <=
+            eps * correction_jacobian.norm() * residual.norm()) {
             return finish(best);
         }
-        Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> cod(J);
+        Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> cod(
+            correction_jacobian);
         if (cod.rank() == 0) break;
-        const Eigen::VectorXd delta_active = cod.solve(residual);
+        const Eigen::VectorXd delta_active =
+            correction_basis * cod.solve(residual);
         if (delta_active.size() !=
                 static_cast<Eigen::Index>(active_columns_.size()) ||
             !delta_active.allFinite() || delta_active.norm() == 0.0) {
