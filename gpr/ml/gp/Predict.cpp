@@ -358,7 +358,8 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
             const EigenMatrix inverse_factor =
                 L.template triangularView<Eigen::Lower>().solve(
                     EigenMatrix::Identity(a.size(), a.size()));
-            inverse_diagonal = inverse_factor.colwise().squaredNorm().transpose();
+            inverse_diagonal =
+                inverse_factor.colwise().squaredNorm().transpose();
         }
 #else
         inverse_diagonal = linalg::forward_solve_mat_colwise_squared_norm(
