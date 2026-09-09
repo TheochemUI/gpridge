@@ -7195,6 +7195,48 @@ TEST_F(GaussianProcessRegressionTest,
         0.0);
 }
 
+#ifdef USE_RGMIN
+TEST(ActivePosteriorTest, ActiveFitPreservesTheFullPosterior)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    const Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    const Eigen::VectorXd theta =
+        model.getSexpAtCovarianceFunction().combineParameters();
+    const auto rebuilds = model.fullDataRebuildsForTesting();
+    const double mean = model.outputMean();
+    const double scale = model.outputScale();
+    const double noise = model.getLikGaussian().getSigma2();
+    ASSERT_TRUE(model.fitActivePosterior(full, {true}));
+    EXPECT_TRUE(model.hasActivePosterior());
+    EXPECT_EQ(model.activePosteriorObservationCount(), 2);
+    EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
+    EXPECT_EQ((model.getSexpAtCovarianceFunction().combineParameters() - theta)
+                  .norm(),
+              0.0);
+    EXPECT_EQ(model.outputMean(), mean);
+    EXPECT_EQ(model.outputScale(), scale);
+    EXPECT_EQ(model.getLikGaussian().getSigma2(), noise);
+
+    Observation query;
+    query.R = h2ZblPositions(1.17);
+    model.calculatePotentialDispatched(query);
+    Observation plus, minus;
+    plus.R = minus.R = query.R;
+    plus.R(0, 3) += 1e-5;
+    minus.R(0, 3) -= 1e-5;
+    model.calculatePotentialDispatched(plus);
+    model.calculatePotentialDispatched(minus);
+    EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / 2e-5, query.G(0, 3),
+                2e-7);
+}
+#endif
+
 TEST(ConditionalPosteriorTest, FrozenBackgroundMatchesDenseJointConditioning)
 {
     Eigen::Matrix<double, 5, 5> features;
