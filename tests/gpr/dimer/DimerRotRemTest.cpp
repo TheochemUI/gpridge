@@ -171,7 +171,7 @@ TEST_F(DimerProjectionTest, PeriodicTranslationKeepsRotationRelativeToTheCell)
     dimer::Dimer periodic(1e-3);
     periodic.setProjectRotations(false);
     periodic.translateWithForce(R, force, parameters, history, output);
-    EXPECT_GT((output-R).norm(), 1e-6);
-    EXPECT_NEAR(output(0,1)+output(0,4), 0.0, 1e-12);
-    EXPECT_GT(output(0,4), R(0,4));
+    EXPECT_GT((output - R).norm(), 1e-6);
+    EXPECT_NEAR(output(0, 1) + output(0, 4), 0.0, 1e-12);
+    EXPECT_GT(output(0, 4), R(0, 4));
 }
