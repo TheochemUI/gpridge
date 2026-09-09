@@ -35,6 +35,7 @@
 #include "../managers/io/FileManager.h"
 #include "auxiliary/Distance.h"
 #include "auxiliary/ForceNorm.h"
+#include "auxiliary/MinImage.h"
 #include "dimer/Dimer.h"
 #include "gpr/Enums.h"
 #include "linalg/RayleighRitz.h"
@@ -1028,6 +1029,27 @@ double AtomicDimer::exactEmdDuplicateThreshold(
            std::max(1.0, query.norm());
 }
 
+void AtomicDimer::setKappaDimer(double beta)
+{
+    if (!std::isfinite(beta) || beta < 0.0)
+        throw std::invalid_argument("kappa dimer beta must be finite and nonnegative");
+    if (beta == 0.0) {
+        kappa_dimer_beta_ = 0.0;
+        kappa_dimer_client_.reset();
+        return;
+    }
+    if (!kappa_dimer_client_) {
+        auto client = std::make_unique<gpr::neb::DestRgsaddleClient>();
+        if (!client->load() || !client->hasKappaDimer())
+            throw std::runtime_error("kappa dimer requires RGSADDLE_LIBRARY with the kappa force ABI: " + client->lastMessage());
+        kappa_dimer_client_ = std::move(client);
+    }
+    kappa_dimer_beta_ = beta;
+#ifdef USE_RGMIN
+    rgmin_trans_.forget();
+#endif
+}
+
 void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
                                  const gpr::Coord& orient,
                                  const gpr::Observation& approx_obs,
@@ -1044,8 +1066,49 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
     gpr::field::appendRow(G01_approx_negative, approx_obs.G, 0);
     G01_approx_negative *= -1.;
 
-    dimer.translate(middle_point.R, orient, G01_approx_negative, curvature,
-                    transition_param, trans_info, R_new);
+    if (kappa_dimer_beta_ == 0.0) {
+        dimer.translate(middle_point.R, orient, G01_approx_negative, curvature,
+                        transition_param, trans_info, R_new);
+        return;
+    }
+    const Eigen::Index dof = middle_point.R.cols();
+    Eigen::MatrixXd excluded(dof, 0);
+    if (!is_subsystem(atoms_config))
+        excluded = dimer::rigid_motion_basis(middle_point.R,
+            !gpr::geometry::cellIsMicLattice(atoms_config.cell));
+    const Eigen::VectorXd gradient = approx_obs.G.row(0).transpose();
+    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+    const bool have_prepared =
+        gpr_model->prepareMeanHessianVectorHssvd(middle_point.R, prepared);
+    std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)> action =
+        [&](const Eigen::VectorXd& v, Eigen::VectorXd& hv) {
+            if (have_prepared)
+                return gpr_model->applyMeanHessianVectorHssvd(prepared, v, hv);
+            return gpr_model->calculateMeanHessianVectorDispatched(middle_point.R, v, hv);
+        };
+    const auto callback = [](void* user, int64_t n, const double* v, double* hv) -> int {
+        auto& action = *static_cast<decltype(action)*>(user);
+        try {
+            Eigen::VectorXd result;
+            if (!action(Eigen::Map<const Eigen::VectorXd>(v, n), result) ||
+                result.size() != n || !result.allFinite()) return -1;
+            Eigen::Map<Eigen::VectorXd>(hv, n) = result;
+            return 0;
+        } catch (...) { return -1; }
+    };
+    gpr_rgsaddle_kappa_config_t config{{GPR_RGSADDLE_ABI_MAJOR, 13},
+        kappa_dimer_beta_, 1e-5, 100, 12, 14};
+    gpr_rgsaddle_kappa_report_t report{};
+    gpr::Coord force(1, dof);
+    const int status = kappa_dimer_client_->kappaDimerForce(&config, dof,
+        gradient.data(), orient.data(), excluded.cols(), excluded.data(),
+        callback, &action, force.data(), &report);
+    if (status != 0)
+        throw std::runtime_error("rgsaddle kappa force failed with status " + std::to_string(status));
+    log_man << "Kappa dimer: kappa=" << report.kappa
+            << " tangent_curvature=" << report.tangent_curvature
+            << " hessian_actions=" << report.hessian_actions << "\n";
+    dimer.translateWithForce(middle_point.R, force, transition_param, trans_info, R_new);
 }
 
 bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,

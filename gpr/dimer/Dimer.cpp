@@ -26,14 +26,13 @@
 namespace dimer {
 using gpr::Index_t;
 
-double project_out_rot_trans_with_feedback(const gpr::Coord& R,
-                                           Eigen::VectorXd& step)
+Eigen::MatrixXd rigid_motion_basis(const gpr::Coord& R, bool rotations)
 {
     const gpr::Index_t num_atoms = R.cols() / 3;
     const gpr::Index_t dof = num_atoms * 3;
 
-    if (num_atoms == 0) {
-        throw;
+    if (num_atoms == 0 || R.rows() != 1 || R.cols() % 3 != 0) {
+        return Eigen::MatrixXd(R.cols(), 0);
     }
 
     // 1. Calculate the Center of Mass (COM)
@@ -73,9 +72,11 @@ double project_out_rot_trans_with_feedback(const gpr::Coord& R,
         r_z(3 * i + 0) = -pos(1);
         r_z(3 * i + 1) = pos(0);
     }
-    basis.push_back(r_x);
-    basis.push_back(r_y);
-    basis.push_back(r_z);
+    if (rotations) {
+        basis.push_back(r_x);
+        basis.push_back(r_y);
+        basis.push_back(r_z);
+    }
 
     // 3. Orthonormalize the basis using Gram-Schmidt
     std::vector<Eigen::VectorXd> ortho_basis;
@@ -95,17 +96,21 @@ double project_out_rot_trans_with_feedback(const gpr::Coord& R,
         }
     }
 
-    // Calculate the projection and its magnitude before modifying the step
-    Eigen::VectorXd removed_component = Eigen::VectorXd::Zero(dof);
-    for (const auto& u: ortho_basis) {
-        removed_component += step.dot(u) * u;
-    }
+    Eigen::MatrixXd result(dof, static_cast<Eigen::Index>(ortho_basis.size()));
+    for (Eigen::Index i = 0; i < result.cols(); ++i)
+        result.col(i) = ortho_basis[static_cast<std::size_t>(i)];
+    return result;
+}
 
-    // Now, modify the step
-    step -= removed_component;
-
-    // Return the norm of what was removed
-    return removed_component.norm();
+double project_out_rot_trans_with_feedback(const gpr::Coord& R,
+                                           Eigen::VectorXd& step)
+{
+    const Eigen::MatrixXd basis = rigid_motion_basis(R);
+    if (basis.rows() != step.size())
+        throw std::invalid_argument("rigid projection position/step dimensions");
+    const Eigen::VectorXd removed = basis * (basis.transpose() * step);
+    step -= removed;
+    return removed.norm();
 }
 
 void Dimer::translate(const gpr::Coord& R, const gpr::Coord& orient,
@@ -128,12 +133,20 @@ void Dimer::translateDimerForNegCurv(
     const gpr::TransitionParameters& param_trans, gpr::LBFGSInfo& transinfo,
     gpr::Coord& R)
 {
-    gpr::Index_t m = transinfo.deltaOrient.cols();
     gpr::Coord F_trans;
+    translateForce(F, orient, F_trans);
+    translateWithForce(R, F_trans, param_trans, transinfo, R);
+}
+
+void Dimer::translateWithForce(const gpr::Coord& positions,
+                               const gpr::Coord& F_trans,
+                               const gpr::TransitionParameters& param_trans,
+                               gpr::LBFGSInfo& transinfo, gpr::Coord& R)
+{
+    R = positions;
+    const gpr::Index_t m = transinfo.deltaOrient.cols();
     gpr::optim::LBFGS lbfgs;
     Eigen::VectorXd r_raw;
-    translateForce(F, orient, F_trans);
-
     bool have_step = false;
 #ifdef USE_RGMIN
     if (use_rgmin_translation_ && rgmin_trans_ != nullptr) {

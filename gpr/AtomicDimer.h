@@ -13,6 +13,7 @@
 #ifndef GPR_GPR_H_
 #define GPR_GPR_H_
 
+#include "neb/DestRgsaddleClient.h"
 #include <Eigen/Dense>
 #include <algorithm>
 #include <chrono>
@@ -1177,6 +1178,8 @@ private:
     /// per rotation, so it is off unless asked for.
     bool uncertainty_aware_rotation_ = false;
     bool use_rgmin_translation_ = false;
+    double kappa_dimer_beta_ = 0.0;
+    std::unique_ptr<gpr::neb::DestRgsaddleClient> kappa_dimer_client_;
 #ifdef USE_RGMIN
     gpr::optim::RgminStep rgmin_trans_;
 #endif
@@ -1550,6 +1553,9 @@ public:
 
     /// Take the dimer translation step from a bounded rgmin session
     /// instead of the in-tree two-loop.
+    void setKappaDimer(double beta);
+    [[nodiscard]] double kappaDimerBeta() const noexcept { return kappa_dimer_beta_; }
+
     void setUseRgminTranslation(bool enabled) noexcept
     {
         use_rgmin_translation_ = enabled;
