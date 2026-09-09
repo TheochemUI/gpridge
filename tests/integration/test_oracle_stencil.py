@@ -130,3 +130,27 @@ def test_stencil_cannot_be_attached_to_a_different_saddle(tmp_path):
     atoms.positions[1, 0] += 0.001
     with pytest.raises(ValueError):
         stored.attach(atoms)
+
+
+def test_validation_cli_consumes_native_measurements_without_a_model(
+    tmp_path, monkeypatch, capsys
+):
+    from validate_saddle import main
+
+    atoms = Atoms("HF", positions=[[0, 0, 0], [1, 0, 0]], cell=[12, 12, 12])
+    hessian, stencil = measured_stencil(atoms)
+    path = tmp_path / "stencil.json"
+    path.write_text(json.dumps(stencil))
+    atoms.calc = QuadraticCalculator(atoms.positions, hessian)
+    expected = analyze_saddle(atoms)
+    monkeypatch.setattr(sys, "argv", ["validate_saddle", "--oracle-stencil", str(path)])
+    assert main() == 0
+    actual = json.loads(capsys.readouterr().out)
+    assert actual["n_atoms"] == 2
+    assert actual["n_imaginary"] == expected["n_imaginary"]
+    np.testing.assert_allclose(
+        actual["frequencies_cm_inv"], expected["frequencies_cm_inv"], rtol=1e-10, atol=2e-5
+    )
+    assert actual["oracle_stencil"]["oracle_calls"] == 13
+    assert actual["oracle_stencil"]["additional_oracle_calls"] == 0
+    assert actual["oracle_stencil"]["measurements_used"] == 13
