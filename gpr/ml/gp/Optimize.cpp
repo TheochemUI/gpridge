@@ -1106,8 +1106,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                         hssvd_objective_pending_covariance_.rows() ==
                             opt_energy_and_gradient.size();
                     if (cached_objective) {
-                        covariance =
-                            hssvd_objective_pending_covariance_;
+                        covariance = hssvd_objective_pending_covariance_;
                         if (!hssvd_objective_pending_permutation_.perm.empty())
                             covariance = gpr::unpermuteSymmetricMatrix(
                                 covariance,
