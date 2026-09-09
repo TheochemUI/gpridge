@@ -99,6 +99,67 @@ TEST(InverseDistanceDescriptor, Dimension)
     EXPECT_EQ(InverseDistanceDescriptor::featureDimension(conf2), 3);
 }
 
+TEST(InverseDistanceDescriptor, TopologyOnlyMovingAtomsRetainEveryDerivative)
+{
+    for (const double cutoff: {0.0, 5.0}) {
+        auto conf = makeConfigWithFrozen();
+        conf.atoms_mov.positions.resize(0, 0);
+        conf.pair_cutoff = cutoff;
+        Coord x(1, 6);
+        x << 1.0, 0.5, 0.0, 2.0, 0.0, 0.5;
+        Eigen::VectorXd direction(6);
+        direction << 0.2, -0.3, 0.4, -0.5, 0.1, 0.7;
+        ASSERT_EQ(InverseDistanceDescriptor::featureDimension(conf), 3);
+        const std::vector<int> expected_types{0, 1, 1};
+        EXPECT_EQ(InverseDistanceDescriptor::featurePairtypes(conf),
+                  expected_types);
+        Eigen::VectorXd phi;
+        EigenMatrix jacobian, hessian;
+        InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
+            x, conf, direction, phi, jacobian, hessian);
+        ASSERT_EQ(phi.size(), 3);
+        ASSERT_EQ(jacobian.rows(), 3);
+        ASSERT_EQ(jacobian.cols(), 6);
+        EXPECT_NEAR(phi(0), 1.0 / std::sqrt(1.5), 1e-14);
+        EXPECT_NEAR(phi(1), 1.0 / std::sqrt(10.25), 1e-14);
+        EXPECT_NEAR(phi(2), 1.0 / std::sqrt(10.25), 1e-14);
+        constexpr double step = 1e-6;
+        for (Eigen::Index column = 0; column < x.cols(); ++column) {
+            Coord plus = x, minus = x;
+            plus(0, column) += step;
+            minus(0, column) -= step;
+            Eigen::VectorXd value_plus, value_minus;
+            InverseDistanceDescriptor::compute(plus, conf, value_plus);
+            InverseDistanceDescriptor::compute(minus, conf, value_minus);
+            EXPECT_LT((jacobian.col(column) -
+                       (value_plus - value_minus) / (2.0 * step)).norm(),
+                      1e-6);
+        }
+        const Coord plus = x + step * direction.transpose();
+        const Coord minus = x - step * direction.transpose();
+        Eigen::VectorXd value_plus, value_minus;
+        EigenMatrix jacobian_plus, jacobian_minus;
+        InverseDistanceDescriptor::computeWithJacobian(
+            plus, conf, value_plus, jacobian_plus);
+        InverseDistanceDescriptor::computeWithJacobian(
+            minus, conf, value_minus, jacobian_minus);
+        const EigenMatrix expected_hessian =
+            (jacobian_plus - jacobian_minus) / (2.0 * step);
+        EXPECT_LT((hessian - expected_hessian).norm(), 1e-6);
+        EigenMatrix standalone_hessian;
+        InverseDistanceDescriptor::computeDirectionalHessian(
+            x, conf, direction, standalone_hessian);
+        EXPECT_LT((standalone_hessian - expected_hessian).norm(), 1e-6);
+        Eigen::VectorXd directional_phi, rates;
+        std::vector<int> types;
+        InverseDistanceDescriptor::computeDirectionalFeatures(
+            x, conf, direction, directional_phi, rates, types);
+        EXPECT_LT((rates - (value_plus - value_minus) / (2.0 * step)).norm(),
+                  1e-6);
+        EXPECT_EQ(types, expected_types);
+    }
+}
+
 TEST(InverseDistanceDescriptor, Compute)
 {
     auto conf = makeSimpleConfig3();
