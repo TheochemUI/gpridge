@@ -735,7 +735,7 @@ TEST(ClimbingImageIndexCertificateTest,
                               const gpr::Observation& values) {
             for (Eigen::Index row = 0; row < values.R.rows(); ++row)
                 audit << label << ' ' << row << ' ' << values.R.row(row) << ' '
-                      << values.E(row, 0) << ' ' << values.G.row(row) << '\n';
+                      << values.E.data()[row] << ' ' << values.G.row(row) << '\n';
         };
         dump("training", session.training_obs);
         gpr::Observation fitted;
@@ -802,12 +802,12 @@ TEST(ClimbingImageIndexCertificateTest,
         session.gp.calculatePotentialDispatched(query);
         for (Eigen::Index row = 0; row < query.R.rows(); ++row)
             audit << "hssvd_query " << row << ' ' << query.R.row(row) << ' '
-                  << query.E(row, 0) << ' ' << query.G.row(row) << '\n';
+                  << query.E.data()[row] << ' ' << query.G.row(row) << '\n';
         session.gp.setHssvdBackend(false);
         session.gp.updateModelWithFullData(session.training_obs);
         session.gp.calculatePotentialDispatched(query);
         for (Eigen::Index row = 0; row < query.R.rows(); ++row)
             audit << "dense_query " << row << ' ' << query.R.row(row) << ' '
-                  << query.E(row, 0) << ' ' << query.G.row(row) << '\n';
+                  << query.E.data()[row] << ' ' << query.G.row(row) << '\n';
     }
 }
