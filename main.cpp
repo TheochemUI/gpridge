@@ -1148,6 +1148,9 @@ CliArgs parseCli(int argc, char** argv)
 
     if (!args.gp_environment_types.empty() && args.pos_file.empty())
         throw std::invalid_argument("--gp-environment-types requires --pos");
+    if (args.gp_seed_noise == "archive" && args.gp_seed_archive.empty())
+        throw std::invalid_argument(
+            "--gp-seed-noise archive requires --gp-seed-archive");
     if (!args.gp_fit_only.empty() &&
         (args.pos_file.empty() || args.gp_seed_archive.empty()))
         throw std::invalid_argument(
@@ -1760,6 +1763,12 @@ int main(int argc, char** argv)
         const bool has_seed_kernel = applySeedKernel(
             nullableCStr(cli.gp_seed_archive), atomic_dimer,
             !cli.gp_environment_types.empty(), cli.gp_seed_noise == "archive");
+        if (cli.gp_seed_noise == "archive" && !has_seed_kernel) {
+            std::cerr << "Error: archive noise requires a compatible seed "
+                         "kernel with a positive recorded variance.\n";
+            finalizeMpiIfNeeded();
+            return 1;
+        }
         if (!cli.gp_fit_only.empty()) {
             if (cli.gp_fit_warm_start && !has_seed_kernel) {
                 std::cerr
@@ -1930,8 +1939,15 @@ int main(int argc, char** argv)
         setUpProblemCuH2(atomic_dimer);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
-        applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer, false,
-                        cli.gp_seed_noise == "archive");
+        const bool has_seed_kernel = applySeedKernel(
+            nullableCStr(cli.gp_seed_archive), atomic_dimer, false,
+            cli.gp_seed_noise == "archive");
+        if (cli.gp_seed_noise == "archive" && !has_seed_kernel) {
+            std::cerr << "Error: archive noise requires a compatible seed "
+                         "kernel with a positive recorded variance.\n";
+            finalizeMpiIfNeeded();
+            return 1;
+        }
 #ifdef USE_READCON_DB
         attachDimerTraceCorpus(cli, atomic_dimer);
 #endif
