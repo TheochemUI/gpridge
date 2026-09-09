@@ -762,8 +762,8 @@ void AtomicDimerTest::verifyInitialRotationResidualFit()
     const auto rebuilds = model.fullDataRebuildsForTesting();
     const auto theta = model.getSexpAtCovarianceFunction().combineParameters();
     pot::PotentialWrapper potential([](long, const double* R, const int*,
-                                        double* G, double* E, double*,
-                                        const double*) {
+                                       double* G, double* E, double*,
+                                       const double*) {
         const double dx = R[3] - R[0] - 0.9;
         const double dy = R[4] - R[1];
         E[0] = 10 * dx * dy;
@@ -787,7 +787,8 @@ void AtomicDimerTest::verifyInitialRotationResidualFit()
     ASSERT_TRUE(model.hasActivePosterior());
     EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
     EXPECT_EQ((model.getSexpAtCovarianceFunction().combineParameters() - theta)
-                  .norm(), 0.0);
+                  .norm(),
+              0.0);
     gpr::Observation prediction;
     prediction.R = dimer.all_obs.R.bottomRows(2);
     model.calculatePotentialDispatched(prediction);
