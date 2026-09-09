@@ -817,7 +817,12 @@ bool GaussianProcessRegression::measureModeRefitTrust(const Observation& oracle,
                                                       double& force_sd,
                                                       double& force_error)
 {
-    const bool supported = hyperparameter_optimization_mode_ ==
+    // A conditional correction uses the fitted MAP posterior independently
+    // of the optimizer that estimated its background hyperparameters.
+    const bool conditional = active_posterior_refits_ &&
+                             uncertainty_mode_ == UncertaintyMode::MAP &&
+                             !rff_replaces_exact_;
+    const bool supported = conditional || hyperparameter_optimization_mode_ ==
                                HyperparameterOptimizationMode::SCG ||
                            hyperparameter_optimization_mode_ ==
                                HyperparameterOptimizationMode::RGMIN_SCG ||
