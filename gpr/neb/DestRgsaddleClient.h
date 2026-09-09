@@ -80,6 +80,17 @@ public:
     {
         return message_;
     }
+
+    [[nodiscard]] bool hasKappaDimer() const noexcept
+    {
+        return kappa_force_ != nullptr;
+    }
+    int kappaDimerForce(const gpr_rgsaddle_kappa_config_t* config,
+                        int64_t dof, const double* gradient,
+                        const double* mode, int64_t n_excluded,
+                        const double* excluded, gpr_rgsaddle_hessian_fn hessian,
+                        void* user, double* force,
+                        gpr_rgsaddle_kappa_report_t* report);
     [[nodiscard]] uint32_t abiMajor() const noexcept { return major_; }
     [[nodiscard]] uint32_t abiMinor() const noexcept { return minor_; }
 
@@ -135,6 +146,10 @@ private:
     mmode_step_fn mmode_step_ = nullptr;
     mmode_pos_fn mmode_pos_ = nullptr;
     mmode_free_fn mmode_free_ = nullptr;
+    using kappa_force_fn = int (*)(const gpr_rgsaddle_kappa_config_t*,
+        int64_t, const double*, const double*, int64_t, const double*,
+        gpr_rgsaddle_hessian_fn, void*, double*, gpr_rgsaddle_kappa_report_t*);
+    kappa_force_fn kappa_force_ = nullptr;
 };
 
 /// ActiveGP as dest PointSurface. user is ActiveGpRgsaddleUser*.

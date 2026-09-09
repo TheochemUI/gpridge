@@ -56,6 +56,7 @@ bool DestRgsaddleClient::load(const std::string& path)
     mmode_step_ = nullptr;
     mmode_pos_ = nullptr;
     mmode_free_ = nullptr;
+    kappa_force_ = nullptr;
     lib_ = dlopen(resolved.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (lib_ == nullptr) {
         const char* err = dlerror();
@@ -97,6 +98,8 @@ bool DestRgsaddleClient::load(const std::string& path)
         dlsym(lib_, "rgsaddle_minmode_position"));
     mmode_free_ = reinterpret_cast<mmode_free_fn>(
         dlsym(lib_, "rgsaddle_minmode_free"));
+    kappa_force_ = reinterpret_cast<kappa_force_fn>(
+        dlsym(lib_, "rgsaddle_kappa_dimer_force"));
     if (stamp == nullptr || band_create_ == nullptr || band_step_ == nullptr ||
         band_pos_ == nullptr || band_set_ == nullptr ||
         band_reset_ == nullptr || band_free_ == nullptr ||
@@ -108,6 +111,7 @@ bool DestRgsaddleClient::load(const std::string& path)
         band_create_ = nullptr;
         ssad_create_ = nullptr;
         mmode_create_ = nullptr;
+        kappa_force_ = nullptr;
         return false;
     }
     gpr_rgsaddle_version_t ver{0, 0};
@@ -118,12 +122,24 @@ bool DestRgsaddleClient::load(const std::string& path)
         band_create_ = nullptr;
         ssad_create_ = nullptr;
         mmode_create_ = nullptr;
+        kappa_force_ = nullptr;
         return false;
     }
     major_ = ver.major;
     minor_ = ver.minor;
     message_.clear();
     return true;
+}
+
+int DestRgsaddleClient::kappaDimerForce(
+    const gpr_rgsaddle_kappa_config_t* config, int64_t dof,
+    const double* gradient, const double* mode, int64_t n_excluded,
+    const double* excluded, gpr_rgsaddle_hessian_fn hessian, void* user,
+    double* force, gpr_rgsaddle_kappa_report_t* report)
+{
+    if (!loaded() || !hasKappaDimer()) return -1;
+    return kappa_force_(config, dof, gradient, mode, n_excluded,
+                         excluded, hessian, user, force, report);
 }
 
 DestRgsaddleClient::Band DestRgsaddleClient::bandCreate(
