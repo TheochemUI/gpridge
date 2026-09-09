@@ -95,7 +95,9 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                                       settings.common.tolerance_sol);
     ctrl.istep = inertial ? 0.1 : 1.0;
     ctrl.memory = memory;
-    ctrl.maxmove = maxmove;
+    // A log-space step of norm log(2) bounds every multiplicative change
+    // in covariance amplitude and length scales between one half and two.
+    ctrl.maxmove = maxmove > 0.0 ? maxmove : (inertial ? std::log(2.0) : 0.0);
 
     rgmin::Solver session(method, ctrl.to_control(),
                           static_cast<std::size_t>(w.size()));
