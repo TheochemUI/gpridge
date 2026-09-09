@@ -452,13 +452,19 @@ foreach slow_test : [
         env: test_env,
         timeout: 600,
     )
-    if slow_test.get(0) == 'test_gpr' and linalg_backend in ['scalapack', 'slate']
+    if slow_test.get(0) == 'test_gpr' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
         foreach ranks : ['1', '2', '4', '8']
             test(
                 'test_training_quadratic_np' + ranks,
                 mpiexec,
                 args: [
-                    '-np', ranks, '--oversubscribe', slow_executable,
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    slow_executable,
                     '--gtest_filter=SexpatTrainingQuadraticTest.*:GaussianProcessRegressionTest.TrainingGradientAlphaK*',
                 ],
                 workdir: meson.project_source_root(),
@@ -469,7 +475,10 @@ foreach slow_test : [
                 'test_gp_covariance_np' + ranks,
                 mpiexec,
                 args: [
-                    '-np', ranks, '--oversubscribe', slow_executable,
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    slow_executable,
                     '--gtest_filter=GaussianProcessRegressionTest.ConfiguredNugget*',
                 ],
                 workdir: meson.project_source_root(),

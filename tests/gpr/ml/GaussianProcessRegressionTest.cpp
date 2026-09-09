@@ -1220,8 +1220,7 @@ TEST_F(GaussianProcessRegressionTest, DefaultsUseHssvdStableObjective)
     EXPECT_TRUE(this->getHssvdObjectiveContractions());
 }
 
-TEST_F(GaussianProcessRegressionTest,
-       HssvdAppendRebuildsObservationBasis)
+TEST_F(GaussianProcessRegressionTest, HssvdAppendRebuildsObservationBasis)
 {
     gpr::InputParameters params;
     gpr::EigenMatrix R2 = x1.topRows(2);
@@ -1644,7 +1643,8 @@ TEST_F(GaussianProcessRegressionTest,
 
     this->updateModelWithFullData(observation_all);
     ASSERT_TRUE(this->is_decomposed_succesfully);
-    EXPECT_EQ(this->hssvdFullFactorizationsForTesting(), first_factorizations + 1);
+    EXPECT_EQ(this->hssvdFullFactorizationsForTesting(),
+              first_factorizations + 1);
 
     gpr::Observation second_query;
     second_query.R = R2;
