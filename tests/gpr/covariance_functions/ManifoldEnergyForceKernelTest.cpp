@@ -439,4 +439,108 @@ TEST(ManifoldEnergyForceKernelTest,
     EXPECT_NEAR(*rescaled / *inherited, 2.0, 1.0e-12);
 }
 
+TEST(ManifoldEnergyForceKernelTest,
+     CartesianPullbackPreservesTranslationAndPlanarNormalMotion)
+{
+    Eigen::VectorXd anchor(12);
+    anchor << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -0.5, 0.8, 0.0,
+        -0.5, -0.8, 0.0;
+    Eigen::MatrixXd constraints = Eigen::MatrixXd::Zero(3, 12);
+    for (Eigen::Index atom = 0; atom < 4; ++atom)
+        constraints.middleCols(3 * atom, 3).setIdentity();
+    auto chart = std::make_shared<gpr::geometry::AffineCoordinateChart>(
+        anchor, constraints);
+    ASSERT_EQ(chart->rank(), 9);
+    EXPECT_LT((constraints * chart->tangentBasis()).norm(), 1e-14);
+    const gpr::ManifoldEnergyForceKernel kernel(chart, 0.3, 0.7);
+    Eigen::MatrixXd positions(2, 12);
+    positions.row(0) = anchor.transpose();
+    positions.row(1) = anchor.transpose();
+    positions(1, 2) += 0.03;
+    const Eigen::MatrixXd covariance =
+        kernel.jointEnergyGradientCovariance(positions);
+    EXPECT_GT(covariance(6, 6), 0.1);
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eig(covariance);
+    ASSERT_EQ(eig.info(), Eigen::Success);
+    EXPECT_GE(eig.eigenvalues().minCoeff(),
+              -26 * std::numeric_limits<double>::epsilon() * covariance.norm());
+    for (Eigen::Index channel = -1; channel < 12; ++channel) {
+        for (Eigen::Index axis = 0; axis < 3; ++axis) {
+            Eigen::MatrixXd sum = Eigen::MatrixXd::Zero(2, 2);
+            for (Eigen::Index atom = 0; atom < 4; ++atom)
+                sum += kernel.covarianceBlock(positions, positions, channel,
+                                               3 * atom + axis);
+            EXPECT_LT(sum.norm(), 2e-14);
+        }
+    }
+    Eigen::MatrixXd translated = positions;
+    for (Eigen::Index atom = 0; atom < 4; ++atom)
+        translated.middleCols(3 * atom, 3).rowwise() +=
+            Eigen::RowVector3d(2.0, -3.0, 4.0);
+    EXPECT_LT((kernel.jointEnergyGradientCovariance(translated) - covariance)
+                  .norm(),
+              2e-13);
+}
+
+TEST(ManifoldEnergyForceKernelTest,
+     CartesianPullbackKeepsFrozenCoordinatesAndLinearBendingDistinct)
+{
+    Eigen::VectorXd anchor(9);
+    anchor << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    Eigen::MatrixXd constraints = Eigen::MatrixXd::Zero(3, 9);
+    constraints.leftCols(3).setIdentity();
+    auto chart = std::make_shared<gpr::geometry::AffineCoordinateChart>(
+        anchor, constraints);
+    ASSERT_EQ(chart->rank(), 6);
+    const gpr::ManifoldEnergyForceKernel kernel(chart, 0.5, 0.8);
+    const Eigen::MatrixXd positions = anchor.transpose();
+    const Eigen::MatrixXd covariance =
+        kernel.jointEnergyGradientCovariance(positions);
+    for (Eigen::Index frozen = 1; frozen <= 3; ++frozen) {
+        EXPECT_EQ(covariance.row(frozen).norm(), 0.0);
+        EXPECT_EQ(covariance.col(frozen).norm(), 0.0);
+    }
+    EXPECT_NEAR(covariance(5, 5), 0.5 / (0.8 * 0.8), 1e-14);
+    EXPECT_NEAR(covariance(6, 6), 0.5 / (0.8 * 0.8), 1e-14);
+}
+
+TEST(ManifoldEnergyForceKernelTest,
+     CartesianPullbackForceAndHyperparameterDerivativesMatchScalarEnergy)
+{
+    const Eigen::VectorXd anchor = Eigen::VectorXd::Zero(3);
+    Eigen::MatrixXd constraints(1, 3);
+    constraints << 1.0, 1.0, 1.0;
+    auto chart = std::make_shared<gpr::geometry::AffineCoordinateChart>(
+        anchor, constraints);
+    gpr::ManifoldEnergyForceKernel kernel(chart, 0.6, 0.7);
+    Eigen::MatrixXd left(1, 3), right(1, 3);
+    left << 0.2, -0.1, 0.3;
+    right << -0.1, 0.2, 0.1;
+    constexpr double step = 1e-5;
+    for (Eigen::Index i = 0; i < 3; ++i) {
+        auto plus = right, minus = right;
+        plus(0, i) += step;
+        minus(0, i) -= step;
+        for (Eigen::Index j = -1; j < 3; ++j) {
+            const double fd =
+                (kernel.covarianceBlock(left, plus, j, -1)(0, 0) -
+                 kernel.covarianceBlock(left, minus, j, -1)(0, 0)) /
+                (2 * step);
+            EXPECT_NEAR(kernel.covarianceBlock(left, right, j, i)(0, 0),
+                        fd, 2e-9);
+        }
+    }
+    Eigen::MatrixXd positions(2, 3);
+    positions << left, right;
+    using Derivative = gpr::ManifoldEnergyForceKernel::Derivative;
+    kernel.setDerivative(Derivative::LogLengthScale);
+    const auto derivative = kernel.jointEnergyGradientCovariance(positions);
+    kernel.setDerivative(Derivative::Value);
+    kernel.setLengthScale(0.7 * std::exp(step));
+    const auto plus = kernel.jointEnergyGradientCovariance(positions);
+    kernel.setLengthScale(0.7 * std::exp(-step));
+    const auto minus = kernel.jointEnergyGradientCovariance(positions);
+    EXPECT_LT((derivative - (plus - minus) / (2 * step)).norm(), 2e-8);
+}
+
 }  // namespace
