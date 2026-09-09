@@ -297,7 +297,7 @@ struct CliArgs {
     // OCINEB: interleaved NEB + MMF dimer bursts on the CI image.
     // Faithful port of the eOn OCINEBController; every state knob
     // present in eOn is exposed.
-    bool use_mmf = false;              // --use-mmf
+    bool use_mmf = false;  // --use-mmf
     gpr::neb::MmfHandoffPolicy mmf_handoff_policy =
         gpr::neb::MmfHandoffPolicy::Auto;
     bool dest_minmode_dimer = false;   // --dest-minmode-dimer

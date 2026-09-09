@@ -28,8 +28,10 @@ TEST(GprnCliTest, AdaptiveHandoffCanLeaseTheFirstGpDimerRefinement)
     EXPECT_EXIT(
         {
             std::array<char*, 7> argv = {
-                const_cast<char*>("gprn"), const_cast<char*>("--reactant"),
-                const_cast<char*>("r.con"), const_cast<char*>("--product"),
+                const_cast<char*>("gprn"),
+                const_cast<char*>("--reactant"),
+                const_cast<char*>("r.con"),
+                const_cast<char*>("--product"),
                 const_cast<char*>("p.con"),
                 const_cast<char*>("--mmf-handoff-policy"),
                 const_cast<char*>("adaptive"),
@@ -42,9 +44,9 @@ TEST(GprnCliTest, AdaptiveHandoffCanLeaseTheFirstGpDimerRefinement)
                 selected.mmf_handoff_policy, gpr::neb::NEBMode::GP_OIE);
             gpr::neb::OCINEBController controller(config);
             controller.recordMmfHandoffForce(7.19854, true);
-            const bool trigger = controller.shouldTrigger(
-                0.25, true, 6, 18, true, false, 32, true, false, true, false,
-                true);
+            const bool trigger =
+                controller.shouldTrigger(0.25, true, 6, 18, true, false, 32,
+                                         true, false, true, false, true);
             std::_Exit(trigger ? 0 : 2);
         },
         ::testing::ExitedWithCode(0), "");
@@ -55,8 +57,10 @@ TEST(GprnCliTest, MmfHandoffSelectionRejectsUnknownPolicies)
     EXPECT_EXIT(
         {
             std::array<char*, 7> argv = {
-                const_cast<char*>("gprn"), const_cast<char*>("--reactant"),
-                const_cast<char*>("r.con"), const_cast<char*>("--product"),
+                const_cast<char*>("gprn"),
+                const_cast<char*>("--reactant"),
+                const_cast<char*>("r.con"),
+                const_cast<char*>("--product"),
                 const_cast<char*>("p.con"),
                 const_cast<char*>("--mmf-handoff-policy"),
                 const_cast<char*>("unrecognized"),
