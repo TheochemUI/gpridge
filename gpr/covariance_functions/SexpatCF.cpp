@@ -2596,7 +2596,8 @@ bool SexpatCF::prepareAlphaK(
                                        conf_info.atoms_mov.type(0, j));
                 if (!active_pairtype(pt)) continue;
                 pairs.push_back(
-                    AlphaKPairInfo{i, j, false, inv_l2_for_pairtype(pt)});
+                    AlphaKPairInfo{i, j, false, inv_l2_for_pairtype(pt),
+                                   scalar_length ? 0 : static_cast<Eigen::Index>(pt)});
             }
         }
     }
@@ -2608,7 +2609,8 @@ bool SexpatCF::prepareAlphaK(
                                        conf_info.atoms_mov.type(0, j));
                 if (!active_pairtype(pt)) continue;
                 pairs.push_back(
-                    AlphaKPairInfo{j, i, true, inv_l2_for_pairtype(pt)});
+                    AlphaKPairInfo{j, i, true, inv_l2_for_pairtype(pt),
+                                   scalar_length ? 0 : static_cast<Eigen::Index>(pt)});
             }
         }
     }
@@ -2642,7 +2644,8 @@ bool SexpatCF::prepareAlphaK(
     // Per-pair x_train side scratch, stored train-point major:
     //   inv_r_train[i * n_pairs + p] = 1 / ||x_train[i, a] - x_train[i, b]
     //                                        (or frozen)||
-    //   c_p_train[i * n_pairs + p] = Sum over 6 slots of alpha_G_at(...) * du
+    //   c_p_train[i * n_pairs + p] = (alpha_G_a - alpha_G_b) dot du/dx_a
+    // Frozen atoms have zero force-observation weight.
     //
     // The prediction hot loop walks p innermost for a fixed train point i, so
     // point-major keeps that walk contiguous. This fill is the transposed
@@ -2685,18 +2688,17 @@ bool SexpatCF::prepareAlphaK(
             const double inv_r3 = inv_r * inv_r * inv_r;
             // du/dx_a = -(x_a - x_b) * inv_r3
             const double da[3] = {-dx * inv_r3, -dy * inv_r3, -dz * inv_r3};
-            // c_p_train[p][i] = Sum_{slot in 0..5} alpha_G_at * du_train[i,
-            // slot]
-            double c = 0.0;
-            c += alpha_G_at(pinfo.atom_a, 0, i) * da[0];
-            c += alpha_G_at(pinfo.atom_a, 1, i) * da[1];
-            c += alpha_G_at(pinfo.atom_a, 2, i) * da[2];
-            if (!pinfo.is_frozen) {
-                c -= alpha_G_at(pinfo.atom_b, 0, i) * da[0];
-                c -= alpha_G_at(pinfo.atom_b, 1, i) * da[1];
-                c -= alpha_G_at(pinfo.atom_b, 2, i) * da[2];
+            linalg::CompensatedSum contraction;
+            for (int dim = 0; dim < 3; ++dim) {
+                // Pair derivatives have opposite signs on movable atoms.
+                // Subtract their weights before contracting so a uniform
+                // Cartesian translation remains an exact null mode.
+                const double difference =
+                    alpha_G_at(pinfo.atom_a, dim, i) -
+                    (pinfo.is_frozen ? 0.0 : alpha_G_at(pinfo.atom_b, dim, i));
+                contraction.addProduct(difference, da[dim]);
             }
-            cp_base[slot] = c;
+            cp_base[slot] = contraction.value();
         }
     }
 
@@ -2879,77 +2881,13 @@ void SexpatCF::trainingGradientAlphaK(
     std::size_t* local_pair_count)
 {
     if (local_pair_count != nullptr) *local_pair_count = 0;
-    const Eigen::Index num_train = x_train.rows();
-    if (num_train == 0) return;
-
-    const Eigen::Index N_mov =
-        static_cast<Eigen::Index>(conf_info.atoms_mov.type.cols());
-    const Eigen::Index N_fro =
-        static_cast<Eigen::Index>(conf_info.atoms_froz_active.type.cols());
-
-    struct PairInfo {
-        Eigen::Index atom_a;
-        Eigen::Index atom_b;
-        Index_t pairtype;
-        bool is_frozen;
-        double inv_l2;
-        Eigen::Index length_index;
-    };
-
-    std::vector<PairInfo> pairs;
-    pairs.reserve(
-        static_cast<size_t>((N_mov * (N_mov - 1)) / 2 + N_mov * N_fro));
-
-    const bool scalar_length = lengthScale.size() == 1;
     const Eigen::Index n_hp = 1 + lengthScale.size();
     if (quad_out.size() < n_hp) return;
-
-    auto inv_l2_for_pairtype = [&](Index_t pt) {
-        const double l =
-            scalar_length ? lengthScale(0, 0) : *(lengthScale.data() + pt);
-        return 1.0 / (l * l);
-    };
-    auto length_index_for_pairtype = [&](Index_t pt) -> Eigen::Index {
-        return scalar_length ? 0 : static_cast<Eigen::Index>(pt);
-    };
-    auto active_pairtype = [&](Index_t pt) {
-        // Index_t is unsigned: `pt < 0` is dead and EMPTY (-1) arrives
-        // as UINT32_MAX, which the equality catches.
-        if (pt == static_cast<Index_t>(EMPTY)) return false;
-        if (!scalar_length && pt >= lengthScale.size()) return false;
-        if (conf_info.n_pt > 0 && pt >= conf_info.n_pt) return false;
-        return true;
-    };
-
-    if (N_mov > 1) {
-        for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
-            for (Eigen::Index i = j + 1; i < N_mov; ++i) {
-                const Index_t pt =
-                    conf_info.pairtype(conf_info.atoms_mov.type(0, i),
-                                       conf_info.atoms_mov.type(0, j));
-                if (!active_pairtype(pt)) continue;
-                pairs.push_back(PairInfo{i, j, pt, false,
-                                         inv_l2_for_pairtype(pt),
-                                         length_index_for_pairtype(pt)});
-            }
-        }
-    }
-    if (N_fro > 0) {
-        for (Eigen::Index j = 0; j < N_mov; ++j) {
-            for (Eigen::Index i = 0; i < N_fro; ++i) {
-                const Index_t pt =
-                    conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
-                                       conf_info.atoms_mov.type(0, j));
-                if (!active_pairtype(pt)) continue;
-                pairs.push_back(PairInfo{j, i, pt, true,
-                                         inv_l2_for_pairtype(pt),
-                                         length_index_for_pairtype(pt)});
-            }
-        }
-    }
-
+    PreparedAlphaK prepared;
+    if (!prepareAlphaK(x_train, alpha_E, alpha_G_flat, prepared)) return;
+    const Eigen::Index num_train = prepared.num_train;
+    const auto& pairs = prepared.pairs;
     const Eigen::Index n_pairs = static_cast<Eigen::Index>(pairs.size());
-    if (n_pairs == 0) return;
 
     using Sum = linalg::CompensatedSum;
     Eigen::Index rank = 0, ranks = 1;
@@ -2963,49 +2901,6 @@ void SexpatCF::trainingGradientAlphaK(
 #else
     (void)distributed;
 #endif
-    const geometry::PairBox box(conf_info.cell);
-    const double* const x_data = x_train.data();
-    const double* const frozen = conf_info.atoms_froz_active.positions.data();
-    const auto alpha_g = [&](Eigen::Index atom, int dim, Eigen::Index row) {
-        const Eigen::Index index = (1 + 3 * atom + dim) * num_train + row;
-        return index < alpha_G_flat.size() ? alpha_G_flat(index) : 0.0;
-    };
-
-    std::vector<std::vector<double>> inverse_distance(
-        n_pairs, std::vector<double>(num_train));
-    std::vector<std::vector<double>> contracted_force(
-        n_pairs, std::vector<double>(num_train));
-    for (Eigen::Index p = 0; p < n_pairs; ++p) {
-        const auto& pair = pairs[p];
-        for (Eigen::Index i = 0; i < num_train; ++i) {
-            const double* left = x_data + i * x_train.cols() + 3 * pair.atom_a;
-            const double* right =
-                pair.is_frozen ? frozen + 3 * pair.atom_b
-                               : x_data + i * x_train.cols() + 3 * pair.atom_b;
-            double displacement[3];
-            box.displacement(right, left, displacement);
-            Sum distance_squared;
-            for (int dim = 0; dim < 3; ++dim)
-                distance_squared.addProduct(displacement[dim],
-                                            displacement[dim]);
-            const double inverse = 1.0 / std::sqrt(distance_squared.value());
-            inverse_distance[p][i] = inverse;
-            const double inverse_cubed = inverse * inverse * inverse;
-            Sum contraction;
-            for (int dim = 0; dim < 3; ++dim) {
-                // Pair derivatives have opposite signs on movable atoms.
-                // Subtract their weights before contracting so a uniform
-                // Cartesian translation remains an exact null mode.
-                const double difference =
-                    alpha_g(pair.atom_a, dim, i) -
-                    (pair.is_frozen ? 0.0 : alpha_g(pair.atom_b, dim, i));
-                contraction.addProduct(difference,
-                                       -displacement[dim] * inverse_cubed);
-            }
-            contracted_force[p][i] = contraction.value();
-        }
-    }
-
     std::vector<Sum> quadratic(n_hp);
     std::vector<Sum> distance(n_hp - 1), left_linear(n_hp - 1),
         right_linear(n_hp - 1), mixed(n_hp - 1);
@@ -3024,11 +2919,14 @@ void SexpatCF::trainingGradientAlphaK(
             for (Eigen::Index p = 0; p < n_pairs; ++p) {
                 const auto& pair = pairs[p];
                 const Eigen::Index h = pair.length_index;
+                const auto left_slot = static_cast<size_t>(i * n_pairs + p);
+                const auto right_slot = static_cast<size_t>(j * n_pairs + p);
                 const double delta =
-                    inverse_distance[p][i] - inverse_distance[p][j];
+                    prepared.inv_r_train[left_slot] -
+                    prepared.inv_r_train[right_slot];
                 const double weighted_delta = 2.0 * pair.inv_l2 * delta;
-                const double ci = contracted_force[p][i];
-                const double cj = contracted_force[p][j];
+                const double ci = prepared.c_p_train[left_slot];
+                const double cj = prepared.c_p_train[right_slot];
                 distance[h].addProduct(weighted_delta, delta);
                 left_linear[h].addProduct(weighted_delta, ci);
                 right_linear[h].addProduct(weighted_delta, cj);
