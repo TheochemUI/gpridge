@@ -311,6 +311,10 @@ public:
     /// Uncertain predictions and measured force errors request the full fit.
     bool configureModeRefit(const Observation& oracle, const Coord& mode,
                             double force_tolerance);
+    /// Select the active lengths using the lowest eigenvector of the
+    /// Cartesian mean Hessian at a trusted oracle observation.
+    bool configureMinimumModeRefit(const Observation& oracle,
+                                   double force_tolerance);
     void clearModeRefitHint() noexcept
     {
         scg_opt_settings.active_parameters.clear();
@@ -2453,6 +2457,11 @@ private:
     std::vector<bool> active_refit_lengths_;
     [[nodiscard]] bool canConditionActivePosterior(
         const Observation& full_observation) const;
+    bool measureModeRefitTrust(const Observation& oracle, double& force_sd,
+                               double& force_error);
+    bool selectModeRefit(const Observation& oracle, const Coord& mode,
+                         double force_tolerance, double force_sd,
+                         double force_error);
     [[nodiscard]] std::shared_ptr<ActivePosteriorState> prepareActivePosterior(
         const Observation& full_observation);
     void requireActivePosteriorBackground() const;

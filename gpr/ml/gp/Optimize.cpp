@@ -775,6 +775,18 @@ bool GaussianProcessRegression::configureModeRefit(const Observation& oracle,
                                                    double force_tolerance)
 {
     clearModeRefitHint();
+    double force_error = 0.0, force_sd = 0.0;
+    if (mode.rows() != 1 || mode.cols() != oracle.R.cols() ||
+        !measureModeRefitTrust(oracle, force_sd, force_error)) {
+        mode_refit_policy_.reset();
+        return false;
+    }
+    return selectModeRefit(oracle, mode, force_tolerance, force_sd, force_error);
+}
+
+bool GaussianProcessRegression::measureModeRefitTrust(
+    const Observation& oracle, double& force_sd, double& force_error)
+{
     const bool supported = hyperparameter_optimization_mode_ ==
                                HyperparameterOptimizationMode::SCG ||
                            hyperparameter_optimization_mode_ ==
@@ -786,8 +798,7 @@ bool GaussianProcessRegression::configureModeRefit(const Observation& oracle,
     if (!supported || !has_been_optimized_ || !is_decomposed_succesfully ||
         !sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
         oracle.R.rows() != 1 || oracle.G.rows() != 1 ||
-        oracle.G.cols() != oracle.R.cols() || !oracle.G.allFinite() ||
-        mode.rows() != 1 || mode.cols() != oracle.R.cols()) {
+        oracle.G.cols() != oracle.R.cols() || !oracle.G.allFinite()) {
         mode_refit_policy_.reset();
         return false;
     }
@@ -801,12 +812,60 @@ bool GaussianProcessRegression::configureModeRefit(const Observation& oracle,
         mode_refit_policy_.reset();
         return false;
     }
-    const double force_error = (prediction.G - oracle.G).norm();
+    force_error = (prediction.G - oracle.G).norm();
     calculateVarianceDispatched(prediction);
-    const double force_sd =
+    force_sd =
         prediction.G.allFinite() && prediction.G.size() == oracle.G.size()
             ? std::sqrt(prediction.G.cwiseMax(0.0).sum())
             : std::numeric_limits<double>::infinity();
+    return std::isfinite(force_sd) && std::isfinite(force_error);
+}
+
+bool GaussianProcessRegression::configureMinimumModeRefit(
+    const Observation& oracle, double force_tolerance)
+{
+    clearModeRefitHint();
+    double force_sd = 0.0, force_error = 0.0;
+    if (!active_posterior_refits_ ||
+        !measureModeRefitTrust(oracle, force_sd, force_error) ||
+        !(force_tolerance > 0.0) || force_sd >= force_tolerance ||
+        force_error >= force_tolerance) {
+        mode_refit_policy_.reset();
+        return false;
+    }
+    const Eigen::Index dof = oracle.R.cols();
+    EigenMatrix hessian;
+    PreparedHssvdHessianVector prepared;
+    if (!(prepareMeanHessianVectorHssvd(oracle.R, prepared) &&
+          applyMeanHessianBlockHssvd(prepared,
+                                    EigenMatrix::Identity(dof, dof), hessian))) {
+        hessian.resize(dof, dof);
+        for (Eigen::Index column = 0; column < dof; ++column) {
+            Eigen::VectorXd action;
+            if (!calculateMeanHessianVectorDispatched(
+                    oracle.R, Eigen::VectorXd::Unit(dof, column), action)) {
+                mode_refit_policy_.reset();
+                return false;
+            }
+            hessian.col(column) = action;
+        }
+    }
+    hessian = 0.5 * (hessian + hessian.transpose()).eval();
+    Eigen::SelfAdjointEigenSolver<EigenMatrix> modes(hessian);
+    if (modes.info() != Eigen::Success || !modes.eigenvalues().allFinite() ||
+        modes.eigenvalues()(0) >=
+            -std::sqrt(std::numeric_limits<double>::epsilon()) * hessian.norm()) {
+        mode_refit_policy_.reset();
+        return false;
+    }
+    const Coord mode = modes.eigenvectors().col(0).transpose();
+    return selectModeRefit(oracle, mode, force_tolerance, force_sd, force_error);
+}
+
+bool GaussianProcessRegression::selectModeRefit(
+    const Observation& oracle, const Coord& mode, double force_tolerance,
+    double force_sd, double force_error)
+{
     const auto& lengths = sexpat_cov_func->getLengthScaleRef();
     const auto active = mode_refit_policy_.select(
         oracle.R, atoms_config, lengths, mode.transpose(), force_sd,
