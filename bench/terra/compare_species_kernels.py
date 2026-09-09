@@ -37,6 +37,36 @@ def kernel_matrix(count, block_size, block):
     return matrix
 
 
+def leave_one_out_scores(covariance, targets, block_size):
+    """Predictive scores at fixed fitted hyperparameters and energy mean.
+
+    Block LOO removes a whole geometry, including its Cartesian gradients.
+    Scalar LOO removes one observation channel and retains the other channels.
+    """
+    if len(targets) % block_size:
+        raise ValueError("LOO channels must contain complete geometry blocks")
+    factor = cho_factor(covariance, lower=True)
+    alpha = cho_solve(factor, targets)
+    precision = cho_solve(factor, np.eye(len(targets)))
+    diagonal = np.diag(precision)
+    scalar_nll = 0.5 * np.sum(
+        np.log(2 * np.pi) - np.log(diagonal) + alpha**2 / diagonal)
+    residuals = np.empty_like(targets)
+    block_nll = 0.0
+    for start in range(0, len(targets), block_size):
+        block = slice(start, start + block_size)
+        local_factor = cho_factor(precision[block, block], lower=True)
+        residuals[block] = cho_solve(local_factor, alpha[block])
+        block_nll += (0.5 * block_size * np.log(2 * np.pi)
+                      - np.log(np.diag(local_factor[0])).sum()
+                      + 0.5 * alpha[block].dot(residuals[block]))
+    errors = residuals.reshape(-1, block_size)
+    return {"scalar_loo_nlpd": float(scalar_nll),
+            "block_loo_nlpd": float(block_nll),
+            "block_loo_energy_rmse_eV": float(np.sqrt(np.mean(errors[:, 0]**2))),
+            "block_loo_force_rmse_eV_per_A": float(np.sqrt(np.mean(errors[:, 1:]**2)))}
+
+
 def fit_components(matrices, targets, train_rows, test_rows, block_size, noise):
     train = np.array([row * block_size + c for row in train_rows for c in range(block_size)])
     test = np.array([row * block_size + c for row in test_rows for c in range(block_size)])
@@ -86,6 +116,7 @@ def fit_components(matrices, targets, train_rows, test_rows, block_size, noise):
     gradient_dimension = block_size - 1
     atom_dimension = 3 if gradient_dimension % 3 == 0 else gradient_dimension
     return {"nlml": float(result.fun), "optimizer_success": bool(result.success),
+            **leave_one_out_scores(covariance, y, block_size),
             "optimizer_message": str(result.message), "signal_variances": variances.tolist(),
             "energy_rmse_eV": float(np.sqrt(np.mean(error[:, 0]**2))),
             "force_rmse_eV_per_A": float(np.sqrt(np.mean(error[:, 1:]**2))),
@@ -155,7 +186,9 @@ def main():
     block_size = dof + 1
     report = {"band": str(args.band), "split": args.split, "source_rows": n,
               "train_rows": rows[train].tolist(), "test_rows": rows[test].tolist(),
-              "noise_variance": args.noise_variance, "models": {}}
+              "noise_variance": args.noise_variance, "models": {},
+              "loo_convention": "fixed fitted hyperparameters and energy mean",
+              "pair_kernel_convention": "native Sexpat exp(-sum(delta_phi/length)^2)"}
     soap_scales = {}
     for z in sorted(set(numbers)):
         environments = soap[train][:, numbers == z].reshape(-1, soap.shape[-1])
@@ -202,6 +235,13 @@ def main():
     report["selected_by_training_nlml"] = {
         name: min(results, key=lambda result: result["nlml"])
         for name, results in report["models"].items()}
+    selected = report["selected_by_training_nlml"]
+    baseline = selected["environment_pairs"]
+    report["soap_beats_environment_pairs"] = {
+        name: bool(candidate["optimizer_success"] and baseline["optimizer_success"]
+                   and candidate["nlml"] < baseline["nlml"]
+                   and candidate["block_loo_nlpd"] < baseline["block_loo_nlpd"])
+        for name, candidate in selected.items() if "soap" in name}
     args.output.write_text(json.dumps(report, indent=2) + "\n")
 
 
