@@ -178,6 +178,74 @@ def projector_rigid(atoms: Atoms) -> np.ndarray:
     return P
 
 
+def analyze_saddle(
+    atoms: Atoms,
+    displacement: float = 0.01,
+    frequency_tolerance: float = 50.0,
+    irc_step: float = 0.0,
+    irc_force: float = 0.005,
+) -> dict:
+    """Evaluate force, projected Cartesian frequencies, and optional basin descents."""
+    saddle_energy = float(atoms.get_potential_energy())
+    forces = atoms.get_forces()
+    max_force = float(np.max(np.linalg.norm(forces, axis=1)))
+    force_l2 = float(np.linalg.norm(forces))
+
+    Hmw = central_difference_hessian(atoms, displacement)
+    P = projector_rigid(atoms)
+    Hproj = P @ Hmw @ P
+    eigvals, eigvecs = np.linalg.eigh(Hproj)
+
+    # Frequencies in cm^-1 (imaginary -> negative sign on the cm^-1 value).
+    freqs = np.sign(eigvals) * np.sqrt(np.abs(eigvals)) * EV_PER_ANG2_AMU_TO_INV_CM
+    real = np.abs(freqs) > frequency_tolerance
+    imag = freqs < -frequency_tolerance
+    n_imag = int(imag.sum())
+
+    report = {
+        "n_atoms": len(atoms),
+        "energy_eV": saddle_energy,
+        "max_force_eV_per_A": max_force,
+        "force_l2_eV_per_A": force_l2,
+        "n_dof": int(real.sum()),
+        "n_zero_modes_filtered_out": int(3 * len(atoms) - real.sum()),
+        "n_imaginary": n_imag,
+        "is_first_order_saddle": n_imag == 1,
+        "frequencies_cm_inv": [float(x) for x in freqs],
+        "smallest_5": [float(x) for x in sorted(freqs, key=lambda v: abs(v))[:5]],
+        "imaginary_frequencies_cm_inv": [float(x) for x in freqs[imag]],
+    }
+
+    if irc_step > 0.0 and n_imag == 1:
+        from ase.optimize import LBFGS
+
+        ts_pos = atoms.get_positions().copy()
+        ts_mode = eigvecs[:, imag][:, 0].reshape(-1, 3) / np.sqrt(
+            atoms.get_masses()[:, None]
+        )
+        ts_mode = ts_mode / np.linalg.norm(ts_mode)
+        for direction, label in [(+1.0, "forward"), (-1.0, "reverse")]:
+            atoms.set_positions(ts_pos + direction * irc_step * ts_mode)
+            opt = LBFGS(atoms, logfile=None)
+            converged = opt.run(fmax=irc_force, steps=200)
+            e = float(atoms.get_potential_energy())
+            report.setdefault("irc", {})[label] = {
+                "energy_eV": e,
+                "delta_eV": e - saddle_energy,
+                "max_force_eV_per_A": float(
+                    np.max(np.linalg.norm(atoms.get_forces(), axis=1))
+                ),
+                "steps": int(opt.get_number_of_steps()),
+                "converged": bool(converged),
+                "force_tolerance_eV_per_A": irc_force,
+                "positions_A": atoms.get_positions().tolist(),
+                "atomic_numbers": atoms.get_atomic_numbers().tolist(),
+            }
+        atoms.set_positions(ts_pos)
+
+    return report
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
@@ -247,65 +315,14 @@ def main() -> int:
     else:
         attach_metatomic(atoms, args.model)
 
-    saddle_energy = float(atoms.get_potential_energy())
-    forces = atoms.get_forces()
-    max_force = float(np.max(np.linalg.norm(forces, axis=1)))
-    force_l2 = float(np.linalg.norm(forces))
-
-    Hmw = central_difference_hessian(atoms, args.displacement)
-    P = projector_rigid(atoms)
-    Hproj = P @ Hmw @ P
-    eigvals, eigvecs = np.linalg.eigh(Hproj)
-
-    # Frequencies in cm^-1 (imaginary -> negative sign on the cm^-1 value).
-    freqs = np.sign(eigvals) * np.sqrt(np.abs(eigvals)) * EV_PER_ANG2_AMU_TO_INV_CM
-    real = np.abs(freqs) > args.freq_tol
-    imag = freqs < -args.freq_tol
-    n_imag = int(imag.sum())
-
-    report = {
-        "geometry": args.geometry,
-        "model": args.model,
-        "potential_backend": "uma" if args.uma_engine else "metatomic",
-        "n_atoms": len(atoms),
-        "energy_eV": saddle_energy,
-        "max_force_eV_per_A": max_force,
-        "force_l2_eV_per_A": force_l2,
-        "n_dof": int(real.sum()),
-        "n_zero_modes_filtered_out": int(3 * len(atoms) - real.sum()),
-        "n_imaginary": n_imag,
-        "is_first_order_saddle": n_imag == 1,
-        "frequencies_cm_inv": [float(x) for x in freqs],
-        "smallest_5": [float(x) for x in sorted(freqs, key=lambda v: abs(v))[:5]],
-        "imaginary_frequencies_cm_inv": [float(x) for x in freqs[imag]],
-    }
-
-    if args.irc_step > 0.0 and n_imag == 1:
-        from ase.optimize import LBFGS
-
-        ts_pos = atoms.get_positions().copy()
-        ts_mode = eigvecs[:, imag][:, 0].reshape(-1, 3) / np.sqrt(
-            atoms.get_masses()[:, None]
-        )
-        ts_mode = ts_mode / np.linalg.norm(ts_mode)
-        for direction, label in [(+1.0, "forward"), (-1.0, "reverse")]:
-            atoms.set_positions(ts_pos + direction * args.irc_step * ts_mode)
-            opt = LBFGS(atoms, logfile=None)
-            converged = opt.run(fmax=args.irc_force, steps=200)
-            e = float(atoms.get_potential_energy())
-            report.setdefault("irc", {})[label] = {
-                "energy_eV": e,
-                "delta_eV": e - saddle_energy,
-                "max_force_eV_per_A": float(
-                    np.max(np.linalg.norm(atoms.get_forces(), axis=1))
-                ),
-                "steps": int(opt.get_number_of_steps()),
-                "converged": bool(converged),
-                "force_tolerance_eV_per_A": args.irc_force,
-                "positions_A": atoms.get_positions().tolist(),
-                "atomic_numbers": atoms.get_atomic_numbers().tolist(),
-            }
-        atoms.set_positions(ts_pos)
+    report = analyze_saddle(
+        atoms, args.displacement, args.freq_tol, args.irc_step, args.irc_force
+    )
+    report.update(
+        geometry=args.geometry,
+        model=args.model,
+        potential_backend="uma" if args.uma_engine else "metatomic",
+    )
 
     if args.uma_engine:
         report["uma"] = {
