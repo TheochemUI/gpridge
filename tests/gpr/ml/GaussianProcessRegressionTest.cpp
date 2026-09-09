@@ -7121,6 +7121,38 @@ TEST(ActivePosteriorTest, HssvdBackgroundMatchesSequentialConditioning)
     EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
 }
 
+TEST(ActivePosteriorTest, MinimumModeRefitChecksEveryAcquiredForce)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setActivePosteriorRefits(true);
+    Observation training = activePosteriorTraining();
+    training.E *= -1.0;
+    training.G *= -1.0;
+    model.optimize(training);
+    ASSERT_TRUE(model.hasBeenOptimized());
+
+    Observation trusted;
+    trusted.R.resize(2, 6);
+    trusted.R.row(0) = h2ZblPositions(1.01);
+    trusted.R.row(1) = h2ZblPositions(1.17);
+    model.calculatePotentialDispatched(trusted);
+    Observation single;
+    single.R = trusted.R.topRows(1);
+    single.G = trusted.G.topRows(1);
+    ASSERT_TRUE(model.configureMinimumModeRefit(single, 10.0));
+    ASSERT_TRUE(model.configureMinimumModeRefit(trusted, 10.0));
+    EXPECT_TRUE(model.hasPendingActivePosteriorRefit());
+
+    for (Eigen::Index row = 0; row < trusted.R.rows(); ++row) {
+        SCOPED_TRACE(row);
+        Observation measured = trusted;
+        measured.G(row, 0) += 100.0;
+        EXPECT_FALSE(model.configureMinimumModeRefit(measured, 10.0));
+        EXPECT_FALSE(model.hasPendingActivePosteriorRefit());
+    }
+}
+
 TEST(ActivePosteriorTest, HssvdEnergyGateUsesTheActiveMarginal)
 {
     GaussianProcessRegression model;
