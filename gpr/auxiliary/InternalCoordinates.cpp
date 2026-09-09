@@ -1008,7 +1008,7 @@ InternalCoordinateSet::retractLinearizedReport(
         return finish(best);
     }
     Eigen::JacobiSVD<Eigen::MatrixXd> anchor_svd(anchor_jacobian,
-                                               Eigen::ComputeThinV);
+                                                 Eigen::ComputeThinV);
     if (anchor_svd.rank() == 0) return finish(best);
     const Eigen::MatrixXd correction_basis =
         anchor_svd.matrixV().leftCols(anchor_svd.rank());
