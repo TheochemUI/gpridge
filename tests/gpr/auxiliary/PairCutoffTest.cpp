@@ -68,6 +68,24 @@ TEST(PairCutoffTest, RadialFeatureMatchesValueSlopeAndCurvature)
     }
 }
 
+TEST(PairCutoffTest, ConfigurationCopyPreservesCutoffAndFrozenPolicies)
+{
+    auto source = configuration();
+    source.evict_frozen = true;
+    source.nn_frozen = 4;
+    source.nn_auto = false;
+    gpr::AtomsConfiguration copied;
+    copied.copy(source);
+    EXPECT_DOUBLE_EQ(copied.pair_cutoff, source.pair_cutoff);
+    EXPECT_DOUBLE_EQ(copied.pair_cutoff_width, source.pair_cutoff_width);
+    EXPECT_EQ(copied.evict_frozen, source.evict_frozen);
+    EXPECT_EQ(copied.nn_frozen, source.nn_frozen);
+    EXPECT_EQ(copied.nn_auto, source.nn_auto);
+    copied.clear();
+    EXPECT_DOUBLE_EQ(copied.pair_cutoff, 0.0);
+    EXPECT_DOUBLE_EQ(copied.pair_cutoff_width, 0.0);
+}
+
 TEST(PairCutoffTest, SparseListsDropRemotePairsAndPreserveMinimumImages)
 {
     const auto conf = configuration();
