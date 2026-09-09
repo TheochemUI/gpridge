@@ -547,6 +547,11 @@ TEST(ClimbingImageIndexCertificateTest,
     }
     gpr::neb::OCINEBConfig oci;
     oci.force_tolerance = 0.05;
+    if (const char* beta = std::getenv("GPR_TEST_KAPPA_DIMER_BETA"))
+        oci.dimer_kappa_beta = std::stod(beta);
+    ASSERT_TRUE(std::isfinite(oci.dimer_kappa_beta));
+    ASSERT_GE(oci.dimer_kappa_beta, 0.0);
+    RecordProperty("dimer_kappa_beta", std::to_string(oci.dimer_kappa_beta));
     gpr::neb::GPNEBConfig neb;
     neb.gp_setup = session.gp_setup;
     neb.conv_tol = 0.05;
@@ -554,6 +559,9 @@ TEST(ClimbingImageIndexCertificateTest,
     const auto esc = gpr::neb::runIndexEscapeGpDimer(
         oci, neb, session, neb_oracle, cert.displaced_positions, e_d, g_d,
         cert.mode1, e0);
+    RecordProperty("oracle_calls", std::to_string(esc.oracle_calls));
+    RecordProperty("true_force", std::to_string(esc.force));
+    RecordProperty("dimer_phases", std::to_string(esc.phases));
     ASSERT_TRUE(esc.converged)
         << "force=" << esc.force << " phases=" << esc.phases
         << " calls=" << esc.oracle_calls;
