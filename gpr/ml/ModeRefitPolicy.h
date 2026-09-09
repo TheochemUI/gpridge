@@ -49,13 +49,11 @@ public:
             return {};
         }
 
-        Eigen::VectorXd features;
-        EigenMatrix jacobian;
-        InverseDistanceDescriptor::computeWithJacobian(positions, configuration,
-                                                       features, jacobian);
-        const auto pairtypes =
-            InverseDistanceDescriptor::featurePairtypes(configuration);
-        const Eigen::VectorXd derivative = jacobian * direction;
+        Eigen::VectorXd features, derivative;
+        std::vector<int> pairtypes;
+        InverseDistanceDescriptor::computeDirectionalFeatures(
+            positions, configuration, direction, features, derivative,
+            pairtypes);
         Eigen::VectorXd scores = Eigen::VectorXd::Zero(lengths.size());
         for (Eigen::Index i = 0; i < derivative.size(); ++i) {
             const auto type = pairtypes[static_cast<std::size_t>(i)];

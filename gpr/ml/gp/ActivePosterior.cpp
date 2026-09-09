@@ -392,13 +392,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         return true;
     }
     const Eigen::VectorXd unit = direction / norm;
-    Eigen::VectorXd features;
-    EigenMatrix jacobian;
-    InverseDistanceDescriptor::computeWithJacobian(R, atoms_config, features,
-                                                   jacobian);
-    const auto types =
-        InverseDistanceDescriptor::featurePairtypes(atoms_config);
-    const Eigen::VectorXd rate = jacobian * unit;
+    Eigen::VectorXd features, rate;
+    std::vector<int> types;
+    InverseDistanceDescriptor::computeDirectionalFeatures(
+        R, atoms_config, unit, features, rate, types);
     const auto& lengths = sexpat_cov_func->getLengthScaleRef();
     double inverse_step_scale = 0.0;
     for (Eigen::Index i = 0; i < rate.size(); ++i) {
