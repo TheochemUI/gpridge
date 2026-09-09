@@ -121,6 +121,32 @@ TEST(ActiveGPTest, ColdModelDelegatesAndLearns)
     EXPECT_NEAR(U, 0.0, 1e-12);  // Morse minimum at re.
 }
 
+TEST(ActiveGPTest, AcquiredRowsDoNotFitBeforeAnIncorporationBoundary)
+{
+    auto session = makeSession();
+    MorseOracle oracle;
+    pot::ActiveGP surrogate(
+        session,
+        [&oracle](long n, const double* R, const int* Z, const double* box,
+                  double* U, double* F) { return oracle(n, R, Z, box, U, F); });
+    auto R = geometry(0.80);
+    double first_energy = 0.0, second_energy = 0.0, variance = 0.0;
+    std::vector<double> first_force(6), second_force(6);
+    const auto epoch = surrogate.modelState();
+    ASSERT_EQ(surrogate.force(2, R.data(), kZ, first_force.data(),
+                              &first_energy, &variance, kBox), 0);
+    ASSERT_EQ(surrogate.force(2, R.data(), kZ, second_force.data(),
+                              &second_energy, &variance, kBox), 0);
+    EXPECT_EQ(oracle.calls, 2);
+    EXPECT_EQ(surrogate.trainingSize(), 1);
+    EXPECT_EQ(surrogate.modelState(), epoch);
+    EXPECT_DOUBLE_EQ(first_energy, second_energy);
+    for (int k = 0; k < 6; ++k)
+        EXPECT_DOUBLE_EQ(first_force[k], second_force[k]);
+    surrogate.incorporate();
+    EXPECT_GT(surrogate.modelState(), epoch);
+}
+
 TEST(ActiveGPTest, ResolvedPosteriorAnswersWithoutTheOracle)
 {
     auto session = makeSession();
