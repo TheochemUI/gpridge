@@ -732,7 +732,8 @@ GaussianProcessRegression::enterOptimizationObjectiveFrame(
         if (const_cov_fun) {
             const_cov_fun->setConstSigma2(frame.saved_const_sigma2 * inv_c2);
         }
-        if (sexpat_cov_func && usesClassicJointEnergyForcePrior(model_profile_)) {
+        if (sexpat_cov_func &&
+            usesClassicJointEnergyForcePrior(model_profile_)) {
             // The prior is a Student-t density on sqrt(signal variance).
             // Its location and scale follow the target units; the induced
             // log-variance density and its derivatives are invariant.
