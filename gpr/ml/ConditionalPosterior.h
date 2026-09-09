@@ -121,12 +121,12 @@ public:
         Eigen::VectorXd gradient = Eigen::VectorXd::Zero(derivatives.size());
         if (channels() == 0 || derivatives.empty()) return gradient;
         const Eigen::MatrixXd weight =
-            factor_.solve(Eigen::MatrixXd::Identity(channels(), channels()))
-            - alpha_ * alpha_.transpose();
+            factor_.solve(Eigen::MatrixXd::Identity(channels(), channels())) -
+            alpha_ * alpha_.transpose();
         for (std::size_t i = 0; i < derivatives.size(); ++i) {
             const auto& derivative = derivatives[i];
-            gradient(i) = 0.5 *
-                (weight.array() * derivative.transpose().array()).sum();
+            gradient(i) =
+                0.5 * (weight.array() * derivative.transpose().array()).sum();
         }
         return gradient;
     }
@@ -152,14 +152,20 @@ public:
                 alpha(a) = alpha_(row + a * geometry_rows);
                 for (Eigen::Index b = 0; b < dimensions; ++b)
                     local(a, b) = precision(row + a * geometry_rows,
-                                             row + b * geometry_rows);
+                                            row + b * geometry_rows);
             }
             const Eigen::LLT<Eigen::MatrixXd> factor(local);
             if (factor.info() != Eigen::Success)
-                throw std::runtime_error("LOO precision block is not positive definite");
-            score += 0.5 * alpha.dot(factor.solve(alpha))
-                     - factor.matrixL().toDenseMatrix().diagonal().array().log().sum()
-                     + 0.5 * dimensions * std::log(2.0 * std::acos(-1.0));
+                throw std::runtime_error(
+                    "LOO precision block is not positive definite");
+            score += 0.5 * alpha.dot(factor.solve(alpha)) -
+                     factor.matrixL()
+                         .toDenseMatrix()
+                         .diagonal()
+                         .array()
+                         .log()
+                         .sum() +
+                     0.5 * dimensions * std::log(2.0 * std::acos(-1.0));
         }
         return score;
     }

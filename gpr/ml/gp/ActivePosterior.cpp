@@ -86,7 +86,8 @@ struct ActiveFitObjective {
             !posterior.condition(covariance))
             return;
         result.energy = posterior.negativeLogLikelihood();
-        result.gradient = posterior.negativeLogLikelihoodDerivatives(derivatives);
+        result.gradient =
+            posterior.negativeLogLikelihoodDerivatives(derivatives);
     }
 };
 #endif
