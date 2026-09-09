@@ -37,7 +37,10 @@ public:
     MpiLifetime(const MpiLifetime&) = delete;
     MpiLifetime& operator=(const MpiLifetime&) = delete;
 
-    ~MpiLifetime() { finalize(); }
+    ~MpiLifetime()
+    {
+        finalize();
+    }
 
     void finalize() noexcept
     {
@@ -50,7 +53,10 @@ public:
 #endif
     }
 
-    [[nodiscard]] bool borrowed() const noexcept { return borrowed_; }
+    [[nodiscard]] bool borrowed() const noexcept
+    {
+        return borrowed_;
+    }
 
 private:
     bool owns_ = false;
