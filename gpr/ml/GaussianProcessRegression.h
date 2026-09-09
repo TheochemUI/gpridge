@@ -2017,16 +2017,6 @@ public:
 private:
     [[nodiscard]] bool hasTrailingLikelihoodNoiseParameter(
         const Eigen::VectorXd& w) const;
-    [[nodiscard]] Eigen::VectorXd incrementalCholeskySignature() const;
-    bool tryIncrementalCholeskyAppend(const EigenMatrix& x,
-                                      const Eigen::VectorXd& x_ind);
-#ifdef GPR_LINALG_SCALAPACK
-    bool tryIncrementalCholeskyAppendScalapack(const EigenMatrix& x,
-                                               const Eigen::VectorXd& x_ind);
-#endif
-    void updateIncrementalCholeskyCache(const EigenMatrix& x,
-                                        const Eigen::VectorXd& x_ind,
-                                        const Eigen::VectorXd& signature);
     void appendLikelihoodNoiseGradient(const Eigen::VectorXd& alpha,
                                        const EigenMatrix& invC,
                                        const EigenMatrix& L_factor,
@@ -2575,18 +2565,6 @@ private:
     bool last_scg_fallback_used_ = false;
     bool last_warm_start_infeasible_ = false;
 
-    // Local-LLT factor cache. evaluateEnergyLocalOnly populates this on
-    // every successful LLT (theta + lower-triangular factor of K(theta) +
-    // jitter). The slice sampler's alpha_fn (ensureSliceLaplacePosterior)
-    // can then short-circuit its Cholesky when called with the same
-    // theta as the immediately-preceding log_target evaluation -- the
-    // common case for accepted slice samples (log_target(prop) is
-    // followed by alpha_fn(prop) for every accepted step). Per-sample
-    // Cholesky cost on the slice burst drops from 2 to 1 in the
-    // common-case path and composes with chain distribution.
-    mutable Eigen::VectorXd local_llt_cached_theta_;
-    mutable EigenMatrix local_llt_cached_L_;
-    mutable bool local_llt_cache_valid_ = false;
     std::unique_ptr<LaplacePosteriorState> laplace_posterior_;
 
     // Slice-sampling Laplace cache. Populated by ensureSliceLaplacePosterior
@@ -2656,10 +2634,6 @@ private:
     mutable std::size_t laplace_posterior_signature_builds_for_testing_ = 0;
     bool force_factor_owner_laplace_mean_for_testing_ = false;
     mutable std::size_t laplace_mean_block_partition_calls_for_testing_ = 0;
-    EigenMatrix incremental_cholesky_x_;
-    Eigen::VectorXd incremental_cholesky_x_ind_;
-    Eigen::VectorXd incremental_cholesky_signature_;
-    bool incremental_cholesky_cache_valid_ = false;
     mutable std::size_t incremental_cholesky_updates_for_testing_ = 0;
     std::uint64_t factor_epoch_ = 0;
     void invalidateObjectiveStationarityHessian() noexcept
@@ -2847,10 +2821,6 @@ private:
     // TOLERANCES compared against that reported variance are never scaled by
     // it. See StableBasisND::computeVarianceCalibrationFactor.
     double hssvd_variance_calibration_factor_ = 1.0;
-    EigenMatrix hssvd_append_x_;
-    Eigen::VectorXd hssvd_append_x_ind_;
-    Eigen::VectorXd hssvd_append_signature_;
-    bool hssvd_append_state_valid_ = false;
     mutable std::size_t hssvd_append_updates_for_testing_ = 0;
     mutable std::size_t hssvd_full_factorizations_for_testing_ = 0;
     mutable std::size_t distributed_hssvd_dual_kernel_assemblies_for_testing_ =
@@ -2858,11 +2828,6 @@ private:
     mutable std::size_t
         distributed_hssvd_dual_kernel_factorizations_for_testing_ = 0;
     mutable std::size_t full_data_rebuilds_for_testing_ = 0;
-    EigenMatrix hssvd_full_data_cache_x_;
-    Eigen::VectorXd hssvd_full_data_cache_x_ind_;
-    Eigen::VectorXd hssvd_full_data_cache_y_;
-    Eigen::VectorXd hssvd_full_data_cache_signature_;
-    bool hssvd_full_data_cache_valid_ = false;
     // Cancellation-free HS-SVD prediction of energy + Cartesian forces at the
     // query geometries in image1, using hssvd_basis_/hssvd_p_/standardization.
     void predictPotentialHssvd(Observation& image1);
@@ -2943,21 +2908,6 @@ private:
     // is unavailable so the caller falls back to the Cholesky path.
     bool factorizeStableBasisFromTraining(const EigenMatrix& x,
                                           const Eigen::VectorXd& x_ind);
-    bool tryUpdateStableBasisAppend(const EigenMatrix& x,
-                                    const Eigen::VectorXd& x_ind,
-                                    const Eigen::VectorXd& signature,
-                                    double sv_abs_tol);
-    void updateStableBasisAppendState(const EigenMatrix& x,
-                                      const Eigen::VectorXd& x_ind,
-                                      const Eigen::VectorXd& signature);
-    [[nodiscard]] bool hssvdFullDataCacheMatches(
-        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-        const Eigen::VectorXd& y, const Eigen::VectorXd& signature,
-        bool include_targets) const;
-    void updateHssvdFullDataCache(const EigenMatrix& x,
-                                  const Eigen::VectorXd& x_ind,
-                                  const Eigen::VectorXd& y,
-                                  const Eigen::VectorXd& signature);
     void clearHssvdBasisState();
     void configureExactCompositeKernel();
     void restoreBaseKernelExecutionConfig();

@@ -36,15 +36,6 @@
 namespace gpr {
 
 namespace {
-template <typename DerivedA, typename DerivedB>
-bool exactEigenArrayMatch(const Eigen::MatrixBase<DerivedA>& a,
-                          const Eigen::MatrixBase<DerivedB>& b)
-{
-    if (a.rows() != b.rows() || a.cols() != b.cols()) return false;
-    if (a.size() == 0) return true;
-    return (a - b).cwiseAbs().maxCoeff() == 0.0;
-}
-
 void fillConservativeVariance(Observation& image)
 {
     const Eigen::Index n = image.R.rows();
@@ -212,15 +203,6 @@ void GaussianProcessRegression::clearHssvdBasisState()
     hssvd_dual_force_jacobian_weights_.resize(0, 0);
     hssvd_dual_alpha_k_prepared_ = SexpatCF::PreparedAlphaK{};
     hssvd_p_.resize(0);
-    hssvd_append_x_.resize(0, 0);
-    hssvd_append_x_ind_.resize(0);
-    hssvd_append_signature_.resize(0);
-    hssvd_append_state_valid_ = false;
-    hssvd_full_data_cache_x_.resize(0, 0);
-    hssvd_full_data_cache_x_ind_.resize(0);
-    hssvd_full_data_cache_y_.resize(0);
-    hssvd_full_data_cache_signature_.resize(0);
-    hssvd_full_data_cache_valid_ = false;
     hssvd_objective_basis_valid_ = false;
     hssvd_objective_pending_covariance_.resize(0, 0);
     hssvd_objective_alpha_.resize(0);
@@ -232,145 +214,6 @@ void GaussianProcessRegression::clearHssvdBasisState()
     hssvd_trace_weighted_basis_ = nullptr;
     hssvd_trace_inv_noise_ = 0.0;
     hssvd_trace_direct_inverse_ = false;
-}
-
-void GaussianProcessRegression::updateStableBasisAppendState(
-    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-    const Eigen::VectorXd& signature)
-{
-    hssvd_append_x_ = x;
-    hssvd_append_x_ind_ = x_ind;
-    hssvd_append_signature_ = signature;
-    hssvd_append_state_valid_ = true;
-}
-
-bool GaussianProcessRegression::hssvdFullDataCacheMatches(
-    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-    const Eigen::VectorXd& y, const Eigen::VectorXd& signature,
-    bool include_targets) const
-{
-    if (!hssvd_full_data_cache_valid_ || !hssvd_basis_valid_ ||
-        !hssvd_dual_kernel_)
-        return false;
-    if (!exactEigenArrayMatch(hssvd_full_data_cache_x_, x)) return false;
-    if (!exactEigenArrayMatch(hssvd_full_data_cache_x_ind_, x_ind))
-        return false;
-    if (!exactEigenArrayMatch(hssvd_full_data_cache_signature_, signature))
-        return false;
-    return !include_targets ||
-           exactEigenArrayMatch(hssvd_full_data_cache_y_, y);
-}
-
-void GaussianProcessRegression::updateHssvdFullDataCache(
-    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-    const Eigen::VectorXd& y, const Eigen::VectorXd& signature)
-{
-    hssvd_full_data_cache_x_ = x;
-    hssvd_full_data_cache_x_ind_ = x_ind;
-    hssvd_full_data_cache_y_ = y;
-    hssvd_full_data_cache_signature_ = signature;
-    hssvd_full_data_cache_valid_ = true;
-}
-
-bool GaussianProcessRegression::tryUpdateStableBasisAppend(
-    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-    const Eigen::VectorXd& signature, double sv_abs_tol)
-{
-    ScopedPhaseTimer factorization_timer(PhaseTimers::factorization_seconds);
-    if (!hssvd_basis_valid_ || !hssvd_dual_kernel_ ||
-        !hssvd_append_state_valid_ || x.rows() <= hssvd_append_x_.rows() ||
-        x.rows() != x_ind.rows() || x.cols() != hssvd_append_x_.cols() ||
-        hssvd_append_x_.rows() != hssvd_append_x_ind_.rows())
-        return false;
-    if (hssvd_dual_randomized_sketch_ > 0) return false;
-
-    if (signature.size() != hssvd_append_signature_.size()) return false;
-    if (signature.size() > 0 &&
-        (signature - hssvd_append_signature_).cwiseAbs().maxCoeff() > 0.0)
-        return false;
-
-    const Eigen::Index D_cart = x.cols() - 1;
-    if (D_cart <= 0) return false;
-    const Eigen::Index repeat = D_cart + 1;
-    if (x.rows() % repeat != 0 || hssvd_append_x_.rows() % repeat != 0)
-        return false;
-    const Eigen::Index old_images = hssvd_append_x_.rows() / repeat;
-    const Eigen::Index new_images = x.rows() / repeat;
-    const Eigen::Index delta_images = new_images - old_images;
-    if (old_images <= 0 || delta_images <= 0) return false;
-
-    for (Eigen::Index block = 0; block < repeat; ++block) {
-        const Eigen::Index old_start = block * old_images;
-        const Eigen::Index new_start = block * new_images;
-        if ((x.block(new_start, 0, old_images, x.cols()) -
-             hssvd_append_x_.block(old_start, 0, old_images,
-                                   hssvd_append_x_.cols()))
-                .cwiseAbs()
-                .maxCoeff() > 0.0)
-            return false;
-        if ((x_ind.segment(new_start, old_images) -
-             hssvd_append_x_ind_.segment(old_start, old_images))
-                .cwiseAbs()
-                .maxCoeff() > 0.0)
-            return false;
-    }
-
-    EigenMatrix x_app(delta_images * repeat, x.cols());
-    Eigen::VectorXd x_app_ind(delta_images * repeat);
-    for (Eigen::Index block = 0; block < repeat; ++block) {
-        const Eigen::Index src = block * new_images + old_images;
-        const Eigen::Index dst = block * delta_images;
-        x_app.block(dst, 0, delta_images, x.cols()) =
-            x.block(src, 0, delta_images, x.cols());
-        x_app_ind.segment(dst, delta_images) = x_ind.segment(src, delta_images);
-    }
-
-    EigenMatrix cross;
-    evaluateCovarianceMatrix(hssvd_append_x_, x_app, hssvd_append_x_ind_,
-                             x_app_ind, cross, /*serial_per_rank=*/true);
-    EigenMatrix new_kernel;
-    evaluateTrainingCovarianceMatrix(x_app, x_app_ind, new_kernel,
-                                     /*serial_per_rank=*/true);
-    if (lik_gaussian != nullptr && new_kernel.rows() == new_kernel.cols())
-        new_kernel.diagonal().array() -= lik_gaussian->getSigma2();
-
-    StableBasisND appended_basis;
-    appended_basis.setChopNoiseVariance(
-        (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2);
-    if (!appended_basis.factorizeKernelAppend(
-            hssvd_basis_, cross, new_kernel,
-            /*sv_rtol=*/std::sqrt(std::numeric_limits<double>::epsilon()),
-            sv_abs_tol, hssvd_dual_chop_tol_))
-        return false;
-
-    Eigen::VectorXi source_for_target(x.rows());
-    const Eigen::Index old_nobs = hssvd_append_x_.rows();
-    for (Eigen::Index block = 0; block < repeat; ++block) {
-        for (Eigen::Index i = 0; i < old_images; ++i) {
-            source_for_target(block * new_images + i) =
-                static_cast<int>(block * old_images + i);
-        }
-        for (Eigen::Index i = 0; i < delta_images; ++i) {
-            source_for_target(block * new_images + old_images + i) =
-                static_cast<int>(old_nobs + block * delta_images + i);
-        }
-    }
-    if (!appended_basis.permuteObservationRows(source_for_target)) return false;
-
-    hssvd_basis_ = std::move(appended_basis);
-    hssvd_basis_valid_ = true;
-    hssvd_dual_kernel_ = true;
-    hssvd_dual_predict_weights_.resize(0);
-    hssvd_p_.resize(0);
-    updateStableBasisAppendState(x, x_ind, signature);
-    ++hssvd_append_updates_for_testing_;
-    if (report_level >= 2) {
-        log_man << "HS-SVD stable basis: rank-block append old_images="
-                << old_images << " new_images=" << new_images
-                << " rank=" << hssvd_basis_.rank()
-                << " cond=" << hssvd_basis_.conditionNumber() << ".\n";
-    }
-    return true;
 }
 
 /**
@@ -514,17 +357,6 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                         (1.0 - posterior_shrinkage_tol))
             : 0.0;
 
-    const Eigen::VectorXd hssvd_signature = incrementalCholeskySignature();
-    if (tryUpdateStableBasisAppend(x, x_ind, hssvd_signature,
-                                   hssvd_sv_abs_tol)) {
-        hssvd_mean_feat_ = mean_feat;
-        hssvd_l_feat_ = l_feat;
-        hssvd_feature_basis_.resize(0, 0);
-        hssvd_train_qtil_ = Q;
-        hssvd_train_jtil_ = jac;
-        return true;
-    }
-
     EigenMatrix kernel;
 #ifdef GPR_LINALG_SCALAPACK
     bool assembled_distributed = false;
@@ -617,7 +449,6 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         hssvd_train_jtil_ = jac;
         hssvd_dual_kernel_ = true;
         hssvd_basis_valid_ = true;
-        updateStableBasisAppendState(x, x_ind, hssvd_signature);
         if (report_level >= 2) {
             log_man << "HS-SVD stable basis: dual kernel factorize done rank="
                     << hssvd_basis_.rank()
@@ -889,44 +720,6 @@ bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
     hssvd_objective_trace_via_cholesky_ = false;
 
     prepareTrainingPermutation(R_indices);
-    const Eigen::VectorXd hssvd_signature = incrementalCholeskySignature();
-    const bool basis_cache_matches = hssvdFullDataCacheMatches(
-        R_matrix, R_indices, energy_and_gradient, hssvd_signature,
-        /*include_targets=*/false);
-    const bool posterior_cache_matches =
-        basis_cache_matches &&
-        hssvdFullDataCacheMatches(R_matrix, R_indices, energy_and_gradient,
-                                  hssvd_signature,
-                                  /*include_targets=*/true);
-    const bool posterior_weights_valid =
-        hssvd_basis_valid_ && hssvd_basis_.rank() > 0 &&
-        hssvd_p_.size() == hssvd_basis_.rank() &&
-        (!hssvd_dual_kernel_ ||
-         hssvd_dual_predict_weights_.size() == hssvd_basis_.numObs());
-    if (posterior_cache_matches && posterior_weights_valid) return true;
-
-    if (basis_cache_matches) {
-#ifdef GPR_LINALG_SCALAPACK
-        auto& st = linalg::DistributedState::instance();
-        st.invalidate_L();
-        st.invalidate_inv();
-#endif
-        C.resize(0, 0);
-        L.resize(0, 0);
-        b.resize(0);
-        incremental_cholesky_cache_valid_ = false;
-#ifdef GPR_LINALG_SCALAPACK
-        training_cholesky_is_distributed_ = false;
-#endif
-        is_training_cov_matrix_evaluated = false;
-
-        refreshPosteriorWeights(energy_and_gradient);
-        updateHssvdFullDataCache(R_matrix, R_indices, energy_and_gradient,
-                                 hssvd_signature);
-        return hssvd_basis_valid_ && hssvd_basis_.rank() > 0 &&
-               hssvd_p_.size() == hssvd_basis_.rank();
-    }
-
     if (!factorizeStableBasisFromTraining(R_matrix, R_indices)) return false;
     if (!hssvd_dual_kernel_) return false;
     maybeDiagnoseHssvd();
@@ -939,15 +732,12 @@ bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
     C.resize(0, 0);
     L.resize(0, 0);
     b.resize(0);
-    incremental_cholesky_cache_valid_ = false;
 #ifdef GPR_LINALG_SCALAPACK
     training_cholesky_is_distributed_ = false;
 #endif
     is_training_cov_matrix_evaluated = false;
 
     refreshPosteriorWeights(energy_and_gradient);
-    updateHssvdFullDataCache(R_matrix, R_indices, energy_and_gradient,
-                             hssvd_signature);
     return hssvd_basis_valid_ && hssvd_basis_.rank() > 0 &&
            hssvd_p_.size() == hssvd_basis_.rank();
 }
@@ -2258,448 +2048,13 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 }
 #endif
 
-Eigen::VectorXd GaussianProcessRegression::incrementalCholeskySignature() const
-{
-    const Eigen::VectorXd sexpat_parameters =
-        sexpat_cov_func ? sexpat_cov_func->combineParameters()
-                        : Eigen::VectorXd{};
-    const double const_sigma2 =
-        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
-    const double likelihood_sigma2 =
-        lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
-
-    Eigen::VectorXd signature(sexpat_parameters.size() + 5);
-    if (sexpat_parameters.size() > 0)
-        signature.head(sexpat_parameters.size()) = sexpat_parameters;
-    Eigen::Index offset = sexpat_parameters.size();
-    signature(offset++) = const_sigma2;
-    signature(offset++) = likelihood_sigma2;
-    signature(offset++) = jitter_sigma2;
-    signature(offset++) = use_correction_ ? 1.0 : 0.0;
-    signature(offset++) = correction_eps_;
-    return signature;
-}
-
-void GaussianProcessRegression::updateIncrementalCholeskyCache(
-    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-    const Eigen::VectorXd& signature)
-{
-#ifdef GPR_LINALG_SCALAPACK
-    auto& st = linalg::DistributedState::instance();
-    if (use_correction_ || !hasTrainingPermutation() ||
-        x.rows() != x_ind.rows() || !st.has_cached_L() ||
-        st.cached_n() != static_cast<int>(x.rows())) {
-        incremental_cholesky_cache_valid_ = false;
-        return;
-    }
-
-    incremental_cholesky_x_ = permuteTrainingRows(x);
-    incremental_cholesky_x_ind_ = permuteTrainingVector(x_ind);
-    incremental_cholesky_signature_ = signature;
-    incremental_cholesky_cache_valid_ = true;
-#else
-    if (use_correction_ || !hasTrainingPermutation() || L.rows() != x.rows() ||
-        L.cols() != x.rows() || x.rows() != x_ind.rows()) {
-        incremental_cholesky_cache_valid_ = false;
-        return;
-    }
-
-    incremental_cholesky_x_ = permuteTrainingRows(x);
-    incremental_cholesky_x_ind_ = permuteTrainingVector(x_ind);
-    incremental_cholesky_signature_ = signature;
-    incremental_cholesky_cache_valid_ = true;
-#endif
-}
-
-bool GaussianProcessRegression::tryIncrementalCholeskyAppend(
-    const EigenMatrix& x, const Eigen::VectorXd& x_ind)
-{
-#ifdef GPR_LINALG_SCALAPACK
-    return tryIncrementalCholeskyAppendScalapack(x, x_ind);
-#else
-    if (use_correction_ || !incremental_cholesky_cache_valid_ ||
-        !hasTrainingPermutation() ||
-        x.rows() <= incremental_cholesky_x_.rows() ||
-        x.rows() != x_ind.rows() ||
-        x.cols() != incremental_cholesky_x_.cols() ||
-        L.rows() != incremental_cholesky_x_.rows() ||
-        L.cols() != incremental_cholesky_x_.rows()) {
-        return false;
-    }
-
-    const Eigen::VectorXd signature = incrementalCholeskySignature();
-    if (signature.size() != incremental_cholesky_signature_.size())
-        return false;
-    if (signature.size() > 0 &&
-        (signature - incremental_cholesky_signature_).cwiseAbs().maxCoeff() >
-            0.0)
-        return false;
-
-    const EigenMatrix x_tiled = permuteTrainingRows(x);
-    const Eigen::VectorXd x_ind_tiled = permuteTrainingVector(x_ind);
-    const Eigen::Index cached_n = incremental_cholesky_x_.rows();
-    if ((x_tiled.topRows(cached_n) - incremental_cholesky_x_)
-            .cwiseAbs()
-            .maxCoeff() > 0.0)
-        return false;
-    if ((x_ind_tiled.head(cached_n) - incremental_cholesky_x_ind_)
-            .cwiseAbs()
-            .maxCoeff() > 0.0)
-        return false;
-
-    EigenMatrix C_full;
-    evaluateTrainingCovarianceMatrix(x, x_ind, C_full);
-    C_full = gpr::permuteSymmetricMatrix(C_full, training_permutation_);
-    if (jitter_sigma2 > 0.) C_full.diagonal().array() += jitter_sigma2;
-
-    const Eigen::Index delta_n = C_full.rows() - cached_n;
-    if (delta_n <= 0) return false;
-    const EigenMatrix B = C_full.topRightCorner(cached_n, delta_n);
-    const EigenMatrix D = C_full.bottomRightCorner(delta_n, delta_n);
-    const EigenMatrix Y = L.triangularView<Eigen::Lower>().solve(B);
-    EigenMatrix schur = D - Y.transpose() * Y;
-    schur = (0.5 * (schur + schur.transpose())).eval();
-
-    EigenMatrix L_delta;
-    if (!linalg::cholesky(schur, L_delta)) return false;
-
-    EigenMatrix L_next = EigenMatrix::Zero(C_full.rows(), C_full.cols());
-    L_next.topLeftCorner(cached_n, cached_n) = L;
-    L_next.bottomLeftCorner(delta_n, cached_n) = Y.transpose();
-    L_next.bottomRightCorner(delta_n, delta_n) = L_delta;
-
-    C = std::move(C_full);
-    L = std::move(L_next);
-    updateIncrementalCholeskyCache(x, x_ind, signature);
-    ++incremental_cholesky_updates_for_testing_;
-    return true;
-#endif
-}
-
-#ifdef GPR_LINALG_SCALAPACK
-// Bartels 2023 rank-block Cholesky append, distributed over the BLACS grid.
-// Layout: K_new is n x n, partitioned as [[A, B], [B^T, D]] with A the cached
-// cached_n x cached_n block, B the cached_n x delta_n top-right block and D the
-// delta_n x delta_n bottom-right block. L_new = [[L, 0], [Y^T, L_delta]] with
-// Y = L^{-1} B and L_delta = chol(D - Y^T Y). Reuses the existing cached L_dist
-// in-place: embed cached L into the top-left, pdtrsm to overwrite B with Y,
-// pdsyrk to form the Schur complement in the bottom-right, pdpotrf for L_delta,
-// pdtran to transpose Y into the bottom-left.
-bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
-    const EigenMatrix& x, const Eigen::VectorXd& x_ind)
-{
-    auto& st = linalg::DistributedState::instance();
-    if (use_correction_ || !incremental_cholesky_cache_valid_ ||
-        !hasTrainingPermutation() ||
-        x.rows() <= incremental_cholesky_x_.rows() ||
-        x.rows() != x_ind.rows() ||
-        x.cols() != incremental_cholesky_x_.cols() ||
-        !st.cached_L_owned_by(this) ||
-        st.cached_n() != incremental_cholesky_x_.rows()) {
-        return false;
-    }
-
-    const Eigen::VectorXd signature = incrementalCholeskySignature();
-    if (signature.size() != incremental_cholesky_signature_.size())
-        return false;
-    if (signature.size() > 0 &&
-        (signature - incremental_cholesky_signature_).cwiseAbs().maxCoeff() >
-            0.0)
-        return false;
-
-    const EigenMatrix x_tiled = permuteTrainingRows(x);
-    const Eigen::VectorXd x_ind_tiled = permuteTrainingVector(x_ind);
-    const Eigen::Index cached_n = incremental_cholesky_x_.rows();
-    if ((x_tiled.topRows(cached_n) - incremental_cholesky_x_)
-            .cwiseAbs()
-            .maxCoeff() > 0.0)
-        return false;
-    if ((x_ind_tiled.head(cached_n) - incremental_cholesky_x_ind_)
-            .cwiseAbs()
-            .maxCoeff() > 0.0)
-        return false;
-
-    const int n = static_cast<int>(x.rows());
-    const int cached_n_int = static_cast<int>(cached_n);
-    const int delta_n = n - cached_n_int;
-    if (delta_n <= 0) return false;
-
-    const Index_t obs_tile_size =
-        static_cast<Index_t>(x_ind_tiled.maxCoeff()) + 1;
-    if (obs_tile_size <= 0 || n % obs_tile_size != 0 ||
-        cached_n_int % obs_tile_size != 0) {
-        return false;
-    }
-
-    const int block_size = st.block_size();
-    const int local_rows_n = st.local_rows(n);
-    const int local_cols_n = st.local_cols(n);
-    const int local_rows_cached = st.local_rows(cached_n_int);
-    const int local_cols_cached = st.local_cols(cached_n_int);
-
-    const Index_t n_obs = static_cast<Index_t>(n) / obs_tile_size;
-    const Eigen::VectorXd tile_ind = x_ind_tiled.head(obs_tile_size);
-    Eigen::VectorXd tile_uDdim;
-    extractUniqueIndices(tile_ind, tile_uDdim);
-
-    int desc[9];
-    st.make_desc(n, n, desc);
-
-    std::vector<double> K_dist(
-        static_cast<size_t>(local_rows_n) * static_cast<size_t>(local_cols_n),
-        0.0);
-
-    auto owns_any_entry = [&](const int row_start, const Index_t row_count,
-                              const int col_start, const Index_t col_count) {
-        for (Index_t local_j = 0; local_j < col_count; ++local_j) {
-            const int global_j = col_start + static_cast<int>(local_j);
-            for (Index_t local_i = 0; local_i < row_count; ++local_i) {
-                const int global_i = row_start + static_cast<int>(local_i);
-                if (st.owns_global_entry(global_i, global_j)) return true;
-            }
-        }
-        return false;
-    };
-
-    // Assemble the full K_new in block-cyclic layout, mirroring
-    // build_distributed_covariance from decomposeCovarianceMatrixScalapack but
-    // restricted to GP-observation tiles touching the appended rows or columns.
-    // The cached/appended cross block is also written into the top-right
-    // submatrix because pdtrsm consumes B in the [[A, B], [B^T, D]]
-    // partition; the bottom-left block is overwritten by pdtran after Y is
-    // solved.
-    {
-        EigenMatrix tile_cov;
-        EigenMatrix tile_temp;
-        FieldMatrixd C_lik;
-        const Index_t cached_obs =
-            static_cast<Index_t>(cached_n_int) / obs_tile_size;
-
-        for (Index_t obs_i = 0; obs_i < n_obs; ++obs_i) {
-            const int row_start = static_cast<int>(obs_i * obs_tile_size);
-            const EigenMatrix x_tile_i =
-                x_tiled.middleRows(row_start, obs_tile_size);
-
-            for (Index_t obs_j = 0; obs_j <= obs_i; ++obs_j) {
-                if (obs_i < cached_obs && obs_j < cached_obs) continue;
-                const int col_start = static_cast<int>(obs_j * obs_tile_size);
-                const bool cached_appended_cross =
-                    obs_i >= cached_obs && obs_j < cached_obs;
-                if (!owns_any_entry(row_start, obs_tile_size, col_start,
-                                    obs_tile_size) &&
-                    !(cached_appended_cross &&
-                      owns_any_entry(col_start, obs_tile_size, row_start,
-                                     obs_tile_size)))
-                    continue;
-
-                const EigenMatrix x_tile_j =
-                    x_tiled.middleRows(col_start, obs_tile_size);
-                tile_cov.resize(obs_tile_size, obs_tile_size);
-                tile_cov.setZero();
-
-                applyCrossCovarianceFunction(
-                    x_tile_i, x_tile_j, tile_ind, tile_uDdim, tile_ind,
-                    tile_uDdim, *sexpat_cov_func, tile_temp, false);
-                tile_cov.noalias() += tile_temp;
-                applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
-                                             tile_uDdim, tile_ind, tile_uDdim,
-                                             *const_cov_fun, tile_temp, false);
-                tile_cov.noalias() += tile_temp;
-
-                if (obs_i == obs_j) {
-                    lik_gaussian->evaluateTrainingCovarianceMatrix(x_tile_i,
-                                                                   C_lik);
-                    tile_cov += C_lik;
-                }
-
-                for (Index_t local_j = 0; local_j < obs_tile_size; ++local_j) {
-                    const int global_j = col_start + static_cast<int>(local_j);
-                    for (Index_t local_i = 0; local_i < obs_tile_size;
-                         ++local_i) {
-                        const int global_i =
-                            row_start + static_cast<int>(local_i);
-                        if (st.owns_global_entry(global_i, global_j)) {
-                            const int dist_i = st.local_index_for_global(
-                                global_i, block_size, st.myrow(), st.nprow());
-                            const int dist_j = st.local_index_for_global(
-                                global_j, block_size, st.mycol(), st.npcol());
-                            K_dist[static_cast<size_t>(dist_i) +
-                                   static_cast<size_t>(dist_j) *
-                                       static_cast<size_t>(local_rows_n)] =
-                                tile_cov(local_i, local_j);
-                        }
-                        if (cached_appended_cross &&
-                            st.owns_global_entry(global_j, global_i)) {
-                            const int dist_i = st.local_index_for_global(
-                                global_j, block_size, st.myrow(), st.nprow());
-                            const int dist_j = st.local_index_for_global(
-                                global_i, block_size, st.mycol(), st.npcol());
-                            K_dist[static_cast<size_t>(dist_i) +
-                                   static_cast<size_t>(dist_j) *
-                                       static_cast<size_t>(local_rows_n)] =
-                                tile_cov(local_i, local_j);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (jitter_sigma2 > 0.0) {
-        for (Index_t obs = 0; obs < n_obs; ++obs) {
-            const int start = static_cast<int>(obs * obs_tile_size);
-            if (start < cached_n_int) continue;
-            for (Index_t d = 0; d < obs_tile_size; ++d) {
-                const int global_i = start + static_cast<int>(d);
-                if (!st.owns_global_entry(global_i, global_i)) continue;
-                const int dist_i = st.local_index_for_global(
-                    global_i, block_size, st.myrow(), st.nprow());
-                const int dist_j = st.local_index_for_global(
-                    global_i, block_size, st.mycol(), st.npcol());
-                K_dist[static_cast<size_t>(dist_i) +
-                       static_cast<size_t>(dist_j) *
-                           static_cast<size_t>(local_rows_n)] += jitter_sigma2;
-            }
-        }
-    }
-
-    // Embed the cached L into the top-left of K_dist via local-index identity:
-    // with the same block size and BLACS grid, every entry (gi, gj) with
-    // gi, gj < cached_n maps to the same per-rank (local_row, local_col)
-    // offset in both layouts; only the leading dimension differs.
-    {
-        const double* cached_L = st.cached_L();
-        for (int lj = 0; lj < local_cols_cached; ++lj) {
-            const size_t src_col_offset =
-                static_cast<size_t>(lj) *
-                static_cast<size_t>(local_rows_cached);
-            const size_t dst_col_offset =
-                static_cast<size_t>(lj) * static_cast<size_t>(local_rows_n);
-            for (int li = 0; li < local_rows_cached; ++li) {
-                K_dist[dst_col_offset + static_cast<size_t>(li)] =
-                    cached_L[src_col_offset + static_cast<size_t>(li)];
-            }
-        }
-    }
-
-#ifdef GPR_LINALG_SLATE
-    if (!linalg::slate_kernels::rank_block_cholesky_append_lower(
-            K_dist.data(), desc, n, cached_n_int)) {
-        st.invalidate_L();
-        incremental_cholesky_cache_valid_ = false;
-        training_cholesky_is_distributed_ = false;
-        return false;
-    }
-#else
-    int info = 0;
-    const int one = 1;
-    const int ja_B = cached_n_int + 1;
-
-    // Y := L^{-1} B in place, overwriting K_dist top-right.
-    {
-        const double alpha = 1.0;
-        pdtrsm_("L", "L", "N", "N", &cached_n_int, &delta_n, &alpha,
-                K_dist.data(), &one, &one, desc, K_dist.data(), &one, &ja_B,
-                desc);
-    }
-
-    // Schur := D - Y^T Y in place on K_dist bottom-right (lower triangle).
-    {
-        const double alpha = -1.0;
-        const double beta = 1.0;
-        pdsyrk_("L", "T", &delta_n, &cached_n_int, &alpha, K_dist.data(), &one,
-                &ja_B, desc, &beta, K_dist.data(), &ja_B, &ja_B, desc);
-    }
-
-    // L_delta := chol(Schur) in place on K_dist bottom-right.
-    pdpotrf_("L", &delta_n, K_dist.data(), &ja_B, &ja_B, desc, &info);
-    if (info != 0) {
-        st.invalidate_L();
-        incremental_cholesky_cache_valid_ = false;
-        training_cholesky_is_distributed_ = false;
-        return false;
-    }
-
-    // Move Y^T into the bottom-left via in-place pdtran. The top-right block
-    // (sub(A), cached_n x delta_n) and the bottom-left block (sub(C),
-    // delta_n x cached_n) live in disjoint (global_row, global_col) ranges,
-    // so their per-rank local entries never alias.
-    {
-        const double alpha = 1.0;
-        const double beta = 0.0;
-        pdtran_(&delta_n, &cached_n_int, &alpha, K_dist.data(), &one, &ja_B,
-                desc, &beta, K_dist.data(), &ja_B, &one, desc);
-    }
-
-    // Zero the (now-stale) top-right upper triangle so that subsequent solves
-    // that read sub(L) with uplo='L' see a clean lower-triangular L_new.
-    // ScaLAPACK pdtrsm with uplo='L' only consults the lower triangle, but
-    // pdtran wrote into the lower triangle of bot-left and the top-right block
-    // still contains Y from the pdtrsm output; that block is now logically
-    // upper-triangular of L_new (zero). We zero it on each rank that owns any
-    // of its entries.
-    for (int gj = cached_n_int; gj < n; ++gj) {
-        for (int gi = 0; gi < cached_n_int; ++gi) {
-            if (!st.owns_global_entry(gi, gj)) continue;
-            const int li = st.local_index_for_global(gi, block_size, st.myrow(),
-                                                     st.nprow());
-            const int lj = st.local_index_for_global(gj, block_size, st.mycol(),
-                                                     st.npcol());
-            K_dist[static_cast<size_t>(li) +
-                   static_cast<size_t>(lj) *
-                       static_cast<size_t>(local_rows_n)] = 0.0;
-        }
-    }
-#endif
-
-    st.cache_L(std::move(K_dist), desc, n);
-    st.claim_cached_L(this);
-    incremental_cholesky_x_ = x_tiled;
-    incremental_cholesky_x_ind_ = x_ind_tiled;
-    incremental_cholesky_signature_ = signature;
-    incremental_cholesky_cache_valid_ = true;
-    C.resize(0, 0);
-    is_training_cov_matrix_evaluated = true;
-    training_cholesky_is_distributed_ = true;
-    ++incremental_cholesky_updates_for_testing_;
-    if (st.is_root() && log_rank_block_cholesky_) {
-        std::fprintf(stderr,
-                     "[i2fn] append cached_n=%d -> n=%d delta=%d count=%zu\n",
-                     cached_n_int, n, delta_n,
-                     incremental_cholesky_updates_for_testing_);
-    }
-    return true;
-}
-#endif
-
 bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
+    prepareTrainingPermutation(x_ind);
 #ifdef GPR_LINALG_SCALAPACK
-    prepareTrainingPermutation(x_ind);
-    if (tryIncrementalCholeskyAppend(x, x_ind)) {
-        return true;
-    }
-
-    if (linalg::DistributedState::instance().is_root() &&
-        log_rank_block_cholesky_) {
-        std::fprintf(stderr, "[i2fn] miss: full pdpotrf at n=%lld\n",
-                     static_cast<long long>(x.rows()));
-    }
-    const Eigen::VectorXd cholesky_signature = incrementalCholeskySignature();
-    if (decomposeCovarianceMatrixScalapack(x, x_ind)) {
-        updateIncrementalCholeskyCache(x, x_ind, cholesky_signature);
-        return true;
-    }
-    return false;
+    return decomposeCovarianceMatrixScalapack(x, x_ind);
 #else
-    prepareTrainingPermutation(x_ind);
-    if (tryIncrementalCholeskyAppend(x, x_ind)) {
-        return true;
-    }
-
-    const Eigen::VectorXd cholesky_signature = incrementalCholeskySignature();
-
     // Assemble C and apply every configured diagonal regularisation. Factored
     // out so the rescue path below rebuilds the same operator: rebuilding with
     // only the escalating jitter would drop the conditioning bound the
@@ -2732,7 +2087,6 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     assemble_regularized_C(0.);
 
     if (linalg::cholesky(C, L)) {
-        updateIncrementalCholeskyCache(x, x_ind, cholesky_signature);
         return true;
     }
 
@@ -2744,12 +2098,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     for (int attempt = 0; attempt < 5; ++attempt) {
         assemble_regularized_C(rescue_jitter);
         if (linalg::cholesky(C, L)) {
-            incremental_cholesky_cache_valid_ = false;
             return true;
         }
         rescue_jitter *= 10.0;
     }
-    incremental_cholesky_cache_valid_ = false;
     return false;
 #endif
 }
