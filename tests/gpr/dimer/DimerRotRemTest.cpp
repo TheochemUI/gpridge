@@ -159,3 +159,19 @@ TEST_F(DimerProjectionTest, LinearAndPeriodicConstraintRanks)
             .norm(),
         1e-12);
 }
+
+TEST_F(DimerProjectionTest, PeriodicTranslationKeepsRotationRelativeToTheCell)
+{
+    gpr::Coord R(1, 6), force(1, 6), output;
+    R << -0.5, 0., 0., 0.5, 0., 0.;
+    force << 0., -0.1, 0., 0., 0.1, 0.;
+    gpr::LBFGSInfo history;
+    history.clear();
+    gpr::TransitionParameters parameters{0.01, 0.05, 1.0};
+    dimer::Dimer periodic(1e-3);
+    periodic.setProjectRotations(false);
+    periodic.translateWithForce(R, force, parameters, history, output);
+    EXPECT_GT((output-R).norm(), 1e-6);
+    EXPECT_NEAR(output(0,1)+output(0,4), 0.0, 1e-12);
+    EXPECT_GT(output(0,4), R(0,4));
+}

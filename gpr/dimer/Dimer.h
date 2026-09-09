@@ -428,6 +428,7 @@ private:
      * Practically this is just a check for if frozen atoms exist
      */
     bool is_subsystem;
+    bool project_rotations_ = true;
 };
 
 } /* namespace dimer */
