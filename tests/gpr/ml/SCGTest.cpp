@@ -980,7 +980,7 @@ TEST_F(SCGTest, StalledScgUsesRgminToConverge)
     map.lengthscale_rho0 << 2.0011508421172393e-6, 0.0013979104939210466;
     funcmin::applyMapPenalty(fitted, map, energy, &gradient);
     const Eigen::Vector3d reference(-13.613927155640024, -1.9463815018658307,
-                                     -3.9978521573986193);
+                                    -3.9978521573986193);
     EXPECT_LT(gradient.norm(), 1e-3);
     EXPECT_LT((fitted - reference).norm(), 1e-4);
 }
