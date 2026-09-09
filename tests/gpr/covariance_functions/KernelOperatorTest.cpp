@@ -415,6 +415,34 @@ TEST(SpeciesEnvironmentKernelTest, CartesianDerivativesComeFromEnergyCovariance)
     }
 }
 
+TEST(SpeciesEnvironmentKernelTest, FitScopedLengthDerivativesMatchFiniteDifferences)
+{
+    Eigen::MatrixXd positions(3, 6);
+    positions << 0, 0, 0, 1, 0, 0, 0, 0, 0, 1.1, 0.1, 0,
+        0.1, 0, 0, 1.2, 0.1, 0.2;
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    const Kernel::LengthScales scales{{1, 0.4}, {8, 0.8}};
+    std::vector<gpr::AtomicEnvironments> environments;
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        environments.push_back(radialEnvironments(positions.row(row).transpose()));
+    const Kernel kernel(radialEnvironments, scales, 1.7);
+    EXPECT_LT((Kernel::jointFromEnvironments(environments, scales, 1.7)
+               - kernel.jointEnergyGradientCovariance(positions)).norm(), 1e-12);
+    constexpr double step = 1e-5;
+    for (const int species: {1, 8}) {
+        auto plus = scales, minus = scales;
+        plus[species] *= std::exp(step);
+        minus[species] *= std::exp(-step);
+        const Eigen::MatrixXd reference =
+            (Kernel::jointFromEnvironments(environments, plus, 1.7)
+             - Kernel::jointFromEnvironments(environments, minus, 1.7)) / (2 * step);
+        const Eigen::MatrixXd derivative =
+            Kernel::jointFromEnvironments(environments, scales, 1.7, species);
+        EXPECT_LT((derivative - reference).norm(), 1e-7);
+        EXPECT_LT((derivative - derivative.transpose()).norm(), 1e-12);
+    }
+}
+
 TEST(SpeciesEnvironmentKernelTest, JointLayoutIsPositiveSemidefiniteAndTranslationInvariant)
 {
     const gpr::SpeciesEnvironmentKernel kernel(radialEnvironments, {{1, 0.4}, {8, 0.8}}, 1.7);

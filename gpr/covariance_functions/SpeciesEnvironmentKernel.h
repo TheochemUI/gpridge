@@ -48,7 +48,8 @@ public:
     /// length scale is one for elements absent from the supplied map.
     [[nodiscard]] static Eigen::MatrixXd energyGradientBlock(
         const AtomicEnvironments& left, const AtomicEnvironments& right,
-        const LengthScales& length_scales, double magnitude_variance)
+        const LengthScales& length_scales, double magnitude_variance,
+        int log_length_species = 0)
     {
         const Eigen::Index dl = validateEnvironments(left);
         const Eigen::Index dr = validateEnvironments(right);
@@ -59,6 +60,8 @@ public:
         if (magnitude_variance == 0.0) return result;
         for (Eigen::Index a = 0; a < left.values.rows(); ++a) {
             const int species = left.atomic_numbers[a];
+            if (log_length_species != 0 && species != log_length_species)
+                continue;
             const auto found = length_scales.find(species);
             const double length = found == length_scales.end() ? 1.0 : found->second;
             const double inverse_variance = 1.0 / (length * length);
@@ -72,11 +75,19 @@ public:
                 const auto& jb = right.jacobians[b];
                 const Eigen::VectorXd l = ja * difference;
                 const Eigen::VectorXd r = jb * difference;
-                result(0, 0) += k;
-                result.block(1, 0, dl, 1).noalias() -= k * inverse_variance * l;
-                result.block(0, 1, 1, dr).noalias() += k * inverse_variance * r.transpose();
+                const bool derivative = log_length_species != 0;
+                const double distance = inverse_variance * difference.squaredNorm();
+                const double energy_weight = derivative ? distance : 1.0;
+                const double gradient_weight = derivative ? distance - 2.0 : 1.0;
+                const double product_weight = derivative ? distance - 4.0 : 1.0;
+                result(0, 0) += energy_weight * k;
+                result.block(1, 0, dl, 1).noalias() -=
+                    gradient_weight * k * inverse_variance * l;
+                result.block(0, 1, 1, dr).noalias() +=
+                    gradient_weight * k * inverse_variance * r.transpose();
                 result.bottomRightCorner(dl, dr).noalias() += k * inverse_variance *
-                    (ja * jb.transpose() - inverse_variance * l * r.transpose());
+                    (gradient_weight * ja * jb.transpose()
+                     - product_weight * inverse_variance * l * r.transpose());
             }
         }
         return result;
@@ -114,6 +125,35 @@ public:
     {
         const auto environments = evaluate(positions);
         return assemble(environments, environments, positions.cols(), positions.cols());
+    }
+
+    /// Fit-scoped descriptor rows can be reused across hyperparameter trials.
+    /// A positive species requests the analytic derivative with respect to
+    /// its log length; zero returns the covariance itself.
+    [[nodiscard]] static Eigen::MatrixXd jointFromEnvironments(
+        const std::vector<AtomicEnvironments>& environments,
+        const LengthScales& length_scales, double magnitude_variance,
+        int log_length_species = 0)
+    {
+        if (environments.empty()) return Eigen::MatrixXd();
+        const Eigen::Index dimensions = validateEnvironments(environments.front());
+        const Eigen::Index count = environments.size();
+        Eigen::MatrixXd result(count * (dimensions + 1), count * (dimensions + 1));
+        for (Eigen::Index i = 0; i < count; ++i) {
+            if (validateEnvironments(environments[i]) != dimensions)
+                throw std::invalid_argument("environment rows have different coordinate counts");
+            for (Eigen::Index j = 0; j <= i; ++j) {
+                const Eigen::MatrixXd block = energyGradientBlock(
+                    environments[i], environments[j], length_scales,
+                    magnitude_variance, log_length_species);
+                for (Eigen::Index a = 0; a <= dimensions; ++a)
+                    for (Eigen::Index b = 0; b <= dimensions; ++b) {
+                        result(a * count + i, b * count + j) = block(a, b);
+                        result(b * count + j, a * count + i) = block(a, b);
+                    }
+            }
+        }
+        return result;
     }
 
 private:
