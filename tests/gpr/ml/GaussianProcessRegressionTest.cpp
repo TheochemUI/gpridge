@@ -7013,15 +7013,17 @@ void configureActivePosteriorModel(GaussianProcessRegression& model)
 
 class RelativeCoordinateCorrection final : public KernelOperator {
 public:
-    Eigen::MatrixXd covarianceBlock(
-        const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
-        Eigen::Index left_channel, Eigen::Index right_channel) const override
+    Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                    const Eigen::MatrixXd& right,
+                                    Eigen::Index left_channel,
+                                    Eigen::Index right_channel) const override
     {
         const auto feature = [](const Eigen::MatrixXd& positions,
                                 Eigen::Index channel) -> Eigen::VectorXd {
             if (channel == -1) return positions.col(3) - positions.col(0);
             return Eigen::VectorXd::Constant(
-                positions.rows(), channel == 3 ? 1.0 : (channel == 0 ? -1.0 : 0.0));
+                positions.rows(),
+                channel == 3 ? 1.0 : (channel == 0 ? -1.0 : 0.0));
         };
         return 0.4 * feature(left, left_channel) *
                feature(right, right_channel).transpose();
@@ -7100,17 +7102,18 @@ TEST(ActivePosteriorTest, CorrectionUsesOneConservativePhysicalPosterior)
     model.calculatePotentialDispatched(stacked);
     EigenMatrix background;
     model.calculateObservationPosteriorCovariance(stacked.R, background, false);
-    const EigenMatrix prior = background +
-        kernel->jointEnergyGradientCovariance(stacked.R);
+    const EigenMatrix prior =
+        background + kernel->jointEnergyGradientCovariance(stacked.R);
     EigenMatrix S(14, 14), cross(7, 14), query_prior(7, 7);
     Eigen::VectorXd residual(14), background_mean(7);
     for (Eigen::Index channel = 0; channel < 7; ++channel) {
-        background_mean(channel) = channel == 0 ? stacked.E(2, 0)
-                                                 : stacked.G(2, channel - 1);
-        residual.segment(2 * channel, 2) = channel == 0
-            ? (full.E.bottomRows(2) - stacked.E.topRows(2)).eval()
-            : (full.G.bottomRows(2).col(channel - 1) -
-               stacked.G.topRows(2).col(channel - 1)).eval();
+        background_mean(channel) =
+            channel == 0 ? stacked.E(2, 0) : stacked.G(2, channel - 1);
+        residual.segment(2 * channel, 2) =
+            channel == 0 ? (full.E.bottomRows(2) - stacked.E.topRows(2)).eval()
+                         : (full.G.bottomRows(2).col(channel - 1) -
+                            stacked.G.topRows(2).col(channel - 1))
+                               .eval();
         for (Eigen::Index other = 0; other < 7; ++other) {
             S.block(2 * channel, 2 * other, 2, 2) =
                 prior.block(3 * channel, 3 * other, 2, 2);
@@ -7121,22 +7124,27 @@ TEST(ActivePosteriorTest, CorrectionUsesOneConservativePhysicalPosterior)
     }
     S.diagonal().array() += 0.02 * 2.5 * 2.5;
     const Eigen::LDLT<EigenMatrix> reference(S);
-    const Eigen::VectorXd expected_mean = background_mean + cross * reference.solve(residual);
-    const EigenMatrix expected_covariance = query_prior - cross * reference.solve(cross.transpose());
+    const Eigen::VectorXd expected_mean =
+        background_mean + cross * reference.solve(residual);
+    const EigenMatrix expected_covariance =
+        query_prior - cross * reference.solve(cross.transpose());
 
     ASSERT_TRUE(model.conditionActivePosterior(full, kernel));
     Observation query;
     query.R = stacked.R.bottomRows(1);
     model.calculatePotentialDispatched(query);
     EXPECT_NEAR(query.E(0, 0), expected_mean(0), 2e-10);
-    EXPECT_LT((query.G.row(0).transpose() - expected_mean.tail(6)).norm(), 2e-10);
+    EXPECT_LT((query.G.row(0).transpose() - expected_mean.tail(6)).norm(),
+              2e-10);
     EigenMatrix covariance;
     model.calculateObservationPosteriorCovariance(query.R, covariance);
     EXPECT_LT((covariance - expected_covariance).norm(), 2e-10);
     Observation variance = query;
     model.calculateVarianceDispatched(variance);
     EXPECT_NEAR(variance.E(0, 0), covariance(0, 0), 2e-12);
-    EXPECT_LT((variance.G.row(0).transpose() - covariance.diagonal().tail(6)).norm(), 2e-12);
+    EXPECT_LT(
+        (variance.G.row(0).transpose() - covariance.diagonal().tail(6)).norm(),
+        2e-12);
 
     constexpr double step = 1e-5;
     Observation plus = query, minus = query;
@@ -7144,7 +7152,8 @@ TEST(ActivePosteriorTest, CorrectionUsesOneConservativePhysicalPosterior)
     minus.R(0, 3) -= step;
     model.calculatePotentialDispatched(plus);
     model.calculatePotentialDispatched(minus);
-    EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / (2.0 * step), query.G(0, 3), 2e-7);
+    EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / (2.0 * step), query.G(0, 3),
+                2e-7);
     EXPECT_FALSE(model.hasReusableHssvdPosterior());
 
     model.getSexpAtCovarianceFunction().setLengthScale(0.8);
