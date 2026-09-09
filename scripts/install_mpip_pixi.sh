@@ -10,20 +10,15 @@ else
 fi
 VERSION="${GPR_MPIP_VERSION:-3.5}"
 PREFIX="${GPR_MPIP_PREFIX:-${ROOT}/.pixi/profilers/mpip-${VERSION}}"
-SRC_ROOT="${ROOT}/.pixi/profilers/src"
-ARCHIVE="${SRC_ROOT}/mpiP-${VERSION}.tar.gz"
-BUILD_DIR="${SRC_ROOT}/mpiP-${VERSION}"
+SRC_ROOT="${GPR_MPIP_SOURCE_ROOT:-${ROOT}/.pixi/profilers/src}"
 URL="https://github.com/LLNL/mpiP/archive/refs/tags/${VERSION}.tar.gz"
 
 mkdir -p "${SRC_ROOT}" "${ROOT}/.pixi/profilers"
 
-if [[ -x "${PREFIX}/bin/mpip" && -f "${PREFIX}/lib/libmpiP.so" ]]; then
+if [[ -f "${PREFIX}/lib/libmpiP.so" ]]; then
     echo "mpiP already installed at ${PREFIX}"
     exit 0
 fi
-
-rm -rf "${BUILD_DIR}"
-rm -f "${ARCHIVE}"
 
 if ! command -v mpicc >/dev/null 2>&1; then
     echo "mpicc not found; run via: pixi run -e scalapack install-mpip" >&2
@@ -35,8 +30,12 @@ if ! command -v python >/dev/null 2>&1; then
     exit 1
 fi
 
+WORK_DIR=$(mktemp -d "${SRC_ROOT}/mpiP-${VERSION}.XXXXXX")
+ARCHIVE="${WORK_DIR}/source.tar.gz"
+BUILD_DIR="${WORK_DIR}/mpiP-${VERSION}"
 curl -fsSL -o "${ARCHIVE}" "${URL}"
-tar -xzf "${ARCHIVE}" -C "${SRC_ROOT}"
+sha256sum "${ARCHIVE}"
+tar -xzf "${ARCHIVE}" -C "${WORK_DIR}"
 
 cd "${BUILD_DIR}"
 CC=mpicc F77=no ./configure --prefix="${PREFIX}" --disable-fortranxlate
@@ -45,4 +44,3 @@ make install
 
 echo "Installed mpiP to ${PREFIX}"
 echo "lib=${PREFIX}/lib/libmpiP.so"
-echo "bin=${PREFIX}/bin/mpip"
