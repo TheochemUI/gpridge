@@ -20,9 +20,11 @@ struct CutoffPair {
 /// Half list of periodic image pairs. Displacements belong to the caller's
 /// geometry convention; this function only supplies topology and image labels.
 /// Each call owns its complete allocation and uses one CPU thread per rank.
-std::vector<CutoffPair> cutoffNeighbors(
-    const double* positions, std::size_t count, const std::array<double, 9>& cell,
-    const std::array<bool, 3>& periodic, double cutoff);
+std::vector<CutoffPair> cutoffNeighbors(const double* positions,
+                                        std::size_t count,
+                                        const std::array<double, 9>& cell,
+                                        const std::array<bool, 3>& periodic,
+                                        double cutoff);
 
 }  // namespace gpr::geometry
 
