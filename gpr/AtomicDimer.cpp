@@ -610,15 +610,17 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
     if (!reinitialize) {
         restricted_refit =
             gpr_model->activePosteriorRefitsEnabled()
-                ? gpr_model->configureMinimumModeRefit(
-                      refit_oracle_batch_, stop_citeria_dimer.force)
+                ? gpr_model->configureMinimumModeRefit(refit_oracle_batch_,
+                                                       stop_citeria_dimer.force)
                 : gpr_model->configureModeRefit(witness, mode,
                                                 stop_citeria_dimer.force);
     }
     log_man << "Dimer GP refit: measured rows " << refit_oracle_batch_.R.rows()
-            << ", active correction " << gpr_model->hasPendingActivePosteriorRefit()
-            << ", residual expansion " << gpr_model->hasPendingResidualModelRefit()
-            << ", reinitialize " << reinitialize << "\n";
+            << ", active correction "
+            << gpr_model->hasPendingActivePosteriorRefit()
+            << ", residual expansion "
+            << gpr_model->hasPendingResidualModelRefit() << ", reinitialize "
+            << reinitialize << "\n";
     gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
                                   reinitialize, reinitialize);
     if (gpr_model->hasPendingActivePosteriorRefit() ||
@@ -3260,7 +3262,8 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
                 (!uses_external_gp_ && !preserve_seed_kernel_ &&
                  !gpr_model->hasBeenOptimized()) ||
                 atoms_config.n_pt != gpr_model->getSexpAtCovarianceFunction()
-                                         .getLengthScaleRef().size();
+                                         .getLengthScaleRef()
+                                         .size();
             refitGPRModel(reseed, middle_point, orient);
         } else if (profile_phase_timing_) {
             log_man << "GP optimize skipped: observation data unchanged.\n";
