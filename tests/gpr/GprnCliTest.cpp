@@ -443,14 +443,11 @@ TEST(GprnCliTest, KappaMaxHelpDoesNotClaimZeroDisablesCap)
 TEST(GprnCliTest, KappaDimerSwitchingLengthIsSelectable)
 {
     std::array<char*, 7> argv = {
-        const_cast<char*>("gprn"),
-        const_cast<char*>("--reactant"),
-        const_cast<char*>("r.con"),
-        const_cast<char*>("--product"),
-        const_cast<char*>("p.con"),
-        const_cast<char*>("--dimer-kappa-beta"),
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--dimer-kappa-beta"),
         const_cast<char*>("5.0"),
     };
-    EXPECT_DOUBLE_EQ(parseCli(argv.size(),argv.data()).dimer_kappa_beta,5.0);
-    EXPECT_DOUBLE_EQ(parseCli(5,argv.data()).dimer_kappa_beta,0.0);
+    EXPECT_DOUBLE_EQ(parseCli(argv.size(), argv.data()).dimer_kappa_beta, 5.0);
+    EXPECT_DOUBLE_EQ(parseCli(5, argv.data()).dimer_kappa_beta, 0.0);
 }

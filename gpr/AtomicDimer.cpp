@@ -217,8 +217,10 @@ Eigen::MatrixXd projectedCartesianBasis(const gpr::Coord& R, Eigen::Index dof,
     Eigen::MatrixXd excluded(dof, 0);
     const bool anchored = config.atoms_froz_active.positions.size() > 0 ||
                           config.atoms_froz_inactive.positions.size() > 0;
-    if (!anchored && R.size() > 0 && R.rows() == 1 && R.cols() == dof && dof % 3 == 0)
-        excluded = dimer::rigid_motion_basis(R, !gpr::geometry::cellIsMicLattice(config.cell));
+    if (!anchored && R.size() > 0 && R.rows() == 1 && R.cols() == dof &&
+        dof % 3 == 0)
+        excluded = dimer::rigid_motion_basis(
+            R, !gpr::geometry::cellIsMicLattice(config.cell));
     for (Eigen::Index c = 0; c < dof; ++c) {
         Eigen::VectorXd v = Eigen::VectorXd::Zero(dof);
         v(c) = 1.0;
