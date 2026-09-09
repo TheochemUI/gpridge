@@ -309,7 +309,9 @@ def main() -> int:
         if args.model or args.uma_engine:
             p.error("--oracle-stencil supplies the measured energies and forces")
         if args.irc_step > 0:
-            p.error("--irc-step requires a live model for measurements beyond the stencil")
+            p.error(
+                "--irc-step requires a live model for measurements beyond the stencil"
+            )
         from oracle_stencil import OracleStencilCalculator
 
         calculator = OracleStencilCalculator(args.oracle_stencil)
@@ -353,7 +355,9 @@ def main() -> int:
         potential_backend=(
             "oracle_stencil"
             if args.oracle_stencil
-            else "uma" if args.uma_engine else "metatomic"
+            else "uma"
+            if args.uma_engine
+            else "metatomic"
         ),
     )
 
