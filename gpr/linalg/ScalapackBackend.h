@@ -779,6 +779,39 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
     return global_sq;
 }
 
+/// Diagonal of (L L^T)^-1 from distributed columns of L^-1.
+/// The identity right-hand side is assembled in its local block-cyclic
+/// layout; only the resulting diagonal is replicated across ranks.
+inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
+    const EigenMatrix& L, int order)
+{
+    if (order <= 0) return Eigen::VectorXd();
+    auto& st = DistributedState::instance();
+    if (!st.has_cached_L() || st.cached_n() != order) {
+        requireRebuildableDenseL(L, order,
+                                 "cholesky_inverse_diagonal_distributed");
+        int desc[9];
+        std::vector<double> local_factor = st.scatter(L, order, order, desc);
+        st.cache_L(std::move(local_factor), desc, order);
+    }
+    int desc_identity[9];
+    std::vector<double> identity = st.alloc_local(order, order, desc_identity);
+    if (identity.empty()) identity.resize(1, 0.0);
+    const int local_rows = st.local_rows(order);
+    const int local_cols = st.local_cols(order);
+    for (int local_j = 0; local_j < local_cols; ++local_j) {
+        const int global_j = st.global_index_for_local(
+            local_j, st.block_size(), st.mycol(), st.npcol());
+        const int local_i = st.local_index_for_global(
+            global_j, st.block_size(), st.myrow(), st.nprow());
+        if (local_i >= 0 && local_i < local_rows) {
+            identity[static_cast<size_t>(local_j) * local_rows + local_i] = 1.0;
+        }
+    }
+    return forward_solve_mat_colwise_squared_norm_distributed(
+        L, std::move(identity), desc_identity, order, order);
+}
+
 inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
                                      const Eigen::VectorXd& b)
 {

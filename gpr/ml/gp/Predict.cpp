@@ -345,48 +345,30 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
 #else
     calculateMeanPrediction(y);
     calculatePosteriorMeanPrediction();
-    // Same LOO calibration the HS-SVD backend reports, from the dense
-    // factor: q = diag((K + C)^-1) as the column norms of L^-1, alpha = a.
-    // A 1-rank ScaLAPACK factor is the whole matrix; a training permutation
-    // reorders alpha and q consistently (the median z^2 is order-free).
+    // Calibration uses the same alpha and inverse diagonal on every backend.
+    // Both vectors share the factor's training permutation; the median is
+    // independent of that ordering.
+    if (a.size() >= 2 && hasTrainingCholeskyFactor(a.size())) {
+        Eigen::VectorXd inverse_diagonal;
 #ifdef GPR_LINALG_SCALAPACK
-    const bool factor_is_whole =
-        !training_cholesky_is_distributed_ ||
-        linalg::DistributedState::instance().nprocs() == 1;
-#else
-    const bool factor_is_whole = true;
-#endif
-    if (factor_is_whole && L.rows() == L.cols() && L.rows() == a.size() &&
-        a.size() >= 2) {
-        const Eigen::VectorXd q =
-            linalg::forward_solve_mat_colwise_squared_norm(
-                L, EigenMatrix::Identity(L.rows(), L.cols()));
-        if (q.size() == a.size()) {
-            hssvd_variance_calibration_factor_ =
-                looVarianceCalibrationFactor(a, q);
-        }
-    }
-#ifdef GPR_LINALG_SCALAPACK
-    else if (factor_is_whole && L.rows() == 0 && a.size() >= 2) {
-        // One-rank ScaLAPACK keeps the factor in the distributed cache (the
-        // local block is the whole lower triangle, column-major with the
-        // descriptor's leading dimension); alpha is in the same (permuted)
-        // order as that factor.
-        const EigenMatrix L_whole = wholeRankCachedCholeskyFactor();
-        if (L_whole.rows() == a.size() && L_whole.cols() == a.size()) {
-            // Plain Eigen triangular solve: the backend entry points route
-            // through the distributed cache, which must stay untouched.
-            const EigenMatrix L_inv =
-                L_whole.template triangularView<Eigen::Lower>().solve(
+        if (training_cholesky_is_distributed_) {
+            inverse_diagonal = linalg::cholesky_inverse_diagonal_distributed(
+                L, static_cast<int>(a.size()));
+        } else {
+            const EigenMatrix inverse_factor =
+                L.template triangularView<Eigen::Lower>().solve(
                     EigenMatrix::Identity(a.size(), a.size()));
-            const Eigen::VectorXd q = L_inv.colwise().squaredNorm().transpose();
-            if (q.size() == a.size()) {
-                hssvd_variance_calibration_factor_ =
-                    looVarianceCalibrationFactor(a, q);
-            }
+            inverse_diagonal = inverse_factor.colwise().squaredNorm().transpose();
+        }
+#else
+        inverse_diagonal = linalg::forward_solve_mat_colwise_squared_norm(
+            L, EigenMatrix::Identity(a.size(), a.size()));
+#endif
+        if (inverse_diagonal.size() == a.size()) {
+            hssvd_variance_calibration_factor_ =
+                looVarianceCalibrationFactor(a, inverse_diagonal);
         }
     }
-#endif
 #endif
 }
 
