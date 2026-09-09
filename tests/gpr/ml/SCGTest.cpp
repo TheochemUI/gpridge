@@ -991,6 +991,30 @@ TEST_F(SCGTest, RgminScgNoIterationLimitConverges)
     EXPECT_LT((data.w - data.w_ref).norm(), 1e-4);
 }
 
+TEST_F(SCGTest, ClassicGpFitIsStationaryForTheModelPrior)
+{
+    for (const auto profile:
+         {gpr::GPModelProfile::GPRD_ZBL, gpr::GPModelProfile::CHEMGP}) {
+        ScgFixtureData data;
+        setupScgFixture(data);
+        data.model.setModelProfile(profile);
+        data.model.setScgDampingLimitForTesting(1e-30);
+        data.model.setLaplaceSkipScgThreshold(0.0);
+        data.model.optimize(makeTwoPointObservation(data.x, data.y));
+        EXPECT_TRUE(data.model.lastScgFallbackUsedForTesting());
+        ASSERT_FALSE(data.model.failedOptim());
+
+        const Eigen::VectorXd fitted =
+            data.model.getSexpAtCovarianceFunction().combineParameters();
+        double energy = 0.0;
+        Eigen::VectorXd gradient(fitted.size());
+        gpr::EnergyAndGradient objective(energy, gradient);
+        data.model.evaluateEnergyAndGradient(fitted, data.x, data.x_ind,
+                                             data.y, objective);
+        EXPECT_LT(gradient.norm(), 1e-3);
+    }
+}
+
 TEST_F(SCGTest, TrustedModeRefitPreservesBackgroundThroughOptimize)
 {
     ScgFixtureData data;
