@@ -824,7 +824,67 @@ TEST_F(SCGTest, InvalidInitialObjectiveFailsWithoutIterationCap)
     EXPECT_EQ(w(0), 0.0);
 }
 
+struct BoxDomainObjective {
+    int outside_evaluations = 0;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& result)
+    {
+        if (w(0) < 0.0) ++outside_evaluations;
+        result.energy = 0.5 * (w(0) + 1.0) * (w(0) + 1.0);
+        result.gradient = Eigen::VectorXd::Constant(1, w(0) + 1.0);
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature)
+    {
+        curvature = direction.squaredNorm();
+        return true;
+    }
+};
+
+template <typename Optimizer>
+void checkScgRespectsObjectiveDomain(Optimizer& optimizer)
+{
+    BoxDomainObjective objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 0;
+    settings.common.report_level = 0;
+    settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+    optimizer.setAlgorithmSettings(settings);
+    funcmin::MapObjectiveConfig domain;
+    domain.parameter_lower = Eigen::VectorXd::Zero(1);
+    domain.parameter_upper = Eigen::VectorXd::Constant(
+        1, std::numeric_limits<double>::infinity());
+    Eigen::VectorXd w = Eigen::VectorXd::Constant(1, 0.25);
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd empty(0);
+    optimizer.optimize(x, empty, empty, w,
+                       &BoxDomainObjective::evaluateEnergyAndGradient,
+                       objective, 0.0, empty, &domain);
+    EXPECT_EQ(objective.outside_evaluations, 0);
+    EXPECT_GE(w(0), 0.0);
+    EXPECT_FALSE(optimizer.exhaustedIterationBudget);
+}
+
+TEST_F(SCGTest, ObjectiveDomainRejectsTrialsBeforeCovarianceWork)
+{
+    checkScgRespectsObjectiveDomain(scg);
+}
+
 #ifdef USE_RGMIN
+TEST_F(SCGTest, RgminObjectiveDomainRejectsTrialsBeforeCovarianceWork)
+{
+    funcmin::RgminScg optimizer;
+    checkScgRespectsObjectiveDomain(optimizer);
+}
+
 TEST_F(SCGTest, StalledScgUsesRgminToConverge)
 {
     ScgFixtureData data;

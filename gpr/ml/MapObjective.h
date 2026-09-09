@@ -55,6 +55,10 @@ struct MapObjectiveConfig {
     /// spread for that pairtype only).
     Eigen::VectorXd lengthscale_rho0;
     std::vector<bool> active_parameters;
+    /// Closed parameter domain, independent of the smooth prior penalties.
+    /// Empty vectors impose no bounds.
+    Eigen::VectorXd parameter_lower;
+    Eigen::VectorXd parameter_upper;
 };
 
 /// Restrict the optimizer gradient while retaining the full objective and
