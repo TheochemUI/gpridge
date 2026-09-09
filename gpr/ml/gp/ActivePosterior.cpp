@@ -86,9 +86,7 @@ struct ActiveFitObjective {
             !posterior.condition(covariance))
             return;
         result.energy = posterior.negativeLogLikelihood();
-        for (Eigen::Index i = 0; i < reduced.size(); ++i)
-            result.gradient(i) = posterior.negativeLogLikelihoodDerivative(
-                derivatives[static_cast<std::size_t>(i)]);
+        result.gradient = posterior.negativeLogLikelihoodDerivatives(derivatives);
     }
 };
 #endif

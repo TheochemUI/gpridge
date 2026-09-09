@@ -9,6 +9,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace gpr {
 
@@ -104,6 +105,63 @@ public:
         if (channels() == 0) return 0.0;
         return 0.5 * (factor_.solve(covariance_derivative).trace() -
                       alpha_.dot(covariance_derivative * alpha_));
+    }
+
+    /// One lexical precision contraction serves every selected parameter.
+    [[nodiscard]] Eigen::VectorXd negativeLogLikelihoodDerivatives(
+        const std::vector<Eigen::MatrixXd>& derivatives) const
+    {
+        requireValid();
+        for (const auto& derivative: derivatives) {
+            if (derivative.rows() != channels() ||
+                derivative.cols() != channels() || !derivative.allFinite())
+                throw std::invalid_argument(
+                    "invalid conditional covariance derivative");
+        }
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(derivatives.size());
+        if (channels() == 0 || derivatives.empty()) return gradient;
+        const Eigen::MatrixXd weight =
+            factor_.solve(Eigen::MatrixXd::Identity(channels(), channels()))
+            - alpha_ * alpha_.transpose();
+        for (std::size_t i = 0; i < derivatives.size(); ++i) {
+            const auto& derivative = derivatives[i];
+            gradient(i) = 0.5 *
+                (weight.array() * derivative.transpose().array()).sum();
+        }
+        return gradient;
+    }
+
+    /// Sum of whole-geometry LOO negative log predictive densities at fixed
+    /// hyperparameters. Channel-major ordering groups indices r + c*n_rows.
+    [[nodiscard]] double negativeLogLeaveOneGeometryOut(
+        Eigen::Index geometry_rows) const
+    {
+        requireValid();
+        if (channels() == 0 && geometry_rows == 0) return 0.0;
+        if (channels() == 0 || geometry_rows <= 0 ||
+            channels() % geometry_rows != 0)
+            throw std::invalid_argument("LOO requires complete geometry rows");
+        const Eigen::Index dimensions = channels() / geometry_rows;
+        const Eigen::MatrixXd precision =
+            factor_.solve(Eigen::MatrixXd::Identity(channels(), channels()));
+        Eigen::MatrixXd local(dimensions, dimensions);
+        Eigen::VectorXd alpha(dimensions);
+        double score = 0.0;
+        for (Eigen::Index row = 0; row < geometry_rows; ++row) {
+            for (Eigen::Index a = 0; a < dimensions; ++a) {
+                alpha(a) = alpha_(row + a * geometry_rows);
+                for (Eigen::Index b = 0; b < dimensions; ++b)
+                    local(a, b) = precision(row + a * geometry_rows,
+                                             row + b * geometry_rows);
+            }
+            const Eigen::LLT<Eigen::MatrixXd> factor(local);
+            if (factor.info() != Eigen::Success)
+                throw std::runtime_error("LOO precision block is not positive definite");
+            score += 0.5 * alpha.dot(factor.solve(alpha))
+                     - factor.matrixL().toDenseMatrix().diagonal().array().log().sum()
+                     + 0.5 * dimensions * std::log(2.0 * std::acos(-1.0));
+        }
+        return score;
     }
 
     /// Cross covariance is C_background(X,B) + K_active(X,B).
