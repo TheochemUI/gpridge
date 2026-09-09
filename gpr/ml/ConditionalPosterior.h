@@ -74,6 +74,11 @@ public:
         return residual_.size();
     }
 
+    [[nodiscard]] const Eigen::VectorXd& residual() const noexcept
+    {
+        return residual_;
+    }
+
     [[nodiscard]] bool valid() const noexcept
     {
         return valid_;
