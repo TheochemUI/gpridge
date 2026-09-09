@@ -6095,7 +6095,7 @@ TEST(SexpatTrainingQuadraticTest, CartesianTranslationWeightsStayInTheNullSpace)
     conf.atoms_mov.type = gpr::FieldMatrixIdx::Zero(1, 2);
     conf.atoms_froz_active.type.resize(1, 0);
     conf.atoms_froz_active.positions.resize(1, 0);
-    conf.pairtype = gpr::FieldMatrixIdx::Zero(1, 1);
+    conf.pairtype.setZero(1, 1);
     conf.n_pt = 1;
     gpr::SexpatCF covariance;
     covariance.setConfInfo(conf);
