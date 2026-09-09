@@ -2830,6 +2830,98 @@ TEST_F(GaussianProcessRegressionTest, TrainingGeometryIsBitReproducible)
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       ConfiguredNuggetUsesTheSameCovarianceForFittingAndPrediction)
+{
+    TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    inputs.w << -2.0, -1.0, -0.5;
+    this->getLikGaussian().setSigma2(0.02);
+    this->getConstantCovarianceFunction().setConstSigma2(0.4);
+    this->setHssvdBackend(false);
+    this->setPrincipledNugget(false);
+
+    double base_energy = 0.0;
+    Eigen::VectorXd base_gradient;
+    gpr::EnergyAndGradient base(base_energy, base_gradient);
+    this->evaluateEnergyAndGradient(inputs.w, this->x1, this->x1_ind,
+                                   inputs.y, base);
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
+    gpr::EigenMatrix base_covariance;
+    this->evaluateTrainingCovarianceMatrix(this->x1, this->x1_ind,
+                                          base_covariance, true);
+
+    const double kappa = 64.0;
+    const double eta = base_covariance.rows() / (kappa - 1.0);
+    gpr::EigenMatrix expected = base_covariance;
+    expected.diagonal().array() +=
+        eta * (base_covariance.diagonal().array() -
+               this->getLikGaussian().getSigma2());
+    const auto marginal = [&](const gpr::EigenMatrix& covariance) {
+        const Eigen::LLT<gpr::EigenMatrix> factor(covariance);
+        EXPECT_EQ(factor.info(), Eigen::Success);
+        return 0.5 * inputs.y.dot(factor.solve(inputs.y)) +
+               factor.matrixL().toDenseMatrix().diagonal().array().log().sum();
+    };
+    const double expected_energy =
+        base.energy + marginal(expected) - marginal(base_covariance);
+
+    this->setKappaMax(kappa);
+    this->setPrincipledNugget(true);
+    for (const bool serial_per_rank : {false, true}) {
+        gpr::EigenMatrix assembled;
+        this->evaluateTrainingCovarianceMatrix(this->x1, this->x1_ind,
+                                              assembled, serial_per_rank);
+        EXPECT_LE((assembled - expected).cwiseAbs().maxCoeff(), 1.0e-12);
+        ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
+            geom, this->x1, this->x1_ind, assembled, serial_per_rank));
+        EXPECT_LE((assembled - expected).cwiseAbs().maxCoeff(), 1.0e-12);
+    }
+
+    for (const bool hssvd : {false, true}) {
+        SCOPED_TRACE(hssvd);
+        this->setHssvdBackend(hssvd);
+        this->setHssvdObjectiveContractions(true);
+        this->setHssvdDualLapackRrr(true);
+        double direct_energy = 0.0;
+        Eigen::VectorXd direct_gradient;
+        gpr::EnergyAndGradient direct(direct_energy, direct_gradient);
+        this->evaluateEnergyAndGradient(inputs.w, this->x1, this->x1_ind,
+                                       inputs.y, direct);
+        double geometry_energy = 0.0;
+        Eigen::VectorXd geometry_gradient;
+        gpr::EnergyAndGradient geometry(geometry_energy, geometry_gradient);
+        this->evaluateEnergyAndGradientFromGeometry(
+            inputs.w, geom, this->x1, this->x1_ind, inputs.y, geometry);
+        EXPECT_NEAR(direct.energy, expected_energy, 1.0e-8);
+        EXPECT_NEAR(geometry.energy, expected_energy, 1.0e-8);
+        EXPECT_LE((geometry.gradient - direct.gradient).cwiseAbs().maxCoeff(),
+                  1.0e-8);
+
+        const double step = 1.0e-5;
+        for (Eigen::Index parameter = 0; parameter < inputs.w.size();
+             ++parameter) {
+            Eigen::VectorXd shifted = inputs.w;
+            shifted(parameter) += step;
+            double plus_energy = 0.0;
+            Eigen::VectorXd unused_gradient;
+            gpr::EnergyAndGradient plus(plus_energy, unused_gradient);
+            this->evaluateEnergyAndGradientFromGeometry(
+                shifted, geom, this->x1, this->x1_ind, inputs.y, plus);
+            shifted(parameter) -= 2.0 * step;
+            double minus_energy = 0.0;
+            gpr::EnergyAndGradient minus(minus_energy, unused_gradient);
+            this->evaluateEnergyAndGradientFromGeometry(
+                shifted, geom, this->x1, this->x1_ind, inputs.y, minus);
+            EXPECT_NEAR(geometry.gradient(parameter),
+                        (plus.energy - minus.energy) / (2.0 * step), 1.0e-6)
+                << "parameter " << parameter;
+        }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryHssvdObjectiveGradientMatchesCholeskyPath)
 {
     const TrainingGeometryInputs inputs =
