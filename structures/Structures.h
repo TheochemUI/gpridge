@@ -884,6 +884,8 @@ struct AtomsConfiguration {
         n_pt = 0;
         for (int i = 0; i < 9; ++i)
             cell[i] = 0.0;
+        pair_cutoff = 0.0;
+        pair_cutoff_width = 0.0;
     }
 
     void clearDistribution()
@@ -897,18 +899,7 @@ struct AtomsConfiguration {
 
     void copy(const AtomsConfiguration& other)
     {
-        positions = other.positions;
-        is_frozen = other.is_frozen;
-        id = other.id;
-        atomicNrs = other.atomicNrs;
-        type = other.type;
-        atoms_froz_active = other.atoms_froz_active;
-        atoms_froz_inactive = other.atoms_froz_inactive;
-        atoms_mov = other.atoms_mov;
-        pairtype = other.pairtype;
-        n_pt = other.n_pt;
-        for (int i = 0; i < 9; ++i)
-            cell[i] = other.cell[i];
+        *this = other;
     }
 
     Index_t countMovingAtoms()
