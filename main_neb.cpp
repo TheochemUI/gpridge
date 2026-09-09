@@ -56,8 +56,8 @@
 #include "gpr/neb/NEBPath.h"
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OieOracleConsensus.h"
-#include "gpr/neb/SaddlePolish.h"
 #include "gpr/neb/OracleStencil.h"
+#include "gpr/neb/SaddlePolish.h"
 #include "gpr/neb/Session.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/io/H5Dump.h"
@@ -1139,7 +1139,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Measure a full Cartesian validation stencil on MPI ranks at the final "
      "saddle and retain energies and gradients."},
     {"Output / report", "--oracle-stencil-step <Angstrom>",
-     "Central-difference displacement for the validation stencil. Default 0.01."},
+     "Central-difference displacement for the validation stencil. Default "
+     "0.01."},
     {"Output / report", "--trace-band-history <bool>",
      "Record a per-outer-iteration band trace into the HDF5 /trace "
      "group and, when --write-con is also given, into the con-v2 trace "
@@ -1512,7 +1513,8 @@ CliArgs parseCli(int argc, char** argv)
         std::exit(1);
     }
 
-    if (!(a.oracle_stencil_step > 0.0) || !std::isfinite(a.oracle_stencil_step)) {
+    if (!(a.oracle_stencil_step > 0.0) ||
+        !std::isfinite(a.oracle_stencil_step)) {
         std::cerr << "--oracle-stencil-step must be finite and positive\n";
         std::exit(1);
     }
@@ -3498,7 +3500,8 @@ int main(int argc, char** argv)
         (oci.dimer_ran ? oci.dimer_converged : result.converged) &&
         result.max_energy_image > 0 &&
         result.max_energy_image < result.path->numImages()) {
-        const int calls_before = gpr::neb::reduceOracleProviderCalls(oracle_calls);
+        const int calls_before =
+            gpr::neb::reduceOracleProviderCalls(oracle_calls);
         const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
             result.path->image(result.max_energy_image).positions,
             cli.oracle_stencil_step, oracle);
@@ -3515,8 +3518,8 @@ int main(int argc, char** argv)
                 std::cerr << error.what() << '\n';
                 written = 0;
             }
-            std::cout << "Cartesian validation stencil: calls=" << validation_calls
-                      << " wall_s=" << stencil.wall_seconds
+            std::cout << "Cartesian validation stencil: calls="
+                      << validation_calls << " wall_s=" << stencil.wall_seconds
                       << " complete=" << stencil.complete() << '\n';
         }
 #ifdef GPR_LINALG_SCALAPACK
