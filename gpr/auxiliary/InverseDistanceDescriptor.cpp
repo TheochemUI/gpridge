@@ -3,10 +3,11 @@
 // See LICENSE for details.
 
 #include "InverseDistanceDescriptor.h"
-#include "MinImage.h"
-#include "PairCutoff.h"
 
 #include <map>
+
+#include "MinImage.h"
+#include "PairCutoff.h"
 
 namespace gpr {
 
@@ -38,27 +39,32 @@ Index_t frozen_pairtype(const AtomsConfiguration& conf_info, Eigen::Index i_fro,
                               conf_info.atoms_mov.type(0, j_mov));
 }
 
-
-void fillDenseCutoffDescriptor(
-    const Coord& positions, const AtomsConfiguration& configuration,
-    Eigen::VectorXd* values, EigenMatrix* jacobian, EigenMatrix* hessian,
-    const Eigen::VectorXd* direction)
+void fillDenseCutoffDescriptor(const Coord& positions,
+                               const AtomsConfiguration& configuration,
+                               Eigen::VectorXd* values, EigenMatrix* jacobian,
+                               EigenMatrix* hessian,
+                               const Eigen::VectorXd* direction)
 {
     if (positions.rows() != 1)
         throw std::invalid_argument("a descriptor requires one geometry row");
     const Eigen::Index moving = configuration.atoms_mov.type.size();
     const Eigen::Index frozen = configuration.atoms_froz_active.type.size();
-    const Eigen::Index size = InverseDistanceDescriptor::featureDimension(configuration);
+    const Eigen::Index size =
+        InverseDistanceDescriptor::featureDimension(configuration);
     if (values) *values = Eigen::VectorXd::Zero(size);
     if (jacobian) *jacobian = EigenMatrix::Zero(size, 3 * moving);
     if (hessian) {
-        if (!direction || direction->size() != 3 * moving || !direction->allFinite())
-            throw std::invalid_argument("descriptor Hessian direction has incompatible dimensions");
+        if (!direction || direction->size() != 3 * moving ||
+            !direction->allFinite())
+            throw std::invalid_argument(
+                "descriptor Hessian direction has incompatible dimensions");
         *hessian = EigenMatrix::Zero(size, 3 * moving);
     }
     const auto rows = cutoffPairFeatures(positions, configuration);
-    std::map<std::pair<Eigen::Index, Eigen::Index>, const CutoffPairFeature*> pairs;
-    for (const auto& pair: rows.front()) pairs[{pair.first, pair.second}] = &pair;
+    std::map<std::pair<Eigen::Index, Eigen::Index>, const CutoffPairFeature*>
+        pairs;
+    for (const auto& pair: rows.front())
+        pairs[{pair.first, pair.second}] = &pair;
     Eigen::Index index = 0;
     const auto append = [&](Eigen::Index first, Eigen::Index second) {
         const auto found = pairs.find({first, second});
@@ -66,16 +72,21 @@ void fillDenseCutoffDescriptor(
             const auto& pair = *found->second;
             if (values) (*values)(index) = pair.value;
             if (jacobian) {
-                jacobian->block<1, 3>(index, 3 * first) = pair.gradient.transpose();
+                jacobian->block<1, 3>(index, 3 * first) =
+                    pair.gradient.transpose();
                 if (second < moving)
-                    jacobian->block<1, 3>(index, 3 * second) = -pair.gradient.transpose();
+                    jacobian->block<1, 3>(index, 3 * second) =
+                        -pair.gradient.transpose();
             }
             if (hessian) {
                 Eigen::Vector3d relative = direction->segment<3>(3 * first);
-                if (second < moving) relative -= direction->segment<3>(3 * second);
-                const Eigen::RowVector3d derivative = (pair.hessian * relative).transpose();
+                if (second < moving)
+                    relative -= direction->segment<3>(3 * second);
+                const Eigen::RowVector3d derivative =
+                    (pair.hessian * relative).transpose();
                 hessian->block<1, 3>(index, 3 * first) = derivative;
-                if (second < moving) hessian->block<1, 3>(index, 3 * second) = -derivative;
+                if (second < moving)
+                    hessian->block<1, 3>(index, 3 * second) = -derivative;
             }
         }
         ++index;
@@ -84,11 +95,13 @@ void fillDenseCutoffDescriptor(
     // never allocates rows for absent pairs.
     for (Eigen::Index j = 0; j < moving; ++j)
         for (Eigen::Index i = j + 1; i < moving; ++i)
-            if (is_active_pairtype(configuration, moving_pairtype(configuration, i, j)))
+            if (is_active_pairtype(configuration,
+                                   moving_pairtype(configuration, i, j)))
                 append(j, i);
     for (Eigen::Index j = 0; j < moving; ++j)
         for (Eigen::Index i = 0; i < frozen; ++i)
-            if (is_active_pairtype(configuration, frozen_pairtype(configuration, i, j)))
+            if (is_active_pairtype(configuration,
+                                   frozen_pairtype(configuration, i, j)))
                 append(j, moving + i);
 }
 
@@ -110,7 +123,8 @@ std::vector<int> InverseDistanceDescriptor::featurePairtypes(
                          3;
 
     std::vector<int> pt;
-    pt.reserve(static_cast<std::size_t>(N_mov * (N_mov - 1) / 2 + N_mov * N_fro));
+    pt.reserve(
+        static_cast<std::size_t>(N_mov * (N_mov - 1) / 2 + N_mov * N_fro));
 
     // Moving-moving pairs: j=0..N_mov-2, i=j+1..N_mov-1
     for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
@@ -138,7 +152,8 @@ void InverseDistanceDescriptor::compute(const Coord& x,
                                         Eigen::VectorXd& phi)
 {
     if (conf_info.pair_cutoff > 0.0) {
-        fillDenseCutoffDescriptor(x, conf_info, &phi, nullptr, nullptr, nullptr);
+        fillDenseCutoffDescriptor(x, conf_info, &phi, nullptr, nullptr,
+                                  nullptr);
         return;
     }
 
@@ -157,7 +172,8 @@ void InverseDistanceDescriptor::compute(const Coord& x,
     for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
         Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
         for (Eigen::Index i = j + 1; i < N_mov; ++i) {
-            if (!is_active_pairtype(conf_info, moving_pairtype(conf_info, i, j)))
+            if (!is_active_pairtype(conf_info,
+                                    moving_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
             double r = box.displacement(xi, xj).norm();
@@ -170,7 +186,7 @@ void InverseDistanceDescriptor::compute(const Coord& x,
         Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
         for (Eigen::Index i = 0; i < N_fro; ++i) {
             if (!is_active_pairtype(conf_info,
-                                   frozen_pairtype(conf_info, i, j)))
+                                    frozen_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,
@@ -211,7 +227,8 @@ void InverseDistanceDescriptor::computeWithJacobian(
     for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
         Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
         for (Eigen::Index i = j + 1; i < N_mov; ++i) {
-            if (!is_active_pairtype(conf_info, moving_pairtype(conf_info, i, j)))
+            if (!is_active_pairtype(conf_info,
+                                    moving_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
             Eigen::Vector3d delta = box.displacement(xi, xj);
@@ -236,7 +253,7 @@ void InverseDistanceDescriptor::computeWithJacobian(
         Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
         for (Eigen::Index i = 0; i < N_fro; ++i) {
             if (!is_active_pairtype(conf_info,
-                                   frozen_pairtype(conf_info, i, j)))
+                                    frozen_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,
@@ -261,7 +278,8 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
     EigenMatrix& H_phi_direction)
 {
     if (conf_info.pair_cutoff > 0.0) {
-        fillDenseCutoffDescriptor(x, conf_info, &phi, &J_phi, &H_phi_direction, &direction);
+        fillDenseCutoffDescriptor(x, conf_info, &phi, &J_phi, &H_phi_direction,
+                                  &direction);
         return;
     }
 
@@ -291,7 +309,8 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
         Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
         Eigen::Vector3d vj = direction_at(j);
         for (Eigen::Index i = j + 1; i < N_mov; ++i) {
-            if (!is_active_pairtype(conf_info, moving_pairtype(conf_info, i, j)))
+            if (!is_active_pairtype(conf_info,
+                                    moving_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
             Eigen::Vector3d vi = direction_at(i);
@@ -321,7 +340,7 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
         Eigen::Vector3d vj = direction_at(j);
         for (Eigen::Index i = 0; i < N_fro; ++i) {
             if (!is_active_pairtype(conf_info,
-                                   frozen_pairtype(conf_info, i, j)))
+                                    frozen_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,
@@ -350,7 +369,8 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
     const Eigen::VectorXd& direction, EigenMatrix& H_phi_direction)
 {
     if (conf_info.pair_cutoff > 0.0) {
-        fillDenseCutoffDescriptor(x, conf_info, nullptr, nullptr, &H_phi_direction, &direction);
+        fillDenseCutoffDescriptor(x, conf_info, nullptr, nullptr,
+                                  &H_phi_direction, &direction);
         return;
     }
 
@@ -377,7 +397,8 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
         Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
         Eigen::Vector3d vj = direction_at(j);
         for (Eigen::Index i = j + 1; i < N_mov; ++i) {
-            if (!is_active_pairtype(conf_info, moving_pairtype(conf_info, i, j)))
+            if (!is_active_pairtype(conf_info,
+                                    moving_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
             Eigen::Vector3d vi = direction_at(i);
@@ -403,7 +424,7 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
         Eigen::Vector3d vj = direction_at(j);
         for (Eigen::Index i = 0; i < N_fro; ++i) {
             if (!is_active_pairtype(conf_info,
-                                   frozen_pairtype(conf_info, i, j)))
+                                    frozen_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,

@@ -59,9 +59,12 @@ TEST(PairCutoffTest, RadialFeatureMatchesValueSlopeAndCurvature)
     EXPECT_DOUBLE_EQ(outer.second, 0.0);
     constexpr double step = 1e-5;
     for (double radius: {4.1, 4.5, 4.9}) {
-        const auto center = cutoff(radius), plus = cutoff(radius + step), minus = cutoff(radius - step);
-        EXPECT_NEAR(center.first, (plus.value - minus.value) / (2 * step), 1e-8);
-        EXPECT_NEAR(center.second, (plus.first - minus.first) / (2 * step), 1e-8);
+        const auto center = cutoff(radius), plus = cutoff(radius + step),
+                   minus = cutoff(radius - step);
+        EXPECT_NEAR(center.first, (plus.value - minus.value) / (2 * step),
+                    1e-8);
+        EXPECT_NEAR(center.second, (plus.first - minus.first) / (2 * step),
+                    1e-8);
     }
 }
 
@@ -101,7 +104,8 @@ TEST(PairCutoffTest, InteriorDistancesMatchTheUnboundedKernel)
     std::vector<gpr::FieldMatrixd> parts;
     distance.dist_at_vec(left, right, bounded, lengths, parts);
     double squared = 0.0;
-    for (const auto& part: parts) squared -= part(0, 0);
+    for (const auto& part: parts)
+        squared -= part(0, 0);
     EXPECT_NEAR(squared, actual(0, 0) * actual(0, 0), 1e-12);
     distance.cacheInverseDistances(left, right, unbounded);
     distance.dist_at_cached_sq(left, right, bounded, lengths, actual);
@@ -120,20 +124,28 @@ TEST(PairCutoffTest, JointCovarianceDifferentiatesAcrossPairCutoffs)
         minus(0, dimension) -= step;
         const double numerical =
             (kernel.covarianceBlock(plus, right, -1, -1)(0, 0) -
-             kernel.covarianceBlock(minus, right, -1, -1)(0, 0)) / (2 * step);
-        EXPECT_NEAR(kernel.covarianceBlock(left, right, dimension, -1)(0, 0), numerical, 1e-7);
+             kernel.covarianceBlock(minus, right, -1, -1)(0, 0)) /
+            (2 * step);
+        EXPECT_NEAR(kernel.covarianceBlock(left, right, dimension, -1)(0, 0),
+                    numerical, 1e-7);
         for (Eigen::Index other = 0; other < 6; ++other) {
             const double mixed =
                 (kernel.covarianceBlock(plus, right, -1, other)(0, 0) -
-                 kernel.covarianceBlock(minus, right, -1, other)(0, 0)) / (2 * step);
-            EXPECT_NEAR(kernel.covarianceBlock(left, right, dimension, other)(0, 0), mixed, 1e-7);
+                 kernel.covarianceBlock(minus, right, -1, other)(0, 0)) /
+                (2 * step);
+            EXPECT_NEAR(
+                kernel.covarianceBlock(left, right, dimension, other)(0, 0),
+                mixed, 1e-7);
         }
     }
     gpr::Coord rows(3, 6);
     rows << positions(3.8), positions(4.4), positions(5.2);
     const Eigen::MatrixXd joint = kernel.jointEnergyGradientCovariance(rows);
     EXPECT_LT((joint - joint.transpose()).norm(), 1e-12);
-    EXPECT_GT(Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(joint).eigenvalues().minCoeff(), -1e-10);
+    EXPECT_GT(Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(joint)
+                  .eigenvalues()
+                  .minCoeff(),
+              -1e-10);
 }
 
 TEST(PairCutoffTest, DenseDescriptorUsesTheSameCutoffAndCartesianDerivatives)
@@ -170,12 +182,15 @@ TEST(PairCutoffTest, PreparedPredictionMatchesJointCovariance)
     alpha.head(2).setZero();
     Eigen::VectorXd energy = Eigen::VectorXd::Zero(2);
     gpr::FieldMatrixd gradient = gpr::FieldMatrixd::Zero(2, 6);
-    kernel.predictMeanAlphaK(training, query, alpha_energy, alpha, energy, gradient);
+    kernel.predictMeanAlphaK(training, query, alpha_energy, alpha, energy,
+                             gradient);
     alpha.head(2) = alpha_energy;
-    const Eigen::VectorXd expected = kernel.jointEnergyGradientCrossCovariance(query, training) * alpha;
+    const Eigen::VectorXd expected =
+        kernel.jointEnergyGradientCrossCovariance(query, training) * alpha;
     EXPECT_LT((energy - expected.head(2)).norm(), 1e-11);
     for (Eigen::Index d = 0; d < 6; ++d)
-        EXPECT_LT((gradient.col(d) - expected.segment(2 * (d + 1), 2)).norm(), 1e-11);
+        EXPECT_LT((gradient.col(d) - expected.segment(2 * (d + 1), 2)).norm(),
+                  1e-11);
 }
 
 }  // namespace
