@@ -40,6 +40,10 @@ namespace dimer {
  * @return The L2 norm of the rotational/translational component that was
  * removed.
  */
+/// Orthonormal Cartesian symmetry directions as contiguous columns.
+/// Periodic systems request translations only; linear molecules lose one rotation.
+Eigen::MatrixXd rigid_motion_basis(const gpr::Coord& R, bool rotations = true);
+
 double project_out_rot_trans_with_feedback(const gpr::Coord& R,
                                            Eigen::VectorXd& step);
 
@@ -89,6 +93,11 @@ public:
                    const gpr::Coord& F, const double curv,
                    const gpr::TransitionParameters& param_trans,
                    gpr::LBFGSInfo& transinfo, gpr::Coord& R_new);
+
+    /// Apply a caller-assembled dimer force through the same L-BFGS translation.
+    void translateWithForce(const gpr::Coord& R, const gpr::Coord& force,
+                             const gpr::TransitionParameters& parameters,
+                             gpr::LBFGSInfo& history, gpr::Coord& output);
 
     /**
      * @brief Rotate dimer.
