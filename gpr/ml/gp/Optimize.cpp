@@ -846,24 +846,44 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
 {
     clearModeRefitHint();
     double force_sd = 0.0, force_error = 0.0;
-    if (!active_posterior_refits_ ||
-        !measureModeRefitTrust(oracle, force_sd, force_error) ||
-        !(force_tolerance > 0.0) || force_sd >= force_tolerance ||
-        force_error >= force_tolerance) {
+    if (!active_posterior_refits_ || !(force_tolerance > 0.0) ||
+        !std::isfinite(force_tolerance) || oracle.R.rows() <= 0 ||
+        oracle.G.rows() != oracle.R.rows() ||
+        oracle.G.cols() != oracle.R.cols()) {
         mode_refit_policy_.reset();
         return false;
+    }
+    Observation witness;
+    double worst_trust = -1.0;
+    for (Eigen::Index row = 0; row < oracle.R.rows(); ++row) {
+        Observation measured;
+        measured.R = oracle.R.middleRows(row, 1);
+        measured.G = oracle.G.middleRows(row, 1);
+        double row_sd = 0.0, row_error = 0.0;
+        if (!measureModeRefitTrust(measured, row_sd, row_error) ||
+            row_sd >= force_tolerance || row_error >= force_tolerance) {
+            mode_refit_policy_.reset();
+            return false;
+        }
+        force_sd = std::max(force_sd, row_sd);
+        force_error = std::max(force_error, row_error);
+        const double trust = std::max(row_sd, row_error);
+        if (trust > worst_trust) {
+            worst_trust = trust;
+            witness = std::move(measured);
+        }
     }
     const Eigen::Index dof = oracle.R.cols();
     EigenMatrix hessian;
     PreparedHssvdHessianVector prepared;
-    if (!(prepareMeanHessianVectorHssvd(oracle.R, prepared) &&
+    if (!(prepareMeanHessianVectorHssvd(witness.R, prepared) &&
           applyMeanHessianBlockHssvd(prepared, EigenMatrix::Identity(dof, dof),
                                      hessian))) {
         hessian.resize(dof, dof);
         for (Eigen::Index column = 0; column < dof; ++column) {
             Eigen::VectorXd action;
             if (!calculateMeanHessianVectorDispatched(
-                    oracle.R, Eigen::VectorXd::Unit(dof, column), action)) {
+                    witness.R, Eigen::VectorXd::Unit(dof, column), action)) {
                 mode_refit_policy_.reset();
                 return false;
             }
@@ -880,7 +900,7 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
         return false;
     }
     const Coord mode = modes.eigenvectors().col(0).transpose();
-    return selectModeRefit(oracle, mode, force_tolerance, force_sd,
+    return selectModeRefit(witness, mode, force_tolerance, force_sd,
                            force_error);
 }
 

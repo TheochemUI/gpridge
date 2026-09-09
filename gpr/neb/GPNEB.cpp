@@ -11988,6 +11988,7 @@ GPNEBResult runGpOieNeb(
         TrialMeasurement recovery_growth_trial;
         std::vector<int> oracle_indices;
         std::vector<Eigen::VectorXd> oracle_positions_batch;
+        Observation refit_oracle_batch;
         std::vector<char> oracle_off_path_position;
         std::vector<NEBOracleEvaluationContext> oracle_context_batch;
         auto appendOracleTarget = [&](int image_idx,
@@ -12185,6 +12186,18 @@ GPNEBResult runGpOieNeb(
                 config.oracle_evaluation_context,
                 config.oracle_session_restart_requested);
             gpr::PhaseTimers::notePeak("after_oracle");
+            if (config.active_posterior_refits) {
+                const Eigen::Index count = oracle_positions_batch.size();
+                const Eigen::Index dof = oracle_positions_batch.front().size();
+                refit_oracle_batch.R.resize(count, dof);
+                refit_oracle_batch.G.resize(count, dof);
+                for (Eigen::Index row = 0; row < count; ++row) {
+                    refit_oracle_batch.R.row(row) =
+                        oracle_positions_batch[row].transpose();
+                    refit_oracle_batch.G.row(row) =
+                        oracle_results[row].gradient.transpose();
+                }
+            }
             result.oracle_calls +=
                 static_cast<int>(oracle_positions_batch.size());
             result.oracle_calls_outer +=
@@ -12488,13 +12501,9 @@ GPNEBResult runGpOieNeb(
         const auto refit_phase_t0 = std::chrono::steady_clock::now();
         if (config.active_posterior_refits) {
             gp.clearModeRefitHint();
-            if (!reinit_hyperparams && !oracle_positions_batch.empty() &&
-                training_obs.R.rows() > 0) {
-                Observation oracle;
-                oracle.R = training_obs.R.bottomRows(1);
-                oracle.G = training_obs.G.bottomRows(1);
-                oracle.E = training_obs.E.bottomRows(1);
-                (void)gp.configureMinimumModeRefit(oracle, config.conv_tol);
+            if (!reinit_hyperparams && refit_oracle_batch.R.rows() > 0) {
+                (void)gp.configureMinimumModeRefit(refit_oracle_batch,
+                                                   config.conv_tol);
             }
         }
         // The posterior and image-row indices must describe the retained set.
@@ -13974,6 +13983,7 @@ GPNEBResult runGpOieNeb(
                 << " ci=" << (ci_active ? 1 : 0) << " hi=" << hi
                 << " hmode=" << gp.hyperparameterOptimizationModeName()
                 << " refit=" << gp.lastRefitKind()
+                << " active_posterior=" << gp.hasActivePosterior()
                 << " shift=" << gp.lastStationarityShift()
                 << " thr=" << gp.lastStationarityThreshold()
                 << " smodel=" << gp.lastStationarityModel()
