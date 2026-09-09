@@ -738,10 +738,10 @@ void AtomicDimerTest::verifyInitialRotationResidualFit()
     gpr::AtomsConfiguration configuration;
     configuration.positions = old.R;
     configuration.atoms_mov.positions = old.R;
-    configuration.atoms_mov.type = gpr::FieldMatrixIdx::Zero(1, 2);
-    configuration.type = gpr::FieldMatrixIdx::Zero(1, 2);
-    configuration.atomicNrs = gpr::FieldMatrixIdx::Ones(1, 2);
-    configuration.is_frozen = gpr::FieldMatrixIdx::Constant(1, 2, MOVING_ATOM);
+    configuration.atoms_mov.type.setZero(1, 2);
+    configuration.type.setZero(1, 2);
+    configuration.atomicNrs.setOnes(1, 2);
+    configuration.is_frozen.setConstant(1, 2, MOVING_ATOM);
     configuration.id.resize(1, 2);
     configuration.id << 0, 1;
     configuration.pairtype = gpr::FieldMatrixi::Zero(1, 1);
