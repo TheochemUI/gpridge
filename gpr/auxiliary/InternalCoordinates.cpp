@@ -1083,7 +1083,8 @@ AffineCoordinateChart::AffineCoordinateChart(
     if (anchor_.size() == 0 || !anchor_.allFinite() ||
         constraint_jacobian.cols() != anchor_.size() ||
         !constraint_jacobian.allFinite())
-        throw std::invalid_argument("affine chart has invalid anchor or constraints");
+        throw std::invalid_argument(
+            "affine chart has invalid anchor or constraints");
     tangent_basis_ = constraintFreeBasis(constraint_jacobian);
     tangent_projector_.noalias() = tangent_basis_ * tangent_basis_.transpose();
 }
@@ -1092,7 +1093,8 @@ void AffineCoordinateChart::validatePositions(
     const Eigen::VectorXd& positions) const
 {
     if (positions.size() != anchor_.size() || !positions.allFinite())
-        throw std::invalid_argument("affine chart positions have invalid shape or values");
+        throw std::invalid_argument(
+            "affine chart positions have invalid shape or values");
 }
 
 Eigen::VectorXd AffineCoordinateChart::coordinates(
