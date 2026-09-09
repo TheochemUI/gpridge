@@ -1046,12 +1046,14 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         return old_parameters_cf;
     }
 
-    const funcmin::MapObjectiveConfig map_objective_config =
+    funcmin::MapObjectiveConfig map_objective_config =
         funcmin::makeMapObjectiveConfig(
             opt_R_matrix, opt_energy_and_gradient, parameters_cf,
             current_barrier_strength, lengthscale_rho0, scg_opt_settings,
             hyperparameter_optimization_mode_ !=
                 HyperparameterOptimizationMode::MAP_LBFGS);
+    map_objective_config.parameter_lower = parameter_lower;
+    map_objective_config.parameter_upper = parameter_upper;
     funcmin::restoreMapAmplitudeFeasibility(parameters_cf,
                                             map_objective_config);
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,

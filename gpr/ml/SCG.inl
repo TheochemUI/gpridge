@@ -73,6 +73,11 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // weakly-informative priors and interior-point barriers.
     auto evaluate_penalized = [&](const Eigen::VectorXd& w_current,
                                   double& energy, Eigen::VectorXd& gradient) {
+        if (!mapParametersInDomain(w_current, map_cfg)) {
+            energy = std::numeric_limits<double>::infinity();
+            gradient = Eigen::VectorXd::Zero(w_current.size());
+            return;
+        }
         // 1. Call the original function to get the base energy and gradient
         gpr::EnergyAndGradient eg_wrapper(energy, gradient);
         (holder.*func_to_min)(w_current, x, x_ind, y, eg_wrapper);
@@ -101,6 +106,12 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     auto log_nonfinite_step_reason = [&](const Eigen::VectorXd& trial) {
         if (settings.common.report_level < 1) return;
+
+        if (!mapParametersInDomain(trial, map_cfg)) {
+            log_man << " Warning! Proposed SCG step left the parameter "
+                       "domain; increasing lambda and retrying\n";
+            return;
+        }
 
         if (map_cfg.use_magn_ceiling &&
             !detail::isLogBarrierInterior(max_log_magnSigma2 - trial(0))) {
