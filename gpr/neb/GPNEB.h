@@ -588,6 +588,7 @@ struct GPNEBConfig {
     // The hyperparameter solver remains an independent choice.
     // EXTENDED leaves those knobs under their own controls.
     GPModelProfile model_profile = GPModelProfile::EXTENDED;
+    bool active_posterior_refits = false;
     // GP conditioning knobs forwarded onto the GP-OIE GaussianProcessRegression
     // via applyConfigToGP. Each replaces a former getenv toggle (no env vars).
     // use_ls_prior: two-sided chemistry-centred log-Gaussian length-scale prior

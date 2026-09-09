@@ -409,6 +409,7 @@ struct CliArgs {
     std::string pos_file;     // --pos pos.con
     std::string config_file;  // --config params.bin
     std::string gp_environment_types;
+    bool gp_active_posterior = false;
     std::string orient_file;  // --orient direction.dat
     // --gp-observation-archive off|auto|<dir>. auto derives the
     // corpus directory from the --pos file's directory.
@@ -603,6 +604,16 @@ CliArgs parseCli(int argc, char** argv)
                          "and type per row")
                    .handler([&](std::string_view value) {
                        args.gp_environment_types = value;
+                   }));
+    parser.add(Option("--gp-active-posterior")
+                   .argName("BOOL")
+                   .help("fit active corrections to a retained full GP "
+                         "when minimum-mode predictions remain trusted")
+                   .handler([&](std::string_view value) {
+                       if (value != "true" && value != "false")
+                           throw std::invalid_argument(
+                               "--gp-active-posterior expects true or false");
+                       args.gp_active_posterior = value == "true";
                    }));
     parser.add(Option("--gp-observation-archive")
                    .argName("MODE")
@@ -1297,6 +1308,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     // Apply last so classic profiles (CHEMGP, GPRD_ZBL) override independent
     // knobs above as one indivisible GP configuration.
     gp->setModelProfile(parseModelProfile(cli.model_profile));
+    gp->setActivePosteriorRefits(cli.gp_active_posterior);
     // Keyed on the effective objective after the profile: the
     // trailing-noise gradient lives in the NLML paths only.
     gp->getLikGaussian().setOptimizeSigma2(
