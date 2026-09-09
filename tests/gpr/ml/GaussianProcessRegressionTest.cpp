@@ -6089,6 +6089,55 @@ TEST_F(GaussianProcessRegressionTest, TrainingGradientAlphaKMatchesDenseRef)
                            "with dense directional derivative reference";
 }
 
+TEST(SexpatTrainingQuadraticTest, CartesianTranslationWeightsStayInTheNullSpace)
+{
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.type = gpr::FieldMatrixIdx::Zero(1, 2);
+    conf.atoms_froz_active.type.resize(1, 0);
+    conf.atoms_froz_active.positions.resize(1, 0);
+    conf.pairtype = gpr::FieldMatrixIdx::Zero(1, 1);
+    conf.n_pt = 1;
+    gpr::SexpatCF covariance;
+    covariance.setConfInfo(conf);
+    covariance.setMagnSigma2(0.7);
+    covariance.getLengthScaleRef().resize(1, 1);
+    covariance.setLengthScale(0.3);
+
+    constexpr Eigen::Index count = 7;
+    gpr::Coord positions = gpr::Coord::Zero(count, 6);
+    for (Eigen::Index i = 0; i < count; ++i) {
+        positions(i, 3) = 1.1 + 0.03 * i;
+        positions(i, 4) = 0.4 - 0.02 * i;
+        positions(i, 5) = 0.15 + 0.01 * i;
+    }
+    Eigen::VectorXd translated = Eigen::VectorXd::Zero(7 * count);
+    for (Eigen::Index i = 0; i < count; ++i)
+        for (Eigen::Index dim = 0; dim < 3; ++dim)
+            for (Eigen::Index atom = 0; atom < 2; ++atom)
+                translated((1 + 3 * atom + dim) * count + i) =
+                    std::ldexp(1.0 + i + dim, 40);
+    const Eigen::VectorXd zero_energy = Eigen::VectorXd::Zero(count);
+    Eigen::VectorXd null_quadratic = Eigen::VectorXd::Zero(2);
+    covariance.trainingGradientAlphaK(positions, zero_energy, translated,
+                                      null_quadratic);
+    EXPECT_EQ(null_quadratic(0), 0.0);
+    EXPECT_EQ(null_quadratic(1), 0.0);
+
+    Eigen::VectorXd weights(7 * count);
+    for (Eigen::Index i = 0; i < weights.size(); ++i)
+        weights(i) = static_cast<double>(i - 9) / 8.0;
+    const Eigen::VectorXd energy_weights = weights.head(count);
+    Eigen::VectorXd reference = Eigen::VectorXd::Zero(2);
+    covariance.trainingGradientAlphaK(positions, energy_weights, weights,
+                                      reference);
+    weights += translated;
+    Eigen::VectorXd shifted = Eigen::VectorXd::Zero(2);
+    covariance.trainingGradientAlphaK(positions, energy_weights, weights,
+                                      shifted);
+    EXPECT_LE((shifted - reference).norm(),
+              1e-11 * std::max(1.0, reference.norm()));
+}
+
 TEST_F(GaussianProcessRegressionTest, LengthscaleProjectionFloorComposesLaws)
 {
     // Collapse guard alone: diameter/1000 with a 1e-6 absolute minimum.
