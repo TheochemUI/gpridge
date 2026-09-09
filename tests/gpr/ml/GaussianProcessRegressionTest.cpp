@@ -7119,6 +7119,58 @@ TEST(ActivePosteriorTest, HssvdBackgroundMatchesSequentialConditioning)
     EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
 }
 
+TEST(ActivePosteriorTest, HssvdEnergyGateUsesTheActiveMarginal)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setHssvdBackend(true);
+    const Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.conditionActivePosterior(
+        full, std::make_shared<RelativeCoordinateCorrection>()));
+
+    Observation query;
+    query.R = h2ZblPositions(1.17);
+    model.calculateVarianceDispatched(query);
+    Eigen::RowVectorXd gated;
+    ASSERT_TRUE(model.tryGateEnergyVariance(query, gated));
+    EXPECT_LT((gated - query.E.row(0)).norm(), 2e-10);
+}
+
+TEST(ActivePosteriorTest, ReportedVariancePreservesCalibration)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setHssvdBackend(true);
+    Observation full = activePosteriorTraining();
+    full.E *= 1e4;
+    full.G *= 1e4;
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    const double calibration = model.reportedVarianceCalibrationFactor();
+    ASSERT_GT(calibration, 1.0);
+    ASSERT_TRUE(model.conditionActivePosterior(full));
+
+    Observation query;
+    query.R = h2ZblPositions(1.17);
+    EigenMatrix covariance;
+    model.calculateObservationPosteriorCovariance(query.R, covariance);
+    model.calculateVarianceDispatched(query);
+    EXPECT_NEAR(query.E(0, 0), calibration * covariance(0, 0), 2e-10);
+    EXPECT_LT((query.G.row(0).transpose() -
+               calibration * covariance.diagonal().tail(6))
+                  .norm(),
+              2e-10);
+    EXPECT_DOUBLE_EQ(model.reportedVarianceCalibrationFactor(), calibration);
+}
+
 TEST(ActivePosteriorTest, CorrectionUsesOneConservativePhysicalPosterior)
 {
     GaussianProcessRegression model;
