@@ -5854,16 +5854,11 @@ bool GlobalLBFGSOptimizer::update(const GlobalLBFGSObjective& objective,
 {
     Eigen::VectorXd s0 = objective.difference(r1, r0);
     Eigen::VectorXd y0 = f0 - f1;
-    if (curvature_exclude_offset_ >= 0 && curvature_exclude_len_ > 0 &&
-        curvature_exclude_offset_ + curvature_exclude_len_ <= s0.size()) {
-        s0.segment(curvature_exclude_offset_, curvature_exclude_len_).setZero();
-        y0.segment(curvature_exclude_offset_, curvature_exclude_len_).setZero();
-    }
+    gpr::optim::excludeNonPositiveCurvatureBlock(
+        s0, y0, curvature_exclude_offset_, curvature_exclude_len_);
     last_curvature_dot_ = s0.dot(y0);
-    // eOn's band L-BFGS admits every pair; only a degenerate dot (rho
-    // undefined) is skipped. The climbing image's dof are excluded from
-    // the pair above, so the dot reflects the conservative subspace and
-    // negative values are rare rather than structural.
+    // A nonfinite or degenerate secant cannot define rho. getStep applies
+    // the same block policy before rejecting a nonpositive full pair.
     if (!std::isfinite(last_curvature_dot_) ||
         std::abs(last_curvature_dot_) < 1e-30) {
         return false;
@@ -5899,8 +5894,10 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
 
     if (iteration_ > 0 && r_prev_.size() == positions.size() &&
         f_prev_.size() == force.size()) {
-        const Eigen::VectorXd dr = objective.difference(positions, r_prev_);
-        const Eigen::VectorXd df = f_prev_ - force;
+        Eigen::VectorXd dr = objective.difference(positions, r_prev_);
+        Eigen::VectorXd df = f_prev_ - force;
+        gpr::optim::excludeNonPositiveCurvatureBlock(
+            dr, df, curvature_exclude_offset_, curvature_exclude_len_);
         const double denom = dr.dot(df);
         const double df_norm2 = df.squaredNorm();
         // A non-positive force secant gives a non-positive inverse-Hessian
@@ -9077,12 +9074,9 @@ GPNEBResult runGpOieNeb(
                 ci_active, path, band_stepper, protected_oie_ci_idx);
             path.computeNEBForces();
             {
-                // The CI's inverted tangent force poisons every
-                // curvature pair (s . y < 0 whenever its dof
-                // dominate), which empties the L-BFGS history and
-                // freezes the adaptive step cap. Exclude the current
-                // climbing image's dof segment from curvature
-                // accounting; follows the marker on every refresh.
+                // The climbing reflection has positive curvature near an
+                // aligned index-one saddle. Retain those secants and exclude
+                // only a nonpositive CI contribution, following the marker.
                 const int climb_idx = detail::activeClimbingMarkerIndex(path);
                 const Eigen::Index dof_ex = path.image(1).positions.size();
                 if (ci_active && climb_idx > 0 &&
