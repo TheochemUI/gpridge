@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "../../data_types/Coord.h"
@@ -81,9 +82,35 @@ struct CutoffPairFeature {
 
 using CutoffPairFeatures = std::vector<CutoffPairFeature>;
 
+/// Visit the union of two sparse feature rows in their common pair vocabulary.
+template <typename Function>
+void forEachCutoffPair(const CutoffPairFeatures& left,
+                      const CutoffPairFeatures& right, Function&& function)
+{
+    std::size_t i = 0, j = 0;
+    const auto key = [](const CutoffPairFeature& pair) {
+        return std::make_pair(pair.first, pair.second);
+    };
+    while (i < left.size() || j < right.size()) {
+        if (j == right.size() ||
+            (i < left.size() && key(left[i]) < key(right[j]))) {
+            function(&left[i++], nullptr);
+        } else if (i == left.size() || key(right[j]) < key(left[i])) {
+            function(nullptr, &right[j++]);
+        } else {
+            function(&left[i++], &right[j++]);
+        }
+    }
+}
+
 /// Sorted pair features for each configuration; absent pairs are exact zeros.
 std::vector<CutoffPairFeatures> cutoffPairFeatures(
     const Coord& positions, const AtomsConfiguration& configuration);
+
+/// Per-pairtype contributions to the Sexpat squared distance, 2 sum(delta^2/l^2).
+std::vector<FieldMatrixd> cutoffPairSquaredDistances(
+    const Coord& left, const Coord& right,
+    const AtomsConfiguration& configuration, const FieldMatrixd& lengths);
 
 }  // namespace gpr
 

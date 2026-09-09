@@ -12,6 +12,7 @@
 
 #include "Gradient.h"
 #include "MinImage.h"
+#include "PairCutoff.h"
 
 #include "../../backend/Macros.h"
 
@@ -20,6 +21,67 @@
 #endif
 
 namespace aux {
+namespace {
+
+void calculateCutoffDerivativeFields(
+    const gpr::Coord& x1, const gpr::Coord& x2,
+    const gpr::AtomsConfiguration& configuration,
+    const gpr::FieldMatrixd& lengths,
+    const std::vector<std::pair<Eigen::Index, Eigen::Index>>& dimensions,
+    uint8_t options,
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives,
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& per_type)
+{
+    const auto left = gpr::cutoffPairFeatures(x1, configuration);
+    const auto right = gpr::cutoffPairFeatures(x2, configuration);
+    const std::array<uint8_t, 3> flags{
+        OptionsForGradCalculation::D1, OptionsForGradCalculation::D2,
+        OptionsForGradCalculation::D12};
+    std::array<gpr::FieldMatrixd, 3> aggregate;
+    const std::array<std::vector<gpr::FieldMatrixd>*, 3> grouped{
+        &per_type.D1, &per_type.D2, &per_type.D12};
+    const std::array<std::vector<gpr::FieldMatrixd>*, 3> output{
+        &derivatives.D1, &derivatives.D2, &derivatives.D12};
+    for (std::size_t field = 0; field < flags.size(); ++field) {
+        aggregate[field] = gpr::FieldMatrixd::Zero(x1.rows(), x2.rows());
+        grouped[field]->assign(options & (flags[field] << 4) ? configuration.n_pt : 0,
+                               gpr::FieldMatrixd::Zero(x1.rows(), x2.rows()));
+    }
+    for (const auto& [first, second]: dimensions) {
+        if (first < 0 || second < 0 || first >= x1.cols() || second >= x2.cols())
+            throw std::invalid_argument("cutoff derivative coordinate is outside the geometry");
+        for (Eigen::Index i = 0; i < x1.rows(); ++i) {
+            for (Eigen::Index j = 0; j < x2.rows(); ++j) {
+                gpr::forEachCutoffPair(left[i], right[j],
+                                      [&](const gpr::CutoffPairFeature* a,
+                                          const gpr::CutoffPairFeature* b) {
+                    const Eigen::Index type = a ? a->type : b->type;
+                    if (lengths.size() != 1 && type >= lengths.size()) return;
+                    const double length = lengths.data()[lengths.size() == 1 ? 0 : type];
+                    const double inverse = 1.0 / (length * length);
+                    const double delta = (a ? a->value : 0.0) - (b ? b->value : 0.0);
+                    const double da = a ? a->derivative(first) : 0.0;
+                    const double db = b ? b->derivative(second) : 0.0;
+                    const std::array<double, 3> values{
+                        4.0 * inverse * delta * da,
+                        -4.0 * inverse * delta * db,
+                        -4.0 * inverse * da * db};
+                    for (std::size_t field = 0; field < flags.size(); ++field) {
+                        if (!(options & flags[field])) continue;
+                        aggregate[field](i, j) += values[field];
+                        if (options & (flags[field] << 4))
+                            (*grouped[field])[type](i, j) += values[field];
+                    }
+                });
+            }
+        }
+        // The derivative API returns cumulative fields across requested dimensions.
+        for (std::size_t field = 0; field < flags.size(); ++field)
+            if (options & flags[field]) output[field]->push_back(aggregate[field]);
+    }
+}
+
+}  // namespace
 
 // calculateDerivative and evaluateValueInDerivativeField were moved to the
 // header as static inline so the gradient hot path can elide cross-TU calls;
@@ -445,6 +507,16 @@ void Gradient::calculateDerivativesSameDim(
     gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives,
     gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt)
 {
+    if (conf_info.pair_cutoff > 0.0) {
+        std::vector<std::pair<Eigen::Index, Eigen::Index>> dimensions;
+        for (Eigen::Index i = 0; i < dims.size(); ++i)
+            dimensions.emplace_back(dims.data()[i] - 1, dims.data()[i] - 1);
+        calculateCutoffDerivativeFields(x1, x2, conf_info, lengthScale,
+                                         dimensions, calc_options,
+                                         derivatives, derivatives_pt);
+        return;
+    }
+
     // thread_local scratch: the accumulator matrices and the per-x2
     // distance/derivative vectors are resized + zeroed on every call
     // below (via resizeDerivativeFields and the pre-x1 loop in
@@ -529,6 +601,17 @@ void Gradient::calculateDerivativesDiffDim(
     gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives,
     gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt)
 {
+    if (conf_info.pair_cutoff > 0.0) {
+        std::vector<std::pair<Eigen::Index, Eigen::Index>> dimensions;
+        for (Eigen::Index i = 0; i < dims1.size(); ++i)
+            for (Eigen::Index j = 0; j < dims2.size(); ++j)
+                dimensions.emplace_back(dims1.data()[i] - 1, dims2.data()[j] - 1);
+        calculateCutoffDerivativeFields(x1, x2, conf_info, lengthScale,
+                                         dimensions, calc_options,
+                                         derivatives, derivatives_pt);
+        return;
+    }
+
     // thread_local scratch: D1/D2/D12/s2 are resized + (re)initialized
     // on every call below, so their Eigen storage is reused across
     // calls value-identically; thread_local keeps each thread private

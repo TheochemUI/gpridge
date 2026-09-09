@@ -12,6 +12,7 @@
 
 #include "Distance.h"
 #include "MinImage.h"
+#include "PairCutoff.h"
 #ifdef USE_HIGHWAY
 #include "DistanceHwy.h"
 #endif
@@ -558,6 +559,14 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                        const gpr::FieldMatrixd& lengthscale,
                        gpr::FieldMatrixd& dist, bool take_sqrt)
 {
+    if (conf_info.pair_cutoff > 0.0) {
+        dist = gpr::FieldMatrixd::Zero(x1.rows(), x2.rows());
+        for (const auto& part:
+             gpr::cutoffPairSquaredDistances(x1, x2, conf_info, lengthscale))
+            dist += part;
+        if (take_sqrt) dist = dist.array().sqrt().matrix();
+        return;
+    }
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
     Eigen::Index N_mov = conf_info.atoms_mov.type.size();
@@ -709,6 +718,11 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                            const gpr::FieldMatrixd& lengthscale,
                            std::vector<gpr::FieldMatrixd>& dist)
 {
+    if (conf_info.pair_cutoff > 0.0) {
+        dist = gpr::cutoffPairSquaredDistances(x1, x2, conf_info, lengthscale);
+        for (auto& part: dist) part = -part;
+        return;
+    }
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
     Eigen::Index N_mov = conf_info.atoms_mov.type.size();
@@ -977,6 +991,7 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
                                      const gpr::AtomsConfiguration& conf_info)
 {
     cache_.clear();
+    if (conf_info.pair_cutoff > 0.0) return;
     cache_.x1_cached = x1;
     cache_.x2_cached = x2;
     for (int i = 0; i < 9; ++i) cache_.cell_cached[i] = conf_info.cell[i];
@@ -1108,7 +1123,7 @@ void Distance::dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
                               const gpr::FieldMatrixd& lengthscale,
                               gpr::FieldMatrixd& dist)
 {
-    if (!cache_.matches(x1, x2, conf_info.cell)) {
+    if (conf_info.pair_cutoff > 0.0 || !cache_.matches(x1, x2, conf_info.cell)) {
         dist_at(x1, x2, conf_info, lengthscale, dist);
         return;
     }
@@ -1123,7 +1138,7 @@ void Distance::dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
                                  const gpr::FieldMatrixd& lengthscale,
                                  gpr::FieldMatrixd& dist_sq)
 {
-    if (!cache_.matches(x1, x2, conf_info.cell)) {
+    if (conf_info.pair_cutoff > 0.0 || !cache_.matches(x1, x2, conf_info.cell)) {
         dist_at(x1, x2, conf_info, lengthscale, dist_sq, /*take_sqrt=*/false);
         return;
     }
