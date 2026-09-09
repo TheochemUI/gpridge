@@ -7171,13 +7171,22 @@ TEST(ActivePosteriorTest, ReportedVariancePreservesCalibration)
     query.R = h2ZblPositions(1.17);
     EigenMatrix covariance;
     model.calculateObservationPosteriorCovariance(query.R, covariance);
-    model.calculateVarianceDispatched(query);
-    EXPECT_NEAR(query.E(0, 0), calibration * covariance(0, 0), 2e-10);
-    EXPECT_LT((query.G.row(0).transpose() -
-               calibration * covariance.diagonal().tail(6))
-                  .norm(),
-              2e-10);
-    EXPECT_DOUBLE_EQ(model.reportedVarianceCalibrationFactor(), calibration);
+    for (const auto convention:
+         {GaussianProcessRegression::VarianceConvention::Latent,
+          GaussianProcessRegression::VarianceConvention::Predictive}) {
+        model.setVarianceConvention(convention);
+        model.calculateVarianceDispatched(query);
+        Eigen::VectorXd expected = covariance.diagonal();
+        if (convention ==
+            GaussianProcessRegression::VarianceConvention::Predictive) {
+            expected.array() += model.getLikGaussian().getSigma2() *
+                                model.outputScale() * model.outputScale();
+        }
+        expected *= calibration;
+        EXPECT_NEAR(query.E(0, 0), expected(0), 2e-10);
+        EXPECT_LT((query.G.row(0).transpose() - expected.tail(6)).norm(), 2e-10);
+        EXPECT_DOUBLE_EQ(model.reportedVarianceCalibrationFactor(), calibration);
+    }
 }
 
 TEST(ActivePosteriorTest, CorrectionUsesOneConservativePhysicalPosterior)
