@@ -55,8 +55,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         failedOptim = true;
         return;
     }
-    const bool inertial = method == rgmin::Method::Fire ||
-                          method == rgmin::Method::Fire2;
+    const bool inertial =
+        method == rgmin::Method::Fire || method == rgmin::Method::Fire2;
     if (inertial && map_cfg.use_magn_ceiling && w.size() > 0) {
         upper(0) = std::min(
             upper(0), std::nextafter(map_cfg.max_log_magnSigma2,
@@ -66,8 +66,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         failedOptim = true;
         return;
     }
-    const bool has_box = lower.array().isFinite().any() ||
-                         upper.array().isFinite().any();
+    const bool has_box =
+        lower.array().isFinite().any() || upper.array().isFinite().any();
 
     using Ctx = RgminNlmlCtx<ClassName, FuncName>;
     Ctx ctx;
@@ -102,9 +102,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const int highs_status = session.set_highs(true);
     if (maxmove > 0.0) session.set_maxmove(maxmove);
     if (has_box) {
-        const int box_status =
-            session.set_box(lower.data(), upper.data(),
-                            static_cast<std::size_t>(w.size()));
+        const int box_status = session.set_box(
+            lower.data(), upper.data(), static_cast<std::size_t>(w.size()));
         if (highs_status != 0 || box_status != 0) {
             rgmin_tensor_free(xt);
             failedOptim = true;
