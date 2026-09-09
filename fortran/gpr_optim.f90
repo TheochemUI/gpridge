@@ -376,6 +376,7 @@ module gpr_optim
     real(c_double) :: tp_hyperprior_a = 1.0d-20
     real(c_double) :: tp_hyperprior_b = 1.0d-20
     integer(c_int) :: use_zbl_prior_mean = 0
+    integer(c_int) :: use_ff_prior_mean = 0
   end type
 
   !> NEB search configuration. Field order matches gpr_neb_config_t.
@@ -426,6 +427,7 @@ module gpr_optim
     integer(c_int) :: lbfgs_distance_reset = 1
     integer(c_int) :: reparam_period = 0
     real(c_double) :: reparam_tol = -1.0d0
+    integer(c_int) :: use_ff_prior_mean = 0
   end type
 
   !> Minimizer configuration

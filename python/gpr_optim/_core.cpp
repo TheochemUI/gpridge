@@ -1009,6 +1009,11 @@ NB_MODULE(_core, m) {
       .def("set_use_zbl_prior_mean",
            &gpr::GaussianProcessRegression::setUseZBLPriorMean, "use"_a,
            "Subtract the ZBL repulsive prior mean from the targets.")
+      .def("set_use_ff_prior_mean",
+           &gpr::GaussianProcessRegression::setUseFFPriorMean, "use"_a,
+           "Subtract the Teng Morse force-field prior mean from the targets.")
+      .def("get_use_ff_prior_mean",
+           &gpr::GaussianProcessRegression::getUseFFPriorMean)
       .def(
           "refresh_full_data_posterior_if_objective_stationary",
           [](gpr::GaussianProcessRegression &gp, const gpr::Observation &obs) {

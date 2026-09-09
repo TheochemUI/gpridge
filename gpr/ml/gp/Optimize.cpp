@@ -2316,6 +2316,7 @@ void GaussianProcessRegression::updateConfiguration(
 {
     this->atoms_config = conf_info;
     configureZBLPriorMean(conf_info);
+    configureFFPriorMean(conf_info);
 
     if (sexpat_cov_func != nullptr) {
         sexpat_cov_func->setConfInfo(conf_info);
