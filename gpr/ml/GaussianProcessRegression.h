@@ -2075,6 +2075,7 @@ public:
     void clearHierarchicalPrior();
 
 private:
+    void ensurePosteriorFactorForPrediction();
     [[nodiscard]] bool hasTrailingLikelihoodNoiseParameter(
         const Eigen::VectorXd& w) const;
     void appendLikelihoodNoiseGradient(const Eigen::VectorXd& alpha,

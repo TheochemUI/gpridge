@@ -87,6 +87,7 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         calculateVarianceHssvd(image1);
         return;
     }
+    ensurePosteriorFactorForPrediction();
 
     // NOTE: C is a truncated covariance!
     Index_t n = image1.R.rows();
@@ -108,9 +109,9 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     KK = permuteTrainingRows(KK);
 #endif
 
-    // Cov = gp_trcov(gp,R2). The assembly is the same under every linalg
-    // backend; only the diagonal extraction below differs for ScaLAPACK.
-    evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix);
+    // Query assembly must preserve the training factor and its BLACS grid.
+    evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix,
+                                     /*serial_per_rank=*/true);
 
     // V = diag(Cov); only the diagonal is used downstream in the variance
     // subtraction, so the ScaLAPACK path broadcasts n doubles instead of n^2.
@@ -334,6 +335,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         return energy_variance.size() == n;
     }
 
+    ensurePosteriorFactorForPrediction();
     if (!hasTrainingCholeskyFactor(R_matrix.rows())) return joint_marginal();
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -429,16 +431,7 @@ void GaussianProcessRegression::
         return;
     }
 
-    // A fitted model retains its observations even when another model owns
-    // the distributed factor. Its posterior covariance requires its own
-    // factor; an absent process-wide factor does not make it an unfitted GP.
-    if (is_decomposed_succesfully && !canUseHssvdVariance() &&
-        !activateMaterializedPosterior()) {
-        if (!decomposeCovarianceMatrix(R_matrix, R_indices))
-            throw std::runtime_error(
-                "cannot materialize the fitted posterior covariance");
-        refreshPosteriorWeights(energy_and_gradient);
-    }
+    ensurePosteriorFactorForPrediction();
 
     aux::AuxiliaryFunctionality aux_func;
     EigenMatrix query_rows;
