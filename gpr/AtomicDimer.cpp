@@ -1087,10 +1087,10 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
             return gpr_model->calculateMeanHessianVectorDispatched(middle_point.R, v, hv);
         };
     const auto callback = [](void* user, int64_t n, const double* v, double* hv) -> int {
-        auto& action = *static_cast<decltype(action)*>(user);
+        auto& apply = *static_cast<decltype(action)*>(user);
         try {
             Eigen::VectorXd result;
-            if (!action(Eigen::Map<const Eigen::VectorXd>(v, n), result) ||
+            if (!apply(Eigen::Map<const Eigen::VectorXd>(v, n), result) ||
                 result.size() != n || !result.allFinite()) return -1;
             Eigen::Map<Eigen::VectorXd>(hv, n) = result;
             return 0;
