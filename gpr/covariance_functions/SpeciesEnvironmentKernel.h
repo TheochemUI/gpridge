@@ -5,6 +5,7 @@
 #ifndef GPR_SPECIESENVIRONMENTKERNEL_H_
 #define GPR_SPECIESENVIRONMENTKERNEL_H_
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -134,6 +135,23 @@ public:
         const auto environments = evaluate(positions);
         return assemble(environments, environments, positions.cols(),
                         positions.cols());
+    }
+
+    /// Inverse Cartesian step scale induced by the fitted environment metric.
+    [[nodiscard]] double directionalInverseLength(
+        const Eigen::VectorXd& positions, const Eigen::VectorXd& direction) const
+    {
+        const auto environment = descriptor_(positions);
+        if (validateEnvironments(environment) != direction.size() || !direction.allFinite())
+            throw std::invalid_argument("invalid environment-kernel direction");
+        double inverse_length = 0.0;
+        for (Eigen::Index atom = 0; atom < environment.values.rows(); ++atom) {
+            const auto found = length_scales_.find(environment.atomic_numbers[atom]);
+            const double length = found == length_scales_.end() ? 1.0 : found->second;
+            inverse_length = std::max(inverse_length,
+                (environment.jacobians[atom].transpose() * direction).norm() / length);
+        }
+        return inverse_length;
     }
 
     /// Fit-scoped descriptor rows can be reused across hyperparameter trials.

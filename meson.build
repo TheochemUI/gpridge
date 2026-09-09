@@ -145,6 +145,7 @@ featomic_dep = dependency(
 )
 if featomic_dep.found()
     gpr_optim_deps += featomic_dep
+    gpr_optim_args += ['-DGPR_USE_FEATOMIC']
 endif
 
 # LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
