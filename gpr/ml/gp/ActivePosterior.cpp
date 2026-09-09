@@ -2,14 +2,13 @@
 // Copyright (c) 2026 Theochem
 // See LICENSE for details.
 
-#include "../GaussianProcessRegression.h"
-
 #include <stdexcept>
 #include <utility>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../covariance_functions/KernelOperator.h"
 #include "../ConditionalPosterior.h"
+#include "../GaussianProcessRegression.h"
 #include "../JointObservation.h"
 #include "LaplacePosteriorTypes.h"
 
@@ -25,7 +24,7 @@ Eigen::VectorXd observationChannels(const Observation& observation)
 }
 
 void assignObservationChannels(const Eigen::VectorXd& values,
-                                Observation& observation)
+                               Observation& observation)
 {
     const Eigen::Index n = observation.R.rows();
     observation.E = values.head(n);
@@ -37,8 +36,7 @@ void assignObservationChannels(const Eigen::VectorXd& values,
 bool hasFullFitPrefix(const Observation& full, const Observation& background)
 {
     const Eigen::Index n = background.R.rows();
-    if (n == 0 || full.R.rows() <= n ||
-        full.R.cols() != background.R.cols())
+    if (n == 0 || full.R.rows() <= n || full.R.cols() != background.R.cols())
         return false;
     if (!(full.R.topRows(n).array() == background.R.array()).all() ||
         !(full.G.topRows(n).array() == background.G.array()).all())
@@ -62,11 +60,15 @@ struct GaussianProcessRegression::ActivePosteriorState {
     ActivePosteriorState(Observation data,
                          std::shared_ptr<const KernelOperator> active_kernel,
                          ConditionalPosterior fitted,
-                         LaplacePosteriorStamp background_stamp,
-                         double mean, double scale, bool use_hssvd)
-        : observations(std::move(data)), kernel(std::move(active_kernel)),
-          posterior(std::move(fitted)), background(std::move(background_stamp)),
-          output_mean(mean), output_scale(scale), hssvd(use_hssvd)
+                         LaplacePosteriorStamp background_stamp, double mean,
+                         double scale, bool use_hssvd)
+        : observations(std::move(data)),
+          kernel(std::move(active_kernel)),
+          posterior(std::move(fitted)),
+          background(std::move(background_stamp)),
+          output_mean(mean),
+          output_scale(scale),
+          hssvd(use_hssvd)
     {
     }
 };
@@ -81,7 +83,8 @@ void GaussianProcessRegression::requireActivePosteriorBackground() const
 {
     if (!active_posterior_ || !is_decomposed_succesfully ||
         uncertainty_mode_ != UncertaintyMode::MAP ||
-        !active_posterior_->background.matches(currentLaplacePosteriorStamp()) ||
+        !active_posterior_->background.matches(
+            currentLaplacePosteriorStamp()) ||
         active_posterior_->output_mean != y_mean_ ||
         active_posterior_->output_scale != y_scale_ ||
         active_posterior_->hssvd != use_hssvd_backend_)
@@ -94,20 +97,23 @@ bool GaussianProcessRegression::conditionActivePosterior(
     std::shared_ptr<const KernelOperator> active_kernel)
 {
     detail::requireJointTrainingObservation(
-        full_observation, "GaussianProcessRegression::conditionActivePosterior");
-    if (!is_decomposed_succesfully || uncertainty_mode_ != UncertaintyMode::MAP ||
-        rff_replaces_exact_ || !lik_gaussian ||
+        full_observation,
+        "GaussianProcessRegression::conditionActivePosterior");
+    if (!is_decomposed_succesfully ||
+        uncertainty_mode_ != UncertaintyMode::MAP || rff_replaces_exact_ ||
+        !lik_gaussian ||
         !hasFullFitPrefix(full_observation, full_fit_observations_))
         return false;
     if (active_posterior_) requireActivePosteriorBackground();
 
-    const Eigen::Index n = full_observation.R.rows() -
-                           full_fit_observations_.R.rows();
+    const Eigen::Index n =
+        full_observation.R.rows() - full_fit_observations_.R.rows();
     Observation added;
     added.R = full_observation.R.bottomRows(n);
     added.G = full_observation.G.bottomRows(n);
     added.E = Eigen::Map<const Eigen::VectorXd>(full_observation.E.data(),
-                                               full_observation.E.size()).tail(n);
+                                                full_observation.E.size())
+                  .tail(n);
     Observation background_mean;
     background_mean.R = added.R;
     calculateBackgroundPotentialDispatched(background_mean);
@@ -150,7 +156,8 @@ void GaussianProcessRegression::activePosteriorCovarianceBlocks(
     if (dimensions != state.observations.R.cols() || !positions.allFinite())
         throw std::invalid_argument("invalid active posterior query geometry");
     if (detail::matrixExactlyEqual(positions, state.observations.R)) {
-        calculateBackgroundObservationPosteriorCovariance(positions, prior, false);
+        calculateBackgroundObservationPosteriorCovariance(positions, prior,
+                                                          false);
         if (state.kernel)
             prior += state.kernel->jointEnergyGradientCovariance(positions);
         cross = prior;
@@ -160,7 +167,8 @@ void GaussianProcessRegression::activePosteriorCovarianceBlocks(
     EigenMatrix combined(n + m, dimensions), background;
     combined.topRows(n) = positions;
     combined.bottomRows(m) = state.observations.R;
-    calculateBackgroundObservationPosteriorCovariance(combined, background, false);
+    calculateBackgroundObservationPosteriorCovariance(combined, background,
+                                                      false);
     prior.resize(n * (dimensions + 1), n * (dimensions + 1));
     cross.resize(n * (dimensions + 1), m * (dimensions + 1));
     for (Eigen::Index channel = 0; channel <= dimensions; ++channel) {
@@ -186,7 +194,8 @@ void GaussianProcessRegression::calculateActivePosteriorMean(
     EigenMatrix prior, cross;
     activePosteriorCovarianceBlocks(observation.R, prior, cross);
     assignObservationChannels(active_posterior_->posterior.predictMean(
-        observationChannels(observation), cross), observation);
+                                  observationChannels(observation), cross),
+                              observation);
 }
 
 void GaussianProcessRegression::calculateActivePosteriorCovariance(
