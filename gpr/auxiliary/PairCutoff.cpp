@@ -86,8 +86,15 @@ std::vector<FieldMatrixd> cutoffPairSquaredDistances(
     const Coord& left, const Coord& right,
     const AtomsConfiguration& configuration, const FieldMatrixd& lengths)
 {
-    const auto left_features = cutoffPairFeatures(left, configuration);
-    const auto right_features = cutoffPairFeatures(right, configuration);
+    const Eigen::Index coordinates = 3 * configuration.atoms_mov.type.size();
+    if (left.cols() < coordinates || right.cols() < coordinates)
+        throw std::invalid_argument(
+            "pair distance rows do not contain every moving coordinate");
+    // Covariance assembly appends observation/channel indices to each row.
+    const auto left_features =
+        cutoffPairFeatures(left.leftCols(coordinates), configuration);
+    const auto right_features =
+        cutoffPairFeatures(right.leftCols(coordinates), configuration);
     const Eigen::Index types =
         lengths.size() == 1 ? configuration.n_pt : lengths.size();
     std::vector<FieldMatrixd> result(
