@@ -1359,6 +1359,12 @@ GaussianProcessRegression::inferInternalCoordinateLengthScale(
         sexpat_cov_func->getLengthScaleRef().size() <= 0) {
         return std::nullopt;
     }
+    // Allocated unit lengths reserve parameter slots. A data-derived seed or
+    // a fitted background supplies the physical metric for a local chart.
+    if (!(seed_length_scale_ > 0.0) && !has_been_optimized_ &&
+        full_fit_observations_.R.rows() == 0) {
+        return std::nullopt;
+    }
     const Eigen::Index dimensions = chart.anchor().size();
     const Eigen::Index rank = chart.rank();
     if (dimensions <= 0 || rank <= 0 ||
