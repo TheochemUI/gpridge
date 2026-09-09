@@ -384,8 +384,8 @@ struct CliArgs {
     // refinement instead of spending the whole cell.
     int band_refinements = 0;  // --band-refinements
     double band_certificate_force_scale =
-        1.0;                                  // --band-certificate-force-scale
-    bool gp_manifold_chart = false;           // --gp-manifold-chart
+        1.0;                         // --band-certificate-force-scale
+    bool gp_manifold_chart = false;  // --gp-manifold-chart
     bool gp_active_posterior = false;
     double saddle_polish_force = 0.0;         // --saddle-polish-force
     bool ci_index_certificate = true;         // --ci-index-certificate
