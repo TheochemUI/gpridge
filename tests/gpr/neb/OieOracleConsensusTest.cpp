@@ -52,6 +52,45 @@ int mpiRank()
 
 }  // namespace
 
+TEST(OieOracleConsensusTest, EvaluatesEachCartesianStencilPositionOnce)
+{
+    initializeMpiIfAvailable();
+    constexpr int dimension = 6;
+    constexpr int probes = 2 * dimension + 1;
+    Eigen::MatrixXd positions = Eigen::MatrixXd::Zero(dimension, probes);
+    for (int j = 0; j < dimension; ++j) {
+        positions(j, 2 * j + 1) = 0.01;
+        positions(j, 2 * j + 2) = -0.01;
+    }
+    const Eigen::VectorXd stiffness =
+        Eigen::VectorXd::LinSpaced(dimension, 1.0, dimension);
+    int local_calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& x) {
+        ++local_calls;
+        Eigen::VectorXd gradient = stiffness.asDiagonal() * x;
+        return std::pair<double, Eigen::VectorXd>{0.5 * x.dot(gradient),
+                                                  std::move(gradient)};
+    };
+    const auto measured =
+        gpr::neb::detail::evaluateOwnedOraclePositions(positions, oracle);
+    int calls = local_calls;
+#ifdef GPR_HAVE_MPI
+    MPI_Allreduce(&local_calls, &calls, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+#endif
+    EXPECT_EQ(calls, probes);
+    EXPECT_LE(local_calls, (probes + mpiSize() - 1) / mpiSize());
+    ASSERT_EQ(measured.gradient.rows(), probes);
+    ASSERT_EQ(measured.gradient.cols(), dimension);
+    ASSERT_EQ(measured.valid.size(), probes);
+    ASSERT_EQ(measured.energy.size(), probes);
+    for (int i = 0; i < probes; ++i) {
+        EXPECT_TRUE(measured.valid[i]);
+        const Eigen::VectorXd expected = stiffness.asDiagonal() * positions.col(i);
+        EXPECT_EQ((measured.gradient.row(i).transpose() - expected).norm(), 0.0);
+        EXPECT_DOUBLE_EQ(measured.energy[i], 0.5 * positions.col(i).dot(expected));
+    }
+}
+
 TEST(OieOracleConsensusTest, BroadcastsRootSelectedImageAndCoordinates)
 {
     initializeMpiIfAvailable();
