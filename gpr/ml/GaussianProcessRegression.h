@@ -2418,7 +2418,7 @@ private:
     void calculateActivePosteriorMean(Observation& observation);
     void calculateActivePosteriorVariance(Observation& observation);
     void calculateActivePosteriorCovariance(const EigenMatrix& positions,
-                                             EigenMatrix& covariance);
+                                            EigenMatrix& covariance);
 
     /// Run the BMA grid against the current MAP-centred kernel state and
     /// the training data; populates pred_out with both mean and variance
