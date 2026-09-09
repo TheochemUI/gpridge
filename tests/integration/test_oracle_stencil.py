@@ -1,0 +1,130 @@
+"""Stored oracle measurements preserve independent Cartesian saddle analysis."""
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from ase import Atoms
+from ase.calculators.calculator import Calculator, all_changes
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from oracle_stencil import OracleStencilCalculator
+from validate_saddle import analyze_saddle
+
+
+class QuadraticCalculator(Calculator):
+    implemented_properties = ["energy", "forces"]
+
+    def __init__(self, center, hessian):
+        super().__init__()
+        self.center = center.copy().ravel()
+        self.hessian = hessian
+        self.oracle_calls = 0
+
+    def calculate(self, atoms=None, properties=None, system_changes=all_changes):
+        super().calculate(atoms, properties, system_changes)
+        delta = self.atoms.positions.ravel() - self.center
+        self.results = {
+            "energy": float(0.5 * delta @ self.hessian @ delta),
+            "forces": -(self.hessian @ delta).reshape(-1, 3),
+        }
+        self.oracle_calls += 1
+
+
+def measured_stencil(atoms):
+    center = atoms.positions.ravel()
+    dimension = center.size
+    direction = np.arange(1.0, dimension + 1.0)
+    direction /= np.linalg.norm(direction)
+    hessian = np.eye(dimension) - 8 * np.outer(direction, direction)
+    points = [center.copy()]
+    for axis in np.eye(dimension):
+        points.extend((center + 0.01 * axis, center - 0.01 * axis))
+    delta = np.asarray(points) - center
+    return hessian, {
+        "schema_version": 1,
+        "complete": True,
+        "displacement_A": 0.01,
+        "wall_s": 0.5,
+        "oracle_calls": 2 * dimension + 1,
+        "atomic_numbers": atoms.numbers.tolist(),
+        "cell_A": atoms.cell.array.ravel().tolist(),
+        "positions_A": np.asarray(points).tolist(),
+        "energies_eV": (0.5 * np.einsum("ij,jk,ik->i", delta, hessian, delta)).tolist(),
+        "gradients_eV_per_A": (delta @ hessian).tolist(),
+    }
+
+
+@pytest.mark.parametrize(
+    "atoms",
+    [
+        Atoms("HF", positions=[[0, 0, 0], [1, 0, 0]], cell=[12, 12, 12]),
+        Atoms("H2O", positions=[[0, 0, 0], [1, 0, 0], [0, 1, 0]], cell=[12, 12, 12]),
+    ],
+)
+def test_stored_measurements_preserve_linear_and_nonlinear_spectra(tmp_path, atoms):
+    hessian, stencil = measured_stencil(atoms)
+    path = tmp_path / "stencil.json"
+    path.write_text(json.dumps(stencil))
+    live = QuadraticCalculator(atoms.positions, hessian)
+    atoms.calc = live
+    expected = analyze_saddle(atoms)
+    stored = OracleStencilCalculator(path)
+    stored.attach(atoms)
+    actual = analyze_saddle(atoms)
+    assert expected.keys() == actual.keys()
+    for field in expected:
+        np.testing.assert_allclose(actual[field], expected[field], rtol=1e-10, atol=2e-5)
+    assert live.oracle_calls == stencil["oracle_calls"]
+    assert stored.recorded_oracle_calls == stencil["oracle_calls"]
+    assert stored.oracle_calls == 0
+    assert stored.measurements_used == stencil["oracle_calls"]
+
+
+@pytest.mark.parametrize("damage", ["incomplete", "coordinate", "nonfinite", "count"])
+def test_invalid_or_incomplete_measurements_are_rejected(tmp_path, damage):
+    _, stencil = measured_stencil(Atoms("H2", positions=[[0, 0, 0], [1, 0, 0]]))
+    if damage == "incomplete":
+        stencil["complete"] = False
+    elif damage == "coordinate":
+        stencil["positions_A"][1][2] += 0.001
+    elif damage == "nonfinite":
+        stencil["gradients_eV_per_A"][2][0] = float("nan")
+    else:
+        stencil["oracle_calls"] -= 1
+    path = tmp_path / "stencil.json"
+    path.write_text(json.dumps(stencil))
+    with pytest.raises(ValueError):
+        OracleStencilCalculator(path)
+
+
+@pytest.mark.parametrize("change", ["positions", "numbers", "cell"])
+def test_queries_cannot_change_the_geometry_or_species(tmp_path, change):
+    atoms = Atoms("HF", positions=[[0, 0, 0], [1, 0, 0]], cell=[12, 12, 12])
+    _, stencil = measured_stencil(atoms)
+    path = tmp_path / "stencil.json"
+    path.write_text(json.dumps(stencil))
+    stored = OracleStencilCalculator(path)
+    stored.attach(atoms)
+    if change == "positions":
+        atoms.positions[0, 0] += 0.005
+    elif change == "numbers":
+        atoms.numbers[0] = 2
+    else:
+        atoms.cell[0, 0] += 0.1
+    with pytest.raises(ValueError):
+        atoms.get_forces()
+    assert stored.oracle_calls == 0
+
+
+def test_stencil_cannot_be_attached_to_a_different_saddle(tmp_path):
+    atoms = Atoms("HF", positions=[[0, 0, 0], [1, 0, 0]])
+    _, stencil = measured_stencil(atoms)
+    path = tmp_path / "stencil.json"
+    path.write_text(json.dumps(stencil))
+    stored = OracleStencilCalculator(path)
+    atoms.positions[1, 0] += 0.001
+    with pytest.raises(ValueError):
+        stored.attach(atoms)
