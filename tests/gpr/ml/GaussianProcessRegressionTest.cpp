@@ -7149,6 +7149,15 @@ TEST(ActivePosteriorTest, ReportedVariancePreservesCalibration)
     Observation full = activePosteriorTraining();
     full.E *= 1e4;
     full.G *= 1e4;
+    const Eigen::RowVector3d axis(1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0);
+    for (Eigen::Index row = 0; row < full.R.rows(); ++row) {
+        for (Eigen::Index atom = 0; atom < 2; ++atom) {
+            const double position = full.R(row, 3 * atom);
+            const double gradient = full.G(row, 3 * atom);
+            full.R.block<1, 3>(row, 3 * atom) = position * axis;
+            full.G.block<1, 3>(row, 3 * atom) = gradient * axis;
+        }
+    }
     Observation old;
     old.R = full.R.topRows(1);
     old.E = full.E.topRows(1);
@@ -7196,10 +7205,10 @@ TEST(ActivePosteriorTest, CorrectionUsesOneConservativePhysicalPosterior)
     Eigen::VectorXd residual(14), background_mean(7);
     for (Eigen::Index channel = 0; channel < 7; ++channel) {
         background_mean(channel) =
-            channel == 0 ? stacked.E(2, 0) : stacked.G(2, channel - 1);
+            channel == 0 ? stacked.E(0, 2) : stacked.G(2, channel - 1);
         if (channel == 0) {
             residual.segment(2 * channel, 2) =
-                full.E.bottomRows(2) - stacked.E.topRows(2);
+                full.E.bottomRows(2) - stacked.E.leftCols(2).transpose();
         } else {
             residual.segment(2 * channel, 2) =
                 full.G.bottomRows(2).col(channel - 1) -
