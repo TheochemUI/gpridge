@@ -711,6 +711,94 @@ void AtomicDimerTest::evaluateInitialMidpointForTest(
     dimer.evaluateAccurateEnergyAndForceAtMidPoint(midpoint, potential);
 }
 
+#ifdef USE_RGMIN
+void AtomicDimerTest::verifyInitialRotationResidualFit()
+{
+    gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.T_dimer.value = 0.05;
+    params.T_anglerot_init.value = 0.01;
+    params.magnSigma2.value = 1.2;
+    params.constSigma2.value = 0.3;
+    params.sigma2.value = params.gp_sigma2.value = 1e-6;
+    params.jitter_sigma2.value = 0.0;
+    params.prior_mu.value = 0.0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1.0;
+    params.max_iter.value = 0;
+    params.optimization_alg.value = "SCG_opt";
+    params.tolerance_func.value = params.tolerance_sol.value = 0.01;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    gpr::Observation old;
+    old.R = gpr::Coord::Zero(1, 6);
+    old.R(0, 3) = 0.9;
+    old.E = gpr::EigenMatrix::Zero(1, 1);
+    old.G = gpr::Coord::Zero(1, 6);
+    gpr::AtomsConfiguration configuration;
+    configuration.positions = old.R;
+    configuration.atoms_mov.positions = old.R;
+    configuration.atoms_mov.type = gpr::FieldMatrixIdx::Zero(1, 2);
+    configuration.type = gpr::FieldMatrixIdx::Zero(1, 2);
+    configuration.atomicNrs = gpr::FieldMatrixIdx::Ones(1, 2);
+    configuration.is_frozen = gpr::FieldMatrixIdx::Constant(1, 2, MOVING_ATOM);
+    configuration.id.resize(1, 2);
+    configuration.id << 0, 1;
+    configuration.pairtype = gpr::FieldMatrixi::Zero(1, 1);
+    configuration.n_pt = 1;
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 3) = 1.0;
+    gpr::GaussianProcessRegression model;
+    model.initialize(params, configuration);
+    dimer.attachExternalGP(&model);
+    dimer.initialize(params, old, old, orientation, configuration);
+    model.setDisableOutputNormalization(true);
+    model.setHssvdBackend(false);
+    model.setActivePosteriorRefits(true);
+    model.optimize(old);
+    ASSERT_FALSE(model.failedOptim());
+    dimer.markGPRModelOptimizedForObservedData();
+    const auto rebuilds = model.fullDataRebuildsForTesting();
+    const auto theta = model.getSexpAtCovarianceFunction().combineParameters();
+    pot::PotentialWrapper potential([](long, const double* R, const int*,
+                                        double* G, double* E, double*,
+                                        const double*) {
+        const double dx = R[3] - R[0] - 0.9;
+        const double dy = R[4] - R[1];
+        E[0] = 10 * dx * dy;
+        std::fill(G, G + 6, 0.0);
+        G[0] = -10 * dy;
+        G[3] = 10 * dy;
+        G[1] = -10 * dx;
+        G[4] = 10 * dx;
+    });
+    gpr::Observation midpoint;
+    midpoint.R = old.R;
+    midpoint.R(0, 3) = 0.91;
+    dimer.evaluateAccurateEnergyAndForce(midpoint, potential, false);
+    dimer.image1.R = old.R;
+    dimer.image1.R(0, 3) = 0.92;
+    dimer.evaluateAccurateEnergyAndForce(dimer.image1, potential, false);
+    dimer.use_gpr_initial_rotations_ = true;
+    dimer.max_iter_init_rot.outer = 1;
+    dimer.max_iter_init_rot.inner = 0;
+    dimer.performInitialRotations(midpoint, orientation, potential);
+    ASSERT_TRUE(model.hasActivePosterior());
+    EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
+    EXPECT_EQ((model.getSexpAtCovarianceFunction().combineParameters() - theta)
+                  .norm(), 0.0);
+    gpr::Observation prediction;
+    prediction.R = dimer.all_obs.R.bottomRows(2);
+    model.calculatePotentialDispatched(prediction);
+    EXPECT_LT((prediction.G - dimer.all_obs.G.bottomRows(2)).norm(), 5e-3);
+}
+
+TEST_F(AtomicDimerTest, InitialRotationsFitTheMeasuredCartesianResidual)
+{
+    verifyInitialRotationResidualFit();
+}
+#endif
+
 TEST_F(AtomicDimerTest, SuppliedMidpointKeepsOneTrainingRowAndSharedEnergyZero)
 {
     gpr::Coord reference(1, 9);
