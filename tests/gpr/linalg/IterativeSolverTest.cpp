@@ -9,8 +9,8 @@
 #include <cmath>
 #include <random>
 
-#include "../../../gpr/linalg/IterativeSolver.h"
 #include "../../../gpr/linalg/CompensatedSum.h"
+#include "../../../gpr/linalg/IterativeSolver.h"
 
 namespace {
 
