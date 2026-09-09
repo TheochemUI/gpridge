@@ -7083,6 +7083,42 @@ TEST(ActivePosteriorTest, DispatchMatchesDenseSequentialConditioning)
     EXPECT_LT((query.G - reference.G).norm(), 2e-10);
 }
 
+TEST(ActivePosteriorTest, HssvdBackgroundMatchesSequentialConditioning)
+{
+    GaussianProcessRegression model, dense;
+    configureActivePosteriorModel(model);
+    configureActivePosteriorModel(dense);
+    model.setHssvdBackend(true);
+    const Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    dense.updateModelWithFullData(full);
+    const auto rebuilds = model.fullDataRebuildsForTesting();
+    ASSERT_TRUE(model.conditionActivePosterior(full));
+
+    Observation query;
+    query.R.resize(2, 6);
+    query.R.row(0) = h2ZblPositions(1.01);
+    query.R.row(1) = h2ZblPositions(1.27);
+    Observation reference = query;
+    model.calculatePotentialDispatched(query);
+    dense.calculatePotentialDispatched(reference);
+    EXPECT_LT((query.E - reference.E).norm(), 2e-10);
+    EXPECT_LT((query.G - reference.G).norm(), 2e-10);
+    EigenMatrix actual, expected;
+    model.calculateObservationPosteriorCovariance(query.R, actual);
+    dense.calculateObservationPosteriorCovariance(query.R, expected);
+    EXPECT_LT((actual - expected).norm(), 2e-10);
+    model.calculateVarianceDispatched(query);
+    dense.calculateVarianceDispatched(reference);
+    EXPECT_LT((query.E - reference.E).norm(), 2e-10);
+    EXPECT_LT((query.G - reference.G).norm(), 2e-10);
+    EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
+}
+
 TEST(ActivePosteriorTest, CorrectionUsesOneConservativePhysicalPosterior)
 {
     GaussianProcessRegression model;
