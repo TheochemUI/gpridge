@@ -493,6 +493,7 @@ void AtomicDimer::clear()
     middle_point_init.clear();
     image1.clear();
     all_obs.clear();
+    refit_oracle_batch_.clear();
     N_obs_init = 0;
 
     E_zero_level.resize(0, 0);
@@ -598,6 +599,35 @@ void AtomicDimer::optimizeGPRModel()
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
             .count();
     ++gp_optimize_calls_;
+}
+
+void AtomicDimer::refitGPRModel(bool reinitialize,
+                                const gpr::Observation& witness,
+                                const gpr::Coord& mode)
+{
+    gpr_model->clearModeRefitHint();
+    bool restricted_refit = false;
+    if (!reinitialize) {
+        restricted_refit =
+            gpr_model->activePosteriorRefitsEnabled()
+                ? gpr_model->configureMinimumModeRefit(
+                      refit_oracle_batch_, stop_citeria_dimer.force)
+                : gpr_model->configureModeRefit(witness, mode,
+                                                stop_citeria_dimer.force);
+    }
+    log_man << "Dimer GP refit: measured rows " << refit_oracle_batch_.R.rows()
+            << ", active correction " << gpr_model->hasPendingActivePosteriorRefit()
+            << ", residual expansion " << gpr_model->hasPendingResidualModelRefit()
+            << ", reinitialize " << reinitialize << "\n";
+    gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
+                                  reinitialize, reinitialize);
+    if (gpr_model->hasPendingActivePosteriorRefit() ||
+        gpr_model->hasPendingResidualModelRefit() || !restricted_refit ||
+        !refreshGPRModelFixedThetaIfObjectiveStationary())
+        optimizeGPRModel();
+    gpr_model->clearModeRefitHint();
+    applyLikelihoodNoiseFloorAfterRefit();
+    reseedAttachedModelIfWarmStartInfeasible();
 }
 
 void AtomicDimer::refreshGPRModelFixedTheta()
@@ -2486,6 +2516,8 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
     if (keepsAbsoluteEnergies()) E_zero_level.setZero();
     problem_setup.cutOffEnergy(E_zero_level, middle_point.E);
     problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
+    if (gpr_model->activePosteriorRefitsEnabled())
+        refit_oracle_batch_.append(middle_point);
 
     bool retained_seed = false;
     if (supplied_measurement && all_obs.R.cols() == middle_point.R.cols() &&
@@ -3143,6 +3175,8 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
         ++accurate_potential_calls_;
     }
     problem_setup.cutOffEnergy(E_zero_level, obs.E);
+    if (gpr_model->activePosteriorRefitsEnabled())
+        refit_oracle_batch_.append(obs);
     if (!apply_emd_dedup) {
         // Structural companion probe (image 1): always appended.
         all_obs.append(obs);
@@ -3219,24 +3253,15 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
             continue;
         }
 
-        // Every outer iteration may pay for a full hyperparameter refit and
-        // per-call posterior update. The wall-time win for non-MAP modes
-        // comes from variance-gated acquisition skipping accurate force
-        // evaluations, while unchanged observations reuse the current
-        // optimized state.
         if (!hasOptimizedCurrentObservedData()) {
-            // An attached (session) GP arrives fitted on these rows; the
-            // default re-seed threw that theta away and three capped SCG
-            // steps from gprd's seed ran the noise 0.027 -> 0.55 -> 9.8
-            // per phase on 10_tetrazine, flattening the surrogate until
-            // it reported convergence at the seed. Warm-start instead.
-            const bool reseed = !uses_external_gp_ && !preserve_seed_kernel_;
-            gpr_model->setHyperparameters(all_obs, atoms_config, reseed, reseed,
-                                          reseed);
-            if (!refreshGPRModelFixedThetaIfObjectiveStationary())
-                optimizeGPRModel();
-            applyLikelihoodNoiseFloorAfterRefit();
-            reseedAttachedModelIfWarmStartInfeasible();
+            // A fitted model retains its parameter origin and posterior;
+            // acquired forces choose the active, expanded, or full refit.
+            const bool reseed =
+                (!uses_external_gp_ && !preserve_seed_kernel_ &&
+                 !gpr_model->hasBeenOptimized()) ||
+                atoms_config.n_pt != gpr_model->getSexpAtCovarianceFunction()
+                                         .getLengthScaleRef().size();
+            refitGPRModel(reseed, middle_point, orient);
         } else if (profile_phase_timing_) {
             log_man << "GP optimize skipped: observation data unchanged.\n";
         }
@@ -3366,22 +3391,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                     .getLengthScaleRef()
                                     .cols();
         if (!hasOptimizedCurrentObservedData()) {
-            bool restricted_refit = false;
-            if (!reinitialize_hyperparameters) {
-                restricted_refit = gpr_model->configureModeRefit(
-                    refit_oracle_midpoint, orient, stop_citeria_dimer.force);
-            } else {
-                gpr_model->clearModeRefitHint();
-            }
-            gpr_model->setHyperparameters(
-                all_obs, atoms_config, reinitialize_hyperparameters,
-                reinitialize_hyperparameters, reinitialize_hyperparameters);
-            if (!restricted_refit ||
-                !refreshGPRModelFixedThetaIfObjectiveStationary())
-                optimizeGPRModel();
-            gpr_model->clearModeRefitHint();
-            applyLikelihoodNoiseFloorAfterRefit();
-            reseedAttachedModelIfWarmStartInfeasible();
+            refitGPRModel(reinitialize_hyperparameters, refit_oracle_midpoint,
+                          orient);
         } else if (profile_phase_timing_) {
             log_man << "GP optimize skipped: observation data unchanged.\n";
         }
