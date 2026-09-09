@@ -2843,21 +2843,20 @@ TEST_F(GaussianProcessRegressionTest,
     double base_energy = 0.0;
     Eigen::VectorXd base_gradient;
     gpr::EnergyAndGradient base(base_energy, base_gradient);
-    this->evaluateEnergyAndGradient(inputs.w, this->x1, this->x1_ind,
-                                   inputs.y, base);
+    this->evaluateEnergyAndGradient(inputs.w, this->x1, this->x1_ind, inputs.y,
+                                    base);
     gpr::TrainingKernelGeometry geom;
     ASSERT_TRUE(
         this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
     gpr::EigenMatrix base_covariance;
     this->evaluateTrainingCovarianceMatrix(this->x1, this->x1_ind,
-                                          base_covariance, true);
+                                           base_covariance, true);
 
     const double kappa = 64.0;
     const double eta = base_covariance.rows() / (kappa - 1.0);
     gpr::EigenMatrix expected = base_covariance;
-    expected.diagonal().array() +=
-        eta * (base_covariance.diagonal().array() -
-               this->getLikGaussian().getSigma2());
+    expected.diagonal().array() += eta * (base_covariance.diagonal().array() -
+                                          this->getLikGaussian().getSigma2());
     const auto marginal = [&](const gpr::EigenMatrix& covariance) {
         const Eigen::LLT<gpr::EigenMatrix> factor(covariance);
         EXPECT_EQ(factor.info(), Eigen::Success);
@@ -2869,17 +2868,17 @@ TEST_F(GaussianProcessRegressionTest,
 
     this->setKappaMax(kappa);
     this->setPrincipledNugget(true);
-    for (const bool serial_per_rank : {false, true}) {
+    for (const bool serial_per_rank: {false, true}) {
         gpr::EigenMatrix assembled;
         this->evaluateTrainingCovarianceMatrix(this->x1, this->x1_ind,
-                                              assembled, serial_per_rank);
+                                               assembled, serial_per_rank);
         EXPECT_LE((assembled - expected).cwiseAbs().maxCoeff(), 1.0e-12);
         ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
             geom, this->x1, this->x1_ind, assembled, serial_per_rank));
         EXPECT_LE((assembled - expected).cwiseAbs().maxCoeff(), 1.0e-12);
     }
 
-    for (const bool hssvd : {false, true}) {
+    for (const bool hssvd: {false, true}) {
         SCOPED_TRACE(hssvd);
         this->setHssvdBackend(hssvd);
         this->setHssvdObjectiveContractions(true);
@@ -2888,7 +2887,7 @@ TEST_F(GaussianProcessRegressionTest,
         Eigen::VectorXd direct_gradient;
         gpr::EnergyAndGradient direct(direct_energy, direct_gradient);
         this->evaluateEnergyAndGradient(inputs.w, this->x1, this->x1_ind,
-                                       inputs.y, direct);
+                                        inputs.y, direct);
         double geometry_energy = 0.0;
         Eigen::VectorXd geometry_gradient;
         gpr::EnergyAndGradient geometry(geometry_energy, geometry_gradient);
