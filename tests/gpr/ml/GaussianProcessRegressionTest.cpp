@@ -7465,14 +7465,18 @@ TEST(ConditionalPosteriorTest, EmptyDataPreservesTheBackground)
               0.0);
     EXPECT_EQ(small.negativeLogLeaveOneGeometryOut(0), 0.0);
     EXPECT_EQ(small.negativeLogLikelihoodDerivatives({}).size(), 0);
-    EXPECT_EQ(small.negativeLogLikelihoodDerivatives({Eigen::MatrixXd(0, 0)})(0),
-              0.0);
-    EXPECT_THROW(small.negativeLogLeaveOneGeometryOut(1), std::invalid_argument);
-    EXPECT_THROW(small.negativeLogLikelihoodDerivatives({Eigen::MatrixXd::Zero(1, 1)}),
+    EXPECT_EQ(
+        small.negativeLogLikelihoodDerivatives({Eigen::MatrixXd(0, 0)})(0),
+        0.0);
+    EXPECT_THROW(small.negativeLogLeaveOneGeometryOut(1),
                  std::invalid_argument);
+    EXPECT_THROW(
+        small.negativeLogLikelihoodDerivatives({Eigen::MatrixXd::Zero(1, 1)}),
+        std::invalid_argument);
 }
 
-TEST(ConditionalPosteriorTest, BatchedLikelihoodDerivativesMatchIndependentTrials)
+TEST(ConditionalPosteriorTest,
+     BatchedLikelihoodDerivativesMatchIndependentTrials)
 {
     Eigen::Matrix3d background;
     background << 1.2, 0.3, 0.1, 0.3, 0.8, -0.2, 0.1, -0.2, 0.9;
@@ -7485,8 +7489,10 @@ TEST(ConditionalPosteriorTest, BatchedLikelihoodDerivativesMatchIndependentTrial
     ASSERT_TRUE(small.condition(active));
     std::vector<Eigen::MatrixXd> derivatives;
     for (Eigen::Index column = 0; column < features.cols(); ++column)
-        derivatives.push_back(features.col(column) * features.col(column).transpose());
-    const Eigen::VectorXd gradient = small.negativeLogLikelihoodDerivatives(derivatives);
+        derivatives.push_back(features.col(column) *
+                              features.col(column).transpose());
+    const Eigen::VectorXd gradient =
+        small.negativeLogLikelihoodDerivatives(derivatives);
     ASSERT_EQ(gradient.size(), 2);
     constexpr double step = 1e-5;
     for (Eigen::Index parameter = 0; parameter < gradient.size(); ++parameter) {
@@ -7496,18 +7502,20 @@ TEST(ConditionalPosteriorTest, BatchedLikelihoodDerivativesMatchIndependentTrial
         ASSERT_TRUE(trial.condition(active - step * derivatives[parameter]));
         const double minus = trial.negativeLogLikelihood();
         EXPECT_NEAR(gradient(parameter), (plus - minus) / (2 * step), 1e-9);
-        EXPECT_NEAR(gradient(parameter),
-                    small.negativeLogLikelihoodDerivative(derivatives[parameter]), 1e-13);
+        EXPECT_NEAR(
+            gradient(parameter),
+            small.negativeLogLikelihoodDerivative(derivatives[parameter]),
+            1e-13);
     }
 }
 
 TEST(ConditionalPosteriorTest, GeometryLeaveOneOutMatchesDirectConditioning)
 {
     Eigen::Matrix<double, 6, 3> features;
-    features << 1, 0.2, 0.3, 0.3, 0.8, -0.1, 0.4, -0.2, 0.5,
-        0.6, 0.3, 0.7, -0.2, 0.6, 0.4, 0.1, -0.3, 0.9;
-    const Eigen::MatrixXd covariance = features * features.transpose() +
-                                      0.2 * Eigen::MatrixXd::Identity(6, 6);
+    features << 1, 0.2, 0.3, 0.3, 0.8, -0.1, 0.4, -0.2, 0.5, 0.6, 0.3, 0.7,
+        -0.2, 0.6, 0.4, 0.1, -0.3, 0.9;
+    const Eigen::MatrixXd covariance =
+        features * features.transpose() + 0.2 * Eigen::MatrixXd::Identity(6, 6);
     const Eigen::VectorXd residual =
         (Eigen::VectorXd(6) << 0.7, -0.4, 1.3, 0.2, -0.8, 0.5).finished();
     ConditionalPosterior small(covariance, residual, Eigen::VectorXd::Zero(6));
@@ -7522,7 +7530,8 @@ TEST(ConditionalPosteriorTest, GeometryLeaveOneOutMatchesDirectConditioning)
             for (Eigen::Index i = 0; i < 6; ++i)
                 (i % rows == row ? withheld : retained).push_back(i);
             Eigen::MatrixXd training(retained.size(), retained.size());
-            Eigen::MatrixXd cross(channels, retained.size()), query(channels, channels);
+            Eigen::MatrixXd cross(channels, retained.size()),
+                query(channels, channels);
             Eigen::VectorXd values(retained.size()), error(channels);
             for (Eigen::Index a = 0; a < training.rows(); ++a) {
                 values(a) = residual(retained[a]);
@@ -7541,13 +7550,21 @@ TEST(ConditionalPosteriorTest, GeometryLeaveOneOutMatchesDirectConditioning)
             query -= cross * training_factor.solve(cross.transpose());
             const Eigen::LLT<Eigen::MatrixXd> query_factor(query);
             reference += 0.5 * error.dot(query_factor.solve(error)) +
-                         query_factor.matrixL().toDenseMatrix().diagonal().array().log().sum() +
+                         query_factor.matrixL()
+                             .toDenseMatrix()
+                             .diagonal()
+                             .array()
+                             .log()
+                             .sum() +
                          0.5 * channels * std::log(2.0 * std::acos(-1.0));
         }
-        EXPECT_NEAR(small.negativeLogLeaveOneGeometryOut(rows), reference, 1e-12);
+        EXPECT_NEAR(small.negativeLogLeaveOneGeometryOut(rows), reference,
+                    1e-12);
     }
-    EXPECT_THROW(small.negativeLogLeaveOneGeometryOut(0), std::invalid_argument);
-    EXPECT_THROW(small.negativeLogLeaveOneGeometryOut(4), std::invalid_argument);
+    EXPECT_THROW(small.negativeLogLeaveOneGeometryOut(0),
+                 std::invalid_argument);
+    EXPECT_THROW(small.negativeLogLeaveOneGeometryOut(4),
+                 std::invalid_argument);
 }
 
 TEST(ConditionalPosteriorTest, SmallNoiseRetainsTrainingPosteriorVariance)
