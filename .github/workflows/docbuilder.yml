@@ -12,11 +12,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Deploy coming-soon page
-        uses: peaceiris/actions-gh-pages@v3
+      - name: Upload coming-soon page
+        uses: actions/upload-artifact@v4
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./docs/coming-soon
+          name: coming-soon-page
+          path: ./docs/coming-soon
+          if-no-files-found: error
 
   build_docs:
     runs-on: ubuntu-latest
