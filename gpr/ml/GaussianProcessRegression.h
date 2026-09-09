@@ -3000,10 +3000,12 @@ private:
     /// (energy, gradient) layout produced by
     /// assembleMatrixOfRepetitiveCoordinates.
     [[nodiscard]] Eigen::VectorXd likelihoodDiagonal(const Coord& rows) const;
-    [[nodiscard]] double kernelNuggetCoefficient(Eigen::Index observations) const;
-    void applyKernelNugget(EigenMatrix& kernel, Eigen::Index observations) const;
+    [[nodiscard]] double kernelNuggetCoefficient(
+        Eigen::Index observations) const;
+    void applyKernelNugget(EigenMatrix& kernel,
+                           Eigen::Index observations) const;
     void removeKernelNuggetFromDiagonal(const Coord& rows,
-                                       Eigen::VectorXd& diagonal) const;
+                                        Eigen::VectorXd& diagonal) const;
     /// prior_diag holds the kernel-only prior: add the likelihood diagonal
     /// under the Predictive convention.
     void priorFromKernelDiagonal(const Coord& rows,

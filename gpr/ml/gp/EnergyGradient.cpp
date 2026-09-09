@@ -1118,10 +1118,11 @@ double GaussianProcessRegression::evaluateLocalLooGeometryTerm(
     // this matters: the degenerate-guard widening above can pull in two
     // near-duplicate geometries, and a handful of rows gives the LLT much
     // less slack against near-singularity than the full training kernel.
-    if (!principled_nugget_) applyPrincipledDiagonalNugget(K_JJ,
-                                  static_cast<Eigen::Index>(neighbors.size()),
-                                  n_blocks - 1, principledKappaMaxDefault(),
-                                  /*gradient_enhanced=*/true);
+    if (!principled_nugget_)
+        applyPrincipledDiagonalNugget(
+            K_JJ, static_cast<Eigen::Index>(neighbors.size()), n_blocks - 1,
+            principledKappaMaxDefault(),
+            /*gradient_enhanced=*/true);
 
     const Eigen::LLT<EigenMatrix> llt(K_JJ);
     if (llt.info() != Eigen::Success) {
