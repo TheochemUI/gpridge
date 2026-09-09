@@ -6138,6 +6138,47 @@ TEST(SexpatTrainingQuadraticTest, CartesianTranslationWeightsStayInTheNullSpace)
               1e-11 * std::max(1.0, reference.norm()));
 }
 
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGradientAlphaKDistributesUniquePairs)
+{
+    configureCuH2Kernel(*this, conf_info);
+    auto& covariance = this->getSexpAtCovarianceFunction();
+    auto& mpi = gpr::linalg::DistributedState::instance();
+    mpi.initialize();
+    constexpr Eigen::Index count = 7;
+    gpr::Coord positions(count, x1.cols());
+    for (Eigen::Index i = 0; i < count; ++i)
+        positions.row(i) = x1.row(0) + 0.1 * i * (x1.row(1) - x1.row(0));
+    Eigen::VectorXd weights((x1.cols() + 1) * count);
+    for (Eigen::Index i = 0; i < weights.size(); ++i)
+        weights(i) = 0.125 * i - 0.25;
+    const Eigen::VectorXd energies = weights.head(count);
+    Eigen::VectorXd reference = Eigen::VectorXd::Constant(3, 0.25);
+    // The local entry point must also work when other ranks do not call it.
+    if (mpi.is_root())
+        covariance.trainingGradientAlphaK(positions, energies, weights,
+                                          reference);
+    MPI_Bcast(reference.data(), static_cast<int>(reference.size()), MPI_DOUBLE,
+              0, mpi.world_comm());
+    Eigen::VectorXd distributed = Eigen::VectorXd::Constant(3, 0.25);
+    std::size_t local_pairs = 0;
+    covariance.trainingGradientAlphaK(positions, energies, weights,
+                                      distributed, true, &local_pairs);
+    EXPECT_LE((distributed - reference).norm(),
+              1e-11 * std::max(1.0, reference.norm()));
+    const unsigned long long local = local_pairs;
+    std::vector<unsigned long long> counts(mpi.nprocs());
+    MPI_Allgather(&local, 1, MPI_UNSIGNED_LONG_LONG, counts.data(), 1,
+                  MPI_UNSIGNED_LONG_LONG, mpi.world_comm());
+    unsigned long long total = 0;
+    for (const auto value: counts) total += value;
+    EXPECT_EQ(total, count * (count + 1) / 2);
+    const auto bounds = std::minmax_element(counts.begin(), counts.end());
+    EXPECT_LE(*bounds.second - *bounds.first, 1u);
+}
+#endif
+
 TEST_F(GaussianProcessRegressionTest, LengthscaleProjectionFloorComposesLaws)
 {
     // Collapse guard alone: diameter/1000 with a 1e-6 absolute minimum.
