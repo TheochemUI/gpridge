@@ -15,6 +15,9 @@
 #include "../auxiliary/MinImage.h"
 #include "../linalg/CompensatedSum.h"
 #include "KernelOperator.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "../linalg/Backend.h"
+#endif
 #ifdef USE_HIGHWAY
 #include "SexpatCFHwy.h"
 #endif
@@ -2872,8 +2875,10 @@ void SexpatCF::predictMeanAlphaKPrepared(
 void SexpatCF::trainingGradientAlphaK(
     const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
     const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
-    Eigen::Ref<Eigen::VectorXd> quad_out)
+    Eigen::Ref<Eigen::VectorXd> quad_out, bool distributed,
+    std::size_t* local_pair_count)
 {
+    if (local_pair_count != nullptr) *local_pair_count = 0;
     const Eigen::Index num_train = x_train.rows();
     if (num_train == 0) return;
 
@@ -2947,6 +2952,17 @@ void SexpatCF::trainingGradientAlphaK(
     if (n_pairs == 0) return;
 
     using Sum = linalg::CompensatedSum;
+    Eigen::Index rank = 0, ranks = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    if (distributed) {
+        auto& state = linalg::DistributedState::instance();
+        state.initialize();
+        rank = state.myrank();
+        ranks = state.nprocs();
+    }
+#else
+    (void)distributed;
+#endif
     const geometry::PairBox box(conf_info.cell);
     const double* const x_data = x_train.data();
     const double* const frozen = conf_info.atoms_froz_active.positions.data();
@@ -2993,8 +3009,14 @@ void SexpatCF::trainingGradientAlphaK(
     std::vector<Sum> quadratic(n_hp);
     std::vector<Sum> distance(n_hp - 1), left_linear(n_hp - 1),
         right_linear(n_hp - 1), mixed(n_hp - 1);
+    std::size_t evaluated_pairs = 0;
     for (Eigen::Index j = 0; j < num_train; ++j) {
-        for (Eigen::Index i = 0; i <= j; ++i) {
+        // Number the lower triangle consecutively. Cyclic ownership gives
+        // every pair one owner and balances counts to within one pair.
+        const Eigen::Index pair_offset = j * (j + 1) / 2;
+        const Eigen::Index first = (rank + ranks - pair_offset % ranks) % ranks;
+        for (Eigen::Index i = first; i <= j; i += ranks) {
+            ++evaluated_pairs;
             std::fill(distance.begin(), distance.end(), Sum{});
             std::fill(left_linear.begin(), left_linear.end(), Sum{});
             std::fill(right_linear.begin(), right_linear.end(), Sum{});
@@ -3050,8 +3072,18 @@ void SexpatCF::trainingGradientAlphaK(
             }
         }
     }
+    if (local_pair_count != nullptr) *local_pair_count = evaluated_pairs;
+    std::vector<double> parts(2 * n_hp);
+    for (Eigen::Index h = 0; h < n_hp; ++h) {
+        parts[h] = quadratic[h].sum;
+        parts[n_hp + h] = quadratic[h].corr;
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    if (ranks > 1)
+        linalg::ordered_sum_bcast(parts.data(), static_cast<int>(parts.size()));
+#endif
     for (Eigen::Index h = 0; h < n_hp; ++h)
-        quad_out(h) += quadratic[h].value();
+        quad_out(h) += parts[h] + parts[n_hp + h];
 }
 
 void SexpatCF::cacheDistances(const Coord& x1, const Coord& x2)

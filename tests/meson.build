@@ -436,21 +436,38 @@ foreach slow_test : [
     ['test_gpminimizer', files('gpr/optimization/GPMinimizerTest.cpp')],
     ['test_thread_scaling', files('gpr/ml/ThreadScalingIntegrationTest.cpp')],
 ]
+    slow_executable = executable(
+        slow_test.get(0),
+        sources: [slow_test.get(1)],
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
     test(
         slow_test.get(0),
-        executable(
-            slow_test.get(0),
-            sources: [slow_test.get(1)],
-            dependencies: test_deps,
-            include_directories: gpr_optim_incdirs,
-            link_with: libgpr_optim,
-            cpp_args: test_args,
-            link_language: 'cpp',
-        ),
+        slow_executable,
         workdir: meson.project_source_root(),
         env: test_env,
         timeout: 600,
     )
+    if slow_test.get(0) == 'test_gpr' and linalg_backend in ['scalapack', 'slate']
+        foreach ranks : ['1', '2', '4', '8']
+            test(
+                'test_training_quadratic_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np', ranks, '--oversubscribe', slow_executable,
+                    '--gtest_filter=SexpatTrainingQuadraticTest.*:GaussianProcessRegressionTest.TrainingGradientAlphaK*',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 60,
+            )
+        endforeach
+    endif
+
 endforeach
 
 if get_option('use_highway').allowed() and hwy_dep.found()
