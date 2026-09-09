@@ -103,7 +103,8 @@ struct EnvironmentFitObjective {
     std::vector<int> species;
     double log_output_variance;
 
-    SpeciesEnvironmentKernel::LengthScales lengths(const Eigen::VectorXd& theta) const
+    SpeciesEnvironmentKernel::LengthScales lengths(
+        const Eigen::VectorXd& theta) const
     {
         SpeciesEnvironmentKernel::LengthScales result;
         for (std::size_t index = 0; index < species.size(); ++index)
@@ -116,24 +117,30 @@ struct EnvironmentFitObjective {
                   EnergyAndGradient& result)
     {
         result.energy = std::numeric_limits<double>::infinity();
-        result.gradient = Eigen::VectorXd::Constant(theta.size(),
-            std::numeric_limits<double>::quiet_NaN());
+        result.gradient = Eigen::VectorXd::Constant(
+            theta.size(), std::numeric_limits<double>::quiet_NaN());
         const double magnitude = std::exp(theta(0) + log_output_variance);
         const auto scales = lengths(theta);
-        if (!theta.allFinite() || !(magnitude > 0.0) || !std::isfinite(magnitude)) return;
+        if (!theta.allFinite() || !(magnitude > 0.0) ||
+            !std::isfinite(magnitude))
+            return;
         for (const auto& [number, length]: scales)
             if (!(length > 0.0) || !std::isfinite(length) ||
-                !std::isfinite(1.0 / (length * length))) return;
+                !std::isfinite(1.0 / (length * length)))
+                return;
         std::vector<EigenMatrix> derivatives;
         derivatives.reserve(theta.size());
         derivatives.push_back(SpeciesEnvironmentKernel::jointFromEnvironments(
             environments, scales, magnitude));
-        if (!posterior.condition(fixed_pair_covariance + derivatives.front())) return;
+        if (!posterior.condition(fixed_pair_covariance + derivatives.front()))
+            return;
         for (const int number: species)
-            derivatives.push_back(SpeciesEnvironmentKernel::jointFromEnvironments(
-                environments, scales, magnitude, number));
+            derivatives.push_back(
+                SpeciesEnvironmentKernel::jointFromEnvironments(
+                    environments, scales, magnitude, number));
         result.energy = posterior.negativeLogLikelihood();
-        result.gradient = posterior.negativeLogLikelihoodDerivatives(derivatives);
+        result.gradient =
+            posterior.negativeLogLikelihoodDerivatives(derivatives);
     }
 };
 
@@ -149,7 +156,8 @@ SpeciesEnvironmentKernel::LengthScales environmentMotionScales(
     for (const auto& environment: environments) {
         for (Eigen::Index atom = 0; atom < environment.values.rows(); ++atom) {
             auto& moment = moments[environment.atomic_numbers[atom]];
-            const Eigen::VectorXd value = environment.values.row(atom).transpose();
+            const Eigen::VectorXd value =
+                environment.values.row(atom).transpose();
             if (moment.count++ == 0) {
                 moment.mean = value;
             } else {
@@ -202,7 +210,8 @@ void GaussianProcessRegression::setEnvironmentResiduals(bool enabled)
 {
 #if !defined(GPR_USE_FEATOMIC) || !defined(USE_RGMIN)
     if (enabled)
-        throw std::invalid_argument("environment residual fitting requires featomic and rgmin");
+        throw std::invalid_argument(
+            "environment residual fitting requires featomic and rgmin");
 #endif
     if (enabled != environment_residuals_) {
         active_posterior_.reset();
@@ -448,24 +457,31 @@ bool GaussianProcessRegression::fitActivePosterior(
 #endif
 }
 
-void GaussianProcessRegression::selectEnvironmentResidual(ActivePosteriorState& state)
+void GaussianProcessRegression::selectEnvironmentResidual(
+    ActivePosteriorState& state)
 {
 #if defined(GPR_USE_FEATOMIC) && defined(USE_RGMIN)
     const auto pair_kernel = state.kernel;
     const Eigen::Index count = state.observations.R.rows();
     const double baseline_nlml = state.posterior.negativeLogLikelihood();
-    const double baseline_loo = state.posterior.negativeLogLeaveOneGeometryOut(count);
-    active_kernel_evidence_.push_back({"pair", baseline_nlml, baseline_loo, true, true});
-    const auto descriptor = FeatomicEnvironmentDescriptor::forConfiguration(atoms_config);
+    const double baseline_loo =
+        state.posterior.negativeLogLeaveOneGeometryOut(count);
+    active_kernel_evidence_.push_back(
+        {"pair", baseline_nlml, baseline_loo, true, true});
+    const auto descriptor =
+        FeatomicEnvironmentDescriptor::forConfiguration(atoms_config);
     std::vector<AtomicEnvironments> environments;
     environments.reserve(count);
     for (Eigen::Index row = 0; row < count; ++row)
-        environments.push_back(descriptor(state.observations.R.row(row).transpose()));
+        environments.push_back(
+            descriptor(state.observations.R.row(row).transpose()));
     const auto motion_scales = environmentMotionScales(environments);
-    const EigenMatrix pair_covariance = pair_kernel->jointEnergyGradientCovariance(state.observations.R);
+    const EigenMatrix pair_covariance =
+        pair_kernel->jointEnergyGradientCovariance(state.observations.R);
     EigenMatrix rows;
     Eigen::VectorXd indices;
-    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(state.observations.R, rows, indices);
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        state.observations.R, rows, indices);
     const Eigen::VectorXd targets = state.posterior.residual() / y_scale_;
     const ConditionalPosterior background = state.posterior;
     double best_nlml = baseline_nlml;
@@ -475,11 +491,22 @@ void GaussianProcessRegression::selectEnvironmentResidual(ActivePosteriorState& 
     settings.use_tail_lower_barrier = false;
     for (const bool include_pairs: {false, true}) {
         ConditionalPosterior posterior = background;
-        const EigenMatrix fixed = include_pairs ? pair_covariance : EigenMatrix::Zero(pair_covariance.rows(), pair_covariance.cols());
-        EnvironmentFitObjective objective{posterior, environments, fixed, {}, std::log(outputVarianceScaleSquared())};
-        Eigen::VectorXd theta(1 + motion_scales.size()), rho0(motion_scales.size());
-        const double atoms = static_cast<double>(environments.front().values.rows());
-        theta(0) = sexpat_cov_func->combineParameters()(0) - 2.0 * std::log(atoms);
+        const EigenMatrix fixed =
+            include_pairs ? pair_covariance
+                          : EigenMatrix::Zero(pair_covariance.rows(),
+                                              pair_covariance.cols());
+        EnvironmentFitObjective objective{
+            posterior,
+            environments,
+            fixed,
+            {},
+            std::log(outputVarianceScaleSquared())};
+        Eigen::VectorXd theta(1 + motion_scales.size()),
+            rho0(motion_scales.size());
+        const double atoms =
+            static_cast<double>(environments.front().values.rows());
+        theta(0) =
+            sexpat_cov_func->combineParameters()(0) - 2.0 * std::log(atoms);
         for (const auto& [number, scale]: motion_scales) {
             const Eigen::Index index = objective.species.size();
             objective.species.push_back(number);
@@ -487,10 +514,13 @@ void GaussianProcessRegression::selectEnvironmentResidual(ActivePosteriorState& 
             theta(index + 1) = std::log(scale);
         }
         const double strength = 1e-4 + 1e-3 * count;
-        auto config = funcmin::makeMapObjectiveConfig(rows, targets, theta, strength, rho0, settings);
-        config.parameter_lower = Eigen::VectorXd::Constant(theta.size(), -std::numeric_limits<double>::infinity());
+        auto config = funcmin::makeMapObjectiveConfig(rows, targets, theta,
+                                                      strength, rho0, settings);
+        config.parameter_lower = Eigen::VectorXd::Constant(
+            theta.size(), -std::numeric_limits<double>::infinity());
         config.parameter_lower.tail(rho0.size()) =
-            rho0.array().log() + 0.5 * std::log(std::numeric_limits<double>::epsilon());
+            rho0.array().log() +
+            0.5 * std::log(std::numeric_limits<double>::epsilon());
         funcmin::restoreMapAmplitudeFeasibility(theta, config);
         double initial = 0.0;
         Eigen::VectorXd gradient;
@@ -501,33 +531,54 @@ void GaussianProcessRegression::selectEnvironmentResidual(ActivePosteriorState& 
         if (optimized) {
             funcmin::RgminOpt optimizer;
             optimizer.setAlgorithmSettings(settings);
-            optimizer.setMethod(rgmin_method_set_ ? rgmin_method_ : RGMIN_LBFGS);
-            optimizer.optimize(rows, indices, targets, theta, &EnvironmentFitObjective::evaluate, objective, strength, rho0, &config);
+            optimizer.setMethod(rgmin_method_set_ ? rgmin_method_
+                                                  : RGMIN_LBFGS);
+            optimizer.optimize(rows, indices, targets, theta,
+                               &EnvironmentFitObjective::evaluate, objective,
+                               strength, rho0, &config);
             optimized = !optimizer.failedOptim;
         }
         double value = 0.0;
         EnergyAndGradient final_result(value, gradient);
         objective.evaluate(theta, rows, indices, targets, final_result);
         funcmin::applyMapPenalty(theta, config, value, &gradient);
-        optimized = optimized && std::isfinite(value) && value <= initial && gradient.allFinite() && posterior.valid();
+        optimized = optimized && std::isfinite(value) && value <= initial &&
+                    gradient.allFinite() && posterior.valid();
         const bool feasible = std::isfinite(value) && posterior.valid();
-        const double nlml = feasible ? posterior.negativeLogLikelihood() : std::numeric_limits<double>::infinity();
-        const double loo = feasible ? posterior.negativeLogLeaveOneGeometryOut(count) : std::numeric_limits<double>::infinity();
-        const bool selected = optimized && nlml < best_nlml && loo < baseline_loo;
+        const double nlml = feasible ? posterior.negativeLogLikelihood()
+                                     : std::numeric_limits<double>::infinity();
+        const double loo = feasible
+                               ? posterior.negativeLogLeaveOneGeometryOut(count)
+                               : std::numeric_limits<double>::infinity();
+        const bool selected =
+            optimized && nlml < best_nlml && loo < baseline_loo;
         if (selected) {
-            for (auto& evidence: active_kernel_evidence_) evidence.selected = false;
+            for (auto& evidence: active_kernel_evidence_)
+                evidence.selected = false;
             state.posterior = std::move(posterior);
-            state.environment_kernel = std::make_shared<SpeciesEnvironmentKernel>(descriptor, objective.lengths(theta), std::exp(theta(0) + objective.log_output_variance));
-            state.kernel = include_pairs ? std::make_shared<Sum>(std::vector<std::shared_ptr<const KernelOperator>>{pair_kernel, state.environment_kernel}) : std::shared_ptr<const KernelOperator>(state.environment_kernel);
+            state.environment_kernel =
+                std::make_shared<SpeciesEnvironmentKernel>(
+                    descriptor, objective.lengths(theta),
+                    std::exp(theta(0) + objective.log_output_variance));
+            state.kernel =
+                include_pairs
+                    ? std::make_shared<Sum>(
+                          std::vector<std::shared_ptr<const KernelOperator>>{
+                              pair_kernel, state.environment_kernel})
+                    : std::shared_ptr<const KernelOperator>(
+                          state.environment_kernel);
             best_nlml = nlml;
         }
-        active_kernel_evidence_.push_back({include_pairs ? "pair+soap" : "soap", nlml, loo, optimized, selected});
+        active_kernel_evidence_.push_back({include_pairs ? "pair+soap" : "soap",
+                                           nlml, loo, optimized, selected});
     }
     if (report_level >= 1)
         for (const auto& evidence: active_kernel_evidence_)
-            log_man << "Active kernel evidence: " << evidence.kernel << " NLML " << evidence.nlml
-                    << " geometry_LOO " << evidence.geometry_loo << " optimized " << evidence.optimized
-                    << " selected " << evidence.selected << "\n";
+            log_man << "Active kernel evidence: " << evidence.kernel << " NLML "
+                    << evidence.nlml << " geometry_LOO "
+                    << evidence.geometry_loo << " optimized "
+                    << evidence.optimized << " selected " << evidence.selected
+                    << "\n";
 #else
     (void)state;
 #endif
@@ -594,8 +645,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
                 std::abs(rate(i)) / active_posterior_->fitted_lengths(type));
     }
     if (active_posterior_ && active_posterior_->environment_kernel)
-        inverse_step_scale = std::max(inverse_step_scale,
-            active_posterior_->environment_kernel->directionalInverseLength(R.row(0).transpose(), unit));
+        inverse_step_scale = std::max(
+            inverse_step_scale,
+            active_posterior_->environment_kernel->directionalInverseLength(
+                R.row(0).transpose(), unit));
     if (!std::isfinite(inverse_step_scale)) return false;
     const double step = std::pow(std::numeric_limits<double>::epsilon(), 0.2) /
                         (inverse_step_scale > 0.0 ? inverse_step_scale : 1.0);
