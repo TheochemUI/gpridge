@@ -429,180 +429,130 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
         out.reason = "invalid input";
         return out;
     }
-    const Eigen::MatrixXd B = rigidBodyBasis(x_ci);
+    const Eigen::VectorXd x = detail::broadcastRootVector(x_ci);
+    const Eigen::MatrixXd B = rigidBodyBasis(x);
     Eigen::MatrixXd P = Eigen::MatrixXd::Identity(n, n);
     if (B.cols() > 0) P -= B * B.transpose();
-    const double h = hessian_fd_step;
-    // force_tol gates only the argument check above: the index is decided
-    // by exhausting the projected space, not by a residual threshold.
-    (void)force_tol;
-
-    // Oracle Hessian-vector product along a unit direction v (central).
-    auto oracle_hv = [&](const Eigen::VectorXd& v, Eigen::VectorXd& Hv) {
-        const Eigen::VectorXd xp = x_ci + h * v;
-        const Eigen::VectorXd xm = x_ci - h * v;
-        const auto [ep, gp] = oracle(xp);
-        const auto [em, gm] = oracle(xm);
-        out.oracle_calls += 2;
-        bool ok = true;
-        if (std::isfinite(ep) && gp.size() == n)
-            session.appendObservation(xp, ep, gp);
-        else
-            ok = false;
-        if (std::isfinite(em) && gm.size() == n)
-            session.appendObservation(xm, em, gm);
-        else
-            ok = false;
-        if (!ok) return false;
-        Hv = P * ((gp - gm) / (2.0 * h));
-        return Hv.allFinite();
-    };
-
-    // Surrogate eigenpairs are only starting vectors. Verifying an eigenpair
-    // on the oracle does not verify its rank in the spectrum (24_h2cnh: the
-    // surrogate's v2 was a true eigenvector at +2.6 while the true second
-    // eigenvalue is -4.3 along a direction the surrogate had never seen).
-    // The lowest Ritz value of any Krylov space is an upper bound on
-    // lambda_1 (Rayleigh-Ritz), so a negative Ritz value proves the saddle
-    // has a descent direction; but a LOWER bound on lambda_2, which is what
-    // "no second negative curvature" needs, cannot come from a Krylov space
-    // that has not seen every direction: a negative curvature can hide in
-    // the unexplored complement. The certificate therefore tridiagonalises
-    // the projected Hessian to exhaustion (3N minus the rigid modes
-    // Hessian-vector products, two oracle calls each, full
-    // reorthogonalisation), after which the Ritz values are the eigenvalues
-    // of the projected Hessian up to the central-difference error; the only
-    // early exit is an invariant subspace found to roundoff.
-    const Eigen::MatrixXd H = surrogateHessian(session, x_ci, hessian_fd_step);
-    if (H.rows() != n || !H.allFinite()) {
-        out.reason =
-            "surrogate Hessian unavailable (rows=" + std::to_string(H.rows()) +
-            ")";
+    const Eigen::Index dimension = n - B.cols();
+    if (dimension < 2) {
+        out.reason = "fewer than two non-rigid modes";
         return out;
     }
-    const Eigen::MatrixXd Hp = P * H * P;
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hp);
+
+    // Every direction in the Cartesian complement is required: an invariant
+    // Krylov subspace can leave a negative curvature in its complement.
+    // Projected coordinate axes give independent stencils for parallel work.
+    Eigen::MatrixXd Q = Eigen::MatrixXd::Zero(n, dimension);
+    Eigen::Index columns = 0;
+    const double cutoff = static_cast<double>(n) *
+                          std::numeric_limits<double>::epsilon();
+    for (Eigen::Index axis = 0; axis < n && columns < dimension; ++axis) {
+        Eigen::VectorXd q = P.col(axis);
+        for (int pass = 0; pass < 2; ++pass)
+            for (Eigen::Index j = 0; j < columns; ++j)
+                q -= Q.col(j) * Q.col(j).dot(q);
+        const double norm = q.norm();
+        if (norm > cutoff) Q.col(columns++) = q / norm;
+    }
+    if (columns != dimension) {
+        out.reason = "Cartesian complement is incomplete";
+        return out;
+    }
+
+    const double h = hessian_fd_step;
+    const Eigen::MatrixXd H = surrogateHessian(session, x, h);
+    if (H.rows() != n || !H.allFinite()) {
+        out.reason = "surrogate Hessian unavailable (rows=" +
+                     std::to_string(H.rows()) + ")";
+        return out;
+    }
+    const Eigen::MatrixXd surrogate = Q.transpose() * H * Q;
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(surrogate);
     if (es.info() != Eigen::Success) {
         out.reason = "eigensolver failed";
         return out;
     }
-    std::vector<Eigen::Index> picked;
-    for (Eigen::Index k = 0; k < n && picked.size() < 2; ++k) {
-        const Eigen::VectorXd v = es.eigenvectors().col(k);
-        const double rigid_weight =
-            (B.cols() > 0) ? (B.transpose() * v).norm() : 0.0;
-        if (rigid_weight > 0.5) continue;
-        picked.push_back(k);
-    }
-    if (picked.size() < 2) {
-        out.reason =
-            "fewer than two non-rigid modes (|H|=" + std::to_string(H.norm()) +
-            ")";
-        return out;
-    }
     out.evaluated = true;
-    out.surrogate_lambda1 = es.eigenvalues()(picked[0]);
-    out.surrogate_lambda2 = es.eigenvalues()(picked[1]);
+    out.surrogate_lambda1 = es.eigenvalues()(0);
+    out.surrogate_lambda2 = es.eigenvalues()(1);
 
-    // Lanczos tridiagonalisation of P H P on the oracle, started from the
-    // surrogate's lowest mode so the first Ritz value is already a tight
-    // upper bound on lambda_1, run over the whole non-rigid subspace.
-    const int subspace_dim = static_cast<int>(n - B.cols());
-    std::vector<Eigen::VectorXd> Q;
-    std::vector<double> alpha, beta;
-    Eigen::VectorXd q = P * es.eigenvectors().col(picked[0]);
-    if (!(q.norm() > 0.0)) {
-        out.reason = "surrogate lowest mode is rigid";
-        return out;
+    int rank = 0;
+    int ranks = 1;
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &ranks);
     }
-    q /= q.norm();
-    bool probe_ok = true;
-    bool invariant = false;
-    Eigen::VectorXd w;
-    for (int j = 0; j < subspace_dim; ++j) {
-        Q.push_back(q);
-        if (!oracle_hv(q, w)) {
-            probe_ok = false;
-            break;
-        }
-        w = P * w;
-        alpha.push_back(q.dot(w));
-        // Full reorthogonalisation (dimensions are small).
-        for (const auto& qi: Q)
-            w -= qi * qi.dot(w);
-        for (const auto& qi: Q)
-            w -= qi * qi.dot(w);
-        const double b_j = w.norm();
-        double alpha_scale = 0.0;
-        for (double a: alpha)
-            alpha_scale = std::max(alpha_scale, std::abs(a));
-        // An invariant subspace to working precision: the Krylov space is
-        // exhausted early and the Ritz values are exact on it; the
-        // complement then carries no coupling to the explored modes, so
-        // its curvatures are found from a fresh start below.
-        if (b_j <= static_cast<double>(n) *
-                       std::numeric_limits<double>::epsilon() * alpha_scale) {
-            invariant = true;
-            if (static_cast<int>(Q.size()) >= subspace_dim) break;
-            // Restart in the complement of what has been seen.
-            Eigen::VectorXd r = P * Eigen::VectorXd::Ones(n);
-            for (const auto& qi: Q)
-                r -= qi * qi.dot(r);
-            for (const auto& qi: Q)
-                r -= qi * qi.dot(r);
-            if (!(r.norm() > 0.0)) break;
-            beta.push_back(0.0);
-            q = r / r.norm();
-            continue;
-        }
-        beta.push_back(b_j);
-        q = w / b_j;
+#endif
+    const int probes = 2 * static_cast<int>(dimension);
+    Eigen::MatrixXd positions(n, probes);
+    for (Eigen::Index j = 0; j < dimension; ++j) {
+        positions.col(2 * j) = x + h * Q.col(j);
+        positions.col(2 * j + 1) = x - h * Q.col(j);
     }
-    if (!probe_ok) {
+    detail::OwnedImageState local;
+    local.valid.assign(probes, 0);
+    local.energy.assign(probes, 0.0);
+    local.gradient = Eigen::MatrixXd::Zero(probes, n);
+    // NEBOracle evaluates only its local provider. Unique ownership keeps the
+    // physical call count independent of the communicator size. Every rank
+    // reaches consensus even when an owner rejects or throws on a probe.
+    for (int i = rank; i < probes; i += ranks) {
+        try {
+            const auto [energy, gradient] = oracle(positions.col(i));
+            if (std::isfinite(energy) && gradient.size() == n &&
+                gradient.allFinite()) {
+                local.valid[i] = 1;
+                local.energy[i] = energy;
+                local.gradient.row(i) = gradient.transpose();
+            }
+        } catch (const std::exception&) {
+            local.valid[i] = 0;
+        }
+    }
+    const auto observations = detail::allreduceOwnedImageState(local);
+    out.oracle_calls = probes;
+    bool valid = true;
+    for (int i = 0; i < probes; ++i) {
+        if (observations.valid[i]) {
+            session.appendObservation(positions.col(i), observations.energy[i],
+                                      observations.gradient.row(i).transpose());
+        } else {
+            valid = false;
+        }
+    }
+    if (!valid) {
         out.reason = "oracle probe failed";
         (void)session.refitGPIfTrainingChanged(false);
         return out;
     }
-    const int m = static_cast<int>(alpha.size());
-    Eigen::MatrixXd T = Eigen::MatrixXd::Zero(m, m);
-    for (int i = 0; i < m; ++i) {
-        T(i, i) = alpha[static_cast<std::size_t>(i)];
-        if (i > 0) {
-            T(i, i - 1) = beta[static_cast<std::size_t>(i - 1)];
-            T(i - 1, i) = beta[static_cast<std::size_t>(i - 1)];
-        }
-    }
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> et(T);
-    if (et.info() != Eigen::Success || m < 2) {
-        out.reason = "tridiagonal eigensolver failed";
+
+    Eigen::MatrixXd HQ(n, dimension);
+    for (Eigen::Index j = 0; j < dimension; ++j)
+        HQ.col(j) = (observations.gradient.row(2 * j) -
+                     observations.gradient.row(2 * j + 1)).transpose() / (2.0 * h);
+    const Eigen::MatrixXd projected = Q.transpose() * HQ;
+    const Eigen::MatrixXd reduced = 0.5 * (projected + projected.transpose());
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> exact(reduced);
+    if (exact.info() != Eigen::Success) {
+        out.reason = "projected eigensolver failed";
         (void)session.refitGPIfTrainingChanged(false);
         return out;
     }
-    auto ritz_vector = [&](int k) {
-        Eigen::VectorXd y = Eigen::VectorXd::Zero(n);
-        for (int i = 0; i < m; ++i)
-            y += Q[static_cast<std::size_t>(i)] * et.eigenvectors()(i, k);
-        const double yn = y.norm();
-        if (yn > 0.0) y /= yn;
-        return y;
-    };
-    out.mode1 = ritz_vector(0);
-    out.mode2 = ritz_vector(1);
-    out.oracle_curvature1 = et.eigenvalues()(0);
-    out.oracle_curvature2 = et.eigenvalues()(1);
-    {
-        // The Lanczos residual of a Ritz pair is the last off-diagonal
-        // element times the eigenvector's last component; it vanishes once
-        // the space is spanned and is reported (times the probe step, a
-        // force) so the log shows what the exhaustion left.
-        const double b_m = (static_cast<int>(beta.size()) >= m)
-                               ? beta[static_cast<std::size_t>(m - 1)]
-                               : 0.0;
-        out.residual1 = b_m * std::abs(et.eigenvectors()(m - 1, 0)) * h;
-        out.residual2 = b_m * std::abs(et.eigenvectors()(m - 1, 1)) * h;
-    }
-    out.rounds = m;
-    out.verified = (m >= subspace_dim) || invariant;
+    out.mode1 = Q * exact.eigenvectors().col(0);
+    out.mode2 = Q * exact.eigenvectors().col(1);
+    out.oracle_curvature1 = exact.eigenvalues()(0);
+    out.oracle_curvature2 = exact.eigenvalues()(1);
+    // The residual measures the unsymmetrised force-difference operator,
+    // including its finite-difference asymmetry, in force units.
+    out.residual1 = h * (projected * exact.eigenvectors().col(0) -
+                        out.oracle_curvature1 * exact.eigenvectors().col(0)).norm();
+    out.residual2 = h * (projected * exact.eigenvectors().col(1) -
+                        out.oracle_curvature2 * exact.eigenvectors().col(1)).norm();
+    out.rounds = static_cast<int>(dimension);
+    out.verified = true;
     (void)session.refitGPIfTrainingChanged(false);
 
     out.certified = out.verified && std::isfinite(out.oracle_curvature1) &&
@@ -619,8 +569,8 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
         (std::isfinite(out.oracle_curvature2) && out.oracle_curvature2 < 0.0)
             ? out.mode2
             : out.mode1;
-    const Eigen::VectorXd xa = x_ci + max_move * mode;
-    const Eigen::VectorXd xb = x_ci - max_move * mode;
+    const Eigen::VectorXd xa = x + max_move * mode;
+    const Eigen::VectorXd xb = x - max_move * mode;
     const double ea = surrogateEnergy(session, xa);
     const double eb = surrogateEnergy(session, xb);
     out.displaced_positions = (std::isfinite(eb) && eb < ea) ? xb : xa;

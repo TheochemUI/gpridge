@@ -47,24 +47,14 @@ struct SaddlePolishResult {
 /// @p max_steps accepted steps. Returns the last accepted point.
 /// First-order-saddle certificate for a converged climbing image.
 ///
-/// A climbing image is a fixed point of the CI-NEB force at ANY stationary
-/// point of the true PES; the band certificate bounds the perpendicular force
-/// but not the index, so a second-order saddle passes as converged (Baker
-/// 24_h2cnh: index 2, 97 meV above the index-1 saddle 0.14 A away). The
-/// certificate tridiagonalises the true-PES Hessian on the rigid-body
-/// complement by Lanczos over oracle Hessian-vector products (central
-/// differences, two calls each), started from the surrogate's lowest mode.
-/// A curvature measured along a wrong direction proves nothing (the
-/// surrogate's second eigenvector on 24_h2cnh had c2 = +2.6 while the true
-/// second eigenvalue is -4.3), and no Krylov space short of the whole
-/// subspace can bound lambda_2 from below, so the tridiagonalisation runs
-/// to exhaustion: 3N minus the rigid modes products, after which the two
-/// lowest Ritz values are the eigenvalues of the projected Hessian up to
-/// the difference error. Index 1 then means c1 < 0 <= c2. The probes join
-/// the training set. When the index test fails,
-/// ~displaced_positions~ holds the climbing image moved along the offending
-/// mode by ~max_move~ toward the lower surrogate energy, so a warm-started
-/// band leaves the higher-index stationary point.
+/// Verify the true-PES Hessian index in the complete Cartesian complement
+/// of rigid translations and rotations. Each basis direction requires two
+/// oracle force evaluations; MPI assigns each evaluation to one rank and
+/// shares the observations with every training set. The reduced symmetric
+/// Hessian spans all non-rigid directions, including complements of invariant
+/// Krylov subspaces. Its spectrum includes the finite-difference error.
+/// Index one requires c1 < 0 <= c2. A refused point is displaced along the
+/// offending mode by max_move toward the lower surrogate energy.
 struct ClimbingImageIndexCertificate {
     bool evaluated = false;  ///< the surrogate Hessian was available
     std::string reason;      ///< why it could not be evaluated
@@ -73,13 +63,12 @@ struct ClimbingImageIndexCertificate {
     double surrogate_lambda2 = 0.0;
     double oracle_curvature1 = 0.0;
     double oracle_curvature2 = 0.0;
-    /// Lanczos residuals of the two lowest Ritz pairs (last off-diagonal
-    /// element times the eigenvector's last component), times the probe
-    /// step: zero once the subspace is exhausted.
+    /// Residuals of the unsymmetrised projected force-difference operator,
+    /// multiplied by the probe step to report force units.
     double residual1 = 0.0;
     double residual2 = 0.0;
     int rounds = 0;         ///< Hessian-vector products taken
-    bool verified = false;  ///< the non-rigid subspace was exhausted
+    bool verified = false;  ///< the complete non-rigid subspace was evaluated
     int oracle_calls = 0;
     Eigen::VectorXd mode1;
     Eigen::VectorXd mode2;
