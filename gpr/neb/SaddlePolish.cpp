@@ -36,18 +36,23 @@ Eigen::MatrixXd surrogateHessian(ActiveLearningSession& session,
                                  const Eigen::VectorXd& x, double h)
 {
     const Eigen::Index n = x.size();
-    Eigen::MatrixXd H = Eigen::MatrixXd::Zero(n, n);
-    Eigen::VectorXd xp = x, xm = x;
+    gpr::Observation probes;
+    probes.R.resize(2 * n, n);
     for (Eigen::Index j = 0; j < n; ++j) {
-        xp(j) = x(j) + h;
-        xm(j) = x(j) - h;
-        const Eigen::VectorXd gp = surrogateGradient(session, xp);
-        const Eigen::VectorXd gm = surrogateGradient(session, xm);
-        xp(j) = x(j);
-        xm(j) = x(j);
-        if (gp.size() != n || gm.size() != n) return Eigen::MatrixXd();
-        H.col(j) = (gp - gm) / (2.0 * h);
+        probes.R.row(2 * j) = x.transpose();
+        probes.R.row(2 * j + 1) = x.transpose();
+        probes.R(2 * j, j) += h;
+        probes.R(2 * j + 1, j) -= h;
     }
+    // One batch shares kernel assembly and MPI communication across all
+    // independent Cartesian force queries.
+    session.gp.calculatePotentialDispatched(probes);
+    if (probes.G.rows() != 2 * n || probes.G.cols() != n)
+        return Eigen::MatrixXd();
+    Eigen::MatrixXd H(n, n);
+    for (Eigen::Index j = 0; j < n; ++j)
+        H.col(j) = (probes.G.row(2 * j) - probes.G.row(2 * j + 1)).transpose() /
+                   (2.0 * h);
     return 0.5 * (H + H.transpose());
 }
 
