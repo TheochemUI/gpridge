@@ -506,10 +506,12 @@ void GaussianProcessRegression::optimize(const Observation& observation)
  * @param full_observation The complete set of observations.
  * @return An Observation object containing the selected subset.
  */
-bool GaussianProcessRegression::usesFullObservationForHyperparameterOptimization(
-    const Observation& observation) const noexcept
+bool GaussianProcessRegression::
+    usesFullObservationForHyperparameterOptimization(
+        const Observation& observation) const noexcept
 {
-    return active_posterior_refits_ || observation.R.rows() <= fps_options.history;
+    return active_posterior_refits_ ||
+           observation.R.rows() <= fps_options.history;
 }
 
 Observation GaussianProcessRegression::selectOptimizationSubset(
