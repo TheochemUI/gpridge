@@ -182,7 +182,8 @@ void Dimer::translateWithForce(const gpr::Coord& positions,
         // memory, and nothing catches steps under max_step_length
         // (updateLBFGSInfoStructTrans only rescales overlong steps).
         r_final = r_raw;
-        (void)project_out_rot_trans_with_feedback(R, r_final);
+        const Eigen::MatrixXd basis = rigid_motion_basis(R, project_rotations_);
+        r_final -= basis * (basis.transpose() * r_final);
     }
 
     // The session keeps its own curvature pairs. Feeding its step to
