@@ -87,8 +87,6 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         calculateVarianceHssvd(image1);
         return;
     }
-    ensurePosteriorFactorForPrediction();
-
     // NOTE: C is a truncated covariance!
     Index_t n = image1.R.rows();
     EigenMatrix R_mod;
@@ -336,7 +334,6 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         return energy_variance.size() == n;
     }
 
-    ensurePosteriorFactorForPrediction();
     if (!hasTrainingCholeskyFactor(R_matrix.rows())) return joint_marginal();
 
 #ifdef GPR_LINALG_SCALAPACK
