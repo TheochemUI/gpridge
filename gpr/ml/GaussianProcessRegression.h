@@ -1765,6 +1765,14 @@ public:
     }
     [[nodiscard]] Eigen::Index activePosteriorObservationCount() const noexcept;
 
+    /// Optimize an independent correction on the appended observations using
+    /// the conditional likelihood and the configured MAP priors. The fitted
+    /// background and its output transform remain fixed. False requests a full
+    /// refit when the correction cannot reach stationarity.
+    [[nodiscard]] bool fitActivePosterior(
+        const Observation& full_observation,
+        const std::vector<bool>& active_lengths);
+
     /// Own a fixed pair-kernel snapshot with zero metric weights for inactive
     /// lengths. Theta contains log signal variance in physical output units,
     /// followed by log descriptor lengths in the full pair-type order.
@@ -2414,6 +2422,8 @@ private:
     struct ActivePosteriorState;
     std::shared_ptr<const ActivePosteriorState> active_posterior_;
     Observation full_fit_observations_;
+    [[nodiscard]] std::shared_ptr<ActivePosteriorState> prepareActivePosterior(
+        const Observation& full_observation);
     void requireActivePosteriorBackground() const;
     void calculateBackgroundPotentialDispatched(Observation& observation);
     void calculateBackgroundObservationPosteriorCovariance(

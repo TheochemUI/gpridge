@@ -2,6 +2,9 @@
 // Copyright (c) 2026 Theochem
 // See LICENSE for details.
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -10,6 +13,7 @@
 #include "../ConditionalPosterior.h"
 #include "../GaussianProcessRegression.h"
 #include "../JointObservation.h"
+#include "../RgminOpt.h"
 #include "LaplacePosteriorTypes.h"
 
 namespace gpr {
@@ -46,6 +50,48 @@ bool hasFullFitPrefix(const Observation& full, const Observation& background)
         if (full.E.data()[row] != background.E.data()[row]) return false;
     return true;
 }
+
+#ifdef USE_RGMIN
+struct ActiveFitObjective {
+    GaussianProcessRegression& model;
+    ConditionalPosterior& posterior;
+    const TrainingKernelGeometry& geometry;
+    const std::vector<bool>& active;
+    Eigen::VectorXd background_theta;
+    double log_output_variance;
+    std::vector<Eigen::Index> parameters;
+
+    Eigen::VectorXd physicalParameters(const Eigen::VectorXd& reduced) const
+    {
+        Eigen::VectorXd theta = background_theta;
+        for (std::size_t i = 0; i < parameters.size(); ++i)
+            theta(parameters[i]) = reduced(static_cast<Eigen::Index>(i));
+        theta(0) += log_output_variance;
+        return theta;
+    }
+
+    void evaluate(const Eigen::VectorXd& reduced, const EigenMatrix&,
+                  const Eigen::VectorXd& indices, const Eigen::VectorXd&,
+                  EnergyAndGradient& result)
+    {
+        result.energy = std::numeric_limits<double>::infinity();
+        result.gradient = Eigen::VectorXd::Constant(
+            reduced.size(), std::numeric_limits<double>::quiet_NaN());
+        EigenMatrix covariance;
+        std::vector<EigenMatrix> derivatives;
+        if (!model.evaluateActiveCovarianceFromGeometry(
+                geometry, indices, physicalParameters(reduced), active,
+                covariance, false, &derivatives) ||
+            derivatives.size() != parameters.size() ||
+            !posterior.condition(covariance))
+            return;
+        result.energy = posterior.negativeLogLikelihood();
+        for (Eigen::Index i = 0; i < reduced.size(); ++i)
+            result.gradient(i) = posterior.negativeLogLikelihoodDerivative(
+                derivatives[static_cast<std::size_t>(i)]);
+    }
+};
+#endif
 
 }  // namespace
 
@@ -118,9 +164,9 @@ void GaussianProcessRegression::requireActivePosteriorBackground() const
             "active posterior requires its unchanged fitted background");
 }
 
-bool GaussianProcessRegression::conditionActivePosterior(
-    const Observation& full_observation,
-    std::shared_ptr<const KernelOperator> active_kernel)
+std::shared_ptr<GaussianProcessRegression::ActivePosteriorState>
+GaussianProcessRegression::prepareActivePosterior(
+    const Observation& full_observation)
 {
     detail::requireJointTrainingObservation(
         full_observation,
@@ -129,7 +175,7 @@ bool GaussianProcessRegression::conditionActivePosterior(
         uncertainty_mode_ != UncertaintyMode::MAP || rff_replaces_exact_ ||
         !lik_gaussian ||
         !hasFullFitPrefix(full_observation, full_fit_observations_))
-        return false;
+        return {};
     if (active_posterior_) requireActivePosteriorBackground();
 
     const Eigen::Index n =
@@ -158,16 +204,130 @@ bool GaussianProcessRegression::conditionActivePosterior(
         std::move(background_covariance),
         observationChannels(added) - observationChannels(background_mean),
         std::move(physical_noise));
-    EigenMatrix active = EigenMatrix::Zero(rows.rows(), rows.rows());
-    if (active_kernel)
-        active = active_kernel->jointEnergyGradientCovariance(added.R);
-    if (!posterior.condition(active)) return false;
-
-    active_posterior_ = std::make_shared<const ActivePosteriorState>(
-        std::move(added), std::move(active_kernel), std::move(posterior),
+    return std::make_shared<ActivePosteriorState>(
+        std::move(added), nullptr, std::move(posterior),
         currentLaplacePosteriorStamp(), y_mean_, y_scale_, use_hssvd_backend_);
+}
+
+bool GaussianProcessRegression::conditionActivePosterior(
+    const Observation& full_observation,
+    std::shared_ptr<const KernelOperator> active_kernel)
+{
+    auto state = prepareActivePosterior(full_observation);
+    if (!state) return false;
+    const Eigen::Index n = state->posterior.channels();
+    EigenMatrix active = EigenMatrix::Zero(n, n);
+    if (active_kernel)
+        active = active_kernel->jointEnergyGradientCovariance(
+            state->observations.R);
+    if (!state->posterior.condition(active)) return false;
+    state->kernel = std::move(active_kernel);
+    active_posterior_ = std::move(state);
     ++factor_epoch_;
     return true;
+}
+
+bool GaussianProcessRegression::fitActivePosterior(
+    const Observation& full_observation,
+    const std::vector<bool>& active_lengths)
+{
+#ifndef USE_RGMIN
+    (void)full_observation;
+    (void)active_lengths;
+    return false;
+#else
+    if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
+        active_lengths.size() !=
+            static_cast<std::size_t>(sexpat_cov_func->getLengthScaleRef().size()) ||
+        std::none_of(active_lengths.begin(), active_lengths.end(),
+                     [](bool active) { return active; }))
+        return false;
+    auto state = prepareActivePosterior(full_observation);
+    if (!state) return false;
+
+    EigenMatrix rows;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        state->observations.R, rows, indices);
+    TrainingKernelGeometry geometry;
+    if (!prepareTrainingKernelGeometry(rows, indices, geometry)) return false;
+    ActiveFitObjective objective{*this, state->posterior, geometry,
+                                 active_lengths,
+                                 sexpat_cov_func->combineParameters(),
+                                 std::log(outputVarianceScaleSquared()), {0}};
+    for (std::size_t i = 0; i < active_lengths.size(); ++i)
+        if (active_lengths[i])
+            objective.parameters.push_back(static_cast<Eigen::Index>(i + 1));
+    Eigen::VectorXd reduced(objective.parameters.size());
+    for (Eigen::Index i = 0; i < reduced.size(); ++i)
+        reduced(i) = objective.background_theta(
+            objective.parameters[static_cast<std::size_t>(i)]);
+
+    // MAP amplitudes use the background's training units. The likelihood
+    // uses physical units; its constant Jacobian does not alter the gradient.
+    const Eigen::VectorXd targets = state->posterior.residual() / y_scale_;
+    Eigen::VectorXd rho0(reduced.size() - 1);
+    for (Eigen::Index i = 1; i < reduced.size(); ++i)
+        rho0(i - 1) = std::exp(reduced(i));
+    ScgOptimizationSettings settings = scg_opt_settings;
+    settings.active_parameters.clear();
+    settings.common.max_iter = 0;
+    settings.use_tail_lower_barrier = false;
+    const double strength = 1e-4 + 1e-3 * state->observations.R.rows();
+    auto config = funcmin::makeMapObjectiveConfig(
+        rows, targets, reduced, strength, rho0, settings);
+    Eigen::VectorXd lower = Eigen::VectorXd::Constant(
+        reduced.size(), -std::numeric_limits<double>::infinity());
+    Eigen::VectorXd upper = -lower;
+    aux::Distance distance;
+    FieldMatrixd distances;
+    distance.dist_at(state->observations.R, state->observations.R,
+                     atoms_config, FieldMatrixd::Ones(1, 1), distances);
+    if (!distances.allFinite()) return false;
+    const double floor = lengthscaleProjectionFloor(
+        distances.size() ? distances.maxCoeff() : 0.0, lengthscale_floor_);
+    if (floor > 0.0 && std::isfinite(floor))
+        lower.tail(reduced.size() - 1).setConstant(std::log(floor));
+    reduced = reduced.cwiseMax(lower);
+    config.parameter_lower = lower;
+    config.parameter_upper = upper;
+    funcmin::restoreMapAmplitudeFeasibility(reduced, config);
+    const auto evaluate_map = [&](const Eigen::VectorXd& point, double& value,
+                                  Eigen::VectorXd& gradient) {
+        EnergyAndGradient result(value, gradient);
+        objective.evaluate(point, rows, indices, targets, result);
+        funcmin::applyMapPenalty(point, config, value, &gradient);
+    };
+    double initial_value = 0.0;
+    Eigen::VectorXd gradient;
+    evaluate_map(reduced, initial_value, gradient);
+    if (!std::isfinite(initial_value) || !gradient.allFinite()) return false;
+
+    funcmin::RgminOpt optimizer;
+    optimizer.setAlgorithmSettings(settings);
+    optimizer.setBox(lower, upper);
+    optimizer.setMethod(rgmin_method_set_ ? rgmin_method_ : RGMIN_LBFGS);
+    optimizer.optimize(rows, indices, targets, reduced,
+                       &ActiveFitObjective::evaluate, objective, strength,
+                       rho0, &config);
+    if (optimizer.failedOptim) return false;
+    double value = 0.0;
+    evaluate_map(reduced, value, gradient);
+    if (!std::isfinite(value) || !gradient.allFinite() ||
+        value > initial_value || !state->posterior.valid())
+        return false;
+    state->kernel = makeActiveCovarianceOperator(
+        objective.physicalParameters(reduced), active_lengths);
+    active_posterior_ = std::move(state);
+    ++factor_epoch_;
+    failedOptimizer = false;
+    if (report_level >= 1)
+        log_man << "Active posterior fit: " << reduced.size()
+                << " parameters, " << activePosteriorObservationCount()
+                << " new configurations, MAP " << initial_value << " -> "
+                << value << ", gradient norm " << gradient.norm() << "\n";
+    return true;
+#endif
 }
 
 void GaussianProcessRegression::activePosteriorCovarianceBlocks(
