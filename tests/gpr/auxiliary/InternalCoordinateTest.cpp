@@ -390,6 +390,30 @@ TEST(InternalCoordinateTest, RetractionContractsToLinearizedTarget)
     EXPECT_LT(res_ret, 0.05 * res_naive);  // and strictly contracts it
 }
 
+TEST(InternalCoordinateTest, PlanarRetractionPreservesNormalMotionToFirstOrder)
+{
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    std::vector<PrimitiveInternal> primitives;
+    for (int i = 0; i < 4; ++i)
+        for (int j = i + 1; j < 4; ++j)
+            primitives.push_back(PrimitiveInternal::bond(i, j));
+    const InternalCoordinateSet coordinates(4, {}, primitives);
+    Eigen::VectorXd anchor(12), normal = Eigen::VectorXd::Zero(12);
+    anchor << 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0;
+    normal(2) = normal(11) = 0.5;
+    normal(5) = normal(8) = -0.5;
+    ASSERT_LT((coordinates.jacobian(anchor) * normal).norm(), 1e-14);
+    for (const double step_size: {1e-2, 1e-3, 1e-4}) {
+        SCOPED_TRACE(step_size);
+        const Eigen::VectorXd step = step_size * normal;
+        const Eigen::VectorXd actual =
+            coordinates.retractLinearized(anchor, step) - anchor;
+        EXPECT_NEAR(actual.dot(normal), step_size, 2e-14);
+        EXPECT_LT((actual - step).norm(), 3 * step_size * step_size);
+    }
+}
+
 TEST(InternalCoordinateTest, RetractionIsStepFollowingNotMinimumNorm)
 {
     // p0fy gap (3): characterizes the geodesic question. retractLinearized is
