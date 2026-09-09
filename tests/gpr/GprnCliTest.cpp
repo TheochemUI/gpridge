@@ -457,9 +457,13 @@ TEST(GprnCliTest, NativeEntryPreservesBorrowedMpi)
 {
     gpr::linalg::DistributedState::instance().initialize();
     std::array<char*, 7> argv = {
-        const_cast<char*>("gprn"), const_cast<char*>("--reactant"),
-        const_cast<char*>("r.con"), const_cast<char*>("--product"),
-        const_cast<char*>("p.con"), const_cast<char*>("--dump-cli-args"), nullptr,
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--dump-cli-args"),
+        nullptr,
     };
     ASSERT_EQ(gprn_main_for_test(argv.size() - 1, argv.data()), 0);
     int finalized = 0;
