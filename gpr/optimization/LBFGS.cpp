@@ -25,7 +25,8 @@ void excludeNonPositiveCurvatureBlock(Eigen::VectorXd& s, Eigen::VectorXd& y,
     if (s.size() != y.size() || offset < 0 || length <= 0 ||
         length > s.size() || offset > s.size() - length)
         return;
-    const double curvature = s.segment(offset, length).dot(y.segment(offset, length));
+    const double curvature =
+        s.segment(offset, length).dot(y.segment(offset, length));
     if (std::isfinite(curvature) && curvature <= 0.0) {
         s.segment(offset, length).setZero();
         y.segment(offset, length).setZero();
