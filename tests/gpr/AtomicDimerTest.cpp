@@ -755,6 +755,7 @@ void AtomicDimerTest::verifyInitialRotationResidualFit()
     model.setDisableOutputNormalization(true);
     model.setHssvdBackend(false);
     model.setActivePosteriorRefits(true);
+    model.setHyperparameters(old, configuration, true, true, true);
     model.optimize(old);
     ASSERT_FALSE(model.failedOptim());
     dimer.markGPRModelOptimizedForObservedData();
