@@ -1076,6 +1076,39 @@ InternalCoordinateSet::retractLinearizedReport(
     return finish(best);
 }
 
+AffineCoordinateChart::AffineCoordinateChart(
+    Eigen::VectorXd anchor, const Eigen::MatrixXd& constraint_jacobian)
+    : anchor_(std::move(anchor))
+{
+    if (anchor_.size() == 0 || !anchor_.allFinite() ||
+        constraint_jacobian.cols() != anchor_.size() ||
+        !constraint_jacobian.allFinite())
+        throw std::invalid_argument("affine chart has invalid anchor or constraints");
+    tangent_basis_ = constraintFreeBasis(constraint_jacobian);
+    tangent_projector_.noalias() = tangent_basis_ * tangent_basis_.transpose();
+}
+
+void AffineCoordinateChart::validatePositions(
+    const Eigen::VectorXd& positions) const
+{
+    if (positions.size() != anchor_.size() || !positions.allFinite())
+        throw std::invalid_argument("affine chart positions have invalid shape or values");
+}
+
+Eigen::VectorXd AffineCoordinateChart::coordinates(
+    const Eigen::VectorXd& positions) const
+{
+    validatePositions(positions);
+    return tangent_basis_.transpose() * (positions - anchor_);
+}
+
+Eigen::MatrixXd AffineCoordinateChart::jacobian(
+    const Eigen::VectorXd& positions) const
+{
+    validatePositions(positions);
+    return tangent_basis_.transpose();
+}
+
 InternalCoordinateChart::InternalCoordinateChart(
     std::shared_ptr<const InternalCoordinateSet> internal_coordinates,
     Eigen::VectorXd anchor_positions)

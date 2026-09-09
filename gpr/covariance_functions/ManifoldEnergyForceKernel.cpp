@@ -24,7 +24,7 @@ void requirePositiveFinite(double value, const char* name)
 }  // namespace
 
 ManifoldEnergyForceKernel::ManifoldEnergyForceKernel(
-    std::shared_ptr<const geometry::InternalCoordinateChart> chart,
+    std::shared_ptr<const geometry::CoordinateChart> chart,
     double magnitude_variance, double length_scale)
     : chart_(std::move(chart))
 {
