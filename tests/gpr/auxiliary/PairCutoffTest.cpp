@@ -9,6 +9,7 @@
 #include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/covariance_functions/KernelOperator.h"
 #include "gpr/covariance_functions/SexpatCF.h"
+#include "gpr/ml/GaussianProcessRegression.h"
 
 namespace {
 
@@ -289,6 +290,60 @@ TEST(PairCutoffTest, SparseMotionScalesIncludeAbsentPairsAsZeros)
                       rows, conf, actual),
                   (expected.array() > 0.0).all());
         EXPECT_LT((actual - expected).norm(), 1e-14);
+    }
+}
+
+TEST(PairCutoffTest, FittedCartesianHessiansDifferentiateCutoffPredictions)
+{
+    auto conf = configuration();
+    conf.atoms_mov.positions = positions(4.3);
+    gpr::Observation training;
+    training.R.resize(3, 6);
+    training.R << positions(3.9), positions(4.5), positions(5.2);
+    training.E.resize(1, 3);
+    training.G = gpr::Coord::Zero(3, 6);
+    for (Eigen::Index i = 0; i < 3; ++i) {
+        const double displacement = training.R(i, 3) - 4.4;
+        training.E(0, i) = 0.5 * displacement * displacement;
+        training.G(i, 0) = -displacement;
+        training.G(i, 3) = displacement;
+    }
+    gpr::InputParameters parameters;
+    parameters.sigma2.value = 1e-6;
+    parameters.jitter_sigma2.value = 0.0;
+    gpr::GaussianProcessRegression model;
+    model.initialize(parameters, conf);
+    model.setHssvdBackend(true);
+    model.setDisableOutputNormalization(true);
+    model.setHyperparameters(training, conf);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(1.2);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef() << 0.3, 0.4, 0.5;
+    model.updateModelWithFullData(training);
+    ASSERT_TRUE(model.hasReusableHssvdPosterior());
+    const Eigen::VectorXd direction =
+        Eigen::VectorXd::LinSpaced(6, -0.2, 0.3).normalized();
+    for (const double separation: {4.4, 4.9, 5.2}) {
+        SCOPED_TRACE(separation);
+        const auto query = positions(separation);
+        Eigen::VectorXd actual;
+        ASSERT_TRUE(model.calculateMeanHessianVectorHssvd(query, direction,
+                                                          actual));
+        constexpr double step = 1e-6;
+        gpr::Observation plus, minus;
+        plus.R = query + step * direction.transpose();
+        minus.R = query - step * direction.transpose();
+        model.calculatePotentialDispatched(plus);
+        model.calculatePotentialDispatched(minus);
+        const Eigen::VectorXd expected =
+            ((plus.G - minus.G) / (2 * step)).transpose();
+        const double tolerance = 1e-6 * std::max(1.0, expected.norm());
+        EXPECT_LT((actual - expected).norm(), tolerance);
+        gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+        ASSERT_TRUE(model.prepareMeanHessianVectorHssvd(query, prepared));
+        Eigen::MatrixXd hessian;
+        ASSERT_TRUE(model.applyMeanHessianBlockHssvd(
+            prepared, Eigen::MatrixXd::Identity(6, 6), hessian));
+        EXPECT_LT((hessian * direction - expected).norm(), tolerance);
     }
 }
 
