@@ -51,10 +51,7 @@ bool parse_con_xyz(const std::string& path, BakerHcn& out)
         if (pending_z < 0) continue;
         std::istringstream iss(line);
         double x = 0, y = 0, z = 0;
-        if (!(iss >> x >> y >> z)) {
-            pending_z = -1;
-            continue;
-        }
+        if (!(iss >> x >> y >> z)) continue;
         zs.push_back(pending_z);
         xyz.push_back(x);
         xyz.push_back(y);
