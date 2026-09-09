@@ -119,6 +119,7 @@ eOn's `OCINEBController`.
 | `--mmf-angle-tol <cos>` | double | 0.85 | Alignment cosine tolerance for the dimer rotation. |
 | `--mmf-max-phases N` | int | 0 | Max burst phases; 0 uses condition-driven stopping. |
 | `--mmf-max-inner-iter N` | int | 0 | Max dimer inner iterations per phase. |
+| `--dimer-kappa-beta LENGTH` | double | 0 | Xiao basin constrained dimer switching length; 0 disables, paper uses 5 A. Available in gprd and gprn; requires RGSADDLE_LIBRARY with the kappa force ABI. |
 | `--mmf-max-rot-iter N` | int | 10 | Max dimer rotation iterations. |
 | `--mmf-eval-image1 <bool>` | bool | true | Evaluate image 1 during the burst. |
 | `--mmf-perturb <A>` | double | 0.05 | Perturbation distance along the dimer mode. |
