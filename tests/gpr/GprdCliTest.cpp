@@ -243,13 +243,15 @@ TEST(GprdCliTest, SeededConSetupRetainsReactiveTypesAndUnusedTypeSlots)
     ASSERT_TRUE(destination.atoms_config.type.isApprox(atoms.type, 0));
     ASSERT_TRUE(destination.atoms_config.pairtype.isApprox(atoms.pairtype, 0));
     ASSERT_EQ(destination.atoms_config.n_pt, 3u);
-    ASSERT_TRUE(applySeedKernel(file.directory.c_str(), destination, true, true));
-    EXPECT_TRUE(destination.getGPRModel()
-                    ->getSexpAtCovarianceFunction()
-                    .getLengthScaleRef()
-                    .isApprox(source_gp->getSexpAtCovarianceFunction()
-                                  .getLengthScaleRef(),
-                              0.0));
+    ASSERT_TRUE(
+        applySeedKernel(file.directory.c_str(), destination, true, true));
+    EXPECT_TRUE(
+        destination.getGPRModel()
+            ->getSexpAtCovarianceFunction()
+            .getLengthScaleRef()
+            .isApprox(
+                source_gp->getSexpAtCovarianceFunction().getLengthScaleRef(),
+                0.0));
 
     const auto explicit_types = (file.directory / "types.dat").string();
     std::ofstream(explicit_types) << "0 6 0\n1 1 1\n2 1 1\n";
@@ -259,7 +261,8 @@ TEST(GprdCliTest, SeededConSetupRetainsReactiveTypesAndUnusedTypeSlots)
                         explicit_types.c_str());
     EXPECT_EQ(overridden.atoms_config.type(0, 1),
               overridden.atoms_config.type(0, 2));
-    EXPECT_FALSE(applySeedKernel(file.directory.c_str(), overridden, true, true));
+    EXPECT_FALSE(
+        applySeedKernel(file.directory.c_str(), overridden, true, true));
 }
 #endif
 
