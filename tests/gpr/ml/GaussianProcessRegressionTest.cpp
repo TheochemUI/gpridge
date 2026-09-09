@@ -2923,6 +2923,39 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       ConfiguredNuggetCurvatureMatchesObjectiveFiniteDifferences)
+{
+    TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    inputs.w << -2.0, -1.0, -0.5;
+    this->getLikGaussian().setSigma2(0.02);
+    this->getConstantCovarianceFunction().setConstSigma2(0.4);
+    this->setHssvdBackend(false);
+    this->setKappaMax(64.0);
+    this->setPrincipledNugget(true);
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient center(energy, gradient);
+    this->evaluateEnergyAndGradientFromGeometry(
+        inputs.w, geom, this->x1, this->x1_ind, inputs.y, center);
+    Eigen::VectorXd direction(3);
+    direction << 0.3, -0.4, 0.5;
+    double curvature = 0.0;
+    ASSERT_TRUE(this->evaluateDirectionalCurvature(
+        this->x1_ind, this->x1, inputs.y, direction, curvature, &geom));
+    const double step = 1.0e-4;
+    const double plus = this->evaluateEnergyFromGeometry(
+        inputs.w + step * direction, geom, this->x1, this->x1_ind, inputs.y);
+    const double minus = this->evaluateEnergyFromGeometry(
+        inputs.w - step * direction, geom, this->x1, this->x1_ind, inputs.y);
+    EXPECT_NEAR(curvature, (plus + minus - 2.0 * center.energy) / (step * step),
+                1.0e-5);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryHssvdObjectiveGradientMatchesCholeskyPath)
 {
     const TrainingGeometryInputs inputs =
