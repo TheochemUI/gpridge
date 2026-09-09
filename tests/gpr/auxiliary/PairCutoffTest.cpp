@@ -219,4 +219,59 @@ TEST(PairCutoffTest, PreparedMapGradientDifferentiatesTheJointKernel)
     }
 }
 
+TEST(PairCutoffTest, SparseDirectionalScoresMatchTheDenseJacobian)
+{
+    const auto conf = configuration();
+    const auto x = positions(5.2);
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(6, -0.2, 0.3);
+    Eigen::VectorXd dense, sparse, rates;
+    gpr::EigenMatrix jacobian;
+    std::vector<int> sparse_types;
+    gpr::InverseDistanceDescriptor::computeWithJacobian(x, conf, dense,
+                                                       jacobian);
+    const auto dense_types =
+        gpr::InverseDistanceDescriptor::featurePairtypes(conf);
+    gpr::InverseDistanceDescriptor::computeDirectionalFeatures(
+        x, conf, direction, sparse, rates, sparse_types);
+    ASSERT_LT(sparse.size(), dense.size());
+    const Eigen::VectorXd dense_rates = jacobian * direction;
+    Eigen::VectorXd expected = Eigen::VectorXd::Zero(conf.n_pt);
+    Eigen::VectorXd actual = Eigen::VectorXd::Zero(conf.n_pt);
+    for (Eigen::Index i = 0; i < dense.size(); ++i)
+        expected(dense_types[i]) += dense_rates(i) * dense_rates(i);
+    for (Eigen::Index i = 0; i < sparse.size(); ++i)
+        actual(sparse_types[i]) += rates(i) * rates(i);
+    EXPECT_LT((actual - expected).norm(), 1e-14);
+}
+
+TEST(PairCutoffTest, SparseMotionScalesIncludeAbsentPairsAsZeros)
+{
+    auto conf = configuration();
+    gpr::Coord rows(5, 6);
+    rows << positions(6.3), positions(4.4), positions(5.8), positions(3.9),
+        positions(5.2);
+    for (const double cutoff: {0.0, 5.0}) {
+        conf.pair_cutoff = cutoff;
+        const auto types =
+            gpr::InverseDistanceDescriptor::featurePairtypes(conf);
+        Eigen::MatrixXd values(rows.rows(), types.size());
+        for (Eigen::Index row = 0; row < rows.rows(); ++row) {
+            Eigen::VectorXd phi;
+            gpr::InverseDistanceDescriptor::compute(rows.row(row), conf, phi);
+            values.row(row) = phi.transpose();
+        }
+        const Eigen::RowVectorXd mean = values.colwise().mean();
+        const Eigen::RowVectorXd variance =
+            (values.rowwise() - mean).array().square().colwise().mean();
+        Eigen::VectorXd expected = Eigen::VectorXd::Zero(conf.n_pt), actual;
+        for (std::size_t i = 0; i < types.size(); ++i)
+            expected(types[i]) += variance(i);
+        expected = expected.array().sqrt();
+        EXPECT_EQ(gpr::InverseDistanceDescriptor::pairtypeMotionScales(
+                      rows, conf, actual),
+                  (expected.array() > 0.0).all());
+        EXPECT_LT((actual - expected).norm(), 1e-14);
+    }
+}
+
 }  // namespace
