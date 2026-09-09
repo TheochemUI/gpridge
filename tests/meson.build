@@ -458,6 +458,20 @@ foreach slow_test : [
     ]
         foreach ranks : ['1', '2', '4', '8']
             test(
+                'test_active_posterior_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    slow_executable,
+                    '--gtest_filter=ActivePosteriorTest.*',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 60,
+            )
+            test(
                 'test_training_quadratic_np' + ranks,
                 mpiexec,
                 args: [

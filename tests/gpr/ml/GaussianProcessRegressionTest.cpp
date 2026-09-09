@@ -7109,11 +7109,14 @@ TEST(ActivePosteriorTest, CorrectionUsesOneConservativePhysicalPosterior)
     for (Eigen::Index channel = 0; channel < 7; ++channel) {
         background_mean(channel) =
             channel == 0 ? stacked.E(2, 0) : stacked.G(2, channel - 1);
-        residual.segment(2 * channel, 2) =
-            channel == 0 ? (full.E.bottomRows(2) - stacked.E.topRows(2)).eval()
-                         : (full.G.bottomRows(2).col(channel - 1) -
-                            stacked.G.topRows(2).col(channel - 1))
-                               .eval();
+        if (channel == 0) {
+            residual.segment(2 * channel, 2) =
+                full.E.bottomRows(2) - stacked.E.topRows(2);
+        } else {
+            residual.segment(2 * channel, 2) =
+                full.G.bottomRows(2).col(channel - 1) -
+                stacked.G.topRows(2).col(channel - 1);
+        }
         for (Eigen::Index other = 0; other < 7; ++other) {
             S.block(2 * channel, 2 * other, 2, 2) =
                 prior.block(3 * channel, 3 * other, 2, 2);
