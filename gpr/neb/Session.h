@@ -2413,7 +2413,8 @@ private:
                                           double noise_floor_sigma2)
     {
         if (!model.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
-                                                     observations)) {
+                                                     observations) &&
+            !model.refreshActivePosterior(observations)) {
             model.updateModelWithFullData(observations);
         }
     }
