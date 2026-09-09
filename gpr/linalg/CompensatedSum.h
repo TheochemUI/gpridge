@@ -15,9 +15,8 @@ struct CompensatedSum {
     void add(double value)
     {
         const double next = sum + value;
-        corr += std::fabs(sum) >= std::fabs(value)
-                    ? (sum - next) + value
-                    : (value - next) + sum;
+        corr += std::fabs(sum) >= std::fabs(value) ? (sum - next) + value
+                                                   : (value - next) + sum;
         sum = next;
     }
 
@@ -30,7 +29,10 @@ struct CompensatedSum {
         add(std::fma(left, right, -product));
     }
 
-    double value() const { return sum + corr; }
+    double value() const
+    {
+        return sum + corr;
+    }
 };
 
 }  // namespace gpr::linalg
