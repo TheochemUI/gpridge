@@ -12,6 +12,7 @@
 
 #include "../../data_types/Coord.h"
 #include "../auxiliary/InternalCoordinates.h"
+#include "../auxiliary/PairCutoff.h"
 #include "ConstrainedChartCovariance.h"
 #include "GeodesicHeatEnergyForceKernel.h"
 #include "ManifoldEnergyForceKernel.h"
@@ -187,6 +188,8 @@ public:
         std::vector<double> alpha_E;
         std::vector<double> inv_r_train;
         std::vector<double> c_p_train;
+        std::vector<CutoffPairFeatures> cutoff_rows;
+        std::vector<std::vector<double>> cutoff_gradient_weights;
         bool valid = false;
     };
 
