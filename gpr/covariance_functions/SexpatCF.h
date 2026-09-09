@@ -566,10 +566,14 @@ public:
                                  Eigen::RowMajor>>
             mu_G_out) const;
 
+    /// Accumulate joint energy/force quadratic derivatives. Distributed
+    /// execution is collective; local calls do not enter MPI. The optional
+    /// count reports the unique training pairs evaluated by this rank.
     void trainingGradientAlphaK(
         const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
         const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
-        Eigen::Ref<Eigen::VectorXd> quad_out);
+        Eigen::Ref<Eigen::VectorXd> quad_out, bool distributed = false,
+        std::size_t* local_pair_count = nullptr);
 
     inline void setMagnSigma2(double value);
 
