@@ -662,3 +662,76 @@ TEST(ClimbingImageIndexCertificateTest,
         EXPECT_LT(esc.energy, e0);
     }
 }
+
+TEST(ClimbingImageIndexCertificateTest,
+     IndexEscapeCurvatureMatchesTheDispatchedGradient)
+{
+    using gpr::geometry::PrimitiveInternal;
+    auto set = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        3, std::vector<char>{},
+        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1),
+                                       PrimitiveInternal::bond(1, 2),
+                                       PrimitiveInternal::angle(0, 1, 2)});
+    const Eigen::VectorXd x0 = anchor();
+    DoubleWellOracle oracle{set, set->values(x0), -4.0, 1.0, 64.0, 2.0};
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [x0](gpr::InputParameters& params,
+                            gpr::AtomsConfiguration& cfg) {
+        params = makeParams();
+        cfg = makeConfig(x0);
+    };
+    session.initialise();
+    session.gp.setOptimizationSubsetHistory(0);
+    std::mt19937 rng(11);
+    std::normal_distribution<double> noise(0.0, 0.08);
+    for (int row = 0; row < 14; ++row) {
+        Eigen::VectorXd x = x0;
+        if (row > 0)
+            for (Eigen::Index i = 0; i < x.size(); ++i) x(i) += noise(rng);
+        const auto [energy, gradient] = oracle(x);
+        session.appendObservation(x, energy, gradient);
+    }
+    session.refitGP(true);
+    const auto [energy, gradient] = oracle(x0);
+    const auto certificate = gpr::neb::certifyClimbingImageIndex(
+        oracle, session, x0, energy, gradient, 1e-3, 0.1, 0.05);
+    ASSERT_FALSE(certificate.certified);
+    ASSERT_EQ(certificate.displaced_positions.size(), x0.size());
+    const auto [seed_energy, seed_gradient] =
+        oracle(certificate.displaced_positions);
+    session.appendObservation(certificate.displaced_positions, seed_energy,
+                              seed_gradient);
+    for (const double offset: {-0.2, -0.15, -0.1, -0.05, 0.05, 0.1, 0.15, 0.2}) {
+        const Eigen::VectorXd x = x0 + offset * certificate.mode2;
+        const auto [e, g] = oracle(x);
+        session.appendObservation(x, e, g);
+    }
+    session.refitGP(false);
+    for (const double offset: {-0.02, 0.0, 0.02}) {
+        SCOPED_TRACE(offset);
+        const Eigen::VectorXd x =
+            certificate.displaced_positions + offset * certificate.mode1;
+        gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+        ASSERT_TRUE(session.gp.prepareMeanHessianVectorHssvd(x.transpose(),
+                                                            prepared));
+        Eigen::MatrixXd analytic;
+        ASSERT_TRUE(session.gp.applyMeanHessianBlockHssvd(
+            prepared, Eigen::MatrixXd::Identity(x.size(), x.size()), analytic));
+        constexpr double step = 1e-6;
+        gpr::Observation queries;
+        queries.R = x.transpose().replicate(2 * x.size(), 1);
+        for (Eigen::Index axis = 0; axis < x.size(); ++axis) {
+            queries.R(2 * axis, axis) += step;
+            queries.R(2 * axis + 1, axis) -= step;
+        }
+        session.gp.calculatePotentialDispatched(queries);
+        Eigen::MatrixXd reference(x.size(), x.size());
+        for (Eigen::Index axis = 0; axis < x.size(); ++axis)
+            reference.col(axis) =
+                (queries.G.row(2 * axis) - queries.G.row(2 * axis + 1))
+                    .transpose() / (2.0 * step);
+        const double scale = std::max(1.0, reference.norm());
+        EXPECT_LE((analytic - reference).norm(), 1e-5 * scale);
+        EXPECT_LE((analytic - analytic.transpose()).norm(), 1e-8 * scale);
+    }
+}
