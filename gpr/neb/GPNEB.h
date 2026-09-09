@@ -54,10 +54,9 @@ namespace neb {
  */
 enum class NEBMode {
     Standard,  // All images evaluated every iteration (no GP)
-    AIE,       // All Images Evaluated with GP inner relaxation
-               // (legacy: every iter retrains, oracle every image)
+    AIE,       // All images evaluated on the true potential.
     OIE,       // One Image Evaluated per iteration (GP-accelerated)
-    GP_AIE,    // Compatibility spelling for the GP-OIE branch.
+    GP_AIE,    // GP inner relaxation, then oracle every interior image.
     GP_OIE,  // GP inner relaxation, then one oracle eval at the selected image.
 };
 

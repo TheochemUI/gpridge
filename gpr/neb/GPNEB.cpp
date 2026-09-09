@@ -12104,15 +12104,18 @@ GPNEBResult runGpOieNeb(
                                    /*force_stencil=*/true);
             }
         }
+        // GP-AIE measures the complete current band in the oracle batch.
         // The frozen sweep confirms remaining images on the true PES
         // with the band frozen, so confirmation order cannot matter.
         // Confirm every missing interior image in one batched outer:
         // one image per outer pays a full probe + refit cycle per
         // confirmation, which is pure certification latency on a band
         // that has already physically converged.
-        if (frozen_sweep) {
+        const bool evaluate_all_images = config.mode == NEBMode::GP_AIE;
+        if (evaluate_all_images || frozen_sweep) {
             for (int i = 1; i < path.numImages() - 1; ++i) {
-                if (image_observed_current[static_cast<std::size_t>(i)]) {
+                if (!evaluate_all_images &&
+                    image_observed_current[static_cast<std::size_t>(i)]) {
                     continue;
                 }
                 appendOracleTarget(i, path.image(i).positions,
@@ -14720,7 +14723,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     }
 
     const bool uses_one_image_eval =
-        config.mode == NEBMode::OIE || isGpOieMode(config.mode);
+        config.mode == NEBMode::OIE || config.mode == NEBMode::GP_OIE;
 
     // Initial-design: oracle every intermediate image once before the
     // outer loop. Standard / AIE modes always do this. GP-OIE does it
