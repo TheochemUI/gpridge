@@ -191,6 +191,7 @@ public:
     };
 
     explicit Sexpat(const SexpatCF& primitive);
+    explicit Sexpat(std::shared_ptr<const SexpatCF> primitive);
 
     [[nodiscard]] Eigen::MatrixXd covarianceBlock(
         const Eigen::MatrixXd& left_positions,
@@ -232,6 +233,7 @@ public:
         std::size_t* local_pair_count = nullptr) const;
 
 private:
+    std::shared_ptr<const SexpatCF> owned_primitive_;
     const SexpatCF* primitive_;
 };
 

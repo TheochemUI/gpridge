@@ -7171,6 +7171,26 @@ TEST(ActivePosteriorTest, CorrectionUsesOneConservativePhysicalPosterior)
     EXPECT_THROW(model.calculatePotentialDispatched(query), std::logic_error);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       ActiveOperatorSnapshotMatchesTheFittedCovariance)
+{
+    configureTrainingGeometryModel(*this, conf_info);
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, geometry));
+    Eigen::VectorXd theta(3);
+    theta << std::log(0.3), std::log(0.2), std::log(0.4);
+    const std::vector<bool> active{true, false};
+    EigenMatrix expected;
+    ASSERT_TRUE(evaluateActiveCovarianceFromGeometry(
+        geometry, x1_ind, theta, active, expected));
+    const auto kernel = makeActiveCovarianceOperator(theta, active);
+    const auto covariance = kernel->jointEnergyGradientCovariance(x1.topRows(2));
+    EXPECT_LT((covariance - expected).norm(), 1e-10 * expected.norm());
+    getSexpAtCovarianceFunction().setMagnSigma2(5.0);
+    getSexpAtCovarianceFunction().setLengthScale(0.9);
+    EXPECT_EQ((kernel->jointEnergyGradientCovariance(x1.topRows(2)) - covariance).norm(), 0.0);
+}
+
 TEST(ConditionalPosteriorTest, FrozenBackgroundMatchesDenseJointConditioning)
 {
     Eigen::Matrix<double, 5, 5> features;

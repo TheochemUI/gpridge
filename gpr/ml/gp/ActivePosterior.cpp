@@ -80,6 +80,32 @@ Eigen::Index GaussianProcessRegression::activePosteriorObservationCount()
     return active_posterior_ ? active_posterior_->observations.R.rows() : 0;
 }
 
+std::shared_ptr<const KernelOperator>
+GaussianProcessRegression::makeActiveCovarianceOperator(
+    const Eigen::VectorXd& theta,
+    const std::vector<bool>& active_lengths) const
+{
+    if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
+        theta.size() != sexpat_cov_func->getLengthScaleRef().size() + 1 ||
+        active_lengths.size() + 1 != static_cast<std::size_t>(theta.size()) ||
+        !theta.allFinite())
+        throw std::invalid_argument("invalid active pair-kernel parameters");
+    for (Eigen::Index i = 0; i < theta.size(); ++i) {
+        if (i > 0 && !active_lengths[static_cast<std::size_t>(i - 1)]) continue;
+        const double value = std::exp(theta(i));
+        if (!(value > 0.0) || !std::isfinite(value))
+            throw std::invalid_argument("invalid active pair-kernel scale");
+    }
+    auto primitive = std::make_shared<SexpatCF>(*sexpat_cov_func);
+    primitive->clearDistanceCache();
+    primitive->setParameters(theta);
+    for (std::size_t i = 0; i < active_lengths.size(); ++i)
+        if (!active_lengths[i])
+            primitive->getLengthScaleRef().data()[i] =
+                std::numeric_limits<double>::infinity();
+    return std::make_shared<Sexpat>(std::move(primitive));
+}
+
 void GaussianProcessRegression::requireActivePosteriorBackground() const
 {
     if (!active_posterior_ || !is_decomposed_succesfully ||
