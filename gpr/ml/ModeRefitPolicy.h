@@ -24,13 +24,15 @@ public:
                              const AtomsConfiguration& configuration,
                              const FieldMatrixd& lengths,
                              const Eigen::VectorXd& mode, double force_sd,
-                             double force_error, double force_tolerance)
+                             double force_error, double force_tolerance,
+                             bool require_parameter_reduction = true)
     {
         const double norm = mode.norm();
         if (positions.rows() != 1 || positions.cols() != mode.size() ||
             positions.size() != configuration.atoms_mov.positions.size() ||
             !positions.allFinite() || !mode.allFinite() || !(norm > 0.0) ||
-            !std::isfinite(norm) || lengths.size() <= 1 ||
+            !std::isfinite(norm) || lengths.size() == 0 ||
+            (require_parameter_reduction && lengths.size() == 1) ||
             lengths.size() != configuration.n_pt || !lengths.allFinite() ||
             !(lengths.minCoeff() > 0.0) || !(force_tolerance > 0.0) ||
             !std::isfinite(force_tolerance) || !std::isfinite(force_sd) ||
@@ -77,7 +79,10 @@ public:
             covered += scores(index);
             if (covered >= 0.99 * total) break;
         }
-        if (std::all_of(selected.begin(), selected.end(),
+        // A conditional posterior still factors only new observations when
+        // every length is active. A sparse full-fit mask needs a reduction.
+        if (require_parameter_reduction &&
+            std::all_of(selected.begin(), selected.end(),
                         [](bool active) { return active; })) {
             restricted_refits_ = 0;
             return {};
