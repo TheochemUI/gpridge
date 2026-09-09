@@ -1089,6 +1089,21 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     return result;
                 };
                 const auto center = sample(theta);
+                EigenMatrix audit_factor;
+                if (!use_correction_ && !principled_nugget_ &&
+                    hyperparameter_objective_mode_ ==
+                        HyperparameterObjectiveMode::NLML) {
+#ifdef GPR_LINALG_SCALAPACK
+                    auto& state = linalg::DistributedState::instance();
+                    if (state.has_cached_L() && state.cached_n() ==
+                                                   opt_energy_and_gradient.size())
+                        audit_factor = state.gather(
+                            state.cached_L(), state.cached_L_desc(),
+                            state.cached_n(), state.cached_n(), true);
+#else
+                    audit_factor = L;
+#endif
+                }
                 Eigen::VectorXd audit_upper = parameter_upper;
                 if (map_objective_config.use_magn_ceiling)
                     audit_upper(0) =
@@ -1157,6 +1172,38 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     if (!snapshot)
                         throw std::runtime_error(
                             "cannot write GP objective covariance snapshot");
+                    if (cached_objective &&
+                        audit_factor.rows() == covariance.rows() &&
+                        b.size() == covariance.rows() &&
+                        hssvd_objective_alpha_.size() == covariance.rows()) {
+                        audit_factor.template triangularView<Eigen::StrictlyUpper>()
+                            .setZero();
+                        std::vector<std::int64_t> permutation(covariance.rows());
+                        for (Eigen::Index i = 0; i < covariance.rows(); ++i)
+                            permutation[i] = hasTrainingPermutation()
+                                                 ? training_permutation_.perm[i]
+                                                 : i;
+                        const std::uint64_t factor_header[] = {1, sizes[0]};
+                        std::ofstream factor_snapshot("gp-map-factor.bin",
+                                                      std::ios::binary);
+                        factor_snapshot.write(
+                            reinterpret_cast<const char*>(factor_header),
+                            sizeof(factor_header));
+                        factor_snapshot.write(
+                            reinterpret_cast<const char*>(permutation.data()),
+                            permutation.size() * sizeof(std::int64_t));
+                        for (const auto* matrix : {&audit_factor})
+                            factor_snapshot.write(
+                                reinterpret_cast<const char*>(matrix->data()),
+                                matrix->size() * sizeof(double));
+                        for (const auto* vector : {&b, &hssvd_objective_alpha_})
+                            factor_snapshot.write(
+                                reinterpret_cast<const char*>(vector->data()),
+                                vector->size() * sizeof(double));
+                        if (!factor_snapshot)
+                            throw std::runtime_error(
+                                "cannot write GP objective factor snapshot");
+                    }
                 }
                 for (Eigen::Index index = 0; index < theta.size(); ++index) {
                     for (double step: {1e-2, 1e-3, 1e-4, 1e-5, 1e-6}) {
