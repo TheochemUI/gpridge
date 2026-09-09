@@ -482,43 +482,14 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     out.surrogate_lambda1 = es.eigenvalues()(0);
     out.surrogate_lambda2 = es.eigenvalues()(1);
 
-    int rank = 0;
-    int ranks = 1;
-#ifdef GPR_HAVE_MPI
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &ranks);
-    }
-#endif
     const int probes = 2 * static_cast<int>(dimension);
     Eigen::MatrixXd positions(n, probes);
     for (Eigen::Index j = 0; j < dimension; ++j) {
         positions.col(2 * j) = x + h * Q.col(j);
         positions.col(2 * j + 1) = x - h * Q.col(j);
     }
-    detail::OwnedImageState local;
-    local.valid.assign(probes, 0);
-    local.energy.assign(probes, 0.0);
-    local.gradient = Eigen::MatrixXd::Zero(probes, n);
-    // NEBOracle evaluates only its local provider. Unique ownership keeps the
-    // physical call count independent of the communicator size. Every rank
-    // reaches consensus even when an owner rejects or throws on a probe.
-    for (int i = rank; i < probes; i += ranks) {
-        try {
-            const auto [energy, gradient] = oracle(positions.col(i));
-            if (std::isfinite(energy) && gradient.size() == n &&
-                gradient.allFinite()) {
-                local.valid[i] = 1;
-                local.energy[i] = energy;
-                local.gradient.row(i) = gradient.transpose();
-            }
-        } catch (const std::exception&) {
-            local.valid[i] = 0;
-        }
-    }
-    const auto observations = detail::allreduceOwnedImageState(local);
+    const auto observations =
+        detail::evaluateOwnedOraclePositions(positions, oracle);
     out.oracle_calls = probes;
     bool valid = true;
     for (int i = 0; i < probes; ++i) {
