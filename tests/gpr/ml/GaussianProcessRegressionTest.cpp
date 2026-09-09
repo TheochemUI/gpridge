@@ -7393,7 +7393,8 @@ TEST(ActivePosteriorTest, InlaMapBackgroundRetainsTheConditionalFit)
     GaussianProcessRegression model;
     configureActivePosteriorModel(model);
     model.setActivePosteriorRefits(true);
-    model.setHyperparameterOptimizationMode(HyperparameterOptimizationMode::INLA);
+    model.setHyperparameterOptimizationMode(
+        HyperparameterOptimizationMode::INLA);
     Observation history = activePosteriorTraining();
     model.optimize(history);
     ASSERT_FALSE(model.failedOptim());
