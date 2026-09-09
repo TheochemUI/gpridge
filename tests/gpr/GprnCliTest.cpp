@@ -26,7 +26,7 @@ TEST(GprnCliTest, DefaultDoesNotPruneObservations)
 TEST(GprnCliTest, AdaptiveHandoffCanLeaseTheFirstGpDimerRefinement)
 {
     EXPECT_EXIT(
-        {
+        ([] {
             std::array<char*, 7> argv = {
                 const_cast<char*>("gprn"),
                 const_cast<char*>("--reactant"),
@@ -48,14 +48,14 @@ TEST(GprnCliTest, AdaptiveHandoffCanLeaseTheFirstGpDimerRefinement)
                 controller.shouldTrigger(0.25, true, 6, 18, true, false, 32,
                                          true, false, true, false, true);
             std::_Exit(trigger ? 0 : 2);
-        },
+        }()),
         ::testing::ExitedWithCode(0), "");
 }
 
 TEST(GprnCliTest, MmfHandoffSelectionRejectsUnknownPolicies)
 {
     EXPECT_EXIT(
-        {
+        ([] {
             std::array<char*, 7> argv = {
                 const_cast<char*>("gprn"),
                 const_cast<char*>("--reactant"),
@@ -67,7 +67,7 @@ TEST(GprnCliTest, MmfHandoffSelectionRejectsUnknownPolicies)
             };
             (void)parseCli(argv.size(), argv.data());
             std::_Exit(0);
-        },
+        }()),
         ::testing::ExitedWithCode(1), "--mmf-handoff-policy");
 }
 
