@@ -3403,8 +3403,6 @@ int main(int argc, char** argv)
         }
     }
     auto& result = oci.neb_result;
-    auto t_end = std::chrono::steady_clock::now();
-    double elapsed_s = std::chrono::duration<double>(t_end - t_start).count();
 
     int writer_rank = 0;
     bool mpi_active = false;
@@ -3495,6 +3493,10 @@ int main(int argc, char** argv)
             oracle_call_ledger.recordPolish(polish.oracle_calls);
         }
     }
+    const double elapsed_s = std::chrono::duration<double>(
+                                 std::chrono::steady_clock::now() - t_start)
+                                 .count();
+    const double search_oracle_seconds = g_oracle_seconds;
     bool oracle_stencil_ok = cli.oracle_stencil_output == nullptr;
     if (cli.oracle_stencil_output && result.path &&
         (oci.dimer_ran ? oci.dimer_converged : result.converged) &&
@@ -3565,11 +3567,11 @@ int main(int argc, char** argv)
                           ? 100.0 * gpr::g_geom_build_seconds / elapsed_s
                           : 0.0)
                   << "% of wall)\n";
-        std::cout << "Oracle time: " << g_oracle_seconds << "s ("
-                  << (elapsed_s > 0.0 ? 100.0 * g_oracle_seconds / elapsed_s
+        std::cout << "Oracle time: " << search_oracle_seconds << "s ("
+                  << (elapsed_s > 0.0 ? 100.0 * search_oracle_seconds / elapsed_s
                                       : 0.0)
-                  << "% of wall, " << total_oracle
-                  << " calls); GP/host time: " << (elapsed_s - g_oracle_seconds)
+                  << "% of wall, " << oracle_to_conv
+                  << " calls); GP/host time: " << (elapsed_s - search_oracle_seconds)
                   << "s\n";
         std::cout << "Conditioning: max cond(K)=" << gpr::g_max_cond_k
                   << ", max|alpha|=" << gpr::g_max_abs_alpha << "\n";
