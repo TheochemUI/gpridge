@@ -366,6 +366,8 @@ struct GPNEBConfig {
     // Cartesian pair vectors. A nonzero cell wraps InternalCoordinateSet
     // bonds through the LODE minimage mi_* ABI.
     std::array<double, 9> cell{};
+    double pair_cutoff = 0.0;
+    double pair_cutoff_width = 0.0;
     // Geometric (cubic-potential) NEB spring: F_par = k*(d_n^2 -
     // d_p^2)*tau. Perpendicular spring contribution cancels exactly
     // under transverse perturbations of dense meshes; K_eff = 4 k s
