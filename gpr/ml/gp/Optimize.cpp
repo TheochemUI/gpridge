@@ -343,6 +343,10 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         Observation optimization_observation =
             retry_full_observation ? observation
                                    : selectOptimizationSubset(observation);
+        if (report_level >= 1)
+            log_man << "GP hyperparameter fit: "
+                    << optimization_observation.R.rows() << "/"
+                    << observation.R.rows() << " retained geometries\n";
 
         // 2. Run the numerical optimization on the subset.
         // Pre-cache inverse distances: positions are fixed during optimization,
@@ -502,9 +506,17 @@ void GaussianProcessRegression::optimize(const Observation& observation)
  * @param full_observation The complete set of observations.
  * @return An Observation object containing the selected subset.
  */
+bool GaussianProcessRegression::usesFullObservationForHyperparameterOptimization(
+    const Observation& observation) const noexcept
+{
+    return active_posterior_refits_ || observation.R.rows() <= fps_options.history;
+}
+
 Observation GaussianProcessRegression::selectOptimizationSubset(
     const Observation& full_observation) const
 {
+    if (usesFullObservationForHyperparameterOptimization(full_observation))
+        return full_observation;
     Observation optimization_observation;
     const int num_optimization_points = fps_options.history;
     const int num_latest_points = fps_options.latest_points;
