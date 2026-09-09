@@ -485,15 +485,16 @@ bool GaussianProcessRegression::fitActivePosterior(
         if (!active_lengths[i])
             state->fitted_lengths(static_cast<Eigen::Index>(i)) =
                 std::numeric_limits<double>::infinity();
-    const auto pair_kernel = state->kernel;
     active_kernel_evidence_.push_back(
         {"pair", state->posterior.negativeLogLikelihood(),
          state->posterior.negativeLogLeaveOneGeometryOut(
              state->observations.R.rows()),
          pair_optimized, pair_optimized});
     if (environment_residuals_) selectEnvironmentResidual(*state);
-    if (compare_cartesian_residual)
-        selectCartesianResidual(*state, pair_kernel);
+    if (compare_cartesian_residual) {
+        const auto selected_kernel = state->kernel;
+        selectCartesianResidual(*state, selected_kernel);
+    }
     if (std::none_of(active_kernel_evidence_.begin(),
                      active_kernel_evidence_.end(),
                      [](const auto& evidence) { return evidence.selected; }))
@@ -551,6 +552,23 @@ void GaussianProcessRegression::selectCartesianResidual(
     aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
         state.observations.R, rows, indices);
     const Eigen::VectorXd targets = state.posterior.residual() / y_scale_;
+    EigenMatrix residual_gradient(count, dimension);
+    for (Eigen::Index channel = 0; channel < dimension; ++channel)
+        residual_gradient.col(channel) =
+            targets.segment((channel + 1) * count, count);
+    const double gradient_magnitude =
+        initial_length * initial_length *
+        (residual_gradient * chart->tangentBasis()).squaredNorm() /
+        (count * chart->rank());
+    const double residual_magnitude = std::max(
+        targets.head(count).squaredNorm() / count, gradient_magnitude);
+    const double initial_log_magnitude =
+        residual_magnitude > 0.0 ? std::log(residual_magnitude)
+                                 : sexpat_cov_func->combineParameters()(0);
+    const auto retained_environment = state.environment_kernel;
+    std::string retained_name = "pair";
+    for (const auto& evidence: active_kernel_evidence_)
+        if (evidence.selected) retained_name = evidence.kernel;
     ScgOptimizationSettings settings = scg_opt_settings;
     settings.active_parameters.clear();
     settings.common.max_iter = 0;
@@ -565,8 +583,7 @@ void GaussianProcessRegression::selectCartesianResidual(
         ChartFitObjective objective{posterior, state.observations.R, fixed,
                                     chart, log_output_variance};
         Eigen::VectorXd theta(2), rho0(1);
-        theta << sexpat_cov_func->combineParameters()(0),
-            std::log(initial_length);
+        theta << initial_log_magnitude, std::log(initial_length);
         rho0 << initial_length;
         const double strength = 1e-4 + 1e-3 * count;
         auto config = funcmin::makeMapObjectiveConfig(rows, targets, theta,
@@ -611,7 +628,8 @@ void GaussianProcessRegression::selectCartesianResidual(
             for (auto& evidence: active_kernel_evidence_)
                 evidence.selected = false;
             state.posterior = std::move(posterior);
-            state.environment_kernel.reset();
+            state.environment_kernel =
+                include_pairs ? retained_environment : nullptr;
             state.cartesian_kernel =
                 std::make_shared<ManifoldEnergyForceKernel>(
                     chart, std::exp(theta(0) + log_output_variance),
@@ -627,7 +645,7 @@ void GaussianProcessRegression::selectCartesianResidual(
             best_nlml = nlml;
         }
         active_kernel_evidence_.push_back(
-            {include_pairs ? "pair+cartesian" : "cartesian", nlml, loo,
+            {include_pairs ? retained_name + "+cartesian" : "cartesian", nlml, loo,
              optimized, selected});
     }
     if (report_level >= 1)
