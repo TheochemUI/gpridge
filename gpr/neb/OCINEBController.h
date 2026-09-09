@@ -1399,7 +1399,8 @@ public:
     /// Independent force measurements made solely to validate the final saddle.
     void recordValidation(int calls)
     {
-        if (calls < 0) throw std::logic_error("negative validation oracle count");
+        if (calls < 0)
+            throw std::logic_error("negative validation oracle count");
         validation_ += calls;
     }
 
