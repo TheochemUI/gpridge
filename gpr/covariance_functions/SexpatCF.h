@@ -81,6 +81,7 @@ public:
         Eigen::Index atom_b = 0;
         bool is_frozen = false;
         double inv_l2 = 0.0;
+        Eigen::Index length_index = 0;
     };
 
     struct PreparedAlphaK {
