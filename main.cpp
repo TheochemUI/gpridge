@@ -21,6 +21,7 @@
 #include "gpr/AtomicDimerExitStatus.h"
 #include "gpr/Enums.h"
 #include "gpr/ParameterDefaults.h"
+#include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/potentials/PotentialWrapper.h"
@@ -410,6 +411,8 @@ struct CliArgs {
     std::string config_file;  // --config params.bin
     std::string gp_environment_types;
     bool gp_active_posterior = false;
+    double gp_pair_cutoff = 0.0;
+    double gp_pair_cutoff_width = 0.0;
     std::string orient_file;  // --orient direction.dat
     // --gp-observation-archive off|auto|<dir>. auto derives the
     // corpus directory from the --pos file's directory.
@@ -986,6 +989,18 @@ CliArgs parseCli(int argc, char** argv)
                                args.use_ff_prior_mean = false;
                        }
                    }));
+    parser.add(Option("--gp-pair-cutoff")
+                   .argName("ANGSTROM")
+                   .help("Sexpat cutoff radius; zero keeps unbounded pairs")
+                   .handler([&](std::string_view value) {
+                       args.gp_pair_cutoff = parseCliDouble(value);
+                   }));
+    parser.add(Option("--gp-pair-cutoff-width")
+                   .argName("ANGSTROM")
+                   .help("C2 shell width; zero selects min(1 A, cutoff / 5)")
+                   .handler([&](std::string_view value) {
+                       args.gp_pair_cutoff_width = parseCliDouble(value);
+                   }));
     parser.add(Option("--gp-learn-noise")
                    .argName("[BOOL]")
                    .help("gp-learn-noise [true|false] (bare=true); learn the "
@@ -1258,6 +1273,14 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
     auto* gp = dimer.getGPRModel();
     if (!gp) return;
+    const gpr::PairCutoff validate_cutoff(cli.gp_pair_cutoff,
+                                          cli.gp_pair_cutoff_width);
+    if (dimer.atoms_config.pair_cutoff != cli.gp_pair_cutoff ||
+        dimer.atoms_config.pair_cutoff_width != cli.gp_pair_cutoff_width) {
+        dimer.atoms_config.pair_cutoff = cli.gp_pair_cutoff;
+        dimer.atoms_config.pair_cutoff_width = cli.gp_pair_cutoff_width;
+        gp->updateConfiguration(dimer.atoms_config);
+    }
 
     // Runtime GP switches require the descriptor created by AtomicDimer
     // initialization on the self-owned path.
