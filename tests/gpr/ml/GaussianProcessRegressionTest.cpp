@@ -2939,8 +2939,8 @@ TEST_F(GaussianProcessRegressionTest,
     double energy = 0.0;
     Eigen::VectorXd gradient;
     gpr::EnergyAndGradient center(energy, gradient);
-    this->evaluateEnergyAndGradientFromGeometry(
-        inputs.w, geom, this->x1, this->x1_ind, inputs.y, center);
+    this->evaluateEnergyAndGradientFromGeometry(inputs.w, geom, this->x1,
+                                                this->x1_ind, inputs.y, center);
     Eigen::VectorXd direction(3);
     direction << 0.3, -0.4, 0.5;
     double curvature = 0.0;
