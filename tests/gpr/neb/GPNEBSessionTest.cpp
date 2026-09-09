@@ -419,6 +419,8 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
     cfg.per_image_min_train = 5;
     cfg.per_image_knn = 13;
     cfg.disable_output_normalization = true;
+    cfg.pair_cutoff = 5.0;
+    cfg.pair_cutoff_width = 0.8;
 
     const Eigen::VectorXd initial = initial_path.row(0).transpose();
     const Eigen::VectorXd final_state =
@@ -429,6 +431,9 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
     ASSERT_EQ(session.image_models.size(), 14U);
     EXPECT_EQ(session.min_per_image_n_train, 5);
     EXPECT_EQ(session.per_image_knn, 13);
+    EXPECT_DOUBLE_EQ(session.atoms_config.pair_cutoff, 5.0);
+    EXPECT_DOUBLE_EQ(session.gp.getAtomsConfig().pair_cutoff, 5.0);
+    EXPECT_DOUBLE_EQ(session.gp.getAtomsConfig().pair_cutoff_width, 0.8);
     EXPECT_TRUE(session.gp.getHssvdBackend());
     EXPECT_TRUE(session.gp.getHssvdDualLapackRrr());
     EXPECT_DOUBLE_EQ(session.gp.getHssvdDualChopTolerance(), 1.0e-5);
@@ -442,6 +447,8 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
 
     for (const auto& model: session.image_models) {
         ASSERT_NE(model.gp(), nullptr);
+        EXPECT_DOUBLE_EQ(model.gp()->getAtomsConfig().pair_cutoff, 5.0);
+        EXPECT_DOUBLE_EQ(model.gp()->getAtomsConfig().pair_cutoff_width, 0.8);
         EXPECT_TRUE(model.gp()->getHssvdBackend());
         EXPECT_TRUE(model.gp()->getHssvdDualLapackRrr());
         EXPECT_DOUBLE_EQ(model.gp()->getHssvdDualChopTolerance(), 1.0e-5);
@@ -1217,7 +1224,11 @@ TEST(GPNEBTest, GpOieClassicGlobalForcePriorHasZeroOffManifoldVariance)
     }
     const Eigen::MatrixXd force_covariance =
         joint.block(1, 1, dimensions, dimensions);
-    EXPECT_TRUE((force_covariance * translation).isZero(1.0e-10));
+    // Extended accumulation resolves the nullspace below binary64 product
+    // rounding for covariance entries on the physical force scale.
+    const Eigen::Matrix<long double, Eigen::Dynamic, 1> action =
+        force_covariance.cast<long double>() * translation.cast<long double>();
+    EXPECT_TRUE(action.isZero(1.0e-10));
 }
 
 TEST(GPNEBTest, AttachGlobalManifoldChartReusesMatchingAnchor)
@@ -1320,7 +1331,11 @@ TEST(GPNEBTest, GpOieManifoldForcePriorHasZeroOffManifoldVariance)
     }
     const Eigen::MatrixXd force_covariance =
         joint.block(1, 1, dimensions, dimensions);
-    EXPECT_TRUE((force_covariance * translation).isZero(1.0e-10));
+    // Extended accumulation resolves the nullspace below binary64 product
+    // rounding for covariance entries on the physical force scale.
+    const Eigen::Matrix<long double, Eigen::Dynamic, 1> action =
+        force_covariance.cast<long double>() * translation.cast<long double>();
+    EXPECT_TRUE(action.isZero(1.0e-10));
 }
 
 TEST(GPNEBTest, GpOieLeavesImageModelsCartesianWithoutMolecularTopology)
