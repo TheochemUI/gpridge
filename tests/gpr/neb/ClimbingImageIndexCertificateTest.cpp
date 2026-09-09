@@ -725,11 +725,14 @@ TEST(ClimbingImageIndexCertificateTest,
         audit.open(audit_path);
         ASSERT_TRUE(audit.good());
         audit << std::setprecision(17);
-        audit << "theta " << session.gp.packInlaHyperparameters().transpose() << '\n';
+        audit << "theta " << session.gp.packInlaHyperparameters().transpose()
+              << '\n';
         audit << "output_transform " << session.gp.outputMean() << ' '
               << session.gp.outputScale() << '\n';
-        audit << "likelihood " << session.gp.getLikGaussian().getSigma2() << '\n';
-        const auto dump = [&](const char* label, const gpr::Observation& values) {
+        audit << "likelihood " << session.gp.getLikGaussian().getSigma2()
+              << '\n';
+        const auto dump = [&](const char* label,
+                              const gpr::Observation& values) {
             for (Eigen::Index row = 0; row < values.R.rows(); ++row)
                 audit << label << ' ' << row << ' ' << values.R.row(row) << ' '
                       << values.E(row, 0) << ' ' << values.G.row(row) << '\n';
@@ -771,8 +774,10 @@ TEST(ClimbingImageIndexCertificateTest,
         EXPECT_LE((analytic - analytic.transpose()).norm(), 1e-8 * scale);
         if (audit.is_open()) {
             for (Eigen::Index axis = 0; axis < x.size(); ++axis) {
-                const Eigen::VectorXd plus = queries.R.row(2 * axis).transpose();
-                const Eigen::VectorXd minus = queries.R.row(2 * axis + 1).transpose();
+                const Eigen::VectorXd plus =
+                    queries.R.row(2 * axis).transpose();
+                const Eigen::VectorXd minus =
+                    queries.R.row(2 * axis + 1).transpose();
                 const Eigen::VectorXd true_hv =
                     (oracle(plus).second - oracle(minus).second) / (2.0 * step);
                 audit << "hessian " << offset << ' ' << axis << ' '
