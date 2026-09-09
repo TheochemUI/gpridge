@@ -205,7 +205,8 @@ void broadcastIndex(gpr::Index_t& value, int root_rank = 0)
 #endif
 }
 
-Eigen::MatrixXd projectedCartesianBasis(const gpr::Coord& R, Eigen::Index dof)
+Eigen::MatrixXd projectedCartesianBasis(const gpr::Coord& R, Eigen::Index dof,
+                                        const gpr::AtomsConfiguration& config)
 {
     std::vector<Eigen::VectorXd> basis;
     basis.reserve(static_cast<std::size_t>(dof));
@@ -213,11 +214,15 @@ Eigen::MatrixXd projectedCartesianBasis(const gpr::Coord& R, Eigen::Index dof)
         std::sqrt(std::numeric_limits<double>::epsilon()) *
         std::sqrt(static_cast<double>(std::max<Eigen::Index>(dof, 1)));
 
+    Eigen::MatrixXd excluded(dof, 0);
+    const bool anchored = config.atoms_froz_active.positions.size() > 0 ||
+                          config.atoms_froz_inactive.positions.size() > 0;
+    if (!anchored && R.size() > 0 && R.rows() == 1 && R.cols() == dof && dof % 3 == 0)
+        excluded = dimer::rigid_motion_basis(R, !gpr::geometry::cellIsMicLattice(config.cell));
     for (Eigen::Index c = 0; c < dof; ++c) {
         Eigen::VectorXd v = Eigen::VectorXd::Zero(dof);
         v(c) = 1.0;
-        if (R.size() > 0 && R.rows() == 1 && R.cols() == dof && dof % 3 == 0)
-            dimer::project_out_rot_trans_with_feedback(R, v);
+        v -= excluded * (excluded.transpose() * v);
         for (const Eigen::VectorXd& q: basis)
             v -= q.dot(v) * q;
         const double norm = v.norm();
@@ -2189,7 +2194,7 @@ gpr::Coord AtomicDimer::lowestModeFromGradientJacobian(
         return {};
 
     const Eigen::Index dof = gradient_jacobian.cols();
-    const Eigen::MatrixXd Q = projectedCartesianBasis(R, dof);
+    const Eigen::MatrixXd Q = projectedCartesianBasis(R, dof, atoms_config);
     if (Q.cols() == 0) return {};
 
     const Eigen::MatrixXd H =
@@ -2214,7 +2219,7 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         return empty_mode();
 
     const Eigen::Index dof = R.cols();
-    const Eigen::MatrixXd Q = projectedCartesianBasis(R, dof);
+    const Eigen::MatrixXd Q = projectedCartesianBasis(R, dof, atoms_config);
     if (Q.cols() == 0) return empty_mode();
 
     gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared_hssvd;
