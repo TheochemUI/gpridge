@@ -597,7 +597,7 @@ public:
      */
     inline gpr::GaussianProcessRegression* getGPRModel();
 
-    /// Warm-start subsequent fits from an imported, compatible kernel.
+    /// Retain an imported kernel's parameters and absolute energy origin.
     void preserveSeedKernel() noexcept
     {
         preserve_seed_kernel_ = true;
