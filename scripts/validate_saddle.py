@@ -44,6 +44,8 @@ References (all DOIs validated via ookcite, 2026-05-25):
       main_driver_irc.cpp implements Morokuma + extended Morokuma.
 
 Inputs:
+    --oracle-stencil native Cartesian measurements; supplies geometry, species,
+                    cell, energies, and forces without loading a model
     --geometry      ASE-readable file (.con, .xyz, .traj, ...)
     --model         metatomic .pt model or UMA .pt2 package path
     --uma-engine    rgpot libuma_engine shared library; selects the UMA oracle
@@ -58,6 +60,7 @@ Inputs:
 Usage:
     python scripts/validate_saddle.py --geometry sp.con --model pet-mad-s.pt
     python scripts/validate_saddle.py --geometry h5:gpr.h5:7 --model ...
+    python scripts/validate_saddle.py --oracle-stencil oracle-stencil.json
 
 The h5: scheme reads a single image from an HDF5 chain dump:
     h5:<path>:<image_index>   where the path layout exposes

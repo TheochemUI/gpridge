@@ -279,3 +279,18 @@ uses its own projected displacement stencil. The JSON retains unprojected
 gradients in eV/Angstrom so `scripts/validate_saddle.py::analyze_saddle` can
 apply its Cartesian finite differences, mass weighting, and rigid-mode
 projection through `scripts/oracle_stencil.py::OracleStencilCalculator`.
+
+For a stencil written to `oracle-stencil.json`, generate the frequency report
+without loading the oracle model or making additional potential evaluations:
+
+```sh
+python scripts/validate_saddle.py --oracle-stencil oracle-stencil.json --json validation.json
+```
+
+The report includes the imaginary-mode count, forces, frequencies, artifact
+checksum, original measurement count, and additional oracle calls (zero).
+The stencil supplies the geometry, element identities, and cell. If
+`--geometry` is also supplied, it must match those measurements. Use the same
+`--displacement` as `--oracle-stencil-step` when changing the 0.01 Angstrom
+default. Basin descents with `--irc-step` require a live model because they
+request positions outside the measured stencil.
