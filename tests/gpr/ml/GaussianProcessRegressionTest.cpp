@@ -6163,8 +6163,8 @@ TEST_F(GaussianProcessRegressionTest,
               0, mpi.world_comm());
     Eigen::VectorXd distributed = Eigen::VectorXd::Constant(3, 0.25);
     std::size_t local_pairs = 0;
-    covariance.trainingGradientAlphaK(positions, energies, weights,
-                                      distributed, true, &local_pairs);
+    covariance.trainingGradientAlphaK(positions, energies, weights, distributed,
+                                      true, &local_pairs);
     EXPECT_LE((distributed - reference).norm(),
               1e-11 * std::max(1.0, reference.norm()));
     const unsigned long long local = local_pairs;
@@ -6172,7 +6172,8 @@ TEST_F(GaussianProcessRegressionTest,
     MPI_Allgather(&local, 1, MPI_UNSIGNED_LONG_LONG, counts.data(), 1,
                   MPI_UNSIGNED_LONG_LONG, mpi.world_comm());
     unsigned long long total = 0;
-    for (const auto value: counts) total += value;
+    for (const auto value: counts)
+        total += value;
     EXPECT_EQ(total, count * (count + 1) / 2);
     const auto bounds = std::minmax_element(counts.begin(), counts.end());
     EXPECT_LE(*bounds.second - *bounds.first, 1u);
