@@ -121,12 +121,11 @@ bool GaussianProcessRegression::conditionActivePosterior(
     calculateBackgroundObservationPosteriorCovariance(
         added.R, background_covariance, false);
 
-    EigenMatrix rows, noise;
+    EigenMatrix rows;
     Eigen::VectorXd indices;
     aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
         added.R, rows, indices);
-    lik_gaussian->evaluateTrainingCovarianceMatrix(rows, noise);
-    Eigen::VectorXd physical_noise = noise.diagonal();
+    Eigen::VectorXd physical_noise = likelihoodDiagonal(rows);
     physical_noise.array() += jitter_sigma2;
     physical_noise *= outputVarianceScaleSquared();
     ConditionalPosterior posterior(
@@ -155,6 +154,11 @@ void GaussianProcessRegression::activePosteriorCovarianceBlocks(
     const Eigen::Index dimensions = positions.cols();
     if (dimensions != state.observations.R.cols() || !positions.allFinite())
         throw std::invalid_argument("invalid active posterior query geometry");
+    if (n == 0) {
+        prior.resize(0, 0);
+        cross.resize(0, m * (dimensions + 1));
+        return;
+    }
     if (detail::matrixExactlyEqual(positions, state.observations.R)) {
         calculateBackgroundObservationPosteriorCovariance(positions, prior,
                                                           false);
@@ -190,6 +194,11 @@ void GaussianProcessRegression::calculateActivePosteriorMean(
     Observation& observation)
 {
     requireActivePosteriorBackground();
+    if (observation.R.rows() == 0) {
+        observation.E.resize(0, 1);
+        observation.G.resize(0, observation.R.cols());
+        return;
+    }
     calculateBackgroundPotentialDispatched(observation);
     EigenMatrix prior, cross;
     activePosteriorCovarianceBlocks(observation.R, prior, cross);
@@ -211,7 +220,15 @@ void GaussianProcessRegression::calculateActivePosteriorVariance(
 {
     EigenMatrix covariance;
     calculateActivePosteriorCovariance(observation.R, covariance);
-    assignObservationChannels(covariance.diagonal(), observation);
+    Eigen::VectorXd variance = covariance.diagonal();
+    if (variance_convention_ == VarianceConvention::Predictive) {
+        EigenMatrix rows;
+        Eigen::VectorXd indices;
+        aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+            observation.R, rows, indices);
+        variance += likelihoodDiagonal(rows) * outputVarianceScaleSquared();
+    }
+    assignObservationChannels(variance, observation);
 }
 
 }  // namespace gpr
