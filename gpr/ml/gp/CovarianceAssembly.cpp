@@ -1158,6 +1158,23 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     return true;
 }
 
+double GaussianProcessRegression::kernelNuggetCoefficient(
+    Eigen::Index observations) const
+{
+    if (!principled_nugget_) return 0.0;
+    const double kappa = kappa_max_ > 1.0
+                             ? kappa_max_
+                             : detail::principledKappaMaxDefault();
+    return detail::computePrincipledNugget(observations, 0, kappa, false);
+}
+
+void GaussianProcessRegression::applyKernelNugget(
+    EigenMatrix& kernel, Eigen::Index observations) const
+{
+    const double eta = kernelNuggetCoefficient(observations);
+    if (eta > 0.0) kernel.diagonal().array() += eta * kernel.diagonal().array();
+}
+
 void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
     bool serial_per_rank)
@@ -1207,6 +1224,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp,
                                 /*do_reduce=*/false, /*serial_per_rank=*/true);
         cov_matrix.noalias() += Ktemp;
+        applyKernelNugget(cov_matrix, n);
         FieldMatrixd C_lik;
         lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
         cov_matrix += C_lik;
@@ -1234,6 +1252,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         addConstantCovarianceBlock(const_cov_fun.get(), x_ind, x_ind,
                                    cov_matrix);
         cov_matrix.noalias() += Ktemp;
+        applyKernelNugget(cov_matrix, n);
         FieldMatrixd C_lik;
         lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
         cov_matrix += C_lik;
@@ -1245,6 +1264,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
 
     applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp);
     cov_matrix.noalias() += Ktemp;
+    applyKernelNugget(cov_matrix, n);
 
     FieldMatrixd C_lik;
 
@@ -1380,6 +1400,7 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     }
     addConstantCovarianceBlock(const_cov_fun.get(), x_ind, x_ind, cov_matrix);
     cov_matrix.noalias() += Ktemp;
+    applyKernelNugget(cov_matrix, n);
     if (std::getenv("GPR_GEOM_DEBUG"))
         std::fprintf(stderr, "[geom]   after sexpat rss_mb=%.0f\n",
                      PhaseTimers::residentMegabytes());
@@ -1401,6 +1422,7 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
         return false;
     }
     cov_matrix.noalias() += Ktemp;
+    applyKernelNugget(cov_matrix, n);
     FieldMatrixd C_lik;
     lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
     cov_matrix += C_lik;
@@ -1563,7 +1585,8 @@ void GaussianProcessRegression::accumulateBlockContribution(
     const Eigen::VectorXd& ind_Ddim1, const Eigen::VectorXd& ind_Ddim2,
     const Index_t row_val, const Index_t col_val, const FieldMatrixd& field,
     const EigenMatrix& invC, const Eigen::VectorXd& b, double& trace_accum,
-    double& quad_accum, bool transpose_field, bool accumulate_quad)
+    double& quad_accum, bool transpose_field, bool accumulate_quad,
+    double diagonal_nugget)
 {
     const EigenMatrix* trace_probe_W = hutch_trace_W_;
     const EigenMatrix* trace_probe_Z = hutch_trace_Z_;
@@ -1616,7 +1639,7 @@ void GaussianProcessRegression::accumulateBlockContribution(
         return hssvd_trace_inv_noise_ * (diagonal_trace - projected_trace);
     };
 
-    auto accumulate_from_block = [&](const auto& field_block) {
+    auto contract_block = [&](const auto& field_block) {
         if (hssvd_trace) {
             trace_accum += hssvd_trace_contrib(field_block);
         } else if (hutchinson) {
@@ -1630,6 +1653,23 @@ void GaussianProcessRegression::accumulateBlockContribution(
             const auto b_row = b.segment(i_start, block_rows);
             const auto b_col = b.segment(j_start, block_cols);
             quad_accum += b_row.dot(field_block * b_col);
+        }
+    };
+
+    auto accumulate_from_block = [&](const auto& field_block) {
+        if (diagonal_nugget > 0.0 && i_start == j_start &&
+            block_rows == block_cols) {
+            EigenMatrix regularized = field_block;
+            regularized.diagonal().array() +=
+                diagonal_nugget * field_block.diagonal().array();
+            contract_block(regularized);
+            if (!accumulate_quad) {
+                quad_accum += diagonal_nugget *
+                    (b.segment(i_start, block_rows).array().square() *
+                     field_block.diagonal().array()).sum();
+            }
+        } else {
+            contract_block(field_block);
         }
     };
 

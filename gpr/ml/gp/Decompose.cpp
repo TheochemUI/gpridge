@@ -558,18 +558,6 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     if (kernel.rows() <= 0 || kernel.rows() != kernel.cols() ||
         !kernel.allFinite())
         return fail();
-    // Marchildon-Zingg principled nugget on the dual kernel HS-SVD factorizes
-    // (complements the SV cap, orthogonal to it). The lik noise was removed
-    // above, so this regularizes the bare gradient-enhanced kernel. Off unless
-    // principled_nugget_ is configured (GPRSetup / applyConfigToGP).
-    if (principled_nugget_) {
-        const double kappa = (kappa_max_ > 1.0)
-                                 ? kappa_max_
-                                 : gpr::detail::principledKappaMaxDefault();
-        (void)gpr::detail::applyPrincipledDiagonalNugget(
-            kernel, N_im, D_cart, kappa,
-            /*gradient_enhanced=*/true);
-    }
     clearHssvdBasisState();
     // Relative singular-value cutoff for the stable-basis truncation. The
     // legacy 1e-13 sat at the float64 noise floor: the marginal retained mode
@@ -2178,6 +2166,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                 tile_cov.noalias() += tile_temp;
 
                 if (obs_i == obs_j) {
+                    applyKernelNugget(tile_cov, n);
                     lik_gaussian->evaluateTrainingCovarianceMatrix(x_tile_i,
                                                                    C_lik);
                     tile_cov += C_lik;
@@ -2733,24 +2722,6 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
                 double corr = K_sum * K_sum / denom;
                 C.diagonal().array() += corr;
             }
-        }
-
-        // Marchildon-Zingg principled nugget (arXiv:2307.05855): bound
-        // cond(K_tilde + eta I) <= kappa_max with a data-driven nugget, folded
-        // onto C so the existing forward/back solve yields the
-        // un-preconditioned weights. Off unless principled_nugget_ is
-        // configured (GPRSetup / applyConfigToGP), no default regression.
-        if (principled_nugget_) {
-            const Eigen::Index d_desc = x.cols() - 1;
-            const Eigen::Index repeat = d_desc + 1;
-            const Eigen::Index n_obs = C.rows();
-            const bool grad_enh = repeat > 1 && n_obs % repeat == 0;
-            const Eigen::Index n_x = grad_enh ? n_obs / repeat : n_obs;
-            const double kappa = (kappa_max_ > 1.0)
-                                     ? kappa_max_
-                                     : gpr::detail::principledKappaMaxDefault();
-            (void)gpr::detail::applyPrincipledDiagonalNugget(C, n_x, d_desc,
-                                                             kappa, grad_enh);
         }
 
         if (extra_jitter > 0.) {

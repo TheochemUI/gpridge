@@ -2245,7 +2245,7 @@ public:
         const Index_t row_val, const Index_t col_val, const FieldMatrixd& field,
         const EigenMatrix& invC, const Eigen::VectorXd& b, double& trace_accum,
         double& quad_accum, bool transpose_field = false,
-        bool accumulate_quad = true);
+        bool accumulate_quad = true, double diagonal_nugget = 0.0);
 
     /**
      * @brief Remove column from the dense matrix.
@@ -3000,6 +3000,10 @@ private:
     /// (energy, gradient) layout produced by
     /// assembleMatrixOfRepetitiveCoordinates.
     [[nodiscard]] Eigen::VectorXd likelihoodDiagonal(const Coord& rows) const;
+    [[nodiscard]] double kernelNuggetCoefficient(Eigen::Index observations) const;
+    void applyKernelNugget(EigenMatrix& kernel, Eigen::Index observations) const;
+    void removeKernelNuggetFromDiagonal(const Coord& rows,
+                                       Eigen::VectorXd& diagonal) const;
     /// prior_diag holds the kernel-only prior: add the likelihood diagonal
     /// under the Predictive convention.
     void priorFromKernelDiagonal(const Coord& rows,
