@@ -3223,6 +3223,7 @@ protected:
         double saved_jitter_sigma2 = 0.0;
         double saved_const_sigma2 = 0.0;
         bool has_const_covariance = false;
+        std::optional<PriorBase> saved_magnitude_prior;
     };
     OptimizationObjectiveFrame enterOptimizationObjectiveFrame(
         Eigen::VectorXd& targets, Eigen::Index energy_count,
