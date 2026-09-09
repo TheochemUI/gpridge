@@ -518,6 +518,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     const TrainingKernelGeometry* training_geom)
 {
     ScopedPhaseTimer gradient_timer(PhaseTimers::gradient_seconds);
+    const double diagonal_nugget = kernelNuggetCoefficient(x.rows());
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank) (void)invC;
 #else
@@ -848,7 +849,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         auto accumulate_trace_or_store_entry = [&](const Index_t elt,
                                                    const Index_t global_row,
                                                    const Index_t global_col,
-                                                   const double value) {
+                                                   double value) {
+            if (global_row == global_col && diagonal_nugget > 0.0) {
+                const double shift = diagonal_nugget * value;
+                value += shift;
+                if (!alpha_k_quadratic.empty())
+                    Bdl[elt] += b(global_row) * shift * b(global_row);
+            }
             if (use_cached_inverse_trace) {
                 if (global_row < global_col) return;
                 if (!_mpi_st.owns_global_entry(static_cast<int>(global_row),
@@ -949,10 +956,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     static_cast<int>(col_j_idx)))
                                 continue;
                             for (Index_t elt = 0; elt < n_hp; ++elt) {
-                                const double value =
+                                double value =
                                     !transpose_field
                                         ? fields[elt](local_i, local_j)
                                         : fields[elt](local_j, local_i);
+                                if (row_i_idx == col_j_idx)
+                                    value += diagonal_nugget * value;
                                 Bdl[elt] += b(row_i_idx) * value * b(col_j_idx);
                             }
                         }
@@ -1335,7 +1344,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 static_cast<Index_t>(perm_j), field_value);
                             if (alpha_k_quadratic.empty())
                                 quad_accum += b(alpha_i_index) * field_value *
-                                              b(alpha_j_index);
+                                              b(alpha_j_index) *
+                                              (global_i == global_j
+                                                   ? 1.0 + diagonal_nugget
+                                                   : 1.0);
                         }
                     }
                 };
@@ -1483,7 +1495,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 accumulateBlockContribution(
                     ind_Ddim, ind_Ddim, 0, 0, DKffa[elt], invC, b, Cdl[elt],
                     Bdl[elt],
-                    /*transpose_field=*/false, accumulate_quad_blocks);
+                    /*transpose_field=*/false, accumulate_quad_blocks, diagonal_nugget);
             }
 
             // OpenMP carve-out for the serial_per_rank=true gradient path.
@@ -1570,15 +1582,15 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         accumulateBlockContribution(
                             ind_Ddim, ind_Ddim, uDdim[n], 0, Kdf[elt], invC, b,
                             Cdl_thread[elt], Bdl_thread[elt],
-                            /*transpose_field=*/false, accumulate_quad_blocks);
+                            /*transpose_field=*/false, accumulate_quad_blocks, diagonal_nugget);
                         accumulateBlockContribution(
                             ind_Ddim, ind_Ddim, 0, uDdim[n], Kdf[elt], invC, b,
                             Cdl_thread[elt], Bdl_thread[elt],
-                            /*transpose_field=*/true, accumulate_quad_blocks);
+                            /*transpose_field=*/true, accumulate_quad_blocks, diagonal_nugget);
                         accumulateBlockContribution(
                             ind_Ddim, ind_Ddim, uDdim[n], uDdim[n], D[elt],
                             invC, b, Cdl_thread[elt], Bdl_thread[elt],
-                            /*transpose_field=*/false, accumulate_quad_blocks);
+                            /*transpose_field=*/false, accumulate_quad_blocks, diagonal_nugget);
                     }
 
                     for (Index_t m = n + 1; m < uDdim.size(); ++m) {
@@ -1621,12 +1633,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 ind_Ddim, ind_Ddim, uDdim[n], uDdim[m],
                                 Kdf2[elt], invC, b, Cdl_thread[elt],
                                 Bdl_thread[elt], /*transpose_field=*/false,
-                                accumulate_quad_blocks);
+                                accumulate_quad_blocks, diagonal_nugget);
                             accumulateBlockContribution(
                                 ind_Ddim, ind_Ddim, uDdim[m], uDdim[n],
                                 Kdf2[elt], invC, b, Cdl_thread[elt],
                                 Bdl_thread[elt], /*transpose_field=*/true,
-                                accumulate_quad_blocks);
+                                accumulate_quad_blocks, diagonal_nugget);
                         }
                     }
                 }
@@ -1661,10 +1673,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             }
             if (!serial_per_rank && _mpi_np > 1 && n_hp > 0) {
                 if (use_cached_inverse_trace) {
-                    if (alpha_k_quadratic.empty())
+                    if (alpha_k_quadratic.empty() || diagonal_nugget > 0.0)
                         linalg::ordered_sum_bcast(Bdl.data(),
                                                   static_cast<int>(n_hp));
-                } else if (!alpha_k_quadratic.empty()) {
+                } else if (!alpha_k_quadratic.empty() && diagonal_nugget == 0.0) {
                     linalg::ordered_sum_bcast(Cdl.data(),
                                               static_cast<int>(n_hp));
                 } else {
@@ -1698,7 +1710,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 const double quad_term =
                     alpha_k_quadratic.empty()
                         ? Bdl[elt]
-                        : alpha_k_quadratic[static_cast<size_t>(elt)];
+                        : alpha_k_quadratic[static_cast<size_t>(elt)] + Bdl[elt];
                 *(gdata.data() + elt) =
                     0.5 * (Cdl[elt] * hutch_inv_m - quad_term);
             }
@@ -1830,6 +1842,9 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
                                   static_cast<int>(second.size()));
     }
 #endif
+
+    applyKernelNugget(first, x.rows());
+    applyKernelNugget(second, x.rows());
 
     const Eigen::Index n_cov_params = covarianceParameterCount();
     if (direction.size() > n_cov_params) {
@@ -1971,6 +1986,9 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
                                   static_cast<int>(second.size()));
     }
 #endif
+
+    applyKernelNugget(first, x.rows());
+    applyKernelNugget(second, x.rows());
 
     const Eigen::Index n_cov_params = covarianceParameterCount();
     if (direction.size() > n_cov_params) {
