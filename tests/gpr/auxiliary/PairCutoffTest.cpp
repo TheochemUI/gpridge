@@ -326,8 +326,8 @@ TEST(PairCutoffTest, FittedCartesianHessiansDifferentiateCutoffPredictions)
         SCOPED_TRACE(separation);
         const auto query = positions(separation);
         Eigen::VectorXd actual;
-        ASSERT_TRUE(model.calculateMeanHessianVectorHssvd(query, direction,
-                                                          actual));
+        ASSERT_TRUE(
+            model.calculateMeanHessianVectorHssvd(query, direction, actual));
         constexpr double step = 1e-6;
         gpr::Observation plus, minus;
         plus.R = query + step * direction.transpose();

@@ -26,10 +26,10 @@ TEST(GprnCliTest, DefaultDoesNotPruneObservations)
 TEST(GprnCliTest, PairCutoffOptionsRetainAnUnboundedDefault)
 {
     std::array<char*, 9> argv = {
-        const_cast<char*>("gprn"), const_cast<char*>("--reactant"),
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
         const_cast<char*>("r.con"), const_cast<char*>("--product"),
         const_cast<char*>("p.con"), const_cast<char*>("--gp-pair-cutoff"),
-        const_cast<char*>("5.0"), const_cast<char*>("--gp-pair-cutoff-width"),
+        const_cast<char*>("5.0"),   const_cast<char*>("--gp-pair-cutoff-width"),
         const_cast<char*>("0.8"),
     };
     const auto selected = parseCli(argv.size(), argv.data());
@@ -199,18 +199,12 @@ TEST(GprnCliTest, FixedPointMeasuredStepCanBeDisabledIndependently)
 TEST(GprnCliTest, NwchemScfBasisOptionsAreParsed)
 {
     std::array<char*, 13> argv = {
-        const_cast<char*>("gprn"),
-        const_cast<char*>("--reactant"),
-        const_cast<char*>("r.con"),
-        const_cast<char*>("--product"),
-        const_cast<char*>("p.con"),
-        const_cast<char*>("--potential"),
-        const_cast<char*>("nwchem"),
-        const_cast<char*>("--nwchem-basis"),
-        const_cast<char*>("6-31g"),
-        const_cast<char*>("--nwchem-theory"),
-        const_cast<char*>("scf"),
-        const_cast<char*>("--nwchem-scf-type"),
+        const_cast<char*>("gprn"),   const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),  const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),  const_cast<char*>("--potential"),
+        const_cast<char*>("nwchem"), const_cast<char*>("--nwchem-basis"),
+        const_cast<char*>("6-31g"),  const_cast<char*>("--nwchem-theory"),
+        const_cast<char*>("scf"),    const_cast<char*>("--nwchem-scf-type"),
         const_cast<char*>("rhf"),
     };
 
@@ -323,8 +317,7 @@ TEST(GprnCliTest, NwchemDftBenchmarkParamsRoundTripThroughSchema)
 
     EXPECT_EQ(std::string(restored.getTheory().cStr()), "dft");
     EXPECT_EQ(std::string(restored.getBasis().cStr()), "def2-tzvp");
-    EXPECT_EQ(std::string(restored.getScfType().cStr()),
-              "hyb_gga_xc_wb97x_v");
+    EXPECT_EQ(std::string(restored.getScfType().cStr()), "hyb_gga_xc_wb97x_v");
     EXPECT_EQ(restored.getCharge(), -1);
     EXPECT_EQ(restored.getMultiplicity(), 2);
 
@@ -387,7 +380,7 @@ TEST(GprnCliTest, OracleSurfaceTransitionRetainsInitializedPath)
 TEST(GprnCliTest, NimagesHelpCountsIntermediates)
 {
     bool found = false;
-    for (const FlagDoc& doc : kFlagDocs) {
+    for (const FlagDoc& doc: kFlagDocs) {
         if (std::string_view(doc.spec) != "--nimages N") continue;
         found = true;
         const std::string_view desc(doc.desc);
@@ -403,7 +396,7 @@ TEST(GprnCliTest, HelpTableDocumentsQuietVerboseAndUaProjection)
     bool found_ua = false;
     bool found_quiet = false;
     bool found_verbose = false;
-    for (const FlagDoc& doc : kFlagDocs) {
+    for (const FlagDoc& doc: kFlagDocs) {
         const std::string_view spec(doc.spec);
         if (spec.starts_with("--uncertainty-aware-projection")) found_ua = true;
         if (spec == "--quiet") found_quiet = true;
@@ -417,16 +410,16 @@ TEST(GprnCliTest, HelpTableDocumentsQuietVerboseAndUaProjection)
 TEST(GprnCliTest, KappaMaxHelpDoesNotClaimZeroDisablesCap)
 {
     bool found = false;
-    for (const FlagDoc& doc : kFlagDocs) {
+    for (const FlagDoc& doc: kFlagDocs) {
         if (std::string_view(doc.spec) != "--kappa-max <k>") continue;
         found = true;
         const std::string_view desc(doc.desc);
         EXPECT_EQ(desc.find("0 disables the cap"), std::string_view::npos);
         EXPECT_NE(desc.find("principledKappaMaxDefault"),
                   std::string_view::npos);
-        EXPECT_NE(desc.find(
-                      "--principled-nugget false turns the nugget and cap off"),
-                  std::string_view::npos);
+        EXPECT_NE(
+            desc.find("--principled-nugget false turns the nugget and cap off"),
+            std::string_view::npos);
     }
     EXPECT_TRUE(found);
 }
