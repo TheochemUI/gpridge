@@ -872,8 +872,16 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
         measured.R = oracle.R.middleRows(row, 1);
         measured.G = oracle.G.middleRows(row, 1);
         double row_sd = 0.0, row_error = 0.0;
-        if (!measureModeRefitTrust(measured, row_sd, row_error) ||
-            row_sd >= force_tolerance) {
+        const bool eligible =
+            measureModeRefitTrust(measured, row_sd, row_error);
+        if (!eligible || row_sd >= force_tolerance) {
+            if (report_level >= 1)
+                log_man << "Minimum-mode refit: full fit, acquired row " << row
+                        << "/" << oracle.R.rows() << ", eligible " << eligible
+                        << ", fitted " << has_been_optimized_
+                        << ", decomposed " << is_decomposed_succesfully
+                        << ", force uncertainty " << row_sd
+                        << ", measured force error " << row_error << "\n";
             mode_refit_policy_.reset();
             return false;
         }
@@ -888,6 +896,10 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
     }
     if (overconfident) {
         residual_model_refit_ = true;
+        if (report_level >= 1)
+            log_man << "Residual model refit: " << oracle.R.rows()
+                    << " measured rows, force uncertainty " << force_sd
+                    << ", measured force error " << force_error << "\n";
         mode_refit_policy_.reset();
         return false;
     }
@@ -931,7 +943,8 @@ bool GaussianProcessRegression::selectModeRefit(const Observation& oracle,
     const auto& lengths = sexpat_cov_func->getLengthScaleRef();
     const auto active = mode_refit_policy_.select(
         oracle.R, atoms_config, lengths, mode.transpose(), force_sd,
-        force_error, force_tolerance);
+        force_error, force_tolerance,
+        /*require_parameter_reduction=*/!active_posterior_refits_);
     if (active.empty()) {
         residual_model_refit_ =
             active_posterior_refits_ && std::isfinite(force_tolerance) &&
