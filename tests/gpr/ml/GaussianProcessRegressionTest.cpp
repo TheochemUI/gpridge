@@ -7388,6 +7388,39 @@ TEST(ActivePosteriorTest, SingleLengthModeRetainsTheConditionalFit)
               0.0);
 }
 
+TEST(ActivePosteriorTest, InlaMapBackgroundRetainsTheConditionalFit)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setActivePosteriorRefits(true);
+    model.setHyperparameterOptimizationMode(HyperparameterOptimizationMode::INLA);
+    Observation history = activePosteriorTraining();
+    model.optimize(history);
+    ASSERT_FALSE(model.failedOptim());
+    ASSERT_EQ(model.getHyperparameterOptimizationMode(),
+              HyperparameterOptimizationMode::INLA);
+    ASSERT_EQ(model.getUncertaintyMode(), UncertaintyMode::MAP);
+    const auto rebuilds = model.fullDataRebuildsForTesting();
+    const auto theta = model.getSexpAtCovarianceFunction().combineParameters();
+    Observation measured;
+    measured.R = history.R.middleRows(1, 1);
+    measured.R(0, 3) += 1e-4;
+    model.calculatePotentialDispatched(measured);
+    Coord mode = Coord::Zero(1, 6);
+    mode(0, 0) = -std::sqrt(0.5);
+    mode(0, 3) = std::sqrt(0.5);
+    ASSERT_TRUE(model.configureModeRefit(measured, mode, 1.0));
+    ASSERT_TRUE(model.hasPendingActivePosteriorRefit());
+    history.append(measured);
+    model.optimize(history);
+    EXPECT_TRUE(model.hasActivePosterior());
+    EXPECT_EQ(model.activePosteriorObservationCount(), 1);
+    EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
+    EXPECT_EQ((theta - model.getSexpAtCovarianceFunction().combineParameters())
+                  .norm(),
+              0.0);
+}
+
 TEST(ActivePosteriorTest, CartesianResidualFitsAllowedNormalForces)
 {
     GaussianProcessRegression model;
