@@ -32,8 +32,15 @@ void calculateCutoffDerivativeFields(
     gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives,
     gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& per_type)
 {
-    const auto left = gpr::cutoffPairFeatures(x1, configuration);
-    const auto right = gpr::cutoffPairFeatures(x2, configuration);
+    const Eigen::Index coordinates = 3 * configuration.atoms_mov.type.size();
+    if (x1.cols() < coordinates || x2.cols() < coordinates)
+        throw std::invalid_argument(
+            "pair derivative rows do not contain every moving coordinate");
+    // Observation/channel indices follow the Cartesian coordinate prefix.
+    const auto left =
+        gpr::cutoffPairFeatures(x1.leftCols(coordinates), configuration);
+    const auto right =
+        gpr::cutoffPairFeatures(x2.leftCols(coordinates), configuration);
     const std::array<uint8_t, 3> flags{OptionsForGradCalculation::D1,
                                        OptionsForGradCalculation::D2,
                                        OptionsForGradCalculation::D12};
@@ -49,8 +56,8 @@ void calculateCutoffDerivativeFields(
             gpr::FieldMatrixd::Zero(x1.rows(), x2.rows()));
     }
     for (const auto& [first, second]: dimensions) {
-        if (first < 0 || second < 0 || first >= x1.cols() ||
-            second >= x2.cols())
+        if (first < 0 || second < 0 || first >= coordinates ||
+            second >= coordinates)
             throw std::invalid_argument(
                 "cutoff derivative coordinate is outside the geometry");
         for (Eigen::Index i = 0; i < x1.rows(); ++i) {
