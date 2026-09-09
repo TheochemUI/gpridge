@@ -419,6 +419,7 @@ struct CliArgs {
     // corpus directory from the --pos file's directory.
     std::string gp_observation_archive = "auto";
     std::string gp_seed_archive;  // --gp-seed-archive <dir>
+    std::string gp_seed_noise = "destination";  // --gp-seed-noise
     std::string gp_fit_only;
     bool gp_fit_warm_start = false;
     bool gp_fit_full_data = false;
@@ -645,6 +646,15 @@ CliArgs parseCli(int argc, char** argv)
                          "band writes them) seed the dimer's training set")
                    .handler([&](std::string_view value) {
                        args.gp_seed_archive = std::string(value);
+                   }));
+    parser.add(Option("--gp-seed-noise")
+                   .argName("POLICY")
+                   .help("destination|archive: likelihood noise for the seeded GP")
+                   .handler([&](std::string_view value) {
+                       if (value != "destination" && value != "archive")
+                           throw std::invalid_argument(
+                               "--gp-seed-noise expects destination or archive");
+                       args.gp_seed_noise = std::string(value);
                    }));
     parser.add(Option("--gp-fit-only")
                    .argName("REPORT")
@@ -1395,10 +1405,12 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 /// Start the dimer's kernel from the band that placed the guess: the
 /// band writes kernel.txt beside its observation archive; a matching
 /// lengthscale vector (same atom types) is taken over together with the
-/// signal and constant variances. The likelihood noise stays the profile's.
+/// signal and constant variances. The noise policy selects the archive or
+/// the destination profile's physical likelihood variance.
 static bool applySeedKernel(const char* seed_archive_dir,
                             atmd::AtomicDimer& dimer,
-                            bool require_identity = false)
+                            bool require_identity = false,
+                            bool preserve_source_noise = false)
 {
     if (!seed_archive_dir || !*seed_archive_dir) return false;
     gpr::GaussianProcessRegression* gp = dimer.getGPRModel();
@@ -1406,7 +1418,7 @@ static bool applySeedKernel(const char* seed_archive_dir,
     std::ifstream in(std::string(seed_archive_dir) + "/kernel.txt");
     if (!in) return false;
     if (!gpr::io::readSeedKernel(in, *gp, dimer.atoms_config,
-                                 require_identity)) {
+                                 require_identity, preserve_source_noise)) {
         std::cerr << "Seed kernel is incompatible with the atomic model: "
                   << seed_archive_dir << "/kernel.txt\n";
         return false;
@@ -1416,6 +1428,9 @@ static bool applySeedKernel(const char* seed_archive_dir,
     std::cerr << "Seed kernel from " << seed_archive_dir
               << "/kernel.txt: magnSigma2=" << cov.getMagnSigma2()
               << " lengthscales=" << cov.getLengthScaleRef().size()
+              << " physical_noise=" << gp->getSigma2()
+              << " noise_policy="
+              << (preserve_source_noise ? "archive" : "destination")
               << std::endl;
     return true;
 }
@@ -1744,7 +1759,8 @@ int main(int argc, char** argv)
         applyDimerCliOptions(cli, atomic_dimer);
         const bool has_seed_kernel =
             applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer,
-                            !cli.gp_environment_types.empty());
+                            !cli.gp_environment_types.empty(),
+                            cli.gp_seed_noise == "archive");
         if (!cli.gp_fit_only.empty()) {
             if (cli.gp_fit_warm_start && !has_seed_kernel) {
                 std::cerr
@@ -1915,7 +1931,8 @@ int main(int argc, char** argv)
         setUpProblemCuH2(atomic_dimer);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
-        applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer);
+        applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer,
+                        false, cli.gp_seed_noise == "archive");
 #ifdef USE_READCON_DB
         attachDimerTraceCorpus(cli, atomic_dimer);
 #endif
