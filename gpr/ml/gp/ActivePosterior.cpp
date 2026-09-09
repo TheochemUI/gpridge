@@ -349,7 +349,8 @@ bool GaussianProcessRegression::refreshActivePosterior(
     const Observation& full_observation)
 {
     if (!active_posterior_) return false;
-    return conditionActivePosterior(full_observation, active_posterior_->kernel);
+    return conditionActivePosterior(full_observation,
+                                    active_posterior_->kernel);
 }
 
 void GaussianProcessRegression::activePosteriorCovarianceBlocks(
