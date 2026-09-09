@@ -29,7 +29,7 @@ public:
     {
         const double norm = mode.norm();
         if (positions.rows() != 1 || positions.cols() != mode.size() ||
-            positions.size() != configuration.atoms_mov.positions.size() ||
+            positions.cols() != 3 * configuration.atoms_mov.type.size() ||
             !positions.allFinite() || !mode.allFinite() || !(norm > 0.0) ||
             !std::isfinite(norm) || lengths.size() == 0 ||
             (require_parameter_reduction && lengths.size() == 1) ||
