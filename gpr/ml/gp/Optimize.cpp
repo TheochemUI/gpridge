@@ -1100,9 +1100,27 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     hyperparameter_objective_mode_ ==
                         HyperparameterObjectiveMode::NLML) {
                     EigenMatrix covariance;
-                    evaluateTrainingCovarianceMatrix(
-                        opt_R_matrix, opt_R_indices, covariance, true);
-                    covariance.diagonal().array() += jitter_sigma2;
+                    const bool cached_objective =
+                        hssvdObjectiveStampMatches() &&
+                        hssvd_objective_trace_via_cholesky_ &&
+                        hssvd_objective_pending_covariance_.rows() ==
+                            opt_energy_and_gradient.size();
+                    if (cached_objective) {
+                        covariance =
+                            hssvd_objective_pending_covariance_;
+                        if (!hssvd_objective_pending_permutation_.perm.empty())
+                            covariance = gpr::unpermuteSymmetricMatrix(
+                                covariance,
+                                hssvd_objective_pending_permutation_);
+                    } else {
+                        evaluateTrainingCovarianceMatrix(
+                            opt_R_matrix, opt_R_indices, covariance, true);
+                        covariance.diagonal().array() += jitter_sigma2;
+                    }
+                    log_man << "GP objective snapshot covariance: "
+                            << (cached_objective ? "active objective cache"
+                                                 : "independent assembly")
+                            << "\n";
                     const double noise =
                         lik_gaussian->getSigma2() + jitter_sigma2;
                     const double constant = const_cov_fun->getConstSigma2();
