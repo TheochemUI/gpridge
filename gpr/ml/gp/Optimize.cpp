@@ -14,8 +14,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
-#include <cstdio>
 #include <cstdint>
+#include <cstdio>
 #include <fstream>
 #include <limits>
 #include <optional>
@@ -1089,9 +1089,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 const auto center = sample(theta);
                 Eigen::VectorXd audit_upper = parameter_upper;
                 if (map_objective_config.use_magn_ceiling)
-                    audit_upper(0) = std::min(
-                        audit_upper(0),
-                        map_objective_config.max_log_magnSigma2);
+                    audit_upper(0) =
+                        std::min(audit_upper(0),
+                                 map_objective_config.max_log_magnSigma2);
                 bool audit_root = true;
 #ifdef GPR_LINALG_SCALAPACK
                 audit_root = linalg::DistributedState::instance().is_root();
@@ -1103,13 +1103,12 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     evaluateTrainingCovarianceMatrix(
                         opt_R_matrix, opt_R_indices, covariance, true);
                     covariance.diagonal().array() += jitter_sigma2;
-                    const double noise = lik_gaussian->getSigma2() +
-                                         jitter_sigma2;
+                    const double noise =
+                        lik_gaussian->getSigma2() + jitter_sigma2;
                     const double constant = const_cov_fun->getConstSigma2();
-                    const double prior =
-                        -const_cov_fun->calculateLogPrior() -
-                        sexpat_cov_func->calculateLogPrior() -
-                        lik_gaussian->evaluateLogPrior();
+                    const double prior = -const_cov_fun->calculateLogPrior() -
+                                         sexpat_cov_func->calculateLogPrior() -
+                                         lik_gaussian->evaluateLogPrior();
                     const FieldMatrixd prior_gradient =
                         sexpat_cov_func->calculateLogPriorGradient();
                     const double prior_amplitude_gradient =
@@ -1117,9 +1116,12 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     const std::uint64_t sizes[] = {
                         static_cast<std::uint64_t>(covariance.rows()),
                         static_cast<std::uint64_t>(opt_observation.E.size())};
-                    const double metadata[] = {
-                        noise, constant, center.raw_value, prior,
-                        center.raw_gradient(0), prior_amplitude_gradient};
+                    const double metadata[] = {noise,
+                                               constant,
+                                               center.raw_value,
+                                               prior,
+                                               center.raw_gradient(0),
+                                               prior_amplitude_gradient};
                     std::ofstream snapshot("gp-map-objective.bin",
                                            std::ios::binary);
                     snapshot.write(reinterpret_cast<const char*>(sizes),
@@ -1129,10 +1131,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     snapshot.write(
                         reinterpret_cast<const char*>(covariance.data()),
                         covariance.size() * sizeof(double));
-                    snapshot.write(reinterpret_cast<const char*>(
-                                       opt_energy_and_gradient.data()),
-                                   opt_energy_and_gradient.size() *
-                                       sizeof(double));
+                    snapshot.write(
+                        reinterpret_cast<const char*>(
+                            opt_energy_and_gradient.data()),
+                        opt_energy_and_gradient.size() * sizeof(double));
                     if (!snapshot)
                         throw std::runtime_error(
                             "cannot write GP objective covariance snapshot");
@@ -1191,12 +1193,12 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 // parameters so diagnostics preserve the model state.
                 const auto repeated = sample(theta);
                 if (audit_root)
-                    std::fprintf(stderr,
-                                 "[map-gradient-repeat] value_delta=%.17g "
-                                 "gradient_delta=%.17g\n",
-                                 repeated.raw_value - center.raw_value,
-                                 (repeated.raw_gradient - center.raw_gradient)
-                                     .norm());
+                    std::fprintf(
+                        stderr,
+                        "[map-gradient-repeat] value_delta=%.17g "
+                        "gradient_delta=%.17g\n",
+                        repeated.raw_value - center.raw_value,
+                        (repeated.raw_gradient - center.raw_gradient).norm());
             }
             if (!failed || !parameters_cf.allFinite()) return failed;
             project_lengthscales_to_domain(parameters_cf);
