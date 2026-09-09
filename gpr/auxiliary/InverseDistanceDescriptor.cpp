@@ -214,11 +214,8 @@ int InverseDistanceDescriptor::featureDimension(
 std::vector<int> InverseDistanceDescriptor::featurePairtypes(
     const AtomsConfiguration& conf_info)
 {
-    Eigen::Index N_mov =
-        static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro = static_cast<Eigen::Index>(
-                             conf_info.atoms_froz_active.positions.size()) /
-                         3;
+    const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
+    const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
 
     std::vector<int> pt;
     pt.reserve(
@@ -255,11 +252,8 @@ void InverseDistanceDescriptor::compute(const Coord& x,
         return;
     }
 
-    Eigen::Index N_mov =
-        static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro = static_cast<Eigen::Index>(
-                             conf_info.atoms_froz_active.positions.size()) /
-                         3;
+    const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
+    const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
     int d_feat = featureDimension(conf_info);
     phi.resize(d_feat);
     const geometry::PairBox box(conf_info.cell);
@@ -304,11 +298,8 @@ void InverseDistanceDescriptor::computeWithJacobian(
         return;
     }
 
-    Eigen::Index N_mov =
-        static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro = static_cast<Eigen::Index>(
-                             conf_info.atoms_froz_active.positions.size()) /
-                         3;
+    const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
+    const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
     Eigen::Index D = 3 * N_mov;
     int d_feat = featureDimension(conf_info);
 
@@ -381,11 +372,8 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
         return;
     }
 
-    Eigen::Index N_mov =
-        static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro = static_cast<Eigen::Index>(
-                             conf_info.atoms_froz_active.positions.size()) /
-                         3;
+    const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
+    const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
     Eigen::Index D = 3 * N_mov;
     int d_feat = featureDimension(conf_info);
 
@@ -472,11 +460,8 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
         return;
     }
 
-    Eigen::Index N_mov =
-        static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro = static_cast<Eigen::Index>(
-                             conf_info.atoms_froz_active.positions.size()) /
-                         3;
+    const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
+    const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
     Eigen::Index D = 3 * N_mov;
     int d_feat = featureDimension(conf_info);
 
