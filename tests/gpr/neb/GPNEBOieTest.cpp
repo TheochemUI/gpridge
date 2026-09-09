@@ -5076,6 +5076,69 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotReplaceCurrentCiConfirmation)
               gpr::neb::detail::OieOracleSelectionArm::CurrentClimbingImage);
 }
 
+TEST(GPNEBTest, OieCiOnlyMeasurementPrecedesUncertainTail)
+{
+    using namespace gpr::neb::detail;
+    std::vector<char> evaluated(20, 0), observed(20, 0), certified(20, 0);
+    evaluated.front() = evaluated.back() = 1;
+    observed.front() = observed.back() = 1;
+    std::vector<double> variances(20, 0.01);
+    variances[17] = 10.0;
+    const OieOracleTargetPlanner planner(
+        20, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/6,
+        evaluated, observed, certified, variances,
+        /*acquisition_noise_floor=*/0.0, /*local_recovery_image=*/-1,
+        /*allow_replaceable_acquisition=*/false,
+        /*climbing_image_converged_only=*/true);
+
+    for (const bool required: {false, true}) {
+        const auto priority = planner.selectPriorityTarget(
+            {}, /*variance_exceeded=*/true, /*max_var_idx=*/17,
+            /*current_chain_priority_idx=*/required ? 6 : 17, {}, required);
+        EXPECT_EQ(priority.image_index, 6);
+        EXPECT_EQ(priority.arm, OieOracleSelectionArm::CurrentClimbingImage);
+        const auto measurement =
+            planner.selectRequiredCurrentChainMeasurementTarget(priority, 17);
+        EXPECT_EQ(measurement.image_index, 6);
+        EXPECT_EQ(measurement.arm, OieOracleSelectionArm::CurrentClimbingImage);
+        const auto acquired =
+            planner.selectExpectedImprovementTarget(measurement, 17);
+        EXPECT_EQ(acquired.image_index, 6);
+        EXPECT_EQ(acquired.arm, OieOracleSelectionArm::CurrentClimbingImage);
+        EXPECT_TRUE(acquired.requires_force_quality);
+    }
+
+    observed[6] = 1;
+    const auto tail = planner.selectPriorityTarget(
+        {}, true, 17, 17, {}, /*current_chain_required=*/false);
+    EXPECT_EQ(tail.image_index, 17);
+    EXPECT_EQ(tail.arm, OieOracleSelectionArm::CertificateDeficit);
+}
+
+TEST(GPNEBTest, OieCiOnlyMeasurementPreservesBlockingKernelProposal)
+{
+    using namespace gpr::neb::detail;
+    std::vector<char> evaluated = {1, 1, 0, 0, 1};
+    std::vector<char> observed = evaluated, certified(5, 0);
+    std::vector<double> variances = {0.0, 0.01, 0.01, 10.0, 0.0};
+    const OieOracleTargetPlanner planner(
+        5, false, true, 2, evaluated, observed, certified, variances, 0.0, -1,
+        false, /*climbing_image_converged_only=*/true);
+    ProposalAcquisitionTarget proposal;
+    proposal.image_index = 1;
+    proposal.positions = Eigen::VectorXd::Ones(2);
+    const OieAcceptedDriftTarget drift{
+        1, OieAcceptedDriftKind::PredictionKernelBoundary};
+    const auto priority = planner.selectPriorityTarget(
+        proposal, true, 3, 2, drift, /*current_chain_required=*/true);
+    EXPECT_EQ(priority.image_index, 1);
+    EXPECT_TRUE(priority.selectedByRejectedProposal());
+    const auto measurement =
+        planner.selectRequiredCurrentChainMeasurementTarget(priority, 3, drift);
+    EXPECT_EQ(measurement.image_index, 1);
+    EXPECT_TRUE(measurement.selectedByRejectedProposal());
+}
+
 TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotReplaceOciHandoffCertificate)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
