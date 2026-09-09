@@ -175,6 +175,16 @@ bool GaussianProcessRegression::activateMaterializedPosterior()
 #endif
 }
 
+void GaussianProcessRegression::ensurePosteriorFactorForPrediction()
+{
+    if (!is_decomposed_succesfully || canUseHssvdVariance() ||
+        activateMaterializedPosterior())
+        return;
+    if (!decomposeCovarianceMatrix(R_matrix, R_indices))
+        throw std::runtime_error("cannot materialize the fitted posterior");
+    refreshPosteriorWeights(energy_and_gradient);
+}
+
 void GaussianProcessRegression::claimActiveTrainingCholeskyFactor()
 {
 #ifdef GPR_LINALG_SCALAPACK
