@@ -3665,14 +3665,15 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     middle_point.G - accepted_oracle_midpoint.G;
                 prediction_error = forceNormForConvergence(
                     middle_point.R.row(0), error.row(0));
-                measured_change = forceNormForConvergence(
-                    middle_point.R.row(0), change.row(0));
+                measured_change = forceNormForConvergence(middle_point.R.row(0),
+                                                          change.row(0));
             }
             const double reference_force =
                 forceNormForConvergence(accepted_oracle_midpoint);
-            if (!final_force_converged && dimerOracleTrialNeedsRefit(
-                    reference_force, trial_oracle_force, measured_change,
-                    prediction_error, stop_citeria_dimer.force)) {
+            if (!final_force_converged &&
+                dimerOracleTrialNeedsRefit(reference_force, trial_oracle_force,
+                                           measured_change, prediction_error,
+                                           stop_citeria_dimer.force)) {
                 log_man << "GP trial requires refit: measured force "
                         << trial_oracle_force << " exceeds " << reference_force
                         << ", prediction error " << prediction_error

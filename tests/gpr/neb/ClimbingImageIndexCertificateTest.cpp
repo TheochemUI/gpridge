@@ -736,7 +736,8 @@ TEST(ClimbingImageIndexCertificateTest,
                               const gpr::Observation& values) {
             for (Eigen::Index row = 0; row < values.R.rows(); ++row)
                 audit << label << ' ' << row << ' ' << values.R.row(row) << ' '
-                      << values.E.data()[row] << ' ' << values.G.row(row) << '\n';
+                      << values.E.data()[row] << ' ' << values.G.row(row)
+                      << '\n';
         };
         dump("training", session.training_obs);
         gpr::Observation fitted;
@@ -813,10 +814,10 @@ TEST(ClimbingImageIndexCertificateTest,
         aux::AuxiliaryFunctionality auxiliary;
         gpr::EigenMatrix inputs;
         Eigen::VectorXd indices, targets;
-        auxiliary.assembleMatrixOfRepetitiveCoordinates(
-            session.training_obs.R, inputs, indices);
+        auxiliary.assembleMatrixOfRepetitiveCoordinates(session.training_obs.R,
+                                                        inputs, indices);
         auxiliary.assembleVectorFromEnergyAndGradient(session.training_obs,
-                                                       targets);
+                                                      targets);
         targets.head(session.training_obs.E.size()).array() -=
             session.gp.outputMean();
         targets /= session.gp.outputScale();
@@ -829,8 +830,8 @@ TEST(ClimbingImageIndexCertificateTest,
                 double value = 0.0;
                 Eigen::VectorXd derivative;
                 gpr::EnergyAndGradient objective(value, derivative);
-                session.gp.evaluateEnergyAndGradient(
-                    trial, inputs, indices, targets, objective);
+                session.gp.evaluateEnergyAndGradient(trial, inputs, indices,
+                                                     targets, objective);
                 audit << "objective " << hssvd << ' ' << trial.transpose()
                       << ' ' << value << ' ' << derivative.transpose() << '\n';
                 for (Eigen::Index axis = 0; axis < trial.size(); ++axis) {
@@ -838,11 +839,11 @@ TEST(ClimbingImageIndexCertificateTest,
                     constexpr double delta = 1e-4;
                     plus(axis) += delta;
                     minus(axis) -= delta;
-                    session.gp.evaluateEnergyAndGradient(
-                        plus, inputs, indices, targets, objective);
+                    session.gp.evaluateEnergyAndGradient(plus, inputs, indices,
+                                                         targets, objective);
                     const double positive = value;
-                    session.gp.evaluateEnergyAndGradient(
-                        minus, inputs, indices, targets, objective);
+                    session.gp.evaluateEnergyAndGradient(minus, inputs, indices,
+                                                         targets, objective);
                     audit << "objective_fd " << hssvd << ' '
                           << trial.transpose() << ' ' << axis << ' '
                           << (positive - value) / (2.0 * delta) << '\n';
