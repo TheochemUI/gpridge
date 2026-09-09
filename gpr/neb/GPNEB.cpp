@@ -12511,7 +12511,8 @@ GPNEBResult runGpOieNeb(
         // to a full refit so it cannot discard data owned by the background.
         int ceiling_dropped = 0;
         if (session != nullptr && config.adaptive_prune_max_observations > 0 &&
-            path.numImages() > 0 && !gp.hasPendingActivePosteriorRefit()) {
+            path.numImages() > 0 && !gp.hasPendingActivePosteriorRefit() &&
+            !gp.hasPendingResidualModelRefit()) {
             gpr::Coord ceiling_band(path.numImages(),
                                     path.image(0).positions.size());
             for (int i = 0; i < path.numImages(); ++i) {

@@ -265,11 +265,13 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 {
     detail::requireJointTrainingObservation(
         observation, "GaussianProcessRegression::optimize");
-    if (hasPendingActivePosteriorRefit()) {
-        const auto active = active_refit_lengths_;
+    if (hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit()) {
+        const auto active = hasPendingResidualModelRefit() ?
+            std::vector<bool>(sexpat_cov_func->getLengthScaleRef().size(), true) :
+            active_refit_lengths_;
         const bool skipped_setup = active_refit_setup_skipped_;
         clearModeRefitHint();
-        if (fitActivePosterior(observation, active)) {
+        if (fitActivePosterior(observation, active, true)) {
             has_been_optimized_ = true;
             return;
         }
@@ -855,16 +857,18 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
     }
     Observation witness;
     double worst_trust = -1.0;
+    bool overconfident = false;
     for (Eigen::Index row = 0; row < oracle.R.rows(); ++row) {
         Observation measured;
         measured.R = oracle.R.middleRows(row, 1);
         measured.G = oracle.G.middleRows(row, 1);
         double row_sd = 0.0, row_error = 0.0;
         if (!measureModeRefitTrust(measured, row_sd, row_error) ||
-            row_sd >= force_tolerance || row_error >= force_tolerance) {
+            row_sd >= force_tolerance) {
             mode_refit_policy_.reset();
             return false;
         }
+        overconfident = overconfident || row_error >= force_tolerance;
         force_sd = std::max(force_sd, row_sd);
         force_error = std::max(force_error, row_error);
         const double trust = std::max(row_sd, row_error);
@@ -872,6 +876,11 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
             worst_trust = trust;
             witness = std::move(measured);
         }
+    }
+    if (overconfident) {
+        residual_model_refit_ = true;
+        mode_refit_policy_.reset();
+        return false;
     }
     const Eigen::Index dof = oracle.R.cols();
     EigenMatrix hessian;
@@ -915,6 +924,9 @@ bool GaussianProcessRegression::selectModeRefit(const Observation& oracle,
         oracle.R, atoms_config, lengths, mode.transpose(), force_sd,
         force_error, force_tolerance);
     if (active.empty()) {
+        residual_model_refit_ = active_posterior_refits_ &&
+            std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
+            force_sd < force_tolerance && force_error >= force_tolerance;
         if (report_level >= 1) {
             log_man << "Mode refit: full length scales, "
                     << "force uncertainty " << force_sd
@@ -1921,7 +1933,8 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
 {
     if (shift_norm_out != nullptr)
         *shift_norm_out = std::numeric_limits<double>::infinity();
-    if (hasPendingActivePosteriorRefit() || active_posterior_) return false;
+    if (hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit() ||
+        active_posterior_) return false;
     last_stationarity_model_ = -1;
     if (!objectiveStationaritySkipMayBeActive() || sexpat_cov_func == nullptr) {
         return false;
