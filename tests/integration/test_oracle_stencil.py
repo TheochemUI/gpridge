@@ -76,7 +76,9 @@ def test_stored_measurements_preserve_linear_and_nonlinear_spectra(tmp_path, ato
     actual = analyze_saddle(atoms)
     assert expected.keys() == actual.keys()
     for field in expected:
-        np.testing.assert_allclose(actual[field], expected[field], rtol=1e-10, atol=2e-5)
+        np.testing.assert_allclose(
+            actual[field], expected[field], rtol=1e-10, atol=2e-5
+        )
     assert live.oracle_calls == stencil["oracle_calls"]
     assert stored.recorded_oracle_calls == stencil["oracle_calls"]
     assert stored.oracle_calls == 0
