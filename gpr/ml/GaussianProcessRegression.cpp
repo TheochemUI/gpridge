@@ -1144,6 +1144,7 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
             break;
         case UncertaintyMode::MAP:
         default:
+            ensurePosteriorFactorForPrediction();
             calculateVariance(image1);
             break;
     }
