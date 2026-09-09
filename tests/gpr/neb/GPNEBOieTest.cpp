@@ -1886,6 +1886,35 @@ TEST(GPNEBTest, OieAdjacentMepRecoveryTakesOverFromQuietLocalOwner)
               1);
 }
 
+TEST(GPNEBTest, OieMepRecoveryUsesPhysicalClimbingForceTolerance)
+{
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+    gradient(0) = gradient(3) = 0.03;
+    Eigen::VectorXd reflected = Eigen::VectorXd::Zero(6);
+    reflected(0) = std::sqrt(2.0) * 0.03;
+    const Eigen::VectorXd tangent = (gradient - reflected).normalized();
+    Eigen::VectorXd initial(6);
+    initial << -1.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    const Eigen::VectorXd final_state = initial + 4.0 * tangent;
+    gpr::neb::NEBPath path(initial, final_state, 3, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(6);
+    }
+    path.image(2).energy = 1.0;
+    path.image(2).gradient = gradient;
+    path.image(1).gradient(1) = 0.10;
+    ASSERT_LT(path.saddleForce(2), 0.04);
+    const Eigen::VectorXd ci_tangent = path.tangentAt(2);
+    ASSERT_GT((gradient - 2.0 * gradient.dot(ci_tangent) * ci_tangent)
+                  .lpNorm<Eigen::Infinity>(),
+              0.04);
+    EXPECT_EQ(gpr::neb::detail::selectOieAdjacentMepRecoveryTarget(
+                  true, true, path, 2, 0.04, 0.04),
+              1);
+}
+
 TEST(GPNEBTest, MeasuredResidualStepRequiresCertificateForAcceptance)
 {
     Eigen::VectorXd source_position(1), source_force(1);
