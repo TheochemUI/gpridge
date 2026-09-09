@@ -50,15 +50,18 @@ public:
         const AtomsConfiguration& configuration, double cutoff = 4.0)
     {
         const Eigen::Index atoms = configuration.atomicNrs.size();
-        if (atoms == 0 || configuration.positions.size() != 3 * atoms ||
-            configuration.is_frozen.size() != atoms)
+        const bool all_moving = configuration.atoms_mov.type.size() == atoms &&
+                                configuration.is_frozen.size() == 0;
+        if (atoms == 0 ||
+            (!all_moving && (configuration.positions.size() != 3 * atoms ||
+                            configuration.is_frozen.size() != atoms)))
             throw std::invalid_argument(
                 "SOAP requires atomic numbers and frozen-atom flags");
         std::vector<int> numbers(atoms);
         std::vector<Eigen::Index> moving;
         for (Eigen::Index atom = 0; atom < atoms; ++atom) {
             numbers[atom] = configuration.atomicNrs.data()[atom];
-            if (configuration.is_frozen.data()[atom] == MOVING_ATOM)
+            if (all_moving || configuration.is_frozen.data()[atom] == MOVING_ATOM)
                 moving.push_back(atom);
         }
         if (moving.empty() ||
@@ -76,8 +79,10 @@ public:
         }
         auto descriptor = std::make_shared<FeatomicEnvironmentDescriptor>(
             std::move(numbers), cutoff, cell, periodic);
-        const Eigen::VectorXd fixed = Eigen::Map<const Eigen::VectorXd>(
-            configuration.positions.data(), configuration.positions.size());
+        Eigen::VectorXd fixed = Eigen::VectorXd::Zero(3 * atoms);
+        if (configuration.positions.size() == 3 * atoms)
+            fixed = Eigen::Map<const Eigen::VectorXd>(
+                configuration.positions.data(), configuration.positions.size());
         return [descriptor, moving = std::move(moving),
                 fixed](const Eigen::VectorXd& positions) {
             if (positions.size() !=
