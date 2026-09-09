@@ -557,7 +557,8 @@ bool GaussianProcessRegression::assembleCompositeJointCovarianceDerivatives(
         derivatives.emplace_back(EigenMatrix::Zero(derivatives.front().rows(),
                                                    derivatives.front().cols()));
     }
-    for (auto& derivative : derivatives) applyKernelNugget(derivative, x.rows());
+    for (auto& derivative: derivatives)
+        applyKernelNugget(derivative, x.rows());
     return true;
 }
 
@@ -1164,9 +1165,8 @@ double GaussianProcessRegression::kernelNuggetCoefficient(
     Eigen::Index observations) const
 {
     if (!principled_nugget_) return 0.0;
-    const double kappa = kappa_max_ > 1.0
-                             ? kappa_max_
-                             : detail::principledKappaMaxDefault();
+    const double kappa =
+        kappa_max_ > 1.0 ? kappa_max_ : detail::principledKappaMaxDefault();
     return detail::computePrincipledNugget(observations, 0, kappa, false);
 }
 
@@ -1667,8 +1667,9 @@ void GaussianProcessRegression::accumulateBlockContribution(
             contract_block(regularized);
             if (!accumulate_quad) {
                 quad_accum += diagonal_nugget *
-                    (b.segment(i_start, block_rows).array().square() *
-                     field_block.diagonal().array()).sum();
+                              (b.segment(i_start, block_rows).array().square() *
+                               field_block.diagonal().array())
+                                  .sum();
             }
         } else {
             contract_block(field_block);
