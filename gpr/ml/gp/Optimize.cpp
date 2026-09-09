@@ -1143,6 +1143,14 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             current_barrier_strength, lengthscale_rho0, scg_opt_settings,
             hyperparameter_optimization_mode_ !=
                 HyperparameterOptimizationMode::MAP_LBFGS);
+    if (usesClassicJointEnergyForcePrior(model_profile_)) {
+        // The model objective includes its complete log-parameter prior.
+        // Optimizers preserve that density and the supplied parameter box.
+        map_objective_config.barrier_strength = 0.0;
+        map_objective_config.weight_mode = MapPriorWeightMode::Annealed;
+        map_objective_config.use_magn_ceiling = false;
+        map_objective_config.use_tail_lower_barrier = false;
+    }
     map_objective_config.parameter_lower = parameter_lower;
     map_objective_config.parameter_upper = parameter_upper;
     funcmin::restoreMapAmplitudeFeasibility(parameters_cf,
