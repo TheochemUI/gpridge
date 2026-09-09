@@ -11,10 +11,10 @@
  */
 
 #include "Gradient.h"
-#include "MinImage.h"
-#include "PairCutoff.h"
 
 #include "../../backend/Macros.h"
+#include "MinImage.h"
+#include "PairCutoff.h"
 
 #ifdef USE_HIGHWAY
 #include "GradientHwy.h"
@@ -34,9 +34,9 @@ void calculateCutoffDerivativeFields(
 {
     const auto left = gpr::cutoffPairFeatures(x1, configuration);
     const auto right = gpr::cutoffPairFeatures(x2, configuration);
-    const std::array<uint8_t, 3> flags{
-        OptionsForGradCalculation::D1, OptionsForGradCalculation::D2,
-        OptionsForGradCalculation::D12};
+    const std::array<uint8_t, 3> flags{OptionsForGradCalculation::D1,
+                                       OptionsForGradCalculation::D2,
+                                       OptionsForGradCalculation::D12};
     std::array<gpr::FieldMatrixd, 3> aggregate;
     const std::array<std::vector<gpr::FieldMatrixd>*, 3> grouped{
         &per_type.D1, &per_type.D2, &per_type.D12};
@@ -44,40 +44,50 @@ void calculateCutoffDerivativeFields(
         &derivatives.D1, &derivatives.D2, &derivatives.D12};
     for (std::size_t field = 0; field < flags.size(); ++field) {
         aggregate[field] = gpr::FieldMatrixd::Zero(x1.rows(), x2.rows());
-        grouped[field]->assign(options & (flags[field] << 4) ? configuration.n_pt : 0,
-                               gpr::FieldMatrixd::Zero(x1.rows(), x2.rows()));
+        grouped[field]->assign(
+            options & (flags[field] << 4) ? configuration.n_pt : 0,
+            gpr::FieldMatrixd::Zero(x1.rows(), x2.rows()));
     }
     for (const auto& [first, second]: dimensions) {
-        if (first < 0 || second < 0 || first >= x1.cols() || second >= x2.cols())
-            throw std::invalid_argument("cutoff derivative coordinate is outside the geometry");
+        if (first < 0 || second < 0 || first >= x1.cols() ||
+            second >= x2.cols())
+            throw std::invalid_argument(
+                "cutoff derivative coordinate is outside the geometry");
         for (Eigen::Index i = 0; i < x1.rows(); ++i) {
             for (Eigen::Index j = 0; j < x2.rows(); ++j) {
-                gpr::forEachCutoffPair(left[i], right[j],
-                                      [&](const gpr::CutoffPairFeature* a,
-                                          const gpr::CutoffPairFeature* b) {
-                    const Eigen::Index type = a ? a->type : b->type;
-                    if (lengths.size() != 1 && type >= lengths.size()) return;
-                    const double length = lengths.data()[lengths.size() == 1 ? 0 : type];
-                    const double inverse = 1.0 / (length * length);
-                    const double delta = (a ? a->value : 0.0) - (b ? b->value : 0.0);
-                    const double da = a ? a->derivative(first) : 0.0;
-                    const double db = b ? b->derivative(second) : 0.0;
-                    const std::array<double, 3> values{
-                        4.0 * inverse * delta * da,
-                        -4.0 * inverse * delta * db,
-                        -4.0 * inverse * da * db};
-                    for (std::size_t field = 0; field < flags.size(); ++field) {
-                        if (!(options & flags[field])) continue;
-                        aggregate[field](i, j) += values[field];
-                        if (options & (flags[field] << 4))
-                            (*grouped[field])[type](i, j) += values[field];
-                    }
-                });
+                gpr::forEachCutoffPair(
+                    left[i], right[j],
+                    [&](const gpr::CutoffPairFeature* a,
+                        const gpr::CutoffPairFeature* b) {
+                        const Eigen::Index type = a ? a->type : b->type;
+                        if (lengths.size() != 1 && type >= lengths.size())
+                            return;
+                        const double length =
+                            lengths.data()[lengths.size() == 1 ? 0 : type];
+                        const double inverse = 1.0 / (length * length);
+                        const double delta =
+                            (a ? a->value : 0.0) - (b ? b->value : 0.0);
+                        const double da = a ? a->derivative(first) : 0.0;
+                        const double db = b ? b->derivative(second) : 0.0;
+                        const std::array<double, 3> values{
+                            4.0 * inverse * delta * da,
+                            -4.0 * inverse * delta * db,
+                            -4.0 * inverse * da * db};
+                        for (std::size_t field = 0; field < flags.size();
+                             ++field) {
+                            if (!(options & flags[field])) continue;
+                            aggregate[field](i, j) += values[field];
+                            if (options & (flags[field] << 4))
+                                (*grouped[field])[type](i, j) += values[field];
+                        }
+                    });
             }
         }
-        // The derivative API returns cumulative fields across requested dimensions.
+        // The derivative API returns cumulative fields across requested
+        // dimensions.
         for (std::size_t field = 0; field < flags.size(); ++field)
-            if (options & flags[field]) output[field]->push_back(aggregate[field]);
+            if (options & flags[field])
+                output[field]->push_back(aggregate[field]);
     }
 }
 
@@ -128,7 +138,7 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     const gpr::FieldMatrixd& lengthScale, const gpr::Index_t direction_x1,
     const gpr::Index_t direction_x2, const gpr::Indices2D& ind,
     uint8_t calc_options, gpr::Derivatives<gpr::FieldMatrixd*> derivatives,
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt,
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives_pt,
     std::vector<double>& invr2, std::vector<double>& deriv2)
 {
     Eigen::Index n1 = x1.rows();
@@ -261,9 +271,9 @@ void Gradient::calculateGradientBetweenMovingAtoms(
         // Both branches need invr1 = 1/sqrt(r2) and num*invr1^3 over the same
         // array; the pairtype branch was doing it scalar while the branch
         // below called the vectorised kernel for the identical computation.
-        gpr::hwy_kernels::recip_sqrt_cube(
-            invr1_arr.data(), deriv_x1_arr.data(), invr1_arr.data(),
-            deriv_x1_arr.data(), static_cast<int64_t>(n1));
+        gpr::hwy_kernels::recip_sqrt_cube(invr1_arr.data(), deriv_x1_arr.data(),
+                                          invr1_arr.data(), deriv_x1_arr.data(),
+                                          static_cast<int64_t>(n1));
         if (hwy_pairtype) {
             gpr::hwy_kernels::accumulate_gradient_blocks_batched_pairtype(
                 d1_data, d2_data, d12_data, d1pt_data, d2pt_data, d12pt_data,
@@ -316,7 +326,7 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     const gpr::FieldMatrixd& lengthScale, const gpr::Index_t direction_x1,
     const gpr::Index_t direction_x2, const gpr::Indices2D& ind,
     uint8_t calc_options, gpr::Derivatives<gpr::FieldMatrixd*> derivatives,
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt,
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives_pt,
     std::vector<double>& invr2, std::vector<double>& deriv2)
 {
     // x1-side scratch, mirroring the caller-supplied invr2/deriv2 pair.
@@ -442,7 +452,8 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
                 hwy_d12 && (calc_options & OptionsForGradCalculation::D12_pt);
             double* const d1_data = hwy_d1 ? derivatives.D1->data() : nullptr;
             double* const d2_data = hwy_d2 ? derivatives.D2->data() : nullptr;
-            double* const d12_data = hwy_d12 ? derivatives.D12->data() : nullptr;
+            double* const d12_data =
+                hwy_d12 ? derivatives.D12->data() : nullptr;
             double* const d1pt_data =
                 hwy_d1pt ? derivatives_pt.D1[pt].data() : nullptr;
             double* const d2pt_data =
@@ -504,16 +515,16 @@ void Gradient::calculateDerivativesSameDim(
     const gpr::AtomsConfiguration& conf_info,
     const gpr::FieldMatrixd& lengthScale, const gpr::FieldMatrixIdx& dims,
     uint8_t calc_options,
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives,
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt)
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives,
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives_pt)
 {
     if (conf_info.pair_cutoff > 0.0) {
         std::vector<std::pair<Eigen::Index, Eigen::Index>> dimensions;
         for (Eigen::Index i = 0; i < dims.size(); ++i)
             dimensions.emplace_back(dims.data()[i] - 1, dims.data()[i] - 1);
         calculateCutoffDerivativeFields(x1, x2, conf_info, lengthScale,
-                                         dimensions, calc_options,
-                                         derivatives, derivatives_pt);
+                                        dimensions, calc_options, derivatives,
+                                        derivatives_pt);
         return;
     }
 
@@ -598,17 +609,18 @@ void Gradient::calculateDerivativesDiffDim(
     const gpr::FieldMatrixd& lengthScale, const gpr::FieldMatrixIdx& dims1,
     const gpr::FieldMatrixIdx& dims2, const uint8_t calc_options,
     [[maybe_unused]] const uint8_t direction_x2,
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives,
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt)
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives,
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives_pt)
 {
     if (conf_info.pair_cutoff > 0.0) {
         std::vector<std::pair<Eigen::Index, Eigen::Index>> dimensions;
         for (Eigen::Index i = 0; i < dims1.size(); ++i)
             for (Eigen::Index j = 0; j < dims2.size(); ++j)
-                dimensions.emplace_back(dims1.data()[i] - 1, dims2.data()[j] - 1);
+                dimensions.emplace_back(dims1.data()[i] - 1,
+                                        dims2.data()[j] - 1);
         calculateCutoffDerivativeFields(x1, x2, conf_info, lengthScale,
-                                         dimensions, calc_options,
-                                         derivatives, derivatives_pt);
+                                        dimensions, calc_options, derivatives,
+                                        derivatives_pt);
         return;
     }
 

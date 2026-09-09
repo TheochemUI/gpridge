@@ -32,28 +32,35 @@ public:
     {
         if (!std::isfinite(radius_) || radius_ < 0.0 ||
             !std::isfinite(width_) || width_ < 0.0)
-            throw std::invalid_argument("pair cutoff and width must be finite and nonnegative");
+            throw std::invalid_argument(
+                "pair cutoff and width must be finite and nonnegative");
         if (radius_ == 0.0) return;
         if (width_ == 0.0) width_ = std::min(1.0, 0.2 * radius_);
         if (!(width_ > 0.0) || width_ >= radius_)
-            throw std::invalid_argument("pair cutoff width must lie between zero and the cutoff");
+            throw std::invalid_argument(
+                "pair cutoff width must lie between zero and the cutoff");
     }
 
     [[nodiscard]] RadialPairFeature operator()(double radius) const
     {
         if (!(radius > 0.0) || !std::isfinite(radius))
-            throw std::invalid_argument("pair distance must be finite and positive");
+            throw std::invalid_argument(
+                "pair distance must be finite and positive");
         if (radius_ > 0.0 && radius >= radius_) return {0.0, 0.0, 0.0};
         const double inverse = 1.0 / radius;
         if (radius_ == 0.0 || radius <= radius_ - width_)
-            return {inverse, -inverse * inverse, 2.0 * inverse * inverse * inverse};
+            return {inverse, -inverse * inverse,
+                    2.0 * inverse * inverse * inverse};
         const double u = (radius_ - radius) / width_;
         const double v = 1.0 - u;
-        const double value = u * u * u * std::fma(v, std::fma(6.0, v, 3.0), 1.0);
+        const double value =
+            u * u * u * std::fma(v, std::fma(6.0, v, 3.0), 1.0);
         const double first = -30.0 * u * u * v * v / width_;
         const double second = 60.0 * u * v * (v - u) / (width_ * width_);
-        return {value * inverse, (first - value * inverse) * inverse,
-                (second - 2.0 * first * inverse + 2.0 * value * inverse * inverse) * inverse};
+        return {
+            value * inverse, (first - value * inverse) * inverse,
+            (second - 2.0 * first * inverse + 2.0 * value * inverse * inverse) *
+                inverse};
     }
 
 private:
@@ -85,7 +92,7 @@ using CutoffPairFeatures = std::vector<CutoffPairFeature>;
 /// Visit the union of two sparse feature rows in their common pair vocabulary.
 template <typename Function>
 void forEachCutoffPair(const CutoffPairFeatures& left,
-                      const CutoffPairFeatures& right, Function&& function)
+                       const CutoffPairFeatures& right, Function&& function)
 {
     std::size_t i = 0, j = 0;
     const auto key = [](const CutoffPairFeature& pair) {
@@ -107,7 +114,8 @@ void forEachCutoffPair(const CutoffPairFeatures& left,
 std::vector<CutoffPairFeatures> cutoffPairFeatures(
     const Coord& positions, const AtomsConfiguration& configuration);
 
-/// Per-pairtype contributions to the Sexpat squared distance, 2 sum(delta^2/l^2).
+/// Per-pairtype contributions to the Sexpat squared distance, 2
+/// sum(delta^2/l^2).
 std::vector<FieldMatrixd> cutoffPairSquaredDistances(
     const Coord& left, const Coord& right,
     const AtomsConfiguration& configuration, const FieldMatrixd& lengths);
