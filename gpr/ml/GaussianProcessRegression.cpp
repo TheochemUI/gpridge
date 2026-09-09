@@ -102,9 +102,6 @@ void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
     ++laplace_model_revision_;
     laplace_posterior_.reset();
     slice_laplace_state_.reset();
-    local_llt_cached_theta_.resize(0);
-    local_llt_cached_L_.resize(0, 0);
-    local_llt_cache_valid_ = false;
     invalidateObjectiveStationarityHessian();
     objective_stationarity_bb_dimension_ = 0;
     objective_stationarity_bb_inverse_scale_ = 0.0;
@@ -112,7 +109,6 @@ void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
     inla_warm_theta_.resize(0);
     inla_warm_inverse_hessian_.resize(0, 0);
     inla_warm_valid_ = false;
-    incremental_cholesky_cache_valid_ = false;
     clearHssvdBasisState();
     hssvd_objective_trace_via_cholesky_ = false;
 
@@ -1390,7 +1386,6 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y)
 {
     if (!detail::logParametersAreRepresentable(w)) {
-        local_llt_cache_valid_ = false;
         return std::numeric_limits<double>::infinity();
     }
     setParameters(w);
@@ -1407,7 +1402,6 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
 
     Eigen::LLT<EigenMatrix> llt(C_local);
     if (llt.info() != Eigen::Success) {
-        local_llt_cache_valid_ = false;
         return std::numeric_limits<double>::quiet_NaN();
     }
 
@@ -1416,13 +1410,6 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
     const Eigen::VectorXd b_local = lower.solve(y);
     const double y_dot_alpha = b_local.squaredNorm();
     const double log_det = 2.0 * matrix_llt.diagonal().array().log().sum();
-
-    // Stash the L factor so a subsequent same-theta alpha_fn call
-    // (slice sampler's accept path) can skip its own Cholesky. Cleared
-    // on any LLT failure above.
-    local_llt_cached_theta_ = w;
-    local_llt_cached_L_ = matrix_llt.template triangularView<Eigen::Lower>();
-    local_llt_cache_valid_ = true;
 
     const double e_data = 0.5 * (static_cast<double>(n) * std::log(2.0 * M_PI) +
                                  log_det + y_dot_alpha);
