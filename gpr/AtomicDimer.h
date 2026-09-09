@@ -248,6 +248,24 @@ struct DimerSurrogateActionCertificate {
     bool path_leashed_recovery, bool oracle_certified, double best_oracle_force,
     double trial_oracle_force) noexcept;
 
+/// A worsening measured trial needs another fit when its force prediction
+/// error exceeds both the observed force change and the convergence scale.
+/// Accurate uphill steps remain admissible during escape from a minimum.
+[[nodiscard]] inline bool dimerOracleTrialNeedsRefit(
+    double reference_force, double trial_force, double measured_change,
+    double prediction_error, double force_tolerance) noexcept
+{
+    if (!(std::isfinite(reference_force) && reference_force >= 0.0 &&
+          trial_force > reference_force))
+        return false;
+    if (!(std::isfinite(trial_force) && std::isfinite(measured_change) &&
+          measured_change >= 0.0 && std::isfinite(prediction_error) &&
+          prediction_error >= 0.0 && std::isfinite(force_tolerance) &&
+          force_tolerance > 0.0))
+        return true;
+    return prediction_error > std::max(measured_change, force_tolerance);
+}
+
 /// Use posterior force resolution as the global trust certificate and reserve
 /// monotone residual line search for the local minimum-mode root basin.
 [[nodiscard]] inline DimerProposalGlobalizationAction
