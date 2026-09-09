@@ -13,6 +13,7 @@
 #include "SexpatCF.h"
 
 #include "../auxiliary/MinImage.h"
+#include "../linalg/CompensatedSum.h"
 #include "KernelOperator.h"
 #ifdef USE_HIGHWAY
 #include "SexpatCFHwy.h"
@@ -2511,37 +2512,22 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 }
 
 namespace {
-// Neumaier (Kahan-Babuska) compensated summation: deterministic
-// twice-working-precision accumulation in PURE double -- portable and
-// reproducible, unlike x87 long double (80-bit only on x86, and prone to
-// double-rounding, exactly the FP-nondeterminism class that bit the SIMD
-// path). Carries a running correction so a catastrophically-cancelling sum
-// (here mu = sum_i k_i*scalar_i with max|alpha|~1e5 cancelling to an O(1)
-// result, ~6 digits) keeps the low-order bits a 1-ULP kernel perturbation
-// would otherwise flip into a different NEB trajectory. Ref: Neumaier 1974;
-// Ogita-Rump-Oishi 2005 (error-free transformations). See
-// project_kernel_conditioning_diagnosis.
+#ifdef GPR_PLAIN_PREDICT_SUM
 struct CompSum {
     double sum = 0.0;
     double corr = 0.0;
     inline void add(double x)
     {
-#ifdef GPR_PLAIN_PREDICT_SUM
-        // A/B: plain double accumulation. Viable once the bounded nugget keeps
-        // max|alpha| ~1e4 (~4-digit cancellation, ~12 digits retained).
         sum += x;
-#else
-        const double t = sum + x;
-        corr += (std::fabs(sum) >= std::fabs(x)) ? ((sum - t) + x)
-                                                 : ((x - t) + sum);
-        sum = t;
-#endif
     }
     inline double value() const
     {
         return sum + corr;
     }
 };
+#else
+using CompSum = gpr::linalg::CompensatedSum;
+#endif
 }  // namespace
 
 void SexpatCF::predictMeanAlphaK(
