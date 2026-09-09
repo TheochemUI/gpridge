@@ -1941,9 +1941,11 @@ TEST(DestLbfgsEngineTest, BothEnginesUseTheAdmittedCurvatureForStepScaling)
         options.auto_scale = true;
         std::unique_ptr<gpr::neb::detail::BandRelaxationEngine> engine;
         if (use_dest)
-            engine = std::make_unique<gpr::neb::detail::DestLbfgsEngine>(options);
+            engine =
+                std::make_unique<gpr::neb::detail::DestLbfgsEngine>(options);
         else
-            engine = std::make_unique<gpr::neb::detail::InternalLbfgsEngine>(options);
+            engine = std::make_unique<gpr::neb::detail::InternalLbfgsEngine>(
+                options);
         engine->setCurvatureExclusion(2, 2);
         ASSERT_TRUE(engine->step(objective, kUnclippedMove, 1.0));
         ASSERT_TRUE(objective.refresh(false));
