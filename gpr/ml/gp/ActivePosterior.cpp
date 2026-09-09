@@ -519,6 +519,9 @@ void GaussianProcessRegression::calculateActivePosteriorVariance(
             observation.R, rows, indices);
         variance += likelihoodDiagonal(rows) * outputVarianceScaleSquared();
     }
+    // Reported uncertainty retains the background's calibration convention;
+    // the joint covariance operator carries the latent statistical covariance.
+    variance *= reportedVarianceCalibrationFactor();
     assignObservationChannels(variance, observation);
 }
 

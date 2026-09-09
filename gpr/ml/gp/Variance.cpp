@@ -276,7 +276,8 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     // A Cartesian MAP posterior needs only the query energy columns of its
     // joint training covariance. Descriptor charts and mixture posteriors
     // provide their marginal through their corresponding full operators.
-    if ((sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) ||
+    if (active_posterior_ ||
+        (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) ||
         (rff_replaces_exact_ && rff_model_.isBuilt()) ||
         (!canUseHssvdVariance() && uncertainty_mode_ != UncertaintyMode::MAP))
         return joint_marginal();
