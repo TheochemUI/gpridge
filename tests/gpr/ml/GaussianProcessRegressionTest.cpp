@@ -7232,8 +7232,7 @@ TEST(ActivePosteriorTest, ActiveFitPreservesTheFullPosterior)
     minus.R(0, 3) -= 1e-5;
     model.calculatePotentialDispatched(plus);
     model.calculatePotentialDispatched(minus);
-    EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / 2e-5, query.G(0, 3),
-                2e-7);
+    EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / 2e-5, query.G(0, 3), 2e-7);
 }
 #endif
 

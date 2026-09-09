@@ -218,8 +218,8 @@ bool GaussianProcessRegression::conditionActivePosterior(
     const Eigen::Index n = state->posterior.channels();
     EigenMatrix active = EigenMatrix::Zero(n, n);
     if (active_kernel)
-        active = active_kernel->jointEnergyGradientCovariance(
-            state->observations.R);
+        active =
+            active_kernel->jointEnergyGradientCovariance(state->observations.R);
     if (!state->posterior.condition(active)) return false;
     state->kernel = std::move(active_kernel);
     active_posterior_ = std::move(state);
@@ -238,7 +238,8 @@ bool GaussianProcessRegression::fitActivePosterior(
 #else
     if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
         active_lengths.size() !=
-            static_cast<std::size_t>(sexpat_cov_func->getLengthScaleRef().size()) ||
+            static_cast<std::size_t>(
+                sexpat_cov_func->getLengthScaleRef().size()) ||
         std::none_of(active_lengths.begin(), active_lengths.end(),
                      [](bool active) { return active; }))
         return false;
@@ -251,10 +252,13 @@ bool GaussianProcessRegression::fitActivePosterior(
         state->observations.R, rows, indices);
     TrainingKernelGeometry geometry;
     if (!prepareTrainingKernelGeometry(rows, indices, geometry)) return false;
-    ActiveFitObjective objective{*this, state->posterior, geometry,
+    ActiveFitObjective objective{*this,
+                                 state->posterior,
+                                 geometry,
                                  active_lengths,
                                  sexpat_cov_func->combineParameters(),
-                                 std::log(outputVarianceScaleSquared()), {0}};
+                                 std::log(outputVarianceScaleSquared()),
+                                 {0}};
     for (std::size_t i = 0; i < active_lengths.size(); ++i)
         if (active_lengths[i])
             objective.parameters.push_back(static_cast<Eigen::Index>(i + 1));
@@ -274,15 +278,15 @@ bool GaussianProcessRegression::fitActivePosterior(
     settings.common.max_iter = 0;
     settings.use_tail_lower_barrier = false;
     const double strength = 1e-4 + 1e-3 * state->observations.R.rows();
-    auto config = funcmin::makeMapObjectiveConfig(
-        rows, targets, reduced, strength, rho0, settings);
+    auto config = funcmin::makeMapObjectiveConfig(rows, targets, reduced,
+                                                  strength, rho0, settings);
     Eigen::VectorXd lower = Eigen::VectorXd::Constant(
         reduced.size(), -std::numeric_limits<double>::infinity());
     Eigen::VectorXd upper = -lower;
     aux::Distance distance;
     FieldMatrixd distances;
-    distance.dist_at(state->observations.R, state->observations.R,
-                     atoms_config, FieldMatrixd::Ones(1, 1), distances);
+    distance.dist_at(state->observations.R, state->observations.R, atoms_config,
+                     FieldMatrixd::Ones(1, 1), distances);
     if (!distances.allFinite()) return false;
     const double floor = lengthscaleProjectionFloor(
         distances.size() ? distances.maxCoeff() : 0.0, lengthscale_floor_);
@@ -308,8 +312,8 @@ bool GaussianProcessRegression::fitActivePosterior(
     optimizer.setBox(lower, upper);
     optimizer.setMethod(rgmin_method_set_ ? rgmin_method_ : RGMIN_LBFGS);
     optimizer.optimize(rows, indices, targets, reduced,
-                       &ActiveFitObjective::evaluate, objective, strength,
-                       rho0, &config);
+                       &ActiveFitObjective::evaluate, objective, strength, rho0,
+                       &config);
     if (optimizer.failedOptim) return false;
     double value = 0.0;
     evaluate_map(reduced, value, gradient);
@@ -322,8 +326,8 @@ bool GaussianProcessRegression::fitActivePosterior(
     ++factor_epoch_;
     failedOptimizer = false;
     if (report_level >= 1)
-        log_man << "Active posterior fit: " << reduced.size()
-                << " parameters, " << activePosteriorObservationCount()
+        log_man << "Active posterior fit: " << reduced.size() << " parameters, "
+                << activePosteriorObservationCount()
                 << " new configurations, MAP " << initial_value << " -> "
                 << value << ", gradient norm " << gradient.norm() << "\n";
     return true;
