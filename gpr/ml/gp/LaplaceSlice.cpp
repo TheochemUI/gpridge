@@ -746,7 +746,8 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
             EigenMatrix K_query_query;
             evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, K_query_query,
                                              /*serial_per_rank=*/true);
-            const Eigen::VectorXd k_diag = K_query_query.diagonal();
+            Eigen::VectorXd k_diag = K_query_query.diagonal();
+            removeKernelNuggetFromDiagonal(R_mod, k_diag);
 
             const Eigen::VectorXd sigma2_k = (k_diag - quad_form).cwiseMax(0.0);
             // Weighted sum: w_k * sigma_k^2. Slice arm w_k = 1/M
