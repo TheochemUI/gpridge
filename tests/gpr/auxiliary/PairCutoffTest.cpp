@@ -135,8 +135,8 @@ TEST(PairCutoffTest, InteriorDistancesMatchTheUnboundedKernel)
     distance.dist_at(tagged_left, tagged_right, bounded, lengths, actual);
     EXPECT_LT((actual - expected).norm(), 1e-12);
     gpr::FactoredTrainingGeometry factors;
-    ASSERT_TRUE(gpr::buildFactoredTrainingGeometry(bounded, tagged_left,
-                                                   factors));
+    ASSERT_TRUE(
+        gpr::buildFactoredTrainingGeometry(bounded, tagged_left, factors));
     EXPECT_EQ(factors.J.size(), 6U);
     Eigen::VectorXd phi;
     gpr::InverseDistanceDescriptor::compute(left, bounded, phi);
