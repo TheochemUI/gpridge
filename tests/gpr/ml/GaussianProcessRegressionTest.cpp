@@ -7434,7 +7434,8 @@ TEST(ActivePosteriorTest, CartesianResidualKeepsMotionRelativeToFrozenAtoms)
     configuration.pairtype(0, 2) = configuration.pairtype(2, 0) = 1;
     configuration.n_pt = 2;
     model.updateConfiguration(configuration);
-    model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 2, 0.7);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 2,
+                                                                        0.7);
     Observation full;
     full.R = Coord::Zero(3, 3);
     full.E = EigenMatrix::Zero(3, 1);
@@ -7455,8 +7456,9 @@ TEST(ActivePosteriorTest, CartesianResidualKeepsMotionRelativeToFrozenAtoms)
     EXPECT_LT((predicted.G - full.G.bottomRows(2)).norm(), 5e-3);
     bool selected_cartesian = false;
     for (const auto& score: model.activeKernelEvidence())
-        selected_cartesian |= score.selected &&
-                              score.kernel.find("cartesian") != std::string::npos;
+        selected_cartesian |=
+            score.selected &&
+            score.kernel.find("cartesian") != std::string::npos;
     EXPECT_TRUE(selected_cartesian);
 }
 
