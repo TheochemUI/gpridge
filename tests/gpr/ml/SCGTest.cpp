@@ -1009,8 +1009,8 @@ TEST_F(SCGTest, ClassicGpFitIsStationaryForTheModelPrior)
         double energy = 0.0;
         Eigen::VectorXd gradient(fitted.size());
         gpr::EnergyAndGradient objective(energy, gradient);
-        data.model.evaluateEnergyAndGradient(fitted, data.x, data.x_ind,
-                                             data.y, objective);
+        data.model.evaluateEnergyAndGradient(fitted, data.x, data.x_ind, data.y,
+                                             objective);
         EXPECT_LT(gradient.norm(), 1e-3);
     }
 }
