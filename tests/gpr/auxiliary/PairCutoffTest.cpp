@@ -228,7 +228,7 @@ TEST(PairCutoffTest, SparseDirectionalScoresMatchTheDenseJacobian)
     gpr::EigenMatrix jacobian;
     std::vector<int> sparse_types;
     gpr::InverseDistanceDescriptor::computeWithJacobian(x, conf, dense,
-                                                       jacobian);
+                                                        jacobian);
     const auto dense_types =
         gpr::InverseDistanceDescriptor::featurePairtypes(conf);
     gpr::InverseDistanceDescriptor::computeDirectionalFeatures(

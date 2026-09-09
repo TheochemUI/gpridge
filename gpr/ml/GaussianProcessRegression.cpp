@@ -482,8 +482,7 @@ void GaussianProcessRegression::residualEnergyStatistics(
 
     double sum = 0.0;
     double sumsq = 0.0;
-    const bool subtract_ff =
-        ffPriorMeanActive() && observation.R.rows() == n;
+    const bool subtract_ff = ffPriorMeanActive() && observation.R.rows() == n;
     const bool subtract_zbl =
         !subtract_ff && zblPriorMeanActive() && observation.R.rows() == n;
     for (Eigen::Index i = 0; i < n; ++i) {
