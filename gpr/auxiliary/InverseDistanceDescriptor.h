@@ -91,10 +91,12 @@ public:
     /// Feature values, directional rates, and pair types in matching order.
     /// Finite cutoffs include only present pairs and contract their Cartesian
     /// gradients directly, without allocating the dense feature Jacobian.
-    static void computeDirectionalFeatures(
-        const Coord& x, const AtomsConfiguration& conf_info,
-        const Eigen::VectorXd& direction, Eigen::VectorXd& phi,
-        Eigen::VectorXd& rates, std::vector<int>& pairtypes);
+    static void computeDirectionalFeatures(const Coord& x,
+                                           const AtomsConfiguration& conf_info,
+                                           const Eigen::VectorXd& direction,
+                                           Eigen::VectorXd& phi,
+                                           Eigen::VectorXd& rates,
+                                           std::vector<int>& pairtypes);
 
     /// Square root of the sum of per-pair variances within each pair type.
     /// Absent cutoff pairs contribute zero on their missing geometry rows.
