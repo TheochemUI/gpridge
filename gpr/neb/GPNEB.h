@@ -496,6 +496,8 @@ struct GPNEBConfig {
     // Residual-GP prior mean: train on E/G minus the ZBL repulsive pair prior
     // and add it back at prediction. The kernel and HS-SVD basis are unchanged.
     bool use_zbl_prior_mean = false;
+    // Teng/Bao Morse force-field prior mean. Default off (gpr_optim-0nwl).
+    bool use_ff_prior_mean = false;
     // Learn the likelihood noise sigma2 as an SCG hyperparameter
     // (Empirical Bayes on the joint [E,F] misfit scale). Honored under
     // the NLML objective; the noise floor still applies after each

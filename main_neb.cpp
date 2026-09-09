@@ -443,6 +443,7 @@ struct CliArgs {
     int per_image_knn = 10;       // --neb-per-image-knn
     bool disable_output_norm = false;    // --gp-no-output-norm
     bool use_zbl_prior_mean = false;     // --gp-zbl-prior-mean
+    bool use_ff_prior_mean = false;      // --gp-ff-prior-mean
     bool gp_learn_noise = false;         // --gp-learn-noise (NLML only)
     bool gp_virtual_obs = false;         // --gp-virtual-obs
     double gp_virtual_obs_noise = 0.04;  // --gp-virtual-obs-noise
@@ -1398,6 +1399,7 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--gp-model-profile", a.model_profile);
     boolOpt("--gp-active-posterior", a.gp_active_posterior);
     boolOpt("--gp-zbl-prior-mean", a.use_zbl_prior_mean);
+    boolOpt("--gp-ff-prior-mean", a.use_ff_prior_mean);
     boolOpt("--gp-learn-noise", a.gp_learn_noise);
     boolOpt("--gp-no-output-norm", a.disable_output_norm);
     boolOpt("--gp-virtual-obs", a.gp_virtual_obs);
@@ -1687,6 +1689,7 @@ void dumpCliArgs(const CliArgs& a)
     add("per_image_knn", std::to_string(a.per_image_knn));
     add("disable_output_norm", bstr(a.disable_output_norm));
     add("use_zbl_prior_mean", bstr(a.use_zbl_prior_mean));
+    add("use_ff_prior_mean", bstr(a.use_ff_prior_mean));
     add("gp_learn_noise", bstr(a.gp_learn_noise));
     add("gp_virtual_obs", bstr(a.gp_virtual_obs));
     add("gp_virtual_obs_noise", dstr(a.gp_virtual_obs_noise));
@@ -2543,6 +2546,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.per_image_knn = cli.per_image_knn;
     config.disable_output_normalization = cli.disable_output_norm;
     config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
+    config.use_ff_prior_mean = cli.use_ff_prior_mean;
     config.learn_likelihood_noise = cli.gp_learn_noise;
     config.use_virtual_observations = cli.gp_virtual_obs;
     config.virtual_obs_noise = cli.gp_virtual_obs_noise;
