@@ -64,24 +64,26 @@ bool DestRgsaddleClient::load(const std::string& path)
         return false;
     }
     auto* stamp = reinterpret_cast<stamp_fn>(dlsym(lib_, "rgsaddle_abi_stamp"));
-    band_create_ = reinterpret_cast<band_create_fn>(
-        dlsym(lib_, "rgsaddle_band_create"));
-    band_step_ = reinterpret_cast<band_step_fn>(dlsym(lib_, "rgsaddle_band_step"));
-    band_pos_ = reinterpret_cast<band_vec_fn>(
-        dlsym(lib_, "rgsaddle_band_positions"));
+    band_create_ =
+        reinterpret_cast<band_create_fn>(dlsym(lib_, "rgsaddle_band_create"));
+    band_step_ =
+        reinterpret_cast<band_step_fn>(dlsym(lib_, "rgsaddle_band_step"));
+    band_pos_ =
+        reinterpret_cast<band_vec_fn>(dlsym(lib_, "rgsaddle_band_positions"));
     band_set_ = reinterpret_cast<band_set_fn>(
         dlsym(lib_, "rgsaddle_band_set_positions"));
-    band_reset_ = reinterpret_cast<band_reset_fn>(
-        dlsym(lib_, "rgsaddle_band_reset"));
-    band_free_ = reinterpret_cast<band_free_fn>(dlsym(lib_, "rgsaddle_band_free"));
+    band_reset_ =
+        reinterpret_cast<band_reset_fn>(dlsym(lib_, "rgsaddle_band_reset"));
+    band_free_ =
+        reinterpret_cast<band_free_fn>(dlsym(lib_, "rgsaddle_band_free"));
     smin_create_ = reinterpret_cast<smin_create_fn>(
         dlsym(lib_, "rgsaddle_sella_min_create"));
-    smin_step_ = reinterpret_cast<smin_step_fn>(
-        dlsym(lib_, "rgsaddle_sella_min_step"));
+    smin_step_ =
+        reinterpret_cast<smin_step_fn>(dlsym(lib_, "rgsaddle_sella_min_step"));
     smin_pos_ = reinterpret_cast<smin_pos_fn>(
         dlsym(lib_, "rgsaddle_sella_min_position"));
-    smin_free_ = reinterpret_cast<smin_free_fn>(
-        dlsym(lib_, "rgsaddle_sella_min_free"));
+    smin_free_ =
+        reinterpret_cast<smin_free_fn>(dlsym(lib_, "rgsaddle_sella_min_free"));
     ssad_create_ = reinterpret_cast<ssad_create_fn>(
         dlsym(lib_, "rgsaddle_sella_saddle_create"));
     ssad_step_ = reinterpret_cast<ssad_step_fn>(
@@ -92,12 +94,12 @@ bool DestRgsaddleClient::load(const std::string& path)
         dlsym(lib_, "rgsaddle_sella_saddle_free"));
     mmode_create_ = reinterpret_cast<mmode_create_fn>(
         dlsym(lib_, "rgsaddle_minmode_create"));
-    mmode_step_ = reinterpret_cast<mmode_step_fn>(
-        dlsym(lib_, "rgsaddle_minmode_step"));
+    mmode_step_ =
+        reinterpret_cast<mmode_step_fn>(dlsym(lib_, "rgsaddle_minmode_step"));
     mmode_pos_ = reinterpret_cast<mmode_pos_fn>(
         dlsym(lib_, "rgsaddle_minmode_position"));
-    mmode_free_ = reinterpret_cast<mmode_free_fn>(
-        dlsym(lib_, "rgsaddle_minmode_free"));
+    mmode_free_ =
+        reinterpret_cast<mmode_free_fn>(dlsym(lib_, "rgsaddle_minmode_free"));
     kappa_force_ = reinterpret_cast<kappa_force_fn>(
         dlsym(lib_, "rgsaddle_kappa_dimer_force"));
     if (stamp == nullptr || band_create_ == nullptr || band_step_ == nullptr ||
@@ -138,8 +140,8 @@ int DestRgsaddleClient::kappaDimerForce(
     double* force, gpr_rgsaddle_kappa_report_t* report)
 {
     if (!loaded() || !hasKappaDimer()) return -1;
-    return kappa_force_(config, dof, gradient, mode, n_excluded,
-                         excluded, hessian, user, force, report);
+    return kappa_force_(config, dof, gradient, mode, n_excluded, excluded,
+                        hessian, user, force, report);
 }
 
 DestRgsaddleClient::Band DestRgsaddleClient::bandCreate(
@@ -242,8 +244,9 @@ DestRgsaddleClient::MinMode DestRgsaddleClient::minModeCreate(
     return mmode_create_(cfg, n_atoms, position, mode);
 }
 
-int DestRgsaddleClient::minModeStep(MinMode sess, gpr_rgsaddle_surface_fn surface,
-                                    void* user, gpr_rgsaddle_report_t* out)
+int DestRgsaddleClient::minModeStep(MinMode sess,
+                                    gpr_rgsaddle_surface_fn surface, void* user,
+                                    gpr_rgsaddle_report_t* out)
 {
     if (!hasMinMode() || sess == nullptr) return -1;
     return mmode_step_(sess, surface, user, out);
@@ -283,7 +286,8 @@ int activeGpRgsaddleSurface(void* user, gpr_rgsaddle_surface_request_t* req)
                                       forces.data(), &e, &var, ctx->box);
         if (rc != 0) return rc;
         req->energies[im] = e;
-        for (long k = 0; k < dof; ++k) g[k] = -forces[static_cast<std::size_t>(k)];
+        for (long k = 0; k < dof; ++k)
+            g[k] = -forces[static_cast<std::size_t>(k)];
     }
     return 0;
 }
@@ -305,12 +309,14 @@ int gprRgsaddleSurface(void* user, gpr_rgsaddle_surface_request_t* req)
         const double* p = req->positions + im * dof;
         Observation probe;
         probe.R.resize(1, dof);
-        for (long k = 0; k < dof; ++k) probe.R(0, k) = p[k];
+        for (long k = 0; k < dof; ++k)
+            probe.R(0, k) = p[k];
         ctx->gp->calculatePotentialDispatched(probe);
         if (probe.E.size() < 1 || probe.G.cols() < dof) return -1;
         req->energies[im] = probe.E(0, 0);
         double* g = req->gradients + im * dof;
-        for (long k = 0; k < dof; ++k) g[k] = probe.G(0, k);
+        for (long k = 0; k < dof; ++k)
+            g[k] = probe.G(0, k);
     }
     return 0;
 }
