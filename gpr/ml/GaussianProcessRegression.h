@@ -345,7 +345,8 @@ public:
         bool optimized;
         bool selected;
     };
-    [[nodiscard]] const std::vector<ActiveKernelEvidence>& activeKernelEvidence() const noexcept
+    [[nodiscard]] const std::vector<ActiveKernelEvidence>&
+    activeKernelEvidence() const noexcept
     {
         return active_kernel_evidence_;
     }
@@ -2899,8 +2900,7 @@ private:
     }
     [[nodiscard]] bool ffPriorMeanActive() const noexcept
     {
-        return use_ff_prior_mean_ && ff_prior_mean_ &&
-               ff_prior_mean_->active();
+        return use_ff_prior_mean_ && ff_prior_mean_ && ff_prior_mean_->active();
     }
     /// Morse/FF takes precedence so both-on does not stack nuclear + chemical.
     [[nodiscard]] bool priorMeanActive() const noexcept
