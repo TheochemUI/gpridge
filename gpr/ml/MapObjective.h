@@ -61,6 +61,22 @@ struct MapObjectiveConfig {
     Eigen::VectorXd parameter_upper;
 };
 
+/// Reject invalid trials before invoking a covariance objective. Infinite
+/// endpoints leave a side unbounded; NaN or mismatched bounds are invalid.
+inline bool mapParametersInDomain(const Eigen::VectorXd& w,
+                                  const MapObjectiveConfig& cfg)
+{
+    if (!w.allFinite()) return false;
+    for (const auto* bounds: {&cfg.parameter_lower, &cfg.parameter_upper}) {
+        if (bounds->size() != 0 && bounds->size() != w.size()) return false;
+        if (bounds->array().isNaN().any()) return false;
+    }
+    return (cfg.parameter_lower.size() == 0 ||
+            (w.array() >= cfg.parameter_lower.array()).all()) &&
+           (cfg.parameter_upper.size() == 0 ||
+            (w.array() <= cfg.parameter_upper.array()).all());
+}
+
 /// Restrict the optimizer gradient while retaining the full objective and
 /// covariance. Empty masks leave the complete parameter space available.
 inline void projectMapGradient(const MapObjectiveConfig& cfg,

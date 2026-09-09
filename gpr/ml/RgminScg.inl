@@ -46,6 +46,12 @@ struct RgminNlmlCtx {
         }
         cached_w = w;
         cached_g.resize(w.size());
+        if (!mapParametersInDomain(w, map_cfg)) {
+            cached_energy = std::numeric_limits<double>::infinity();
+            cached_g.setConstant(std::numeric_limits<double>::quiet_NaN());
+            cache_ok = true;
+            return;
+        }
         cached_energy = 0.0;
         gpr::EnergyAndGradient eg(cached_energy, cached_g);
         (holder->*func)(w, *x, *x_ind, *y, eg);
