@@ -841,6 +841,58 @@ TEST_F(AtomicDimerTest, SuppliedMidpointKeepsOneTrainingRowAndSharedEnergyZero)
     EXPECT_TRUE(midpoint.G.isApprox(seed.G, 0.0));
 }
 
+TEST_F(AtomicDimerTest, ImportedKernelKeepsItsEnergyOriginWithoutAPhysicalPrior)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0, 0, 0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    gpr::Observation seed;
+    seed.R = reference;
+    seed.E = gpr::FieldMatrixd::Constant(1, 1, -50.0);
+    seed.G = gpr::Coord::Zero(1, 9);
+    gpr::Observation observations = seed;
+    auto second = seed;
+    second.R(0, 3) += 0.1;
+    second.E(0, 0) = -49.0;
+    observations.append(second);
+    initializeTriatomicDimerForHssvdTest(dimer, reference, nullptr,
+                                         &observations, &seed);
+    auto* gp = dimer.getGPRModel();
+    ASSERT_FALSE(gp->getUseZBLPriorMean());
+    ASSERT_FALSE(gp->getUseFFPriorMean());
+    gp->restoreOutputTransform(-49.5, 2.0, true);
+    dimer.preserveSeedKernel();
+    gp->updateModelWithFullData(observations);
+    gpr::Observation expected, actual;
+    expected.R = 0.5 * (seed.R + second.R);
+    actual.R = expected.R;
+    gp->calculatePotentialDispatched(expected);
+
+    int calls = 0;
+    pot::PotentialWrapper potential([&](long n, const double*, const int*,
+                                        double* force, double* energy, double*,
+                                        const double*) {
+        ++calls;
+        *energy = 9.0;
+        std::fill(force, force + 3 * n, 0.25);
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    evaluateInitialMidpointForTest(midpoint, potential);
+    EXPECT_EQ(calls, 0);
+    EXPECT_DOUBLE_EQ(dimer.getEnergyZeroLevel()(0, 0), 0.0);
+    EXPECT_DOUBLE_EQ(midpoint.E(0, 0), seed.E(0, 0));
+    gpr::Observation retained;
+    retained.R = dimer.getMidPointCoordForAllObservationPointsRef();
+    retained.E = dimer.getEnergyForAllObservationPointsRef();
+    retained.G = dimer.getGradientForAllObservationPointsRef();
+    EXPECT_TRUE(retained.E.isApprox(observations.E, 0.0));
+    EXPECT_TRUE(retained.G.isApprox(observations.G, 0.0));
+    gp->updateModelWithFullData(retained);
+    gp->calculatePotentialDispatched(actual);
+    EXPECT_TRUE(actual.E.isApprox(expected.E, 1e-12));
+    EXPECT_TRUE(actual.G.isApprox(expected.G, 1e-12));
+}
+
 TEST_F(AtomicDimerTest, InvalidSuppliedMidpointUsesTheOracleMeasurement)
 {
     for (int invalid = 0; invalid < 4; ++invalid) {
