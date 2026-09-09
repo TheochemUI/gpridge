@@ -465,6 +465,17 @@ foreach slow_test : [
                 env: test_env,
                 timeout: 60,
             )
+            test(
+                'test_gp_covariance_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np', ranks, '--oversubscribe', slow_executable,
+                    '--gtest_filter=GaussianProcessRegressionTest.ConfiguredNugget*',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 60,
+            )
         endforeach
     endif
 

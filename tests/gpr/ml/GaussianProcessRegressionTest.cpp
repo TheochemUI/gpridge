@@ -1221,7 +1221,7 @@ TEST_F(GaussianProcessRegressionTest, DefaultsUseHssvdStableObjective)
 }
 
 TEST_F(GaussianProcessRegressionTest,
-       HssvdRankBlockAppendRefreshesObservationBasis)
+       HssvdAppendRebuildsObservationBasis)
 {
     gpr::InputParameters params;
     gpr::EigenMatrix R2 = x1.topRows(2);
@@ -1279,10 +1279,12 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(this->hssvdBasisObservationCountForTesting(), X2.rows());
 
     this->resetHssvdAppendCountersForTesting();
+    const auto factorizations = this->hssvdFullFactorizationsForTesting();
     this->updateModelWithFullData(make_observation(R3));
     EXPECT_TRUE(this->is_decomposed_succesfully);
 
-    EXPECT_EQ(this->hssvdAppendUpdatesForTesting(), 1u);
+    EXPECT_EQ(this->hssvdAppendUpdatesForTesting(), 0u);
+    EXPECT_EQ(this->hssvdFullFactorizationsForTesting(), factorizations + 1);
     EXPECT_EQ(this->hssvdBasisObservationCountForTesting(), X3.rows());
     EXPECT_NEAR(this->hssvdBasisConditionNumberForTesting(), 1.0, 1.0e-8);
 }
@@ -1579,7 +1581,7 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
-       HssvdFullDataRefreshReusesIdenticalPosterior)
+       HssvdFullDataRefreshRebuildsIdenticalPosterior)
 {
     gpr::InputParameters params;
     gpr::EigenMatrix R2 = x1.topRows(2);
@@ -1642,7 +1644,7 @@ TEST_F(GaussianProcessRegressionTest,
 
     this->updateModelWithFullData(observation_all);
     ASSERT_TRUE(this->is_decomposed_succesfully);
-    EXPECT_EQ(this->hssvdFullFactorizationsForTesting(), first_factorizations);
+    EXPECT_EQ(this->hssvdFullFactorizationsForTesting(), first_factorizations + 1);
 
     gpr::Observation second_query;
     second_query.R = R2;
@@ -5106,7 +5108,7 @@ TEST_F(GaussianProcessRegressionTest,
 
     this->updateModelWithFullData(grown);
     ASSERT_TRUE(this->is_decomposed_succesfully);
-    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 1u);
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0u);
 
     gpr::Observation query;
     query.R = grown.R;
@@ -5435,7 +5437,7 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
 
 #ifndef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
-       IncrementalCholeskyAppendMatchesDenseFactorization)
+       FreshCholeskyAfterAppendMatchesDenseFactorization)
 {
     gpr::GPRSetup gpr_parameters;
     gpr_parameters.jitter_sigma2 = 0.;
@@ -5468,7 +5470,7 @@ TEST_F(GaussianProcessRegressionTest,
     this->resetIncrementalCholeskyCountersForTesting();
     ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
 
-    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 1U);
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0U);
     ASSERT_EQ(this->L.rows(), this->C.rows());
     ASSERT_EQ(this->L.cols(), this->C.cols());
 
@@ -5488,7 +5490,7 @@ TEST_F(GaussianProcessRegressionTest,
 
 #ifdef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
-       IncrementalCholeskyAppendKeepsObservationTilesSeparateFromBlockSize)
+       FreshCholeskyAfterAppendKeepsObservationTilesSeparateFromBlockSize)
 {
     auto& st = gpr::linalg::DistributedState::instance();
     st.configure(0, 0);
@@ -5517,7 +5519,7 @@ TEST_F(GaussianProcessRegressionTest,
     gpr::linalg::slate_kernels::resetTriangularSolveCallsForTesting();
 #endif
     ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
-    ASSERT_EQ(this->incrementalCholeskyUpdatesForTesting(), 1U);
+    ASSERT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0U);
 #ifdef GPR_LINALG_SLATE
     EXPECT_GE(gpr::linalg::slate_kernels::triangularSolveCallsForTesting(),
               std::size_t{1});
