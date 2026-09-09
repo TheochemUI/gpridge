@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Dense>
+
 #include "../../../gpr/covariance_functions/FeatomicEnvironmentDescriptor.h"
 
 TEST(FeatomicEnvironmentTest, NormalizedSoapHasCartesianPositionDerivatives)
@@ -43,7 +44,8 @@ TEST(FeatomicEnvironmentTest, NeighborSpeciesVocabularySurvivesCutoffCrossings)
     const auto repeated = descriptor(near);
     EXPECT_TRUE(repeated.values.isApprox(bonded.values, 1e-13));
     for (Eigen::Index atom = 0; atom < 3; ++atom)
-        EXPECT_TRUE(repeated.jacobians[atom].isApprox(bonded.jacobians[atom], 1e-13));
+        EXPECT_TRUE(
+            repeated.jacobians[atom].isApprox(bonded.jacobians[atom], 1e-13));
 }
 
 TEST(FeatomicEnvironmentTest, FrozenEnvironmentRetainsOnlyMovingDerivatives)
@@ -56,8 +58,10 @@ TEST(FeatomicEnvironmentTest, FrozenEnvironmentRetainsOnlyMovingDerivatives)
     configuration.is_frozen.resize(1, 3);
     configuration.is_frozen << FROZEN_ATOM, MOVING_ATOM, FROZEN_ATOM;
     configuration.atoms_mov.resize(1);
-    const auto descriptor = gpr::FeatomicEnvironmentDescriptor::forConfiguration(configuration);
-    Eigen::VectorXd positions = configuration.positions.middleCols(3, 3).transpose();
+    const auto descriptor =
+        gpr::FeatomicEnvironmentDescriptor::forConfiguration(configuration);
+    Eigen::VectorXd positions =
+        configuration.positions.middleCols(3, 3).transpose();
     const auto center = descriptor(positions);
     ASSERT_EQ(center.values.rows(), 3);
     ASSERT_EQ(center.jacobians[0].rows(), 3);
@@ -69,12 +73,18 @@ TEST(FeatomicEnvironmentTest, FrozenEnvironmentRetainsOnlyMovingDerivatives)
         minus(dimension) -= step;
         const auto left = descriptor(plus), right = descriptor(minus);
         for (Eigen::Index atom = 0; atom < 3; ++atom)
-            EXPECT_LT((center.jacobians[atom].row(dimension) -
-                       (left.values.row(atom) - right.values.row(atom)) / (2 * step)).norm(),
-                      2e-8);
+            EXPECT_LT(
+                (center.jacobians[atom].row(dimension) -
+                 (left.values.row(atom) - right.values.row(atom)) / (2 * step))
+                    .norm(),
+                2e-8);
     }
-    const gpr::SpeciesEnvironmentKernel kernel(descriptor, {{1, 0.3}, {8, 0.4}});
-    EXPECT_GT(kernel.jointEnergyGradientCovariance(positions.transpose()).bottomRightCorner(3, 3).norm(), 0.0);
+    const gpr::SpeciesEnvironmentKernel kernel(descriptor,
+                                               {{1, 0.3}, {8, 0.4}});
+    EXPECT_GT(kernel.jointEnergyGradientCovariance(positions.transpose())
+                  .bottomRightCorner(3, 3)
+                  .norm(),
+              0.0);
 }
 
 TEST(FeatomicEnvironmentTest, SlabWrappingPreservesDescriptorsAndJacobians)
@@ -84,7 +94,7 @@ TEST(FeatomicEnvironmentTest, SlabWrappingPreservesDescriptorsAndJacobians)
     cell(1, 0) = 1.2;
     cell(1, 1) = 4.0;
     gpr::FeatomicEnvironmentDescriptor descriptor({1, 8}, 3.0, cell,
-                                                 {true, true, false});
+                                                  {true, true, false});
     Eigen::VectorXd positions(6);
     positions << 0.2, 0.2, 1.0, 4.6, 0.1, 1.2;
     auto wrapped = positions;
@@ -92,23 +102,28 @@ TEST(FeatomicEnvironmentTest, SlabWrappingPreservesDescriptorsAndJacobians)
     const auto first = descriptor(positions), second = descriptor(wrapped);
     EXPECT_TRUE(first.values.isApprox(second.values, 1e-12));
     for (Eigen::Index atom = 0; atom < 2; ++atom)
-        EXPECT_TRUE(first.jacobians[atom].isApprox(second.jacobians[atom], 1e-11));
+        EXPECT_TRUE(
+            first.jacobians[atom].isApprox(second.jacobians[atom], 1e-11));
 }
 
-TEST(FeatomicEnvironmentTest, LinearMoleculeHasFiniteTranslationInvariantForceCovariance)
+TEST(FeatomicEnvironmentTest,
+     LinearMoleculeHasFiniteTranslationInvariantForceCovariance)
 {
     auto descriptor = std::make_shared<gpr::FeatomicEnvironmentDescriptor>(
         std::vector<int>{1, 6, 7});
     gpr::SpeciesEnvironmentKernel kernel(
-        [descriptor](const Eigen::VectorXd& positions) { return (*descriptor)(positions); },
+        [descriptor](const Eigen::VectorXd& positions) {
+            return (*descriptor)(positions);
+        },
         {{1, 0.3}, {6, 0.4}, {7, 0.5}});
     Eigen::MatrixXd positions(1, 9);
     positions << 0, 0, 0, 1.06, 0, 0, 2.22, 0, 0;
     const auto covariance = kernel.jointEnergyGradientCovariance(positions);
     ASSERT_TRUE(covariance.allFinite());
     for (Eigen::Index axis = 0; axis < 3; ++axis) {
-        const Eigen::RowVectorXd translation = covariance.row(1 + axis)
-            + covariance.row(4 + axis) + covariance.row(7 + axis);
+        const Eigen::RowVectorXd translation = covariance.row(1 + axis) +
+                                               covariance.row(4 + axis) +
+                                               covariance.row(7 + axis);
         EXPECT_LT(translation.norm(), 1e-11);
     }
 }
