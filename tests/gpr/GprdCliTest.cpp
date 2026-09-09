@@ -217,6 +217,8 @@ TEST(GprdCliTest, SeededConSetupRetainsReactiveTypesAndUnusedTypeSlots)
     gpr::InputParameters parameters;
     gpr::applyCanonicalReadconDimerDefaults(parameters, {});
     parameters.magnSigma2.value = 2.0;
+    parameters.gp_sigma2.value = 1e-4;
+    parameters.sigma2.value = 1e-4;
     atmd::AtomicDimer source;
     setUpProblemFromCon(geometry.c_str(), nullptr, nullptr, source, parameters);
     auto& atoms = source.atoms_config;
@@ -232,6 +234,7 @@ TEST(GprdCliTest, SeededConSetupRetainsReactiveTypesAndUnusedTypeSlots)
     source_gp->initialize(parameters, atoms);
     source_gp->getSexpAtCovarianceFunction().getLengthScaleRef() << 0.2, 0.4,
         0.8;
+    ASSERT_GT(source_gp->getLikGaussian().getSigma2(), 0.0);
     {
         std::ofstream kernel(file.directory / "kernel.txt");
         gpr::io::writeSeedKernel(kernel, *source_gp, atoms);
