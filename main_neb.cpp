@@ -1126,7 +1126,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "predictions remain trusted. Default false."},
     {"GP model", "--gp-environment-residuals <bool>",
      "Enable active corrections and compare pair, SOAP and pair+SOAP using "
-     "conditional NLML and whole-geometry LOO. Requires featomic. Default false."},
+     "conditional NLML and whole-geometry LOO. Requires featomic. Default "
+     "false."},
     {"Oracle / potential", "--nwchem-basis <name>",
      "NWChem Gaussian basis (default sto-3g). Needs -Duse_rgpot_nwchem=true "
      "and NWCHEMC_LIBRARY / RGPOT_NWCHEMC_ENGINE at runtime."},
@@ -2579,7 +2580,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_resolution_dedup = cli.gp_resolution_dedup;
     config.refit_training_revisions = cli.gp_refit_cadence;
     config.model_profile = parseModelProfile(cli.model_profile);
-    config.active_posterior_refits = cli.gp_active_posterior || cli.gp_environment_residuals;
+    config.active_posterior_refits =
+        cli.gp_active_posterior || cli.gp_environment_residuals;
     config.environment_residuals = cli.gp_environment_residuals;
     const gpr::PairCutoff validate_cutoff(cli.gp_pair_cutoff,
                                           cli.gp_pair_cutoff_width);

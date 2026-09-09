@@ -620,16 +620,17 @@ CliArgs parseCli(int argc, char** argv)
                                "--gp-active-posterior expects true or false");
                        args.gp_active_posterior = value == "true";
                    }));
-    parser.add(Option("--gp-environment-residuals")
-                   .argName("BOOL")
-                   .help("compare pair, SOAP and pair+SOAP active corrections "
-                         "using conditional NLML and whole-geometry LOO")
-                   .handler([&](std::string_view value) {
-                       if (value != "true" && value != "false")
-                           throw std::invalid_argument(
-                               "--gp-environment-residuals expects true or false");
-                       args.gp_environment_residuals = value == "true";
-                   }));
+    parser.add(
+        Option("--gp-environment-residuals")
+            .argName("BOOL")
+            .help("compare pair, SOAP and pair+SOAP active corrections "
+                  "using conditional NLML and whole-geometry LOO")
+            .handler([&](std::string_view value) {
+                if (value != "true" && value != "false")
+                    throw std::invalid_argument(
+                        "--gp-environment-residuals expects true or false");
+                args.gp_environment_residuals = value == "true";
+            }));
     parser.add(Option("--gp-observation-archive")
                    .argName("MODE")
                    .help("off|auto|<dir>: readcon-db archive of every "
