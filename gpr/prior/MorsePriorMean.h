@@ -52,9 +52,10 @@ public:
     static constexpr double kSwitchOnFactor = 1.20;
     static constexpr double kSwitchOffFactor = 1.50;
 
-    explicit MorsePriorMean(const AtomsConfiguration& atoms_config,
-                            double well_depth_ev = kDefaultWellDepthEv,
-                            double range_per_angstrom = kDefaultRangePerAngstrom)
+    explicit MorsePriorMean(
+        const AtomsConfiguration& atoms_config,
+        double well_depth_ev = kDefaultWellDepthEv,
+        double range_per_angstrom = kDefaultRangePerAngstrom)
         : well_depth_ev_(well_depth_ev), range_per_angstrom_(range_per_angstrom)
     {
         atomic_numbers_.reserve(static_cast<std::size_t>(
@@ -250,8 +251,7 @@ private:
                         d2sw_dr2 = -60.0 * t * u * (1.0 - 2.0 * t) /
                                    ((r_off - r_on) * (r_off - r_on));
                 }
-                const double expo =
-                    std::exp(-range_per_angstrom_ * (r - r_e));
+                const double expo = std::exp(-range_per_angstrom_ * (r - r_e));
                 const double d = 1.0 - expo;
                 const double pair_energy = well_depth_ev_ * d * d;
                 energy_consumer(sw * pair_energy);
@@ -270,11 +270,11 @@ private:
                 gradient_consumer(jx + 1, -gy);
                 gradient_consumer(jx + 2, -gz);
                 if constexpr (need_hessian) {
-                    // d2V/dr2 = 2 De a^2 (1-d)(1-2d) = 2 De a^2 expo (2 expo - 1).
-                    const double d2V_dr2 = 2.0 * well_depth_ev_ *
-                                           range_per_angstrom_ *
-                                           range_per_angstrom_ * expo *
-                                           (2.0 * expo - 1.0);
+                    // d2V/dr2 = 2 De a^2 (1-d)(1-2d) = 2 De a^2 expo (2 expo -
+                    // 1).
+                    const double d2V_dr2 =
+                        2.0 * well_depth_ev_ * range_per_angstrom_ *
+                        range_per_angstrom_ * expo * (2.0 * expo - 1.0);
                     const double radial_curvature = sw * d2V_dr2 +
                                                     2.0 * dsw_dr * dV_dr +
                                                     d2sw_dr2 * pair_energy;
