@@ -46,6 +46,7 @@
 #include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
 
 namespace gpr {
+class KernelOperator;
 class LaplaceINLA;  // out-param of fitLaplaceFromScratch (impl in cpp)
 namespace laplace {
 class SteinVariational;  // out-param of fitSVGDFromScratch (impl in cpp)
@@ -959,7 +960,7 @@ public:
     }
     [[nodiscard]] bool hasReusableHssvdPosterior() const noexcept
     {
-        return use_hssvd_backend_ && hssvd_basis_valid_ &&
+        return !active_posterior_ && use_hssvd_backend_ && hssvd_basis_valid_ &&
                hssvd_basis_.rank() > 0 &&
                hssvd_basis_.numObs() == energy_and_gradient.size() &&
                hssvd_p_.size() == hssvd_basis_.rank() &&
@@ -1714,8 +1715,8 @@ public:
     /// One dispatched variance predict for B same-composition queries.
     void calculateVarianceBatch(std::vector<Observation*> queries);
 
-    /// Monotone epoch of the cached factorization. Increments on every
-    /// updateModelWithFullData. Consumers mix this into a cache key.
+    /// Monotone generation of the fitted posterior. Both full-data fits and
+    /// conditioning on new observations advance the generation.
     [[nodiscard]] std::uint64_t factorEpoch() const noexcept
     {
         return factor_epoch_;
@@ -1749,6 +1750,20 @@ public:
     void calculateObservationPosteriorCovariance(const EigenMatrix& positions,
                                                  EigenMatrix& K_post,
                                                  bool allow_hssvd_local = true);
+
+    /// Condition the fitted full GP plus an independent active kernel on the
+    /// appended rows of a cumulative observation history. The full-fit prefix
+    /// must match exactly. Each call conditions on that suffix once, using the
+    /// same frozen background. A null kernel gives sequential conditioning.
+    /// Kernel outputs use physical energy-gradient covariance units.
+    [[nodiscard]] bool conditionActivePosterior(
+        const Observation& full_observation,
+        std::shared_ptr<const KernelOperator> active_kernel = {});
+    [[nodiscard]] bool hasActivePosterior() const noexcept
+    {
+        return static_cast<bool>(active_posterior_);
+    }
+    [[nodiscard]] Eigen::Index activePosteriorObservationCount() const noexcept;
 
     /// Has optimize() been called at least once in this lifetime?
     /// Some callers (tests, telemetry) gate on whether SCG has produced
@@ -2389,6 +2404,22 @@ public:
     void calculateVarianceBMA(Observation& image1);
 
 private:
+    struct ActivePosteriorState;
+    std::shared_ptr<const ActivePosteriorState> active_posterior_;
+    Observation full_fit_observations_;
+    void requireActivePosteriorBackground() const;
+    void calculateBackgroundPotentialDispatched(Observation& observation);
+    void calculateBackgroundObservationPosteriorCovariance(
+        const EigenMatrix& positions, EigenMatrix& covariance,
+        bool allow_hssvd_local);
+    void activePosteriorCovarianceBlocks(const EigenMatrix& positions,
+                                         EigenMatrix& prior,
+                                         EigenMatrix& cross);
+    void calculateActivePosteriorMean(Observation& observation);
+    void calculateActivePosteriorVariance(Observation& observation);
+    void calculateActivePosteriorCovariance(const EigenMatrix& positions,
+                                             EigenMatrix& covariance);
+
     /// Run the BMA grid against the current MAP-centred kernel state and
     /// the training data; populates pred_out with both mean and variance
     /// vectors. Returns false if any precondition fails (no training

@@ -406,6 +406,18 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
     const EigenMatrix& positions, EigenMatrix& K_post,
     const bool allow_hssvd_local)
 {
+    if (active_posterior_) {
+        calculateActivePosteriorCovariance(positions, K_post);
+        return;
+    }
+    calculateBackgroundObservationPosteriorCovariance(
+        positions, K_post, allow_hssvd_local);
+}
+
+void GaussianProcessRegression::calculateBackgroundObservationPosteriorCovariance(
+    const EigenMatrix& positions, EigenMatrix& K_post,
+    const bool allow_hssvd_local)
+{
     const Eigen::Index n_query = positions.rows();
     const Eigen::Index dimensions = positions.cols();
     hssvd_last_local_posterior_config_count_for_testing_ = 0;

@@ -213,6 +213,7 @@ add_library(gpr_optim
     gpr/ml/gp/LaplaceSlice.cpp
     gpr/ml/gp/Optimize.cpp
     gpr/ml/gp/Predict.cpp
+    gpr/ml/gp/ActivePosterior.cpp
     gpr/ml/gp/RFF.cpp
     gpr/ml/gp/StableBasis.cpp
     gpr/ml/gp/LowRankSolve.cpp
