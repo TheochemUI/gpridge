@@ -11,6 +11,7 @@
 #include <random>
 #include <vector>
 
+#include "../../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/neb/SaddlePolish.h"
@@ -809,5 +810,44 @@ TEST(ClimbingImageIndexCertificateTest,
         for (Eigen::Index row = 0; row < query.R.rows(); ++row)
             audit << "dense_query " << row << ' ' << query.R.row(row) << ' '
                   << query.E.data()[row] << ' ' << query.G.row(row) << '\n';
+        aux::AuxiliaryFunctionality auxiliary;
+        gpr::EigenMatrix inputs;
+        Eigen::VectorXd indices, targets;
+        auxiliary.assembleMatrixOfRepetitiveCoordinates(
+            session.training_obs.R, inputs, indices);
+        auxiliary.assembleVectorFromEnergyAndGradient(session.training_obs,
+                                                       targets);
+        targets.head(session.training_obs.E.size()).array() -=
+            session.gp.outputMean();
+        targets /= session.gp.outputScale();
+        const Eigen::VectorXd theta = session.gp.packInlaHyperparameters();
+        for (const bool hssvd: {false, true}) {
+            session.gp.setHssvdBackend(hssvd);
+            for (const double length_factor: {1.0, 2.0, 4.0, 8.0, 16.0}) {
+                Eigen::VectorXd trial = theta;
+                trial(1) += std::log(length_factor);
+                double value = 0.0;
+                Eigen::VectorXd derivative;
+                gpr::EnergyAndGradient objective(value, derivative);
+                session.gp.evaluateEnergyAndGradient(
+                    trial, inputs, indices, targets, objective);
+                audit << "objective " << hssvd << ' ' << trial.transpose()
+                      << ' ' << value << ' ' << derivative.transpose() << '\n';
+                for (Eigen::Index axis = 0; axis < trial.size(); ++axis) {
+                    Eigen::VectorXd plus = trial, minus = trial;
+                    constexpr double delta = 1e-4;
+                    plus(axis) += delta;
+                    minus(axis) -= delta;
+                    session.gp.evaluateEnergyAndGradient(
+                        plus, inputs, indices, targets, objective);
+                    const double positive = value;
+                    session.gp.evaluateEnergyAndGradient(
+                        minus, inputs, indices, targets, objective);
+                    audit << "objective_fd " << hssvd << ' '
+                          << trial.transpose() << ' ' << axis << ' '
+                          << (positive - value) / (2.0 * delta) << '\n';
+                }
+            }
+        }
     }
 }
