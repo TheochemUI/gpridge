@@ -16,27 +16,41 @@ def soap_with_jacobians(frames, cutoff=4.0):
 
     _validate_frames(frames)
     calculator = SoapPowerSpectrum(
-        cutoff={"radius": cutoff,
-                "smoothing": {"type": "ShiftedCosine", "width": min(0.5, cutoff)}},
+        cutoff={
+            "radius": cutoff,
+            "smoothing": {"type": "ShiftedCosine", "width": min(0.5, cutoff)},
+        },
         density={"type": "Gaussian", "width": 0.3},
-        basis={"type": "TensorProduct", "max_angular": 4,
-               "radial": {"type": "Gto", "max_radial": 5}},
+        basis={
+            "type": "TensorProduct",
+            "max_angular": 4,
+            "radial": {"type": "Gto", "max_radial": 5},
+        },
     )
-    descriptor = calculator.compute([_soap_system(frame) for frame in frames],
-                                    gradients=["positions"], use_native_system=False)
+    descriptor = calculator.compute(
+        [_soap_system(frame) for frame in frames],
+        gradients=["positions"],
+        use_native_system=False,
+    )
     descriptor = descriptor.keys_to_samples("center_type")
     descriptor = descriptor.keys_to_properties(["neighbor_1_type", "neighbor_2_type"])
     block = descriptor.block()
     n_atoms = len(frames[0])
     values = np.zeros((len(frames), n_atoms, block.values.shape[1]))
     jacobian = np.zeros((*values.shape[:-1], 3 * n_atoms, values.shape[-1]))
-    for row, (system, atom) in enumerate(zip(block.samples["system"], block.samples["atom"])):
+    for row, (system, atom) in enumerate(
+        zip(block.samples["system"], block.samples["atom"])
+    ):
         values[int(system), int(atom)] = block.values[row]
     gradient = block.gradient("positions")
-    for row, (sample, atom) in enumerate(zip(gradient.samples["sample"], gradient.samples["atom"])):
+    for row, (sample, atom) in enumerate(
+        zip(gradient.samples["sample"], gradient.samples["atom"])
+    ):
         system = int(block.samples["system"][int(sample)])
         center = int(block.samples["atom"][int(sample)])
-        jacobian[system, center, 3 * int(atom):3 * int(atom) + 3] += gradient.values[row]
+        jacobian[system, center, 3 * int(atom) : 3 * int(atom) + 3] += gradient.values[
+            row
+        ]
     norms = np.linalg.norm(values, axis=-1, keepdims=True)
     if np.any(norms <= 0) or not np.isfinite(norms).all():
         raise ValueError("SOAP environments must have finite nonzero norms")
@@ -47,8 +61,9 @@ def soap_with_jacobians(frames, cutoff=4.0):
     return values, jacobian
 
 
-def species_kernel_block(values_a, jacobian_a, numbers_a,
-                         values_b, jacobian_b, numbers_b, length_scales=None):
+def species_kernel_block(
+    values_a, jacobian_a, numbers_a, values_b, jacobian_b, numbers_b, length_scales=None
+):
     """Covariance block ordered as energy followed by Cartesian gradients.
 
     Each element has an independent environment length scale. A dictionary
@@ -72,9 +87,14 @@ def species_kernel_block(values_a, jacobian_a, numbers_a,
             result[0, 0] += kernel
             result[1:, 0] -= kernel * inverse_variance * left
             result[0, 1:] += kernel * inverse_variance * right
-            result[1:, 1:] += kernel * inverse_variance * (
-                jacobian_a[a] @ jacobian_b[b].T
-                - inverse_variance * np.outer(left, right))
+            result[1:, 1:] += (
+                kernel
+                * inverse_variance
+                * (
+                    jacobian_a[a] @ jacobian_b[b].T
+                    - inverse_variance * np.outer(left, right)
+                )
+            )
     return result
 
 
@@ -91,10 +111,12 @@ def inverse_distance_features(frames):
             vector = vectors[a, b]
             distance = np.linalg.norm(vector)
             if distance <= 0:
-                raise ValueError("inverse-distance features require distinct atomic positions")
+                raise ValueError(
+                    "inverse-distance features require distinct atomic positions"
+                )
             values[system, pair] = 1.0 / distance
-            jacobian[system, 3 * a:3 * a + 3, pair] = vector / distance**3
-            jacobian[system, 3 * b:3 * b + 3, pair] = -vector / distance**3
+            jacobian[system, 3 * a : 3 * a + 3, pair] = vector / distance**3
+            jacobian[system, 3 * b : 3 * b + 3, pair] = -vector / distance**3
     return values, jacobian, pairs
 
 
