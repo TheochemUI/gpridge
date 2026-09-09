@@ -7342,6 +7342,60 @@ TEST(ActivePosteriorTest, ActiveFitPreservesTheFullPosterior)
     model.calculatePotentialDispatched(minus);
     EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / 2e-5, query.G(0, 3), 2e-7);
 }
+#ifdef GPR_USE_FEATOMIC
+TEST(ActivePosteriorTest, EnvironmentSelectionPreservesTheBackgroundAndScoresEveryCandidate)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setEnvironmentResiduals(true);
+    EXPECT_TRUE(model.activePosteriorRefitsEnabled());
+    const Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    const Eigen::VectorXd theta = model.getSexpAtCovarianceFunction().combineParameters();
+    const auto rebuilds = model.fullDataRebuildsForTesting();
+    ASSERT_TRUE(model.fitActivePosterior(full, {true}));
+    EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
+    EXPECT_EQ((model.getSexpAtCovarianceFunction().combineParameters() - theta).norm(), 0.0);
+    const auto& evidence = model.activeKernelEvidence();
+    ASSERT_EQ(evidence.size(), 3);
+    EXPECT_EQ(evidence[0].kernel, "pair");
+    EXPECT_EQ(evidence[1].kernel, "soap");
+    EXPECT_EQ(evidence[2].kernel, "pair+soap");
+    EXPECT_TRUE(evidence[1].optimized || evidence[2].optimized);
+    int selected = 0;
+    for (std::size_t candidate = 0; candidate < evidence.size(); ++candidate) {
+        const auto& score = evidence[candidate];
+        EXPECT_TRUE(std::isfinite(score.nlml));
+        EXPECT_TRUE(std::isfinite(score.geometry_loo));
+        if (score.selected) {
+            ++selected;
+            EXPECT_TRUE(score.optimized);
+            if (candidate > 0) {
+                EXPECT_LT(score.nlml, evidence[0].nlml);
+                EXPECT_LT(score.geometry_loo, evidence[0].geometry_loo);
+            }
+        }
+    }
+    EXPECT_EQ(selected, 1);
+    Observation query, plus, minus;
+    query.R = h2ZblPositions(1.17);
+    plus.R = minus.R = query.R;
+    plus.R(0, 3) += 1e-5;
+    minus.R(0, 3) -= 1e-5;
+    model.calculatePotentialDispatched(query);
+    model.calculatePotentialDispatched(plus);
+    model.calculatePotentialDispatched(minus);
+    EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / 2e-5, query.G(0, 3), 2e-7);
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(6), product;
+    direction(3) = 1.0;
+    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(query.R, direction, product));
+    EXPECT_LT((product - (plus.G - minus.G).transpose() / 2e-5).norm(), 2e-6);
+}
+#endif
 #endif
 
 TEST(ActivePosteriorTest, ComposedHessianDifferentiatesTheDispatchedGradient)
