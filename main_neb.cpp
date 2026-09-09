@@ -765,6 +765,11 @@ constexpr FlagDoc kFlagDocs[] = {
     {"OCINEB / MMF burst", "--use-mmf <bool>",
      "Enable the OCINEB dimer-burst controller on the CI image. Default "
      "false."},
+    {"OCINEB / MMF burst", "--mmf-handoff-policy <policy>",
+     "Dimer handoff: auto, adaptive, or gp-band-fallback. Adaptive follows "
+     "the force and posterior certificates; gp-band-fallback also requires "
+     "a trap or information exhaustion for the first refinement. Default "
+     "auto selects gp-band-fallback for GP bands and adaptive otherwise."},
     {"OCINEB / MMF burst", "--dest-minmode-dimer <bool>",
      "Dest MinMode Dimer (Jónsson/Heyden) for the climbing-image burst. "
      "Default false keeps AtomicDimer."},
@@ -1219,6 +1224,26 @@ void printGroupedHelp(const char* progname)
               << "  Show this help message and exit.\n";
 }
 
+gpr::neb::MmfHandoffPolicy parseMmfHandoffPolicy(std::string_view value)
+{
+    using gpr::neb::MmfHandoffPolicy;
+    if (value == "auto") return MmfHandoffPolicy::Auto;
+    if (value == "adaptive") return MmfHandoffPolicy::ClassicalAdaptive;
+    if (value == "gp-band-fallback") return MmfHandoffPolicy::GpBandFallback;
+    rejectFlagValue("--mmf-handoff-policy", std::string(value));
+}
+
+const char* mmfHandoffPolicyName(gpr::neb::MmfHandoffPolicy policy)
+{
+    using gpr::neb::MmfHandoffPolicy;
+    switch (policy) {
+    case MmfHandoffPolicy::Auto: return "auto";
+    case MmfHandoffPolicy::ClassicalAdaptive: return "adaptive";
+    case MmfHandoffPolicy::GpBandFallback: return "gp-band-fallback";
+    }
+    return "invalid";
+}
+
 // ---- parseCli ----------------------------------------------------------
 //
 // Declarative argum::Parser registration, mirroring the style used by
@@ -1376,6 +1401,11 @@ CliArgs parseCli(int argc, char** argv)
 
     // -- OCINEB / MMF burst --
     boolOpt("--use-mmf", a.use_mmf);
+    parser.add(Option("--mmf-handoff-policy")
+                   .argName("POLICY")
+                   .handler([&a](std::string_view value) {
+                       a.mmf_handoff_policy = parseMmfHandoffPolicy(value);
+                   }));
     boolOpt("--dest-minmode-dimer", a.dest_minmode_dimer);
     doubleOpt("--mmf-trigger-force", a.mmf_trigger_force);
     doubleOpt("--mmf-trigger-factor", a.mmf_trigger_factor);
@@ -1637,6 +1667,7 @@ void dumpCliArgs(const CliArgs& a)
     add("reparam_tol", dstr(a.reparam_tol));
     add("eon_inner_mode", bstr(a.eon_inner_mode));
     add("use_mmf", bstr(a.use_mmf));
+    add("mmf_handoff_policy", mmfHandoffPolicyName(a.mmf_handoff_policy));
     add("dest_minmode_dimer", bstr(a.dest_minmode_dimer));
     add("mmf_trigger_force", dstr(a.mmf_trigger_force));
     add("mmf_trigger_factor", dstr(a.mmf_trigger_factor));
@@ -3289,6 +3320,7 @@ int main(int argc, char** argv)
 
     gpr::neb::OCINEBConfig oci_config;
     oci_config.use_mmf = cli.use_mmf;
+    oci_config.handoff_policy = cli.mmf_handoff_policy;
     oci_config.dest_minmode_dimer = cli.dest_minmode_dimer;
     oci_config.trigger_force = cli.mmf_trigger_force;
     oci_config.trigger_factor = cli.mmf_trigger_factor;
