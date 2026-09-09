@@ -799,6 +799,8 @@ private:
         const gpr::Coord& R, const gpr::Coord* seed_orient = nullptr);
 
     void optimizeGPRModel();
+    void refitGPRModel(bool reinitialize, const gpr::Observation& witness,
+                       const gpr::Coord& mode);
     /// Re-impose the caller-supplied likelihood noise floor after a
     /// hyperparameter refit (see setLikelihoodNoiseFloorSigma2).
     void applyLikelihoodNoiseFloorAfterRefit();
@@ -955,6 +957,7 @@ private:
     void markGPRModelOptimizedForObservedData() noexcept
     {
         optimized_all_obs_revision_ = all_obs_revision_;
+        refit_oracle_batch_.clear();
     }
     [[nodiscard]] bool hasOptimizedCurrentObservedData() const noexcept
     {
@@ -989,6 +992,8 @@ private:
      * Coordinates, energies and gradients of all observation points (N_obs x D)
      */
     gpr::Observation all_obs;
+    /// Paid forces since the fitted model, including rejected training rows.
+    gpr::Observation refit_oracle_batch_;
     std::uint64_t all_obs_revision_ = 0;
     std::uint64_t optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
 #ifdef USE_READCON_DB
