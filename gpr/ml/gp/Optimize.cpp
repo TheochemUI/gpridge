@@ -15,6 +15,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstdint>
+#include <fstream>
 #include <limits>
 #include <optional>
 #include <type_traits>
@@ -1085,20 +1087,70 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     return result;
                 };
                 const auto center = sample(theta);
+                Eigen::VectorXd audit_upper = parameter_upper;
+                if (map_objective_config.use_magn_ceiling)
+                    audit_upper(0) = std::min(
+                        audit_upper(0),
+                        map_objective_config.max_log_magnSigma2);
+                bool audit_root = true;
+#ifdef GPR_LINALG_SCALAPACK
+                audit_root = linalg::DistributedState::instance().is_root();
+#endif
+                if (audit_root && !use_correction_ && !principled_nugget_ &&
+                    hyperparameter_objective_mode_ ==
+                        HyperparameterObjectiveMode::NLML) {
+                    EigenMatrix covariance;
+                    evaluateTrainingCovarianceMatrix(
+                        opt_R_matrix, opt_R_indices, covariance, true);
+                    covariance.diagonal().array() += jitter_sigma2;
+                    const double noise = lik_gaussian->getSigma2() +
+                                         jitter_sigma2;
+                    const double constant = const_cov_fun->getConstSigma2();
+                    const double prior =
+                        -const_cov_fun->calculateLogPrior() -
+                        sexpat_cov_func->calculateLogPrior() -
+                        lik_gaussian->evaluateLogPrior();
+                    const FieldMatrixd prior_gradient =
+                        sexpat_cov_func->calculateLogPriorGradient();
+                    const double prior_amplitude_gradient =
+                        prior_gradient.size() ? -prior_gradient(0, 0) : 0.0;
+                    const std::uint64_t sizes[] = {
+                        static_cast<std::uint64_t>(covariance.rows()),
+                        static_cast<std::uint64_t>(opt_observation.E.size())};
+                    const double metadata[] = {
+                        noise, constant, center.raw_value, prior,
+                        center.raw_gradient(0), prior_amplitude_gradient};
+                    std::ofstream snapshot("gp-map-objective.bin",
+                                           std::ios::binary);
+                    snapshot.write(reinterpret_cast<const char*>(sizes),
+                                   sizeof(sizes));
+                    snapshot.write(reinterpret_cast<const char*>(metadata),
+                                   sizeof(metadata));
+                    snapshot.write(
+                        reinterpret_cast<const char*>(covariance.data()),
+                        covariance.size() * sizeof(double));
+                    snapshot.write(reinterpret_cast<const char*>(
+                                       opt_energy_and_gradient.data()),
+                                   opt_energy_and_gradient.size() *
+                                       sizeof(double));
+                    if (!snapshot)
+                        throw std::runtime_error(
+                            "cannot write GP objective covariance snapshot");
+                }
                 for (Eigen::Index index = 0; index < theta.size(); ++index) {
                     for (double step: {1e-2, 1e-3, 1e-4, 1e-5, 1e-6}) {
                         Eigen::VectorXd first = theta, second = theta;
                         double c1 = 0.0, c2 = 0.0;
                         const char* stencil = nullptr;
                         if (theta(index) - step >= parameter_lower(index) &&
-                            theta(index) + step <= parameter_upper(index)) {
+                            theta(index) + step < audit_upper(index)) {
                             first(index) += step;
                             second(index) -= step;
                             c1 = 1.0;
                             c2 = -1.0;
                             stencil = "central";
-                        } else if (theta(index) + 2.0 * step <=
-                                   parameter_upper(index)) {
+                        } else if (theta(index) + 2.0 * step <
+                                   audit_upper(index)) {
                             first(index) += step;
                             second(index) += 2.0 * step;
                             c1 = 4.0;
@@ -1137,7 +1189,14 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 }
                 // Restore the covariance and objective caches at the fitted
                 // parameters so diagnostics preserve the model state.
-                sample(theta);
+                const auto repeated = sample(theta);
+                if (audit_root)
+                    std::fprintf(stderr,
+                                 "[map-gradient-repeat] value_delta=%.17g "
+                                 "gradient_delta=%.17g\n",
+                                 repeated.raw_value - center.raw_value,
+                                 (repeated.raw_gradient - center.raw_gradient)
+                                     .norm());
             }
             if (!failed || !parameters_cf.allFinite()) return failed;
             project_lengthscales_to_domain(parameters_cf);
