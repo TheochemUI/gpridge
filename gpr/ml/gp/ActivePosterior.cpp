@@ -85,7 +85,8 @@ struct ChartFitObjective {
             ManifoldEnergyForceKernel::Derivative::LogLengthScale);
         derivatives.push_back(kernel.jointEnergyGradientCovariance(positions));
         result.energy = posterior.negativeLogLikelihood();
-        result.gradient = posterior.negativeLogLikelihoodDerivatives(derivatives);
+        result.gradient =
+            posterior.negativeLogLikelihoodDerivatives(derivatives);
     }
 };
 
@@ -487,11 +488,14 @@ bool GaussianProcessRegression::fitActivePosterior(
     const auto pair_kernel = state->kernel;
     active_kernel_evidence_.push_back(
         {"pair", state->posterior.negativeLogLikelihood(),
-         state->posterior.negativeLogLeaveOneGeometryOut(state->observations.R.rows()),
+         state->posterior.negativeLogLeaveOneGeometryOut(
+             state->observations.R.rows()),
          pair_optimized, pair_optimized});
     if (environment_residuals_) selectEnvironmentResidual(*state);
-    if (compare_cartesian_residual) selectCartesianResidual(*state, pair_kernel);
-    if (std::none_of(active_kernel_evidence_.begin(), active_kernel_evidence_.end(),
+    if (compare_cartesian_residual)
+        selectCartesianResidual(*state, pair_kernel);
+    if (std::none_of(active_kernel_evidence_.begin(),
+                     active_kernel_evidence_.end(),
                      [](const auto& evidence) { return evidence.selected; }))
         return false;
     active_posterior_ = std::move(state);
@@ -514,10 +518,11 @@ void GaussianProcessRegression::selectCartesianResidual(
     const Eigen::Index count = state.observations.R.rows();
     const Eigen::Index dimension = state.observations.R.cols();
     if (dimension % 3 != 0 || dimension <= 0) return;
-    const bool has_frozen_atoms = atoms_config.is_frozen.size() > 0 &&
+    const bool has_frozen_atoms =
+        atoms_config.is_frozen.size() > 0 &&
         (atoms_config.is_frozen.array() != MOVING_ATOM).any();
-    EigenMatrix constraints = EigenMatrix::Zero(has_frozen_atoms ? 0 : 3,
-                                                dimension);
+    EigenMatrix constraints =
+        EigenMatrix::Zero(has_frozen_atoms ? 0 : 3, dimension);
     if (!has_frozen_atoms)
         for (Eigen::Index atom = 0; atom < dimension / 3; ++atom)
             constraints.middleCols(3 * atom, 3).setIdentity();
@@ -527,12 +532,14 @@ void GaussianProcessRegression::selectCartesianResidual(
 
     double squared_motion = 0.0;
     for (Eigen::Index row = 0; row < count; ++row)
-        squared_motion += chart->coordinates(
-            state.observations.R.row(row).transpose()).squaredNorm();
-    squared_motion += chart->coordinates(
-        full_fit_observations_.R.bottomRows(1).transpose()).squaredNorm();
-    const double motion = std::sqrt(2.0 * squared_motion /
-                                    ((count + 1) * chart->rank()));
+        squared_motion +=
+            chart->coordinates(state.observations.R.row(row).transpose())
+                .squaredNorm();
+    squared_motion +=
+        chart->coordinates(full_fit_observations_.R.bottomRows(1).transpose())
+            .squaredNorm();
+    const double motion =
+        std::sqrt(2.0 * squared_motion / ((count + 1) * chart->rank()));
     const double initial_length = motion > 0.0 ? motion : 1.0;
     const EigenMatrix pair_covariance =
         pair_kernel->jointEnergyGradientCovariance(state.observations.R);
@@ -551,19 +558,23 @@ void GaussianProcessRegression::selectCartesianResidual(
     const double log_output_variance = std::log(outputVarianceScaleSquared());
     for (const bool include_pairs: {false, true}) {
         ConditionalPosterior posterior = background;
-        const EigenMatrix fixed = include_pairs ? pair_covariance :
-            EigenMatrix::Zero(pair_covariance.rows(), pair_covariance.cols());
+        const EigenMatrix fixed =
+            include_pairs ? pair_covariance
+                          : EigenMatrix::Zero(pair_covariance.rows(),
+                                              pair_covariance.cols());
         ChartFitObjective objective{posterior, state.observations.R, fixed,
-                                     chart, log_output_variance};
+                                    chart, log_output_variance};
         Eigen::VectorXd theta(2), rho0(1);
-        theta << sexpat_cov_func->combineParameters()(0), std::log(initial_length);
+        theta << sexpat_cov_func->combineParameters()(0),
+            std::log(initial_length);
         rho0 << initial_length;
         const double strength = 1e-4 + 1e-3 * count;
         auto config = funcmin::makeMapObjectiveConfig(rows, targets, theta,
                                                       strength, rho0, settings);
         config.parameter_lower = Eigen::VectorXd::Constant(
             2, -std::numeric_limits<double>::infinity());
-        config.parameter_lower(1) = std::log(initial_length) +
+        config.parameter_lower(1) =
+            std::log(initial_length) +
             0.5 * std::log(std::numeric_limits<double>::epsilon());
         funcmin::restoreMapAmplitudeFeasibility(theta, config);
         double initial = 0.0;
@@ -575,7 +586,8 @@ void GaussianProcessRegression::selectCartesianResidual(
         if (optimized) {
             funcmin::RgminOpt optimizer;
             optimizer.setAlgorithmSettings(settings);
-            optimizer.setMethod(rgmin_method_set_ ? rgmin_method_ : RGMIN_LBFGS);
+            optimizer.setMethod(rgmin_method_set_ ? rgmin_method_
+                                                  : RGMIN_LBFGS);
             optimizer.optimize(rows, indices, targets, theta,
                                &ChartFitObjective::evaluate, objective,
                                strength, rho0, &config);
@@ -588,32 +600,43 @@ void GaussianProcessRegression::selectCartesianResidual(
         optimized = optimized && std::isfinite(value) && value <= initial &&
                     gradient.allFinite() && posterior.valid();
         const bool feasible = std::isfinite(value) && posterior.valid();
-        const double nlml = feasible ? posterior.negativeLogLikelihood() :
-            std::numeric_limits<double>::infinity();
-        const double loo = feasible ? posterior.negativeLogLeaveOneGeometryOut(count) :
-            std::numeric_limits<double>::infinity();
-        const bool selected = optimized && nlml < best_nlml && loo < baseline_loo;
+        const double nlml = feasible ? posterior.negativeLogLikelihood()
+                                     : std::numeric_limits<double>::infinity();
+        const double loo = feasible
+                               ? posterior.negativeLogLeaveOneGeometryOut(count)
+                               : std::numeric_limits<double>::infinity();
+        const bool selected =
+            optimized && nlml < best_nlml && loo < baseline_loo;
         if (selected) {
-            for (auto& evidence: active_kernel_evidence_) evidence.selected = false;
+            for (auto& evidence: active_kernel_evidence_)
+                evidence.selected = false;
             state.posterior = std::move(posterior);
             state.environment_kernel.reset();
-            state.cartesian_kernel = std::make_shared<ManifoldEnergyForceKernel>(
-                chart, std::exp(theta(0) + log_output_variance), std::exp(theta(1)));
-            const auto cartesian = std::make_shared<Pullback>(state.cartesian_kernel);
-            state.kernel = include_pairs ? std::make_shared<Sum>(
-                std::vector<std::shared_ptr<const KernelOperator>>{pair_kernel, cartesian}) :
-                std::shared_ptr<const KernelOperator>(cartesian);
+            state.cartesian_kernel =
+                std::make_shared<ManifoldEnergyForceKernel>(
+                    chart, std::exp(theta(0) + log_output_variance),
+                    std::exp(theta(1)));
+            const auto cartesian =
+                std::make_shared<Pullback>(state.cartesian_kernel);
+            state.kernel =
+                include_pairs
+                    ? std::make_shared<Sum>(
+                          std::vector<std::shared_ptr<const KernelOperator>>{
+                              pair_kernel, cartesian})
+                    : std::shared_ptr<const KernelOperator>(cartesian);
             best_nlml = nlml;
         }
         active_kernel_evidence_.push_back(
-            {include_pairs ? "pair+cartesian" : "cartesian", nlml, loo, optimized, selected});
+            {include_pairs ? "pair+cartesian" : "cartesian", nlml, loo,
+             optimized, selected});
     }
     if (report_level >= 1)
         for (const auto& evidence: active_kernel_evidence_)
             log_man << "Active kernel evidence: " << evidence.kernel << " NLML "
-                    << evidence.nlml << " geometry_LOO " << evidence.geometry_loo
-                    << " optimized " << evidence.optimized << " selected "
-                    << evidence.selected << "\n";
+                    << evidence.nlml << " geometry_LOO "
+                    << evidence.geometry_loo << " optimized "
+                    << evidence.optimized << " selected " << evidence.selected
+                    << "\n";
 #else
     (void)state;
     (void)pair_kernel;
@@ -813,9 +836,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
                 R.row(0).transpose(), unit));
     if (active_posterior_ && active_posterior_->cartesian_kernel) {
         const auto& kernel = *active_posterior_->cartesian_kernel;
-        inverse_step_scale = std::max(inverse_step_scale,
+        inverse_step_scale = std::max(
+            inverse_step_scale,
             (kernel.chart().jacobian(R.row(0).transpose()) * unit).norm() /
-            kernel.lengthScale());
+                kernel.lengthScale());
     }
     if (!std::isfinite(inverse_step_scale)) return false;
     const double step = std::pow(std::numeric_limits<double>::epsilon(), 0.2) /
