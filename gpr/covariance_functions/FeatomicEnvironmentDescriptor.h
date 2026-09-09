@@ -54,14 +54,15 @@ public:
                                 configuration.is_frozen.size() == 0;
         if (atoms == 0 ||
             (!all_moving && (configuration.positions.size() != 3 * atoms ||
-                            configuration.is_frozen.size() != atoms)))
+                             configuration.is_frozen.size() != atoms)))
             throw std::invalid_argument(
                 "SOAP requires atomic numbers and frozen-atom flags");
         std::vector<int> numbers(atoms);
         std::vector<Eigen::Index> moving;
         for (Eigen::Index atom = 0; atom < atoms; ++atom) {
             numbers[atom] = configuration.atomicNrs.data()[atom];
-            if (all_moving || configuration.is_frozen.data()[atom] == MOVING_ATOM)
+            if (all_moving ||
+                configuration.is_frozen.data()[atom] == MOVING_ATOM)
                 moving.push_back(atom);
         }
         if (moving.empty() ||
