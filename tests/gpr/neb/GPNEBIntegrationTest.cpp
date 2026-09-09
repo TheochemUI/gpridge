@@ -241,5 +241,51 @@ TEST(GPNEBTest, StandardNEB)
     EXPECT_FALSE(result.max_force_history.empty());
 }
 
+TEST(GPNEBTest, GpAieMeasuresEveryInteriorImageInTheOracleBatch)
+{
+    using namespace gpr::neb;
+    const Eigen::VectorXd initial =
+        makeTwoAtomGPConfig().positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    GPNEBConfig config;
+    config.mode = NEBMode::GP_AIE;
+    config.n_atoms = 2;
+    config.moving_atoms = {1, 1};
+    config.use_idpp = false;
+    config.max_outer_iter = 1;
+    config.max_inner_iter_gp = 1;
+    config.climbing_image = false;
+    config.conv_tol = 1e-8;
+    config.verbose = false;
+    config.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        atoms = makeTwoAtomGPConfig();
+    };
+    std::vector<bool> measured(5, false);
+    config.oracle_evaluation_context =
+        [&](const NEBOracleEvaluationContext& context) {
+            if (context.image_index > 0 && context.image_index < 4)
+                measured[context.image_index] = true;
+        };
+    const auto oracle = [](const Eigen::VectorXd& positions)
+        -> std::pair<double, Eigen::VectorXd> {
+        const Eigen::Vector3d separation =
+            positions.tail<3>() - positions.head<3>();
+        Eigen::VectorXd gradient(6);
+        gradient.head<3>() = -separation;
+        gradient.tail<3>() = separation;
+        return {0.5 * separation.squaredNorm(), gradient};
+    };
+    ActiveLearningSession session;
+    const auto result = gpNEB(oracle, initial, final_state, 3, config, &session);
+    ASSERT_TRUE(session.gp.hasBeenOptimized());
+    EXPECT_GT(result.hyperparameter_refits, 0);
+    EXPECT_EQ(result.outer_iterations, 1);
+    EXPECT_EQ(measured, (std::vector<bool>{false, true, true, true, false}));
+    EXPECT_GE(result.oracle_calls_outer, 3);
+}
+
 
 }  // namespace
