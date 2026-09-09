@@ -7252,16 +7252,15 @@ TEST(ActivePosteriorTest, ComposedHessianDifferentiatesTheDispatchedGradient)
     Eigen::VectorXd direction = Eigen::VectorXd::Zero(6);
     direction(3) = 1.0;
     Eigen::VectorXd hessian_vector;
-    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
-        position, direction, hessian_vector));
+    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(position, direction,
+                                                           hessian_vector));
     Observation plus, minus;
     plus.R = minus.R = position;
     plus.R(0, 3) += 1e-5;
     minus.R(0, 3) -= 1e-5;
     model.calculatePotentialDispatched(plus);
     model.calculatePotentialDispatched(minus);
-    const Eigen::VectorXd reference =
-        (plus.G - minus.G).transpose() / 2e-5;
+    const Eigen::VectorXd reference = (plus.G - minus.G).transpose() / 2e-5;
     EXPECT_LT((hessian_vector - reference).norm(), 2e-6);
     EXPECT_NEAR(hessian_vector(0) + hessian_vector(3), 0.0, 2e-8);
 }
