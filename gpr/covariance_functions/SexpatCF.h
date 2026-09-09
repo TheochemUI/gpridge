@@ -24,8 +24,8 @@
 #include "../auxiliary/Distance.h"
 #include "../prior/PriorBase.h"
 #include "GeodesicHeatEnergyForceKernel.h"
-#include "ManifoldEnergyForceKernel.h"
 #include "KernelOperator.h"
+#include "ManifoldEnergyForceKernel.h"
 
 namespace gpr {
 
