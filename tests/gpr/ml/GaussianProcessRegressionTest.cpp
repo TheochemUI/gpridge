@@ -7416,6 +7416,50 @@ TEST(ActivePosteriorTest, CartesianResidualFitsAllowedNormalForces)
     EXPECT_LT((action - (plus.G - minus.G).transpose() / 2e-5).norm(), 2e-6);
 }
 
+TEST(ActivePosteriorTest, CartesianResidualKeepsMotionRelativeToFrozenAtoms)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.restoreOutputTransform(0.0, 1.0, true);
+    model.getLikGaussian().setSigma2(1e-6);
+    AtomsConfiguration configuration;
+    configuration.atoms_mov.positions = Coord::Zero(1, 3);
+    configuration.atoms_mov.type = FieldMatrixIdx::Zero(1, 1);
+    configuration.atoms_froz_active.positions.resize(1, 6);
+    configuration.atoms_froz_active.positions << 1, 0, 0, 4, 0, 0;
+    configuration.atoms_froz_active.type.resize(1, 2);
+    configuration.atoms_froz_active.type << 1, 2;
+    configuration.pairtype = FieldMatrixi::Constant(3, 3, EMPTY);
+    configuration.pairtype(0, 1) = configuration.pairtype(1, 0) = 0;
+    configuration.pairtype(0, 2) = configuration.pairtype(2, 0) = 1;
+    configuration.n_pt = 2;
+    model.updateConfiguration(configuration);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 2, 0.7);
+    Observation full;
+    full.R = Coord::Zero(3, 3);
+    full.E = EigenMatrix::Zero(3, 1);
+    full.G = Coord::Zero(3, 3);
+    for (Eigen::Index row = 0; row < 3; ++row) {
+        full.R(row, 0) = -0.2 + 0.2 * row;
+        full.G(row, 1) = 0.2 * row;
+    }
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.fitActivePosterior(full, {true, true}, true));
+    Observation predicted;
+    predicted.R = full.R.bottomRows(2);
+    model.calculatePotentialDispatched(predicted);
+    EXPECT_LT((predicted.G - full.G.bottomRows(2)).norm(), 5e-3);
+    bool selected_cartesian = false;
+    for (const auto& score: model.activeKernelEvidence())
+        selected_cartesian |= score.selected &&
+                              score.kernel.find("cartesian") != std::string::npos;
+    EXPECT_TRUE(selected_cartesian);
+}
+
 TEST(ActivePosteriorTest, ActiveFitPreservesTheFullPosterior)
 {
     GaussianProcessRegression model;
