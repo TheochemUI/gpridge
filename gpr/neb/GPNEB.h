@@ -2592,14 +2592,10 @@ public:
         const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& hvp,
         int n_dof);
 
-    /// Exclude one dof segment (the climbing image) from curvature
-    /// pairs. The CI's force component along the tangent is inverted,
-    /// so its contribution to s . y is negative by construction and a
-    /// dominant CI rejects every pair (empty history, kappa = 0,
-    /// static step cap, limit cycle at kappa * band_max_step). The
-    /// remaining band is a conservative field; the recursion
-    /// preconditions that subspace and the CI dof fall back to the H0
-    /// scaling. Negative offset disables.
+    /// Mark the climbing-image segment for exclusion when its secant
+    /// contribution is nonpositive. Positive reflected curvature contributes
+    /// to both the history and inverse-curvature scale. Negative offset
+    /// disables the block policy.
     void setCurvatureExclusion(Eigen::Index offset, Eigen::Index len) noexcept
     {
         curvature_exclude_offset_ = offset;

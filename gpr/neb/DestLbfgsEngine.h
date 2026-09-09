@@ -101,10 +101,9 @@ private:
 /// A host pair with non-finite or |s.y| < 1e-30 is not pushed
 /// to dest, matching GlobalLBFGSOptimizer::update so dest rho
 /// is never 1/0.
-/// setCurvatureExclusion zeros that dof segment in dest (s, y)
-/// the same way GlobalLBFGSOptimizer::update does, so the
-/// climbing-image inverted tangent force cannot poison dest
-/// pairs or empty dest history. Negative offset disables.
+/// setCurvatureExclusion removes a nonpositive contribution from that
+/// segment in dest (s, y), matching GlobalLBFGSOptimizer::update. Positive
+/// climbing-image curvature remains in the history. Negative offset disables.
 /// A finite positive third argument to step() is the host
 /// measured first-step inverse curvature
 /// (adjacent_mep_recovery.takeMeasuredInverseCurvature). dest
@@ -193,8 +192,8 @@ public:
                 // non-positive force secant, clears history, and takes
                 // a bounded force step. dest rgmin refuses sy <= 0 and
                 // would otherwise two-loop on leftover dest pairs.
-                // CI exclusion is applied first so the inverted
-                // tangent force cannot empty dest history.
+                // The shared CI block policy preserves admissible reflected
+                // curvature before the full-pair check.
                 if (hostCurvatureRejected(s, y)) {
                     if (solver_ != nullptr) rgmin_solver_forget(solver_);
                     clearHostHistory();
@@ -317,9 +316,22 @@ public:
         curvature_exclude_len_ = len;
     }
     [[nodiscard]] int iteration() const override { return iteration_; }
-    [[nodiscard]] int historySize() const override { return 0; }
-    [[nodiscard]] double lastCurvatureDot() const override { return 0.0; }
-    [[nodiscard]] double lastCurvatureScale() const override { return 0.0; }
+    [[nodiscard]] int historySize() const override
+    {
+        return static_cast<int>(s_hist_.size());
+    }
+    [[nodiscard]] double lastCurvatureDot() const override
+    {
+        return s_hist_.empty() ? 0.0 : s_hist_.back().dot(y_hist_.back());
+    }
+    [[nodiscard]] double lastCurvatureScale() const override
+    {
+        if (s_hist_.empty()) return 0.0;
+        const double ss = s_hist_.back().squaredNorm();
+        if (!(ss > 0.0) || !std::isfinite(ss)) return 0.0;
+        const double scale = lastCurvatureDot() / ss;
+        return std::isfinite(scale) && scale > 0.0 ? scale : 0.0;
+    }
 
 private:
     /// dest scale_step_atom: scale the whole step so the largest
@@ -419,19 +431,11 @@ private:
         return std::isfinite(sy) && std::abs(sy) >= 1e-30;
     }
 
-    /// Zero the climbing-image dof segment, matching
-    /// GlobalLBFGSOptimizer::update. Out-of-range or a negative
-    /// offset leaves the pair unchanged.
+    /// Apply the same CI secant policy used by the internal band engine.
     void applyCurvatureExclusion(Eigen::VectorXd& s, Eigen::VectorXd& y) const
     {
-        if (curvature_exclude_offset_ >= 0 && curvature_exclude_len_ > 0 &&
-            curvature_exclude_offset_ + curvature_exclude_len_ <= s.size() &&
-            y.size() == s.size()) {
-            s.segment(curvature_exclude_offset_, curvature_exclude_len_)
-                .setZero();
-            y.segment(curvature_exclude_offset_, curvature_exclude_len_)
-                .setZero();
-        }
+        gpr::optim::excludeNonPositiveCurvatureBlock(
+            s, y, curvature_exclude_offset_, curvature_exclude_len_);
     }
 
     void recordHostPair(const Eigen::VectorXd& s, const Eigen::VectorXd& y)
