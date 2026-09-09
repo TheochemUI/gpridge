@@ -103,9 +103,9 @@ def pair_kernel_block(values_a, jacobian_a, values_b, jacobian_b, length_scales)
     scales = np.asarray(length_scales, dtype=float)
     if np.any(scales <= 0) or not np.isfinite(scales).all():
         raise ValueError("pair length scales must be finite and positive")
-    difference = (values_a - values_b) / scales
-    left_jacobian = jacobian_a / scales
-    right_jacobian = jacobian_b / scales
+    difference = np.sqrt(2.0) * (values_a - values_b) / scales
+    left_jacobian = np.sqrt(2.0) * jacobian_a / scales
+    right_jacobian = np.sqrt(2.0) * jacobian_b / scales
     left = left_jacobian @ difference
     right = right_jacobian @ difference
     kernel = np.exp(-0.5 * difference.dot(difference))

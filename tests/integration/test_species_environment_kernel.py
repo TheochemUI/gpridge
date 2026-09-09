@@ -8,10 +8,16 @@ from ase import Atoms
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "scripts"))
-from gp_species_kernel import soap_with_jacobians, species_kernel_block
+from gp_species_kernel import pair_kernel_block, soap_with_jacobians, species_kernel_block
 
 
 class SpeciesKernelTest(unittest.TestCase):
+    def test_pair_kernel_uses_native_sexpat_length_units(self):
+        result = pair_kernel_block(np.array([1.0]), np.ones((1, 1)),
+                                   np.array([0.0]), np.ones((1, 1)), np.ones(1))
+        expected = np.exp(-1.0) * np.array([[1.0, 2.0], [-2.0, -2.0]])
+        np.testing.assert_allclose(result, expected, rtol=1e-14, atol=1e-14)
+
     def test_equal_descriptors_of_different_elements_have_zero_covariance(self):
         values = np.array([[0.6, 0.8]])
         jacobian = np.zeros((1, 3, 2))
