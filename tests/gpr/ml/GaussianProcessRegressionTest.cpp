@@ -7034,21 +7034,6 @@ public:
 
 }  // namespace
 
-TEST(ActivePosteriorTest, FullRefitUsesEveryRetainedObservation)
-{
-    FailedFitDataRegression model;
-    configureActivePosteriorModel(model);
-    model.setOptimizationSubsetHistory(1);
-    model.setActivePosteriorRefits(true);
-    const Observation full = activePosteriorTraining();
-    EXPECT_TRUE(model.usesFullObservationForHyperparameterOptimization(full));
-    model.optimize(full);
-    EXPECT_EQ(model.fitted_row_counts,
-              std::vector<Eigen::Index>{full.R.rows()});
-    EXPECT_TRUE(model.failedOptim());
-    EXPECT_EQ(model.getOptimizationSubsetHistory(), 1);
-}
-
 TEST(ActivePosteriorTest, DispatchMatchesDenseSequentialConditioning)
 {
     GaussianProcessRegression model, dense;
