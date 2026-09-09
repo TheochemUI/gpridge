@@ -139,9 +139,6 @@ TEST_F(DimerProjectionTest, LinearMolecule)
     }
 }
 
-}  // namespace tests
-}  // namespace gpr
-
 TEST_F(DimerProjectionTest, LinearAndPeriodicConstraintRanks)
 {
     gpr::Coord R(1, 9);
@@ -175,3 +172,6 @@ TEST_F(DimerProjectionTest, PeriodicTranslationKeepsRotationRelativeToTheCell)
     EXPECT_NEAR(output(0, 1) + output(0, 4), 0.0, 1e-12);
     EXPECT_GT(output(0, 4), R(0, 4));
 }
+
+}  // namespace tests
+}  // namespace gpr
