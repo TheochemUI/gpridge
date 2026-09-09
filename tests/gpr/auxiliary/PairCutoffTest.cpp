@@ -134,6 +134,13 @@ TEST(PairCutoffTest, InteriorDistancesMatchTheUnboundedKernel)
     tagged_right << right, 1.0, 7.0;
     distance.dist_at(tagged_left, tagged_right, bounded, lengths, actual);
     EXPECT_LT((actual - expected).norm(), 1e-12);
+    gpr::FactoredTrainingGeometry factors;
+    ASSERT_TRUE(gpr::buildFactoredTrainingGeometry(bounded, tagged_left,
+                                                   factors));
+    EXPECT_EQ(factors.J.size(), 6U);
+    Eigen::VectorXd phi;
+    gpr::InverseDistanceDescriptor::compute(left, bounded, phi);
+    EXPECT_LT((factors.Q.row(0).transpose() - phi).norm(), 1e-14);
 }
 
 TEST(PairCutoffTest, JointCovarianceDifferentiatesAcrossPairCutoffs)
