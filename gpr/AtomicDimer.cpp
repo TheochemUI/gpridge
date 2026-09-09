@@ -595,7 +595,8 @@ void AtomicDimer::refreshGPRModelFixedTheta()
 {
     if (gpr_model == nullptr || all_obs.R.rows() == 0) return;
     const auto start = std::chrono::steady_clock::now();
-    gpr_model->updateModelWithFullData(all_obs);
+    if (!gpr_model->refreshActivePosterior(all_obs))
+        gpr_model->updateModelWithFullData(all_obs);
     ++fixed_theta_refresh_calls_;
     if (!profile_phase_timing_) return;
 

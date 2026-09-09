@@ -1788,6 +1788,10 @@ public:
         const Observation& full_observation,
         const std::vector<bool>& active_lengths);
 
+    /// Condition the fixed active kernel on an extended observation suffix.
+    /// Returns false when a full fit must replace the retained background.
+    [[nodiscard]] bool refreshActivePosterior(const Observation& full_observation);
+
     /// Own a fixed pair-kernel snapshot with zero metric weights for inactive
     /// lengths. Theta contains log signal variance in physical output units,
     /// followed by log descriptor lengths in the full pair-type order.
