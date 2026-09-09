@@ -7354,6 +7354,64 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 #ifdef USE_RGMIN
+TEST(ActivePosteriorTest, CartesianResidualFitsAllowedNormalForces)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.restoreOutputTransform(0.0, 1.0, true);
+    model.getLikGaussian().setSigma2(1e-6);
+    Observation full = activePosteriorTraining();
+    full.E.setZero();
+    full.G.setZero();
+    // E = (x_1 - x_0 - 0.9) (y_1 - y_0) has a normal derivative
+    // on the x axis. A distance-only scalar process cannot represent it.
+    for (Eigen::Index row = 0; row < full.R.rows(); ++row) {
+        const double normal = full.R(row, 3) - full.R(row, 0) - 0.9;
+        full.G(row, 1) = -normal;
+        full.G(row, 4) = normal;
+    }
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    const auto theta = model.getSexpAtCovarianceFunction().combineParameters();
+    const auto rebuilds = model.fullDataRebuildsForTesting();
+    ASSERT_TRUE(model.fitActivePosterior(full, {true}, true));
+    EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
+    EXPECT_EQ((theta - model.getSexpAtCovarianceFunction().combineParameters()).norm(), 0.0);
+    bool selected_cartesian = false;
+    const auto& evidence = model.activeKernelEvidence();
+    ASSERT_EQ(evidence.size(), 3);
+    for (const auto& score: evidence) {
+        if (score.selected && score.kernel.find("cartesian") != std::string::npos) {
+            selected_cartesian = true;
+            EXPECT_TRUE(score.optimized);
+            EXPECT_LT(score.nlml, evidence.front().nlml);
+            EXPECT_LT(score.geometry_loo, evidence.front().geometry_loo);
+        }
+    }
+    EXPECT_TRUE(selected_cartesian);
+    Observation predicted;
+    predicted.R = full.R.bottomRows(2);
+    model.calculatePotentialDispatched(predicted);
+    EXPECT_LT((predicted.G - full.G.bottomRows(2)).norm(), 5e-3);
+    Observation query, plus, minus;
+    query.R = h2ZblPositions(1.2);
+    plus.R = minus.R = query.R;
+    plus.R(0, 4) += 1e-5;
+    minus.R(0, 4) -= 1e-5;
+    model.calculatePotentialDispatched(query);
+    model.calculatePotentialDispatched(plus);
+    model.calculatePotentialDispatched(minus);
+    EXPECT_GT(query.G(0, 4), 0.1);
+    EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / 2e-5, query.G(0, 4), 2e-7);
+    EXPECT_NEAR(query.G(0, 1) + query.G(0, 4), 0.0, 1e-12);
+    Eigen::VectorXd action, direction = Eigen::VectorXd::Unit(6, 4);
+    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(query.R, direction, action));
+    EXPECT_LT((action - (plus.G - minus.G).transpose() / 2e-5).norm(), 2e-6);
+}
+
 TEST(ActivePosteriorTest, ActiveFitPreservesTheFullPosterior)
 {
     GaussianProcessRegression model;
