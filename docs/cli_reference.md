@@ -263,9 +263,19 @@ surrogate is built, trained, and trusted.
 | --- | --- | --- | --- |
 | `--output <path.h5>` | path | `gpr_neb_out.h5` | HDF5 output path. |
 | `--write-con <neb.con>` | path | none | Write a multi-frame readcon spec-v2 file with per-image energy and `neb_band`/`neb_bead` metadata. |
+| `--oracle-stencil <path>` | path | none | After convergence, measure the saddle and every positive and negative Cartesian displacement once across MPI ranks. Write measured energies, gradients, species, cell, physical call count, and measurement wall time to JSON. An incomplete stencil or failed write returns a nonzero exit status. |
+| `--oracle-stencil-step <Angstrom>` | float | 0.01 | Finite positive displacement for the independent Cartesian validation stencil. |
 | `--trace-band-history <bool>` / `--no-trace-band-history` | bool | false | Record a per-outer-iteration band trace (energies, per-image posterior variance, hyperparameters) into the HDF5 `/trace` group and, when `--write-con` is also given, into the con-v2 trace file. |
 | `--trace-con <neb_trace.con>` | path | none | Trace output path when `--trace-band-history` is set. |
 | `--gp-report-level N` | int | 0 | GP fit reporting verbosity: 0 quiet, 1 warnings, 2 fit summaries, 3 deep internals. |
 | `--profile-predict-mean <bool>` | bool | false | Time-split the mean prediction path. |
 | `--profile-energy-split <bool>` | bool | false | Time-split the energy prediction path. |
 | `--profile-gradient-split <bool>` | bool | false | Time-split the gradient prediction path. |
+
+The Cartesian stencil contains `6*N + 1` independent oracle measurements for
+`N` atoms. Its calls contribute to `Oracle calls (with validation)` and are
+excluded from `Oracle calls (to convergence)`. The native index certificate
+uses its own projected displacement stencil. The JSON retains unprojected
+gradients in eV/Angstrom so `scripts/validate_saddle.py::analyze_saddle` can
+apply its Cartesian finite differences, mass weighting, and rigid-mode
+projection through `scripts/oracle_stencil.py::OracleStencilCalculator`.
