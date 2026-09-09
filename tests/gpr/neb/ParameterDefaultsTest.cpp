@@ -258,9 +258,9 @@ TEST(ParameterDefaultsTest, CanonicalReadconDimerDefaultsPopulateControls)
 }
 
 
-TEST(ParameterDefaultsTest, HssvdAnalyticCurvatureDisablesImage1Default)
+TEST(ParameterDefaultsTest, HssvdAnalyticCurvatureRetainsImage1Default)
 {
-    EXPECT_FALSE(gpr::defaultDimerImage1EachPhase(
+    EXPECT_TRUE(gpr::defaultDimerImage1EachPhase(
         /*use_hssvd=*/true, /*use_hssvd_analytic_curvature=*/true));
     EXPECT_TRUE(gpr::defaultDimerImage1EachPhase(
         /*use_hssvd=*/true, /*use_hssvd_analytic_curvature=*/false));
