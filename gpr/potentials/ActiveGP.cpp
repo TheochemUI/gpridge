@@ -113,7 +113,8 @@ int ActiveGP::force(long n_atoms, const double* positions,
     }
     std::lock_guard<std::mutex> guard(mutex_);
 
-    const bool cold = session_->training_obs.R.rows() == 0;
+    // Acquired rows do not define a posterior before incorporation.
+    const bool cold = !session_->gp.activateMaterializedPosterior();
     double var = 0.0;
     if (!cold) {
         predict(n_atoms, positions, forces, energy, &var);
@@ -169,7 +170,8 @@ int ActiveGP::forceBatch(long n_systems, long n_atoms, const double* positions,
     }
     std::lock_guard<std::mutex> guard(mutex_);
     const long dof = 3 * n_atoms;
-    const bool cold = session_->training_obs.R.rows() == 0;
+    // Acquired rows do not define a posterior before incorporation.
+    const bool cold = !session_->gp.activateMaterializedPosterior();
 
     std::vector<double> var(static_cast<std::size_t>(n_systems), 0.0);
     long worst = -1;
