@@ -306,9 +306,10 @@ void setUpProblemFromCon(
         std::cout << "GP environment pair types: " << atoms_config.n_pt << "\n";
     } else if (seed_archive_dir && *seed_archive_dir) {
         std::ifstream kernel(std::string(seed_archive_dir) + "/kernel.txt");
-        if (kernel &&
-            gpr::io::readSeedKernelAtomTypes(kernel, atoms_config, parameters)) {
-            std::cout << "GP archived pair types: " << atoms_config.n_pt << "\n";
+        if (kernel && gpr::io::readSeedKernelAtomTypes(kernel, atoms_config,
+                                                       parameters)) {
+            std::cout << "GP archived pair types: " << atoms_config.n_pt
+                      << "\n";
         }
     }
 
