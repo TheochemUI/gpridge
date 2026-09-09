@@ -77,8 +77,11 @@ bool buildFactoredTrainingGeometry(const AtomsConfiguration& conf_info,
 {
     out = FactoredTrainingGeometry{};
     const Index_t n_conf = static_cast<Index_t>(x_loc.rows());
-    const Index_t n_coord = static_cast<Index_t>(x_loc.cols()) - 1;
-    if (n_conf <= 0 || n_coord <= 0 || conf_info.n_pt <= 0) return false;
+    const Index_t n_coord =
+        3 * static_cast<Index_t>(conf_info.atoms_mov.type.size());
+    if (n_conf == 0 || n_coord == 0 || x_loc.cols() < n_coord ||
+        conf_info.n_pt == 0)
+        return false;
     const std::vector<int> fpt =
         InverseDistanceDescriptor::featurePairtypes(conf_info);
     const Index_t d_feat = static_cast<Index_t>(fpt.size());
