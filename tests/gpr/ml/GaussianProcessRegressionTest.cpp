@@ -7140,7 +7140,7 @@ TEST(ActivePosteriorTest, MinimumModeRefitChecksEveryAcquiredForce)
     configuration.n_pt = 3;
     model.updateConfiguration(configuration);
     model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 3,
-                                                                      0.7);
+                                                                        0.7);
     model.setActivePosteriorRefits(true);
     Observation training = activePosteriorTraining();
     training.E *= -1.0;
