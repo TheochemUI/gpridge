@@ -73,4 +73,30 @@ std::vector<CutoffPairFeatures> cutoffPairFeatures(
     return result;
 }
 
+std::vector<FieldMatrixd> cutoffPairSquaredDistances(
+    const Coord& left, const Coord& right,
+    const AtomsConfiguration& configuration, const FieldMatrixd& lengths)
+{
+    const auto left_features = cutoffPairFeatures(left, configuration);
+    const auto right_features = cutoffPairFeatures(right, configuration);
+    const Eigen::Index types = lengths.size() == 1
+                                   ? configuration.n_pt : lengths.size();
+    std::vector<FieldMatrixd> result(
+        types, FieldMatrixd::Zero(left.rows(), right.rows()));
+    for (Eigen::Index i = 0; i < left.rows(); ++i) {
+        for (Eigen::Index j = 0; j < right.rows(); ++j) {
+            forEachCutoffPair(left_features[i], right_features[j],
+                             [&](const CutoffPairFeature* a,
+                                 const CutoffPairFeature* b) {
+                const Eigen::Index type = a ? a->type : b->type;
+                if (type >= types) return;
+                const double length = lengths.data()[lengths.size() == 1 ? 0 : type];
+                const double delta = (a ? a->value : 0.0) - (b ? b->value : 0.0);
+                result[type](i, j) += 2.0 * delta * delta / (length * length);
+            });
+        }
+    }
+    return result;
+}
+
 }  // namespace gpr
