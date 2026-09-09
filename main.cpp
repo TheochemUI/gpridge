@@ -25,6 +25,7 @@
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/potentials/PotentialWrapper.h"
+#include "managers/MpiLifetime.h"
 #include "managers/io/FileManager.h"
 #include "managers/io/ReadConLoader.h"
 #include "managers/io/SeedKernel.h"
@@ -1585,17 +1586,6 @@ void applyNwchemSafeGpDefaults(CliArgs& cli)
     cli.hssvd_dual_lapack_rrr = false;
 }
 
-void finalizeMpiIfNeeded()
-{
-#ifdef GPR_LINALG_SCALAPACK
-    int finalized = 0;
-    MPI_Finalized(&finalized);
-    if (finalized == 0) {
-        MPI_Finalize();
-    }
-#endif
-}
-
 int fitSeededObservations(atmd::AtomicDimer& dimer,
                           const std::string& report_path, bool warm_start,
                           bool full_data)
@@ -1700,9 +1690,7 @@ int main(int argc, char** argv)
     setenv("MKL_NUM_THREADS", "1", /*overwrite=*/0);
     setenv("OMP_NUM_THREADS", "1", /*overwrite=*/0);
 
-#ifdef GPR_LINALG_SCALAPACK
-    MPI_Init(&argc, &argv);
-#endif
+    gpr::MpiLifetime mpi_lifetime(argc, argv);
 
     auto cli = parseCli(argc, argv);
 
@@ -1766,20 +1754,20 @@ int main(int argc, char** argv)
         if (cli.gp_seed_noise == "archive" && !has_seed_kernel) {
             std::cerr << "Error: archive noise requires a compatible seed "
                          "kernel with a positive recorded variance.\n";
-            finalizeMpiIfNeeded();
+            mpi_lifetime.finalize();
             return 1;
         }
         if (!cli.gp_fit_only.empty()) {
             if (cli.gp_fit_warm_start && !has_seed_kernel) {
                 std::cerr
                     << "Error: a warm fit requires a compatible seed kernel.\n";
-                finalizeMpiIfNeeded();
+                mpi_lifetime.finalize();
                 return 2;
             }
             const int status = fitSeededObservations(
                 atomic_dimer, cli.gp_fit_only, cli.gp_fit_warm_start,
                 cli.gp_fit_full_data);
-            finalizeMpiIfNeeded();
+            mpi_lifetime.finalize();
             return status;
         }
 #ifdef USE_READCON_DB
@@ -1821,7 +1809,7 @@ int main(int argc, char** argv)
             atomic_dimer.execute(potential);
 #else
             std::cerr << "Error: --potential cuh2 requires rgpot CuH2Pot.hpp\n";
-            finalizeMpiIfNeeded();
+            mpi_lifetime.finalize();
             return 1;
 #endif
 #ifdef RGPOT_HAS_XTB
@@ -1855,7 +1843,7 @@ int main(int argc, char** argv)
 #ifdef RGPOT_HAS_UMA
             if (cli.model_path.empty()) {
                 std::cerr << "Error: --model required for uma/omol potential\n";
-                finalizeMpiIfNeeded();
+                mpi_lifetime.finalize();
                 return 1;
             }
             // Same reduction-order drift as the metatomic path: without
@@ -1876,7 +1864,7 @@ int main(int argc, char** argv)
 #else
             std::cerr << "Error: --potential uma/omol requires rgpot UmaPot "
                          "(-DRGPOT_HAS_UMA)\n";
-            finalizeMpiIfNeeded();
+            mpi_lifetime.finalize();
             return 1;
 #endif
 #ifdef GPRD_HAS_RGPOT_NWCHEM
@@ -1884,7 +1872,7 @@ int main(int argc, char** argv)
 #ifndef USE_CAPNP
             std::cerr
                 << "Error: --potential nwchem requires -Duse_capnp=true\n";
-            finalizeMpiIfNeeded();
+            mpi_lifetime.finalize();
             return 1;
 #else
             const NwchemNormalizedRecipe recipe = normalizeNwchemRecipe(cli);
@@ -1905,7 +1893,7 @@ int main(int argc, char** argv)
                 std::cerr
                     << "Error: NWChemPot unavailable; set NWCHEMC_LIBRARY "
                        "(or RGPOT_NWCHEMC_ENGINE) to libnwchemc.so\n";
-                finalizeMpiIfNeeded();
+                mpi_lifetime.finalize();
                 return 1;
             }
             auto potential = pot::PotentialWrapper::from_rgpot(nwp);
@@ -1914,14 +1902,14 @@ int main(int argc, char** argv)
             } catch (const std::exception& ex) {
                 std::cerr << "Error: NWChem potential evaluation failed: "
                           << ex.what() << '\n';
-                finalizeMpiIfNeeded();
+                mpi_lifetime.finalize();
                 return 2;
             }
 #endif
 #endif
         } else {
             std::cerr << "Unknown potential: " << cli.potential << "\n";
-            finalizeMpiIfNeeded();
+            mpi_lifetime.finalize();
             return 1;
         }
 #else
@@ -1931,7 +1919,7 @@ int main(int argc, char** argv)
     } else {
         if (cli.potential_set) {
             std::cerr << "Error: --potential requires --pos\n";
-            finalizeMpiIfNeeded();
+            mpi_lifetime.finalize();
             return 1;
         }
         // Legacy CuH2 path (no --pos)
@@ -1945,7 +1933,7 @@ int main(int argc, char** argv)
         if (cli.gp_seed_noise == "archive" && !has_seed_kernel) {
             std::cerr << "Error: archive noise requires a compatible seed "
                          "kernel with a positive recorded variance.\n";
-            finalizeMpiIfNeeded();
+            mpi_lifetime.finalize();
             return 1;
         }
 #ifdef USE_READCON_DB
@@ -1958,13 +1946,13 @@ int main(int argc, char** argv)
         } catch (const std::exception& ex) {
             std::cerr << "Error: potential evaluation failed: " << ex.what()
                       << '\n';
-            finalizeMpiIfNeeded();
+            mpi_lifetime.finalize();
             return 2;
         }
 #else
         std::cerr << "Error: legacy CuH2 path requires rgpot CuH2Pot.hpp; "
                      "pass --pos for other potentials\n";
-        finalizeMpiIfNeeded();
+        mpi_lifetime.finalize();
         return 1;
 #endif
     }
@@ -1997,6 +1985,6 @@ int main(int argc, char** argv)
                   << atomic_dimer.getFinalForceNormForConvergence() << '\n';
     }
 
-    finalizeMpiIfNeeded();
+    mpi_lifetime.finalize();
     return exit_code;
 }

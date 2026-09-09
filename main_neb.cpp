@@ -61,6 +61,7 @@
 #include "gpr/neb/SaddlePolish.h"
 #include "gpr/neb/Session.h"
 #include "gpr/potentials/PotentialWrapper.h"
+#include "managers/MpiLifetime.h"
 #include "managers/io/H5Dump.h"
 #ifdef USE_CAPNP
 #include "managers/io/CapnProtoManager.h"
@@ -2720,9 +2721,7 @@ int main(int argc, char** argv)
     setenv("MKL_NUM_THREADS", "1", /*overwrite=*/0);
     setenv("OMP_NUM_THREADS", "1", /*overwrite=*/0);
 
-#ifdef GPR_LINALG_SCALAPACK
-    MPI_Init(&argc, &argv);
-#endif
+    gpr::MpiLifetime mpi_lifetime(argc, argv);
 
     auto cli = parseCli(argc, argv);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
@@ -2734,13 +2733,7 @@ int main(int argc, char** argv)
 
     if (cli.dump_cli_args) {
         dumpCliArgs(cli);
-#ifdef GPR_LINALG_SCALAPACK
-        {
-            int finalized = 0;
-            MPI_Finalized(&finalized);
-            if (finalized == 0) MPI_Finalize();
-        }
-#endif
+        mpi_lifetime.finalize();
         return 0;
     }
 
@@ -3945,15 +3938,7 @@ int main(int argc, char** argv)
 
     (void)oracle_calls;
 
-#ifdef GPR_LINALG_SCALAPACK
-    {
-        // NWChem (libnwchemc) may already have finalized MPI; re-calling
-        // MPI_Finalize yields OpenMPI rc=14 after a successful search.
-        int finalized = 0;
-        MPI_Finalized(&finalized);
-        if (finalized == 0) MPI_Finalize();
-    }
-#endif
+    mpi_lifetime.finalize();
     const int exit_code = overall_converged && oracle_stencil_ok ? 0 : 2;
     // All results are computed, written, and the HDF5 file is closed (the
     // H5Dumper in writePathH5 is scope-destroyed); MPI is finalized. The
@@ -3965,6 +3950,7 @@ int main(int argc, char** argv)
     // verdict cleanly.
     std::cout.flush();
     std::cerr.flush();
+    if (mpi_lifetime.borrowed()) return exit_code;
     std::_Exit(exit_code);
 #endif  // USE_READCON
 }
