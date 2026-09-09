@@ -259,7 +259,7 @@ TEST(GPNEBTest, GpAieMeasuresEveryInteriorImageInTheOracleBatch)
     config.conv_tol = 1e-8;
     config.verbose = false;
     config.gp_setup = [](gpr::InputParameters& params,
-                          gpr::AtomsConfiguration& atoms) {
+                         gpr::AtomsConfiguration& atoms) {
         params = makeTwoAtomGPParams();
         atoms = makeTwoAtomGPConfig();
     };
@@ -279,13 +279,13 @@ TEST(GPNEBTest, GpAieMeasuresEveryInteriorImageInTheOracleBatch)
         return {0.5 * separation.squaredNorm(), gradient};
     };
     ActiveLearningSession session;
-    const auto result = gpNEB(oracle, initial, final_state, 3, config, &session);
+    const auto result =
+        gpNEB(oracle, initial, final_state, 3, config, &session);
     ASSERT_TRUE(session.gp.hasBeenOptimized());
     EXPECT_GT(result.hyperparameter_refits, 0);
     EXPECT_EQ(result.outer_iterations, 1);
     EXPECT_EQ(measured, (std::vector<bool>{false, true, true, true, false}));
     EXPECT_GE(result.oracle_calls_outer, 3);
 }
-
 
 }  // namespace
