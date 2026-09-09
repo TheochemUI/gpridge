@@ -16,7 +16,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
+#include <iomanip>
 #include <limits>
 #include <optional>
 #include <type_traits>
@@ -925,6 +927,23 @@ bool GaussianProcessRegression::selectModeRefit(const Observation& oracle,
 Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const Observation& opt_observation)
 {
+    if (const char* path = std::getenv("GPR_TRAINING_AUDIT")) {
+        bool writer = true;
+#ifdef GPR_LINALG_SCALAPACK
+        writer = linalg::DistributedState::instance().is_root();
+#endif
+        if (writer) {
+            std::ofstream audit(path, std::ios::app);
+            if (!audit)
+                throw std::runtime_error("cannot open GP training audit");
+            audit << std::setprecision(17) << "fit " << opt_observation.R.rows()
+                  << ' ' << outputMean() << ' ' << outputScale() << '\n';
+            for (Eigen::Index row = 0; row < opt_observation.R.rows(); ++row)
+                audit << "row " << row << ' ' << opt_observation.R.row(row)
+                      << ' ' << opt_observation.E.data()[row] << ' '
+                      << opt_observation.G.row(row) << '\n';
+        }
+    }
     last_scg_fallback_used_ = false;
     last_failed_fit_improved_ = false;
     struct OneRefitMask {
