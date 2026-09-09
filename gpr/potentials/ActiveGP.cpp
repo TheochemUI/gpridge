@@ -12,9 +12,7 @@ namespace pot {
 
 ActiveGP::ActiveGP(std::shared_ptr<gpr::neb::ActiveLearningSession> session,
                    OracleFn oracle, Config config)
-    : session_(std::move(session)),
-      oracle_(std::move(oracle)),
-      config_(config)
+    : session_(std::move(session)), oracle_(std::move(oracle)), config_(config)
 {
     if (!session_) throw std::invalid_argument("ActiveGP: null session");
     if (!oracle_) throw std::invalid_argument("ActiveGP: null oracle");
@@ -43,14 +41,17 @@ void ActiveGP::predict(long n_atoms, const double* positions, double* forces,
     const long dof = 3 * n_atoms;
     gpr::Observation query;
     query.R.resize(1, dof);
-    for (long i = 0; i < dof; ++i) query.R(0, i) = positions[i];
+    for (long i = 0; i < dof; ++i)
+        query.R(0, i) = positions[i];
     session_->predictAtImage(-1, query);
 
     *energy = (query.E.size() > 0) ? query.E(0, 0) : 0.0;
     if (query.G.rows() > 0 && query.G.cols() == dof) {
-        for (long i = 0; i < dof; ++i) forces[i] = -query.G(0, i);
+        for (long i = 0; i < dof; ++i)
+            forces[i] = -query.G(0, i);
     } else {
-        for (long i = 0; i < dof; ++i) forces[i] = 0.0;
+        for (long i = 0; i < dof; ++i)
+            forces[i] = 0.0;
     }
 
     double var = 0.0;
@@ -127,9 +128,9 @@ int ActiveGP::force(long n_atoms, const double* positions,
 
     // A cold model has no posterior to gate on.
     bool delegate = cold || sd > lo;
-    AcquireReason reason = cold ? AcquireReason::Variance
-                                : (sd > hi ? AcquireReason::Reject
-                                           : AcquireReason::Variance);
+    AcquireReason reason =
+        cold ? AcquireReason::Variance
+             : (sd > hi ? AcquireReason::Reject : AcquireReason::Variance);
     bool learn = !(!cold && sd > hi);
 
     // Certify below force: a surrogate convergence claim is verified
@@ -178,7 +179,8 @@ int ActiveGP::forceBatch(long n_systems, long n_atoms, const double* positions,
     double worst_sd = -1.0;
     for (long s = 0; s < n_systems; ++s) {
         if (cold) {
-            for (long i = 0; i < dof; ++i) forces[s * dof + i] = 0.0;
+            for (long i = 0; i < dof; ++i)
+                forces[s * dof + i] = 0.0;
             energies[s] = 0.0;
         } else {
             predict(n_atoms, positions + s * dof, forces + s * dof,
@@ -200,10 +202,10 @@ int ActiveGP::forceBatch(long n_systems, long n_atoms, const double* positions,
     if (cold || (worst >= 0 && worst_sd > lo)) {
         const long pick = cold ? 0 : worst;
         const bool learn = cold || worst_sd <= hi;
-        const int rc = acquire(
-            n_atoms, positions + pick * dof, atomic_nrs,
-            boxes != nullptr ? boxes + pick * 9 : nullptr, &energies[pick],
-            forces + pick * dof, AcquireReason::Batch, learn);
+        const int rc = acquire(n_atoms, positions + pick * dof, atomic_nrs,
+                               boxes != nullptr ? boxes + pick * 9 : nullptr,
+                               &energies[pick], forces + pick * dof,
+                               AcquireReason::Batch, learn);
         if (rc != 0) return rc;
         var[static_cast<std::size_t>(pick)] = 0.0;
     }
