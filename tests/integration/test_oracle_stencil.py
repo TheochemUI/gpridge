@@ -149,7 +149,10 @@ def test_validation_cli_consumes_native_measurements_without_a_model(
     assert actual["n_atoms"] == 2
     assert actual["n_imaginary"] == expected["n_imaginary"]
     np.testing.assert_allclose(
-        actual["frequencies_cm_inv"], expected["frequencies_cm_inv"], rtol=1e-10, atol=2e-5
+        actual["frequencies_cm_inv"],
+        expected["frequencies_cm_inv"],
+        rtol=1e-10,
+        atol=2e-5,
     )
     assert actual["oracle_stencil"]["oracle_calls"] == 13
     assert actual["oracle_stencil"]["additional_oracle_calls"] == 0
