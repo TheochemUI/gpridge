@@ -263,6 +263,23 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 {
     detail::requireJointTrainingObservation(
         observation, "GaussianProcessRegression::optimize");
+    if (hasPendingActivePosteriorRefit()) {
+        const auto active = active_refit_lengths_;
+        const bool skipped_setup = active_refit_setup_skipped_;
+        clearModeRefitHint();
+        if (fitActivePosterior(observation, active)) {
+            has_been_optimized_ = true;
+            return;
+        }
+        active_posterior_.reset();
+        mode_refit_policy_.reset();
+        if (skipped_setup)
+            setHyperparameters(observation, atoms_config, false, false, false);
+        if (report_level >= 1)
+            log_man << "Active correction did not converge; fitting the full "
+                       "GP on every retained observation.\n";
+    }
+    active_posterior_.reset();
     // The leave-one-out objectives use the pair-distance training geometry
     // that a composite chart kernel does not have; a charted Sexpat is
     // fitted on the marginal likelihood, whose gradient the chart kernel
@@ -801,6 +818,14 @@ bool GaussianProcessRegression::configureModeRefit(const Observation& oracle,
                     << ", measured force error " << force_error << "\n";
         }
         return false;
+    }
+    if (active_posterior_refits_) {
+        active_refit_lengths_ = active;
+        if (report_level >= 1)
+            log_man << "Mode refit: retained full posterior with "
+                    << std::count(active.begin(), active.end(), true) << "/"
+                    << active.size() << " active correction lengths.\n";
+        return true;
     }
     auto& mask = scg_opt_settings.active_parameters;
     mask.assign(1 + active.size() +
@@ -1768,6 +1793,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
 {
     if (shift_norm_out != nullptr)
         *shift_norm_out = std::numeric_limits<double>::infinity();
+    if (hasPendingActivePosteriorRefit() || active_posterior_) return false;
     last_stationarity_model_ = -1;
     if (!objectiveStationaritySkipMayBeActive() || sexpat_cov_func == nullptr) {
         return false;

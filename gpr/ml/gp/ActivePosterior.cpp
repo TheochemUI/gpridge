@@ -171,12 +171,7 @@ GaussianProcessRegression::prepareActivePosterior(
     detail::requireJointTrainingObservation(
         full_observation,
         "GaussianProcessRegression::conditionActivePosterior");
-    if (!is_decomposed_succesfully ||
-        uncertainty_mode_ != UncertaintyMode::MAP || rff_replaces_exact_ ||
-        !lik_gaussian ||
-        !hasFullFitPrefix(full_observation, full_fit_observations_))
-        return {};
-    if (active_posterior_) requireActivePosteriorBackground();
+    if (!canConditionActivePosterior(full_observation)) return {};
 
     const Eigen::Index n =
         full_observation.R.rows() - full_fit_observations_.R.rows();
@@ -207,6 +202,22 @@ GaussianProcessRegression::prepareActivePosterior(
     return std::make_shared<ActivePosteriorState>(
         std::move(added), nullptr, std::move(posterior),
         currentLaplacePosteriorStamp(), y_mean_, y_scale_, use_hssvd_backend_);
+}
+
+bool GaussianProcessRegression::canConditionActivePosterior(
+    const Observation& full_observation) const
+{
+    if (!is_decomposed_succesfully ||
+        uncertainty_mode_ != UncertaintyMode::MAP || rff_replaces_exact_ ||
+        !lik_gaussian ||
+        !hasFullFitPrefix(full_observation, full_fit_observations_))
+        return false;
+    return !active_posterior_ ||
+           (active_posterior_->background.matches(
+                currentLaplacePosteriorStamp()) &&
+            active_posterior_->output_mean == y_mean_ &&
+            active_posterior_->output_scale == y_scale_ &&
+            active_posterior_->hssvd == use_hssvd_backend_);
 }
 
 bool GaussianProcessRegression::conditionActivePosterior(
