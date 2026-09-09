@@ -4924,7 +4924,8 @@ OieOracleTargetPlanner::OieOracleTargetPlanner(
     const std::vector<char>& image_observed_current,
     const std::vector<char>& image_posterior_certified_current,
     const std::vector<double>& per_image_var, double acquisition_noise_floor,
-    int local_recovery_image, bool allow_replaceable_acquisition)
+    int local_recovery_image, bool allow_replaceable_acquisition,
+    bool climbing_image_converged_only)
     : n_images_(n_images),
       frozen_sweep_(frozen_sweep),
       ci_active_(ci_active),
@@ -4935,7 +4936,8 @@ OieOracleTargetPlanner::OieOracleTargetPlanner(
       per_image_var_(per_image_var),
       acquisition_noise_floor_(acquisition_noise_floor),
       local_recovery_image_(local_recovery_image),
-      allow_replaceable_acquisition_(allow_replaceable_acquisition)
+      allow_replaceable_acquisition_(allow_replaceable_acquisition),
+      climbing_image_converged_only_(climbing_image_converged_only)
 {
 }
 

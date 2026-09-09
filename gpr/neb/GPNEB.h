@@ -2253,6 +2253,8 @@ public:
     /// current true data; certificate and rejected-proposal arms retain
     /// priority. An action-wait lease keeps the geometry fixed but allows
     /// replaceable acquisition to alter the certified dimer action.
+    /// CI-only convergence gives the current climbing geometry priority over
+    /// ordinary uncertainty measurements elsewhere in a supported band.
     OieOracleTargetPlanner(
         int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
         const std::vector<char>& image_evaluated,
@@ -2260,7 +2262,8 @@ public:
         const std::vector<char>& image_posterior_certified_current,
         const std::vector<double>& per_image_var,
         double acquisition_noise_floor = 0.0, int local_recovery_image = -1,
-        bool allow_replaceable_acquisition = false);
+        bool allow_replaceable_acquisition = false,
+        bool climbing_image_converged_only = false);
 
     [[nodiscard]] OieOracleTargetDecision selectPriorityTarget(
         const ProposalAcquisitionTarget& rejected_proposal_acquisition,
@@ -2330,6 +2333,7 @@ private:
     double acquisition_noise_floor_ = 0.0;
     int local_recovery_image_ = -1;
     bool allow_replaceable_acquisition_ = false;
+    bool climbing_image_converged_only_ = false;
     [[nodiscard]] bool clearsNoiseFloor(int idx) const;
 };
 
