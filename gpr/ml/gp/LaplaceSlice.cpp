@@ -99,41 +99,11 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
         return -e;  // log p(theta | y) = -NLML
     };
 
-    // alpha_fn: K(theta_k)^-1 y at the accepted theta_k. Slice
-    // sampler's accept path always calls this immediately after a
-    // log_target(theta) evaluation that succeeded with the SAME
-    // theta. evaluateEnergyLocalOnly stashes the L factor into
-    // local_llt_cached_*; reuse it here when theta matches (the common
-    // case) so two Cholesky factorizations per accepted sample collapse to
-    // one and compose with chain distribution.
-    //
-    // Side channel L_per_sample: per accepted sample we also push the
-    // lower-triangular Cholesky factor used
-    // for the alpha solve into a parallel vector. Consumed downstream
-    // for the law-of-total-variance estimator in
-    // calculateVarianceLaplaceSlice (within-sample variance term needs
-    // K^{-1} k_cross per query, computed via two triangular solves
-    // against the cached L_k).
+    // Each accepted sample forms its own covariance and factorization.
+    // The resulting factors define the sampled posterior variances.
     std::vector<EigenMatrix> L_per_sample;
     auto alpha_fn = [this, &y_train,
                      &L_per_sample](const Eigen::VectorXd& theta) {
-        if (local_llt_cache_valid_ &&
-            local_llt_cached_theta_.size() == theta.size() &&
-            local_llt_cached_L_.rows() == y_train.size() &&
-            local_llt_cached_theta_.isApprox(theta)) {
-            // Same theta as the most recent successful local LLT;
-            // reuse the cached L factor for K^{-1} y.
-            const Eigen::VectorXd b =
-                local_llt_cached_L_.template triangularView<Eigen::Lower>()
-                    .solve(y_train);
-            const Eigen::VectorXd alpha =
-                local_llt_cached_L_.transpose()
-                    .template triangularView<Eigen::Upper>()
-                    .solve(b);
-            L_per_sample.push_back(local_llt_cached_L_);
-            return alpha;
-        }
-        // Cache miss: fall back to a full local Cholesky.
         setParameters(theta);
         EigenMatrix C_local;
         evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
@@ -361,20 +331,6 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
     std::vector<EigenMatrix> L_per_sample;
     auto alpha_fn = [this, &y_train,
                      &L_per_sample](const Eigen::VectorXd& theta) {
-        if (local_llt_cache_valid_ &&
-            local_llt_cached_theta_.size() == theta.size() &&
-            local_llt_cached_L_.rows() == y_train.size() &&
-            local_llt_cached_theta_.isApprox(theta)) {
-            const Eigen::VectorXd b_solve =
-                local_llt_cached_L_.template triangularView<Eigen::Lower>()
-                    .solve(y_train);
-            const Eigen::VectorXd alpha =
-                local_llt_cached_L_.transpose()
-                    .template triangularView<Eigen::Upper>()
-                    .solve(b_solve);
-            L_per_sample.push_back(local_llt_cached_L_);
-            return alpha;
-        }
         setParameters(theta);
         EigenMatrix C_local;
         evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,

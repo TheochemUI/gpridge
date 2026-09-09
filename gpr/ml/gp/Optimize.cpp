@@ -1605,26 +1605,6 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
  *
  * @param full_observation The complete set of observations.
  */
-// MEASURED DEAD END -- do not re-attempt theta-skip as a wall optimization.
-// The motivation for skipping the hyperparameter re-optimization is to hold
-// theta bit-identical across outer iterations so the HS-SVD append path
-// (tryUpdateStableBasisAppend) becomes eligible and replaces the full
-// O(N^3) refresh. On d016 PET-MAD np=1 this does not pay off:
-//   * With SCG (no optimizer Hessian) the predicate ||H^-1 g_new|| triggers an
-//     EXACT NLML-Hessian assembly every phase: GP-optimize 3.5s -> 14.0s (~4x
-//     slower) with --theta-shift-skip-auto, while the skip never fires (the
-//     auto threshold tolerance_sol*(1+||theta||) is never met) and the append
-//     stays gated -> 15 full factorizations, 0 appends.
-//   * Even if the skip fired, the append wins only a ~1.3-1.6x constant factor
-//     on the eigensolve (derivative-augmented kernel spectrum: rank ~40 of 215
-//     at 99.9% energy under the production chop=1e-6, but the Kronecker
-//     projected block does not exploit this -- the per-config
-//     descriptor->cartesian Jacobian blocks the Kronecker form, keeping the
-//     effective block ~N x N; gpgradpy/Marchildon-Zingg + de Roos do not
-//     transfer). The eigensolve is only ~9% of wall, so the ceiling is small
-//     and the predicate overhead dominates it.
-// Net: theta-skip is a wall loss here. Real levers are elsewhere (oracle/force
-// calls, descriptor rsqrt, assembly construction). See the GPOptim survey note.
 double GaussianProcessRegression::objectiveStationaritySkipThreshold(
     const Eigen::VectorXd& theta_reference) const noexcept
 {
@@ -2080,10 +2060,6 @@ void GaussianProcessRegression::updateModelWithFullData(
         full_observation, "GaussianProcessRegression::updateModelWithFullData");
 #ifdef GPR_LINALG_SCALAPACK
     parked_training_cholesky_.clear();
-    // Keep a live DistributedState L. decomposeCovarianceMatrix tries
-    // tryIncrementalCholeskyAppend first and only invalidates on a full
-    // refactor; dropping the factor here forces every acquisition rebuild
-    // through pdpotrf even when the new rows are a suffix of the cache.
 #endif
     ++full_data_rebuilds_for_testing_;
     ++factor_epoch_;
