@@ -6138,6 +6138,39 @@ TEST(SexpatTrainingQuadraticTest, CartesianTranslationWeightsStayInTheNullSpace)
               1e-11 * std::max(1.0, reference.norm()));
 }
 
+TEST(SexpatTrainingQuadraticTest, PreparedPredictionPreservesTranslationNullSpace)
+{
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.type.setZero(1, 2);
+    conf.atoms_froz_active.type.resize(1, 0);
+    conf.atoms_froz_active.positions.resize(1, 0);
+    conf.pairtype.setZero(1, 1);
+    conf.n_pt = 1;
+    gpr::SexpatCF covariance;
+    covariance.setConfInfo(conf);
+    covariance.setMagnSigma2(0.7);
+    covariance.getLengthScaleRef().resize(1, 1);
+    covariance.setLengthScale(0.3);
+    gpr::Coord train(2, 6), query(1, 6);
+    train << 0, 0, 0, 1.1, 0.4, 0.15,
+        0.01, 0.02, -0.03, 1.13, 0.38, 0.16;
+    query << 0.02, -0.01, 0.03, 1.12, 0.42, 0.14;
+    Eigen::VectorXd weights = Eigen::VectorXd::Zero(14);
+    for (Eigen::Index row = 0; row < 2; ++row)
+        for (Eigen::Index dim = 0; dim < 3; ++dim)
+            for (Eigen::Index atom = 0; atom < 2; ++atom)
+                weights((1 + 3 * atom + dim) * 2 + row) =
+                    std::ldexp(1.0 + dim + row, 40);
+    gpr::SexpatCF::PreparedAlphaK prepared;
+    ASSERT_TRUE(covariance.prepareAlphaK(train, weights.head(2), weights,
+                                         prepared));
+    Eigen::VectorXd energy = Eigen::VectorXd::Zero(1);
+    gpr::Coord gradient = gpr::Coord::Zero(1, 6);
+    covariance.predictMeanAlphaKPrepared(prepared, query, energy, gradient);
+    EXPECT_EQ(energy(0), 0.0);
+    EXPECT_EQ(gradient.norm(), 0.0);
+}
+
 #ifdef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
        TrainingGradientAlphaKDistributesUniquePairs)
