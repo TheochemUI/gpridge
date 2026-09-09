@@ -191,4 +191,27 @@ TEST_F(DistributedIndexCertificate, RejectsNonfiniteOwnerGradientCollectively)
     EXPECT_TRUE(session.training_obs.G.allFinite());
 }
 
+TEST_F(DistributedIndexCertificate, ConditionsCertifiedRowsAtFittedParameters)
+{
+    const Eigen::VectorXd fitted =
+        session.gp.getSexpAtCovarianceFunction().combineParameters();
+    const auto [energy, gradient] = reference(reference.anchor);
+    const auto certificate = gpr::neb::certifyClimbingImageIndex(
+        reference, session, reference.anchor, energy, gradient, 1e-4, 0.0,
+        0.05);
+    ASSERT_TRUE(certificate.certified) << certificate.reason;
+    const Eigen::VectorXd conditioned =
+        session.gp.getSexpAtCovarianceFunction().combineParameters();
+    EXPECT_TRUE(conditioned.isApprox(fitted, 1e-12));
+    EXPECT_TRUE(session.hyperparametersNeedRefit());
+    EXPECT_EQ(session.training_obs.R.rows(), 20);
+    EXPECT_EQ(session.gp.getRMatrix().rows(), 200);
+    gpr::Observation query;
+    query.R = session.training_obs.R.bottomRows(1);
+    session.gp.calculatePotentialDispatched(query);
+    ASSERT_EQ(query.G.rows(), 1);
+    ASSERT_EQ(query.G.cols(), 9);
+    EXPECT_LT((query.G - session.training_obs.G.bottomRows(1)).norm(), 0.01);
+}
+
 }  // namespace
