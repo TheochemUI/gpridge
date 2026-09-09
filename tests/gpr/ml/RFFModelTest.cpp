@@ -132,17 +132,18 @@ TEST(InverseDistanceDescriptor, TopologyOnlyMovingAtomsRetainEveryDerivative)
             InverseDistanceDescriptor::compute(plus, conf, value_plus);
             InverseDistanceDescriptor::compute(minus, conf, value_minus);
             EXPECT_LT((jacobian.col(column) -
-                       (value_plus - value_minus) / (2.0 * step)).norm(),
+                       (value_plus - value_minus) / (2.0 * step))
+                          .norm(),
                       1e-6);
         }
         const Coord plus = x + step * direction.transpose();
         const Coord minus = x - step * direction.transpose();
         Eigen::VectorXd value_plus, value_minus;
         EigenMatrix jacobian_plus, jacobian_minus;
-        InverseDistanceDescriptor::computeWithJacobian(
-            plus, conf, value_plus, jacobian_plus);
-        InverseDistanceDescriptor::computeWithJacobian(
-            minus, conf, value_minus, jacobian_minus);
+        InverseDistanceDescriptor::computeWithJacobian(plus, conf, value_plus,
+                                                       jacobian_plus);
+        InverseDistanceDescriptor::computeWithJacobian(minus, conf, value_minus,
+                                                       jacobian_minus);
         const EigenMatrix expected_hessian =
             (jacobian_plus - jacobian_minus) / (2.0 * step);
         EXPECT_LT((hessian - expected_hessian).norm(), 1e-6);
