@@ -38,7 +38,10 @@ namespace detail {
 /// Test injects dest search_direction fail after push_pair and
 /// observes the last dest-admitted (s, y).
 struct DestLbfgsEngineTestAccess {
-    static void poisonNextSearchGrad() { poison() = true; }
+    static void poisonNextSearchGrad()
+    {
+        poison() = true;
+    }
     static bool takePoisonSearchGrad()
     {
         const bool set = poison();
@@ -58,9 +61,18 @@ struct DestLbfgsEngineTestAccess {
         lastY().resize(0);
         havePair() = false;
     }
-    static bool havePushedPair() { return havePair(); }
-    static const Eigen::VectorXd& lastPushedS() { return lastS(); }
-    static const Eigen::VectorXd& lastPushedY() { return lastY(); }
+    static bool havePushedPair()
+    {
+        return havePair();
+    }
+    static const Eigen::VectorXd& lastPushedS()
+    {
+        return lastS();
+    }
+    static const Eigen::VectorXd& lastPushedY()
+    {
+        return lastY();
+    }
 
 private:
     static bool& poison()
@@ -136,7 +148,10 @@ public:
                                      : 20)
     {
     }
-    ~DestLbfgsEngine() override { release(); }
+    ~DestLbfgsEngine() override
+    {
+        release();
+    }
 
     DestLbfgsEngine(const DestLbfgsEngine&) = delete;
     DestLbfgsEngine& operator=(const DestLbfgsEngine&) = delete;
@@ -150,9 +165,9 @@ public:
         if (solver_ != nullptr) rgmin_solver_forget(solver_);
     }
 
-    bool step(GlobalLBFGSObjective& objective, double max_move,
-              std::optional<double> initial_inverse_curvature =
-                  std::nullopt) override
+    bool step(
+        GlobalLBFGSObjective& objective, double max_move,
+        std::optional<double> initial_inverse_curvature = std::nullopt) override
     {
         emitMaxMoveTrustRegionWarning(max_move, max_move_warned_);
         // The host's refresh re-enters reset() when the climbing marker
@@ -175,7 +190,7 @@ public:
             std::isfinite(*initial_inverse_curvature) &&
             *initial_inverse_curvature > 0.0;
         double host_h0 = use_measured_curvature ? *initial_inverse_curvature
-                                               : fallbackInverseCurvature();
+                                                : fallbackInverseCurvature();
 
         const Eigen::VectorXd grad = -force;
         const std::size_t n = static_cast<std::size_t>(pos.size());
@@ -205,8 +220,8 @@ public:
                     // when rho is undefined. dest two-loop must not
                     // ingest that pair either.
                     if (destRhoDefined(sy)) {
-                        (void)rgmin_solver_push_pair(solver_, s.data(), y.data(),
-                                                     n);
+                        (void)rgmin_solver_push_pair(solver_, s.data(),
+                                                     y.data(), n);
                         recordHostPair(s, y);
 #ifdef GPR_DEST_LBFGS_ENGINE_TEST
                         DestLbfgsEngineTestAccess::recordPushedPair(s, y);
@@ -229,8 +244,7 @@ public:
                     objective, max_move, pos, force, dir, host_h0);
             }
             if (!host_fallback) {
-                const std::vector<std::size_t> sketch_idx =
-                    fillSketchIndices();
+                const std::vector<std::size_t> sketch_idx = fillSketchIndices();
                 const bool sketched = !sketch_idx.empty();
                 if (sketched) {
                     if (solver_ != nullptr) rgmin_solver_forget(solver_);
@@ -315,7 +329,10 @@ public:
         curvature_exclude_offset_ = offset;
         curvature_exclude_len_ = len;
     }
-    [[nodiscard]] int iteration() const override { return iteration_; }
+    [[nodiscard]] int iteration() const override
+    {
+        return iteration_;
+    }
     [[nodiscard]] int historySize() const override
     {
         return static_cast<int>(s_hist_.size());
@@ -386,8 +403,7 @@ private:
             return false;
         }
         const Eigen::VectorXd gradient_delta = -objective.force() + force;
-        const double C =
-            gradient_delta.dot(unit) / options_.finite_difference;
+        const double C = gradient_delta.dot(unit) / options_.finite_difference;
         objective.setPositions(positions);
         if (!objective.refresh(false)) {
             dir = objective.limitMotion(host_h0 * force, max_move);
@@ -409,8 +425,7 @@ private:
         const double proposed_norm = proposed.norm();
         const double force_norm = force.norm();
         if (!(proposed_norm > 0.0) || !(force_norm > 0.0)) return false;
-        double cos_angle =
-            proposed.dot(force) / (proposed_norm * force_norm);
+        double cos_angle = proposed.dot(force) / (proposed_norm * force_norm);
         cos_angle = std::clamp(cos_angle, -1.0, 1.0);
         constexpr double pi = 3.14159265358979323846;
         return std::acos(cos_angle) * 180.0 / pi > 90.0;
@@ -472,7 +487,7 @@ private:
         }
         std::deque<Eigen::VectorXd> s_sk, y_sk;
         std::deque<double> rho_sk;
-        for (const std::size_t i : sketch_idx) {
+        for (const std::size_t i: sketch_idx) {
             s_sk.push_back(s_hist_[i]);
             y_sk.push_back(y_hist_[i]);
             rho_sk.push_back(rho_hist_[i]);
@@ -523,7 +538,7 @@ private:
             }
             return;
         }
-        for (const std::size_t i : idx) {
+        for (const std::size_t i: idx) {
             (void)rgmin_solver_push_pair(solver_, s_hist_[i].data(),
                                          y_hist_[i].data(), n);
         }
@@ -545,7 +560,8 @@ private:
             reset = true;
         }
         if (!reset && options_.angle_reset &&
-            (obtuseToForce(dir, force) || obtuseToForce(host_proposed, force))) {
+            (obtuseToForce(dir, force) ||
+             obtuseToForce(host_proposed, force))) {
             reset = true;
         }
         if (!reset) return false;
@@ -575,8 +591,7 @@ private:
             return;
         }
         const Eigen::VectorXd back = objective.difference(origin, current);
-        const Eigen::VectorXd restored =
-            objective.stepPositions(current, back);
+        const Eigen::VectorXd restored = objective.stepPositions(current, back);
         if (!restored.allFinite() || restored.size() != origin.size()) {
             return;
         }

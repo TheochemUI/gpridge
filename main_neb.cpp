@@ -1237,9 +1237,12 @@ const char* mmfHandoffPolicyName(gpr::neb::MmfHandoffPolicy policy)
 {
     using gpr::neb::MmfHandoffPolicy;
     switch (policy) {
-    case MmfHandoffPolicy::Auto: return "auto";
-    case MmfHandoffPolicy::ClassicalAdaptive: return "adaptive";
-    case MmfHandoffPolicy::GpBandFallback: return "gp-band-fallback";
+        case MmfHandoffPolicy::Auto:
+            return "auto";
+        case MmfHandoffPolicy::ClassicalAdaptive:
+            return "adaptive";
+        case MmfHandoffPolicy::GpBandFallback:
+            return "gp-band-fallback";
     }
     return "invalid";
 }
