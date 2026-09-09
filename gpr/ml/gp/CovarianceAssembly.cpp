@@ -557,6 +557,7 @@ bool GaussianProcessRegression::assembleCompositeJointCovarianceDerivatives(
         derivatives.emplace_back(EigenMatrix::Zero(derivatives.front().rows(),
                                                    derivatives.front().cols()));
     }
+    for (auto& derivative : derivatives) applyKernelNugget(derivative, x.rows());
     return true;
 }
 
@@ -591,6 +592,7 @@ bool GaussianProcessRegression::
             (pv * pv) *
             block(ManifoldEnergyForceKernel::Derivative::LogLengthScale2);
     }
+    applyKernelNugget(second, x.rows());
     return true;
 }
 
