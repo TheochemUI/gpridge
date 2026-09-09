@@ -97,6 +97,29 @@ typedef struct {
     int64_t order;
 } gpr_rgsaddle_sella_saddle_config_t;
 
+typedef struct {
+    gpr_rgsaddle_version_t version;
+    double beta;
+    double tolerance;
+    int64_t max_iterations;
+    int64_t krylov_dimension;
+    int32_t eigen_kind;
+} gpr_rgsaddle_kappa_config_t;
+
+typedef struct {
+    gpr_rgsaddle_version_t version;
+    double kappa;
+    double tangent_curvature;
+    double gamma_parallel;
+    double gamma_perpendicular;
+    double residual;
+    int64_t hessian_actions;
+    int64_t tangent_dimension;
+} gpr_rgsaddle_kappa_report_t;
+
+typedef int (*gpr_rgsaddle_hessian_fn)(void* user, int64_t n_dof,
+                                       const double* vector, double* action);
+
 #ifdef __cplusplus
 }
 #endif
