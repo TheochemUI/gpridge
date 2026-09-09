@@ -432,7 +432,9 @@ TEST(SpeciesEnvironmentKernelTest,
     const Kernel kernel(radialEnvironments, scales, 1.7);
     Eigen::VectorXd direction = Eigen::VectorXd::Zero(6);
     direction(3) = 1.0;
-    EXPECT_NEAR(kernel.directionalInverseLength(positions.row(0).transpose(), direction), 2.5, 1e-14);
+    EXPECT_NEAR(kernel.directionalInverseLength(positions.row(0).transpose(),
+                                                direction),
+                2.5, 1e-14);
     EXPECT_LT((Kernel::jointFromEnvironments(environments, scales, 1.7) -
                kernel.jointEnergyGradientCovariance(positions))
                   .norm(),
