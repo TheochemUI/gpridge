@@ -23,6 +23,23 @@ TEST(GprnCliTest, DefaultDoesNotPruneObservations)
     EXPECT_FALSE(cli.use_prune);
 }
 
+TEST(GprnCliTest, PairCutoffOptionsRetainAnUnboundedDefault)
+{
+    std::array<char*, 9> argv = {
+        const_cast<char*>("gprn"), const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--gp-pair-cutoff"),
+        const_cast<char*>("5.0"), const_cast<char*>("--gp-pair-cutoff-width"),
+        const_cast<char*>("0.8"),
+    };
+    const auto selected = parseCli(argv.size(), argv.data());
+    EXPECT_DOUBLE_EQ(selected.gp_pair_cutoff, 5.0);
+    EXPECT_DOUBLE_EQ(selected.gp_pair_cutoff_width, 0.8);
+    const auto defaults = parseCli(5, argv.data());
+    EXPECT_DOUBLE_EQ(defaults.gp_pair_cutoff, 0.0);
+    EXPECT_DOUBLE_EQ(defaults.gp_pair_cutoff_width, 0.0);
+}
+
 TEST(GprnCliTest, RelativeNeighborhoodGraphIsExplicitlyOptIn)
 {
     std::array<char*, 7> argv = {

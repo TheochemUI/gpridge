@@ -202,6 +202,30 @@ TEST(GprdCliTest, ParserOwnsStringOptionValues)
     EXPECT_STREQ(cli.uncertainty_mode.c_str(), "map");
 }
 
+TEST(GprdCliTest, PairCutoffOptionsReachTheDimerAndItsGp)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"), const_cast<char*>("--gp-pair-cutoff"),
+        const_cast<char*>("5.0"), const_cast<char*>("--gp-pair-cutoff-width"),
+        const_cast<char*>("0.8"),
+    };
+    auto selected = parseCli(argv.size(), argv.data());
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+    applyGpCliOptions(selected, dimer);
+    EXPECT_DOUBLE_EQ(dimer.atoms_config.pair_cutoff, 5.0);
+    EXPECT_DOUBLE_EQ(dimer.atoms_config.pair_cutoff_width, 0.8);
+    EXPECT_DOUBLE_EQ(dimer.getGPRModel()->getAtomsConfig().pair_cutoff, 5.0);
+    EXPECT_DOUBLE_EQ(dimer.getGPRModel()->getAtomsConfig().pair_cutoff_width,
+                     0.8);
+    selected.gp_pair_cutoff_width = 6.0;
+    EXPECT_THROW(applyGpCliOptions(selected, dimer), std::invalid_argument);
+    const auto defaults = parseCli(3, argv.data());
+    EXPECT_DOUBLE_EQ(defaults.gp_pair_cutoff, 0.0);
+    EXPECT_DOUBLE_EQ(defaults.gp_pair_cutoff_width, 0.0);
+}
+
 TEST(GprdCliTest, NwchemCliOptionsAreParsed)
 {
     std::array<char*, 17> argv = {

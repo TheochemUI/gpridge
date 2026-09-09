@@ -44,6 +44,7 @@
 
 #include "../auxiliary/Distance.h"
 #include "../auxiliary/MinImage.h"
+#include "../auxiliary/PairCutoff.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/ObservationAcquisition.h"
 #include "gpr/ml/ScaleFreeTrustRegion.h"
@@ -6955,6 +6956,15 @@ void appendObservation(gpr::Observation& obs, const Eigen::VectorXd& positions,
 void applyConfigToGP(const GPNEBConfig& config,
                      gpr::GaussianProcessRegression& gp)
 {
+    const gpr::PairCutoff validate_cutoff(config.pair_cutoff,
+                                          config.pair_cutoff_width);
+    if (gp.getAtomsConfig().pair_cutoff != config.pair_cutoff ||
+        gp.getAtomsConfig().pair_cutoff_width != config.pair_cutoff_width) {
+        auto atoms = gp.getAtomsConfig();
+        atoms.pair_cutoff = config.pair_cutoff;
+        atoms.pair_cutoff_width = config.pair_cutoff_width;
+        gp.updateConfiguration(atoms);
+    }
     const bool objective_requires_hssvd = config.hyperparameter_objective ==
                                           gpr::HyperparameterObjectiveMode::LOO;
 #ifdef USE_RGMIN
@@ -7684,6 +7694,8 @@ GPNEBResult runGpOieNeb(
                 static_cast<std::uint64_t>(config.refit_training_revisions));
         }
         session->initialise();
+        atoms_config.pair_cutoff = config.pair_cutoff;
+        atoms_config.pair_cutoff_width = config.pair_cutoff_width;
         session->refreshLikelihoodNoiseFloor();
         applyConfigToGP(config, gp);
         session->min_per_image_n_train = config.per_image_min_train;
@@ -7708,6 +7720,8 @@ GPNEBResult runGpOieNeb(
         }
     } else {
         config.gp_setup(parameters, local_atoms_config);
+        atoms_config.pair_cutoff = config.pair_cutoff;
+        atoms_config.pair_cutoff_width = config.pair_cutoff_width;
         gpr::geometry::copyMicLattice(atoms_config.cell, config.cell.data());
         gp.initialize(parameters, atoms_config);
         applyConfigToGP(config, gp);

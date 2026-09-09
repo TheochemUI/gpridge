@@ -46,6 +46,7 @@
 #include "gpr/auxiliary/ChainRealign.h"
 #include "gpr/auxiliary/IRAAlign.h"
 #include "gpr/auxiliary/MinImage.h"
+#include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/neb/DestMinMode.h"
 #include "gpr/neb/DestRgsaddleClient.h"
@@ -387,6 +388,8 @@ struct CliArgs {
         1.0;                         // --band-certificate-force-scale
     bool gp_manifold_chart = false;  // --gp-manifold-chart
     bool gp_active_posterior = false;
+    double gp_pair_cutoff = 0.0;
+    double gp_pair_cutoff_width = 0.0;
     double saddle_polish_force = 0.0;         // --saddle-polish-force
     bool ci_index_certificate = true;         // --ci-index-certificate
     bool hold_refined_spacing = true;         // --neb-hold-refined-spacing
@@ -936,6 +939,12 @@ constexpr FlagDoc kFlagDocs[] = {
      "false."},
     {"GP model", "--gp-hssvd <bool>",
      "Use the HS-SVD stable-basis solver. Default true."},
+    {"GP model", "--gp-pair-cutoff <angstrom>",
+     "Compact Sexpat pair features with Vesin cutoff lists. Zero keeps "
+     "unbounded inverse distances. Default 0."},
+    {"GP model", "--gp-pair-cutoff-width <angstrom>",
+     "C2 switching-shell width. Zero selects min(1 A, cutoff / 5). "
+     "Default 0."},
     {"GP model", "--gp-hssvd-objective-contractions <bool>",
      "Use HS-SVD contractions in the hyperparameter objective. Default "
      "true."},
@@ -1398,6 +1407,8 @@ CliArgs parseCli(int argc, char** argv)
     flagFalse("--no-seed-full-chain", a.seed_full_chain);
     strOpt("--gp-model-profile", a.model_profile);
     boolOpt("--gp-active-posterior", a.gp_active_posterior);
+    doubleOpt("--gp-pair-cutoff", a.gp_pair_cutoff);
+    doubleOpt("--gp-pair-cutoff-width", a.gp_pair_cutoff_width);
     boolOpt("--gp-zbl-prior-mean", a.use_zbl_prior_mean);
     boolOpt("--gp-ff-prior-mean", a.use_ff_prior_mean);
     boolOpt("--gp-learn-noise", a.gp_learn_noise);
@@ -1695,6 +1706,8 @@ void dumpCliArgs(const CliArgs& a)
     add("gp_virtual_obs_noise", dstr(a.gp_virtual_obs_noise));
     add("model_profile", a.model_profile);
     add("gp_active_posterior", bstr(a.gp_active_posterior));
+    add("gp_pair_cutoff", dstr(a.gp_pair_cutoff));
+    add("gp_pair_cutoff_width", dstr(a.gp_pair_cutoff_width));
     add("scalapack_block_size", std::to_string(a.scalapack_block_size));
     add("scalapack_nprow", std::to_string(a.scalapack_nprow));
     add("profile_predict_mean", bstr(a.profile_predict_mean));
@@ -2561,6 +2574,10 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.refit_training_revisions = cli.gp_refit_cadence;
     config.model_profile = parseModelProfile(cli.model_profile);
     config.active_posterior_refits = cli.gp_active_posterior;
+    const gpr::PairCutoff validate_cutoff(cli.gp_pair_cutoff,
+                                          cli.gp_pair_cutoff_width);
+    config.pair_cutoff = cli.gp_pair_cutoff;
+    config.pair_cutoff_width = cli.gp_pair_cutoff_width;
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;
     config.theta_shift_skip_tol = cli.theta_shift_skip_tol;
