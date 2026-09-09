@@ -520,8 +520,10 @@ void GaussianProcessRegression::selectCartesianResidual(
     const Eigen::Index dimension = state.observations.R.cols();
     if (dimension % 3 != 0 || dimension <= 0) return;
     const bool has_frozen_atoms =
-        atoms_config.is_frozen.size() > 0 &&
-        (atoms_config.is_frozen.array() != MOVING_ATOM).any();
+        atoms_config.atoms_froz_active.positions.size() > 0 ||
+        atoms_config.atoms_froz_inactive.positions.size() > 0 ||
+        (atoms_config.is_frozen.size() > 0 &&
+         (atoms_config.is_frozen.array() != MOVING_ATOM).any());
     EigenMatrix constraints =
         EigenMatrix::Zero(has_frozen_atoms ? 0 : 3, dimension);
     if (!has_frozen_atoms)
