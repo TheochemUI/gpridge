@@ -129,6 +129,11 @@ TEST(PairCutoffTest, InteriorDistancesMatchTheUnboundedKernel)
     distance.cacheInverseDistances(left, right, unbounded);
     distance.dist_at_cached_sq(left, right, bounded, lengths, actual);
     EXPECT_NEAR(actual(0, 0), squared, 1e-12);
+    gpr::Coord tagged_left(1, 8), tagged_right(1, 8);
+    tagged_left << left, 3.0, 9.0;
+    tagged_right << right, 1.0, 7.0;
+    distance.dist_at(tagged_left, tagged_right, bounded, lengths, actual);
+    EXPECT_LT((actual - expected).norm(), 1e-12);
 }
 
 TEST(PairCutoffTest, JointCovarianceDifferentiatesAcrossPairCutoffs)
