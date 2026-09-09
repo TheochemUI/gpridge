@@ -375,6 +375,26 @@ if linalg_backend in ['scalapack', 'slate']
         env: test_env,
         timeout: 60,
     )
+
+    distributed_index_test_exe = executable(
+        'test_distributed_index_certificate',
+        sources: files('gpr/neb/DistributedIndexCertificateTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
+    foreach ranks : ['1', '2', '4', '8']
+        test(
+            'test_distributed_index_certificate_np' + ranks,
+            mpiexec,
+            args: ['-np', ranks, '--oversubscribe', distributed_index_test_exe],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 180,
+        )
+    endforeach
 endif
 
 executable(
