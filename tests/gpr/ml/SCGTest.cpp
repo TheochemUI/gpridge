@@ -885,6 +885,72 @@ TEST_F(SCGTest, RgminObjectiveDomainRejectsTrialsBeforeCovarianceWork)
     checkScgRespectsObjectiveDomain(optimizer);
 }
 
+TEST_F(SCGTest, RgminFireRespectsTheSuppliedObjectiveDomain)
+{
+    for (const auto method: {RGMIN_FIRE, RGMIN_FIRE2}) {
+        BoxDomainObjective objective;
+        funcmin::RgminOpt optimizer;
+        optimizer.setMethod(method);
+        ScgOptimizationSettings settings;
+        settings.common.max_iter = 0;
+        optimizer.setAlgorithmSettings(settings);
+        funcmin::MapObjectiveConfig domain;
+        domain.parameter_lower = Eigen::VectorXd::Zero(1);
+        domain.parameter_upper = Eigen::VectorXd::Constant(
+            1, std::numeric_limits<double>::infinity());
+        Eigen::VectorXd theta = Eigen::VectorXd::Constant(1, 0.25);
+        const EigenMatrix x(0, 0);
+        const Eigen::VectorXd empty(0);
+        optimizer.optimize(x, empty, empty, theta,
+                           &BoxDomainObjective::evaluateEnergyAndGradient,
+                           objective, 0.0, empty, &domain);
+        EXPECT_FALSE(optimizer.failedOptim);
+        EXPECT_FALSE(optimizer.exhaustedIterationBudget);
+        EXPECT_EQ(objective.outside_evaluations, 0);
+        EXPECT_DOUBLE_EQ(theta(0), 0.0);
+    }
+}
+
+TEST_F(SCGTest, RgminFireRespectsTheAmplitudeBarrierDomain)
+{
+    struct AmplitudeObjective {
+        int outside_evaluations = 0;
+        void evaluateEnergyAndGradient(const Eigen::VectorXd& theta,
+                                       const EigenMatrix&,
+                                       const Eigen::VectorXd&,
+                                       const Eigen::VectorXd&,
+                                       EnergyAndGradient& result)
+        {
+            if (!(theta(0) < 1.0)) ++outside_evaluations;
+            const double gradient = theta(0) - 2.0;
+            result.energy = 0.5 * gradient * gradient;
+            result.gradient = Eigen::VectorXd::Constant(1, gradient);
+        }
+    };
+    for (const auto method: {RGMIN_FIRE, RGMIN_FIRE2}) {
+        AmplitudeObjective objective;
+        funcmin::RgminOpt optimizer;
+        optimizer.setMethod(method);
+        ScgOptimizationSettings settings;
+        settings.common.max_iter = 0;
+        optimizer.setAlgorithmSettings(settings);
+        funcmin::MapObjectiveConfig domain;
+        domain.use_magn_ceiling = true;
+        domain.max_log_magnSigma2 = 1.0;
+        Eigen::VectorXd theta = Eigen::VectorXd::Zero(1);
+        const EigenMatrix x(0, 0);
+        const Eigen::VectorXd empty(0);
+        optimizer.optimize(x, empty, empty, theta,
+                           &AmplitudeObjective::evaluateEnergyAndGradient,
+                           objective, 0.0, empty, &domain);
+        EXPECT_FALSE(optimizer.failedOptim);
+        EXPECT_FALSE(optimizer.exhaustedIterationBudget);
+        EXPECT_EQ(objective.outside_evaluations, 0);
+        EXPECT_LT(theta(0), 1.0);
+        EXPECT_NEAR(theta(0), 1.0, 1e-12);
+    }
+}
+
 TEST_F(SCGTest, StalledScgUsesRgminToConverge)
 {
     ScgFixtureData data;
