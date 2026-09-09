@@ -7127,8 +7127,14 @@ TEST(ActivePosteriorTest, MinimumModeRefitChecksEveryAcquiredForce)
     configureActivePosteriorModel(model);
     auto configuration = makeH2ZblConfig();
     configuration.atomicNrs(0, 1) = 2;
+    configuration.type = configuration.atoms_mov.type;
     configuration.type(0, 1) = 1;
-    configuration.atoms_mov.type(0, 1) = 1;
+    configuration.atoms_mov.type = configuration.type;
+    configuration.positions = h2ZblPositions(1.0);
+    configuration.atoms_mov.positions = configuration.positions;
+    configuration.is_frozen.setConstant(1, 2, MOVING_ATOM);
+    configuration.id.resize(1, 2);
+    configuration.id << 0, 1;
     configuration.pairtype.resize(2, 2);
     configuration.pairtype << 0, 1, 1, 2;
     configuration.n_pt = 3;
