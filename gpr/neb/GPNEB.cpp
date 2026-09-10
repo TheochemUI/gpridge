@@ -1784,11 +1784,13 @@ OieLowerBarrierAction selectOieLowerBarrierAction(
     return OieLowerBarrierAction::RestoreCertifiedBest;
 }
 
-bool shouldAcceptOieCiOnlyConvergence(
-    bool pending_band_action_active, bool ci_active,
-    bool climbing_image_converged_only, bool this_outer_ci_oracle,
-    bool saddle_energy_ok, bool below_path_ceiling, double ci_force,
-    double model_noise_tol)
+bool shouldAcceptOieCiOnlyConvergence(bool pending_band_action_active,
+                                      bool ci_active,
+                                      bool climbing_image_converged_only,
+                                      bool this_outer_ci_oracle,
+                                      bool saddle_energy_ok,
+                                      bool below_path_ceiling, double ci_force,
+                                      double model_noise_tol)
 {
     if (pending_band_action_active) return false;
     if (!ci_active || !climbing_image_converged_only) return false;
@@ -2620,8 +2622,9 @@ bool hasOieHookConvergenceCertificate(const NEBPath& path, int saddle_index,
                                       double energy_force_tol,
                                       double mep_force_tol, bool climbing_only)
 {
-    if (!hasTruePesSaddleEnergyCertificate(path, saddle_index, energy_force_tol,
-                                           /*force_quiet_adjacent=*/!climbing_only)) {
+    if (!hasTruePesSaddleEnergyCertificate(
+            path, saddle_index, energy_force_tol,
+            /*force_quiet_adjacent=*/!climbing_only)) {
         return false;
     }
     const double force_tol =
@@ -2652,9 +2655,9 @@ std::string oieHookConvergenceRejectionDiagnostic(const NEBPath& path,
         double value = std::numeric_limits<double>::quiet_NaN();
     };
 
-    const bool saddle_energy_ok =
-        hasTruePesSaddleEnergyCertificate(path, saddle_index, energy_force_tol,
-                                          /*force_quiet_adjacent=*/!climbing_only);
+    const bool saddle_energy_ok = hasTruePesSaddleEnergyCertificate(
+        path, saddle_index, energy_force_tol,
+        /*force_quiet_adjacent=*/!climbing_only);
     const double force_tol =
         (std::isfinite(mep_force_tol) && mep_force_tol > 0.0)
             ? mep_force_tol
@@ -2715,10 +2718,9 @@ bool shouldAcceptOieHookConvergence(bool hook_converged, const NEBPath& path,
                                     int saddle_index, double energy_force_tol,
                                     double mep_force_tol, bool climbing_only)
 {
-    return hook_converged &&
-        hasOieHookConvergenceCertificate(path, saddle_index,
-                                            energy_force_tol, mep_force_tol,
-                                            climbing_only);
+    return hook_converged && hasOieHookConvergenceCertificate(
+                                 path, saddle_index, energy_force_tol,
+                                 mep_force_tol, climbing_only);
 }
 
 bool bandPerpendicularForceConverged(const NEBPath& path, double force_tol)
@@ -2765,8 +2767,7 @@ bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
     if (config.climbing_image_converged_only && ci_active &&
         modelNoiseRaisesConvergenceTolerance(config)) {
         const int ci_idx = path.highestEnergyImageIndex();
-        return hasTruePesSaddleEnergyCertificate(path, ci_idx,
-                                                 config.conv_tol);
+        return hasTruePesSaddleEnergyCertificate(path, ci_idx, config.conv_tol);
     }
     return true;
 }
@@ -6777,7 +6778,7 @@ std::vector<double> measuredBandForceNorms(const NEBPath& source)
 }  // namespace
 
 std::vector<double> measuredBandForceProfile(const NEBPath& source,
-                                            int climbing_image)
+                                             int climbing_image)
 {
     if (climbing_image >= 0) {
         if (climbing_image == 0 || climbing_image >= source.numImages() - 1) {
@@ -7627,9 +7628,8 @@ void resolvePendingFixedPointCampaign(
     const int climbing_image = pending_fixed_point.climbing_image;
     if (!detail::positionsCoincide(current_signature,
                                    pending_fixed_point.source_signature) ||
-        (climbing_image > 0 &&
-         (!ci_active || detail::activeClimbingMarkerIndex(path) !=
-                            climbing_image))) {
+        (climbing_image > 0 && (!ci_active || detail::activeClimbingMarkerIndex(
+                                                  path) != climbing_image))) {
         pending_fixed_point.clear();
     } else {
         bool all_candidates_observed = true;
@@ -7659,8 +7659,7 @@ void resolvePendingFixedPointCampaign(
                     anchor_true_force_profile;
                 if (climbing_image > 0) {
                     for (int i = std::max(1, climbing_image - 1);
-                         i < std::min(path.numImages() - 1,
-                                      climbing_image + 2);
+                         i < std::min(path.numImages() - 1, climbing_image + 2);
                          ++i) {
                         (void)detail::restoreObservedImageIfPresent(
                             training_obs, path.image(i));
@@ -7686,7 +7685,7 @@ void resolvePendingFixedPointCampaign(
                 const std::vector<double> candidate_force_profile =
                     candidate_observations_restored
                         ? detail::measuredBandForceProfile(measured_candidate,
-                                                            climbing_image)
+                                                           climbing_image)
                         : std::vector<double>{};
                 const double candidate_max_force =
                     candidate_force_profile.empty()
@@ -9479,9 +9478,8 @@ GPNEBResult runGpOieNeb(
         // leaves the campaign live until every candidate is measured.
         // Acquisition selection advances to an unobserved candidate below.
         if (pending_fixed_point.active() &&
-            (!detail::positionsCoincide(
-                 interiorPositionSignature(path),
-                 pending_fixed_point.source_signature) ||
+            (!detail::positionsCoincide(interiorPositionSignature(path),
+                                        pending_fixed_point.source_signature) ||
              (pending_fixed_point.climbing_image > 0 &&
               pending_fixed_point.climbing_image !=
                   detail::activeClimbingMarkerIndex(path)))) {
@@ -13359,8 +13357,8 @@ GPNEBResult runGpOieNeb(
                     pending_band_action.active(), ci_active,
                     config.climbing_image_converged_only,
                     path.image(conv_ci_idx).evaluated,
-                    detail::hasTruePesSaddleEnergyCertificate(
-                        path, conv_ci_idx, config.conv_tol),
+                    detail::hasTruePesSaddleEnergyCertificate(path, conv_ci_idx,
+                                                              config.conv_tol),
                     belowPathCeiling(conv_ci_idx), ci_force_now,
                     model_noise_tol)) {
                 result.converged = true;
@@ -13506,9 +13504,10 @@ GPNEBResult runGpOieNeb(
                                 composition_rec.certificates
                                     .true_saddle_energy = true;
                                 composition_rec.certificates.ci_adjacent_perp =
-                                    detail::ciAdjacentPerpendicularForceConverged(
-                                        path, best_climb_ci_idx,
-                                        model_noise_tol);
+                                    detail::
+                                        ciAdjacentPerpendicularForceConverged(
+                                            path, best_climb_ci_idx,
+                                            model_noise_tol);
                             }
                             push_composition_trace();
                             break;
@@ -13899,7 +13898,8 @@ GPNEBResult runGpOieNeb(
                     path, hook_ci_idx, hook_effective_force_tol);
             const bool hook_would_certify =
                 (hook_chemistry_quiet &&
-                 (config.climbing_image_converged_only || hook_mep_converged)) ||
+                 (config.climbing_image_converged_only ||
+                  hook_mep_converged)) ||
                 detail::shouldAcceptOieHookConvergence(
                     hook_converged, path, hook_ci_idx, config.conv_tol,
                     hook_effective_force_tol,
@@ -14422,9 +14422,8 @@ GPNEBResult runGpOieNeb(
                         const int uncertainty_preferred_image =
                             recovery_ci > 0 ? recovery_ci
                                             : fixedPointTpePreferredImage();
-                        if (!detail::allInteriorImagesObserved(path,
-                                                               training_obs,
-                                                               recovery_ci)) {
+                        if (!detail::allInteriorImagesObserved(
+                                path, training_obs, recovery_ci)) {
                             std::vector<Eigen::VectorXd> current_positions =
                                 snapshotPathPositions();
                             detail::ProposalAcquisitionTarget target =
@@ -14440,7 +14439,8 @@ GPNEBResult runGpOieNeb(
                                     std::move(current_positions);
                                 pending_fixed_point.kind =
                                     FixedPointProposalKind::MeasuredChainSweep;
-                                pending_fixed_point.climbing_image = recovery_ci;
+                                pending_fixed_point.climbing_image =
+                                    recovery_ci;
                                 recovery_scheduled = true;
                                 if (config.verbose && log_rank == 0) {
                                     neb_log() << "[gp_oie] outer=" << outer
@@ -14455,7 +14455,8 @@ GPNEBResult runGpOieNeb(
                             const int force_preferred_image =
                                 recovery_ci > 0
                                     ? recovery_ci
-                                    : detail::selectMeasuredBandForceTarget(path);
+                                    : detail::selectMeasuredBandForceTarget(
+                                          path);
                             GPNEBConfig measured_recovery_config = config;
                             measured_recovery_config.lbfgs_inverse_curvature =
                                 measured_band_recovery.inverseCurvature(
