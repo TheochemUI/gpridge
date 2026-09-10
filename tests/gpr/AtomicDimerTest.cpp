@@ -553,6 +553,20 @@ void AtomicDimerTest::verifyKappaSaddleRefinement()
                 << "Saddle refinement uses the projected ordinary force and "
                    "fresh translation history";
             EXPECT_EQ(dimer.getTotalForceCalls(), 0u);
+
+            midpoint.G = 0.2 * mode;
+            EXPECT_THROW(dimer.translateDimer(
+                             midpoint, mode, midpoint, -2.0, history, step),
+                         std::runtime_error);
+            midpoint.G = 0.03 * mode;
+            EXPECT_THROW(dimer.translateDimer(
+                             midpoint, mode, midpoint, 2.0, history, step),
+                         std::runtime_error);
+            dimer.kappa_dimer_refine_force_ = 0.0;
+            EXPECT_THROW(dimer.translateDimer(
+                             midpoint, mode, midpoint, -2.0, history, step),
+                         std::runtime_error);
+            dimer.kappa_dimer_refine_force_ = 0.1;
         }
     }
 }
