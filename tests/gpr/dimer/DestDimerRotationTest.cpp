@@ -176,6 +176,46 @@ TEST(DestDimerRotationTest, DestGoldenQuadraticEigenpair)
     EXPECT_NEAR(curv, -1.0, 1e-10);
 }
 
+TEST(DestDimerRotationTest, RotatedImageUsesTheQueriedSurfaceEnergyAndGradient)
+{
+    dimer::Dimer dimer(kSep, true);
+    dimer.setUseRgminRotation(true);
+    gpr::Coord R, orient, G01;
+    quadraticFixture(R, orient, G01);
+    const auto fill = [](gpr::Observation& image) {
+        fillQuadraticG(image);
+        const double x = image.R(0, 0);
+        image.E(0, 0) += 17.0 + 1000.0 * x * x * x * x;
+        image.G(0, 0) += 4000.0 * x * x * x;
+    };
+    gpr::Observation seed;
+    seed.R = R + kSep * orient;
+    fill(seed);
+    G01.row(1) = seed.G.row(0);
+    gpr::Coord last_query;
+    auto evaluate = [&](gpr::Observation& image) {
+        last_query = image.R;
+        fill(image);
+        return true;
+    };
+    auto rotation = emptyRotInfo();
+    gpr::Coord rotated;
+    double curvature = 0.0;
+    gpr::Observation image;
+    const auto status = dimer.rotateWithImage1Evaluator(
+        R, orient, G01, 1e-8, true, evaluate, rotation, rotated, curvature, image);
+    ASSERT_EQ(status, dimer::Dimer::RotationStepResult::Updated);
+    gpr::Observation expected;
+    expected.R = image.R;
+    fill(expected);
+    EXPECT_NEAR((last_query - image.R).norm(), 0.0, 1e-14);
+    EXPECT_NEAR((image.G - expected.G).norm(), 0.0, 1e-12);
+    EXPECT_NEAR(image.E(0, 0), expected.E(0, 0), 1e-12);
+    EXPECT_NEAR(curvature,
+                (image.G.row(0) - G01.row(0)).dot(rotated.row(0)) / kSep,
+                1e-12);
+}
+
 TEST(DestDimerRotationTest, DestGoldenGapped3dEigenpair)
 {
     dimer::Dimer dimer(kSep, true);
