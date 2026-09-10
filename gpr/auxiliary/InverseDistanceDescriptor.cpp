@@ -4,6 +4,7 @@
 
 #include "InverseDistanceDescriptor.h"
 
+#include <cmath>
 #include <map>
 
 #include "MinImage.h"
@@ -112,6 +113,16 @@ void InverseDistanceDescriptor::computeDirectionalFeatures(
     const Eigen::VectorXd& direction, Eigen::VectorXd& phi,
     Eigen::VectorXd& rates, std::vector<int>& pairtypes)
 {
+    computeDirectionalFeatures(x, configuration, direction, phi, rates,
+                                pairtypes, nullptr);
+}
+
+void InverseDistanceDescriptor::computeDirectionalFeatures(
+    const Coord& x, const AtomsConfiguration& configuration,
+    const Eigen::VectorXd& direction, Eigen::VectorXd& phi,
+    Eigen::VectorXd& rates, std::vector<int>& pairtypes,
+    Eigen::VectorXd* gradient_norms)
+{
     if (x.rows() != 1 || direction.size() != x.cols() || !direction.allFinite())
         throw std::invalid_argument(
             "descriptor direction has incompatible dimensions");
@@ -119,6 +130,7 @@ void InverseDistanceDescriptor::computeDirectionalFeatures(
         EigenMatrix jacobian;
         computeWithJacobian(x, configuration, phi, jacobian);
         rates = jacobian * direction;
+        if (gradient_norms) *gradient_norms = jacobian.rowwise().norm();
         pairtypes = featurePairtypes(configuration);
         return;
     }
@@ -127,6 +139,7 @@ void InverseDistanceDescriptor::computeDirectionalFeatures(
     phi.resize(pairs.size());
     rates.resize(pairs.size());
     pairtypes.resize(pairs.size());
+    if (gradient_norms) gradient_norms->resize(pairs.size());
     for (std::size_t i = 0; i < pairs.size(); ++i) {
         const auto& pair = pairs[i];
         Eigen::Vector3d relative = direction.segment<3>(3 * pair.first);
@@ -135,6 +148,9 @@ void InverseDistanceDescriptor::computeDirectionalFeatures(
         phi(i) = pair.value;
         rates(i) = pair.gradient.dot(relative);
         pairtypes[i] = static_cast<int>(pair.type);
+        if (gradient_norms)
+            (*gradient_norms)(i) = pair.gradient.norm() *
+                (pair.second < x.cols() / 3 ? std::sqrt(2.0) : 1.0);
     }
 }
 

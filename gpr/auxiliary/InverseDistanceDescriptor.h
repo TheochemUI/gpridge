@@ -98,6 +98,16 @@ public:
                                            Eigen::VectorXd& rates,
                                            std::vector<int>& pairtypes);
 
+    /// Also return full Cartesian gradient norms, which bound feature motion
+    /// for every unit direction, including directions tangent to a level set.
+    static void computeDirectionalFeatures(const Coord& x,
+                                           const AtomsConfiguration& conf_info,
+                                           const Eigen::VectorXd& direction,
+                                           Eigen::VectorXd& phi,
+                                           Eigen::VectorXd& rates,
+                                           std::vector<int>& pairtypes,
+                                           Eigen::VectorXd* gradient_norms);
+
     /// Square root of the sum of per-pair variances within each pair type.
     /// Absent cutoff pairs contribute zero on their missing geometry rows.
     /// Returns true when every type has positive finite motion; static types
