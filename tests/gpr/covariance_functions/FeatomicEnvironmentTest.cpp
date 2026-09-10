@@ -128,28 +128,31 @@ TEST(FeatomicEnvironmentTest,
     }
 }
 
-TEST(FeatomicEnvironmentTest, SoapHermiteHessianIsLinearInPeriodicCartesianSpace)
+TEST(FeatomicEnvironmentTest,
+     SoapHermiteHessianIsLinearInPeriodicCartesianSpace)
 {
     Eigen::Matrix3d cell = Eigen::Matrix3d::Zero();
     cell(0, 0) = 5.0;
     cell(1, 0) = 1.2;
     cell(1, 1) = 4.0;
     auto descriptor = std::make_shared<gpr::FeatomicEnvironmentDescriptor>(
-        std::vector<int>{1, 8}, 3.0, cell, std::array<bool, 3>{true, true, false});
+        std::vector<int>{1, 8}, 3.0, cell,
+        std::array<bool, 3>{true, true, false});
     const gpr::SpeciesEnvironmentKernel kernel(
-        [descriptor](const Eigen::VectorXd& position) { return (*descriptor)(position); },
+        [descriptor](const Eigen::VectorXd& position) {
+            return (*descriptor)(position);
+        },
         {{1, 0.03}, {8, 0.05}}, 0.7);
     gpr::Coord training(2, 6);
-    training << 0.2, 0.2, 1.0, 4.6, 0.1, 1.2,
-                0.2, 0.2, 1.0, 4.65, 0.13, 1.22;
+    training << 0.2, 0.2, 1.0, 4.6, 0.1, 1.2, 0.2, 0.2, 1.0, 4.65, 0.13, 1.22;
     const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(14, -0.3, 0.4);
     Eigen::VectorXd x = training.row(0).transpose(), v(6), action;
     x(3) += 0.015;
     v << 0.2, -0.4, 0.5, -0.3, 0.7, 0.9;
     Eigen::MatrixXd hessian(6, 6);
     for (Eigen::Index d = 0; d < 6; ++d) {
-        ASSERT_TRUE(kernel.meanHessianVector(training, weights, x,
-            Eigen::VectorXd::Unit(6, d), action));
+        ASSERT_TRUE(kernel.meanHessianVector(
+            training, weights, x, Eigen::VectorXd::Unit(6, d), action));
         hessian.col(d) = action;
     }
     ASSERT_GT(hessian.norm(), 1.0);
@@ -160,7 +163,9 @@ TEST(FeatomicEnvironmentTest, SoapHermiteHessianIsLinearInPeriodicCartesianSpace
     const gpr::Coord minus = (x - 1e-6 * v).transpose();
     const Eigen::VectorXd reference =
         ((kernel.jointEnergyGradientCrossCovariance(plus, training) -
-          kernel.jointEnergyGradientCrossCovariance(minus, training)) * weights)
-            .tail(6) / 2e-6;
+          kernel.jointEnergyGradientCrossCovariance(minus, training)) *
+         weights)
+            .tail(6) /
+        2e-6;
     EXPECT_LT((action - reference).norm(), 2e-7 * hessian.norm());
 }
