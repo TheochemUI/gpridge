@@ -1549,14 +1549,24 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCovariance(
     const EigenMatrix& query_positions, EigenMatrix& covariance,
     double likelihood_sigma2) const
 {
+    applyHssvdTrainingRowLatentCrossCovariance(
+        query_positions, query_positions, covariance, likelihood_sigma2);
+}
+
+void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
+    const EigenMatrix& left, const EigenMatrix& right, EigenMatrix& covariance,
+    double likelihood_sigma2) const
+{
     if (!(likelihood_sigma2 > 0.0) || !std::isfinite(likelihood_sigma2)) {
         return;
     }
     const Eigen::VectorXi training_channels =
-        hssvdTrainingChannelsForQueries(query_positions);
+        hssvdTrainingChannelsForQueries(left);
+    const Eigen::VectorXi right_channels =
+        hssvdTrainingChannelsForQueries(right);
     if (training_channels.size() == 0 ||
         covariance.rows() != training_channels.size() ||
-        covariance.cols() != training_channels.size()) {
+        covariance.cols() != right_channels.size()) {
         return;
     }
 
@@ -1588,8 +1598,8 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCovariance(
     for (Eigen::Index row = 0; row < training_channels.size(); ++row) {
         const Eigen::Index train_row = training_channels(row);
         if (train_row < 0 || train_row >= psi.rows()) continue;
-        for (Eigen::Index col = 0; col < training_channels.size(); ++col) {
-            const Eigen::Index train_col = training_channels(col);
+        for (Eigen::Index col = 0; col < right_channels.size(); ++col) {
+            const Eigen::Index train_col = right_channels(col);
             if (train_col < 0 || train_col >= psi.rows()) continue;
             double inverse_entry =
                 train_row == train_col ? complement_weight : 0.0;
@@ -1601,7 +1611,8 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCovariance(
                 (train_row == train_col ? likelihood_sigma2 : 0.0) -
                 likelihood_sigma2 * likelihood_sigma2 * inverse_entry;
             if (!std::isfinite(latent)) continue;
-            if (row == col) latent = std::clamp(latent, 0.0, likelihood_sigma2);
+            if (train_row == train_col)
+                latent = std::clamp(latent, 0.0, likelihood_sigma2);
             covariance(row, col) = latent;
         }
     }
