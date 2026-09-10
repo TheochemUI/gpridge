@@ -91,11 +91,14 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         if (llt.info() != Eigen::Success) return false;
         EigenMatrix factor = llt.matrixL();
         if (!linalg::rank_one_update_lower(
-                factor, detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind)))
+                factor,
+                detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind)))
             return false;
         const auto solve = [&](const EigenMatrix& rhs) -> EigenMatrix {
-            const EigenMatrix forward = factor.triangularView<Eigen::Lower>().solve(rhs);
-            return factor.transpose().triangularView<Eigen::Upper>().solve(forward);
+            const EigenMatrix forward =
+                factor.triangularView<Eigen::Lower>().solve(rhs);
+            return factor.transpose().triangularView<Eigen::Upper>().solve(
+                forward);
         };
         const EigenMatrix Cp = direction(0) * dC[0] + direction(1) * dC[1];
         const Eigen::VectorXd alpha = solve(y);
@@ -583,17 +586,19 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
 
     EigenMatrix C_local;
     evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
-                                     /*serial_per_rank=*/true, /*include_constant=*/false);
+                                     /*serial_per_rank=*/true,
+                                     /*include_constant=*/false);
     if (jitter_sigma2 > 0.0) C_local.diagonal().array() += jitter_sigma2;
 
     Eigen::LLT<EigenMatrix> llt(C_local);
     if (llt.info() != Eigen::Success) return false;
     EigenMatrix factor = llt.matrixL();
-    if (!linalg::rank_one_update_lower(
-            factor, detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind)))
+    if (!linalg::rank_one_update_lower(factor, detail::constantCovarianceUpdate(
+                                                   const_cov_fun.get(), x_ind)))
         return false;
     const auto solve = [&](const EigenMatrix& rhs) -> EigenMatrix {
-        const EigenMatrix forward = factor.triangularView<Eigen::Lower>().solve(rhs);
+        const EigenMatrix forward =
+            factor.triangularView<Eigen::Lower>().solve(rhs);
         return factor.transpose().triangularView<Eigen::Upper>().solve(forward);
     };
 
