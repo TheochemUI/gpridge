@@ -6,7 +6,7 @@ import sympy as sp
 
 def main():
     t, y, z = sp.symbols("t y z", real=True)
-    energy = -t**2 + 12 * t**4 - 16 * t**6 + y**2 + z**2
+    energy = -(t**2) + 12 * t**4 - 16 * t**6 + y**2 + z**2
     variables = (t, y, z)
     stationary = {t: 0, y: 0, z: 0}
     gradient = sp.Matrix([sp.diff(energy, q) for q in variables])
