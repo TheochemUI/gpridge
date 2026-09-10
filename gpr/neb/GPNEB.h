@@ -2030,7 +2030,8 @@ class GlobalLBFGSObjective;
 /// After a certified inner step, a positive EI at an unobserved current
 /// geometry is a cheaper information gain than walking to the drift cap.
 [[nodiscard]] bool shouldStopOieInnerForExpectedImprovement(
-    int accepted_inner_steps, int ei_image, double ei_score);
+    int accepted_inner_steps, int ei_image, double ei_score,
+    double energy_variance_threshold = 0.0);
 
 struct ProposalAcquisitionTarget {
     int image_index = -1;
