@@ -7,7 +7,7 @@ import sympy as sp
 def main():
     z = sp.Symbol("z", real=True)
     sigma, budget, scale = sp.symbols("sigma budget scale", positive=True)
-    phi = sp.exp(-z**2 / 2) / sp.sqrt(2 * sp.pi)
+    phi = sp.exp(-(z**2) / 2) / sp.sqrt(2 * sp.pi)
     cdf = sp.erfc(-z / sp.sqrt(2)) / 2
     ei = sigma * (z * cdf + phi)
     peak_ei = sigma / sp.sqrt(2 * sp.pi)
