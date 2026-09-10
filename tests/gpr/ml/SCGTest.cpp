@@ -333,6 +333,31 @@ struct CurvatureSeededLineSearchHolder {
     }
 };
 
+struct OffsetQuadraticHolder {
+    double offset = 0.0;
+    double curvature = 1.0;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        eg.energy = offset + 0.5 * curvature * w.squaredNorm();
+        eg.gradient = curvature * w;
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd& direction,
+                                      double& value)
+    {
+        value = curvature * direction.squaredNorm();
+        return true;
+    }
+};
+
 struct StationaryInitialMapHolder {
     int objective_value_calls = 0;
     int energy_gradient_calls = 0;
@@ -1533,6 +1558,66 @@ TEST_F(SCGTest, mapLbfgsAcceptsStationaryWarmStartWithoutLineSearch)
     EXPECT_EQ(holder.objective_value_calls, 0);
     EXPECT_EQ(holder.curvature_calls, 0);
     EXPECT_NEAR(w(0), 0.5, 1.0e-12);
+}
+
+TEST_F(SCGTest, mapLbfgsStationarityIgnoresObjectiveOffset)
+{
+    const Eigen::VectorXd empty = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+    for (const double offset : {0.0, 0x1p26, -0x1p26}) {
+        SCOPED_TRACE(offset);
+        OffsetQuadraticHolder holder;
+        holder.offset = offset;
+        Eigen::VectorXd w = Eigen::VectorXd::Constant(1, 0.25);
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = 0;
+        settings.common.report_level = 0;
+        settings.common.tolerance_func = 0.0;
+        settings.common.tolerance_sol = 0.0;
+        funcmin::MapLBFGS optimizer;
+        optimizer.setAlgorithmSettings(settings);
+        optimizer.optimize(x, empty, empty, w,
+                           &OffsetQuadraticHolder::evaluateEnergyAndGradient,
+                           holder, 0.0);
+        EXPECT_FALSE(optimizer.failedOptim);
+        EXPECT_NEAR(w(0), 0.0, 1.0e-12);
+    }
+}
+
+TEST_F(SCGTest, mapLbfgsFunctionConvergenceIgnoresObjectiveOffset)
+{
+    const Eigen::VectorXd empty = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+    for (const double offset : {0.0, 0x1p16, -0x1p16}) {
+        SCOPED_TRACE(offset);
+        OffsetQuadraticHolder holder;
+        holder.offset = offset;
+        holder.curvature = 0.5;
+        Eigen::VectorXd w = Eigen::VectorXd::Constant(1, 0.5);
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = 0;
+        settings.common.report_level = 0;
+        settings.common.tolerance_func = 1.0e-4;
+        settings.common.tolerance_sol = 0.0;
+        funcmin::MapLBFGS optimizer;
+        optimizer.setAlgorithmSettings(settings);
+        optimizer.optimize(x, empty, empty, w,
+                           &OffsetQuadraticHolder::evaluateEnergyAndGradient,
+                           holder, 0.0);
+        EXPECT_FALSE(optimizer.failedOptim);
+        EXPECT_NEAR(w(0), 0.0, 1.0e-12);
+    }
+}
+
+TEST_F(SCGTest, mapLbfgsArmijoRejectsResolvedIncreaseAboveLargeOffset)
+{
+    for (const double offset : {0.0, 0x1p26, -0x1p26}) {
+        SCOPED_TRACE(offset);
+        EXPECT_FALSE(funcmin::detail::satisfiesSufficientDecrease(
+            offset + 0.25, offset, -0.125));
+        EXPECT_TRUE(funcmin::detail::satisfiesSufficientDecrease(
+            offset - 0.25, offset, -0.125));
+    }
 }
 
 // A zero-spread (degenerate) energy target must not anchor the magnSigma2
