@@ -149,8 +149,8 @@ gpr::neb::ClimbingImageIndexCertificate runCertificate(const Eigen::Vector3d& k,
 
 }  // namespace
 
-TEST(ClimbingImageIndexCertificate,
-     BandRidgeDoesNotSuppressLocalIndexMeasurement)
+namespace {
+void checkBandRidgeIndexMeasurement(bool dimer_ran)
 {
     using namespace gpr::neb;
     using gpr::geometry::PrimitiveInternal;
