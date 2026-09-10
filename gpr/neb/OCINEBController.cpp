@@ -4950,7 +4950,7 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                 session, *result.neb_result.path, neb_config.conv_tol, oracle,
                 result.neb_result.path->numImages() - 1, &midpoint_calls);
             result.neb_result.oracle_calls += midpoint_calls;
-            result.neb_result.oracle_calls_validation += midpoint_calls;
+            result.neb_result.oracle_calls_outer += midpoint_calls;
             if (mid.evaluated && !mid.holds) midpoint_holds = false;
             midpoint_excess = mid.excess;
             midpoint_raw_excess = mid.raw_excess;
@@ -5117,38 +5117,24 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
             session, *result.neb_result.path, neb_config.conv_tol, oracle,
             result.neb_result.path->numImages() - 1, &midpoint_calls);
         result.neb_result.oracle_calls += midpoint_calls;
-        result.neb_result.oracle_calls_validation += midpoint_calls;
+        result.neb_result.oracle_calls_outer += midpoint_calls;
         result.band_midpoint_evaluated = mid.evaluated;
         result.band_midpoint_holds = mid.holds;
         result.band_midpoint_excess = mid.excess;
         result.band_midpoint_segment = mid.worst_segment;
     };
     record_band_certificate();
-    if (neb_config.ci_index_certificate && !result.dimer_ran) {
+    if (neb_config.ci_index_certificate && neb_config.climbing_image) {
         const int max_attempts = std::max(1, 3 * neb_config.n_atoms);
         int certificate_calls = 0;
         for (int attempt = 0; attempt < max_attempts; ++attempt) {
-            const bool converged = result.neb_result.converged;
-            // The index certificate needs a converged climbing image that
-            // tops the surrogate band; the chord-discretization report
-            // withholds it only under the leak bound or the measured band
-            // tier (the refinement loop's rule).
-            const bool discretization_holds =
-                result.neb_result.path == nullptr ||
-                (band_scale > 0.0
-                     ? detail::bandPathCertificateHolds(*result.neb_result.path,
-                                                        band_scale)
-                     : detail::bandDiscretizationCertificateHolds(
-                           *result.neb_result.path, neb_config.conv_tol,
-                           neb_config.band_leak_bound));
-            const bool midpoint_holds =
-                !result.band_midpoint_evaluated || result.band_midpoint_holds;
-            const bool discretization_required =
-                band_scale > 0.0 || neb_config.band_leak_bound;
-            if (!converged || !midpoint_holds ||
-                (discretization_required && !discretization_holds) ||
-                !result.neb_result.path)
-                break;
+            // A Hessian index is local to the stationary image. Band
+            // resolution cannot withhold the measurements that identify an
+            // invalid stationary point and supply its escape direction.
+            const bool converged = result.dimer_ran
+                                       ? result.dimer_converged
+                                       : result.neb_result.converged;
+            if (!converged || !result.neb_result.path) break;
             NEBPath& path = *result.neb_result.path;
             const int ci = result.neb_result.max_energy_image;
             if (ci <= 0 || ci >= path.numImages() - 1) break;
@@ -5260,6 +5246,23 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
         }
     }
     record_band_certificate();
+    const bool index_required =
+        neb_config.ci_index_certificate && neb_config.climbing_image;
+    const bool index_holds =
+        !index_required || (result.ci_index_evaluated &&
+                            result.ci_index_verified && result.ci_index_certified);
+    const bool discretization_required =
+        band_scale > 0.0 || neb_config.band_leak_bound;
+    const bool discretization_holds =
+        !discretization_required || (result.band_certificate_evaluated &&
+                                    result.band_certificate_holds);
+    const bool midpoint_holds =
+        result.band_midpoint_evaluated && result.band_midpoint_holds;
+    if (!index_holds || !discretization_holds || !midpoint_holds) {
+        result.neb_result.converged = false;
+        result.neb_result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+        result.dimer_converged = false;
+    }
 }
 
 int reduceOracleProviderCalls(int local_calls)
