@@ -28,6 +28,13 @@ class KernelOperator {
 public:
     virtual ~KernelOperator() = default;
 
+    /// Hessian action of the scalar kernel expansion with joint [E; G]
+    /// training coefficients. False denotes an unsupported derivative.
+    [[nodiscard]] virtual bool meanHessianVector(
+        const Coord& training, const Eigen::VectorXd& weights,
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& action) const;
+
     /// Covariance between one channel at each set of geometry rows.
     [[nodiscard]] virtual Eigen::MatrixXd covarianceBlock(
         const Eigen::MatrixXd& left_positions,
@@ -51,6 +58,11 @@ public:
 class Sum : public KernelOperator {
 public:
     explicit Sum(std::vector<std::shared_ptr<const KernelOperator>> summands);
+
+    [[nodiscard]] bool meanHessianVector(
+        const Coord& training, const Eigen::VectorXd& weights,
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& action) const override;
 
     [[nodiscard]] const std::vector<std::shared_ptr<const KernelOperator>>&
     summands() const noexcept
@@ -82,6 +94,11 @@ public:
              double magnitude_variance, double length_scale);
     explicit Pullback(
         std::shared_ptr<const ManifoldEnergyForceKernel> squared_exponential);
+
+    [[nodiscard]] bool meanHessianVector(
+        const Coord& training, const Eigen::VectorXd& weights,
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& action) const override;
 
     [[nodiscard]] const ManifoldEnergyForceKernel& squaredExponential() const
     {
@@ -195,6 +212,11 @@ public:
 
     explicit Sexpat(const SexpatCF& primitive);
     explicit Sexpat(std::shared_ptr<const SexpatCF> primitive);
+
+    [[nodiscard]] bool meanHessianVector(
+        const Coord& training, const Eigen::VectorXd& weights,
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& action) const override;
 
     [[nodiscard]] Eigen::MatrixXd covarianceBlock(
         const Eigen::MatrixXd& left_positions,

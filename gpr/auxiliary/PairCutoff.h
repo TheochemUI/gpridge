@@ -89,6 +89,11 @@ struct CutoffPairFeature {
 
 using CutoffPairFeatures = std::vector<CutoffPairFeature>;
 
+/// Radial features with analytic Cartesian curvature. A positive cutoff
+/// selects neighbours; zero retains every active moving-atom pair.
+[[nodiscard]] std::vector<CutoffPairFeatures> radialPairFeatures(
+    const Coord& positions, const AtomsConfiguration& configuration);
+
 /// Visit the union of two sparse feature rows in their common pair vocabulary.
 template <typename Function>
 void forEachCutoffPair(const CutoffPairFeatures& left,
