@@ -1368,36 +1368,7 @@ public:
     /// any InputParameters applied later through initialize(), so a profile
     /// default cannot silently undo a run's configured mode.
     void setHyperparameterOptimizationMode(
-        HyperparameterOptimizationMode mode) noexcept
-    {
-        hyperparameter_mode_override_ = mode;
-        hyperparameter_optimization_mode_ = mode;
-        if (mode == HyperparameterOptimizationMode::INLA) {
-            optimization_alg = INLA_opt;
-            popt.emplace<funcmin::SCG>();
-        } else if (mode == HyperparameterOptimizationMode::MAP_LBFGS) {
-            optimization_alg = SCG_opt;
-            popt.emplace<funcmin::MapLBFGS>();
-#ifdef USE_RGMIN
-        } else if (mode == HyperparameterOptimizationMode::RGMIN_SCG) {
-            // Same objective and settings as the in-tree SCG; the descent
-            // loop runs in rgmin.
-            optimization_alg = SCG_opt;
-            popt.emplace<funcmin::RgminScg>();
-        } else if (mode == HyperparameterOptimizationMode::RGMIN_OPT) {
-            // Solver axis chosen separately; see setRgminMethod.
-            optimization_alg = SCG_opt;
-            popt.emplace<funcmin::RgminOpt>();
-            if (rgmin_method_set_) {
-                std::get<funcmin::RgminOpt>(popt).setMethod(rgmin_method_);
-            }
-#endif
-        } else {
-            optimization_alg = SCG_opt;
-            popt.emplace<funcmin::SCG>();
-        }
-        ++laplace_model_revision_;
-    }
+        HyperparameterOptimizationMode mode) noexcept;
 #ifdef USE_RGMIN
     /// Solver for HyperparameterOptimizationMode::RGMIN_OPT. Applies to
     /// the next mode selection as well as the live optimizer, so order
@@ -1421,6 +1392,9 @@ public:
             std::holds_alternative<funcmin::RgminOpt>(popt)) {
             return "rgmin";
         }
+#endif
+#ifdef USE_CERES
+        if (std::holds_alternative<funcmin::Ceres>(popt)) return "ceres";
 #endif
         return "builtin";
     }
@@ -3212,6 +3186,7 @@ private:
     io::LogManager log_man;
 
     funcmin::ParamOptimizer popt;
+    void selectHyperparameterOptimizer(HyperparameterOptimizationMode mode) noexcept;
 #ifdef USE_RGMIN
     rgmin_method_t rgmin_method_ = RGMIN_LBFGS;
     bool rgmin_method_set_ = false;
