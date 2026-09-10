@@ -682,8 +682,8 @@ struct GPNEBConfig {
     bool oie_hook_reparam =
         true;  // Reparametrize after retained local OIE path motions when the
                // redistributed band already has exact oracle support.
-    /// Optional first-order-saddle certificate on the converged climbing image: the
-    /// true-PES curvature along the two lowest surrogate modes must satisfy
+    /// Optional first-order-saddle certificate on the converged climbing image:
+    /// the true-PES curvature along the two lowest surrogate modes must satisfy
     /// c1 < 0 <= c2; otherwise the image is displaced along the offending
     /// mode and the band is warm-started again (bounded by 3N attempts).
     bool ci_index_certificate = false;

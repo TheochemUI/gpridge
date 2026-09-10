@@ -395,7 +395,7 @@ struct CliArgs {
     bool gp_environment_residuals = false;
     double gp_pair_cutoff = 0.0;
     double gp_pair_cutoff_width = 0.0;
-    double saddle_polish_force = 0.0;         // --saddle-polish-force
+    double saddle_polish_force = 0.0;  // --saddle-polish-force
     bool ci_index_certificate = gpr::neb::GPNEBConfig{}.ci_index_certificate;
     bool band_midpoint_certificate =
         gpr::neb::GPNEBConfig{}.band_midpoint_certificate;
@@ -3885,7 +3885,8 @@ int main(int argc, char** argv)
                                         : "no")
                   << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
         // The selected force criterion and explicitly requested certificates
-        // determine the verdict. Path diagnostics do not alter CI-only stopping.
+        // determine the verdict. Path diagnostics do not alter CI-only
+        // stopping.
         const bool discretization_required =
             cli.band_leak_bound || config.band_certificate_force_scale > 0.0;
         const bool discretization_ok = !discretization_required ||

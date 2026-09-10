@@ -297,7 +297,8 @@ TEST(ClimbingImageIndexCertificate, IndexOneSaddleIsCertified)
     EXPECT_EQ(cert.displaced_positions.size(), 0);
 }
 
-TEST(ClimbingImageIndexCertificate, ForceConvergenceDoesNotRequestExtraOracleRows)
+TEST(ClimbingImageIndexCertificate,
+     ForceConvergenceDoesNotRequestExtraOracleRows)
 {
     using namespace gpr::neb;
     const Eigen::VectorXd x0 = anchor();
@@ -329,7 +330,8 @@ TEST(ClimbingImageIndexCertificate, ForceConvergenceDoesNotRequestExtraOracleRow
         return std::make_pair(2.0, Eigen::VectorXd::Zero(x.size()).eval());
     };
     certifyOCINEBResult(result, oracle, rows.row(0).transpose(),
-                       rows.row(2).transpose(), 1, config, OCINEBConfig{}, session);
+                        rows.row(2).transpose(), 1, config, OCINEBConfig{},
+                        session);
     EXPECT_TRUE(result.neb_result.converged);
     EXPECT_FALSE(result.band_midpoint_evaluated);
     EXPECT_FALSE(result.ci_index_evaluated);
