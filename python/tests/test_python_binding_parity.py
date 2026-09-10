@@ -51,9 +51,10 @@ def test_production_baker_config_pins():
     assert cfg.model_profile == GPModelProfile.GPRD_ZBL
     assert cfg.acquisition == AcquisitionType.MaxVariance
     assert cfg.verbose is False
-    # The band-refinement pins that carry the board to 24/24 on reference.
     assert cfg.band_refinement_max == 1
-    assert cfg.band_certificate_force_scale == 1.0
+    assert cfg.climbing_image_converged_only is True
+    assert cfg.band_certificate_force_scale == 0.0
+    assert gpr_optim.GPNEBConfig().band_certificate_force_scale == 0.0
     assert cfg.first_attempt_wall_seconds == 180.0
     assert production_baker_nimages() == 8
     hl = production_baker_high_level_kwargs()
