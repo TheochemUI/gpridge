@@ -4623,7 +4623,7 @@ bool restoreObservedImagesAndRefreshForces(
 }
 
 bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
-                                            int candidate_idx)
+                                             int candidate_idx)
 {
     if (candidate_idx <= 0 || candidate_idx >= path.numImages() - 1) {
         return false;
@@ -4638,8 +4638,7 @@ bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
     }
     // Measured energy ordering identifies the peak that must climb. Its
     // perpendicular force belongs to relaxation and terminal convergence.
-    return candidate.energy > left.energy &&
-           candidate.energy > right.energy &&
+    return candidate.energy > left.energy && candidate.energy > right.energy &&
            isTruePesSaddleEnergyCandidate(
                candidate.energy, path.image(0).energy,
                path.image(path.numImages() - 1).energy);
@@ -11450,8 +11449,8 @@ GPNEBResult runGpOieNeb(
                 static_cast<int>(image_observed_current.size()) &&
             image_observed_current[static_cast<std::size_t>(ci_candidate_idx)];
         const bool ci_candidate_handover_certified =
-            detail::hasTrueClimbingImageHandoverCertificate(
-                path, ci_candidate_idx);
+            detail::hasTrueClimbingImageHandoverCertificate(path,
+                                                            ci_candidate_idx);
         const int recovery_candidate_certificate_image =
             detail::selectOieRecoveryCandidateCertificateImage(
                 path.numImages(), fixed_image,
