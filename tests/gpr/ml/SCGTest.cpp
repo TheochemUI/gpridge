@@ -951,6 +951,42 @@ TEST_F(SCGTest, RgminFireRespectsTheAmplitudeBarrierDomain)
     }
 }
 
+TEST_F(SCGTest, ConstantKernelPreservesMapPrecisionAcrossObjectivePaths)
+{
+    const Eigen::Vector3d theta(-13.613927155640024, -1.9463815018658307,
+                                -3.9978521573986193);
+    for (int path = 0; path < 3; ++path) {
+        SCOPED_TRACE(path);
+        ScgFixtureData data;
+        setupScgFixture(data);
+        double energy = 0.0;
+        Eigen::VectorXd gradient(3);
+        gpr::EnergyAndGradient objective(energy, gradient);
+        if (path == 0) {
+            data.model.evaluateEnergyAndGradient(theta, data.x, data.x_ind,
+                                                 data.y, objective);
+        } else if (path == 1) {
+            gpr::TrainingKernelGeometry geometry;
+            ASSERT_TRUE(data.model.prepareTrainingKernelGeometry(
+                data.x, data.x_ind, geometry));
+            data.model.evaluateEnergyAndGradientFromGeometry(
+                theta, geometry, data.x, data.x_ind, data.y, objective);
+        } else {
+            data.model.evaluateEnergyAndGradientLocal(
+                theta, data.x, data.x_ind, data.y, objective);
+        }
+        funcmin::MapObjectiveConfig map;
+        map.signal_variance = 1e-6;
+        map.barrier_strength = 0.0041;
+        map.lengthscale_rho0.resize(2);
+        map.lengthscale_rho0 << 2.0011508421172393e-6, 0.0013979104939210466;
+        funcmin::applyMapPenalty(theta, map, energy, &gradient);
+        // Independent 50-digit joint-kernel value and stationary point.
+        EXPECT_NEAR(energy, -43.273646068866988837, 1e-11);
+        EXPECT_LT(gradient.norm(), 1e-6);
+    }
+}
+
 TEST_F(SCGTest, StalledScgUsesRgminToConverge)
 {
     ScgFixtureData data;
