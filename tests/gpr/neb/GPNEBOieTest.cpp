@@ -6454,6 +6454,57 @@ TEST(GPNEBTest, RecoveryMeasuredStepMovesOnlySelectedSaddle)
     }
 }
 
+TEST(GPNEBTest, RecoveryMeasuredStepSurvivesCollapsedBandSpacing)
+{
+    Eigen::VectorXd initial(6), final_state(6);
+    initial << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    final_state = initial;
+    final_state(3) += 4e-9;
+    gpr::neb::NEBPath path(initial, final_state, 3, 0.0);
+    const int selected_image = 2;
+    for (int i = 0; i < path.numImages(); ++i) {
+        auto& image = path.image(i);
+        const double displacement =
+            image.positions(3) - image.positions(0) - 1.2;
+        image.energy = -0.5 * displacement * displacement;
+        image.gradient = Eigen::VectorXd::Zero(6);
+        image.gradient(0) = displacement;
+        image.gradient(3) = -displacement;
+        image.evaluated = true;
+        image.is_climbing = i == selected_image;
+    }
+    path.computeNEBForces();
+    const Eigen::VectorXd source = path.image(selected_image).positions;
+    const Eigen::VectorXd force = path.nebForce(selected_image);
+
+    gpr::neb::GPNEBConfig config;
+    config.n_atoms = 2;
+    config.sidpp_geodesic = true;
+    config.lbfgs_inverse_curvature = 0.01;
+    config.lbfgs_max_move = 0.1;
+    gpr::neb::detail::MeasuredNebStepStatus status;
+    const auto proposal = gpr::neb::detail::proposeMeasuredNebStep(
+        path, config, selected_image, &status);
+
+    ASSERT_EQ(status, gpr::neb::detail::MeasuredNebStepStatus::Proposed);
+    ASSERT_EQ(proposal.size(), static_cast<std::size_t>(path.numImages()));
+    EXPECT_FALSE(gpr::neb::detail::positionsCoincide(
+        source, proposal[selected_image]));
+    const Eigen::VectorXd step = proposal[selected_image] - source;
+    EXPECT_GT(step.dot(force), 0.0);
+    EXPECT_LE(step.head(3).norm(), config.lbfgs_max_move);
+    EXPECT_LE(step.tail(3).norm(), config.lbfgs_max_move);
+    const double residual =
+        proposal[selected_image](3) - proposal[selected_image](0) - 1.2;
+    EXPECT_LT(std::abs(residual), force.head(3).norm());
+    for (int i = 0; i < path.numImages(); ++i) {
+        if (i != selected_image) {
+            EXPECT_TRUE(proposal[i].isApprox(path.image(i).positions, 0.0));
+        }
+    }
+    EXPECT_TRUE(path.image(selected_image).positions.isApprox(source, 0.0));
+}
+
 TEST(GPNEBTest, RecoveryMeasuredStepReportsMissingCertifiedStencil)
 {
     auto path = makeHarmonicBand(5);
