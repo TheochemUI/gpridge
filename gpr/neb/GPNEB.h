@@ -2027,8 +2027,10 @@ class GlobalLBFGSObjective;
     const std::vector<double>& energy_variances,
     const std::vector<char>& eligible);
 
-/// After a certified inner step, a positive EI at an unobserved current
-/// geometry is a cheaper information gain than walking to the drift cap.
+/// EI only interrupts relaxation above the energy-variance budget. With the
+/// incumbent chosen as the largest predicted band energy, mu <= mu_best and
+/// EI <= sigma / sqrt(2*pi). Positive EI within that bound carries no evidence
+/// against continuing relaxation. A zero budget requires exact certainty.
 [[nodiscard]] bool shouldStopOieInnerForExpectedImprovement(
     int accepted_inner_steps, int ei_image, double ei_score,
     double energy_variance_threshold = 0.0);
