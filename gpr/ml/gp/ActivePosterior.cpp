@@ -904,21 +904,9 @@ void GaussianProcessRegression::activePosteriorCovarianceBlocks(
         return;
     }
 
-    EigenMatrix combined(n + m, dimensions), background;
-    combined.topRows(n) = positions;
-    combined.bottomRows(m) = state.observations.R;
-    calculateBackgroundObservationPosteriorCovariance(combined, background,
-                                                      false);
-    prior.resize(n * (dimensions + 1), n * (dimensions + 1));
-    cross.resize(n * (dimensions + 1), m * (dimensions + 1));
-    for (Eigen::Index channel = 0; channel <= dimensions; ++channel) {
-        for (Eigen::Index other = 0; other <= dimensions; ++other) {
-            prior.block(channel * n, other * n, n, n) =
-                background.block(channel * (n + m), other * (n + m), n, n);
-            cross.block(channel * n, other * m, n, m) =
-                background.block(channel * (n + m), other * (n + m) + n, n, m);
-        }
-    }
+    calculateBackgroundObservationPosteriorCovariance(positions, prior, false);
+    calculateBackgroundObservationPosteriorCrossCovariance(
+        positions, state.observations.R, cross);
     if (state.kernel) {
         prior += state.kernel->jointEnergyGradientCovariance(positions);
         cross += state.kernel->jointEnergyGradientCrossCovariance(
@@ -936,8 +924,13 @@ void GaussianProcessRegression::calculateActivePosteriorMean(
         return;
     }
     calculateBackgroundPotentialDispatched(observation);
-    EigenMatrix prior, cross;
-    activePosteriorCovarianceBlocks(observation.R, prior, cross);
+    const auto& state = *active_posterior_;
+    EigenMatrix cross;
+    calculateBackgroundObservationPosteriorCrossCovariance(
+        observation.R, state.observations.R, cross);
+    if (state.kernel)
+        cross += state.kernel->jointEnergyGradientCrossCovariance(
+            observation.R, state.observations.R);
     assignObservationChannels(active_posterior_->posterior.predictMean(
                                   observationChannels(observation), cross),
                               observation);

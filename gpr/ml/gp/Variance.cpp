@@ -29,16 +29,16 @@
 namespace gpr {
 namespace {
 
-bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
-                                            const EigenMatrix& Kstar,
-                                            const EigenMatrix& K_qq,
-                                            const double likelihood_sigma2,
-                                            EigenMatrix& K_post)
+bool subtractStableBasisProjectedCrossCovariance(
+    const StableBasisND& basis, const EigenMatrix& Kstar,
+    const EigenMatrix& Kright, const EigenMatrix& prior,
+    const double likelihood_sigma2, EigenMatrix& K_post)
 {
     const Eigen::MatrixXd& psi = basis.leftSingularVectors();
     const Eigen::VectorXd& singular_values = basis.singularValues();
     if (psi.rows() != Kstar.rows() || psi.cols() != singular_values.size() ||
-        K_qq.rows() != Kstar.cols() || K_qq.cols() != Kstar.cols())
+        Kright.rows() != Kstar.rows() || prior.rows() != Kstar.cols() ||
+        prior.cols() != Kright.cols())
         return false;
 
     // Statistical covariance conditions on likelihood noise. Diagonal jitter
@@ -65,10 +65,31 @@ bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
     // and w_c ~ 1/sigma2 would turn that rounding into negative variances.
     const Eigen::MatrixXd Z = psi.transpose() * Kstar;
     const Eigen::MatrixXd R = Kstar - psi * Z;
-    K_post = K_qq;
-    K_post.noalias() -= Z.transpose() * inv_projected.matrix().asDiagonal() * Z;
+    Eigen::MatrixXd right_Z, right_R;
+    const bool same_operand = &Kstar == &Kright;
+    if (!same_operand) {
+        right_Z = psi.transpose() * Kright;
+        right_R = Kright - psi * right_Z;
+    }
+    const Eigen::MatrixXd& Z_other = same_operand ? Z : right_Z;
+    const Eigen::MatrixXd& R_other = same_operand ? R : right_R;
+    K_post = prior;
+    K_post.noalias() -=
+        Z.transpose() * inv_projected.matrix().asDiagonal() * Z_other;
     const double w_c = basis.complementWeight(sigma2_eff);
-    if (w_c > 0.0) K_post.noalias() -= w_c * (R.transpose() * R);
+    if (w_c > 0.0) K_post.noalias() -= w_c * (R.transpose() * R_other);
+    return K_post.allFinite();
+}
+
+bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
+                                            const EigenMatrix& Kstar,
+                                            const EigenMatrix& K_qq,
+                                            const double likelihood_sigma2,
+                                            EigenMatrix& K_post)
+{
+    if (!subtractStableBasisProjectedCrossCovariance(
+            basis, Kstar, Kstar, K_qq, likelihood_sigma2, K_post))
+        return false;
     K_post = 0.5 * (K_post + K_post.transpose()).eval();
     for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
         const double roundoff = std::numeric_limits<double>::epsilon() *
@@ -76,7 +97,7 @@ bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
         if (K_post(i, i) < 0.0 && std::abs(K_post(i, i)) <= roundoff)
             K_post(i, i) = 0.0;
     }
-    return K_post.allFinite();
+    return true;
 }
 
 }  // namespace
@@ -400,6 +421,75 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         (y_scale_ * y_scale_ * hssvd_variance_calibration_factor_) *
         var_e.transpose();
     return true;
+}
+
+void GaussianProcessRegression::
+    calculateBackgroundObservationPosteriorCrossCovariance(
+        const EigenMatrix& left, const EigenMatrix& right, EigenMatrix& covariance)
+{
+    if (left.cols() != right.cols() || !left.allFinite() || !right.allFinite())
+        throw std::invalid_argument("invalid posterior cross-covariance geometry");
+    const Eigen::Index channels = left.cols() + 1;
+    if (left.rows() == 0 || right.rows() == 0) {
+        covariance.resize(left.rows() * channels, right.rows() * channels);
+        return;
+    }
+    if (detail::matrixExactlyEqual(left, right)) {
+        calculateBackgroundObservationPosteriorCovariance(left, covariance,
+                                                          false);
+        return;
+    }
+    ensurePosteriorFactorForPrediction();
+    aux::AuxiliaryFunctionality layout;
+    EigenMatrix left_rows, right_rows;
+    Eigen::VectorXd left_indices, right_indices;
+    layout.assembleMatrixOfRepetitiveCoordinates(left, left_rows, left_indices);
+    layout.assembleMatrixOfRepetitiveCoordinates(right, right_rows, right_indices);
+    EigenMatrix prior;
+    evaluateCovarianceMatrix(left_rows, right_rows, left_indices, right_indices,
+                             prior, /*serial_per_rank=*/true);
+    covariance = prior;
+
+    // Each cross block conditions on the same retained background. The
+    // query self-covariance and residual self-covariance are unnecessary for
+    // K(left,right | training) and for its contraction in the active mean.
+    const auto training_cross = [&](const EigenMatrix& positions,
+                                    const EigenMatrix& rows,
+                                    const Eigen::VectorXd& indices,
+                                    EigenMatrix& cross, bool spectral) {
+        if (!spectral ||
+            !assembleHssvdDualFullCrossCovariance(positions, cross, nullptr)) {
+            evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
+                                     /*serial_per_rank=*/true);
+        }
+    };
+    if (canUseHssvdVariance()) {
+        EigenMatrix left_cross, right_cross;
+        training_cross(left, left_rows, left_indices, left_cross, true);
+        training_cross(right, right_rows, right_indices, right_cross, true);
+        const double noise = lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+        if (subtractStableBasisProjectedCrossCovariance(
+                hssvd_basis_, left_cross, right_cross, prior, noise,
+                covariance)) {
+            applyHssvdTrainingRowLatentCrossCovariance(left, right, covariance,
+                                                       noise);
+        } else {
+            covariance = prior;
+        }
+    } else if (hasTrainingCholeskyFactor(R_matrix.rows())) {
+        EigenMatrix left_cross, right_cross;
+        training_cross(left, left_rows, left_indices, left_cross, false);
+        training_cross(right, right_rows, right_indices, right_cross, false);
+        const Eigen::Index left_channels = left_cross.cols();
+        EigenMatrix joined(left_cross.rows(), left_channels + right_cross.cols());
+        joined.leftCols(left_channels) = left_cross;
+        joined.rightCols(right_cross.cols()) = right_cross;
+        joined = permuteTrainingRows(joined);
+        const EigenMatrix solved = linalg::forward_solve_mat(L, joined);
+        covariance.noalias() -= solved.leftCols(left_channels).transpose() *
+                               solved.rightCols(right_cross.cols());
+    }
+    covariance *= outputVarianceScaleSquared();
 }
 
 void GaussianProcessRegression::calculateObservationPosteriorCovariance(
