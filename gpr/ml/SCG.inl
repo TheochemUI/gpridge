@@ -165,6 +165,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     r = r_old;
     p = -r;
+    double objective_min = f_old;
+    double objective_max = f_old;
 
     if (settings.common.report_level >= 1) log_man << "\n";
 
@@ -315,25 +317,21 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
 
         if (success) {
+            objective_min = std::min(objective_min, f_new);
+            objective_max = std::max(objective_max, f_new);
             const bool solution_converged =
                 findMaxAbsValue(p * alpha) < settings.common.tolerance_sol;
             const bool objective_converged =
                 std::fabs(f_new - f_old) <
-                settings.common.tolerance_func * (std::fabs(f_old) + 1.0);
+                settings.common.tolerance_func *
+                    (1.0 + (objective_max - objective_min));
             if (solution_converged && objective_converged) {
                 exit_code = 2;
                 this->failedOptim = false;
                 break;
             } else {
-                // Relative (plus unit-floor) function-change test. An absolute
-                // tolerance on |f_new - f_old| is a scale-magic number: the
-                // marginal-likelihood objective scales with the target
-                // magnitude, so under un-normalized (raw eV) targets the NLML
-                // and its per-step change are large and never fall below an
-                // O(1)-tuned absolute tolerance -- SCG then runs to the
-                // iteration cap (Success: 0) even when f has flattened. Scaling
-                // by (|f_old| + 1) converges on the relative change and reduces
-                // to the original test when |f| ~ 1.
+                // The observed objective range sets the relative change scale
+                // independently of any additive likelihood constant.
                 // Update variables for new position
                 f_old = f_new;
 

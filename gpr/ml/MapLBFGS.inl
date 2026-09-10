@@ -450,7 +450,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             settings.common.tolerance_sol * (1.0 + w.norm());
         // The observed objective range is independent of its additive zero.
         const double func_tol = settings.common.tolerance_func *
-                                (1.0 + objective_max - objective_min);
+                                (1.0 + (objective_max - objective_min));
         if (step.norm() <= step_tol || std::fabs(f_old - f) <= func_tol ||
             gradient_stationary(grad)) {
             this->failedOptim = false;
