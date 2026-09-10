@@ -47,14 +47,15 @@ gpr::InputParameters makeParams()
 gpr::AtomsConfiguration makeConfig(const Eigen::VectorXd& x0)
 {
     gpr::AtomsConfiguration cfg;
-    const gpr::Index_t n_atoms = 3;
+    const gpr::Index_t n_atoms = x0.size() / 3;
     cfg.positions.resize(1, 3 * n_atoms);
     for (gpr::Index_t i = 0; i < 3 * n_atoms; ++i)
         cfg.positions(0, i) = x0(i);
     cfg.is_frozen.resize(1, n_atoms);
     cfg.is_frozen.setConstant(MOVING_ATOM);
     cfg.id.resize(1, n_atoms);
-    cfg.id << 0, 1, 2;
+    for (gpr::Index_t i = 0; i < n_atoms; ++i)
+        cfg.id(0, i) = i;
     cfg.atomicNrs.resize(1, n_atoms);
     cfg.atomicNrs.setConstant(1);
     cfg.type.resize(1, n_atoms);
@@ -148,6 +149,56 @@ gpr::neb::ClimbingImageIndexCertificate runCertificate(const Eigen::Vector3d& k,
 }
 
 }  // namespace
+
+TEST(ClimbingImageIndexCertificate, NonRigidNegativeModeSurvivesBasisCompletion)
+{
+    Eigen::VectorXd x0(24);
+    x0 << 1.2227492505241075, -0.39313243229717276, -0.051673609867152234,
+        0.3749907142611648, 0.7151625394248312, -0.01759273205816087,
+        -0.013005447082416577, -0.8687383441761732, 0.09533187591511101,
+        1.6073816528240987, -0.7262908372397456, -1.0059976442239207,
+        1.7957903474694745, -0.6403605685873973, 0.8315982540089536,
+        0.20232478477886381, 1.2621592031771947, 0.8975718946425439,
+        0.0277603459091502, 1.185651096981715, -0.9255236266026678,
+        -1.1910601576715363, -0.3464311354488053, 0.1828091936876909;
+    const Eigen::Vector3d bond =
+        (x0.segment<3>(21) - x0.segment<3>(18)).normalized();
+    Eigen::VectorXd mode = Eigen::VectorXd::Zero(x0.size());
+    mode.segment<3>(18) = -bond / std::sqrt(2.0);
+    mode.segment<3>(21) = bond / std::sqrt(2.0);
+    // Relative bond motion is orthogonal to translations and rotations.
+    // H = I - 2 v v^T has curvature -1 along v and +1 on its complement.
+    gpr::neb::NEBOracle oracle = [x0, mode](const Eigen::VectorXd& x) {
+        const Eigen::VectorXd displacement = x - x0;
+        const double along_mode = mode.dot(displacement);
+        return std::make_pair(
+            0.5 * displacement.squaredNorm() - along_mode * along_mode,
+            Eigen::VectorXd(displacement - 2.0 * along_mode * mode));
+    };
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [x0](gpr::InputParameters& params,
+                            gpr::AtomsConfiguration& config) {
+        params = makeParams();
+        config = makeConfig(x0);
+    };
+    session.initialise();
+    for (double step: {-0.05, 0.0, 0.05}) {
+        const Eigen::VectorXd x = x0 + step * mode;
+        const auto [energy, gradient] = oracle(x);
+        session.appendObservation(x, energy, gradient);
+    }
+    session.refitGP(/*reinit_seeds=*/true);
+    const auto certificate = gpr::neb::certifyClimbingImageIndex(
+        oracle, session, x0, 0.0, Eigen::VectorXd::Zero(x0.size()),
+        /*hessian_fd_step=*/1e-3, /*max_move=*/0.0, /*force_tol=*/0.05);
+
+    ASSERT_TRUE(certificate.verified) << certificate.reason;
+    EXPECT_EQ(certificate.oracle_calls, 36);
+    EXPECT_NEAR(certificate.oracle_curvature1, -1.0, 1e-10);
+    EXPECT_NEAR(certificate.oracle_curvature2, 1.0, 1e-10);
+    EXPECT_NEAR(std::abs(certificate.mode1.dot(mode)), 1.0, 1e-10);
+    EXPECT_TRUE(certificate.certified);
+}
 
 namespace {
 void checkBandRidgeIndexMeasurement(bool dimer_ran)
