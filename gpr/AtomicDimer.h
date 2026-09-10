@@ -740,6 +740,8 @@ public:
     gpr::AtomsConfiguration atoms_config;
 
 private:
+    void resetTranslationHistory(gpr::LBFGSInfo& history);
+
     /**
      * @brief Clears all internal data.
      */
