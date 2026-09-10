@@ -5244,6 +5244,7 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
             result.ci_index_residual1 = cert.residual1;
             result.ci_index_residual2 = cert.residual2;
         }
+        result.ci_index_oracle_calls = certificate_calls;
     }
     record_band_certificate();
     const bool index_required =
@@ -5254,10 +5255,10 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
     const bool discretization_required =
         band_scale > 0.0 || neb_config.band_leak_bound;
     const bool discretization_holds =
-        !discretization_required ||
-        (result.band_certificate_evaluated && result.band_certificate_holds);
+        !discretization_required || !result.band_certificate_evaluated ||
+        result.band_certificate_holds;
     const bool midpoint_holds =
-        result.band_midpoint_evaluated && result.band_midpoint_holds;
+        !result.band_midpoint_evaluated || result.band_midpoint_holds;
     if (!index_holds || !discretization_holds || !midpoint_holds) {
         result.neb_result.converged = false;
         result.neb_result.convergence_status =

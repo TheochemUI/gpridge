@@ -3525,8 +3525,8 @@ int main(int argc, char** argv)
                   << oci.ci_index_residual2
                   << " eV/A attempts=" << oci.ci_index_attempts
                   << " calls=" << oci.ci_index_oracle_calls << "\n";
-        oracle_call_ledger.recordCertificate(oci.ci_index_oracle_calls);
     }
+    oracle_call_ledger.recordCertificate(oci.ci_index_oracle_calls);
     gpr::neb::SaddlePolishResult polish;
     if (cli.saddle_polish_force > 0.0 && oci.neb_result.path &&
         oci.neb_result.converged && !oci.dimer_ran &&
