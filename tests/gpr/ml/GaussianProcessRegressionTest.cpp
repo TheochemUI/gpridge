@@ -3661,6 +3661,16 @@ TEST_F(GaussianProcessRegressionTest,
                 0U);
             EXPECT_TRUE(this->hasTrainingCholeskyFactor(inputs.y.size()));
         }
+        if (!hssvd) {
+            gpr::EigenMatrix hessian;
+            ASSERT_TRUE(this->assembleExactHessian(
+                this->x1_ind, this->x1, inputs.y, inputs.w.size(), hessian));
+            EXPECT_NEAR(direction.dot(hessian * direction), expected,
+                        1.0e-6 * std::max(1.0, std::abs(expected)));
+            EXPECT_EQ(
+                this->distributedTrainingCovarianceAssemblyCallsForTesting(),
+                0U);
+        }
     }
 }
 
