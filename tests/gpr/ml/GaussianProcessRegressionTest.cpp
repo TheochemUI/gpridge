@@ -3634,8 +3634,8 @@ TEST_F(GaussianProcessRegressionTest,
         ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
             geom, this->x1, this->x1_ind, covariance, true));
         ASSERT_TRUE(this->assembleDirectionalCovarianceDerivativesFromGeometry(
-            geom, this->x1, this->x1_ind, dimensions, direction, first,
-            second, true));
+            geom, this->x1, this->x1_ind, dimensions, direction, first, second,
+            true));
         const Eigen::LLT<gpr::EigenMatrix> reference(covariance);
         ASSERT_EQ(reference.info(), Eigen::Success);
         const Eigen::VectorXd alpha = reference.solve(inputs.y);
@@ -3656,8 +3656,9 @@ TEST_F(GaussianProcessRegressionTest,
                 this->x1_ind, this->x1, inputs.y, direction, curvature, &geom));
             EXPECT_NEAR(curvature, expected,
                         1.0e-6 * std::max(1.0, std::abs(expected)));
-            EXPECT_EQ(this->distributedTrainingCovarianceAssemblyCallsForTesting(),
-                      0U);
+            EXPECT_EQ(
+                this->distributedTrainingCovarianceAssemblyCallsForTesting(),
+                0U);
             EXPECT_TRUE(this->hasTrainingCholeskyFactor(inputs.y.size()));
         }
     }
