@@ -110,8 +110,8 @@ private:
 
 /// Project: K = N K_q N^T on a fixed tangent chart.
 ///
-/// Reuses ConstrainedChartCovariance. Any off-manifold v satisfies
-/// v^T K v = 0 by construction.
+/// Reuses ConstrainedChartCovariance. Any v orthogonal to range(N) satisfies
+/// v^T K v = 0. The basis determines model support, not physical constraints.
 class Project {
 public:
     explicit Project(
@@ -134,7 +134,7 @@ public:
     [[nodiscard]] Eigen::MatrixXd applyField(const Eigen::MatrixXd& K_q,
                                              Eigen::Index n_points) const;
 
-    /// Ambient prior quadratic form v^T K v. Zero for off-manifold v.
+    /// Ambient prior quadratic form v^T K v. Zero for v orthogonal to N.
     [[nodiscard]] double ambientVariance(const Eigen::MatrixXd& K_q,
                                          const Eigen::VectorXd& v) const;
 
