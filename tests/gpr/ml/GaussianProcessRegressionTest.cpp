@@ -7201,6 +7201,50 @@ TEST(ActivePosteriorTest, DispatchMatchesDenseSequentialConditioning)
     EXPECT_LT((query.G - reference.G).norm(), 2e-10);
 }
 
+TEST(ActivePosteriorTest, MeanDoesNotEvaluateUnusedQueryCovariance)
+{
+    class RecordingZeroKernel final : public KernelOperator {
+    public:
+        mutable std::vector<std::pair<Eigen::Index, Eigen::Index>> shapes;
+        Eigen::MatrixXd covarianceBlock(
+            const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
+            Eigen::Index, Eigen::Index) const override
+        {
+            shapes.emplace_back(left.rows(), right.rows());
+            return Eigen::MatrixXd::Zero(left.rows(), right.rows());
+        }
+    };
+    for (const bool spectral : {false, true}) {
+        GaussianProcessRegression model, dense;
+        configureActivePosteriorModel(model);
+        configureActivePosteriorModel(dense);
+        model.setHssvdBackend(spectral);
+        const Observation full = activePosteriorTraining();
+        Observation old;
+        old.R = full.R.topRows(1);
+        old.E = full.E.topRows(1);
+        old.G = full.G.topRows(1);
+        model.updateModelWithFullData(old);
+        dense.updateModelWithFullData(full);
+        const auto kernel = std::make_shared<RecordingZeroKernel>();
+        ASSERT_TRUE(model.conditionActivePosterior(full, kernel));
+        kernel->shapes.clear();
+        Observation query;
+        query.R.resize(1, 6);
+        query.R.row(0) = h2ZblPositions(1.17);
+        Observation reference = query;
+        model.calculatePotentialDispatched(query);
+        dense.calculatePotentialDispatched(reference);
+        EXPECT_LT((query.E - reference.E).norm(), 2e-10);
+        EXPECT_LT((query.G - reference.G).norm(), 2e-10);
+        ASSERT_FALSE(kernel->shapes.empty());
+        for (const auto& shape : kernel->shapes) {
+            EXPECT_EQ(shape.first, 1);
+            EXPECT_EQ(shape.second, 2);
+        }
+    }
+}
+
 TEST(ActivePosteriorTest, HssvdBackgroundMatchesSequentialConditioning)
 {
     GaussianProcessRegression model, dense;
