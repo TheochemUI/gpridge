@@ -3,6 +3,8 @@
 #include <array>
 #include <string>
 
+#include "../../gpr/dimer/Dimer.h"
+
 #define main gprd_main_for_test
 #include "../../main.cpp"
 #undef main
@@ -349,10 +351,10 @@ TEST(GprdCliTest, ClassicProfilesRetainAnExplicitMapOptimizer)
 TEST(GprdCliTest, LinkedDimerUsesAuthoritativeTranslationByDefault)
 {
     const CliArgs cli;
-    const atmd::AtomicDimer dimer;
+    const atmd::AtomicDimer atomic;
     const dimer::Dimer rotation(0.01, true);
     EXPECT_TRUE(cli.dimer_rgmin_translation);
-    EXPECT_TRUE(dimer.usesRgminTranslation());
+    EXPECT_TRUE(atomic.usesRgminTranslation());
     EXPECT_TRUE(rotation.usesRgminTranslation());
 }
 
