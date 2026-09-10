@@ -99,6 +99,7 @@ public:
                                         pot::PotentialWrapper& potential);
     void verifyInitialRotationResidualFit();
     void verifyMeasuredForceRescueIsObserved();
+    void verifyAnalyticHessianRotation();
 
     atmd::AtomicDimer dimer;
 

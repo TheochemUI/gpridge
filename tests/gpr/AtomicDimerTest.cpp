@@ -3429,6 +3429,78 @@ TEST_F(AtomicDimerTest, PureStepRequiresAngleCertificateForHssvdSkip)
     EXPECT_GT(hvp_delta, certificate_hvp);
 }
 
+#ifdef USE_RGMIN
+void AtomicDimerTest::verifyAnalyticHessianRotation()
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    gpr::Observation training;
+    appendTriatomicQuadraticObservation(training, reference,
+                                         Eigen::VectorXd::Zero(9));
+    for (Eigen::Index axis = 0; axis < 9; ++axis) {
+        for (double sign : {-1.0, 1.0}) {
+            Eigen::VectorXd displacement = Eigen::VectorXd::Zero(9);
+            displacement(axis) = sign * 0.03;
+            appendTriatomicQuadraticObservation(training, reference,
+                                                 displacement);
+        }
+    }
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(training);
+    ASSERT_TRUE(gp->hasReusableHssvdPosterior());
+
+    Eigen::VectorXd seed(9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.1, 0.0, 0.5, -0.1, 0.0;
+    seed.normalize();
+    Eigen::VectorXd hseed;
+    ASSERT_TRUE(gp->calculateMeanHessianVectorDispatched(reference, seed,
+                                                         hseed));
+    Eigen::VectorXd tangent = hseed - seed.dot(hseed) * seed;
+    ASSERT_GT(tangent.norm(), 1e-6);
+    tangent.normalize();
+    Eigen::VectorXd htangent;
+    ASSERT_TRUE(gp->calculateMeanHessianVectorDispatched(reference, tangent,
+                                                         htangent));
+    Eigen::Matrix<double, 9, 2> plane, hplane;
+    plane << seed, tangent;
+    hplane << hseed, htangent;
+    const Eigen::Matrix2d projected = plane.transpose() * hplane;
+    EXPECT_NEAR(projected(0, 1), projected(1, 0), 1e-10);
+    Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> eig(projected);
+    ASSERT_EQ(eig.info(), Eigen::Success);
+    const Eigen::VectorXd expected = plane * eig.eigenvectors().col(0);
+
+    gpr::Coord orient = seed.transpose();
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    gpr::Observation observations;
+    observations.R.resize(2, 9);
+    observations.R.row(0) = reference;
+    observations.R.row(1) = reference + dimer.dimer_sep * orient;
+    dimer.calculateApproximatePotential(observations);
+    gpr::LBFGSInfo history;
+    history.clear();
+    history.num_cg_iter = history.num_lbfgs_iter = 9;
+    (void)dimer.rotateDimer(0.0, orient, history, midpoint, observations);
+    EXPECT_NEAR(std::abs(orient.row(0).dot(expected)), 1.0, 1e-10);
+
+    gpr::Observation endpoint;
+    endpoint.R = observations.R.bottomRows(1);
+    gp->calculatePotentialDispatched(endpoint);
+    EXPECT_NEAR((observations.G.row(1) - endpoint.G.row(0)).norm(), 0.0,
+                1e-12);
+    EXPECT_NEAR(observations.E(0, 1), endpoint.E(0, 0), 1e-12);
+}
+
+TEST_F(AtomicDimerTest, RotationMinimizesTheAnalyticHessianInItsPlane)
+{
+    verifyAnalyticHessianRotation();
+}
+#endif
+
 TEST_F(AtomicDimerTest, PureStepUsesTrialRotationForUncertifiedHssvdMode)
 {
     gpr::Coord reference(1, 9);
