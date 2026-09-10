@@ -493,7 +493,24 @@ def theorem_feature_factor_whitening() -> None:
     print("Stable feature-factor whitening: PASS")
 
 
+def theorem_circle_geodesic_gaussian_can_be_indefinite() -> None:
+    """Four points on a great circle disprove unconditional Gaussian PSD."""
+    angles = [0, sp.pi / 2, sp.pi, 3 * sp.pi / 2]
+    distance2 = sp.Matrix(4, 4, lambda i, j: min(
+        abs(angles[i] - angles[j]), 2 * sp.pi - abs(angles[i] - angles[j])) ** 2)
+    weights = sp.Matrix([1, -1, 1, -1])
+    require_zero("circle_witness_has_zero_sum", sum(weights))
+    require_zero("squared_geodesic_distance_violates_negative_type",
+                 (weights.T * distance2 * weights)[0] - 2 * sp.pi ** 2)
+    length2 = sp.pi ** 2 / (8 * sp.log(sp.Rational(4, 3)))
+    kernel = distance2.applyfunc(lambda d: sp.simplify(sp.exp(-d / (2 * length2))))
+    require_zero("circle_gaussian_has_negative_quadratic_form",
+                 (weights.T * kernel * weights)[0] + sp.Rational(47, 64))
+    print("Circle geodesic Gaussian counterexample: PASS")
+
+
 def main() -> None:
+    theorem_circle_geodesic_gaussian_can_be_indefinite()
     theorem_mass_normalized_path_laplacian_is_psd()
     theorem_heat_features_are_positive_semidefinite()
     theorem_normalized_affinity_jacobian()
