@@ -114,7 +114,7 @@ void InverseDistanceDescriptor::computeDirectionalFeatures(
     Eigen::VectorXd& rates, std::vector<int>& pairtypes)
 {
     computeDirectionalFeatures(x, configuration, direction, phi, rates,
-                                pairtypes, nullptr);
+                               pairtypes, nullptr);
 }
 
 void InverseDistanceDescriptor::computeDirectionalFeatures(
@@ -149,7 +149,8 @@ void InverseDistanceDescriptor::computeDirectionalFeatures(
         rates(i) = pair.gradient.dot(relative);
         pairtypes[i] = static_cast<int>(pair.type);
         if (gradient_norms)
-            (*gradient_norms)(i) = pair.gradient.norm() *
+            (*gradient_norms)(i) =
+                pair.gradient.norm() *
                 (pair.second < x.cols() / 3 ? std::sqrt(2.0) : 1.0);
     }
 }
