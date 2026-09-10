@@ -105,17 +105,21 @@ pixi run -e scalapack build-slate
     --quiet
 #+end_src
 
-=--band-refinements 1= is what makes the board reach *24/24 on reference on
-both CPU and CUDA*. The climbing-image criterion certifies the climbing image
-alone, so at 8 images a band kinked at the ridge can settle on a first-order
-saddle that is not the one on the minimum energy path. After convergence the
-CI-adjacent perpendicular true force is checked against a 1.0 eV/A tier
-(=--band-certificate-force-scale=); a band that fails it is under-resolved and
-is searched once more at 16 images. Measured across the Baker board the tier
-separates every on-reference saddle (worst CI neighbour <= 0.775 eV/A) from
-every off-path one (>= 1.7). =--first-attempt-wall-seconds 180= lets a band
-that grinds without converging (17_claisen at 8 images) yield to that
-refinement instead of spending the whole cell.
+Band relaxation controls activation of climbing. With CI-only convergence
+selected, the climbing image determines termination; neighbouring images
+can move to supply its tangent without meeting the final force threshold.
+For molecular systems the force criterion is the maximum Euclidean norm
+over atom rows. An OCINEB dimer handoff uses that same molecular force norm.
+
+Additional certificates are explicit options. A positive
+=--band-certificate-force-scale= sets a neighbouring-image force threshold
+in eV/A; its default of zero disables that extra condition.
+=--band-midpoint-certificate true= requests path midpoint measurements, and
+=--ci-index-certificate true= requests true-surface curvature checks. Both
+default to false. =--band-refinements 1= permits one refinement when a
+requested certificate fails. Benchmark acceptance independently verifies
+the physical force, saddle index and reference energy; it is separate from
+the search termination policy.
 
 Alternate builds (~meson setup builddir~, CMake) are supported for library
 work; for board-comparable ~gprn~ results use ~pixi run -e scalapack build-slate~.
