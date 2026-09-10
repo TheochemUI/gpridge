@@ -1,0 +1,19 @@
+prec = 256!;
+display = decimal!;
+for objective_offset in [|0, 2^26, -2^26|] do {
+    objective_trial = round(objective_offset + 1/4,D,RN);
+    objective_difference = round(objective_trial - objective_offset,D,RN);
+    objective_allowance = 4*2^(-52)*max(1,abs(objective_trial),abs(objective_offset));
+    print("CHECK resolved_quarter_step",objective_difference == 1/4);
+    print("CHECK reject_uphill_step",objective_difference > -1/8 + objective_allowance);
+    objective_seed = round(objective_offset + 1/32,D,RN);
+    print("CHECK exact_seed_decrease",round(objective_seed-objective_offset,D,RN) == 1/32);
+};
+for objective_offset in [|0, 2^16, -2^16|] do {
+    objective_initial = round(objective_offset + 1/16,D,RN);
+    objective_trial = round(objective_offset + 1/64,D,RN);
+    objective_difference = round(objective_initial-objective_trial,D,RN);
+    print("CHECK exact_half_step_decrease",objective_difference == 3/64);
+    print("CHECK continue_nonstationary_step",objective_difference > 1/10000);
+};
+quit;
