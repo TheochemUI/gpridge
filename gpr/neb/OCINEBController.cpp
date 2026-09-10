@@ -4488,7 +4488,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         result.neb_result =
             gpNEB(oracle, initial, final_state, n_images, neb_config, &session);
         result.barrier_energy = result.neb_result.barrier_energy;
-        if (result.neb_result.path) {
+        if (neb_config.band_midpoint_certificate && result.neb_result.path) {
             result.ci_final_position =
                 result.neb_result.path
                     ->image(result.neb_result.max_energy_image)
@@ -4951,7 +4951,7 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                 result.neb_result.path->numImages() - 1, &midpoint_calls);
             result.neb_result.oracle_calls += midpoint_calls;
             result.neb_result.oracle_calls_outer += midpoint_calls;
-            if (mid.evaluated && !mid.holds) midpoint_holds = false;
+            midpoint_holds = mid.evaluated && mid.holds;
             midpoint_excess = mid.excess;
             midpoint_raw_excess = mid.raw_excess;
             midpoint_segment = mid.worst_segment;
@@ -5112,6 +5112,11 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                              : report.holds;
         result.band_certificate_leak = report.leak_max;
         result.band_certificate_residual = report.residual_max;
+        result.band_midpoint_evaluated = false;
+        result.band_midpoint_holds = false;
+        result.band_midpoint_excess = 0.0;
+        result.band_midpoint_segment = -1;
+        if (!neb_config.band_midpoint_certificate) return;
         int midpoint_calls = 0;
         const auto mid = certifyBandMidpointsMeasured(
             session, *result.neb_result.path, neb_config.conv_tol, oracle,
@@ -5258,7 +5263,8 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
         !discretization_required || !result.band_certificate_evaluated ||
         result.band_certificate_holds;
     const bool midpoint_holds =
-        !result.band_midpoint_evaluated || result.band_midpoint_holds;
+        !neb_config.band_midpoint_certificate ||
+        (result.band_midpoint_evaluated && result.band_midpoint_holds);
     if (!index_holds || !discretization_holds || !midpoint_holds) {
         result.neb_result.converged = false;
         result.neb_result.convergence_status =

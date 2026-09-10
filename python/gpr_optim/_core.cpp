@@ -1240,6 +1240,11 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::band_refinement_max)
       .def_rw("band_certificate_force_scale",
               &gpr::neb::GPNEBConfig::band_certificate_force_scale)
+      .def_rw("band_midpoint_certificate",
+              &gpr::neb::GPNEBConfig::band_midpoint_certificate)
+      .def_rw("ci_index_certificate",
+              &gpr::neb::GPNEBConfig::ci_index_certificate)
+      .def_rw("band_leak_bound", &gpr::neb::GPNEBConfig::band_leak_bound)
       .def_rw("first_attempt_wall_seconds",
               &gpr::neb::GPNEBConfig::first_attempt_wall_seconds)
       .def_rw("max_inner_iter", &gpr::neb::GPNEBConfig::max_inner_iter)
