@@ -3708,14 +3708,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             }
         }
 
-        // The surrogate declared convergence without moving while the
-        // oracle at that point measures a force above tolerance: its
-        // learned noise absorbs the misfit at its own row, so re-measuring
-        // the point cannot inform it (10_tetrazine: surrogate 0.025 eV/A,
-        // oracle 0.26 eV/A at a training row, four coalesced probes, hand
-        // back). The measured force is information already paid for:
-        // translate once on it with the current mode; the next phase
-        // relaxes on the surrogate from there.
+        // A measured force above tolerance can expose a surrogate fixed
+        // point. Its rescue proposal needs a true observation before another
+        // relaxation, or the unchanged surrogate can undo the same step.
         const bool surrogate_did_not_move =
             R_phase_start.size() == middle_point.R.size() &&
             dimerGeometriesCoincide(R_phase_start, middle_point.R);
@@ -3732,9 +3727,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             gpr::Coord R_step;
             translateDimer(middle_point, orient, middle_point, curvature,
                            step_info, R_step);
+            if (R_step.size() == middle_point.R.size() && R_step.allFinite()) {
+                (void)limitTranslation(middle_point.R, step_info, R_step);
+            }
             if (R_step.size() == middle_point.R.size() && R_step.allFinite() &&
                 !dimerGeometriesCoincide(R_step, middle_point.R)) {
-                (void)limitTranslation(middle_point.R, step_info, R_step);
                 log_man << "Measured-force step: the surrogate "
                         << (surrogate_did_not_move
                                 ? "converged without moving"
@@ -3744,9 +3741,21 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                            "force (curvature "
                         << curvature << ", displacement "
                         << (R_step - middle_point.R).norm() << ").\n";
-                R_previous = R_step;
+                gpr::Observation rescue;
+                rescue.R = R_step;
+                // A distinct Cartesian rescue can be close in pair distance
+                // while carrying unresolved bending-force information.
+                evaluateAccurateEnergyAndForce(rescue, potential,
+                                               /*apply_emd_dedup=*/false);
+                broadcastObservation(rescue);
+                broadcastObservation(all_obs);
+                markObservedDataChanged();
+                refit_oracle_midpoint = rescue;
+                R_previous = rescue.R;
                 orient_previous = orient;
                 consecutive_degenerate_probes_ = 0;
+                certificate_fixed_point_ = false;
+                last_nonterminal_certificate_r_.resize(0);
             }
         }
 
