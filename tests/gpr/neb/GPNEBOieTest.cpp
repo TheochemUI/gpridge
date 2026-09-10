@@ -6662,6 +6662,35 @@ TEST(GPNEBTest, NEBBandObjectiveKeepsFixedImageCoordinates)
         path.image(1).positions.isApprox(positions.segment(0, image_dof)));
 }
 
+TEST(GPNEBTest, OieInnerClimbingForceUsesMaximumPhysicalAtomicForce)
+{
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+    gradient(0) = 0.03;
+    gradient(3) = 0.03;
+    Eigen::VectorXd reflected = Eigen::VectorXd::Zero(6);
+    reflected(0) = std::sqrt(2.0) * 0.03;
+    const Eigen::VectorXd tangent = (gradient - reflected).normalized();
+    Eigen::VectorXd center(6);
+    center << -1.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(center - tangent, center + tangent, 1, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = i == 1 ? 1.0 : 0.0;
+        path.image(i).gradient = gradient;
+    }
+    path.image(1).is_climbing = true;
+    path.computeNEBForces();
+    ASSERT_TRUE(path.nebForce(1).isApprox(-reflected, 1e-12));
+
+    const auto measure = gpr::neb::detail::measureOieRelaxableForces(
+        path, /*ci_image_idx=*/1, /*fixed_image_idx=*/-1);
+    EXPECT_NEAR(measure.climbing_force, 0.03, 1e-12);
+    EXPECT_GT(measure.max_force, 0.04);
+    EXPECT_TRUE(gpr::neb::detail::oieGpInnerForceConverged(
+        /*climbing_only_phase=*/true, measure.climbing_force, measure.max_force,
+        /*relaxation_tolerance=*/0.04,
+        /*chain_tolerance=*/0.01));
+}
+
 TEST(GPNEBTest, OieInnerForceMeasureExcludesFixedImage)
 {
     auto path = makeHarmonicBand(3);
