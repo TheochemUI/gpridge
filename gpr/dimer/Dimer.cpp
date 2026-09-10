@@ -245,9 +245,8 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
     gpr::Coord& orient_new, double& Curv, gpr::Observation& image1)
 {
     if (R.rows() != 1 || R.cols() == 0 || orient.rows() != 1 ||
-        G01.rows() < 2 || G01.cols() != R.cols() ||
-        orient.cols() != R.cols() || !R.allFinite() ||
-        !(dimer_sep > 0.0) || !std::isfinite(dimer_sep)) {
+        G01.rows() < 2 || G01.cols() != R.cols() || orient.cols() != R.cols() ||
+        !R.allFinite() || !(dimer_sep > 0.0) || !std::isfinite(dimer_sep)) {
         return RotationStepResult::EvaluationFailed;
     }
     const Eigen::Index n = R.cols();
@@ -303,8 +302,8 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
     };
     Eigen::VectorXd center = R.row(0).transpose();
     Eigen::VectorXd mode(n);
-    using Tensor = std::unique_ptr<DLManagedTensorVersioned,
-                                   decltype(&rgmin_tensor_free)>;
+    using Tensor =
+        std::unique_ptr<DLManagedTensorVersioned, decltype(&rgmin_tensor_free)>;
     Tensor xt(rgmin_tensor_borrow_cpu_f64(center.data(), n), rgmin_tensor_free);
     Tensor st(rgmin_tensor_borrow_cpu_f64(seed.data(), n), rgmin_tensor_free);
     Tensor mt(rgmin_tensor_borrow_cpu_f64(mode.data(), n), rgmin_tensor_free);
@@ -351,8 +350,8 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
 {
 #ifdef USE_RGMIN
     if (use_rgmin_rotation_) {
-        return rotateWithRgminDimer(R, orient, G01, estim_Curv, image1_evaluator,
-                                   orient_new, Curv, image1);
+        return rotateWithRgminDimer(R, orient, G01, estim_Curv,
+                                    image1_evaluator, orient_new, Curv, image1);
     }
 #endif
     gpr::Index_t m = rotinfo.deltaOrient.rows();
