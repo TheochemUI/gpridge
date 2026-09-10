@@ -4488,7 +4488,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         result.neb_result =
             gpNEB(oracle, initial, final_state, n_images, neb_config, &session);
         result.barrier_energy = result.neb_result.barrier_energy;
-        if (neb_config.band_midpoint_certificate && result.neb_result.path) {
+        if (result.neb_result.path) {
             result.ci_final_position =
                 result.neb_result.path
                     ->image(result.neb_result.max_energy_image)
@@ -4944,7 +4944,7 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
         double midpoint_excess = 0.0;
         double midpoint_raw_excess = 0.0;
         int midpoint_segment = -1;
-        if (result.neb_result.path) {
+        if (neb_config.band_midpoint_certificate && result.neb_result.path) {
             int midpoint_calls = 0;
             const auto mid = certifyBandMidpointsMeasured(
                 session, *result.neb_result.path, neb_config.conv_tol, oracle,
