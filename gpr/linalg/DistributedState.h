@@ -815,6 +815,12 @@ public:
         has_inv_ = false;
     }
 
+    void invalidate_derived_cholesky()
+    {
+        has_inv_ = false;
+        has_L_lin_ = false;
+    }
+
     bool owns_global_entry(int global_row, int global_col) const
     {
         const int owner_row = (global_row / mb_) % nprow_;
