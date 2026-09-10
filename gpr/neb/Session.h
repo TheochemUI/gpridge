@@ -797,11 +797,9 @@ struct ActiveLearningSession {
     std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
         gp_setup;
 
-    /// Connecting-path energy ceiling shared with the OCINEB burst: the
-    /// maximum true-PES energy of the seeded initial band. A dimer
-    /// handback above it is off-channel by the witness argument (the
-    /// seeded band already connects the endpoints below that energy).
-    /// Infinity when no fully evaluated band exists.
+    /// Optional absolute saddle-energy limit supplied by the caller and shared
+    /// with the OCINEB burst. Infinity disables it. Sampled path energies do
+    /// not supply an upper bound on the continuous path maximum.
     double path_energy_ceiling = std::numeric_limits<double>::infinity();
 
     /// True once ~initialise()~ has populated ~gp~ + ~atoms_config~
