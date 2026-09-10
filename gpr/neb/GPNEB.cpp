@@ -9397,23 +9397,15 @@ GPNEBResult runGpOieNeb(
                        posterior_covariance.cols() == expected_channels &&
                        posterior_covariance.allFinite();
             };
-        // Drop stale fixed-point acquisition that no longer needs an
-        // oracle: already in the training set, or no longer the live
-        // band geometry. Leaving it set forces skip_inner forever
-        // (exit=pending_acquisition) while residual force stays open
-        // and CI never activates (Baker 01: ~99% empty outers).
-        if (pending_fixed_point.acquisition) {
-            const int pidx = pending_fixed_point.acquisition.image_index;
-            const bool already_trained = detail::hasPosition(
-                training_obs, pending_fixed_point.acquisition.positions);
-            const bool live_geometry =
-                pidx > 0 && pidx < path.numImages() &&
-                detail::positionsCoincide(
-                    pending_fixed_point.acquisition.positions,
-                    path.image(pidx).positions);
-            if (already_trained || !live_geometry) {
-                pending_fixed_point.clear();
-            }
+        // A proposal remains valid while its source band is unchanged.
+        // Its trial positions can lie off the band, and observing one trial
+        // leaves the campaign live until every candidate is measured.
+        // Acquisition selection advances to an unobserved candidate below.
+        if (pending_fixed_point.active() &&
+            !detail::positionsCoincide(
+                interiorPositionSignature(path),
+                pending_fixed_point.source_signature)) {
+            pending_fixed_point.clear();
         }
         detail::ProposalAcquisitionTarget rejected_proposal_acquisition =
             pending_fixed_point.acquisition;
