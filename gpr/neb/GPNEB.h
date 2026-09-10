@@ -1297,7 +1297,7 @@ enum class OieLowerBarrierAction {
 /// Neighbour-force and retained-path merits do not enter this phase's stop.
 [[nodiscard]] bool shouldAcceptOieCiOnlyConvergence(
     bool pending_band_action_active, bool ci_active,
-    bool climbing_image_converged_only, bool this_outer_ci_oracle,
+    bool climbing_image_converged_only, bool ci_force_is_measured,
     bool saddle_energy_ok, bool below_path_ceiling, double ci_force,
     double model_noise_tol);
 
