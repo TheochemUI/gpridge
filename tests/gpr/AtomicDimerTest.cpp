@@ -3437,13 +3437,13 @@ void AtomicDimerTest::verifyAnalyticHessianRotation()
     initializeTriatomicDimerForHssvdTest(dimer, reference);
     gpr::Observation training;
     appendTriatomicQuadraticObservation(training, reference,
-                                         Eigen::VectorXd::Zero(9));
+                                        Eigen::VectorXd::Zero(9));
     for (Eigen::Index axis = 0; axis < 9; ++axis) {
-        for (double sign : {-1.0, 1.0}) {
+        for (double sign: {-1.0, 1.0}) {
             Eigen::VectorXd displacement = Eigen::VectorXd::Zero(9);
             displacement(axis) = sign * 0.03;
             appendTriatomicQuadraticObservation(training, reference,
-                                                 displacement);
+                                                displacement);
         }
     }
     auto* gp = dimer.getGPRModel();
@@ -3456,14 +3456,14 @@ void AtomicDimerTest::verifyAnalyticHessianRotation()
     seed << 0.0, 0.0, 0.0, -0.5, 0.1, 0.0, 0.5, -0.1, 0.0;
     seed.normalize();
     Eigen::VectorXd hseed;
-    ASSERT_TRUE(gp->calculateMeanHessianVectorDispatched(reference, seed,
-                                                         hseed));
+    ASSERT_TRUE(
+        gp->calculateMeanHessianVectorDispatched(reference, seed, hseed));
     Eigen::VectorXd tangent = hseed - seed.dot(hseed) * seed;
     ASSERT_GT(tangent.norm(), 1e-6);
     tangent.normalize();
     Eigen::VectorXd htangent;
-    ASSERT_TRUE(gp->calculateMeanHessianVectorDispatched(reference, tangent,
-                                                         htangent));
+    ASSERT_TRUE(
+        gp->calculateMeanHessianVectorDispatched(reference, tangent, htangent));
     Eigen::Matrix<double, 9, 2> plane, hplane;
     plane << seed, tangent;
     hplane << hseed, htangent;
@@ -3490,8 +3490,7 @@ void AtomicDimerTest::verifyAnalyticHessianRotation()
     gpr::Observation endpoint;
     endpoint.R = observations.R.bottomRows(1);
     gp->calculatePotentialDispatched(endpoint);
-    EXPECT_NEAR((observations.G.row(1) - endpoint.G.row(0)).norm(), 0.0,
-                1e-12);
+    EXPECT_NEAR((observations.G.row(1) - endpoint.G.row(0)).norm(), 0.0, 1e-12);
     EXPECT_NEAR(observations.E(0, 1), endpoint.E(0, 0), 1e-12);
 }
 
