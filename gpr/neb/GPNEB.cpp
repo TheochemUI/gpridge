@@ -1787,14 +1787,14 @@ OieLowerBarrierAction selectOieLowerBarrierAction(
 bool shouldAcceptOieCiOnlyConvergence(bool pending_band_action_active,
                                       bool ci_active,
                                       bool climbing_image_converged_only,
-                                      bool this_outer_ci_oracle,
+                                      bool ci_force_is_measured,
                                       bool saddle_energy_ok,
                                       bool below_path_ceiling, double ci_force,
                                       double model_noise_tol)
 {
     if (pending_band_action_active) return false;
     if (!ci_active || !climbing_image_converged_only) return false;
-    if (!this_outer_ci_oracle) return false;
+    if (!ci_force_is_measured) return false;
     if (!saddle_energy_ok || !below_path_ceiling) return false;
     if (!std::isfinite(ci_force) || !std::isfinite(model_noise_tol) ||
         !(model_noise_tol > 0.0) || !(ci_force < model_noise_tol)) {
@@ -12973,6 +12973,11 @@ GPNEBResult runGpOieNeb(
         }
         const int conv_ci_idx =
             detail::selectOieClimbingImageIndex(ci_active, path);
+        if (ci_active && config.climbing_image_converged_only &&
+            conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1) {
+            (void)detail::restoreObservedImageIfPresent(
+                training_obs, path.image(conv_ci_idx));
+        }
         // Saddle convergence uses the maximum atomic force on the true PES.
         // The climbing reflection preserves the global L2 norm but can
         // redistribute that force among atoms and Cartesian components.
@@ -13090,7 +13095,9 @@ GPNEBResult runGpOieNeb(
         if (detail::shouldAcceptOieCiOnlyConvergence(
                 pending_band_action.active(), ci_active,
                 config.climbing_image_converged_only,
-                current_ci_oracle_updates_path, ci_true_saddle_energy_ok,
+                conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1 &&
+                    path.image(conv_ci_idx).evaluated,
+                ci_true_saddle_energy_ok,
                 belowPathCeiling(conv_ci_idx), ci_force_now, model_noise_tol)) {
             result.converged = true;
             result.convergence_status =
@@ -13284,18 +13291,8 @@ GPNEBResult runGpOieNeb(
                         1;
                 }
             }
-            // The accept certificate is band-wide (see
-            // bandPerpendicularForceConverged): fill EVERY interior
-            // image lacking true data at the current geometry, not
-            // just the CI stencil.
-            // Climbing-image-only convergence certifies the saddle and the
-            // MEP through its two neighbours; the rest of the band stays a
-            // coarse discretization whose perpendicular residual the chord
-            // leak bounds from below. Only the two neighbours are bought at
-            // true cost here: a whole-band stencil on every pass of the
-            // climbing image through the tolerance was three or four oracle
-            // calls per outer on 04_ch3o for a certificate the coarse band
-            // could not satisfy.
+            // Neighbour energies establish the measured saddle bracket.
+            // Their force residuals remain diagnostics in the CI-only phase.
             std::vector<int> missing_conv_stencil;
             for (int i = conv_ci_idx - 1; i <= conv_ci_idx + 1; i += 2) {
                 if (i < 1 || i >= path.numImages() - 1) continue;
@@ -14267,7 +14264,9 @@ GPNEBResult runGpOieNeb(
             neb_log() << std::endl;
             if (ci_adjacent_mep_checked && !ci_adjacent_mep_ok) {
                 neb_log() << "[gp_oie] outer=" << outer
-                          << " ci_certificate_reject: "
+                          << (config.climbing_image_converged_only
+                                  ? " ci_path_diagnostic: "
+                                  : " ci_certificate_reject: ")
                           << detail::oieHookConvergenceRejectionDiagnostic(
                                  path, conv_ci_idx, config.conv_tol,
                                  model_noise_tol,
