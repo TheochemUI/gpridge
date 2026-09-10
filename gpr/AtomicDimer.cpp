@@ -918,15 +918,17 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
     // gradient at image 1
     orient_old = orient;
 
-    bool used_hssvd_trial_evaluator = false;
-    const bool can_use_hssvd_trial_evaluator =
+    bool used_analytic_hessian = false;
+    bool endpoint_is_measured = false;
+#ifdef USE_RGMIN
+    const bool can_use_analytic_hessian =
         gpr_model != nullptr && gpr_model->hasReusableHssvdPosterior() &&
         middle_point.R.rows() == 1 && middle_point.R.cols() > 0 &&
         approx_obs.G.rows() >= 1 &&
         approx_obs.G.cols() == middle_point.R.cols() &&
         approx_obs.E.rows() >= 1 && approx_obs.E.cols() >= 1 &&
         approx_obs.G.row(0).allFinite() && approx_obs.E.allFinite();
-    if (can_use_hssvd_trial_evaluator) {
+    if (can_use_analytic_hessian) {
         gpr::GaussianProcessRegression::PreparedHssvdHessianVector
             prepared_hssvd;
         const bool have_prepared_hssvd =
@@ -945,32 +947,11 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
                 candidate.R.cols() != middle_point.R.cols() ||
                 !candidate.R.allFinite())
                 return false;
-            const Eigen::VectorXd dx =
-                (candidate.R.row(0) - middle_point.R.row(0)).transpose();
-            if (dx.size() != middle_point.R.cols() || !dx.allFinite())
-                return false;
-
-            Eigen::VectorXd hv_midpoint;
-            if (!apply_hssvd_hvp(dx, hv_midpoint) ||
-                hv_midpoint.size() != middle_point.R.cols() ||
-                !hv_midpoint.allFinite())
-                return false;
-            Eigen::VectorXd hv_candidate;
-            if (!gpr_model->calculateMeanHessianVectorDispatched(
-                    candidate.R, dx, hv_candidate) ||
-                hv_candidate.size() != middle_point.R.cols() ||
-                !hv_candidate.allFinite())
-                return false;
-
-            const Eigen::VectorXd g0 = approx_obs.G.row(0).transpose();
-            const Eigen::VectorXd secant_hv =
-                0.5 * (hv_midpoint + hv_candidate);
-            candidate.G.resize(1, middle_point.R.cols());
-            candidate.G.row(0) = (g0 + secant_hv).transpose();
-            candidate.E.resize(1, 1);
-            candidate.E(0, 0) =
-                approx_obs.E(0, 0) + g0.dot(dx) + 0.5 * dx.dot(secant_hv);
-            return candidate.G.allFinite() && candidate.E.allFinite();
+            calculateApproximatePotential(candidate);
+            return candidate.G.rows() == 1 &&
+                   candidate.G.cols() == middle_point.R.cols() &&
+                   candidate.E.rows() == 1 && candidate.E.cols() == 1 &&
+                   candidate.G.allFinite() && candidate.E.allFinite();
         };
 
         gpr::Observation trial_observed{middle_point};
@@ -978,23 +959,28 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
         double trial_curv = 0.0;
         gpr::LBFGSInfo trial_rot_info = rot_info;
         const dimer::Dimer::RotationStepResult result =
-            dimer.rotateWithImage1Evaluator(
-                middle_point.R, orient_old, approx_obs.G, stop_criteria, false,
-                image1_evaluator, trial_rot_info, trial_orient, trial_curv,
-                trial_observed);
+            dimer.rotateWithRgminDimer(
+                middle_point.R, orient_old, approx_obs.G, false,
+                image1_evaluator, trial_orient, trial_curv, trial_observed,
+                apply_hssvd_hvp);
         if (result != dimer::Dimer::RotationStepResult::EvaluationFailed) {
             observed = trial_observed;
             orient = trial_orient;
             curv_dummy = trial_curv;
             rot_info = trial_rot_info;
-            used_hssvd_trial_evaluator = true;
+            used_analytic_hessian = true;
+            endpoint_is_measured = true;
         }
     }
+#endif
 
-    if (!used_hssvd_trial_evaluator) {
+    if (!used_analytic_hessian) {
         dimer.rotate(middle_point.R, orient_old, approx_obs.G, POTENTIAL_GP,
                      stop_criteria, false, all_obs, gpr_model, rot_info, orient,
                      curv_dummy, observed);
+#ifdef USE_RGMIN
+        endpoint_is_measured = dimer.usesRgminRotation();
+#endif
     }
 
     if (observed.R.size() != 0) {
@@ -1004,17 +990,12 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
                 middle_point.R(0, n) + orient(0, n) * dimer_sep;
         }
 
-        // PERF: This copy is unnecessary — we extract a single row into
-        // reduced_obs only because calculatePotential() requires a full
-        // Observation. Could be avoided by adding a row-index overload.
-        gpr::field::appendRow(reduced_obs.R, approx_obs.R, 1);
-
-        // G and E are also copied for the Observation interface
-        gpr::field::appendRow(reduced_obs.G, approx_obs.G, 1);
-        reduced_obs.E.resize(1, 1);
-        reduced_obs.E(0, 0) = approx_obs.E(0, 1);
-
-        calculateApproximatePotential(reduced_obs);
+        if (endpoint_is_measured) {
+            reduced_obs = std::move(observed);
+        } else {
+            gpr::field::appendRow(reduced_obs.R, approx_obs.R, 1);
+            calculateApproximatePotential(reduced_obs);
+        }
 
         for (gpr::Index_t j = 0; j < approx_obs.R.cols(); ++j) {
             approx_obs.R(1, j) = reduced_obs.R(0, j);
