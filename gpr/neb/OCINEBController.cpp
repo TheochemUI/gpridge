@@ -5088,8 +5088,8 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
 
 void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                          const Eigen::VectorXd& initial,
-                         const Eigen::VectorXd& final_state, int active_n_images,
-                         const GPNEBConfig& neb_config,
+                         const Eigen::VectorXd& final_state,
+                         int active_n_images, const GPNEBConfig& neb_config,
                          const OCINEBConfig& oci_config,
                          ActiveLearningSession& session)
 {
