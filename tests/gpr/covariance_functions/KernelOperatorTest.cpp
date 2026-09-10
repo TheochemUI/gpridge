@@ -392,6 +392,35 @@ TEST(SpeciesEnvironmentKernelTest, DifferentCentralElementsDoNotShareEnergy)
     EXPECT_EQ(same.bottomRows(3).squaredNorm(), 0.0);
 }
 
+TEST(SpeciesEnvironmentKernelTest, HermiteHessianDifferentiatesFeatureCurvature)
+{
+    const gpr::SpeciesEnvironmentKernel kernel(radialEnvironments,
+        {{1, 0.03}, {8, 0.2}}, 1.3);
+    gpr::Coord training(2, 6);
+    training << 0.0, 0.0, 0.0, 1.0, 0.2, 0.0,
+                0.1, 0.0, 0.1, 1.2, 0.1, 0.2;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(14, -1.5, 2.0);
+    Eigen::VectorXd x = training.row(0).transpose(), v(6), action;
+    x(3) += 0.02;
+    v << 0.2, -0.4, 0.5, -0.3, 0.7, 0.9;
+    Eigen::MatrixXd hessian(6, 6);
+    for (Eigen::Index d = 0; d < 6; ++d) {
+        ASSERT_TRUE(kernel.meanHessianVector(training, weights, x,
+            Eigen::VectorXd::Unit(6, d), action));
+        hessian.col(d) = action;
+    }
+    EXPECT_LT((hessian - hessian.transpose()).norm(), 1e-9 * hessian.norm());
+    ASSERT_TRUE(kernel.meanHessianVector(training, weights, x, v, action));
+    EXPECT_LT((action - hessian * v).norm(), 1e-9 * hessian.norm());
+    const gpr::Coord plus = (x + 1e-6 * v).transpose();
+    const gpr::Coord minus = (x - 1e-6 * v).transpose();
+    const Eigen::VectorXd reference =
+        ((kernel.jointEnergyGradientCrossCovariance(plus, training) -
+          kernel.jointEnergyGradientCrossCovariance(minus, training)) * weights)
+            .tail(6) / 2e-6;
+    EXPECT_LT((action - reference).norm(), 2e-7 * hessian.norm());
+}
+
 TEST(SpeciesEnvironmentKernelTest, CartesianDerivativesComeFromEnergyCovariance)
 {
     Eigen::VectorXd a(6), b(6);
