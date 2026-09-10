@@ -275,6 +275,38 @@ TEST(PairCutoffTest, SparseDirectionalScoresMatchTheDenseJacobian)
     EXPECT_LT((actual - expected).norm(), 1e-14);
 }
 
+TEST(PairCutoffTest, CartesianGradientNormsIncludeMovingAndFrozenAtoms)
+{
+    for (const double cutoff : {0.0, 5.0}) {
+        auto conf = configuration();
+        conf.pair_cutoff = cutoff;
+        for (const double separation : {1.4, 4.5, 5.2, 19.5}) {
+            const auto x = positions(separation);
+            const Eigen::VectorXd direction =
+                Eigen::VectorXd::LinSpaced(6, -0.2, 0.3).normalized();
+            Eigen::VectorXd dense, sparse, rates, norms;
+            gpr::EigenMatrix jacobian;
+            std::vector<int> types;
+            gpr::InverseDistanceDescriptor::computeWithJacobian(
+                x, conf, dense, jacobian);
+            const auto dense_types =
+                gpr::InverseDistanceDescriptor::featurePairtypes(conf);
+            gpr::InverseDistanceDescriptor::computeDirectionalFeatures(
+                x, conf, direction, sparse, rates, types, &norms);
+            ASSERT_EQ(norms.size(), sparse.size());
+            Eigen::VectorXd expected = Eigen::VectorXd::Zero(conf.n_pt);
+            Eigen::VectorXd actual = Eigen::VectorXd::Zero(conf.n_pt);
+            for (Eigen::Index i = 0; i < dense.size(); ++i)
+                expected(dense_types[i]) += jacobian.row(i).squaredNorm();
+            for (Eigen::Index i = 0; i < sparse.size(); ++i) {
+                actual(types[i]) += norms(i) * norms(i);
+                EXPECT_LE(std::abs(rates(i)), norms(i) + 1e-14);
+            }
+            EXPECT_LT((actual - expected).norm(), 1e-12);
+        }
+    }
+}
+
 TEST(PairCutoffTest, SparseMotionScalesIncludeAbsentPairsAsZeros)
 {
     auto conf = configuration();
