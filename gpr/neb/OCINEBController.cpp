@@ -2711,8 +2711,7 @@ void OCINEBController::runBurstUnderSessionModelLease(
     dimer.attachExternalGP(&model.gp());
     dimer.initialize(parameters, init_observations, middle_point,
                      init_orient_coord, session.atoms_config);
-    dimer.setKappaDimer(cfg_.dimer_kappa_beta,
-                        cfg_.dimer_kappa_refine_force);
+    dimer.setKappaDimer(cfg_.dimer_kappa_beta, cfg_.dimer_kappa_refine_force);
     dimer.setUseHssvdAnalyticCurvature(use_analytic_hssvd);
     dimer.setHssvdModeSelectionPolicy(
         atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
@@ -2819,8 +2818,7 @@ void OCINEBController::runBurstOnTruePotential(
                 std::max(parameters.gp_sigma2.value, rms * rms);
         }
     }
-    dimer.setKappaDimer(cfg_.dimer_kappa_beta,
-                        cfg_.dimer_kappa_refine_force);
+    dimer.setKappaDimer(cfg_.dimer_kappa_beta, cfg_.dimer_kappa_refine_force);
     dimer.setSelfOwnedModelProfile(neb_config.model_profile);
     dimer.setSelfOwnedUseZblPriorMean(neb_config.use_zbl_prior_mean);
     dimer.setSelfOwnedUseFfPriorMean(neb_config.use_ff_prior_mean);
