@@ -159,4 +159,6 @@ double log_det_cholesky(const EigenMatrix& L);
 #include "EigenBackend.h"
 #endif
 
+#include "CholeskyUpdate.h"
+
 #endif  // GPR_LINALG_BACKEND_H_
