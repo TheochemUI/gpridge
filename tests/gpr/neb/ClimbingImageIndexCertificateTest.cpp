@@ -296,6 +296,46 @@ TEST(ClimbingImageIndexCertificate, IndexOneSaddleIsCertified)
     EXPECT_EQ(cert.displaced_positions.size(), 0);
 }
 
+TEST(ClimbingImageIndexCertificate, ForceConvergenceDoesNotRequestExtraOracleRows)
+{
+    using namespace gpr::neb;
+    const Eigen::VectorXd x0 = anchor();
+    gpr::EigenMatrix rows(3, x0.size());
+    rows.row(0) = x0.transpose();
+    rows.row(1) = x0.transpose();
+    rows.row(2) = x0.transpose();
+    rows(0, 0) -= 0.1;
+    rows(2, 0) += 0.1;
+    OCINEBResult result;
+    result.neb_result.path = std::make_unique<NEBPath>(rows, 1.0);
+    result.neb_result.converged = true;
+    result.neb_result.max_energy_image = 1;
+    for (int i = 0; i < rows.rows(); ++i) {
+        auto& image = result.neb_result.path->image(i);
+        image.energy = i == 1 ? 0.0 : -1.0;
+        image.gradient = Eigen::VectorXd::Zero(x0.size());
+        image.evaluated = true;
+        image.is_climbing = i == 1;
+    }
+    ActiveLearningSession session;
+    GPNEBConfig config;
+    config.n_atoms = 3;
+    config.ci_index_certificate = false;
+    int oracle_calls = 0;
+    NEBOracle oracle = [&](const Eigen::VectorXd& x) {
+        ++oracle_calls;
+        return std::make_pair(2.0, Eigen::VectorXd::Zero(x.size()).eval());
+    };
+    certifyOCINEBResult(result, oracle, rows.row(0).transpose(),
+                       rows.row(2).transpose(), 1, config, OCINEBConfig{}, session);
+    EXPECT_TRUE(result.neb_result.converged);
+    EXPECT_FALSE(result.band_midpoint_evaluated);
+    EXPECT_FALSE(result.ci_index_evaluated);
+    EXPECT_EQ(oracle_calls, 0);
+    EXPECT_EQ(result.neb_result.oracle_calls, 0);
+    EXPECT_EQ(result.ci_index_oracle_calls, 0);
+}
+
 TEST(ClimbingImageIndexCertificate,
      CiConvergenceDoesNotRequireNeighbouringImagesToConverge)
 {
