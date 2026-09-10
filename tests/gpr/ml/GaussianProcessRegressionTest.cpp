@@ -3606,6 +3606,111 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       DirectionalCurvatureRetainsGeometryObjectiveFactor)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
+    Eigen::VectorXd direction(3);
+    direction << 1.0, -0.25, 0.125;
+
+    Eigen::VectorXd dimensions;
+    this->extractUniqueIndices(this->x1_ind, dimensions);
+    for (const bool hssvd: {false, true}) {
+        SCOPED_TRACE(hssvd);
+        this->setHssvdBackend(hssvd);
+        this->setHssvdObjectiveContractions(true);
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        gpr::EnergyAndGradient objective(energy, gradient);
+        this->evaluateEnergyAndGradientFromGeometry(
+            inputs.w, geom, this->x1, this->x1_ind, inputs.y, objective);
+        ASSERT_TRUE(std::isfinite(energy));
+        EXPECT_TRUE(this->hasTrainingCholeskyFactor(inputs.y.size()));
+
+        gpr::EigenMatrix covariance, first, second;
+        ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
+            geom, this->x1, this->x1_ind, covariance, true));
+        ASSERT_TRUE(this->assembleDirectionalCovarianceDerivativesFromGeometry(
+            geom, this->x1, this->x1_ind, dimensions, direction, first,
+            second, true));
+        const Eigen::LLT<gpr::EigenMatrix> reference(covariance);
+        ASSERT_EQ(reference.info(), Eigen::Success);
+        const Eigen::VectorXd alpha = reference.solve(inputs.y);
+        const gpr::EigenMatrix inverse_first = reference.solve(first);
+        const Eigen::VectorXd action = first * alpha;
+        const double expected =
+            0.5 * reference.solve(second).trace() -
+            0.5 * inverse_first.cwiseProduct(inverse_first.transpose()).sum() -
+            0.5 * alpha.dot(second * alpha) +
+            action.dot(reference.solve(action)) -
+            this->getSexpAtCovarianceFunction()
+                .calculateDirectionalLogPriorCurvature(direction);
+
+        this->resetDistributedTrainingCovarianceAssemblyCallsForTesting();
+        for (int repeat = 0; repeat < 2; ++repeat) {
+            double curvature = std::numeric_limits<double>::quiet_NaN();
+            ASSERT_TRUE(this->evaluateDirectionalCurvature(
+                this->x1_ind, this->x1, inputs.y, direction, curvature, &geom));
+            EXPECT_NEAR(curvature, expected,
+                        1.0e-6 * std::max(1.0, std::abs(expected)));
+            EXPECT_EQ(this->distributedTrainingCovarianceAssemblyCallsForTesting(),
+                      0U);
+            EXPECT_TRUE(this->hasTrainingCholeskyFactor(inputs.y.size()));
+        }
+    }
+}
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       DirectionalCurvatureRebuildsConsumedOrForeignFactor)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient objective(energy, gradient);
+    this->evaluateEnergyAndGradientFromGeometry(
+        inputs.w, geom, this->x1, this->x1_ind, inputs.y, objective);
+    Eigen::VectorXd direction(3);
+    direction << 1.0, -0.25, 0.125;
+    double expected = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(this->evaluateDirectionalCurvature(
+        this->x1_ind, this->x1, inputs.y, direction, expected, &geom));
+
+    auto& state = gpr::linalg::DistributedState::instance();
+    for (const bool foreign: {false, true}) {
+        SCOPED_TRACE(foreign);
+        state.invalidate_L();
+        if (foreign) {
+            gpr::EigenMatrix other_factor;
+            ASSERT_TRUE(gpr::linalg::cholesky(
+                gpr::EigenMatrix::Identity(inputs.y.size(), inputs.y.size()),
+                other_factor));
+            state.claim_cached_L(&other_factor);
+        }
+        EXPECT_FALSE(this->hasTrainingCholeskyFactor(inputs.y.size()));
+        this->resetDistributedTrainingCovarianceAssemblyCallsForTesting();
+        double curvature = std::numeric_limits<double>::quiet_NaN();
+        ASSERT_TRUE(this->evaluateDirectionalCurvature(
+            this->x1_ind, this->x1, inputs.y, direction, curvature, &geom));
+        EXPECT_NEAR(curvature, expected,
+                    1.0e-6 * std::max(1.0, std::abs(expected)));
+        EXPECT_EQ(this->distributedTrainingCovarianceAssemblyCallsForTesting(),
+                  1U);
+        EXPECT_TRUE(this->hasTrainingCholeskyFactor(inputs.y.size()));
+    }
+}
+#endif
+
+TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryHssvdLeaveOneOutGradientMatchesStableBasisPrimitive)
 {
     const TrainingGeometryInputs inputs =
