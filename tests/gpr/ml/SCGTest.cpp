@@ -1620,6 +1620,32 @@ TEST_F(SCGTest, mapLbfgsArmijoRejectsResolvedIncreaseAboveLargeOffset)
     }
 }
 
+TEST_F(SCGTest, scgFunctionConvergenceIgnoresObjectiveOffset)
+{
+    const Eigen::VectorXd empty = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+    for (const double offset : {0.0, 0x1p16, -0x1p16}) {
+        SCOPED_TRACE(offset);
+        OffsetQuadraticHolder holder;
+        holder.offset = offset;
+        holder.curvature = 0.5;
+        Eigen::VectorXd w = Eigen::VectorXd::Constant(1, 0.5);
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = 0;
+        settings.common.report_level = 0;
+        settings.common.tolerance_func = 1.0e-8;
+        settings.common.tolerance_sol = 1.0e-2;
+        settings.curvature_mode = gpr::ScgCurvatureMode::EXACT;
+        settings.lambda = 100.0;
+        scg.setAlgorithmSettings(settings);
+        scg.optimize(x, empty, empty, w,
+                     &OffsetQuadraticHolder::evaluateEnergyAndGradient,
+                     holder, 0.0);
+        EXPECT_FALSE(scg.failedOptim);
+        EXPECT_LT(std::fabs(w(0)), 1.0e-4);
+    }
+}
+
 // A zero-spread (degenerate) energy target must not anchor the magnSigma2
 // ceiling to an absolute constant. Before the scale-free fix,
 // mapMaxLogMagnSigma2 floored at log(2.0) unconditionally, so a warm start
