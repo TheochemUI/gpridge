@@ -972,8 +972,8 @@ TEST_F(SCGTest, ConstantKernelPreservesMapPrecisionAcrossObjectivePaths)
             data.model.evaluateEnergyAndGradientFromGeometry(
                 theta, geometry, data.x, data.x_ind, data.y, objective);
         } else {
-            data.model.evaluateEnergyAndGradientLocal(
-                theta, data.x, data.x_ind, data.y, objective);
+            data.model.evaluateEnergyAndGradientLocal(theta, data.x, data.x_ind,
+                                                      data.y, objective);
         }
         funcmin::MapObjectiveConfig map;
         map.signal_variance = 1e-6;
