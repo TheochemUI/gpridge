@@ -525,8 +525,8 @@ void AtomicDimerTest::verifyFailedContourPreviewRetainsModel()
     dimer.kappa_dimer_client_ =
         std::make_unique<gpr::neb::DestRgsaddleClient>();
     atmd::DimerSurrogateActionCertificate preview;
-    ASSERT_NO_THROW(preview =
-                        dimer.previewFirstSurrogateAction(midpoint, orientation));
+    ASSERT_NO_THROW(
+        preview = dimer.previewFirstSurrogateAction(midpoint, orientation));
     EXPECT_FALSE(preview.valid);
     EXPECT_FALSE(dimer.getFirstSurrogateActionCertificate().valid);
     EXPECT_EQ(dimer.getTotalForceCalls(), 0u);
