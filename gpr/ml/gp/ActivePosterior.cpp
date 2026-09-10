@@ -925,15 +925,16 @@ void GaussianProcessRegression::calculateActivePosteriorMean(
     }
     calculateBackgroundPotentialDispatched(observation);
     const auto& state = *active_posterior_;
+    const Eigen::VectorXd& weights = state.posterior.weights();
     EigenMatrix cross;
     calculateBackgroundObservationPosteriorCrossCovariance(
-        observation.R, state.observations.R, cross);
+        observation.R, state.observations.R, cross, &weights);
+    Eigen::VectorXd mean = observationChannels(observation) + cross.col(0);
     if (state.kernel)
-        cross += state.kernel->jointEnergyGradientCrossCovariance(
-            observation.R, state.observations.R);
-    assignObservationChannels(active_posterior_->posterior.predictMean(
-                                  observationChannels(observation), cross),
-                              observation);
+        mean.noalias() +=
+            state.kernel->jointEnergyGradientCrossCovariance(
+                observation.R, state.observations.R) * weights;
+    assignObservationChannels(mean, observation);
 }
 
 void GaussianProcessRegression::calculateActivePosteriorCovariance(
