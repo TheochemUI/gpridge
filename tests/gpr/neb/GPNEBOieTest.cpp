@@ -6506,6 +6506,21 @@ TEST(GPNEBTest, RecoveryMeasuredStepSurvivesCollapsedBandSpacing)
     EXPECT_TRUE(path.image(selected_image).positions.isApprox(source, 0.0));
 }
 
+TEST(GPNEBTest, RecoveryMeasuredStepRejectsUnresolvedCartesianAction)
+{
+    auto path = makeHarmonicBand(3);
+    path.image(2).gradient(1) = 1.0;
+    gpr::neb::GPNEBConfig config;
+    config.sidpp_geodesic = false;
+    config.lbfgs_inverse_curvature = 1e-12;
+    gpr::neb::detail::MeasuredNebStepStatus status;
+    const auto proposal =
+        gpr::neb::detail::proposeMeasuredNebStep(path, config, 2, &status);
+    EXPECT_TRUE(proposal.empty());
+    EXPECT_EQ(status,
+              gpr::neb::detail::MeasuredNebStepStatus::OptimizerRejected);
+}
+
 TEST(GPNEBTest, RecoveryMeasuredStepReportsMissingCertifiedStencil)
 {
     auto path = makeHarmonicBand(5);
