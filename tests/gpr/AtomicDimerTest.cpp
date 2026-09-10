@@ -508,6 +508,33 @@ void AtomicDimerTest::verifyTranslationHistoryResetsAtPhaseBoundary()
         << "The first step of a GP phase must not use another phase's secants";
 }
 
+void AtomicDimerTest::verifyFailedContourPreviewRetainsModel()
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    gpr::Observation observed;
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
+        appendHarmonicBondObservation(observed, z);
+    setObservedDataAndFitGPR(observed);
+    gpr::Observation midpoint;
+    appendHarmonicBondObservation(midpoint, 3.5);
+    gpr::Coord orientation(1, 6);
+    orientation << 0.0, 0.0, -1.0, 0.0, 0.0, 1.0;
+    orientation.normalize();
+    dimer.kappa_dimer_beta_ = 5.0;
+    dimer.kappa_dimer_refine_force_ = 0.0;
+    dimer.kappa_dimer_client_ =
+        std::make_unique<gpr::neb::DestRgsaddleClient>();
+    atmd::DimerSurrogateActionCertificate preview;
+    ASSERT_NO_THROW(preview =
+                        dimer.previewFirstSurrogateAction(midpoint, orientation));
+    EXPECT_FALSE(preview.valid);
+    EXPECT_FALSE(dimer.getFirstSurrogateActionCertificate().valid);
+    EXPECT_EQ(dimer.getTotalForceCalls(), 0u);
+    EXPECT_EQ(dimer.all_obs.R, observed.R);
+    EXPECT_EQ(dimer.all_obs.G, observed.G);
+    EXPECT_EQ(dimer.all_obs.E, observed.E);
+}
+
 void AtomicDimerTest::verifyKappaSaddleRefinement()
 {
     initializeDimerForFirstStepTrustTest(dimer);
@@ -2436,6 +2463,11 @@ TEST_F(AtomicDimerTest,
 TEST_F(AtomicDimerTest, HssvdFirstSurrogateActionPreviewMatchesExecutedStep)
 {
     expectFirstSurrogateActionPreviewMatchesExecutedStep(true);
+}
+
+TEST_F(AtomicDimerTest, FailedContourPreviewRetainsTheUnchangedModel)
+{
+    verifyFailedContourPreviewRetainsModel();
 }
 
 TEST_F(AtomicDimerTest, LowestModeSelectionEscapesStationaryHigherMode)
