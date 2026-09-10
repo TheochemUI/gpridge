@@ -7858,6 +7858,44 @@ TEST(ActivePosteriorTest, ComposedHessianDifferentiatesTheDispatchedGradient)
     EXPECT_NEAR(hessian_vector(0) + hessian_vector(3), 0.0, 2e-8);
 }
 
+TEST(ActivePosteriorTest, ComposedHessianIsContinuousNearPlanarGeometry)
+{
+    for (const bool spectral : {false, true}) {
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setHssvdBackend(spectral);
+        const auto full = activePosteriorTraining();
+        Observation old;
+        old.R = full.R.topRows(1);
+        old.E = full.E.topRows(1);
+        old.G = full.G.topRows(1);
+        model.updateModelWithFullData(old);
+        ASSERT_TRUE(model.conditionActivePosterior(
+            full, std::make_shared<RelativeCoordinateCorrection>()));
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(6);
+        direction(2) = -1.0 / std::sqrt(2.0);
+        direction(5) = 1.0 / std::sqrt(2.0);
+        for (const double offset : {0.0, 1e-12, -1e-12, 1e-6}) {
+            SCOPED_TRACE(::testing::Message() << "spectral=" << spectral
+                                             << " offset=" << offset);
+            Coord position = h2ZblPositions(1.17);
+            position(0, 5) = offset;
+            Observation plus, minus;
+            plus.R = position + 1e-5 * direction.transpose();
+            minus.R = position - 1e-5 * direction.transpose();
+            model.calculatePotentialDispatched(plus);
+            model.calculatePotentialDispatched(minus);
+            const Eigen::VectorXd reference =
+                (plus.G - minus.G).transpose() / 2e-5;
+            ASSERT_GT(reference.norm(), 0.05);
+            Eigen::VectorXd action;
+            ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
+                position, direction, action));
+            EXPECT_LT((action - reference).norm(), 2e-6);
+        }
+    }
+}
+
 TEST(ConditionalPosteriorTest, FrozenBackgroundMatchesDenseJointConditioning)
 {
     Eigen::Matrix<double, 5, 5> features;
