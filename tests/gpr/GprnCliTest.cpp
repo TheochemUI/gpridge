@@ -37,8 +37,8 @@ TEST(GprnCliTest, CiConvergenceRequiresExplicitPathForceCertificate)
     const auto defaults = parseCli(5, argv.data());
     EXPECT_TRUE(defaults.climbing_image_converged_only);
     EXPECT_DOUBLE_EQ(defaults.band_certificate_force_scale, 0.0);
-    EXPECT_DOUBLE_EQ(parseCli(argv.size(), argv.data()).band_certificate_force_scale,
-                     1.2);
+    EXPECT_DOUBLE_EQ(
+        parseCli(argv.size(), argv.data()).band_certificate_force_scale, 1.2);
 }
 
 TEST(GprnCliTest, AdaptiveHandoffCanLeaseTheFirstGpDimerRefinement)

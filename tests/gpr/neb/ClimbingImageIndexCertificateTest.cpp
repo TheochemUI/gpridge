@@ -352,7 +352,8 @@ TEST(ClimbingImageIndexCertificate,
     std::normal_distribution<double> noise(0.0, 0.02);
     for (int i = 0; i < 14; ++i) {
         Eigen::VectorXd x = x0;
-        for (Eigen::Index j = 0; j < x.size(); ++j) x(j) += noise(rng);
+        for (Eigen::Index j = 0; j < x.size(); ++j)
+            x(j) += noise(rng);
         const auto [energy, gradient] = oracle(x);
         session.appendObservation(x, energy, gradient);
     }
