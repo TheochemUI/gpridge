@@ -668,13 +668,14 @@ TEST(GprdCliTest, KappaDimerSwitchingLengthIsSelectable)
 TEST(GprdCliTest, KappaSaddleRefinementThresholdIsSelectable)
 {
     std::array<char*, 5> argv = {
-        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
         const_cast<char*>("pos.con"),
         const_cast<char*>("--dimer-kappa-refine-force"),
         const_cast<char*>("0"),
     };
-    EXPECT_DOUBLE_EQ(parseCli(argv.size(), argv.data()).dimer_kappa_refine_force,
-                     0.0);
+    EXPECT_DOUBLE_EQ(
+        parseCli(argv.size(), argv.data()).dimer_kappa_refine_force, 0.0);
     EXPECT_DOUBLE_EQ(parseCli(3, argv.data()).dimer_kappa_refine_force, 0.1);
 }
 
