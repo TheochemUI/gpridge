@@ -105,10 +105,11 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         const EigenMatrix CinvCp = solve(Cp);
         const EigenMatrix CinvCpp = solve(Cpp);
         const Eigen::VectorXd Cp_alpha = Cp * alpha;
+        const Eigen::VectorXd solved_Cp_alpha = solve(Cp_alpha);
         curvature = 0.5 * CinvCpp.trace() -
                     0.5 * (CinvCp.cwiseProduct(CinvCp.transpose())).sum() -
                     0.5 * alpha.dot(Cpp * alpha) +
-                    Cp_alpha.dot(solve(Cp_alpha));
+                    Cp_alpha.dot(solved_Cp_alpha);
         return std::isfinite(curvature);
     }
     EigenMatrix first, second;
