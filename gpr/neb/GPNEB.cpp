@@ -4657,7 +4657,8 @@ void refreshOieClimbingImageAfterRefit(
     double variance_ceiling)
 {
     const double handover_force_tolerance =
-        config.ci_activation_tol > 0.0 && std::isfinite(config.ci_activation_tol)
+        config.ci_activation_tol > 0.0 &&
+                std::isfinite(config.ci_activation_tol)
             ? std::max(config.ci_activation_tol,
                        effectiveModelNoiseTolerance(config))
             : effectiveModelNoiseTolerance(config);
