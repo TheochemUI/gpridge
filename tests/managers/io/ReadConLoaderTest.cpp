@@ -12,8 +12,8 @@
 #include <vector>
 
 #include "../../../gpr/Enums.h"
-#include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/auxiliary/MinImage.h"
+#include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../managers/io/ReadConLoader.h"
 
 #ifdef USE_READCON
@@ -198,11 +198,12 @@ TEST(ReadConLoaderTest, ExplicitNonperiodicGeometryIgnoresVacuumBoxLength)
         atoms_config.cell[i] = 30.0;
     }
     const gpr::Coord midpoint = atoms_config.positions;
-    const std::unordered_map<std::string, gpr::Index_t> atomtypes = {
-        {"Z6", 0}, {"Z1", 1}};
+    const std::unordered_map<std::string, gpr::Index_t> atomtypes = {{"Z6", 0},
+                                                                     {"Z1", 1}};
     gpr::io::initializeAtomsConfiguration(midpoint, parameters, atomtypes,
                                           atoms_config);
-    for (const double entry: atoms_config.cell) EXPECT_DOUBLE_EQ(entry, 0.0);
+    for (const double entry: atoms_config.cell)
+        EXPECT_DOUBLE_EQ(entry, 0.0);
     EXPECT_TRUE(atoms_config.positions.isApprox(midpoint, 0.0));
     EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[0], 30.0);
 }
@@ -213,9 +214,10 @@ TEST(ReadConLoaderTest, NonperiodicGpAndCovarianceShareTheCanonicalGeometry)
     seedTwoAtomConfig(atoms);
     gpr::InputParameters parameters;
     parameters.actdist_fro.value = -1.0;
-    for (const int i: {0, 4, 8}) parameters.cell_dimensions.value[i] = 30.0;
-    const std::unordered_map<std::string, gpr::Index_t> atomtypes = {
-        {"Z6", 0}, {"Z1", 1}};
+    for (const int i: {0, 4, 8})
+        parameters.cell_dimensions.value[i] = 30.0;
+    const std::unordered_map<std::string, gpr::Index_t> atomtypes = {{"Z6", 0},
+                                                                     {"Z1", 1}};
     gpr::io::initializeAtomsConfiguration(atoms.positions, parameters,
                                           atomtypes, atoms);
     parameters.gp_nonperiodic.value = 1;
@@ -223,7 +225,8 @@ TEST(ReadConLoaderTest, NonperiodicGpAndCovarianceShareTheCanonicalGeometry)
     gp.initialize(parameters, atoms);
     for (const double entry: gp.getAtomsConfig().cell)
         EXPECT_DOUBLE_EQ(entry, 0.0);
-    for (const double entry: gp.getSexpAtCovarianceFunction().getConfInfo().cell)
+    for (const double entry:
+         gp.getSexpAtCovarianceFunction().getConfInfo().cell)
         EXPECT_DOUBLE_EQ(entry, 0.0);
     EXPECT_DOUBLE_EQ(atoms.cell[0], 30.0);
 }
