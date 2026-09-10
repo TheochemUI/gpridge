@@ -3186,7 +3186,8 @@ private:
     io::LogManager log_man;
 
     funcmin::ParamOptimizer popt;
-    void selectHyperparameterOptimizer(HyperparameterOptimizationMode mode) noexcept;
+    void selectHyperparameterOptimizer(
+        HyperparameterOptimizationMode mode) noexcept;
 #ifdef USE_RGMIN
     rgmin_method_t rgmin_method_ = RGMIN_LBFGS;
     bool rgmin_method_set_ = false;

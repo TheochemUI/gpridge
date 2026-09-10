@@ -102,15 +102,17 @@ void GaussianProcessRegression::selectHyperparameterOptimizer(
     HyperparameterOptimizationMode mode) noexcept
 {
     hyperparameter_optimization_mode_ = mode;
-    optimization_alg = mode == HyperparameterOptimizationMode::INLA
-                           ? INLA_opt : SCG_opt;
+    optimization_alg =
+        mode == HyperparameterOptimizationMode::INLA ? INLA_opt : SCG_opt;
 #ifdef USE_RGMIN
     if (mode == HyperparameterOptimizationMode::MAP_LBFGS ||
         mode == HyperparameterOptimizationMode::RGMIN_OPT) {
         popt.emplace<funcmin::RgminOpt>();
         std::get<funcmin::RgminOpt>(popt).setMethod(
-            mode == HyperparameterOptimizationMode::RGMIN_OPT && rgmin_method_set_
-                ? rgmin_method_ : RGMIN_LBFGS);
+            mode == HyperparameterOptimizationMode::RGMIN_OPT &&
+                    rgmin_method_set_
+                ? rgmin_method_
+                : RGMIN_LBFGS);
     } else {
         popt.emplace<funcmin::RgminScg>();
     }
@@ -587,7 +589,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     } else {
         const auto mode = parameters.optimization_alg.value == "INLA_opt"
                               ? HyperparameterOptimizationMode::INLA
-                         : parameters.optimization_alg.value == "MAP_LBFGS_opt"
+                          : parameters.optimization_alg.value == "MAP_LBFGS_opt"
                               ? HyperparameterOptimizationMode::MAP_LBFGS
                               : HyperparameterOptimizationMode::SCG;
         selectHyperparameterOptimizer(mode);
