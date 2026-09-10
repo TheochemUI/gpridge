@@ -34,6 +34,24 @@ TEST(RgminStepTest, ForgetRestartsEmptyScale)
            "moves 0.02";
 }
 
+TEST(RgminStepTest, RejectedCurvatureRetainsTheEmptyMemoryScale)
+{
+    for (const bool negative_curvature : {false, true}) {
+        gpr::optim::RgminStep stepper;
+        Eigen::VectorXd x = Eigen::VectorXd::Ones(2);
+        for (int iteration = 0; iteration < 3; ++iteration) {
+            const Eigen::VectorXd gradient = negative_curvature
+                ? Eigen::VectorXd(-2.0 * x)
+                : Eigen::VectorXd::Constant(2, 2.0);
+            const Eigen::VectorXd expected = x - 0.01 * gradient;
+            ASSERT_TRUE(stepper.step(x, gradient, 10.0, 0.01));
+            EXPECT_NEAR((x - expected).norm(), 0.0, 1e-12)
+                << "negative curvature=" << negative_curvature
+                << " iteration=" << iteration;
+        }
+    }
+}
+
 TEST(RgminStepTest, DimChangeDropsThePreviousPair)
 {
     gpr::optim::RgminStep stepper;
