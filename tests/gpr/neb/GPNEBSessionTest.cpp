@@ -383,8 +383,8 @@ TEST(GPNEBTest, ImportedObservationsInitializeAnUnfittedBandKernel)
         params.max_iter.value = 0;
         atoms_config = makeTwoAtomGPConfig();
     };
-    auto bond_oracle = [](const Eigen::VectorXd& x)
-        -> std::pair<double, Eigen::VectorXd> {
+    auto bond_oracle =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
         const double distance = delta.norm();
         const double displacement = distance - 3.5;
