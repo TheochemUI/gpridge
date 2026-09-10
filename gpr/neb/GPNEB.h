@@ -1980,7 +1980,8 @@ struct OieRelaxableForceMeasure {
                                          double& pooled_variance);
 
 [[nodiscard]] bool allInteriorImagesObserved(const NEBPath& path,
-                                             const gpr::Observation& obs);
+                                             const gpr::Observation& obs,
+                                             int climbing_image = -1);
 
 class GlobalLBFGSObjective;
 
@@ -2850,9 +2851,11 @@ struct MeasuredBandProposalAssessment {
 [[nodiscard]] MeasuredBandProposalAssessment assessMeasuredBandProposal(
     const NEBPath& source, const NEBPath& candidate);
 
-/// Return descending true NEB-force norms for a fully measured band.
+/// Return descending true NEB-force norms for a fully measured band, or the
+/// physical maximum atomic force of a selected measured climbing image.
 /// An empty profile denotes incomplete or non-finite oracle data.
-[[nodiscard]] std::vector<double> measuredBandForceProfile(const NEBPath& path);
+[[nodiscard]] std::vector<double> measuredBandForceProfile(
+    const NEBPath& path, int climbing_image = -1);
 
 /// Select the force-limiting interior image of a fully measured band.
 /// Returns -1 when any required oracle value is unavailable or non-finite.
@@ -2860,8 +2863,10 @@ struct MeasuredBandProposalAssessment {
 
 /// Replace an accepted path with a fully measured candidate without dropping
 /// its exact oracle state. Returns false for incompatible or incomplete bands.
+/// A selected climbing image permits a measured update of that image alone.
 [[nodiscard]] bool commitMeasuredBandCandidate(
-    NEBPath& accepted_path, const NEBPath& measured_candidate);
+    NEBPath& accepted_path, const NEBPath& measured_candidate,
+    int climbing_image = -1);
 
 [[nodiscard]] bool shouldAcceptMeasuredBandCandidate(
     double candidate_max_force, double anchor_max_force) noexcept;

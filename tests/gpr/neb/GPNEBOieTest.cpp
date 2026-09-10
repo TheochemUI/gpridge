@@ -6593,6 +6593,97 @@ TEST(GPNEBTest, FixedPointForceProfileRanksFullyMeasuredBandResiduals)
     EXPECT_TRUE(gpr::neb::detail::measuredBandForceProfile(path).empty());
 }
 
+TEST(GPNEBTest, ClimbingRecoveryRequiresOnlyItsMeasuredStencil)
+{
+    auto path = makeHarmonicBand(5, 6);
+    const int ci = 3;
+    auto observed = makeRows(3, 6);
+    for (int row = 0; row < 3; ++row) {
+        observed.R.row(row) = path.image(ci - 1 + row).positions.transpose();
+    }
+
+    EXPECT_TRUE(
+        gpr::neb::detail::allInteriorImagesObserved(path, observed, ci));
+    EXPECT_FALSE(gpr::neb::detail::allInteriorImagesObserved(path, observed));
+    observed.R.conservativeResize(2, 6);
+    observed.E.conservativeResize(2, 1);
+    observed.G.conservativeResize(2, 6);
+    EXPECT_FALSE(
+        gpr::neb::detail::allInteriorImagesObserved(path, observed, ci));
+}
+
+TEST(GPNEBTest, ClimbingRecoveryMeritUsesPhysicalMaximumAtomicForce)
+{
+    auto path = makeHarmonicBand(5, 6);
+    const int ci = 3;
+    path.image(ci).is_climbing = true;
+    path.image(ci).energy = 2.0;
+    path.image(ci).gradient.setZero();
+    path.image(ci).gradient(0) = 0.08;
+    path.image(ci).gradient(3) = 0.06;
+    path.image(1).evaluated = false;
+    path.image(5).evaluated = false;
+    path.image(2).gradient(1) = 9.0;
+    path.computeNEBForces();
+
+    const auto source = gpr::neb::detail::measuredBandForceProfile(path, ci);
+    ASSERT_EQ(source.size(), 1U);
+    EXPECT_NEAR(source.front(), 0.08, 1e-12);
+    EXPECT_TRUE(gpr::neb::detail::measuredBandForceProfile(path).empty());
+
+    path.image(ci).gradient *= 0.5;
+    path.image(2).gradient(1) = 9.1;
+    const auto candidate = gpr::neb::detail::measuredBandForceProfile(path, ci);
+    ASSERT_EQ(candidate.size(), 1U);
+    EXPECT_NEAR(candidate.front(), 0.04, 1e-12);
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMeasuredBandCandidate(candidate,
+                                                                  source));
+
+    path.image(ci).evaluated = false;
+    EXPECT_TRUE(gpr::neb::detail::measuredBandForceProfile(path, ci).empty());
+    path.image(ci).evaluated = true;
+    path.image(ci).is_climbing = false;
+    EXPECT_TRUE(gpr::neb::detail::measuredBandForceProfile(path, ci).empty());
+}
+
+TEST(GPNEBTest, ClimbingRecoveryCommitsOnlyTheMeasuredClimbingImage)
+{
+    auto source = makeHarmonicBand(5, 6);
+    const int ci = 3;
+    source.image(ci).is_climbing = true;
+    source.image(ci).energy = 2.0;
+    source.image(1).evaluated = false;
+    source.image(5).evaluated = false;
+    auto candidate = source;
+    candidate.image(ci).positions(0) += 0.02;
+    candidate.image(ci).energy = 1.99;
+    candidate.image(ci).gradient.setConstant(0.01);
+    auto accepted = source;
+
+    ASSERT_TRUE(gpr::neb::detail::commitMeasuredBandCandidate(accepted,
+                                                             candidate, ci));
+    EXPECT_TRUE(accepted.image(ci).positions.isApprox(
+        candidate.image(ci).positions, 1e-12));
+    EXPECT_TRUE(accepted.image(ci).gradient.isApprox(
+        candidate.image(ci).gradient, 1e-12));
+    EXPECT_DOUBLE_EQ(accepted.image(ci).energy, 1.99);
+    EXPECT_TRUE(accepted.image(ci).evaluated);
+    for (int i = 0; i < source.numImages(); ++i) {
+        if (i == ci) continue;
+        EXPECT_TRUE(accepted.image(i).positions.isApprox(
+            source.image(i).positions, 1e-12));
+        EXPECT_EQ(accepted.image(i).evaluated, source.image(i).evaluated);
+    }
+
+    candidate.image(2).positions(0) += 0.1;
+    EXPECT_FALSE(gpr::neb::detail::commitMeasuredBandCandidate(accepted,
+                                                              candidate, ci));
+    candidate = source;
+    candidate.image(ci).evaluated = false;
+    EXPECT_FALSE(gpr::neb::detail::commitMeasuredBandCandidate(accepted,
+                                                              candidate, ci));
+}
+
 TEST(GPNEBTest, MeasuredBandProposalDerivesExactTrueForceCurvature)
 {
     auto source = makeHarmonicBand(/*n_interior=*/1, /*dof=*/1);
