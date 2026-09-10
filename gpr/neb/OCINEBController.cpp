@@ -5248,19 +5248,20 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
     record_band_certificate();
     const bool index_required =
         neb_config.ci_index_certificate && neb_config.climbing_image;
-    const bool index_holds =
-        !index_required || (result.ci_index_evaluated &&
-                            result.ci_index_verified && result.ci_index_certified);
+    const bool index_holds = !index_required || (result.ci_index_evaluated &&
+                                                 result.ci_index_verified &&
+                                                 result.ci_index_certified);
     const bool discretization_required =
         band_scale > 0.0 || neb_config.band_leak_bound;
     const bool discretization_holds =
-        !discretization_required || (result.band_certificate_evaluated &&
-                                    result.band_certificate_holds);
+        !discretization_required ||
+        (result.band_certificate_evaluated && result.band_certificate_holds);
     const bool midpoint_holds =
         result.band_midpoint_evaluated && result.band_midpoint_holds;
     if (!index_holds || !discretization_holds || !midpoint_holds) {
         result.neb_result.converged = false;
-        result.neb_result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+        result.neb_result.convergence_status =
+            GPNEBConvergenceStatus::NotConverged;
         result.dimer_converged = false;
     }
 }
