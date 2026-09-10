@@ -1788,8 +1788,7 @@ bool shouldAcceptOieCiOnlyConvergence(
     bool pending_band_action_active, bool ci_active,
     bool climbing_image_converged_only, bool this_outer_ci_oracle,
     bool saddle_energy_ok, bool below_path_ceiling, double ci_force,
-    double model_noise_tol, OieLowerBarrierAction lower_barrier_action,
-    bool adjacent_perp_converged)
+    double model_noise_tol)
 {
     if (pending_band_action_active) return false;
     if (!ci_active || !climbing_image_converged_only) return false;
@@ -1799,13 +1798,7 @@ bool shouldAcceptOieCiOnlyConvergence(
         !(model_noise_tol > 0.0) || !(ci_force < model_noise_tol)) {
         return false;
     }
-    // CompleteCurrentCertificate still owes the adj-MEP check in the
-    // restore/stencil path. Only KeepCurrent is a finished lower-barrier
-    // decision.
-    if (lower_barrier_action != OieLowerBarrierAction::KeepCurrent) {
-        return false;
-    }
-    return adjacent_perp_converged;
+    return true;
 }
 
 const char* oieLowerBarrierActionName(OieLowerBarrierAction action) noexcept
@@ -2625,23 +2618,34 @@ bool ciAdjacentPerpendicularForceConverged(const NEBPath& path, int ci_idx,
 
 bool hasOieHookConvergenceCertificate(const NEBPath& path, int saddle_index,
                                       double energy_force_tol,
-                                      double mep_force_tol)
+                                      double mep_force_tol, bool climbing_only)
 {
     if (!hasTruePesSaddleEnergyCertificate(path, saddle_index, energy_force_tol,
-                                           /*force_quiet_adjacent=*/true)) {
+                                           /*force_quiet_adjacent=*/!climbing_only)) {
         return false;
     }
     const double force_tol =
         (std::isfinite(mep_force_tol) && mep_force_tol > 0.0)
             ? mep_force_tol
             : energy_force_tol;
+    if (climbing_only) {
+        const auto& image = path.image(saddle_index);
+        if (image.positions.size() == 0 ||
+            image.gradient.size() != image.positions.size() ||
+            !image.gradient.allFinite()) {
+            return false;
+        }
+        const double force = path.saddleForce(saddle_index);
+        return std::isfinite(force) && force < force_tol;
+    }
     return ciAdjacentPerpendicularForceConverged(path, saddle_index, force_tol);
 }
 
 std::string oieHookConvergenceRejectionDiagnostic(const NEBPath& path,
                                                   int saddle_index,
                                                   double energy_force_tol,
-                                                  double mep_force_tol)
+                                                  double mep_force_tol,
+                                                  bool climbing_only)
 {
     struct Residual {
         bool present = false;
@@ -2650,7 +2654,7 @@ std::string oieHookConvergenceRejectionDiagnostic(const NEBPath& path,
 
     const bool saddle_energy_ok =
         hasTruePesSaddleEnergyCertificate(path, saddle_index, energy_force_tol,
-                                          /*force_quiet_adjacent=*/true);
+                                          /*force_quiet_adjacent=*/!climbing_only);
     const double force_tol =
         (std::isfinite(mep_force_tol) && mep_force_tol > 0.0)
             ? mep_force_tol
@@ -2673,6 +2677,7 @@ std::string oieHookConvergenceRejectionDiagnostic(const NEBPath& path,
     os << "saddle_index=" << saddle_index
        << " saddle_energy_ok=" << (saddle_energy_ok ? 1 : 0)
        << " adj_perp_ok=" << (adj_perp_ok ? 1 : 0)
+       << " adj_perp_required=" << (climbing_only ? 0 : 1)
        << " energy_tol=" << energy_force_tol << " mep_tol=" << force_tol;
     auto write_residual = [&](const char* label, const Residual& residual) {
         os << ' ' << label << '=';
@@ -2708,11 +2713,12 @@ std::string oieHookConvergenceRejectionDiagnostic(const NEBPath& path,
 
 bool shouldAcceptOieHookConvergence(bool hook_converged, const NEBPath& path,
                                     int saddle_index, double energy_force_tol,
-                                    double mep_force_tol)
+                                    double mep_force_tol, bool climbing_only)
 {
     return hook_converged &&
-           hasOieHookConvergenceCertificate(path, saddle_index,
-                                            energy_force_tol, mep_force_tol);
+        hasOieHookConvergenceCertificate(path, saddle_index,
+                                            energy_force_tol, mep_force_tol,
+                                            climbing_only);
 }
 
 bool bandPerpendicularForceConverged(const NEBPath& path, double force_tol)
@@ -2760,9 +2766,7 @@ bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
         modelNoiseRaisesConvergenceTolerance(config)) {
         const int ci_idx = path.highestEnergyImageIndex();
         return hasTruePesSaddleEnergyCertificate(path, ci_idx,
-                                                 config.conv_tol) &&
-               ciAdjacentPerpendicularForceConverged(path, ci_idx,
-                                                     model_noise_tol);
+                                                 config.conv_tol);
     }
     return true;
 }
@@ -13085,25 +13089,11 @@ GPNEBResult runGpOieNeb(
             composition_trace_pushed = true;
             result.composition_trace.push_back(composition_rec);
         };
-        detail::OieLowerBarrierAction ci_only_barrier_action =
-            detail::OieLowerBarrierAction::KeepCurrent;
-        if (ci_active && have_best_climb_positions) {
-            detail::OieLowerBarrierEvidence ci_only_evidence;
-            ci_only_evidence.true_pes_local_max = ci_true_saddle_energy_ok;
-            ci_only_barrier_action = detail::selectOieLowerBarrierAction(
-                have_best_climb_positions, best_climb_ci_idx,
-                best_climb_barrier, best_climb_oracle_force,
-                climbRestartBarrier(conv_ci_idx), ci_only_evidence);
-        }
-        const bool ci_only_adj_perp =
-            ci_active && detail::ciAdjacentPerpendicularForceConverged(
-                             path, conv_ci_idx, model_noise_tol);
         if (detail::shouldAcceptOieCiOnlyConvergence(
                 pending_band_action.active(), ci_active,
                 config.climbing_image_converged_only,
                 current_ci_oracle_updates_path, ci_true_saddle_energy_ok,
-                belowPathCeiling(conv_ci_idx), ci_force_now, model_noise_tol,
-                ci_only_barrier_action, ci_only_adj_perp)) {
+                belowPathCeiling(conv_ci_idx), ci_force_now, model_noise_tol)) {
             result.converged = true;
             result.convergence_status =
                 detail::convergenceStatusForCurrentTolerance(config);
@@ -13111,7 +13101,9 @@ GPNEBResult runGpOieNeb(
             if (config.record_composition_trace) {
                 composition_rec.certificates.certified_ci_only_branch = true;
                 composition_rec.certificates.ci_force_ok = true;
-                composition_rec.certificates.ci_adjacent_perp = true;
+                composition_rec.certificates.ci_adjacent_perp =
+                    detail::ciAdjacentPerpendicularForceConverged(
+                        path, conv_ci_idx, model_noise_tol);
             }
             push_composition_trace();
             break;
@@ -13250,8 +13242,6 @@ GPNEBResult runGpOieNeb(
                             : std::numeric_limits<double>::infinity();
                     if (detail::hasTruePesSaddleEnergyCertificate(
                             path, best_climb_ci_idx, config.conv_tol) &&
-                        detail::ciAdjacentPerpendicularForceConverged(
-                            path, best_climb_ci_idx, model_noise_tol) &&
                         (config.climbing_image_converged_only ||
                          detail::bandPerpendicularForceConverged(
                              path, model_noise_tol)) &&
@@ -13268,7 +13258,8 @@ GPNEBResult runGpOieNeb(
                             composition_rec.certificates.true_saddle_energy =
                                 true;
                             composition_rec.certificates.ci_adjacent_perp =
-                                true;
+                                detail::ciAdjacentPerpendicularForceConverged(
+                                    path, best_climb_ci_idx, model_noise_tol);
                         }
                         push_composition_trace();
                         break;
@@ -13363,6 +13354,29 @@ GPNEBResult runGpOieNeb(
                 if (conv_ci_idx > 0 && conv_ci_idx < path.numImages() - 1) {
                     ci_force_now = path.saddleForce(conv_ci_idx);
                 }
+            }
+            if (detail::shouldAcceptOieCiOnlyConvergence(
+                    pending_band_action.active(), ci_active,
+                    config.climbing_image_converged_only,
+                    path.image(conv_ci_idx).evaluated,
+                    detail::hasTruePesSaddleEnergyCertificate(
+                        path, conv_ci_idx, config.conv_tol),
+                    belowPathCeiling(conv_ci_idx), ci_force_now,
+                    model_noise_tol)) {
+                result.converged = true;
+                result.convergence_status =
+                    detail::convergenceStatusForCurrentTolerance(config);
+                converged_worst_idx = conv_ci_idx;
+                if (config.record_composition_trace) {
+                    composition_rec.certificates.certified_ci_only_branch =
+                        true;
+                    composition_rec.certificates.ci_force_ok = true;
+                    composition_rec.certificates.ci_adjacent_perp =
+                        detail::ciAdjacentPerpendicularForceConverged(
+                            path, conv_ci_idx, model_noise_tol);
+                }
+                push_composition_trace();
+                break;
             }
             const bool adj_perp_ok =
                 std::isfinite(ci_force_now) && ci_force_now < model_noise_tol &&
@@ -13474,11 +13488,9 @@ GPNEBResult runGpOieNeb(
                             detail::hasTruePesSaddleEnergyCertificate(
                                 path, best_climb_ci_idx, config.conv_tol);
                         const bool rest_adj_ok =
-                            detail::ciAdjacentPerpendicularForceConverged(
-                                path, best_climb_ci_idx, model_noise_tol) &&
-                            (config.climbing_image_converged_only ||
-                             detail::bandPerpendicularForceConverged(
-                                 path, model_noise_tol));
+                            config.climbing_image_converged_only ||
+                            detail::bandPerpendicularForceConverged(
+                                path, model_noise_tol);
                         if (rest_energy_ok && rest_adj_ok &&
                             belowPathCeiling(best_climb_ci_idx) &&
                             std::isfinite(rest_ci_f) &&
@@ -13494,7 +13506,9 @@ GPNEBResult runGpOieNeb(
                                 composition_rec.certificates
                                     .true_saddle_energy = true;
                                 composition_rec.certificates.ci_adjacent_perp =
-                                    true;
+                                    detail::ciAdjacentPerpendicularForceConverged(
+                                        path, best_climb_ci_idx,
+                                        model_noise_tol);
                             }
                             push_composition_trace();
                             break;
@@ -13878,21 +13892,18 @@ GPNEBResult runGpOieNeb(
             // Oracle energy noise widens the bound by its own measured
             // scale.
             const bool hook_below_path_ceiling = belowPathCeiling(hook_ci_idx);
-            // The chemistry-quiet CI accept must still run THROUGH the
-            // saddle: an off-MEP soft saddle certifies on CI force
-            // alone while a CI-adjacent image carries perpendicular
-            // true force far above tolerance (the path bends beside
-            // the accepted point instead of crossing it). The
-            // adjacent-perpendicular certificate is the CI-only chain
-            // certificate; require it for the quiet accept too.
+            // Neighbour forces constrain path convergence. CI-only
+            // convergence retains their measured values as diagnostics.
             const bool hook_mep_converged =
                 detail::ciAdjacentPerpendicularForceConverged(
                     path, hook_ci_idx, hook_effective_force_tol);
             const bool hook_would_certify =
-                (hook_chemistry_quiet && hook_mep_converged) ||
+                (hook_chemistry_quiet &&
+                 (config.climbing_image_converged_only || hook_mep_converged)) ||
                 detail::shouldAcceptOieHookConvergence(
                     hook_converged, path, hook_ci_idx, config.conv_tol,
-                    hook_effective_force_tol);
+                    hook_effective_force_tol,
+                    config.climbing_image_converged_only);
             // Band-wide MEP certificate: a hook accept with interior
             // images missing true data (or off the MEP) declines here
             // and the terminal accepts below evaluate and decide.
@@ -13967,7 +13978,8 @@ GPNEBResult runGpOieNeb(
                         << "[gp_oie] outer=" << outer << " hook_reject: "
                         << detail::oieHookConvergenceRejectionDiagnostic(
                                path, hook_ci_idx, config.conv_tol,
-                               detail::effectiveModelNoiseTolerance(config))
+                               detail::effectiveModelNoiseTolerance(config),
+                               config.climbing_image_converged_only)
                         << std::endl;
                 }
                 if (detail::restoreOiePathPositions(
@@ -14258,7 +14270,8 @@ GPNEBResult runGpOieNeb(
                           << " ci_certificate_reject: "
                           << detail::oieHookConvergenceRejectionDiagnostic(
                                  path, conv_ci_idx, config.conv_tol,
-                                 model_noise_tol)
+                                 model_noise_tol,
+                                 config.climbing_image_converged_only)
                           << std::endl;
             }
         }
