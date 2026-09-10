@@ -7,6 +7,7 @@
 
 #include "SCGTest.h"
 
+#include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
@@ -985,6 +986,32 @@ TEST_F(SCGTest, ConstantKernelPreservesMapPrecisionAcrossObjectivePaths)
         EXPECT_NEAR(energy, -43.273646068866988837, 1e-11);
         EXPECT_LT(gradient.norm(), 1e-6);
     }
+}
+
+TEST_F(SCGTest, ConstantKernelLocalHessianMatchesHighPrecisionReference)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    const Eigen::Vector3d theta(-13.613927155640024, -1.9463815018658307,
+                                -3.9978521573986193);
+    data.model.setParameters(theta);
+    Eigen::MatrixXd hessian;
+    ASSERT_TRUE(data.model.assembleExactHessianLocalDense(
+        data.x_ind, data.x, data.y, theta.size(), hessian));
+    funcmin::MapObjectiveConfig map;
+    map.signal_variance = 1e-6;
+    map.barrier_strength = 0.0041;
+    map.lengthscale_rho0.resize(2);
+    map.lengthscale_rho0 << 2.0011508421172393e-6, 0.0013979104939210466;
+    for (Eigen::Index i = 0; i < theta.size(); ++i)
+        hessian(i, i) += funcmin::mapPenaltyDirectionalCurvature(
+            theta, Eigen::Vector3d::Unit(i), map);
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(hessian);
+    ASSERT_EQ(spectrum.info(), Eigen::Success);
+    const Eigen::Vector3d reference(0.089467352802992282, 0.67874982891899508,
+                                    63.083116750002581);
+    for (Eigen::Index i = 0; i < reference.size(); ++i)
+        EXPECT_NEAR(spectrum.eigenvalues()(i), reference(i), 1e-8);
 }
 
 TEST_F(SCGTest, StalledScgUsesRgminToConverge)
