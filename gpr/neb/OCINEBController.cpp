@@ -5081,6 +5081,19 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
         session.virtual_retire_radii = refined_session.virtual_retire_radii;
     }
 
+    certifyOCINEBResult(result, oracle, initial, final_state, active_n_images,
+                        neb_config, oci_config, session);
+    return result;
+}
+
+void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
+                         const Eigen::VectorXd& initial,
+                         const Eigen::VectorXd& final_state, int active_n_images,
+                         const GPNEBConfig& neb_config,
+                         const OCINEBConfig& oci_config,
+                         ActiveLearningSession& session)
+{
+    const double band_scale = neb_config.band_certificate_force_scale;
     // Index-1 certificate on the converged climbing image. A stationary
     // point of any index is a fixed point of the CI-NEB force, so the band
     // certificate alone accepts higher-index saddles; measure the two
@@ -5247,7 +5260,6 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
     }
     record_band_certificate();
-    return result;
 }
 
 int reduceOracleProviderCalls(int local_calls)

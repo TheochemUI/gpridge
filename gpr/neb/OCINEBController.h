@@ -1472,6 +1472,16 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                               const OCINEBConfig& oci_config,
                               ActiveLearningSession& session);
 
+/// Measure the returned band's certificates and recover an invalid saddle
+/// through the shared GP and oracle. The result retains every certificate
+/// measurement and recovery call.
+void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
+                         const Eigen::VectorXd& initial,
+                         const Eigen::VectorXd& final_state, int n_images,
+                         const GPNEBConfig& neb_config,
+                         const OCINEBConfig& oci_config,
+                         ActiveLearningSession& session);
+
 /// Outcome of the GP-dimer search launched when the climbing-image index
 /// certificate refuses a point (index two or more, or a minimum-like
 /// stationary point). The search is the standalone gprd algorithm on the
