@@ -1624,7 +1624,7 @@ TEST_F(SCGTest, scgFunctionConvergenceIgnoresObjectiveOffset)
 {
     const Eigen::VectorXd empty = Eigen::VectorXd::Zero(0);
     const gpr::EigenMatrix x(0, 0);
-    for (const double offset : {0.0, 0x1p16, -0x1p16}) {
+    for (const double offset: {0.0, 0x1p16, -0x1p16}) {
         SCOPED_TRACE(offset);
         OffsetQuadraticHolder holder;
         holder.offset = offset;
@@ -1639,8 +1639,8 @@ TEST_F(SCGTest, scgFunctionConvergenceIgnoresObjectiveOffset)
         settings.lambda = 100.0;
         scg.setAlgorithmSettings(settings);
         scg.optimize(x, empty, empty, w,
-                     &OffsetQuadraticHolder::evaluateEnergyAndGradient,
-                     holder, 0.0);
+                     &OffsetQuadraticHolder::evaluateEnergyAndGradient, holder,
+                     0.0);
         EXPECT_FALSE(scg.failedOptim);
         EXPECT_LT(std::fabs(w(0)), 1.0e-4);
     }
