@@ -1557,80 +1557,49 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         return retain_feasible_improvement(optimizer.failedOptim);
     };
 
+    auto optimize_objective = [&](auto& objective) {
+        using Objective = std::decay_t<decltype(objective)>;
+        const auto callback = &Objective::evaluateEnergyAndGradient;
+        std::visit(
+            [&](auto& optimizer) {
+                using Optimizer = std::decay_t<decltype(optimizer)>;
+                if constexpr (kIsScgLike<Optimizer> ||
+                              std::is_same_v<Optimizer, funcmin::MapLBFGS>) {
+                    failedOptimizer = run_map_optimizer(optimizer, objective, callback);
+                } else {
+                    optimizer.optimize(opt_R_matrix, opt_R_indices,
+                                       opt_energy_and_gradient, parameters_cf,
+                                       callback, objective, current_barrier_strength);
+                    failedOptimizer = optimizer.failedOptim;
+                }
+                if constexpr (std::is_same_v<Optimizer, funcmin::SCG>) {
+                    last_warm_start_infeasible_ =
+                        last_warm_start_infeasible_ ||
+                        (optimizer.warmStartInfeasible && failedOptimizer &&
+                         !last_failed_fit_improved_);
+                }
+            },
+            popt);
+    };
+    if (report_level >= 1) {
+        log_man << "GP parameter optimizer: " << hyperparameterOptimizationModeName()
+                << " backend=" << getHyperparameterOptimizerBackend() << "\n";
+    }
     if (training_geom_ready) {
 #ifdef GPR_LINALG_SCALAPACK
         auto& st = linalg::DistributedState::instance();
         st.initialize();
-        if (hyperparameter_optimization_mode_ ==
-                HyperparameterOptimizationMode::MAP_LBFGS &&
-            st.nprocs() > 1) {
-            CanonicalDistributedMapObjective distributed_objective{
-                *this, training_geom};
-            std::visit(
-                [&](auto& _popt) {
-                    using OptType = std::decay_t<decltype(_popt)>;
-                    if constexpr (std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                        failedOptimizer = run_map_optimizer(
-                            _popt, distributed_objective,
-                            &CanonicalDistributedMapObjective::
-                                evaluateEnergyAndGradient);
-                    }
-                },
-                popt);
+        if (st.nprocs() > 1) {
+            CanonicalDistributedMapObjective objective{*this, training_geom};
+            optimize_objective(objective);
         } else
 #endif
         {
-            TrainingGeometryObjective geometry_objective{*this, training_geom};
-            std::visit(
-                [&](auto& _popt) {
-                    using OptType = std::decay_t<decltype(_popt)>;
-                    // Ceres::optimize has no rho0 parameter (it does not
-                    // route through the shared MapObjective lengthscale
-                    // prior); only SCG/MapLBFGS take the scale-free anchor.
-                    if constexpr (kIsScgLike<OptType> ||
-                                  std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                        failedOptimizer =
-                            run_map_optimizer(_popt, geometry_objective,
-                                              &TrainingGeometryObjective::
-                                                  evaluateEnergyAndGradient);
-                    } else {
-                        _popt.optimize(opt_R_matrix, opt_R_indices,
-                                       opt_energy_and_gradient, parameters_cf,
-                                       &TrainingGeometryObjective::
-                                           evaluateEnergyAndGradient,
-                                       geometry_objective,
-                                       current_barrier_strength);
-                        failedOptimizer = _popt.failedOptim;
-                    }
-                    if constexpr (std::is_same_v<std::decay_t<decltype(_popt)>,
-                                                 funcmin::SCG>) {
-                        last_warm_start_infeasible_ =
-                            last_warm_start_infeasible_ ||
-                            (_popt.warmStartInfeasible && failedOptimizer &&
-                             !last_failed_fit_improved_);
-                    }
-                },
-                popt);
+            TrainingGeometryObjective objective{*this, training_geom};
+            optimize_objective(objective);
         }
     } else {
-        std::visit(
-            [&](auto& _popt) {
-                using OptType = std::decay_t<decltype(_popt)>;
-                if constexpr (kIsScgLike<OptType> ||
-                              std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                    failedOptimizer = run_map_optimizer(
-                        _popt, *this,
-                        &GaussianProcessRegression::evaluateEnergyAndGradient);
-                } else {
-                    _popt.optimize(opt_R_matrix, opt_R_indices,
-                                   opt_energy_and_gradient, parameters_cf,
-                                   &gpr::GaussianProcessRegression::
-                                       evaluateEnergyAndGradient,
-                                   *this, current_barrier_strength);
-                    failedOptimizer = _popt.failedOptim;
-                }
-            },
-            popt);
+        optimize_objective(*this);
     }
 
     last_scg_exhausted_iteration_budget_ = false;
