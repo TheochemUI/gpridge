@@ -508,6 +508,55 @@ void AtomicDimerTest::verifyTranslationHistoryResetsAtPhaseBoundary()
         << "The first step of a GP phase must not use another phase's secants";
 }
 
+void AtomicDimerTest::verifyKappaSaddleRefinement()
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    gpr::Coord mode(1, 6);
+    mode << 0.0, 0.0, -1.0, 0.0, 0.0, 1.0;
+    mode.normalize();
+    gpr::Coord translation(1, 6);
+    translation << 1.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    translation.normalize();
+    const gpr::Coord origin = dimer.atoms_config.positions;
+
+    for (const bool periodic: {false, true}) {
+        for (const bool upstream: {false, true}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "periodic=" << periodic << " rgmin=" << upstream);
+            for (int axis = 0; axis < 3; ++axis)
+                dimer.atoms_config.cell[4 * axis] = periodic ? 30.0 : 0.0;
+            dimer.setUseRgminTranslation(upstream);
+            dimer.kappa_dimer_beta_ = 0.0;
+            gpr::LBFGSInfo history;
+            dimer.resetTranslationHistory(history);
+            gpr::Observation midpoint;
+            midpoint.R = origin + 0.2 * mode;
+            midpoint.G = -0.4 * mode;
+            gpr::Coord step;
+            dimer.translateDimer(midpoint, mode, midpoint, -2.0, history, step);
+            midpoint.R = step;
+            midpoint.G =
+                -2.0 * gpr::field::flatDot(midpoint.R - origin, mode) * mode;
+            dimer.translateDimer(midpoint, mode, midpoint, -2.0, history, step);
+
+            // Unit switching coefficients need no contour eigensolve. An
+            // unloaded client makes an accidental backend call an error.
+            dimer.kappa_dimer_beta_ = 5.0;
+            dimer.kappa_dimer_client_ =
+                std::make_unique<gpr::neb::DestRgsaddleClient>();
+            midpoint.R = origin;
+            midpoint.G = 0.03 * mode + 2.0 * translation;
+            ASSERT_NO_THROW(dimer.translateDimer(
+                midpoint, mode, midpoint, -2.0, history, step));
+            const gpr::Coord expected = origin + 0.0003 * mode;
+            EXPECT_LT((step - expected).norm(), 1e-12)
+                << "Saddle refinement uses the projected ordinary force and "
+                   "fresh translation history";
+            EXPECT_EQ(dimer.getTotalForceCalls(), 0u);
+        }
+    }
+}
+
 std::size_t AtomicDimerTest::performPureWithInitialApproxPredictDeltaForTest(
     const gpr::Coord& R, gpr::Coord& orient)
 {
@@ -2362,6 +2411,11 @@ TEST_F(AtomicDimerTest, FirstSurrogateActionPreviewMatchesExecutedStep)
 TEST_F(AtomicDimerTest, NewGpPhaseDropsTranslationHistory)
 {
     verifyTranslationHistoryResetsAtPhaseBoundary();
+}
+
+TEST_F(AtomicDimerTest, KappaSaddleRefinementUsesOrdinaryForceWithoutContourSolve)
+{
+    verifyKappaSaddleRefinement();
 }
 
 TEST_F(AtomicDimerTest, HssvdFirstSurrogateActionPreviewMatchesExecutedStep)
