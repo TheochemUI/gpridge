@@ -85,6 +85,13 @@ public:
         return valid_;
     }
 
+    /// Fitted coefficients in physical observation-channel order.
+    [[nodiscard]] const Eigen::VectorXd& weights() const
+    {
+        requireValid();
+        return alpha_;
+    }
+
     [[nodiscard]] double negativeLogLikelihood() const
     {
         requireValid();
