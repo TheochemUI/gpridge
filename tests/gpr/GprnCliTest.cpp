@@ -543,6 +543,7 @@ TEST(GprnCliTest, MolecularBoundaryReachesTheBandConfiguration)
     reactant.has_cell = true;
     for (const int i: {0, 4, 8}) reactant.box[i] = 30.0;
     gpr::neb::GPNEBConfig config;
+    config.cell = reactant.box;
     applyCliToNebConfig(cli, reactant, reactant, config);
     for (const double entry: config.cell) EXPECT_DOUBLE_EQ(entry, 0.0);
     auto periodic = cli;
