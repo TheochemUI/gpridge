@@ -3488,7 +3488,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         broadcastObservation(all_obs);
         markObservedDataChanged();
 
-        const bool rotation_uninformative =
+        bool rotation_uninformative =
             alignment_abort_tol_ > 0.0 &&
             !isRotationCurvatureInformative(curvature);
         const bool degenerate_midpoint_probe =
@@ -3798,40 +3798,23 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 DimerRelaxationTerminationReason::MeasuredNonDescent;
             break;
         }
+        bool final_image1_measured = false;
         if (final_force_converged) {
-            R_latest_conv = middle_point.R;
-            orient_latest_conv = orient;
-            final_converged_ = true;
-            // Record the min-mode rotational angle at the converged midpoint so
-            // a caller (the OCI/MMF hook) can certify the saddle on the dimer
-            // axis alignment + negative curvature, not on force alone. omega is
-            // the rotation angle of the current orient under the true-PES
-            // rotation force (same estimator as
-            // isRotationalConvergenceReached).
-            //
-            // The rotation residual is only a valid TS test on a stencil whose
-            // image 1 sits at midpoint + dimer_sep * orient with the SAME
-            // orient as the converged midpoint. The per-phase image-1
-            // evaluation runs AFTER this convergence check, so image1.G here
-            // still belongs to the previous phase's orientation: computing
-            // omega against it reports the residual of a mismatched dimer and
-            // can read large (omega ~ 0.65 rad) even when the installed mode is
-            // aligned, or small when it is not. Refresh image 1 at the
-            // converged midpoint and current orient on the true potential
-            // first, so the recorded omega is the genuine true-PES rotation
-            // residual at the accepted geometry. One oracle call, paid once per
-            // converged burst; it is what makes isMinModeAngleCertified() a
-            // real saddle test rather than a stale-stencil artefact.
+            // Curvature and rotation residual belong to the measured stencil
+            // at this midpoint and orientation. Surrogate curvature proposes
+            // the step; the terminal oracle pair determines acceptance.
             updateLocation(orient, middle_point.R, image1.R);
             evaluateAccurateEnergyAndForce(image1, potential,
                                            /*apply_emd_dedup=*/false);
             broadcastObservation(image1);
             broadcastObservation(all_obs);
             markObservedDataChanged();
+            final_image1_measured = true;
             {
                 dimer::Dimer omega_dimer(dimer_sep, is_subsystem(atoms_config));
                 gpr::Coord G01_loc = middle_point.G;
                 gpr::field::appendRows(G01_loc, image1.G);
+                curvature = omega_dimer.calculateCurvature(G01_loc, orient);
                 gpr::Coord F_rot_omega;
                 omega_dimer.rotateForce(G01_loc, orient, F_rot_omega);
                 const double omega = omega_dimer.estimateRotationalAngle(
@@ -3842,6 +3825,24 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         : std::numeric_limits<double>::infinity();
             }
             latest_mode_curvature_ = curvature;
+            rotation_uninformative =
+                alignment_abort_tol_ > 0.0 &&
+                !isRotationCurvatureInformative(curvature);
+            if (!std::isfinite(curvature) || !(curvature < 0.0)) {
+                final_force_converged = false;
+                R_previous = middle_point.R;
+                orient_previous = orient;
+                log_man << "Final oracle stencil rejects saddle convergence: "
+                           "measured curvature "
+                        << curvature
+                        << " is not negative; retaining the measured pair "
+                           "for refitting.\n";
+            }
+        }
+        if (final_force_converged) {
+            R_latest_conv = middle_point.R;
+            orient_latest_conv = orient;
+            final_converged_ = true;
             relaxation_termination_reason_ =
                 DimerRelaxationTerminationReason::ForceConverged;
             log_man << "Final convergence obtained after " << outer_iter + 1
@@ -3865,8 +3866,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // stuck region, grows the training set with rank-poor rows, and
         // resets the degenerate-probe counter that the burst handback
         // needs to fire.
-        if (evaluate_image1_each_phase_ || rotation_uninformative ||
-            degenerate_midpoint_probe) {
+        if (!final_image1_measured &&
+            (evaluate_image1_each_phase_ || rotation_uninformative ||
+             degenerate_midpoint_probe)) {
             if (degenerate_midpoint_probe) {
                 log_man << "Degenerate-midpoint recovery: acquiring "
                            "structural image-1 probe.\n";
