@@ -2699,15 +2699,15 @@ TEST_F(SCGTest, parameterOptimizerSelectionsUseAuthoritativeBackend)
 #else
     const char* expected_backend = "builtin";
 #endif
-    for (const auto mode : {HyperparameterOptimizationMode::SCG,
-                            HyperparameterOptimizationMode::MAP_LBFGS}) {
+    for (const auto mode: {HyperparameterOptimizationMode::SCG,
+                           HyperparameterOptimizationMode::MAP_LBFGS}) {
         ScgFixtureData data;
         setupScgFixture(data);
         data.model.setHyperparameterOptimizationMode(mode);
         EXPECT_STREQ(data.model.getHyperparameterOptimizerBackend(),
                      expected_backend);
     }
-    for (const char* algorithm : {"SCG_opt", "MAP_LBFGS_opt"}) {
+    for (const char* algorithm: {"SCG_opt", "MAP_LBFGS_opt"}) {
         SCOPED_TRACE(algorithm);
         InputParameters parameters;
         parameters.optimization_alg.value = algorithm;
