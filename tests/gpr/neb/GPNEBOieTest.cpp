@@ -6457,9 +6457,10 @@ TEST(GPNEBTest, RecoveryMeasuredStepMovesOnlySelectedSaddle)
 TEST(GPNEBTest, RecoveryMeasuredStepSurvivesCollapsedBandSpacing)
 {
     Eigen::VectorXd initial(6), final_state(6);
-    initial << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    initial << -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
     final_state = initial;
-    final_state(3) += 4e-9;
+    final_state(0) -= 2e-9;
+    final_state(3) += 2e-9;
     gpr::neb::NEBPath path(initial, final_state, 3, 0.0);
     const int selected_image = 2;
     for (int i = 0; i < path.numImages(); ++i) {
