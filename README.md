@@ -145,25 +145,26 @@ pixi run -e scalapack build-slate
     --gp-model-profile gprd_zbl \
     --acquisition max_variance \
     --use-mmf false \
-    --band-refinements 4 \
-    --band-certificate-force-scale 0 \
-    --saddle-polish-force 0.005 \
-    --ci-index-certificate true \
-    --gp-reactive-types true \
+    --band-refinements 1 \
+    --first-attempt-wall-seconds 180 \
     --quiet
 ```
 
-`--band-certificate-force-scale 0` selects the derived chord-discretization
-certificate (no measured tier), `--saddle-polish-force 0.005` Newton-polishes
-the climbing image on the surrogate with true-force verification after the
-band converges, and `--ci-index-certificate true` (the default) certifies the
-converged climbing image as a first-order saddle: the two lowest surrogate
-Hessian modes are verified on the true surface (eigenpair residual below the
-force tolerance) and their curvatures must satisfy c1 < 0 <= c2, otherwise
-the image is displaced along the offending mode and the band warm-started.
-All are documented in `docs/cli_reference.md` and the `gprn --help` rows. A band refinement resamples the converged band where the chord leak says the path turns under force (the equidistribution of the leak), grows the image count by the O(h²) law so the ridge leak reaches the tolerance in one step, and holds that spacing through spring rest lengths (`--neb-hold-refined-spacing`, default true). `--gp-reactive-types true` (the default) gives every atom whose covalent bond set differs between reactant and product its own kernel type, so the reactive pairs are fitted with their own length scales instead of sharing the spectator ones. A run is `Certified: yes` only when the band converged, the chord-perpendicular residual at the climbing-image neighbours is explained by the band's own geometry (the leak is reported; `--band-leak-bound true` also caps it, stricter than the eight-image reference), no segment midpoint tops the climbing image on the surrogate, and the climbing image is index-1 on the oracle; the runner logs carry `cert=yes|no` beside `conv=`.
+Band relaxation controls activation of climbing. With CI-only convergence
+selected, the climbing image determines termination; neighbouring images
+can move to supply its tangent without meeting the final force threshold.
+For molecular systems the force criterion is the maximum Euclidean norm
+over atom rows. An OCINEB dimer handoff uses that same molecular force norm.
 
-`--band-refinements N` (4 on the current boards; 1 on the July 2026 board that converged **24/24**) bounds the number of refinements; each one resamples the converged band by the chord-leak equidistribution with the count set by the O(h²) law and holds the spacing; 0 accepts the first converged band as it stands.
+Additional certificates are explicit options. A positive
+`--band-certificate-force-scale` sets a neighbouring-image force threshold
+in eV/A; its default of zero disables that extra condition.
+`--band-midpoint-certificate true` requests path midpoint measurements, and
+`--ci-index-certificate true` requests true-surface curvature checks. Both
+default to false. `--band-refinements 1` permits one refinement when a
+requested certificate fails. Benchmark acceptance independently verifies
+the physical force, saddle index and reference energy; it is separate from
+the search termination policy.
 
 Alternate builds (`meson setup builddir`, CMake) are supported for library
 work; for **board-comparable** `gprn` results use `pixi run -e scalapack build-slate`
