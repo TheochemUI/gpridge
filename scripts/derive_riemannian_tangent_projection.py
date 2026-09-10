@@ -285,6 +285,61 @@ def theorem_rigid_modes_are_zero_curvature_contaminants() -> None:
     print("Rigid modes are zero-curvature contaminants: PASS")
 
 
+def theorem_linear_pair_nullspace_contains_physical_bending() -> None:
+    """A pair-distance differential need not resolve every internal motion."""
+    coordinates = sp.Matrix(sp.symbols("x0 y0 z0 x1 y1 z1 x2 y2 z2", real=True))
+    positions = [coordinates[i : i + 3, :] for i in (0, 3, 6)]
+    pairs = [(0, 1), (0, 2), (1, 2)]
+    distances = sp.Matrix(
+        [sp.sqrt((positions[i] - positions[j]).dot(positions[i] - positions[j]))
+         for i, j in pairs]
+    )
+    anchor = dict(zip(coordinates, [-1, 0, 0, 0, 0, 0, 1, 0, 0]))
+    wilson = distances.jacobian(coordinates).subs(anchor)
+    bending = sp.Matrix([0, 1, 0, 0, -2, 0, 0, 1, 0])
+    translations = [sp.Matrix(list(axis) * 3) for axis in sp.eye(3).columnspace()]
+    rotations = [sp.Matrix.vstack(*[axis.cross(p).subs(anchor) for p in positions])
+                 for axis in sp.eye(3).columnspace()]
+    rigid = sp.Matrix.hstack(*(translations + rotations))
+    require("linear_pair_rank_is_two", wilson.rank() == 2)
+    require("linear_rigid_rank_is_five", rigid.rank() == 5)
+    require_zero_matrix("bending_has_no_first_order_pair_change", wilson * bending)
+    require_zero_matrix("bending_is_orthogonal_to_rigid_motion", rigid.T * bending)
+    second_change = (bending.T * sp.hessian(distances[0], coordinates) * bending)[0]
+    require_zero("bending_changes_pair_distance_at_second_order", second_change.subs(anchor) - 9)
+    print("Linear pair nullspace contains physical bending: PASS")
+
+
+def theorem_rotation_hessian_requires_the_gradient_term() -> None:
+    """Rotational invariance gives H Omega x = Omega grad E, not H Omega x = 0."""
+    x, y = sp.symbols("x y", real=True)
+    position = sp.Matrix([x, y])
+    rotation = sp.Matrix([[0, -1], [1, 0]])
+    energy = (sp.sqrt(x * x + y * y) - 1) ** 2 / 2
+    gradient = sp.Matrix([sp.diff(energy, value) for value in position])
+    hessian = sp.hessian(energy, position)
+    velocity = rotation * position
+    require_zero_matrix(
+        "rotational_hessian_identity",
+        hessian * velocity - rotation * gradient,
+    )
+    anchor = {x: 2, y: 0}
+    require_zero_matrix(
+        "nonstationary_rotation_has_nonzero_hessian_action",
+        (hessian * velocity).subs(anchor) - sp.Matrix([0, 1]),
+    )
+    acceleration = rotation * velocity
+    require_zero(
+        "curved_rotation_path_cancels_cartesian_curvature",
+        ((velocity.T * hessian * velocity)[0] + gradient.dot(acceleration)).subs(anchor),
+    )
+    require_zero_matrix(
+        "stationary_rotation_is_a_hessian_null_mode",
+        (hessian * velocity).subs({x: 1, y: 0}),
+    )
+    print("Rotational Hessian identity: PASS")
+
+
 def main() -> None:
     theorem_tangent_projector_is_orthogonal()
     theorem_rigid_motions_span_the_projector_nullspace()
@@ -292,6 +347,8 @@ def main() -> None:
     theorem_projected_force_is_the_riemannian_gradient()
     theorem_dimer_inversion_commutes_with_projection()
     theorem_rigid_modes_are_zero_curvature_contaminants()
+    theorem_linear_pair_nullspace_contains_physical_bending()
+    theorem_rotation_hessian_requires_the_gradient_term()
     print("ALL_CHECKS_PASS")
 
 
