@@ -211,6 +211,8 @@ TEST(ClimbingImageIndexCertificate,
     result.neb_result.path = std::make_unique<NEBPath>(rows, 1.0);
     result.neb_result.converged = true;
     result.neb_result.max_energy_image = 1;
+    result.dimer_ran = dimer_ran;
+    result.dimer_converged = dimer_ran;
     for (int i = 0; i < 3; ++i) {
         auto& image = result.neb_result.path->image(i);
         const auto [e, g] = oracle(image.positions);
@@ -224,7 +226,12 @@ TEST(ClimbingImageIndexCertificate,
     config.conv_tol = 0.05;
     config.band_certificate_force_scale = 0.0;
     config.ci_index_certificate = true;
-    certifyOCINEBResult(result, oracle, along_bond(-1.0), along_bond(1.0), 1,
+    int measured_calls = 0;
+    NEBOracle counted_oracle = [&](const Eigen::VectorXd& x) {
+        ++measured_calls;
+        return oracle(x);
+    };
+    certifyOCINEBResult(result, counted_oracle, along_bond(-1.0), along_bond(1.0), 1,
                         config, OCINEBConfig{}, session);
 
     ASSERT_TRUE(result.band_midpoint_evaluated);
@@ -237,6 +244,25 @@ TEST(ClimbingImageIndexCertificate,
     EXPECT_GE(result.ci_index_curvature2, 0.0);
     EXPECT_GT(result.ci_index_oracle_calls, 0);
     EXPECT_FALSE(result.neb_result.converged);
+    EXPECT_FALSE(result.dimer_converged);
+    OCINEBOracleCallLedger ledger;
+    ledger.record(result);
+    ledger.recordCertificate(result.ci_index_oracle_calls);
+    const auto counts = ledger.reconcile(measured_calls);
+    EXPECT_EQ(counts.validation, 0);
+    EXPECT_GT(counts.outer, 0);
+    EXPECT_EQ(counts.to_convergence, measured_calls);
+}
+}  // namespace
+
+TEST(ClimbingImageIndexCertificate, BandRidgeDoesNotSuppressLocalIndexMeasurement)
+{
+    checkBandRidgeIndexMeasurement(false);
+}
+
+TEST(ClimbingImageIndexCertificate, DimerSaddleRetainsTheRequestedIndexCertificate)
+{
+    checkBandRidgeIndexMeasurement(true);
 }
 
 TEST(ClimbingImageIndexCertificate, IndexTwoStationaryPointIsNotCertified)
