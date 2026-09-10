@@ -5,7 +5,7 @@ import sympy as sp
 
 
 def main():
-    inverse = sp.Matrix([[2, 1], [1, 3]])
+    inverse = sp.Matrix(2, 2, sp.symbols("i0:4"))
     left = sp.Matrix(2, 1, sp.symbols("l0:2"))
     right = sp.Matrix(2, 2, sp.symbols("r0:4"))
     prior = sp.Matrix(3, 3, sp.symbols("k0:9"))
