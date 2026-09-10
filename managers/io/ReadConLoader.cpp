@@ -158,7 +158,8 @@ void initializeAtomsConfiguration(
     // atoms, or when nn_frozen / eviction were set explicitly).
     atoms_config.seedNearestNeighbourFromActive();
     if (parameters.gp_nonperiodic.value) {
-        std::fill(std::begin(atoms_config.cell), std::end(atoms_config.cell), 0.0);
+        std::fill(std::begin(atoms_config.cell), std::end(atoms_config.cell),
+                  0.0);
     } else {
         geometry::copyMicLattice(atoms_config.cell,
                                  parameters.cell_dimensions.value);

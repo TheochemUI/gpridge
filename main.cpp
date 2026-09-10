@@ -1765,12 +1765,12 @@ int main(int argc, char** argv)
 #endif
         std::vector<int> archive_z;
         std::array<double, 9> archive_box{};
-        setUpProblemFromCon(
-            cli.pos_file.c_str(), nullableCStr(cli.config_file),
-            nullableCStr(cli.orient_file), atomic_dimer, parameters, &archive_z,
-            &archive_box, nullableCStr(cli.gp_seed_archive),
-            nullableCStr(cli.gp_environment_types), cli.gp_fit_check_gradient,
-            cli.gp_nonperiodic);
+        setUpProblemFromCon(cli.pos_file.c_str(), nullableCStr(cli.config_file),
+                            nullableCStr(cli.orient_file), atomic_dimer,
+                            parameters, &archive_z, &archive_box,
+                            nullableCStr(cli.gp_seed_archive),
+                            nullableCStr(cli.gp_environment_types),
+                            cli.gp_fit_check_gradient, cli.gp_nonperiodic);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
         const bool has_seed_kernel = applySeedKernel(
