@@ -346,6 +346,16 @@ TEST(GprdCliTest, ClassicProfilesRetainAnExplicitMapOptimizer)
 }
 
 #ifdef USE_RGMIN
+TEST(GprdCliTest, LinkedDimerUsesAuthoritativeTranslationByDefault)
+{
+    const CliArgs cli;
+    const atmd::AtomicDimer dimer;
+    const dimer::Dimer rotation(0.01, true);
+    EXPECT_TRUE(cli.dimer_rgmin_translation);
+    EXPECT_TRUE(dimer.usesRgminTranslation());
+    EXPECT_TRUE(rotation.usesRgminTranslation());
+}
+
 TEST(GprdCliTest, ClassicProfilesRetainAnExplicitRgminOptimizer)
 {
     for (const char* profile: {"chemgp", "gprd_zbl"}) {
