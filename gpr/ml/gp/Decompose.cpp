@@ -897,7 +897,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     if (hssvd_dual_kernel_) {
         // The prepared dual operator includes the physical prior Hessian.
         return calculateMeanHessianVectorHssvdDual(R, direction,
-                                                  hessian_vector);
+                                                   hessian_vector);
     }
 
     if (!use_hssvd_backend_ || !hssvd_basis_valid_ || hssvd_p_.size() == 0 ||
@@ -1223,7 +1223,8 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
         force_residual_dots(i) = rg;
         force_kernel_residual_dot_sum += k * rg;
         desc_grad += (2.0L * gi.transpose().cast<long double>() -
-                      4.0L * rg * r_row.cast<long double>()) * k;
+                      4.0L * rg * r_row.cast<long double>()) *
+                     k;
     }
 
     prepared.R = R;
@@ -1337,14 +1338,12 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
     // directional products and their accumulation extended until the
     // Cartesian result is formed, preserving the symmetric linear action.
     const HessianAccumMatrix jacobian = prepared.Jtil.cast<long double>();
-    const HessianAccumMatrix residuals =
-        prepared.residuals.cast<long double>();
+    const HessianAccumMatrix residuals = prepared.residuals.cast<long double>();
     const HessianAccumMatrix force_weights =
         prepared.force_jacobian_weights.cast<long double>();
     const HessianAccumMatrix vq = jacobian * directions.cast<long double>();
     const HessianAccumMatrix rv = residuals * vq;
-    HessianAccumMatrix desc_hv =
-        -2.0L * prepared.energy_kernel_weight_sum * vq;
+    HessianAccumMatrix desc_hv = -2.0L * prepared.energy_kernel_weight_sum * vq;
     const auto energy_coeff =
         (4.0L * prepared.energy_kernel_weights.cast<long double>()).eval();
     const HessianAccumMatrix weighted_rv =
@@ -1356,7 +1355,8 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
         (-4.0L * prepared.force_kernel_weights.cast<long double>()).eval();
     const auto force_rv_scale =
         (8.0L * prepared.force_kernel_weights.cast<long double>().array() *
-         prepared.force_residual_dots.cast<long double>().array()).eval();
+         prepared.force_residual_dots.cast<long double>().array())
+            .eval();
     const HessianAccumMatrix force_g_coeff =
         (rv.array().colwise() * force_g_scale.array()).matrix();
     const HessianAccumMatrix force_r_coeff =
