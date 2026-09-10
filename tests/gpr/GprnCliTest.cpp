@@ -37,8 +37,28 @@ TEST(GprnCliTest, CiConvergenceRequiresExplicitPathForceCertificate)
     const auto defaults = parseCli(5, argv.data());
     EXPECT_TRUE(defaults.climbing_image_converged_only);
     EXPECT_DOUBLE_EQ(defaults.band_certificate_force_scale, 0.0);
+    EXPECT_FALSE(defaults.ci_index_certificate);
     EXPECT_DOUBLE_EQ(
         parseCli(argv.size(), argv.data()).band_certificate_force_scale, 1.2);
+}
+
+TEST(GprnCliTest, AdditionalSaddleCertificatesAreExplicit)
+{
+    std::array<char*, 9> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--ci-index-certificate"),
+        const_cast<char*>("true"),
+        const_cast<char*>("--band-midpoint-certificate"),
+        const_cast<char*>("true"),
+    };
+    const auto defaults = parseCli(5, argv.data());
+    EXPECT_FALSE(defaults.ci_index_certificate);
+    const auto selected = parseCli(argv.size(), argv.data());
+    EXPECT_TRUE(selected.ci_index_certificate);
 }
 
 TEST(GprnCliTest, AdaptiveHandoffCanLeaseTheFirstGpDimerRefinement)
