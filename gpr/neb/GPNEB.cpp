@@ -8289,7 +8289,9 @@ GPNEBResult runGpOieNeb(
     gp.setChainImageCount(path.numImages());
     if (session) session->gp.setChainImageCount(path.numImages());
 
-    const bool cold_start = (training_obs.R.rows() <= path.numImages());
+    // Imported observations initialize a fresh model; their count carries no
+    // information about whether this GP owns fitted hyperparameters.
+    const bool cold_start = !gp.hasBeenOptimized();
     if (session) {
         session->refitGP(cold_start);
         // Amplitude is owned by the hyperparameter objective; early
