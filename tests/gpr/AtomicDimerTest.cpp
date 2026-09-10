@@ -535,8 +535,8 @@ void AtomicDimerTest::verifyKappaSaddleRefinement()
             gpr::Coord step;
             dimer.translateDimer(midpoint, mode, midpoint, -2.0, history, step);
             midpoint.R = step;
-            midpoint.G =
-                -2.0 * gpr::field::flatDot(midpoint.R - origin, mode) * mode;
+            const gpr::Coord displacement = midpoint.R - origin;
+            midpoint.G = -2.0 * gpr::field::flatDot(displacement, mode) * mode;
             dimer.translateDimer(midpoint, mode, midpoint, -2.0, history, step);
 
             // Unit switching coefficients need no contour eigensolve. An
