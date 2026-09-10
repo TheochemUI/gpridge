@@ -394,7 +394,8 @@ public:
     void evaluateTrainingCovarianceMatrix(const EigenMatrix& x,
                                           const Eigen::VectorXd& x_ind,
                                           EigenMatrix& cov_matrix,
-                                          bool serial_per_rank = false);
+                                          bool serial_per_rank = false,
+                                          bool include_constant = true);
 
     // Build the lengthscale-invariant geometric content of the per-block
     // training-cov assembly. Stored once; the inner hyperparameter sweep
@@ -414,7 +415,7 @@ public:
     [[nodiscard]] bool evaluateTrainingCovarianceMatrixFromGeometry(
         const TrainingKernelGeometry& geom, const EigenMatrix& x,
         const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
-        bool serial_per_rank = false);
+        bool serial_per_rank = false, bool include_constant = true);
 
     /// Latent energy-gradient covariance for an independent active correction.
     /// The supplied log parameters use the correction's output units. Inactive
