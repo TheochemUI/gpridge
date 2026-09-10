@@ -1208,6 +1208,8 @@ private:
     bool use_rgmin_translation_ = false;
 #endif
     double kappa_dimer_beta_ = 0.0;
+    double kappa_dimer_refine_force_ = 0.1;
+    bool kappa_dimer_refining_ = false;
     std::unique_ptr<gpr::neb::DestRgsaddleClient> kappa_dimer_client_;
 #ifdef USE_RGMIN
     gpr::optim::RgminStep rgmin_trans_;
@@ -1580,14 +1582,20 @@ public:
         uncertainty_aware_rotation_ = enabled;
     }
 
-    /// Take the dimer translation step from a bounded rgmin session
-    /// instead of the in-tree two-loop.
-    void setKappaDimer(double beta);
+    /// Xiao contour force with ordinary-dimer refinement below a projected
+    /// gradient L2 norm in eV/Angstrom. Zero disables the refinement switch.
+    void setKappaDimer(double beta, double refinement_force = 0.1);
     [[nodiscard]] double kappaDimerBeta() const noexcept
     {
         return kappa_dimer_beta_;
     }
 
+    [[nodiscard]] double kappaDimerRefinementForce() const noexcept
+    {
+        return kappa_dimer_refine_force_;
+    }
+
+    /// Take the dimer translation step from a bounded rgmin session.
     void setUseRgminTranslation(bool enabled) noexcept
     {
         use_rgmin_translation_ = enabled;

@@ -1058,11 +1058,15 @@ double AtomicDimer::exactEmdDuplicateThreshold(
            std::max(1.0, query.norm());
 }
 
-void AtomicDimer::setKappaDimer(double beta)
+void AtomicDimer::setKappaDimer(double beta, double refinement_force)
 {
     if (!std::isfinite(beta) || beta < 0.0)
         throw std::invalid_argument(
             "kappa dimer beta must be finite and nonnegative");
+    if (!std::isfinite(refinement_force) || refinement_force < 0.0)
+        throw std::invalid_argument(
+            "kappa dimer refinement force must be finite and nonnegative");
+    kappa_dimer_refine_force_ = refinement_force;
     if (beta == 0.0) {
         kappa_dimer_beta_ = 0.0;
         kappa_dimer_client_.reset();
@@ -1112,6 +1116,8 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
     G01_approx_negative *= -1.;
 
     if (kappa_dimer_beta_ == 0.0) {
+        if (kappa_dimer_refining_) resetTranslationHistory(trans_info);
+        kappa_dimer_refining_ = false;
         dimer.translate(middle_point.R, orient, G01_approx_negative, curvature,
                         transition_param, trans_info, R_new);
         return;
@@ -1123,6 +1129,23 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
             middle_point.R,
             !gpr::geometry::cellIsMicLattice(atoms_config.cell));
     const Eigen::VectorXd gradient = approx_obs.G.row(0).transpose();
+    const Eigen::VectorXd physical_gradient =
+        gradient - excluded * (excluded.transpose() * gradient);
+    const double gradient_norm = physical_gradient.norm();
+    const bool refine = curvature < 0.0 && std::isfinite(gradient_norm) &&
+                        gradient_norm < kappa_dimer_refine_force_;
+    if (refine != kappa_dimer_refining_) resetTranslationHistory(trans_info);
+    kappa_dimer_refining_ = refine;
+    if (refine) {
+        // Xiao's near-saddle protocol sets both switching coefficients to
+        // unity. At negative curvature this is the ordinary dimer force.
+        log_man << "Kappa dimer refinement: projected_gradient_norm="
+                << gradient_norm << " threshold=" << kappa_dimer_refine_force_
+                << " hessian_actions=0\n";
+        dimer.translate(middle_point.R, orient, G01_approx_negative, curvature,
+                        transition_param, trans_info, R_new);
+        return;
+    }
     gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
     const bool have_prepared =
         gpr_model->prepareMeanHessianVectorHssvd(middle_point.R, prepared);
