@@ -47,9 +47,9 @@ std::vector<CutoffPairFeatures> radialPairFeatures(
                     points.data());
         std::vector<std::pair<Eigen::Index, Eigen::Index>> pairs;
         if (configuration.pair_cutoff > 0.0) {
-            for (const auto& neighbor:
-                 geometry::cutoffNeighbors(points.data(), moving + frozen, cell,
-                                           periodic, configuration.pair_cutoff)) {
+            for (const auto& neighbor: geometry::cutoffNeighbors(
+                     points.data(), moving + frozen, cell, periodic,
+                     configuration.pair_cutoff)) {
                 const auto first = static_cast<Eigen::Index>(
                     std::min(neighbor.first, neighbor.second));
                 const auto second = static_cast<Eigen::Index>(
@@ -81,7 +81,8 @@ std::vector<CutoffPairFeatures> radialPairFeatures(
                              points.data() + 3 * first, displacement.data());
             const double radius = displacement.norm();
             if (configuration.pair_cutoff > 0.0 &&
-                radius >= configuration.pair_cutoff) continue;
+                radius >= configuration.pair_cutoff)
+                continue;
             const auto radial = cutoff(radius);
             const Eigen::Vector3d direction = displacement / radius;
             const Eigen::Vector3d gradient = radial.first * direction;
