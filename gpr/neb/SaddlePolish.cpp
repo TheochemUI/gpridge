@@ -5,6 +5,7 @@
 
 #include <Eigen/Eigenvalues>
 #include <Eigen/Geometry>
+#include <Eigen/QR>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -436,8 +437,6 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     }
     const Eigen::VectorXd x = detail::broadcastRootVector(x_ci);
     const Eigen::MatrixXd B = rigidBodyBasis(x);
-    Eigen::MatrixXd P = Eigen::MatrixXd::Identity(n, n);
-    if (B.cols() > 0) P -= B * B.transpose();
     const Eigen::Index dimension = n - B.cols();
     if (dimension < 2) {
         out.reason = "fewer than two non-rigid modes";
@@ -446,22 +445,13 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
 
     // Every direction in the Cartesian complement is required: an invariant
     // Krylov subspace can leave a negative curvature in its complement.
-    // Projected coordinate axes give independent stencils for parallel work.
+    // The trailing Householder columns span the orthogonal complement of B
+    // without normalising cancellation residue from projected coordinate axes.
     Eigen::MatrixXd Q = Eigen::MatrixXd::Zero(n, dimension);
-    Eigen::Index columns = 0;
-    const double cutoff =
-        static_cast<double>(n) * std::numeric_limits<double>::epsilon();
-    for (Eigen::Index axis = 0; axis < n && columns < dimension; ++axis) {
-        Eigen::VectorXd q = P.col(axis);
-        for (int pass = 0; pass < 2; ++pass)
-            for (Eigen::Index j = 0; j < columns; ++j)
-                q -= Q.col(j) * Q.col(j).dot(q);
-        const double norm = q.norm();
-        if (norm > cutoff) Q.col(columns++) = q / norm;
-    }
-    if (columns != dimension) {
-        out.reason = "Cartesian complement is incomplete";
-        return out;
+    Q.bottomRows(dimension).setIdentity();
+    if (B.cols() > 0) {
+        const Eigen::HouseholderQR<Eigen::MatrixXd> qr(B);
+        Q = qr.householderQ() * Q;
     }
 
     const double h = hessian_fd_step;
