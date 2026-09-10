@@ -2692,6 +2692,32 @@ TEST_F(SCGTest, mapLbfgsOptimizerModeBuildsFiniteModel)
     }
 }
 
+TEST_F(SCGTest, parameterOptimizerSelectionsUseAuthoritativeBackend)
+{
+#ifdef USE_RGMIN
+    const char* expected_backend = "rgmin";
+#else
+    const char* expected_backend = "builtin";
+#endif
+    for (const auto mode : {HyperparameterOptimizationMode::SCG,
+                            HyperparameterOptimizationMode::MAP_LBFGS}) {
+        ScgFixtureData data;
+        setupScgFixture(data);
+        data.model.setHyperparameterOptimizationMode(mode);
+        EXPECT_STREQ(data.model.getHyperparameterOptimizerBackend(),
+                     expected_backend);
+    }
+    for (const char* algorithm : {"SCG_opt", "MAP_LBFGS_opt"}) {
+        SCOPED_TRACE(algorithm);
+        InputParameters parameters;
+        parameters.optimization_alg.value = algorithm;
+        ScgFixtureData data;
+        setupScgFixture(data, parameters);
+        EXPECT_STREQ(data.model.getHyperparameterOptimizerBackend(),
+                     expected_backend);
+    }
+}
+
 TEST_F(SCGTest, optInLeaveOneOutObjectiveRoutesThroughOptimizer)
 {
     ScgFixtureData data;

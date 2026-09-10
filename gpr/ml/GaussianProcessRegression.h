@@ -1414,6 +1414,16 @@ public:
     {
         return hyperparameter_optimization_mode_;
     }
+    [[nodiscard]] const char* getHyperparameterOptimizerBackend() const noexcept
+    {
+#ifdef USE_RGMIN
+        if (std::holds_alternative<funcmin::RgminScg>(popt) ||
+            std::holds_alternative<funcmin::RgminOpt>(popt)) {
+            return "rgmin";
+        }
+#endif
+        return "builtin";
+    }
     void setHyperparameterObjectiveMode(
         HyperparameterObjectiveMode mode) noexcept
     {
