@@ -30,21 +30,24 @@
 namespace gpr {
 namespace {
 
-Eigen::VectorXd applyStableBasisStatisticalInverse(
-    const StableBasisND& basis, const Eigen::VectorXd& rhs, double noise)
+Eigen::VectorXd applyStableBasisStatisticalInverse(const StableBasisND& basis,
+                                                   const Eigen::VectorXd& rhs,
+                                                   double noise)
 {
     const auto& psi = basis.leftSingularVectors();
     const auto& singular = basis.singularValues();
     const double sigma2 = basis.conditionFlooredNoise(noise);
     if (psi.rows() != rhs.size() || psi.cols() != singular.size() ||
-        !(sigma2 > 0.0) || !std::isfinite(sigma2)) return {};
+        !(sigma2 > 0.0) || !std::isfinite(sigma2))
+        return {};
     const Eigen::VectorXd z = psi.transpose() * rhs;
     const Eigen::VectorXd residual = rhs - psi * z;
     Eigen::VectorXd action =
         psi * (z.array() / (singular.array().square() + sigma2)).matrix();
     const double weight = basis.complementWeight(sigma2);
     if (weight > 0.0)
-        action.noalias() += weight * (residual - psi * (psi.transpose() * residual));
+        action.noalias() +=
+            weight * (residual - psi * (psi.transpose() * residual));
     return action;
 }
 
