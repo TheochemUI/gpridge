@@ -2654,12 +2654,11 @@ TEST(GPNEBTest, ActiveOieRestartKeepsCertifiedBestOverUncertifiedLatest)
         /*latest_climb_ci_idx=*/-1, /*latest_climb_barrier=*/0.53));
 }
 
-TEST(GPNEBTest, RejectsCiOnlyAcceptOnCollapsedLowerBarrier)
+TEST(GPNEBTest, LowerBarrierActionRequiresPathEvidence)
 {
     using gpr::neb::detail::OieLowerBarrierAction;
     using gpr::neb::detail::OieLowerBarrierEvidence;
     using gpr::neb::detail::selectOieLowerBarrierAction;
-    using gpr::neb::detail::shouldAcceptOieCiOnlyConvergence;
 
     OieLowerBarrierEvidence evidence;
     const auto restore = selectOieLowerBarrierAction(
@@ -2672,48 +2671,61 @@ TEST(GPNEBTest, RejectsCiOnlyAcceptOnCollapsedLowerBarrier)
         /*have_best=*/true, /*best_ci=*/7, /*best_barrier=*/0.28,
         /*best_force=*/0.4, /*current_barrier=*/0.058, evidence);
     EXPECT_EQ(complete, OieLowerBarrierAction::CompleteCurrentCertificate);
+}
 
-    // Live HCCH 5223: energy-certified collapse + no this-outer CI
-    // oracle. Vacuous adj-perp must not reopen the old 11398 accept.
-    EXPECT_FALSE(shouldAcceptOieCiOnlyConvergence(
-        /*pending_band_action_active=*/false, /*ci_active=*/true,
-        /*climbing_image_converged_only=*/true,
-        /*this_outer_ci_oracle=*/false, /*saddle_energy_ok=*/true,
-        /*below_path_ceiling=*/true, /*ci_force=*/0.04,
-        /*model_noise_tol=*/0.0514221, complete,
-        /*adjacent_perp_converged=*/true));
+TEST(GPNEBTest, CiOnlyAcceptRequiresMeasuredSaddleForce)
+{
+    using gpr::neb::detail::shouldAcceptOieCiOnlyConvergence;
+    struct Case {
+        const char* label;
+        bool pending, active, ci_only, measured, saddle, below_ceiling;
+        double force;
+        bool accept;
+    };
+    const std::vector<Case> cases = {
+        {"measured saddle", false, true, true, true, true, true, 0.04, true},
+        {"pending action", true, true, true, true, true, true, 0.04, false},
+        {"inactive CI", false, false, true, true, true, true, 0.04, false},
+        {"path mode", false, true, false, true, true, true, 0.04, false},
+        {"surrogate force", false, true, true, false, true, true, 0.04, false},
+        {"missing saddle evidence", false, true, true, true, false, true, 0.04, false},
+        {"above ceiling", false, true, true, true, true, false, 0.04, false},
+        {"force above tolerance", false, true, true, true, true, true, 0.08, false},
+        {"force at tolerance", false, true, true, true, true, true, 0.0514221, false},
+        {"non-finite force", false, true, true, true, true, true,
+         std::numeric_limits<double>::quiet_NaN(), false},
+    };
+    for (const auto& trial: cases) {
+        SCOPED_TRACE(trial.label);
+        EXPECT_EQ(shouldAcceptOieCiOnlyConvergence(
+                      trial.pending, trial.active, trial.ci_only, trial.measured,
+                      trial.saddle, trial.below_ceiling, trial.force, 0.0514221),
+                  trial.accept);
+    }
+}
 
-    EXPECT_FALSE(shouldAcceptOieCiOnlyConvergence(
-        /*pending_band_action_active=*/false, /*ci_active=*/true,
-        /*climbing_image_converged_only=*/true,
-        /*this_outer_ci_oracle=*/true, /*saddle_energy_ok=*/true,
-        /*below_path_ceiling=*/true, /*ci_force=*/0.04,
-        /*model_noise_tol=*/0.0514221, complete,
-        /*adjacent_perp_converged=*/true));
-
-    EXPECT_FALSE(shouldAcceptOieCiOnlyConvergence(
-        /*pending_band_action_active=*/false, /*ci_active=*/true,
-        /*climbing_image_converged_only=*/true,
-        /*this_outer_ci_oracle=*/true, /*saddle_energy_ok=*/true,
-        /*below_path_ceiling=*/true, /*ci_force=*/0.04,
-        /*model_noise_tol=*/0.0514221, restore,
-        /*adjacent_perp_converged=*/true));
-
-    EXPECT_FALSE(shouldAcceptOieCiOnlyConvergence(
-        /*pending_band_action_active=*/false, /*ci_active=*/true,
-        /*climbing_image_converged_only=*/true,
-        /*this_outer_ci_oracle=*/true, /*saddle_energy_ok=*/true,
-        /*below_path_ceiling=*/true, /*ci_force=*/0.04,
-        /*model_noise_tol=*/0.0514221, OieLowerBarrierAction::KeepCurrent,
-        /*adjacent_perp_converged=*/false));
-
-    EXPECT_TRUE(shouldAcceptOieCiOnlyConvergence(
-        /*pending_band_action_active=*/false, /*ci_active=*/true,
-        /*climbing_image_converged_only=*/true,
-        /*this_outer_ci_oracle=*/true, /*saddle_energy_ok=*/true,
-        /*below_path_ceiling=*/true, /*ci_force=*/0.04,
-        /*model_noise_tol=*/0.0514221, OieLowerBarrierAction::KeepCurrent,
-        /*adjacent_perp_converged=*/true));
+TEST(GPNEBTest, CiOnlyHookUsesMeasuredSaddleForceWithoutNeighbourForceGate)
+{
+    auto path = makeHarmonicBand(3, 6);
+    path.image(2).energy = 2.0;
+    path.image(2).is_climbing = true;
+    path.image(2).gradient.setZero();
+    path.image(2).gradient(0) = 0.03;
+    path.image(2).gradient(3) = 0.03;
+    path.image(1).gradient(1) = 9.0;
+    path.computeNEBForces();
+    const auto accept = [&](bool hook_converged, bool climbing_only) {
+        return gpr::neb::detail::shouldAcceptOieHookConvergence(
+            hook_converged, path, 2, 0.05, 0.05, climbing_only);
+    };
+    EXPECT_TRUE(accept(true, true));
+    EXPECT_FALSE(accept(true, false));
+    EXPECT_FALSE(accept(false, true));
+    path.image(2).gradient(0) = 0.08;
+    EXPECT_FALSE(accept(true, true));
+    path.image(2).gradient.setZero();
+    path.image(2).evaluated = false;
+    EXPECT_FALSE(accept(true, true));
 }
 
 TEST(GPNEBTest, ClassifiesLowerBarrierByPhysicalCertificate)

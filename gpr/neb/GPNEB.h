@@ -1293,18 +1293,13 @@ enum class OieLowerBarrierAction {
     double best_climb_barrier, double best_climb_force, double current_barrier,
     const OieLowerBarrierEvidence& current_evidence);
 
-/// CI-only accept for climbing_image_converged_only. Requires a this-outer
-/// CI oracle so ci_force is true-PES, not a GP-quiet nebForce. Only
-/// KeepCurrent is a finished lower-barrier decision; RestoreCertifiedBest
-/// and CompleteCurrentCertificate fall through to the restore/stencil
-/// path. Does not demand whole-band perp residual (neighbour springs
-/// would strand an 18-image saddle).
+/// CI-only acceptance requires a measured saddle and its physical force.
+/// Neighbour-force and retained-path merits do not enter this phase's stop.
 [[nodiscard]] bool shouldAcceptOieCiOnlyConvergence(
     bool pending_band_action_active, bool ci_active,
     bool climbing_image_converged_only, bool this_outer_ci_oracle,
     bool saddle_energy_ok, bool below_path_ceiling, double ci_force,
-    double model_noise_tol, OieLowerBarrierAction lower_barrier_action,
-    bool adjacent_perp_converged);
+    double model_noise_tol);
 
 /// True when a stored certified-climb geometry is the best seed for the next
 /// outer. A finite lower-force latest restart path takes priority because it
@@ -1519,17 +1514,19 @@ struct BandDiscretizationCertificate {
 [[nodiscard]] bool hasOieHookConvergenceCertificate(const NEBPath& path,
                                                     int saddle_index,
                                                     double energy_force_tol,
-                                                    double mep_force_tol);
+                                                    double mep_force_tol,
+                                                    bool climbing_only = false);
 
 [[nodiscard]] std::string oieHookConvergenceRejectionDiagnostic(
     const NEBPath& path, int saddle_index, double energy_force_tol,
-    double mep_force_tol);
+    double mep_force_tol, bool climbing_only = false);
 
 [[nodiscard]] bool shouldAcceptOieHookConvergence(bool hook_converged,
                                                   const NEBPath& path,
                                                   int saddle_index,
                                                   double energy_force_tol,
-                                                  double mep_force_tol);
+                                                  double mep_force_tol,
+                                                  bool climbing_only = false);
 
 [[nodiscard]] bool oieHookChemistryQuietAtTolerance(bool hook_converged,
                                                     bool saddle_energy_ok,
@@ -1979,6 +1976,8 @@ struct OieRelaxableForceMeasure {
                                          double local_variance,
                                          double& pooled_variance);
 
+/// Require the whole interior band, or only a selected CI and its neighbours,
+/// to have observations at their current positions.
 [[nodiscard]] bool allInteriorImagesObserved(const NEBPath& path,
                                              const gpr::Observation& obs,
                                              int climbing_image = -1);
