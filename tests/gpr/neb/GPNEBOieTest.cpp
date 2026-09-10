@@ -297,8 +297,8 @@ TEST(GPNEBTest, InitialDesignPreservesExplicitSessionEnergyLimit)
         SCOPED_TRACE(limit);
         gpr::neb::ActiveLearningSession session;
         session.path_energy_ceiling = limit;
-        const auto result = gpr::neb::gpNEB(oracle, initial, final_state, 18,
-                                           config, &session);
+        const auto result =
+            gpr::neb::gpNEB(oracle, initial, final_state, 18, config, &session);
         ASSERT_NE(result.path, nullptr);
         EXPECT_EQ(result.oracle_calls, 20);
         double sampled_max = 0.0;

@@ -13094,8 +13094,8 @@ GPNEBResult runGpOieNeb(
                 config.climbing_image_converged_only,
                 conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1 &&
                     path.image(conv_ci_idx).evaluated,
-                ci_true_saddle_energy_ok,
-                belowPathCeiling(conv_ci_idx), ci_force_now, model_noise_tol)) {
+                ci_true_saddle_energy_ok, belowPathCeiling(conv_ci_idx),
+                ci_force_now, model_noise_tol)) {
             result.converged = true;
             result.convergence_status =
                 detail::convergenceStatusForCurrentTolerance(config);
