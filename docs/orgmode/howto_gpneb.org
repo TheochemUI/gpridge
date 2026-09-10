@@ -210,6 +210,14 @@ bld-gprn/gprn \
     --first-attempt-wall-seconds 180
 #+END_SRC
 
+For isolated molecules stored in CON vacuum boxes, pass
+=--gp-nonperiodic true= to both =gprn= and =gprd=. This selects Cartesian
+pair distances without lattice wrapping and excludes molecular rigid
+rotations in the dimer independently of the box length. The input box
+remains available to the oracle and observation archive. The C++ equivalent
+is =InputParameters::gp_nonperiodic.value = 1=. The CLI default is false,
+which retains the input-cell convention.
+
 The climbing-image convergence mode requires the climbing image to meet the
 force tolerance. Neighbouring images can retain larger forces. A positive
 =--band-certificate-force-scale= explicitly adds a measured path-force
