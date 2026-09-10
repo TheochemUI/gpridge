@@ -959,10 +959,10 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
         double trial_curv = 0.0;
         gpr::LBFGSInfo trial_rot_info = rot_info;
         const dimer::Dimer::RotationStepResult result =
-            dimer.rotateWithRgminDimer(
-                middle_point.R, orient_old, approx_obs.G, false,
-                image1_evaluator, trial_orient, trial_curv, trial_observed,
-                apply_hssvd_hvp);
+            dimer.rotateWithRgminDimer(middle_point.R, orient_old, approx_obs.G,
+                                       false, image1_evaluator, trial_orient,
+                                       trial_curv, trial_observed,
+                                       apply_hssvd_hvp);
         if (result != dimer::Dimer::RotationStepResult::EvaluationFailed) {
             observed = trial_observed;
             orient = trial_orient;
