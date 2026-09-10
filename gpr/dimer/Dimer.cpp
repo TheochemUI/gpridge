@@ -353,11 +353,10 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
         !endpoint.E.allFinite()) {
         return RotationStepResult::EvaluationFailed;
     }
-    const double curvature = hessian_evaluator
-                                 ? result.value
-                                 : (endpoint.G.row(0).transpose() - g0)
-                                           .dot(mode) /
-                                       dimer_sep;
+    const double curvature =
+        hessian_evaluator
+            ? result.value
+            : (endpoint.G.row(0).transpose() - g0).dot(mode) / dimer_sep;
     if (!std::isfinite(curvature)) return RotationStepResult::EvaluationFailed;
     orient_new.resize(1, n);
     orient_new.row(0) = mode.transpose();
