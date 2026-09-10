@@ -1253,7 +1253,8 @@ double observationGradientVarianceTrace(const ObservationVariance& variance)
     return sanitizePosteriorVariance(trace);
 }
 
-bool allInteriorImagesObserved(const NEBPath& path, const gpr::Observation& obs)
+bool allInteriorImagesObserved(const NEBPath& path, const gpr::Observation& obs,
+                               int /*climbing_image*/)
 {
     for (int i = 1; i < path.numImages() - 1; ++i) {
         if (!hasPosition(obs, path.image(i).positions)) return false;
@@ -6763,7 +6764,8 @@ std::vector<double> measuredBandForceNorms(const NEBPath& source)
 
 }  // namespace
 
-std::vector<double> measuredBandForceProfile(const NEBPath& source)
+std::vector<double> measuredBandForceProfile(const NEBPath& source,
+                                            int /*climbing_image*/)
 {
     std::vector<double> profile = measuredBandForceNorms(source);
     std::sort(profile.begin(), profile.end(), std::greater<double>());
@@ -6837,7 +6839,8 @@ int selectMeasuredBandForceTarget(const NEBPath& source)
 }
 
 bool commitMeasuredBandCandidate(NEBPath& accepted_path,
-                                 const NEBPath& measured_candidate)
+                                 const NEBPath& measured_candidate,
+                                 int /*climbing_image*/)
 {
     if (accepted_path.numImages() != measured_candidate.numImages() ||
         measuredBandForceProfile(measured_candidate).empty()) {
