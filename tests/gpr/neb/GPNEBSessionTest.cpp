@@ -426,6 +426,52 @@ TEST(GPNEBTest, ImportedObservationsInitializeAnUnfittedBandKernel)
     EXPECT_TRUE(session.training_obs.G.isApprox(retained.G, 0.0));
 }
 
+TEST(GPNEBTest, RefinedBandKeepsTheReturnedPathAndSessionInSync)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    const Eigen::VectorXd initial = makeTwoAtomGPConfig().positions.row(0);
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    auto bond_oracle = [](const Eigen::VectorXd& x)
+        -> std::pair<double, Eigen::VectorXd> {
+        const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+        const double distance = delta.norm();
+        const double displacement = distance - 3.5;
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() = displacement * delta / distance;
+        gradient.head<3>() = -gradient.tail<3>();
+        return {0.5 * displacement * displacement, gradient};
+    };
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::GP_OIE;
+    config.use_idpp = false;
+    config.sidpp_geodesic = false;
+    config.max_outer_iter = 0;
+    config.climbing_image = false;
+    config.verbose = false;
+    config.band_refinement_max = 1;
+    config.band_midpoint_certificate = false;
+    config.ci_index_certificate = false;
+    config.gp_setup = session.gp_setup;
+    gpr::neb::OCINEBConfig oci;
+    oci.use_mmf = false;
+    const auto result = gpr::neb::runOCINEBRefined(
+        bond_oracle, initial, final_state, 3, config, oci, session);
+    ASSERT_EQ(result.refinements, 1);
+    ASSERT_NE(result.neb_result.path, nullptr);
+    ASSERT_GT(result.neb_result.path->numImages(), 5);
+    EXPECT_EQ(session.image_models.size(),
+              static_cast<std::size_t>(result.neb_result.path->numImages()));
+    EXPECT_TRUE(session.gp.hasBeenOptimized());
+    EXPECT_TRUE(session.gp.isDecomposedSuccessfully());
+}
+
 TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
 {
     gpr::neb::ActiveLearningSession session;
