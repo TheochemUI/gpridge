@@ -91,30 +91,35 @@ bool Sexpat::meanHessianVector(const Coord& training,
         }
         long double distance = 0.0L, scalar = weights(i), kernel_rate = 0.0L,
                     scalar_rate = 0.0L;
-        forEachCutoffPair(row, query, [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
-            const long double inverse = inverse_length(a ? a->type : b->type);
-            const long double delta =
-                (a ? a->value : 0.0L) - (b ? b->value : 0.0L);
-            const long double c = a ? contractions[a - row.data()] : 0.0L;
-            const long double rate = b ? rates[b - query.data()] : 0.0L;
-            distance += inverse * delta * delta;
-            scalar -= 2.0L * inverse * delta * c;
-            kernel_rate += 2.0L * inverse * delta * rate;
-            scalar_rate += 2.0L * inverse * rate * c;
-        });
+        forEachCutoffPair(
+            row, query,
+            [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
+                const long double inverse =
+                    inverse_length(a ? a->type : b->type);
+                const long double delta =
+                    (a ? a->value : 0.0L) - (b ? b->value : 0.0L);
+                const long double c = a ? contractions[a - row.data()] : 0.0L;
+                const long double rate = b ? rates[b - query.data()] : 0.0L;
+                distance += inverse * delta * delta;
+                scalar -= 2.0L * inverse * delta * c;
+                kernel_rate += 2.0L * inverse * delta * rate;
+                scalar_rate += 2.0L * inverse * rate * c;
+            });
         const long double kernel = primitive_->magnSigma2 * std::exp(-distance);
-        forEachCutoffPair(row, query, [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
-            if (!b) return;
-            const auto p = b - query.data();
-            const long double inverse = inverse_length(b->type);
-            const long double delta = (a ? a->value : 0.0L) - b->value;
-            const long double c = a ? contractions[a - row.data()] : 0.0L;
-            const long double factor = 2.0L * inverse * kernel;
-            gradient_coeff[p] += factor * (delta * scalar + c);
-            hessian_coeff[p] +=
-                factor * (kernel_rate * (delta * scalar + c) -
-                          rates[p] * scalar + delta * scalar_rate);
-        });
+        forEachCutoffPair(
+            row, query,
+            [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
+                if (!b) return;
+                const auto p = b - query.data();
+                const long double inverse = inverse_length(b->type);
+                const long double delta = (a ? a->value : 0.0L) - b->value;
+                const long double c = a ? contractions[a - row.data()] : 0.0L;
+                const long double factor = 2.0L * inverse * kernel;
+                gradient_coeff[p] += factor * (delta * scalar + c);
+                hessian_coeff[p] +=
+                    factor * (kernel_rate * (delta * scalar + c) -
+                              rates[p] * scalar + delta * scalar_rate);
+            });
     }
     Vector result = Vector::Zero(dof);
     for (std::size_t p = 0; p < query.size(); ++p) {
