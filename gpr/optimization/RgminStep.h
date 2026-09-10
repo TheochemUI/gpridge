@@ -93,7 +93,7 @@ public:
             solver_, gradient.data(), direction.data(), n);
         if (st != RGMIN_SUCCESS || !direction.allFinite()) return false;
 
-        if (!have_pairs_) direction *= empty_scale;
+        if (rgmin_solver_pair_count(solver_) == 0) direction *= empty_scale;
 
         const double length = direction.norm();
         if (!std::isfinite(length) || !(length > 0.0)) return false;
@@ -104,7 +104,6 @@ public:
         previous_x_ = x;
         previous_g_ = gradient;
         have_previous_ = true;
-        have_pairs_ = true;
 
         x += direction;
         return x.allFinite();
@@ -137,7 +136,6 @@ private:
     void resetHistory()
     {
         have_previous_ = false;
-        have_pairs_ = false;
         previous_x_.resize(0);
         previous_g_.resize(0);
     }
@@ -148,7 +146,6 @@ private:
     Eigen::VectorXd previous_x_;
     Eigen::VectorXd previous_g_;
     bool have_previous_ = false;
-    bool have_pairs_ = false;
 };
 
 }  // namespace optim
