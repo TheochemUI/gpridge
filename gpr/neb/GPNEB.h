@@ -2750,9 +2750,6 @@ private:
 /// Propose one geometry step from a fully measured NEB band. The source path
 /// remains unchanged; finite-difference curvature is disabled because forces
 /// away from the source geometry have not been observed.
-/// If path-derived internal limits collapse the step below training-coordinate
-/// resolution, retry in Cartesian coordinates with displacement/contact limits.
-/// An unresolved Cartesian step is rejected rather than reported as a proposal.
 enum class MeasuredNebStepStatus {
     NotRequested,
     Proposed,
