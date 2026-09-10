@@ -1974,8 +1974,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                 if (obs_i == obs_j) {
                     applyKernelNugget(tile_cov, n);
                     detail::addSeparatedConstantNugget(
-                        const_cov_fun.get(), tile_ind, kernelNuggetCoefficient(n),
-                        tile_cov);
+                        const_cov_fun.get(), tile_ind,
+                        kernelNuggetCoefficient(n), tile_cov);
                     lik_gaussian->evaluateTrainingCovarianceMatrix(x_tile_i,
                                                                    C_lik);
                     tile_cov += C_lik;
@@ -2017,7 +2017,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         add_diagonal_shift(trial, jitter_sigma2 + extra_jitter);
 
         if (use_correction_) {
-            const double K_sum = diagonal_sum(trial) + constant_update.squaredNorm();
+            const double K_sum =
+                diagonal_sum(trial) + constant_update.squaredNorm();
             const double denom =
                 1.0 / correction_eps_ - static_cast<double>(n) * n;
             if (std::abs(denom) > 1e-30) {
@@ -2123,8 +2124,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     for (int attempt = 0; attempt < 5; ++attempt) {
         assemble_regularized_C(rescue_jitter);
         if (linalg::cholesky(C, L) &&
-        linalg::cholesky_rank_update(L, constant_update)) {
-        C.noalias() += constant_update * constant_update.transpose();
+            linalg::cholesky_rank_update(L, constant_update)) {
+            C.noalias() += constant_update * constant_update.transpose();
             return true;
         }
         rescue_jitter *= 10.0;
