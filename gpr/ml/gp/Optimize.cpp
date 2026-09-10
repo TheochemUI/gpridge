@@ -1565,11 +1565,13 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 using Optimizer = std::decay_t<decltype(optimizer)>;
                 if constexpr (kIsScgLike<Optimizer> ||
                               std::is_same_v<Optimizer, funcmin::MapLBFGS>) {
-                    failedOptimizer = run_map_optimizer(optimizer, objective, callback);
+                    failedOptimizer =
+                        run_map_optimizer(optimizer, objective, callback);
                 } else {
                     optimizer.optimize(opt_R_matrix, opt_R_indices,
                                        opt_energy_and_gradient, parameters_cf,
-                                       callback, objective, current_barrier_strength);
+                                       callback, objective,
+                                       current_barrier_strength);
                     failedOptimizer = optimizer.failedOptim;
                 }
                 if constexpr (std::is_same_v<Optimizer, funcmin::SCG>) {
@@ -1582,7 +1584,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             popt);
     };
     if (report_level >= 1) {
-        log_man << "GP parameter optimizer: " << hyperparameterOptimizationModeName()
+        log_man << "GP parameter optimizer: "
+                << hyperparameterOptimizationModeName()
                 << " backend=" << getHyperparameterOptimizerBackend() << "\n";
     }
     if (training_geom_ready) {
