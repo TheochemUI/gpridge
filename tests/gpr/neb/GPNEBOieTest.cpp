@@ -2688,19 +2688,23 @@ TEST(GPNEBTest, CiOnlyAcceptRequiresMeasuredSaddleForce)
         {"inactive CI", false, false, true, true, true, true, 0.04, false},
         {"path mode", false, true, false, true, true, true, 0.04, false},
         {"surrogate force", false, true, true, false, true, true, 0.04, false},
-        {"missing saddle evidence", false, true, true, true, false, true, 0.04, false},
+        {"missing saddle evidence", false, true, true, true, false, true, 0.04,
+         false},
         {"above ceiling", false, true, true, true, true, false, 0.04, false},
-        {"force above tolerance", false, true, true, true, true, true, 0.08, false},
-        {"force at tolerance", false, true, true, true, true, true, 0.0514221, false},
+        {"force above tolerance", false, true, true, true, true, true, 0.08,
+         false},
+        {"force at tolerance", false, true, true, true, true, true, 0.0514221,
+         false},
         {"non-finite force", false, true, true, true, true, true,
          std::numeric_limits<double>::quiet_NaN(), false},
     };
     for (const auto& trial: cases) {
         SCOPED_TRACE(trial.label);
-        EXPECT_EQ(shouldAcceptOieCiOnlyConvergence(
-                      trial.pending, trial.active, trial.ci_only, trial.measured,
-                      trial.saddle, trial.below_ceiling, trial.force, 0.0514221),
-                  trial.accept);
+        EXPECT_EQ(
+            shouldAcceptOieCiOnlyConvergence(
+                trial.pending, trial.active, trial.ci_only, trial.measured,
+                trial.saddle, trial.below_ceiling, trial.force, 0.0514221),
+            trial.accept);
     }
 }
 
@@ -6648,8 +6652,8 @@ TEST(GPNEBTest, ClimbingRecoveryMeritUsesPhysicalMaximumAtomicForce)
     const auto candidate = gpr::neb::detail::measuredBandForceProfile(path, ci);
     ASSERT_EQ(candidate.size(), 1U);
     EXPECT_NEAR(candidate.front(), 0.04, 1e-12);
-    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMeasuredBandCandidate(candidate,
-                                                                  source));
+    EXPECT_TRUE(
+        gpr::neb::detail::shouldAcceptMeasuredBandCandidate(candidate, source));
 
     path.image(ci).evaluated = false;
     EXPECT_TRUE(gpr::neb::detail::measuredBandForceProfile(path, ci).empty());
@@ -6672,8 +6676,8 @@ TEST(GPNEBTest, ClimbingRecoveryCommitsOnlyTheMeasuredClimbingImage)
     candidate.image(ci).gradient.setConstant(0.01);
     auto accepted = source;
 
-    ASSERT_TRUE(gpr::neb::detail::commitMeasuredBandCandidate(accepted,
-                                                             candidate, ci));
+    ASSERT_TRUE(
+        gpr::neb::detail::commitMeasuredBandCandidate(accepted, candidate, ci));
     EXPECT_TRUE(accepted.image(ci).positions.isApprox(
         candidate.image(ci).positions, 1e-12));
     EXPECT_TRUE(accepted.image(ci).gradient.isApprox(
@@ -6688,12 +6692,12 @@ TEST(GPNEBTest, ClimbingRecoveryCommitsOnlyTheMeasuredClimbingImage)
     }
 
     candidate.image(2).positions(0) += 0.1;
-    EXPECT_FALSE(gpr::neb::detail::commitMeasuredBandCandidate(accepted,
-                                                              candidate, ci));
+    EXPECT_FALSE(
+        gpr::neb::detail::commitMeasuredBandCandidate(accepted, candidate, ci));
     candidate = source;
     candidate.image(ci).evaluated = false;
-    EXPECT_FALSE(gpr::neb::detail::commitMeasuredBandCandidate(accepted,
-                                                              candidate, ci));
+    EXPECT_FALSE(
+        gpr::neb::detail::commitMeasuredBandCandidate(accepted, candidate, ci));
 }
 
 TEST(GPNEBTest, MeasuredBandProposalDerivesExactTrueForceCurvature)
