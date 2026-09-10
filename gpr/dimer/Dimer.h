@@ -215,12 +215,8 @@ public:
         project_rotations_ = enabled;
     }
 
-    /// Take the translation step from a bounded rgmin session instead of
-    /// the in-tree two-loop. Off by default: the in-tree path is what
-    /// the published campaigns measured, and the two do not produce the
-    /// same trajectory. The session must outlive this Dimer: a stack
-    /// Dimer is built per translate call, and a session that dies with
-    /// it never keeps L-BFGS pairs.
+    /// Use rgmin for translation when linked. The owner supplies a session
+    /// that outlives each Dimer call so accepted L-BFGS pairs persist.
     void setUseRgminTranslation(bool on) noexcept
     {
         use_rgmin_translation_ = on;
@@ -252,7 +248,11 @@ public:
     }
 
 private:
+#ifdef USE_RGMIN
+    bool use_rgmin_translation_ = true;
+#else
     bool use_rgmin_translation_ = false;
+#endif
     bool use_rgmin_rotation_ = true;
 #ifdef USE_RGMIN
     gpr::optim::RgminStep* rgmin_trans_ = nullptr;

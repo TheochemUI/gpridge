@@ -2,7 +2,7 @@
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
 # Box constraints apply to every trial and the convergence certificate.
-revision = 4ce46ab34659a5c7c9c9914f51449f0c29e4b97b
+revision = 8c5ece11e2cabd4f34234bee6e279a1d1c8fec57
 
 [provide]
 dependency_names = rgmin
