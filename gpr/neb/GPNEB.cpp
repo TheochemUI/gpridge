@@ -8941,10 +8941,7 @@ GPNEBResult runGpOieNeb(
         if (transition_focal_handoff) {
             ci_active = true;
         }
-        // Connecting-path ceiling test shared by every acceptance
-        // branch: the seeded initial band bounds the MEP saddle from
-        // above; a certified saddle above it is a stationary point of
-        // the wrong channel.
+        // An explicit energy limit applies to each acceptance branch.
         const auto belowPathCeiling = [&](int saddle_idx) {
             if (!std::isfinite(connecting_path_energy_ceiling)) {
                 return true;
@@ -14948,34 +14945,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
     }
 
-    // Connecting-path energy ceiling: a fully evaluated band IS a
-    // discretized path from reactant to product, so its true-PES maximum
-    // bounds the MEP saddle from above -- any certified saddle above the
-    // ceiling provably is not the minimal crossing, because this band
-    // already witnesses a lower one. Available for free when the phase-1
-    // chain seed evaluated every image.
-    double connecting_path_energy_ceiling =
-        std::numeric_limits<double>::infinity();
-    {
-        bool all_evaluated = path.numImages() > 2;
-        double band_max = -std::numeric_limits<double>::infinity();
-        for (int i = 0; i < path.numImages(); ++i) {
-            if (!path.image(i).evaluated ||
-                !std::isfinite(path.image(i).energy)) {
-                all_evaluated = false;
-                break;
-            }
-            band_max = std::max(band_max, path.image(i).energy);
-        }
-        if (all_evaluated) connecting_path_energy_ceiling = band_max;
-    }
-    if (session) {
-        session->path_energy_ceiling = connecting_path_energy_ceiling;
-    }
-    // The witness band behind the ceiling: rethreading target when an
-    // acceptance is rejected as above-ceiling. It lies on the correct
-    // channel by construction (it is the evaluated connecting path whose
-    // maximum defines the ceiling).
+    // Sampled energies do not bound the maximum between images. Only an
+    // externally supplied energy limit can constrain the accepted saddle.
+    const double connecting_path_energy_ceiling =
+        session ? session->path_energy_ceiling
+                : std::numeric_limits<double>::infinity();
+    // Retain the initial geometry as a restart target for an explicit limit.
     std::vector<Eigen::VectorXd> ceiling_witness_positions;
     if (std::isfinite(connecting_path_energy_ceiling)) {
         ceiling_witness_positions.reserve(path.numImages());
@@ -14983,7 +14958,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             ceiling_witness_positions.push_back(path.image(i).positions);
         }
     }
-    // Fully measured fallback anchor: initially the seeded witness band and
+    // Fully measured fallback anchor: initially the seeded band and
     // replaced only by a lower-force band whose interior gradients all come
     // from the oracle. The restart selector prefers retained trust-bounded
     // path/climb snapshots and uses this anchor when none exists; an

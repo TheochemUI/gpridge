@@ -3341,13 +3341,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         detail::shouldRejectForceOnlyHelpedBelowEndpoints(
             dimer.getConverged(), dimerAngleCertified, dimerFinalEnergy,
             path.image(0).energy, path.image(path.numImages() - 1).energy);
-    // Connecting-path ceiling: a handback above the seeded band's
-    // true-PES maximum is a stationary point of the wrong channel -- the
-    // witness band already crosses lower. Rejecting it here (rather than
-    // at the GPNEB acceptance) latches the burst reject early, so the
-    // fresh-fit escalation and the witness rethread run while wall
-    // remains (terra Baker 01 spent 402 dimer calls certifying a 14 eV
-    // saddle the acceptance then refused at outer 111).
+    // Apply the caller's optional energy limit with the same oracle-noise
+    // allowance as the main search.
     const double ceiling_slack =
         (neb_config.oracle_energy_noise_rms &&
          std::isfinite(*neb_config.oracle_energy_noise_rms) &&
