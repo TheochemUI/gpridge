@@ -273,8 +273,10 @@ NEBPath::NEBPath(const Eigen::VectorXd& initial,
 
     // Endpoint images
     images_[0].positions = initial;
+    images_[0].gradient = Eigen::VectorXd::Zero(initial.size());
     images_[0].is_endpoint = true;
     images_[total - 1].positions = final_state;
+    images_[total - 1].gradient = Eigen::VectorXd::Zero(final_state.size());
     images_[total - 1].is_endpoint = true;
 
     // Linear interpolation for intermediate images
