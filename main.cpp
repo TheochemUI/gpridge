@@ -264,7 +264,8 @@ void setUpProblemFromCon(
     atmd::AtomicDimer& atomic_dimer, gpr::InputParameters& parameters,
     std::vector<int>* z_out = nullptr, std::array<double, 9>* box_out = nullptr,
     const char* seed_archive_dir = nullptr,
-    const char* environment_types_path = nullptr, bool check_gradient = false)
+    const char* environment_types_path = nullptr, bool check_gradient = false,
+    bool gp_nonperiodic = false)
 {
     // Load parameters
 #ifdef USE_CAPNP
@@ -279,6 +280,7 @@ void setUpProblemFromCon(
     (void)config_file;
 #endif
     if (check_gradient) parameters.check_derivative.value = "true";
+    parameters.gp_nonperiodic.value = gp_nonperiodic ? 1 : 0;
 
     // Read geometry from .con file
     readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(con_file);
@@ -432,6 +434,7 @@ struct CliArgs {
     bool gp_fit_warm_start = false;
     bool gp_fit_full_data = false;
     bool gp_fit_check_gradient = false;
+    bool gp_nonperiodic = false;
     // --gp-dimer-trace off|auto|<dir>. auto = <pos dir>/dimer-trace.
     // Distinct from the training observation archive.
     std::string gp_dimer_trace = "off";
@@ -623,6 +626,16 @@ CliArgs parseCli(int argc, char** argv)
                          "and type per row")
                    .handler([&](std::string_view value) {
                        args.gp_environment_types = value;
+                   }));
+    parser.add(Option("--gp-nonperiodic")
+                   .argName("BOOL")
+                   .help("use an isolated molecular GP and exclude rigid "
+                         "rotations independently of the CON vacuum box")
+                   .handler([&](std::string_view value) {
+                       if (value != "true" && value != "false")
+                           throw std::invalid_argument(
+                               "--gp-nonperiodic expects true or false");
+                       args.gp_nonperiodic = value == "true";
                    }));
     parser.add(Option("--gp-active-posterior")
                    .argName("BOOL")
@@ -1756,7 +1769,8 @@ int main(int argc, char** argv)
             cli.pos_file.c_str(), nullableCStr(cli.config_file),
             nullableCStr(cli.orient_file), atomic_dimer, parameters, &archive_z,
             &archive_box, nullableCStr(cli.gp_seed_archive),
-            nullableCStr(cli.gp_environment_types), cli.gp_fit_check_gradient);
+            nullableCStr(cli.gp_environment_types), cli.gp_fit_check_gradient,
+            cli.gp_nonperiodic);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
         const bool has_seed_kernel = applySeedKernel(
