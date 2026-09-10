@@ -932,9 +932,8 @@ void GaussianProcessRegression::calculateActivePosteriorMean(
     Eigen::VectorXd mean = observationChannels(observation) + cross.col(0);
     if (state.kernel)
         mean = state.posterior.predictMean(
-            mean,
-            state.kernel->jointEnergyGradientCrossCovariance(
-                observation.R, state.observations.R));
+            mean, state.kernel->jointEnergyGradientCrossCovariance(
+                      observation.R, state.observations.R));
     if (!mean.allFinite())
         throw std::invalid_argument("nonfinite conditional posterior mean");
     assignObservationChannels(mean, observation);
