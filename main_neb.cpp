@@ -389,7 +389,7 @@ struct CliArgs {
     // refinement instead of spending the whole cell.
     int band_refinements = 0;  // --band-refinements
     double band_certificate_force_scale =
-        1.0;                         // --band-certificate-force-scale
+        gpr::neb::GPNEBConfig{}.band_certificate_force_scale;
     bool gp_manifold_chart = false;  // --gp-manifold-chart
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
