@@ -149,7 +149,8 @@ gpr::neb::ClimbingImageIndexCertificate runCertificate(const Eigen::Vector3d& k,
 
 }  // namespace
 
-TEST(ClimbingImageIndexCertificate, BandRidgeDoesNotSuppressLocalIndexMeasurement)
+TEST(ClimbingImageIndexCertificate,
+     BandRidgeDoesNotSuppressLocalIndexMeasurement)
 {
     using namespace gpr::neb;
     using gpr::geometry::PrimitiveInternal;
@@ -167,9 +168,10 @@ TEST(ClimbingImageIndexCertificate, BandRidgeDoesNotSuppressLocalIndexMeasuremen
         const double e = -t2 + 12.0 * t2 * t2 - 16.0 * t2 * t2 * t2 +
                          d(1) * d(1) + d(2) * d(2);
         Eigen::Vector3d gq;
-        gq << (-2.0 * t + 48.0 * t * t2 - 96.0 * t * t2 * t2) / 0.4,
-            2.0 * d(1), 2.0 * d(2);
-        return std::make_pair(e, Eigen::VectorXd(set->jacobian(x).transpose() * gq));
+        gq << (-2.0 * t + 48.0 * t * t2 - 96.0 * t * t2 * t2) / 0.4, 2.0 * d(1),
+            2.0 * d(2);
+        return std::make_pair(
+            e, Eigen::VectorXd(set->jacobian(x).transpose() * gq));
     };
     const Eigen::Vector3d u =
         (x0.segment<3>(0) - x0.segment<3>(3)).normalized();
@@ -189,7 +191,8 @@ TEST(ClimbingImageIndexCertificate, BandRidgeDoesNotSuppressLocalIndexMeasuremen
     std::normal_distribution<double> noise(0.0, 0.02);
     for (int i = 0; i < 14; ++i) {
         Eigen::VectorXd x = x0;
-        for (Eigen::Index j = 0; j < x.size(); ++j) x(j) += noise(rng);
+        for (Eigen::Index j = 0; j < x.size(); ++j)
+            x(j) += noise(rng);
         const auto [e, g] = oracle(x);
         session.appendObservation(x, e, g);
     }
@@ -222,7 +225,7 @@ TEST(ClimbingImageIndexCertificate, BandRidgeDoesNotSuppressLocalIndexMeasuremen
     config.band_certificate_force_scale = 0.0;
     config.ci_index_certificate = true;
     certifyOCINEBResult(result, oracle, along_bond(-1.0), along_bond(1.0), 1,
-                         config, OCINEBConfig{}, session);
+                        config, OCINEBConfig{}, session);
 
     ASSERT_TRUE(result.band_midpoint_evaluated);
     EXPECT_FALSE(result.band_midpoint_holds);
