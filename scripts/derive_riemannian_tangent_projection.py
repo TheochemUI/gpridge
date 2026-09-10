@@ -142,9 +142,7 @@ def theorem_off_manifold_residual_decomposition() -> None:
     require_zero(
         "pythagorean_step_length",
         sp.simplify(
-            (step.T * step)[0]
-            - (tangential.T * tangential)[0]
-            - (normal.T * normal)[0]
+            (step.T * step)[0] - (tangential.T * tangential)[0] - (normal.T * normal)[0]
         ),
     )
 
@@ -290,22 +288,28 @@ def theorem_linear_pair_nullspace_contains_physical_bending() -> None:
     positions = [coordinates[i : i + 3, :] for i in (0, 3, 6)]
     pairs = [(0, 1), (0, 2), (1, 2)]
     distances = sp.Matrix(
-        [sp.sqrt((positions[i] - positions[j]).dot(positions[i] - positions[j]))
-         for i, j in pairs]
+        [
+            sp.sqrt((positions[i] - positions[j]).dot(positions[i] - positions[j]))
+            for i, j in pairs
+        ]
     )
     anchor = dict(zip(coordinates, [-1, 0, 0, 0, 0, 0, 1, 0, 0]))
     wilson = distances.jacobian(coordinates).subs(anchor)
     bending = sp.Matrix([0, 1, 0, 0, -2, 0, 0, 1, 0])
     translations = [sp.Matrix(list(axis) * 3) for axis in sp.eye(3).columnspace()]
-    rotations = [sp.Matrix.vstack(*[axis.cross(p).subs(anchor) for p in positions])
-                 for axis in sp.eye(3).columnspace()]
+    rotations = [
+        sp.Matrix.vstack(*[axis.cross(p).subs(anchor) for p in positions])
+        for axis in sp.eye(3).columnspace()
+    ]
     rigid = sp.Matrix.hstack(*(translations + rotations))
     require("linear_pair_rank_is_two", wilson.rank() == 2)
     require("linear_rigid_rank_is_five", rigid.rank() == 5)
     require_zero_matrix("bending_has_no_first_order_pair_change", wilson * bending)
     require_zero_matrix("bending_is_orthogonal_to_rigid_motion", rigid.T * bending)
     second_change = (bending.T * sp.hessian(distances[0], coordinates) * bending)[0]
-    require_zero("bending_changes_pair_distance_at_second_order", second_change.subs(anchor) - 9)
+    require_zero(
+        "bending_changes_pair_distance_at_second_order", second_change.subs(anchor) - 9
+    )
     print("Linear pair nullspace contains physical bending: PASS")
 
 
@@ -330,7 +334,9 @@ def theorem_rotation_hessian_requires_the_gradient_term() -> None:
     acceleration = rotation * velocity
     require_zero(
         "curved_rotation_path_cancels_cartesian_curvature",
-        ((velocity.T * hessian * velocity)[0] + gradient.dot(acceleration)).subs(anchor),
+        ((velocity.T * hessian * velocity)[0] + gradient.dot(acceleration)).subs(
+            anchor
+        ),
     )
     require_zero_matrix(
         "stationary_rotation_is_a_hessian_null_mode",
