@@ -9,6 +9,7 @@
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../GaussianProcessRegression.h"
 #include "Helpers.h"
+#include "LaplacePosteriorTypes.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
