@@ -374,6 +374,58 @@ TEST(GPNEBTest, InitializePerImageReusesSessionSetup)
     EXPECT_EQ(setup_calls, 1);
 }
 
+TEST(GPNEBTest, ImportedObservationsInitializeAnUnfittedBandKernel)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    auto bond_oracle = [](const Eigen::VectorXd& x)
+        -> std::pair<double, Eigen::VectorXd> {
+        const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+        const double distance = delta.norm();
+        const double displacement = distance - 3.5;
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() = displacement * delta / distance;
+        gradient.head<3>() = -gradient.tail<3>();
+        return {0.5 * displacement * displacement, gradient};
+    };
+    for (int i = 0; i < 9; ++i) {
+        Eigen::VectorXd x = makeTwoAtomGPConfig().positions.row(0);
+        x(5) = 3.1 + 0.1 * i;
+        auto [energy, gradient] = bond_oracle(x);
+        session.appendObservation(x, energy, gradient);
+    }
+    const gpr::Observation retained = session.training_obs;
+    ASSERT_FALSE(session.gp.hasBeenOptimized());
+
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::GP_OIE;
+    config.use_idpp = false;
+    config.sidpp_geodesic = false;
+    config.max_outer_iter = 0;
+    config.climbing_image = false;
+    config.verbose = false;
+    config.gp_setup = session.gp_setup;
+    const Eigen::VectorXd initial = retained.R.row(0).transpose();
+    const Eigen::VectorXd final_state = retained.R.bottomRows(1).transpose();
+    (void)gpr::neb::gpNEB(bond_oracle, initial, final_state,
+                          /*n_images=*/3, config, &session);
+
+    EXPECT_TRUE(session.gp.hasBeenOptimized());
+    EXPECT_GT(session.gp.getSexpAtCovarianceFunction().getMagnSigma2(), 0.0);
+    EXPECT_TRUE(session.gp.getSexpAtCovarianceFunction()
+                    .combineParameters()
+                    .allFinite());
+    EXPECT_TRUE(session.gp.isDecomposedSuccessfully());
+    EXPECT_TRUE(session.training_obs.R.isApprox(retained.R, 0.0));
+    EXPECT_TRUE(session.training_obs.E.isApprox(retained.E, 0.0));
+    EXPECT_TRUE(session.training_obs.G.isApprox(retained.G, 0.0));
+}
+
 TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
 {
     gpr::neb::ActiveLearningSession session;
