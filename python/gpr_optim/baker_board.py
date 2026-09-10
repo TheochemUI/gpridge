@@ -38,13 +38,10 @@ def production_baker_gpneb_config(**overrides: Any):
     cfg.model_profile = GPModelProfile.GPRD_ZBL
     cfg.acquisition = AcquisitionType.MaxVariance
     cfg.verbose = False
-    # Certificate-driven band refinement, matching the gprn board that reaches
-    # 24/24 on reference on both CPU and CUDA: a converged 8-image band whose
-    # CI-adjacent perpendicular true force exceeds the 1.0 eV/A tier is
-    # under-resolved at the ridge and is retried once at 16 images, and a band
-    # that grinds without converging yields to that refinement after 180 s.
+    # Refinement can recover a coarse band that has not converged. A positive
+    # band_certificate_force_scale explicitly requests a path-force threshold
+    # in addition to the selected climbing-image convergence criterion.
     cfg.band_refinement_max = 1
-    cfg.band_certificate_force_scale = 1.0
     cfg.first_attempt_wall_seconds = 180.0
     # nimages is a path constructor argument, not always on config;
     # document 8 in helpers that build paths.
