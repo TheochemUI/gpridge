@@ -4548,8 +4548,8 @@ int findRestorableObservationRow(const gpr::Observation& obs,
 }
 
 bool refreshOieImage(Image& image, const gpr::Observation& observations,
-                      bool preserve_evaluated,
-                      const std::function<void(Image&)>& predict)
+                     bool preserve_evaluated,
+                     const std::function<void(Image&)>& predict)
 {
     if (preserve_evaluated && image.evaluated) return true;
     if (restoreObservedImageIfPresent(observations, image)) return true;
@@ -9058,10 +9058,13 @@ GPNEBResult runGpOieNeb(
                                     local_potential);
                             }
                             image.energy = observationEnergy(local_potential);
-                            image.gradient = observationGradient(local_potential);
+                            image.gradient =
+                                observationGradient(local_potential);
                         } else {
-                            image.energy = observationEnergy(global_potential[i]);
-                            image.gradient = observationGradient(global_potential[i]);
+                            image.energy =
+                                observationEnergy(global_potential[i]);
+                            image.gradient =
+                                observationGradient(global_potential[i]);
                         }
                     });
                 if (!valid) {

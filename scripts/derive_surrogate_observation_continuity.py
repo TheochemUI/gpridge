@@ -8,7 +8,7 @@ def main():
     x = sp.Symbol("x", real=True)
     energy_error = sp.Symbol("energy_error", positive=True)
     force_error = sp.Symbol("force_error", nonzero=True, real=True)
-    mean = sp.exp(-x**2 / 2)
+    mean = sp.exp(-(x**2) / 2)
     gradient = sp.diff(mean, x)
     observed_energy = mean.subs(x, 0) + energy_error
     assert sp.simplify(sp.limit(mean, x, 0) - observed_energy) == -energy_error
