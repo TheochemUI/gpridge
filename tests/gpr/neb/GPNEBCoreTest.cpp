@@ -616,6 +616,42 @@ TEST(GPNEBTest, LowerBarrierActionsHaveStableDiagnosticNames)
 }
 
 
+TEST(GPNEBTest, SurrogateRefreshIsContinuousAtNoisyObservedGeometry)
+{
+    gpr::Observation training;
+    const Eigen::VectorXd origin = Eigen::VectorXd::Zero(1);
+    gpr::neb::detail::appendObservationRow(
+        training, origin, 1.1, Eigen::VectorXd::Constant(1, 0.2));
+    const auto predict = [](gpr::neb::Image& image) {
+        const double x = image.positions(0);
+        image.energy = std::exp(-0.5 * x * x);
+        image.gradient = Eigen::VectorXd::Constant(1, -x * image.energy);
+    };
+    gpr::neb::Image center, plus, minus;
+    center.positions = origin;
+    center.evaluated = true;
+    center.energy = 1.1;
+    center.gradient = Eigen::VectorXd::Constant(1, 0.2);
+    constexpr double step = 1e-4;
+    plus.positions = Eigen::VectorXd::Constant(1, step);
+    minus.positions = Eigen::VectorXd::Constant(1, -step);
+    for (auto* image : {&center, &plus, &minus}) {
+        ASSERT_TRUE(gpr::neb::detail::refreshOieImage(
+            *image, training, false, predict));
+        EXPECT_FALSE(image->evaluated);
+    }
+    EXPECT_DOUBLE_EQ(center.energy, 1.0);
+    EXPECT_NEAR(center.gradient(0), (plus.energy - minus.energy) / (2.0 * step),
+                1e-12);
+    EXPECT_NEAR((plus.energy - center.energy) / step, center.gradient(0), step);
+    EXPECT_NEAR((center.energy - minus.energy) / step, center.gradient(0), step);
+
+    ASSERT_TRUE(gpr::neb::detail::refreshOieImage(center, training, true, predict));
+    EXPECT_TRUE(center.evaluated);
+    EXPECT_DOUBLE_EQ(center.energy, 1.1);
+    EXPECT_DOUBLE_EQ(center.gradient(0), 0.2);
+}
+
 TEST(GPNEBTest, RestoreObservedImageIfPresentInstallsExactEnergyAndGradient)
 {
     gpr::Observation training;

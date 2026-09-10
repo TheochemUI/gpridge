@@ -4547,6 +4547,17 @@ int findRestorableObservationRow(const gpr::Observation& obs,
     return observed_row;
 }
 
+bool refreshOieImage(Image& image, const gpr::Observation& observations,
+                      bool preserve_evaluated,
+                      const std::function<void(Image&)>& predict)
+{
+    if (preserve_evaluated && image.evaluated) return true;
+    if (restoreObservedImageIfPresent(observations, image)) return true;
+    predict(image);
+    image.evaluated = false;
+    return std::isfinite(image.energy) && image.gradient.allFinite();
+}
+
 bool restoreObservedImageIfPresent(const gpr::Observation& obs, Image& image)
 {
     const int observed_row = findRestorableObservationRow(obs, image);
@@ -9036,32 +9047,24 @@ GPNEBResult runGpOieNeb(
             std::vector<gpr::Observation> global_potential;
             computeGlobalPotentials(global_required, global_potential);
             for (int i = 1; i < path.numImages() - 1; ++i) {
-                if (preserve_evaluated && path.image(i).evaluated) {
-                    continue;
-                }
-                if (detail::restoreObservedImageIfPresent(training_obs,
-                                                          path.image(i))) {
-                    continue;
-                }
-                if (local_required[i]) {
-                    gpr::Observation local_potential = makeProbe(i);
-                    {
-                        auto model = session->acquireImageModel(i);
-                        model.gp().calculatePotentialDispatched(
-                            local_potential);
-                    }
-                    path.image(i).energy = observationEnergy(local_potential);
-                    path.image(i).gradient =
-                        observationGradient(local_potential);
-                } else {
-                    path.image(i).energy =
-                        observationEnergy(global_potential[i]);
-                    path.image(i).gradient =
-                        observationGradient(global_potential[i]);
-                }
-                path.image(i).evaluated = false;
-                if (!std::isfinite(path.image(i).energy) ||
-                    !path.image(i).gradient.allFinite()) {
+                const bool valid = detail::refreshOieImage(
+                    path.image(i), training_obs, preserve_evaluated,
+                    [&](Image& image) {
+                        if (local_required[i]) {
+                            gpr::Observation local_potential = makeProbe(i);
+                            {
+                                auto model = session->acquireImageModel(i);
+                                model.gp().calculatePotentialDispatched(
+                                    local_potential);
+                            }
+                            image.energy = observationEnergy(local_potential);
+                            image.gradient = observationGradient(local_potential);
+                        } else {
+                            image.energy = observationEnergy(global_potential[i]);
+                            image.gradient = observationGradient(global_potential[i]);
+                        }
+                    });
+                if (!valid) {
                     max_inner = std::numeric_limits<double>::infinity();
                     return false;
                 }
