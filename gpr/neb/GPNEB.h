@@ -2380,8 +2380,8 @@ bool restoreObservedImageIfPresent(const gpr::Observation& obs, Image& image);
 
 /// Refresh one image for surrogate relaxation or for measured-band assessment.
 bool refreshOieImage(Image& image, const gpr::Observation& observations,
-                      bool preserve_evaluated,
-                      const std::function<void(Image&)>& predict);
+                     bool preserve_evaluated,
+                     const std::function<void(Image&)>& predict);
 
 bool restoreObservedImagesAndRefreshForces(
     const gpr::Observation& obs, NEBPath& path,
