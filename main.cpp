@@ -899,14 +899,14 @@ CliArgs parseCli(int argc, char** argv)
                         args.dimer_pre_oracle_emd_near_skip = false;
                 }
             }));
-    parser.add(
-        Option("--dimer-rgmin-translation")
-            .argName("BOOL")
-            .help("take the dimer translation step from a bounded rgmin "
-                  "session (default true when rgmin is linked)")
-            .handler([&](std::string_view value) {
-                args.dimer_rgmin_translation = value == "true" || value == "1";
-            }));
+    parser.add(Option("--dimer-rgmin-translation")
+                   .argName("BOOL")
+                   .help("take the dimer translation step from a bounded rgmin "
+                         "session (default true when rgmin is linked)")
+                   .handler([&](std::string_view value) {
+                       args.dimer_rgmin_translation =
+                           value == "true" || value == "1";
+                   }));
     parser.add(Option("--dimer-hssvd-analytic-curvature")
                    .argName("[BOOL]")
                    .help("dimer-hssvd-analytic-curvature [true|false] (bare=1)")
