@@ -205,9 +205,7 @@ def test_set_hyperparameters_stub_matches_nanobind_keywords():
     assert "update_prior: bool = True" in pyi
     assert '"update_prior"_a' in cpp
     assert '"observations"_a, "atoms_config"_a' in cpp
-    assert (
-        "parameters: dict[str, Any], atoms_config: AtomsConfiguration" in pyi
-    )
+    assert "parameters: dict[str, Any], atoms_config: AtomsConfiguration" in pyi
     assert '"parameters"_a, "atoms_config"_a' in cpp
 
     hyp_names = _nanobind_param_names(
@@ -220,14 +218,10 @@ def test_set_hyperparameters_stub_matches_nanobind_keywords():
         "update_const",
         "update_prior",
     ]
-    init_names = _nanobind_param_names(
-        gpr_optim.GaussianProcessRegression.initialize
-    )
+    init_names = _nanobind_param_names(gpr_optim.GaussianProcessRegression.initialize)
     assert "atoms_config" in init_names
     assert "conf_info" not in init_names
-    opt_names = _nanobind_param_names(
-        gpr_optim.GaussianProcessRegression.optimize
-    )
+    opt_names = _nanobind_param_names(gpr_optim.GaussianProcessRegression.optimize)
     assert "observations" in opt_names
     assert "observation" not in opt_names
 
@@ -254,10 +248,7 @@ def test_nanobind_param_names_reads_nb_signature_not_inspect():
     ]
 
     class FakeDocOnly:
-        __doc__ = (
-            "initialize(self, parameters, atoms_config)\n"
-            "Initialize the GP model."
-        )
+        __doc__ = "initialize(self, parameters, atoms_config)\nInitialize the GP model."
 
     assert _nanobind_param_names(FakeDocOnly()) == [
         "parameters",
