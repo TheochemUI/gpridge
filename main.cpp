@@ -177,7 +177,8 @@ void configureMetatomicTorchThreads()
 // ---------------------------------------------------------------------------
 
 #ifdef GPRD_HAS_RGPOT_CUH2
-void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer, bool gp_nonperiodic = false)
+void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer,
+                      bool gp_nonperiodic = false)
 {
     std::map<std::string, gpr::Coord*> dict_coord;
     std::map<std::string, gpr::FieldMatrixd*> dict_field;
