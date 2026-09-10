@@ -103,6 +103,34 @@ TEST(ScalapackBackendTest, BackendNameMatchesCompileBackend)
 #endif
 }
 
+TEST(ScalapackBackendTest, ConstantUpdatePreservesSmallNoiseAndInverse)
+{
+    const int n = 17;
+    const double noise = 1e-12;
+    auto& state = gpr::linalg::DistributedState::instance();
+    ScopedDistributedGrid grid(2, 0);
+    gpr::EigenMatrix base = noise * gpr::EigenMatrix::Identity(n, n);
+    const Eigen::VectorXd update = Eigen::VectorXd::Ones(n);
+    Eigen::VectorXd contrast = Eigen::VectorXd::Zero(n);
+    contrast(0) = 1.0;
+    contrast(n - 1) = -1.0;
+    gpr::EigenMatrix factor;
+    ASSERT_TRUE(gpr::linalg::cholesky(base, factor));
+    const gpr::EigenMatrix inverse_before = gpr::linalg::cholesky_inverse(factor);
+    ASSERT_EQ(inverse_before.rows(), n);
+    ASSERT_TRUE(gpr::linalg::cholesky_rank_update(factor, update));
+    const Eigen::VectorXd b = gpr::linalg::forward_solve(factor, contrast);
+    EXPECT_NEAR(b.squaredNorm() * noise, 2.0, 1e-12);
+    const double expected_logdet =
+        (n - 1) * std::log(noise) + std::log(n + noise);
+    EXPECT_NEAR(2.0 * gpr::linalg::log_det_cholesky(factor), expected_logdet, 1e-12);
+    const gpr::EigenMatrix inverse = gpr::linalg::cholesky_inverse(factor);
+    const gpr::EigenMatrix expected = gpr::EigenMatrix::Identity(n, n) -
+        gpr::EigenMatrix::Ones(n, n) / (n + noise);
+    EXPECT_LT((noise * inverse - expected).norm(), 1e-11);
+    EXPECT_TRUE(state.has_cached_L());
+}
+
 TEST(ScalapackBackendTest, DistributedStateReportsCompileBackend)
 {
     auto& state = gpr::linalg::DistributedState::instance();
