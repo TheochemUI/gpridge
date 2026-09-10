@@ -1,8 +1,8 @@
 [wrap-git]
 directory = rgmin
-url = https://github.com/HaoZeke/rgmin.git
+url = https://github.com/OmniPotentRPC/rgmin.git
 # Box constraints apply to every trial and the convergence certificate.
-revision = f9bd1eb8db65ab9837f55667707f86c5635b1847
+revision = 4ce46ab34659a5c7c9c9914f51449f0c29e4b97b
 
 [provide]
 dependency_names = rgmin
