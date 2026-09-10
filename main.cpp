@@ -575,6 +575,7 @@ struct CliArgs {
     // --uncertainty-aware-rotation: UA-Dimer rotational projection in the
     // surrogate's Sigma^-1 force-variance metric (arXiv 2605.24401).
     double dimer_kappa_beta = 0.0;
+    double dimer_kappa_refine_force = 0.1;
     bool uncertainty_aware_rotation = false;
     bool profile_energy_split = false;  // --profile-energy-split [true|false]
     bool profile_gradient_split =
@@ -1130,6 +1131,18 @@ CliArgs parseCli(int argc, char** argv)
                     throw std::invalid_argument(
                         "dimer-kappa-beta must be finite and nonnegative");
             }));
+    parser.add(
+        Option("--dimer-kappa-refine-force")
+            .argName("FORCE")
+            .help("Projected GP gradient L2 threshold for ordinary-dimer "
+                  "saddle refinement in eV/A (default 0.1; 0 disables)")
+            .handler([&](std::string_view value) {
+                args.dimer_kappa_refine_force = parseCliDouble(value);
+                if (!std::isfinite(args.dimer_kappa_refine_force) ||
+                    args.dimer_kappa_refine_force < 0.0)
+                    throw std::invalid_argument(
+                        "dimer-kappa-refine-force must be finite and nonnegative");
+            }));
     parser.add(Option("--uncertainty-aware-rotation")
                    .argName("[BOOL]")
                    .help("UA-Dimer: rotate against the surrogate's force"
@@ -1516,7 +1529,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
             cli.use_hssvd, use_hssvd_analytic_curvature));
     dimer.setUseHssvdAnalyticCurvature(use_hssvd_analytic_curvature);
     // UA-Dimer: rotate against the surrogate's force-variance metric.
-    dimer.setKappaDimer(cli.dimer_kappa_beta);
+    dimer.setKappaDimer(cli.dimer_kappa_beta, cli.dimer_kappa_refine_force);
     dimer.setUncertaintyAwareRotation(cli.uncertainty_aware_rotation);
     dimer.setUseRgminTranslation(cli.dimer_rgmin_translation);
     if (cli.profile_dimer_times) dimer.setProfileDimerTimes(true);

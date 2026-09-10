@@ -120,6 +120,7 @@ eOn's `OCINEBController`.
 | `--mmf-max-phases N` | int | 0 | Max burst phases; 0 uses condition-driven stopping. |
 | `--mmf-max-inner-iter N` | int | 0 | Max dimer inner iterations per phase. |
 | `--dimer-kappa-beta LENGTH` | double | 0 | Xiao basin constrained dimer switching length; 0 disables, paper uses 5 A. Available in gprd and gprn; requires RGSADDLE_LIBRARY with the kappa force ABI. |
+| `--dimer-kappa-refine-force FORCE` | double | 0.1 | Use ordinary-dimer refinement at negative mode curvature when the projected GP gradient L2 norm is below this eV/A threshold, following Xiao's near-saddle protocol. Zero retains the contour force. Available in gprd and gprn. |
 | `--mmf-max-rot-iter N` | int | 10 | Max dimer rotation iterations. |
 | `--mmf-eval-image1 <bool>` | bool | true | Evaluate image 1 during the burst. |
 | `--mmf-perturb <A>` | double | 0.05 | Perturbation distance along the dimer mode. |
