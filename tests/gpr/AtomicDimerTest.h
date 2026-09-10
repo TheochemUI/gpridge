@@ -57,6 +57,7 @@ public:
     void expectFirstSurrogateActionPreviewMatchesExecutedStep(bool use_hssvd);
     void verifyTranslationHistoryResetsAtPhaseBoundary();
     void verifyKappaSaddleRefinement();
+    void verifyFailedContourPreviewRetainsModel();
     std::size_t performPureWithInitialApproxPredictDeltaForTest(
         const gpr::Coord& R, gpr::Coord& orient);
     std::size_t performPureWithApproxOrientPredictDeltaForTest(
