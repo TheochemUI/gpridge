@@ -29,9 +29,7 @@ def main():
     endpoint_gradient = gradient.subs({x: delta, y: 0})
     endpoint_energy = energy.subs({x: delta, y: 0})
     reconstructed_energy = 17 + (displacement.T * trapezoid)[0] / 2
-    assert sp.simplify(trapezoid - endpoint_gradient) == sp.Matrix(
-        [2000 * delta**3, 0]
-    )
+    assert sp.simplify(trapezoid - endpoint_gradient) == sp.Matrix([2000 * delta**3, 0])
     assert sp.simplify(reconstructed_energy - endpoint_energy) == 2000 * delta**4
     assert sp.simplify(sp.diff(reconstructed_energy, delta) - trapezoid[0]) == (
         6000 * delta**3
