@@ -93,9 +93,43 @@ GaussianProcessRegression::GaussianProcessRegression()
     fps_options.history = 5;
     fps_options.latest_points = 2;
     fps_options.metric = DistanceMetricType::EMD;
+    selectHyperparameterOptimizer(hyperparameter_optimization_mode_);
 }
 
 GaussianProcessRegression::~GaussianProcessRegression() = default;
+
+void GaussianProcessRegression::selectHyperparameterOptimizer(
+    HyperparameterOptimizationMode mode) noexcept
+{
+    hyperparameter_optimization_mode_ = mode;
+    optimization_alg = mode == HyperparameterOptimizationMode::INLA
+                           ? INLA_opt : SCG_opt;
+#ifdef USE_RGMIN
+    if (mode == HyperparameterOptimizationMode::MAP_LBFGS ||
+        mode == HyperparameterOptimizationMode::RGMIN_OPT) {
+        popt.emplace<funcmin::RgminOpt>();
+        std::get<funcmin::RgminOpt>(popt).setMethod(
+            mode == HyperparameterOptimizationMode::RGMIN_OPT && rgmin_method_set_
+                ? rgmin_method_ : RGMIN_LBFGS);
+    } else {
+        popt.emplace<funcmin::RgminScg>();
+    }
+#else
+    if (mode == HyperparameterOptimizationMode::MAP_LBFGS) {
+        popt.emplace<funcmin::MapLBFGS>();
+    } else {
+        popt.emplace<funcmin::SCG>();
+    }
+#endif
+}
+
+void GaussianProcessRegression::setHyperparameterOptimizationMode(
+    HyperparameterOptimizationMode mode) noexcept
+{
+    hyperparameter_mode_override_ = mode;
+    selectHyperparameterOptimizer(mode);
+    ++laplace_model_revision_;
+}
 
 void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
 {
@@ -548,33 +582,19 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
 #endif
     linalg::cutlass::setPluginPath(cutlass_plugin_path_);
 
-    if (parameters.optimization_alg.value == "INLA_opt") {
-        hyperparameter_optimization_mode_ =
-            HyperparameterOptimizationMode::INLA;
-        optimization_alg = INLA_opt;
-        popt.emplace<funcmin::SCG>();
-    } else if (parameters.optimization_alg.value == "MAP_LBFGS_opt") {
-        hyperparameter_optimization_mode_ =
-            HyperparameterOptimizationMode::MAP_LBFGS;
-        optimization_alg = SCG_opt;
-        popt.emplace<funcmin::MapLBFGS>();
-    } else if (parameters.optimization_alg.value == "SCG_opt") {
-        hyperparameter_optimization_mode_ = HyperparameterOptimizationMode::SCG;
-        optimization_alg = SCG_opt;
-        popt.emplace<funcmin::SCG>();
-#ifdef USE_CERES
-    } else if (parameters.optimization_alg.value == "Ceres_opt") {
-        hyperparameter_optimization_mode_ = HyperparameterOptimizationMode::SCG;
-        optimization_alg = SCG_opt;
-        popt.emplace<funcmin::Ceres>();
-#endif
-    } else {
-        hyperparameter_optimization_mode_ = HyperparameterOptimizationMode::SCG;
-        optimization_alg = SCG_opt;
-        popt.emplace<funcmin::SCG>();
-    }
     if (hyperparameter_mode_override_.has_value()) {
         setHyperparameterOptimizationMode(*hyperparameter_mode_override_);
+    } else {
+        const auto mode = parameters.optimization_alg.value == "INLA_opt"
+                              ? HyperparameterOptimizationMode::INLA
+                         : parameters.optimization_alg.value == "MAP_LBFGS_opt"
+                              ? HyperparameterOptimizationMode::MAP_LBFGS
+                              : HyperparameterOptimizationMode::SCG;
+        selectHyperparameterOptimizer(mode);
+#ifdef USE_CERES
+        if (parameters.optimization_alg.value == "Ceres_opt")
+            popt.emplace<funcmin::Ceres>();
+#endif
     }
 
     // Initialize Gaussian likelihood
