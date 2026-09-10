@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Theochem @ Háskóli Íslands
 // See LICENSE for details.
 
+#include <gtest/gtest.h>
+
 #include <cmath>
 #include <limits>
-#include <gtest/gtest.h>
 
 #include "../../../gpr/dimer/Dimer.h"
 #include "../../../gpr/optimization/LBFGS.h"
@@ -202,8 +203,9 @@ TEST(DestDimerRotationTest, RotatedImageUsesTheQueriedSurfaceEnergyAndGradient)
     gpr::Coord rotated;
     double curvature = 0.0;
     gpr::Observation image;
-    const auto status = dimer.rotateWithImage1Evaluator(
-        R, orient, G01, 1e-8, true, evaluate, rotation, rotated, curvature, image);
+    const auto status =
+        dimer.rotateWithImage1Evaluator(R, orient, G01, 1e-8, true, evaluate,
+                                        rotation, rotated, curvature, image);
     ASSERT_EQ(status, dimer::Dimer::RotationStepResult::Updated);
     gpr::Observation expected;
     expected.R = image.R;
@@ -276,6 +278,9 @@ TEST(DestDimerRotationTest, AfterDestInTreeGoldenStillHolds)
 
 #else
 
-TEST(DestDimerRotationTest, DestRequiresRgmin) { GTEST_SKIP(); }
+TEST(DestDimerRotationTest, DestRequiresRgmin)
+{
+    GTEST_SKIP();
+}
 
 #endif
