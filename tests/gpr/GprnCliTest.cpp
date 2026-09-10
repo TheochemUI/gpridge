@@ -567,6 +567,20 @@ TEST(GprnCliTest, KappaDimerSwitchingLengthIsSelectable)
     EXPECT_DOUBLE_EQ(parseCli(5, argv.data()).dimer_kappa_beta, 0.0);
 }
 
+TEST(GprnCliTest, KappaSaddleRefinementThresholdIsSelectable)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"), const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--dimer-kappa-refine-force"),
+        const_cast<char*>("0"),
+    };
+    EXPECT_DOUBLE_EQ(parseCli(argv.size(), argv.data()).dimer_kappa_refine_force,
+                     0.0);
+    EXPECT_DOUBLE_EQ(parseCli(5, argv.data()).dimer_kappa_refine_force, 0.1);
+}
+
 #ifdef GPR_LINALG_SCALAPACK
 TEST(GprnCliTest, NativeEntryPreservesBorrowedMpi)
 {
