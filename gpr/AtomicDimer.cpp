@@ -957,7 +957,6 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
         gpr::Observation trial_observed{middle_point};
         gpr::Coord trial_orient = orient;
         double trial_curv = 0.0;
-        gpr::LBFGSInfo trial_rot_info = rot_info;
         const dimer::Dimer::RotationStepResult result =
             dimer.rotateWithRgminDimer(middle_point.R, orient_old, approx_obs.G,
                                        false, image1_evaluator, trial_orient,
@@ -967,7 +966,6 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
             observed = trial_observed;
             orient = trial_orient;
             curv_dummy = trial_curv;
-            rot_info = trial_rot_info;
             used_analytic_hessian = true;
             endpoint_is_measured = true;
         }
@@ -990,7 +988,15 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
                 middle_point.R(0, n) + orient(0, n) * dimer_sep;
         }
 
-        if (endpoint_is_measured) {
+        const bool matching_endpoint =
+            endpoint_is_measured && observed.R.rows() == 1 &&
+            observed.R.cols() == approx_obs.R.cols() &&
+            observed.G.rows() == 1 &&
+            observed.G.cols() == approx_obs.G.cols() &&
+            observed.E.rows() == 1 && observed.E.cols() == 1 &&
+            observed.G.allFinite() && observed.E.allFinite() &&
+            (observed.R.row(0) - approx_obs.R.row(1)).squaredNorm() == 0.0;
+        if (matching_endpoint) {
             reduced_obs = std::move(observed);
         } else {
             gpr::field::appendRow(reduced_obs.R, approx_obs.R, 1);
