@@ -9057,9 +9057,8 @@ GPNEBResult runGpOieNeb(
             std::vector<char> global_required(n_im, 0);
             for (int i = 1; i < n_im - 1; ++i) {
                 const bool observed_current =
-                    preserve_evaluated &&
-                    detail::findRestorableObservationRow(training_obs,
-                                                         path.image(i)) >= 0;
+                    preserve_evaluated && detail::findRestorableObservationRow(
+                                              training_obs, path.image(i)) >= 0;
                 const bool needs_prediction =
                     !preserve_evaluated ||
                     (!path.image(i).evaluated && !observed_current);
