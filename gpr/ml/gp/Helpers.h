@@ -82,6 +82,25 @@ inline void addConstantCovarianceBlock(ConstantCF* const_cov_fun,
     matrix.topLeftCorner(row_block, col_block).array() += const_sigma2;
 }
 
+inline Eigen::VectorXd constantCovarianceUpdate(ConstantCF* constant,
+                                                const Eigen::VectorXd& indices)
+{
+    Eigen::VectorXd update = Eigen::VectorXd::Zero(indices.size());
+    if (constant != nullptr)
+        update.head(leadingDerivativeBlockSize(indices, 0.0))
+            .setConstant(std::sqrt(constant->getConstSigma2()));
+    return update;
+}
+
+inline void addSeparatedConstantNugget(ConstantCF* constant,
+                                        const Eigen::VectorXd& indices,
+                                        const double eta, EigenMatrix& matrix)
+{
+    if (constant == nullptr || eta == 0.0) return;
+    const Eigen::Index count = leadingDerivativeBlockSize(indices, 0.0);
+    matrix.diagonal().head(count).array() += eta * constant->getConstSigma2();
+}
+
 inline bool symmetrizeObservedInformation(Eigen::MatrixXd& H)
 {
     if (H.rows() == 0 || H.rows() != H.cols() || !H.allFinite()) {
