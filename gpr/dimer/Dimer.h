@@ -147,7 +147,7 @@ public:
     /// dimer_sep. Same 2x2 as dest RGMIN_EIGEN_DIMER, in process.
     /// dest-first: rotateWithImage1Evaluator returns this result
     /// with no Fourier fallback.
-    RotationStepResult rotateWithDestDimer(
+    RotationStepResult rotateWithRgminDimer(
         const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
         const bool estim_Curv, const Image1Evaluator& image1_evaluator,
         gpr::Coord& orient_new, double& Curv, gpr::Observation& image1);
