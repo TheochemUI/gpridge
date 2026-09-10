@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../../../gpr/Enums.h"
+#include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/auxiliary/MinImage.h"
 #include "../../../managers/io/ReadConLoader.h"
 
@@ -204,6 +205,27 @@ TEST(ReadConLoaderTest, ExplicitNonperiodicGeometryIgnoresVacuumBoxLength)
     for (const double entry: atoms_config.cell) EXPECT_DOUBLE_EQ(entry, 0.0);
     EXPECT_TRUE(atoms_config.positions.isApprox(midpoint, 0.0));
     EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[0], 30.0);
+}
+
+TEST(ReadConLoaderTest, NonperiodicGpAndCovarianceShareTheCanonicalGeometry)
+{
+    gpr::AtomsConfiguration atoms;
+    seedTwoAtomConfig(atoms);
+    gpr::InputParameters parameters;
+    parameters.actdist_fro.value = -1.0;
+    for (const int i: {0, 4, 8}) parameters.cell_dimensions.value[i] = 30.0;
+    const std::unordered_map<std::string, gpr::Index_t> atomtypes = {
+        {"Z6", 0}, {"Z1", 1}};
+    gpr::io::initializeAtomsConfiguration(atoms.positions, parameters,
+                                          atomtypes, atoms);
+    parameters.gp_nonperiodic.value = 1;
+    gpr::GaussianProcessRegression gp;
+    gp.initialize(parameters, atoms);
+    for (const double entry: gp.getAtomsConfig().cell)
+        EXPECT_DOUBLE_EQ(entry, 0.0);
+    for (const double entry: gp.getSexpAtCovarianceFunction().getConfInfo().cell)
+        EXPECT_DOUBLE_EQ(entry, 0.0);
+    EXPECT_DOUBLE_EQ(atoms.cell[0], 30.0);
 }
 
 TEST(ReadConLoaderTest, CubicLatticeCellDimensionsCopyOntoAtomsConfig)
