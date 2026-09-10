@@ -67,8 +67,7 @@ bool subtractStableBasisProjectedCrossCovariance(const StableBasisND& basis,
         if (Kright.cols() != 1) return false;
         const Eigen::VectorXd z = psi.transpose() * Kright.col(0);
         const Eigen::VectorXd residual = Kright.col(0) - psi * z;
-        Eigen::VectorXd action =
-            psi * (inv_projected * z.array()).matrix();
+        Eigen::VectorXd action = psi * (inv_projected * z.array()).matrix();
         const double weight = basis.complementWeight(sigma2_eff);
         // Both residual factors contribute (I - Psi Psi^T). Keeping the
         // second projection also preserves the algebra when the computed
@@ -453,9 +452,8 @@ void GaussianProcessRegression::
         throw std::invalid_argument(
             "invalid posterior cross-covariance geometry");
     const Eigen::Index channels = left.cols() + 1;
-    if (mean_weights &&
-        (mean_weights->size() != right.rows() * channels ||
-         !mean_weights->allFinite()))
+    if (mean_weights && (mean_weights->size() != right.rows() * channels ||
+                         !mean_weights->allFinite()))
         throw std::invalid_argument("invalid posterior mean coefficients");
     if (left.rows() == 0 || right.rows() == 0) {
         covariance = EigenMatrix::Zero(
@@ -509,11 +507,11 @@ void GaussianProcessRegression::
         if (contract) right_cross = (right_cross * *mean_weights).eval();
         const double noise = lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
         if (subtractStableBasisProjectedCrossCovariance(
-                hssvd_basis_, left_cross, right_cross, prior, noise,
-                covariance, contract)) {
+                hssvd_basis_, left_cross, right_cross, prior, noise, covariance,
+                contract)) {
             if (!contract)
-                applyHssvdTrainingRowLatentCrossCovariance(
-                    left, right, covariance, noise);
+                applyHssvdTrainingRowLatentCrossCovariance(left, right,
+                                                           covariance, noise);
         } else {
             covariance = prior;
         }
