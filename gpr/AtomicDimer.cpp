@@ -484,6 +484,9 @@ void AtomicDimer::attachExternalGP(
 
 void AtomicDimer::clear()
 {
+#ifdef USE_RGMIN
+    rgmin_trans_.forget();
+#endif
     atoms_config.clear();
     cell_dimensions[0].setZero();
     cell_dimensions[1].setZero();
@@ -1080,6 +1083,16 @@ void AtomicDimer::setKappaDimer(double beta)
 #endif
 }
 
+void AtomicDimer::resetTranslationHistory(gpr::LBFGSInfo& history)
+{
+    // Secants belong to one posterior, active coordinate space and accepted
+    // translation sequence, independently of the selected L-BFGS backend.
+    history.clear();
+#ifdef USE_RGMIN
+    rgmin_trans_.forget();
+#endif
+}
+
 void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
                                  const gpr::Coord& orient,
                                  const gpr::Observation& approx_obs,
@@ -1190,7 +1203,7 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
             // The optimizer histories depend on the active coordinate
             // subspace and are reset when that subspace changes.
             rot_info.clear();
-            trans_info.clear();
+            resetTranslationHistory(trans_info);
 
             // Hyperparameters are re-optimized after the configuration is
             // synchronized in performRotationAndTranslationWithGPR.
@@ -1255,7 +1268,7 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R,
 
         R_new = R + (R_new - R) * step_coeff;
 
-        trans_info.clear();
+        resetTranslationHistory(trans_info);
     }
 
     return step_length_is_larger_than_limit;
@@ -1470,7 +1483,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     rot_info.num_cg_iter = middle_point.R.cols();
     rot_info.num_lbfgs_iter = middle_point.R.cols();
 
-    trans_info.clear();
+    resetTranslationHistory(trans_info);
     trans_info.num_cg_iter = middle_point.R.cols();
     trans_info.num_lbfgs_iter = middle_point.R.cols();
 
@@ -1757,7 +1770,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 !dimerGeometriesCoincide(R_new, backtrack.positions);
             R_new = std::move(backtrack.positions);
             if (shortened) {
-                trans_info.clear();
+                resetTranslationHistory(trans_info);
                 trans_info.num_cg_iter = middle_point.R.cols();
                 trans_info.num_lbfgs_iter = middle_point.R.cols();
                 log_man << "Backtracked trusted GP MMF proposal to strict "
@@ -3708,7 +3721,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             middle_point.G.cols() == middle_point.R.cols() &&
             std::isfinite(curvature)) {
             gpr::LBFGSInfo step_info;
-            step_info.clear();
+            resetTranslationHistory(step_info);
             step_info.num_cg_iter = middle_point.R.cols();
             step_info.num_lbfgs_iter = middle_point.R.cols();
             gpr::Coord R_step;

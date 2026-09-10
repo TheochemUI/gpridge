@@ -211,6 +211,9 @@ void Dimer::translateDimerForPosCurv(
     F_trans = orient * gpr::field::flatDot(F, orient);
     F_trans *= -1.;
     const double f_norm = F_trans.norm();
+#ifdef USE_RGMIN
+    if (rgmin_trans_ != nullptr) rgmin_trans_->forget();
+#endif
     transinfo.F_old.setZero();
     transinfo.deltaOrient.resize(0, 0);
     transinfo.deltaF.resize(0, 0);
