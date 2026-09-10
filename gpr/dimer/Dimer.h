@@ -54,6 +54,8 @@ double project_out_rot_trans_with_feedback(const gpr::Coord& R,
 class Dimer {
 public:
     using Image1Evaluator = std::function<bool(gpr::Observation&)>;
+    using HessianVectorEvaluator =
+        std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
 
     enum class RotationStepResult {
         Converged,
@@ -142,15 +144,18 @@ public:
         gpr::Coord& orient_new, double& Curv, gpr::Observation& image1);
 
 #ifdef USE_RGMIN
-    /// Jónsson dimer + Heyden in-plane Rayleigh-Ritz. H n is the
-    /// existing dimer pair; H θ is one finite-difference trial at
-    /// dimer_sep. Same 2x2 as dest RGMIN_EIGEN_DIMER, in process.
-    /// dest-first: rotateWithImage1Evaluator returns this result
-    /// with no Fourier fallback.
+    /// Rotate through rgmin's dimer plane solve and query the resulting
+    /// endpoint. The Hessian action overload uses a fixed linear operator
+    /// at R; the image-only overload uses finite dimer differences.
     RotationStepResult rotateWithRgminDimer(
         const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
         const bool estim_Curv, const Image1Evaluator& image1_evaluator,
         gpr::Coord& orient_new, double& Curv, gpr::Observation& image1);
+    RotationStepResult rotateWithRgminDimer(
+        const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
+        const bool estim_Curv, const Image1Evaluator& image1_evaluator,
+        gpr::Coord& orient_new, double& Curv, gpr::Observation& image1,
+        const HessianVectorEvaluator& hessian_evaluator);
 #endif
 
     /**

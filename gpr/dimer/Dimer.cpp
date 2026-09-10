@@ -244,6 +244,16 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
     const bool estim_Curv, const Image1Evaluator& image1_evaluator,
     gpr::Coord& orient_new, double& Curv, gpr::Observation& image1)
 {
+    return rotateWithRgminDimer(R, orient, G01, estim_Curv, image1_evaluator,
+                                orient_new, Curv, image1, {});
+}
+
+Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
+    const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
+    const bool estim_Curv, const Image1Evaluator& image1_evaluator,
+    gpr::Coord& orient_new, double& Curv, gpr::Observation& image1,
+    const HessianVectorEvaluator& hessian_evaluator)
+{
     if (R.rows() != 1 || R.cols() == 0 || orient.rows() != 1 ||
         G01.rows() < 2 || G01.cols() != R.cols() || orient.cols() != R.cols() ||
         !R.allFinite() || !(dimer_sep > 0.0) || !std::isfinite(dimer_sep)) {
@@ -263,9 +273,10 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
         const gpr::Coord& center;
         const Eigen::VectorXd& gradient;
         const Image1Evaluator& evaluate;
+        const HessianVectorEvaluator& hessian;
         double separation;
         bool failed = false;
-    } context{R, g0, image1_evaluator, dimer_sep};
+    } context{R, g0, image1_evaluator, hessian_evaluator, dimer_sep};
     const auto action = [](void* user, const DLManagedTensorVersioned*,
                            const DLManagedTensorVersioned* direction,
                            DLManagedTensorVersioned* output) noexcept {
@@ -281,15 +292,26 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
                 output->dl_tensor.byte_offset);
             const Eigen::Map<const Eigen::VectorXd> v(vp, size);
             Eigen::Map<Eigen::VectorXd> hv(hp, size);
-            gpr::Observation trial;
-            trial.R = ctx.center;
-            trial.R.row(0) += ctx.separation * v.transpose();
-            if (!ctx.evaluate(trial) || trial.G.rows() != 1 ||
-                trial.G.cols() != size || !trial.G.allFinite()) {
-                ctx.failed = true;
-                return RGMIN_INTERNAL_ERROR;
+            if (ctx.hessian) {
+                Eigen::VectorXd value;
+                if (!ctx.hessian(v, value) || value.size() != size ||
+                    !value.allFinite()) {
+                    ctx.failed = true;
+                    return RGMIN_INTERNAL_ERROR;
+                }
+                hv = value;
+            } else {
+                gpr::Observation trial;
+                trial.R = ctx.center;
+                trial.R.row(0) += ctx.separation * v.transpose();
+                if (!ctx.evaluate(trial) || trial.G.rows() != 1 ||
+                    trial.G.cols() != size || !trial.G.allFinite()) {
+                    ctx.failed = true;
+                    return RGMIN_INTERNAL_ERROR;
+                }
+                hv = (trial.G.row(0).transpose() - ctx.gradient) /
+                     ctx.separation;
             }
-            hv = (trial.G.row(0).transpose() - ctx.gradient) / ctx.separation;
             if (!hv.allFinite()) {
                 ctx.failed = true;
                 return RGMIN_INTERNAL_ERROR;
@@ -331,8 +353,11 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
         !endpoint.E.allFinite()) {
         return RotationStepResult::EvaluationFailed;
     }
-    const double curvature =
-        (endpoint.G.row(0).transpose() - g0).dot(mode) / dimer_sep;
+    const double curvature = hessian_evaluator
+                                 ? result.value
+                                 : (endpoint.G.row(0).transpose() - g0)
+                                           .dot(mode) /
+                                       dimer_sep;
     if (!std::isfinite(curvature)) return RotationStepResult::EvaluationFailed;
     orient_new.resize(1, n);
     orient_new.row(0) = mode.transpose();
