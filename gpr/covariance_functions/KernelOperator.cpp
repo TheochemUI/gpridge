@@ -7,10 +7,36 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <cmath>
+#include <limits>
+
+#include "SpeciesEnvironmentKernel.h"
 
 namespace gpr {
 
 namespace {
+
+using ExtendedVector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
+using ExtendedMatrix = Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+
+// The Gaussian is differentiated analytically before any Cartesian pullback.
+// Training gradient coefficients enter through the descriptor Jacobian once.
+void accumulateGaussianHermiteJet(
+    const Eigen::VectorXd& delta, const Eigen::VectorXd& contraction,
+    const Eigen::VectorXd& rate, double energy_weight, double inverse_variance,
+    double magnitude, ExtendedVector& gradient, ExtendedVector& action)
+{
+    const ExtendedVector r = delta.cast<long double>();
+    const ExtendedVector b = contraction.cast<long double>();
+    const ExtendedVector v = rate.cast<long double>();
+    const long double c = inverse_variance;
+    const long double kernel = magnitude * std::exp(-0.5L * c * r.squaredNorm());
+    const long double scalar = energy_weight - c * r.dot(b);
+    const ExtendedVector coefficient = c * (r * scalar + b);
+    gradient += kernel * coefficient;
+    action += kernel * (c * r.dot(v) * coefficient - c * scalar * v
+                        + c * c * r * v.dot(b));
+}
 
 void requireFiniteSquare(const Eigen::MatrixXd& matrix, const char* name)
 {
@@ -36,6 +62,136 @@ void requireMatchingShape(const Eigen::MatrixXd& left,
 }
 
 }  // namespace
+
+bool KernelOperator::meanHessianVector(
+    const Coord&, const Eigen::VectorXd&, const Eigen::VectorXd&,
+    const Eigen::VectorXd&, Eigen::VectorXd&) const
+{
+    return false;
+}
+
+bool Sum::meanHessianVector(
+    const Coord& training, const Eigen::VectorXd& weights,
+    const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& action) const
+{
+    ExtendedVector sum = ExtendedVector::Zero(position.size());
+    for (const auto& kernel: summands_) {
+        Eigen::VectorXd term;
+        if (!kernel->meanHessianVector(training, weights, position, direction, term)
+            || term.size() != position.size()) return false;
+        sum += term.cast<long double>();
+    }
+    action = sum.cast<double>();
+    return action.allFinite();
+}
+
+bool Pullback::meanHessianVector(
+    const Coord& training, const Eigen::VectorXd& weights,
+    const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& action) const
+{
+    const Eigen::Index n = training.rows(), dof = position.size();
+    if (n <= 0 || dof <= 0 || training.cols() != dof ||
+        weights.size() != n * (dof + 1) || direction.size() != dof ||
+        !training.allFinite() || !weights.allFinite() ||
+        !position.allFinite() || !direction.allFinite() ||
+        squared_exponential_->derivative() != ManifoldEnergyForceKernel::Derivative::Value)
+        return false;
+    const auto& coordinates = chart();
+    const Eigen::VectorXd q = coordinates.coordinates(position);
+    const Eigen::MatrixXd jacobian = coordinates.jacobian(position);
+    const Eigen::VectorXd rate = jacobian * direction;
+    ExtendedVector gradient = ExtendedVector::Zero(q.size());
+    ExtendedVector hessian = ExtendedVector::Zero(q.size());
+    for (Eigen::Index row = 0; row < n; ++row) {
+        Eigen::VectorXd coefficients(dof);
+        for (Eigen::Index d = 0; d < dof; ++d)
+            coefficients(d) = weights((d + 1) * n + row);
+        const Eigen::VectorXd x = training.row(row).transpose();
+        accumulateGaussianHermiteJet(coordinates.coordinates(x) - q,
+            coordinates.jacobian(x) * coefficients, rate, weights(row),
+            1.0 / std::pow(squared_exponential_->lengthScale(), 2),
+            squared_exponential_->magnitudeVariance(), gradient, hessian);
+    }
+    ExtendedVector result = jacobian.transpose().cast<long double>() * hessian;
+    // Affine Cartesian charts have exactly zero descriptor curvature.
+    if (!dynamic_cast<const geometry::AffineCoordinateChart*>(&coordinates) &&
+        direction.norm() > 0.0) {
+        const double norm = direction.norm();
+        const Eigen::VectorXd unit = direction / norm;
+        const double step = std::pow(std::numeric_limits<double>::epsilon(), 0.2);
+        const Eigen::MatrixXd curvature = (norm / (12.0 * step)) *
+            (8.0 * (coordinates.jacobian(position + step * unit)
+                   - coordinates.jacobian(position - step * unit))
+             - (coordinates.jacobian(position + 2.0 * step * unit)
+                - coordinates.jacobian(position - 2.0 * step * unit)));
+        result += curvature.transpose().cast<long double>() * gradient;
+    }
+    action = result.cast<double>();
+    return action.allFinite();
+}
+
+bool SpeciesEnvironmentKernel::meanHessianVector(
+    const Coord& training, const Eigen::VectorXd& weights,
+    const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& action) const
+{
+    const Eigen::Index n = training.rows(), dof = position.size();
+    if (n <= 0 || dof <= 0 || training.cols() != dof ||
+        weights.size() != n * (dof + 1) || direction.size() != dof ||
+        !training.allFinite() || !weights.allFinite() ||
+        !position.allFinite() || !direction.allFinite()) return false;
+    const auto query = descriptor_(position);
+    if (validateEnvironments(query) != dof) return false;
+    const auto rows = evaluate(training);
+    const double norm = direction.norm();
+    if (norm == 0.0) {
+        action = Eigen::VectorXd::Zero(dof);
+        return true;
+    }
+    const Eigen::VectorXd unit = direction / norm;
+    const double step = std::pow(std::numeric_limits<double>::epsilon(), 0.2);
+    const auto minus2 = descriptor_(position - 2.0 * step * unit);
+    const auto minus1 = descriptor_(position - step * unit);
+    const auto plus1 = descriptor_(position + step * unit);
+    const auto plus2 = descriptor_(position + 2.0 * step * unit);
+    for (const auto* stencil: {&minus2, &minus1, &plus1, &plus2})
+        if (validateEnvironments(*stencil) != dof ||
+            stencil->atomic_numbers != query.atomic_numbers ||
+            stencil->values.cols() != query.values.cols()) return false;
+    ExtendedVector result = ExtendedVector::Zero(dof);
+    for (Eigen::Index a = 0; a < query.values.rows(); ++a) {
+        const int species = query.atomic_numbers[a];
+        const auto found = length_scales_.find(species);
+        const double length = found == length_scales_.end() ? 1.0 : found->second;
+        const auto& jacobian = query.jacobians[a];
+        const Eigen::VectorXd rate = jacobian.transpose() * direction;
+        ExtendedVector gradient = ExtendedVector::Zero(query.values.cols());
+        ExtendedVector hessian = ExtendedVector::Zero(query.values.cols());
+        for (Eigen::Index row = 0; row < n; ++row) {
+            Eigen::VectorXd coefficients(dof);
+            for (Eigen::Index d = 0; d < dof; ++d)
+                coefficients(d) = weights((d + 1) * n + row);
+            const auto& other = rows[row];
+            for (Eigen::Index b = 0; b < other.values.rows(); ++b) {
+                if (other.atomic_numbers[b] != species) continue;
+                accumulateGaussianHermiteJet(
+                    (other.values.row(b) - query.values.row(a)).transpose(),
+                    other.jacobians[b].transpose() * coefficients, rate,
+                    weights(row), 1.0 / (length * length), magnitude_variance_,
+                    gradient, hessian);
+            }
+        }
+        const Eigen::MatrixXd curvature = (norm / (12.0 * step)) *
+            (8.0 * (plus1.jacobians[a] - minus1.jacobians[a])
+             - (plus2.jacobians[a] - minus2.jacobians[a]));
+        result += jacobian.cast<long double>() * hessian
+                  + curvature.cast<long double>() * gradient;
+    }
+    action = result.cast<double>();
+    return action.allFinite();
+}
 
 Eigen::MatrixXd KernelOperator::jointEnergyGradientCrossCovariance(
     const Eigen::MatrixXd& left_positions,

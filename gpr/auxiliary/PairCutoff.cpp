@@ -16,11 +16,17 @@ namespace gpr {
 std::vector<CutoffPairFeatures> cutoffPairFeatures(
     const Coord& positions, const AtomsConfiguration& configuration)
 {
-    const PairCutoff cutoff(configuration.pair_cutoff,
-                            configuration.pair_cutoff_width);
     if (!(configuration.pair_cutoff > 0.0))
         throw std::invalid_argument(
             "sparse pair features require a finite cutoff");
+    return radialPairFeatures(positions, configuration);
+}
+
+std::vector<CutoffPairFeatures> radialPairFeatures(
+    const Coord& positions, const AtomsConfiguration& configuration)
+{
+    const PairCutoff cutoff(configuration.pair_cutoff,
+                            configuration.pair_cutoff_width);
     const Eigen::Index moving = configuration.atoms_mov.type.size();
     const Eigen::Index frozen = configuration.atoms_froz_active.type.size();
     if (positions.cols() != 3 * moving || !positions.allFinite() ||
@@ -40,15 +46,22 @@ std::vector<CutoffPairFeatures> cutoffPairFeatures(
         std::copy_n(positions.data() + row * positions.cols(), positions.cols(),
                     points.data());
         std::vector<std::pair<Eigen::Index, Eigen::Index>> pairs;
-        for (const auto& neighbor:
-             geometry::cutoffNeighbors(points.data(), moving + frozen, cell,
-                                       periodic, configuration.pair_cutoff)) {
-            const auto first = static_cast<Eigen::Index>(
-                std::min(neighbor.first, neighbor.second));
-            const auto second = static_cast<Eigen::Index>(
-                std::max(neighbor.first, neighbor.second));
-            if (first == second || first >= moving) continue;
-            pairs.emplace_back(first, second);
+        if (configuration.pair_cutoff > 0.0) {
+            for (const auto& neighbor:
+                 geometry::cutoffNeighbors(points.data(), moving + frozen, cell,
+                                           periodic, configuration.pair_cutoff)) {
+                const auto first = static_cast<Eigen::Index>(
+                    std::min(neighbor.first, neighbor.second));
+                const auto second = static_cast<Eigen::Index>(
+                    std::max(neighbor.first, neighbor.second));
+                if (first == second || first >= moving) continue;
+                pairs.emplace_back(first, second);
+            }
+        } else {
+            for (Eigen::Index first = 0; first < moving; ++first)
+                for (Eigen::Index second = first + 1; second < moving + frozen;
+                     ++second)
+                    pairs.emplace_back(first, second);
         }
         std::sort(pairs.begin(), pairs.end());
         pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
@@ -67,7 +80,8 @@ std::vector<CutoffPairFeatures> cutoffPairFeatures(
             box.displacement(points.data() + 3 * second,
                              points.data() + 3 * first, displacement.data());
             const double radius = displacement.norm();
-            if (radius >= configuration.pair_cutoff) continue;
+            if (configuration.pair_cutoff > 0.0 &&
+                radius >= configuration.pair_cutoff) continue;
             const auto radial = cutoff(radius);
             const Eigen::Vector3d direction = displacement / radius;
             const Eigen::Vector3d gradient = radial.first * direction;
