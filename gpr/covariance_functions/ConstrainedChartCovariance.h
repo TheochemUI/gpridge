@@ -64,7 +64,7 @@ public:
     /// K = k N N^T = k P for a scalar latent kernel value k.
     [[nodiscard]] Eigen::MatrixXd isotropicAmbient(double latent_kernel) const;
 
-    /// Ambient prior quadratic form v^T K v. Zero for off-manifold v.
+    /// Ambient prior quadratic form v^T K v. Zero for v orthogonal to N.
     [[nodiscard]] double ambientVariance(const Eigen::MatrixXd& K_q,
                                          const Eigen::VectorXd& v) const;
 
