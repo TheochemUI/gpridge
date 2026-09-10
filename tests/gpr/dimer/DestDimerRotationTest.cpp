@@ -218,6 +218,50 @@ TEST(DestDimerRotationTest, RotatedImageUsesTheQueriedSurfaceEnergyAndGradient)
                 1e-12);
 }
 
+TEST(DestDimerRotationTest, AnalyticHessianRotationQueriesOnlyItsEndpoint)
+{
+    dimer::Dimer dimer(kSep, true);
+    gpr::Coord R, orient, G01;
+    quadraticFixture(R, orient, G01);
+    int surface_calls = 0;
+    auto evaluate = [&](gpr::Observation& image) {
+        ++surface_calls;
+        fillQuadraticG(image);
+        const double x = image.R(0, 0);
+        image.E(0, 0) += 17.0 + 1000.0 * x * x * x * x;
+        image.G(0, 0) += 4000.0 * x * x * x;
+        return true;
+    };
+    gpr::Observation seed;
+    seed.R = R + kSep * orient;
+    ASSERT_TRUE(evaluate(seed));
+    G01.row(1) = seed.G.row(0);
+    surface_calls = 0;
+    int hessian_calls = 0;
+    auto hessian = [&](const Eigen::VectorXd& direction,
+                       Eigen::VectorXd& value) {
+        ++hessian_calls;
+        value = direction;
+        value(0) *= -1.0;
+        return true;
+    };
+    gpr::Coord rotated;
+    gpr::Observation endpoint;
+    double curvature = 0.0;
+    ASSERT_EQ(dimer.rotateWithRgminDimer(R, orient, G01, true, evaluate,
+                                         rotated, curvature, endpoint, hessian),
+              dimer::Dimer::RotationStepResult::Updated);
+    EXPECT_EQ(hessian_calls, 2);
+    EXPECT_EQ(surface_calls, 1);
+    EXPECT_NEAR(std::abs(rotated(0, 0)), 1.0, 1e-12);
+    EXPECT_NEAR(rotated(0, 1), 0.0, 1e-12);
+    EXPECT_NEAR(curvature, -1.0, 1e-12);
+    EXPECT_NEAR(endpoint.E(0, 0), 17.0 - 0.5 * kSep * kSep +
+                                    1000.0 * std::pow(kSep, 4), 1e-12);
+    EXPECT_NEAR(std::abs(endpoint.G(0, 0)), kSep - 4000.0 * std::pow(kSep, 3),
+                1e-12);
+}
+
 TEST(DestDimerRotationTest, DestGoldenGapped3dEigenpair)
 {
     dimer::Dimer dimer(kSep, true);
