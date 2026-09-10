@@ -4089,8 +4089,10 @@ int selectExpectedImprovementImage(const std::vector<double>& energies,
 }
 
 bool shouldStopOieInnerForExpectedImprovement(int accepted_inner_steps,
-                                              int ei_image, double ei_score)
+                                              int ei_image, double ei_score,
+                                              double energy_variance_threshold)
 {
+    (void)energy_variance_threshold;
     return accepted_inner_steps > 0 && ei_image > 0 &&
            std::isfinite(ei_score) && ei_score > 0.0;
 }
