@@ -20,9 +20,11 @@ namespace gpr {
 ///
 ///     K = N K_q N^T .
 ///
-/// Any direction v orthogonal to range(N) (rigid motion, off-manifold,
-/// redundancy-violating) satisfies K v = 0: zero prior variance by
-/// construction, not a penalty. arXiv 1703.00787.
+/// Any direction v orthogonal to range(N) satisfies K v = 0: zero prior
+/// variance by construction. A descriptor nullspace can contain physical
+/// bending at a linear geometry; this algebra does not make those directions
+/// forbidden motion. A projected vector-field covariance alone does not
+/// establish consistency with a scalar energy process. arXiv 1703.00787.
 class ConstrainedChartCovariance {
 public:
     explicit ConstrainedChartCovariance(
