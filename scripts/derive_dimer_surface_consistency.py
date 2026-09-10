@@ -21,7 +21,24 @@ def main():
     difference = sp.simplify(action(rotated) - reconstructed)
     assert difference == sp.Matrix([-1000 * sp.sqrt(2) * delta**2, 0])
     assert energy.subs({x: 0, y: 0}) == 17
+    hessian = sp.hessian(energy, (x, y))
+    h0 = hessian.subs({x: 0, y: 0})
+    displacement = delta * axis
+    h1 = hessian.subs({x: delta, y: 0})
+    trapezoid = (h0 + h1) * displacement / 2
+    endpoint_gradient = gradient.subs({x: delta, y: 0})
+    endpoint_energy = energy.subs({x: delta, y: 0})
+    reconstructed_energy = 17 + (displacement.T * trapezoid)[0] / 2
+    assert sp.simplify(trapezoid - endpoint_gradient) == sp.Matrix(
+        [2000 * delta**3, 0]
+    )
+    assert sp.simplify(reconstructed_energy - endpoint_energy) == 2000 * delta**4
+    assert sp.simplify(sp.diff(reconstructed_energy, delta) - trapezoid[0]) == (
+        6000 * delta**3
+    )
+    assert h0 * rotated == (h0 * axis + h0 * tangent) / sp.sqrt(2)
     print("Verified: exact Hessian is linear; finite dimer differences are not")
+    print("Verified: endpoint-Hessian reconstruction is neither exact nor conservative")
 
 
 if __name__ == "__main__":
