@@ -29,10 +29,12 @@
 namespace gpr {
 namespace {
 
-bool subtractStableBasisProjectedCrossCovariance(
-    const StableBasisND& basis, const EigenMatrix& Kstar,
-    const EigenMatrix& Kright, const EigenMatrix& prior,
-    const double likelihood_sigma2, EigenMatrix& K_post)
+bool subtractStableBasisProjectedCrossCovariance(const StableBasisND& basis,
+                                                 const EigenMatrix& Kstar,
+                                                 const EigenMatrix& Kright,
+                                                 const EigenMatrix& prior,
+                                                 const double likelihood_sigma2,
+                                                 EigenMatrix& K_post)
 {
     const Eigen::MatrixXd& psi = basis.leftSingularVectors();
     const Eigen::VectorXd& singular_values = basis.singularValues();
@@ -87,8 +89,8 @@ bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
                                             const double likelihood_sigma2,
                                             EigenMatrix& K_post)
 {
-    if (!subtractStableBasisProjectedCrossCovariance(
-            basis, Kstar, Kstar, K_qq, likelihood_sigma2, K_post))
+    if (!subtractStableBasisProjectedCrossCovariance(basis, Kstar, Kstar, K_qq,
+                                                     likelihood_sigma2, K_post))
         return false;
     K_post = 0.5 * (K_post + K_post.transpose()).eval();
     for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
@@ -425,10 +427,12 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
 
 void GaussianProcessRegression::
     calculateBackgroundObservationPosteriorCrossCovariance(
-        const EigenMatrix& left, const EigenMatrix& right, EigenMatrix& covariance)
+        const EigenMatrix& left, const EigenMatrix& right,
+        EigenMatrix& covariance)
 {
     if (left.cols() != right.cols() || !left.allFinite() || !right.allFinite())
-        throw std::invalid_argument("invalid posterior cross-covariance geometry");
+        throw std::invalid_argument(
+            "invalid posterior cross-covariance geometry");
     const Eigen::Index channels = left.cols() + 1;
     if (left.rows() == 0 || right.rows() == 0) {
         covariance.resize(left.rows() * channels, right.rows() * channels);
@@ -444,7 +448,8 @@ void GaussianProcessRegression::
     EigenMatrix left_rows, right_rows;
     Eigen::VectorXd left_indices, right_indices;
     layout.assembleMatrixOfRepetitiveCoordinates(left, left_rows, left_indices);
-    layout.assembleMatrixOfRepetitiveCoordinates(right, right_rows, right_indices);
+    layout.assembleMatrixOfRepetitiveCoordinates(right, right_rows,
+                                                 right_indices);
     EigenMatrix prior;
     evaluateCovarianceMatrix(left_rows, right_rows, left_indices, right_indices,
                              prior, /*serial_per_rank=*/true);
@@ -481,13 +486,14 @@ void GaussianProcessRegression::
         training_cross(left, left_rows, left_indices, left_cross, false);
         training_cross(right, right_rows, right_indices, right_cross, false);
         const Eigen::Index left_channels = left_cross.cols();
-        EigenMatrix joined(left_cross.rows(), left_channels + right_cross.cols());
+        EigenMatrix joined(left_cross.rows(),
+                           left_channels + right_cross.cols());
         joined.leftCols(left_channels) = left_cross;
         joined.rightCols(right_cross.cols()) = right_cross;
         joined = permuteTrainingRows(joined);
         const EigenMatrix solved = linalg::forward_solve_mat(L, joined);
         covariance.noalias() -= solved.leftCols(left_channels).transpose() *
-                               solved.rightCols(right_cross.cols());
+                                solved.rightCols(right_cross.cols());
     }
     covariance *= outputVarianceScaleSquared();
 }
