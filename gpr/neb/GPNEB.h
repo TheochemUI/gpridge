@@ -1575,6 +1575,8 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
 /// permanent restart anchor). At least one evaluated interior image required.
 [[nodiscard]] bool bandBracketsSaddle(const NEBPath& path);
 
+[[nodiscard]] int activeClimbingMarkerIndex(const NEBPath& path);
+
 [[nodiscard]] int selectOieClimbingImageIndex(bool ci_active,
                                               const NEBPath& path);
 
