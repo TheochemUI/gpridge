@@ -220,6 +220,8 @@ struct GaussianProcessRegression::ActivePosteriorState {
     std::shared_ptr<const ManifoldEnergyForceKernel> cartesian_kernel;
     ConditionalPosterior posterior;
     Eigen::VectorXd fitted_lengths;
+    Coord mean_positions;
+    Eigen::VectorXd mean_weights;
     LaplacePosteriorStamp background;
     double output_mean;
     double output_scale;
@@ -370,6 +372,7 @@ bool GaussianProcessRegression::conditionActivePosterior(
             active_kernel->jointEnergyGradientCovariance(state->observations.R);
     if (!state->posterior.condition(active)) return false;
     state->kernel = std::move(active_kernel);
+    prepareActivePosteriorMeanExpansion(*state);
     active_posterior_ = std::move(state);
     ++factor_epoch_;
     return true;
@@ -499,6 +502,7 @@ bool GaussianProcessRegression::fitActivePosterior(
                      active_kernel_evidence_.end(),
                      [](const auto& evidence) { return evidence.selected; }))
         return false;
+    prepareActivePosteriorMeanExpansion(*state);
     active_posterior_ = std::move(state);
     ++factor_epoch_;
     failedOptimizer = false;
@@ -805,9 +809,46 @@ bool GaussianProcessRegression::refreshActivePosterior(
     state->environment_kernel = retained->environment_kernel;
     state->cartesian_kernel = retained->cartesian_kernel;
     state->fitted_lengths = retained->fitted_lengths;
+    prepareActivePosteriorMeanExpansion(*state);
     active_posterior_ = std::move(state);
     ++factor_epoch_;
     return true;
+}
+
+void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
+    ActivePosteriorState& state)
+{
+    state.mean_weights.resize(0);
+    if (!sexpat_cov_func ||
+        (use_hssvd_backend_ && (!hssvd_dual_kernel_ || hssvd_local_active_set_size_ > 0)))
+        return;
+    const Eigen::Index old_count = full_fit_observations_.R.rows();
+    const Eigen::Index added_count = state.observations.R.rows();
+    const Eigen::Index count = old_count + added_count;
+    const Eigen::Index dof = state.observations.R.cols();
+    const Eigen::VectorXd alpha =
+        (use_hssvd_backend_ || descriptor_predictor_ready_)
+            ? hssvd_dual_predict_weights_ : unpermuteTrainingVector(a);
+    if (alpha.size() != old_count * (dof + 1)) return;
+    const Eigen::VectorXd correction = conditionalBackgroundMeanWeights(
+        state.observations.R, state.posterior.weights());
+    if (correction.size() != alpha.size() || !correction.allFinite()) return;
+    // m = k_X (s alpha - s^2 S K_XA w) + k_A s^2 w + k_residual w.
+    // These are fitted mean coefficients; no query state is retained.
+    const Eigen::VectorXd old_weights =
+        y_scale_ * alpha - outputVarianceScaleSquared() * correction;
+    const Eigen::VectorXd added_weights =
+        outputVarianceScaleSquared() * state.posterior.weights();
+    state.mean_positions.resize(count, dof);
+    state.mean_positions.topRows(old_count) = full_fit_observations_.R;
+    state.mean_positions.bottomRows(added_count) = state.observations.R;
+    state.mean_weights.resize(count * (dof + 1));
+    for (Eigen::Index channel = 0; channel <= dof; ++channel) {
+        state.mean_weights.segment(channel * count, old_count) =
+            old_weights.segment(channel * old_count, old_count);
+        state.mean_weights.segment(channel * count + old_count, added_count) =
+            added_weights.segment(channel * added_count, added_count);
+    }
 }
 
 bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
@@ -826,6 +867,25 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     if (norm == 0.0) {
         hessian_vector = Eigen::VectorXd::Zero(direction.size());
         return true;
+    }
+    if (active_posterior_ && active_posterior_->mean_weights.size() > 0) {
+        requireActivePosteriorBackground();
+        const auto& state = *active_posterior_;
+        Eigen::VectorXd residual = Eigen::VectorXd::Zero(direction.size());
+        if ((!state.kernel || state.kernel->meanHessianVector(
+                state.observations.R, state.posterior.weights(),
+                R.row(0).transpose(), direction, residual)) &&
+            sexpat_cov_func->meanHessianVector(state.mean_positions,
+                state.mean_weights, R.row(0).transpose(), direction, hessian_vector)) {
+            hessian_vector += residual;
+            if (ffPriorMeanActive())
+                hessian_vector += priors::applyPriorHessianPairs(
+                    ff_prior_mean_->hessianPairs(R.row(0)), direction);
+            else if (zblPriorMeanActive())
+                hessian_vector += priors::applyPriorHessianPairs(
+                    zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+            return hessian_vector.allFinite();
+        }
     }
     const Eigen::VectorXd unit = direction / norm;
     Eigen::VectorXd features, rate, gradient_norms;

@@ -80,6 +80,11 @@ public:
     using AlphaKPairInfo = Sexpat::AlphaKPairInfo;
     using PreparedAlphaK = Sexpat::PreparedAlphaK;
 
+    [[nodiscard]] bool meanHessianVector(
+        const Coord& training, const Eigen::VectorXd& weights,
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& action) const;
+
     /**
      * @brief Evaluate the log prior density of the parameters.
      *
