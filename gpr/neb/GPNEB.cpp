@@ -3587,6 +3587,15 @@ double oieGpRelaxationForce(const GPNEBConfig& config, bool ci_active,
     return chain_force;
 }
 
+bool oieGpInnerForceConverged(bool climbing_only_phase, double relaxation_force,
+                              double chain_force, double relaxation_tolerance,
+                              double chain_tolerance)
+{
+    (void)climbing_only_phase;
+    return relaxation_force < relaxation_tolerance &&
+           chain_force < chain_tolerance;
+}
+
 OieRelaxableForceMeasure measureOieRelaxableForces(const NEBPath& path,
                                                    int ci_image_idx,
                                                    int fixed_image_idx)
@@ -9927,8 +9936,10 @@ GPNEBResult runGpOieNeb(
                 inner_exit = "refresh_fail";
                 break;
             }
-            if (relaxation_inner < effective_inner_conv_tol &&
-                max_inner < chain_inner_conv_tol) {
+            if (detail::oieGpInnerForceConverged(
+                    ci_active && config.climbing_image_converged_only,
+                    relaxation_inner, max_inner, effective_inner_conv_tol,
+                    chain_inner_conv_tol)) {
                 inner_exit = "converged";
                 break;
             }

@@ -1930,6 +1930,12 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                           double ci_force,
                                           bool ci_saddle_energy_certified);
 
+[[nodiscard]] bool oieGpInnerForceConverged(bool climbing_only_phase,
+                                            double relaxation_force,
+                                            double chain_force,
+                                            double relaxation_tolerance,
+                                            double chain_tolerance);
+
 struct OieRelaxableForceMeasure {
     double max_force = 0.0;
     double climbing_force = std::numeric_limits<double>::infinity();

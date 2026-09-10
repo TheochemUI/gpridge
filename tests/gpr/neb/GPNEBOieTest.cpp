@@ -3456,6 +3456,38 @@ TEST(GPNEBTest, OieGpRelaxationForceUsesClimbingForceWhenConfigured)
                      chain_force);
 }
 
+TEST(GPNEBTest, OieGpInnerConvergenceUsesTheActivePhase)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.conv_tol = 0.05;
+    cfg.gp_tol_divisor = 10.0;
+    cfg.climbing_image_converged_only = true;
+    const double chain_force = 4.0;
+    const double ci_force = 0.04;
+    const double previous_oracle_force = 0.1;
+    const double ci_tolerance = gpr::neb::detail::oieGpInnerTolerance(
+        cfg, previous_oracle_force, /*ci_active=*/true);
+    const double chain_tolerance = gpr::neb::detail::oieGpInnerTolerance(
+        cfg, previous_oracle_force, /*ci_active=*/false);
+    for (const bool measured_energy_certificate: {false, true}) {
+        const double relaxation_force = gpr::neb::detail::oieGpRelaxationForce(
+            cfg, /*ci_active=*/true, chain_force, ci_force,
+            measured_energy_certificate);
+        EXPECT_TRUE(gpr::neb::detail::oieGpInnerForceConverged(
+            /*climbing_only_phase=*/true, relaxation_force, chain_force,
+            ci_tolerance, chain_tolerance));
+    }
+    EXPECT_FALSE(gpr::neb::detail::oieGpInnerForceConverged(
+        /*climbing_only_phase=*/false, ci_force, chain_force, ci_tolerance,
+        chain_tolerance));
+    EXPECT_FALSE(gpr::neb::detail::oieGpInnerForceConverged(
+        /*climbing_only_phase=*/true, ci_tolerance, chain_force, ci_tolerance,
+        chain_tolerance));
+    EXPECT_FALSE(gpr::neb::detail::oieGpInnerForceConverged(
+        /*climbing_only_phase=*/true, std::numeric_limits<double>::quiet_NaN(),
+        chain_force, ci_tolerance, chain_tolerance));
+}
+
 TEST(GPNEBTest, PosteriorVarianceToleranceUsesClosedCertificateInterval)
 {
     EXPECT_TRUE(gpr::neb::detail::posteriorVarianceExceedsTolerance(
