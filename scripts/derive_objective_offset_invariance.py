@@ -29,9 +29,10 @@ def main():
     ]:
         value = constant + hessian * seed**2 / 2
         assert sp.Rational(float(value)) == value
-        assert sp.diff(shifted, x).subs(
-            {offset: constant, x: seed, curvature: hessian}
-        ) == hessian * seed
+        assert (
+            sp.diff(shifted, x).subs({offset: constant, x: seed, curvature: hessian})
+            == hessian * seed
+        )
     print("Verified: gradient, Hessian, stationary point, Armijo and objective span")
 
 

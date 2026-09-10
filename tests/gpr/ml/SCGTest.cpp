@@ -1564,7 +1564,7 @@ TEST_F(SCGTest, mapLbfgsStationarityIgnoresObjectiveOffset)
 {
     const Eigen::VectorXd empty = Eigen::VectorXd::Zero(0);
     const gpr::EigenMatrix x(0, 0);
-    for (const double offset : {0.0, 0x1p26, -0x1p26}) {
+    for (const double offset: {0.0, 0x1p26, -0x1p26}) {
         SCOPED_TRACE(offset);
         OffsetQuadraticHolder holder;
         holder.offset = offset;
@@ -1588,7 +1588,7 @@ TEST_F(SCGTest, mapLbfgsFunctionConvergenceIgnoresObjectiveOffset)
 {
     const Eigen::VectorXd empty = Eigen::VectorXd::Zero(0);
     const gpr::EigenMatrix x(0, 0);
-    for (const double offset : {0.0, 0x1p16, -0x1p16}) {
+    for (const double offset: {0.0, 0x1p16, -0x1p16}) {
         SCOPED_TRACE(offset);
         OffsetQuadraticHolder holder;
         holder.offset = offset;
@@ -1611,7 +1611,7 @@ TEST_F(SCGTest, mapLbfgsFunctionConvergenceIgnoresObjectiveOffset)
 
 TEST_F(SCGTest, mapLbfgsArmijoRejectsResolvedIncreaseAboveLargeOffset)
 {
-    for (const double offset : {0.0, 0x1p26, -0x1p26}) {
+    for (const double offset: {0.0, 0x1p26, -0x1p26}) {
         SCOPED_TRACE(offset);
         EXPECT_FALSE(funcmin::detail::satisfiesSufficientDecrease(
             offset + 0.25, offset, -0.125));
