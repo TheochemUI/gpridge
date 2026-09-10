@@ -19,6 +19,10 @@
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
 
+namespace gpr::geometry {
+class PairBox;
+}
+
 namespace aux {
 
 double calculate_aligned_rmsd(const gpr::Coord& P, const gpr::Coord& Q);
@@ -356,7 +360,7 @@ private:
     static void inverseDistancesToPoint(const double* data, Eigen::Index cols,
                                         Eigen::Index off, double fx, double fy,
                                         double fz, Eigen::Index n, double* out,
-                                        const double cell[9]);
+                                        const gpr::geometry::PairBox& box);
 
     /**
      * @brief Inverse distances between two strided atom columns.
@@ -366,7 +370,7 @@ private:
     static void inverseDistancesBetween(const double* data, Eigen::Index cols,
                                         Eigen::Index off_a, Eigen::Index off_b,
                                         Eigen::Index n, double* out,
-                                        const double cell[9]);
+                                        const gpr::geometry::PairBox& box);
 
     /**
      * @brief In-place r2[i] <- 1/sqrt(r2[i]) over a contiguous batch.
