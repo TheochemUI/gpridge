@@ -4622,9 +4622,8 @@ bool restoreObservedImagesAndRefreshForces(
     return restored_any;
 }
 
-bool hasTrueClimbingImageHandoverCertificate(
-    const NEBPath& path, int candidate_idx,
-    double force_tolerance = std::numeric_limits<double>::infinity())
+bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
+                                            int candidate_idx)
 {
     if (candidate_idx <= 0 || candidate_idx >= path.numImages() - 1) {
         return false;
@@ -4637,13 +4636,9 @@ bool hasTrueClimbingImageHandoverCertificate(
         !std::isfinite(right.energy)) {
         return false;
     }
-    const double perpendicular_force =
-        ciPerpendicularForceResidual(path, candidate_idx);
-    const bool force_resolved =
-        !std::isfinite(force_tolerance) ||
-        (force_tolerance > 0.0 && std::isfinite(perpendicular_force) &&
-         perpendicular_force < force_tolerance);
-    return force_resolved && candidate.energy > left.energy &&
+    // Measured energy ordering identifies the peak that must climb. Its
+    // perpendicular force belongs to relaxation and terminal convergence.
+    return candidate.energy > left.energy &&
            candidate.energy > right.energy &&
            isTruePesSaddleEnergyCandidate(
                candidate.energy, path.image(0).energy,
@@ -4656,17 +4651,11 @@ void refreshOieClimbingImageAfterRefit(
     const std::vector<double>& posterior_energy_variance,
     double variance_ceiling)
 {
-    const double handover_force_tolerance =
-        config.ci_activation_tol > 0.0 &&
-                std::isfinite(config.ci_activation_tol)
-            ? std::max(config.ci_activation_tol,
-                       effectiveModelNoiseTolerance(config))
-            : effectiveModelNoiseTolerance(config);
     const int candidate_after_refit =
         protected_ci_idx > 0 ? protected_ci_idx
         : previous_ci_idx > 0 && posterior_candidate_idx != previous_ci_idx &&
                 !hasTrueClimbingImageHandoverCertificate(
-                    path, posterior_candidate_idx, handover_force_tolerance)
+                    path, posterior_candidate_idx)
             ? previous_ci_idx
             : posterior_candidate_idx;
     refreshOieClimbingImageMarkerFromPosteriorCandidate(
@@ -11460,15 +11449,9 @@ GPNEBResult runGpOieNeb(
             ci_candidate_idx <
                 static_cast<int>(image_observed_current.size()) &&
             image_observed_current[static_cast<std::size_t>(ci_candidate_idx)];
-        const double ci_handover_force_tolerance =
-            config.ci_activation_tol > 0.0 &&
-                    std::isfinite(config.ci_activation_tol)
-                ? std::max(config.ci_activation_tol,
-                           detail::effectiveModelNoiseTolerance(config))
-                : detail::effectiveModelNoiseTolerance(config);
         const bool ci_candidate_handover_certified =
             detail::hasTrueClimbingImageHandoverCertificate(
-                path, ci_candidate_idx, ci_handover_force_tolerance);
+                path, ci_candidate_idx);
         const int recovery_candidate_certificate_image =
             detail::selectOieRecoveryCandidateCertificateImage(
                 path.numImages(), fixed_image,
