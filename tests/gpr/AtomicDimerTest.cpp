@@ -2251,7 +2251,8 @@ void AtomicDimerTest::verifyMeasuredForceRescueIsObserved()
         row.R = gpr::Coord::Zero(1, 6);
         row.R(0, 5) = distance;
         const double displacement = distance - 3.5;
-        row.E = gpr::FieldMatrixd::Constant(1, 1, -0.5 * displacement * displacement);
+        row.E = gpr::FieldMatrixd::Constant(1, 1,
+                                            -0.5 * displacement * displacement);
         row.G = gpr::Coord::Zero(1, 6);
         row.G(0, 2) = displacement;
         row.G(0, 5) = -displacement;
@@ -2274,8 +2275,8 @@ void AtomicDimerTest::verifyMeasuredForceRescueIsObserved()
     orientation(0, 5) = 1.0 / std::sqrt(2.0);
     std::vector<Eigen::VectorXd> measured;
     pot::PotentialWrapper oracle([&](long n, const double* r, const int*,
-                                      double* force, double* energy, double*,
-                                      const double*) {
+                                     double* force, double* energy, double*,
+                                     const double*) {
         measured.emplace_back(Eigen::Map<const Eigen::VectorXd>(r, 3 * n));
         const double displacement = r[5] - r[2] - 3.6;
         *energy = -0.5 * displacement * displacement;
