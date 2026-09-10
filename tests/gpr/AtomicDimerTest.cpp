@@ -481,8 +481,8 @@ void AtomicDimerTest::verifyTranslationHistoryResetsAtPhaseBoundary()
     gpr::Observation midpoint;
     midpoint.R = origin + 0.2 * mode;
     const auto assign_gradient = [&] {
-        midpoint.G =
-            -2.0 * gpr::field::flatDot(midpoint.R - origin, mode) * mode;
+        const gpr::Coord displacement = midpoint.R - origin;
+        midpoint.G = -2.0 * gpr::field::flatDot(displacement, mode) * mode;
     };
     assign_gradient();
     const gpr::Observation restart = midpoint;
