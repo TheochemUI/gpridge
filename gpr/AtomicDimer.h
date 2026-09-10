@@ -1200,7 +1200,11 @@ private:
     /// one (DOI 10.48550/arxiv.2605.24401). Costs one extra variance probe
     /// per rotation, so it is off unless asked for.
     bool uncertainty_aware_rotation_ = false;
+#ifdef USE_RGMIN
+    bool use_rgmin_translation_ = true;
+#else
     bool use_rgmin_translation_ = false;
+#endif
     double kappa_dimer_beta_ = 0.0;
     std::unique_ptr<gpr::neb::DestRgsaddleClient> kappa_dimer_client_;
 #ifdef USE_RGMIN
