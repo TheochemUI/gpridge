@@ -1969,6 +1969,8 @@ int main(int argc, char** argv)
     // it from the trajectory.
     if (shouldReportProcessStatus()) {
         const Eigen::VectorXd x_final = atomic_dimer.getFinalCoordOfMidPoint();
+        std::cout << "Oracle calls (dimer total): "
+                  << atomic_dimer.getTotalForceCalls() << "\n";
         std::cout << "Final midpoint energy (eV): " << std::setprecision(12)
                   << atomic_dimer.getFinalEnergy() << "\n";
         std::cout << "Final midpoint force norm: "

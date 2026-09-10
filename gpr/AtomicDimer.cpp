@@ -3384,7 +3384,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     for (outer_iter = 0;
          dimerPhaseBudgetAllows(outer_iter, max_iter_new_pairs.outer);
          ++outer_iter) {
-        log_man << "Outer relaxation iteration: " << outer_iter << "\n";
+        log_man << "Outer relaxation iteration: " << outer_iter
+                << " (oracle_calls=" << getNumEvaluations() << ")\n";
 
         const bool reinitialize_hyperparameters =
             (!uses_external_gp_ && !preserve_seed_kernel_ &&
