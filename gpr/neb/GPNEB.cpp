@@ -13876,14 +13876,7 @@ GPNEBResult runGpOieNeb(
                 detail::oieHookChemistryQuietAtTolerance(
                     hook_converged, hook_energy_ok, hook_ci_force_magnitude,
                     hook_effective_force_tol);
-            // Connecting-path ceiling: the seeded initial band is a
-            // true-PES path from reactant to product, so its maximum
-            // bounds the MEP saddle from above. A dimer-certified
-            // saddle above the ceiling is a genuine stationary point
-            // of the WRONG channel (board24q accepted Baker 01 at a
-            // 14.2 eV "barrier" against a 2.3 eV seeded-band maximum).
-            // Oracle energy noise widens the bound by its own measured
-            // scale.
+            // Dimer returns obey the same explicit energy limit as the band.
             const bool hook_below_path_ceiling = belowPathCeiling(hook_ci_idx);
             // Neighbour forces constrain path convergence. CI-only
             // convergence retains their measured values as diagnostics.
