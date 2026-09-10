@@ -1521,12 +1521,9 @@ struct BandDiscretizationCertificate {
     const NEBPath& path, int saddle_index, double energy_force_tol,
     double mep_force_tol, bool climbing_only = false);
 
-[[nodiscard]] bool shouldAcceptOieHookConvergence(bool hook_converged,
-                                                  const NEBPath& path,
-                                                  int saddle_index,
-                                                  double energy_force_tol,
-                                                  double mep_force_tol,
-                                                  bool climbing_only = false);
+[[nodiscard]] bool shouldAcceptOieHookConvergence(
+    bool hook_converged, const NEBPath& path, int saddle_index,
+    double energy_force_tol, double mep_force_tol, bool climbing_only = false);
 
 [[nodiscard]] bool oieHookChemistryQuietAtTolerance(bool hook_converged,
                                                     bool saddle_energy_ok,
