@@ -465,6 +465,49 @@ void AtomicDimerTest::expectFirstSurrogateActionPreviewMatchesExecutedStep(
                 1e-12);
 }
 
+void AtomicDimerTest::verifyTranslationHistoryResetsAtPhaseBoundary()
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    gpr::Observation observations;
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
+        appendHarmonicBondObservation(observations, z);
+    setObservedDataAndFitGPR(observations);
+
+    gpr::Coord mode(1, 6);
+    mode << 0.0, 0.0, -1.0, 0.0, 0.0, 1.0;
+    mode.normalize();
+    gpr::Coord origin(1, 6);
+    origin << 0.0, 0.0, 0.0, 0.0, 0.0, 3.0;
+    gpr::Observation midpoint;
+    midpoint.R = origin + 0.2 * mode;
+    const auto assign_gradient = [&] {
+        midpoint.G =
+            -2.0 * gpr::field::flatDot(midpoint.R - origin, mode) * mode;
+    };
+    assign_gradient();
+    const gpr::Observation restart = midpoint;
+    gpr::Coord step;
+    gpr::LBFGSInfo warm_history;
+    dimer.translateDimer(midpoint, mode, midpoint, -2.0, warm_history, step);
+    midpoint.R = step;
+    assign_gradient();
+    dimer.translateDimer(midpoint, mode, midpoint, -2.0, warm_history, step);
+
+    midpoint = restart;
+    gpr::Coord latest, previous, latest_mode, previous_mode;
+    gpr::Index_t esmax = 0, es1 = 0;
+    performRotationAndTranslationWithGPR(
+        std::numeric_limits<double>::max(), midpoint, mode, latest, previous,
+        latest_mode, previous_mode, step, esmax, es1, 1);
+    ASSERT_TRUE(midpoint.R.isApprox(restart.R, 1e-14));
+
+    gpr::LBFGSInfo fresh_history;
+    dimer.translateDimer(midpoint, mode, midpoint, -2.0, fresh_history, step);
+    const gpr::Coord expected = restart.R + 0.01 * restart.G;
+    EXPECT_LT((step - expected).norm(), 1e-12)
+        << "The first step of a GP phase must not use another phase's secants";
+}
+
 std::size_t AtomicDimerTest::performPureWithInitialApproxPredictDeltaForTest(
     const gpr::Coord& R, gpr::Coord& orient)
 {
@@ -2314,6 +2357,11 @@ TEST_F(AtomicDimerTest, MeasuredForceRescueAcquiresItsDistinctProposal)
 TEST_F(AtomicDimerTest, FirstSurrogateActionPreviewMatchesExecutedStep)
 {
     expectFirstSurrogateActionPreviewMatchesExecutedStep(false);
+}
+
+TEST_F(AtomicDimerTest, NewGpPhaseDropsTranslationHistory)
+{
+    verifyTranslationHistoryResetsAtPhaseBoundary();
 }
 
 TEST_F(AtomicDimerTest, HssvdFirstSurrogateActionPreviewMatchesExecutedStep)
