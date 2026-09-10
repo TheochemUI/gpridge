@@ -125,6 +125,15 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
              ++iteration) {
             const std::vector<double> previous = wbuf;
             report = session.step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt);
+            if (settings.common.report_level >= 2) {
+                std::fprintf(stderr,
+                             "[map-rgmin] step=%zu value=%.17g "
+                             "gradient_norm=%.17g theta=",
+                             report.steps, report.value, report.grad_norm);
+                for (const double parameter: wbuf)
+                    std::fprintf(stderr, " %.17g", parameter);
+                std::fprintf(stderr, "\n");
+            }
             if (!std::isfinite(report.value) ||
                 !std::isfinite(report.grad_norm) ||
                 report.grad_norm <= ctrl.gtol) {
