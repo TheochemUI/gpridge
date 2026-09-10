@@ -438,8 +438,8 @@ TEST(GPNEBTest, RefinedBandKeepsTheReturnedPathAndSessionInSync)
     const Eigen::VectorXd initial = makeTwoAtomGPConfig().positions.row(0);
     Eigen::VectorXd final_state = initial;
     final_state(5) += 0.3;
-    auto bond_oracle = [](const Eigen::VectorXd& x)
-        -> std::pair<double, Eigen::VectorXd> {
+    auto bond_oracle =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
         const double distance = delta.norm();
         const double displacement = distance - 3.5;
