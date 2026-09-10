@@ -157,8 +157,12 @@ void initializeAtomsConfiguration(
     // nearest-neighbour rule (no effect for molecular systems with no frozen
     // atoms, or when nn_frozen / eviction were set explicitly).
     atoms_config.seedNearestNeighbourFromActive();
-    geometry::copyMicLattice(atoms_config.cell,
-                             parameters.cell_dimensions.value);
+    if (parameters.gp_nonperiodic.value) {
+        std::fill(std::begin(atoms_config.cell), std::end(atoms_config.cell), 0.0);
+    } else {
+        geometry::copyMicLattice(atoms_config.cell,
+                                 parameters.cell_dimensions.value);
+    }
 }
 
 std::array<double, 9> cellMatrixFromLengthsAndAngles(
@@ -311,9 +315,10 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
                              "the reactant; reactive atom types skipped\n";
             } else {
                 std::array<double, 9> cell{};
-                std::copy(std::begin(parameters.cell_dimensions.value),
-                          std::begin(parameters.cell_dimensions.value) + 9,
-                          cell.begin());
+                if (!parameters.gp_nonperiodic.value)
+                    std::copy(std::begin(parameters.cell_dimensions.value),
+                              std::begin(parameters.cell_dimensions.value) + 9,
+                              cell.begin());
                 const auto reactive = gpr::geometry::assignReactiveAtomTypes(
                     x_react, x_prod, Z, types, atomtypes, cell);
                 for (int i = 0; i < n_atoms; ++i)

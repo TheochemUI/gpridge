@@ -391,6 +391,7 @@ struct CliArgs {
     double band_certificate_force_scale =
         gpr::neb::GPNEBConfig{}.band_certificate_force_scale;
     bool gp_manifold_chart = false;  // --gp-manifold-chart
+    bool gp_nonperiodic = false;
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
     double gp_pair_cutoff = 0.0;
@@ -955,6 +956,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "false."},
     {"GP model", "--gp-hssvd <bool>",
      "Use the HS-SVD stable-basis solver. Default true."},
+    {"GP model", "--gp-nonperiodic <bool>",
+     "Use an isolated molecular GP and band independently of the CON vacuum "
+     "box. Exclude molecular rigid rotations in dimer searches. Default false."},
     {"GP model", "--gp-pair-cutoff <angstrom>",
      "Compact Sexpat pair features with Vesin cutoff lists. Zero keeps "
      "unbounded inverse distances. Default 0."},
@@ -1456,6 +1460,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--seed-full-chain", a.seed_full_chain);
     flagFalse("--no-seed-full-chain", a.seed_full_chain);
     strOpt("--gp-model-profile", a.model_profile);
+    boolOpt("--gp-nonperiodic", a.gp_nonperiodic);
     boolOpt("--gp-active-posterior", a.gp_active_posterior);
     boolOpt("--gp-environment-residuals", a.gp_environment_residuals);
     doubleOpt("--gp-pair-cutoff", a.gp_pair_cutoff);
@@ -1638,6 +1643,7 @@ void dumpCliArgs(const CliArgs& a)
     };
 
     add("gp_environment_types", cstr(a.gp_environment_types));
+    add("gp_nonperiodic", bstr(a.gp_nonperiodic));
     add("gp_manifold_chart", bstr(a.gp_manifold_chart));
     add("reactant_file", cstr(a.reactant_file));
     add("product_file", cstr(a.product_file));
@@ -2026,12 +2032,12 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
             bool profile_predict_mean, bool profile_energy_split,
             bool profile_gradient_split, double gp_opt_tol = 1e-3,
             int gp_report_level = 0, const char* product_path = nullptr,
-            bool reactive_types = false)
+            bool reactive_types = false, bool gp_nonperiodic = false)
 {
     return [reactant_path, environment_types_path, use_prune,
             scalapack_block_size, scalapack_nprow, profile_predict_mean,
             profile_energy_split, profile_gradient_split, gp_opt_tol,
-            gp_report_level, product_path, reactive_types](
+            gp_report_level, product_path, reactive_types, gp_nonperiodic](
                gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
@@ -2060,6 +2066,7 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
         }
         gpr::Coord R_init;
         std::vector<int> reactive_atoms;
+        params.gp_nonperiodic.value = gp_nonperiodic ? 1 : 0;
         gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms, R_init, params,
                                                  product_cf, &reactive_atoms);
         if (product_cf) {
@@ -2557,7 +2564,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         cli.trace_band_history && cli.trace_con_output != nullptr;
     config.seed = cli.seed;
     config.n_atoms = static_cast<int>(reactant.atomic_numbers.size());
-    if (reactant.has_cell) {
+    if (reactant.has_cell && !cli.gp_nonperiodic) {
         config.cell = gpr::geometry::micLattice(reactant.box);
     }
     config.moving_atoms.assign(reactant.moving_atoms.size(), 1);
@@ -2788,6 +2795,10 @@ int main(int argc, char** argv)
 #else
     auto reactant = loadCon(cli.reactant_file);
     auto product = loadCon(cli.product_file);
+    if (cli.gp_nonperiodic) {
+        reactant.has_cell = false;
+        product.has_cell = false;
+    }
     if (reactant.positions.size() != product.positions.size()) {
         std::cerr << "reactant and product have different atom counts ("
                   << reactant.positions.size() / 3 << " vs "
@@ -3224,7 +3235,7 @@ int main(int argc, char** argv)
             cli.scalapack_block_size, cli.scalapack_nprow,
             cli.profile_predict_mean, cli.profile_energy_split,
             cli.profile_gradient_split, cli.gp_opt_tol, cli.gp_report_level,
-            cli.product_file, cli.gp_reactive_types);
+            cli.product_file, cli.gp_reactive_types, cli.gp_nonperiodic);
     }
 
     // Per-image atom-id tracking (readcon spec-v2 column 5). Every

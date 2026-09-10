@@ -551,12 +551,15 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
     this->atoms_config = conf_info;
-    if (geometry::cellIsZero(this->atoms_config.cell)) {
+    if (parameters.gp_nonperiodic.value) {
+        std::fill(std::begin(this->atoms_config.cell),
+                  std::end(this->atoms_config.cell), 0.0);
+    } else if (geometry::cellIsZero(this->atoms_config.cell)) {
         geometry::copyMicLattice(this->atoms_config.cell,
                                  parameters.cell_dimensions.value);
     }
-    configureZBLPriorMean(conf_info);
-    configureFFPriorMean(conf_info);
+    configureZBLPriorMean(this->atoms_config);
+    configureFFPriorMean(this->atoms_config);
     fps_options.history = parameters.fps_history.value;
     fps_options.metric = parameters.fps_metric.value;
     PriorBase prior_parameters;
@@ -610,7 +613,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     //    data?
 
     sexpat_cov_func->setMagnSigma2(parameters.magnSigma2.value);
-    sexpat_cov_func->setConfInfo(conf_info);
+    sexpat_cov_func->setConfInfo(this->atoms_config);
     auto& length_scales = sexpat_cov_func->getLengthScaleRef();
     if (!sexpat_cov_func->usesManifoldChart() &&
         length_scales.size() != conf_info.n_pt) {
