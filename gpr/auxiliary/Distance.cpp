@@ -329,9 +329,8 @@ Distance::~Distance() { }
 void Distance::inverseDistancesToPoint(const double* data, Eigen::Index cols,
                                        Eigen::Index off, double fx, double fy,
                                        double fz, Eigen::Index n, double* out,
-                                       const double cell[9])
+                                       const gpr::geometry::PairBox& box)
 {
-    const gpr::geometry::PairBox box(cell);
     const double from[3] = {fx, fy, fz};
 #ifdef USE_HIGHWAY
     if (n >= kReciprocalSqrtVectorThreshold) {
@@ -359,9 +358,8 @@ void Distance::inverseDistancesToPoint(const double* data, Eigen::Index cols,
 void Distance::inverseDistancesBetween(const double* data, Eigen::Index cols,
                                        Eigen::Index off_a, Eigen::Index off_b,
                                        Eigen::Index n, double* out,
-                                       const double cell[9])
+                                       const gpr::geometry::PairBox& box)
 {
-    const gpr::geometry::PairBox box(cell);
 #ifdef USE_HIGHWAY
     if (n >= kReciprocalSqrtVectorThreshold) {
         for (Eigen::Index i = 0; i < n; ++i) {
@@ -565,6 +563,8 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
         if (take_sqrt) dist = dist.array().sqrt().matrix();
         return;
     }
+    // Cell construction is shared by every pair in this distance batch.
+    const gpr::geometry::PairBox box(conf_info.cell);
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
     Eigen::Index N_mov = conf_info.atoms_mov.type.size();
@@ -615,7 +615,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                 // strided loads. Bit-identical: sqrt and divide are correctly
                 // rounded under IEEE-754.
                 inverseDistancesBetween(x2_data, x2_cols, x2_off_j, x2_off_i,
-                                        n2, invr2.data(), conf_info.cell);
+                                        n2, invr2.data(), box);
                 const Eigen::Index x1_off_j = 3 * j;
                 const Eigen::Index x1_off_i = 3 * i;
                 // Same batching for x1: r^2 in a cheap strided pass, then one
@@ -623,8 +623,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                 // only reads a value.
                 scratch_invr1_.resize(static_cast<std::size_t>(n1));
                 inverseDistancesBetween(x1_data, x1_cols, x1_off_j, x1_off_i,
-                                        n1, scratch_invr1_.data(),
-                                        conf_info.cell);
+                                        n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(static)
@@ -675,13 +674,12 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                 // r^2 first, then one vectorised reciprocal-sqrt pass; see
                 // the moving-moving block above.
                 inverseDistancesToPoint(x2_data, x2_cols, x2_off_j, fx, fy, fz,
-                                        n2, invr2.data(), conf_info.cell);
+                                        n2, invr2.data(), box);
                 const Eigen::Index x1_off_j = 3 * j;
                 // r^2 then one vectorised pass; see the moving-moving block.
                 scratch_invr1_.resize(static_cast<std::size_t>(n1));
                 inverseDistancesToPoint(x1_data, x1_cols, x1_off_j, fx, fy, fz,
-                                        n1, scratch_invr1_.data(),
-                                        conf_info.cell);
+                                        n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(static)
@@ -724,6 +722,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
             part = -part;
         return;
     }
+    const gpr::geometry::PairBox box(conf_info.cell);
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
     Eigen::Index N_mov = conf_info.atoms_mov.type.size();
@@ -767,7 +766,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                 // strided loads. Bit-identical: sqrt and divide are correctly
                 // rounded under IEEE-754.
                 inverseDistancesBetween(x2_data, x2_cols, x2_off_j, x2_off_i,
-                                        n2, invr2.data(), conf_info.cell);
+                                        n2, invr2.data(), box);
                 const Eigen::Index x1_off_j = 3 * j;
                 const Eigen::Index x1_off_i = 3 * i;
                 // Same batching for x1: r^2 in a cheap strided pass, then one
@@ -775,8 +774,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                 // only reads a value.
                 scratch_invr1_.resize(static_cast<std::size_t>(n1));
                 inverseDistancesBetween(x1_data, x1_cols, x1_off_j, x1_off_i,
-                                        n1, scratch_invr1_.data(),
-                                        conf_info.cell);
+                                        n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(static)
@@ -824,13 +822,12 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                 // r^2 first, then one vectorised reciprocal-sqrt pass; see
                 // the moving-moving block above.
                 inverseDistancesToPoint(x2_data, x2_cols, x2_off_j, fx, fy, fz,
-                                        n2, invr2.data(), conf_info.cell);
+                                        n2, invr2.data(), box);
                 const Eigen::Index x1_off_j = 3 * j;
                 // r^2 then one vectorised pass; see the moving-moving block.
                 scratch_invr1_.resize(static_cast<std::size_t>(n1));
                 inverseDistancesToPoint(x1_data, x1_cols, x1_off_j, fx, fy, fz,
-                                        n1, scratch_invr1_.data(),
-                                        conf_info.cell);
+                                        n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(static)
