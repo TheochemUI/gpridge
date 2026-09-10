@@ -98,6 +98,7 @@ public:
     void evaluateInitialMidpointForTest(gpr::Observation& midpoint,
                                         pot::PotentialWrapper& potential);
     void verifyInitialRotationResidualFit();
+    void verifyMeasuredForceRescueIsObserved();
 
     atmd::AtomicDimer dimer;
 
