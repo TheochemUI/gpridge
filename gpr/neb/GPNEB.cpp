@@ -3579,9 +3579,10 @@ double oieGpRelaxationForce(const GPNEBConfig& config, bool ci_active,
                             double chain_force, double ci_force,
                             bool ci_saddle_energy_certified)
 {
-    if (ci_active && config.climbing_image_converged_only &&
-        ci_saddle_energy_certified && std::isfinite(ci_force) &&
-        ci_force >= 0.0) {
+    // Measured energy certificates belong to outer acceptance. Surrogate
+    // relaxation precedes that measurement and follows the active phase.
+    (void)ci_saddle_energy_certified;
+    if (ci_active && config.climbing_image_converged_only) {
         return ci_force;
     }
     return chain_force;
@@ -3591,9 +3592,8 @@ bool oieGpInnerForceConverged(bool climbing_only_phase, double relaxation_force,
                               double chain_force, double relaxation_tolerance,
                               double chain_tolerance)
 {
-    (void)climbing_only_phase;
     return relaxation_force < relaxation_tolerance &&
-           chain_force < chain_tolerance;
+           (climbing_only_phase || chain_force < chain_tolerance);
 }
 
 OieRelaxableForceMeasure measureOieRelaxableForces(const NEBPath& path,
@@ -3603,13 +3603,16 @@ OieRelaxableForceMeasure measureOieRelaxableForces(const NEBPath& path,
     OieRelaxableForceMeasure measure;
     for (int i = 1; i < path.numImages() - 1; ++i) {
         if (i == fixed_image_idx) continue;
-        const double force = path.nebForce(i).norm();
+        const double force = saddleForceMagnitude(path.nebForce(i));
         if (!std::isfinite(force)) {
             measure.max_force = std::numeric_limits<double>::infinity();
         } else {
             measure.max_force = std::max(measure.max_force, force);
         }
-        if (i == ci_image_idx) measure.climbing_force = force;
+        // The climbing reflection can redistribute forces between atoms.
+        // Saddle stationarity uses the physical gradient in the same norm
+        // as the true-surface convergence check.
+        if (i == ci_image_idx) measure.climbing_force = path.saddleForce(i);
     }
     if (ci_image_idx == fixed_image_idx) {
         measure.climbing_force = measure.max_force;
@@ -9002,11 +9005,10 @@ GPNEBResult runGpOieNeb(
         }
 
         // ---- Inner GP relaxation ------------------------------------
-        // Relaxes every intermediate image on the GP mean surface
-        // until the max GP NEB-force across the path drops below
-        // the adaptive inner tolerance or the inner cap is hit.
-        // Reaching the tolerance means the path is a GP fixed
-        // point at this iteration.
+        // Relaxes intermediate images on the GP mean surface. The band
+        // phase targets the whole path; the CI-only phase targets the
+        // climbing image. Surrogate convergence requests true-surface
+        // evaluation before the outer loop can accept the result.
         // Optimizer: a global L-BFGS over the concatenated band.
         // The whole interior band is one optimization vector; the
         // quasi-Newton step carries
@@ -9018,14 +9020,9 @@ GPNEBResult runGpOieNeb(
         double relaxation_inner = std::numeric_limits<double>::infinity();
         const double effective_inner_conv_tol = detail::oieGpInnerTolerance(
             config, smallest_oracle_force, ci_active);
-        // OIE step H.IV stops the inner relaxation on the max GP force
-        // over ALL intermediate images, not the climbing image alone.
-        // The tangent at the climbing image is estimated from its
-        // neighbours; an exit with the rest of the band unrelaxed hands
-        // the CI a tangent from unrelaxed geometry, and the outer loop
-        // then spends oracle calls correcting the resulting drift. The
-        // whole-band measure uses the adaptive non-CI tolerance (bounded
-        // below by conv_tol / gp_tol_divisor, the H.IV T_CI/10 scale).
+        // Whole-band relaxation uses the adaptive non-CI tolerance. A
+        // CI-only phase retains neighbours for its tangent without imposing
+        // their force tolerance on the climbing image's stopping decision.
         const double chain_inner_conv_tol = detail::oieGpInnerTolerance(
             config, smallest_oracle_force, /*ci_active=*/false);
         const int oie_ci_idx =

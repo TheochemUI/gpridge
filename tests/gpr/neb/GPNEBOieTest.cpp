@@ -3443,7 +3443,7 @@ TEST(GPNEBTest, OieGpRelaxationForceUsesClimbingForceWhenConfigured)
     EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpRelaxationForce(
                          cfg, /*ci_active=*/true, chain_force, ci_force,
                          /*ci_saddle_energy_certified=*/false),
-                     chain_force);
+                     ci_force);
     EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpRelaxationForce(
                          cfg, /*ci_active=*/false, chain_force, ci_force,
                          /*ci_saddle_energy_certified=*/true),
