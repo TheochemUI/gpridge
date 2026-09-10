@@ -4552,7 +4552,9 @@ bool refreshOieImage(Image& image, const gpr::Observation& observations,
                      const std::function<void(Image&)>& predict)
 {
     if (preserve_evaluated && image.evaluated) return true;
-    if (restoreObservedImageIfPresent(observations, image)) return true;
+    if (preserve_evaluated &&
+        restoreObservedImageIfPresent(observations, image))
+        return true;
     predict(image);
     image.evaluated = false;
     return std::isfinite(image.energy) && image.gradient.allFinite();
@@ -9037,8 +9039,8 @@ GPNEBResult runGpOieNeb(
                     detail::findRestorableObservationRow(training_obs,
                                                          path.image(i)) >= 0;
                 const bool needs_prediction =
-                    !(preserve_evaluated && path.image(i).evaluated) &&
-                    !observed_current;
+                    !preserve_evaluated ||
+                    (!path.image(i).evaluated && !observed_current);
                 local_required[i] =
                     needs_prediction && localEligible(i) ? 1 : 0;
                 global_required[i] =
