@@ -1874,11 +1874,18 @@ DimerSurrogateActionCertificate AtomicDimer::previewFirstSurrogateAction(
     gpr::Index_t num_es1 = 0;
     bool require_midpoint_oracle = false;
     const double stop_dimer_gp = surrogateForceTolerance(oracle_middle_point);
-    (void)performRotationAndTranslationWithGPR(
-        stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
-        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
-        /*outer_iter_idx=*/0, require_midpoint_oracle, &action,
-        /*stop_after_first_action=*/true);
+    try {
+        (void)performRotationAndTranslationWithGPR(
+            stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
+            orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
+            /*outer_iter_idx=*/0, require_midpoint_oracle, &action,
+            /*stop_after_first_action=*/true);
+    } catch (const std::runtime_error& error) {
+        log_man << "GP action preview could not certify a step: "
+                << error.what() << "\n";
+        first_surrogate_action_ = {};
+        return {};
+    }
     return action;
 }
 
