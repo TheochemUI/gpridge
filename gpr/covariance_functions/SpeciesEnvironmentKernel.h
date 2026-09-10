@@ -36,6 +36,11 @@ public:
     using Descriptor =
         std::function<AtomicEnvironments(const Eigen::VectorXd&)>;
 
+    [[nodiscard]] bool meanHessianVector(
+        const Coord& training, const Eigen::VectorXd& weights,
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& action) const override;
+
     SpeciesEnvironmentKernel(Descriptor descriptor, LengthScales length_scales,
                              double magnitude_variance = 1.0)
         : descriptor_(std::move(descriptor)),
