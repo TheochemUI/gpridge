@@ -2508,7 +2508,8 @@ private:
         bool allow_hssvd_local);
     void calculateBackgroundObservationPosteriorCrossCovariance(
         const EigenMatrix& left, const EigenMatrix& right,
-        EigenMatrix& covariance);
+        EigenMatrix& covariance,
+        const Eigen::VectorXd* mean_weights = nullptr);
     void activePosteriorCovarianceBlocks(const EigenMatrix& positions,
                                          EigenMatrix& prior,
                                          EigenMatrix& cross);

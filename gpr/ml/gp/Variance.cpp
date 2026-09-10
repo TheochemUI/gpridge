@@ -35,7 +35,8 @@ bool subtractStableBasisProjectedCrossCovariance(const StableBasisND& basis,
                                                  const EigenMatrix& Kright,
                                                  const EigenMatrix& prior,
                                                  const double likelihood_sigma2,
-                                                 EigenMatrix& K_post)
+                                                 EigenMatrix& K_post,
+                                                 bool contracted_mean = false)
 {
     const Eigen::MatrixXd& psi = basis.leftSingularVectors();
     const Eigen::VectorXd& singular_values = basis.singularValues();
@@ -62,6 +63,23 @@ bool subtractStableBasisProjectedCrossCovariance(const StableBasisND& basis,
     // because the complement carries the k* mass of the near-null
     // directions that the noise alone resolves.
     if (!(sigma2_eff > 0.0) || !std::isfinite(sigma2_eff)) return false;
+    if (contracted_mean) {
+        if (Kright.cols() != 1) return false;
+        const Eigen::VectorXd z = psi.transpose() * Kright.col(0);
+        const Eigen::VectorXd residual = Kright.col(0) - psi * z;
+        Eigen::VectorXd action =
+            psi * (inv_projected * z.array()).matrix();
+        const double weight = basis.complementWeight(sigma2_eff);
+        // Both residual factors contribute (I - Psi Psi^T). Keeping the
+        // second projection also preserves the algebra when the computed
+        // singular vectors are not perfectly orthogonal.
+        if (weight > 0.0)
+            action.noalias() +=
+                weight * (residual - psi * (psi.transpose() * residual));
+        K_post = prior;
+        K_post.col(0).noalias() -= Kstar.transpose() * action;
+        return K_post.allFinite();
+    }
     // Range term Z^T D Z with Z = Psi^T k*, complement term w_c R^T R with
     // R = k* - Psi Z formed as residual VECTORS: the difference of squared
     // norms cancels catastrophically when k* lies in the retained range,
@@ -429,22 +447,36 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
 void GaussianProcessRegression::
     calculateBackgroundObservationPosteriorCrossCovariance(
         const EigenMatrix& left, const EigenMatrix& right,
-        EigenMatrix& covariance)
+        EigenMatrix& covariance, const Eigen::VectorXd* mean_weights)
 {
     if (left.cols() != right.cols() || !left.allFinite() || !right.allFinite())
         throw std::invalid_argument(
             "invalid posterior cross-covariance geometry");
     const Eigen::Index channels = left.cols() + 1;
+    if (mean_weights &&
+        (mean_weights->size() != right.rows() * channels ||
+         !mean_weights->allFinite()))
+        throw std::invalid_argument("invalid posterior mean coefficients");
     if (left.rows() == 0 || right.rows() == 0) {
-        covariance.resize(left.rows() * channels, right.rows() * channels);
+        covariance = EigenMatrix::Zero(
+            left.rows() * channels, mean_weights ? 1 : right.rows() * channels);
         return;
     }
     if (detail::matrixExactlyEqual(left, right)) {
         calculateBackgroundObservationPosteriorCovariance(left, covariance,
                                                           false);
+        if (mean_weights) covariance = (covariance * *mean_weights).eval();
         return;
     }
     ensurePosteriorFactorForPrediction();
+    const bool spectral = canUseHssvdVariance();
+    // Coincident training channels use the statistical-noise identity below.
+    // Its entrywise corrections precede contraction with the fitted weights.
+    const bool training_pair =
+        spectral && mean_weights &&
+        (hssvdTrainingChannelsForQueries(left).array() >= 0).any() &&
+        (hssvdTrainingChannelsForQueries(right).array() >= 0).any();
+    const bool contract = mean_weights && !training_pair;
     aux::AuxiliaryFunctionality layout;
     EigenMatrix left_rows, right_rows;
     Eigen::VectorXd left_indices, right_indices;
@@ -454,6 +486,7 @@ void GaussianProcessRegression::
     EigenMatrix prior;
     evaluateCovarianceMatrix(left_rows, right_rows, left_indices, right_indices,
                              prior, /*serial_per_rank=*/true);
+    if (contract) prior = (prior * *mean_weights).eval();
     covariance = prior;
 
     // Each cross block conditions on the same retained background. The
@@ -469,16 +502,18 @@ void GaussianProcessRegression::
                                      /*serial_per_rank=*/true);
         }
     };
-    if (canUseHssvdVariance()) {
+    if (spectral) {
         EigenMatrix left_cross, right_cross;
         training_cross(left, left_rows, left_indices, left_cross, true);
         training_cross(right, right_rows, right_indices, right_cross, true);
+        if (contract) right_cross = (right_cross * *mean_weights).eval();
         const double noise = lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
         if (subtractStableBasisProjectedCrossCovariance(
                 hssvd_basis_, left_cross, right_cross, prior, noise,
-                covariance)) {
-            applyHssvdTrainingRowLatentCrossCovariance(left, right, covariance,
-                                                       noise);
+                covariance, contract)) {
+            if (!contract)
+                applyHssvdTrainingRowLatentCrossCovariance(
+                    left, right, covariance, noise);
         } else {
             covariance = prior;
         }
@@ -486,6 +521,16 @@ void GaussianProcessRegression::
         EigenMatrix left_cross, right_cross;
         training_cross(left, left_rows, left_indices, left_cross, false);
         training_cross(right, right_rows, right_indices, right_cross, false);
+        if (contract) {
+            const Eigen::VectorXd rhs =
+                permuteTrainingVector(right_cross * *mean_weights);
+            const Eigen::VectorXd action =
+                linalg::back_solve(L, linalg::forward_solve(L, rhs));
+            covariance.col(0).noalias() -=
+                permuteTrainingRows(left_cross).transpose() * action;
+            covariance *= outputVarianceScaleSquared();
+            return;
+        }
         const Eigen::Index left_channels = left_cross.cols();
         EigenMatrix joined(left_cross.rows(),
                            left_channels + right_cross.cols());
@@ -497,6 +542,8 @@ void GaussianProcessRegression::
                                 solved.rightCols(right_cross.cols());
     }
     covariance *= outputVarianceScaleSquared();
+    if (mean_weights && !contract)
+        covariance = (covariance * *mean_weights).eval();
 }
 
 void GaussianProcessRegression::calculateObservationPosteriorCovariance(
