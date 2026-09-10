@@ -34,9 +34,13 @@ substitution is not sound in general. A squared-exponential form is
 PSD for every length scale only when the squared
 distance is conditionally negative definite, equivalently when the
 distance embeds isometrically into a Hilbert space (Schoenberg,
-1938). Euclidean distance and ordinary geodesic distance on a sphere
-satisfy that condition; shortest-path distance on a general weighted
-graph does not, and there is no guarantee that a reference path
+1938). Euclidean distance satisfies that condition. Ordinary geodesic
+distance on a sphere does not in general: four equally spaced points
+on a great circle give a Gaussian Gram matrix with a negative quadratic
+form at a suitable positive length scale. The exact witness is checked
+by =theorem_circle_geodesic_gaussian_can_be_indefinite=.
+Shortest-path distance on a general weighted graph also lacks the
+guarantee, so there is no assurance that a reference path
 graph built from NEB-image spacings and per-pairtype conductance
 values gives a metric that embeds that way. Exponentiating it
 directly can produce an indefinite kernel with no diagnostic to
