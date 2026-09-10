@@ -7282,6 +7282,45 @@ TEST(ActivePosteriorTest, HssvdBackgroundMatchesSequentialConditioning)
     EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
 }
 
+TEST(ActivePosteriorTest, RepeatedBackgroundGeometryRetainsConditionalMean)
+{
+    for (const bool spectral: {false, true}) {
+        SCOPED_TRACE(spectral);
+        GaussianProcessRegression model, dense;
+        configureActivePosteriorModel(model);
+        configureActivePosteriorModel(dense);
+        model.setHssvdBackend(spectral);
+        Observation full = activePosteriorTraining();
+        full.R.row(1) = full.R.row(0);
+        full.E.row(1) = full.E.row(0);
+        full.G.row(1) = full.G.row(0);
+        Observation old;
+        old.R = full.R.topRows(1);
+        old.E = full.E.topRows(1);
+        old.G = full.G.topRows(1);
+        model.updateModelWithFullData(old);
+        dense.updateModelWithFullData(full);
+        ASSERT_TRUE(model.conditionActivePosterior(full));
+        for (const int kind: {0, 1, 2}) {
+            SCOPED_TRACE(kind);
+            Observation query;
+            if (kind == 0) {
+                query.R.resize(1, 6);
+                query.R.row(0) = h2ZblPositions(1.17);
+            } else if (kind == 1) {
+                query.R = full.R;
+            } else {
+                query.R = full.R.bottomRows(2);
+            }
+            Observation reference = query;
+            model.calculatePotentialDispatched(query);
+            dense.calculatePotentialDispatched(reference);
+            EXPECT_LT((query.E - reference.E).norm(), 2e-10);
+            EXPECT_LT((query.G - reference.G).norm(), 2e-10);
+        }
+    }
+}
+
 TEST(ActivePosteriorTest, MinimumModeRefitChecksEveryAcquiredForce)
 {
     GaussianProcessRegression model;
