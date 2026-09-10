@@ -69,6 +69,43 @@ TEST(PairCutoffTest, RadialFeatureMatchesValueSlopeAndCurvature)
     }
 }
 
+TEST(PairCutoffTest, HermiteHessianIsLinearWithFrozenAndPeriodicPairs)
+{
+    for (const double cutoff: {0.0, 5.0}) {
+        auto conf = configuration();
+        conf.pair_cutoff = cutoff;
+        const auto primitive = covariance(conf);
+        const gpr::Sexpat kernel(primitive);
+        gpr::Coord training(3, 6);
+        training.row(0) = positions(4.3);
+        training.row(1) = positions(4.7);
+        training.row(2) = positions(5.2);
+        const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(21, -2.0, 3.0);
+        Eigen::VectorXd x = positions(4.6).transpose(), v(6), action;
+        v << -0.3, 0.7, 0.2, 0.4, -0.5, 0.9;
+        for (const bool wrapped: {false, true}) {
+            SCOPED_TRACE(::testing::Message() << "cutoff=" << cutoff << " wrapped=" << wrapped);
+            if (wrapped) x(3) += 20.0;
+            Eigen::MatrixXd hessian(6, 6);
+            for (Eigen::Index d = 0; d < 6; ++d) {
+                ASSERT_TRUE(kernel.meanHessianVector(training, weights, x,
+                    Eigen::VectorXd::Unit(6, d), action));
+                hessian.col(d) = action;
+            }
+            EXPECT_LT((hessian - hessian.transpose()).norm(), 1e-12 * hessian.norm());
+            ASSERT_TRUE(kernel.meanHessianVector(training, weights, x, v, action));
+            EXPECT_LT((action - hessian * v).norm(), 1e-12 * hessian.norm());
+            const gpr::Coord plus = (x + 1e-5 * v).transpose();
+            const gpr::Coord minus = (x - 1e-5 * v).transpose();
+            const Eigen::VectorXd reference =
+                ((kernel.jointEnergyGradientCrossCovariance(plus, training) -
+                  kernel.jointEnergyGradientCrossCovariance(minus, training)) * weights)
+                    .tail(6) / 2e-5;
+            EXPECT_LT((action - reference).norm(), 2e-7 * hessian.norm());
+        }
+    }
+}
+
 TEST(PairCutoffTest, ConfigurationCopyPreservesCutoffAndFrozenPolicies)
 {
     auto source = configuration();
