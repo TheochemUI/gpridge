@@ -1549,8 +1549,8 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCovariance(
     const EigenMatrix& query_positions, EigenMatrix& covariance,
     double likelihood_sigma2) const
 {
-    applyHssvdTrainingRowLatentCrossCovariance(
-        query_positions, query_positions, covariance, likelihood_sigma2);
+    applyHssvdTrainingRowLatentCrossCovariance(query_positions, query_positions,
+                                               covariance, likelihood_sigma2);
 }
 
 void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
