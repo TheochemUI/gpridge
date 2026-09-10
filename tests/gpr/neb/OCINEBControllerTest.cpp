@@ -5110,6 +5110,31 @@ TEST(OCINEBControllerTest, HssvdAnalyticCurvatureKeepsAccurateInitialRotations)
     EXPECT_EQ(without_companion.eval_image1.value, 0);
 }
 
+TEST(OCINEBControllerTest, MolecularDimerSharesTheNebForceCriterion)
+{
+    gpr::neb::GPNEBConfig neb_cfg;
+    neb_cfg.n_atoms = 2;
+    neb_cfg.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration&) {
+        params.convergence_force_norm.value =
+            static_cast<int>(gpr::ConvergenceNormType::L2_NORM);
+    };
+    gpr::neb::OCINEBConfig cfg;
+    cfg.force_tolerance = 0.04;
+    gpr::AtomsConfiguration atoms;
+    const auto params =
+        gpr::neb::detail::buildDimerParameters(neb_cfg, cfg, atoms);
+    EXPECT_EQ(params.convergence_force_norm.value,
+              static_cast<int>(gpr::ConvergenceNormType::MAX_FORCE_ON_ATOM));
+    EXPECT_DOUBLE_EQ(params.T_dimer.value, cfg.force_tolerance);
+
+    neb_cfg.n_atoms = 0;
+    const auto non_atomistic =
+        gpr::neb::detail::buildDimerParameters(neb_cfg, cfg, atoms);
+    EXPECT_EQ(non_atomistic.convergence_force_norm.value,
+              static_cast<int>(gpr::ConvergenceNormType::L2_NORM));
+}
+
 TEST(OCINEBControllerTest, FixedChartDimerParametersRetainFiniteRotation)
 {
     gpr::neb::GPNEBConfig neb_cfg;
