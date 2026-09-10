@@ -1141,7 +1141,8 @@ CliArgs parseCli(int argc, char** argv)
                 if (!std::isfinite(args.dimer_kappa_refine_force) ||
                     args.dimer_kappa_refine_force < 0.0)
                     throw std::invalid_argument(
-                        "dimer-kappa-refine-force must be finite and nonnegative");
+                        "dimer-kappa-refine-force must be finite and "
+                        "nonnegative");
             }));
     parser.add(Option("--uncertainty-aware-rotation")
                    .argName("[BOOL]")
