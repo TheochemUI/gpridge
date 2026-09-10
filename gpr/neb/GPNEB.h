@@ -2421,6 +2421,13 @@ struct OieClimbingImageActivationState {
     double confidence_width, double variance_ceiling, int certified_ci_idx = -1,
     bool band_force_gate_ready = true);
 
+/// Reconcile the measured climbing candidate with the refitted posterior.
+void refreshOieClimbingImageAfterRefit(
+    const GPNEBConfig& config, NEBPath& path, bool ci_active,
+    int posterior_candidate_idx, int previous_ci_idx, int protected_ci_idx,
+    const std::vector<double>& posterior_energy_variance,
+    double variance_ceiling);
+
 [[nodiscard]] bool shouldStartTerminalSweep(
     double relaxed_gp_force, double max_chain_var, double uncertainty_threshold,
     bool has_true_force_eval, double max_true_force_eval, double conv_tol,

@@ -4650,6 +4650,30 @@ bool hasTrueClimbingImageHandoverCertificate(
                path.image(path.numImages() - 1).energy);
 }
 
+void refreshOieClimbingImageAfterRefit(
+    const GPNEBConfig& config, NEBPath& path, bool ci_active,
+    int posterior_candidate_idx, int previous_ci_idx, int protected_ci_idx,
+    const std::vector<double>& posterior_energy_variance,
+    double variance_ceiling)
+{
+    const double handover_force_tolerance =
+        config.ci_activation_tol > 0.0 && std::isfinite(config.ci_activation_tol)
+            ? std::max(config.ci_activation_tol,
+                       effectiveModelNoiseTolerance(config))
+            : effectiveModelNoiseTolerance(config);
+    const int candidate_after_refit =
+        protected_ci_idx > 0 ? protected_ci_idx
+        : previous_ci_idx > 0 && posterior_candidate_idx != previous_ci_idx &&
+                !hasTrueClimbingImageHandoverCertificate(
+                    path, posterior_candidate_idx, handover_force_tolerance)
+            ? previous_ci_idx
+            : posterior_candidate_idx;
+    refreshOieClimbingImageMarkerFromPosteriorCandidate(
+        ci_active, path, candidate_after_refit, posterior_energy_variance,
+        config.ucb_kappa, variance_ceiling,
+        protected_ci_idx > 0 ? protected_ci_idx : previous_ci_idx);
+}
+
 OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     const gpr::Observation& obs, NEBPath& path, bool ci_active,
     int posterior_candidate_idx, int certified_ci_idx,
@@ -12730,19 +12754,9 @@ GPNEBResult runGpOieNeb(
             std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                           path_phase_t0)
                 .count();
-        const int ci_candidate_after_refit =
-            protected_oie_ci_idx > 0 ? protected_oie_ci_idx
-            : ci_marker_before_refit > 0 &&
-                    ci_candidate_idx != ci_marker_before_refit &&
-                    !detail::hasTrueClimbingImageHandoverCertificate(
-                        path, ci_candidate_idx, ci_handover_force_tolerance)
-                ? ci_marker_before_refit
-                : ci_candidate_idx;
-        detail::refreshOieClimbingImageMarkerFromPosteriorCandidate(
-            ci_active, path, ci_candidate_after_refit, per_image_var,
-            config.ucb_kappa, uncertainty_threshold,
-            protected_oie_ci_idx > 0 ? protected_oie_ci_idx
-                                     : ci_marker_before_refit);
+        detail::refreshOieClimbingImageAfterRefit(
+            config, path, ci_active, ci_candidate_idx, ci_marker_before_refit,
+            protected_oie_ci_idx, per_image_var, uncertainty_threshold);
         const bool measured_anchor_improved_after_refit =
             updateMeasuredAnchor();
         if (detail::shouldProtectMeasuredProposalRestart(

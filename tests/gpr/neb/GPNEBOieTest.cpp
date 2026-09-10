@@ -3290,6 +3290,41 @@ TEST(GPNEBTest, OieCurrentObservationStateUsesRestoredCiMarker)
     EXPECT_EQ(evaluated[3], 1);
 }
 
+TEST(GPNEBTest, OieMeasuredPeakHandoverDoesNotRequireForceConvergence)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(initial, final_state, 3, 1.0);
+    const std::vector<double> energies{0.0, 2.0, 4.0, 6.0, 0.0};
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = energies[i];
+        path.image(i).gradient << 0.0, 2.0;
+        path.image(i).evaluated = true;
+        path.image(i).is_climbing = i == 1;
+    }
+    path.computeNEBForces();
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.05;
+    config.ci_activation_tol = 0.1;
+    config.ucb_kappa = 0.0;
+    const std::vector<double> variances(path.numImages(), 0.0);
+    const auto refresh = [&](int protected_idx) {
+        gpr::neb::detail::refreshOieClimbingImageAfterRefit(
+            config, path, true, 3, 1, protected_idx, variances, 1.0);
+    };
+
+    refresh(1);
+    EXPECT_EQ(gpr::neb::detail::activeClimbingMarkerIndex(path), 1);
+    path.image(3).evaluated = false;
+    refresh(-1);
+    EXPECT_EQ(gpr::neb::detail::activeClimbingMarkerIndex(path), 1);
+    path.image(3).evaluated = true;
+    refresh(-1);
+    EXPECT_EQ(gpr::neb::detail::activeClimbingMarkerIndex(path), 3);
+    EXPECT_GT(path.saddleForce(3), config.conv_tol);
+}
+
 TEST(GPNEBTest, OieCurrentObservationStateRequiresTrueTripletForHandover)
 {
     Eigen::VectorXd init(1), final_state(1);
