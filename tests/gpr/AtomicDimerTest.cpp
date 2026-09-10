@@ -546,8 +546,8 @@ void AtomicDimerTest::verifyKappaSaddleRefinement()
                 std::make_unique<gpr::neb::DestRgsaddleClient>();
             midpoint.R = origin;
             midpoint.G = 0.03 * mode + 2.0 * translation;
-            ASSERT_NO_THROW(dimer.translateDimer(
-                midpoint, mode, midpoint, -2.0, history, step));
+            ASSERT_NO_THROW(dimer.translateDimer(midpoint, mode, midpoint, -2.0,
+                                                 history, step));
             const gpr::Coord expected = origin + 0.0003 * mode;
             EXPECT_LT((step - expected).norm(), 1e-12)
                 << "Saddle refinement uses the projected ordinary force and "
@@ -2413,7 +2413,8 @@ TEST_F(AtomicDimerTest, NewGpPhaseDropsTranslationHistory)
     verifyTranslationHistoryResetsAtPhaseBoundary();
 }
 
-TEST_F(AtomicDimerTest, KappaSaddleRefinementUsesOrdinaryForceWithoutContourSolve)
+TEST_F(AtomicDimerTest,
+       KappaSaddleRefinementUsesOrdinaryForceWithoutContourSolve)
 {
     verifyKappaSaddleRefinement();
 }
