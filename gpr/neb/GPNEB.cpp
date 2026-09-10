@@ -4092,9 +4092,11 @@ bool shouldStopOieInnerForExpectedImprovement(int accepted_inner_steps,
                                               int ei_image, double ei_score,
                                               double energy_variance_threshold)
 {
-    (void)energy_variance_threshold;
+    if (!(energy_variance_threshold >= 0.0)) return false;
+    const double certified_ei_ceiling =
+        std::sqrt(energy_variance_threshold / (2.0 * M_PI));
     return accepted_inner_steps > 0 && ei_image > 0 &&
-           std::isfinite(ei_score) && ei_score > 0.0;
+           std::isfinite(ei_score) && ei_score > certified_ei_ceiling;
 }
 
 ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
@@ -10624,7 +10626,7 @@ GPNEBResult runGpOieNeb(
                 break;
             }
             ++accepted_inner_steps;
-            {
+            if (config.acquisition == AcquisitionType::ExpectedImprovement) {
                 const std::vector<double> ei_energy_variance =
                     computeGlobalEnergyVariances();
                 gpr::PhaseTimers::notePeak("after_variance");
@@ -10657,7 +10659,8 @@ GPNEBResult runGpOieNeb(
                         std::sqrt(std::max(0.0, ei_var[ei_img])));
                 }
                 if (detail::shouldStopOieInnerForExpectedImprovement(
-                        accepted_inner_steps, ei_img, ei_score)) {
+                        accepted_inner_steps, ei_img, ei_score,
+                        uncertainty_threshold)) {
                     ei_acquisition_image = ei_img;
                     inner_exit = "ei";
                     break;
@@ -11750,7 +11753,7 @@ GPNEBResult runGpOieNeb(
                         detail::OieOracleSelectionArm::TPE);
             }
         }
-        {
+        if (config.acquisition == AcquisitionType::ExpectedImprovement) {
             std::vector<double> ei_energy(
                 path.numImages(), std::numeric_limits<double>::quiet_NaN());
             std::vector<char> ei_eligible(path.numImages(), 0);
