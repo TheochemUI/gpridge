@@ -297,6 +297,92 @@ TEST(ClimbingImageIndexCertificate, IndexOneSaddleIsCertified)
 }
 
 TEST(ClimbingImageIndexCertificate,
+     CiConvergenceDoesNotRequireNeighbouringImagesToConverge)
+{
+    using namespace gpr::neb;
+    using gpr::geometry::PrimitiveInternal;
+    const Eigen::VectorXd x0 = anchor();
+    auto set = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        3, std::vector<char>{},
+        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1),
+                                       PrimitiveInternal::bond(1, 2),
+                                       PrimitiveInternal::angle(0, 1, 2)});
+    const InternalOracle surface{set, Eigen::Vector3d(-40.0, 8.0, 12.0),
+                                 set->values(x0)};
+    NEBOracle oracle = [surface](const Eigen::VectorXd& x) {
+        return surface(x);
+    };
+    const Eigen::Vector3d left =
+        (x0.segment<3>(0) - x0.segment<3>(3)).normalized();
+    const Eigen::Vector3d right =
+        (x0.segment<3>(6) - x0.segment<3>(3)).normalized();
+    const auto displaced = [&](double unstable, double stable) {
+        Eigen::VectorXd x = x0;
+        x.segment<3>(0) += unstable * left;
+        x.segment<3>(6) += stable * right;
+        return x;
+    };
+    gpr::EigenMatrix rows(5, 9);
+    rows.row(0) = displaced(-0.8, 0.0).transpose();
+    rows.row(1) = displaced(-0.4, 0.5).transpose();
+    rows.row(2) = x0.transpose();
+    rows.row(3) = displaced(0.4, 0.5).transpose();
+    rows.row(4) = displaced(0.8, 0.0).transpose();
+    ActiveLearningSession session;
+    session.gp_setup = [x0](gpr::InputParameters& params,
+                            gpr::AtomsConfiguration& cfg) {
+        params = makeParams();
+        cfg = makeConfig(x0);
+    };
+    session.initialise();
+    OCINEBResult result;
+    result.neb_result.path = std::make_unique<NEBPath>(rows, 1.0);
+    result.neb_result.converged = true;
+    result.neb_result.max_energy_image = 2;
+    for (int i = 0; i < rows.rows(); ++i) {
+        auto& image = result.neb_result.path->image(i);
+        const auto [energy, gradient] = oracle(image.positions);
+        image.energy = energy;
+        image.gradient = gradient;
+        image.evaluated = true;
+        image.is_climbing = i == 2;
+        session.appendObservation(image.positions, energy, gradient);
+    }
+    std::mt19937 rng(7);
+    std::normal_distribution<double> noise(0.0, 0.02);
+    for (int i = 0; i < 14; ++i) {
+        Eigen::VectorXd x = x0;
+        for (Eigen::Index j = 0; j < x.size(); ++j) x(j) += noise(rng);
+        const auto [energy, gradient] = oracle(x);
+        session.appendObservation(x, energy, gradient);
+    }
+    session.refitGP(true);
+    GPNEBConfig config;
+    config.n_atoms = 3;
+    config.gp_setup = session.gp_setup;
+    config.conv_tol = 0.05;
+    ASSERT_TRUE(config.climbing_image_converged_only);
+    certifyOCINEBResult(result, oracle, rows.row(0).transpose(),
+                        rows.row(4).transpose(), 3, config, OCINEBConfig{},
+                        session);
+    ASSERT_TRUE(result.band_certificate_evaluated);
+    EXPECT_GT(result.band_certificate_residual, 1.0);
+    EXPECT_FALSE(result.band_certificate_holds);
+    EXPECT_TRUE(result.band_midpoint_holds);
+    EXPECT_TRUE(result.ci_index_verified);
+    EXPECT_TRUE(result.ci_index_certified);
+    EXPECT_TRUE(result.neb_result.converged);
+
+    config.band_certificate_force_scale = 1.0;
+    result.neb_result.converged = true;
+    certifyOCINEBResult(result, oracle, rows.row(0).transpose(),
+                        rows.row(4).transpose(), 3, config, OCINEBConfig{},
+                        session);
+    EXPECT_FALSE(result.neb_result.converged);
+    EXPECT_TRUE(result.ci_index_certified);
+}
+
+TEST(ClimbingImageIndexCertificate,
      LanczosFindsTheNegativeModeTheSurrogateMissed)
 {
     // Negative along the first bond and along the angle; the surrogate was
