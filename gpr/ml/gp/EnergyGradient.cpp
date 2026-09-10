@@ -127,13 +127,16 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     // a collective would deadlock on mismatched matrices).
     EigenMatrix C_local;
     evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
-                                     /*serial_per_rank=*/true);
+                                     /*serial_per_rank=*/true, /*include_constant=*/false);
     prepareTrainingPermutationLocal(x_ind);
+    Eigen::VectorXd constant_update =
+        detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind);
     EigenMatrix C_factor = C_local;
     Eigen::VectorXd y_factor = y;
     if (hasTrainingPermutation()) {
         C_factor = gpr::permuteSymmetricMatrix(C_factor, training_permutation_);
         y_factor = permuteTrainingVector(y_factor);
+        constant_update = permuteTrainingVector(constant_update);
     }
     if (jitter_sigma2 > 0.0) C_factor.diagonal().array() += jitter_sigma2;
     Eigen::VectorXd uDdim_local;
@@ -148,10 +151,11 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     bool factorise_ok = true;
 
     Eigen::LLT<EigenMatrix> llt(C_factor);
-    if (llt.info() != Eigen::Success) {
-        factorise_ok = false;
-    } else {
-        const auto& matrix_llt = llt.matrixLLT();
+    EigenMatrix matrix_llt;
+    if (llt.info() == Eigen::Success) matrix_llt = llt.matrixL();
+    factorise_ok = llt.info() == Eigen::Success &&
+        linalg::rank_one_update_lower(matrix_llt, constant_update);
+    if (factorise_ok) {
         const auto lower = matrix_llt.template triangularView<Eigen::Lower>();
         b_local = lower.solve(y_factor);
         alpha_factor = lower.adjoint().solve(b_local);
@@ -475,8 +479,11 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     // prepareTrainingKernelGeometry and is just elementwise-applied here.
     const auto covariance_start = std::chrono::steady_clock::now();
     prepareTrainingPermutation(x_ind);
+    const Eigen::VectorXd constant_update = permuteTrainingVector(
+        detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
     if (!evaluateTrainingCovarianceMatrixFromGeometry(
-            geom, x, x_ind, C, /*serial_per_rank=*/false)) {
+            geom, x, x_ind, C, /*serial_per_rank=*/false,
+            /*include_constant=*/false)) {
         if (profile_energy_split) {
             const double covariance_seconds =
                 reduce_max_seconds(elapsed_seconds(covariance_start));
@@ -488,7 +495,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         C = gpr::permuteSymmetricMatrix(C, training_permutation_);
     if (jitter_sigma2 > 0.) C.diagonal().array() += jitter_sigma2;
     if (use_correction_) {
-        const double K_sum = C.diagonal().sum();
+        const double K_sum = C.diagonal().sum() + constant_update.squaredNorm();
         const Eigen::Index n_ind = C.rows();
         const double denom =
             1.0 / correction_eps_ - static_cast<double>(n_ind * n_ind);
@@ -517,7 +524,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             st_obj.invalidate_inv();
             training_cholesky_is_distributed_ = false;
 #endif
-            const bool chol_ok = linalg::cholesky(C, L);
+            const bool chol_ok = linalg::cholesky(C, L) &&
+                                 linalg::cholesky_rank_update(L, constant_update);
             const double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
             if (chol_ok) {
                 const bool permuted_factor_layout =
@@ -541,6 +549,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                 const double logdet = 2.0 * linalg::log_det_cholesky(L);
                 if (alpha.size() == y.size() && std::isfinite(logdet) &&
                     alpha.allFinite()) {
+                    C.noalias() += constant_update * constant_update.transpose();
                     hssvd_objective_pending_covariance_ = std::move(C);
                     hssvd_objective_pending_permutation_ =
                         permuted_factor_layout ? training_permutation_
@@ -622,7 +631,10 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     st.invalidate_inv();
     training_cholesky_is_distributed_ = false;
 #endif
-    is_decomposed_succesfully = linalg::cholesky(C, L);
+    is_decomposed_succesfully = linalg::cholesky(C, L) &&
+                               linalg::cholesky_rank_update(L, constant_update);
+    if (is_decomposed_succesfully)
+        C.noalias() += constant_update * constant_update.transpose();
 #ifdef GPR_LINALG_SCALAPACK
     if (is_decomposed_succesfully) {
         C.resize(0, 0);

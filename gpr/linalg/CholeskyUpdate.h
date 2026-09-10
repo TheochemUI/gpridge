@@ -22,6 +22,7 @@ inline bool rank_one_update_lower(EigenMatrix& lower,
     if (n <= 0 || lower.cols() != n || vector.size() != n ||
         !vector.allFinite())
         return false;
+    if (vector.isZero(0.0)) return true;
     Eigen::VectorXd update = vector;
     for (Eigen::Index j = 0; j < n; ++j) {
         const double diagonal = lower(j, j);
@@ -51,6 +52,7 @@ inline bool cholesky_rank_update(EigenMatrix& lower,
     if (!state.has_cached_L() || n <= 0 || vector.size() != n ||
         !vector.allFinite())
         return false;
+    if (vector.isZero(0.0)) return true;
     state.invalidate_derived_cholesky();
     const int block = state.block_size();
     const int rows = state.local_rows(n);
