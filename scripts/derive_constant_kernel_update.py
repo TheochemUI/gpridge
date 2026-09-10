@@ -19,7 +19,9 @@ def main():
     lower = sp.Matrix([[a, 0], [p, q]])
     update = sp.Matrix([u, v])
     stacked = lower.T.col_join(update.T)
-    assert sp.expand(stacked.T * stacked - lower * lower.T - update * update.T) == sp.zeros(2)
+    assert sp.expand(
+        stacked.T * stacked - lower * lower.T - update * update.T
+    ) == sp.zeros(2)
 
     eta, noise, constant = sp.symbols("eta noise constant", nonnegative=True)
     base = lower * lower.T
