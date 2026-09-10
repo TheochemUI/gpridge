@@ -2497,6 +2497,9 @@ private:
                          double force_error);
     [[nodiscard]] std::shared_ptr<ActivePosteriorState> prepareActivePosterior(
         const Observation& full_observation);
+    void prepareActivePosteriorMeanExpansion(ActivePosteriorState& state);
+    [[nodiscard]] Eigen::VectorXd conditionalBackgroundMeanWeights(
+        const EigenMatrix& positions, const Eigen::VectorXd& weights);
     void selectEnvironmentResidual(ActivePosteriorState& state);
     void selectCartesianResidual(
         ActivePosteriorState& state,
