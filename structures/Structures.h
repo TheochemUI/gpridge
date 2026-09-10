@@ -567,6 +567,8 @@ struct InputParameters {
     KeyValuePair<std::string*> conf_info = {"conf_info", nullptr};
     KeyValuePair<std::string*> conf_info_inactive = {"conf_info_inactive",
                                                      nullptr};
+    KeyValuePair<int> gp_nonperiodic = {"gp_nonperiodic", 0};
+
     KeyValuePair<double[9]> cell_dimensions = {
         "cell_dimensions", {0., 0., 0., 0., 0., 0., 0., 0., 0.}};
 
