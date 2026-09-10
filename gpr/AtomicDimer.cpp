@@ -3825,9 +3825,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         : std::numeric_limits<double>::infinity();
             }
             latest_mode_curvature_ = curvature;
-            rotation_uninformative =
-                alignment_abort_tol_ > 0.0 &&
-                !isRotationCurvatureInformative(curvature);
+            rotation_uninformative = alignment_abort_tol_ > 0.0 &&
+                                     !isRotationCurvatureInformative(curvature);
             if (!std::isfinite(curvature) || !(curvature < 0.0)) {
                 final_force_converged = false;
                 R_previous = middle_point.R;
