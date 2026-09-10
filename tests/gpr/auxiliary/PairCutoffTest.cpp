@@ -277,18 +277,18 @@ TEST(PairCutoffTest, SparseDirectionalScoresMatchTheDenseJacobian)
 
 TEST(PairCutoffTest, CartesianGradientNormsIncludeMovingAndFrozenAtoms)
 {
-    for (const double cutoff : {0.0, 5.0}) {
+    for (const double cutoff: {0.0, 5.0}) {
         auto conf = configuration();
         conf.pair_cutoff = cutoff;
-        for (const double separation : {1.4, 4.5, 5.2, 19.5}) {
+        for (const double separation: {1.4, 4.5, 5.2, 19.5}) {
             const auto x = positions(separation);
             const Eigen::VectorXd direction =
                 Eigen::VectorXd::LinSpaced(6, -0.2, 0.3).normalized();
             Eigen::VectorXd dense, sparse, rates, norms;
             gpr::EigenMatrix jacobian;
             std::vector<int> types;
-            gpr::InverseDistanceDescriptor::computeWithJacobian(
-                x, conf, dense, jacobian);
+            gpr::InverseDistanceDescriptor::computeWithJacobian(x, conf, dense,
+                                                                jacobian);
             const auto dense_types =
                 gpr::InverseDistanceDescriptor::featurePairtypes(conf);
             gpr::InverseDistanceDescriptor::computeDirectionalFeatures(
