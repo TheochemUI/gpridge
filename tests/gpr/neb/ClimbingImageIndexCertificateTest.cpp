@@ -231,8 +231,8 @@ TEST(ClimbingImageIndexCertificate,
         ++measured_calls;
         return oracle(x);
     };
-    certifyOCINEBResult(result, counted_oracle, along_bond(-1.0), along_bond(1.0), 1,
-                        config, OCINEBConfig{}, session);
+    certifyOCINEBResult(result, counted_oracle, along_bond(-1.0),
+                        along_bond(1.0), 1, config, OCINEBConfig{}, session);
 
     ASSERT_TRUE(result.band_midpoint_evaluated);
     EXPECT_FALSE(result.band_midpoint_holds);
@@ -255,12 +255,14 @@ TEST(ClimbingImageIndexCertificate,
 }
 }  // namespace
 
-TEST(ClimbingImageIndexCertificate, BandRidgeDoesNotSuppressLocalIndexMeasurement)
+TEST(ClimbingImageIndexCertificate,
+     BandRidgeDoesNotSuppressLocalIndexMeasurement)
 {
     checkBandRidgeIndexMeasurement(false);
 }
 
-TEST(ClimbingImageIndexCertificate, DimerSaddleRetainsTheRequestedIndexCertificate)
+TEST(ClimbingImageIndexCertificate,
+     DimerSaddleRetainsTheRequestedIndexCertificate)
 {
     checkBandRidgeIndexMeasurement(true);
 }
