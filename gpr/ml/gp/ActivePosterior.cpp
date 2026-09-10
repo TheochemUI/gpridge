@@ -828,26 +828,28 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         return true;
     }
     const Eigen::VectorXd unit = direction / norm;
-    Eigen::VectorXd features, rate;
+    Eigen::VectorXd features, rate, gradient_norms;
     std::vector<int> types;
     InverseDistanceDescriptor::computeDirectionalFeatures(
-        R, atoms_config, unit, features, rate, types);
+        R, atoms_config, unit, features, rate, types, &gradient_norms);
     const auto& lengths = sexpat_cov_func->getLengthScaleRef();
     double inverse_step_scale = 0.0;
+    // A tangent direction can have zero descriptor rate and finite curvature.
+    // Full Cartesian gradient norms keep its stencil on the molecular scale.
     for (Eigen::Index i = 0; i < rate.size(); ++i) {
         const Eigen::Index type = lengths.size() == 1 ? 0 : types[i];
         if (type >= lengths.size() || !(lengths.data()[type] > 0.0))
             return false;
         inverse_step_scale = std::max(inverse_step_scale,
-                                      std::abs(rate(i)) / lengths.data()[type]);
+                                      gradient_norms(i) / lengths.data()[type]);
         if (features(i) > 0.0)
             inverse_step_scale =
-                std::max(inverse_step_scale, std::abs(rate(i)) / features(i));
+                std::max(inverse_step_scale, gradient_norms(i) / features(i));
         if (active_posterior_ &&
             type < active_posterior_->fitted_lengths.size())
             inverse_step_scale = std::max(
                 inverse_step_scale,
-                std::abs(rate(i)) / active_posterior_->fitted_lengths(type));
+                gradient_norms(i) / active_posterior_->fitted_lengths(type));
     }
     if (active_posterior_ && active_posterior_->environment_kernel)
         inverse_step_scale = std::max(
