@@ -682,11 +682,14 @@ struct GPNEBConfig {
     bool oie_hook_reparam =
         true;  // Reparametrize after retained local OIE path motions when the
                // redistributed band already has exact oracle support.
-    /// First-order-saddle certificate on the converged climbing image: the
+    /// Optional first-order-saddle certificate on the converged climbing image: the
     /// true-PES curvature along the two lowest surrogate modes must satisfy
     /// c1 < 0 <= c2; otherwise the image is displaced along the offending
     /// mode and the band is warm-started again (bounded by 3N attempts).
-    bool ci_index_certificate = true;
+    bool ci_index_certificate = false;
+    /// Require the relaxed segment midpoints to lie below the climbing image.
+    /// This additional path-resolution check can purchase oracle observations.
+    bool band_midpoint_certificate = false;
     /// A refinement resamples the converged band at the chord-leak
     /// equidistribution (images where the path turns under force) with the
     /// count set by the O(h^2) law, and the refined attempt holds that

@@ -396,7 +396,9 @@ struct CliArgs {
     double gp_pair_cutoff = 0.0;
     double gp_pair_cutoff_width = 0.0;
     double saddle_polish_force = 0.0;         // --saddle-polish-force
-    bool ci_index_certificate = true;         // --ci-index-certificate
+    bool ci_index_certificate = gpr::neb::GPNEBConfig{}.ci_index_certificate;
+    bool band_midpoint_certificate =
+        gpr::neb::GPNEBConfig{}.band_midpoint_certificate;
     bool hold_refined_spacing = true;         // --neb-hold-refined-spacing
     bool band_leak_bound = false;             // --band-leak-bound
     bool gp_reactive_types = true;            // --gp-reactive-types
@@ -728,10 +730,12 @@ constexpr FlagDoc kFlagDocs[] = {
      "Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). Default 1."},
     // -- L-BFGS inner relaxation --------------------------------------
     {"NEB core", "--ci-index-certificate <bool>",
-     "First-order-saddle certificate on the converged climbing image: the "
-     "true-PES curvature along the two lowest surrogate modes must be "
-     "c1 < 0 <= c2 (3 oracle calls); a higher-index stationary point is "
-     "left along the offending mode and the band warm-started. Default true."},
+     "Additional true-PES first-order-saddle certificate on the converged "
+     "climbing image. Measure the lowest curvatures and leave a higher-index "
+     "stationary point along its offending mode. Default false."},
+    {"NEB core", "--band-midpoint-certificate <bool>",
+     "Additional path-resolution certificate: relax segment midpoints and "
+     "measure suspected ridges above the climbing image. Default false."},
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
      "Inner-band stepper: dest-lbfgs (production default when dest rgmin "
      "is linked), dest-fire (dest rgmin FIRE2), dest-rgsaddle (dest "
@@ -1110,8 +1114,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "CI-adjacent MEP certificate is retried at double the image count. 0 "
      "disables. Default 0."},
     {"NEB core", "--band-certificate-force-scale F",
-     "Perpendicular true-force tier (eV/A) for the CI-adjacent MEP "
-     "certificate. Default 1."},
+     "Additional perpendicular true-force threshold (eV/A) at the CI "
+     "neighbours. Non-positive disables this requirement. Default 0."},
     {"NEB core", "--first-attempt-wall-seconds S",
      "Wall budget for the coarsest refinement attempt so a grinding band "
      "yields to refinement. 0 uses --max-wall-seconds unchanged. Default 0."},
@@ -1354,6 +1358,7 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--nebmode", a.nebmode);
     boolOpt("--climbing-image", a.climbing_image);
     boolOpt("--ci-index-certificate", a.ci_index_certificate);
+    boolOpt("--band-midpoint-certificate", a.band_midpoint_certificate);
     boolOpt("--neb-hold-refined-spacing", a.hold_refined_spacing);
     boolOpt("--band-leak-bound", a.band_leak_bound);
     boolOpt("--gp-reactive-types", a.gp_reactive_types);
@@ -1719,6 +1724,9 @@ void dumpCliArgs(const CliArgs& a)
     add("max_wall_seconds", dstr(a.max_wall_seconds));
     add("band_refinements", std::to_string(a.band_refinements));
     add("band_certificate_force_scale", dstr(a.band_certificate_force_scale));
+    add("band_midpoint_certificate", bstr(a.band_midpoint_certificate));
+    add("ci_index_certificate", bstr(a.ci_index_certificate));
+    add("band_leak_bound", bstr(a.band_leak_bound));
     add("first_attempt_wall_seconds", dstr(a.first_attempt_wall_seconds));
     add("metatomic_uncertainty", dstr(a.metatomic_uncertainty));
     add("uncertainty_mode", cstr(a.uncertainty_mode));
@@ -2501,6 +2509,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.oie_hook_reparam = cli.oie_hook_reparam;
     config.lbfgs_max_move = cli.lbfgs_max_move;
     config.ci_index_certificate = cli.ci_index_certificate;
+    config.band_midpoint_certificate = cli.band_midpoint_certificate;
     config.hold_refined_spacing = cli.hold_refined_spacing;
     config.band_leak_bound = cli.band_leak_bound;
     config.lbfgs_memory = cli.lbfgs_memory;
@@ -3875,14 +3884,8 @@ int main(int argc, char** argv)
                                                : "yes")
                                         : "no")
                   << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
-        // A run is certified only when the band converged, the band
-        // discretization certificate holds and, when it was evaluated, the
-        // climbing image is index-1 on the oracle.
-        // The chord-discretization report enters the verdict only when
-        // the caller asked to bound the leak or selected the measured band
-        // tier; otherwise it is reported above and the verdict rests on the
-        // surrogate midpoint certificate and the true-PES index certificate
-        // (the reference eight-image band carries the same chord leak).
+        // The selected force criterion and explicitly requested certificates
+        // determine the verdict. Path diagnostics do not alter CI-only stopping.
         const bool discretization_required =
             cli.band_leak_bound || config.band_certificate_force_scale > 0.0;
         const bool discretization_ok = !discretization_required ||
@@ -3890,8 +3893,11 @@ int main(int argc, char** argv)
                                        oci.band_certificate_holds;
         const bool certified =
             overall_converged && discretization_ok &&
-            (!oci.band_midpoint_evaluated || oci.band_midpoint_holds) &&
-            (!oci.ci_index_evaluated || oci.ci_index_certified);
+            (!config.band_midpoint_certificate ||
+             (oci.band_midpoint_evaluated && oci.band_midpoint_holds)) &&
+            (!config.ci_index_certificate || !config.climbing_image ||
+             (oci.ci_index_evaluated && oci.ci_index_verified &&
+              oci.ci_index_certified));
         std::cout << "Certified: " << (certified ? "yes" : "no");
         if (!certified) {
             std::cout << "  (";

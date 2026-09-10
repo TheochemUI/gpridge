@@ -226,6 +226,7 @@ void checkBandRidgeIndexMeasurement(bool dimer_ran)
     config.conv_tol = 0.05;
     config.band_certificate_force_scale = 0.0;
     config.ci_index_certificate = true;
+    config.band_midpoint_certificate = true;
     int measured_calls = 0;
     NEBOracle counted_oracle = [&](const Eigen::VectorXd& x) {
         ++measured_calls;
@@ -320,7 +321,8 @@ TEST(ClimbingImageIndexCertificate, ForceConvergenceDoesNotRequestExtraOracleRow
     ActiveLearningSession session;
     GPNEBConfig config;
     config.n_atoms = 3;
-    config.ci_index_certificate = false;
+    EXPECT_FALSE(config.ci_index_certificate);
+    EXPECT_FALSE(config.band_midpoint_certificate);
     int oracle_calls = 0;
     NEBOracle oracle = [&](const Eigen::VectorXd& x) {
         ++oracle_calls;
@@ -403,6 +405,8 @@ TEST(ClimbingImageIndexCertificate,
     config.gp_setup = session.gp_setup;
     config.conv_tol = 0.05;
     ASSERT_TRUE(config.climbing_image_converged_only);
+    config.ci_index_certificate = true;
+    config.band_midpoint_certificate = true;
     certifyOCINEBResult(result, oracle, rows.row(0).transpose(),
                         rows.row(4).transpose(), 3, config, OCINEBConfig{},
                         session);
