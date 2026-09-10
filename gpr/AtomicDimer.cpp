@@ -2852,7 +2852,9 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs,
     // Path 2 is system-adaptive: the SCG re-fit updates magnSigma2 each
     // outer iteration, so the effective cap tracks the current GP
     // signal variance without operator intervention.
-    if (gpr_model == nullptr) return false;
+    // A feasible posterior from a failed hyperparameter fit can report small
+    // variance despite a large force error. It cannot certify an oracle skip.
+    if (gpr_model == nullptr || gpr_model->failedOptim()) return false;
     const bool emd_near_midpoint_skip_enabled =
         role == DimerOracleProbeRole::Midpoint &&
         variance_gate_.pre_oracle_emd_near_skip;
