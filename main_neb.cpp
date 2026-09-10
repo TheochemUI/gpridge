@@ -2566,6 +2566,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.n_atoms = static_cast<int>(reactant.atomic_numbers.size());
     if (reactant.has_cell && !cli.gp_nonperiodic) {
         config.cell = gpr::geometry::micLattice(reactant.box);
+    } else {
+        config.cell.fill(0.0);
     }
     config.moving_atoms.assign(reactant.moving_atoms.size(), 1);
     for (std::size_t i = 0; i < config.moving_atoms.size(); ++i) {
