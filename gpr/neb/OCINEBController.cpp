@@ -5259,9 +5259,9 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                                                  result.ci_index_certified);
     const bool discretization_required =
         band_scale > 0.0 || neb_config.band_leak_bound;
-    const bool discretization_holds =
-        !discretization_required || !result.band_certificate_evaluated ||
-        result.band_certificate_holds;
+    const bool discretization_holds = !discretization_required ||
+                                      !result.band_certificate_evaluated ||
+                                      result.band_certificate_holds;
     const bool midpoint_holds =
         !neb_config.band_midpoint_certificate ||
         (result.band_midpoint_evaluated && result.band_midpoint_holds);
