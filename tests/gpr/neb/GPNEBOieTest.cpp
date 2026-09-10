@@ -6488,8 +6488,8 @@ TEST(GPNEBTest, RecoveryMeasuredStepSurvivesCollapsedBandSpacing)
 
     ASSERT_EQ(status, gpr::neb::detail::MeasuredNebStepStatus::Proposed);
     ASSERT_EQ(proposal.size(), static_cast<std::size_t>(path.numImages()));
-    EXPECT_FALSE(gpr::neb::detail::positionsCoincide(
-        source, proposal[selected_image]));
+    EXPECT_FALSE(
+        gpr::neb::detail::positionsCoincide(source, proposal[selected_image]));
     const Eigen::VectorXd step = proposal[selected_image] - source;
     EXPECT_GT(step.dot(force), 0.0);
     EXPECT_LE(step.head(3).norm(), config.lbfgs_max_move);
