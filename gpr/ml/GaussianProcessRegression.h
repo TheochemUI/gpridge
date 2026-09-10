@@ -2522,6 +2522,9 @@ private:
     void calculateBackgroundObservationPosteriorCovariance(
         const EigenMatrix& positions, EigenMatrix& covariance,
         bool allow_hssvd_local);
+    void calculateBackgroundObservationPosteriorCrossCovariance(
+        const EigenMatrix& left, const EigenMatrix& right,
+        EigenMatrix& covariance);
     void activePosteriorCovarianceBlocks(const EigenMatrix& positions,
                                          EigenMatrix& prior,
                                          EigenMatrix& cross);
@@ -3010,6 +3013,9 @@ private:
     void applyHssvdTrainingRowLatentCovariance(
         const EigenMatrix& query_positions, EigenMatrix& covariance,
         double likelihood_sigma2) const;
+    void applyHssvdTrainingRowLatentCrossCovariance(
+        const EigenMatrix& left, const EigenMatrix& right,
+        EigenMatrix& covariance, double likelihood_sigma2) const;
     [[nodiscard]] Eigen::VectorXi hssvdTrainingChannelsForQueries(
         const EigenMatrix& query_positions) const;
     void calculateVarianceHssvdDual(Observation& image1);
