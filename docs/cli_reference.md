@@ -50,10 +50,10 @@ precedence rules and the exact field list.
 | `--nimages N` | int | 8 | Number of intermediate NEB images (excluding endpoints). `--nimages 8` builds 10 images (8 interior + 2 endpoints). |
 | `--nebmode <mode>` | string | `gp_oie` | One of `standard`, `oie`, `aie`, `gp_aie`, `gp_oie`. Unknown values exit with an error. |
 | `--climbing-image <bool>` | bool | true | Enable the climbing-image variant. |
-| `--climbing-image-converged-only <bool>` | bool | true | Only promote the climbing image once the band is converged. |
+| `--climbing-image-converged-only <bool>` | bool | true | Require force convergence only at the active climbing image; false requires the whole band to converge. |
 | `--ci-activation-tol <eV/A>` | double | 0.5 | Absolute force tolerance that arms CI activation (eOn `ci_after`). |
 | `--ci-activation-factor <f>` | double | 0.8 | Relative force factor that arms CI activation (eOn `ci_after_rel`). |
-| `--converged-force <eV/A>` | double | 0.05 | Force convergence criterion for the whole band. |
+| `--converged-force <eV/A>` | double | 0.05 | Maximum per-atom force tolerance for the selected climbing-image or whole-band convergence mode. |
 | `--max-iterations N` | int | 200 | Maximum outer NEB iterations. |
 | `--spring-constant <k_max>` | double | 5.0 | NEB spring constant ceiling (`k_max`). The eOn energy-weighted taper still varies k between `0.1*k_max` and `k_max` by image energy. 5.0 is the eOn default; at 0.1 a steep exothermic band tears within one relaxation. |
 | `--spring-constant-min <k_min>` | double | -1.0 | Spring constant floor for the variable-spring taper. Negative derives `0.1*k_max`. |
@@ -228,7 +228,7 @@ surrogate is built, trained, and trusted.
 | `--variance-accept-tau <tau>` | double | 0.0 | Absolute variance-acceptance threshold. |
 | `--variance-accept-tau-relative <tau>` | double | -1.0 | Relative variance-acceptance threshold; negative keeps the `OCINEBConfig` default. |
 | `--imspe-refit-skip-relative-tol <tol>` | double | 0.0 | Skip an IMSPE-triggered refit below this relative tolerance. |
-| `--band-certificate-force-scale <s>` | double | 1.0 | Scales the force threshold the band certificate is checked against (`GPNEBConfig::band_certificate_force_scale`). |
+| `--band-certificate-force-scale <eV/A>` | double | 0.0 | Additional measured path-force threshold. A positive value requires neighbouring images to satisfy it even in CI-only mode; non-positive disables that additional requirement. |
 | `--band-refinements N` | int | 0 | Maximum band refinement rounds after the first certified band (`band_refinement_max`); 0 disables refinement. |
 | `--first-attempt-wall-seconds <s>` | double | 0.0 | Wall-clock budget for the first attempt before the driver gives up on it (`first_attempt_wall_seconds`); 0 means no budget. |
 

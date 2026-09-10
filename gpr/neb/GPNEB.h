@@ -425,12 +425,11 @@ struct GPNEBConfig {
     /// whose CI-adjacent perpendicular true force exceeds
     /// band_certificate_force_scale is under-resolved at the ridge and is
     /// searched again at double the image count, up to band_refinement_max
-    /// times. 0 disables (plain runOCINEB behaviour). The band tier is
-    /// measured, not tuned: across the Baker board every path landing on the
-    /// reference saddle holds its worst CI neighbour <= 0.775 eV/A while an
-    /// off-minimum-energy-path saddle carries >= 1.7.
+    /// times. Zero refinements retains plain runOCINEB behaviour. A positive
+    /// force scale requests an additional path-force criterion in eV/A;
+    /// a non-positive value leaves convergence to the selected CI/path mode.
     int band_refinement_max = 0;
-    double band_certificate_force_scale = 1.0;
+    double band_certificate_force_scale = 0.0;
     /// Optional molecular chart. Cartesian pair descriptors retain their
     /// chemical length scales when no chart is attached.
     bool attach_manifold_chart = false;
