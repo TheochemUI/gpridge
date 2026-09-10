@@ -3612,7 +3612,10 @@ OieRelaxableForceMeasure measureOieRelaxableForces(const NEBPath& path,
         // The climbing reflection can redistribute forces between atoms.
         // Saddle stationarity uses the physical gradient in the same norm
         // as the true-surface convergence check.
-        if (i == ci_image_idx) measure.climbing_force = path.saddleForce(i);
+        if (i == ci_image_idx) {
+            measure.climbing_force =
+                path.image(i).is_climbing ? path.saddleForce(i) : force;
+        }
     }
     if (ci_image_idx == fixed_image_idx) {
         measure.climbing_force = measure.max_force;
