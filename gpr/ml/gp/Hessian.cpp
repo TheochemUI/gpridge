@@ -81,22 +81,31 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
             return false;
         }
         EigenMatrix C;
-        evaluateTrainingCovarianceMatrix(x, x_ind, C, /*serial_per_rank=*/true);
+        evaluateTrainingCovarianceMatrix(x, x_ind, C, /*serial_per_rank=*/true,
+                                         /*include_constant=*/false);
         if (jitter_sigma2 > 0.0) C.diagonal().array() += jitter_sigma2;
         const Eigen::Index n = C.rows();
         if (n == 0 || y.size() != n || dC[0].rows() != n || Cpp.rows() != n)
             return false;
         Eigen::LLT<EigenMatrix> llt(C);
         if (llt.info() != Eigen::Success) return false;
+        EigenMatrix factor = llt.matrixL();
+        if (!linalg::rank_one_update_lower(
+                factor, detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind)))
+            return false;
+        const auto solve = [&](const EigenMatrix& rhs) -> EigenMatrix {
+            const EigenMatrix forward = factor.triangularView<Eigen::Lower>().solve(rhs);
+            return factor.transpose().triangularView<Eigen::Upper>().solve(forward);
+        };
         const EigenMatrix Cp = direction(0) * dC[0] + direction(1) * dC[1];
-        const Eigen::VectorXd alpha = llt.solve(y);
-        const EigenMatrix CinvCp = llt.solve(Cp);
-        const EigenMatrix CinvCpp = llt.solve(Cpp);
+        const Eigen::VectorXd alpha = solve(y);
+        const EigenMatrix CinvCp = solve(Cp);
+        const EigenMatrix CinvCpp = solve(Cpp);
         const Eigen::VectorXd Cp_alpha = Cp * alpha;
         curvature = 0.5 * CinvCpp.trace() -
                     0.5 * (CinvCp.cwiseProduct(CinvCp.transpose())).sum() -
                     0.5 * alpha.dot(Cpp * alpha) +
-                    Cp_alpha.dot(llt.solve(Cp_alpha));
+                    Cp_alpha.dot(solve(Cp_alpha));
         return std::isfinite(curvature);
     }
     EigenMatrix first, second;
@@ -574,15 +583,23 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
 
     EigenMatrix C_local;
     evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
-                                     /*serial_per_rank=*/true);
+                                     /*serial_per_rank=*/true, /*include_constant=*/false);
     if (jitter_sigma2 > 0.0) C_local.diagonal().array() += jitter_sigma2;
 
     Eigen::LLT<EigenMatrix> llt(C_local);
     if (llt.info() != Eigen::Success) return false;
+    EigenMatrix factor = llt.matrixL();
+    if (!linalg::rank_one_update_lower(
+            factor, detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind)))
+        return false;
+    const auto solve = [&](const EigenMatrix& rhs) -> EigenMatrix {
+        const EigenMatrix forward = factor.triangularView<Eigen::Lower>().solve(rhs);
+        return factor.transpose().triangularView<Eigen::Upper>().solve(forward);
+    };
 
-    const Eigen::VectorXd alpha = llt.solve(y);
+    const Eigen::VectorXd alpha = solve(y);
     const EigenMatrix invC =
-        llt.solve(EigenMatrix::Identity(C_local.rows(), C_local.cols()));
+        solve(EigenMatrix::Identity(C_local.rows(), C_local.cols()));
 
     Eigen::VectorXd uDdim;
     extractUniqueIndices(x_ind, uDdim);
@@ -598,12 +615,12 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
 
         const double prior_curvature =
             -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
-        const EigenMatrix solve_first = llt.solve(first);
+        const EigenMatrix solve_first = solve(first);
         const double trace_adad =
             localTraceProduct(solve_first, solve_first.transpose());
         const double trace_ae = localTraceProduct(invC, second);
         const Eigen::VectorXd v = first * alpha;
-        const Eigen::VectorXd z = llt.solve(v);
+        const Eigen::VectorXd z = solve(v);
         const double quad = v.dot(z);
         const double alpha_e_alpha = alpha.dot(second * alpha);
         const double curvature =
