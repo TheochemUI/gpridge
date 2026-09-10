@@ -48,38 +48,22 @@ def theorem_mass_normalized_path_laplacian_is_psd() -> None:
 
     incidence = sp.Matrix([[-1, 1, 0], [0, -1, 1]])
     conductance = sp.diag(c0, c1)
-    mass_inverse_half = sp.diag(
-        1 / sp.sqrt(m0), 1 / sp.sqrt(m1), 1 / sp.sqrt(m2)
-    )
+    mass_inverse_half = sp.diag(1 / sp.sqrt(m0), 1 / sp.sqrt(m1), 1 / sp.sqrt(m2))
     laplacian = sp.simplify(
-        mass_inverse_half
-        * incidence.T
-        * conductance
-        * incidence
-        * mass_inverse_half
+        mass_inverse_half * incidence.T * conductance * incidence * mass_inverse_half
     )
     z = sp.Matrix([z0, z1, z2])
     quadratic = sp.expand((z.T * laplacian * z)[0])
     edge_norm = sp.expand(
-        (
-            sp.sqrt(conductance)
-            * incidence
-            * mass_inverse_half
-            * z
-        ).dot(
-            sp.sqrt(conductance)
-            * incidence
-            * mass_inverse_half
-            * z
+        (sp.sqrt(conductance) * incidence * mass_inverse_half * z).dot(
+            sp.sqrt(conductance) * incidence * mass_inverse_half * z
         )
     )
 
     require_zero_matrix("laplacian_is_symmetric", laplacian - laplacian.T)
     require_zero("laplacian_quadratic_is_edge_norm", quadratic - edge_norm)
     constant_mode = sp.Matrix([sp.sqrt(m0), sp.sqrt(m1), sp.sqrt(m2)])
-    require_zero_matrix(
-        "mass_weighted_constant_is_null", laplacian * constant_mode
-    )
+    require_zero_matrix("mass_weighted_constant_is_null", laplacian * constant_mode)
     print("Mass-normalized path Laplacian: PASS")
 
 
@@ -87,12 +71,8 @@ def theorem_heat_features_are_positive_semidefinite() -> None:
     """Every finite spectral heat kernel is a Gram covariance."""
     print("== Spectral heat covariance ==")
     t = sp.symbols("t", positive=True)
-    lam0, lam1, lam2 = sp.symbols(
-        "lambda0 lambda1 lambda2", nonnegative=True
-    )
-    v00, v01, v02, v10, v11, v12 = sp.symbols(
-        "v00 v01 v02 v10 v11 v12", real=True
-    )
+    lam0, lam1, lam2 = sp.symbols("lambda0 lambda1 lambda2", nonnegative=True)
+    v00, v01, v02, v10, v11, v12 = sp.symbols("v00 v01 v02 v10 v11 v12", real=True)
     features = sp.Matrix(
         [
             [
@@ -113,9 +93,7 @@ def theorem_heat_features_are_positive_semidefinite() -> None:
     quadratic = sp.expand((a.T * covariance * a)[0])
     gram_norm = sp.expand((features.T * a).dot(features.T * a))
 
-    require_zero_matrix(
-        "heat_covariance_is_symmetric", covariance - covariance.T
-    )
+    require_zero_matrix("heat_covariance_is_symmetric", covariance - covariance.T)
     require_zero("heat_covariance_is_gram", quadratic - gram_norm)
     print("Spectral heat covariance: PASS")
 
@@ -124,29 +102,21 @@ def theorem_normalized_affinity_jacobian() -> None:
     """The smooth query extension has the softmax covariance derivative."""
     print("== Smooth geodesic query extension ==")
     x = sp.symbols("x", real=True)
-    a0 = sp.exp(-(x + 1) ** 2 / 2)
-    a1 = sp.exp(-(x - 1) ** 2 / 2)
+    a0 = sp.exp(-((x + 1) ** 2) / 2)
+    a1 = sp.exp(-((x - 1) ** 2) / 2)
     affinities = sp.Matrix([a0, a1])
     probabilities = affinities / sum(affinities)
-    log_gradients = sp.Matrix(
-        [sp.diff(sp.log(a0), x), sp.diff(sp.log(a1), x)]
-    )
+    log_gradients = sp.Matrix([sp.diff(sp.log(a0), x), sp.diff(sp.log(a1), x)])
     expected = sp.Matrix(
         [
-            probabilities[i]
-            * (
-                log_gradients[i]
-                - (probabilities.T * log_gradients)[0]
-            )
+            probabilities[i] * (log_gradients[i] - (probabilities.T * log_gradients)[0])
             for i in range(2)
         ]
     )
     direct = probabilities.diff(x)
 
     require_zero_matrix("normalized_affinity_derivative", direct - expected)
-    require_zero(
-        "normalized_affinity_derivatives_sum_to_zero", sum(direct)
-    )
+    require_zero("normalized_affinity_derivatives_sum_to_zero", sum(direct))
     print("Smooth geodesic query extension: PASS")
 
 
@@ -189,9 +159,7 @@ def theorem_constant_heat_mode_is_redundant() -> None:
     joint_covariance = sp.simplify(joint_x * joint_x.T)
     a0, a1 = sp.symbols("a0 a1", real=True)
     coefficients = sp.Matrix([a0, a1])
-    quadratic = sp.expand(
-        (coefficients.T * joint_covariance * coefficients)[0]
-    )
+    quadratic = sp.expand((coefficients.T * joint_covariance * coefficients)[0])
     feature_norm = sp.expand((joint_x.T * coefficients)[0] ** 2)
     require_zero(
         "projected_joint_energy_force_covariance_is_psd",
@@ -203,9 +171,7 @@ def theorem_constant_heat_mode_is_redundant() -> None:
 def theorem_soft_joint_energy_force_blocks() -> None:
     """The atomistic and heat terms form one conservative joint E/F tensor."""
     print("== Soft joint energy-force covariance ==")
-    sigma2, ell, gamma = sp.symbols(
-        "sigma2 ell gamma", positive=True
-    )
+    sigma2, ell, gamma = sp.symbols("sigma2 ell gamma", positive=True)
     x1, x2, y1, y2 = sp.symbols("x1 x2 y1 y2", real=True)
     x = sp.Matrix([x1, x2])
     y = sp.Matrix([y1, y2])
@@ -219,27 +185,21 @@ def theorem_soft_joint_energy_force_blocks() -> None:
 
     direct_eg = sp.Matrix([[sp.diff(kernel, yi) for yi in y]])
     direct_ge = sp.Matrix([sp.diff(kernel, xi) for xi in x])
-    direct_gg = sp.Matrix(
-        [[sp.diff(kernel, xi, yi) for yi in y] for xi in x]
-    )
+    direct_gg = sp.Matrix([[sp.diff(kernel, xi, yi) for yi in y] for xi in x])
 
     jx = hx.jacobian(x)
     jy = hy.jacobian(y)
-    expected_eg = sp.Matrix(
-        [[sp.diff(atomistic, yi) for yi in y]]
-    ) + gamma * (hx.T * jy)
-    expected_ge = sp.Matrix(
-        [sp.diff(atomistic, xi) for xi in x]
-    ) + gamma * (jx.T * hy)
+    expected_eg = sp.Matrix([[sp.diff(atomistic, yi) for yi in y]]) + gamma * (
+        hx.T * jy
+    )
+    expected_ge = sp.Matrix([sp.diff(atomistic, xi) for xi in x]) + gamma * (jx.T * hy)
     expected_gg = sp.Matrix(
         [[sp.diff(atomistic, xi, yi) for yi in y] for xi in x]
     ) + gamma * (jx.T * jy)
 
     require_zero_matrix("energy_gradient_heat_block", direct_eg - expected_eg)
     require_zero_matrix("gradient_energy_heat_block", direct_ge - expected_ge)
-    require_zero_matrix(
-        "gradient_gradient_heat_block", direct_gg - expected_gg
-    )
+    require_zero_matrix("gradient_gradient_heat_block", direct_gg - expected_gg)
     require_zero(
         "zero_geodesic_weight_recovers_atomistic_kernel",
         kernel.subs(gamma, 0) - atomistic,
@@ -267,9 +227,7 @@ def theorem_joint_feature_factor_reconstruction() -> None:
     nodes = [sp.Matrix([-1, 0]), sp.Matrix([0, 1]), sp.Matrix([1, 0])]
 
     def query_feature(point: sp.MatrixBase, features: sp.MatrixBase):
-        affinities = sp.Matrix(
-            [sp.exp(-(point - c).dot(point - c) / 2) for c in nodes]
-        )
+        affinities = sp.Matrix([sp.exp(-(point - c).dot(point - c) / 2) for c in nodes])
         probabilities = (affinities / sum(affinities)).T
         return probabilities * features
 
@@ -278,14 +236,11 @@ def theorem_joint_feature_factor_reconstruction() -> None:
     mode_count = nodal_features.cols
     kernel = gamma * (hx * hy.T)[0]
 
-    def stacked_factor(
-        point: sp.MatrixBase, query: sp.MatrixBase
-    ) -> sp.MatrixBase:
+    def stacked_factor(point: sp.MatrixBase, query: sp.MatrixBase) -> sp.MatrixBase:
         rows = [sp.sqrt(gamma) * query]
         for coordinate in point:
             rows.append(
-                sp.sqrt(gamma)
-                * query.applyfunc(lambda e: sp.diff(e, coordinate))
+                sp.sqrt(gamma) * query.applyfunc(lambda e: sp.diff(e, coordinate))
             )
         return sp.Matrix.vstack(*rows)
 
@@ -349,9 +304,7 @@ def theorem_scale_free_spectral_heat_time() -> None:
     base = laplacian([c0, c1], [m0, m1, m2])
     # A uniform metric rescaling by ~scale~ divides every edge conductance by
     # ~scale~ and multiplies every lumped mass by ~scale~.
-    scaled = laplacian(
-        [c0 / scale, c1 / scale], [scale * m0, scale * m1, scale * m2]
-    )
+    scaled = laplacian([c0 / scale, c1 / scale], [scale * m0, scale * m1, scale * m2])
     require_zero_matrix(
         "uniform_scale_divides_laplacian_by_scale_squared",
         scaled - base / scale**2,
@@ -361,9 +314,7 @@ def theorem_scale_free_spectral_heat_time() -> None:
     # mode measured in Fiedler units exp(-lambda_k / lambda_1) is unchanged.
     lambda1, lambda_k = sp.symbols("lambda1 lambda_k", positive=True)
     weight = sp.exp(-lambda_k / lambda1)
-    weight_scaled = sp.exp(
-        -(lambda_k / scale**2) / (lambda1 / scale**2)
-    )
+    weight_scaled = sp.exp(-(lambda_k / scale**2) / (lambda1 / scale**2))
     require_zero(
         "fiedler_normalized_heat_weight_is_scale_invariant",
         weight - weight_scaled,
@@ -375,9 +326,7 @@ def theorem_linear_geometry_descriptor_is_regular() -> None:
     """Log pair distances and their Jacobian stay finite at a linear molecule."""
     print("== Linear-geometry regularity ==")
     a, b = sp.symbols("a b", positive=True)
-    x0, y0, x1, y1, x2, y2 = sp.symbols(
-        "x0 y0 x1 y1 x2 y2", real=True
-    )
+    x0, y0, x1, y1, x2, y2 = sp.symbols("x0 y0 x1 y1 x2 y2", real=True)
     positions = [sp.Matrix([x0, y0]), sp.Matrix([x1, y1]), sp.Matrix([x2, y2])]
     descriptor = []
     for i, j in ((0, 1), (1, 2), (0, 2)):
@@ -407,21 +356,15 @@ def theorem_fixed_base_evidence_weight() -> None:
     gamma, a = sp.symbols("gamma a", positive=True)
     c = sp.symbols("c", real=True)
     delta_nlml = sp.Rational(1, 2) * (
-        sp.log(1 + gamma * a)
-        - gamma * a * c**2 / (1 + gamma * a)
+        sp.log(1 + gamma * a) - gamma * a * c**2 / (1 + gamma * a)
     )
-    score = sp.Rational(1, 2) * (
-        a / (1 + gamma * a)
-        - a * c**2 / (1 + gamma * a) ** 2
-    )
+    score = sp.Rational(1, 2) * (a / (1 + gamma * a) - a * c**2 / (1 + gamma * a) ** 2)
 
     require_zero(
         "evidence_weight_score_is_exact",
         sp.diff(delta_nlml, gamma) - score,
     )
-    require_zero(
-        "zero_weight_is_exact_base_model", delta_nlml.subs(gamma, 0)
-    )
+    require_zero("zero_weight_is_exact_base_model", delta_nlml.subs(gamma, 0))
     require_zero(
         "boundary_score_uses_feature_signal",
         score.subs(gamma, 0) - a * (1 - c**2) / 2,
@@ -447,9 +390,7 @@ def theorem_feature_factor_whitening() -> None:
 
     composite = base + gamma * features * features.T
     whitened_composite = (
-        lower
-        * (identity + gamma * whitened_features * whitened_features.T)
-        * lower.T
+        lower * (identity + gamma * whitened_features * whitened_features.T) * lower.T
     )
     require_zero_matrix(
         "feature_whitening_preserves_composite_covariance",
@@ -458,9 +399,7 @@ def theorem_feature_factor_whitening() -> None:
 
     q0, q1 = sp.symbols("q0 q1", real=True)
     q = sp.Matrix([q0, q1])
-    feature_quadratic = sp.expand(
-        (q.T * features * features.T * q)[0]
-    )
+    feature_quadratic = sp.expand((q.T * features * features.T * q)[0])
     require_zero(
         "feature_component_is_psd_gram",
         feature_quadratic - (features.T * q)[0] ** 2,
@@ -473,22 +412,14 @@ def theorem_feature_factor_whitening() -> None:
         sp.det(unit_composite) - (1 + gamma * mode),
     )
     inverse = (
-        identity
-        - gamma
-        / (1 + gamma * mode)
-        * whitened_features
-        * whitened_features.T
+        identity - gamma / (1 + gamma * mode) * whitened_features * whitened_features.T
     )
-    require_zero_matrix(
-        "woodbury_inverse", unit_composite * inverse - identity
-    )
+    require_zero_matrix("woodbury_inverse", unit_composite * inverse - identity)
     z = sp.Matrix([z0, z1])
     projection = (whitened_features.T * z)[0]
     require_zero(
         "woodbury_joint_target_quadratic",
-        (z.T * inverse * z)[0]
-        - z.dot(z)
-        + gamma * projection**2 / (1 + gamma * mode),
+        (z.T * inverse * z)[0] - z.dot(z) + gamma * projection**2 / (1 + gamma * mode),
     )
     print("Stable feature-factor whitening: PASS")
 
@@ -496,16 +427,26 @@ def theorem_feature_factor_whitening() -> None:
 def theorem_circle_geodesic_gaussian_can_be_indefinite() -> None:
     """Four points on a great circle disprove unconditional Gaussian PSD."""
     angles = [0, sp.pi / 2, sp.pi, 3 * sp.pi / 2]
-    distance2 = sp.Matrix(4, 4, lambda i, j: min(
-        abs(angles[i] - angles[j]), 2 * sp.pi - abs(angles[i] - angles[j])) ** 2)
+    distance2 = sp.Matrix(
+        4,
+        4,
+        lambda i, j: min(
+            abs(angles[i] - angles[j]), 2 * sp.pi - abs(angles[i] - angles[j])
+        )
+        ** 2,
+    )
     weights = sp.Matrix([1, -1, 1, -1])
     require_zero("circle_witness_has_zero_sum", sum(weights))
-    require_zero("squared_geodesic_distance_violates_negative_type",
-                 (weights.T * distance2 * weights)[0] - 2 * sp.pi ** 2)
-    length2 = sp.pi ** 2 / (8 * sp.log(sp.Rational(4, 3)))
+    require_zero(
+        "squared_geodesic_distance_violates_negative_type",
+        (weights.T * distance2 * weights)[0] - 2 * sp.pi**2,
+    )
+    length2 = sp.pi**2 / (8 * sp.log(sp.Rational(4, 3)))
     kernel = distance2.applyfunc(lambda d: sp.simplify(sp.exp(-d / (2 * length2))))
-    require_zero("circle_gaussian_has_negative_quadratic_form",
-                 (weights.T * kernel * weights)[0] + sp.Rational(47, 64))
+    require_zero(
+        "circle_gaussian_has_negative_quadratic_form",
+        (weights.T * kernel * weights)[0] + sp.Rational(47, 64),
+    )
     print("Circle geodesic Gaussian counterexample: PASS")
 
 
