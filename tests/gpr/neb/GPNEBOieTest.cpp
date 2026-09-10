@@ -4496,11 +4496,11 @@ TEST(GPNEBTest, PositiveExpectedImprovementPreservesCertifiedRelaxation)
 {
     using gpr::neb::detail::expectedImprovementScore;
     using gpr::neb::detail::shouldStopOieInnerForExpectedImprovement;
-    for (const double energy_scale : {1e-4, 1.0, 1e4}) {
+    for (const double energy_scale: {1e-4, 1.0, 1e4}) {
         const double sigma_limit = 0.2 * energy_scale;
         const double variance_limit = sigma_limit * sigma_limit;
         const double incumbent = 2.0 * energy_scale;
-        for (const double relative_sigma : {0.01, 0.5, 0.99}) {
+        for (const double relative_sigma: {0.01, 0.5, 0.99}) {
             const double score = expectedImprovementScore(
                 incumbent, incumbent, relative_sigma * sigma_limit);
             ASSERT_GT(score, 0.0);
