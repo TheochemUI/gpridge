@@ -177,7 +177,7 @@ void configureMetatomicTorchThreads()
 // ---------------------------------------------------------------------------
 
 #ifdef GPRD_HAS_RGPOT_CUH2
-void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer)
+void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer, bool gp_nonperiodic = false)
 {
     std::map<std::string, gpr::Coord*> dict_coord;
     std::map<std::string, gpr::FieldMatrixd*> dict_field;
@@ -203,6 +203,7 @@ void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer)
 #else
     fm.readInputFile("input/input.dat", parameters);
 #endif
+    parameters.gp_nonperiodic.value = gp_nonperiodic ? 1 : 0;
 
     dict_coord["orient_init"] = &orient_init;
     dict_coord["orient_start"] = &orient_start;
@@ -1949,7 +1950,7 @@ int main(int argc, char** argv)
         }
         // Legacy CuH2 path (no --pos)
 #ifdef GPRD_HAS_RGPOT_CUH2
-        setUpProblemCuH2(atomic_dimer);
+        setUpProblemCuH2(atomic_dimer, cli.gp_nonperiodic);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
         const bool has_seed_kernel =
