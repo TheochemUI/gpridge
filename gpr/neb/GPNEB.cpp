@@ -1254,12 +1254,20 @@ double observationGradientVarianceTrace(const ObservationVariance& variance)
 }
 
 bool allInteriorImagesObserved(const NEBPath& path, const gpr::Observation& obs,
-                               int /*climbing_image*/)
+                               int climbing_image)
 {
-    for (int i = 1; i < path.numImages() - 1; ++i) {
+    if (path.numImages() <= 2 || climbing_image == 0 ||
+        climbing_image >= path.numImages() - 1) {
+        return false;
+    }
+    const int begin = climbing_image > 0 ? std::max(1, climbing_image - 1) : 1;
+    const int end = climbing_image > 0
+                        ? std::min(path.numImages() - 1, climbing_image + 2)
+                        : path.numImages() - 1;
+    for (int i = begin; i < end; ++i) {
         if (!hasPosition(obs, path.image(i).positions)) return false;
     }
-    return path.numImages() > 2;
+    return true;
 }
 
 bool ciActivationForceGateReady(const GPNEBConfig& config, bool ci_active,
@@ -6765,8 +6773,24 @@ std::vector<double> measuredBandForceNorms(const NEBPath& source)
 }  // namespace
 
 std::vector<double> measuredBandForceProfile(const NEBPath& source,
-                                            int /*climbing_image*/)
+                                            int climbing_image)
 {
+    if (climbing_image >= 0) {
+        if (climbing_image == 0 || climbing_image >= source.numImages() - 1) {
+            return {};
+        }
+        const auto& image = source.image(climbing_image);
+        if (!image.is_climbing || !image.evaluated ||
+            !std::isfinite(image.energy) || image.positions.size() == 0 ||
+            !image.positions.allFinite() ||
+            image.gradient.size() != image.positions.size() ||
+            !image.gradient.allFinite()) {
+            return {};
+        }
+        const double force = source.saddleForce(climbing_image);
+        if (!std::isfinite(force)) return {};
+        return {force};
+    }
     std::vector<double> profile = measuredBandForceNorms(source);
     std::sort(profile.begin(), profile.end(), std::greater<double>());
     return profile;
@@ -6840,13 +6864,27 @@ int selectMeasuredBandForceTarget(const NEBPath& source)
 
 bool commitMeasuredBandCandidate(NEBPath& accepted_path,
                                  const NEBPath& measured_candidate,
-                                 int /*climbing_image*/)
+                                 int climbing_image)
 {
     if (accepted_path.numImages() != measured_candidate.numImages() ||
-        measuredBandForceProfile(measured_candidate).empty()) {
+        measuredBandForceProfile(measured_candidate, climbing_image).empty()) {
         return false;
     }
 
+    if (climbing_image > 0) {
+        if (!accepted_path.image(climbing_image).is_climbing) return false;
+        for (int i = 0; i < accepted_path.numImages(); ++i) {
+            if (i != climbing_image &&
+                !positionsCoincide(accepted_path.image(i).positions,
+                                   measured_candidate.image(i).positions)) {
+                return false;
+            }
+        }
+        accepted_path.image(climbing_image) =
+            measured_candidate.image(climbing_image);
+        accepted_path.computeNEBForces();
+        return true;
+    }
     accepted_path = measured_candidate;
     accepted_path.computeNEBForces();
     return true;
@@ -7529,6 +7567,7 @@ struct PendingFixedPointCampaign {
     Eigen::VectorXd source_signature;
     std::vector<Eigen::VectorXd> candidate_positions;
     FixedPointProposalKind kind = FixedPointProposalKind::None;
+    int climbing_image = -1;
 
     // A campaign is live exactly while it still names positions to observe.
     [[nodiscard]] bool active() const noexcept
@@ -7542,6 +7581,7 @@ struct PendingFixedPointCampaign {
         source_signature.resize(0);
         candidate_positions.clear();
         kind = FixedPointProposalKind::None;
+        climbing_image = -1;
     }
 };
 
@@ -7580,13 +7620,22 @@ void resolvePendingFixedPointCampaign(
 {
     if (!pending_fixed_point.active()) return;
     const Eigen::VectorXd current_signature = interiorPositionSignature(path);
+    const int climbing_image = pending_fixed_point.climbing_image;
     if (!detail::positionsCoincide(current_signature,
-                                   pending_fixed_point.source_signature)) {
+                                   pending_fixed_point.source_signature) ||
+        (climbing_image > 0 &&
+         (!ci_active || detail::activeClimbingMarkerIndex(path) !=
+                            climbing_image))) {
         pending_fixed_point.clear();
     } else {
         bool all_candidates_observed = true;
         for (std::size_t i = 1;
              i + 1 < pending_fixed_point.candidate_positions.size(); ++i) {
+            if (climbing_image > 0 &&
+                (static_cast<int>(i) < climbing_image - 1 ||
+                 static_cast<int>(i) > climbing_image + 1)) {
+                continue;
+            }
             all_candidates_observed =
                 all_candidates_observed &&
                 detail::hasPosition(training_obs,
@@ -7602,6 +7651,19 @@ void resolvePendingFixedPointCampaign(
                 fixed_point_applied_kind =
                     FixedPointProposalKind::MeasuredChainSweep;
             } else {
+                std::vector<double> recovery_anchor_profile =
+                    anchor_true_force_profile;
+                if (climbing_image > 0) {
+                    for (int i = std::max(1, climbing_image - 1);
+                         i < std::min(path.numImages() - 1,
+                                      climbing_image + 2);
+                         ++i) {
+                        (void)detail::restoreObservedImageIfPresent(
+                            training_obs, path.image(i));
+                    }
+                    recovery_anchor_profile =
+                        detail::measuredBandForceProfile(path, climbing_image);
+                }
                 NEBPath measured_candidate = path;
                 bool candidate_observations_restored = true;
                 for (int i = 1; i < measured_candidate.numImages() - 1; ++i) {
@@ -7609,14 +7671,18 @@ void resolvePendingFixedPointCampaign(
                         pending_fixed_point
                             .candidate_positions[static_cast<std::size_t>(i)];
                     measured_candidate.image(i).evaluated = false;
-                    candidate_observations_restored =
-                        detail::restoreObservedImageIfPresent(
-                            training_obs, measured_candidate.image(i)) &&
-                        candidate_observations_restored;
+                    const bool observed = detail::restoreObservedImageIfPresent(
+                        training_obs, measured_candidate.image(i));
+                    if (climbing_image < 0 ||
+                        std::abs(i - climbing_image) <= 1) {
+                        candidate_observations_restored =
+                            observed && candidate_observations_restored;
+                    }
                 }
                 const std::vector<double> candidate_force_profile =
                     candidate_observations_restored
-                        ? detail::measuredBandForceProfile(measured_candidate)
+                        ? detail::measuredBandForceProfile(measured_candidate,
+                                                            climbing_image)
                         : std::vector<double>{};
                 const double candidate_max_force =
                     candidate_force_profile.empty()
@@ -7645,9 +7711,9 @@ void resolvePendingFixedPointCampaign(
                 }
                 const bool candidate_improves_anchor =
                     !candidate_force_profile.empty() &&
-                    (anchor_true_force_profile.empty() ||
+                    ((climbing_image < 0 && recovery_anchor_profile.empty()) ||
                      detail::shouldAcceptMeasuredBandCandidate(
-                         candidate_force_profile, anchor_true_force_profile));
+                         candidate_force_profile, recovery_anchor_profile));
                 if (candidate_improves_anchor) {
                     if (moved_image > 0) {
                         (void)measured_band_recovery.observeAcceptedStep(
@@ -7659,7 +7725,7 @@ void resolvePendingFixedPointCampaign(
                         measured_band_recovery.reset();
                     }
                     if (detail::commitMeasuredBandCandidate(
-                            path, measured_candidate)) {
+                            path, measured_candidate, climbing_image)) {
                         fixed_point_applied_kind = pending_fixed_point.kind;
                     }
                 } else {
@@ -7718,7 +7784,11 @@ void resolvePendingFixedPointCampaign(
                                 << "[gp_oie] outer=" << outer
                                 << " fixed-point: rejecting " << candidate_name
                                 << " max_true_F=" << candidate_max_force
-                                << " anchor_F=" << anchor_true_max_force
+                                << " anchor_F="
+                                << (climbing_image > 0 &&
+                                            !recovery_anchor_profile.empty()
+                                        ? recovery_anchor_profile.front()
+                                        : anchor_true_max_force)
                                 << std::endl;
                         }
                     }
@@ -9405,9 +9475,12 @@ GPNEBResult runGpOieNeb(
         // leaves the campaign live until every candidate is measured.
         // Acquisition selection advances to an unobserved candidate below.
         if (pending_fixed_point.active() &&
-            !detail::positionsCoincide(
-                interiorPositionSignature(path),
-                pending_fixed_point.source_signature)) {
+            (!detail::positionsCoincide(
+                 interiorPositionSignature(path),
+                 pending_fixed_point.source_signature) ||
+             (pending_fixed_point.climbing_image > 0 &&
+              pending_fixed_point.climbing_image !=
+                  detail::activeClimbingMarkerIndex(path)))) {
             pending_fixed_point.clear();
         }
         detail::ProposalAcquisitionTarget rejected_proposal_acquisition =
@@ -10929,12 +11002,14 @@ GPNEBResult runGpOieNeb(
         };
         auto selectFixedPointProposalTarget =
             [&](const std::vector<Eigen::VectorXd>& proposed_positions,
-                int preferred_image) {
+                int preferred_image, int climbing_image = -1) {
                 const auto support = fixedPointProposalSupport();
                 return detail::selectUnobservedBandProposalTarget(
                     proposed_positions, preferred_image, support,
-                    [&](int, const Eigen::VectorXd& positions) {
-                        return detail::hasPosition(training_obs, positions);
+                    [&](int i, const Eigen::VectorXd& positions) {
+                        return (climbing_image > 0 &&
+                                std::abs(i - climbing_image) > 1) ||
+                               detail::hasPosition(training_obs, positions);
                     });
             };
         auto fixedPointTpePreferredImage = [&]() {
@@ -10957,7 +11032,8 @@ GPNEBResult runGpOieNeb(
         if (pending_fixed_point.active()) {
             pending_fixed_point.acquisition = selectFixedPointProposalTarget(
                 pending_fixed_point.candidate_positions,
-                fixedPointTpePreferredImage());
+                fixedPointTpePreferredImage(),
+                pending_fixed_point.climbing_image);
             // An empty fixed-point selection must not erase a target the
             // inner phase staged (the support-boundary point): that is
             // the new information the campaign is looking for.
@@ -14256,8 +14332,9 @@ GPNEBResult runGpOieNeb(
                 const bool fp_ci_ok =
                     ci_active && fp_energy_ok && std::isfinite(fp_ci_force) &&
                     fp_ci_force < fp_noise_tol &&
-                    detail::ciAdjacentPerpendicularForceConverged(path, fp_ci,
-                                                                  fp_noise_tol);
+                    (config.climbing_image_converged_only ||
+                     detail::ciAdjacentPerpendicularForceConverged(
+                         path, fp_ci, fp_noise_tol));
                 if (fp_ci_ok) {
                     result.converged = true;
                     result.convergence_status =
@@ -14325,16 +14402,22 @@ GPNEBResult runGpOieNeb(
                 if (!recurring) {
                     bool recovery_scheduled = false;
                     if (config.oie_fixed_point_measured_step) {
+                        const int recovery_ci =
+                            ci_active && config.climbing_image_converged_only
+                                ? fp_ci
+                                : -1;
                         const int uncertainty_preferred_image =
-                            fixedPointTpePreferredImage();
+                            recovery_ci > 0 ? recovery_ci
+                                            : fixedPointTpePreferredImage();
                         if (!detail::allInteriorImagesObserved(path,
-                                                               training_obs)) {
+                                                               training_obs,
+                                                               recovery_ci)) {
                             std::vector<Eigen::VectorXd> current_positions =
                                 snapshotPathPositions();
                             detail::ProposalAcquisitionTarget target =
                                 selectFixedPointProposalTarget(
                                     current_positions,
-                                    uncertainty_preferred_image);
+                                    uncertainty_preferred_image, recovery_ci);
                             if (target) {
                                 pending_fixed_point.acquisition =
                                     std::move(target);
@@ -14344,6 +14427,7 @@ GPNEBResult runGpOieNeb(
                                     std::move(current_positions);
                                 pending_fixed_point.kind =
                                     FixedPointProposalKind::MeasuredChainSweep;
+                                pending_fixed_point.climbing_image = recovery_ci;
                                 recovery_scheduled = true;
                                 if (config.verbose && log_rank == 0) {
                                     neb_log() << "[gp_oie] outer=" << outer
@@ -14356,15 +14440,21 @@ GPNEBResult runGpOieNeb(
                             }
                         } else {
                             const int force_preferred_image =
-                                detail::selectMeasuredBandForceTarget(path);
+                                recovery_ci > 0
+                                    ? recovery_ci
+                                    : detail::selectMeasuredBandForceTarget(path);
                             GPNEBConfig measured_recovery_config = config;
                             measured_recovery_config.lbfgs_inverse_curvature =
                                 measured_band_recovery.inverseCurvature(
                                     force_preferred_image,
                                     config.lbfgs_inverse_curvature);
                             std::vector<Eigen::VectorXd> proposed_positions =
-                                detail::proposeMeasuredNebStep(
-                                    path, measured_recovery_config);
+                                recovery_ci > 0
+                                    ? detail::proposeCertifiedMeasuredNebStep(
+                                          path, training_obs,
+                                          measured_recovery_config, recovery_ci)
+                                    : detail::proposeMeasuredNebStep(
+                                          path, measured_recovery_config);
                             const Eigen::Index image_dof =
                                 band_objective.imageDof();
                             const Eigen::Index expected_size =
@@ -14407,7 +14497,7 @@ GPNEBResult runGpOieNeb(
                                     detail::ProposalAcquisitionTarget target =
                                         selectFixedPointProposalTarget(
                                             proposed_positions,
-                                            force_preferred_image);
+                                            force_preferred_image, recovery_ci);
                                     if (target) {
                                         std::vector<Eigen::VectorXd> candidate =
                                             detail::isolateBandProposalImage(
@@ -14424,6 +14514,8 @@ GPNEBResult runGpOieNeb(
                                             pending_fixed_point.kind =
                                                 FixedPointProposalKind::
                                                     MeasuredNebStep;
+                                            pending_fixed_point.climbing_image =
+                                                recovery_ci;
                                             recovery_scheduled = true;
                                             if (config.verbose &&
                                                 log_rank == 0) {
@@ -14461,6 +14553,8 @@ GPNEBResult runGpOieNeb(
                                             pending_fixed_point.kind =
                                                 FixedPointProposalKind::
                                                     MeasuredNebStep;
+                                            pending_fixed_point.climbing_image =
+                                                recovery_ci;
                                             recovery_scheduled = true;
                                             if (config.verbose &&
                                                 log_rank == 0) {
