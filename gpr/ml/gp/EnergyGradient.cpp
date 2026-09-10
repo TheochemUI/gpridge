@@ -560,6 +560,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #ifdef GPR_LINALG_SCALAPACK
                     if (chol_ok) {
                         C.resize(0, 0);
+                        st_obj.claim_cached_L(this);
                         training_cholesky_is_distributed_ = true;
                     }
 #else
@@ -625,6 +626,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #ifdef GPR_LINALG_SCALAPACK
     if (is_decomposed_succesfully) {
         C.resize(0, 0);
+        st.claim_cached_L(this);
         training_cholesky_is_distributed_ = true;
     }
 #endif

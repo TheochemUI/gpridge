@@ -195,13 +195,12 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     const double prior_curvature =
         -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
 
-    if (b.rows() != y.rows() || L.rows() == 0) {
-        // A stable-basis or scoped-sample fit can consume the shared
-        // factor cache and leave the dense mirror empty while the
-        // decomposed flag still reads true; the mean solve aborts by
-        // contract on a consumed factor, so re-create it from the
-        // current training state first.
-        if (L.rows() == 0 && x.rows() > 0) {
+    const bool factor_ready = hasTrainingCholeskyFactor(y.rows());
+    if (b.rows() != y.rows() || !factor_ready) {
+        // Distributed Cholesky leaves the dense member empty. Ownership
+        // and order distinguish its live factor from a consumed or foreign
+        // factor before the triangular solves.
+        if (!factor_ready && x.rows() > 0) {
             (void)decomposeCovarianceMatrix(x, x_ind);
             if (!is_decomposed_succesfully) return false;
         }
@@ -406,13 +405,10 @@ bool GaussianProcessRegression::assembleExactHessian(
     Eigen::VectorXd alpha;
     EigenMatrix invC;
     if (!use_hssvd_curvature) {
-        if (b.rows() != y.rows() || L.rows() == 0) {
-            // A stable-basis or scoped-sample fit can consume the shared
-            // factor cache and leave the dense mirror empty while the
-            // decomposed flag still reads true; the mean solve aborts by
-            // contract on a consumed factor, so re-create it from the
-            // current training state first.
-            if (L.rows() == 0 && x.rows() > 0) {
+        const bool factor_ready = hasTrainingCholeskyFactor(y.rows());
+        if (b.rows() != y.rows() || !factor_ready) {
+            // Every polarization probe uses the same owned training factor.
+            if (!factor_ready && x.rows() > 0) {
                 (void)decomposeCovarianceMatrix(x, x_ind);
                 if (!is_decomposed_succesfully) return false;
             }
