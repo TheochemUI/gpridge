@@ -527,6 +527,31 @@ TEST(GprnCliTest, KappaMaxHelpDoesNotClaimZeroDisablesCap)
     EXPECT_TRUE(found);
 }
 
+TEST(GprnCliTest, MolecularBoundaryReachesTheBandConfiguration)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"), const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--gp-nonperiodic"),
+        const_cast<char*>("true"),
+    };
+    const auto cli = parseCli(argv.size(), argv.data());
+    ASSERT_TRUE(cli.gp_nonperiodic);
+    EXPECT_FALSE(parseCli(5, argv.data()).gp_nonperiodic);
+#ifdef USE_READCON
+    LoadedFrame reactant;
+    reactant.has_cell = true;
+    for (const int i: {0, 4, 8}) reactant.box[i] = 30.0;
+    gpr::neb::GPNEBConfig config;
+    applyCliToNebConfig(cli, reactant, reactant, config);
+    for (const double entry: config.cell) EXPECT_DOUBLE_EQ(entry, 0.0);
+    auto periodic = cli;
+    periodic.gp_nonperiodic = false;
+    applyCliToNebConfig(periodic, reactant, reactant, config);
+    EXPECT_DOUBLE_EQ(config.cell[0], 30.0);
+#endif
+}
+
 TEST(GprnCliTest, KappaDimerSwitchingLengthIsSelectable)
 {
     std::array<char*, 7> argv = {

@@ -592,6 +592,17 @@ TEST(GprdCliTest, NwchemClosedShellHfHasNoDftBlock)
     EXPECT_TRUE(recipe.dft_input_block.empty());
 }
 
+TEST(GprdCliTest, MolecularBoundaryIsSelectableIndependentlyOfTheInputCell)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"), const_cast<char*>("--gp-nonperiodic"),
+        const_cast<char*>("true"),
+    };
+    EXPECT_TRUE(parseCli(argv.size(), argv.data()).gp_nonperiodic);
+    EXPECT_FALSE(parseCli(3, argv.data()).gp_nonperiodic);
+}
+
 TEST(GprdCliTest, KappaDimerSwitchingLengthIsSelectable)
 {
     std::array<char*, 5> argv = {
