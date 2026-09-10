@@ -89,8 +89,13 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     markObservedDataChanged();
 
     atoms_config = init_atoms_config;
-    gpr::geometry::copyMicLattice(atoms_config.cell,
-                                  parameters.cell_dimensions.value);
+    if (parameters.gp_nonperiodic.value) {
+        std::fill(std::begin(atoms_config.cell), std::end(atoms_config.cell),
+                  0.0);
+    } else {
+        gpr::geometry::copyMicLattice(atoms_config.cell,
+                                      parameters.cell_dimensions.value);
+    }
 
     // Self-owned path: build the GP descriptor here. External-GP path
     // (~attachExternalGP~ was called before this): the caller has
