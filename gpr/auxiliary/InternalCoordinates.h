@@ -248,8 +248,9 @@ private:
 ///     z(x) = S^-1 U^T wrap(q(x) - q(x0)).
 ///
 /// Its anchor Jacobian is V^T and its Cartesian pullback metric is the
-/// projector V V^T. Rigid translations and rotations therefore lie in the
-/// null space without a bond-specific scale or penalty.
+/// projector V V^T. Symmetry generators of the coordinate map lie in its
+/// null space. Isolated pair distances have translation and rotation
+/// symmetry; a fixed periodic cell or frozen atoms can restrict that symmetry.
 class InternalCoordinateChart : public CoordinateChart {
 public:
     InternalCoordinateChart(
