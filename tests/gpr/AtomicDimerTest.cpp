@@ -2482,7 +2482,8 @@ void AtomicDimerTest::verifyFinalCurvatureUsesMeasuredForces(double oracle_sign)
         force[2] = oracle_sign * 0.1 * displacement;
         force[5] = -force[2];
     });
-    const auto result = dimer.performGPRIterations(midpoint, orientation, oracle);
+    const auto result =
+        dimer.performGPRIterations(midpoint, orientation, oracle);
     ASSERT_GE(measured, 2u);
     EXPECT_EQ(dimer.getTotalForceCalls(), measured);
     EXPECT_NEAR(result.first, oracle_sign * 0.2, 1e-10);
