@@ -1708,8 +1708,8 @@ double emdDistance(const Eigen::VectorXd& a, const Eigen::VectorXd& b,
 namespace detail {
 
 /// Construct InputParameters for one MMF burst on a CI image. The
-/// GP setup owns AtomicDimer defaults; OCINEB supplies only the
-/// burst-level convergence tolerance and iteration budget.
+/// GP setup owns AtomicDimer defaults; OCINEB supplies the
+/// burst-level force criterion and iteration budget.
 gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
                                           const OCINEBConfig& oci_config,
                                           gpr::AtomsConfiguration& tmp,
@@ -1785,6 +1785,10 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
             parameters.dist_sp.value[0] = canonical.dist_sp.value[0];
     }
     parameters.T_dimer.value = resolveOciForceTolerance(oci_config);
+    if (neb_config.n_atoms > 0) {
+        parameters.convergence_force_norm.value =
+            static_cast<int>(ConvergenceNormType::MAX_FORCE_ON_ATOM);
+    }
     parameters.num_iter_rot_gp.value = oci_config.dimer_max_rot_iter;
     parameters.num_bigiter.value = oci_config.dimer_max_phases;
     parameters.num_iter.value = oci_config.dimer_max_inner_iter;
