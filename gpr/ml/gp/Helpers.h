@@ -93,8 +93,8 @@ inline Eigen::VectorXd constantCovarianceUpdate(ConstantCF* constant,
 }
 
 inline void addSeparatedConstantNugget(ConstantCF* constant,
-                                        const Eigen::VectorXd& indices,
-                                        const double eta, EigenMatrix& matrix)
+                                       const Eigen::VectorXd& indices,
+                                       const double eta, EigenMatrix& matrix)
 {
     if (constant == nullptr || eta == 0.0) return;
     const Eigen::Index count = leadingDerivativeBlockSize(indices, 0.0);

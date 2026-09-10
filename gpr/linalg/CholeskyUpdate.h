@@ -16,7 +16,7 @@ namespace gpr::linalg {
 /// Factor L L^T + u u^T through orthogonal rotations of [L^T; u^T].
 /// The base covariance and the update retain their separate rounding scales.
 inline bool rank_one_update_lower(EigenMatrix& lower,
-                                   const Eigen::VectorXd& vector)
+                                  const Eigen::VectorXd& vector)
 {
     const Eigen::Index n = lower.rows();
     if (n <= 0 || lower.cols() != n || vector.size() != n ||
@@ -43,7 +43,7 @@ inline bool rank_one_update_lower(EigenMatrix& lower,
 
 /// Update the selected backend's live Cholesky factor in its existing layout.
 inline bool cholesky_rank_update(EigenMatrix& lower,
-                                  const Eigen::VectorXd& vector)
+                                 const Eigen::VectorXd& vector)
 {
 #ifdef GPR_LINALG_SCALAPACK
     if (lower.size() != 0) return rank_one_update_lower(lower, vector);
@@ -70,13 +70,14 @@ inline bool cholesky_rank_update(EigenMatrix& lower,
     for (int j = 0; j < n; ++j) {
         const int owner_row = (j / block) % state.nprow();
         const int owner_col = (j / block) % state.npcol();
-        const int local_col = state.local_index_for_global(
-            j, block, owner_col, state.npcol());
+        const int local_col =
+            state.local_index_for_global(j, block, owner_col, state.npcol());
         double pivot[2] = {0.0, 0.0};
         if (state.owns_global_entry(j, j)) {
             const int local_row = state.local_index_for_global(
                 j, block, owner_row, state.nprow());
-            pivot[0] = factor[local_row + static_cast<std::size_t>(local_col) * rows];
+            pivot[0] =
+                factor[local_row + static_cast<std::size_t>(local_col) * rows];
             pivot[1] = update(j);
         }
         MPI_Bcast(pivot, 2, MPI_DOUBLE, owner_row * state.npcol() + owner_col,
@@ -91,14 +92,16 @@ inline bool cholesky_rank_update(EigenMatrix& lower,
         if (state.mycol() == owner_col)
             for (int local_row = 0; local_row < rows; ++local_row)
                 column[local_row] =
-                    factor[local_row + static_cast<std::size_t>(local_col) * rows];
+                    factor[local_row +
+                           static_cast<std::size_t>(local_col) * rows];
         MPI_Bcast(column.data(), rows, MPI_DOUBLE, owner_col, row_comm);
         for (int local_row = 0; local_row < rows; ++local_row) {
             const int i = global_rows[local_row];
             if (i < j) continue;
             if (i == j) {
                 if (state.mycol() == owner_col)
-                    factor[local_row + static_cast<std::size_t>(local_col) * rows] = radius;
+                    factor[local_row +
+                           static_cast<std::size_t>(local_col) * rows] = radius;
                 continue;
             }
             const double value = column[local_row];

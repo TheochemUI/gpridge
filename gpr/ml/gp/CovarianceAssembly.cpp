@@ -1203,7 +1203,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     if (sexpat_cov_func != nullptr &&
         prepareTrainingKernelGeometry(x, x_ind, shared_geometry) &&
         evaluateTrainingCovarianceMatrixFromGeometry(
-            shared_geometry, x, x_ind, cov_matrix, serial_per_rank, include_constant)) {
+            shared_geometry, x, x_ind, cov_matrix, serial_per_rank,
+            include_constant)) {
         return;
     }
     if (std::getenv("GPR_GEOM_DEBUG"))
@@ -1224,15 +1225,17 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         // serial_per_rank=true skips both the round-robin block
         // distribution and the Allreduce. The LikGaussian noise diagonal
         // is rank-local already.
-        addConstantCovarianceBlock(include_constant ? const_cov_fun.get() : nullptr, x_ind, x_ind,
-                                   cov_matrix);
+        addConstantCovarianceBlock(
+            include_constant ? const_cov_fun.get() : nullptr, x_ind, x_ind,
+            cov_matrix);
         applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp,
                                 /*do_reduce=*/false, /*serial_per_rank=*/true);
         cov_matrix.noalias() += Ktemp;
         applyKernelNugget(cov_matrix, n);
         if (!include_constant)
             detail::addSeparatedConstantNugget(const_cov_fun.get(), x_ind,
-                                                kernelNuggetCoefficient(n), cov_matrix);
+                                               kernelNuggetCoefficient(n),
+                                               cov_matrix);
         FieldMatrixd C_lik;
         lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
         cov_matrix += C_lik;
@@ -1257,13 +1260,15 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
                                        static_cast<int>(Ktemp.size()));
             ++distributed_training_covariance_assemblies_for_testing_;
         }
-        addConstantCovarianceBlock(include_constant ? const_cov_fun.get() : nullptr, x_ind, x_ind,
-                                   cov_matrix);
+        addConstantCovarianceBlock(
+            include_constant ? const_cov_fun.get() : nullptr, x_ind, x_ind,
+            cov_matrix);
         cov_matrix.noalias() += Ktemp;
         applyKernelNugget(cov_matrix, n);
         if (!include_constant)
             detail::addSeparatedConstantNugget(const_cov_fun.get(), x_ind,
-                                                kernelNuggetCoefficient(n), cov_matrix);
+                                               kernelNuggetCoefficient(n),
+                                               cov_matrix);
         FieldMatrixd C_lik;
         lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
         cov_matrix += C_lik;
@@ -1271,14 +1276,15 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
 #else
     (void)serial_per_rank;
     // Non-MPI path: sequential dense assembly.
-    addConstantCovarianceBlock(include_constant ? const_cov_fun.get() : nullptr, x_ind, x_ind, cov_matrix);
+    addConstantCovarianceBlock(include_constant ? const_cov_fun.get() : nullptr,
+                               x_ind, x_ind, cov_matrix);
 
     applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp);
     cov_matrix.noalias() += Ktemp;
     applyKernelNugget(cov_matrix, n);
-        if (!include_constant)
-            detail::addSeparatedConstantNugget(const_cov_fun.get(), x_ind,
-                                                kernelNuggetCoefficient(n), cov_matrix);
+    if (!include_constant)
+        detail::addSeparatedConstantNugget(
+            const_cov_fun.get(), x_ind, kernelNuggetCoefficient(n), cov_matrix);
 
     FieldMatrixd C_lik;
 
@@ -1344,7 +1350,8 @@ bool GaussianProcessRegression::evaluateActiveCovarianceFromGeometry(
 
 bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     const TrainingKernelGeometry& geom, const EigenMatrix& x,
-    const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix, bool serial_per_rank, bool include_constant)
+    const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix, bool serial_per_rank,
+    bool include_constant)
 {
     ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
     const auto asm_t0 = std::chrono::steady_clock::now();
@@ -1412,12 +1419,13 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
                                    static_cast<int>(Ktemp.size()));
         ++distributed_training_covariance_assemblies_for_testing_;
     }
-    addConstantCovarianceBlock(include_constant ? const_cov_fun.get() : nullptr, x_ind, x_ind, cov_matrix);
+    addConstantCovarianceBlock(include_constant ? const_cov_fun.get() : nullptr,
+                               x_ind, x_ind, cov_matrix);
     cov_matrix.noalias() += Ktemp;
     applyKernelNugget(cov_matrix, n);
     if (!include_constant)
-        detail::addSeparatedConstantNugget(const_cov_fun.get(), x_ind,
-                                            kernelNuggetCoefficient(n), cov_matrix);
+        detail::addSeparatedConstantNugget(
+            const_cov_fun.get(), x_ind, kernelNuggetCoefficient(n), cov_matrix);
     if (std::getenv("GPR_GEOM_DEBUG"))
         std::fprintf(stderr, "[geom]   after sexpat rss_mb=%.0f\n",
                      PhaseTimers::residentMegabytes());
@@ -1429,7 +1437,8 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
                      PhaseTimers::residentMegabytes());
 #else
     (void)serial_per_rank;
-    addConstantCovarianceBlock(include_constant ? const_cov_fun.get() : nullptr, x_ind, x_ind, cov_matrix);
+    addConstantCovarianceBlock(include_constant ? const_cov_fun.get() : nullptr,
+                               x_ind, x_ind, cov_matrix);
     if (!assembleSexpatCovFromGeometry(*this, geom, *sexpat_cov_func, x_ind,
                                        Ktemp, /*do_reduce=*/false,
                                        /*serial_per_rank=*/false)) {
@@ -1441,8 +1450,8 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     cov_matrix.noalias() += Ktemp;
     applyKernelNugget(cov_matrix, n);
     if (!include_constant)
-        detail::addSeparatedConstantNugget(const_cov_fun.get(), x_ind,
-                                            kernelNuggetCoefficient(n), cov_matrix);
+        detail::addSeparatedConstantNugget(
+            const_cov_fun.get(), x_ind, kernelNuggetCoefficient(n), cov_matrix);
     FieldMatrixd C_lik;
     lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
     cov_matrix += C_lik;
