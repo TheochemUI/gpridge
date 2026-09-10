@@ -229,6 +229,9 @@ surrogate is built, trained, and trusted.
 | `--variance-accept-tau-relative <tau>` | double | -1.0 | Relative variance-acceptance threshold; negative keeps the `OCINEBConfig` default. |
 | `--imspe-refit-skip-relative-tol <tol>` | double | 0.0 | Skip an IMSPE-triggered refit below this relative tolerance. |
 | `--band-certificate-force-scale <eV/A>` | double | 0.0 | Additional measured path-force threshold. A positive value requires neighbouring images to satisfy it even in CI-only mode; non-positive disables that additional requirement. |
+| `--band-midpoint-certificate <bool>` | bool | false | Require relaxed segment midpoints to lie below the climbing image, using additional oracle measurements when needed. |
+| `--ci-index-certificate <bool>` | bool | false | Measure true-PES curvatures at the converged climbing image and require a verified first-order saddle. |
+| `--band-leak-bound <bool>` | bool | false | Require the measured chord-discretization leak to meet the force tolerance. |
 | `--band-refinements N` | int | 0 | Maximum band refinement rounds after the first certified band (`band_refinement_max`); 0 disables refinement. |
 | `--first-attempt-wall-seconds <s>` | double | 0.0 | Wall-clock budget for the first attempt before the driver gives up on it (`first_attempt_wall_seconds`); 0 means no budget. |
 

@@ -57,8 +57,10 @@ TEST(GprnCliTest, AdditionalSaddleCertificatesAreExplicit)
     };
     const auto defaults = parseCli(5, argv.data());
     EXPECT_FALSE(defaults.ci_index_certificate);
+    EXPECT_FALSE(defaults.band_midpoint_certificate);
     const auto selected = parseCli(argv.size(), argv.data());
     EXPECT_TRUE(selected.ci_index_certificate);
+    EXPECT_TRUE(selected.band_midpoint_certificate);
 }
 
 TEST(GprnCliTest, AdaptiveHandoffCanLeaseTheFirstGpDimerRefinement)

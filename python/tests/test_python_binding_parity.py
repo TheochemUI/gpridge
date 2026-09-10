@@ -55,6 +55,15 @@ def test_production_baker_config_pins():
     assert cfg.climbing_image_converged_only is True
     assert cfg.band_certificate_force_scale == 0.0
     assert gpr_optim.GPNEBConfig().band_certificate_force_scale == 0.0
+    assert cfg.band_midpoint_certificate is False
+    assert cfg.ci_index_certificate is False
+    assert cfg.band_leak_bound is False
+    selected = production_baker_gpneb_config(
+        band_midpoint_certificate=True, ci_index_certificate=True, band_leak_bound=True
+    )
+    assert selected.band_midpoint_certificate is True
+    assert selected.ci_index_certificate is True
+    assert selected.band_leak_bound is True
     assert cfg.first_attempt_wall_seconds == 180.0
     assert production_baker_nimages() == 8
     hl = production_baker_high_level_kwargs()
