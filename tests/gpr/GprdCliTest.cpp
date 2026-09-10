@@ -142,6 +142,57 @@ TEST(GprdCliTest, ArchiveNoiseHandoffPreservesThePhysicalPosterior)
     EXPECT_TRUE(actual.G.isApprox(expected.G, 1e-12));
 }
 
+TEST(GprdCliTest, InitializedDimerPreservesTheSeedBoundaryCondition)
+{
+    for (const bool nonperiodic: {false, true}) {
+        SCOPED_TRACE(nonperiodic);
+        atmd::AtomicDimer source, destination;
+        configureSeedKernelDimer(source);
+        gpr::InputParameters parameters;
+        parameters.gp_nonperiodic.value = nonperiodic;
+        parameters.magnSigma2.value = 2.0;
+        parameters.constSigma2.value = 0.3;
+        parameters.sigma2.value = 0.1;
+        parameters.gp_sigma2.value = 0.1;
+        const std::array<double, 9> box = {30, 0, 0, 0, 30, 0, 0, 0, 30};
+        std::copy(box.begin(), box.end(), parameters.cell_dimensions.value);
+        for (std::size_t i = 0; i < box.size(); ++i)
+            source.atoms_config.cell[i] = nonperiodic ? 0.0 : box[i];
+        auto* source_gp = source.getGPRModel();
+        source_gp->initialize(parameters, source.atoms_config);
+        source_gp->restoreOutputTransform(-3.0, 2.0, true);
+        source_gp->getSexpAtCovarianceFunction().getLengthScaleRef() << 0.2,
+            0.4, 0.8;
+        std::ostringstream contents;
+        gpr::io::writeSeedKernel(contents, *source_gp, source.atoms_config);
+        SeedKernelFile file(contents.str());
+
+        auto incoming = source.atoms_config;
+        std::copy(box.begin(), box.end(), incoming.cell);
+        gpr::Observation observations, midpoint;
+        midpoint.R = incoming.atoms_mov.positions;
+        gpr::Coord orientation = gpr::Coord::Zero(1, midpoint.R.cols());
+        orientation(0, 0) = 1.0;
+        destination.initialize(parameters, observations, midpoint, orientation,
+                               incoming);
+        for (std::size_t i = 0; i < box.size(); ++i) {
+            EXPECT_DOUBLE_EQ(destination.atoms_config.cell[i],
+                             source.atoms_config.cell[i]);
+            EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[i], box[i]);
+        }
+        ASSERT_TRUE(
+            applySeedKernel(file.directory.c_str(), destination, true, true));
+        EXPECT_DOUBLE_EQ(destination.getGPRModel()->outputMean(), -3.0);
+        EXPECT_DOUBLE_EQ(destination.getGPRModel()->outputScale(), 2.0);
+        EXPECT_TRUE(destination.getGPRModel()
+                        ->getSexpAtCovarianceFunction()
+                        .getLengthScaleRef()
+                        .isApprox(source_gp->getSexpAtCovarianceFunction()
+                                      .getLengthScaleRef(),
+                                  0.0));
+    }
+}
+
 TEST(GprdCliTest, ArchiveNoiseRequiresAnArchiveArgument)
 {
     std::array<char*, 5> argv = {
