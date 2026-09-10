@@ -56,6 +56,7 @@ public:
         const size_t& outer_iter_idx);
     void expectFirstSurrogateActionPreviewMatchesExecutedStep(bool use_hssvd);
     void verifyTranslationHistoryResetsAtPhaseBoundary();
+    void verifyKappaSaddleRefinement();
     std::size_t performPureWithInitialApproxPredictDeltaForTest(
         const gpr::Coord& R, gpr::Coord& orient);
     std::size_t performPureWithApproxOrientPredictDeltaForTest(
