@@ -102,6 +102,7 @@ public:
                                         pot::PotentialWrapper& potential);
     void verifyInitialRotationResidualFit();
     void verifyMeasuredForceRescueIsObserved();
+    void verifyFinalCurvatureUsesMeasuredForces(double oracle_sign);
     void verifyAnalyticHessianRotation();
 
     atmd::AtomicDimer dimer;
