@@ -812,14 +812,13 @@ bool GaussianProcessRegression::ensureLaplaceDeltaCache()
         slice_laplace_state_.reset();
         return false;
     }
-    if (b.size() != energy_and_gradient.size() || L.rows() == 0) {
-        // The hssvd fit path leaves no Cholesky factor (its solves run
-        // through the stable basis), and the linalg backends abort by
-        // contract when a consumed factor is absent. This state needs
-        // the MAP factor, so create it here from the current training
-        // set -- the refresh the factor-consumption contract names --
-        // before populating b.
-        if (L.rows() == 0 && R_matrix.rows() > 0) {
+    const bool factor_ready =
+        hasTrainingCholeskyFactor(energy_and_gradient.size());
+    if (b.size() != energy_and_gradient.size() || !factor_ready) {
+        // The MAP factor can live in the owned distributed solve slot.
+        // Reconstruct it only when that factor is absent or belongs to
+        // another model.
+        if (!factor_ready && R_matrix.rows() > 0) {
             (void)decomposeCovarianceMatrix(R_matrix, R_indices);
         }
         if (!is_decomposed_succesfully) {
