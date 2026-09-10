@@ -278,6 +278,38 @@ TEST(GPNEBTest, OIEDoesNotPreEvaluateAllIntermediates)
     EXPECT_EQ(oracle_calls, result.oracle_calls);
 }
 
+TEST(GPNEBTest, InitialDesignPreservesExplicitSessionEnergyLimit)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 1.0, 0.0;
+    const auto oracle = [](const Eigen::VectorXd& x) {
+        const double q = 4.0 * x(0) * (1.0 - x(0));
+        Eigen::VectorXd gradient(2);
+        gradient << 8.0 * q * (1.0 - 2.0 * x(0)), x(1);
+        return std::make_pair(q * q + 0.5 * x(1) * x(1), gradient);
+    };
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::Standard;
+    config.max_outer_iter = 0;
+    config.verbose = false;
+    for (double limit: {std::numeric_limits<double>::infinity(), 2.0}) {
+        SCOPED_TRACE(limit);
+        gpr::neb::ActiveLearningSession session;
+        session.path_energy_ceiling = limit;
+        const auto result = gpr::neb::gpNEB(oracle, initial, final_state, 18,
+                                           config, &session);
+        ASSERT_NE(result.path, nullptr);
+        EXPECT_EQ(result.oracle_calls, 20);
+        double sampled_max = 0.0;
+        for (int i = 0; i < result.path->numImages(); ++i) {
+            sampled_max = std::max(sampled_max, result.path->image(i).energy);
+        }
+        EXPECT_LT(sampled_max, 1.0);
+        EXPECT_DOUBLE_EQ(session.path_energy_ceiling, limit);
+    }
+}
+
 TEST(GPNEBTest, TpeCurrentPathCorrectionUsesFixedThetaPosteriorRefresh)
 {
     gpr::neb::GPNEBConfig cfg;
