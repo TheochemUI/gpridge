@@ -7860,7 +7860,7 @@ TEST(ActivePosteriorTest, ComposedHessianDifferentiatesTheDispatchedGradient)
 
 TEST(ActivePosteriorTest, ComposedHessianIsContinuousNearPlanarGeometry)
 {
-    for (const bool spectral : {false, true}) {
+    for (const bool spectral: {false, true}) {
         GaussianProcessRegression model;
         configureActivePosteriorModel(model);
         model.setHssvdBackend(spectral);
@@ -7875,9 +7875,9 @@ TEST(ActivePosteriorTest, ComposedHessianIsContinuousNearPlanarGeometry)
         Eigen::VectorXd direction = Eigen::VectorXd::Zero(6);
         direction(2) = -1.0 / std::sqrt(2.0);
         direction(5) = 1.0 / std::sqrt(2.0);
-        for (const double offset : {0.0, 1e-12, -1e-12, 1e-6}) {
-            SCOPED_TRACE(::testing::Message() << "spectral=" << spectral
-                                             << " offset=" << offset);
+        for (const double offset: {0.0, 1e-12, -1e-12, 1e-6}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "spectral=" << spectral << " offset=" << offset);
             Coord position = h2ZblPositions(1.17);
             position(0, 5) = offset;
             Observation plus, minus;
