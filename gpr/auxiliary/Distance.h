@@ -124,7 +124,8 @@ struct InverseDistanceCache {
         pair_types.clear();
         x1_cached.resize(0, 0);
         x2_cached.resize(0, 0);
-        for (int i = 0; i < 9; ++i) cell_cached[i] = 0.0;
+        for (int i = 0; i < 9; ++i)
+            cell_cached[i] = 0.0;
         n1 = n2 = n_mov = n_fro = 0;
         valid = false;
     }
