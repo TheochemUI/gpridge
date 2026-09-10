@@ -6532,29 +6532,8 @@ std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
     }
 
     std::vector<Eigen::VectorXd> proposed(candidate.numImages());
-    bool has_resolved_displacement = false;
     for (int i = 0; i < candidate.numImages(); ++i) {
         proposed[i] = candidate.image(i).positions;
-        if (i > 0 && i < candidate.numImages() - 1 &&
-            (!targeted || i == selected_image)) {
-            has_resolved_displacement =
-                has_resolved_displacement ||
-                !positionsCoincide(path.image(i).positions, proposed[i]);
-        }
-    }
-    if (!has_resolved_displacement) {
-        if (config.sidpp_geodesic) {
-            // Path spacing is a geometric preconditioner, not a physical
-            // constraint. A collapsed chart cannot supply a new training
-            // point. The measured Cartesian action retains displacement
-            // and contact limits and requires the caller's trust and oracle
-            // validation before the band can accept it.
-            GPNEBConfig cartesian_config = config;
-            cartesian_config.sidpp_geodesic = false;
-            return proposeMeasuredNebStep(path, cartesian_config,
-                                          selected_image, status);
-        }
-        return fail(MeasuredNebStepStatus::OptimizerRejected);
     }
     if (status) *status = MeasuredNebStepStatus::Proposed;
     return proposed;
