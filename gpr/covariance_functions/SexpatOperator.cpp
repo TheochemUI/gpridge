@@ -91,7 +91,7 @@ bool Sexpat::meanHessianVector(const Coord& training,
         }
         long double distance = 0.0L, scalar = weights(i), kernel_rate = 0.0L,
                     scalar_rate = 0.0L;
-        forEachCutoffPair(row, query, [&](const auto* a, const auto* b) {
+        forEachCutoffPair(row, query, [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
             const long double inverse = inverse_length(a ? a->type : b->type);
             const long double delta =
                 (a ? a->value : 0.0L) - (b ? b->value : 0.0L);
@@ -103,7 +103,7 @@ bool Sexpat::meanHessianVector(const Coord& training,
             scalar_rate += 2.0L * inverse * rate * c;
         });
         const long double kernel = primitive_->magnSigma2 * std::exp(-distance);
-        forEachCutoffPair(row, query, [&](const auto* a, const auto* b) {
+        forEachCutoffPair(row, query, [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
             if (!b) return;
             const auto p = b - query.data();
             const long double inverse = inverse_length(b->type);
