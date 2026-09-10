@@ -958,7 +958,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Use the HS-SVD stable-basis solver. Default true."},
     {"GP model", "--gp-nonperiodic <bool>",
      "Use an isolated molecular GP and band independently of the CON vacuum "
-     "box. Exclude molecular rigid rotations in dimer searches. Default false."},
+     "box. Exclude molecular rigid rotations in dimer searches. Default "
+     "false."},
     {"GP model", "--gp-pair-cutoff <angstrom>",
      "Compact Sexpat pair features with Vesin cutoff lists. Zero keeps "
      "unbounded inverse distances. Default 0."},

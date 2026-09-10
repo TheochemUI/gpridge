@@ -595,7 +595,7 @@ TEST(GprdCliTest, NwchemClosedShellHfHasNoDftBlock)
 TEST(GprdCliTest, MolecularBoundaryIsSelectableIndependentlyOfTheInputCell)
 {
     std::array<char*, 5> argv = {
-        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("gprd"),    const_cast<char*>("--pos"),
         const_cast<char*>("pos.con"), const_cast<char*>("--gp-nonperiodic"),
         const_cast<char*>("true"),
     };
