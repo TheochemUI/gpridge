@@ -478,6 +478,16 @@ std::shared_ptr<const KernelOperator> SexpatCF::assembledOperator() const
     return nullptr;
 }
 
+bool SexpatCF::meanHessianVector(
+    const Coord& training, const Eigen::VectorXd& weights,
+    const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& action) const
+{
+    if (const auto kernel = assembledOperator())
+        return kernel->meanHessianVector(training, weights, position, direction, action);
+    return Sexpat(*this).meanHessianVector(training, weights, position, direction, action);
+}
+
 FieldMatrixd SexpatCF::inverseDistanceCovarianceBlock(
     const Eigen::MatrixXd& left_positions,
     const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,

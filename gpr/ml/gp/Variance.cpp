@@ -30,6 +30,24 @@
 namespace gpr {
 namespace {
 
+Eigen::VectorXd applyStableBasisStatisticalInverse(
+    const StableBasisND& basis, const Eigen::VectorXd& rhs, double noise)
+{
+    const auto& psi = basis.leftSingularVectors();
+    const auto& singular = basis.singularValues();
+    const double sigma2 = basis.conditionFlooredNoise(noise);
+    if (psi.rows() != rhs.size() || psi.cols() != singular.size() ||
+        !(sigma2 > 0.0) || !std::isfinite(sigma2)) return {};
+    const Eigen::VectorXd z = psi.transpose() * rhs;
+    const Eigen::VectorXd residual = rhs - psi * z;
+    Eigen::VectorXd action =
+        psi * (z.array() / (singular.array().square() + sigma2)).matrix();
+    const double weight = basis.complementWeight(sigma2);
+    if (weight > 0.0)
+        action.noalias() += weight * (residual - psi * (psi.transpose() * residual));
+    return action;
+}
+
 bool subtractStableBasisProjectedCrossCovariance(const StableBasisND& basis,
                                                  const EigenMatrix& Kstar,
                                                  const EigenMatrix& Kright,
@@ -65,16 +83,12 @@ bool subtractStableBasisProjectedCrossCovariance(const StableBasisND& basis,
     if (!(sigma2_eff > 0.0) || !std::isfinite(sigma2_eff)) return false;
     if (contracted_mean) {
         if (Kright.cols() != 1) return false;
-        const Eigen::VectorXd z = psi.transpose() * Kright.col(0);
-        const Eigen::VectorXd residual = Kright.col(0) - psi * z;
-        Eigen::VectorXd action = psi * (inv_projected * z.array()).matrix();
-        const double weight = basis.complementWeight(sigma2_eff);
         // Both residual factors contribute (I - Psi Psi^T). Keeping the
         // second projection also preserves the algebra when the computed
         // singular vectors are not perfectly orthogonal.
-        if (weight > 0.0)
-            action.noalias() +=
-                weight * (residual - psi * (psi.transpose() * residual));
+        const Eigen::VectorXd action = applyStableBasisStatisticalInverse(
+            basis, Kright.col(0), likelihood_sigma2);
+        if (action.size() != Kstar.rows()) return false;
         K_post = prior;
         K_post.col(0).noalias() -= Kstar.transpose() * action;
         return K_post.allFinite();
@@ -121,6 +135,29 @@ bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
 }
 
 }  // namespace
+
+Eigen::VectorXd GaussianProcessRegression::conditionalBackgroundMeanWeights(
+    const EigenMatrix& positions, const Eigen::VectorXd& weights)
+{
+    ensurePosteriorFactorForPrediction();
+    EigenMatrix rows, cross;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, rows, indices);
+    if (weights.size() != rows.rows() || !weights.allFinite()) return {};
+    const bool spectral = canUseHssvdVariance();
+    if (!spectral ||
+        !assembleHssvdDualFullCrossCovariance(positions, cross, nullptr))
+        evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
+                                 /*serial_per_rank=*/true);
+    const Eigen::VectorXd rhs = cross * weights;
+    if (spectral)
+        return applyStableBasisStatisticalInverse(
+            hssvd_basis_, rhs, lik_gaussian ? lik_gaussian->getSigma2() : 0.0);
+    if (!hasTrainingCholeskyFactor(R_matrix.rows())) return {};
+    return unpermuteTrainingVector(linalg::back_solve(
+        L, linalg::forward_solve(L, permuteTrainingVector(rhs))));
+}
 
 void GaussianProcessRegression::calculateVariance(Observation& image1)
 {
