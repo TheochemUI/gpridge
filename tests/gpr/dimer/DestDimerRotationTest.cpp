@@ -256,8 +256,8 @@ TEST(DestDimerRotationTest, AnalyticHessianRotationQueriesOnlyItsEndpoint)
     EXPECT_NEAR(std::abs(rotated(0, 0)), 1.0, 1e-12);
     EXPECT_NEAR(rotated(0, 1), 0.0, 1e-12);
     EXPECT_NEAR(curvature, -1.0, 1e-12);
-    EXPECT_NEAR(endpoint.E(0, 0), 17.0 - 0.5 * kSep * kSep +
-                                    1000.0 * std::pow(kSep, 4), 1e-12);
+    EXPECT_NEAR(endpoint.E(0, 0),
+                17.0 - 0.5 * kSep * kSep + 1000.0 * std::pow(kSep, 4), 1e-12);
     EXPECT_NEAR(std::abs(endpoint.G(0, 0)), kSep - 4000.0 * std::pow(kSep, 3),
                 1e-12);
 }
