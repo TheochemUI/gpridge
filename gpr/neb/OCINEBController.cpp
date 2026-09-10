@@ -4976,18 +4976,9 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
         // segments are halved and the spacing is held); a whole-band
         // doubling only when there is no band to refine.
         bool local_refined = false;
-        // Fresh per-image state for the refined band: the active-learning
-        // session carries per-image models indexed to the previous image
-        // count, so a refined band mismatches them and the climbing image
-        // never activates. The surface is unchanged, only its
-        // discretization, so every oracle row the coarse attempt bought
-        // remains a valid observation of the same PES: carry the global
-        // training set (and its virtual rows) into the refined session
-        // instead of re-purchasing it. The refined attempt's initial design
-        // restores endpoint and coincident rows through
-        // restoreObservedImageIfPresent and the first refit sees the whole
-        // history, so the coarse attempt is a prefix of one Bayesian run,
-        // not a discarded one.
+        // Refinement changes the image neighborhoods, while the fitted GP
+        // and every measured row belong to the same session. GPNEB resets
+        // per-image models when it installs the refined path size.
         // Warm-start the refined band from the converged coarse band: the
         // polyline is resampled at the doubled image count with new images
         // placed in proportion to the coarse rest lengths (the chord-leak
@@ -5039,11 +5030,7 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
         }
         if (!local_refined) active_n_images *= 2;
-        ActiveLearningSession refined_session;
-        refined_session.gp_setup = neb_config.gp_setup;
-        refined_session.training_obs = session.training_obs;
-        refined_session.virtual_obs = session.virtual_obs;
-        refined_session.virtual_retire_radii = session.virtual_retire_radii;
+        session.ensureSingletonForGlobal();
         struct CoarseCounts {
             int oracle_calls, endpoints, initial, outer, validation;
             int outer_iterations, refits, refreshes, dimer_calls, refinements;
@@ -5058,7 +5045,7 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                  result.dimer_oracle_calls,
                  result.refinements};
         result = runOCINEB(oracle, initial, final_state, active_n_images,
-                           neb_config, oci_config, refined_session);
+                           neb_config, oci_config, session);
         // The coarse attempt's oracle calls and iterations are part of
         // this search: fold them into the refined result so the ledger
         // reports them as band work rather than as an unexplained
@@ -5073,11 +5060,6 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
         result.neb_result.fixed_theta_refreshes += coarse.refreshes;
         result.dimer_oracle_calls += coarse.dimer_calls;
         result.refinements = coarse.refinements + 1;
-        // Hand the merged history back so the caller's session (and any
-        // archive hand-off) reflects every row the whole search bought.
-        session.training_obs = refined_session.training_obs;
-        session.virtual_obs = refined_session.virtual_obs;
-        session.virtual_retire_radii = refined_session.virtual_retire_radii;
     }
 
     certifyOCINEBResult(result, oracle, initial, final_state, active_n_images,
