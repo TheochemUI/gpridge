@@ -1393,14 +1393,6 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 
     const gpr::HyperparameterObjectiveMode hyperparameter_objective =
         parseHyperparameterObjectiveMode(cli.hyperparameter_objective);
-    const bool objective_requires_hssvd =
-        hyperparameter_objective == gpr::HyperparameterObjectiveMode::LOO;
-    if (!cli.hyperparameter_objective.empty()) {
-        gp->setHyperparameterObjectiveMode(hyperparameter_objective);
-    }
-    if (cli.use_hssvd || objective_requires_hssvd) gp->setHssvdBackend(true);
-    gp->setHssvdObjectiveContractions(cli.use_hssvd_objective_contractions ||
-                                      objective_requires_hssvd);
     if (cli.hssvd_dual_chop_tol > 0.0)
         gp->setHssvdDualChopTolerance(cli.hssvd_dual_chop_tol);
     if (cli.hssvd_dual_randomized_sketch > 0)
@@ -1422,9 +1414,18 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.profile_energy_split) gp->setProfileEnergySplit(true);
     if (cli.profile_gradient_split) gp->setProfileGradientSplit(true);
 
-    // Apply last so classic profiles (CHEMGP, GPRD_ZBL) override independent
-    // knobs above as one indivisible GP configuration.
+    // The profile supplies defaults; explicit objective and factorization
+    // choices apply to the resulting model, as in the NEB entry point.
     gp->setModelProfile(parseModelProfile(cli.model_profile));
+    if (!cli.hyperparameter_objective.empty()) {
+        gp->setHyperparameterObjectiveMode(hyperparameter_objective);
+    }
+    const bool objective_requires_hssvd =
+        gp->getHyperparameterObjectiveMode() ==
+        gpr::HyperparameterObjectiveMode::LOO;
+    gp->setHssvdBackend(cli.use_hssvd || objective_requires_hssvd);
+    gp->setHssvdObjectiveContractions(cli.use_hssvd_objective_contractions ||
+                                    objective_requires_hssvd);
     gp->setActivePosteriorRefits(cli.gp_active_posterior);
     gp->setEnvironmentResiduals(cli.gp_environment_residuals);
     // Keyed on the effective objective after the profile: the

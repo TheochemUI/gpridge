@@ -698,3 +698,46 @@ TEST(GprdCliTest, NativeEntryPreservesBorrowedMpi)
     EXPECT_GE(size, 1);
 }
 #endif
+
+TEST(GprdCliTest, ExplicitCholeskyAvoidsTheFullKernelEigensolve)
+{
+    for (const char* profile : {"extended", "gprd_zbl"}) {
+        SCOPED_TRACE(profile);
+        atmd::AtomicDimer dimer;
+        configureSeedKernelDimer(dimer);
+        std::array<const char*, 9> arguments = {
+            "gprd", "--pos", "pos.con", "--gp-hssvd", "false",
+            "--gp-model-profile", profile, "--hyperparameter-mode", "scg"};
+        std::vector<char*> argv;
+        for (const char* argument : arguments)
+            argv.push_back(const_cast<char*>(argument));
+        const auto cli = parseCli(argv.size(), argv.data());
+        applyGpCliOptions(cli, dimer);
+        auto* gp = dimer.getGPRModel();
+        EXPECT_FALSE(gp->getHssvdBackend());
+        gpr::Observation training;
+        training.R = dimer.atoms_config.atoms_mov.positions;
+        training.E = gpr::FieldMatrixd::Constant(1, 1, -1.0);
+        training.G = gpr::FieldMatrixd::Zero(1, training.R.cols());
+        gp->resetHssvdFactorizationCountersForTesting();
+        gp->updateModelWithFullData(training);
+        EXPECT_EQ(gp->hssvdFullFactorizationsForTesting(), 0u);
+        EXPECT_FALSE(gp->hasReusableHssvdPosterior());
+    }
+}
+
+TEST(GprdCliTest, ExplicitObjectiveSelectsItsRequiredFactorizationAfterTheProfile)
+{
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+    CliArgs cli;
+    cli.model_profile = "gprd_zbl";
+    cli.hyperparameter_mode = "scg";
+    cli.hyperparameter_objective = "loo";
+    cli.use_hssvd = false;
+    applyGpCliOptions(cli, dimer);
+    const auto* gp = dimer.getGPRModel();
+    EXPECT_EQ(gp->getHyperparameterObjectiveMode(),
+              gpr::HyperparameterObjectiveMode::LOO);
+    EXPECT_TRUE(gp->getHssvdBackend());
+}
