@@ -3687,6 +3687,21 @@ bool clipImageToOuterTrust(Eigen::VectorXd& positions,
     return true;
 }
 
+ProposalAcquisitionTarget prepareOieBoundaryAcquisition(
+    ProposalAcquisitionTarget target, const gpr::Observation& training_obs,
+    const gpr::TrustRadius& trust, double trust_threshold)
+{
+    if (!target || !target.positions.allFinite()) return {};
+    (void)clipImageToOuterTrust(target.positions, training_obs, trust,
+                               trust_threshold);
+    if (!isImageWithinTrainingTrust(target.positions, training_obs, trust,
+                                    trust_threshold) ||
+        hasPosition(training_obs, target.positions)) {
+        return {};
+    }
+    return target;
+}
+
 bool imageWithinPredictionKernelSupport(
     const Eigen::VectorXd& positions,
     const gpr::AtomsConfiguration& atoms_config,
@@ -9934,6 +9949,7 @@ GPNEBResult runGpOieNeb(
             config.max_inner_iter_gp > 0 ? "itercap" : "condition";
         int accepted_inner_steps = pending_band_action_applied ? 1 : 0;
         int accepted_drift_priority_idx = -1;
+        detail::ProposalAcquisitionTarget held_boundary_acquisition;
         int ei_acquisition_image = -1;
         detail::OieAcceptedDriftKind accepted_drift_kind =
             detail::OieAcceptedDriftKind::GeometricTrustBoundary;
@@ -10315,11 +10331,12 @@ GPNEBResult runGpOieNeb(
                     (void)projectProposalToOuterTrust(boundary_positions);
                     held_boundary.positions =
                         boundary_positions.segment(offset, dof);
-                    if (flattenedPositionsTrustCertified(boundary_positions) &&
-                        !detail::hasPosition(training_obs,
-                                             held_boundary.positions)) {
-                        rejected_proposal_acquisition =
-                            std::move(held_boundary);
+                    held_boundary_acquisition =
+                        detail::prepareOieBoundaryAcquisition(
+                            std::move(held_boundary), training_obs, trust,
+                            trust_threshold);
+                    if (held_boundary_acquisition) {
+                        rejected_proposal_acquisition = held_boundary_acquisition;
                     }
                 }
                 // The curvature history was built over a wider set of
@@ -10896,7 +10913,7 @@ GPNEBResult runGpOieNeb(
                       << " drift_kind=" << static_cast<int>(accepted_drift_kind)
                       << std::endl;
         }
-        if (adjacent_mep_recovery_active &&
+        if (adjacent_mep_recovery_active && !held_boundary_acquisition &&
             !adjacent_mep_recovery.hasPendingTrial() &&
             adjacent_mep_recovery.stageTrial(path)) {
             rejected_proposal_acquisition.image_index =
@@ -11759,6 +11776,14 @@ GPNEBResult runGpOieNeb(
             per_image_var, std::max(0.0, gp.getSigma2()), local_recovery_image,
             fixed_image_lease.allow_replaceable_acquisition,
             config.climbing_image_converged_only);
+        // A held image's boundary query retains ownership while supported
+        // images relax and propose other acquisitions.
+        if (held_boundary_acquisition) {
+            rejected_proposal_acquisition = held_boundary_acquisition;
+            accepted_drift_priority_idx = held_boundary_acquisition.image_index;
+            accepted_drift_kind =
+                detail::OieAcceptedDriftKind::PredictionKernelBoundary;
+        }
         const detail::ProposalAcquisitionTarget no_rejected_action;
         const detail::ProposalAcquisitionTarget& planner_rejected_target =
             pending_band_action_acquisition ? no_rejected_action

@@ -2071,6 +2071,10 @@ struct ProposalAcquisitionTarget {
     }
 };
 
+[[nodiscard]] ProposalAcquisitionTarget prepareOieBoundaryAcquisition(
+    ProposalAcquisitionTarget target, const gpr::Observation& training_obs,
+    const gpr::TrustRadius& trust, double trust_threshold);
+
 /// Oracle the unobserved proposed image whose energy variance fails the
 /// noise-floor predicate. Observed residual variance is not a target
 /// (Baker03 tail). Highest uncertified variance wins; NaN/+inf rank
