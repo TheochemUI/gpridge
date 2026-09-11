@@ -7,6 +7,7 @@
 #include <cmath>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <memory>
 #include <random>
 #include <vector>
@@ -1153,4 +1154,33 @@ TEST(ClimbingImageIndexCertificateTest,
             }
         }
     }
+}
+
+TEST(ClimbingImageIndexCertificate, MinimumEscapeAllowsAnUphillSaddle)
+{
+    const auto certificate = runCertificate(Eigen::Vector3d(2.0, 3.0, 4.0));
+    ASSERT_TRUE(certificate.verified) << certificate.reason;
+    ASSERT_GT(certificate.oracle_curvature1, 0.0);
+    ASSERT_FALSE(certificate.certified);
+    ASSERT_EQ(certificate.displaced_positions.size(), anchor().size());
+    EXPECT_EQ(certificate.escapeEnergyCeiling(-2166.5349888737305),
+              std::numeric_limits<double>::infinity());
+}
+
+TEST(ClimbingImageIndexCertificate, HigherIndexEscapeRetainsTheDownhillBound)
+{
+    const auto certificate = runCertificate(Eigen::Vector3d(-4.0, -2.0, 3.0));
+    ASSERT_TRUE(certificate.verified) << certificate.reason;
+    ASSERT_LT(certificate.oracle_curvature2, 0.0);
+    ASSERT_FALSE(certificate.certified);
+    EXPECT_DOUBLE_EQ(certificate.escapeEnergyCeiling(-8.25), -8.25);
+}
+
+TEST(ClimbingImageIndexCertificate, UnverifiedIndexCannotImposeAnEnergyCeiling)
+{
+    gpr::neb::ClimbingImageIndexCertificate certificate;
+    certificate.oracle_curvature1 = -2.0;
+    certificate.oracle_curvature2 = -1.0;
+    EXPECT_EQ(certificate.escapeEnergyCeiling(-8.25),
+              std::numeric_limits<double>::infinity());
 }
