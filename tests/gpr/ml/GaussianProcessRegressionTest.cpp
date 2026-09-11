@@ -2603,7 +2603,7 @@ TEST_F(GaussianProcessRegressionTest,
 #ifdef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest, ScalapackSettersConfigureDistributedState)
 {
-    auto& st = gpr::linalg::DistributedState::instance();
+    auto& st = this->backend().distributed();
     st.configure(0, 0);
 
     gpr::InputParameters params;
@@ -2718,7 +2718,7 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryNp1KeepsRankSubsetForAssemblyParity)
 {
-    auto& st = gpr::linalg::DistributedState::instance();
+    auto& st = this->backend().distributed();
     st.configure(0, 0);
 
     const TrainingGeometryInputs inputs =
@@ -2742,7 +2742,7 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryNp1ReusesFullObsSubsetDerivativeGeometry)
 {
-    auto& st = gpr::linalg::DistributedState::instance();
+    auto& st = this->backend().distributed();
     st.configure(0, 0);
 
     const TrainingGeometryInputs inputs =
@@ -3186,7 +3186,7 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        HssvdObjectiveContractionsKeepReplicatedDenseCholesky)
 {
-    auto& st = gpr::linalg::DistributedState::instance();
+    auto& st = this->backend().distributed();
     st.configure(0, 0);
 
     const TrainingGeometryInputs inputs =
@@ -3696,13 +3696,13 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_TRUE(this->evaluateDirectionalCurvature(
         this->x1_ind, this->x1, inputs.y, direction, expected, &geom));
 
-    auto& state = gpr::linalg::DistributedState::instance();
+    auto& state = this->backend().distributed();
     for (const bool foreign: {false, true}) {
         SCOPED_TRACE(foreign);
         state.invalidate_L();
         if (foreign) {
             gpr::EigenMatrix other_factor;
-            ASSERT_TRUE(gpr::linalg::cholesky(
+            ASSERT_TRUE(this->backend().cholesky(
                 gpr::EigenMatrix::Identity(inputs.y.size(), inputs.y.size()),
                 other_factor));
             state.claim_cached_L(&other_factor);
@@ -4451,7 +4451,7 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        DistributedTrainingFactorIsUsableOnlyByItsOwner)
 {
-    auto& state = gpr::linalg::DistributedState::instance();
+    auto& state = this->backend().distributed();
     state.configure(0, 0);
     const gpr::Observation observation =
         makeLikelihoodNoiseFloorObservation(x1);
@@ -4474,6 +4474,10 @@ TEST_F(GaussianProcessRegressionTest,
     other.claimActiveTrainingCholeskyFactor();
 
     ASSERT_TRUE(other.hasTrainingCholeskyFactor(training_rows));
+    ASSERT_TRUE(this->hasTrainingCholeskyFactor(training_rows));
+    ASSERT_TRUE(state.cached_L_owned_by(this));
+    // A factor carrying another owner's identity cannot be adopted.
+    state.claim_cached_L(&other);
     ASSERT_TRUE(state.cached_L_owned_by(&other));
     EXPECT_FALSE(this->hasTrainingCholeskyFactor(training_rows));
 
@@ -4490,7 +4494,7 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        MapVarianceReturnsPriorWithoutOwnedTrainingFactor)
 {
-    auto& state = gpr::linalg::DistributedState::instance();
+    auto& state = this->backend().distributed();
     state.configure(0, 0);
     const gpr::Observation observation =
         makeLikelihoodNoiseFloorObservation(x1);
@@ -4523,6 +4527,8 @@ TEST_F(GaussianProcessRegressionTest,
 
     const Eigen::Index training_rows =
         observation.R.rows() * (observation.R.cols() + 1);
+    ASSERT_TRUE(this->hasTrainingCholeskyFactor(training_rows));
+    state.invalidate_L();
     ASSERT_FALSE(this->hasTrainingCholeskyFactor(training_rows));
     ASSERT_TRUE(other.hasTrainingCholeskyFactor(training_rows));
 
@@ -4882,7 +4888,7 @@ TEST_F(GaussianProcessRegressionTest, calculateVarianceMatchesExplicitSolvePath)
     this->evaluateCovarianceMatrix(this->R_matrix, R_mod, this->R_indices,
                                    R_mod_ind, KK);
     KK = permuteTrainingRows(KK);
-    const gpr::EigenMatrix solved = gpr::linalg::forward_solve_mat(this->L, KK);
+    const gpr::EigenMatrix solved = this->backend().forward_solve_mat(this->L, KK);
     const Eigen::VectorXd expected_var =
         query_cov.diagonal() - solved.colwise().squaredNorm().transpose();
 
@@ -5627,7 +5633,8 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_EQ(this->L.cols(), this->C.cols());
 
     gpr::EigenMatrix L_ref;
-    ASSERT_TRUE(gpr::linalg::cholesky(this->C, L_ref));
+    gpr::linalg::BackendContext reference_workspace;
+    ASSERT_TRUE(reference_workspace.cholesky(this->C, L_ref));
     ASSERT_EQ(this->L.rows(), L_ref.rows());
     ASSERT_EQ(this->L.cols(), L_ref.cols());
     for (Eigen::Index row = 0; row < this->L.rows(); ++row) {
@@ -5644,7 +5651,7 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        FreshCholeskyAfterAppendKeepsObservationTilesSeparateFromBlockSize)
 {
-    auto& st = gpr::linalg::DistributedState::instance();
+    auto& st = this->backend().distributed();
     st.configure(0, 0);
     this->setScalapackBlockSize(1);
     this->setScalapackNprow(1);
@@ -6422,7 +6429,7 @@ TEST_F(GaussianProcessRegressionTest,
 {
     configureCuH2Kernel(*this, conf_info);
     auto& covariance = this->getSexpAtCovarianceFunction();
-    auto& mpi = gpr::linalg::DistributedState::instance();
+    auto& mpi = this->backend().distributed();
     mpi.initialize();
     constexpr Eigen::Index count = 7;
     gpr::Coord positions(count, x1.cols());
