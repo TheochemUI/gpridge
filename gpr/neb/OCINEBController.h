@@ -1024,8 +1024,8 @@ public:
     /// changes.
     void noteMmfSurrogateChange(detail::MmfSurrogateFingerprint surrogate);
 
-    /// Advance only when the live GP posterior changes the first categorical
-    /// MMF action at the rejected seed.
+    /// Advance when the live GP posterior changes the first MMF decision,
+    /// mode, or resolved trial geometry at the rejected seed.
     void noteMmfActionChange(detail::MmfPosteriorActionFingerprint action);
 
     /// Preview the first action selected by the same seed, model lease, and
