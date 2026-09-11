@@ -800,12 +800,13 @@ void GaussianProcessRegression::leaveOptimizationObjectiveFrame(
  */
 bool GaussianProcessRegression::configureModeRefit(const Observation& oracle,
                                                    const Coord& mode,
-                                                   double force_tolerance)
+                                                   double force_tolerance,
+                                                   ConvergenceNormType force_norm)
 {
     clearModeRefitHint();
     double force_error = 0.0, force_sd = 0.0;
     if (mode.rows() != 1 || mode.cols() != oracle.R.cols() ||
-        !measureModeRefitTrust(oracle, force_sd, force_error)) {
+        !measureModeRefitTrust(oracle, force_sd, force_error, force_norm)) {
         mode_refit_policy_.reset();
         return false;
     }
@@ -815,8 +816,10 @@ bool GaussianProcessRegression::configureModeRefit(const Observation& oracle,
 
 bool GaussianProcessRegression::measureModeRefitTrust(const Observation& oracle,
                                                       double& force_sd,
-                                                      double& force_error)
+                                                      double& force_error,
+                                                      ConvergenceNormType force_norm)
 {
+    (void)force_norm;
     // A conditional correction uses the fitted MAP posterior independently
     // of the optimizer that estimated its background hyperparameters.
     const bool conditional = active_posterior_refits_ &&
@@ -859,7 +862,8 @@ bool GaussianProcessRegression::measureModeRefitTrust(const Observation& oracle,
 }
 
 bool GaussianProcessRegression::configureMinimumModeRefit(
-    const Observation& oracle, double force_tolerance)
+    const Observation& oracle, double force_tolerance,
+    ConvergenceNormType force_norm)
 {
     clearModeRefitHint();
     double force_sd = 0.0, force_error = 0.0;
@@ -879,7 +883,7 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
         measured.G = oracle.G.middleRows(row, 1);
         double row_sd = 0.0, row_error = 0.0;
         const bool eligible =
-            measureModeRefitTrust(measured, row_sd, row_error);
+            measureModeRefitTrust(measured, row_sd, row_error, force_norm);
         if (!eligible || row_sd >= force_tolerance) {
             if (report_level >= 1)
                 log_man << "Minimum-mode refit: full fit, acquired row " << row

@@ -614,9 +614,11 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
         restricted_refit =
             gpr_model->activePosteriorRefitsEnabled()
                 ? gpr_model->configureMinimumModeRefit(refit_oracle_batch_,
-                                                       stop_citeria_dimer.force)
+                                                       stop_citeria_dimer.force,
+                                                       convergence_force_norm)
                 : gpr_model->configureModeRefit(witness, mode,
-                                                stop_citeria_dimer.force);
+                                                stop_citeria_dimer.force,
+                                                convergence_force_norm);
     }
     log_man << "Dimer GP refit: measured rows " << refit_oracle_batch_.R.rows()
             << ", active correction "
