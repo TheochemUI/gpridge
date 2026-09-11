@@ -2446,7 +2446,7 @@ TEST_F(AtomicDimerTest, MeasuredForceRescueAcquiresItsDistinctProposal)
 
 void AtomicDimerTest::verifyRejectedTrialIsRefittedBeforeRescue()
 {
-    initializeDimerForFirstStepTrustTest(dimer);
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, false, 0.1);
     gpr::Observation training;
     for (double distance: {3.0, 3.25, 3.5, 3.75, 4.0}) {
         gpr::Observation row;
