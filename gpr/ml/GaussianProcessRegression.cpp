@@ -1376,11 +1376,8 @@ void GaussianProcessRegression::setGeodesicHeatPrior(
 
 void GaussianProcessRegression::clearGeodesicHeatPrior()
 {
-    if (sexpat_cov_func != nullptr) {
-        sexpat_cov_func->clearGeodesicHeatKernel();
-    }
-    if (sexpat_cov_func && sexpat_cov_func->usesManifoldChart())
-        configureExactCompositeKernel();
+    if (sexpat_cov_func)
+        setGeodesicHeatPrior(nullptr);
     else
         restoreBaseKernelExecutionConfig();
 }
@@ -1437,8 +1434,9 @@ double GaussianProcessRegression::fitGeodesicHeatPrior(
     }
 
     if (weight > 0.0) {
-        sexpat_cov_func->setGeodesicHeatReferencePath(reference_path, weight);
-        configureExactCompositeKernel();
+        setGeodesicHeatPrior(
+            std::make_shared<const GeodesicHeatEnergyForceKernel>(
+                unit_geodesic.withCovarianceWeight(weight)));
     }
     updateModelWithFullData(training_data);
     return weight;
