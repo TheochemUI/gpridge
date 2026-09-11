@@ -7433,9 +7433,10 @@ TEST(ActivePosteriorTest, ModeRefitUsesTheSelectedForceUncertaintyNorm)
     for (bool automatic_mode: {false, true}) {
         SCOPED_TRACE(automatic_mode);
         const auto configure = [&](ConvergenceNormType norm) {
-            return automatic_mode
-                       ? model.configureMinimumModeRefit(measured, tolerance, norm)
-                       : model.configureModeRefit(measured, mode, tolerance, norm);
+            return automatic_mode ? model.configureMinimumModeRefit(
+                                        measured, tolerance, norm)
+                                  : model.configureModeRefit(measured, mode,
+                                                             tolerance, norm);
         };
         EXPECT_FALSE(configure(ConvergenceNormType::L2_NORM));
         EXPECT_TRUE(configure(ConvergenceNormType::MAX_FORCE_ON_ATOM));
