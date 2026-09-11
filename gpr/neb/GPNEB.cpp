@@ -5537,6 +5537,24 @@ void NEBBandObjective::setActiveImages(std::vector<char> active_images)
     active_images_ = std::move(active_images);
 }
 
+void holdOieUnsupportedImages(NEBBandObjective& objective,
+                              const Eigen::VectorXd& accepted_positions,
+                              const std::vector<char>& blocked_images)
+{
+    const Eigen::Index dof = objective.imageDof();
+    if (dof <= 0 || accepted_positions.size() != objective.positions().size() ||
+        blocked_images.size() !=
+            static_cast<std::size_t>(accepted_positions.size() / dof + 2)) {
+        throw std::invalid_argument("invalid OIE image hold geometry");
+    }
+    std::vector<char> relaxable = objective.activeImages();
+    if (relaxable.empty()) relaxable.assign(blocked_images.size(), 1);
+    for (std::size_t i = 0; i < blocked_images.size() && i < relaxable.size(); ++i) {
+        if (blocked_images[i]) relaxable[i] = 0;
+    }
+    objective.setActiveImages(std::move(relaxable));
+}
+
 bool NEBBandObjective::imageIsActive(int image_idx) const
 {
     if (image_idx == fixed_image_index_) return false;
@@ -10262,17 +10280,8 @@ GPNEBResult runGpOieNeb(
             // keeps its acquisition priority either way, since
             // kernel_support_break_image is still published.
             if (!kernel_stops_band && kernel_blocked_count > 0) {
-                std::vector<char> relaxable = band_objective.activeImages();
-                if (relaxable.empty()) {
-                    relaxable.assign(static_cast<std::size_t>(path.numImages()),
-                                     1);
-                }
-                for (std::size_t bi = 0;
-                     bi < kernel_blocked_images.size() && bi < relaxable.size();
-                     ++bi) {
-                    if (kernel_blocked_images[bi]) relaxable[bi] = 0;
-                }
-                band_objective.setActiveImages(std::move(relaxable));
+                detail::holdOieUnsupportedImages(
+                    band_objective, accepted_positions, kernel_blocked_images);
                 // The curvature history was built over a wider set of
                 // moving images and no longer describes this subspace.
                 band_stepper.reset();
