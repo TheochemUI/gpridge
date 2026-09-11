@@ -1382,8 +1382,8 @@ TEST(GPNEBTest, GpOieSuppliesFullPathToSoftGeodesicImageModels)
 TEST(GPNEBTest, ClassicLocalTierPreservesRequestedChartAndHeatComponents)
 {
     gpr::neb::ActiveLearningSession session;
-    runOneOuterTwoAtomGpOie(session, true, gpr::GPModelProfile::GPRD_ZBL,
-                            true, true);
+    runOneOuterTwoAtomGpOie(session, true, gpr::GPModelProfile::GPRD_ZBL, true,
+                            true);
     ASSERT_EQ(session.image_models.size(), 5U);
     for (int image = 1; image < 4; ++image) {
         ASSERT_TRUE(session.image_models[image].hasGeodesicReferencePath());
