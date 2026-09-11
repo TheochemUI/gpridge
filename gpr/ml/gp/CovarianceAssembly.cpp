@@ -534,15 +534,19 @@ bool GaussianProcessRegression::assembleCompositeJointCovariance(
     if (!kernel) return false;
     JointOperand operand;
     if (covariance.usesManifoldChart()) {
-        operand = extractJointPositions(x, indices, covariance.manifoldDimensions());
+        operand =
+            extractJointPositions(x, indices, covariance.manifoldDimensions());
     } else if (!extractCompleteJointPositions(
-                   x, indices, covariance.geodesicHeatKernel()->dimensions(), operand)) {
+                   x, indices, covariance.geodesicHeatKernel()->dimensions(),
+                   operand)) {
         return false;
     }
     result = scatterJointBlock(
-        kernel->jointEnergyGradientCovariance(operand.positions), operand, operand);
+        kernel->jointEnergyGradientCovariance(operand.positions), operand,
+        operand);
     if (covariance.usesManifoldChart())
-        covariance.addManifoldGeometryRowsEvaluatedForTesting(operand.positions.rows(), 0);
+        covariance.addManifoldGeometryRowsEvaluatedForTesting(
+            operand.positions.rows(), 0);
     return true;
 }
 
@@ -560,9 +564,12 @@ bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
                                            right_operand))
             return false;
         const auto kernel = covariance.assembledOperator();
-        const EigenMatrix joint = kernel
-            ? kernel->jointEnergyGradientCrossCovariance(left_operand.positions, right_operand.positions)
-            : Sexpat(covariance).jointEnergyGradientCrossCovariance(left_operand.positions, right_operand.positions);
+        const EigenMatrix joint =
+            kernel ? kernel->jointEnergyGradientCrossCovariance(
+                         left_operand.positions, right_operand.positions)
+                   : Sexpat(covariance)
+                         .jointEnergyGradientCrossCovariance(
+                             left_operand.positions, right_operand.positions);
         result = scatterJointBlock(joint, left_operand, right_operand);
         return true;
     }
@@ -1308,7 +1315,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         // and the subsequent rank-local const + lik adds reproduce the
         // single-rank assembly order (const, sexpat, lik) bit-for-bit
         // at every rank count.
-        if (_st.nprocs() > 1 && ownership == CovarianceAssemblyOwnership::Disjoint) {
+        if (_st.nprocs() > 1 &&
+            ownership == CovarianceAssemblyOwnership::Disjoint) {
             backend().disjoint_sum_bcast(Ktemp.data(),
                                          static_cast<int>(Ktemp.size()));
             ++distributed_training_covariance_assemblies_for_testing_;
