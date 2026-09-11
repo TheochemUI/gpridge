@@ -15,6 +15,7 @@
 #include "../../../gpr/linalg/DistributedState.h"
 #include "../../../gpr/linalg/ScalapackLib.h"
 #include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
+#include "../../../gpr/ml/RFFModel.h"
 #endif
 
 namespace {
@@ -227,5 +228,60 @@ TEST(MpiCommunicatorTest, BackendOperationsStayOnTheirSelectedProcessGroup)
     gpr::EigenMatrix product;
     ASSERT_TRUE(gpr::linalg::distributed_gemm_nn(matrix, rhs, product, first));
     EXPECT_LT((product - matrix * rhs).norm(), 1e-11);
+}
+
+TEST(MpiCommunicatorTest, RffConditioningAndPredictionUseTheirSharedGroup)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    const int color = world.rank % 2;
+    MPI_Comm split = MPI_COMM_NULL;
+    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split),
+              MPI_SUCCESS);
+    auto communication = std::make_shared<gpr::linalg::MpiCommunicator>(split);
+    ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
+    gpr::RFFModel distributed(communication);
+    gpr::RFFModel reference(
+        std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_SELF));
+    communication.reset();
+
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.positions.resize(1, 6);
+    conf.atoms_mov.type.resize(1, 2);
+    conf.atoms_mov.type.setConstant(0);
+    conf.pairtype.resize(1, 1);
+    conf.pairtype(0, 0) = 0;
+    conf.n_pt = 1;
+    gpr::SexpatCF kernel;
+    kernel.setMagnSigma2(1.0);
+    kernel.getLengthScaleRef().resize(1, 1);
+    kernel.setLengthScale(1.0);
+    kernel.setConfInfo(conf);
+
+    gpr::Observation training;
+    training.R.resize(3, 6);
+    training.R << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 1.2, 0.0, 0.0,
+        0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+    training.E.resize(3, 1);
+    training.E << -1.0 - color, -0.9 - color, -0.7 - color;
+    training.G.resize(3, 6);
+    training.G.setZero();
+    for (int iteration = 0; iteration < 2 + color; ++iteration) {
+        const int features = 16 + color + iteration;
+        distributed.build(kernel, conf, training, features, 0.01, 0.01);
+        reference.build(kernel, conf, training, features, 0.01, 0.01);
+        gpr::Observation prediction, expected;
+        prediction.R = training.R;
+        expected.R = training.R;
+        distributed.calculatePotential(prediction);
+        reference.calculatePotential(expected);
+        EXPECT_LT((prediction.E - expected.E).norm(), 1e-10);
+        EXPECT_LT((prediction.G - expected.G).norm(), 1e-10);
+        distributed.calculateVariance(prediction);
+        reference.calculateVariance(expected);
+        EXPECT_LT((prediction.E - expected.E).norm(), 1e-10);
+        EXPECT_LT((prediction.G - expected.G).norm(), 1e-10);
+    }
 }
 #endif
