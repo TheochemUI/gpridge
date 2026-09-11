@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 
+#include "../../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../../gpr/covariance_functions/GeodesicCovarianceEvidence.h"
 #include "../../../gpr/covariance_functions/GeodesicHeatEnergyForceKernel.h"
 #include "../../../gpr/covariance_functions/SexpatCF.h"
@@ -442,6 +443,42 @@ TEST(GeodesicHeatEnergyForceKernelTest,
     model.calculatePotentialDispatched(query);
     EXPECT_TRUE(query.E.allFinite());
     EXPECT_TRUE(query.G.allFinite());
+}
+
+TEST(GeodesicHeatEnergyForceKernelTest,
+     EvidenceWeightUsesTheRegularizedTrainingCovariance)
+{
+    const auto configuration = makeTriatomicConfiguration();
+    const auto training = linearHarmonicObservations(8.0);
+    gpr::GaussianProcessRegression model;
+    model.initialize(weakAtomisticParameters(), configuration);
+    model.setDisableOutputNormalization(true);
+    model.setHssvdBackend(false);
+    model.setHyperparameters(training, configuration, false, false, false);
+    model.getSexpAtCovarianceFunction().setLengthScale(1.0);
+    model.setPrincipledNugget(true);
+    model.setKappaMax(100.0);
+
+    gpr::EigenMatrix rows;
+    Eigen::VectorXd indices, targets;
+    aux::AuxiliaryFunctionality auxiliary;
+    auxiliary.assembleMatrixOfRepetitiveCoordinates(training.R, rows, indices);
+    auxiliary.assembleVectorFromEnergyAndGradient(training, targets);
+    gpr::EigenMatrix base, combined;
+    model.evaluateTrainingCovarianceMatrix(rows, indices, base, true);
+    model.getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(
+        linearReferencePath(), 1.0);
+    model.evaluateTrainingCovarianceMatrix(rows, indices, combined, true);
+    const gpr::EigenMatrix unit_heat = combined - base;
+    const double expected = gpr::GeodesicCovarianceEvidence::selectWeight(
+        base, unit_heat, targets);
+    ASSERT_GT(expected, 0.0);
+
+    const double fitted =
+        model.fitGeodesicHeatPrior(linearReferencePath(), training);
+    EXPECT_NEAR(fitted, expected, 1.0e-7 * expected);
+    model.evaluateTrainingCovarianceMatrix(rows, indices, combined, true);
+    EXPECT_TRUE(combined.isApprox(base + fitted * unit_heat, 1.0e-12));
 }
 
 TEST(GeodesicHeatEnergyForceKernelTest,
