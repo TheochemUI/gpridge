@@ -2221,7 +2221,11 @@ struct ActiveLearningSession {
     {
         if (!initialised) initialise();
         parkActiveModelBeforeSwitch(-1);
-        gp.clearGeodesicHeatPrior();
+        // Coordinate updates retain the other component in the likelihood.
+        // The heat amplitude is re-estimated on the supplied path after the
+        // base parameters have been optimized.
+        if (global_geodesic_reference_path_.size() == 0)
+            gp.clearGeodesicHeatPrior();
         if (global_internal_coordinate_chart_) {
             gp.setInternalCoordinateChart(
                 global_internal_coordinate_chart_,
