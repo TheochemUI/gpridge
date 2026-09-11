@@ -5133,12 +5133,10 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     // member or is refused by the session's resolution gate, and the
     // observation mask counts both as observed, so the pending set shrinks
     // by one per outer: the arm fires at most three times per candidate.
-    // A prediction-kernel boundary outranks the certificate arms: while an
-    // image sits outside kernel support the whole band is frozen, so a row
-    // anywhere else cannot change the geometry and the certificate those
-    // arms chase stays unreachable. Support at the blocking image is the
-    // only measurement that restores motion. Ordinary trust-boundary drift
-    // keeps its usual (lower) rank below -- there the band did move.
+    // A prediction-kernel boundary outranks the certificate arms. The held
+    // image needs data at its current point or its boundary query to extend
+    // the region where the motion policy permits surrogate relaxation.
+    // Ordinary geometric drift retains its lower acquisition priority.
     if (accepted_drift.kind == OieAcceptedDriftKind::PredictionKernelBoundary &&
         isInterior(accepted_drift.image_index)) {
         if (!hasTrueCurrentOracleData(accepted_drift.image_index)) {
@@ -9680,37 +9678,14 @@ GPNEBResult runGpOieNeb(
                 if (image_dof <= 0 || positions.size() != expected_size) {
                     return false;
                 }
-                // One validity radius, in the metric the posterior
-                // actually uses. Motion and the drift break are both
-                // band-level gates, and while they disagreed the loop
-                // could livelock: the kernel-stuck remedy acquires a row
-                // to restore prediction-kernel support at one image,
-                // but motion was gated by an EMD distance-to-training
-                // conjunction, so a row bought in one metric could never
-                // close the quantifier enforced in the other. The
-                // kernel radius is the honest bound -- beyond r=1 in the
-                // ARD inverse-distance metric the posterior HAS reverted
-                // to its prior, so a step there rides an artifact -- and
-                // it carries no free constant, unlike a configured EMD
-                // threshold.
-                //
-                // The gate reads the single global GP even where an
-                // image carries its own model. Per-image models keep
-                // serving predictions; they must not decide whether the
-                // band may move. Support is not monotone in the training
-                // set once a per-image model can answer: the row that
-                // gives an image its third local row flips it from the
-                // global set and global lengthscales to a three-row
-                // local set whose lengthscales are cold-reseeded from
-                // those three rows, so an image can lose support in the
-                // very outer that measures it, and the local sets are
-                // nearest-neighbour selections rebuilt every outer.
-                // A gate whose own predicate moves under the acquisition
-                // meant to satisfy it cannot terminate. Conditioning
-                // every band decision on the global model is the same
-                // argument this file already makes for the classic
-                // profiles: decisions compared across per-image models
-                // are compared across different probability spaces.
+                // Surrogate motion uses the global GP's fitted length
+                // scales and requires a training row within normalized
+                // distance one. This is an extrapolation policy; the
+                // Gaussian covariance remains nonzero beyond it.
+                // Real-surface queries use geometric trust instead, so
+                // they can extend the region supported by observations.
+                // The global model gives every image the same motion
+                // policy despite changes in local neighbour subsets.
                 const auto& band_global_kernel =
                     gp.getSexpAtCovarianceFunction();
                 for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -10233,16 +10208,11 @@ GPNEBResult runGpOieNeb(
                     }
                 }
             }
-            // Kernel-support bound (image-count invariant): an image
-            // may relax only while it remains within one kernel
-            // correlation length of SOME training row. The SExpAt
-            // correlation is exp(-r^2/2) in the ARD metric
-            // r^2 = sum_ij ((1/r_ij - 1/r_ij')/l_ij)^2, so r = 1 is
-            // the model's own validity radius -- no free constant, no
-            // dependence on the band discretization. Beyond it the
-            // posterior reverts to the prior and further relaxation
-            // rides artifacts (fast01 Baker 05 tore its band inside
-            // one outer riding exactly such an excursion).
+            // The support policy bounds surrogate motion using fitted
+            // kernel length scales, independently of the image count.
+            // An unsupported image is held while a real-surface query
+            // extends its local information. Its posterior remains
+            // defined outside this motion region.
             int kernel_support_break_image = -1;
             std::vector<char> kernel_blocked_images(
                 static_cast<std::size_t>(path.numImages()), 0);
@@ -10289,16 +10259,9 @@ GPNEBResult runGpOieNeb(
                 kernel_support_break_image > 0 &&
                 (config.kernel_support_freezes_band ||
                  kernel_blocks_everything);
-            // Kernel support outranks EMD drift as the acquisition
-            // target. An image outside the prediction kernel's support
-            // has NO valid posterior there -- the model has reverted to
-            // its prior -- so it blocks the whole inner loop, while a
-            // high-drift image merely travelled furthest inside a model
-            // that still predicts. Deferring to the drift image left the
-            // blocked one unmeasured forever: on a stalled cell the
-            // nearest training row to the blocked image stayed frozen at
-            // 0.237 (30 dof) while the training set grew past 120 rows
-            // and every oracle went to the drift image.
+            // A support-blocked image owns the boundary acquisition ahead
+            // of ordinary geometric drift, so its missing observations
+            // cannot be displaced by a supported image's longer motion.
             if (kernel_stops_band) {
                 max_drift_image = kernel_support_break_image;
                 max_cumulative_drift = trust_threshold;
