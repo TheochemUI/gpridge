@@ -587,6 +587,17 @@ Eigen::MatrixXd Sexpat::covarianceBlock(const Eigen::MatrixXd& left_positions,
         left_positions, right_positions, left_channel, right_channel);
 }
 
+void SexpatCF::rescaleGeodesicHeatCovariance(double factor)
+{
+    if (!std::isfinite(factor) || !(factor > 0.0))
+        throw std::invalid_argument("geodesic covariance scale must be finite and positive");
+    if (!geodesic_heat_kernel_ || factor == 1.0) return;
+    geodesic_heat_kernel_ = std::make_shared<const GeodesicHeatEnergyForceKernel>(
+        geodesic_heat_kernel_->withCovarianceWeight(
+            factor * geodesic_heat_kernel_->covarianceWeight()));
+    clearDistanceCache();
+}
+
 void SexpatCF::clearGeodesicHeatKernel() noexcept
 {
     geodesic_heat_kernel_.reset();

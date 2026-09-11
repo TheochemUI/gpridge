@@ -38,6 +38,9 @@ public:
                                   const FieldMatrixd& atomistic_length_scale,
                                   double covariance_weight);
 
+    /// Reweight this component while retaining its reference geometry and metric.
+    [[nodiscard]] GeodesicHeatEnergyForceKernel withCovarianceWeight(double weight) const;
+
     /// Analytic Cartesian Hessian action of a joint energy-gradient expansion.
     [[nodiscard]] bool meanHessianVector(const Coord& training,
                                          const Eigen::VectorXd& weights,
