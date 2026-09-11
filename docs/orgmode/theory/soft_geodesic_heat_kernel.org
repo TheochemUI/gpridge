@@ -23,6 +23,36 @@ where \(h(x)\) is a finite spectral feature built from the reference
 graph's heat kernel. Every theorem below is checked symbolically in
 =scripts/derive_soft_geodesic_energy_force_gp.py=.
 
+* Composition with a coordinate chart
+
+The base term can be either =Sexpat= or =Pullback(SE, chart)=.
+=Sum(Pullback(SE, chart), GeodesicHeat)= combines the chart with the heat
+features on the same Cartesian observation space. The chart and heat
+components do not require mutually exclusive dispatch.
+
+The pair-type inverse-distance lengths remain a separate vector from the
+chart's scalar length. The heat features retain their own reference path,
+pair metric, and nonnegative covariance weight. Fitting the chart length
+does not resize the pair vector or alter the heat weight. A chart's initial
+length matches the base force covariance; the independent heat term is
+excluded from this matching calculation.
+
+Training, prediction, posterior variance, and Hessian-vector products use
+the same assembled operator. Training uses =[E; G]= with Cartesian
+=G = grad(E)=; physical force output is =F = -G=. The energy-force cross
+blocks therefore change sign together when converting observation layouts.
+The heat-weight evidence uses the same prior-mean residuals, output scale,
+and diagonal regularization as the training likelihood. Base parameters
+are fitted with the retained heat term present; the conditional heat-weight
+fit holds that base fixed.
+
+GP-OIE installs its selected components before the initial fit. A changed
+global chart requires another parameter fit, and its coordinate map stays
+fixed throughout a surrogate relaxation. Reattaching the identical chart
+preserves its fitted parameters and posterior. These consistency conditions
+do not establish that the composed kernel improves molecular convergence;
+that requires oracle-call and saddle validation comparisons.
+
 * Why not exponentiate the geodesic distance directly
 
 One way to build a "position along the path" kernel measures a
@@ -138,7 +168,7 @@ Differentiation distributes over the sum \(k = k_{\text{atom}} +
 
 \[
 K_{EF} = \underbrace{-\nabla_y k_{\text{atom}}}_{\text{atomistic}}
-  \;+\; \gamma\, h(x)^\top J_h(y), \qquad
+  \;-\; \gamma\, h(x)^\top J_h(y), \qquad
 K_{FF} = \underbrace{\nabla_x\nabla_y^\top
   k_{\text{atom}}}_{\text{atomistic}} \;+\; \gamma\, J_h(x)^\top
   J_h(y),
