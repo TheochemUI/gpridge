@@ -366,10 +366,55 @@ namespace {
 /// ORDER is bookkeeping (training permutations, distributed layouts) and
 /// is honoured on output instead of being demanded on input.
 struct JointOperand {
-    Coord positions;                     // one row per distinct geometry
+    Coord positions;                     // geometry rows for this operand
     std::vector<Eigen::Index> geometry;  // per input row
     std::vector<Eigen::Index> channel;   // per input row
 };
+
+[[nodiscard]] bool extractCompleteJointPositions(
+    const EigenMatrix& rows, const Eigen::VectorXd& indices,
+    Eigen::Index dimensions, JointOperand& operand)
+{
+    const Eigen::Index channels = dimensions + 1;
+    if (dimensions <= 0 || rows.rows() <= 0 || rows.cols() < dimensions ||
+        indices.size() != rows.rows() || rows.rows() % channels != 0 ||
+        !rows.leftCols(dimensions).allFinite())
+        return false;
+    const Eigen::Index count = rows.rows() / channels;
+    for (const bool observation_major : {false, true}) {
+        const auto row_index = [&](Eigen::Index image, Eigen::Index channel) {
+            return observation_major ? image * channels + channel
+                                     : channel * count + image;
+        };
+        bool complete = true;
+        for (Eigen::Index image = 0; image < count && complete; ++image) {
+            const auto position = rows.row(row_index(image, 0)).head(dimensions);
+            for (Eigen::Index channel = 0; channel < channels; ++channel) {
+                const Eigen::Index row = row_index(image, channel);
+                if (indices(row) != channel ||
+                    !(rows.row(row).head(dimensions).array() == position.array()).all()) {
+                    complete = false;
+                    break;
+                }
+            }
+        }
+        if (!complete) continue;
+        operand.positions.resize(count, dimensions);
+        operand.geometry.resize(static_cast<std::size_t>(rows.rows()));
+        operand.channel.resize(static_cast<std::size_t>(rows.rows()));
+        for (Eigen::Index image = 0; image < count; ++image) {
+            operand.positions.row(image) =
+                rows.row(row_index(image, 0)).head(dimensions);
+            for (Eigen::Index channel = 0; channel < channels; ++channel) {
+                const auto row = static_cast<std::size_t>(row_index(image, channel));
+                operand.geometry[row] = image;
+                operand.channel[row] = channel;
+            }
+        }
+        return true;
+    }
+    return false;
+}
 
 [[nodiscard]] JointOperand extractJointPositions(const EigenMatrix& rows,
                                                  const Eigen::VectorXd& indices,
@@ -514,27 +559,16 @@ bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
     if (!covariance.usesManifoldChart()) {
         if (covariance.usesGeodesicHeatKernel()) return false;
         const Eigen::Index dimensions = 3 * atoms_config.atoms_mov.type.size();
-        const auto is_observation_tile = [&](const EigenMatrix& rows,
-                                             const Eigen::VectorXd& indices) {
-            if (dimensions <= 0 || rows.rows() != dimensions + 1 ||
-                indices.size() != rows.rows() || rows.cols() < dimensions)
-                return false;
-            for (Eigen::Index channel = 0; channel <= dimensions; ++channel) {
-                if (indices(channel) != channel ||
-                    !(rows.row(channel).head(dimensions).array() ==
-                      rows.row(0).head(dimensions).array())
-                         .all())
-                    return false;
-            }
-            return true;
-        };
-        if (!is_observation_tile(left, left_indices) ||
-            !is_observation_tile(right, right_indices))
+        JointOperand left_operand, right_operand;
+        if (!extractCompleteJointPositions(left, left_indices, dimensions,
+                                           left_operand) ||
+            !extractCompleteJointPositions(right, right_indices, dimensions,
+                                           right_operand))
             return false;
-        result = Sexpat(covariance)
-                     .jointEnergyGradientCrossCovariance(
-                         left.topLeftCorner(1, dimensions),
-                         right.topLeftCorner(1, dimensions));
+        result = scatterJointBlock(
+            Sexpat(covariance).jointEnergyGradientCrossCovariance(
+                left_operand.positions, right_operand.positions),
+            left_operand, right_operand);
         return true;
     }
     const Eigen::Index dimensions = covariance.manifoldDimensions();
