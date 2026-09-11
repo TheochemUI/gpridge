@@ -654,12 +654,14 @@ public:
     inline FieldMatrixd& getLengthScaleRef();
     inline const FieldMatrixd& getLengthScaleRef() const;
     /// Pair-type metric retained independently of the chart's fitted length.
-    [[nodiscard]] const FieldMatrixd& getAtomisticLengthScaleRef() const noexcept
+    [[nodiscard]] const FieldMatrixd& getAtomisticLengthScaleRef()
+        const noexcept
     {
         return lengthScale;
     }
     /// The configured base and optional additive heat component.
-    [[nodiscard]] std::shared_ptr<const KernelOperator> assembledOperator() const;
+    [[nodiscard]] std::shared_ptr<const KernelOperator> assembledOperator()
+        const;
 
     inline void clear();
 
@@ -750,11 +752,14 @@ public:
 private:
     [[nodiscard]] FieldMatrixd chartParameterBlock(
         const Coord& left, const Coord& right, Eigen::Index left_channel,
-        Eigen::Index right_channel, ManifoldEnergyForceKernel::Derivative derivative) const;
-    void chartDirectionalBlocks(
-        const Coord& left, const Coord& right, Eigen::Index left_channel,
-        Eigen::Index right_channel, const Eigen::VectorXd& direction,
-        FieldMatrixd& first, FieldMatrixd& second) const;
+        Eigen::Index right_channel,
+        ManifoldEnergyForceKernel::Derivative derivative) const;
+    void chartDirectionalBlocks(const Coord& left, const Coord& right,
+                                Eigen::Index left_channel,
+                                Eigen::Index right_channel,
+                                const Eigen::VectorXd& direction,
+                                FieldMatrixd& first,
+                                FieldMatrixd& second) const;
     void noteManifoldGeometryRows(Eigen::Index left_rows,
                                   Eigen::Index right_rows) const noexcept;
     [[nodiscard]] FieldMatrixd inverseDistanceCovarianceBlock(

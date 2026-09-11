@@ -358,14 +358,18 @@ TEST(KernelOperatorTest, ManifoldAndGeodesicComposeEveryCartesianChannel)
         std::vector<gpr::FieldMatrixd> blocks;
         covariance.ginput4(x, y, left, blocks);
         ASSERT_EQ(blocks.size(), 1u);
-        EXPECT_TRUE(blocks[0].isApprox(expected.covarianceBlock(x, y, i, -1), 1e-12));
+        EXPECT_TRUE(
+            blocks[0].isApprox(expected.covarianceBlock(x, y, i, -1), 1e-12));
         for (Eigen::Index j = 0; j < x.cols(); ++j) {
             gpr::FieldMatrixIdx right(1, 1);
             right(0, 0) = j + 1;
-            if (i == j) covariance.ginput2(x, y, left, blocks);
-            else covariance.ginput3(x, y, left, right, blocks);
+            if (i == j)
+                covariance.ginput2(x, y, left, blocks);
+            else
+                covariance.ginput3(x, y, left, right, blocks);
             ASSERT_EQ(blocks.size(), 1u);
-            EXPECT_TRUE(blocks[0].isApprox(expected.covarianceBlock(x, y, i, j), 1e-12));
+            EXPECT_TRUE(blocks[0].isApprox(expected.covarianceBlock(x, y, i, j),
+                                           1e-12));
         }
     }
 }
@@ -385,16 +389,19 @@ TEST(KernelOperatorTest, ChartParametersPreserveTheIndependentHeatMetric)
     covariance.getLengthScaleRef() = lengths;
     covariance.setMagnSigma2(1.4);
     covariance.setManifoldChart(makeWaterChart(), 0.65);
-    ASSERT_NO_THROW(covariance.setGeodesicHeatReferencePath(linearReferencePath(), 0.7));
+    ASSERT_NO_THROW(
+        covariance.setGeodesicHeatReferencePath(linearReferencePath(), 0.7));
     const gpr::Coord positions = queryPositions();
-    const auto heat = covariance.geodesicHeatJointEnergyGradientCovariance(positions);
+    const auto heat =
+        covariance.geodesicHeatJointEnergyGradientCovariance(positions);
     Eigen::VectorXd theta = covariance.combineParameters();
     ASSERT_EQ(theta.size(), 2);
     theta(0) += 0.2;
     theta(1) -= 0.1;
     covariance.setParameters(theta);
     ASSERT_TRUE(covariance.usesGeodesicHeatKernel());
-    EXPECT_EQ(covariance.geodesicHeatJointEnergyGradientCovariance(positions), heat);
+    EXPECT_EQ(covariance.geodesicHeatJointEnergyGradientCovariance(positions),
+              heat);
     covariance.clearManifoldChart();
     EXPECT_EQ(covariance.getLengthScaleRef(), lengths);
 }

@@ -22,19 +22,18 @@
 
 #ifdef USE_READCON_DB
 
+#include <Eigen/Dense>
 #include <algorithm>
 #include <array>
-#include <limits>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#include <Eigen/Dense>
-
-#include "readcon-db.h"
 #include "gpr/linalg/MpiContext.h"
+#include "readcon-db.h"
 
 namespace gpr {
 namespace neb {
@@ -53,10 +52,10 @@ public:
     /// composition. With an explicit process group, rank zero owns the
     /// writer; construction, size(), and fetchAll() are collective on that
     /// communicator. The caller owns its lifetime. append() performs no MPI.
-    ObservationArchive(const std::string& dir,
-                       std::vector<int> atomic_numbers,
-                       const std::array<double, 9>& box,
-                       linalg::MpiContext process_group = linalg::MpiContext::local())
+    ObservationArchive(
+        const std::string& dir, std::vector<int> atomic_numbers,
+        const std::array<double, 9>& box,
+        linalg::MpiContext process_group = linalg::MpiContext::local())
         : natoms_(atomic_numbers.size()), process_group_(process_group)
     {
         std::vector<uint32_t> z;
@@ -68,8 +67,8 @@ public:
         int status = RKRDB_OK;
         if (process_group_.rank == 0) {
             status = rkrdb_archive_open(dir.c_str(), z.data(),
-                                         static_cast<uint32_t>(z.size()), cell3,
-                                         &id_);
+                                        static_cast<uint32_t>(z.size()), cell3,
+                                        &id_);
             open_ = status == RKRDB_OK;
         }
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
@@ -111,7 +110,8 @@ public:
     {
         if (process_group_.rank != 0) return true;
         if (positions.size() != static_cast<Eigen::Index>(3 * natoms_) ||
-            gradient.size() != positions.size()) return false;
+            gradient.size() != positions.size())
+            return false;
         try {
             // GP gradient -> CON forces.
             const Eigen::VectorXd forces = -gradient;
@@ -157,9 +157,11 @@ public:
                 rows.reserve(count);
                 for (std::size_t i = 0; i < count; ++i) {
                     const double* row = packed.data() + i * stride;
-                    rows.push_back({Eigen::Map<const Eigen::VectorXd>(row + 1, dof),
-                                    row[0],
-                                    Eigen::Map<const Eigen::VectorXd>(row + 1 + dof, dof)});
+                    rows.push_back(
+                        {Eigen::Map<const Eigen::VectorXd>(row + 1, dof),
+                         row[0],
+                         Eigen::Map<const Eigen::VectorXd>(row + 1 + dof,
+                                                           dof)});
                 }
             }
         }

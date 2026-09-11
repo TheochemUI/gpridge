@@ -1390,7 +1390,8 @@ double GaussianProcessRegression::fitGeodesicHeatPrior(
                                      base_covariance,
                                      /*serial_per_rank=*/true);
     const GeodesicHeatEnergyForceKernel unit_geodesic(
-        reference_path, atoms_config, sexpat_cov_func->getAtomisticLengthScaleRef(),
+        reference_path, atoms_config,
+        sexpat_cov_func->getAtomisticLengthScaleRef(),
         /*covariance_weight=*/1.0);
     const EigenMatrix unit_geodesic_features =
         unit_geodesic.jointEnergyGradientFeatures(training_data.R);
