@@ -68,8 +68,8 @@ class KernelOperator;
  * @brief Pair-type inverse-distance squared-exponential primitive.
  *
  * Geodesic add is assembled as Sum(Sexpat, GeodesicHeat). Manifold
- * dispatch is assembled as Pullback(SE, chart). Mutual exclusion of
- * those operators is an assembly error, not an XOR inside this class.
+ * dispatch is assembled as Pullback(SE, chart). A geodesic summand can
+ * augment either base; chart and pair-metric length scales are independent.
  */
 class SexpatCF {
     friend class Sexpat;
@@ -653,6 +653,13 @@ public:
 
     inline FieldMatrixd& getLengthScaleRef();
     inline const FieldMatrixd& getLengthScaleRef() const;
+    /// Pair-type metric retained independently of the chart's fitted length.
+    [[nodiscard]] const FieldMatrixd& getAtomisticLengthScaleRef() const noexcept
+    {
+        return lengthScale;
+    }
+    /// The configured base and optional additive heat component.
+    [[nodiscard]] std::shared_ptr<const KernelOperator> assembledOperator() const;
 
     inline void clear();
 
@@ -741,20 +748,18 @@ public:
     }
 
 private:
-    void requireExclusiveAssembly() const;
     void noteManifoldGeometryRows(Eigen::Index left_rows,
                                   Eigen::Index right_rows) const noexcept;
     [[nodiscard]] FieldMatrixd inverseDistanceCovarianceBlock(
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
         Eigen::Index right_channel) const;
-    [[nodiscard]] std::shared_ptr<const KernelOperator> assembledOperator()
-        const;
 
 private:
     bool initialized;
     double magnSigma2;
     FieldMatrixd lengthScale;
+    FieldMatrixd chart_length_scale_;
     AtomsConfiguration conf_info;
     aux::Distance dist_calculator_;
     std::shared_ptr<const geometry::InternalCoordinateChart> manifold_chart_;

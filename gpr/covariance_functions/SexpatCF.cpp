@@ -228,6 +228,7 @@ SexpatCF::~SexpatCF()
 
 double SexpatCF::calculateLogPrior()
 {
+    const auto& active_lengths = getLengthScaleRef();
     // CHEMGP and GPRD_ZBL: original Sexpat prior density from the published
     // C++ dimer path (gprd_zbl subrepo SexpatCF.cpp).
     if (usesClassicJointEnergyForcePrior(model_profile_)) {
@@ -239,11 +240,11 @@ double SexpatCF::calculateLogPrior()
         prior_sqrtt.setParameters(prior_parameters_sqrtt);
 
         double log_jacobian = std::log(magnSigma2);
-        for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
-            log_jacobian += std::log(*(lengthScale.data() + n));
+        for (Eigen::Index n = 0; n < active_lengths.size(); ++n) {
+            log_jacobian += std::log(*(active_lengths.data() + n));
         }
         return prior_sqrtt.calculateLogPrior(magn_sigma2) +
-               prior_gaussian.calculateLogPrior(lengthScale) + log_jacobian;
+               prior_gaussian.calculateLogPrior(active_lengths) + log_jacobian;
     }
 
     // Non-hierarchical global GPs use the SCG objective priors as the
@@ -254,11 +255,11 @@ double SexpatCF::calculateLogPrior()
     if (use_hierarchical_prior_) {
         // Hierarchical-Bayes Gaussian on the packed *log-space*
         // parameters: ~theta_log = [log(magnSigma2),
-        // log(lengthScale[0]), ..., log(lengthScale[K-1])] ~ N(mu_log,
+        // log(active_lengths[0]), ..., log(active_lengths[K-1])] ~ N(mu_log,
         // s2_log * I)~. The density operates in log-space directly
         // (the SCG optimiser runs on these packed log-parameters), so
         // no linear-to-log Jacobian terms are added.
-        const Eigen::Index expected = 1 + lengthScale.size();
+        const Eigen::Index expected = 1 + active_lengths.size();
         if (hierarchical_mu_log_.size() != expected ||
             hierarchical_s2_log_ <= 0.0) {
             return 0.0;  // shape mismatch: silently no-op the prior term
@@ -269,8 +270,8 @@ double SexpatCF::calculateLogPrior()
         const double log_magnSigma2 = std::log(magnSigma2);
         const double dm = log_magnSigma2 - hierarchical_mu_log_(0);
         sq += dm * dm;
-        for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
-            const double log_ls = std::log(*(lengthScale.data() + n));
+        for (Eigen::Index n = 0; n < active_lengths.size(); ++n) {
+            const double log_ls = std::log(*(active_lengths.data() + n));
             const double dl = log_ls - hierarchical_mu_log_(n + 1);
             sq += dl * dl;
         }
@@ -286,10 +287,10 @@ double SexpatCF::calculateLogPrior()
     // As rho -> 0 the -lambda/rho term -> -inf, conditioning the optimiser
     // never to collapse a length scale into a near-singular kernel. magnSigma2
     // (index 0) is unpenalised.
-    if (use_pc_lengthscale_prior_ && pc_lambda_.size() == lengthScale.size()) {
+    if (use_pc_lengthscale_prior_ && pc_lambda_.size() == active_lengths.size()) {
         double lp = 0.0;
-        for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
-            const double rho = *(lengthScale.data() + n);
+        for (Eigen::Index n = 0; n < active_lengths.size(); ++n) {
+            const double rho = *(active_lengths.data() + n);
             const double lam = pc_lambda_(n);
             if (lam > 0.0 && rho > 0.0)
                 lp += std::log(lam) - std::log(rho) - lam / rho;
@@ -302,8 +303,9 @@ double SexpatCF::calculateLogPrior()
 
 FieldMatrixd SexpatCF::calculateLogPriorGradient()
 {
+    const auto& active_lengths = getLengthScaleRef();
     FieldMatrixd lpg;
-    Eigen::Index num_length_scales = lengthScale.size();
+    Eigen::Index num_length_scales = active_lengths.size();
 
     if (usesClassicJointEnergyForcePrior(model_profile_)) {
         PriorGaussian prior_gaussian;
@@ -318,9 +320,9 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
             prior_sqrtt.calculateLogPriorGradient(magn_sigma2);
         lpg(0, 0) = magn_gradient(0, 0) * magnSigma2 + 1.0;
         const FieldMatrixd length_gradient =
-            prior_gaussian.calculateLogPriorGradient(lengthScale);
+            prior_gaussian.calculateLogPriorGradient(active_lengths);
         for (Eigen::Index n = 0; n < num_length_scales; ++n) {
-            const double length = *(lengthScale.data() + n);
+            const double length = *(active_lengths.data() + n);
             lpg(0, 1 + n) = *(length_gradient.data() + n) * length + 1.0;
         }
         return lpg;
@@ -344,7 +346,7 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         const double log_magnSigma2 = std::log(magnSigma2);
         lpg(0, 0) = -(log_magnSigma2 - hierarchical_mu_log_(0)) * inv_s2;
         for (Eigen::Index n = 0; n < num_length_scales; ++n) {
-            const double log_ls = std::log(*(lengthScale.data() + n));
+            const double log_ls = std::log(*(active_lengths.data() + n));
             lpg(0, 1 + n) = -(log_ls - hierarchical_mu_log_(n + 1)) * inv_s2;
         }
         return lpg;
@@ -358,7 +360,7 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
     lpg.setZero();
     if (use_pc_lengthscale_prior_ && pc_lambda_.size() == num_length_scales) {
         for (Eigen::Index n = 0; n < num_length_scales; ++n) {
-            const double rho = *(lengthScale.data() + n);
+            const double rho = *(active_lengths.data() + n);
             const double lam = pc_lambda_(n);
             if (lam > 0.0 && rho > 0.0) lpg(0, 1 + n) = -1.0 + lam / rho;
         }
@@ -417,8 +419,8 @@ void SexpatCF::setManifoldChart(
             "Sexpat manifold length scale must be positive and finite");
     }
     manifold_chart_ = std::move(chart);
-    lengthScale.resize(1, 1);
-    lengthScale(0, 0) = length_scale;
+    chart_length_scale_.resize(1, 1);
+    chart_length_scale_(0, 0) = length_scale;
     clearDistanceCache();
 }
 
@@ -441,14 +443,6 @@ void SexpatCF::setGeodesicHeatReferencePath(const Coord& reference_path,
     clearDistanceCache();
 }
 
-void SexpatCF::requireExclusiveAssembly() const
-{
-    if (usesManifoldChart() && usesGeodesicHeatKernel()) {
-        throw std::logic_error(
-            "fixed manifold and soft geodesic kernels are an assembly error");
-    }
-}
-
 void SexpatCF::noteManifoldGeometryRows(Eigen::Index left_rows,
                                         Eigen::Index right_rows) const noexcept
 {
@@ -458,24 +452,21 @@ void SexpatCF::noteManifoldGeometryRows(Eigen::Index left_rows,
 
 std::shared_ptr<const KernelOperator> SexpatCF::assembledOperator() const
 {
-    requireExclusiveAssembly();
+    if (!usesManifoldChart() && !usesGeodesicHeatKernel()) return nullptr;
+    std::shared_ptr<const KernelOperator> base;
     if (usesManifoldChart()) {
-        if (!manifold_chart_ || lengthScale.size() != 1) {
-            throw std::logic_error(
-                "Sexpat manifold covariance is not configured");
+        if (chart_length_scale_.size() != 1) {
+            throw std::logic_error("chart covariance requires one intrinsic length scale");
         }
-        return std::make_shared<Pullback>(
-            std::make_shared<ManifoldEnergyForceKernel>(
-                manifold_chart_, magnSigma2, lengthScale(0, 0)));
+        base = std::make_shared<Pullback>(manifold_chart_, magnSigma2,
+                                         chart_length_scale_(0, 0));
+    } else {
+        base = std::make_shared<Sexpat>(*this);
     }
-    if (usesGeodesicHeatKernel()) {
-        return std::make_shared<Sum>(
-            std::vector<std::shared_ptr<const KernelOperator>>{
-                std::make_shared<Sexpat>(*this),
-                std::make_shared<GeodesicHeat>(geodesic_heat_kernel_),
-            });
-    }
-    return nullptr;
+    if (!usesGeodesicHeatKernel()) return base;
+    return std::make_shared<Sum>(
+        std::vector<std::shared_ptr<const KernelOperator>>{
+            std::move(base), std::make_shared<GeodesicHeat>(geodesic_heat_kernel_)});
 }
 
 bool SexpatCF::meanHessianVector(const Coord& training,
@@ -570,7 +561,6 @@ FieldMatrixd SexpatCF::geodesicHeatJointEnergyGradientCovariance(
         throw std::logic_error(
             "Sexpat geodesic heat covariance is not configured");
     }
-    requireExclusiveAssembly();
     return GeodesicHeat(geodesic_heat_kernel_)
         .jointEnergyGradientCovariance(positions);
 }
@@ -582,7 +572,6 @@ FieldMatrixd SexpatCF::geodesicHeatJointEnergyGradientCrossCovariance(
         throw std::logic_error(
             "Sexpat geodesic heat covariance is not configured");
     }
-    requireExclusiveAssembly();
     return GeodesicHeat(geodesic_heat_kernel_)
         .jointEnergyGradientCrossCovariance(left_positions, right_positions);
 }
@@ -590,10 +579,9 @@ FieldMatrixd SexpatCF::geodesicHeatJointEnergyGradientCrossCovariance(
 FieldMatrixd SexpatCF::manifoldJointEnergyGradientCovariance(
     const Coord& positions) const
 {
-    if (!manifold_chart_ || lengthScale.size() != 1) {
+    if (!manifold_chart_ || chart_length_scale_.size() != 1) {
         throw std::logic_error("Sexpat manifold covariance is not configured");
     }
-    requireExclusiveAssembly();
     const Eigen::Index dimensions = manifold_chart_->anchor().size();
     if (positions.cols() != dimensions) {
         throw std::invalid_argument(
@@ -601,17 +589,16 @@ FieldMatrixd SexpatCF::manifoldJointEnergyGradientCovariance(
     }
     noteManifoldGeometryRows(positions.rows(), 0);
     return Pullback(std::make_shared<ManifoldEnergyForceKernel>(
-                        manifold_chart_, magnSigma2, lengthScale(0, 0)))
+                        manifold_chart_, magnSigma2, chart_length_scale_(0, 0)))
         .jointEnergyGradientCovariance(positions);
 }
 
 FieldMatrixd SexpatCF::manifoldJointEnergyGradientCrossCovariance(
     const Coord& left_positions, const Coord& right_positions) const
 {
-    if (!manifold_chart_ || lengthScale.size() != 1) {
+    if (!manifold_chart_ || chart_length_scale_.size() != 1) {
         throw std::logic_error("Sexpat manifold covariance is not configured");
     }
-    requireExclusiveAssembly();
     const Eigen::Index dimensions = manifold_chart_->anchor().size();
     if (left_positions.cols() != dimensions ||
         right_positions.cols() != dimensions) {
@@ -620,7 +607,7 @@ FieldMatrixd SexpatCF::manifoldJointEnergyGradientCrossCovariance(
     }
     noteManifoldGeometryRows(left_positions.rows(), right_positions.rows());
     return Pullback(std::make_shared<ManifoldEnergyForceKernel>(
-                        manifold_chart_, magnSigma2, lengthScale(0, 0)))
+                        manifold_chart_, magnSigma2, chart_length_scale_(0, 0)))
         .jointEnergyGradientCrossCovariance(left_positions, right_positions);
 }
 
@@ -2231,29 +2218,30 @@ void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives2(
 double SexpatCF::calculateDirectionalLogPriorCurvature(
     const Eigen::VectorXd& direction) const
 {
+    const auto& active_lengths = getLengthScaleRef();
     if (direction.size() == 0) return 0.0;
 
     const auto dirs = unpack_direction(*this, direction);
 
     if (!usesClassicJointEnergyForcePrior(model_profile_)) {
         if (use_hierarchical_prior_) {
-            const Eigen::Index expected = 1 + lengthScale.size();
+            const Eigen::Index expected = 1 + active_lengths.size();
             if (hierarchical_mu_log_.size() != expected ||
                 !(hierarchical_s2_log_ > 0.0)) {
                 return 0.0;
             }
             double squared_direction = dirs.sigma_dir * dirs.sigma_dir;
-            for (Eigen::Index i = 0; i < lengthScale.size(); ++i) {
+            for (Eigen::Index i = 0; i < active_lengths.size(); ++i) {
                 const double d = expanded_length_direction(dirs.length_dir, i);
                 squared_direction += d * d;
             }
             return -squared_direction / hierarchical_s2_log_;
         }
         if (use_pc_lengthscale_prior_ &&
-            pc_lambda_.size() == lengthScale.size()) {
+            pc_lambda_.size() == active_lengths.size()) {
             double curvature = 0.0;
-            for (Eigen::Index i = 0; i < lengthScale.size(); ++i) {
-                const double rho = *(lengthScale.data() + i);
+            for (Eigen::Index i = 0; i < active_lengths.size(); ++i) {
+                const double rho = *(active_lengths.data() + i);
                 const double lambda = pc_lambda_(i);
                 const double d = expanded_length_direction(dirs.length_dir, i);
                 if (rho > 0.0 && lambda > 0.0) {
@@ -2294,9 +2282,9 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
     const double gauss_s2 = prior_gaussian.getS2();
     const double gauss_mu = prior_gaussian.getMu();
     if (gauss_s2 > 0.0) {
-        for (Eigen::Index i = 0; i < lengthScale.size(); ++i) {
+        for (Eigen::Index i = 0; i < active_lengths.size(); ++i) {
             const double dir = expanded_length_direction(dirs.length_dir, i);
-            const double value = *(lengthScale.data() + i);
+            const double value = *(active_lengths.data() + i);
             Dual2 ell = direction_dual(value, dir);
             Dual2 centered = ell - constant_dual(gauss_mu);
             Dual2 log_prior =
@@ -2593,10 +2581,10 @@ void SexpatCF::correlationDistances(const Coord& left, const Coord& right,
     distances.setConstant(std::numeric_limits<double>::infinity());
     if (left.cols() != manifoldDimensions() ||
         right.cols() != manifoldDimensions() || !left.allFinite() ||
-        !right.allFinite() || lengthScale.size() != 1) {
+        !right.allFinite() || chart_length_scale_.size() != 1) {
         return;
     }
-    const double scale = lengthScale(0, 0);
+    const double scale = chart_length_scale_(0, 0);
     if (!(scale > 0.0) || !std::isfinite(scale)) return;
 
     Eigen::MatrixXd right_coordinates(right.rows(), manifold_chart_->rank());
