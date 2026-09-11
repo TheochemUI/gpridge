@@ -395,7 +395,7 @@ bool GaussianProcessRegression::ensureHssvdObjectiveTraceBasis() const
         !(hssvd_objective_pending_noise_ > 0.0)) {
         return false;
     }
-    StableBasisND basis;
+    StableBasisND basis(backend_context_);
     if (!hssvd_objective_pending_lapack_rrr_ ||
         !basis.factorizeNoisyKernelLapackRrr(
             hssvd_objective_pending_covariance_,
@@ -793,7 +793,7 @@ void GaussianProcessRegression::
     kernel.diagonal().array() -= total_sigma2;
     kernel = 0.5 * (kernel + kernel.transpose().eval());
 
-    StableBasisND loo_basis;
+    StableBasisND loo_basis(backend_context_);
     // sqrt(eps) relative cutoff (NOT 0.0): a zero cutoff keeps singular modes
     // down to the float64 noise floor whose 1/S reinjection makes the LOO
     // objective depend on BLAS blocking (thread count), drifting the SCG theta

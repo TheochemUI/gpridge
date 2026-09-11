@@ -1088,7 +1088,7 @@ bool GaussianProcessRegression::buildHssvdDualLocalModelFromSelection(
     // The active-set eigensystem therefore keeps every positive local
     // eigenmode; truncating only Ktrain makes the posterior covariance
     // algebra inconsistent. Psi remains orthonormal, so cond(Psi)=1.
-    StableBasisND local_basis;
+    StableBasisND local_basis(backend_context_);
     bool factorized = false;
     if (hssvd_dual_lapack_rrr_) {
         factorized = local_basis.factorizeKernelLapackRrr(

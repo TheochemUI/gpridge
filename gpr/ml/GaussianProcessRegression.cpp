@@ -81,6 +81,7 @@ GaussianProcessRegression::GaussianProcessRegression()
     : optimizer_state_(std::make_unique<OptimizerState>()),
       backend_context_(std::make_shared<linalg::BackendContext>())
 {
+    hssvd_basis_ = StableBasisND(backend_context_);
     sigma2 = 1e-7;
     jitter_sigma2 = 1e-6;
     optimization_alg = INLA_opt;
@@ -107,6 +108,7 @@ GaussianProcessRegression::GaussianProcessRegression(
 {
     backend_context_ = std::make_shared<linalg::BackendContext>(communication);
     rff_model_ = RFFModel(std::move(communication));
+    hssvd_basis_ = StableBasisND(backend_context_);
 }
 
 #ifdef USE_RGMIN
