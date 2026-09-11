@@ -8,12 +8,12 @@
 #include <istream>
 #include <map>
 #include <memory>
-#include <unordered_map>
 #include <ostream>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "../../gpr/ml/GaussianProcessRegression.h"
@@ -66,14 +66,17 @@ void writeChart(std::ostream& out,
     const auto& coordinates = chart.internalCoordinates();
     out << "chart " << coordinates.numAtoms() << ' '
         << coordinates.movingAtoms().size();
-    for (const char moving: coordinates.movingAtoms()) out << ' ' << (moving != 0);
+    for (const char moving: coordinates.movingAtoms())
+        out << ' ' << (moving != 0);
     for (Eigen::Index i = 0; i < chart.anchor().size(); ++i)
         out << ' ' << chart.anchor()(i);
-    for (const double cell: coordinates.cell()) out << ' ' << cell;
+    for (const double cell: coordinates.cell())
+        out << ' ' << cell;
     out << ' ' << coordinates.primitives().size();
     for (const auto& primitive: coordinates.primitives()) {
         out << ' ' << static_cast<int>(primitive.kind);
-        for (const int atom: primitive.atoms) out << ' ' << atom;
+        for (const int atom: primitive.atoms)
+            out << ' ' << atom;
         for (Eigen::Index axis = 0; axis < 3; ++axis)
             out << ' ' << primitive.reference(axis);
     }
@@ -130,7 +133,8 @@ std::shared_ptr<const GeodesicHeatEnergyForceKernel> readHeat(
     double weight = -1.0;
     Eigen::Index metric_count = 0, rows = 0, columns = 0;
     if (!(row >> weight >> metric_count) || !(weight > 0.0) ||
-        !std::isfinite(weight) || metric_count != atoms.n_pt || metric_count <= 0)
+        !std::isfinite(weight) || metric_count != atoms.n_pt ||
+        metric_count <= 0)
         return {};
     FieldMatrixd metric(1, metric_count);
     for (Eigen::Index i = 0; i < metric_count; ++i)
@@ -258,8 +262,7 @@ void writeSeedKernel(std::ostream& out, const GaussianProcessRegression& gp,
     if (chart || heat)
         out << "components 1 " << static_cast<bool>(chart) << ' '
             << static_cast<bool>(heat) << '\n';
-    out << "magnSigma2 " << covariance.getMagnSigma2()
-        << '\n'
+    out << "magnSigma2 " << covariance.getMagnSigma2() << '\n'
         << "constSigma2 " << gp.getConstantCovarianceFunction().getConstSigma2()
         << '\n'
         << "sigma2 " << gp.getLikGaussian().getSigma2() << '\n'
@@ -325,7 +328,8 @@ bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
                 return false;
         } else if (key == "chart") {
             try {
-                chart = readChart(row, atoms.atoms_mov.type.size(), line.size());
+                chart =
+                    readChart(row, atoms.atoms_mov.type.size(), line.size());
             } catch (const std::exception&) {
                 return false;
             }
@@ -367,8 +371,8 @@ bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
     if (static_cast<bool>(chart) != (chart_present != 0) ||
         static_cast<bool>(heat) != (heat_present != 0) ||
         (!components && (chart || heat || !atomistic_lengths.empty())) ||
-        (components && (!seen.count("identity") ||
-                        !seen.count("outputTransform"))) ||
+        (components &&
+         (!seen.count("identity") || !seen.count("outputTransform"))) ||
         (chart && atomistic_lengths.size() != atoms.n_pt) ||
         (!chart && !atomistic_lengths.empty()))
         return false;
@@ -378,8 +382,8 @@ bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
         return false;
     if (input.bad() || (require_identity && !seen.count("identity")) ||
         (seen.count("identity") && !seen.count("outputTransform")) ||
-        lengths.size() != (chart ? 1 : atoms.n_pt) ||
-        lengths.empty() || !std::isfinite(magnitude) || magnitude <= 0.0 ||
+        lengths.size() != (chart ? 1 : atoms.n_pt) || lengths.empty() ||
+        !std::isfinite(magnitude) || magnitude <= 0.0 ||
         !std::isfinite(constant) || constant < 0.0 || !std::isfinite(mean) ||
         !std::isfinite(scale) || scale <= 0.0 ||
         (frozen_mean != 0 && frozen_mean != 1))
