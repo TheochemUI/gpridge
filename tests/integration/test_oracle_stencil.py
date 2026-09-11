@@ -157,3 +157,19 @@ def test_validation_cli_consumes_native_measurements_without_a_model(
     assert actual["oracle_stencil"]["oracle_calls"] == 13
     assert actual["oracle_stencil"]["additional_oracle_calls"] == 0
     assert actual["oracle_stencil"]["measurements_used"] == 13
+
+
+def test_saddle_certificate_retains_the_mass_weighted_imaginary_mode():
+    atoms = Atoms("HF", positions=[[0, 0, 0], [1, 0, 0]])
+    bond = np.array([1., 0., 0., -1., 0., 0.])
+    hessian = -np.outer(bond, bond)
+    atoms.calc = QuadraticCalculator(atoms.positions, hessian)
+    report = analyze_saddle(atoms)
+    assert report["n_imaginary"] == 1
+    mode = np.asarray(report["imaginary_modes_cartesian"])[0].ravel()
+    masses = np.repeat(atoms.get_masses(), 3)
+    eigenvalue = float(mode @ hessian @ mode / (mode @ (masses * mode)))
+    assert eigenvalue < 0
+    np.testing.assert_allclose(hessian @ mode, eigenvalue * masses * mode, atol=1.e-10)
+    np.testing.assert_allclose(np.linalg.norm(mode), 1., atol=1.e-12)
+    assert atoms.calc.oracle_calls == 13
