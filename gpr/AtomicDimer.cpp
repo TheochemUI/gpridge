@@ -3729,7 +3729,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             }
             const double reference_force =
                 forceNormForConvergence(accepted_oracle_midpoint);
-            if (!final_force_converged &&
+            const bool trial_moved = !dimerGeometriesCoincide(
+                middle_point.R, accepted_oracle_midpoint.R);
+            if (!final_force_converged && trial_moved &&
                 dimerOracleTrialNeedsRefit(reference_force, trial_oracle_force,
                                            measured_change, prediction_error,
                                            stop_citeria_dimer.force)) {
