@@ -21,9 +21,10 @@ inline void SexpatCF::setMagnSigma2(double value)
 
 inline void SexpatCF::setLengthScale(double value)
 {
-    clearGeodesicHeatKernel();
-    if (lengthScale.size() == 0) lengthScale.resize(1, 1);
-    lengthScale.setConstant(value);
+    auto& lengths = getLengthScaleRef();
+    if (lengths.size() == 0) lengths.resize(1, 1);
+    lengths.setConstant(value);
+    clearDistanceCache();
 }
 
 inline void SexpatCF::setConfInfo(const AtomsConfiguration& value)
@@ -34,10 +35,11 @@ inline void SexpatCF::setConfInfo(const AtomsConfiguration& value)
 
 inline void SexpatCF::setParameters(const Eigen::VectorXd& w)
 {
-    clearGeodesicHeatKernel();
+    auto& lengths = getLengthScaleRef();
     magnSigma2 = std::exp(w(0));
-    for (Eigen::Index n = 0; n < lengthScale.size(); ++n)
-        *(lengthScale.data() + n) = std::exp(w(n + 1));
+    for (Eigen::Index n = 0; n < lengths.size(); ++n)
+        *(lengths.data() + n) = std::exp(w(n + 1));
+    clearDistanceCache();
 }
 
 inline double SexpatCF::getMagnSigma2()
@@ -47,12 +49,12 @@ inline double SexpatCF::getMagnSigma2()
 
 inline FieldMatrixd& SexpatCF::getLengthScaleRef()
 {
-    return lengthScale;
+    return usesManifoldChart() ? chart_length_scale_ : lengthScale;
 }
 
 inline const FieldMatrixd& SexpatCF::getLengthScaleRef() const
 {
-    return lengthScale;
+    return usesManifoldChart() ? chart_length_scale_ : lengthScale;
 }
 
 inline void SexpatCF::clear()
@@ -61,6 +63,7 @@ inline void SexpatCF::clear()
     initialized = false;
     magnSigma2 = 0.;
     lengthScale.setConstant(0.);
+    chart_length_scale_.setConstant(0.);
     conf_info.clearDistribution();
 }
 
@@ -127,14 +130,15 @@ inline void SexpatCF::clearPcLengthScalePrior()
 
 inline Eigen::VectorXd SexpatCF::combineParameters()
 {
-    Eigen::VectorXd res(1 + lengthScale.size());
+    const auto& lengths = getLengthScaleRef();
+    Eigen::VectorXd res(1 + lengths.size());
 
     res(0) = log(magnSigma2);
 
-    for (Eigen::Index n = 0; n < lengthScale.size(); ++n)
-        res(n + 1) = log(*(lengthScale.data() + n));
+    for (Eigen::Index n = 0; n < lengths.size(); ++n)
+        res(n + 1) = log(*(lengths.data() + n));
 
-    // NOTE: Only magnSigma2 and lengthScale are packed, matching MATLAB
+    // NOTE: Only magnSigma2 and lengths are packed, matching MATLAB
     // gpcf_sexpat_pak. Prior parameters are not part of the optimization
     // vector.
     return res;
