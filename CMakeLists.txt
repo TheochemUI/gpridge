@@ -205,6 +205,7 @@ add_library(gpr_optim
     gpr/ml/FactorizedLikelihood.cpp
     gpr/ml/GaussianProcessRegression.cpp
     gpr/ml/ObservationAcquisition.cpp
+    gpr/ml/RgminObjective.cpp
     gpr/ml/gp/BMA.cpp
     gpr/ml/gp/CovarianceAssembly.cpp
     gpr/ml/gp/Decompose.cpp
