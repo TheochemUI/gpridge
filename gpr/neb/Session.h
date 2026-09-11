@@ -1712,12 +1712,27 @@ struct ActiveLearningSession {
         parkActiveModelBeforeSwitch(i);
         local_gp->setHyperparameters(local_obs, atoms_config, true, true, true);
         local_gp->synchronizeOutputTransformFrom(gp);
-        if (theta_global.size() > 0) local_gp->setParameters(theta_global);
+        auto& local_covariance = local_gp->getSexpAtCovarianceFunction();
+        const auto& global_covariance = gp.getSexpAtCovarianceFunction();
+        local_covariance.getAtomisticLengthScaleRef() =
+            global_covariance.getAtomisticLengthScaleRef();
+        local_covariance.setMagnSigma2(global_covariance.getMagnSigma2());
+        local_gp->getConstantCovarianceFunction().setConstSigma2(
+            gp.getConstantCovarianceFunction().getConstSigma2());
         if (model.internalCoordinateChart()) {
             local_gp->setInternalCoordinateChart(
                 model.internalCoordinateChart(),
                 model.internalCoordinateLengthScale());
         }
+        // Pack this model's parameter domain: the global pair metric can
+        // have several lengths while a local chart has exactly one.
+        Eigen::VectorXd local_parameters = local_covariance.combineParameters();
+        if (gp.currentThetaIncludesLikelihoodNoise()) {
+            const Eigen::Index count = local_parameters.size();
+            local_parameters.conservativeResize(count + 1);
+            local_parameters(count) = std::log(gp.likelihoodNoiseVariance());
+        }
+        local_gp->setParameters(local_parameters);
         if (model.hasGeodesicReferencePath()) {
             (void)local_gp->applyLikelihoodNoiseVarianceFloor(
                 noise_floor_sigma2, local_obs);
