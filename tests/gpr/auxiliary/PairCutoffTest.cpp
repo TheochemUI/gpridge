@@ -162,7 +162,8 @@ TEST(PairCutoffTest, InfiniteLengthRemovesOnlyTheMaskedPairType)
     const Eigen::MatrixXd joint =
         kernel.jointEnergyGradientCrossCovariance(left, right);
     const Eigen::MatrixXd reference =
-        kernel.gpr::KernelOperator::jointEnergyGradientCrossCovariance(left, right);
+        kernel.gpr::KernelOperator::jointEnergyGradientCrossCovariance(left,
+                                                                       right);
     EXPECT_LT((joint - reference).norm(), 1e-12 * reference.norm());
     EXPECT_EQ(joint.middleRows(1, 3).norm(), 0.0);
     EXPECT_EQ(joint.middleCols(1, 3).norm(), 0.0);
