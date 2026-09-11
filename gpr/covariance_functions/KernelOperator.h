@@ -5,6 +5,7 @@
 #ifndef GPR_KERNELOPERATOR_H_
 #define GPR_KERNELOPERATOR_H_
 
+#include "gpr/linalg/MpiContext.h"
 #include <Eigen/Dense>
 #include <cstddef>
 #include <memory>
@@ -255,7 +256,8 @@ public:
         const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
         const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
         Eigen::Ref<Eigen::VectorXd> quad_out, bool distributed = false,
-        std::size_t* local_pair_count = nullptr) const;
+        std::size_t* local_pair_count = nullptr,
+        const linalg::MpiContext* process_group = nullptr) const;
 
 private:
     std::shared_ptr<const SexpatCF> owned_primitive_;
