@@ -409,7 +409,8 @@ TEST(KernelOperatorTest, ChartParametersPreserveTheIndependentHeatMetric)
 TEST(KernelOperatorTest, ComposedSupportMatchesNormalizedEnergyCovariance)
 {
     const auto configuration = makeTriatomicConfiguration();
-    const gpr::Coord positions = linearReferencePath();
+    gpr::Coord positions = linearReferencePath();
+    positions.col(4).setConstant(0.1);
     for (const bool charted: {false, true}) {
         SCOPED_TRACE(::testing::Message() << "charted=" << charted);
         gpr::SexpatCF covariance;
