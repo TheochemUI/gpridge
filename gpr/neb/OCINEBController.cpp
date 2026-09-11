@@ -5198,7 +5198,8 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                     : path.tangentAt(ci);
             const IndexEscapeResult esc = runIndexEscapeGpDimer(
                 oci_config, neb_config, session, oracle,
-                cert.displaced_positions, e_d, g_d, escape_mode, e_refused);
+                cert.displaced_positions, e_d, g_d, escape_mode,
+                cert.escapeEnergyCeiling(e_refused));
             certificate_calls += esc.oracle_calls;
             std::cout << "[ocineb] index escape (gprd): converged="
                       << (esc.converged ? 1 : 0) << " force=" << esc.force
