@@ -291,7 +291,7 @@ private:
 
 /// Finite spectral heat kernel as a KernelOperator summand.
 ///
-/// Production geodesic add is Sum(Sexpat, GeodesicHeat). This class
+/// This summand augments either Sexpat or Pullback through Sum and
 /// returns only the geodesic component.
 class GeodesicHeat : public KernelOperator {
 public:

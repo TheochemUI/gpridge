@@ -53,6 +53,27 @@ preserves its fitted parameters and posterior. These consistency conditions
 do not establish that the composed kernel improves molecular convergence;
 that requires oracle-call and saddle validation comparisons.
 
+* Prediction support of the composition
+
+A summed covariance has a position-dependent diagonal. Its positive
+correlation support uses
+
+\[
+\rho(x,y) = \frac{k(x,y)}{\sqrt{k(x,x)}\sqrt{k(y,y)}}, \qquad
+s(x,y) = \sqrt{-2\log\rho(x,y)}.
+\]
+
+The NEB motion rule requires a training geometry with =s <= 1=, equivalent
+to =rho >= exp(-1/2)=. Nonpositive correlations and invalid variances have
+infinite score. This is a support score, with no triangle-inequality
+assumption. Using only the base component's length misses the heat
+component's changing variance and correlations.
+
+=KernelOperator::energyDiagonal= evaluates only the diagonal, and =Sum=
+adds its component diagonals. Heat energy queries omit Cartesian
+Jacobians. Separate square roots in the normalization avoid multiplying
+extreme variances; no query cache is required.
+
 * Why not exponentiate the geodesic distance directly
 
 One way to build a "position along the path" kernel measures a
