@@ -12,9 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 
-// MAP callbacks and tensor views are shared with SCG. A persistent rgmin
-// session retains the solver history across minimization iterations.
-#include "RgminScg.h"
+#include "RgminObjective.h"
 
 namespace funcmin {
 
@@ -81,8 +79,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     std::vector<double> wbuf(static_cast<std::size_t>(w.size()));
     Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size()) = w;
-    DLManagedTensorVersioned* xt =
-        rgmin_tensor_borrow_cpu_f64(wbuf.data(), wbuf.size());
+    const RgminTensorHandle xt(
+        rgmin_tensor_borrow_cpu_f64(wbuf.data(), wbuf.size()));
     if (!xt) {
         failedOptim = true;
         return;
@@ -107,7 +105,6 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const int box_status = session.set_box(
             lower.data(), upper.data(), static_cast<std::size_t>(w.size()));
         if (highs_status != 0 || box_status != 0) {
-            rgmin_tensor_free(xt);
             failedOptim = true;
             if (settings.common.report_level >= 1) {
                 std::fprintf(
@@ -124,8 +121,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
              ctrl.max_iterations == 0 || iteration < ctrl.max_iterations;
              ++iteration) {
             const std::vector<double> previous = wbuf;
-            report = session.step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt);
-            if (ctx.callback_error) break;
+            report = session.step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt.get());
+            if (ctx.failure.failed()) break;
             if (settings.common.report_level >= 2) {
                 std::fprintf(stderr,
                              "[map-rgmin] step=%zu value=%.17g "
@@ -144,19 +141,17 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
     } catch (const std::exception& error) {
         if (settings.common.report_level >= 1) {
-            if (ctx.callback_error)
-                ctx.reportCallbackError();
+            if (ctx.failure.failed())
+                ctx.failure.report();
             else
                 std::fprintf(stderr, "rgmin MAP optimizer failed: %s\n",
                              error.what());
         }
-        rgmin_tensor_free(xt);
         failedOptim = true;
         return;
     }
-    rgmin_tensor_free(xt);
-    if (ctx.callback_error) {
-        if (settings.common.report_level >= 1) ctx.reportCallbackError();
+    if (ctx.failure.failed()) {
+        if (settings.common.report_level >= 1) ctx.failure.report();
         failedOptim = true;
         return;
     }
