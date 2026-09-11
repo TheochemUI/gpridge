@@ -31,11 +31,21 @@ def test_maximum_atomic_rms_is_independent_of_repeated_atoms():
     assert atomic_trace < 1 < 2 * atomic_trace
     atoms = sp.Symbol("atoms", integer=True, positive=True)
     sigma = sp.Symbol("sigma", positive=True)
-    assert sp.simplify(sp.sqrt(3 * atoms * sigma**2) / sp.sqrt(3 * sigma**2)) == sp.sqrt(atoms)
+    assert sp.simplify(
+        sp.sqrt(3 * atoms * sigma**2) / sp.sqrt(3 * sigma**2)
+    ) == sp.sqrt(atoms)
 
 
 if __name__ == "__main__":
     test_atomic_second_moment_is_the_covariance_trace()
     test_maximum_atomic_error_differs_from_total_error()
     test_maximum_atomic_rms_is_independent_of_repeated_atoms()
-    print(json.dumps({"checks": 3, "oracle_calls": 0, "scope": "marginal force RMS, not a simultaneous probability bound"}))
+    print(
+        json.dumps(
+            {
+                "checks": 3,
+                "oracle_calls": 0,
+                "scope": "marginal force RMS, not a simultaneous probability bound",
+            }
+        )
+    )
