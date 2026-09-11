@@ -2,8 +2,7 @@
 // Copyright (c) 2022 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-// Singleton managing BLACS process grid and ScaLAPACK descriptor/buffer
-// utilities for the distributed dense linear algebra backend.
+// BLACS process grids and ScaLAPACK descriptor/buffer utilities.
 
 #ifndef GPR_LINALG_DISTRIBUTEDSTATE_H_
 #define GPR_LINALG_DISTRIBUTEDSTATE_H_
@@ -14,7 +13,10 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <memory>
 #include <mutex>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "../../backend/Macros.h"
@@ -23,6 +25,7 @@
 // calls below are unchanged. Conda-forge scalapack 2.1.0 bundles BLACS into
 // libscalapack.so. See ScalapackLib.h for the runtime-vs-Eigen rationale.
 #include "ScalapackLib.h"
+#include "MpiCommunicator.h"
 
 namespace gpr {
 namespace linalg {
@@ -78,6 +81,34 @@ public:
     {
         static DistributedState inst;
         return inst;
+    }
+
+    /// Construct independent factor storage on a shared process group.
+    /// Grid initialization and destruction are collective on that group.
+    explicit DistributedState(
+        std::shared_ptr<const MpiCommunicator> communication)
+        : communication_(std::move(communication))
+    {
+        if (!communication_)
+            throw std::invalid_argument("distributed state requires communication");
+    }
+
+    ~DistributedState()
+    {
+        int mpi_up = 0;
+        int mpi_fin = 0;
+        MPI_Initialized(&mpi_up);
+        MPI_Finalized(&mpi_fin);
+        if (!mpi_up || mpi_fin) return;
+        release_grids();
+        communication_.reset();
+        if (owns_mpi_) MPI_Finalize();
+    }
+
+    [[nodiscard]] const std::shared_ptr<const MpiCommunicator>& communication()
+        const noexcept
+    {
+        return communication_;
     }
 
     static constexpr DistributedBackendKind compiled_backend() noexcept
@@ -157,11 +188,11 @@ public:
             owns_mpi_ = true;
         }
 
-        int next_nprocs = 1;
-        int next_myrank = 0;
-        // Bootstrap: read world size/rank before gpr_comm_ is dup'd.
-        MPI_Comm_size(MPI_COMM_WORLD, &next_nprocs);
-        MPI_Comm_rank(MPI_COMM_WORLD, &next_myrank);
+        if (!communication_)
+            communication_ = std::make_shared<MpiCommunicator>(MPI_COMM_WORLD);
+        const MpiContext process_group = communication_->view();
+        const int next_nprocs = process_group.nprocs;
+        const int next_myrank = process_group.rank;
 
         if (requested_block_size > 0) {
             block_size =
@@ -187,8 +218,7 @@ public:
                                    nprow_ == next_nprow && npcol_ == next_npcol;
             if (same_grid) return;
 
-            Cblacs_gridexit(ictxt_);
-            ictxt_ = -1;
+            release_grids();
             has_L_ = false;
             L_owner_ = nullptr;
             has_inv_ = false;
@@ -196,6 +226,9 @@ public:
             Inv_cache_.clear();
             L_n_ = 0;
             Inv_n_ = 0;
+            L_lin_cache_.clear();
+            L_lin_n_ = 0;
+            has_L_lin_ = false;
             desc_cache_.clear();
             initialized_ = false;
         }
@@ -206,19 +239,13 @@ public:
         nprow_ = next_nprow;
         npcol_ = next_npcol;
 
-        // Pre-dup'd communicator. Every collective in the gpr search uses
-        // this comm instead of MPI_COMM_WORLD so OpenMPI's internal
-        // sub-communicator caching can reuse the same shape across calls.
-        // Without this every distinct (algorithm, shape) tuple of
-        // MPI_Bcast / MPI_Allreduce derives its own subcomm via
-        // MPI_Comm_create, paying ~30 ms each. mpiP at np=4 attributed
-        // ~6.6 s of the 22.6 s end-to-end search wall to that overhead.
-        if (gpr_comm_ != MPI_COMM_NULL) {
-            MPI_Comm_free(&gpr_comm_);
-        }
-        MPI_Comm_dup(MPI_COMM_WORLD, &gpr_comm_);
+        gpr_comm_ = process_group.comm;
+        // BLACS interns system handles by MPI handle identity. A private
+        // duplicate gives this grid sole ownership of its system-table entry.
+        blacs_communication_ = std::make_unique<MpiCommunicator>(gpr_comm_);
+        system_handle_ = Csys2blacs_handle(blacs_communication_->view().comm);
 
-        Cblacs_get(-1, 0, &ictxt_);
+        ictxt_ = system_handle_;
         Cblacs_gridinit(&ictxt_, "Row-major", nprow_, npcol_);
         Cblacs_gridinfo(ictxt_, &nprow_, &npcol_, &myrow_, &mycol_);
 
@@ -229,7 +256,7 @@ public:
         // ranks 0..nprocs-1 in fixed order. The dense factor / solve output
         // is bit-stable across primary-grid topology choices, satisfying
         // the ELPA-style invariant.
-        Cblacs_get(-1, 0, &lin_ictxt_);
+        lin_ictxt_ = system_handle_;
         Cblacs_gridinit(&lin_ictxt_, "Row-major", nprocs_, 1);
         int lin_nprow = 0, lin_npcol = 0;
         Cblacs_gridinfo(lin_ictxt_, &lin_nprow, &lin_npcol, &lin_myrow_,
@@ -237,7 +264,7 @@ public:
 
         // Column-block (1 x nprocs) grid: process j owns the j-th contiguous
         // block of mode columns for the mode-distributed HS-SVD design build.
-        Cblacs_get(-1, 0, &col_ictxt_);
+        col_ictxt_ = system_handle_;
         Cblacs_gridinit(&col_ictxt_, "Row-major", 1, nprocs_);
         int col_nprow = 0, col_npcol = 0;
         Cblacs_gridinfo(col_ictxt_, &col_nprow, &col_npcol, &col_myrow_,
@@ -899,15 +926,16 @@ public:
 
 private:
     DistributedState() = default;
-    ~DistributedState()
-    {
-        if (!initialized_) return;
-        int mpi_fin = 0;
-        MPI_Finalized(&mpi_fin);
-        if (mpi_fin) return;
 
-        Cblacs_gridexit(ictxt_);
-        if (owns_mpi_) MPI_Finalize();
+    void release_grids() noexcept
+    {
+        for (int* context: {&ictxt_, &lin_ictxt_, &col_ictxt_}) {
+            if (*context >= 0) Cblacs_gridexit(*context);
+            *context = -1;
+        }
+        if (system_handle_ >= 0) Cfree_blacs_system_handle(system_handle_);
+        system_handle_ = -1;
+        blacs_communication_.reset();
     }
     DistributedState(const DistributedState&) = delete;
     DistributedState& operator=(const DistributedState&) = delete;
@@ -921,6 +949,9 @@ private:
     int configured_nprow_ = 0;
     bool initialized_ = false;
     bool owns_mpi_ = false;
+    std::shared_ptr<const MpiCommunicator> communication_;
+    std::unique_ptr<MpiCommunicator> blacs_communication_;
+    int system_handle_ = -1;
 
     // Linear (1 x nprocs) sub-context for deterministic factorisations.
     int lin_ictxt_ = -1;
