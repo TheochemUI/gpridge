@@ -406,6 +406,34 @@ TEST(KernelOperatorTest, ChartParametersPreserveTheIndependentHeatMetric)
     EXPECT_EQ(covariance.getLengthScaleRef(), lengths);
 }
 
+TEST(KernelOperatorTest, ChartHeatHessianActionIncludesBothComponents)
+{
+    const auto chart = makeWaterChart();
+    const auto heat = std::make_shared<gpr::GeodesicHeat>(
+        std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
+            linearReferencePath(), makeTriatomicConfiguration(),
+            gpr::FieldMatrixd::Constant(1, 1, 0.4), 0.7));
+    const auto pullback = std::make_shared<gpr::Pullback>(chart, 1.4, 0.65);
+    const gpr::Sum sum({pullback, heat});
+    const gpr::Coord training = linearReferencePath().middleRows(1, 2);
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.4, 0.5);
+    const Eigen::VectorXd point = linearReferencePath().row(2).transpose();
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.2, 0.4);
+    Eigen::VectorXd actual, chart_action, heat_action;
+    ASSERT_TRUE(heat->meanHessianVector(training, weights, point, direction, heat_action));
+    EXPECT_GT(heat_action.norm(), 1e-8);
+    ASSERT_TRUE(pullback->meanHessianVector(training, weights, point, direction, chart_action));
+    ASSERT_TRUE(sum.meanHessianVector(training, weights, point, direction, actual));
+    EXPECT_LE((actual - chart_action - heat_action).norm(), 1e-12 * actual.norm());
+    constexpr double step = 1e-5;
+    const gpr::Coord plus = (point + step * direction).transpose();
+    const gpr::Coord minus = (point - step * direction).transpose();
+    const Eigen::VectorXd expected =
+        ((sum.jointEnergyGradientCrossCovariance(plus, training) -
+          sum.jointEnergyGradientCrossCovariance(minus, training)) * weights).tail(9) / (2.0 * step);
+    EXPECT_LE((actual - expected).norm(), 2e-6 * std::max(1.0, expected.norm()));
+}
+
 TEST(KernelOperatorTest, GeodesicHeatRejectsNullKernel)
 {
     EXPECT_THROW((void)gpr::GeodesicHeat(nullptr), std::invalid_argument);
