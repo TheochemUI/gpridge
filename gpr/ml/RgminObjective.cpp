@@ -49,4 +49,14 @@ Eigen::Map<const Eigen::VectorXd> funcmin::tensorToVec(
     return Eigen::Map<const Eigen::VectorXd>(data, view.shape[0]);
 }
 
+Eigen::Map<Eigen::VectorXd> funcmin::tensorToVec(
+    DLManagedTensorVersioned* tensor)
+{
+    auto& view = tensor->dl_tensor;
+    auto* data = reinterpret_cast<double*>(
+        static_cast<uint8_t*>(view.data) +
+        static_cast<std::size_t>(view.byte_offset));
+    return Eigen::Map<Eigen::VectorXd>(data, view.shape[0]);
+}
+
 #endif  // USE_RGMIN
