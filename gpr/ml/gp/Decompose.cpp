@@ -1549,18 +1549,42 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
     const Eigen::ArrayXd inverse_correction =
         noisy_eigenvalues.inverse() - complement_weight;
 
+    std::vector<Eigen::Index> matched_left, matched_right;
     for (Eigen::Index row = 0; row < training_channels.size(); ++row) {
         const Eigen::Index train_row = training_channels(row);
-        if (train_row < 0 || train_row >= psi.rows()) continue;
-        for (Eigen::Index col = 0; col < right_channels.size(); ++col) {
-            const Eigen::Index train_col = right_channels(col);
-            if (train_col < 0 || train_col >= psi.rows()) continue;
+        if (train_row >= 0 && train_row < psi.rows())
+            matched_left.push_back(row);
+    }
+    for (Eigen::Index col = 0; col < right_channels.size(); ++col) {
+        const Eigen::Index train_col = right_channels(col);
+        if (train_col >= 0 && train_col < psi.rows())
+            matched_right.push_back(col);
+    }
+    if (matched_left.empty() || matched_right.empty()) return;
+
+    // Row selection preserves repeated training channels. The covariance
+    // correction is Psi_L diag(inverse_correction) Psi_R^T; unmatched query
+    // channels retain their cross covariance with the training posterior.
+    EigenMatrix weighted_left(matched_left.size(), psi.cols());
+    EigenMatrix selected_right(matched_right.size(), psi.cols());
+    for (Eigen::Index row = 0; row < weighted_left.rows(); ++row)
+        weighted_left.row(row) =
+            psi.row(training_channels(matched_left[row])).array() *
+            inverse_correction.transpose();
+    for (Eigen::Index col = 0; col < selected_right.rows(); ++col)
+        selected_right.row(col) = psi.row(right_channels(matched_right[col]));
+    const EigenMatrix correction = weighted_left * selected_right.transpose();
+
+    for (Eigen::Index local_col = 0; local_col < correction.cols(); ++local_col) {
+        const Eigen::Index col = matched_right[local_col];
+        const Eigen::Index train_col = right_channels(col);
+        for (Eigen::Index local_row = 0; local_row < correction.rows();
+             ++local_row) {
+            const Eigen::Index row = matched_left[local_row];
+            const Eigen::Index train_row = training_channels(row);
             double inverse_entry =
                 train_row == train_col ? complement_weight : 0.0;
-            inverse_entry +=
-                (psi.row(train_row).array() * inverse_correction.transpose() *
-                 psi.row(train_col).array())
-                    .sum();
+            inverse_entry += correction(local_row, local_col);
             double latent =
                 (train_row == train_col ? likelihood_sigma2 : 0.0) -
                 likelihood_sigma2 * likelihood_sigma2 * inverse_entry;
