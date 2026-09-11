@@ -1534,13 +1534,14 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         const double force_now =
             forceNormForConvergence(middle_point.R.row(0), approx_obs.G.row(0));
 
-        // Stop the relaxation phase if converged
-        // IMPROVE: move this convergence check to a method like
-        // isFinalConvergenceReached to avoid duplicated logic
+        // Force convergence fixes the midpoint, but its terminal stencil
+        // still needs the mode of the fitted surrogate at these coordinates.
         if (force_now < stop_dimer_gp) {
+            curvature = performSurrogateRotation(middle_point, approx_obs,
+                                                  orient, rot_info);
+            R_new = middle_point.R;
             record_first_action(
-                DimerSurrogateActionTermination::ForceConverged,
-                std::numeric_limits<double>::quiet_NaN(),
+                DimerSurrogateActionTermination::ForceConverged, curvature,
                 DimerProposalGlobalizationAction::AcceptTrustedTrial,
                 DimerResidualGlobalizationAction::AcceptTrial);
             R_previous = middle_point.R;
@@ -2063,10 +2064,9 @@ void AtomicDimer::writeLatticeData(gpr::Observation& middle_point)
     ++file_counter;
 }
 
-double AtomicDimer::performRotationAndTranslationPure(
+double AtomicDimer::performSurrogateRotation(
     gpr::Observation& middle_point, gpr::Observation& approx_obs,
-    gpr::Coord& orient, gpr::Coord& R_new, gpr::LBFGSInfo& rot_info,
-    gpr::LBFGSInfo& trans_info)
+    gpr::Coord& orient, gpr::LBFGSInfo& rot_info)
 {
     double curvature = 0.;
 
@@ -2224,7 +2224,7 @@ double AtomicDimer::performRotationAndTranslationPure(
         }
     }
 
-    // Translate the dimer
+    // The curvature belongs to the refreshed mode at the fixed midpoint.
     double cached_hssvd_curvature = std::numeric_limits<double>::quiet_NaN();
     if (use_hssvd_analytic_curvature_ && hssvd_mode_ready &&
         std::isfinite(hssvd_ritz_curvature) && orient.size() > 0 &&
@@ -2246,6 +2246,17 @@ double AtomicDimer::performRotationAndTranslationPure(
     curvature = calculateCurvature(
         orient, approx_obs, use_hssvd_analytic_curvature_ && hssvd_mode_ready,
         cached_hssvd_curvature);
+
+    return curvature;
+}
+
+double AtomicDimer::performRotationAndTranslationPure(
+    gpr::Observation& middle_point, gpr::Observation& approx_obs,
+    gpr::Coord& orient, gpr::Coord& R_new, gpr::LBFGSInfo& rot_info,
+    gpr::LBFGSInfo& trans_info)
+{
+    const double curvature =
+        performSurrogateRotation(middle_point, approx_obs, orient, rot_info);
     translateDimer(middle_point, orient, approx_obs, curvature, trans_info,
                    R_new);
 
