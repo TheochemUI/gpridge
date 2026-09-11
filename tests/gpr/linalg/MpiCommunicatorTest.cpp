@@ -9,6 +9,9 @@
 #include "../../../gpr/linalg/ProbeExecutor.h"
 #include "../../../managers/MpiLifetime.h"
 #ifdef GPR_LINALG_SCALAPACK
+#include <Eigen/Cholesky>
+#include "../../../gpr/linalg/DistributedState.h"
+#include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
 #include "../../../gpr/linalg/ScalapackLib.h"
 #endif
 
@@ -90,5 +93,63 @@ TEST(MpiCommunicatorTest, BlacsHandlePreservesNativeCommunicatorType)
     const MPI_Comm restored = Cblacs2sys_handle(handle);
     EXPECT_EQ(restored, communication.view().comm);
     Cfree_blacs_system_handle(handle);
+}
+
+TEST(MpiCommunicatorTest, DistributedFactorsUseTheirOwningSplitGrids)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    const int color = world.rank % 2;
+    MPI_Comm split = MPI_COMM_NULL;
+    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split),
+               MPI_SUCCESS);
+    auto communication =
+        std::make_shared<gpr::linalg::MpiCommunicator>(split);
+    ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
+    auto first_grid =
+        std::make_shared<gpr::linalg::DistributedState>(communication);
+    auto second_grid =
+        std::make_shared<gpr::linalg::DistributedState>(communication);
+    first_grid->initialize(16, 1);
+    second_grid->initialize(8, communication->view().nprocs);
+    EXPECT_EQ(first_grid->world_comm(), second_grid->world_comm());
+    EXPECT_NE(first_grid->context(), second_grid->context());
+
+    const int n = 80 + 7 * color;
+    const gpr::EigenMatrix first_matrix =
+        gpr::EigenMatrix::Identity(n, n) * (2.0 + color) +
+        gpr::EigenMatrix::Constant(n, n, 0.02);
+    const gpr::EigenMatrix second_matrix =
+        gpr::EigenMatrix::Identity(n, n) * (4.0 + color) +
+        gpr::EigenMatrix::Constant(n, n, 0.03);
+    gpr::linalg::ScalapackPDPotrfInverse first(first_grid), second(second_grid);
+    int first_descriptor[9];
+    int second_descriptor[9];
+    ASSERT_TRUE(first.factorise(first_grid->scatter(first_matrix, n, n,
+                                                      first_descriptor),
+                                 first_descriptor, n));
+    ASSERT_TRUE(second.factorise(second_grid->scatter(second_matrix, n, n,
+                                                        second_descriptor),
+                                  second_descriptor, n));
+    const Eigen::VectorXd expected = Eigen::VectorXd::LinSpaced(n, -1.0, 1.0);
+    for (int iteration = 0; iteration < 2 + color; ++iteration) {
+        EXPECT_LT((first.solve(first_matrix * expected) - expected).norm(), 1e-11);
+        EXPECT_LT((second.solve(second_matrix * expected) - expected).norm(), 1e-11);
+    }
+    Eigen::LLT<gpr::EigenMatrix> reference(first_matrix);
+    EXPECT_NEAR(first.log_det(),
+                  2.0 * reference.matrixL().toDenseMatrix().diagonal().array().log().sum(),
+                  1e-10);
+    EXPECT_NEAR(first.trace_inv_times(second_matrix),
+                  reference.solve(second_matrix).trace(), 1e-10);
+    EXPECT_LT((first.solve_mat(first_matrix) -
+                gpr::EigenMatrix::Identity(n, n)).norm(), 1e-11);
+
+    first_grid->initialize(4, 1);
+    EXPECT_THROW((void)first.solve(first_matrix * expected), std::logic_error);
+    EXPECT_LT((second.solve(second_matrix * expected) - expected).norm(), 1e-11);
+    second_grid.reset();
+    communication.reset();
+    EXPECT_LT((second.solve(second_matrix * expected) - expected).norm(), 1e-11);
 }
 #endif
