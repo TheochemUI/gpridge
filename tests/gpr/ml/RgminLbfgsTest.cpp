@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include <gtest/gtest.h>
+
 #include <cstdlib>
 #include <stdexcept>
 
@@ -21,7 +22,7 @@ void rejectThrowingObjective(bool nonstandard, bool throw_after_trial)
     Eigen::VectorXd w = initial;
     int evaluations = 0;
     auto objective = [&](const Eigen::VectorXd& x, double& energy,
-                          Eigen::VectorXd& gradient) {
+                         Eigen::VectorXd& gradient) {
         if (++evaluations > (throw_after_trial ? 1 : 0)) {
             if (nonstandard) throw 17;
             throw std::runtime_error("rejected L-BFGS trial");
@@ -38,19 +39,19 @@ void rejectThrowingObjective(bool nonstandard, bool throw_after_trial)
 TEST(RgminLbfgsTest, ContainsObjectiveExceptions)
 {
     EXPECT_EXIT(rejectThrowingObjective(false, false),
-                 ::testing::ExitedWithCode(0), "rejected L-BFGS trial");
+                ::testing::ExitedWithCode(0), "rejected L-BFGS trial");
 }
 
 TEST(RgminLbfgsTest, ContainsNonstandardExceptions)
 {
     EXPECT_EXIT(rejectThrowingObjective(true, false),
-                 ::testing::ExitedWithCode(0), "non-standard exception");
+                ::testing::ExitedWithCode(0), "non-standard exception");
 }
 
 TEST(RgminLbfgsTest, DoesNotPublishTrialAfterCallbackFailure)
 {
     EXPECT_EXIT(rejectThrowingObjective(false, true),
-                 ::testing::ExitedWithCode(0), "rejected L-BFGS trial");
+                ::testing::ExitedWithCode(0), "rejected L-BFGS trial");
 }
 
 TEST(RgminLbfgsTest, QuadraticBowlReachesOrigin)

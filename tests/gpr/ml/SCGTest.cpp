@@ -2885,8 +2885,8 @@ bool rejectsThrowingRgminFit(bool curvature, bool nonstandard = false)
     Eigen::VectorXd theta = Eigen::VectorXd::Ones(2);
     const funcmin::MapObjectiveConfig configuration;
     optimizer.optimize(x, empty, empty, theta,
-                       &ThrowingRgminObjective::evaluate, objective, 0.0,
-                       empty, &configuration);
+                       &ThrowingRgminObjective::evaluate, objective, 0.0, empty,
+                       &configuration);
     return optimizer.failedOptim && !optimizer.exhaustedIterationBudget &&
            (theta.array() == 1.0).all();
 }
@@ -2915,15 +2915,16 @@ TEST_F(SCGTest, RgminScgContainsCurvatureExceptions)
 TEST_F(SCGTest, RgminLbfgsContainsNonstandardExceptions)
 {
     EXPECT_EXIT(
-        std::_Exit(rejectsThrowingRgminFit<funcmin::RgminOpt>(false, true)
-                       ? 0 : 1),
+        std::_Exit(rejectsThrowingRgminFit<funcmin::RgminOpt>(false, true) ? 0
+                                                                           : 1),
         ::testing::ExitedWithCode(0), "non-standard exception");
 }
 
 TEST_F(SCGTest, RgminGradientCallbackContainsObjectiveExceptions)
 {
-    using Context = funcmin::RgminNlmlCtx<
-        ThrowingRgminObjective, decltype(&ThrowingRgminObjective::evaluate)>;
+    using Context =
+        funcmin::RgminNlmlCtx<ThrowingRgminObjective,
+                              decltype(&ThrowingRgminObjective::evaluate)>;
     ThrowingRgminObjective objective;
     const gpr::EigenMatrix x(0, 0);
     const Eigen::VectorXd empty(0);
@@ -2933,12 +2934,13 @@ TEST_F(SCGTest, RgminGradientCallbackContainsObjectiveExceptions)
     Eigen::VectorXd theta = Eigen::VectorXd::Ones(2);
     Eigen::VectorXd gradient = Eigen::VectorXd::Zero(2);
     auto* input = rgmin_tensor_borrow_cpu_f64(theta.data(), theta.size());
-    auto* output = rgmin_tensor_borrow_cpu_f64(gradient.data(), gradient.size());
+    auto* output =
+        rgmin_tensor_borrow_cpu_f64(gradient.data(), gradient.size());
     ASSERT_NE(input, nullptr);
     ASSERT_NE(output, nullptr);
     rgmin_status_t status = RGMIN_SUCCESS;
-    EXPECT_NO_THROW(status = funcmin::rgminGrad<Context>(&context, input,
-                                                         output));
+    EXPECT_NO_THROW(status =
+                        funcmin::rgminGrad<Context>(&context, input, output));
     EXPECT_EQ(status, RGMIN_INTERNAL_ERROR);
     EXPECT_TRUE(gradient.array().isNaN().all());
     rgmin_tensor_free(output);

@@ -10,9 +10,10 @@
 #include "../../../managers/MpiLifetime.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <Eigen/Cholesky>
+
 #include "../../../gpr/linalg/DistributedState.h"
-#include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
 #include "../../../gpr/linalg/ScalapackLib.h"
+#include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
 #endif
 
 namespace {
@@ -46,7 +47,8 @@ TEST(MpiCommunicatorTest, DuplicateUsesIndependentCommunicationSpace)
     gpr::linalg::MpiCommunicator communication(MPI_COMM_WORLD);
     int comparison = MPI_UNEQUAL;
     ASSERT_EQ(MPI_Comm_compare(MPI_COMM_WORLD, communication.view().comm,
-                                &comparison), MPI_SUCCESS);
+                               &comparison),
+              MPI_SUCCESS);
     EXPECT_EQ(comparison, MPI_CONGRUENT);
 }
 
@@ -57,9 +59,8 @@ TEST(MpiCommunicatorTest, SharedOwnershipKeepsSplitProbeGroupsIndependent)
     const int color = world.rank % 2;
     MPI_Comm split = MPI_COMM_NULL;
     ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split),
-               MPI_SUCCESS);
-    auto communication =
-        std::make_shared<gpr::linalg::MpiCommunicator>(split);
+              MPI_SUCCESS);
+    auto communication = std::make_shared<gpr::linalg::MpiCommunicator>(split);
     std::shared_ptr<const gpr::linalg::MpiCommunicator> participant =
         communication;
     ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
@@ -102,9 +103,8 @@ TEST(MpiCommunicatorTest, DistributedFactorsUseTheirOwningSplitGrids)
     const int color = world.rank % 2;
     MPI_Comm split = MPI_COMM_NULL;
     ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split),
-               MPI_SUCCESS);
-    auto communication =
-        std::make_shared<gpr::linalg::MpiCommunicator>(split);
+              MPI_SUCCESS);
+    auto communication = std::make_shared<gpr::linalg::MpiCommunicator>(split);
     ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
     auto first_grid =
         std::make_shared<gpr::linalg::DistributedState>(communication);
@@ -125,31 +125,38 @@ TEST(MpiCommunicatorTest, DistributedFactorsUseTheirOwningSplitGrids)
     gpr::linalg::ScalapackPDPotrfInverse first(first_grid), second(second_grid);
     int first_descriptor[9];
     int second_descriptor[9];
-    ASSERT_TRUE(first.factorise(first_grid->scatter(first_matrix, n, n,
-                                                      first_descriptor),
-                                 first_descriptor, n));
-    ASSERT_TRUE(second.factorise(second_grid->scatter(second_matrix, n, n,
-                                                        second_descriptor),
-                                  second_descriptor, n));
+    ASSERT_TRUE(first.factorise(
+        first_grid->scatter(first_matrix, n, n, first_descriptor),
+        first_descriptor, n));
+    ASSERT_TRUE(second.factorise(
+        second_grid->scatter(second_matrix, n, n, second_descriptor),
+        second_descriptor, n));
     const Eigen::VectorXd expected = Eigen::VectorXd::LinSpaced(n, -1.0, 1.0);
     for (int iteration = 0; iteration < 2 + color; ++iteration) {
-        EXPECT_LT((first.solve(first_matrix * expected) - expected).norm(), 1e-11);
-        EXPECT_LT((second.solve(second_matrix * expected) - expected).norm(), 1e-11);
+        EXPECT_LT((first.solve(first_matrix * expected) - expected).norm(),
+                  1e-11);
+        EXPECT_LT((second.solve(second_matrix * expected) - expected).norm(),
+                  1e-11);
     }
     Eigen::LLT<gpr::EigenMatrix> reference(first_matrix);
-    EXPECT_NEAR(first.log_det(),
-                  2.0 * reference.matrixL().toDenseMatrix().diagonal().array().log().sum(),
-                  1e-10);
+    EXPECT_NEAR(
+        first.log_det(),
+        2.0 *
+            reference.matrixL().toDenseMatrix().diagonal().array().log().sum(),
+        1e-10);
     EXPECT_NEAR(first.trace_inv_times(second_matrix),
-                  reference.solve(second_matrix).trace(), 1e-10);
-    EXPECT_LT((first.solve_mat(first_matrix) -
-                gpr::EigenMatrix::Identity(n, n)).norm(), 1e-11);
+                reference.solve(second_matrix).trace(), 1e-10);
+    EXPECT_LT((first.solve_mat(first_matrix) - gpr::EigenMatrix::Identity(n, n))
+                  .norm(),
+              1e-11);
 
     first_grid->initialize(4, 1);
     EXPECT_THROW((void)first.solve(first_matrix * expected), std::logic_error);
-    EXPECT_LT((second.solve(second_matrix * expected) - expected).norm(), 1e-11);
+    EXPECT_LT((second.solve(second_matrix * expected) - expected).norm(),
+              1e-11);
     second_grid.reset();
     communication.reset();
-    EXPECT_LT((second.solve(second_matrix * expected) - expected).norm(), 1e-11);
+    EXPECT_LT((second.solve(second_matrix * expected) - expected).norm(),
+              1e-11);
 }
 #endif

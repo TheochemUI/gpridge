@@ -8,6 +8,7 @@
 #ifdef USE_RGMIN
 
 #include <rgmin.h>
+
 #include <Eigen/Core>
 #include <cmath>
 #include <concepts>
@@ -36,7 +37,10 @@ using RgminTensorHandle =
 /// A failed context rejects every subsequent callback in the same fit.
 class RgminCallbackFailure {
 public:
-    [[nodiscard]] bool failed() const noexcept { return bool(error_); }
+    [[nodiscard]] bool failed() const noexcept
+    {
+        return bool(error_);
+    }
     rgmin_status_t capture(const char* callback) noexcept;
     void report() const noexcept;
 
@@ -85,12 +89,16 @@ struct RgminNlmlCtx {
     RgminCallbackFailure failure;
 
     RgminNlmlCtx(const gpr::EigenMatrix& positions,
-                 const Eigen::VectorXd& indices,
-                 const Eigen::VectorXd& targets, ClassName& model,
-                 FuncName objective, const MapObjectiveConfig& configuration,
+                 const Eigen::VectorXd& indices, const Eigen::VectorXd& targets,
+                 ClassName& model, FuncName objective,
+                 const MapObjectiveConfig& configuration,
                  bool use_exact_curvature)
-        : x(positions), x_ind(indices), y(targets), holder(model),
-          func(objective), map_cfg(configuration),
+        : x(positions),
+          x_ind(indices),
+          y(targets),
+          holder(model),
+          func(objective),
+          map_cfg(configuration),
           exact_curvature(use_exact_curvature)
     {
         if (func == nullptr)
@@ -192,7 +200,8 @@ rgmin_status_t rgminCurv(void* user, const DLManagedTensorVersioned* x,
             !std::isfinite(exact)) {
             return RGMIN_INVALID_PARAMETER;
         }
-        *curv_out = exact + mapPenaltyDirectionalCurvature(w, dir, ctx->map_cfg);
+        *curv_out =
+            exact + mapPenaltyDirectionalCurvature(w, dir, ctx->map_cfg);
         return RGMIN_SUCCESS;
     } catch (...) {
         return ctx->captureCallbackError("curvature");

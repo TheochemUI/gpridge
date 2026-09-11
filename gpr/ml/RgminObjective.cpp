@@ -30,8 +30,8 @@ void funcmin::RgminCallbackFailure::report() const noexcept
     try {
         std::rethrow_exception(error_);
     } catch (const std::exception& error) {
-        std::fprintf(stderr, "rgmin %s callback failed: %s\n",
-                     callback_, error.what());
+        std::fprintf(stderr, "rgmin %s callback failed: %s\n", callback_,
+                     error.what());
     } catch (...) {
         std::fprintf(stderr,
                      "rgmin %s callback failed: non-standard exception\n",
@@ -53,9 +53,9 @@ Eigen::Map<Eigen::VectorXd> funcmin::tensorToVec(
     DLManagedTensorVersioned* tensor)
 {
     auto& view = tensor->dl_tensor;
-    auto* data = reinterpret_cast<double*>(
-        static_cast<uint8_t*>(view.data) +
-        static_cast<std::size_t>(view.byte_offset));
+    auto* data =
+        reinterpret_cast<double*>(static_cast<uint8_t*>(view.data) +
+                                  static_cast<std::size_t>(view.byte_offset));
     return Eigen::Map<Eigen::VectorXd>(data, view.shape[0]);
 }
 
