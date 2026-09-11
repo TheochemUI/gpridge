@@ -2515,7 +2515,7 @@ TEST_F(AtomicDimerTest, RejectedTrialIsRefittedBeforeNoMotionRescue)
 }
 
 void AtomicDimerTest::verifyFinalCurvatureUsesMeasuredForces(
-    double oracle_sign, double surrogate_equilibrium)
+    double oracle_sign, double surrogate_equilibrium, bool verify_full_refit)
 {
     initializeDimerForFirstStepTrustTest(dimer);
     gpr::Observation training;
@@ -2532,6 +2532,11 @@ void AtomicDimerTest::verifyFinalCurvatureUsesMeasuredForces(
         training.append(row);
     }
     setObservedDataAndFitGPR(training);
+    if (verify_full_refit) {
+        dimer.gpr_model->setActivePosteriorRefits(true);
+        dimer.gpr_model->optimize(training);
+        ASSERT_TRUE(dimer.gpr_model->hasBeenOptimized());
+    }
     dimer.markGPRModelOptimizedForObservedData();
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.setUseRgminTranslation(false);
@@ -2559,11 +2564,25 @@ void AtomicDimerTest::verifyFinalCurvatureUsesMeasuredForces(
     EXPECT_EQ(dimer.getTotalForceCalls(), measured);
     EXPECT_NEAR(result.first, oracle_sign * 0.2, 1e-10);
     EXPECT_EQ(dimer.getConverged(), oracle_sign < 0.0);
+    if (verify_full_refit) {
+        ASSERT_GT(dimer.refit_oracle_batch_.R.rows(), 0);
+        ASSERT_TRUE(dimer.gpr_model->configureMinimumModeRefit(
+            dimer.refit_oracle_batch_, dimer.stop_citeria_dimer.force,
+            dimer.convergence_force_norm));
+        ASSERT_TRUE(dimer.gpr_model->hasPendingActivePosteriorRefit());
+        dimer.refitGPRModel(false, midpoint, orientation);
+        EXPECT_FALSE(dimer.gpr_model->hasActivePosterior());
+    }
 }
 
 TEST_F(AtomicDimerTest, PositiveMeasuredCurvatureRejectsSurrogateSaddle)
 {
     verifyFinalCurvatureUsesMeasuredForces(1.0);
+}
+
+TEST_F(AtomicDimerTest, RejectedCurvatureRequiresFullPosteriorRefit)
+{
+    verifyFinalCurvatureUsesMeasuredForces(1.0, 3.5, true);
 }
 
 TEST_F(AtomicDimerTest, FinalCurvatureReportsTheMeasuredSaddleStencil)
