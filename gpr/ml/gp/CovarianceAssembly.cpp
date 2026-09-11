@@ -530,20 +530,20 @@ bool GaussianProcessRegression::assembleCompositeJointCovariance(
     const EigenMatrix& x, const Eigen::VectorXd& indices, SexpatCF& covariance,
     EigenMatrix& result) const
 {
+    const auto kernel = covariance.assembledOperator();
+    if (!kernel) return false;
+    JointOperand operand;
     if (covariance.usesManifoldChart()) {
-        const JointOperand operand =
-            extractJointPositions(x, indices, covariance.manifoldDimensions());
-        const auto kernel = covariance.assembledOperator();
-        result = scatterJointBlock(
-            kernel->jointEnergyGradientCovariance(operand.positions), operand,
-            operand);
-        covariance.addManifoldGeometryRowsEvaluatedForTesting(
-            operand.positions.rows(), 0);
-        return true;
+        operand = extractJointPositions(x, indices, covariance.manifoldDimensions());
+    } else if (!extractCompleteJointPositions(
+                   x, indices, covariance.geodesicHeatKernel()->dimensions(), operand)) {
+        return false;
     }
-    // Geodesic add is Sum(Sexpat, GeodesicHeat). Ordinary Sexpat block
-    // methods assemble that operator, so they remain the source of truth.
-    return false;
+    result = scatterJointBlock(
+        kernel->jointEnergyGradientCovariance(operand.positions), operand, operand);
+    if (covariance.usesManifoldChart())
+        covariance.addManifoldGeometryRowsEvaluatedForTesting(operand.positions.rows(), 0);
+    return true;
 }
 
 bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
@@ -552,7 +552,6 @@ bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
     SexpatCF& covariance, EigenMatrix& result) const
 {
     if (!covariance.usesManifoldChart()) {
-        if (covariance.usesGeodesicHeatKernel()) return false;
         const Eigen::Index dimensions = 3 * atoms_config.atoms_mov.type.size();
         JointOperand left_operand, right_operand;
         if (!extractCompleteJointPositions(left, left_indices, dimensions,
@@ -560,11 +559,11 @@ bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
             !extractCompleteJointPositions(right, right_indices, dimensions,
                                            right_operand))
             return false;
-        result = scatterJointBlock(
-            Sexpat(covariance)
-                .jointEnergyGradientCrossCovariance(left_operand.positions,
-                                                    right_operand.positions),
-            left_operand, right_operand);
+        const auto kernel = covariance.assembledOperator();
+        const EigenMatrix joint = kernel
+            ? kernel->jointEnergyGradientCrossCovariance(left_operand.positions, right_operand.positions)
+            : Sexpat(covariance).jointEnergyGradientCrossCovariance(left_operand.positions, right_operand.positions);
+        result = scatterJointBlock(joint, left_operand, right_operand);
         return true;
     }
     const Eigen::Index dimensions = covariance.manifoldDimensions();
@@ -1300,8 +1299,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         auto& _st = backend().distributed();
         const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
         _st.initialize(tile_size);
-        applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp,
-                                false /* no reduce */);
+        const auto ownership = applyCovarianceFunction(
+            x, x_ind, uDdim, *sexpat_cov_func, Ktemp, false /* no reduce */);
 
         // Reduce the one-owner-per-block sexpat partials BEFORE the
         // constant block and noise diagonal: every Ktemp entry then has
@@ -1309,7 +1308,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         // and the subsequent rank-local const + lik adds reproduce the
         // single-rank assembly order (const, sexpat, lik) bit-for-bit
         // at every rank count.
-        if (_st.nprocs() > 1) {
+        if (_st.nprocs() > 1 && ownership == CovarianceAssemblyOwnership::Disjoint) {
             backend().disjoint_sum_bcast(Ktemp.data(),
                                          static_cast<int>(Ktemp.size()));
             ++distributed_training_covariance_assemblies_for_testing_;

@@ -2138,11 +2138,14 @@ private:
         FieldMatrixd& gdata, FieldMatrixd& gprior, bool serial_per_rank = false,
         const TrainingKernelGeometry* training_geom = nullptr);
 
+    /// Complete matrices are replicated; disjoint contributions require a sum.
+    enum class CovarianceAssemblyOwnership { Complete, Disjoint };
+
     /**
-     * @brief Apply covariance function to build the kernel matrix.
+     * @brief Apply covariance function and report ownership of its result.
      */
     template <typename CovFunc>
-    void applyCovarianceFunction(const EigenMatrix& x,
+    CovarianceAssemblyOwnership applyCovarianceFunction(const EigenMatrix& x,
                                  const Eigen::VectorXd& ind_Ddim,
                                  const Eigen::VectorXd& uDdim,
                                  CovFunc& sexpat_cov_func, EigenMatrix& Ktemp,
