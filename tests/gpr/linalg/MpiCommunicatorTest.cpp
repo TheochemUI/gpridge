@@ -11,6 +11,7 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include <Eigen/Cholesky>
 
+#include "../../../gpr/linalg/Backend.h"
 #include "../../../gpr/linalg/DistributedState.h"
 #include "../../../gpr/linalg/ScalapackLib.h"
 #include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
@@ -158,5 +159,73 @@ TEST(MpiCommunicatorTest, DistributedFactorsUseTheirOwningSplitGrids)
     communication.reset();
     EXPECT_LT((second.solve(second_matrix * expected) - expected).norm(),
               1e-11);
+}
+
+TEST(MpiCommunicatorTest, BackendOperationsStayOnTheirSelectedProcessGroup)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    const int color = world.rank % 2;
+    MPI_Comm split = MPI_COMM_NULL;
+    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split),
+              MPI_SUCCESS);
+    auto communication = std::make_shared<gpr::linalg::MpiCommunicator>(split);
+    ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
+    gpr::linalg::DistributedState first(communication), second(communication);
+    first.initialize(8, 1);
+    second.initialize(4, communication->view().nprocs);
+
+    const int n = 20 + 4 * color;
+    const gpr::EigenMatrix matrix =
+        gpr::EigenMatrix::Identity(n, n) * (2.0 + color) +
+        gpr::EigenMatrix::Constant(n, n, 0.02);
+    const gpr::EigenMatrix other = 2.0 * matrix;
+    const Eigen::LLT<gpr::EigenMatrix> reference(matrix);
+    const gpr::EigenMatrix dense_factor = reference.matrixL();
+    const gpr::EigenMatrix rhs =
+        gpr::EigenMatrix::Identity(n, n).leftCols(3);
+    const Eigen::VectorXd expected = Eigen::VectorXd::LinSpaced(n, -1.0, 1.0);
+    gpr::EigenMatrix factor, other_factor;
+    ASSERT_TRUE(gpr::linalg::cholesky(matrix, factor, first));
+    ASSERT_TRUE(gpr::linalg::cholesky(other, other_factor, second));
+    for (int iteration = 0; iteration < 2 + color; ++iteration) {
+        const Eigen::VectorXd lower =
+            gpr::linalg::forward_solve(factor, matrix * expected, first);
+        EXPECT_LT((gpr::linalg::back_solve(factor, lower, first) - expected)
+                      .norm(),
+                  1e-11);
+        const gpr::EigenMatrix partial =
+            gpr::linalg::forward_solve_mat(other_factor, rhs, second);
+        EXPECT_LT((gpr::linalg::back_solve_mat(other_factor, partial, second) -
+                   0.5 * reference.solve(rhs))
+                      .norm(),
+                  1e-11);
+    }
+    EXPECT_NEAR(gpr::linalg::log_det_cholesky(factor, first),
+                dense_factor.diagonal().array().log().sum(), 1e-11);
+    EXPECT_LT((gpr::linalg::cholesky_inverse(factor, first) -
+               reference.solve(gpr::EigenMatrix::Identity(n, n)))
+                  .norm(),
+              1e-11);
+    EXPECT_LT((gpr::linalg::cholesky_inverse_diagonal_distributed(
+                   factor, n, first) -
+               reference.solve(gpr::EigenMatrix::Identity(n, n)).diagonal())
+                  .norm(),
+              1e-11);
+    EXPECT_NEAR(gpr::linalg::trace_cholesky_solve_scalapack(factor, other,
+                                                          first),
+                2.0 * n, 1e-10);
+    EXPECT_LT((gpr::linalg::forward_solve_mat_colwise_squared_norm(
+                   factor, rhs, first) -
+               dense_factor.triangularView<Eigen::Lower>()
+                   .solve(rhs)
+                   .colwise()
+                   .squaredNorm()
+                   .transpose())
+                  .norm(),
+              1e-11);
+    gpr::EigenMatrix product;
+    ASSERT_TRUE(gpr::linalg::distributed_gemm_nn(matrix, rhs, product, first));
+    EXPECT_LT((product - matrix * rhs).norm(), 1e-11);
 }
 #endif
