@@ -2519,6 +2519,72 @@ TEST_F(AtomicDimerTest, ForceQuietGpPhaseRejectsMeasuredMinimumCurvature)
               atmd::DimerSurrogateActionTermination::ForceConverged);
 }
 
+void AtomicDimerTest::verifyForceQuietPhaseRefreshesMode()
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    gpr::Observation training;
+    appendTriatomicQuadraticObservation(training, reference,
+                                        Eigen::VectorXd::Zero(9));
+    for (Eigen::Index coordinate = 0; coordinate < 9; ++coordinate) {
+        for (double sign: {-1.0, 1.0}) {
+            Eigen::VectorXd displacement = Eigen::VectorXd::Zero(9);
+            displacement(coordinate) = sign * 0.05;
+            appendTriatomicQuadraticObservation(training, reference,
+                                                displacement);
+        }
+    }
+    setObservedDataAndFitGPR(training);
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    dimer.calculateApproximatePotential(midpoint);
+    constexpr double force_tolerance = 0.1;
+    ASSERT_LT(dimer.forceNormForConvergence(midpoint), force_tolerance);
+
+    gpr::Coord orientation = gpr::Coord::Zero(1, 9);
+    orientation(0, 3) = 1.0;
+    orientation(0, 6) = -1.0;
+    const auto expected =
+        estimateLowestModeAndCurvatureFromGP(reference, orientation);
+    ASSERT_EQ(expected.first.size(), 9);
+    ASSERT_TRUE(std::isfinite(expected.second));
+    ASSERT_GT(std::abs(expected.second), 1e-5);
+    orientation -= gpr::field::flatDot(orientation, expected.first) *
+                   expected.first;
+    ASSERT_GT(orientation.norm(), 1e-8);
+    orientation /= orientation.norm();
+    ASSERT_LT(std::abs(gpr::field::flatDot(orientation, expected.first)),
+              1e-10);
+
+    gpr::Coord latest, previous, latest_orientation, previous_orientation;
+    gpr::Coord proposed;
+    gpr::Index_t num_esmax = 0, num_es1 = 0;
+    const auto oracle_calls = dimer.getTotalForceCalls();
+    const double curvature = performRotationAndTranslationWithGPR(
+        force_tolerance, midpoint, orientation, latest, previous,
+        latest_orientation, previous_orientation, proposed, num_esmax, num_es1,
+        0);
+    EXPECT_NEAR(curvature, expected.second, 1e-8);
+    EXPECT_GT(std::abs(gpr::field::flatDot(orientation, expected.first)),
+              1.0 - 1e-8);
+    EXPECT_TRUE(midpoint.R.isApprox(reference, 0.0));
+    EXPECT_EQ(dimer.getTotalForceCalls(), oracle_calls);
+    const auto& action = dimer.getFirstSurrogateActionCertificate();
+    ASSERT_TRUE(action.valid);
+    EXPECT_EQ(action.termination,
+              atmd::DimerSurrogateActionTermination::ForceConverged);
+    EXPECT_NEAR(action.curvature, expected.second, 1e-8);
+}
+
+TEST_F(AtomicDimerTest, ForceQuietGpPhaseRefreshesModeWithoutTranslation)
+{
+    verifyForceQuietPhaseRefreshesMode();
+}
+
 TEST_F(AtomicDimerTest, FirstSurrogateActionPreviewMatchesExecutedStep)
 {
     expectFirstSurrogateActionPreviewMatchesExecutedStep(false);
