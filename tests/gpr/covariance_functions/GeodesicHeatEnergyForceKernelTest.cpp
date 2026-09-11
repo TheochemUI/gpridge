@@ -20,8 +20,7 @@ gpr::AtomsConfiguration makeTriatomicConfiguration()
 {
     gpr::AtomsConfiguration configuration;
     configuration.positions.resize(1, 9);
-    configuration.positions << -1.2, 0.0, 0.0, 0.0, 0.0, 0.0, 1.1, 0.0,
-        0.0;
+    configuration.positions << -1.2, 0.0, 0.0, 0.0, 0.0, 0.0, 1.1, 0.0, 0.0;
     configuration.is_frozen.resize(1, 3);
     configuration.is_frozen.setConstant(MOVING_ATOM);
     configuration.id.resize(1, 3);
@@ -85,10 +84,9 @@ gpr::Observation linearHarmonicObservations(double spring)
         const double right = path(row, 6) - path(row, 3);
         const double left_displacement = left - equilibrium_left;
         const double right_displacement = right - equilibrium_right;
-        observation.E(row, 0) =
-            0.5 * spring *
-            (left_displacement * left_displacement +
-             right_displacement * right_displacement);
+        observation.E(row, 0) = 0.5 * spring *
+                                (left_displacement * left_displacement +
+                                 right_displacement * right_displacement);
         observation.G(row, 0) = -spring * left_displacement;
         observation.G(row, 3) =
             spring * (left_displacement - right_displacement);
@@ -143,8 +141,8 @@ TEST(GeodesicHeatEnergyForceKernelTest,
     EXPECT_TRUE(covariance.isApprox(covariance.transpose(), 1.0e-12));
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigensolver(covariance);
     ASSERT_EQ(eigensolver.info(), Eigen::Success);
-    const double roundoff = std::numeric_limits<double>::epsilon() *
-                            covariance.norm() * expected;
+    const double roundoff =
+        std::numeric_limits<double>::epsilon() * covariance.norm() * expected;
     EXPECT_GE(eigensolver.eigenvalues().minCoeff(), -roundoff);
 }
 
@@ -166,8 +164,8 @@ TEST(GeodesicHeatEnergyForceKernelTest,
                 kernel.covarianceBlock(positions, positions, left, right);
             const Eigen::Index row0 = left < 0 ? 0 : n + left * n;
             const Eigen::Index col0 = right < 0 ? 0 : n + right * n;
-            EXPECT_TRUE(covariance.block(row0, col0, n, n)
-                            .isApprox(block, 1.0e-12));
+            EXPECT_TRUE(
+                covariance.block(row0, col0, n, n).isApprox(block, 1.0e-12));
         }
     }
 }
@@ -187,12 +185,10 @@ TEST(GeodesicHeatEnergyForceKernelTest,
 
     ASSERT_EQ(features.rows(), covariance.rows());
     ASSERT_EQ(features.cols(), kernel.referenceSize());
-    EXPECT_TRUE(
-        covariance.isApprox(features * features.transpose(), 1.0e-14));
+    EXPECT_TRUE(covariance.isApprox(features * features.transpose(), 1.0e-14));
 }
 
-TEST(GeodesicHeatEnergyForceKernelTest,
-     DifferentialBlocksMatchFiniteDifference)
+TEST(GeodesicHeatEnergyForceKernelTest, DifferentialBlocksMatchFiniteDifference)
 {
     const gpr::GeodesicHeatEnergyForceKernel kernel(
         linearReferencePath(), makeTriatomicConfiguration(), unitLengthScale(),
@@ -211,8 +207,8 @@ TEST(GeodesicHeatEnergyForceKernelTest,
         (kernel.covarianceBlock(x, yp, -1, -1)(0, 0) -
          kernel.covarianceBlock(x, ym, -1, -1)(0, 0)) /
         (2.0 * eps);
-    EXPECT_NEAR(kernel.covarianceBlock(x, y, -1, dy)(0, 0),
-                energy_gradient_fd, 3.0e-7);
+    EXPECT_NEAR(kernel.covarianceBlock(x, y, -1, dy)(0, 0), energy_gradient_fd,
+                3.0e-7);
 
     const double gradient_gradient_fd =
         (kernel.covarianceBlock(x, yp, dx, -1)(0, 0) -
@@ -222,8 +218,7 @@ TEST(GeodesicHeatEnergyForceKernelTest,
                 gradient_gradient_fd, 3.0e-6);
 }
 
-TEST(GeodesicHeatEnergyForceKernelTest,
-     EnergyCovarianceIsRigidMotionInvariant)
+TEST(GeodesicHeatEnergyForceKernelTest, EnergyCovarianceIsRigidMotionInvariant)
 {
     const gpr::Coord reference = linearReferencePath();
     const gpr::Coord query = queryPositions();
@@ -234,12 +229,11 @@ TEST(GeodesicHeatEnergyForceKernelTest,
         rigidlyTransform(reference), makeTriatomicConfiguration(),
         unitLengthScale(), /*covariance_weight=*/0.8);
 
-    EXPECT_TRUE(
-        original.covarianceBlock(query, query, -1, -1)
-            .isApprox(transformed.covarianceBlock(
-                          rigidlyTransform(query), rigidlyTransform(query), -1,
-                          -1),
-                      1.0e-12));
+    EXPECT_TRUE(original.covarianceBlock(query, query, -1, -1)
+                    .isApprox(transformed.covarianceBlock(
+                                  rigidlyTransform(query),
+                                  rigidlyTransform(query), -1, -1),
+                              1.0e-12));
 }
 
 TEST(GeodesicHeatEnergyForceKernelTest, ZeroWeightIsZeroComponent)
@@ -249,8 +243,7 @@ TEST(GeodesicHeatEnergyForceKernelTest, ZeroWeightIsZeroComponent)
         /*covariance_weight=*/0.0);
     const gpr::Coord query = queryPositions();
 
-    EXPECT_TRUE(
-        kernel.jointEnergyGradientCovariance(query).isZero(0.0));
+    EXPECT_TRUE(kernel.jointEnergyGradientCovariance(query).isZero(0.0));
 }
 
 TEST(GeodesicHeatEnergyForceKernelTest,
@@ -282,10 +275,8 @@ TEST(GeodesicHeatEnergyForceKernelTest,
     gpr::FieldMatrixd soft_ee;
     atomistic.calculateCovarianceMatrix(x, y, atomistic_ee);
     soft.calculateCovarianceMatrix(x, y, soft_ee);
-    EXPECT_TRUE(
-        soft_ee.isApprox(atomistic_ee +
-                             geodesic.covarianceBlock(x, y, -1, -1),
-                         1.0e-12));
+    EXPECT_TRUE(soft_ee.isApprox(
+        atomistic_ee + geodesic.covarianceBlock(x, y, -1, -1), 1.0e-12));
 
     gpr::FieldMatrixIdx dx(1, 1);
     gpr::FieldMatrixIdx dy(1, 1);
@@ -298,19 +289,15 @@ TEST(GeodesicHeatEnergyForceKernelTest,
     soft.ginput4(x, y, dx, soft_blocks);
     ASSERT_EQ(atomistic_blocks.size(), 1U);
     ASSERT_EQ(soft_blocks.size(), 1U);
-    EXPECT_TRUE(
-        soft_blocks[0].isApprox(atomistic_blocks[0] +
-                                    geodesic.covarianceBlock(x, y, 3, -1),
-                                1.0e-12));
+    EXPECT_TRUE(soft_blocks[0].isApprox(
+        atomistic_blocks[0] + geodesic.covarianceBlock(x, y, 3, -1), 1.0e-12));
 
     atomistic.ginput3(x, y, dx, dy, atomistic_blocks);
     soft.ginput3(x, y, dx, dy, soft_blocks);
     ASSERT_EQ(atomistic_blocks.size(), 1U);
     ASSERT_EQ(soft_blocks.size(), 1U);
-    EXPECT_TRUE(
-        soft_blocks[0].isApprox(atomistic_blocks[0] +
-                                    geodesic.covarianceBlock(x, y, 3, 7),
-                                1.0e-12));
+    EXPECT_TRUE(soft_blocks[0].isApprox(
+        atomistic_blocks[0] + geodesic.covarianceBlock(x, y, 3, 7), 1.0e-12));
 }
 
 TEST(GeodesicHeatEnergyForceKernelTest,
@@ -346,9 +333,9 @@ TEST(GeodesicCovarianceEvidenceTest, ZeroTargetSelectsExactFallback)
     geodesic.diagonal() << 0.5, 2.0, 1.0;
     const Eigen::VectorXd target = Eigen::VectorXd::Zero(3);
 
-    EXPECT_EQ(gpr::GeodesicCovarianceEvidence::selectWeight(
-                  base, geodesic, target),
-              0.0);
+    EXPECT_EQ(
+        gpr::GeodesicCovarianceEvidence::selectWeight(base, geodesic, target),
+        0.0);
 }
 
 TEST(GeodesicCovarianceEvidenceTest, RankOneRecoversAnalyticWeight)
@@ -359,11 +346,10 @@ TEST(GeodesicCovarianceEvidenceTest, RankOneRecoversAnalyticWeight)
     Eigen::VectorXd target(2);
     target << 3.0, 0.0;
 
-    const double weight = gpr::GeodesicCovarianceEvidence::selectWeight(
-        base, geodesic, target);
+    const double weight =
+        gpr::GeodesicCovarianceEvidence::selectWeight(base, geodesic, target);
 
-    EXPECT_NEAR(weight, 4.0,
-                std::sqrt(std::numeric_limits<double>::epsilon()));
+    EXPECT_NEAR(weight, 4.0, std::sqrt(std::numeric_limits<double>::epsilon()));
 }
 
 TEST(GeodesicCovarianceEvidenceTest,
@@ -379,8 +365,7 @@ TEST(GeodesicCovarianceEvidenceTest,
     modes << 0.5, 2.0, 0.0;
     const Eigen::MatrixXd whitened =
         rotation * modes.asDiagonal() * rotation.transpose();
-    const Eigen::MatrixXd geodesic =
-        lower * whitened * lower.transpose();
+    const Eigen::MatrixXd geodesic = lower * whitened * lower.transpose();
 
     constexpr double expected_weight = 3.0;
     Eigen::Vector3d whitened_target;
@@ -388,8 +373,8 @@ TEST(GeodesicCovarianceEvidenceTest,
         std::sqrt(1.0 + expected_weight * modes(1)), 0.0;
     const Eigen::VectorXd target = lower * rotation * whitened_target;
 
-    const double weight = gpr::GeodesicCovarianceEvidence::selectWeight(
-        base, geodesic, target);
+    const double weight =
+        gpr::GeodesicCovarianceEvidence::selectWeight(base, geodesic, target);
 
     EXPECT_NEAR(weight, expected_weight,
                 4.0 * std::sqrt(std::numeric_limits<double>::epsilon()));
@@ -434,8 +419,7 @@ TEST(GeodesicHeatEnergyForceKernelTest,
         model.fitGeodesicHeatPrior(linearReferencePath(), training);
 
     EXPECT_GT(weight, 0.0);
-    EXPECT_TRUE(
-        model.getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+    EXPECT_TRUE(model.getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
     EXPECT_FALSE(model.getHssvdBackend());
 
     gpr::Observation query;
@@ -470,8 +454,8 @@ TEST(GeodesicHeatEnergyForceKernelTest,
         linearReferencePath(), 1.0);
     model.evaluateTrainingCovarianceMatrix(rows, indices, combined, true);
     const gpr::EigenMatrix unit_heat = combined - base;
-    const double expected = gpr::GeodesicCovarianceEvidence::selectWeight(
-        base, unit_heat, targets);
+    const double expected =
+        gpr::GeodesicCovarianceEvidence::selectWeight(base, unit_heat, targets);
     ASSERT_GT(expected, 0.0);
 
     const double fitted =
@@ -500,8 +484,7 @@ TEST(GeodesicHeatEnergyForceKernelTest,
         model.fitGeodesicHeatPrior(linearReferencePath(), training);
 
     EXPECT_EQ(weight, 0.0);
-    EXPECT_FALSE(
-        model.getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+    EXPECT_FALSE(model.getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
 }
 
 }  // namespace
