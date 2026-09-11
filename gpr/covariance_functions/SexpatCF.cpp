@@ -578,6 +578,14 @@ Sexpat::Sexpat(std::shared_ptr<const SexpatCF> primitive)
         throw std::invalid_argument("Sexpat requires a covariance primitive");
 }
 
+Eigen::VectorXd Sexpat::energyDiagonal(const Eigen::MatrixXd& positions) const
+{
+    if (positions.cols() <= 0 || !positions.allFinite())
+        throw std::invalid_argument(
+            "inverse-distance covariance positions have invalid shape or values");
+    return Eigen::VectorXd::Constant(positions.rows(), primitive_->getMagnSigma2());
+}
+
 Eigen::MatrixXd Sexpat::covarianceBlock(const Eigen::MatrixXd& left_positions,
                                         const Eigen::MatrixXd& right_positions,
                                         Eigen::Index left_channel,
@@ -2688,6 +2696,10 @@ void SexpatCF::correlationDistances(const Coord& left, const Coord& right,
                                     const AtomsConfiguration& configuration,
                                     FieldMatrixd& distances) const
 {
+    if (usesGeodesicHeatKernel()) {
+        distances = assembledOperator()->energyCorrelationDistances(left, right);
+        return;
+    }
     if (!usesManifoldChart()) {
         aux::Distance metric;
         metric.dist_at(left, right, configuration, lengthScale, distances);
