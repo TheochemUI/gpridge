@@ -317,6 +317,7 @@ TEST(OuterIterCompositionTraceGolden, HarmonicGpOie)
     // Re-pinned 2026-07-24 with the regenerated golden: objective evolution
     // moved the harmonic GP-OIE to converge one outer earlier, so the run now
     // reports two outer iterations and two trace records (deterministic).
+    SCOPED_TRACE(gpr::neb::formatCompositionTrace(result.composition_trace));
     ASSERT_EQ(result.outer_iterations, 2);
     ASSERT_EQ(result.composition_trace.size(), 2u);
     // Theta must be present on the GP-OIE composition path.
@@ -447,6 +448,7 @@ TEST(UncertaintyAwareBand, DefaultRunIsUnchangedAndTheFlagIsHonoured)
 {
     const gpr::neb::GPNEBResult off = runHarmonicOie(false);
     // The flag defaults to off, so this is the run the golden already pins.
+    SCOPED_TRACE(gpr::neb::formatCompositionTrace(off.composition_trace));
     ASSERT_EQ(off.outer_iterations, 2);
     ASSERT_EQ(off.composition_trace.size(), 2u);
     EXPECT_TRUE(std::isfinite(off.barrier_energy));
