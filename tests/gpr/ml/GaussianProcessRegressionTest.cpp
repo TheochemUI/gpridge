@@ -6731,7 +6731,9 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        CompositeChartMarginalLikelihoodGradientMatchesFiniteDifference)
 {
-    // The charted (composite) kernel now carries an exact NLML gradient:
+    for (const double heat_weight : {0.0, 0.3}) {
+        SCOPED_TRACE(heat_weight);
+    // The composed kernel carries an exact NLML gradient:
     // 1/2 tr(C^-1 dC_j) - 1/2 b^T dC_j b. Check it against central
     // differences of the NLML the same entry point evaluates.
     gpr::InputParameters params;
@@ -6758,8 +6760,8 @@ TEST_F(GaussianProcessRegressionTest,
     // gradient is checked against the explicit formula independently.
     this->getLikGaussian().setSigma2(1.0e-2);
     this->getConstantCovarianceFunction().setConstSigma2(1.0);
-    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
-    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef() =
+        gpr::FieldMatrixd::Constant(1, conf.n_pt, 0.5);
     this->getSexpAtCovarianceFunction().setConfInfo(conf);
     Eigen::VectorXd anchor = R2.row(0).transpose();
     auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
@@ -6783,6 +6785,9 @@ TEST_F(GaussianProcessRegressionTest,
             obs.G(i, k) = 1.0e-2 * std::sin(1.0 + 0.7 * i + 0.3 * k);
         }
     }
+    if (heat_weight > 0.0)
+        this->getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(
+            R2, heat_weight);
     this->updateModelWithFullData(obs);
     ASSERT_TRUE(this->is_decomposed_succesfully);
 
@@ -6803,7 +6808,7 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_EQ(g0.size(), w0.size());
     ASSERT_EQ(w0.size(), 2);
 
-    // Explicit reference: C = K_chart + K_const + sigma2 I from the same
+    // Explicit reference: C = K_chart + K_heat + K_const + sigma2 I from the same
     // assembly, NLML and its gradient by dense linear algebra.
     {
         this->getSexpAtCovarianceFunction().setParameters(w0);
@@ -6897,7 +6902,9 @@ TEST_F(GaussianProcessRegressionTest,
             << ")";
     }
     this->getSexpAtCovarianceFunction().setParameters(w0);
-    this->getSexpAtCovarianceFunction().setParameters(w0);
+    EXPECT_EQ(this->getSexpAtCovarianceFunction().usesGeodesicHeatKernel(),
+              heat_weight > 0.0);
+    }
 }
 
 TEST_F(GaussianProcessRegressionTest,
