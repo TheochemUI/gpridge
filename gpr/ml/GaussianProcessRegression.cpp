@@ -1391,6 +1391,12 @@ double GaussianProcessRegression::fitGeodesicHeatPrior(
         throw std::logic_error(
             "geodesic heat prior requires an initialized GP");
     }
+    // An amplitude fit holds the heat metric fixed independently of fitted
+    // base lengths. The first attachment derives only its initial metric.
+    const auto retained_heat = sexpat_cov_func->geodesicHeatKernel();
+    const FieldMatrixd heat_lengths =
+        retained_heat ? retained_heat->atomisticLengthScales()
+                      : sexpat_cov_func->getAtomisticLengthScaleRef();
     clearGeodesicHeatPrior();
     aux::AuxiliaryFunctionality auxiliary;
     EigenMatrix training_rows;
@@ -1408,8 +1414,7 @@ double GaussianProcessRegression::fitGeodesicHeatPrior(
                                      base_covariance,
                                      /*serial_per_rank=*/true);
     const GeodesicHeatEnergyForceKernel unit_geodesic(
-        reference_path, atoms_config,
-        sexpat_cov_func->getAtomisticLengthScaleRef(),
+        reference_path, atoms_config, heat_lengths,
         /*covariance_weight=*/1.0);
     const EigenMatrix unit_geodesic_features =
         unit_geodesic.jointEnergyGradientFeatures(training_data.R);
