@@ -6893,17 +6893,37 @@ MeasuredResidualStepAssessment assessMeasuredClimbingStep(
             return {};
         }
     }
-    NEBPath measured_source = source;
-    NEBPath measured_candidate = candidate;
-    measured_source.computeNEBForces();
-    measured_candidate.computeNEBForces();
-    return assessMeasuredResidualStep(
-        source.image(climbing_image).positions,
-        measured_source.nebForce(climbing_image),
-        source.saddleForce(climbing_image),
-        candidate.image(climbing_image).positions,
-        measured_candidate.nebForce(climbing_image),
-        candidate.saddleForce(climbing_image), true);
+    const auto& source_image = source.image(climbing_image);
+    const auto& candidate_image = candidate.image(climbing_image);
+    if (positionsCoincide(source_image.positions, candidate_image.positions)) {
+        return {};
+    }
+    MeasuredResidualStepAssessment assessment;
+    const double source_residual = source_image.gradient.norm();
+    const double candidate_residual = candidate_image.gradient.norm();
+    if (std::isfinite(source_residual) && std::isfinite(candidate_residual) &&
+        candidate_residual < source_residual) {
+        assessment.action = MeasuredResidualStepAction::Accept;
+        return assessment;
+    }
+
+    // A climbing reflection preserves the full force norm. The physical
+    // force secant measures the residual along the actual proposed motion;
+    // an interior affine minimum supplies another measured trial.
+    const Eigen::VectorXd difference =
+        candidate_image.gradient - source_image.gradient;
+    const double numerator = -source_image.gradient.dot(difference);
+    const double denominator = difference.squaredNorm();
+    if (std::isfinite(numerator) && std::isfinite(denominator) &&
+        numerator > 0.0 && numerator < denominator) {
+        const double fraction = numerator / denominator;
+        if (fraction > 0.0 && fraction < 1.0) {
+            assessment.action = MeasuredResidualStepAction::Backtrack;
+            assessment.backtrack_fraction = fraction;
+        }
+    }
+    return assessment;
+
 }
 
 MeasuredBandProposalAssessment assessMeasuredBandProposal(
