@@ -1250,7 +1250,7 @@ TEST(GPNEBTest, ImageRefitsKeepPairParametersSeparateFromChartAndNoise)
 void runOneOuterTwoAtomGpOie(
     gpr::neb::ActiveLearningSession& session, bool use_geodesic_image_prior,
     gpr::GPModelProfile model_profile = gpr::GPModelProfile::EXTENDED,
-    bool attach_manifold_chart = false)
+    bool attach_manifold_chart = false, bool local_tier_classic = false)
 {
     session.gp_setup = [](gpr::InputParameters& params,
                           gpr::AtomsConfiguration& atoms_config) {
@@ -1276,6 +1276,7 @@ void runOneOuterTwoAtomGpOie(
     config.mode = gpr::neb::NEBMode::GP_OIE;
     config.model_profile = model_profile;
     config.attach_manifold_chart = attach_manifold_chart;
+    config.local_tier_classic = local_tier_classic;
     config.has_initial_path = true;
     config.initial_path = initial_path;
     config.use_idpp = false;
@@ -1376,6 +1377,24 @@ TEST(GPNEBTest, GpOieSuppliesFullPathToSoftGeodesicImageModels)
         EXPECT_TRUE(
             local.gp().getSexpAtCovarianceFunction().usesManifoldChart());
     }
+}
+
+TEST(GPNEBTest, ClassicLocalTierPreservesRequestedChartAndHeatComponents)
+{
+    gpr::neb::ActiveLearningSession session;
+    runOneOuterTwoAtomGpOie(session, true, gpr::GPModelProfile::GPRD_ZBL,
+                            true, true);
+    ASSERT_EQ(session.image_models.size(), 5U);
+    for (int image = 1; image < 4; ++image) {
+        ASSERT_TRUE(session.image_models[image].hasGeodesicReferencePath());
+        ASSERT_NE(session.image_models[image].internalCoordinateChart(),
+                  nullptr);
+        auto local = session.acquireImageModel(image);
+        EXPECT_TRUE(
+            local.gp().getSexpAtCovarianceFunction().usesManifoldChart());
+        EXPECT_EQ(local.gp().getRFFFeaturesRequested(), 0);
+    }
+    EXPECT_EQ(session.gp.getRFFFeaturesRequested(), 0);
 }
 
 TEST(GPNEBTest, GpOieAttachesImageManifoldChartsByDefault)
