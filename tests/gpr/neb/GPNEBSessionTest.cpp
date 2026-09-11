@@ -1833,9 +1833,6 @@ TEST(GPNEBTest, HssvdImageLeaseSkipsMaterializedLocalRebuild)
 
 TEST(GPNEBTest, ActiveImageLeaseRebuildsMissingDistributedFactor)
 {
-    auto& state = gpr::linalg::DistributedState::instance();
-    state.configure(0, 0);
-
     gpr::neb::ActiveLearningSession session;
     session.gp_setup = [](gpr::InputParameters& params,
                           gpr::AtomsConfiguration& atoms_config) {
@@ -1868,7 +1865,8 @@ TEST(GPNEBTest, ActiveImageLeaseRebuildsMissingDistributedFactor)
         local_observations.R.rows() * (local_observations.R.cols() + 1);
     ASSERT_TRUE(local_gp->hasTrainingCholeskyFactor(training_rows));
 
-    state.invalidate_L();
+    ASSERT_EQ(local_gp->setLikelihoodNoiseVariance(2.0 * local_gp->getSigma2()),
+              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
     ASSERT_FALSE(local_gp->hasTrainingCholeskyFactor(training_rows));
     local_gp->resetFullDataRebuildCountersForTesting();
     {
@@ -1877,16 +1875,10 @@ TEST(GPNEBTest, ActiveImageLeaseRebuildsMissingDistributedFactor)
     }
     EXPECT_EQ(local_gp->fullDataRebuildsForTesting(), 1U);
 
-    state.invalidate_L();
-    state.invalidate_inv();
-    state.configure(0, 0);
 }
 
 TEST(GPNEBTest, FailedImagePosteriorLeaseFallsBackToGlobal)
 {
-    auto& state = gpr::linalg::DistributedState::instance();
-    state.configure(0, 0);
-
     gpr::neb::ActiveLearningSession session;
     session.gp_setup = [](gpr::InputParameters& params,
                           gpr::AtomsConfiguration& atoms_config) {
@@ -1915,7 +1907,8 @@ TEST(GPNEBTest, FailedImagePosteriorLeaseFallsBackToGlobal)
     auto* local_gp = session.image_models[1].gp();
     ASSERT_NE(local_gp, nullptr);
 
-    state.invalidate_L();
+    ASSERT_EQ(local_gp->setLikelihoodNoiseVariance(2.0 * local_gp->getSigma2()),
+              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
     local_gp->getConstantCovarianceFunction().setConstSigma2(-1.0e6);
     local_gp->resetFullDataRebuildCountersForTesting();
 
@@ -1936,9 +1929,6 @@ TEST(GPNEBTest, FailedImagePosteriorLeaseFallsBackToGlobal)
     EXPECT_TRUE(variance.E.allFinite());
     EXPECT_TRUE(variance.G.allFinite());
 
-    state.invalidate_L();
-    state.invalidate_inv();
-    state.configure(0, 0);
 }
 #endif
 

@@ -136,7 +136,7 @@ TEST_F(StudentTProcessRegressionTest, PredictPotential)
     // Train internal state
     this->evaluateTrainingCovarianceMatrix(x, x_ind, C);
     C.diagonal().array() += 1e-6;
-    linalg::cholesky(C, L);
+    ASSERT_TRUE(this->backend().cholesky(C, L));
     this->calculateMeanPrediction(y);
     this->calculatePosteriorMeanPrediction();
     R_matrix = x;
@@ -162,7 +162,7 @@ TEST_F(StudentTProcessRegressionTest, PredictVariance)
 
     this->evaluateTrainingCovarianceMatrix(x, x_ind, C);
     C.diagonal().array() += 1e-6;
-    linalg::cholesky(C, L);
+    ASSERT_TRUE(this->backend().cholesky(C, L));
     this->calculateMeanPrediction(y);
     this->calculatePosteriorMeanPrediction();
     R_matrix = x;
@@ -189,7 +189,7 @@ TEST_F(StudentTProcessRegressionTest, NonInformativePredictionMatchesGP)
 
     this->evaluateTrainingCovarianceMatrix(x, x_ind, C);
     C.diagonal().array() += 1e-6;
-    linalg::cholesky(C, L);
+    ASSERT_TRUE(this->backend().cholesky(C, L));
     this->calculateMeanPrediction(y);
     this->calculatePosteriorMeanPrediction();
     R_matrix = x;
