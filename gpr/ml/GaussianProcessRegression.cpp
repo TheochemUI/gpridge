@@ -1395,8 +1395,18 @@ double GaussianProcessRegression::fitGeodesicHeatPrior(
         /*covariance_weight=*/1.0);
     const EigenMatrix unit_geodesic_features =
         unit_geodesic.jointEnergyGradientFeatures(training_data.R);
-    const double weight = GeodesicCovarianceEvidence::selectWeightFromFeatures(
-        base_covariance, unit_geodesic_features, targets);
+    double weight = 0.0;
+    if (kernelNuggetCoefficient(training_rows.rows()) > 0.0) {
+        EigenMatrix unit_geodesic_covariance =
+            unit_geodesic_features * unit_geodesic_features.transpose();
+        applyKernelNugget(unit_geodesic_covariance, training_rows.rows());
+        weight = GeodesicCovarianceEvidence::selectWeight(
+            base_covariance, unit_geodesic_covariance, targets);
+    }
+    else {
+        weight = GeodesicCovarianceEvidence::selectWeightFromFeatures(
+            base_covariance, unit_geodesic_features, targets);
+    }
     if (report_level >= 2) {
         std::fprintf(stderr,
                      "[GPR_TRACE_GEODESIC] rows=%lld path=%lld weight=%.17g "
