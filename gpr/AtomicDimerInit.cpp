@@ -26,6 +26,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
                              const gpr::AtomsConfiguration& init_atoms_config)
 {
     phase_history_.clear();
+    curvature_requires_full_refit_ = false;
 #ifdef USE_RGMIN
     rgmin_trans_.forget();
 #endif

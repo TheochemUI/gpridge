@@ -497,6 +497,7 @@ void AtomicDimer::clear()
     image1.clear();
     all_obs.clear();
     refit_oracle_batch_.clear();
+    curvature_requires_full_refit_ = false;
     N_obs_init = 0;
 
     E_zero_level.resize(0, 0);
@@ -610,7 +611,7 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
 {
     gpr_model->clearModeRefitHint();
     bool restricted_refit = false;
-    if (!reinitialize) {
+    if (!reinitialize && !curvature_requires_full_refit_) {
         restricted_refit =
             gpr_model->activePosteriorRefitsEnabled()
                 ? gpr_model->configureMinimumModeRefit(refit_oracle_batch_,
@@ -625,7 +626,8 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
             << gpr_model->hasPendingActivePosteriorRefit()
             << ", residual expansion "
             << gpr_model->hasPendingResidualModelRefit() << ", reinitialize "
-            << reinitialize << "\n";
+            << reinitialize << ", curvature contradiction "
+            << curvature_requires_full_refit_ << "\n";
     gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
                                   reinitialize, reinitialize);
     if (gpr_model->hasPendingActivePosteriorRefit() ||
@@ -635,6 +637,7 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
     gpr_model->clearModeRefitHint();
     applyLikelihoodNoiseFloorAfterRefit();
     reseedAttachedModelIfWarmStartInfeasible();
+    curvature_requires_full_refit_ = false;
 }
 
 void AtomicDimer::refreshGPRModelFixedTheta()
@@ -3850,6 +3853,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                      !isRotationCurvatureInformative(curvature);
             if (!std::isfinite(curvature) || !(curvature < 0.0)) {
                 final_force_converged = false;
+                curvature_requires_full_refit_ = true;
                 R_previous = middle_point.R;
                 orient_previous = orient;
                 log_man << "Final oracle stencil rejects saddle convergence: "
