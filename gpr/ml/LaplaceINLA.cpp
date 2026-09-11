@@ -301,8 +301,7 @@ INLAPrediction LaplaceINLA::predict(const Eigen::VectorXd& y,
     return predict(y, std::move(kb), workspace);
 }
 
-INLAPrediction LaplaceINLA::predict(const Eigen::VectorXd& y,
-                                    KernelBuilder kb,
+INLAPrediction LaplaceINLA::predict(const Eigen::VectorXd& y, KernelBuilder kb,
                                     linalg::BackendContext& workspace) const
 {
     if (!fitted_) {

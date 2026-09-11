@@ -341,12 +341,12 @@ namespace {
     // exact under Allreduce (see disjoint_sum_bcast).
     if (do_reduce && !serial_per_rank && mpi_np > 1) {
         backend().disjoint_sum_bcast(Ktemp.data(),
-                                   static_cast<int>(Ktemp.size()));
+                                     static_cast<int>(Ktemp.size()));
         if (covariance_derivatives != nullptr)
             for (std::size_t i = 1; i < covariance_derivatives->size(); ++i) {
                 auto& derivative = (*covariance_derivatives)[i];
-                backend().disjoint_sum_bcast(derivative.data(),
-                                           static_cast<int>(derivative.size()));
+                backend().disjoint_sum_bcast(
+                    derivative.data(), static_cast<int>(derivative.size()));
             }
     }
 #else
@@ -1257,7 +1257,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         // at every rank count.
         if (_st.nprocs() > 1) {
             backend().disjoint_sum_bcast(Ktemp.data(),
-                                       static_cast<int>(Ktemp.size()));
+                                         static_cast<int>(Ktemp.size()));
             ++distributed_training_covariance_assemblies_for_testing_;
         }
         addConstantCovarianceBlock(
@@ -1416,7 +1416,7 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     // the single-rank assembly order bit-for-bit at every rank count.
     if (!serial_per_rank && _st.nprocs() > 1) {
         backend().disjoint_sum_bcast(Ktemp.data(),
-                                   static_cast<int>(Ktemp.size()));
+                                     static_cast<int>(Ktemp.size()));
         ++distributed_training_covariance_assemblies_for_testing_;
     }
     addConstantCovarianceBlock(include_constant ? const_cov_fun.get() : nullptr,

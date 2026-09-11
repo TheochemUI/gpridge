@@ -22,8 +22,8 @@
 #include <stdexcept>
 #include <vector>
 
-#include "../../linalg/CusolverEigh.h"
 #include "../../linalg/BackendContext.h"
+#include "../../linalg/CusolverEigh.h"
 #include "../PhaseTimers.h"
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -373,7 +373,8 @@ bool gpuEighUsableInProcess(const linalg::MpiContext& process_group) noexcept
     return detail::useGpuEigensolverForProcessCount(process_group.nprocs);
 }
 
-linalg::CusolverEighLib* availableGpuEigensolver(const linalg::MpiContext& process_group)
+linalg::CusolverEighLib* availableGpuEigensolver(
+    const linalg::MpiContext& process_group)
 {
     if (!gpuEighUsableInProcess(process_group)) return nullptr;
     auto& cusolver = linalg::CusolverEighLib::instance();
@@ -407,7 +408,8 @@ linalg::CusolverEighLib* availableGpuEigensolver(const linalg::MpiContext& proce
 /// four and 4.0 on eight, so above a rank it beats the serial 8.4 s.
 /// Hence the gate is back on nprocs, which is what it was measuring all
 /// along.
-bool dispatchAllEigenpairs(linalg::BackendContext& context, const Eigen::MatrixXd& sym,
+bool dispatchAllEigenpairs(linalg::BackendContext& context,
+                           const Eigen::MatrixXd& sym,
                            Eigen::VectorXd& evals_asc,
                            Eigen::MatrixXd& evecs_asc, const char** driver_name)
 {
@@ -417,7 +419,7 @@ bool dispatchAllEigenpairs(linalg::BackendContext& context, const Eigen::MatrixX
     if (st.nprocs() > 1 &&
         sym.rows() >= gpr::linalg::kMinDistributedSymmetricEigenOrder &&
         context.distributed_symmetric_eigen(sym, evals_asc, evecs_asc,
-                                                 driver_name)) {
+                                            driver_name)) {
         return true;
     }
 #endif
@@ -425,7 +427,8 @@ bool dispatchAllEigenpairs(linalg::BackendContext& context, const Eigen::MatrixX
     return false;
 }
 
-bool fastAllEigenpairs(const linalg::MpiContext& process_group, const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
+bool fastAllEigenpairs(const linalg::MpiContext& process_group,
+                       const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
                        Eigen::MatrixXd& evecs,
                        const char** driver_name = nullptr)
 {
@@ -459,7 +462,8 @@ bool fastAllEigenpairs(const linalg::MpiContext& process_group, const Eigen::Mat
 // full spectrum, so this matches the LAPACK dsyevr range='V' half-open (vl, vu]
 // semantics by filtering the full ascending decomposition with the same strict
 // lower bound. Falls back to MRRR range='V' when the GPU path is unavailable.
-bool fastEigenpairsAbove(const linalg::MpiContext& process_group, const Eigen::MatrixXd& sym, double min_eval,
+bool fastEigenpairsAbove(const linalg::MpiContext& process_group,
+                         const Eigen::MatrixXd& sym, double min_eval,
                          Eigen::VectorXd& evals, Eigen::MatrixXd& evecs,
                          const char** driver_name = nullptr)
 {
@@ -506,7 +510,8 @@ bool detail::gpuFullKernelEigensolverAvailable(
 
 StableBasisND::StableBasisND()
     : backend_context_(std::make_shared<linalg::BackendContext>())
-{}
+{
+}
 
 StableBasisND::StableBasisND(std::shared_ptr<linalg::BackendContext> context)
     : backend_context_(std::move(context))
@@ -987,14 +992,17 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
     int eigensystem_ok = 0;
     const char* full_driver = "serial_floor";
     last_kernel_factorize_driver_ = full_driver;
-    if (dispatchAllEigenpairs(backend(), sym, evals_asc, evecs_asc, &full_driver)) {
+    if (dispatchAllEigenpairs(backend(), sym, evals_asc, evecs_asc,
+                              &full_driver)) {
         eigensystem_ok = 1;
         last_kernel_factorize_driver_ = full_driver;
     }
     if (eigensystem_ok == 0) {
         if (st.is_root()) {
             eigensystem_ok =
-                fastAllEigenpairs(backend().mpi(), sym, evals_asc, evecs_asc) ? 1 : 0;
+                fastAllEigenpairs(backend().mpi(), sym, evals_asc, evecs_asc)
+                    ? 1
+                    : 0;
             if (eigensystem_ok == 0) {
                 Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(sym);
                 if (es.info() == Eigen::Success &&
@@ -1089,8 +1097,9 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
         const double upper_singular = std::sqrt(std::max(0.0, upper_eval));
         if (std::isfinite(upper_singular) &&
             sv_abs_tol >= sv_rtol * upper_singular &&
-            fastEigenpairsAbove(backend().mpi(), sym, sv_abs_tol * sv_abs_tol, evals_asc,
-                                evecs_asc, &last_kernel_factorize_driver_)) {
+            fastEigenpairsAbove(backend().mpi(), sym, sv_abs_tol * sv_abs_tol,
+                                evals_asc, evecs_asc,
+                                &last_kernel_factorize_driver_)) {
             used_value_range = true;
         }
     }
@@ -1460,7 +1469,8 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     if (dispatchAllEigenpairs(backend(), projected, evals_asc, evecs_asc,
                               &append_driver)) {
         last_kernel_factorize_driver_ = append_driver;
-    } else if (fastAllEigenpairs(backend().mpi(), projected, evals_asc, evecs_asc)) {
+    } else if (fastAllEigenpairs(backend().mpi(), projected, evals_asc,
+                                 evecs_asc)) {
         fast_kernel_eigensolver_used_ = true;
     } else {
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(projected);
@@ -2158,7 +2168,7 @@ bool StableBasisND::factorizeGPCartesianDistributed(
     Eigen::MatrixXd U, V;
     Eigen::VectorXd S;
     if (!backend().distributed_thin_svd_tsqr(Aloc, static_cast<int>(nobs),
-                                                static_cast<int>(N), U, S, V))
+                                             static_cast<int>(N), U, S, V))
         return false;
 
     const double thresh = sv_rtol * S(0);

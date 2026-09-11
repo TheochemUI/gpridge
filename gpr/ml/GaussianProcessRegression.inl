@@ -190,7 +190,7 @@ void GaussianProcessRegression::applyCovarianceFunction(
         // support, so the Allreduce is exact (see disjoint_sum_bcast).
         if (do_reduce && !serial_per_rank && _mpi_np > 1)
             backend().disjoint_sum_bcast(Ktemp.data(),
-                                       static_cast<int>(Ktemp.size()));
+                                         static_cast<int>(Ktemp.size()));
 #else
         (void)do_reduce;
 #endif
@@ -326,7 +326,7 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     // (see disjoint_sum_bcast).
     if (do_reduce && _mpi_np > 1)
         backend().disjoint_sum_bcast(Ktemp.data(),
-                                   static_cast<int>(Ktemp.size()));
+                                     static_cast<int>(Ktemp.size()));
 #endif
 }
 
@@ -494,7 +494,7 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
         // rank: disjoint support, exact under Allreduce (see
         // disjoint_sum_bcast).
         backend().disjoint_sum_bcast(block_contribs.data(),
-                                   static_cast<int>(block_contribs.size()));
+                                     static_cast<int>(block_contribs.size()));
     }
     // disjoint_sum_bcast makes block_contribs bit-identical on every rank.
     // block_cols is populated unconditionally per-rank at the top of the
@@ -787,10 +787,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 const EigenMatrix x_train_pts = x.topRows(num_rep);
                 const Eigen::VectorXd alpha_E = alpha_for_alpha_k.head(num_rep);
                 const auto process_group = mpiContext();
-                cov_func.trainingGradientAlphaK(x_train_pts, alpha_E,
-                                                alpha_for_alpha_k, alpha_k_quad,
-                                                !serial_per_rank, nullptr,
-                                                &process_group);
+                cov_func.trainingGradientAlphaK(
+                    x_train_pts, alpha_E, alpha_for_alpha_k, alpha_k_quad,
+                    !serial_per_rank, nullptr, &process_group);
                 if (parameter_indices != nullptr && alpha_k_quad.size() > 0) {
                     for (const Eigen::Index index: *parameter_indices)
                         alpha_k_quadratic.push_back(alpha_k_quad(index));
@@ -1681,11 +1680,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 if (use_cached_inverse_trace) {
                     if (alpha_k_quadratic.empty() || diagonal_nugget > 0.0)
                         backend().ordered_sum_bcast(Bdl.data(),
-                                                  static_cast<int>(n_hp));
+                                                    static_cast<int>(n_hp));
                 } else if (!alpha_k_quadratic.empty() &&
                            diagonal_nugget == 0.0) {
                     backend().ordered_sum_bcast(Cdl.data(),
-                                              static_cast<int>(n_hp));
+                                                static_cast<int>(n_hp));
                 } else {
                     // Combine the Cdl (trace term) and Bdl (quadratic term)
                     // ordered_sum_bcast collectives into one. Per-element
@@ -1697,7 +1696,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     std::copy_n(Cdl.data(), n_hp, trace_and_quad.data());
                     std::copy_n(Bdl.data(), n_hp, trace_and_quad.data() + n_hp);
                     backend().ordered_sum_bcast(trace_and_quad.data(),
-                                              static_cast<int>(2 * n_hp));
+                                                static_cast<int>(2 * n_hp));
                     std::copy_n(trace_and_quad.data(), n_hp, Cdl.data());
                     std::copy_n(trace_and_quad.data() + n_hp, n_hp, Bdl.data());
                 }
@@ -1845,9 +1844,10 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank && _mpi_np > 1) {
-        backend().ordered_sum_bcast(first.data(), static_cast<int>(first.size()));
+        backend().ordered_sum_bcast(first.data(),
+                                    static_cast<int>(first.size()));
         backend().ordered_sum_bcast(second.data(),
-                                  static_cast<int>(second.size()));
+                                    static_cast<int>(second.size()));
     }
 #endif
 
@@ -1989,9 +1989,10 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank && mpi_np > 1) {
-        backend().ordered_sum_bcast(first.data(), static_cast<int>(first.size()));
+        backend().ordered_sum_bcast(first.data(),
+                                    static_cast<int>(first.size()));
         backend().ordered_sum_bcast(second.data(),
-                                  static_cast<int>(second.size()));
+                                    static_cast<int>(second.size()));
     }
 #endif
 

@@ -262,10 +262,11 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         assembleCrossCovarianceDistributed(R_train, R_mod_perm, R_train_ind,
                                            R_mod_ind_perm, KK_dist, desc_kk);
         Eigen::VectorXd VarEG_perm =
-            V_perm - backend().forward_solve_mat_colwise_squared_norm_distributed(
-                         L, std::move(KK_dist), desc_kk,
-                         static_cast<int>(R_train.rows()),
-                         static_cast<int>(R_mod_perm.rows()));
+            V_perm -
+            backend().forward_solve_mat_colwise_squared_norm_distributed(
+                L, std::move(KK_dist), desc_kk,
+                static_cast<int>(R_train.rows()),
+                static_cast<int>(R_mod_perm.rows()));
 
         VarEG_R.resize(VarEG_perm.size());
         for (Index_t r = 0; r < mod_rows; ++r)

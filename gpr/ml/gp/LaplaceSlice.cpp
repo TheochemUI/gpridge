@@ -454,7 +454,8 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
                       static_cast<int>(K_per_rank * n_y), MPI_DOUBLE,
                       mpiContext().comm);
         MPI_Allgather(logw_send.data(), K_per_rank, MPI_DOUBLE,
-                      logw_recv.data(), K_per_rank, MPI_DOUBLE, mpiContext().comm);
+                      logw_recv.data(), K_per_rank, MPI_DOUBLE,
+                      mpiContext().comm);
 
         const int K_global = K_per_rank * mpi_size;
         state->theta_samples.clear();

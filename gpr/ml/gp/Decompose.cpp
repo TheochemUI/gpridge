@@ -142,7 +142,8 @@ bool GaussianProcessRegression::hasTrainingCholeskyFactor(
     return false;
 }
 
-Eigen::VectorXd GaussianProcessRegression::solveTrainingCovarianceInFactorLayout(
+Eigen::VectorXd
+GaussianProcessRegression::solveTrainingCovarianceInFactorLayout(
     const Eigen::VectorXd& rhs) const
 {
     if (!hasTrainingCholeskyFactor(rhs.size()))
@@ -180,8 +181,7 @@ bool GaussianProcessRegression::activateMaterializedPosterior()
     }
     auto snapshot = std::move(parked_training_cholesky_);
     parked_training_cholesky_.clear();
-    return backend().distributed().restore_cached_L(
-        std::move(snapshot), this);
+    return backend().distributed().restore_cached_L(std::move(snapshot), this);
 #else
     return false;
 #endif

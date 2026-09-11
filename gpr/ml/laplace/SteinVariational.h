@@ -118,7 +118,8 @@ public:
     [[nodiscard]] int fit(GradOracle grad_oracle, int T = 30, double eps = 0.05,
                           double conv_tol = 1e-3);
     [[nodiscard]] int fit(GradOracle grad_oracle, int T, double eps,
-                          double conv_tol, const linalg::MpiContext& process_group);
+                          double conv_tol,
+                          const linalg::MpiContext& process_group);
 
     /// Config-struct overload of fit. Forwards to the primitive
     /// fit(oracle, T, eps, tol) above; new code should prefer this

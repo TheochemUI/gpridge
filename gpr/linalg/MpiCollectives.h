@@ -13,7 +13,8 @@ namespace gpr::linalg {
 
 /// Sum overlapping contributions in rank order and replicate the result.
 /// Only the supplied process group participates. Local views enter no MPI.
-inline void ordered_sum_bcast(double* data, int count, const MpiContext& context)
+inline void ordered_sum_bcast(double* data, int count,
+                              const MpiContext& context)
 {
     if (count <= 0 || context.nprocs == 1) return;
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
@@ -23,8 +24,7 @@ inline void ordered_sum_bcast(double* data, int count, const MpiContext& context
     if (context.nprocs == 1) return;
 
 #ifdef GPR_NATIVE_REDUCTIONS
-    MPI_Allreduce(MPI_IN_PLACE, data, count, MPI_DOUBLE, MPI_SUM,
-                  context.comm);
+    MPI_Allreduce(MPI_IN_PLACE, data, count, MPI_DOUBLE, MPI_SUM, context.comm);
 #else
     std::vector<double> gathered;
     if ((context.rank == 0))
@@ -32,8 +32,8 @@ inline void ordered_sum_bcast(double* data, int count, const MpiContext& context
                         static_cast<size_t>(context.nprocs));
 
     MPI_Gather(data, count, MPI_DOUBLE,
-               (context.rank == 0) ? gathered.data() : nullptr, count, MPI_DOUBLE, 0,
-               context.comm);
+               (context.rank == 0) ? gathered.data() : nullptr, count,
+               MPI_DOUBLE, 0, context.comm);
 
     if ((context.rank == 0)) {
         for (int i = 0; i < count; ++i) {

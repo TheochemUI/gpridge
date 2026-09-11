@@ -4,10 +4,10 @@
 
 #include "RFFModel.h"
 
-#include "JointObservation.h"
-
 #include <random>
 #include <stdexcept>
+
+#include "JointObservation.h"
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
@@ -30,8 +30,7 @@
 // ScalapackPDPotrfInverse holds its own L_dist_).
 namespace gpr {
 
-RFFModel::RFFModel(
-    std::shared_ptr<const linalg::MpiCommunicator> communication)
+RFFModel::RFFModel(std::shared_ptr<const linalg::MpiCommunicator> communication)
     : communication_(std::move(communication))
 {
     if (!communication_)
@@ -161,8 +160,8 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
             // Device selection uses the node-local ranks of this process
             // group; other searches need not enter this collective.
             MPI_Comm local_comm = MPI_COMM_NULL;
-            MPI_Comm_split_type(process_group.comm, MPI_COMM_TYPE_SHARED, mpi_rank,
-                                MPI_INFO_NULL, &local_comm);
+            MPI_Comm_split_type(process_group.comm, MPI_COMM_TYPE_SHARED,
+                                mpi_rank, MPI_INFO_NULL, &local_comm);
             if (local_comm != MPI_COMM_NULL) {
                 MPI_Comm_size(local_comm, &mpi_local_nprocs);
                 MPI_Comm_rank(local_comm, &mpi_local_rank);

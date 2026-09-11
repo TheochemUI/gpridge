@@ -280,7 +280,8 @@ public:
     }
 
     /// Solve the training covariance with RHS and result in factor order.
-    /// Callers supplying derivative matrices use symmetricMatrixInTrainingFactorLayout.
+    /// Callers supplying derivative matrices use
+    /// symmetricMatrixInTrainingFactorLayout.
     [[nodiscard]] Eigen::VectorXd solveTrainingCovarianceInFactorLayout(
         const Eigen::VectorXd& rhs) const;
 
@@ -1235,7 +1236,7 @@ public:
         scalapack_block_size_ = block_size;
 #ifdef GPR_LINALG_SCALAPACK
         backend().distributed().configure(scalapack_block_size_,
-                                                       scalapack_nprow_);
+                                          scalapack_nprow_);
 #endif
     }
     [[nodiscard]] int getScalapackBlockSize() const noexcept
@@ -1248,7 +1249,7 @@ public:
         scalapack_nprow_ = nprow;
 #ifdef GPR_LINALG_SCALAPACK
         backend().distributed().configure(scalapack_block_size_,
-                                                       scalapack_nprow_);
+                                          scalapack_nprow_);
 #endif
     }
     [[nodiscard]] int getScalapackNprow() const noexcept
