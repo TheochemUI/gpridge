@@ -331,21 +331,72 @@ TEST(KernelOperatorTest, SexpatManifoldDispatchIsPullback)
         block.isApprox(pullback.covarianceBlock(x, y, -1, -1), 1.0e-13));
 }
 
-TEST(KernelOperatorTest, ManifoldAndGeodesicTogetherIsAssemblyError)
+TEST(KernelOperatorTest, ManifoldAndGeodesicComposeEveryCartesianChannel)
 {
     const auto chart = makeWaterChart();
+    const auto configuration = makeTriatomicConfiguration();
+    const gpr::Coord reference = linearReferencePath();
+    const gpr::FieldMatrixd metric = gpr::FieldMatrixd::Constant(1, 1, 1.0);
+    auto heat = std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
+        reference, configuration, metric, 0.7);
+    const gpr::Sum expected({std::make_shared<gpr::Pullback>(chart, 1.4, 0.65),
+                             std::make_shared<gpr::GeodesicHeat>(heat)});
     gpr::SexpatCF covariance;
-    covariance.setConfInfo(makeTriatomicConfiguration());
+    covariance.setConfInfo(configuration);
     covariance.setMagnSigma2(1.4);
     covariance.setLengthScale(1.0);
     covariance.setManifoldChart(chart, 0.65);
-    covariance.setGeodesicHeatReferencePath(linearReferencePath(), 0.7);
-
+    covariance.setGeodesicHeatReferencePath(reference, 0.7);
     gpr::Coord x = queryPositions().topRows(1);
     gpr::Coord y = queryPositions().bottomRows(1);
-    gpr::FieldMatrixd block;
-    EXPECT_THROW(covariance.calculateCovarianceMatrix(x, y, block),
-                 std::logic_error);
+    gpr::FieldMatrixd ee;
+    ASSERT_NO_THROW(covariance.calculateCovarianceMatrix(x, y, ee));
+    EXPECT_TRUE(ee.isApprox(expected.covarianceBlock(x, y, -1, -1), 1e-12));
+    for (Eigen::Index i = 0; i < x.cols(); ++i) {
+        gpr::FieldMatrixIdx left(1, 1);
+        left(0, 0) = i + 1;
+        std::vector<gpr::FieldMatrixd> blocks;
+        covariance.ginput4(x, y, left, blocks);
+        ASSERT_EQ(blocks.size(), 1u);
+        EXPECT_TRUE(blocks[0].isApprox(expected.covarianceBlock(x, y, i, -1), 1e-12));
+        for (Eigen::Index j = 0; j < x.cols(); ++j) {
+            gpr::FieldMatrixIdx right(1, 1);
+            right(0, 0) = j + 1;
+            if (i == j) covariance.ginput2(x, y, left, blocks);
+            else covariance.ginput3(x, y, left, right, blocks);
+            ASSERT_EQ(blocks.size(), 1u);
+            EXPECT_TRUE(blocks[0].isApprox(expected.covarianceBlock(x, y, i, j), 1e-12));
+        }
+    }
+}
+
+TEST(KernelOperatorTest, ChartParametersPreserveTheIndependentHeatMetric)
+{
+    auto configuration = makeTriatomicConfiguration();
+    configuration.type << 0, 1, 2;
+    configuration.atoms_mov.type << 0, 1, 2;
+    configuration.pairtype.resize(3, 3);
+    configuration.pairtype << 0, 0, 1, 0, 0, 2, 1, 2, 0;
+    configuration.n_pt = 3;
+    gpr::FieldMatrixd lengths(1, 3);
+    lengths << 0.8, 1.1, 1.4;
+    gpr::SexpatCF covariance;
+    covariance.setConfInfo(configuration);
+    covariance.getLengthScaleRef() = lengths;
+    covariance.setMagnSigma2(1.4);
+    covariance.setManifoldChart(makeWaterChart(), 0.65);
+    ASSERT_NO_THROW(covariance.setGeodesicHeatReferencePath(linearReferencePath(), 0.7));
+    const gpr::Coord positions = queryPositions();
+    const auto heat = covariance.geodesicHeatJointEnergyGradientCovariance(positions);
+    Eigen::VectorXd theta = covariance.combineParameters();
+    ASSERT_EQ(theta.size(), 2);
+    theta(0) += 0.2;
+    theta(1) -= 0.1;
+    covariance.setParameters(theta);
+    ASSERT_TRUE(covariance.usesGeodesicHeatKernel());
+    EXPECT_EQ(covariance.geodesicHeatJointEnergyGradientCovariance(positions), heat);
+    covariance.clearManifoldChart();
+    EXPECT_EQ(covariance.getLengthScaleRef(), lengths);
 }
 
 TEST(KernelOperatorTest, GeodesicHeatRejectsNullKernel)
