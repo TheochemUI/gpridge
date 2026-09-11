@@ -862,7 +862,8 @@ void GaussianProcessRegression::setHyperparameters(
     }
 
     const double output_scale_ratio = previous_output_scale / y_scale_;
-    sexpat_cov_func->rescaleGeodesicHeatCovariance(output_scale_ratio * output_scale_ratio);
+    sexpat_cov_func->rescaleGeodesicHeatCovariance(output_scale_ratio *
+                                                   output_scale_ratio);
 
     // A warm kernel retains its covariance in physical output units.
     // Signal and constant variances follow the same transform as noise.
