@@ -5550,20 +5550,27 @@ ProposalAcquisitionTarget holdOieUnsupportedImages(
     std::vector<char> relaxable = objective.activeImages();
     if (relaxable.empty()) relaxable.assign(blocked_images.size(), 1);
     Eigen::VectorXd held_positions = objective.positions();
+    ProposalAcquisitionTarget boundary;
     for (std::size_t i = 0; i < blocked_images.size() && i < relaxable.size();
          ++i) {
         if (!blocked_images[i]) continue;
-        relaxable[i] = 0;
         if (i > 0 && i + 1 < blocked_images.size()) {
             const Eigen::Index offset = static_cast<Eigen::Index>(i - 1) * dof;
+            if (!boundary && relaxable[i] &&
+                (held_positions.segment(offset, dof).array() !=
+                 accepted_positions.segment(offset, dof).array()).any()) {
+                boundary.image_index = static_cast<int>(i);
+                boundary.positions = held_positions.segment(offset, dof);
+            }
             held_positions.segment(offset, dof) =
                 accepted_positions.segment(offset, dof);
         }
+        relaxable[i] = 0;
     }
     // Rollback uses the original motion mask; a held image cannot move.
     objective.setPositions(held_positions);
     objective.setActiveImages(std::move(relaxable));
-    return {};
+    return boundary;
 }
 
 bool NEBBandObjective::imageIsActive(int image_idx) const
