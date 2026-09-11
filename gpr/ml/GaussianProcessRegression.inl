@@ -57,7 +57,8 @@ inline Index_t GaussianProcessRegression::getNumberOfRepetitiveIndices(
 }
 
 template <typename CovFunc>
-void GaussianProcessRegression::applyCovarianceFunction(
+GaussianProcessRegression::CovarianceAssemblyOwnership
+GaussianProcessRegression::applyCovarianceFunction(
     const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
     const Eigen::VectorXd& uDdim, CovFunc& cov_func, EigenMatrix& Ktemp,
     bool do_reduce, bool serial_per_rank) const
@@ -65,7 +66,7 @@ void GaussianProcessRegression::applyCovarianceFunction(
     if constexpr (std::is_same<typename std::decay<CovFunc>::type,
                                SexpatCF>::value) {
         if (assembleCompositeJointCovariance(x, ind_Ddim, cov_func, Ktemp)) {
-            return;
+            return CovarianceAssemblyOwnership::Complete;
         }
     }
 
@@ -188,13 +189,16 @@ void GaussianProcessRegression::applyCovarianceFunction(
 #ifdef GPR_LINALG_SCALAPACK
         // One owner per (block, transpose-partner) pair: disjoint
         // support, so the Allreduce is exact (see disjoint_sum_bcast).
-        if (do_reduce && !serial_per_rank && _mpi_np > 1)
+        if (!serial_per_rank && _mpi_np > 1) {
+            if (!do_reduce) return CovarianceAssemblyOwnership::Disjoint;
             backend().disjoint_sum_bcast(Ktemp.data(),
                                          static_cast<int>(Ktemp.size()));
+        }
 #else
         (void)do_reduce;
 #endif
     }
+    return CovarianceAssemblyOwnership::Complete;
 }
 
 template <typename CovFunc>
