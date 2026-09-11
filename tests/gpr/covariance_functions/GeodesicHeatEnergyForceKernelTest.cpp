@@ -519,6 +519,40 @@ TEST(GeodesicHeatEnergyForceKernelTest,
 }
 
 TEST(GeodesicHeatEnergyForceKernelTest,
+     WarmOutputNormalizationPreservesBothCovarianceComponents)
+{
+    const auto configuration = makeTriatomicConfiguration();
+    auto training = linearHarmonicObservations(8.0);
+    auto parameters = weakAtomisticParameters();
+    parameters.magnSigma2.value = 1.3;
+    gpr::GaussianProcessRegression model;
+    model.initialize(parameters, configuration);
+    model.setDisableOutputNormalization(false);
+    model.setHyperparameters(training, configuration, false, false, false);
+    auto& kernel = model.getSexpAtCovarianceFunction();
+    kernel.setLengthScale(0.4);
+    kernel.setGeodesicHeatReferencePath(linearReferencePath(), 0.7);
+    const double scale = model.outputScale();
+    ASSERT_GT(scale, 0.0);
+    const gpr::EigenMatrix expected = scale * scale *
+        kernel.assembledOperator()->jointEnergyGradientCovariance(training.R);
+    const gpr::EigenMatrix expected_heat = scale * scale *
+        kernel.geodesicHeatJointEnergyGradientCovariance(training.R);
+    training.E *= 3.0;
+    training.G *= 3.0;
+    model.setHyperparameters(training, configuration, false, false, false);
+    ASSERT_TRUE(kernel.usesGeodesicHeatKernel());
+    const double revised_scale = model.outputScale();
+    EXPECT_NEAR(revised_scale, 3.0 * scale, 1.0e-12 * scale);
+    const gpr::EigenMatrix actual = revised_scale * revised_scale *
+        kernel.assembledOperator()->jointEnergyGradientCovariance(training.R);
+    const gpr::EigenMatrix actual_heat = revised_scale * revised_scale *
+        kernel.geodesicHeatJointEnergyGradientCovariance(training.R);
+    EXPECT_TRUE(actual.isApprox(expected, 1.0e-12));
+    EXPECT_TRUE(actual_heat.isApprox(expected_heat, 1.0e-12));
+}
+
+TEST(GeodesicHeatEnergyForceKernelTest,
      EvidenceWeightUsesTheRegularizedTrainingCovariance)
 {
     const auto configuration = makeTriatomicConfiguration();
