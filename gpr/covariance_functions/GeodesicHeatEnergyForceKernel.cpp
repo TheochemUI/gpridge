@@ -12,6 +12,7 @@
 
 #include "../auxiliary/Distance.h"
 #include "../auxiliary/Gradient.h"
+#include "../auxiliary/PairCutoff.h"
 
 namespace gpr {
 
@@ -61,6 +62,75 @@ GeodesicHeatEnergyForceKernel::GeodesicHeatEnergyForceKernel(
             "geodesic heat covariance weight must be finite and nonnegative");
     }
     buildReferenceHeatFeatures(reference_path);
+}
+
+bool GeodesicHeatEnergyForceKernel::meanHessianVector(
+    const Coord& training, const Eigen::VectorXd& weights,
+    const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& action) const
+{
+    const Eigen::Index n = training.rows();
+    if (n <= 0 || training.cols() != dimensions_ || position.size() != dimensions_ ||
+        direction.size() != dimensions_ || weights.size() != n * (dimensions_ + 1) ||
+        !training.allFinite() || !position.allFinite() || !direction.allFinite() ||
+        !weights.allFinite()) return false;
+    action = Eigen::VectorXd::Zero(dimensions_);
+    if (covariance_weight_ == 0.0 || reference_heat_features_.cols() == 0) return true;
+
+    const Eigen::VectorXd feature_weights = jointEnergyGradientFeatures(training).transpose() * weights;
+    const Eigen::VectorXd values = std::sqrt(covariance_weight_) *
+                                  reference_heat_features_ * feature_weights;
+    const auto reference_pairs = radialPairFeatures(reference_positions_, atoms_configuration_);
+    const Coord query_position = position.transpose();
+    const auto query_pairs = radialPairFeatures(query_position, atoms_configuration_);
+    const auto& query = query_pairs.front();
+    using Vector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
+    using Matrix = Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+    using Vector3 = Eigen::Matrix<long double, 3, 1>;
+    const Eigen::Index count = reference_positions_.rows();
+    Vector logits = Vector::Zero(count);
+    Matrix gradients = Matrix::Zero(count, dimensions_);
+    Matrix hessian_actions = Matrix::Zero(count, dimensions_);
+    for (Eigen::Index row = 0; row < count; ++row) {
+        forEachCutoffPair(reference_pairs[row], query,
+            [&](const CutoffPairFeature* reference, const CutoffPairFeature* pair) {
+                const Eigen::Index type = reference ? reference->type : pair->type;
+                const long double length = atomistic_length_scale_.data()[type];
+                const long double inverse = 1.0L / (length * length);
+                const long double delta = (reference ? reference->value : 0.0L) -
+                                          (pair ? pair->value : 0.0L);
+                logits(row) -= inverse * delta * delta;
+                if (!pair) return;
+                Vector3 velocity = direction.segment<3>(3 * pair->first).cast<long double>();
+                if (3 * pair->second < dimensions_)
+                    velocity -= direction.segment<3>(3 * pair->second).cast<long double>();
+                const Vector3 gradient = pair->gradient.cast<long double>();
+                const long double rate = gradient.dot(velocity);
+                const Vector3 first = 2.0L * inverse * delta * gradient;
+                const Vector3 second = 2.0L * inverse *
+                    (delta * pair->hessian.cast<long double>() * velocity - rate * gradient);
+                gradients.row(row).segment<3>(3 * pair->first) += first.transpose();
+                hessian_actions.row(row).segment<3>(3 * pair->first) += second.transpose();
+                if (3 * pair->second < dimensions_) {
+                    gradients.row(row).segment<3>(3 * pair->second) -= first.transpose();
+                    hessian_actions.row(row).segment<3>(3 * pair->second) -= second.transpose();
+                }
+            });
+    }
+    Vector probability = (logits.array() - logits.maxCoeff()).exp().matrix();
+    probability /= probability.sum();
+    const Vector coefficients = values.cast<long double>();
+    const long double mean = probability.dot(coefficients);
+    const Vector mean_gradient = gradients.transpose() * probability;
+    Vector result = Vector::Zero(dimensions_);
+    for (Eigen::Index row = 0; row < count; ++row) {
+        const Vector centered = gradients.row(row).transpose() - mean_gradient;
+        result += probability(row) * (coefficients(row) - mean) *
+            (hessian_actions.row(row).transpose() +
+             centered * centered.dot(direction.cast<long double>()));
+    }
+    action = result.cast<double>();
+    return action.allFinite();
 }
 
 void GeodesicHeatEnergyForceKernel::buildReferenceHeatFeatures(
