@@ -279,6 +279,11 @@ public:
         return backend().mpi();
     }
 
+    /// Solve the training covariance with RHS and result in factor order.
+    /// Callers supplying derivative matrices use symmetricMatrixInTrainingFactorLayout.
+    [[nodiscard]] Eigen::VectorXd solveTrainingCovarianceInFactorLayout(
+        const Eigen::VectorXd& rhs) const;
+
     /**
      * @brief Initialize GPR class.
      *
@@ -3190,10 +3195,6 @@ private:
     struct OptimizerState;
     std::unique_ptr<OptimizerState> optimizer_state_;
     std::shared_ptr<linalg::BackendContext> backend_context_;
-    [[nodiscard]] linalg::BackendContext& backend() const
-    {
-        return *backend_context_;
-    }
     void selectHyperparameterOptimizer(
         HyperparameterOptimizationMode mode) noexcept;
 #ifdef USE_RGMIN
@@ -3205,6 +3206,10 @@ private:
     CeresOptimizationSettings ceres_opt_settings;
 
 protected:
+    [[nodiscard]] linalg::BackendContext& backend() const
+    {
+        return *backend_context_;
+    }
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;
     static int chooseFarthestPointDeterministic(
