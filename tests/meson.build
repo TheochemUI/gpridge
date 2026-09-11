@@ -174,6 +174,7 @@ test_array = [  #
     ['test_tile_cholesky', files('gpr/linalg/TileCholeskyTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
     ['test_probe_executor', files('gpr/linalg/ProbeExecutorTest.cpp')],
+    ['test_mpi_communicator', files('gpr/linalg/MpiCommunicatorTest.cpp')],
     ['test_cusolver_eigh', files('gpr/linalg/CusolverEighTest.cpp')],
     ['test_two_stage_eigen', files('gpr/linalg/TwoStageEigenTest.cpp')],
     ['test_arrowhead_eigen', files('gpr/linalg/ArrowheadEigenTest.cpp')],
@@ -356,6 +357,24 @@ if linalg_backend in ['scalapack', 'slate']
         'test_probe_executor_mpi',
         mpiexec,
         args: ['-np', '4', '--oversubscribe', probe_executor_test_exe],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 60,
+    )
+
+    mpi_communicator_test_exe = executable(
+        'test_mpi_communicator_np4',
+        sources: files('gpr/linalg/MpiCommunicatorTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
+    test(
+        'test_mpi_communicator_np4',
+        mpiexec,
+        args: ['-np', '4', '--oversubscribe', mpi_communicator_test_exe],
         workdir: meson.project_source_root(),
         env: test_env,
         timeout: 60,
