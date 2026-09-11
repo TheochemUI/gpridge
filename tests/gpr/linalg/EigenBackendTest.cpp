@@ -67,6 +67,19 @@ TEST(EigenBackendTest, CholeskyPD)
     }
 }
 
+TEST(EigenBackendTest, CholeskyReadsTheSelectedLowerTriangle)
+{
+    const gpr::EigenMatrix expected = make_spd_3x3();
+    gpr::EigenMatrix input = expected;
+    input(0, 1) = 40.0;
+    input(0, 2) = -30.0;
+    input(1, 2) = 20.0;
+    gpr::EigenMatrix factor;
+    ASSERT_TRUE(gpr::linalg::cholesky(input, factor));
+    const gpr::EigenMatrix lower = dense_L_for_test(factor);
+    EXPECT_LT((lower * lower.transpose() - expected).norm(), 1e-11);
+}
+
 TEST(EigenBackendTest, CholeskyNonPD)
 {
     gpr::EigenMatrix M(2, 2);
