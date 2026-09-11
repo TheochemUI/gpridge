@@ -270,16 +270,18 @@ void GeodesicHeatEnergyForceKernel::validateChannel(Eigen::Index channel) const
 }
 
 GeodesicHeatEnergyForceKernel::FeatureEvaluation
-GeodesicHeatEnergyForceKernel::evaluateFeatures(const Coord& positions) const
+GeodesicHeatEnergyForceKernel::evaluateFeatures(
+    const Coord& positions, bool with_jacobians) const
 {
     validatePositions(positions);
     FeatureEvaluation evaluation;
     evaluation.values = Eigen::MatrixXd::Zero(positions.rows(),
                                               reference_heat_features_.cols());
-    evaluation.jacobians.assign(
-        static_cast<std::size_t>(dimensions_),
-        Eigen::MatrixXd::Zero(positions.rows(),
-                              reference_heat_features_.cols()));
+    if (with_jacobians)
+        evaluation.jacobians.assign(
+            static_cast<std::size_t>(dimensions_),
+            Eigen::MatrixXd::Zero(positions.rows(),
+                                  reference_heat_features_.cols()));
     if (covariance_weight_ == 0.0) return evaluation;
 
     aux::Distance distance;
@@ -305,6 +307,7 @@ GeodesicHeatEnergyForceKernel::evaluateFeatures(const Coord& positions) const
         probabilities.row(row) /= normalizer;
     }
     evaluation.values.noalias() = probabilities * reference_heat_features_;
+    if (!with_jacobians) return evaluation;
 
     aux::Gradient gradient;
     for (Eigen::Index channel = 0; channel < dimensions_; ++channel) {
@@ -350,10 +353,21 @@ Eigen::MatrixXd GeodesicHeatEnergyForceKernel::covarianceBlock(
     const Coord& left_positions, const Coord& right_positions,
     Eigen::Index left_channel, Eigen::Index right_channel) const
 {
-    const FeatureEvaluation left = evaluateFeatures(left_positions);
-    const FeatureEvaluation right = evaluateFeatures(right_positions);
+    validateChannel(left_channel);
+    validateChannel(right_channel);
+    const FeatureEvaluation left =
+        evaluateFeatures(left_positions, left_channel >= 0);
+    const FeatureEvaluation right =
+        evaluateFeatures(right_positions, right_channel >= 0);
     return covariance_weight_ * channelFeatures(left, left_channel) *
            channelFeatures(right, right_channel).transpose();
+}
+
+Eigen::VectorXd GeodesicHeatEnergyForceKernel::energyDiagonal(
+    const Coord& positions) const
+{
+    const auto evaluation = evaluateFeatures(positions, false);
+    return covariance_weight_ * evaluation.values.rowwise().squaredNorm();
 }
 
 Eigen::MatrixXd
