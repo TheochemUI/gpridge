@@ -7,6 +7,8 @@
 #include <iomanip>
 #include <istream>
 #include <map>
+#include <memory>
+#include <unordered_map>
 #include <ostream>
 #include <set>
 #include <sstream>
@@ -42,15 +44,119 @@ std::string seedKernelAtomsIdentity(const AtomsConfiguration& atoms)
     return out.str();
 }
 
+namespace {
+
+std::string kernelIdentity(const GaussianProcessRegression& gp,
+                           const AtomsConfiguration& atoms, bool chart,
+                           bool heat, bool components)
+{
+    std::ostringstream out;
+    out << (components ? "v2 " : "v1 ")
+        << static_cast<int>(gp.getModelProfile()) << ' '
+        << gp.getUseZBLPriorMean() << ' ' << gp.getUseFFPriorMean() << ' '
+        << chart;
+    if (components) out << ' ' << heat;
+    out << seedKernelAtomsIdentity(atoms);
+    return out.str();
+}
+
+void writeChart(std::ostream& out,
+                const geometry::InternalCoordinateChart& chart)
+{
+    const auto& coordinates = chart.internalCoordinates();
+    out << "chart " << coordinates.numAtoms() << ' '
+        << coordinates.movingAtoms().size();
+    for (const char moving: coordinates.movingAtoms()) out << ' ' << (moving != 0);
+    for (Eigen::Index i = 0; i < chart.anchor().size(); ++i)
+        out << ' ' << chart.anchor()(i);
+    for (const double cell: coordinates.cell()) out << ' ' << cell;
+    out << ' ' << coordinates.primitives().size();
+    for (const auto& primitive: coordinates.primitives()) {
+        out << ' ' << static_cast<int>(primitive.kind);
+        for (const int atom: primitive.atoms) out << ' ' << atom;
+        for (Eigen::Index axis = 0; axis < 3; ++axis)
+            out << ' ' << primitive.reference(axis);
+    }
+    out << '\n';
+}
+
+std::shared_ptr<const geometry::InternalCoordinateChart> readChart(
+    std::istream& row, Eigen::Index moving_atoms, std::size_t line_size)
+{
+    int atom_count = 0;
+    std::size_t mask_count = 0;
+    if (!(row >> atom_count >> mask_count) || atom_count != moving_atoms ||
+        atom_count <= 0 || (mask_count != 0 && mask_count != moving_atoms))
+        return {};
+    std::vector<char> mask(mask_count);
+    for (auto& moving: mask) {
+        int value = -1;
+        if (!(row >> value) || (value != 0 && value != 1)) return {};
+        moving = static_cast<char>(value);
+    }
+    Eigen::VectorXd anchor(3 * moving_atoms);
+    for (Eigen::Index i = 0; i < anchor.size(); ++i)
+        if (!(row >> anchor(i))) return {};
+    std::array<double, 9> cell{};
+    for (double& value: cell)
+        if (!(row >> value) || !std::isfinite(value)) return {};
+    std::size_t primitive_count = 0;
+    if (!(row >> primitive_count) || primitive_count == 0 ||
+        primitive_count > line_size / 8)
+        return {};
+    std::vector<geometry::PrimitiveInternal> primitives(primitive_count);
+    for (auto& primitive: primitives) {
+        int kind = -1;
+        if (!(row >> kind) || kind < 0 ||
+            kind > static_cast<int>(geometry::PrimitiveKind::LinearBend))
+            return {};
+        primitive.kind = static_cast<geometry::PrimitiveKind>(kind);
+        for (int& atom: primitive.atoms)
+            if (!(row >> atom)) return {};
+        for (Eigen::Index axis = 0; axis < 3; ++axis)
+            if (!(row >> primitive.reference(axis))) return {};
+        if (!primitive.reference.allFinite()) return {};
+    }
+    auto internals = std::make_shared<const geometry::InternalCoordinateSet>(
+        atom_count, std::move(mask), std::move(primitives), cell);
+    auto chart = std::make_shared<const geometry::InternalCoordinateChart>(
+        std::move(internals), std::move(anchor));
+    return chart->valid() ? chart : nullptr;
+}
+
+std::shared_ptr<const GeodesicHeatEnergyForceKernel> readHeat(
+    std::istream& row, const AtomsConfiguration& atoms, std::size_t line_size)
+{
+    double weight = -1.0;
+    Eigen::Index metric_count = 0, rows = 0, columns = 0;
+    if (!(row >> weight >> metric_count) || !(weight > 0.0) ||
+        !std::isfinite(weight) || metric_count != atoms.n_pt || metric_count <= 0)
+        return {};
+    FieldMatrixd metric(1, metric_count);
+    for (Eigen::Index i = 0; i < metric_count; ++i)
+        if (!(row >> metric(0, i))) return {};
+    if (!(row >> rows >> columns) || rows <= 0 ||
+        columns != 3 * atoms.atoms_mov.type.size() || columns <= 0 ||
+        static_cast<std::size_t>(rows) >
+            line_size / static_cast<std::size_t>(columns))
+        return {};
+    Coord reference(rows, columns);
+    for (Eigen::Index i = 0; i < rows; ++i)
+        for (Eigen::Index j = 0; j < columns; ++j)
+            if (!(row >> reference(i, j))) return {};
+    return std::make_shared<const GeodesicHeatEnergyForceKernel>(
+        reference, atoms, metric, weight);
+}
+
+}  // namespace
+
 std::string seedKernelIdentity(const GaussianProcessRegression& gp,
                                const AtomsConfiguration& atoms)
 {
-    std::ostringstream out;
-    out << "v1 " << static_cast<int>(gp.getModelProfile()) << ' '
-        << gp.getUseZBLPriorMean() << ' ' << gp.getUseFFPriorMean() << ' '
-        << gp.getSexpAtCovarianceFunction().usesManifoldChart()
-        << seedKernelAtomsIdentity(atoms);
-    return out.str();
+    const auto& covariance = gp.getSexpAtCovarianceFunction();
+    const bool chart = covariance.usesManifoldChart();
+    const bool heat = covariance.usesGeodesicHeatKernel();
+    return kernelIdentity(gp, atoms, chart, heat, chart || heat);
 }
 
 /// Restore a saved type map before GP initialization. Physical composition,
@@ -75,9 +181,11 @@ bool readSeedKernelAtomTypes(std::istream& input, AtomsConfiguration& atoms,
     if (input.bad() || identity.empty()) return false;
     std::istringstream row(identity);
     std::string version;
-    int profile, zbl, ff, manifold;
+    int profile, zbl, ff, manifold, heat = 0;
     if (!(row >> version >> profile >> zbl >> ff >> manifold) ||
-        version != "v1")
+        (version != "v1" && version != "v2"))
+        return false;
+    if (version == "v2" && (!(row >> heat) || (heat != 0 && heat != 1)))
         return false;
     const auto read_matrix = [&](auto& matrix, Eigen::Index max_entries) {
         Eigen::Index rows, cols;
@@ -144,7 +252,13 @@ void writeSeedKernel(std::ostream& out, const GaussianProcessRegression& gp,
 {
     const auto& covariance = gp.getSexpAtCovarianceFunction();
     const auto& lengths = covariance.getLengthScaleRef();
-    out << std::setprecision(17) << "magnSigma2 " << covariance.getMagnSigma2()
+    const auto& chart = covariance.manifoldChart();
+    const auto& heat = covariance.geodesicHeatKernel();
+    out << std::setprecision(17);
+    if (chart || heat)
+        out << "components 1 " << static_cast<bool>(chart) << ' '
+            << static_cast<bool>(heat) << '\n';
+    out << "magnSigma2 " << covariance.getMagnSigma2()
         << '\n'
         << "constSigma2 " << gp.getConstantCovarianceFunction().getConstSigma2()
         << '\n'
@@ -155,6 +269,26 @@ void writeSeedKernel(std::ostream& out, const GaussianProcessRegression& gp,
     out << "\noutputTransform " << gp.outputMean() << ' ' << gp.outputScale()
         << ' ' << gp.outputMeanFrozen() << "\nidentity "
         << seedKernelIdentity(gp, atoms) << '\n';
+    if (chart) {
+        const auto& pair_lengths = covariance.getAtomisticLengthScaleRef();
+        out << "atomisticLengthScale " << pair_lengths.size();
+        for (Eigen::Index i = 0; i < pair_lengths.size(); ++i)
+            out << ' ' << pair_lengths.data()[i];
+        out << '\n';
+        writeChart(out, *chart);
+    }
+    if (heat) {
+        const auto& metric = heat->atomisticLengthScales();
+        const auto& reference = heat->referencePath();
+        out << "heat " << heat->covarianceWeight() << ' ' << metric.size();
+        for (Eigen::Index i = 0; i < metric.size(); ++i)
+            out << ' ' << metric.data()[i];
+        out << ' ' << reference.rows() << ' ' << reference.cols();
+        for (Eigen::Index i = 0; i < reference.rows(); ++i)
+            for (Eigen::Index j = 0; j < reference.cols(); ++j)
+                out << ' ' << reference(i, j);
+        out << '\n';
+    }
     if (!out) throw std::runtime_error("could not write seed kernel");
 }
 
@@ -167,30 +301,54 @@ bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
     double source_noise = -1.0;
     double mean = gp.outputMean(), scale = gp.outputScale();
     int frozen_mean = gp.outputMeanFrozen();
-    std::vector<double> lengths;
+    std::vector<double> lengths, atomistic_lengths;
+    std::shared_ptr<const geometry::InternalCoordinateChart> chart;
+    std::shared_ptr<const GeodesicHeatEnergyForceKernel> heat;
+    int chart_present = 0, heat_present = 0;
     std::set<std::string> seen;
-    std::string line;
+    std::string line, identity;
     while (std::getline(input, line)) {
         std::istringstream row(line);
         std::string key;
         if (!(row >> key)) continue;
         if (!seen.insert(key).second) return false;
         if (key == "identity") {
-            std::string identity;
             std::getline(row >> std::ws, identity);
-            if (identity != seedKernelIdentity(gp, atoms)) return false;
+            if (identity.empty()) return false;
             continue;
         }
-        if (key == "magnSigma2") {
+        if (key == "components") {
+            int version = 0;
+            if (!(row >> version >> chart_present >> heat_present) ||
+                version != 1 || (chart_present != 0 && chart_present != 1) ||
+                (heat_present != 0 && heat_present != 1))
+                return false;
+        } else if (key == "chart") {
+            try {
+                chart = readChart(row, atoms.atoms_mov.type.size(), line.size());
+            } catch (const std::exception&) {
+                return false;
+            }
+            if (!chart) return false;
+        } else if (key == "heat") {
+            try {
+                heat = readHeat(row, atoms, line.size());
+            } catch (const std::exception&) {
+                return false;
+            }
+            if (!heat) return false;
+        } else if (key == "magnSigma2") {
             row >> magnitude;
         } else if (key == "constSigma2") {
             row >> constant;
-        } else if (key == "lengthScale") {
+        } else if (key == "lengthScale" || key == "atomisticLengthScale") {
             std::size_t count = 0;
             row >> count;
-            if (!row || count == 0 || count != atoms.n_pt) return false;
-            lengths.resize(count);
-            for (auto& length: lengths)
+            if (!row || count == 0 || (count != 1 && count != atoms.n_pt))
+                return false;
+            auto& values = key == "lengthScale" ? lengths : atomistic_lengths;
+            values.resize(count);
+            for (auto& length: values)
                 row >> length;
         } else if (key == "outputTransform") {
             row >> mean >> scale >> frozen_mean;
@@ -205,17 +363,30 @@ bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
         std::string extra;
         if (row >> extra) return false;
     }
+    const bool components = seen.count("components") != 0;
+    if (static_cast<bool>(chart) != (chart_present != 0) ||
+        static_cast<bool>(heat) != (heat_present != 0) ||
+        (!components && (chart || heat || !atomistic_lengths.empty())) ||
+        (components && (!seen.count("identity") ||
+                        !seen.count("outputTransform"))) ||
+        (chart && atomistic_lengths.size() != atoms.n_pt) ||
+        (!chart && !atomistic_lengths.empty()))
+        return false;
+    if (!identity.empty() &&
+        identity != kernelIdentity(gp, atoms, static_cast<bool>(chart),
+                                   static_cast<bool>(heat), components))
+        return false;
     if (input.bad() || (require_identity && !seen.count("identity")) ||
         (seen.count("identity") && !seen.count("outputTransform")) ||
-        lengths.size() !=
-            static_cast<std::size_t>(
-                gp.getSexpAtCovarianceFunction().getLengthScaleRef().size()) ||
+        lengths.size() != (chart ? 1 : atoms.n_pt) ||
         lengths.empty() || !std::isfinite(magnitude) || magnitude <= 0.0 ||
         !std::isfinite(constant) || constant < 0.0 || !std::isfinite(mean) ||
         !std::isfinite(scale) || scale <= 0.0 ||
         (frozen_mean != 0 && frozen_mean != 1))
         return false;
     for (const double length: lengths)
+        if (!std::isfinite(length) || length <= 0.0) return false;
+    for (const double length: atomistic_lengths)
         if (!std::isfinite(length) || length <= 0.0) return false;
 
     // An archive handoff preserves its physical likelihood variance. An
@@ -235,16 +406,22 @@ bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
         training_noise < 0.0 ||
         (preserve_source_noise && !(training_noise > 0.0)))
         return false;
+    auto& covariance = gp.getSexpAtCovarianceFunction();
+    covariance.clearManifoldChart();
+    gp.clearGeodesicHeatPrior();
     gp.restoreOutputTransform(mean, scale, frozen_mean != 0);
     if (preserve_source_noise)
         (void)gp.setLikelihoodNoiseVariance(physical_noise);
     else
         gp.getLikGaussian().setSigma2(training_noise);
-    auto& covariance = gp.getSexpAtCovarianceFunction();
     covariance.setMagnSigma2(magnitude);
     gp.getConstantCovarianceFunction().setConstSigma2(constant);
-    std::copy(lengths.begin(), lengths.end(),
-              covariance.getLengthScaleRef().data());
+    const auto& pair_lengths = chart ? atomistic_lengths : lengths;
+    covariance.getAtomisticLengthScaleRef().resize(1, pair_lengths.size());
+    std::copy(pair_lengths.begin(), pair_lengths.end(),
+              covariance.getAtomisticLengthScaleRef().data());
+    if (chart) gp.setInternalCoordinateChart(std::move(chart), lengths.front());
+    if (heat) gp.setGeodesicHeatPrior(std::move(heat));
     return true;
 }
 
