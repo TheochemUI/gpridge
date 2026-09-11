@@ -216,9 +216,8 @@ enum class DimerRelaxationTerminationReason {
     InteratomicCollapse,
 };
 
-/// Categorical outcome of the first GP-surrogate relaxation action. The
-/// certificate records the branch consumed by the dimer rather than a storage
-/// revision or a dense-Hessian proxy.
+/// Outcome of the first GP-surrogate relaxation action. The certificate
+/// records its decisions, mode, and physical trial geometry.
 enum class DimerSurrogateActionTermination : std::uint8_t {
     Uncertifiable = 0,
     Continue,
@@ -236,6 +235,7 @@ struct DimerSurrogateActionCertificate {
     DimerResidualGlobalizationAction residual_action =
         DimerResidualGlobalizationAction::OracleTrustedTrial;
     gpr::Coord mode;
+    /// Cartesian geometry retained or proposed by this action.
     gpr::Coord trial_positions;
     double curvature = std::numeric_limits<double>::quiet_NaN();
     double rotation_tolerance = std::numeric_limits<double>::quiet_NaN();

@@ -585,6 +585,22 @@ bool mmfPosteriorActionChanged(
     const auto& current = action_now.action;
     const auto& rejected = action_at_last_reject.action;
     if (!current.valid || !rejected.valid) return false;
+    const auto valid_geometry = [](const gpr::Coord& positions) {
+        return positions.rows() == 1 && positions.cols() > 0 &&
+               positions.allFinite();
+    };
+    if ((current.trial_positions.size() > 0 &&
+         !valid_geometry(current.trial_positions)) ||
+        (rejected.trial_positions.size() > 0 &&
+         !valid_geometry(rejected.trial_positions)))
+        return false;
+    // Posterior force changes can alter the translation without rotating
+    // the mode or selecting a different globalization branch.
+    if (valid_geometry(current.trial_positions) &&
+        valid_geometry(rejected.trial_positions) &&
+        !atmd::dimerGeometriesCoincide(current.trial_positions,
+                                     rejected.trial_positions))
+        return true;
 
     if (current.termination != rejected.termination ||
         current.proposal_action != rejected.proposal_action ||
