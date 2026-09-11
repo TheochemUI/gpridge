@@ -99,10 +99,8 @@ TEST(GprdCliTest, SeedArchivePreservesChartAndHeatComponents)
         covariance.getAtomisticLengthScaleRef() << 0.2, 0.4, 0.8;
         source_gp->restoreOutputTransform(-3.0, 2.0, true);
         gpr::Coord reference(4, 6);
-        reference << 0.0, 0.1, 0.0, 1.1, 0.0, 0.0,
-            0.0, 0.1, 0.0, 1.2, 0.1, 0.0,
-            0.0, 0.1, 0.0, 1.3, 0.0, 0.1,
-            0.0, 0.1, 0.0, 1.4, 0.1, 0.1;
+        reference << 0.0, 0.1, 0.0, 1.1, 0.0, 0.0, 0.0, 0.1, 0.0, 1.2, 0.1, 0.0,
+            0.0, 0.1, 0.0, 1.3, 0.0, 0.1, 0.0, 0.1, 0.0, 1.4, 0.1, 0.1;
         if (charted) {
             auto internals =
                 std::make_shared<gpr::geometry::InternalCoordinateSet>(
@@ -116,12 +114,13 @@ TEST(GprdCliTest, SeedArchivePreservesChartAndHeatComponents)
         }
         covariance.setGeodesicHeatReferencePath(reference, 0.7);
         const auto expected =
-            covariance.assembledOperator()->jointEnergyGradientCovariance(reference);
+            covariance.assembledOperator()->jointEnergyGradientCovariance(
+                reference);
         std::ostringstream contents;
         gpr::io::writeSeedKernel(contents, *source_gp, source.atoms_config);
         SeedKernelFile file(contents.str());
-        ASSERT_TRUE(applySeedKernel(file.directory.c_str(), destination,
-                                    true, true));
+        ASSERT_TRUE(
+            applySeedKernel(file.directory.c_str(), destination, true, true));
         const auto& restored =
             destination.getGPRModel()->getSexpAtCovarianceFunction();
         EXPECT_EQ(restored.usesManifoldChart(), charted);
@@ -750,15 +749,18 @@ TEST(GprdCliTest, NativeEntryPreservesBorrowedMpi)
 
 TEST(GprdCliTest, ExplicitCholeskyAvoidsTheFullKernelEigensolve)
 {
-    for (const char* profile : {"extended", "gprd_zbl"}) {
+    for (const char* profile: {"extended", "gprd_zbl"}) {
         SCOPED_TRACE(profile);
         atmd::AtomicDimer dimer;
         configureSeedKernelDimer(dimer);
         std::array<const char*, 9> arguments = {
-            "gprd", "--pos", "pos.con", "--gp-hssvd", "false",
-            "--gp-model-profile", profile, "--hyperparameter-mode", "scg"};
+            "gprd",    "--pos",
+            "pos.con", "--gp-hssvd",
+            "false",   "--gp-model-profile",
+            profile,   "--hyperparameter-mode",
+            "scg"};
         std::vector<char*> argv;
-        for (const char* argument : arguments)
+        for (const char* argument: arguments)
             argv.push_back(const_cast<char*>(argument));
         const auto cli = parseCli(argv.size(), argv.data());
         applyGpCliOptions(cli, dimer);
@@ -775,7 +777,8 @@ TEST(GprdCliTest, ExplicitCholeskyAvoidsTheFullKernelEigensolve)
     }
 }
 
-TEST(GprdCliTest, ExplicitObjectiveSelectsItsRequiredFactorizationAfterTheProfile)
+TEST(GprdCliTest,
+     ExplicitObjectiveSelectsItsRequiredFactorizationAfterTheProfile)
 {
     atmd::AtomicDimer dimer;
     configureSeedKernelDimer(dimer);
