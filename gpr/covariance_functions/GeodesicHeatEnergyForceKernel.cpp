@@ -270,8 +270,8 @@ void GeodesicHeatEnergyForceKernel::validateChannel(Eigen::Index channel) const
 }
 
 GeodesicHeatEnergyForceKernel::FeatureEvaluation
-GeodesicHeatEnergyForceKernel::evaluateFeatures(
-    const Coord& positions, bool with_jacobians) const
+GeodesicHeatEnergyForceKernel::evaluateFeatures(const Coord& positions,
+                                                bool with_jacobians) const
 {
     validatePositions(positions);
     FeatureEvaluation evaluation;

@@ -582,8 +582,10 @@ Eigen::VectorXd Sexpat::energyDiagonal(const Eigen::MatrixXd& positions) const
 {
     if (positions.cols() <= 0 || !positions.allFinite())
         throw std::invalid_argument(
-            "inverse-distance covariance positions have invalid shape or values");
-    return Eigen::VectorXd::Constant(positions.rows(), primitive_->getMagnSigma2());
+            "inverse-distance covariance positions have invalid shape or "
+            "values");
+    return Eigen::VectorXd::Constant(positions.rows(),
+                                     primitive_->getMagnSigma2());
 }
 
 Eigen::MatrixXd Sexpat::covarianceBlock(const Eigen::MatrixXd& left_positions,
@@ -2697,7 +2699,8 @@ void SexpatCF::correlationDistances(const Coord& left, const Coord& right,
                                     FieldMatrixd& distances) const
 {
     if (usesGeodesicHeatKernel()) {
-        distances = assembledOperator()->energyCorrelationDistances(left, right);
+        distances =
+            assembledOperator()->energyCorrelationDistances(left, right);
         return;
     }
     if (!usesManifoldChart()) {
