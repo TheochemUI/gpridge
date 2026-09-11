@@ -1573,6 +1573,76 @@ TEST(GPNEBTest, IdenticalGlobalChartPreservesIndependentHeatAndLength)
                     .isApprox(joint, 1.0e-13));
 }
 
+TEST(GPNEBTest, ChartLengthSeedExcludesTheIndependentHeatComponent)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int row = 0; row < 3; ++row) {
+        Eigen::VectorXd position = base;
+        position(5) += 0.1 * row;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        gradient(2) = -0.2 * row;
+        gradient(5) = 0.2 * row;
+        session.appendObservation(position, 0.01 * row * row, gradient);
+    }
+    session.refitGP(true);
+    const auto chart = makeTwoAtomInternalCoordinateChart(base);
+    for (const bool charted: {false, true}) {
+        if (charted)
+            ASSERT_TRUE(session.setGlobalInternalCoordinateChart(chart));
+        const auto expected =
+            session.gp.inferInternalCoordinateLengthScale(*chart);
+        ASSERT_TRUE(expected.has_value());
+        auto& covariance = session.gp.getSexpAtCovarianceFunction();
+        covariance.setGeodesicHeatReferencePath(session.training_obs.R, 50.0);
+        const auto actual =
+            session.gp.inferInternalCoordinateLengthScale(*chart);
+        ASSERT_TRUE(actual.has_value());
+        EXPECT_NEAR(*actual, *expected, 1.0e-13 * *expected);
+        covariance.clearGeodesicHeatKernel();
+    }
+}
+
+TEST(GPNEBTest, GpOieFitsSelectedGlobalChartBeforeRelaxation)
+{
+    gpr::neb::ActiveLearningSession session;
+    gpr::neb::GPNEBConfig config;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        configuration = makeTwoAtomGPConfig();
+    };
+    const Eigen::VectorXd reactant = makeTwoAtomGPConfig().positions.row(0);
+    Eigen::VectorXd product = reactant;
+    product(5) += 0.3;
+    config.mode = gpr::neb::NEBMode::GP_OIE;
+    config.model_profile = gpr::GPModelProfile::GPRD_ZBL;
+    config.attach_manifold_chart = true;
+    config.use_geodesic_prior = true;
+    config.use_idpp = false;
+    config.n_atoms = 2;
+    config.moving_atoms = {1, 1};
+    config.max_outer_iter = 0;
+    config.climbing_image = false;
+    config.verbose = false;
+    auto oracle = [](const Eigen::VectorXd& position) {
+        const double displacement = position(5) - position(2) - 3.6;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        gradient(2) = -2.0 * displacement;
+        gradient(5) = 2.0 * displacement;
+        return std::make_pair(displacement * displacement, gradient);
+    };
+    (void)gpr::neb::gpNEB(oracle, reactant, product, 3, config, &session);
+    ASSERT_TRUE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
+    EXPECT_FALSE(session.hyperparametersNeedRefit());
+}
+
 TEST(GPNEBTest, ChangedGlobalChartRequiresFittingTheSelectedCovariance)
 {
     gpr::neb::ActiveLearningSession session;
