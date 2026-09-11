@@ -10297,14 +10297,21 @@ GPNEBResult runGpOieNeb(
                         detail::OieAcceptedDriftKind::PredictionKernelBoundary;
                     const Eigen::Index dof = band_objective.imageDof();
                     const Eigen::Index offset =
-                        static_cast<Eigen::Index>(held_boundary.image_index - 1) * dof;
-                    Eigen::VectorXd boundary_positions = band_objective.positions();
-                    boundary_positions.segment(offset, dof) = held_boundary.positions;
+                        static_cast<Eigen::Index>(held_boundary.image_index -
+                                                  1) *
+                        dof;
+                    Eigen::VectorXd boundary_positions =
+                        band_objective.positions();
+                    boundary_positions.segment(offset, dof) =
+                        held_boundary.positions;
                     (void)projectProposalToOuterTrust(boundary_positions);
-                    held_boundary.positions = boundary_positions.segment(offset, dof);
+                    held_boundary.positions =
+                        boundary_positions.segment(offset, dof);
                     if (flattenedPositionsTrustCertified(boundary_positions) &&
-                        !detail::hasPosition(training_obs, held_boundary.positions)) {
-                        rejected_proposal_acquisition = std::move(held_boundary);
+                        !detail::hasPosition(training_obs,
+                                             held_boundary.positions)) {
+                        rejected_proposal_acquisition =
+                            std::move(held_boundary);
                     }
                 }
                 // The curvature history was built over a wider set of
