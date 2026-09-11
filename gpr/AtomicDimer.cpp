@@ -3498,18 +3498,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
 
         bool final_force_converged =
             isFinalConvergenceReached(middle_point, stop_citeria_dimer.force);
-        // Index-1 witness: a force-converged midpoint whose lowest-mode
-        // curvature is not negative is a minimum or a shoulder, not a
-        // first-order saddle; the translation phase keeps climbing along
-        // the mode (its positive-curvature rule) instead of stopping.
-        if (final_force_converged && std::isfinite(curvature) &&
-            !(curvature < 0.0)) {
-            log_man << "Force below tolerance but lowest-mode curvature "
-                    << curvature
-                    << " is not negative: no first-order saddle certificate, "
-                       "continuing along the mode.\n";
-            final_force_converged = false;
-        }
+        // Force convergence requests the terminal oracle stencil. A GP phase
+        // can stop before computing curvature; only the measured pair below
+        // determines whether the candidate has a negative saddle direction.
         if (final_force_converged && want_second_negative_mode_ &&
             !second_mode_step_taken_ && last_negative_mode_count_ >= 2 &&
             second_negative_mode_.size() == middle_point.R.cols() &&
