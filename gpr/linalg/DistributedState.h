@@ -13,6 +13,7 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -109,6 +110,11 @@ public:
         const noexcept
     {
         return communication_;
+    }
+
+    [[nodiscard]] std::uint64_t grid_generation() const noexcept
+    {
+        return grid_generation_;
     }
 
     static constexpr DistributedBackendKind compiled_backend() noexcept
@@ -271,6 +277,7 @@ public:
                         &col_mycol_);
 
         initialized_ = true;
+        ++grid_generation_;
     }
 
     // Linear-grid descriptor (nprocs x 1 distribution). Used for
@@ -952,6 +959,7 @@ private:
     std::shared_ptr<const MpiCommunicator> communication_;
     std::unique_ptr<MpiCommunicator> blacs_communication_;
     int system_handle_ = -1;
+    std::uint64_t grid_generation_ = 0;
 
     // Linear (1 x nprocs) sub-context for deterministic factorisations.
     int lin_ictxt_ = -1;

@@ -47,14 +47,20 @@
 #ifdef GPR_LINALG_SCALAPACK
 
 #include <vector>
+#include <memory>
+#include <cstdint>
 
 #include "KernelInverse.h"
 
 namespace gpr {
 namespace linalg {
 
+class DistributedState;
+
 class ScalapackPDPotrfInverse final : public KernelInverse {
 public:
+    ScalapackPDPotrfInverse() = default;
+    explicit ScalapackPDPotrfInverse(std::shared_ptr<DistributedState> state);
     /// Factor K via pdpotrf on the BLACS grid.
     ///
     /// @param K_distributed  Per-rank local buffer of the tile-distributed
@@ -87,6 +93,11 @@ public:
     [[nodiscard]] double trace_inv_times(const EigenMatrix& A) const override;
 
 private:
+    [[nodiscard]] DistributedState& state() const;
+    void require_factor() const;
+
+    std::shared_ptr<DistributedState> state_;
+    std::uint64_t grid_generation_ = 0;
     std::vector<double> L_dist_{};
     int L_desc_[9] = {};
     int n_{0};
