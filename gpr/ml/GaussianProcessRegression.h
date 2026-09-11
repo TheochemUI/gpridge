@@ -310,6 +310,7 @@ public:
 
     /// Restrict one refit using a minimum-mode estimate and an oracle force.
     /// Uncertain predictions and measured force errors request the full fit.
+    /// Error and marginal force RMS use the caller's convergence norm.
     bool configureModeRefit(
         const Observation& oracle, const Coord& mode, double force_tolerance,
         ConvergenceNormType force_norm = ConvergenceNormType::L2_NORM);
@@ -318,6 +319,7 @@ public:
     /// Every acquired row must satisfy the force uncertainty and error
     /// tolerances; any untrusted row requests a full fit. One Hessian is
     /// formed for a trusted batch, at its maximum uncertainty/error witness.
+    /// The maximum-atom RMS is sqrt(max_a trace(Cov(F_a))).
     bool configureMinimumModeRefit(
         const Observation& oracle, double force_tolerance,
         ConvergenceNormType force_norm = ConvergenceNormType::L2_NORM);

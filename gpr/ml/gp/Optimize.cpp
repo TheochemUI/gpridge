@@ -27,6 +27,7 @@
 #include <utility>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../auxiliary/ForceNorm.h"
 #include "gpr/prior/CovalentBondPrior.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/DistributedState.h"
@@ -817,7 +818,6 @@ bool GaussianProcessRegression::measureModeRefitTrust(
     const Observation& oracle, double& force_sd, double& force_error,
     ConvergenceNormType force_norm)
 {
-    (void)force_norm;
     // A conditional correction uses the fitted MAP posterior independently
     // of the optimizer that estimated its background hyperparameters.
     const bool conditional = active_posterior_refits_ &&
@@ -850,11 +850,13 @@ bool GaussianProcessRegression::measureModeRefitTrust(
         mode_refit_policy_.reset();
         return false;
     }
-    force_error = (prediction.G - oracle.G).norm();
+    const Eigen::RowVectorXd force_residual = (prediction.G - oracle.G).row(0);
+    force_error = gpr::forceNorm(force_residual, force_norm);
     calculateVarianceDispatched(prediction);
     force_sd =
         prediction.G.allFinite() && prediction.G.size() == oracle.G.size()
-            ? std::sqrt(prediction.G.cwiseMax(0.0).sum())
+            ? gpr::forceNorm(prediction.G.row(0).cwiseMax(0.0).cwiseSqrt(),
+                             force_norm)
             : std::numeric_limits<double>::infinity();
     return std::isfinite(force_sd) && std::isfinite(force_error);
 }
