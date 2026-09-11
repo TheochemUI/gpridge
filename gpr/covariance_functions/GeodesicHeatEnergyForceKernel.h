@@ -58,6 +58,15 @@ public:
     {
         return dimensions_;
     }
+    [[nodiscard]] const Coord& referencePath() const noexcept
+    {
+        return reference_positions_;
+    }
+    [[nodiscard]] const FieldMatrixd& atomisticLengthScales() const noexcept
+    {
+        return atomistic_length_scale_;
+    }
+
     /// Number of retained heat feature modes, i.e. the column count of the
     /// joint feature factor. The constant null mode is dropped, so this is one
     /// less than the retained reference-path size for a connected path.

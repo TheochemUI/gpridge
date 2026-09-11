@@ -1360,6 +1360,20 @@ void GaussianProcessRegression::restoreBaseKernelExecutionConfig()
     laplace_posterior_.reset();
 }
 
+void GaussianProcessRegression::setGeodesicHeatPrior(
+    std::shared_ptr<const GeodesicHeatEnergyForceKernel> kernel)
+{
+    if (!sexpat_cov_func)
+        throw std::logic_error(
+            "geodesic heat prior requires an initialized GP");
+    sexpat_cov_func->setGeodesicHeatKernel(std::move(kernel));
+    if (sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel())
+        configureExactCompositeKernel();
+    else
+        restoreBaseKernelExecutionConfig();
+}
+
 void GaussianProcessRegression::clearGeodesicHeatPrior()
 {
     if (sexpat_cov_func != nullptr) {

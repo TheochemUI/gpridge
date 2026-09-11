@@ -1896,6 +1896,11 @@ public:
         std::shared_ptr<const geometry::InternalCoordinateChart> chart,
         double length_scale);
 
+    /// Attach a fitted heat component and select its exact execution paths.
+    /// The component retains its own reference geometry and pair metric.
+    void setGeodesicHeatPrior(
+        std::shared_ptr<const GeodesicHeatEnergyForceKernel> kernel);
+
     /// Fit the nonnegative amplitude of an additive geodesic heat covariance
     /// against the current noisy base GP by exact joint energy-gradient
     /// marginal likelihood, including its configured diagonal nugget. The
