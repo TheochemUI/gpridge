@@ -8010,6 +8010,66 @@ TEST(ActivePosteriorTest, ComposedHessianIsContinuousNearPlanarGeometry)
     }
 }
 
+
+TEST(ActivePosteriorTest, CompleteSexpatCrossBlocksRetainObservationLayouts)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    const auto full = activePosteriorTraining();
+    const Eigen::Index dof = full.R.cols();
+    const Eigen::Index channels = dof + 1;
+    EigenMatrix left_positions = full.R;
+    left_positions.row(2) = left_positions.row(0);
+    EigenMatrix right_positions = full.R.topRows(2);
+    right_positions(0, 3) += 0.02;
+    auto& covariance = model.getSexpAtCovarianceFunction();
+    const gpr::Sexpat kernel(covariance);
+    const EigenMatrix reference =
+        kernel.gpr::KernelOperator::jointEnergyGradientCrossCovariance(
+            left_positions, right_positions);
+    const auto expand = [&](const EigenMatrix& positions, bool observation_major,
+                            EigenMatrix& rows, Eigen::VectorXd& indices) {
+        const Eigen::Index count = positions.rows();
+        rows.resize(count * channels, dof);
+        indices.resize(rows.rows());
+        for (Eigen::Index image = 0; image < count; ++image)
+            for (Eigen::Index channel = 0; channel < channels; ++channel) {
+                const Eigen::Index row = observation_major
+                    ? image * channels + channel : channel * count + image;
+                rows.row(row) = positions.row(image);
+                indices(row) = channel;
+            }
+    };
+    for (const bool left_observation_major : {false, true}) {
+        for (const bool right_observation_major : {false, true}) {
+            SCOPED_TRACE(::testing::Message()
+                         << left_observation_major << " "
+                         << right_observation_major);
+            EigenMatrix left, right, actual;
+            Eigen::VectorXd left_indices, right_indices;
+            expand(left_positions, left_observation_major, left, left_indices);
+            expand(right_positions, right_observation_major, right, right_indices);
+            ASSERT_TRUE(model.assembleCompositeJointCrossCovariance(
+                left, right, left_indices, right_indices, covariance, actual));
+            ASSERT_EQ(actual.rows(), left.rows());
+            ASSERT_EQ(actual.cols(), right.rows());
+            const auto canonical = [&](Eigen::Index row, Eigen::Index count,
+                                       bool observation_major) {
+                return observation_major
+                    ? (row % channels) * count + row / channels : row;
+            };
+            for (Eigen::Index i = 0; i < actual.rows(); ++i)
+                for (Eigen::Index j = 0; j < actual.cols(); ++j)
+                    EXPECT_NEAR(actual(i, j),
+                                reference(canonical(i, left_positions.rows(),
+                                                    left_observation_major),
+                                          canonical(j, right_positions.rows(),
+                                                    right_observation_major)),
+                                1e-11);
+        }
+    }
+}
+
 TEST(ActivePosteriorTest, CholeskyBackgroundHasPreparedSymmetricLinearHessian)
 {
     GaussianProcessRegression model;
