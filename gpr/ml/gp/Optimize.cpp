@@ -146,7 +146,7 @@ struct CanonicalDistributedMapObjective {
                                    const Eigen::VectorXd& y,
                                    EnergyAndGradient& energy_and_gradient)
     {
-        auto& st = linalg::DistributedState::instance();
+        auto& st = backend().distributed();
         st.initialize();
 
         double energy = std::numeric_limits<double>::quiet_NaN();
@@ -187,7 +187,7 @@ struct CanonicalDistributedMapObjective {
                           const Eigen::VectorXd& x_ind,
                           const Eigen::VectorXd& y)
     {
-        auto& st = linalg::DistributedState::instance();
+        auto& st = backend().distributed();
         st.initialize();
 
         double energy = 0.0;
@@ -221,7 +221,7 @@ struct CanonicalDistributedMapObjective {
             return false;
         }
 
-        auto& st = linalg::DistributedState::instance();
+        auto& st = backend().distributed();
         st.initialize();
         bool ok = gp.evaluateGradientAfterEnergyFromGeometry(
             w, geometry, x, x_ind, y, gradient);
@@ -241,7 +241,7 @@ struct CanonicalDistributedMapObjective {
                                       const Eigen::VectorXd& direction,
                                       double& curvature)
     {
-        auto& st = linalg::DistributedState::instance();
+        auto& st = backend().distributed();
         st.initialize();
         bool ok = gp.evaluateDirectionalCurvature(x_ind, x, y, direction,
                                                   curvature, &geometry);
@@ -996,7 +996,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     if (const char* path = std::getenv("GPR_TRAINING_AUDIT")) {
         bool writer = true;
 #ifdef GPR_LINALG_SCALAPACK
-        writer = linalg::DistributedState::instance().is_root();
+        writer = backend().distributed().is_root();
 #endif
         if (writer) {
             std::ofstream audit(path, std::ios::app);
@@ -1293,7 +1293,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     hyperparameter_objective_mode_ ==
                         HyperparameterObjectiveMode::NLML) {
 #ifdef GPR_LINALG_SCALAPACK
-                    auto& state = linalg::DistributedState::instance();
+                    auto& state = backend().distributed();
                     if (state.has_cached_L() &&
                         state.cached_n() == opt_energy_and_gradient.size())
                         audit_factor = state.gather(
@@ -1310,7 +1310,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                  map_objective_config.max_log_magnSigma2);
                 bool audit_root = true;
 #ifdef GPR_LINALG_SCALAPACK
-                audit_root = linalg::DistributedState::instance().is_root();
+                audit_root = backend().distributed().is_root();
 #endif
                 if (audit_root && !use_correction_ && !principled_nugget_ &&
                     hyperparameter_objective_mode_ ==
@@ -1595,7 +1595,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     }
     if (training_geom_ready) {
 #ifdef GPR_LINALG_SCALAPACK
-        auto& st = linalg::DistributedState::instance();
+        auto& st = backend().distributed();
         st.initialize();
         if (st.nprocs() > 1) {
             CanonicalDistributedMapObjective objective{*this, training_geom};
