@@ -12660,11 +12660,11 @@ GPNEBResult runGpOieNeb(
         if (config.active_posterior_refits) {
             gp.clearModeRefitHint();
             if (!reinit_hyperparams && refit_oracle_batch.R.rows() > 0) {
-                (void)gp.configureMinimumModeRefit(refit_oracle_batch,
-                                                   config.conv_tol,
-                                                   refit_oracle_batch.R.cols() % 3 == 0
-                                                       ? ConvergenceNormType::MAX_FORCE_ON_ATOM
-                                                       : ConvergenceNormType::L2_NORM);
+                (void)gp.configureMinimumModeRefit(
+                    refit_oracle_batch, config.conv_tol,
+                    refit_oracle_batch.R.cols() % 3 == 0
+                        ? ConvergenceNormType::MAX_FORCE_ON_ATOM
+                        : ConvergenceNormType::L2_NORM);
             }
         }
         // The posterior and image-row indices must describe the retained set.

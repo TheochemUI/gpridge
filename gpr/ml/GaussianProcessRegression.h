@@ -310,19 +310,17 @@ public:
 
     /// Restrict one refit using a minimum-mode estimate and an oracle force.
     /// Uncertain predictions and measured force errors request the full fit.
-    bool configureModeRefit(const Observation& oracle, const Coord& mode,
-                            double force_tolerance,
-                            ConvergenceNormType force_norm =
-                                ConvergenceNormType::L2_NORM);
+    bool configureModeRefit(
+        const Observation& oracle, const Coord& mode, double force_tolerance,
+        ConvergenceNormType force_norm = ConvergenceNormType::L2_NORM);
     /// Select the active lengths using the lowest eigenvector of the
     /// Cartesian mean Hessian at the least trusted acquired observation.
     /// Every acquired row must satisfy the force uncertainty and error
     /// tolerances; any untrusted row requests a full fit. One Hessian is
     /// formed for a trusted batch, at its maximum uncertainty/error witness.
-    bool configureMinimumModeRefit(const Observation& oracle,
-                                   double force_tolerance,
-                                   ConvergenceNormType force_norm =
-                                       ConvergenceNormType::L2_NORM);
+    bool configureMinimumModeRefit(
+        const Observation& oracle, double force_tolerance,
+        ConvergenceNormType force_norm = ConvergenceNormType::L2_NORM);
     void clearModeRefitHint() noexcept
     {
         scg_opt_settings.active_parameters.clear();
