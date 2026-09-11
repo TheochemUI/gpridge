@@ -654,6 +654,11 @@ public:
     inline FieldMatrixd& getLengthScaleRef();
     inline const FieldMatrixd& getLengthScaleRef() const;
     /// Pair-type metric retained independently of the chart's fitted length.
+    [[nodiscard]] FieldMatrixd& getAtomisticLengthScaleRef() noexcept
+    {
+        return lengthScale;
+    }
+
     [[nodiscard]] const FieldMatrixd& getAtomisticLengthScaleRef()
         const noexcept
     {
