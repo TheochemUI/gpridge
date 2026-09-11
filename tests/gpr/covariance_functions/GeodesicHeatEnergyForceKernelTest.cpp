@@ -339,9 +339,10 @@ TEST(GeodesicHeatEnergyForceKernelTest,
     composed.setConfInfo(configuration);
     composed.setMagnSigma2(1.4);
     composed.setLengthScale(0.4);
-    composed.setGeodesicHeatReferencePath(linearReferencePath(), 0.7);
-
-    for (const bool indexed: {false, true}) {
+    for (const double heat_weight: {0.7, 1.0e20}) {
+        SCOPED_TRACE(heat_weight);
+        composed.setGeodesicHeatReferencePath(linearReferencePath(), heat_weight);
+        for (const bool indexed: {false, true}) {
         SCOPED_TRACE(indexed);
         gpr::Coord left(2, indexed ? 10 : 9);
         gpr::Coord right(3, indexed ? 10 : 9);
@@ -380,6 +381,7 @@ TEST(GeodesicHeatEnergyForceKernelTest,
                 left, right, first, second, actual));
             compare();
         }
+    }
     }
 }
 

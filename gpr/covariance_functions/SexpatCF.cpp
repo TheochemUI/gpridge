@@ -52,6 +52,22 @@ namespace gpr {
 
 namespace {
 
+// A parameter derivative belongs to its primitive, independently of the
+// covariance weights carried by other summands.
+class PrimitiveKernelScope {
+public:
+    explicit PrimitiveKernelScope(bool& composition)
+        : composition_(composition), previous_(std::exchange(composition, false))
+    { }
+    ~PrimitiveKernelScope() { composition_ = previous_; }
+    PrimitiveKernelScope(const PrimitiveKernelScope&) = delete;
+    PrimitiveKernelScope& operator=(const PrimitiveKernelScope&) = delete;
+
+private:
+    bool& composition_;
+    bool previous_;
+};
+
 struct Dual2 {
     double value = 0.0;
     double first = 0.0;
@@ -535,16 +551,7 @@ FieldMatrixd SexpatCF::inverseDistanceCovarianceBlock(
     const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
     Eigen::Index right_channel) const
 {
-    const bool previous = compose_operators_;
-    compose_operators_ = false;
-    struct Restore {
-        bool& flag;
-        bool previous;
-        ~Restore()
-        {
-            flag = previous;
-        }
-    } restore{compose_operators_, previous};
+    const PrimitiveKernelScope primitive(compose_operators_);
 
     Coord x1 = left_positions;
     Coord x2 = right_positions;
@@ -2023,6 +2030,8 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
         return;
     }
 
+    const PrimitiveKernelScope primitive(compose_operators_);
+
     // thread_local scratch, as in the two-dimension sibling above.
     thread_local std::vector<FieldMatrixd> Cdm;
     thread_local aux::Gradient grad_calculator;
@@ -2052,9 +2061,6 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     ginput4(x1, x2, dims, Cdm, &expdist);
 
     for (Index_t n = 0; n < Cdm.size(); ++n) {
-        if (usesGeodesicHeatKernel())
-            Cdm[n] -=
-                geodesic_heat_kernel_->covarianceBlock(x1, x2, dims(n) - 1, -1);
         DKff.push_back(std::move(Cdm[n]));
     }
 
@@ -2112,6 +2118,8 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
                                                dims2(0) - 1, derivative));
         return;
     }
+
+    const PrimitiveKernelScope primitive(compose_operators_);
 
     // thread_local assembly scratch, the same treatment ginput2/3/4 already
     // give their temporaries. These are vectors of Eigen matrices rebuilt on
@@ -2174,9 +2182,6 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
     else
         ginput3(x1, x2, dims1, dims2, DKdd, &expdist, &derivatives);
 
-    if (usesGeodesicHeatKernel())
-        DKdd[0] -= geodesic_heat_kernel_->covarianceBlock(x1, x2, dims1(0) - 1,
-                                                          dims2(0) - 1);
     DKff.push_back(std::move(DKdd[0]));
 
     for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
