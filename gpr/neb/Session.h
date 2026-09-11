@@ -51,6 +51,9 @@
 namespace gpr {
 namespace neb {
 
+/// Whether an acquisition still needs a ledger entry when admitted to a model.
+enum class ObservationRetention { RecordAcquisition, AlreadyRecorded };
+
 namespace detail {
 inline void appendObservationRow(gpr::Observation& obs,
                                  const Eigen::VectorXd& positions,
@@ -1043,12 +1046,17 @@ struct ActiveLearningSession {
     /// helper. Every distinct oracle acquisition is a joint energy-and-force
     /// observation and is retained in full.
     void appendObservation(const Eigen::VectorXd& positions, double energy,
-                           const Eigen::VectorXd& gradient)
+                           const Eigen::VectorXd& gradient,
+                           ObservationRetention retention =
+                               ObservationRetention::RecordAcquisition)
     {
 #ifdef USE_READCON_DB
         // Every acquisition reaches the ledger, merged draws included.
-        if (observation_archive_)
+        if (observation_archive_ &&
+            retention == ObservationRetention::RecordAcquisition)
             (void)observation_archive_->append(positions, energy, gradient);
+#else
+        (void)retention;
 #endif
         const int existing = detail::findPositionRow(training_obs, positions);
         if (existing >= 0) {
@@ -1229,18 +1237,23 @@ struct ActiveLearningSession {
     /// just degenerates to a global-only append, matching the
     /// single-argument overload.
     void appendObservation(int image_idx, const Eigen::VectorXd& positions,
-                           double energy, const Eigen::VectorXd& gradient)
+                           double energy, const Eigen::VectorXd& gradient,
+                           ObservationRetention retention =
+                               ObservationRetention::RecordAcquisition)
     {
+#ifdef USE_READCON_DB
+        if (observation_archive_ &&
+            retention == ObservationRetention::RecordAcquisition)
+            (void)observation_archive_->append(positions, energy, gradient);
+#else
+        (void)retention;
+#endif
         int global_row_index =
             detail::findPositionIndex(training_obs, positions);
         if (global_row_index < 0) {
             global_row_index = static_cast<int>(training_obs.R.rows());
             detail::appendObservationRow(training_obs, positions, energy,
                                          gradient);
-#ifdef USE_READCON_DB
-            if (observation_archive_)
-                (void)observation_archive_->append(positions, energy, gradient);
-#endif
             retireVirtualObservationsNear(positions);
             recordTrainingMutation();
         }

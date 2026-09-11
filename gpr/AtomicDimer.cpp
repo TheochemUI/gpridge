@@ -2588,6 +2588,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
     } else {
         const auto start = std::chrono::steady_clock::now();
         callPotential(middle_point);
+        archiveObservations(middle_point);
         if (profile_phase_timing_) {
             accurate_potential_seconds_ +=
                 std::chrono::duration<double>(std::chrono::steady_clock::now() -
@@ -2622,7 +2623,6 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
     }
     if (!retained_seed) {
         all_obs.append(middle_point);
-        archiveObservations(middle_point);
     }
     markObservedDataChanged();
 }
@@ -3004,7 +3004,6 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     // an empty all_obs would leave the GP without conditioning data.
     if (all_obs.R.rows() == 0 || obs.R.rows() == 0) {
         all_obs.append(obs);
-        archiveObservations(obs);
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
@@ -3027,7 +3026,6 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
                                : std::numeric_limits<double>::infinity();
     if (!std::isfinite(min_emd) || min_emd >= effectiveEmdDedupThreshold()) {
         all_obs.append(obs);
-        archiveObservations(obs);
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
@@ -3055,8 +3053,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
         if (std::isfinite(residual_norm) &&
             residual_norm > stop_citeria_dimer.force) {
             all_obs.append(obs);
-            archiveObservations(obs);
-            markObservedDataChanged();
+                markObservedDataChanged();
             recordImspeQueryHistory(obs.R);
             consecutive_degenerate_probes_ = 0;
             log_man << "EMD admission: accepted force-residual observation "
@@ -3130,7 +3127,6 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     }
 
     all_obs.append(obs);
-    archiveObservations(obs);
     markObservedDataChanged();
     recordImspeQueryHistory(obs.R);
     ++imspe_admitted_near_duplicate_observations_;
@@ -3231,7 +3227,6 @@ void AtomicDimer::appendConvergenceCertificateObservation(
     }
 
     all_obs.append(obs);
-    archiveObservations(obs);
     markObservedDataChanged();
     recordImspeQueryHistory(obs.R);
     consecutive_degenerate_probes_ = 0;
@@ -3256,6 +3251,7 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
 
     const auto start = std::chrono::steady_clock::now();
     callPotential(obs);
+    archiveObservations(obs);
     if (profile_phase_timing_) {
         accurate_potential_seconds_ +=
             std::chrono::duration<double>(std::chrono::steady_clock::now() -
@@ -3269,7 +3265,6 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
     if (!apply_emd_dedup) {
         // Structural companion probe (image 1): always appended.
         all_obs.append(obs);
-        archiveObservations(obs);
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;

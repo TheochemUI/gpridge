@@ -2762,6 +2762,9 @@ void OCINEBController::runBurstUnderSessionModelLease(
         vg.imspe_history_size = std::max(1, cfg_.dimer_imspe_history_size);
         dimer.setVarianceGateConfig(vg);
     }
+#ifdef USE_READCON_DB
+    dimer.setObservationArchive(session.observationArchive());
+#endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
     dimer.execute(potential);
 
@@ -2878,6 +2881,9 @@ void OCINEBController::runBurstOnTruePotential(
         vg.imspe_history_size = std::max(1, cfg_.dimer_imspe_history_size);
         dimer.setVarianceGateConfig(vg);
     }
+#ifdef USE_READCON_DB
+    dimer.setObservationArchive(session.observationArchive());
+#endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
     dimer.execute(potential);
     result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
@@ -3913,8 +3919,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                                  session.atoms_config, burst_disp_cap)) {
                 continue;
             }
-            session.appendObservation(ci_image_idx, staged.positions,
-                                      staged.energy, staged.gradient);
+            session.appendObservation(
+                ci_image_idx, staged.positions, staged.energy, staged.gradient,
+                ObservationRetention::AlreadyRecorded);
         }
     } else if (detail::shouldHarvestAcceptedRecoveryObservation(
                    result.trusted_recovery_advanced)) {
@@ -3929,8 +3936,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                     recovery_disp_cap)) {
                 continue;
             }
-            session.appendObservation(ci_image_idx, staged.positions,
-                                      staged.energy, staged.gradient);
+            session.appendObservation(
+                ci_image_idx, staged.positions, staged.energy, staged.gradient,
+                ObservationRetention::AlreadyRecorded);
         }
     }
     if (session.training_obs.R.rows() > observation_count_before) {
@@ -4870,6 +4878,9 @@ IndexEscapeResult runIndexEscapeGpDimer(
             std::max(1, oci_config.dimer_imspe_history_size);
         dimer.setVarianceGateConfig(vg);
     }
+#ifdef USE_READCON_DB
+    dimer.setObservationArchive(session.observationArchive());
+#endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
     dimer.execute(potential);
 
@@ -4891,7 +4902,8 @@ IndexEscapeResult runIndexEscapeGpDimer(
             Eigen::VectorXd grad(dimer_G.cols());
             for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
                 grad(j) = dimer_G(k, j);
-            session.appendObservation(pos, dimer_E(k, 0) + e0, grad);
+            session.appendObservation(pos, dimer_E(k, 0) + e0, grad,
+                                      ObservationRetention::AlreadyRecorded);
         }
     }
     out.converged = dimer.getConverged();
