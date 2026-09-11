@@ -1204,6 +1204,7 @@ TEST(GPNEBTest, ImageRefitsKeepPairParametersSeparateFromChartAndNoise)
     session.gp_setup = [](gpr::InputParameters& params,
                           gpr::AtomsConfiguration& configuration) {
         params = makeTwoAtomGPParams();
+        params.magnSigma2.value = 1.3;
         params.sigma2.value = 0.025;
         configuration = makeTwoAtomGPConfig();
         // Reserve the pair-type domain of a larger chemical composition.
