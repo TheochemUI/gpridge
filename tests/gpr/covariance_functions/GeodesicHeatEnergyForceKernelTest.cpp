@@ -571,11 +571,15 @@ TEST(GeodesicHeatEnergyForceKernelTest,
     ASSERT_GT(weight, 0.0);
     ASSERT_TRUE(covariance.usesGeodesicHeatKernel());
     EXPECT_EQ(covariance.getAtomisticLengthScaleRef()(0, 0), 0.4);
-    EXPECT_EQ(covariance.geodesicHeatKernel()->atomisticLengthScales(), heat_metric);
+    EXPECT_EQ(covariance.geodesicHeatKernel()->atomisticLengthScales(),
+              heat_metric);
     EXPECT_EQ(covariance.geodesicHeatKernel()->referencePath(), reference);
-    const gpr::GeodesicHeatEnergyForceKernel expected(reference, configuration, heat_metric, weight);
-    EXPECT_TRUE(covariance.geodesicHeatJointEnergyGradientCovariance(training.R)
-                    .isApprox(expected.jointEnergyGradientCovariance(training.R), 1.0e-12));
+    const gpr::GeodesicHeatEnergyForceKernel expected(reference, configuration,
+                                                      heat_metric, weight);
+    EXPECT_TRUE(
+        covariance.geodesicHeatJointEnergyGradientCovariance(training.R)
+            .isApprox(expected.jointEnergyGradientCovariance(training.R),
+                      1.0e-12));
 }
 
 TEST(GeodesicHeatEnergyForceKernelTest,
