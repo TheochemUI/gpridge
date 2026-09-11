@@ -33,8 +33,8 @@ def test_joint_pair_contraction():
 def test_infinite_length_omits_a_pair_type():
     r, t = sp.symbols("r t", real=True)
     ell, other = sp.symbols("ell other", positive=True)
-    kernel = sp.exp(-r**2 / ell**2 - t**2 / other**2)
-    reduced = sp.exp(-t**2 / other**2)
+    kernel = sp.exp(-(r**2) / ell**2 - t**2 / other**2)
+    reduced = sp.exp(-(t**2) / other**2)
     assert sp.limit(kernel, ell, sp.oo) == reduced
     assert sp.limit(sp.diff(kernel, r), ell, sp.oo) == 0
     assert sp.limit(sp.diff(kernel, r, t), ell, sp.oo) == 0
