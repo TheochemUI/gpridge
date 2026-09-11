@@ -205,6 +205,13 @@ def analyze_saddle(
     real = np.abs(freqs) > frequency_tolerance
     imag = freqs < -frequency_tolerance
     n_imag = int(imag.sum())
+    modes = eigvecs[:, imag] / np.sqrt(np.repeat(atoms.get_masses(), 3))[:, None]
+    modes /= np.linalg.norm(modes, axis=0)
+    for column in range(n_imag):
+        # The largest Cartesian component defines a reproducible mode sign.
+        pivot = np.argmax(np.abs(modes[:, column]))
+        if modes[pivot, column] < 0:
+            modes[:, column] *= -1
 
     report = {
         "n_atoms": len(atoms),
@@ -218,16 +225,14 @@ def analyze_saddle(
         "frequencies_cm_inv": [float(x) for x in freqs],
         "smallest_5": [float(x) for x in sorted(freqs, key=lambda v: abs(v))[:5]],
         "imaginary_frequencies_cm_inv": [float(x) for x in freqs[imag]],
+        "imaginary_modes_cartesian": modes.T.reshape(n_imag, len(atoms), 3).tolist(),
     }
 
     if irc_step > 0.0 and n_imag == 1:
         from ase.optimize import LBFGS
 
         ts_pos = atoms.get_positions().copy()
-        ts_mode = eigvecs[:, imag][:, 0].reshape(-1, 3) / np.sqrt(
-            atoms.get_masses()[:, None]
-        )
-        ts_mode = ts_mode / np.linalg.norm(ts_mode)
+        ts_mode = modes[:, 0].reshape(-1, 3)
         for direction, label in [(+1.0, "forward"), (-1.0, "reverse")]:
             atoms.set_positions(ts_pos + direction * irc_step * ts_mode)
             opt = LBFGS(atoms, logfile=None)
