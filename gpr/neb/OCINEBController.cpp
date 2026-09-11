@@ -5167,19 +5167,11 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
             if (!cert.evaluated || !cert.verified || cert.certified ||
                 cert.displaced_positions.size() != image.positions.size())
                 break;
-            // The refused point is a stationary point of index two or more
-            // (or minimum-like) and the saddle sought lies downhill along
-            // the offending mode. The GP-dimer of the ChemPhysChem set
-            // (gprd) runs from the displaced image on the shared session:
-            // it follows the lowest mode to the adjacent index-1 saddle in
-            // a handful of oracle rows, where relaunching the band from
-            // the displaced image let the climbing image run up a wall
-            // (10_tetrazine: 80 outer iterations to a 12 eV barrier) and
-            // the band's own MMF burst, with its path leash and
-            // non-descent handback, gave up after two phases (16_h2po4,
-            // 17_claisen). The band restart below is the fallback when the
-            // dimer does not converge or the moved climbing image breaks
-            // the band's midpoint certificate.
+            // A higher-index point can descend along another unstable mode;
+            // a minimum requires an uphill escape. The dimer uses the shared
+            // measured rows and the lowest mode, and its result undergoes
+            // the same independent index certificate. A failed recovery or
+            // midpoint certificate restarts the band from the measured seed.
             const double e_refused = image.energy;
             const auto [e_d, g_d] = oracle(cert.displaced_positions);
             ++certificate_calls;
