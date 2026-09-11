@@ -2453,8 +2453,8 @@ void AtomicDimerTest::verifyRejectedTrialIsRefittedBeforeRescue()
         row.R = gpr::Coord::Zero(1, 6);
         row.R(0, 5) = distance;
         const double displacement = distance - 3.6;
-        row.E = gpr::FieldMatrixd::Constant(
-            1, 1, -0.5 * displacement * displacement);
+        row.E = gpr::FieldMatrixd::Constant(1, 1,
+                                            -0.5 * displacement * displacement);
         row.G = gpr::Coord::Zero(1, 6);
         row.G(0, 2) = displacement;
         row.G(0, 5) = -displacement;
@@ -2481,7 +2481,8 @@ void AtomicDimerTest::verifyRejectedTrialIsRefittedBeforeRescue()
                                      const double*) {
         measured.emplace_back(Eigen::Map<const Eigen::VectorXd>(r, 3 * n));
         const double displacement = r[5] - r[2] - 3.5;
-        *energy = 50.0 * displacement * displacement + 0.1 * displacement - 0.005;
+        *energy =
+            50.0 * displacement * displacement + 0.1 * displacement - 0.005;
         const double derivative = 100.0 * displacement + 0.1;
         std::fill(force, force + 3 * n, 0.0);
         force[2] = derivative;
@@ -2492,15 +2493,18 @@ void AtomicDimerTest::verifyRejectedTrialIsRefittedBeforeRescue()
     dimer.performGPRIterations(midpoint, orientation, oracle);
     const std::string output = testing::internal::GetCapturedStdout() +
                                testing::internal::GetCapturedStderr();
-    ASSERT_NE(output.find("GP trial requires refit:"), std::string::npos) << output;
+    ASSERT_NE(output.find("GP trial requires refit:"), std::string::npos)
+        << output;
     EXPECT_EQ(output.find("Measured-force step:"), std::string::npos) << output;
     ASSERT_EQ(measured.size(), 1u) << output;
     EXPECT_TRUE(midpoint.R.isApprox(accepted, 1e-12));
     EXPECT_GT((measured.front() - accepted.row(0).transpose()).norm(), 1e-6);
     bool retained = false;
     for (Eigen::Index row = 0; row < dimer.all_obs.R.rows(); ++row)
-        retained = retained ||
-            (dimer.all_obs.R.row(row).transpose() - measured.front()).norm() < 1e-12;
+        retained =
+            retained ||
+            (dimer.all_obs.R.row(row).transpose() - measured.front()).norm() <
+                1e-12;
     EXPECT_TRUE(retained);
     EXPECT_FALSE(dimer.hasOptimizedCurrentObservedData());
 }
@@ -2619,8 +2623,8 @@ void AtomicDimerTest::verifyForceQuietPhaseRefreshesMode()
     ASSERT_EQ(expected.first.size(), 9);
     ASSERT_TRUE(std::isfinite(expected.second));
     ASSERT_GT(std::abs(expected.second), 1e-5);
-    orientation -= gpr::field::flatDot(orientation, expected.first) *
-                   expected.first;
+    orientation -=
+        gpr::field::flatDot(orientation, expected.first) * expected.first;
     ASSERT_GT(orientation.norm(), 1e-8);
     orientation /= orientation.norm();
     ASSERT_LT(std::abs(gpr::field::flatDot(orientation, expected.first)),
