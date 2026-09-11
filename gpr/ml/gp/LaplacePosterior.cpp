@@ -879,7 +879,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
         if (reduce_factor_means_in_grid_order) {
             if (factor_mean_vectors == nullptr ||
                 !reduce_laplace_factor_vectors_in_grid_order(
-                    *factor_mean_vectors)) {
+                    *factor_mean_vectors, backend())) {
                 return false;
             }
             local_mean.setZero();
