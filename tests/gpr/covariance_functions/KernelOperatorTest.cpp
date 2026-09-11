@@ -406,6 +406,47 @@ TEST(KernelOperatorTest, ChartParametersPreserveTheIndependentHeatMetric)
     EXPECT_EQ(covariance.getLengthScaleRef(), lengths);
 }
 
+TEST(KernelOperatorTest, ComposedSupportMatchesNormalizedEnergyCovariance)
+{
+    const auto configuration = makeTriatomicConfiguration();
+    const gpr::Coord positions = linearReferencePath();
+    for (const bool charted: {false, true}) {
+        SCOPED_TRACE(::testing::Message() << "charted=" << charted);
+        gpr::SexpatCF covariance;
+        covariance.setConfInfo(configuration);
+        covariance.setMagnSigma2(0.001);
+        covariance.setLengthScale(0.09);
+        if (charted) covariance.setManifoldChart(makeWaterChart(), 0.23);
+        covariance.setGeodesicHeatReferencePath(positions, 7.0);
+        gpr::Coord right = positions;
+        gpr::FieldMatrixd gram, distances;
+        covariance.calculateCovarianceMatrix(positions, right, gram);
+        covariance.correlationDistances(positions, right, configuration,
+                                        distances);
+        ASSERT_EQ(distances.rows(), positions.rows());
+        ASSERT_EQ(distances.cols(), positions.rows());
+        bool has_anticorrelation = false;
+        for (Eigen::Index i = 0; i < positions.rows(); ++i) {
+            for (Eigen::Index j = 0; j < positions.rows(); ++j) {
+                SCOPED_TRACE(::testing::Message() << "i=" << i << " j=" << j);
+                const double correlation =
+                    gram(i, j) / std::sqrt(gram(i, i) * gram(j, j));
+                if (correlation <= 0.0) {
+                    has_anticorrelation = true;
+                    EXPECT_EQ(distances(i, j),
+                              std::numeric_limits<double>::infinity());
+                } else {
+                    ASSERT_TRUE(std::isfinite(distances(i, j)));
+                    EXPECT_NEAR(std::exp(-0.5 * distances(i, j) *
+                                          distances(i, j)),
+                                correlation, 1e-12);
+                }
+            }
+        }
+        EXPECT_TRUE(has_anticorrelation);
+    }
+}
+
 TEST(KernelOperatorTest, ChartHeatHessianActionIncludesBothComponents)
 {
     using gpr::geometry::InternalCoordinateChart;
