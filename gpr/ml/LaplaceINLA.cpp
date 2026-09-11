@@ -11,7 +11,7 @@
 
 #include "FactorizedLikelihood.h"
 #include "ObservationLikelihood.h"
-#include "gpr/linalg/Backend.h"
+#include "gpr/linalg/BackendContext.h"
 #ifdef USE_OPENMP
 #include <omp.h>
 #endif
@@ -297,6 +297,14 @@ void LaplaceINLA::fit(const Eigen::VectorXd& y, KernelBuilder kb,
 INLAPrediction LaplaceINLA::predict(const Eigen::VectorXd& y,
                                     KernelBuilder kb) const
 {
+    linalg::BackendContext workspace;
+    return predict(y, std::move(kb), workspace);
+}
+
+INLAPrediction LaplaceINLA::predict(const Eigen::VectorXd& y,
+                                    KernelBuilder kb,
+                                    linalg::BackendContext& workspace) const
+{
     if (!fitted_) {
         throw std::runtime_error("LaplaceINLA::predict: fit first");
     }
@@ -321,15 +329,15 @@ INLAPrediction LaplaceINLA::predict(const Eigen::VectorXd& y,
 
         K_XX.diagonal().array() += noise;
         EigenMatrix L;
-        if (!gpr::linalg::cholesky(K_XX, L)) {
+        if (!workspace.cholesky(K_XX, L)) {
             throw std::runtime_error(
                 "LaplaceINLA::predict: covariance is not positive definite");
         }
         Eigen::VectorXd alpha =
-            gpr::linalg::back_solve(L, gpr::linalg::forward_solve(L, y));
+            workspace.back_solve(L, workspace.forward_solve(L, y));
         Eigen::VectorXd mu = K_cross * alpha;
-        EigenMatrix V = gpr::linalg::back_solve_mat(
-            L, gpr::linalg::forward_solve_mat(L, K_cross.transpose()));
+        EigenMatrix V = workspace.back_solve_mat(
+            L, workspace.forward_solve_mat(L, K_cross.transpose()));
         Eigen::VectorXd var =
             k_diag -
             (K_cross.array() * V.transpose().array()).rowwise().sum().matrix();

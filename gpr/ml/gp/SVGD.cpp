@@ -79,7 +79,7 @@ bool GaussianProcessRegression::fitSVGDFromScratch(
     // compute, never inside the SCG/MAP distributed Cholesky path.
     SexpatLocalOracleScope omp_scope;
 
-    const int t_done = out.fit(grad_oracle, svgd_config_);
+    const int t_done = out.fit(grad_oracle, svgd_config_, mpiContext());
     (void)t_done;
     return out.fitted();
 }
