@@ -269,7 +269,8 @@ bool GaussianProcessRegression::buildDualDescriptors(
     Eigen::RowVectorXd& mean_feat, Eigen::MatrixXd& Q,
     std::vector<Eigen::MatrixXd>& jac) const
 {
-    if (sexpat_cov_func == nullptr) return false;
+    if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel()) return false;
     const Eigen::Index D_cart = x.cols() - 1;
     if (D_cart <= 0) return false;
     const Eigen::Index repeat = D_cart + 1;
@@ -891,7 +892,9 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector) const
 {
-    if (active_posterior_) return false;
+    if (active_posterior_ || !sexpat_cov_func ||
+        sexpat_cov_func->usesManifoldChart() || sexpat_cov_func->usesGeodesicHeatKernel())
+        return false;
     ++hssvd_hessian_vector_calls_for_testing_;
     const auto add_physical_prior = [&]() {
         if (ffPriorMeanActive())
@@ -1261,7 +1264,9 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
     const Coord& R, PreparedHssvdHessianVector& prepared) const
 {
     prepared = PreparedHssvdHessianVector{};
-    if (active_posterior_) return false;
+    if (active_posterior_ || !sexpat_cov_func ||
+        sexpat_cov_func->usesManifoldChart() || sexpat_cov_func->usesGeodesicHeatKernel())
+        return false;
     hssvd_last_local_active_set_config_count_for_testing_ = 0;
     hssvd_last_local_active_set_observation_count_for_testing_ = 0;
     hssvd_last_local_active_set_condition_for_testing_ = 0.0;
