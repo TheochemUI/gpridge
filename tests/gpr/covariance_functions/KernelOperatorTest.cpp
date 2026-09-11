@@ -420,18 +420,26 @@ TEST(KernelOperatorTest, ChartHeatHessianActionIncludesBothComponents)
     const Eigen::VectorXd point = linearReferencePath().row(2).transpose();
     const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.2, 0.4);
     Eigen::VectorXd actual, chart_action, heat_action;
-    ASSERT_TRUE(heat->meanHessianVector(training, weights, point, direction, heat_action));
+    ASSERT_TRUE(heat->meanHessianVector(training, weights, point, direction,
+                                        heat_action));
     EXPECT_GT(heat_action.norm(), 1e-8);
-    ASSERT_TRUE(pullback->meanHessianVector(training, weights, point, direction, chart_action));
-    ASSERT_TRUE(sum.meanHessianVector(training, weights, point, direction, actual));
-    EXPECT_LE((actual - chart_action - heat_action).norm(), 1e-12 * actual.norm());
+    ASSERT_TRUE(pullback->meanHessianVector(training, weights, point, direction,
+                                            chart_action));
+    ASSERT_TRUE(
+        sum.meanHessianVector(training, weights, point, direction, actual));
+    EXPECT_LE((actual - chart_action - heat_action).norm(),
+              1e-12 * actual.norm());
     constexpr double step = 1e-5;
     const gpr::Coord plus = (point + step * direction).transpose();
     const gpr::Coord minus = (point - step * direction).transpose();
     const Eigen::VectorXd expected =
         ((sum.jointEnergyGradientCrossCovariance(plus, training) -
-          sum.jointEnergyGradientCrossCovariance(minus, training)) * weights).tail(9) / (2.0 * step);
-    EXPECT_LE((actual - expected).norm(), 2e-6 * std::max(1.0, expected.norm()));
+          sum.jointEnergyGradientCrossCovariance(minus, training)) *
+         weights)
+            .tail(9) /
+        (2.0 * step);
+    EXPECT_LE((actual - expected).norm(),
+              2e-6 * std::max(1.0, expected.norm()));
 }
 
 TEST(KernelOperatorTest, GeodesicHeatRejectsNullKernel)
