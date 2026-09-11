@@ -1575,7 +1575,8 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
         selected_right.row(col) = psi.row(right_channels(matched_right[col]));
     const EigenMatrix correction = weighted_left * selected_right.transpose();
 
-    for (Eigen::Index local_col = 0; local_col < correction.cols(); ++local_col) {
+    for (Eigen::Index local_col = 0; local_col < correction.cols();
+         ++local_col) {
         const Eigen::Index col = matched_right[local_col];
         const Eigen::Index train_col = right_channels(col);
         for (Eigen::Index local_row = 0; local_row < correction.rows();
