@@ -96,11 +96,20 @@ different layouts, and invalidate one grid while continuing to solve
 with the other. Numerical solves, matrix solves, log determinants, and
 trace actions are compared with dense references.
 
-The main GP Cholesky path retains process-wide factor storage, and
-multiple GP, search, and potential call sites use =MPI_COMM_WORLD=.
-Those call sites require explicit resource propagation. The component
-tests do not establish end-to-end communicator isolation, molecular
-convergence, device execution, or strong scaling.
+=BackendContext= owns each GP numerical workspace. Main conditioning,
+Cholesky updates, posterior predictions, RFF, stable bases, Laplace and
+SVGD propagate its process group through their numerical operations.
+The default constructor retains compatibility with a caller that starts
+MPI on the world group; an explicit shared =MpiCommunicator= selects an
+independent group. The distributed objective adapter uses the model's
+borrowed communicator view without owning or configuring a process grid.
+
+Search controllers and potential entry points require propagation of
+the caller's selected resources. CUDA factor storage also requires
+ownership by the posterior. Component regressions compare complete GP
+posteriors on split groups with independent serial references; native
+integration validation remains in progress. These tests do not establish
+molecular convergence, device execution, or strong scaling.
 
 * Design basis
 
