@@ -3,21 +3,21 @@
 // See LICENSE for details.
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <Eigen/Dense>
 #include <cmath>
-#include <unistd.h>
-#include <string>
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "../../../gpr/linalg/DistributedState.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/LazyPotentialOracle.h"
-#include "../../../gpr/neb/OieOracleConsensus.h"
 #include "../../../gpr/neb/ObservationArchive.h"
+#include "../../../gpr/neb/OieOracleConsensus.h"
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
@@ -489,12 +489,14 @@ TEST(OieOracleConsensusTest, ObservationArchiveUsesTheCallerSubcommunicator)
     initializeMpiIfAvailable();
     MPI_Comm comm;
     const int color = mpiRank() % 2;
-    ASSERT_EQ(MPI_Comm_split(MPI_COMM_WORLD, color, mpiRank(), &comm), MPI_SUCCESS);
+    ASSERT_EQ(MPI_Comm_split(MPI_COMM_WORLD, color, mpiRank(), &comm),
+              MPI_SUCCESS);
     const auto group = gpr::linalg::MpiContext::fromCommunicator(comm);
     int writer_pid = static_cast<int>(::getpid());
     MPI_Bcast(&writer_pid, 1, MPI_INT, 0, comm);
     const std::string directory = ::testing::TempDir() + "/gp-archive-mpi-" +
-        std::to_string(writer_pid) + "-" + std::to_string(color);
+                                  std::to_string(writer_pid) + "-" +
+                                  std::to_string(color);
     {
         std::array<double, 9> box{};
         box[0] = box[4] = box[8] = 25.0;

@@ -6706,7 +6706,8 @@ TEST_F(GaussianProcessRegressionTest,
     const auto block_at = [&](const Eigen::VectorXd& theta,
                               gpr::EigenMatrix& K) {
         this->getSexpAtCovarianceFunction().setParameters(theta);
-        EXPECT_TRUE(this->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+        EXPECT_TRUE(
+            this->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
         return this->assembleCompositeJointCovariance(
             X, X_ind, this->getSexpAtCovarianceFunction(), K);
     };
