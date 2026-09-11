@@ -406,6 +406,98 @@ TEST(KernelOperatorTest, ChartParametersPreserveTheIndependentHeatMetric)
     EXPECT_EQ(covariance.getLengthScaleRef(), lengths);
 }
 
+TEST(KernelOperatorTest, EnergyDiagonalsMatchEveryComponentAndHyperderivative)
+{
+    const auto chart = makeWaterChart();
+    const auto configuration = makeTriatomicConfiguration();
+    gpr::Coord positions = linearReferencePath();
+    positions.col(4).setConstant(0.1);
+    auto primitive = std::make_shared<gpr::SexpatCF>();
+    primitive->setConfInfo(configuration);
+    primitive->setMagnSigma2(1.4);
+    primitive->setLengthScale(0.09);
+    const auto sexpat = std::make_shared<gpr::Sexpat>(primitive);
+    const auto pullback = std::make_shared<gpr::Pullback>(chart, 1.4, 0.23);
+    const auto heat = std::make_shared<gpr::GeodesicHeat>(
+        std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
+            positions, configuration, gpr::FieldMatrixd::Constant(1, 1, 0.09),
+            7.0));
+    std::vector<std::shared_ptr<const gpr::KernelOperator>> kernels{
+        sexpat, pullback, heat,
+        std::make_shared<gpr::Sum>(
+            std::vector<std::shared_ptr<const gpr::KernelOperator>>{
+                pullback, heat})};
+    using Derivative = gpr::ManifoldEnergyForceKernel::Derivative;
+    for (const auto derivative:
+         {Derivative::LogMagnitudeVariance, Derivative::LogLengthScale,
+          Derivative::LogLengthScale2}) {
+        auto differentiated =
+            std::make_shared<gpr::ManifoldEnergyForceKernel>(chart, 1.4, 0.23);
+        differentiated->setDerivative(derivative);
+        kernels.push_back(std::make_shared<gpr::Pullback>(differentiated));
+    }
+    for (const auto& kernel: kernels) {
+        const Eigen::VectorXd expected =
+            kernel->covarianceBlock(positions, positions, -1, -1).diagonal();
+        EXPECT_TRUE(kernel->energyDiagonal(positions).isApprox(expected, 1e-13));
+        EXPECT_EQ(kernel->energyDiagonal(positions.topRows(0)).size(), 0);
+    }
+}
+
+TEST(KernelOperatorTest, DefaultEnergyDiagonalUsesOnlyPointwiseSelfCovariances)
+{
+    class PointwiseKernel final : public gpr::KernelOperator {
+    public:
+        mutable Eigen::Index evaluations = 0;
+        Eigen::MatrixXd covarianceBlock(
+            const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
+            Eigen::Index, Eigen::Index) const override
+        {
+            EXPECT_EQ(left.rows(), 1);
+            EXPECT_EQ(right.rows(), 1);
+            ++evaluations;
+            return left * right.transpose();
+        }
+    } kernel;
+    const Eigen::MatrixXd positions = queryPositions();
+    EXPECT_TRUE(kernel.energyDiagonal(positions).isApprox(
+        positions.rowwise().squaredNorm(), 1e-14));
+    EXPECT_EQ(kernel.evaluations, positions.rows());
+}
+
+TEST(KernelOperatorTest, EnergyCorrelationSupportHandlesExtremeVarianceScales)
+{
+    class LinearKernel final : public gpr::KernelOperator {
+    public:
+        explicit LinearKernel(double scale) : scale_(scale) { }
+        Eigen::MatrixXd covarianceBlock(
+            const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
+            Eigen::Index, Eigen::Index) const override
+        {
+            return scale_ * (left * right.transpose());
+        }
+    private:
+        double scale_;
+    };
+    Eigen::MatrixXd positions(4, 2);
+    positions << 1.0, 0.0, 3.0, 4.0, -3.0, 4.0, 0.0, 0.0;
+    for (const double scale: {1e-300, 1.0, 1e300}) {
+        SCOPED_TRACE(::testing::Message() << "scale=" << scale);
+        const LinearKernel kernel(scale);
+        const auto distances =
+            kernel.energyCorrelationDistances(positions, positions);
+        EXPECT_NEAR(distances(0, 1), std::sqrt(-2.0 * std::log(0.6)), 1e-14);
+        EXPECT_GT(distances(0, 1), 1.0);
+        EXPECT_EQ(distances(0, 2), std::numeric_limits<double>::infinity());
+        EXPECT_EQ(distances(0, 3), std::numeric_limits<double>::infinity());
+        EXPECT_EQ(distances(3, 3), std::numeric_limits<double>::infinity());
+        const auto empty =
+            kernel.energyCorrelationDistances(positions.topRows(0), positions);
+        EXPECT_EQ(empty.rows(), 0);
+        EXPECT_EQ(empty.cols(), 4);
+    }
+}
+
 TEST(KernelOperatorTest, ComposedSupportMatchesNormalizedEnergyCovariance)
 {
     const auto configuration = makeTriatomicConfiguration();
