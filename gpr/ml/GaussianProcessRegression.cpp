@@ -1404,8 +1404,7 @@ double GaussianProcessRegression::fitGeodesicHeatPrior(
         applyKernelNugget(unit_geodesic_covariance, training_rows.rows());
         weight = GeodesicCovarianceEvidence::selectWeight(
             base_covariance, unit_geodesic_covariance, targets);
-    }
-    else {
+    } else {
         weight = GeodesicCovarianceEvidence::selectWeightFromFeatures(
             base_covariance, unit_geodesic_features, targets);
     }
