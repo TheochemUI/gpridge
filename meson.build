@@ -478,6 +478,7 @@ gpr_optim_sources = files(
     'gpr/prior/PriorUnif.cpp',
     'managers/io/FileManager.cpp',
     'managers/io/ReadConLoader.cpp',
+    'managers/io/SeedKernel.cpp',
 )
 gpr_optim_sources += gpr_optim_extra_sources
 
