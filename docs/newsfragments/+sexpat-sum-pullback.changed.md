@@ -1,1 +1,1 @@
-SexpatCF is the inverse-distance primitive. Geodesic add is `Sum(Sexpat, GeodesicHeat)`. Manifold dispatch is `Pullback(SE, chart)`. Mutual exclusion is an assembly error.
+SexpatCF is the inverse-distance primitive. A chart selects `Pullback(SE, chart)` as the base covariance. The optional geodesic heat component adds to either base through `Sum`; its pair metric and covariance weight are independent of the fitted chart length scale. Training and prediction use the same joint energy-force composition.
