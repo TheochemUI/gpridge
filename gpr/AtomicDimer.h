@@ -745,6 +745,11 @@ private:
     bool recordMeasuredModeCertificate(const gpr::Observation& midpoint,
                                        const gpr::Coord& orientation,
                                        const gpr::Observation& endpoint);
+    /// Resolve the terminal mode using measured forces at a fixed midpoint.
+    bool refineMeasuredMode(const gpr::Observation& midpoint,
+                             gpr::Coord& orientation,
+                             pot::PotentialWrapper& potential,
+                             gpr::LBFGSInfo& rotation_history);
     void resetTranslationHistory(gpr::LBFGSInfo& history);
 
     /**
