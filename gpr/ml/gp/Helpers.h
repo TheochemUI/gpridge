@@ -195,8 +195,7 @@ inline bool reduce_laplace_factor_vectors_in_grid_order(
                         buffer.data() + static_cast<std::size_t>(k * n_values));
         }
 
-        context.ordered_sum_bcast(buffer.data(),
-                                       static_cast<int>(n_total));
+        context.ordered_sum_bcast(buffer.data(), static_cast<int>(n_total));
 
         for (Eigen::Index k = 0; k < n_factors; ++k) {
             std::copy_n(buffer.data() + static_cast<std::size_t>(k * n_values),

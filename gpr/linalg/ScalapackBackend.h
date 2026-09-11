@@ -9,7 +9,6 @@
 #ifndef GPR_LINALG_SCALAPACKBACKEND_H_
 #define GPR_LINALG_SCALAPACKBACKEND_H_
 
-#include "MpiCollectives.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -18,6 +17,7 @@
 #include <vector>
 
 #include "DistributedState.h"
+#include "MpiCollectives.h"
 #ifdef GPR_LINALG_SLATE
 #include "SlateKernels.h"
 #endif
@@ -59,8 +59,8 @@ namespace linalg {
 // is the bug class the abort is meant to prevent. The fix is at
 // the call site (refresh the cache via decomposeCovarianceMatrix
 // before the next solve), not here.
-inline void requireRebuildableDenseL(const EigenMatrix& L, int m,
-                                     const char* fn,
+inline void requireRebuildableDenseL(
+    const EigenMatrix& L, int m, const char* fn,
     DistributedState& st = DistributedState::instance())
 {
     if (L.rows() != 0 && L.cols() != 0) return;
@@ -103,7 +103,8 @@ inline void ordered_sum_bcast(
  * means, trace terms, scalar log-marginal contributions) MUST keep
  * ordered_sum_bcast for cross-rank-count determinism.
  */
-inline void disjoint_sum_bcast(double* data, int count,
+inline void disjoint_sum_bcast(
+    double* data, int count,
     DistributedState& st = DistributedState::instance())
 {
     if (count <= 0) return;
@@ -118,8 +119,8 @@ inline void disjoint_sum_bcast(double* data, int count,
 // columns. Column-major storage makes each contribution contiguous; gathering
 // these blocks requires no floating-point reduction. All ranks must provide
 // identical input matrices, and C must be distinct from A and B.
-inline bool distributed_gemm_nn(const EigenMatrix& A, const EigenMatrix& B,
-                                EigenMatrix& C,
+inline bool distributed_gemm_nn(
+    const EigenMatrix& A, const EigenMatrix& B, EigenMatrix& C,
     DistributedState& st = DistributedState::instance())
 {
     if (A.cols() != B.rows() || &C == &A || &C == &B) return false;
@@ -157,10 +158,9 @@ inline bool distributed_gemm_nn(const EigenMatrix& A, const EigenMatrix& B,
 // Small products keep the local BLAS path to avoid collective latency.
 inline constexpr Eigen::Index kMinDistributedGemmOrder = 512;
 
-inline void cached_trsm_left_lower(int m, int ncols, double* b_buf,
-                                   const int* desc_b, bool transpose,
-                                   const char* fn,
-    DistributedState& st = DistributedState::instance())
+inline void cached_trsm_left_lower(
+    int m, int ncols, double* b_buf, const int* desc_b, bool transpose,
+    const char* fn, DistributedState& st = DistributedState::instance())
 {
 #ifdef GPR_LINALG_SLATE
     if (slate_kernels::trsm_left_lower(st.cached_L(), st.cached_L_desc(), m,
@@ -183,7 +183,7 @@ inline void cached_trsm_left_lower(int m, int ncols, double* b_buf,
 }
 
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
-    DistributedState& st = DistributedState::instance())
+                     DistributedState& st = DistributedState::instance())
 {
     st.initialize();
 
@@ -193,7 +193,8 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
     std::vector<double> buf_std = st.scatter(C, n, n, desc_std);
 
 #ifdef GPR_LINALG_SLATE
-    if (!slate_kernels::potrf_lower(buf_std.data(), desc_std, n, st)) return false;
+    if (!slate_kernels::potrf_lower(buf_std.data(), desc_std, n, st))
+        return false;
 #else
     int info = 0, one = 1;
     pdpotrf_("L", &n, buf_std.data(), &one, &one, desc_std, &info);
@@ -205,8 +206,8 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
     return true;
 }
 
-inline bool cholesky_distributed(std::vector<double> C_dist, const int* desc,
-                                 int n, EigenMatrix& L,
+inline bool cholesky_distributed(
+    std::vector<double> C_dist, const int* desc, int n, EigenMatrix& L,
     DistributedState& st = DistributedState::instance())
 {
     st.initialize();
@@ -215,7 +216,8 @@ inline bool cholesky_distributed(std::vector<double> C_dist, const int* desc,
     std::copy_n(desc, 9, local_desc);
 
 #ifdef GPR_LINALG_SLATE
-    if (!slate_kernels::potrf_lower(C_dist.data(), local_desc, n, st)) return false;
+    if (!slate_kernels::potrf_lower(C_dist.data(), local_desc, n, st))
+        return false;
 #else
     int info = 0;
     int one = 1;
@@ -228,7 +230,8 @@ inline bool cholesky_distributed(std::vector<double> C_dist, const int* desc,
     return true;
 }
 
-inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B,
+inline EigenMatrix forward_solve_mat(
+    const EigenMatrix& L, const EigenMatrix& B,
     DistributedState& st = DistributedState::instance())
 {
     const int m = static_cast<int>(B.rows());
@@ -254,8 +257,8 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B,
 // k=min(m,n), gathered to replicated for the (small) downstream Psi/Sr/W. The
 // distributed pdgesvd is the kernel; the per-rank design build is the larger
 // strong-scaling lever (follow-on). Returns false on a ScaLAPACK error.
-inline bool distributed_thin_svd(const EigenMatrix& A, EigenMatrix& U,
-                                 Eigen::VectorXd& S, EigenMatrix& V,
+inline bool distributed_thin_svd(
+    const EigenMatrix& A, EigenMatrix& U, Eigen::VectorXd& S, EigenMatrix& V,
     DistributedState& st = DistributedState::instance())
 {
     st.initialize();
@@ -294,10 +297,9 @@ inline bool distributed_thin_svd(const EigenMatrix& A, EigenMatrix& U,
 // dimers sit at n ~ 30-400; the paper 24-atom cells reach n ~ 3000.
 inline constexpr Eigen::Index kMinDistributedSymmetricEigenOrder = 512;
 
-inline bool distributed_symmetric_eigen(const EigenMatrix& A,
-                                        Eigen::VectorXd& eigenvalues,
-                                        EigenMatrix& eigenvectors,
-                                        const char** driver_name = nullptr,
+inline bool distributed_symmetric_eigen(
+    const EigenMatrix& A, Eigen::VectorXd& eigenvalues,
+    EigenMatrix& eigenvectors, const char** driver_name = nullptr,
     DistributedState& st = DistributedState::instance())
 {
     st.initialize();
@@ -423,9 +425,9 @@ inline bool distributed_symmetric_eigen(const EigenMatrix& A,
 // the 1 x np column grid into the block-cyclic compute grid via Cpdgemr2d, then
 // pdgesvd runs exactly as distributed_thin_svd. U (m x k), S (k), V (n x k),
 // k = min(m, n), gathered to replicated. Returns false on a ScaLAPACK error.
-inline bool distributed_thin_svd_colblock(const EigenMatrix& A_local, int m,
-                                          int n, EigenMatrix& U,
-                                          Eigen::VectorXd& S, EigenMatrix& V,
+inline bool distributed_thin_svd_colblock(
+    const EigenMatrix& A_local, int m, int n, EigenMatrix& U,
+    Eigen::VectorXd& S, EigenMatrix& V,
     DistributedState& st = DistributedState::instance())
 {
     st.initialize();
@@ -489,9 +491,9 @@ inline bool distributed_thin_svd_colblock(const EigenMatrix& A_local, int m,
 // Returns U (nobs x k), S (k), V (N x k), k=min(nobs,N). TSQR is the exact QR
 // of A^T to machine precision, so S matches the dense Eigen SVD. A_local is
 // this rank's contiguous column block per DistributedState::col_block_range.
-inline bool distributed_thin_svd_tsqr(const EigenMatrix& A_local, int nobs,
-                                      int N, EigenMatrix& U, Eigen::VectorXd& S,
-                                      EigenMatrix& V,
+inline bool distributed_thin_svd_tsqr(
+    const EigenMatrix& A_local, int nobs, int N, EigenMatrix& U,
+    Eigen::VectorXd& S, EigenMatrix& V,
     DistributedState& st = DistributedState::instance())
 {
     st.initialize();
@@ -583,7 +585,8 @@ inline bool distributed_thin_svd_tsqr(const EigenMatrix& A_local, int nobs,
     return true;
 }
 
-inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B,
+inline EigenMatrix back_solve_mat(
+    const EigenMatrix& L, const EigenMatrix& B,
     DistributedState& st = DistributedState::instance())
 {
     const int m = static_cast<int>(B.rows());
@@ -611,8 +614,8 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     const int ncols = static_cast<int>(B.cols());
 
     if (!st.has_cached_L() || st.cached_n() != m) {
-        requireRebuildableDenseL(L, m,
-                                 "forward_solve_mat_colwise_squared_norm", st);
+        requireRebuildableDenseL(L, m, "forward_solve_mat_colwise_squared_norm",
+                                 st);
         int desc[9];
         std::vector<double> Lbuf = st.scatter(L, m, m, desc);
         st.cache_L(std::move(Lbuf), desc, m);
@@ -680,13 +683,11 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
 /// IMSPE paths) and the standard scatter/gather collectives.
 inline EigenMatrix forward_solve_mat_bilinear_distributed(
     const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b, int m,
-    int ncols,
-    DistributedState& st = DistributedState::instance())
+    int ncols, DistributedState& st = DistributedState::instance())
 {
-
     if (!st.has_cached_L() || st.cached_n() != m) {
-        requireRebuildableDenseL(L, m,
-                                 "forward_solve_mat_bilinear_distributed", st);
+        requireRebuildableDenseL(L, m, "forward_solve_mat_bilinear_distributed",
+                                 st);
         int desc[9];
         std::vector<double> Lbuf = st.scatter(L, m, m, desc);
         st.cache_L(std::move(Lbuf), desc, m);
@@ -707,10 +708,8 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
 
 inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
     const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b, int m,
-    int ncols,
-    DistributedState& st = DistributedState::instance())
+    int ncols, DistributedState& st = DistributedState::instance())
 {
-
     if (!st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(
             L, m, "forward_solve_mat_colwise_squared_norm_distributed", st);
@@ -721,10 +720,10 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
 
     int local_desc_b[9];
     std::copy_n(desc_b, 9, local_desc_b);
-    cached_trsm_left_lower(
-        m, ncols, b_buf.data(), local_desc_b,
-        /*transpose=*/false,
-        "forward_solve_mat_colwise_squared_norm_distributed", st);
+    cached_trsm_left_lower(m, ncols, b_buf.data(), local_desc_b,
+                           /*transpose=*/false,
+                           "forward_solve_mat_colwise_squared_norm_distributed",
+                           st);
 
     const int local_rows = st.local_rows(m);
     const int local_cols = st.local_cols(ncols);
@@ -789,8 +788,8 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
         L, std::move(identity), desc_identity, order, order, st);
 }
 
-inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
-                                     const Eigen::VectorXd& b,
+inline Eigen::VectorXd forward_solve(
+    const EigenMatrix& L, const Eigen::VectorXd& b,
     DistributedState& st = DistributedState::instance())
 {
     const int m = static_cast<int>(b.size());
@@ -811,8 +810,8 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
     return X.col(0);
 }
 
-inline Eigen::VectorXd back_solve(const EigenMatrix& L,
-                                  const Eigen::VectorXd& b,
+inline Eigen::VectorXd back_solve(
+    const EigenMatrix& L, const Eigen::VectorXd& b,
     DistributedState& st = DistributedState::instance())
 {
     const int m = static_cast<int>(b.size());
@@ -833,8 +832,8 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
     return X.col(0);
 }
 
-inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
-                                             const EigenMatrix& B,
+inline double trace_cholesky_solve_scalapack(
+    const EigenMatrix& L, const EigenMatrix& B,
     DistributedState& st = DistributedState::instance())
 {
     const int m = static_cast<int>(B.rows());
@@ -853,8 +852,8 @@ inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
                            /*transpose=*/false,
                            "trace_cholesky_solve_scalapack", st);
     cached_trsm_left_lower(m, ncols, work.data(), desc_b,
-                           /*transpose=*/true,
-                           "trace_cholesky_solve_scalapack", st);
+                           /*transpose=*/true, "trace_cholesky_solve_scalapack",
+                           st);
 
     const int diag_n = std::min(m, ncols);
     const int local_rows = st.local_rows(m);
@@ -888,10 +887,8 @@ inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
 // reappear here).
 inline double trace_cholesky_solve_scalapack_distributed_local(
     const EigenMatrix& L, const double* B_dist, const int* desc_b, int m,
-    int ncols,
-    DistributedState& st = DistributedState::instance())
+    int ncols, DistributedState& st = DistributedState::instance())
 {
-
     if (!st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(
             L, m, "trace_cholesky_solve_scalapack_distributed_local", st);
@@ -907,10 +904,12 @@ inline double trace_cholesky_solve_scalapack_distributed_local(
 
     cached_trsm_left_lower(m, ncols, work.data(), desc_b,
                            /*transpose=*/false,
-                           "trace_cholesky_solve_scalapack_distributed_local", st);
+                           "trace_cholesky_solve_scalapack_distributed_local",
+                           st);
     cached_trsm_left_lower(m, ncols, work.data(), desc_b,
                            /*transpose=*/true,
-                           "trace_cholesky_solve_scalapack_distributed_local", st);
+                           "trace_cholesky_solve_scalapack_distributed_local",
+                           st);
 
     const int diag_n = std::min(m, ncols);
     double local_trace = 0.0;
@@ -930,11 +929,9 @@ inline double trace_cholesky_solve_scalapack_distributed_local(
     return local_trace;
 }
 
-inline double trace_cholesky_solve_scalapack_distributed(const EigenMatrix& L,
-                                                         const double* B_dist,
-                                                         const int* desc_b,
-                                                         int m, int ncols,
-    DistributedState& st = DistributedState::instance())
+inline double trace_cholesky_solve_scalapack_distributed(
+    const EigenMatrix& L, const double* B_dist, const int* desc_b, int m,
+    int ncols, DistributedState& st = DistributedState::instance())
 {
     double local_trace = trace_cholesky_solve_scalapack_distributed_local(
         L, B_dist, desc_b, m, ncols, st);
@@ -944,8 +941,8 @@ inline double trace_cholesky_solve_scalapack_distributed(const EigenMatrix& L,
     return global_trace;
 }
 
-inline EigenMatrix cholesky_inverse(const EigenMatrix& L,
-    DistributedState& st = DistributedState::instance())
+inline EigenMatrix cholesky_inverse(
+    const EigenMatrix& L, DistributedState& st = DistributedState::instance())
 {
     const int n = (L.rows() > 0) ? static_cast<int>(L.rows()) : st.cached_n();
 
@@ -997,8 +994,8 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L,
     return invC;
 }
 
-inline void cache_cholesky_inverse(const EigenMatrix& L,
-    DistributedState& st = DistributedState::instance())
+inline void cache_cholesky_inverse(
+    const EigenMatrix& L, DistributedState& st = DistributedState::instance())
 {
     const int n = (L.rows() > 0) ? static_cast<int>(L.rows()) : st.cached_n();
     if (st.has_cached_inv() && st.cached_inv_n() == n) return;
@@ -1187,8 +1184,8 @@ inline double trace_cached_inverse_times_symmetric_distributed(
     return global_trace;
 }
 
-inline EigenMatrix cholesky_inverse_root(const EigenMatrix& L,
-    DistributedState& st = DistributedState::instance())
+inline EigenMatrix cholesky_inverse_root(
+    const EigenMatrix& L, DistributedState& st = DistributedState::instance())
 {
     const int n = (L.rows() > 0) ? static_cast<int>(L.rows()) : st.cached_n();
 
@@ -1221,7 +1218,7 @@ inline EigenMatrix cholesky_inverse_root(const EigenMatrix& L,
 }
 
 inline double trace_product(const EigenMatrix& A, const EigenMatrix& B,
-    DistributedState& st = DistributedState::instance())
+                            DistributedState& st = DistributedState::instance())
 {
     st.initialize();
 
@@ -1240,8 +1237,8 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B,
     return result;
 }
 
-inline double log_det_cholesky(const EigenMatrix& L,
-    DistributedState& st = DistributedState::instance())
+inline double log_det_cholesky(
+    const EigenMatrix& L, DistributedState& st = DistributedState::instance())
 {
     st.initialize();
 

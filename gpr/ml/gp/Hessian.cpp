@@ -199,8 +199,7 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    const bool use_solve_based_trace =
-        backend().distributed().nprocs() > 1;
+    const bool use_solve_based_trace = backend().distributed().nprocs() > 1;
 #else
     const bool use_solve_based_trace = false;
 #endif

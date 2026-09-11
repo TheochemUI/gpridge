@@ -36,7 +36,9 @@
 #include "../../backend/Macros.h"
 
 namespace gpr {
-namespace linalg { class BackendContext; }
+namespace linalg {
+class BackendContext;
+}
 
 class ObservationLikelihood;
 

@@ -894,7 +894,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                 return false;
             }
             backend().ordered_sum_bcast(local_mean.data(),
-                                      static_cast<int>(local_mean.size()));
+                                        static_cast<int>(local_mean.size()));
         }
     }
 #endif
@@ -961,8 +961,10 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
                 scratch_var.G + dG.cwiseProduct(dG);
         }
 
-        if (!reduce_laplace_factor_vectors_in_grid_order(factor_variance_E, backend()) ||
-            !reduce_laplace_factor_vectors_in_grid_order(factor_variance_G, backend())) {
+        if (!reduce_laplace_factor_vectors_in_grid_order(factor_variance_E,
+                                                         backend()) ||
+            !reduce_laplace_factor_vectors_in_grid_order(factor_variance_G,
+                                                         backend())) {
             return false;
         }
         for (std::size_t k = 0; k < state.factors.size(); ++k) {

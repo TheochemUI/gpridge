@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-#include "gpr/linalg/BackendContext.h"
 #include "SteinVariational.h"
 
 #include <algorithm>
@@ -10,6 +9,8 @@
 #include <cstdio>
 #include <stdexcept>
 #include <vector>
+
+#include "gpr/linalg/BackendContext.h"
 
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -137,7 +138,8 @@ int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
 }
 
 int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
-                          double conv_tol, const linalg::MpiContext& process_group)
+                          double conv_tol,
+                          const linalg::MpiContext& process_group)
 {
     if (particles_.empty()) {
         throw std::runtime_error(
@@ -153,7 +155,6 @@ int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
 
     const int mpi_rank = process_group.rank;
     const int mpi_size = process_group.nprocs;
-
 
     // SVGD iteration loop. Convergence: max particle update norm
     // falls below conv_tol relative to median pairwise distance.

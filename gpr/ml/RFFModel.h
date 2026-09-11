@@ -18,7 +18,7 @@ namespace gpr {
 namespace linalg {
 class MpiCommunicator;
 class DistributedState;
-}
+}  // namespace linalg
 
 /**
  * @brief Random Fourier Features (RFF) approximation to the SE kernel.

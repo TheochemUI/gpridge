@@ -42,12 +42,13 @@ inline bool rank_one_update_lower(EigenMatrix& lower,
 }
 
 /// Update the selected backend's live Cholesky factor in its existing layout.
-inline bool cholesky_rank_update(EigenMatrix& lower,
-                                 const Eigen::VectorXd& vector
+inline bool cholesky_rank_update(
+    EigenMatrix& lower, const Eigen::VectorXd& vector
 #ifdef GPR_LINALG_SCALAPACK
-                                 , DistributedState& state = DistributedState::instance()
+    ,
+    DistributedState& state = DistributedState::instance()
 #endif
-                                 )
+)
 {
 #ifdef GPR_LINALG_SCALAPACK
     if (lower.size() != 0) return rank_one_update_lower(lower, vector);
