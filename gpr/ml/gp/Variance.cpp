@@ -158,8 +158,8 @@ Eigen::VectorXd GaussianProcessRegression::conditionalBackgroundMeanWeights(
         return applyStableBasisStatisticalInverse(
             hssvd_basis_, rhs, lik_gaussian ? lik_gaussian->getSigma2() : 0.0);
     if (!hasTrainingCholeskyFactor(R_matrix.rows())) return {};
-    return unpermuteTrainingVector(linalg::back_solve(
-        L, linalg::forward_solve(L, permuteTrainingVector(rhs))));
+    return unpermuteTrainingVector(backend().back_solve(
+        L, backend().forward_solve(L, permuteTrainingVector(rhs))));
 }
 
 void GaussianProcessRegression::calculateVariance(Observation& image1)
@@ -201,14 +201,14 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         int myrank = 0;
         MPI_Initialized(&mpi_up);
         if (mpi_up) {
-            MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-            MPI_Comm_rank(MPI_COMM_WORLD, &myrank);
+            MPI_Comm_size(mpiContext().comm, &nprocs);
+            MPI_Comm_rank(mpiContext().comm, &myrank);
         }
         const int n_mod = static_cast<int>(R_mod.rows());
         V.resize(n_mod);
         if (nprocs > 1) {
             if (myrank == 0) V = cov_matrix.diagonal();
-            MPI_Bcast(V.data(), n_mod, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+            MPI_Bcast(V.data(), n_mod, MPI_DOUBLE, 0, mpiContext().comm);
         } else {
             V = cov_matrix.diagonal();
         }
@@ -262,7 +262,7 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         assembleCrossCovarianceDistributed(R_train, R_mod_perm, R_train_ind,
                                            R_mod_ind_perm, KK_dist, desc_kk);
         Eigen::VectorXd VarEG_perm =
-            V_perm - linalg::forward_solve_mat_colwise_squared_norm_distributed(
+            V_perm - backend().forward_solve_mat_colwise_squared_norm_distributed(
                          L, std::move(KK_dist), desc_kk,
                          static_cast<int>(R_train.rows()),
                          static_cast<int>(R_mod_perm.rows()));
@@ -271,7 +271,7 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         for (Index_t r = 0; r < mod_rows; ++r)
             VarEG_R(q_perm[r]) = VarEG_perm(r);
 #else
-        VarEG_R = V - linalg::forward_solve_mat_colwise_squared_norm(L, KK);
+        VarEG_R = V - backend().forward_solve_mat_colwise_squared_norm(L, KK);
 #endif
     }
 
@@ -444,7 +444,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         assembleCrossCovarianceDistributed(R_train, R_e, R_train_ind, R_e_ind,
                                            KK_dist, desc_kk);
         const Eigen::VectorXd projected =
-            linalg::forward_solve_mat_colwise_squared_norm_distributed(
+            backend().forward_solve_mat_colwise_squared_norm_distributed(
                 L, std::move(KK_dist), desc_kk,
                 static_cast<int>(R_train.rows()), static_cast<int>(n));
         if (projected.size() != n) return false;
@@ -475,7 +475,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     Eigen::VectorXd prior_diag = cov_matrix.diagonal();
     priorFromTrainingDiagonal(R_e, prior_diag);
     const Eigen::VectorXd var_e =
-        prior_diag - linalg::forward_solve_mat_colwise_squared_norm(L, KK);
+        prior_diag - backend().forward_solve_mat_colwise_squared_norm(L, KK);
     if (var_e.size() != n || !var_e.allFinite()) return false;
     energy_variance =
         (y_scale_ * y_scale_ * hssvd_variance_calibration_factor_) *
@@ -563,7 +563,7 @@ void GaussianProcessRegression::
             const Eigen::VectorXd rhs =
                 permuteTrainingVector(right_cross * *mean_weights);
             const Eigen::VectorXd action =
-                linalg::back_solve(L, linalg::forward_solve(L, rhs));
+                backend().back_solve(L, backend().forward_solve(L, rhs));
             covariance.col(0).noalias() -=
                 permuteTrainingRows(left_cross).transpose() * action;
             covariance *= outputVarianceScaleSquared();
@@ -575,7 +575,7 @@ void GaussianProcessRegression::
         joined.leftCols(left_channels) = left_cross;
         joined.rightCols(right_cross.cols()) = right_cross;
         joined = permuteTrainingRows(joined);
-        const EigenMatrix solved = linalg::forward_solve_mat(L, joined);
+        const EigenMatrix solved = backend().forward_solve_mat(L, joined);
         covariance.noalias() -= solved.leftCols(left_channels).transpose() *
                                 solved.rightCols(right_cross.cols());
     }
@@ -655,7 +655,7 @@ void GaussianProcessRegression::
     } else {
 #ifdef GPR_LINALG_SCALAPACK
         const Eigen::Index n_channels = query_rows.rows();
-        auto& distributed_state = linalg::DistributedState::instance();
+        auto& distributed_state = backend().distributed();
         const Eigen::Index tile_size = distributed_state.block_size();
         const Eigen::Index channels_per_observation = dimensions + 1;
         const Eigen::Index padding_multiple =
@@ -698,7 +698,7 @@ void GaussianProcessRegression::
             training_rows, query_rows_permuted, training_indices,
             query_indices_permuted, cross_covariance, descriptor);
         const EigenMatrix projected =
-            linalg::forward_solve_mat_bilinear_distributed(
+            backend().forward_solve_mat_bilinear_distributed(
                 L, std::move(cross_covariance), descriptor,
                 static_cast<int>(training_rows.rows()),
                 static_cast<int>(n_padded));
@@ -722,7 +722,7 @@ void GaussianProcessRegression::
                                  cross_covariance);
         cross_covariance = permuteTrainingRows(cross_covariance);
         const EigenMatrix solved =
-            linalg::forward_solve_mat(L, cross_covariance);
+            backend().forward_solve_mat(L, cross_covariance);
         K_post = prior - solved.transpose() * solved;
 #endif
     }

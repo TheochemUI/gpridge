@@ -179,7 +179,7 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
             return false;
         }
         const double trace_adad =
-            linalg::trace_product(solve_first, solve_first.transpose());
+            backend().trace_product(solve_first, solve_first.transpose());
         const Eigen::VectorXd v = first * alpha;
         if (!hssvd_objective_trace_direct_inverse_) {
             z = inv_noise * (v - Qshrink * (Q.transpose() * v));
@@ -200,7 +200,7 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
 #ifdef GPR_LINALG_SCALAPACK
     const bool use_solve_based_trace =
-        linalg::DistributedState::instance().nprocs() > 1;
+        backend().distributed().nprocs() > 1;
 #else
     const bool use_solve_based_trace = false;
 #endif
@@ -220,23 +220,23 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         calculateMeanPrediction(y);
     }
 
-    Eigen::VectorXd alpha = linalg::back_solve(L, b);
+    Eigen::VectorXd alpha = backend().back_solve(L, b);
     EigenMatrix solve_first =
-        linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));
+        backend().back_solve_mat(L, backend().forward_solve_mat(L, first));
     const double trace_adad =
-        linalg::trace_product(solve_first, solve_first.transpose());
+        backend().trace_product(solve_first, solve_first.transpose());
     const Eigen::VectorXd v = first * alpha;
     const Eigen::VectorXd z =
-        linalg::back_solve(L, linalg::forward_solve(L, v));
+        backend().back_solve(L, backend().forward_solve(L, v));
 
     double trace_ae = 0.0;
     if (use_solve_based_trace) {
 #ifdef GPR_LINALG_SCALAPACK
-        trace_ae = linalg::trace_cholesky_solve_scalapack(L, second);
+        trace_ae = backend().trace_cholesky_solve_scalapack(L, second);
 #endif
     } else {
-        EigenMatrix invC = linalg::cholesky_inverse(L);
-        trace_ae = linalg::trace_product(invC, second);
+        EigenMatrix invC = backend().cholesky_inverse(L);
+        trace_ae = backend().trace_product(invC, second);
     }
 
     const double quad = v.dot(z);
@@ -409,7 +409,7 @@ bool GaussianProcessRegression::assembleExactHessian(
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    const int mpi_nprocs = linalg::DistributedState::instance().nprocs();
+    const int mpi_nprocs = backend().distributed().nprocs();
     const bool use_solve_based_trace = mpi_nprocs > 1;
 #else
     constexpr bool use_solve_based_trace = false;
@@ -427,9 +427,9 @@ bool GaussianProcessRegression::assembleExactHessian(
             }
             calculateMeanPrediction(y);
         }
-        alpha = linalg::back_solve(L, b);
+        alpha = backend().back_solve(L, b);
         if (!use_solve_based_trace) {
-            invC = linalg::cholesky_inverse(L);
+            invC = backend().cholesky_inverse(L);
         }
     }
     Eigen::VectorXd uDdim;
@@ -461,20 +461,20 @@ bool GaussianProcessRegression::assembleExactHessian(
             -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
 
         const EigenMatrix solve_first =
-            linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));
+            backend().back_solve_mat(L, backend().forward_solve_mat(L, first));
         const double trace_adad =
-            linalg::trace_product(solve_first, solve_first.transpose());
+            backend().trace_product(solve_first, solve_first.transpose());
         const Eigen::VectorXd v = first * alpha;
         const Eigen::VectorXd z =
-            linalg::back_solve(L, linalg::forward_solve(L, v));
+            backend().back_solve(L, backend().forward_solve(L, v));
 
         double trace_ae = 0.0;
         if (use_solve_based_trace) {
 #ifdef GPR_LINALG_SCALAPACK
-            trace_ae = linalg::trace_cholesky_solve_scalapack(L, second);
+            trace_ae = backend().trace_cholesky_solve_scalapack(L, second);
 #endif
         } else {
-            trace_ae = linalg::trace_product(invC, second);
+            trace_ae = backend().trace_product(invC, second);
         }
 
         const double quad = v.dot(z);
@@ -530,7 +530,7 @@ bool GaussianProcessRegression::assembleExactHessian(
     int mpi_up = 0;
     MPI_Initialized(&mpi_up);
     if (mpi_up) {
-        probe_ctx = linalg::MpiContext::world();
+        probe_ctx = mpiContext();
         if (use_solve_based_trace) {
             probe_kind = linalg::KernelInverse::Kind::Distributed;
         }

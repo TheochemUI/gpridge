@@ -133,8 +133,8 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
     int mpi_up = 0;
     MPI_Initialized(&mpi_up);
     if (mpi_up) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+        MPI_Comm_rank(mpiContext().comm, &mpi_rank);
+        MPI_Comm_size(mpiContext().comm, &mpi_size);
     }
 #endif
 
@@ -167,7 +167,7 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
         int local_fail = any_failed ? 1 : 0;
         int global_fail = 0;
         MPI_Allreduce(&local_fail, &global_fail, 1, MPI_INT, MPI_MAX,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
         any_failed = (global_fail != 0);
     }
 #endif
@@ -210,11 +210,11 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
         MPI_Allgather(theta_send.data(), static_cast<int>(M_per_rank * p),
                       MPI_DOUBLE, theta_recv.data(),
                       static_cast<int>(M_per_rank * p), MPI_DOUBLE,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
         MPI_Allgather(alpha_send.data(), static_cast<int>(M_per_rank * n),
                       MPI_DOUBLE, alpha_recv.data(),
                       static_cast<int>(M_per_rank * n), MPI_DOUBLE,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
 
         const int M_global = M_per_rank * mpi_size;
         sampler_state.theta_samples.clear();
@@ -356,8 +356,8 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
     int mpi_up = 0;
     MPI_Initialized(&mpi_up);
     if (mpi_up) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+        MPI_Comm_rank(mpiContext().comm, &mpi_rank);
+        MPI_Comm_size(mpiContext().comm, &mpi_size);
     }
 #endif
 
@@ -399,7 +399,7 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
         int local_fail = any_failed ? 1 : 0;
         int global_fail = 0;
         MPI_Allreduce(&local_fail, &global_fail, 1, MPI_INT, MPI_MAX,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
         any_failed = (global_fail != 0);
     }
 #endif
@@ -448,13 +448,13 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
         MPI_Allgather(theta_send.data(), static_cast<int>(K_per_rank * p_h),
                       MPI_DOUBLE, theta_recv.data(),
                       static_cast<int>(K_per_rank * p_h), MPI_DOUBLE,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
         MPI_Allgather(alpha_send.data(), static_cast<int>(K_per_rank * n_y),
                       MPI_DOUBLE, alpha_recv.data(),
                       static_cast<int>(K_per_rank * n_y), MPI_DOUBLE,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
         MPI_Allgather(logw_send.data(), K_per_rank, MPI_DOUBLE,
-                      logw_recv.data(), K_per_rank, MPI_DOUBLE, MPI_COMM_WORLD);
+                      logw_recv.data(), K_per_rank, MPI_DOUBLE, mpiContext().comm);
 
         const int K_global = K_per_rank * mpi_size;
         state->theta_samples.clear();
@@ -648,8 +648,8 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
         int mpi_up = 0;
         MPI_Initialized(&mpi_up);
         if (mpi_up) {
-            MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
-            MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+            MPI_Comm_rank(mpiContext().comm, &mpi_rank);
+            MPI_Comm_size(mpiContext().comm, &mpi_size);
         }
 #endif
         // Deterministic-grid mode: every rank holds ALL M samples
@@ -723,7 +723,7 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
         if (!deterministic_layout && mpi_up && mpi_size > 1) {
             MPI_Allreduce(MPI_IN_PLACE, within_sample_local.data(),
                           static_cast<int>(n_query), MPI_DOUBLE, MPI_SUM,
-                          MPI_COMM_WORLD);
+                          mpiContext().comm);
         }
 #endif
         // Weights already contain the 1/M factor (uniform when slice,

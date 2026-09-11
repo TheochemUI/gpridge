@@ -76,7 +76,7 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 {
     // This function mimics the following MATLAB code
     // a = L'\(L\[E_all;G_all(:)]);
-    a = linalg::back_solve(L, b);
+    a = backend().back_solve(L, b);
 }
 
 bool GaussianProcessRegression::usesRankOwnedMixturePosterior() const noexcept
@@ -174,8 +174,8 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
                     int up = 0;
                     MPI_Initialized(&up);
                     if (up) {
-                        MPI_Comm_rank(MPI_COMM_WORLD, &rk);
-                        MPI_Comm_size(MPI_COMM_WORLD, &np);
+                        MPI_Comm_rank(mpiContext().comm, &rk);
+                        MPI_Comm_size(mpiContext().comm, &np);
                     }
 #endif
                     std::fprintf(
@@ -335,7 +335,7 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
     if (m >= 2) {
         const EigenMatrix L_dense = full_llt.matrixL();
         const Eigen::VectorXd q =
-            linalg::forward_solve_mat_colwise_squared_norm(
+            backend().forward_solve_mat_colwise_squared_norm(
                 L_dense, EigenMatrix::Identity(m, m));
         if (q.size() == pcg_result.x.size()) {
             hssvd_variance_calibration_factor_ =
@@ -352,7 +352,7 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
         Eigen::VectorXd inverse_diagonal;
 #ifdef GPR_LINALG_SCALAPACK
         if (training_cholesky_is_distributed_) {
-            inverse_diagonal = linalg::cholesky_inverse_diagonal_distributed(
+            inverse_diagonal = backend().cholesky_inverse_diagonal_distributed(
                 L, static_cast<int>(a.size()));
         } else {
             const EigenMatrix inverse_factor =
@@ -362,7 +362,7 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
                 inverse_factor.colwise().squaredNorm().transpose();
         }
 #else
-        inverse_diagonal = linalg::forward_solve_mat_colwise_squared_norm(
+        inverse_diagonal = backend().forward_solve_mat_colwise_squared_norm(
             L, EigenMatrix::Identity(a.size(), a.size()));
 #endif
         if (inverse_diagonal.size() == a.size()) {
@@ -376,7 +376,7 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
 #ifdef GPR_LINALG_SCALAPACK
 EigenMatrix GaussianProcessRegression::wholeRankCachedCholeskyFactor() const
 {
-    auto& st = linalg::DistributedState::instance();
+    auto& st = backend().distributed();
     if (st.nprocs() != 1 || !st.has_cached_L() || st.cached_n() <= 0)
         return EigenMatrix();
     const int n = st.cached_n();
@@ -440,7 +440,7 @@ void GaussianProcessRegression::calculateMeanPrediction(
     // This function mimics the following MATLAB code
     // b = L\[E_all;G_all(:)];
     const Eigen::VectorXd y_perm = permuteTrainingVector(y);
-    b = linalg::forward_solve(L, y_perm);
+    b = backend().forward_solve(L, y_perm);
 }
 
 void GaussianProcessRegression::calculatePotential(Observation& image1)
@@ -563,7 +563,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                 // alpha_G_flat_slice, which is material at np=1.
                 predict_full_training_set();
             } else {
-                auto& alpha_st = linalg::DistributedState::instance();
+                auto& alpha_st = backend().distributed();
                 alpha_st.initialize();
                 const int mpi_np = alpha_st.nprocs();
                 const int mpi_rank = alpha_st.myrank();
@@ -624,7 +624,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                 }
             }
             if (reduce_alpha_k_mean) {
-                linalg::ordered_sum_bcast(
+                backend().ordered_sum_bcast(
                     alpha_k_mean.data(), static_cast<int>(alpha_k_mean.size()));
             }
             EG_R_local += alpha_k_mean;
