@@ -25,6 +25,7 @@
 #define GPR_LINALG_SCALAPACK_LIB_H_
 
 #include <dlfcn.h>
+#include <mpi.h>
 
 namespace gpr {
 namespace linalg {
@@ -38,7 +39,9 @@ public:
     using Cblacs_gridinfo_t = void (*)(int, int*, int*, int*, int*);
     using Cblacs_gridexit_t = void (*)(int);
     using Cblacs_exit_t = void (*)(int);
-    using Cblacs2sys_handle_t = int (*)(int);
+    using Cblacs2sys_handle_t = MPI_Comm (*)(int);
+    using Csys2blacs_handle_t = int (*)(MPI_Comm);
+    using Cfree_blacs_system_handle_t = void (*)(int);
 
     // ScaLAPACK tools (Fortran interface).
     using descinit_t = void (*)(int*, const int*, const int*, const int*,
@@ -100,6 +103,8 @@ public:
     Cblacs_gridexit_t Cblacs_gridexit = nullptr;
     Cblacs_exit_t Cblacs_exit = nullptr;
     Cblacs2sys_handle_t Cblacs2sys_handle = nullptr;
+    Csys2blacs_handle_t Csys2blacs_handle = nullptr;
+    Cfree_blacs_system_handle_t Cfree_blacs_system_handle = nullptr;
     descinit_t descinit = nullptr;
     numroc_t numroc = nullptr;
     Cpdgemr2d_t Cpdgemr2d = nullptr;
@@ -160,7 +165,9 @@ private:
         ok &= bind(Cblacs_gridinfo, "Cblacs_gridinfo");
         ok &= bind(Cblacs_gridexit, "Cblacs_gridexit");
         ok &= bind(Cblacs_exit, "Cblacs_exit");
-        bind(Cblacs2sys_handle, "Cblacs2sys_handle");  // optional, not required
+        ok &= bind(Cblacs2sys_handle, "Cblacs2sys_handle");
+        ok &= bind(Csys2blacs_handle, "Csys2blacs_handle");
+        ok &= bind(Cfree_blacs_system_handle, "Cfree_blacs_system_handle");
         ok &= bind(descinit, "descinit_");
         ok &= bind(numroc, "numroc_");
         ok &= bind(Cpdgemr2d, "Cpdgemr2d");
@@ -216,9 +223,17 @@ inline void Cblacs_exit(int a)
 {
     gpr::linalg::ScalapackLib::instance().Cblacs_exit(a);
 }
-inline int Cblacs2sys_handle(int a)
+inline MPI_Comm Cblacs2sys_handle(int a)
 {
     return gpr::linalg::ScalapackLib::instance().Cblacs2sys_handle(a);
+}
+inline int Csys2blacs_handle(MPI_Comm communicator)
+{
+    return gpr::linalg::ScalapackLib::instance().Csys2blacs_handle(communicator);
+}
+inline void Cfree_blacs_system_handle(int handle)
+{
+    gpr::linalg::ScalapackLib::instance().Cfree_blacs_system_handle(handle);
 }
 inline void descinit_(int* desc, const int* m, const int* n, const int* mb,
                       const int* nb, const int* irsrc, const int* icsrc,
