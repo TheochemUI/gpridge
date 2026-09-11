@@ -1133,6 +1133,8 @@ TEST(GPNEBTest, SessionImageRefitConditionsJointRowsOnTangentChart)
 
 TEST(GPNEBTest, SessionImageRefitFitsSoftGeodesicJointPrior)
 {
+    for (const bool use_chart : {false, true}) {
+        SCOPED_TRACE(use_chart);
     gpr::neb::ActiveLearningSession session;
     session.gp_setup = [](gpr::InputParameters& params,
                           gpr::AtomsConfiguration& atoms_config) {
@@ -1166,13 +1168,16 @@ TEST(GPNEBTest, SessionImageRefitFitsSoftGeodesicJointPrior)
     session.gp.getSexpAtCovarianceFunction().setLengthScale(1.0);
     session.gp.updateModelWithFullData(session.training_obs);
 
+    if (use_chart)
+        ASSERT_TRUE(session.setImageInternalCoordinateChart(
+            1, makeTwoAtomInternalCoordinateChart(reference_path.row(2).transpose())));
     ASSERT_TRUE(session.setImageGeodesicReferencePath(1, reference_path));
     session.refitImageGP(1);
 
     const auto* local = session.image_models[1].gp();
     ASSERT_NE(local, nullptr);
     EXPECT_TRUE(local->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
-    EXPECT_FALSE(local->getSexpAtCovarianceFunction().usesManifoldChart());
+    EXPECT_EQ(local->getSexpAtCovarianceFunction().usesManifoldChart(), use_chart);
     EXPECT_EQ(session.image_models[1].observations().E.rows(),
               reference_path.rows());
     EXPECT_EQ(session.image_models[1].observations().G.rows(),
@@ -1186,6 +1191,7 @@ TEST(GPNEBTest, SessionImageRefitFitsSoftGeodesicJointPrior)
     ASSERT_EQ(prediction.G.rows(), 1);
     EXPECT_TRUE(prediction.E.allFinite());
     EXPECT_TRUE(prediction.G.allFinite());
+    }
 }
 
 void runOneOuterTwoAtomGpOie(
@@ -1309,10 +1315,11 @@ TEST(GPNEBTest, GpOieSuppliesFullPathToSoftGeodesicImageModels)
         EXPECT_TRUE(
             session.image_models[image].geodesicReferencePath().isApprox(
                 reference_path, 0.0));
-        EXPECT_EQ(session.image_models[image].internalCoordinateChart(),
+        ASSERT_NE(session.image_models[image].internalCoordinateChart(),
                   nullptr);
+        EXPECT_TRUE(session.image_models[image].internalCoordinateChart()->valid());
         auto local = session.acquireImageModel(image);
-        EXPECT_FALSE(
+        EXPECT_TRUE(
             local.gp().getSexpAtCovarianceFunction().usesManifoldChart());
     }
 }
@@ -1474,8 +1481,16 @@ TEST(GPNEBTest, ClassicSetModelProfileKeepsGlobalManifoldChart)
     ASSERT_TRUE(session.setGlobalInternalCoordinateChart(chart));
     ASSERT_TRUE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
 
+    session.gp.getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(
+        session.training_obs.R, 0.3);
+    const auto expected_heat = session.gp.getSexpAtCovarianceFunction()
+        .geodesicHeatJointEnergyGradientCovariance(session.training_obs.R);
     session.gp.setModelProfile(gpr::GPModelProfile::GPRD_ZBL);
     EXPECT_TRUE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
+    ASSERT_TRUE(session.gp.getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+    EXPECT_TRUE(session.gp.getSexpAtCovarianceFunction()
+        .geodesicHeatJointEnergyGradientCovariance(session.training_obs.R)
+        .isApprox(expected_heat, 0.0));
     EXPECT_EQ(session.globalInternalCoordinateChart(), chart);
 }
 
