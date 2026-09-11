@@ -1582,17 +1582,17 @@ struct ActiveLearningSession {
             clearGlobalInternalCoordinateChart();
             return false;
         }
+        if (global_internal_coordinate_chart_ == chart &&
+            gp.getSexpAtCovarianceFunction().manifoldChart() == chart) {
+            return true;
+        }
         const std::optional<double> length_scale =
             gp.inferInternalCoordinateLengthScale(*chart);
         if (!length_scale) {
             clearGlobalInternalCoordinateChart();
             return false;
         }
-        if (global_internal_coordinate_chart_ == chart &&
-            global_internal_coordinate_length_scale_ == *length_scale &&
-            gp.getSexpAtCovarianceFunction().usesManifoldChart()) {
-            return true;
-        }
+        kernel_requires_refit_ = true;
         global_internal_coordinate_chart_ = std::move(chart);
         global_internal_coordinate_length_scale_ = *length_scale;
         parkActiveModelBeforeSwitch(-1);
@@ -1623,6 +1623,7 @@ struct ActiveLearningSession {
         global_internal_coordinate_length_scale_ =
             std::numeric_limits<double>::quiet_NaN();
         if (had_chart || gp_uses_chart) {
+            kernel_requires_refit_ = true;
             if (initialised && training_obs.R.rows() > 0) {
                 materializeWithNoiseFloor(gp, training_obs,
                                           likelihoodNoiseFloorSigma2());
@@ -2277,6 +2278,7 @@ struct ActiveLearningSession {
         }
         gp_model_ready_ = true;
         fitted_training_revision_ = training_revision_;
+        kernel_requires_refit_ = false;
         markActiveModel(-1);
     }
 
@@ -2287,7 +2289,7 @@ struct ActiveLearningSession {
     [[nodiscard]] bool hyperparametersNeedRefit() const noexcept
     {
         return training_obs.R.rows() > 0 &&
-               (!gp_model_ready_ ||
+               (!gp_model_ready_ || kernel_requires_refit_ ||
                 fitted_training_revision_ != training_revision_);
     }
 
@@ -2313,6 +2315,7 @@ struct ActiveLearningSession {
     {
         if (!initialised || training_obs.R.rows() == 0) return false;
         if (!hyperparametersNeedRefit()) return false;
+        if (kernel_requires_refit_) return true;
         const bool never_fitted = fitted_training_revision_ ==
                                   std::numeric_limits<std::uint64_t>::max();
         if (never_fitted) return true;
@@ -2356,7 +2359,8 @@ struct ActiveLearningSession {
             const std::uint64_t growth =
                 never_fitted ? refit_training_revisions_
                              : (training_revision_ - fitted_training_revision_);
-            if (never_fitted || growth >= refit_training_revisions_) {
+            if (kernel_requires_refit_ || never_fitted ||
+                growth >= refit_training_revisions_) {
                 refitGP(/*reinit_seeds=*/false);
                 return;
             }
@@ -2404,6 +2408,8 @@ private:
     uint64_t archive_pool_snapshot_ = 0;
 #endif
     bool gp_model_ready_ = false;
+    // A changed coordinate map needs its own fit even at unchanged data.
+    bool kernel_requires_refit_ = false;
     std::uint64_t training_revision_ = 0;
     std::uint64_t fitted_training_revision_ =
         std::numeric_limits<std::uint64_t>::max();
