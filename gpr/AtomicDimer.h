@@ -923,9 +923,9 @@ private:
 
     // Refreshes the mode at the fixed midpoint and returns its curvature.
     double performSurrogateRotation(gpr::Observation& middle_point,
-                                     gpr::Observation& approx_obs,
-                                     gpr::Coord& orient,
-                                     gpr::LBFGSInfo& rot_info);
+                                    gpr::Observation& approx_obs,
+                                    gpr::Coord& orient,
+                                    gpr::LBFGSInfo& rot_info);
 
     // Returns curvature
     double performRotationAndTranslationPure(gpr::Observation& middle_point,
