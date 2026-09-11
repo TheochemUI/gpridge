@@ -221,8 +221,8 @@ const SexpatCF::CrossBlockGeometry* resolveTrainingBlockGeometry(
 
 namespace {
 [[nodiscard]] bool assembleSexpatCovFromGeometry(
-    GaussianProcessRegression& gpr, const TrainingKernelGeometry& geom,
-    SexpatCF& sexpat_cf, const Eigen::VectorXd& ind_Ddim, EigenMatrix& Ktemp,
+    GaussianProcessRegression& gpr, linalg::BackendContext& workspace,
+    const TrainingKernelGeometry& geom, SexpatCF& sexpat_cf, const Eigen::VectorXd& ind_Ddim, EigenMatrix& Ktemp,
     bool do_reduce, bool serial_per_rank,
     const Eigen::VectorXd* supplied_theta = nullptr,
     std::vector<EigenMatrix>* covariance_derivatives = nullptr,
@@ -263,11 +263,12 @@ namespace {
     FieldMatrixd block_out;
     std::vector<FieldMatrixd> block_derivatives;
 #ifdef GPR_LINALG_SCALAPACK
-    auto& mpi_st = backend().distributed();
+    auto& mpi_st = workspace.distributed();
     mpi_st.initialize();
     const int mpi_rank = mpi_st.myrank();
     const int mpi_np = mpi_st.nprocs();
 #else
+    (void)workspace;
     const int mpi_rank = 0;
     const int mpi_np = 1;
 #endif
@@ -340,12 +341,12 @@ namespace {
     // One owner per (block, transpose-partner) pair: disjoint support,
     // exact under Allreduce (see disjoint_sum_bcast).
     if (do_reduce && !serial_per_rank && mpi_np > 1) {
-        backend().disjoint_sum_bcast(Ktemp.data(),
+        workspace.disjoint_sum_bcast(Ktemp.data(),
                                      static_cast<int>(Ktemp.size()));
         if (covariance_derivatives != nullptr)
             for (std::size_t i = 1; i < covariance_derivatives->size(); ++i) {
                 auto& derivative = (*covariance_derivatives)[i];
-                backend().disjoint_sum_bcast(
+                workspace.disjoint_sum_bcast(
                     derivative.data(), static_cast<int>(derivative.size()));
             }
     }
@@ -1337,7 +1338,7 @@ bool GaussianProcessRegression::evaluateActiveCovarianceFromGeometry(
         }
     }
     if (!assembleSexpatCovFromGeometry(
-            *this, geom, *sexpat_cov_func, x_ind, covariance,
+            *this, backend(), geom, *sexpat_cov_func, x_ind, covariance,
             /*do_reduce=*/true, serial_per_rank, &active_theta,
             covariance_derivatives, &derivative_indices) ||
         !covariance.allFinite())
@@ -1402,7 +1403,7 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     if (std::getenv("GPR_GEOM_DEBUG"))
         std::fprintf(stderr, "[geom]   after st.init rss_mb=%.0f\n",
                      PhaseTimers::residentMegabytes());
-    if (!assembleSexpatCovFromGeometry(*this, geom, *sexpat_cov_func, x_ind,
+    if (!assembleSexpatCovFromGeometry(*this, backend(), geom, *sexpat_cov_func, x_ind,
                                        Ktemp, /*do_reduce=*/false,
                                        serial_per_rank)) {
         if (std::getenv("GPR_GEOM_DEBUG"))
@@ -1439,7 +1440,7 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     (void)serial_per_rank;
     addConstantCovarianceBlock(include_constant ? const_cov_fun.get() : nullptr,
                                x_ind, x_ind, cov_matrix);
-    if (!assembleSexpatCovFromGeometry(*this, geom, *sexpat_cov_func, x_ind,
+    if (!assembleSexpatCovFromGeometry(*this, backend(), geom, *sexpat_cov_func, x_ind,
                                        Ktemp, /*do_reduce=*/false,
                                        /*serial_per_rank=*/false)) {
         if (std::getenv("GPR_GEOM_DEBUG"))
