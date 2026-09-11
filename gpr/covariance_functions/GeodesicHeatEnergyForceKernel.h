@@ -28,7 +28,7 @@ namespace gpr {
 /// regular at linear molecular geometries.
 ///
 /// This class returns only the geodesic covariance component. Assembly
-/// adds it as Sum(Sexpat, GeodesicHeat) with a nonnegative weight.
+/// adds it to Sexpat or a chart pullback with a nonnegative weight.
 /// Energy and Cartesian gradients are derivatives of that one summed scalar
 /// kernel.
 class GeodesicHeatEnergyForceKernel {

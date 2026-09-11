@@ -614,8 +614,8 @@ public:
         return manifold_geometry_rows_evaluated_for_testing_;
     }
 
-    /// Attach a geodesic heat summand so assembly can form
-    /// Sum(Sexpat, GeodesicHeat). A zero covariance weight disables it.
+    /// Attach a geodesic heat summand to the selected pair or chart base.
+    /// A zero covariance weight disables it.
     void setGeodesicHeatReferencePath(const Coord& reference_path,
                                       double covariance_weight);
     /// Convert the additive component to a different output variance unit.

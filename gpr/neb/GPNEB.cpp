@@ -9763,10 +9763,10 @@ GPNEBResult runGpOieNeb(
                 if (image_dof <= 0 || positions.size() != expected_size) {
                     return false;
                 }
-                // Surrogate motion uses the global GP's fitted length
-                // scales and requires a training row within normalized
-                // distance one. This is an extrapolation policy; the
-                // Gaussian covariance remains nonzero beyond it.
+                // Surrogate motion requires normalized energy covariance
+                // of at least exp(-1/2) with a global training row. Both
+                // components participate when the prior is a sum. The
+                // posterior remains defined outside this motion region.
                 // Real-surface queries use geometric trust instead, so
                 // they can extend the region supported by observations.
                 // The global model gives every image the same motion
@@ -10293,8 +10293,8 @@ GPNEBResult runGpOieNeb(
                     }
                 }
             }
-            // The support policy bounds surrogate motion using fitted
-            // kernel length scales, independently of the image count.
+            // The support policy bounds surrogate motion using normalized
+            // prediction covariance, independently of the image count.
             // An unsupported image is held while a real-surface query
             // extends its local information. Its posterior remains
             // defined outside this motion region.
