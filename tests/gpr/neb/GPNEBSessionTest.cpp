@@ -2671,6 +2671,34 @@ TEST(GPNEBTest, NEBBandObjectiveKeepsCartesianForceWithInternalCoordinates)
 }
 
 #ifdef USE_READCON_DB
+TEST(GPNEBTest, ImageArchiveRetainsRepeatedOracleDraws)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        atoms = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    std::array<double, 9> box{};
+    box[0] = box[4] = box[8] = 25.0;
+    gpr::neb::ObservationArchive archive(
+        ::testing::TempDir() + "/gpneb-repeated-image-draws", {1, 1}, box);
+    const auto start = archive.size();
+    session.setObservationArchive(&archive);
+    const Eigen::VectorXd position = session.atoms_config.positions.row(0);
+    const Eigen::VectorXd gradient = 0.1 * position;
+    session.appendObservation(1, position, -2.0, gradient);
+    session.appendObservation(1, position, -3.0, 2.0 * gradient);
+    ASSERT_EQ(archive.size(), start + 2);
+    const auto rows = archive.fetchAll();
+    ASSERT_EQ(rows.size(), start + 2);
+    EXPECT_DOUBLE_EQ(rows[start].energy, -2.0);
+    EXPECT_DOUBLE_EQ(rows[start + 1].energy, -3.0);
+    EXPECT_TRUE(rows[start + 1].gradient.isApprox(2.0 * gradient, 1e-12));
+    session.setObservationArchive(nullptr);
+}
+
 TEST(GPNEBTest, ImageNeighborhoodRecoversPrunedRowFromArchive)
 {
     gpr::neb::ActiveLearningSession session;

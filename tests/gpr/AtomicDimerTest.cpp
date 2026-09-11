@@ -4811,6 +4811,48 @@ double energyFromCorpusFrame(size_t corpus_id, uint64_t traj_id, uint32_t frame,
 
 }  // namespace
 
+TEST_F(AtomicDimerTest, OracleArchiveRetainsRejectedDrawsAndAbsoluteEnergies)
+{
+    initializeDimerForTraceTest(dimer);
+    const std::string archive_dir = uniqueTraceDir("raw-oracle");
+    std::array<double, 9> box{};
+    box[0] = box[4] = box[8] = 25.0;
+    gpr::neb::ObservationArchive archive(archive_dir, {1, 1}, box);
+    dimer.setObservationArchive(&archive);
+    int calls = 0;
+    pot::PotentialWrapper potential(pot::PotentialWrapper::ForceFn(
+        [&](long n, const double* r, const int*, double* f, double* e,
+            double*, const double*) {
+            EXPECT_EQ(n, 2);
+            const double dr = r[5] - r[2] - 2.9;
+            *e = 23.0 + 0.5 * dr * dr;
+            std::fill(f, f + 3 * n, 0.0);
+            f[2] = dr;
+            f[5] = -dr;
+            ++calls;
+        }));
+    gpr::Observation midpoint = makeTraceObservation(3.0, 0.0);
+    measureArchiveMidpoint(midpoint, potential);
+    ASSERT_EQ(calls, 1);
+    const auto first = archive.fetchAll();
+    ASSERT_EQ(first.size(), 1u);
+    EXPECT_NEAR(first[0].energy, 23.005, 1e-12);
+    EXPECT_NEAR(first[0].gradient(2), -0.1, 1e-12);
+    EXPECT_NEAR(first[0].gradient(5), 0.1, 1e-12);
+    EXPECT_NEAR(midpoint.E(0, 0), 0.0, 1e-12);
+
+    gpr::Observation repeated = makeTraceObservation(3.0, 0.0);
+    EXPECT_FALSE(measureArchiveCandidate(repeated, potential));
+    EXPECT_EQ(calls, 2);
+    const auto rows = archive.fetchAll();
+    ASSERT_EQ(rows.size(), 2u);
+    EXPECT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(), 1);
+    EXPECT_NEAR(rows[1].energy, 23.005, 1e-12);
+    EXPECT_TRUE(rows[1].positions.isApprox(rows[0].positions, 1e-12));
+    EXPECT_TRUE(rows[1].gradient.isApprox(rows[0].gradient, 1e-12));
+    dimer.setObservationArchive(nullptr);
+}
+
 TEST_F(AtomicDimerTest, WriteTraceFrameLeavesTrainingArchiveEmpty)
 {
     initializeDimerForTraceTest(dimer);
