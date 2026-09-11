@@ -328,6 +328,97 @@ TEST(GeodesicHeatEnergyForceKernelTest,
 }
 
 TEST(GeodesicHeatEnergyForceKernelTest,
+     HeatOnlyUsesJointCovarianceAssemblyForBothRowLayouts)
+{
+    const auto configuration = makeTriatomicConfiguration();
+    const auto training = linearHarmonicObservations(8.0);
+    gpr::GaussianProcessRegression model;
+    model.initialize(weakAtomisticParameters(), configuration);
+    auto& covariance = model.getSexpAtCovarianceFunction();
+    covariance.setMagnSigma2(1.3);
+    covariance.setLengthScale(0.4);
+    model.setGeodesicHeatPrior(
+        std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
+            linearReferencePath(), configuration,
+            covariance.getAtomisticLengthScaleRef(), 0.7));
+    const auto kernel = covariance.assembledOperator();
+    const gpr::Coord query = queryPositions();
+    aux::AuxiliaryFunctionality auxiliary;
+    gpr::EigenMatrix rows, queries;
+    Eigen::VectorXd indices, query_indices;
+    auxiliary.assembleMatrixOfRepetitiveCoordinates(training.R, rows, indices);
+    auxiliary.assembleMatrixOfRepetitiveCoordinates(query, queries, query_indices);
+    const gpr::EigenMatrix expected_training = kernel->jointEnergyGradientCovariance(training.R);
+    const gpr::EigenMatrix expected_cross = kernel->jointEnergyGradientCrossCovariance(training.R, query);
+    for (const bool interleaved : {false, true}) {
+        SCOPED_TRACE(interleaved);
+        const auto permutation = [interleaved](Eigen::Index count, Eigen::Index channels) {
+            std::vector<Eigen::Index> order(count * channels);
+            for (Eigen::Index row = 0; row < count * channels; ++row)
+                order[row] = interleaved ? (row % channels) * count + row / channels : row;
+            return order;
+        };
+        const auto left = permutation(training.R.rows(), training.R.cols() + 1);
+        const auto right = permutation(query.rows(), query.cols() + 1);
+        const gpr::EigenMatrix ordered_rows = rows(left, Eigen::all);
+        const gpr::EigenMatrix ordered_queries = queries(right, Eigen::all);
+        const Eigen::VectorXd ordered_indices = indices(left);
+        const Eigen::VectorXd ordered_query_indices = query_indices(right);
+        gpr::EigenMatrix actual;
+        ASSERT_TRUE(model.assembleCompositeJointCovariance(ordered_rows, ordered_indices, covariance, actual));
+        EXPECT_TRUE(actual.isApprox(expected_training(left, left), 1.0e-12));
+        ASSERT_TRUE(model.assembleCompositeJointCrossCovariance(ordered_rows, ordered_queries, ordered_indices, ordered_query_indices, covariance, actual));
+        EXPECT_TRUE(actual.isApprox(expected_cross(left, right), 1.0e-12));
+    }
+}
+
+TEST(GeodesicHeatEnergyForceKernelTest,
+     DenseComposedTrainingCovarianceDoesNotMultiplyByMpiRanks)
+{
+    const auto configuration = makeTriatomicConfiguration();
+    const auto training = linearHarmonicObservations(8.0);
+    for (const bool charted : {false, true}) {
+        SCOPED_TRACE(charted);
+        auto parameters = weakAtomisticParameters();
+        parameters.magnSigma2.value = 1.3;
+        parameters.constSigma2.value = 0.4;
+        parameters.sigma2.value = 0.03;
+        parameters.jitter_sigma2.value = 0.0;
+        gpr::GaussianProcessRegression model;
+        model.initialize(parameters, configuration);
+        model.setDisableOutputNormalization(true);
+        model.setPrincipledNugget(false);
+        auto& covariance = model.getSexpAtCovarianceFunction();
+        covariance.setLengthScale(0.4);
+        if (charted) {
+            auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+                3, std::vector<char>{},
+                std::vector<gpr::geometry::PrimitiveInternal>{
+                    gpr::geometry::PrimitiveInternal::bond(0, 1),
+                    gpr::geometry::PrimitiveInternal::bond(1, 2)});
+            auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+                internals, training.R.row(2).transpose());
+            model.setInternalCoordinateChart(chart, 0.65);
+        }
+        model.setGeodesicHeatPrior(
+            std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
+                linearReferencePath(), configuration,
+                covariance.getAtomisticLengthScaleRef(), 0.7));
+        gpr::EigenMatrix expected = covariance.assembledOperator()->jointEnergyGradientCovariance(training.R);
+        expected.topLeftCorner(training.R.rows(), training.R.rows()).array() += 0.4;
+        expected.diagonal().array() += 0.03;
+        gpr::EigenMatrix rows, local, collective;
+        Eigen::VectorXd indices;
+        aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(training.R, rows, indices);
+        model.evaluateTrainingCovarianceMatrix(rows, indices, local, true);
+        model.evaluateTrainingCovarianceMatrix(rows, indices, collective, false);
+        EXPECT_TRUE(local.isApprox(expected, 1.0e-12));
+        EXPECT_TRUE(collective.isApprox(expected, 1.0e-12));
+        EXPECT_TRUE(collective.isApprox(local, 1.0e-12));
+    }
+}
+
+TEST(GeodesicHeatEnergyForceKernelTest,
      HeatParameterBlocksPreserveIndexedObservationRows)
 {
     const auto configuration = makeTriatomicConfiguration();
