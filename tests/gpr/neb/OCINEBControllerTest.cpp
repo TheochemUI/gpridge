@@ -2858,6 +2858,49 @@ TEST(OCINEBControllerTest, PosteriorActionGateIgnoresRevisionOnlyGrowth)
     EXPECT_EQ(controller.diagnostics().info_gate, MmfInformationGate::Open);
 }
 
+TEST(OCINEBControllerTest, PosteriorActionGateDistinguishesTrialGeometries)
+{
+    using Fingerprint = gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Action = gpr::neb::detail::MmfPosteriorActionFingerprint;
+    using gpr::neb::detail::MmfInformationGate;
+    using gpr::neb::detail::mmfPosteriorActionChanged;
+
+    Action rejected;
+    rejected.surrogate = Fingerprint::global(40);
+    rejected.action.valid = true;
+    rejected.action.termination = atmd::DimerSurrogateActionTermination::Continue;
+    rejected.action.proposal_action =
+        atmd::DimerProposalGlobalizationAction::AcceptTrustedTrial;
+    rejected.action.residual_action =
+        atmd::DimerResidualGlobalizationAction::AcceptTrial;
+    rejected.action.mode = gpr::Coord::Zero(1, 6);
+    rejected.action.mode(0, 0) = 1.0;
+    rejected.action.curvature = -2.0;
+    rejected.action.rotation_tolerance = 0.1;
+    rejected.action.trial_positions = gpr::Coord::Zero(1, 6);
+    rejected.action.trial_positions(0, 3) = 1.2;
+
+    gpr::neb::OCINEBController controller(gpr::neb::OCINEBConfig{});
+    controller.noteMmfRejectActionSnapshot(rejected);
+    Action current = rejected;
+    current.surrogate = Fingerprint::global(41);
+    current.action.trial_positions(0, 4) = 1e-8;
+    EXPECT_FALSE(mmfPosteriorActionChanged(current, rejected));
+    controller.noteMmfActionChange(current);
+    EXPECT_EQ(controller.diagnostics().info_gate,
+              MmfInformationGate::AwaitingActionChange);
+
+    current.action.trial_positions(0, 4) = 0.01;
+    EXPECT_TRUE(mmfPosteriorActionChanged(current, rejected));
+    controller.noteMmfActionChange(current);
+    EXPECT_EQ(controller.diagnostics().info_gate, MmfInformationGate::Open);
+
+    current = rejected;
+    current.action.trial_positions(0, 4) =
+        std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(mmfPosteriorActionChanged(current, rejected));
+}
+
 TEST(OCINEBControllerTest, PosteriorActionProbeUsesConfiguredSessionModel)
 {
     gpr::neb::ActiveLearningSession session;
@@ -2895,6 +2938,48 @@ TEST(OCINEBControllerTest, PosteriorActionProbeUsesConfiguredSessionModel)
     EXPECT_EQ(action.action.mode.size(), base.size());
     EXPECT_TRUE(std::isfinite(action.action.curvature));
 }
+
+TEST(OCINEBControllerTest, PosteriorActionProbeRetainsPhysicalTrialGeometry)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int k = 0; k < 3; ++k) {
+        Eigen::VectorXd pos = base;
+        pos(2) += 0.05 * static_cast<double>(k + 1);
+        pos(5) -= 0.03 * static_cast<double>(k + 1);
+        session.appendObservation(1, pos, 0.5 * pos.squaredNorm(), 0.1 * pos);
+    }
+    session.refitGP(true);
+
+    gpr::neb::GPNEBConfig neb_config;
+    neb_config.gp_setup = session.gp_setup;
+    gpr::neb::OCINEBConfig oci_config;
+    oci_config.force_tolerance = 0.1;
+    Eigen::VectorXd seed_gradient = Eigen::VectorXd::Zero(base.size());
+    Eigen::VectorXd seed_mode = Eigen::VectorXd::Zero(base.size());
+    seed_mode(2) = -1.0;
+    seed_mode(5) = 1.0;
+    seed_mode.normalize();
+    const auto action = gpr::neb::detail::probeMmfPosteriorAction(
+        session, /*image_idx=*/1, /*dimer_use_global_gp=*/true, base,
+        seed_gradient, seed_mode, neb_config, oci_config);
+
+    ASSERT_TRUE(action.action.valid);
+    ASSERT_EQ(action.action.trial_positions.rows(), 1);
+    ASSERT_EQ(action.action.trial_positions.cols(), base.size());
+    EXPECT_TRUE(action.action.trial_positions.allFinite());
+    EXPECT_EQ(action.surrogate.owner, -1);
+    EXPECT_EQ(action.action.mode.size(), base.size());
+    EXPECT_TRUE(std::isfinite(action.action.curvature));
+}
+
 
 TEST(OCINEBControllerTest, MmfGateTracksConfiguredSurrogateLease)
 {

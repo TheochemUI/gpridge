@@ -236,6 +236,7 @@ struct DimerSurrogateActionCertificate {
     DimerResidualGlobalizationAction residual_action =
         DimerResidualGlobalizationAction::OracleTrustedTrial;
     gpr::Coord mode;
+    gpr::Coord trial_positions;
     double curvature = std::numeric_limits<double>::quiet_NaN();
     double rotation_tolerance = std::numeric_limits<double>::quiet_NaN();
     ConvergenceNormType force_norm = ConvergenceNormType::L2_NORM;
