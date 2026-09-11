@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem
+
+#ifndef GPR_LINALG_BACKEND_CONTEXT_H_
+#define GPR_LINALG_BACKEND_CONTEXT_H_
+
+#include <memory>
+#include <utility>
+
+#include "Backend.h"
+#include "MpiCommunicator.h"
+
+namespace gpr::linalg {
+
+class DistributedState;
+
+/// Numerical workspace for one conditioning operation or posterior.
+/// Communication may be shared; factors and their derived storage are owned
+/// by this workspace. Collective operations require identical ordering within
+/// the selected process group. Independent posteriors use separate workspaces.
+class BackendContext {
+public:
+    BackendContext() = default;
+    explicit BackendContext(std::shared_ptr<const MpiCommunicator> communication);
+    BackendContext(const BackendContext&) = delete;
+    BackendContext& operator=(const BackendContext&) = delete;
+
+    [[nodiscard]] MpiContext mpi() const;
+#ifdef GPR_LINALG_SCALAPACK
+    [[nodiscard]] DistributedState& distributed() const;
+#endif
+
+    [[nodiscard]] bool cholesky(const EigenMatrix& C, EigenMatrix& L)
+    {
+#ifdef GPR_LINALG_SCALAPACK
+        return linalg::cholesky(C, L, distributed());
+#else
+        return linalg::cholesky(C, L);
+#endif
+    }
+
+    [[nodiscard]] EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
+    {
+#ifdef GPR_LINALG_SCALAPACK
+        return linalg::forward_solve_mat(L, B, distributed());
+#else
+        return linalg::forward_solve_mat(L, B);
+#endif
+    }
+
+    [[nodiscard]] EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
+    {
+#ifdef GPR_LINALG_SCALAPACK
+        return linalg::back_solve_mat(L, B, distributed());
+#else
+        return linalg::back_solve_mat(L, B);
+#endif
+    }
+
+    [[nodiscard]] Eigen::VectorXd forward_solve_mat_colwise_squared_norm(const EigenMatrix& L, const EigenMatrix& B)
+    {
+#ifdef GPR_LINALG_SCALAPACK
+        return linalg::forward_solve_mat_colwise_squared_norm(L, B, distributed());
+#else
+        return linalg::forward_solve_mat_colwise_squared_norm(L, B);
+#endif
+    }
+
+    [[nodiscard]] Eigen::VectorXd forward_solve(const EigenMatrix& L, const Eigen::VectorXd& b)
+    {
+#ifdef GPR_LINALG_SCALAPACK
+        return linalg::forward_solve(L, b, distributed());
+#else
+        return linalg::forward_solve(L, b);
+#endif
+    }
+
+    [[nodiscard]] Eigen::VectorXd back_solve(const EigenMatrix& L, const Eigen::VectorXd& b)
+    {
+#ifdef GPR_LINALG_SCALAPACK
+        return linalg::back_solve(L, b, distributed());
+#else
+        return linalg::back_solve(L, b);
+#endif
+    }
+
+    [[nodiscard]] EigenMatrix cholesky_inverse(const EigenMatrix& L)
+    {
+#ifdef GPR_LINALG_SCALAPACK
+        return linalg::cholesky_inverse(L, distributed());
+#else
+        return linalg::cholesky_inverse(L);
+#endif
+    }
+
+    [[nodiscard]] double trace_product(const EigenMatrix& A, const EigenMatrix& B)
+    {
+#ifdef GPR_LINALG_SCALAPACK
+        return linalg::trace_product(A, B, distributed());
+#else
+        return linalg::trace_product(A, B);
+#endif
+    }
+
+    [[nodiscard]] double log_det_cholesky(const EigenMatrix& L)
+    {
+#ifdef GPR_LINALG_SCALAPACK
+        return linalg::log_det_cholesky(L, distributed());
+#else
+        return linalg::log_det_cholesky(L);
+#endif
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    void ordered_sum_bcast(double* data, int count)
+    {
+        linalg::ordered_sum_bcast(data, count, distributed());
+    }
+
+    void disjoint_sum_bcast(double* data, int count)
+    {
+        linalg::disjoint_sum_bcast(data, count, distributed());
+    }
+
+    [[nodiscard]] bool distributed_gemm_nn(const EigenMatrix& A, const EigenMatrix& B, EigenMatrix& C)
+    {
+        return linalg::distributed_gemm_nn(A, B, C, distributed());
+    }
+
+    [[nodiscard]] bool cholesky_distributed(std::vector<double> C_dist, const int* desc, int n, EigenMatrix& L)
+    {
+        return linalg::cholesky_distributed(std::move(C_dist), desc, n, L, distributed());
+    }
+
+    [[nodiscard]] bool distributed_thin_svd(const EigenMatrix& A, EigenMatrix& U, Eigen::VectorXd& S, EigenMatrix& V)
+    {
+        return linalg::distributed_thin_svd(A, U, S, V, distributed());
+    }
+
+    [[nodiscard]] bool distributed_symmetric_eigen(const EigenMatrix& A, Eigen::VectorXd& eigenvalues, EigenMatrix& eigenvectors, const char** driver_name = nullptr)
+    {
+        return linalg::distributed_symmetric_eigen(A, eigenvalues, eigenvectors, driver_name, distributed());
+    }
+
+    [[nodiscard]] bool distributed_thin_svd_colblock(const EigenMatrix& A_local, int m, int n, EigenMatrix& U, Eigen::VectorXd& S, EigenMatrix& V)
+    {
+        return linalg::distributed_thin_svd_colblock(A_local, m, n, U, S, V, distributed());
+    }
+
+    [[nodiscard]] bool distributed_thin_svd_tsqr(const EigenMatrix& A_local, int nobs, int N, EigenMatrix& U, Eigen::VectorXd& S, EigenMatrix& V)
+    {
+        return linalg::distributed_thin_svd_tsqr(A_local, nobs, N, U, S, V, distributed());
+    }
+
+    [[nodiscard]] EigenMatrix forward_solve_mat_bilinear_distributed(const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b, int m, int ncols)
+    {
+        return linalg::forward_solve_mat_bilinear_distributed(L, std::move(b_buf), desc_b, m, ncols, distributed());
+    }
+
+    [[nodiscard]] Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b, int m, int ncols)
+    {
+        return linalg::forward_solve_mat_colwise_squared_norm_distributed(L, std::move(b_buf), desc_b, m, ncols, distributed());
+    }
+
+    [[nodiscard]] Eigen::VectorXd cholesky_inverse_diagonal_distributed(const EigenMatrix& L, int order)
+    {
+        return linalg::cholesky_inverse_diagonal_distributed(L, order, distributed());
+    }
+
+    [[nodiscard]] double trace_cholesky_solve_scalapack(const EigenMatrix& L, const EigenMatrix& B)
+    {
+        return linalg::trace_cholesky_solve_scalapack(L, B, distributed());
+    }
+
+    [[nodiscard]] double trace_cholesky_solve_scalapack_distributed_local(const EigenMatrix& L, const double* B_dist, const int* desc_b, int m, int ncols)
+    {
+        return linalg::trace_cholesky_solve_scalapack_distributed_local(L, B_dist, desc_b, m, ncols, distributed());
+    }
+
+    [[nodiscard]] double trace_cholesky_solve_scalapack_distributed(const EigenMatrix& L, const double* B_dist, const int* desc_b, int m, int ncols)
+    {
+        return linalg::trace_cholesky_solve_scalapack_distributed(L, B_dist, desc_b, m, ncols, distributed());
+    }
+
+    void cache_cholesky_inverse(const EigenMatrix& L)
+    {
+        linalg::cache_cholesky_inverse(L, distributed());
+    }
+
+    [[nodiscard]] double cached_inverse_observation_tile_trace_np1(const EigenMatrix& block, int row_component, int col_component, int tile_size, bool transpose_block = false)
+    {
+        return linalg::cached_inverse_observation_tile_trace_np1(block, row_component, col_component, tile_size, transpose_block, distributed());
+    }
+
+    [[nodiscard]] double trace_cached_inverse_times_symmetric_distributed(const double* B_dist, const int* desc_b, int n)
+    {
+        return linalg::trace_cached_inverse_times_symmetric_distributed(B_dist, desc_b, n, distributed());
+    }
+
+    [[nodiscard]] EigenMatrix cholesky_inverse_root(const EigenMatrix& L)
+    {
+        return linalg::cholesky_inverse_root(L, distributed());
+    }
+#endif
+
+private:
+    mutable std::shared_ptr<const MpiCommunicator> communication_;
+    mutable std::shared_ptr<DistributedState> distributed_;
+};
+
+}  // namespace gpr::linalg
+
+#endif
