@@ -99,7 +99,8 @@ TEST(GprdCliTest, SeedArchivePreservesChartAndHeatComponents)
         covariance.getAtomisticLengthScaleRef() << 0.2, 0.4, 0.8;
         source_gp->restoreOutputTransform(-3.0, 2.0, true);
         ASSERT_EQ(source_gp->setLikelihoodNoiseVariance(0.004),
-                  gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
+                  gpr::GaussianProcessRegression::
+                      LikelihoodNoiseVarianceUpdate::Updated);
         gpr::Coord reference(4, 6);
         reference << 0.0, 0.1, 0.0, 1.1, 0.0, 0.0, 0.0, 0.1, 0.0, 1.2, 0.1, 0.0,
             0.0, 0.1, 0.0, 1.3, 0.0, 0.1, 0.0, 0.1, 0.0, 1.4, 0.1, 0.1;
@@ -181,8 +182,7 @@ TEST(GprdCliTest, InvalidComposedSeedLeavesTheDestinationIntact)
     configureSeedKernelDimer(source);
     auto* source_gp = source.getGPRModel();
     gpr::Coord reference(2, 6);
-    reference << 0.0, 0.1, 0.0, 1.1, 0.0, 0.0,
-        0.0, 0.1, 0.0, 1.2, 0.1, 0.0;
+    reference << 0.0, 0.1, 0.0, 1.1, 0.0, 0.0, 0.0, 0.1, 0.0, 1.2, 0.1, 0.0;
     source_gp->getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(
         reference, 0.7);
     source_gp->restoreOutputTransform(-3.0, 2.0, true);
@@ -197,15 +197,17 @@ TEST(GprdCliTest, InvalidComposedSeedLeavesTheDestinationIntact)
         SeedKernelFile file(truncated);
         atmd::AtomicDimer destination;
         configureSeedKernelDimer(destination);
-        ASSERT_FALSE(applySeedKernel(file.directory.c_str(), destination,
-                                     false, true));
+        ASSERT_FALSE(
+            applySeedKernel(file.directory.c_str(), destination, false, true));
         const auto* gp = destination.getGPRModel();
         EXPECT_DOUBLE_EQ(gp->outputMean(), 0.0);
         EXPECT_DOUBLE_EQ(gp->outputScale(), 1.0);
         EXPECT_DOUBLE_EQ(gp->getSigma2(), 0.1);
-        EXPECT_FALSE(gp->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+        EXPECT_FALSE(
+            gp->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
         EXPECT_FALSE(gp->getSexpAtCovarianceFunction().usesManifoldChart());
-        EXPECT_DOUBLE_EQ(gp->getSexpAtCovarianceFunction().getMagnSigma2(), 2.0);
+        EXPECT_DOUBLE_EQ(gp->getSexpAtCovarianceFunction().getMagnSigma2(),
+                         2.0);
     }
 }
 
