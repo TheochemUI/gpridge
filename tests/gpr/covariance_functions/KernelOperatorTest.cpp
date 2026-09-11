@@ -438,9 +438,9 @@ TEST(KernelOperatorTest, ComposedSupportMatchesNormalizedEnergyCovariance)
                               std::numeric_limits<double>::infinity());
                 } else {
                     ASSERT_TRUE(std::isfinite(distances(i, j)));
-                    EXPECT_NEAR(std::exp(-0.5 * distances(i, j) *
-                                          distances(i, j)),
-                                correlation, 1e-12);
+                    EXPECT_NEAR(
+                        std::exp(-0.5 * distances(i, j) * distances(i, j)),
+                        correlation, 1e-12);
                 }
             }
         }

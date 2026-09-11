@@ -238,10 +238,11 @@ Eigen::MatrixXd KernelOperator::energyCorrelationDistances(
     const Eigen::MatrixXd& left_positions,
     const Eigen::MatrixXd& right_positions) const
 {
-    Eigen::MatrixXd result = Eigen::MatrixXd::Constant(
-        left_positions.rows(), right_positions.rows(),
-        std::numeric_limits<double>::infinity());
-    if (left_positions.rows() == 0 || right_positions.rows() == 0) return result;
+    Eigen::MatrixXd result =
+        Eigen::MatrixXd::Constant(left_positions.rows(), right_positions.rows(),
+                                  std::numeric_limits<double>::infinity());
+    if (left_positions.rows() == 0 || right_positions.rows() == 0)
+        return result;
     const Eigen::VectorXd left_variance = energyDiagonal(left_positions);
     const Eigen::VectorXd right_variance = energyDiagonal(right_positions);
     const Eigen::MatrixXd covariance =
@@ -250,8 +251,7 @@ Eigen::MatrixXd KernelOperator::energyCorrelationDistances(
         if (!(left_variance(i) > 0.0) || !std::isfinite(left_variance(i)))
             continue;
         for (Eigen::Index j = 0; j < result.cols(); ++j) {
-            if (!(right_variance(j) > 0.0) ||
-                !std::isfinite(right_variance(j)))
+            if (!(right_variance(j) > 0.0) || !std::isfinite(right_variance(j)))
                 continue;
             // Separate square roots avoid a product of extreme variances.
             const double correlation = covariance(i, j) /
@@ -375,19 +375,17 @@ Pullback::Pullback(
     }
 }
 
-Eigen::VectorXd Pullback::energyDiagonal(
-    const Eigen::MatrixXd& positions) const
+Eigen::VectorXd Pullback::energyDiagonal(const Eigen::MatrixXd& positions) const
 {
     if (positions.cols() != chart().anchor().size() || !positions.allFinite())
         throw std::invalid_argument(
             "manifold covariance positions have invalid shape or values");
     using Derivative = ManifoldEnergyForceKernel::Derivative;
     const auto derivative = squared_exponential_->derivative();
-    const double value =
-        derivative == Derivative::LogLengthScale ||
-                derivative == Derivative::LogLengthScale2
-            ? 0.0
-            : squared_exponential_->magnitudeVariance();
+    const double value = derivative == Derivative::LogLengthScale ||
+                                 derivative == Derivative::LogLengthScale2
+                             ? 0.0
+                             : squared_exponential_->magnitudeVariance();
     return Eigen::VectorXd::Constant(positions.rows(), value);
 }
 
