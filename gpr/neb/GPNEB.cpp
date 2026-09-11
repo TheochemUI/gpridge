@@ -9678,8 +9678,6 @@ GPNEBResult runGpOieNeb(
                     pre_inner_readiness->acquisition_image;
             }
         }
-        const bool measured_candidate_ready_for_recovery =
-            fixed_point_applied_kind != FixedPointProposalKind::None;
         const double inner_variance_tolerance =
             effective_inner_conv_tol * effective_inner_conv_tol;
         auto flattenedPositionsTrustCertified =
@@ -14340,9 +14338,12 @@ GPNEBResult runGpOieNeb(
         // inner break, so steps taken and then reverted replay too).
         // Iterating a fixed point cannot converge; report the honest
         // non-convergence immediately.
+        // Acquisition and hook bypasses do not evaluate the GP relaxation
+        // map. A resolved measured proposal must return to that map before
+        // unchanged coordinates can establish another fixed point.
         if (!result.converged && !frozen_sweep &&
-            (!skip_inner_for_pending_acquisition ||
-             measured_candidate_ready_for_recovery) &&
+            !skip_inner_for_pending_acquisition && !skip_inner_for_handoff &&
+            !skip_inner_after_rejected_hook &&
             (worst_idx < 0 || !any_oracle_path_update) &&
             training_obs.R.rows() == outer_start_ntrain &&
             // A measurement this outer is new information even when
