@@ -13,6 +13,7 @@
 #ifndef GPR_SEXPAT_H_
 #define GPR_SEXPAT_H_
 
+#include "gpr/linalg/MpiContext.h"
 #include <cmath>
 #include <cstddef>
 #include <memory>
@@ -566,7 +567,8 @@ public:
         const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
         const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
         Eigen::Ref<Eigen::VectorXd> quad_out, bool distributed = false,
-        std::size_t* local_pair_count = nullptr);
+        std::size_t* local_pair_count = nullptr,
+        const linalg::MpiContext* process_group = nullptr);
 
     inline void setMagnSigma2(double value);
 

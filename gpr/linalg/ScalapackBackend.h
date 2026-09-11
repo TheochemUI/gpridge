@@ -9,6 +9,7 @@
 #ifndef GPR_LINALG_SCALAPACKBACKEND_H_
 #define GPR_LINALG_SCALAPACKBACKEND_H_
 
+#include "MpiCollectives.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -81,36 +82,8 @@ inline void ordered_sum_bcast(
     double* data, int count,
     DistributedState& st = DistributedState::instance())
 {
-    if (count <= 0) return;
-
-    if (st.nprocs() == 1) return;
-
-#ifdef GPR_NATIVE_REDUCTIONS
-    MPI_Allreduce(MPI_IN_PLACE, data, count, MPI_DOUBLE, MPI_SUM,
-                  st.world_comm());
-#else
-    std::vector<double> gathered;
-    if (st.is_root())
-        gathered.resize(static_cast<size_t>(count) *
-                        static_cast<size_t>(st.nprocs()));
-
-    MPI_Gather(data, count, MPI_DOUBLE,
-               st.is_root() ? gathered.data() : nullptr, count, MPI_DOUBLE, 0,
-               st.world_comm());
-
-    if (st.is_root()) {
-        for (int i = 0; i < count; ++i) {
-            long double accum = 0.0L;
-            for (int rank = 0; rank < st.nprocs(); ++rank) {
-                accum += static_cast<long double>(
-                    gathered[static_cast<size_t>(rank) * count + i]);
-            }
-            data[i] = static_cast<double>(accum);
-        }
-    }
-
-    MPI_Bcast(data, count, MPI_DOUBLE, 0, st.world_comm());
-#endif
+    if (count <= 0 || st.nprocs() == 1) return;
+    ordered_sum_bcast(data, count, st.communication()->view());
 }
 
 /**
