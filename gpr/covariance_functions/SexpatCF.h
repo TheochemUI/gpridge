@@ -748,6 +748,13 @@ public:
     }
 
 private:
+    [[nodiscard]] FieldMatrixd chartParameterBlock(
+        const Coord& left, const Coord& right, Eigen::Index left_channel,
+        Eigen::Index right_channel, ManifoldEnergyForceKernel::Derivative derivative) const;
+    void chartDirectionalBlocks(
+        const Coord& left, const Coord& right, Eigen::Index left_channel,
+        Eigen::Index right_channel, const Eigen::VectorXd& direction,
+        FieldMatrixd& first, FieldMatrixd& second) const;
     void noteManifoldGeometryRows(Eigen::Index left_rows,
                                   Eigen::Index right_rows) const noexcept;
     [[nodiscard]] FieldMatrixd inverseDistanceCovarianceBlock(
