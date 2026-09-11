@@ -341,47 +341,51 @@ TEST(GeodesicHeatEnergyForceKernelTest,
     composed.setLengthScale(0.4);
     for (const double heat_weight: {0.7, 1.0e20}) {
         SCOPED_TRACE(heat_weight);
-        composed.setGeodesicHeatReferencePath(linearReferencePath(), heat_weight);
+        composed.setGeodesicHeatReferencePath(linearReferencePath(),
+                                              heat_weight);
         for (const bool indexed: {false, true}) {
-        SCOPED_TRACE(indexed);
-        gpr::Coord left(2, indexed ? 10 : 9);
-        gpr::Coord right(3, indexed ? 10 : 9);
-        left.leftCols(9) = queryPositions();
-        right.leftCols(9) = linearReferencePath().topRows(3);
-        if (indexed) {
-            left.col(9) << 0.0, 1.0;
-            right.col(9) << 2.0, 3.0, 4.0;
-        }
-        gpr::FieldMatrixIdx first(1, 1), second(1, 1);
-        first(0, 0) = 1;
-        std::vector<gpr::FieldMatrixd> expected, actual;
-        const auto compare = [&] {
-            ASSERT_EQ(actual.size(), expected.size());
-            ASSERT_EQ(actual.size(), 2U);
-            for (std::size_t parameter = 0; parameter < expected.size();
-                 ++parameter) {
-                EXPECT_TRUE(
-                    actual[parameter].isApprox(expected[parameter], 1.0e-12))
-                    << "parameter=" << parameter;
+            SCOPED_TRACE(indexed);
+            gpr::Coord left(2, indexed ? 10 : 9);
+            gpr::Coord right(3, indexed ? 10 : 9);
+            left.leftCols(9) = queryPositions();
+            right.leftCols(9) = linearReferencePath().topRows(3);
+            if (indexed) {
+                left.col(9) << 0.0, 1.0;
+                right.col(9) << 2.0, 3.0, 4.0;
             }
-        };
-        ASSERT_NO_THROW(base.calculateGradOfCovMatrix(left, right, expected));
-        ASSERT_NO_THROW(composed.calculateGradOfCovMatrix(left, right, actual));
-        compare();
-        ASSERT_NO_THROW(base.calculateGradOfCovMatrixWithDerivatives(
-            left, right, first, expected));
-        ASSERT_NO_THROW(composed.calculateGradOfCovMatrixWithDerivatives(
-            left, right, first, actual));
-        compare();
-        for (const gpr::Index_t channel: {1U, 4U}) {
-            second(0, 0) = channel;
-            ASSERT_NO_THROW(base.calculateGradOfCovMatrixWithDerivatives2(
-                left, right, first, second, expected));
-            ASSERT_NO_THROW(composed.calculateGradOfCovMatrixWithDerivatives2(
-                left, right, first, second, actual));
+            gpr::FieldMatrixIdx first(1, 1), second(1, 1);
+            first(0, 0) = 1;
+            std::vector<gpr::FieldMatrixd> expected, actual;
+            const auto compare = [&] {
+                ASSERT_EQ(actual.size(), expected.size());
+                ASSERT_EQ(actual.size(), 2U);
+                for (std::size_t parameter = 0; parameter < expected.size();
+                     ++parameter) {
+                    EXPECT_TRUE(actual[parameter].isApprox(expected[parameter],
+                                                           1.0e-12))
+                        << "parameter=" << parameter;
+                }
+            };
+            ASSERT_NO_THROW(
+                base.calculateGradOfCovMatrix(left, right, expected));
+            ASSERT_NO_THROW(
+                composed.calculateGradOfCovMatrix(left, right, actual));
             compare();
+            ASSERT_NO_THROW(base.calculateGradOfCovMatrixWithDerivatives(
+                left, right, first, expected));
+            ASSERT_NO_THROW(composed.calculateGradOfCovMatrixWithDerivatives(
+                left, right, first, actual));
+            compare();
+            for (const gpr::Index_t channel: {1U, 4U}) {
+                second(0, 0) = channel;
+                ASSERT_NO_THROW(base.calculateGradOfCovMatrixWithDerivatives2(
+                    left, right, first, second, expected));
+                ASSERT_NO_THROW(
+                    composed.calculateGradOfCovMatrixWithDerivatives2(
+                        left, right, first, second, actual));
+                compare();
+            }
         }
-    }
     }
 }
 
