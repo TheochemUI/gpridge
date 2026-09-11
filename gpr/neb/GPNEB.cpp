@@ -5549,7 +5549,8 @@ void holdOieUnsupportedImages(NEBBandObjective& objective,
     }
     std::vector<char> relaxable = objective.activeImages();
     if (relaxable.empty()) relaxable.assign(blocked_images.size(), 1);
-    for (std::size_t i = 0; i < blocked_images.size() && i < relaxable.size(); ++i) {
+    for (std::size_t i = 0; i < blocked_images.size() && i < relaxable.size();
+         ++i) {
         if (blocked_images[i]) relaxable[i] = 0;
     }
     objective.setActiveImages(std::move(relaxable));
