@@ -9158,8 +9158,10 @@ GPNEBResult runGpOieNeb(
             detail::attachClassicGlobalManifoldChart(config, path, session, gp,
                                                      training_obs);
         } else if (session &&
-                   usesClassicJointEnergyForcePrior(config.model_profile)) {
-            // Local tier under a classic profile: plain per-image models of
+                   usesClassicJointEnergyForcePrior(config.model_profile) &&
+                   !config.attach_manifold_chart &&
+                   !config.use_geodesic_image_prior) {
+            // Local tier without a composed prior uses per-image models of
             // the k nearest rows (no chart, no geodesic prior), and the
             // global posterior becomes a random-feature regulariser once
             // every interior image has its own model. Its feature count is
@@ -9177,7 +9179,10 @@ GPNEBResult runGpOieNeb(
                             session->image_models[i].directObservationCount() >=
                                 session->min_per_image_n_train;
             }
-            if (all_local && gp.getRFFFeaturesRequested() <= 0) {
+            const auto& global_kernel = gp.getSexpAtCovarianceFunction();
+            if (all_local && gp.getRFFFeaturesRequested() <= 0 &&
+                !global_kernel.usesManifoldChart() &&
+                !global_kernel.usesGeodesicHeatKernel()) {
                 const int dof =
                     static_cast<int>(path.image(0).positions.size());
                 const int d_rff = session->per_image_knn * (1 + dof);
