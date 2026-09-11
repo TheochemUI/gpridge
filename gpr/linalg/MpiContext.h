@@ -29,14 +29,16 @@
 #ifndef GPR_LINALG_MPI_CONTEXT_H_
 #define GPR_LINALG_MPI_CONTEXT_H_
 
-#ifdef GPR_LINALG_SCALAPACK
+#include <stdexcept>
+
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
 #include <mpi.h>
 #endif
 
 namespace gpr {
 namespace linalg {
 
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
 using MpiCommType = MPI_Comm;
 // MPI_COMM_NULL on OpenMPI expands to a runtime void*-cast that is not a
 // C++17 constant expression, so a constexpr alias would not compile under
@@ -73,17 +75,37 @@ struct MpiContext {
         return MpiContext{0, 1, kMpiCommNull};
     }
 
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    /// Borrow an active intracommunicator. Its owner outlives every use of
+    /// this view. MPI_COMM_NULL denotes a local operation without collectives.
+    [[nodiscard]] static MpiContext fromCommunicator(MPI_Comm communicator)
+    {
+        if (communicator == MPI_COMM_NULL) return local();
+        int initialized = 0;
+        int finalized = 0;
+        MPI_Initialized(&initialized);
+        MPI_Finalized(&finalized);
+        if (!initialized || finalized)
+            throw std::logic_error("MPI context requires an active MPI runtime");
+        int intercommunicator = 0;
+        if (MPI_Comm_test_inter(communicator, &intercommunicator) != MPI_SUCCESS)
+            throw std::runtime_error("could not inspect MPI communicator");
+        if (intercommunicator)
+            throw std::invalid_argument("MPI context requires an intracommunicator");
+        MpiContext ctx;
+        ctx.comm = communicator;
+        if (MPI_Comm_rank(communicator, &ctx.rank) != MPI_SUCCESS ||
+            MPI_Comm_size(communicator, &ctx.nprocs) != MPI_SUCCESS)
+            throw std::runtime_error("could not inspect MPI process group");
+        return ctx;
+    }
+
     /// Live @c MPI_COMM_WORLD context. Caller must have already initialised
     /// MPI (e.g. via @c gpr::linalg::DistributedState::initialize); this helper
     /// only queries the existing world. Pure: no MPI_Init side effect.
-    [[nodiscard]] static MpiContext world() noexcept
+    [[nodiscard]] static MpiContext world()
     {
-        MpiContext ctx;
-        ctx.comm = MPI_COMM_WORLD;
-        MPI_Comm_rank(MPI_COMM_WORLD, &ctx.rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &ctx.nprocs);
-        return ctx;
+        return fromCommunicator(MPI_COMM_WORLD);
     }
 #endif
 };
