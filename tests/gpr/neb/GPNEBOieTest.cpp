@@ -7009,15 +7009,16 @@ void expectHeldImageBoundaryOwnership(bool held_image_measured)
         gpr::neb::detail::OieAcceptedDriftKind::PredictionKernelBoundary};
     const gpr::neb::detail::OieOracleTargetPlanner planner(
         5, false, true, 3, evaluated, observed, certified, variance);
-    const auto selected = planner.selectPriorityTarget(
-        boundary, true, 3, 3, drift, true);
+    const auto selected =
+        planner.selectPriorityTarget(boundary, true, 3, 3, drift, true);
     EXPECT_EQ(selected.image_index, 1);
-    EXPECT_EQ(selected.arm,
-              held_image_measured
-                  ? gpr::neb::detail::OieOracleSelectionArm::RejectedProposal
-                  : gpr::neb::detail::OieOracleSelectionArm::PredictionKernelDrift);
-    const auto retained = planner.selectRequiredCurrentChainMeasurementTarget(
-        selected, 3, drift);
+    EXPECT_EQ(
+        selected.arm,
+        held_image_measured
+            ? gpr::neb::detail::OieOracleSelectionArm::RejectedProposal
+            : gpr::neb::detail::OieOracleSelectionArm::PredictionKernelDrift);
+    const auto retained =
+        planner.selectRequiredCurrentChainMeasurementTarget(selected, 3, drift);
     EXPECT_EQ(retained.image_index, 1);
     EXPECT_EQ(retained.arm, selected.arm);
 }
