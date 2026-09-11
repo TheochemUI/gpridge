@@ -810,9 +810,10 @@ bool AtomicDimer::recordMeasuredModeCertificate(
            (tolerance <= 0.0 || final_rotation_omega_ <= tolerance);
 }
 
-bool AtomicDimer::refineMeasuredMode(
-    const gpr::Observation& midpoint, gpr::Coord& orientation,
-    pot::PotentialWrapper& potential, gpr::LBFGSInfo& rotation_history)
+bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
+                                     gpr::Coord& orientation,
+                                     pot::PotentialWrapper& potential,
+                                     gpr::LBFGSInfo& rotation_history)
 {
     dimer::Dimer rotation(dimer_sep, is_subsystem(atoms_config));
     gpr::Coord gradients = midpoint.G;
@@ -3540,8 +3541,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     DimerRelaxationTerminationReason::ForceConverged;
                 break;
             }
-            measured_rotation_pending = std::isfinite(curvature) &&
-                                        curvature < 0.0;
+            measured_rotation_pending =
+                std::isfinite(curvature) && curvature < 0.0;
             if (measured_rotation_pending) continue;
         }
 
@@ -3942,11 +3943,12 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             if (!measured_mode_converged) {
                 final_force_converged = false;
                 curvature_requires_full_refit_ = true;
-                measured_rotation_pending = std::isfinite(curvature) &&
-                                            curvature < 0.0;
+                measured_rotation_pending =
+                    std::isfinite(curvature) && curvature < 0.0;
                 measured_rotation_history.clear();
                 measured_rotation_history.num_cg_iter = middle_point.R.cols();
-                measured_rotation_history.num_lbfgs_iter = middle_point.R.cols();
+                measured_rotation_history.num_lbfgs_iter =
+                    middle_point.R.cols();
                 R_previous = middle_point.R;
                 orient_previous = orient;
                 log_man << "Final oracle stencil rejects saddle convergence: "
