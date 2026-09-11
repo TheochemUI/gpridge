@@ -703,7 +703,7 @@ void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
     }
 
     // Classic joint [E, F] profiles (CHEMGP, GPRD_ZBL): published Sexpat prior
-    // density on raw targets with NLML/SCG. Clear experimental local/geodesic/
+    // density on raw targets with NLML/SCG. Clear experimental local/
     // RFF/PC overlays. A live InternalCoordinateChart stays attached so the
     // global tensor can be ManifoldEnergyForceKernel. Keep HS-SVD dual factor
     // if the caller enabled it.
@@ -718,7 +718,9 @@ void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
     setDisableOutputNormalization(true);
     setRFFFeaturesRequested(0);
     clearHierarchicalPrior();
-    clearGeodesicHeatPrior();
+    if (sexpat_cov_func && (sexpat_cov_func->usesManifoldChart() ||
+                            sexpat_cov_func->usesGeodesicHeatKernel()))
+        configureExactCompositeKernel();
     // Refits are gated by the objective stationarity test (Newton
     // decrement under SCG's own solution tolerance): theta holds while
     // the optimum has not moved and re-optimizes the moment it has.

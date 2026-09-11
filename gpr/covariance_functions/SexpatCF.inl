@@ -93,11 +93,8 @@ inline void SexpatCF::setModelProfile(GPModelProfile profile)
     if (usesClassicJointEnergyForcePrior(profile)) {
         clearHierarchicalPrior();
         clearPcLengthScalePrior();
-        // Keep a live InternalCoordinateChart: classic CHEMGP / GPRD_ZBL
-        // assemble the global joint [E, F] tensor through
-        // ManifoldEnergyForceKernel when internals exist. Hierarchical,
-        // PC, and soft-geodesic overlays stay off.
-        clearGeodesicHeatKernel();
+        // Chart and heat components have independent configuration; choosing
+        // a hyperparameter prior preserves the assembled covariance.
     }
 }
 
