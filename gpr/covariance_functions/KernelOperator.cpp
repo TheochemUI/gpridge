@@ -75,6 +75,14 @@ bool KernelOperator::meanHessianVector(const Coord&, const Eigen::VectorXd&,
     return false;
 }
 
+bool GeodesicHeat::meanHessianVector(
+    const Coord& training, const Eigen::VectorXd& weights,
+    const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& action) const
+{
+    return kernel_->meanHessianVector(training, weights, position, direction, action);
+}
+
 bool Sum::meanHessianVector(const Coord& training,
                             const Eigen::VectorXd& weights,
                             const Eigen::VectorXd& position,
