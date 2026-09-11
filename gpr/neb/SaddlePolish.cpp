@@ -425,7 +425,12 @@ BandMidpointCertificate certifyBandMidpointsMeasured(
 double ClimbingImageIndexCertificate::escapeEnergyCeiling(
     double refused_energy) const noexcept
 {
-    return refused_energy;
+    if (verified && std::isfinite(oracle_curvature1) &&
+        std::isfinite(oracle_curvature2) && oracle_curvature1 < 0.0 &&
+        oracle_curvature2 < 0.0 && std::isfinite(refused_energy)) {
+        return refused_energy;
+    }
+    return std::numeric_limits<double>::infinity();
 }
 
 ClimbingImageIndexCertificate certifyClimbingImageIndex(
