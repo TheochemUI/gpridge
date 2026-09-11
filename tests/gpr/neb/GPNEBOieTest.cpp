@@ -6920,6 +6920,61 @@ TEST(GPNEBTest, NEBBandObjectiveMovesOnlyActiveRecoveryImage)
     EXPECT_TRUE(path.image(3).positions.isApprox(initial[3]));
 }
 
+TEST(GPNEBTest, UnsupportedImageHoldRestoresAcceptedGeometryBeforeFreezing)
+{
+    auto path = makeHarmonicBand(3);
+    path.image(1).is_climbing = true;
+    std::vector<char> active(path.numImages(), 1);
+    active[3] = 0;
+    gpr::neb::detail::NEBBandObjective objective(
+        path, []() { return true; }, {}, -1, active);
+    const Eigen::Index dof = objective.imageDof();
+    const Eigen::VectorXd accepted = objective.positions();
+    const Eigen::VectorXd proposed =
+        accepted + Eigen::VectorXd::Constant(accepted.size(), 0.125);
+    objective.setPositions(proposed);
+    std::vector<char> blocked(path.numImages(), 0);
+    blocked[1] = 1;
+    gpr::neb::detail::holdOieUnsupportedImages(objective, accepted, blocked);
+
+    EXPECT_TRUE(path.image(1).positions.isApprox(accepted.head(dof), 0.0));
+    EXPECT_TRUE(path.image(2).positions.isApprox(proposed.segment(dof, dof), 0.0));
+    EXPECT_TRUE(path.image(3).positions.isApprox(accepted.tail(dof), 0.0));
+    EXPECT_TRUE(path.image(1).is_climbing);
+    EXPECT_EQ(objective.activeImages()[1], 0);
+    EXPECT_EQ(objective.activeImages()[2], 1);
+    EXPECT_EQ(objective.activeImages()[3], 0);
+
+    objective.setPositions(accepted);
+    EXPECT_TRUE(objective.positions().isApprox(accepted, 0.0));
+    objective.setPositions(proposed);
+    EXPECT_TRUE(path.image(1).positions.isApprox(accepted.head(dof), 0.0));
+    EXPECT_TRUE(path.image(2).positions.isApprox(proposed.segment(dof, dof), 0.0));
+    EXPECT_TRUE(path.image(3).positions.isApprox(accepted.tail(dof), 0.0));
+}
+
+TEST(GPNEBTest, UnsupportedImageHoldPreservesTheFixedClimbingImage)
+{
+    auto path = makeHarmonicBand(3);
+    path.image(2).is_climbing = true;
+    gpr::neb::detail::NEBBandObjective objective(
+        path, []() { return true; }, {}, 2);
+    const Eigen::Index dof = objective.imageDof();
+    const Eigen::VectorXd accepted = objective.positions();
+    const Eigen::VectorXd proposed =
+        accepted + Eigen::VectorXd::Constant(accepted.size(), 0.125);
+    objective.setPositions(proposed);
+    std::vector<char> blocked(path.numImages(), 0);
+    blocked[1] = 1;
+    gpr::neb::detail::holdOieUnsupportedImages(objective, accepted, blocked);
+    EXPECT_TRUE(path.image(1).positions.isApprox(accepted.head(dof), 0.0));
+    EXPECT_TRUE(path.image(2).positions.isApprox(accepted.segment(dof, dof), 0.0));
+    EXPECT_TRUE(path.image(3).positions.isApprox(proposed.tail(dof), 0.0));
+    EXPECT_TRUE(path.image(2).is_climbing);
+    objective.setPositions(accepted);
+    EXPECT_TRUE(objective.positions().isApprox(accepted, 0.0));
+}
+
 TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicTrialStep)
 {
     gpr::EigenMatrix image_positions(3, 9);
