@@ -46,7 +46,7 @@ using cublasSideMode_t = int;
 // Constants
 static constexpr int CUSOLVER_STATUS_SUCCESS = 0;
 static constexpr int CUBLAS_STATUS_SUCCESS = 0;
-static constexpr int CUBLAS_FILL_MODE_LOWER = 1;
+static constexpr int CUBLAS_FILL_MODE_LOWER = 0;
 static constexpr int CUBLAS_OP_N = 0;
 static constexpr int CUBLAS_OP_T = 1;
 static constexpr int CUBLAS_DIAG_NON_UNIT = 0;
