@@ -2444,7 +2444,8 @@ TEST_F(AtomicDimerTest, MeasuredForceRescueAcquiresItsDistinctProposal)
     verifyMeasuredForceRescueIsObserved();
 }
 
-void AtomicDimerTest::verifyFinalCurvatureUsesMeasuredForces(double oracle_sign)
+void AtomicDimerTest::verifyFinalCurvatureUsesMeasuredForces(
+    double oracle_sign, double surrogate_equilibrium)
 {
     initializeDimerForFirstStepTrustTest(dimer);
     gpr::Observation training;
@@ -2452,7 +2453,7 @@ void AtomicDimerTest::verifyFinalCurvatureUsesMeasuredForces(double oracle_sign)
         gpr::Observation row;
         row.R = gpr::Coord::Zero(1, 6);
         row.R(0, 5) = distance;
-        const double displacement = distance - 3.6;
+        const double displacement = distance - surrogate_equilibrium;
         row.E = gpr::FieldMatrixd::Constant(1, 1,
                                             -0.5 * displacement * displacement);
         row.G = gpr::Coord::Zero(1, 6);
@@ -2498,6 +2499,24 @@ TEST_F(AtomicDimerTest, PositiveMeasuredCurvatureRejectsSurrogateSaddle)
 TEST_F(AtomicDimerTest, FinalCurvatureReportsTheMeasuredSaddleStencil)
 {
     verifyFinalCurvatureUsesMeasuredForces(-1.0);
+}
+
+TEST_F(AtomicDimerTest, ForceQuietGpPhaseCertifiesMeasuredSaddleCurvature)
+{
+    verifyFinalCurvatureUsesMeasuredForces(-1.0, 3.5);
+    const auto& action = dimer.getFirstSurrogateActionCertificate();
+    ASSERT_TRUE(action.valid);
+    EXPECT_EQ(action.termination,
+              atmd::DimerSurrogateActionTermination::ForceConverged);
+}
+
+TEST_F(AtomicDimerTest, ForceQuietGpPhaseRejectsMeasuredMinimumCurvature)
+{
+    verifyFinalCurvatureUsesMeasuredForces(1.0, 3.5);
+    const auto& action = dimer.getFirstSurrogateActionCertificate();
+    ASSERT_TRUE(action.valid);
+    EXPECT_EQ(action.termination,
+              atmd::DimerSurrogateActionTermination::ForceConverged);
 }
 
 TEST_F(AtomicDimerTest, FirstSurrogateActionPreviewMatchesExecutedStep)
