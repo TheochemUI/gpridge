@@ -33,17 +33,17 @@ namespace gpr {
 /// kernel.
 class GeodesicHeatEnergyForceKernel {
 public:
-    GeodesicHeatEnergyForceKernel(
-        const Coord& reference_path,
-        const AtomsConfiguration& atoms_configuration,
-        const FieldMatrixd& atomistic_length_scale,
-        double covariance_weight);
+    GeodesicHeatEnergyForceKernel(const Coord& reference_path,
+                                  const AtomsConfiguration& atoms_configuration,
+                                  const FieldMatrixd& atomistic_length_scale,
+                                  double covariance_weight);
 
     /// Analytic Cartesian Hessian action of a joint energy-gradient expansion.
-    [[nodiscard]] bool meanHessianVector(
-        const Coord& training, const Eigen::VectorXd& weights,
-        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
-        Eigen::VectorXd& action) const;
+    [[nodiscard]] bool meanHessianVector(const Coord& training,
+                                         const Eigen::VectorXd& weights,
+                                         const Eigen::VectorXd& position,
+                                         const Eigen::VectorXd& direction,
+                                         Eigen::VectorXd& action) const;
 
     [[nodiscard]] double covarianceWeight() const noexcept
     {
