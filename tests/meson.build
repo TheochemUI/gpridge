@@ -430,20 +430,33 @@ executable(
 )
 
 foreach test : test_array
+    test_executable = executable(
+        test.get(0),
+        sources: [test.get(1)],
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
     test(
         test.get(0),
-        executable(
-            test.get(0),
-            sources: [test.get(1)],
-            dependencies: test_deps,
-            include_directories: gpr_optim_incdirs,
-            link_with: libgpr_optim,
-            cpp_args: test_args,
-            link_language: 'cpp',
-        ),
+        test_executable,
         workdir: meson.project_source_root(),
         env: test_env,
     )
+    if test.get(0) == 'test_geodesic_heat_energy_force_kernel' and linalg_backend in ['scalapack', 'slate']
+        foreach ranks : ['1', '4']
+            test(
+                'test_composed_kernel_np' + ranks,
+                mpiexec,
+                args: ['-np', ranks, '--oversubscribe', test_executable],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 60,
+            )
+        endforeach
+    endif
 endforeach
 
 # Tests that run full GP/TP optimization (slow in debug, need extended timeout)
