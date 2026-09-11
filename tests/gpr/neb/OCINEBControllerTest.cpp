@@ -2868,7 +2868,8 @@ TEST(OCINEBControllerTest, PosteriorActionGateDistinguishesTrialGeometries)
     Action rejected;
     rejected.surrogate = Fingerprint::global(40);
     rejected.action.valid = true;
-    rejected.action.termination = atmd::DimerSurrogateActionTermination::Continue;
+    rejected.action.termination =
+        atmd::DimerSurrogateActionTermination::Continue;
     rejected.action.proposal_action =
         atmd::DimerProposalGlobalizationAction::AcceptTrustedTrial;
     rejected.action.residual_action =
@@ -2979,7 +2980,6 @@ TEST(OCINEBControllerTest, PosteriorActionProbeRetainsPhysicalTrialGeometry)
     EXPECT_EQ(action.action.mode.size(), base.size());
     EXPECT_TRUE(std::isfinite(action.action.curvature));
 }
-
 
 TEST(OCINEBControllerTest, MmfGateTracksConfiguredSurrogateLease)
 {

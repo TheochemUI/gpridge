@@ -1,8 +1,9 @@
 """Equal dimer modes and decisions do not identify a translation geometry."""
+
 import sympy as sp
 
 x, y, bias, alpha = sp.symbols("x y bias alpha", real=True)
-energy = -x**2 / 2 + y**2 / 2 + bias * y
+energy = -(x**2) / 2 + y**2 / 2 + bias * y
 gradient = sp.Matrix([sp.diff(energy, q) for q in (x, y)])
 hessian = sp.hessian(energy, (x, y))
 mode = sp.Matrix([1, 0])
