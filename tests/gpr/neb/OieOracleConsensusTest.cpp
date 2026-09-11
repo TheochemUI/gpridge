@@ -6,6 +6,8 @@
 
 #include <Eigen/Dense>
 #include <cmath>
+#include <unistd.h>
+#include <string>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -15,6 +17,7 @@
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/LazyPotentialOracle.h"
 #include "../../../gpr/neb/OieOracleConsensus.h"
+#include "../../../gpr/neb/ObservationArchive.h"
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
@@ -479,3 +482,36 @@ TEST(OieOracleConsensusTest, LazyPotentialOracleTracksEnergyAndForceNoise)
     EXPECT_DOUBLE_EQ(force_noise_rms, 0.07);
     EXPECT_EQ(oracle_calls, 3);
 }
+
+#if defined(USE_READCON_DB) && defined(GPR_HAVE_MPI)
+TEST(OieOracleConsensusTest, ObservationArchiveUsesTheCallerSubcommunicator)
+{
+    initializeMpiIfAvailable();
+    MPI_Comm comm;
+    const int color = mpiRank() % 2;
+    ASSERT_EQ(MPI_Comm_split(MPI_COMM_WORLD, color, mpiRank(), &comm), MPI_SUCCESS);
+    const auto group = gpr::linalg::MpiContext::fromCommunicator(comm);
+    int writer_pid = static_cast<int>(::getpid());
+    MPI_Bcast(&writer_pid, 1, MPI_INT, 0, comm);
+    const std::string directory = ::testing::TempDir() + "/gp-archive-mpi-" +
+        std::to_string(writer_pid) + "-" + std::to_string(color);
+    {
+        std::array<double, 9> box{};
+        box[0] = box[4] = box[8] = 25.0;
+        gpr::neb::ObservationArchive archive(directory, {8, 1}, box, group);
+        const auto start = archive.size();
+        Eigen::VectorXd position(6), gradient(6);
+        position << 0.1, 0.2, 0.3, 1.1, 1.2, 1.3;
+        gradient << 0.5, -0.3, 0.1, -0.2, 0.7, -0.4;
+        const double energy = -10.0 - color;
+        EXPECT_TRUE(archive.append(position, energy - group.rank, gradient));
+        EXPECT_EQ(archive.size(), start + 1);
+        const auto rows = archive.fetchAll();
+        ASSERT_EQ(rows.size(), start + 1);
+        EXPECT_DOUBLE_EQ(rows.back().energy, energy);
+        EXPECT_TRUE(rows.back().positions.isApprox(position, 1e-12));
+        EXPECT_TRUE(rows.back().gradient.isApprox(gradient, 1e-12));
+    }
+    EXPECT_EQ(MPI_Comm_free(&comm), MPI_SUCCESS);
+}
+#endif
