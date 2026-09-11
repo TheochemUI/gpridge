@@ -28,6 +28,7 @@
 #endif
 #include <rgmin.h>
 #include <rgmin/optimize.hpp>
+#include "../RgminObjective.h"
 #endif
 
 namespace gpr {
@@ -37,16 +38,6 @@ using detail::kInlaMaxLogMagnSigma2;
 
 #ifdef USE_RGMIN
 namespace {
-
-inline Eigen::Map<const Eigen::VectorXd> destTensorToVec(
-    const DLManagedTensorVersioned* t)
-{
-    const int64_t n = (t && t->dl_tensor.shape) ? t->dl_tensor.shape[0] : 0;
-    const auto* p = reinterpret_cast<const double*>(
-        static_cast<const uint8_t*>(t->dl_tensor.data) +
-        static_cast<std::size_t>(t->dl_tensor.byte_offset));
-    return Eigen::Map<const Eigen::VectorXd>(p, static_cast<Eigen::Index>(n));
-}
 
 inline double* destTensorData(DLManagedTensorVersioned* t)
 {
@@ -69,6 +60,7 @@ struct InlaDestCtx {
     bool cache_ok = false;
     bool factor_ok = false;
     bool hessian_ok = false;
+    funcmin::RgminCallbackFailure failure;
 
     void evalAt(const Eigen::VectorXd& theta)
     {
@@ -76,6 +68,8 @@ struct InlaDestCtx {
             (cached_theta - theta).lpNorm<Eigen::Infinity>() == 0.0) {
             return;
         }
+        cache_ok = false;
+        factor_ok = false;
         cached_theta = theta;
         cached_grad.resize(theta.size());
         cached_energy = 0.0;
@@ -98,46 +92,47 @@ struct InlaDestCtx {
 
 rgmin_status_t inlaEvalGrad(void* user, const DLManagedTensorVersioned* x,
                             double* value_out,
-                            DLManagedTensorVersioned* grad_out)
+                            DLManagedTensorVersioned* grad_out) noexcept
 {
     auto* ctx = static_cast<InlaDestCtx*>(user);
-    const Eigen::VectorXd theta = destTensorToVec(x);
-    ctx->evalAt(theta);
-    Eigen::Map<Eigen::VectorXd> gout(destTensorData(grad_out), theta.size());
-    if (!ctx->factor_ok) {
-        *value_out = std::numeric_limits<double>::infinity();
-        gout.setConstant(std::numeric_limits<double>::quiet_NaN());
+    auto gout = funcmin::tensorToVec(grad_out);
+    *value_out = std::numeric_limits<double>::infinity();
+    gout.setConstant(std::numeric_limits<double>::quiet_NaN());
+    return ctx->failure.invoke("INLA objective", [&] {
+        ctx->evalAt(funcmin::tensorToVec(x));
+        if (!ctx->factor_ok) return RGMIN_SUCCESS;
+        *value_out = ctx->cached_energy;
+        gout = ctx->cached_grad;
         return RGMIN_SUCCESS;
-    }
-    *value_out = ctx->cached_energy;
-    gout = ctx->cached_grad;
-    return RGMIN_SUCCESS;
+    });
 }
 
 rgmin_status_t inlaHess(void* user, const DLManagedTensorVersioned* x,
-                        DLManagedTensorVersioned* hess_out)
+                        DLManagedTensorVersioned* hess_out) noexcept
 {
     auto* ctx = static_cast<InlaDestCtx*>(user);
-    const Eigen::VectorXd theta = destTensorToVec(x);
-    ctx->evalAt(theta);
-    Eigen::MatrixXd H;
-    const bool assembled =
-        ctx->factor_ok &&
-        ctx->gp->assembleExactHessian(*ctx->x_ind, *ctx->x, *ctx->y, ctx->p,
-                                      H) &&
-        H.rows() == ctx->p && H.cols() == ctx->p && H.allFinite();
-    if (assembled) {
-        ctx->cached_hessian = H;
-        ctx->hessian_ok = true;
-    } else {
-        H = Eigen::MatrixXd::Identity(ctx->p, ctx->p);
-        ctx->hessian_ok = false;
-    }
     Eigen::Map<
         Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>
         hout(destTensorData(hess_out), ctx->p, ctx->p);
-    hout = H;
-    return RGMIN_SUCCESS;
+    hout.setConstant(std::numeric_limits<double>::quiet_NaN());
+    return ctx->failure.invoke("INLA Hessian", [&] {
+        ctx->evalAt(funcmin::tensorToVec(x));
+        Eigen::MatrixXd H;
+        const bool assembled =
+            ctx->factor_ok &&
+            ctx->gp->assembleExactHessian(*ctx->x_ind, *ctx->x, *ctx->y,
+                                          ctx->p, H) &&
+            H.rows() == ctx->p && H.cols() == ctx->p && H.allFinite();
+        if (assembled) {
+            ctx->cached_hessian = H;
+            ctx->hessian_ok = true;
+        } else {
+            H = Eigen::MatrixXd::Identity(ctx->p, ctx->p);
+            ctx->hessian_ok = false;
+        }
+        hout = H;
+        return RGMIN_SUCCESS;
+    });
 }
 
 }  // namespace
@@ -258,9 +253,9 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
 
     std::vector<double> wbuf(static_cast<std::size_t>(p));
     Eigen::Map<Eigen::VectorXd>(wbuf.data(), p) = theta;
-    DLManagedTensorVersioned* xt =
-        rgmin_tensor_borrow_cpu_f64(wbuf.data(), wbuf.size());
-    if (xt == nullptr) return false;
+    const funcmin::RgminTensorHandle xt(
+        rgmin_tensor_borrow_cpu_f64(wbuf.data(), wbuf.size()));
+    if (!xt) return false;
 
     InlaDestCtx ctx;
     ctx.gp = this;
@@ -280,9 +275,12 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
     Eigen::VectorXd best_theta = theta;
     double best_phi = std::numeric_limits<double>::infinity();
     Eigen::MatrixXd inverse_hessian = Eigen::MatrixXd::Identity(p, p);
-    ctx.evalAt(theta);
-    if (!ctx.factor_ok) {
-        rgmin_tensor_free(xt);
+    ctx.failure.invoke("INLA initial objective", [&] {
+        ctx.evalAt(theta);
+        return RGMIN_SUCCESS;
+    });
+    if (ctx.failure.failed() || !ctx.factor_ok) {
+        ctx.failure.report();
         return false;
     }
     best_phi = ctx.cached_energy;
@@ -293,7 +291,6 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         if (session.set_highs(true) != 0 ||
             session.set_box(lower.data(), upper.data(),
                             static_cast<std::size_t>(p)) != 0) {
-            rgmin_tensor_free(xt);
             return false;
         }
         session.set_trust(kTrustRadius);
@@ -301,7 +298,12 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         rgmin::Report report{};
         for (int iter = 0; iter < kMaxIterations; ++iter) {
             last_inla_iterations_ = static_cast<std::size_t>(iter + 1);
-            report = session.step_hess_fg(&inlaEvalGrad, &inlaHess, &ctx, xt);
+            report = session.step_hess_fg(&inlaEvalGrad, &inlaHess, &ctx,
+                                          xt.get());
+            if (ctx.failure.failed()) {
+                ctx.failure.report();
+                return false;
+            }
             Eigen::Map<const Eigen::VectorXd> walked(wbuf.data(), p);
             if (walked.size() == p && walked.allFinite() &&
                 std::isfinite(report.value) && report.value < best_phi) {
@@ -314,10 +316,9 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
             }
         }
     } catch (...) {
-        rgmin_tensor_free(xt);
+        ctx.failure.report();
         return false;
     }
-    rgmin_tensor_free(xt);
     // dest set_box owns the log-box. A walk that leaves it is a dest
     // failure, not a reason to clip the iterate after the fact.
     if (best_theta.size() != p || !best_theta.allFinite()) {
