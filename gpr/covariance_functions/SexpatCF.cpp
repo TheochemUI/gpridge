@@ -57,9 +57,14 @@ namespace {
 class PrimitiveKernelScope {
 public:
     explicit PrimitiveKernelScope(bool& composition)
-        : composition_(composition), previous_(std::exchange(composition, false))
-    { }
-    ~PrimitiveKernelScope() { composition_ = previous_; }
+        : composition_(composition),
+          previous_(std::exchange(composition, false))
+    {
+    }
+    ~PrimitiveKernelScope()
+    {
+        composition_ = previous_;
+    }
     PrimitiveKernelScope(const PrimitiveKernelScope&) = delete;
     PrimitiveKernelScope& operator=(const PrimitiveKernelScope&) = delete;
 
