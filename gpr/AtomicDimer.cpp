@@ -1491,17 +1491,22 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         [&](DimerSurrogateActionTermination termination,
             double action_curvature,
             DimerProposalGlobalizationAction proposal_action,
-            DimerResidualGlobalizationAction residual_action) {
+            DimerResidualGlobalizationAction residual_action,
+            const gpr::Coord& action_positions) {
             if (action_sink == nullptr || action_sink->valid) return;
             action_sink->termination = termination;
             action_sink->proposal_action = proposal_action;
             action_sink->residual_action = residual_action;
             action_sink->mode = orient;
+            action_sink->trial_positions = action_positions;
             action_sink->curvature = action_curvature;
             action_sink->rotation_tolerance = stop_citeria_gpr.angle_rotation;
             action_sink->force_norm = convergence_force_norm;
             action_sink->valid =
-                termination != DimerSurrogateActionTermination::Uncertifiable;
+                termination != DimerSurrogateActionTermination::Uncertifiable &&
+                action_positions.rows() == 1 &&
+                action_positions.cols() == middle_point.R.cols() &&
+                action_positions.cols() > 0 && action_positions.allFinite();
         };
 
     rot_info.clear();
@@ -1543,7 +1548,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             record_first_action(
                 DimerSurrogateActionTermination::ForceConverged, curvature,
                 DimerProposalGlobalizationAction::AcceptTrustedTrial,
-                DimerResidualGlobalizationAction::AcceptTrial);
+                DimerResidualGlobalizationAction::AcceptTrial, middle_point.R);
             R_previous = middle_point.R;
             orient_previous = orient;
             log_man
@@ -1591,7 +1596,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 DimerSurrogateActionTermination::IterationBudget,
                 std::numeric_limits<double>::quiet_NaN(),
                 DimerProposalGlobalizationAction::OracleTrustedTrial,
-                DimerResidualGlobalizationAction::OracleTrustedTrial);
+                DimerResidualGlobalizationAction::OracleTrustedTrial,
+                middle_point.R);
             if (!assume_many_iterations) {
                 R_previous = middle_point.R;
                 orient_previous = orient;
@@ -1657,14 +1663,15 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                                             preceding_ptr, force_now,
                                             force_cycle_preceding);
             if (cycle.terminate) {
-                record_first_action(
-                    DimerSurrogateActionTermination::GeometryCycle, curvature,
-                    DimerProposalGlobalizationAction::AcceptTrustedTrial,
-                    DimerResidualGlobalizationAction::AcceptTrial);
                 if (!cycle.retain_current) {
                     middle_point.R = R_cycle_preceding;
                     orient = orient_cycle_preceding;
                 }
+                record_first_action(
+                    DimerSurrogateActionTermination::GeometryCycle, curvature,
+                    DimerProposalGlobalizationAction::AcceptTrustedTrial,
+                    DimerResidualGlobalizationAction::AcceptTrial,
+                    middle_point.R);
                 R_previous = middle_point.R;
                 orient_previous = orient;
                 log_man << "Stopped the relaxation phase after "
@@ -1722,7 +1729,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             record_first_action(
                 DimerSurrogateActionTermination::InteratomicTrustBoundary,
                 curvature, DimerProposalGlobalizationAction::OracleTrustedTrial,
-                DimerResidualGlobalizationAction::OracleTrustedTrial);
+                DimerResidualGlobalizationAction::OracleTrustedTrial,
+                middle_point.R);
             log_man << "Stopped the relaxation phase after " << inner_iter + 1
                     << " inner iterations: inter-atomic distance changes too"
                        " much compared to 'nearest' observed data point.\n";
@@ -1788,8 +1796,6 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             selectDimerPosteriorResidualGlobalizationAction(
                 proposal_action, curvature, current_residual,
                 backtrack.accepted);
-        record_first_action(DimerSurrogateActionTermination::Continue,
-                            curvature, proposal_action, residual_action);
         if (residual_action ==
             DimerResidualGlobalizationAction::AcceptBacktrackedTrial) {
             const bool shortened =
@@ -1805,8 +1811,11 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                         << " evaluations (current=" << current_residual
                         << ", accepted=" << backtrack.residual << ").\n";
             }
-        } else if (residual_action ==
-                   DimerResidualGlobalizationAction::OracleTrustedTrial) {
+        }
+        record_first_action(DimerSurrogateActionTermination::Continue,
+                            curvature, proposal_action, residual_action, R_new);
+        if (residual_action ==
+            DimerResidualGlobalizationAction::OracleTrustedTrial) {
             middle_point.R = R_new;
             R_previous = R_new;
             orient_previous = orient;
