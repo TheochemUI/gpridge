@@ -7064,7 +7064,7 @@ TEST(GPNEBTest, UnsupportedImageHoldSelectsTheNewlyMovingBoundary)
         path.image(3).positions.isApprox(accepted.segment(2 * dof, dof), 0.0));
     EXPECT_TRUE(path.image(4).positions.isApprox(proposed.tail(dof), 0.0));
     EXPECT_FALSE(gpr::neb::detail::holdOieUnsupportedImages(objective, accepted,
-                                                          blocked));
+                                                            blocked));
 }
 
 TEST(GPNEBTest, OieBoundaryAcquisitionExtendsPredictionSupport)
