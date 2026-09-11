@@ -32,15 +32,8 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                                      lengthscale_rho0, settings);
 
     using Ctx = RgminNlmlCtx<ClassName, FuncName>;
-    Ctx ctx;
-    ctx.x = &x;
-    ctx.x_ind = &x_ind;
-    ctx.y = &y;
-    ctx.holder = &holder;
-    ctx.func = func_to_min;
-    ctx.map_cfg = map_cfg;
-    ctx.exact_curvature =
-        settings.curvature_mode == gpr::ScgCurvatureMode::EXACT;
+    Ctx ctx(x, x_ind, y, holder, func_to_min, map_cfg,
+            settings.curvature_mode == gpr::ScgCurvatureMode::EXACT);
 
     std::vector<double> wbuf(static_cast<std::size_t>(w.size()));
     Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size()) = w;

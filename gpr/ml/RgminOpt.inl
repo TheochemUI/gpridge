@@ -68,14 +68,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         lower.array().isFinite().any() || upper.array().isFinite().any();
 
     using Ctx = RgminNlmlCtx<ClassName, FuncName>;
-    Ctx ctx;
-    ctx.x = &x;
-    ctx.x_ind = &x_ind;
-    ctx.y = &y;
-    ctx.holder = &holder;
-    ctx.func = func_to_min;
-    ctx.map_cfg = map_cfg;
-    ctx.exact_curvature = false;  // no curvature callback on this entry
+    Ctx ctx(x, x_ind, y, holder, func_to_min, map_cfg, false);
 
     std::vector<double> wbuf(static_cast<std::size_t>(w.size()));
     Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size()) = w;

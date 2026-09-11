@@ -2926,12 +2926,9 @@ TEST_F(SCGTest, RgminGradientCallbackContainsObjectiveExceptions)
     ThrowingRgminObjective objective;
     const gpr::EigenMatrix x(0, 0);
     const Eigen::VectorXd empty(0);
-    Context context;
-    context.x = &x;
-    context.x_ind = &empty;
-    context.y = &empty;
-    context.holder = &objective;
-    context.func = &ThrowingRgminObjective::evaluate;
+    const funcmin::MapObjectiveConfig configuration;
+    Context context(x, empty, empty, objective,
+                    &ThrowingRgminObjective::evaluate, configuration, false);
     Eigen::VectorXd theta = Eigen::VectorXd::Ones(2);
     Eigen::VectorXd gradient = Eigen::VectorXd::Zero(2);
     auto* input = rgmin_tensor_borrow_cpu_f64(theta.data(), theta.size());
