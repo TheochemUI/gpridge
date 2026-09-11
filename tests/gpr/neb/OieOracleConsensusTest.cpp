@@ -194,8 +194,8 @@ TEST(OieOracleConsensusTest, HoldsRejectedImagesAtAcceptedCoordinatesOnAllRanks)
 {
     initializeMpiIfAvailable();
     gpr::EigenMatrix initial(6, 3);
-    initial << -1.0, 0.0, 0.0, -0.5, 0.25, 0.0, 0.0, 0.5, 0.0,
-        0.5, 0.25, 0.0, 0.75, 0.125, 0.0, 1.0, 0.0, 0.0;
+    initial << -1.0, 0.0, 0.0, -0.5, 0.25, 0.0, 0.0, 0.5, 0.0, 0.5, 0.25, 0.0,
+        0.75, 0.125, 0.0, 1.0, 0.0, 0.0;
     gpr::neb::NEBPath path(initial, 0.1);
     path.image(2).is_climbing = true;
     std::vector<char> active(path.numImages(), 1);
@@ -207,8 +207,9 @@ TEST(OieOracleConsensusTest, HoldsRejectedImagesAtAcceptedCoordinatesOnAllRanks)
     const Eigen::VectorXd root_trial =
         accepted + Eigen::VectorXd::Constant(accepted.size(), 0.125);
     const Eigen::VectorXd local_trial =
-        accepted + Eigen::VectorXd::Constant(
-                       accepted.size(), mpiRank() == 0 ? 0.125 : 2.0 + mpiRank());
+        accepted +
+        Eigen::VectorXd::Constant(accepted.size(),
+                                  mpiRank() == 0 ? 0.125 : 2.0 + mpiRank());
     objective.setPositions(local_trial);
     EXPECT_TRUE(path.image(1).positions.isApprox(root_trial.head(dof), 0.0));
     std::vector<char> blocked(path.numImages(), 0);
@@ -217,8 +218,10 @@ TEST(OieOracleConsensusTest, HoldsRejectedImagesAtAcceptedCoordinatesOnAllRanks)
     gpr::neb::detail::holdOieUnsupportedImages(objective, accepted, blocked);
 
     EXPECT_TRUE(path.image(1).positions.isApprox(accepted.head(dof), 0.0));
-    EXPECT_TRUE(path.image(2).positions.isApprox(accepted.segment(dof, dof), 0.0));
-    EXPECT_TRUE(path.image(3).positions.isApprox(root_trial.segment(2 * dof, dof), 0.0));
+    EXPECT_TRUE(
+        path.image(2).positions.isApprox(accepted.segment(dof, dof), 0.0));
+    EXPECT_TRUE(path.image(3).positions.isApprox(
+        root_trial.segment(2 * dof, dof), 0.0));
     EXPECT_TRUE(path.image(4).positions.isApprox(accepted.tail(dof), 0.0));
     EXPECT_TRUE(path.image(2).is_climbing);
     EXPECT_EQ(objective.activeImages()[1], 0);
@@ -227,8 +230,10 @@ TEST(OieOracleConsensusTest, HoldsRejectedImagesAtAcceptedCoordinatesOnAllRanks)
 
     objective.setPositions(accepted);
     EXPECT_TRUE(objective.positions().isApprox(accepted, 0.0));
-    EXPECT_TRUE(path.image(0).positions.isApprox(initial.row(0).transpose(), 0.0));
-    EXPECT_TRUE(path.image(5).positions.isApprox(initial.row(5).transpose(), 0.0));
+    EXPECT_TRUE(
+        path.image(0).positions.isApprox(initial.row(0).transpose(), 0.0));
+    EXPECT_TRUE(
+        path.image(5).positions.isApprox(initial.row(5).transpose(), 0.0));
 }
 
 TEST(OieOracleConsensusTest, BroadcastsRootEndpointAssignmentState)
