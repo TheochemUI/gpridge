@@ -104,6 +104,7 @@ public:
     void verifyMeasuredForceRescueIsObserved();
     void verifyFinalCurvatureUsesMeasuredForces(
         double oracle_sign, double surrogate_equilibrium = 3.6);
+    void verifyForceQuietPhaseRefreshesMode();
     void verifyAnalyticHessianRotation();
 
     atmd::AtomicDimer dimer;
