@@ -35,6 +35,9 @@
 
 #include "../../backend/Macros.h"
 
+// Distributed overloads declare their explicit process-grid parameter in
+// the selected backend header.
+#if !defined(GPR_LINALG_SCALAPACK) && !defined(GPR_LINALG_SLATE)
 namespace gpr {
 namespace linalg {
 
@@ -143,6 +146,7 @@ double log_det_cholesky(const EigenMatrix& L);
 
 }  // namespace linalg
 }  // namespace gpr
+#endif
 
 // Compile-time backend selection
 #if defined(GPR_LINALG_CUSOLVER)
