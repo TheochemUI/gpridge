@@ -706,6 +706,11 @@ struct ActiveLearningSession {
             gp.packInlaHyperparameters(), effective_noise_sigma2);
     }
 
+    [[nodiscard]] std::uint64_t trainingRevision() const noexcept
+    {
+        return training_revision_;
+    }
+
     [[nodiscard]] std::uint64_t globalModelSurrogateRevision() const
     {
         const Eigen::VectorXd theta = gp.packInlaHyperparameters();
