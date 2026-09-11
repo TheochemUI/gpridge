@@ -2421,6 +2421,9 @@ void OCINEBController::noteMmfActionChange(
 {
     const bool changed_since_reject =
         detail::mmfPosteriorActionChanged(action, mmf_action_at_last_reject_);
+    if (changed_since_reject) {
+        min_mode_probe_spent_ = false;
+    }
     const bool was_waiting = mmf_info_gate_ != detail::MmfInformationGate::Open;
     if (was_waiting && changed_since_reject) {
         mmf_info_gate_ = detail::MmfInformationGate::Open;
@@ -3038,10 +3041,8 @@ void OCINEBController::recordBurstOutcome(
         noteMmfRejectActionSnapshot(
             previewMmfAction(session, path, ci_image_idx, neb_config));
         if (result.mode_probe_acquired) {
-            // The probe is the live sample on this seed. Re-opening the
-            // information gate re-runs the dimer rotation on the same
-            // rejected geometry and burns oracle calls without a new
-            // action. Keep the seed blocked until the CI moves.
+            // A consumed probe blocks repeated action at the rejected seed.
+            // A different seed or posterior action retires this evidence.
             noteMmfMinModeProbeConsumed();
         }
     }

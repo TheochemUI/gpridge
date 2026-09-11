@@ -1084,8 +1084,7 @@ public:
             return;
         }
         mmf_info_gate_ = detail::MmfInformationGate::Open;
-        mmf_surrogate_at_last_reject_ = {};
-        mmf_action_at_last_reject_ = {};
+        // Rejected-action evidence remains the baseline for replay checks.
         // Do NOT clear pure_reject_lock_ here: noise-floor open is not a
         // Helped certificate. Only Helped (updateThresholdSuccess) or a
         // climbing-image marker change should re-arm MMF after a pure
