@@ -618,6 +618,14 @@ public:
     /// A zero covariance weight disables it.
     void setGeodesicHeatReferencePath(const Coord& reference_path,
                                       double covariance_weight);
+    /// Attach an immutable heat component with its own reference and metric.
+    void setGeodesicHeatKernel(
+        std::shared_ptr<const GeodesicHeatEnergyForceKernel> kernel);
+    [[nodiscard]] const std::shared_ptr<const GeodesicHeatEnergyForceKernel>&
+    geodesicHeatKernel() const noexcept
+    {
+        return geodesic_heat_kernel_;
+    }
     /// Convert the additive component to a different output variance unit.
     void rescaleGeodesicHeatCovariance(double factor);
     void clearGeodesicHeatKernel() noexcept;
