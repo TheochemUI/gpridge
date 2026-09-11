@@ -24,6 +24,17 @@ public:
     AtomicDimerTest();
     virtual ~AtomicDimerTest();
 
+    void measureArchiveMidpoint(gpr::Observation& observation,
+                                pot::PotentialWrapper& potential)
+    {
+        dimer.evaluateAccurateEnergyAndForceAtMidPoint(observation, potential);
+    }
+    bool measureArchiveCandidate(gpr::Observation& observation,
+                                 pot::PotentialWrapper& potential)
+    {
+        return dimer.evaluateAccurateEnergyAndForce(observation, potential);
+    }
+
     void defineStartPath(const gpr::Coord& R_latest_conv,
                          const gpr::Coord& orient_latest_conv,
                          const gpr::Coord& orient_init_gpr,
