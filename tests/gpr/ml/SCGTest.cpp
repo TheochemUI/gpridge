@@ -19,6 +19,7 @@
 #include "../../../gpr/ml/MapLBFGS.h"
 #include "../../../gpr/ml/ModeRefitPolicy.h"
 #ifdef USE_RGMIN
+#include "../../../gpr/ml/RgminOpt.h"
 #include "../../../gpr/ml/RgminScg.h"
 #endif
 #include "../../gpr/ml/GaussianProcessRegressionTest.h"

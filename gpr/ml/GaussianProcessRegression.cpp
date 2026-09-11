@@ -29,6 +29,7 @@
 #include "NoiseGridSearch.h"
 #include "gp/Helpers.h"
 #include "gp/LaplacePosteriorTypes.h"
+#include "gp/OptimizerState.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/auxiliary/MinImage.h"
@@ -77,6 +78,7 @@ using namespace detail;
 // gp/LaplacePosteriorTypes.h (included above).
 
 GaussianProcessRegression::GaussianProcessRegression()
+    : optimizer_state_(std::make_unique<OptimizerState>())
 {
     sigma2 = 1e-7;
     jitter_sigma2 = 1e-6;
@@ -98,6 +100,32 @@ GaussianProcessRegression::GaussianProcessRegression()
 
 GaussianProcessRegression::~GaussianProcessRegression() = default;
 
+#ifdef USE_RGMIN
+void GaussianProcessRegression::setRgminMethod(rgmin_method_t method) noexcept
+{
+    rgmin_method_ = method;
+    rgmin_method_set_ = true;
+    if (auto* optimizer = std::get_if<funcmin::RgminOpt>(
+            &optimizer_state_->optimizer))
+        optimizer->setMethod(method);
+}
+#endif
+
+const char* GaussianProcessRegression::getHyperparameterOptimizerBackend()
+    const noexcept
+{
+    const auto& optimizer = optimizer_state_->optimizer;
+#ifdef USE_RGMIN
+    if (std::holds_alternative<funcmin::RgminScg>(optimizer) ||
+        std::holds_alternative<funcmin::RgminOpt>(optimizer))
+        return "rgmin";
+#endif
+#ifdef USE_CERES
+    if (std::holds_alternative<funcmin::Ceres>(optimizer)) return "ceres";
+#endif
+    return "builtin";
+}
+
 void GaussianProcessRegression::selectHyperparameterOptimizer(
     HyperparameterOptimizationMode mode) noexcept
 {
@@ -107,20 +135,20 @@ void GaussianProcessRegression::selectHyperparameterOptimizer(
 #ifdef USE_RGMIN
     if (mode == HyperparameterOptimizationMode::MAP_LBFGS ||
         mode == HyperparameterOptimizationMode::RGMIN_OPT) {
-        popt.emplace<funcmin::RgminOpt>();
-        std::get<funcmin::RgminOpt>(popt).setMethod(
+        optimizer_state_->optimizer.emplace<funcmin::RgminOpt>();
+        std::get<funcmin::RgminOpt>(optimizer_state_->optimizer).setMethod(
             mode == HyperparameterOptimizationMode::RGMIN_OPT &&
                     rgmin_method_set_
                 ? rgmin_method_
                 : RGMIN_LBFGS);
     } else {
-        popt.emplace<funcmin::RgminScg>();
+        optimizer_state_->optimizer.emplace<funcmin::RgminScg>();
     }
 #else
     if (mode == HyperparameterOptimizationMode::MAP_LBFGS) {
-        popt.emplace<funcmin::MapLBFGS>();
+        optimizer_state_->optimizer.emplace<funcmin::MapLBFGS>();
     } else {
-        popt.emplace<funcmin::SCG>();
+        optimizer_state_->optimizer.emplace<funcmin::SCG>();
     }
 #endif
 }
@@ -598,7 +626,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
         selectHyperparameterOptimizer(mode);
 #ifdef USE_CERES
         if (parameters.optimization_alg.value == "Ceres_opt")
-            popt.emplace<funcmin::Ceres>();
+            optimizer_state_->optimizer.emplace<funcmin::Ceres>();
 #endif
     }
 
