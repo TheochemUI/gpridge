@@ -3710,6 +3710,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             best_oracle_midpoint = middle_point;
             best_oracle_orientation = orient;
         }
+        bool oracle_trial_requires_refit = false;
         if (midpoint_oracle_certified && !path_leashed_recovery) {
             double prediction_error = std::numeric_limits<double>::infinity();
             double measured_change = std::numeric_limits<double>::infinity();
@@ -3736,6 +3737,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         << ", prediction error " << prediction_error
                         << ", measured force change " << measured_change
                         << "; retaining the observation and accepted center.\n";
+                oracle_trial_requires_refit = true;
                 middle_point = accepted_oracle_midpoint;
                 R_previous = middle_point.R;
                 orient_previous = orient;
@@ -3751,7 +3753,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             R_phase_start.size() == middle_point.R.size() &&
             dimerGeometriesCoincide(R_phase_start, middle_point.R);
         const bool probe_coalesced = consecutive_degenerate_probes_ > 0;
-        if (midpoint_oracle_certified && !final_force_converged &&
+        // A rejected trial must enter the refit with its measured row.
+        // Restoring the accepted center does not establish a fixed point.
+        if (!oracle_trial_requires_refit && midpoint_oracle_certified &&
+            !final_force_converged &&
             (surrogate_did_not_move || probe_coalesced) &&
             middle_point.G.rows() > 0 &&
             middle_point.G.cols() == middle_point.R.cols() &&
