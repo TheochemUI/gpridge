@@ -1510,16 +1510,13 @@ struct IndexEscapeResult {
     Eigen::VectorXd gradient;  ///< true gradient at the final midpoint
 };
 
-/// Run the gprd search from ~x_seed~ (a point with a true row ~e_seed~,
-/// ~g_seed~ already in the session) with the dimer oriented along
-/// ~mode_seed~ (the lowest oracle curvature mode at the refused point).
-/// Unlike the band's MMF burst there is no path leash, no alignment abort
-/// and no non-descent handback: the search is free to follow the lowest
-/// mode wherever the adjacent index-1 saddle lies. ~energy_ceiling~ is
-/// the refused point's energy: the saddle sought lies below it, so a
-/// force-converged midpoint above it is not accepted (NaN disables);
-/// the search aborts when a measured midpoint's shortest interatomic
-/// distance falls below the dimer's ratio_at_limit times the seed's.
+/// Run the standalone GP dimer from the measured seed ~x_seed~, ~e_seed~,
+/// ~g_seed~ in the shared session, oriented along ~mode_seed~.
+/// A finite ~energy_ceiling~ requests a downhill recovery from a verified
+/// higher-index point. A minimum escape uses infinity to allow an uphill
+/// search. The dimer checks measured forces and rotation before stopping;
+/// its caller certifies the complete Hessian index. A measured interatomic
+/// distance below ratio_at_limit times the seed's minimum aborts the search.
 IndexEscapeResult runIndexEscapeGpDimer(
     const OCINEBConfig& oci_config, const GPNEBConfig& neb_config,
     ActiveLearningSession& session, NEBOracle& oracle,
