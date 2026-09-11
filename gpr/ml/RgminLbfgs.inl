@@ -11,16 +11,19 @@
 #include <cstdint>
 #include <limits>
 
+#include "RgminObjective.h"
+
 namespace funcmin {
 namespace {
 
 template <typename EvalGrad>
 struct RgminLbfgsCtx {
-    EvalGrad* eval_grad = nullptr;
+    EvalGrad& eval_grad;
     Eigen::VectorXd cached_w;
     Eigen::VectorXd cached_g;
     double cached_e = 0.0;
     bool cache_ok = false;
+    RgminCallbackFailure failure;
 
     void evalAt(const Eigen::VectorXd& w)
     {
@@ -28,54 +31,42 @@ struct RgminLbfgsCtx {
             (cached_w - w).lpNorm<Eigen::Infinity>() == 0.0) {
             return;
         }
+        cache_ok = false;
         cached_w = w;
         cached_g.resize(w.size());
         cached_e = 0.0;
-        (*eval_grad)(w, cached_e, cached_g);
+        eval_grad(w, cached_e, cached_g);
         cache_ok = true;
     }
 };
 
 template <typename Ctx>
 rgmin_status_t lbfgsEval(void* user, const DLManagedTensorVersioned* x,
-                       double* value_out)
+                       double* value_out) noexcept
 {
     auto* ctx = static_cast<Ctx*>(user);
-    const int64_t n = (x && x->dl_tensor.shape) ? x->dl_tensor.shape[0] : 0;
-    const auto* p = reinterpret_cast<const double*>(
-        static_cast<const uint8_t*>(x->dl_tensor.data) +
-        static_cast<std::size_t>(x->dl_tensor.byte_offset));
-    Eigen::Map<const Eigen::VectorXd> xv(p, static_cast<Eigen::Index>(n));
-    ctx->evalAt(xv);
-    if (!std::isfinite(ctx->cached_e)) {
-        *value_out = std::numeric_limits<double>::infinity();
+    *value_out = std::numeric_limits<double>::infinity();
+    return ctx->failure.invoke("objective", [&] {
+        ctx->evalAt(tensorToVec(x));
+        if (std::isfinite(ctx->cached_e)) *value_out = ctx->cached_e;
         return RGMIN_SUCCESS;
-    }
-    *value_out = ctx->cached_e;
-    return RGMIN_SUCCESS;
+    });
 }
 
 template <typename Ctx>
 rgmin_status_t lbfgsGrad(void* user, const DLManagedTensorVersioned* x,
-                       DLManagedTensorVersioned* grad_out)
+                       DLManagedTensorVersioned* grad_out) noexcept
 {
     auto* ctx = static_cast<Ctx*>(user);
-    const int64_t n = (x && x->dl_tensor.shape) ? x->dl_tensor.shape[0] : 0;
-    const auto* p = reinterpret_cast<const double*>(
-        static_cast<const uint8_t*>(x->dl_tensor.data) +
-        static_cast<std::size_t>(x->dl_tensor.byte_offset));
-    Eigen::Map<const Eigen::VectorXd> xv(p, static_cast<Eigen::Index>(n));
-    ctx->evalAt(xv);
-    auto* gp = reinterpret_cast<double*>(
-        static_cast<uint8_t*>(grad_out->dl_tensor.data) +
-        static_cast<std::size_t>(grad_out->dl_tensor.byte_offset));
-    Eigen::Map<Eigen::VectorXd> gout(gp, static_cast<Eigen::Index>(n));
-    if (ctx->cached_g.size() != n || !std::isfinite(ctx->cached_e)) {
-        gout.setConstant(std::numeric_limits<double>::quiet_NaN());
-    } else {
-        gout = ctx->cached_g;
-    }
-    return RGMIN_SUCCESS;
+    auto gout = tensorToVec(grad_out);
+    gout.setConstant(std::numeric_limits<double>::quiet_NaN());
+    return ctx->failure.invoke("gradient", [&] {
+        ctx->evalAt(tensorToVec(x));
+        if (ctx->cached_g.size() == gout.size() &&
+            std::isfinite(ctx->cached_e))
+            gout = ctx->cached_g;
+        return RGMIN_SUCCESS;
+    });
 }
 
 }  // namespace
@@ -93,15 +84,14 @@ void RgminLbfgs::minimize(Eigen::VectorXd& x, EvalGrad eval_grad)
     }
     std::vector<double> buf(static_cast<std::size_t>(x.size()));
     Eigen::Map<Eigen::VectorXd>(buf.data(), x.size()) = x;
-    DLManagedTensorVersioned* xt =
-        rgmin_tensor_borrow_cpu_f64(buf.data(), buf.size());
+    const RgminTensorHandle xt(
+        rgmin_tensor_borrow_cpu_f64(buf.data(), buf.size()));
     if (!xt) {
         failedOptim = true;
         return;
     }
     using Ctx = RgminLbfgsCtx<EvalGrad>;
-    Ctx ctx;
-    ctx.eval_grad = &eval_grad;
+    Ctx ctx{eval_grad};
 
     rgmin_control_t ctrl{};
     ctrl.maxiter = maxiter == 0 ? 1 : maxiter;
@@ -112,8 +102,13 @@ void RgminLbfgs::minimize(Eigen::VectorXd& x, EvalGrad eval_grad)
 
     rgmin_report_t report{};
     const rgmin_status_t st = rgmin_minimize(
-        &lbfgsEval<Ctx>, &lbfgsGrad<Ctx>, &ctx, xt, &ctrl, RGMIN_LBFGS, &report);
-    rgmin_tensor_free(xt);
+        &lbfgsEval<Ctx>, &lbfgsGrad<Ctx>, &ctx, xt.get(), &ctrl, RGMIN_LBFGS,
+        &report);
+    if (ctx.failure.failed()) {
+        ctx.failure.report();
+        failedOptim = true;
+        return;
+    }
     x = Eigen::Map<Eigen::VectorXd>(buf.data(), x.size());
     lastSteps = report.steps;
     lastValue = report.value;
