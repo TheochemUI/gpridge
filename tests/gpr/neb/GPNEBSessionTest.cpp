@@ -1225,9 +1225,11 @@ TEST(GPNEBTest, ImageRefitsKeepPairParametersSeparateFromChartAndNoise)
     global.getAtomisticLengthScaleRef() << 0.6, 0.9, 1.2;
     session.gp.updateModelWithFullData(session.training_obs);
     ASSERT_TRUE(session.setImageInternalCoordinateChart(
-        1, makeTwoAtomInternalCoordinateChart(session.training_obs.R.row(1).transpose())));
-    ASSERT_TRUE(session.setImageGeodesicReferencePath(1, session.training_obs.R));
-    for (const double unused_length : {1.2, 2.4}) {
+        1, makeTwoAtomInternalCoordinateChart(
+               session.training_obs.R.row(1).transpose())));
+    ASSERT_TRUE(
+        session.setImageGeodesicReferencePath(1, session.training_obs.R));
+    for (const double unused_length: {1.2, 2.4}) {
         global.getAtomisticLengthScaleRef()(0, 2) = unused_length;
         ASSERT_TRUE(session.refitImageGP(1));
         const auto* local = session.image_models[1].gp();
