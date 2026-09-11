@@ -270,7 +270,8 @@ bool GaussianProcessRegression::buildDualDescriptors(
     std::vector<Eigen::MatrixXd>& jac) const
 {
     if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel()) return false;
+        sexpat_cov_func->usesGeodesicHeatKernel())
+        return false;
     const Eigen::Index D_cart = x.cols() - 1;
     if (D_cart <= 0) return false;
     const Eigen::Index repeat = D_cart + 1;
@@ -893,7 +894,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     Eigen::VectorXd& hessian_vector) const
 {
     if (active_posterior_ || !sexpat_cov_func ||
-        sexpat_cov_func->usesManifoldChart() || sexpat_cov_func->usesGeodesicHeatKernel())
+        sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel())
         return false;
     ++hssvd_hessian_vector_calls_for_testing_;
     const auto add_physical_prior = [&]() {
@@ -1265,14 +1267,15 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
 {
     prepared = PreparedHssvdHessianVector{};
     if (active_posterior_ || !sexpat_cov_func ||
-        sexpat_cov_func->usesManifoldChart() || sexpat_cov_func->usesGeodesicHeatKernel())
+        sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel())
         return false;
     hssvd_last_local_active_set_config_count_for_testing_ = 0;
     hssvd_last_local_active_set_observation_count_for_testing_ = 0;
     hssvd_last_local_active_set_condition_for_testing_ = 0.0;
     const bool descriptor_mean_ready =
         use_hssvd_backend_ ? hssvd_basis_valid_ && hssvd_dual_kernel_
-                          : descriptor_predictor_ready_;
+                           : descriptor_predictor_ready_;
     // The derivative follows the fitted mean representation. Cholesky and
     // spectral factorization supply weights to the same analytic descriptor
     // contraction, independently of how those weights are obtained.
