@@ -7064,7 +7064,70 @@ TEST(GPNEBTest, UnsupportedImageHoldSelectsTheNewlyMovingBoundary)
         path.image(3).positions.isApprox(accepted.segment(2 * dof, dof), 0.0));
     EXPECT_TRUE(path.image(4).positions.isApprox(proposed.tail(dof), 0.0));
     EXPECT_FALSE(gpr::neb::detail::holdOieUnsupportedImages(objective, accepted,
-                                                            blocked));
+                                                          blocked));
+}
+
+TEST(GPNEBTest, OieBoundaryAcquisitionExtendsPredictionSupport)
+{
+    const auto atoms = makeTwoAtomGPConfig();
+    gpr::Observation training;
+    training.R = atoms.positions;
+    gpr::TrustRadius trust;
+    trust.setTrainingData(training.R);
+    Eigen::VectorXd query = training.R.row(0).transpose();
+    query(5) += 0.2;
+    gpr::FieldMatrixd length_scale(1, 1);
+    length_scale(0, 0) = 0.001;
+    ASSERT_FALSE(gpr::neb::detail::imageWithinPredictionKernelSupport(
+        query, atoms, training, length_scale));
+
+    const auto target = gpr::neb::detail::prepareOieBoundaryAcquisition(
+        {1, query}, training, trust, 0.5);
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target.image_index, 1);
+    EXPECT_TRUE(target.positions.isApprox(query, 0.0));
+    EXPECT_FALSE(gpr::neb::detail::imageWithinPredictionKernelSupport(
+        target.positions, atoms, training, length_scale));
+
+    const std::vector<char> observed = {1, 1, 0, 0, 1};
+    const std::vector<char> certified(5, 0);
+    const std::vector<double> variance = {0.0, 0.01, 10.0, 1.0, 0.0};
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        5, false, true, 3, observed, observed, certified, variance);
+    const auto selected = planner.selectPriorityTarget(
+        target, true, 2, 3,
+        {1, gpr::neb::detail::OieAcceptedDriftKind::PredictionKernelBoundary},
+        true);
+    EXPECT_EQ(selected.image_index, 1);
+    EXPECT_EQ(selected.arm,
+              gpr::neb::detail::OieOracleSelectionArm::RejectedProposal);
+}
+
+TEST(GPNEBTest, OieBoundaryAcquisitionClipsTheQueryToGeometricTrust)
+{
+    gpr::Observation training;
+    training.R = gpr::EigenMatrix::Zero(1, 2);
+    gpr::TrustRadius trust;
+    trust.setTrainingData(training.R);
+    Eigen::VectorXd query(2);
+    query << 2.0, 0.0;
+    const auto target = gpr::neb::detail::prepareOieBoundaryAcquisition(
+        {1, query}, training, trust, 0.5);
+    ASSERT_TRUE(target);
+    EXPECT_LE(trust.distanceToTraining(target.positions), 0.5);
+    EXPECT_GT(target.positions(0), 0.0);
+    EXPECT_LT(target.positions(0), query(0));
+    EXPECT_DOUBLE_EQ(target.positions(1), 0.0);
+}
+
+TEST(GPNEBTest, OieBoundaryAcquisitionRejectsAnObservedQuery)
+{
+    gpr::Observation training;
+    training.R = gpr::EigenMatrix::Zero(1, 2);
+    gpr::TrustRadius trust;
+    trust.setTrainingData(training.R);
+    EXPECT_FALSE(gpr::neb::detail::prepareOieBoundaryAcquisition(
+        {1, Eigen::VectorXd::Zero(2)}, training, trust, 0.5));
 }
 
 TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicTrialStep)
