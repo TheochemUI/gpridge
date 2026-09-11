@@ -45,6 +45,9 @@
 #include "laplace/PsisLaplace.h"       // for PsisLaplaceOptions (POD)
 #include "laplace/SliceSampler.h"      // for SliceSamplerOptions (POD)
 #include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
+#ifdef USE_RGMIN
+#include <rgmin.h>
+#endif
 
 namespace gpr {
 class KernelOperator;
@@ -53,7 +56,6 @@ namespace laplace {
 class SteinVariational;  // out-param of fitSVGDFromScratch (impl in cpp)
 }  // namespace laplace
 }  // namespace gpr
-#include "gpr/ml/ParamOpt.h"
 #include "gpr/ml/PermutationUtils.h"
 #include "gpr/ml/gp/StableBasis.h"  // HS-SVD eigen-form solver backend (#87)
 
@@ -1377,31 +1379,14 @@ public:
     /// Solver for HyperparameterOptimizationMode::RGMIN_OPT. Applies to
     /// the next mode selection as well as the live optimizer, so order
     /// of configuration does not matter.
-    void setRgminMethod(rgmin_method_t m) noexcept
-    {
-        rgmin_method_ = m;
-        rgmin_method_set_ = true;
-        if (auto* o = std::get_if<funcmin::RgminOpt>(&popt)) o->setMethod(m);
-    }
+    void setRgminMethod(rgmin_method_t m) noexcept;
 #endif
     [[nodiscard]] HyperparameterOptimizationMode
     getHyperparameterOptimizationMode() const noexcept
     {
         return hyperparameter_optimization_mode_;
     }
-    [[nodiscard]] const char* getHyperparameterOptimizerBackend() const noexcept
-    {
-#ifdef USE_RGMIN
-        if (std::holds_alternative<funcmin::RgminScg>(popt) ||
-            std::holds_alternative<funcmin::RgminOpt>(popt)) {
-            return "rgmin";
-        }
-#endif
-#ifdef USE_CERES
-        if (std::holds_alternative<funcmin::Ceres>(popt)) return "ceres";
-#endif
-        return "builtin";
-    }
+    [[nodiscard]] const char* getHyperparameterOptimizerBackend() const noexcept;
     void setHyperparameterObjectiveMode(
         HyperparameterObjectiveMode mode) noexcept
     {
@@ -3193,7 +3178,8 @@ private:
 
     io::LogManager log_man;
 
-    funcmin::ParamOptimizer popt;
+    struct OptimizerState;
+    std::unique_ptr<OptimizerState> optimizer_state_;
     void selectHyperparameterOptimizer(
         HyperparameterOptimizationMode mode) noexcept;
 #ifdef USE_RGMIN

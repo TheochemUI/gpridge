@@ -37,6 +37,7 @@
 #include "../JointObservation.h"
 #include "../NoiseGridSearch.h"
 #include "LaplacePosteriorTypes.h"
+#include "OptimizerState.h"
 
 namespace {
 template <typename T>
@@ -1180,7 +1181,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             }
 #endif
         },
-        popt);
+        optimizer_state_->optimizer);
 
     if (this->report_level >= 2) {
         log_man << "Starting optimization with " << opt_R_matrix.rows()
@@ -1585,7 +1586,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                          !last_failed_fit_improved_);
                 }
             },
-            popt);
+            optimizer_state_->optimizer);
     };
     if (report_level >= 1) {
         log_man << "GP parameter optimizer: "
@@ -1618,7 +1619,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     _popt.exhaustedIterationBudget;
             }
         },
-        popt);
+        optimizer_state_->optimizer);
 
     project_lengthscales_to_domain(parameters_cf);
 
@@ -1641,7 +1642,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     }
                 }
             },
-            popt);
+            optimizer_state_->optimizer);
         const bool use_bb_stationarity = use_hssvd_backend_ &&
                                          !map_lbfgs_optimizer &&
                                          objective_stationarity_bb_valid_;
