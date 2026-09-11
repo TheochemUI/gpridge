@@ -3693,7 +3693,7 @@ ProposalAcquisitionTarget prepareOieBoundaryAcquisition(
 {
     if (!target || !target.positions.allFinite()) return {};
     (void)clipImageToOuterTrust(target.positions, training_obs, trust,
-                               trust_threshold);
+                                trust_threshold);
     if (!isImageWithinTrainingTrust(target.positions, training_obs, trust,
                                     trust_threshold) ||
         hasPosition(training_obs, target.positions)) {
@@ -10336,7 +10336,8 @@ GPNEBResult runGpOieNeb(
                             std::move(held_boundary), training_obs, trust,
                             trust_threshold);
                     if (held_boundary_acquisition) {
-                        rejected_proposal_acquisition = held_boundary_acquisition;
+                        rejected_proposal_acquisition =
+                            held_boundary_acquisition;
                     }
                 }
                 // The curvature history was built over a wider set of
