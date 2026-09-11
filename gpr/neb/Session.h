@@ -1646,8 +1646,7 @@ struct ActiveLearningSession {
     /// Supply the GLOBAL GP with a band reference path for the soft
     /// geodesic heat prior, without touching per-image local models.
     /// The additive amplitude is evidence-fitted at each ~refitGP~ (a
-    /// zero optimum preserves the atomistic model exactly, so the
-    /// overlay can only help or be inert; see
+    /// zero optimum retains the base covariance; see
     /// docs/orgmode/theory/soft_geodesic_heat_kernel.org and
     /// scripts/derive_soft_geodesic_energy_force_gp.py).
     bool setBandGeodesicReferencePath(const gpr::Coord& reference_path)
