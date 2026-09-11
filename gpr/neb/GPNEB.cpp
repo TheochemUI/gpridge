@@ -9210,22 +9210,16 @@ GPNEBResult runGpOieNeb(
                 }
             }
             const auto molecular_internals =
-                path_is_finite
-                    ? std::shared_ptr<
-                          const gpr::geometry::InternalCoordinateSet>{}
-                    : detail::makeMolecularInternalCoordinatesForPath(path,
-                                                                      config);
+                detail::makeMolecularInternalCoordinatesForPath(path, config);
             for (int i = 1; i < path.numImages() - 1; ++i) {
                 if (path_is_finite) {
-                    session->image_models[i].clearInternalCoordinateChart();
                     (void)session->setImageGeodesicReferencePath(
                         i, geodesic_reference_path);
                 } else {
                     session->image_models[i].clearGeodesicReferencePath();
-                    (void)detail::attachImageManifoldChart(
-                        *session, i, molecular_internals,
-                        path.image(i).positions);
                 }
+                (void)detail::attachImageManifoldChart(
+                    *session, i, molecular_internals, path.image(i).positions);
                 const std::vector<int> neigh = trust.kNearestIndices(
                     path.image(i).positions, session->per_image_knn);
                 session->setImageNeighborhood(i, neigh,
