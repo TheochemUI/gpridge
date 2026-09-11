@@ -2575,7 +2575,6 @@ void AtomicDimerTest::verifyFinalCurvatureUsesMeasuredForces(
     }
 }
 
-
 void AtomicDimerTest::verifyMeasuredRotationRejectsConvergence(bool at_start)
 {
     initializeDimerForFirstStepTrustTest(dimer);
@@ -2585,8 +2584,8 @@ void AtomicDimerTest::verifyMeasuredRotationRejectsConvergence(bool at_start)
         row.R = gpr::Coord::Zero(1, 6);
         row.R(0, 5) = distance;
         const double displacement = distance - 3.5;
-        row.E = gpr::FieldMatrixd::Constant(
-            1, 1, -0.5 * displacement * displacement);
+        row.E = gpr::FieldMatrixd::Constant(1, 1,
+                                            -0.5 * displacement * displacement);
         row.G = gpr::Coord::Zero(1, 6);
         row.G(0, 2) = displacement;
         row.G(0, 5) = -displacement;

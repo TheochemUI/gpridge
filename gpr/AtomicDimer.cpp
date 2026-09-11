@@ -781,7 +781,6 @@ bool AtomicDimer::isFinalConvergenceReached(
     return false;
 }
 
-
 bool AtomicDimer::recordMeasuredModeCertificate(
     const gpr::Observation& midpoint, const gpr::Coord& orientation,
     const gpr::Observation& endpoint)
@@ -798,15 +797,16 @@ bool AtomicDimer::recordMeasuredModeCertificate(
     dimer::Dimer measured(dimer_sep, is_subsystem(atoms_config));
     gpr::Coord gradients = midpoint.G;
     gpr::field::appendRows(gradients, endpoint.G);
-    latest_mode_curvature_ = measured.calculateCurvature(gradients, orientation);
+    latest_mode_curvature_ =
+        measured.calculateCurvature(gradients, orientation);
     gpr::Coord rotational_force;
     measured.rotateForce(gradients, orientation, rotational_force);
-    const double angle =
-        measured.estimateRotationalAngle(orientation, gradients, rotational_force);
+    const double angle = measured.estimateRotationalAngle(
+        orientation, gradients, rotational_force);
     if (std::isfinite(angle)) final_rotation_omega_ = angle;
     const double tolerance = stop_citeria_dimer.angle_rotation;
-    return std::isfinite(latest_mode_curvature_) && latest_mode_curvature_ < 0.0 &&
-           std::isfinite(tolerance) &&
+    return std::isfinite(latest_mode_curvature_) &&
+           latest_mode_curvature_ < 0.0 && std::isfinite(tolerance) &&
            (tolerance <= 0.0 || final_rotation_omega_ <= tolerance);
 }
 
@@ -3875,9 +3875,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 orient_previous = orient;
                 log_man << "Final oracle stencil rejects saddle convergence: "
                            "measured curvature "
-                        << curvature
-                        << ", rotation angle " << final_rotation_omega_
-                        << " (tolerance " << stop_citeria_dimer.angle_rotation
+                        << curvature << ", rotation angle "
+                        << final_rotation_omega_ << " (tolerance "
+                        << stop_citeria_dimer.angle_rotation
                         << "); retaining the measured pair for a full refit.\n";
             }
         }
@@ -4133,8 +4133,9 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
         }
         curvature_requires_full_refit_ = true;
         log_man << "Measured mode rejects the force-converged start: curvature "
-                << start_curvature << ", rotation angle " << final_rotation_omega_
-                << " (tolerance " << stop_citeria_dimer.angle_rotation
+                << start_curvature << ", rotation angle "
+                << final_rotation_omega_ << " (tolerance "
+                << stop_citeria_dimer.angle_rotation
                 << "); retaining the measured pair for a full refit.\n";
     }
 
