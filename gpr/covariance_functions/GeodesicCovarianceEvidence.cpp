@@ -34,7 +34,8 @@ long double evidenceSlope(double weight, const Eigen::VectorXd& modes,
 {
     long double result = 0.0L;
     for (Eigen::Index i = 0; i < modes.size(); ++i) {
-        const long double denominator = 1.0L + static_cast<long double>(weight) * modes(i);
+        const long double denominator =
+            1.0L + static_cast<long double>(weight) * modes(i);
         result += (modes(i) / denominator) *
                   (1.0L - target_coordinates_squared(i) / denominator);
     }
@@ -50,24 +51,23 @@ double refineStationaryWeight(double left, double right,
     for (;;) {
         const double midpoint = left + 0.5 * (right - left);
         if (!(left < midpoint && midpoint < right)) return midpoint;
-        const long double slope = evidenceSlope(midpoint, modes, target_coordinates_squared);
+        const long double slope =
+            evidenceSlope(midpoint, modes, target_coordinates_squared);
         if (slope == 0.0L) return midpoint;
-        if (slope < 0.0L) left = midpoint;
-        else right = midpoint;
+        if (slope < 0.0L)
+            left = midpoint;
+        else
+            right = midpoint;
     }
 }
 
-double minimizeInterval(double left, double right,
-                        const Eigen::VectorXd& modes,
+double minimizeInterval(double left, double right, const Eigen::VectorXd& modes,
                         const Eigen::VectorXd& target_coordinates_squared,
                         long double& value)
 {
-    const double conjugate_golden_ratio =
-        0.5 * (std::sqrt(5.0) - 1.0);
-    double x_left =
-        right - conjugate_golden_ratio * (right - left);
-    double x_right =
-        left + conjugate_golden_ratio * (right - left);
+    const double conjugate_golden_ratio = 0.5 * (std::sqrt(5.0) - 1.0);
+    double x_left = right - conjugate_golden_ratio * (right - left);
+    double x_right = left + conjugate_golden_ratio * (right - left);
     long double f_left =
         evidenceObjective(x_left, modes, target_coordinates_squared);
     long double f_right =
@@ -78,20 +78,16 @@ double minimizeInterval(double left, double right,
             right = x_right;
             x_right = x_left;
             f_right = f_left;
-            x_left =
-                right - conjugate_golden_ratio * (right - left);
+            x_left = right - conjugate_golden_ratio * (right - left);
             f_left =
-                evidenceObjective(x_left, modes,
-                                   target_coordinates_squared);
+                evidenceObjective(x_left, modes, target_coordinates_squared);
         } else {
             left = x_left;
             x_left = x_right;
             f_left = f_right;
-            x_right =
-                left + conjugate_golden_ratio * (right - left);
+            x_right = left + conjugate_golden_ratio * (right - left);
             f_right =
-                evidenceObjective(x_right, modes,
-                                   target_coordinates_squared);
+                evidenceObjective(x_right, modes, target_coordinates_squared);
         }
     }
 
@@ -100,10 +96,9 @@ double minimizeInterval(double left, double right,
     return midpoint;
 }
 
-double selectWeightFromModes(
-    const Eigen::VectorXd& all_modes,
-    const Eigen::VectorXd& all_target_coordinates,
-    Eigen::Index numerical_dimension)
+double selectWeightFromModes(const Eigen::VectorXd& all_modes,
+                             const Eigen::VectorXd& all_target_coordinates,
+                             Eigen::Index numerical_dimension)
 {
     if (all_modes.size() != all_target_coordinates.size() ||
         !all_modes.allFinite() || !all_target_coordinates.allFinite() ||
@@ -115,8 +110,7 @@ double selectWeightFromModes(
         all_modes.size() > 0 ? all_modes.maxCoeff() : 0.0;
     const double roundoff =
         std::numeric_limits<double>::epsilon() *
-        static_cast<double>(
-            std::max<Eigen::Index>(1, numerical_dimension)) *
+        static_cast<double>(std::max<Eigen::Index>(1, numerical_dimension)) *
         spectral_scale;
 
     std::vector<double> retained_modes;
@@ -137,8 +131,7 @@ double selectWeightFromModes(
         static_cast<Eigen::Index>(retained_modes.size()));
     Eigen::Map<const Eigen::VectorXd> target_coordinates_squared(
         retained_target_coordinates_squared.data(),
-        static_cast<Eigen::Index>(
-            retained_target_coordinates_squared.size()));
+        static_cast<Eigen::Index>(retained_target_coordinates_squared.size()));
 
     std::vector<double> interval_boundaries{0.0};
     interval_boundaries.reserve(retained_modes.size() + 1);
@@ -158,11 +151,12 @@ double selectWeightFromModes(
         interval_boundaries.end());
 
     double best_weight = 0.0;
-    const long double base_value = evidenceObjective(0.0, modes, target_coordinates_squared);
+    const long double base_value =
+        evidenceObjective(0.0, modes, target_coordinates_squared);
     long double best_value = base_value;
     for (double boundary: interval_boundaries) {
-        const long double boundary_value = evidenceObjective(
-            boundary, modes, target_coordinates_squared);
+        const long double boundary_value =
+            evidenceObjective(boundary, modes, target_coordinates_squared);
         if (boundary_value < best_value) {
             best_value = boundary_value;
             best_weight = boundary;
@@ -173,9 +167,8 @@ double selectWeightFromModes(
         const double right = interval_boundaries[i];
         if (!(right > left)) continue;
         long double candidate_value = 0.0L;
-        const double candidate =
-            minimizeInterval(left, right, modes,
-                             target_coordinates_squared, candidate_value);
+        const double candidate = minimizeInterval(
+            left, right, modes, target_coordinates_squared, candidate_value);
         if (candidate_value < best_value) {
             best_value = candidate_value;
             best_weight = candidate;
@@ -214,8 +207,7 @@ double GeodesicCovarianceEvidence::selectWeight(
     }
 
     const Eigen::MatrixXd geodesic =
-        0.5 *
-        (unit_geodesic_covariance + unit_geodesic_covariance.transpose());
+        0.5 * (unit_geodesic_covariance + unit_geodesic_covariance.transpose());
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigensolver(geodesic);
     if (eigensolver.info() != Eigen::Success) {
         throw std::runtime_error(
@@ -225,9 +217,9 @@ double GeodesicCovarianceEvidence::selectWeight(
     const Eigen::VectorXd eigenvalues = eigensolver.eigenvalues();
     const double spectral_scale =
         eigenvalues.size() > 0 ? eigenvalues.cwiseAbs().maxCoeff() : 0.0;
-    const double roundoff =
-        std::numeric_limits<double>::epsilon() *
-        static_cast<double>(std::max<Eigen::Index>(1, n)) * spectral_scale;
+    const double roundoff = std::numeric_limits<double>::epsilon() *
+                            static_cast<double>(std::max<Eigen::Index>(1, n)) *
+                            spectral_scale;
     if (eigenvalues.size() > 0 && eigenvalues.minCoeff() < -roundoff) {
         throw std::invalid_argument(
             "geodesic covariance evidence requires a positive-semidefinite "
