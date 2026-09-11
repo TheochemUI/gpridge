@@ -810,6 +810,49 @@ bool AtomicDimer::recordMeasuredModeCertificate(
            (tolerance <= 0.0 || final_rotation_omega_ <= tolerance);
 }
 
+bool AtomicDimer::refineMeasuredMode(
+    const gpr::Observation& midpoint, gpr::Coord& orientation,
+    pot::PotentialWrapper& potential, gpr::LBFGSInfo& rotation_history)
+{
+    dimer::Dimer rotation(dimer_sep, is_subsystem(atoms_config));
+    gpr::Coord gradients = midpoint.G;
+    gpr::field::appendRows(gradients, image1.G);
+    gpr::Observation measured_endpoint;
+    const auto evaluate = [&](gpr::Observation& candidate) {
+        evaluateAccurateEnergyAndForce(candidate, potential,
+                                       /*apply_emd_dedup=*/false);
+        measured_endpoint = candidate;
+        return candidate.G.allFinite() && candidate.E.allFinite();
+    };
+    gpr::Coord proposed_orientation;
+    gpr::Observation proposed_endpoint;
+    double proposed_curvature = 0.0;
+    const auto step = rotation.rotateWithImage1Evaluator(
+        midpoint.R, orientation, gradients, stop_citeria_dimer.angle_rotation,
+        true, evaluate, rotation_history, proposed_orientation,
+        proposed_curvature, proposed_endpoint);
+    if (step == dimer::Dimer::RotationStepResult::EvaluationFailed)
+        throw std::runtime_error("measured terminal dimer rotation failed");
+    if (step == dimer::Dimer::RotationStepResult::Updated) {
+        orientation = proposed_orientation;
+        updateLocation(orientation, midpoint.R, image1.R);
+        // A rotation interpolation proposes an endpoint; its force belongs
+        // to an oracle measurement at exactly that Cartesian position.
+        if (measured_endpoint.R.rows() == image1.R.rows() &&
+            measured_endpoint.R.cols() == image1.R.cols() &&
+            (measured_endpoint.R.array() == image1.R.array()).all()) {
+            image1 = measured_endpoint;
+        } else {
+            evaluate(image1);
+        }
+    }
+    broadcastDenseMatrix(orientation);
+    broadcastObservation(image1);
+    broadcastObservation(all_obs);
+    markObservedDataChanged();
+    return recordMeasuredModeCertificate(midpoint, orientation, image1);
+}
+
 double AtomicDimer::forceNormForConvergence(
     const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const
 {
@@ -3462,12 +3505,45 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     relaxation_termination_reason_ =
         DimerRelaxationTerminationReason::Unspecified;
     first_surrogate_action_ = {};
+    bool measured_rotation_pending = false;
+    gpr::LBFGSInfo measured_rotation_history;
+    measured_rotation_history.num_cg_iter = middle_point.R.cols();
+    measured_rotation_history.num_lbfgs_iter = middle_point.R.cols();
 
     for (outer_iter = 0;
          dimerPhaseBudgetAllows(outer_iter, max_iter_new_pairs.outer);
          ++outer_iter) {
         log_man << "Outer relaxation iteration: " << outer_iter
                 << " (oracle_calls=" << getNumEvaluations() << ")\n";
+
+        if (measured_rotation_pending) {
+            const bool certified = refineMeasuredMode(
+                middle_point, orient, potential, measured_rotation_history);
+            curvature = latest_mode_curvature_;
+            R_previous = middle_point.R;
+            orient_previous = orient;
+            refit_oracle_midpoint = middle_point;
+            gpr::Observation measured_pair = middle_point;
+            measured_pair.append(image1);
+            writeTraceFrame(measured_pair, "terminal_rotation",
+                            static_cast<std::size_t>(outer_iter));
+            log_man << "Measured terminal rotation: curvature " << curvature
+                    << ", rotation angle " << final_rotation_omega_
+                    << ", fixed midpoint force "
+                    << forceNormForConvergence(middle_point) << ".\n";
+            if (certified && isFinalConvergenceReached(
+                                 middle_point, stop_citeria_dimer.force)) {
+                R_latest_conv = middle_point.R;
+                orient_latest_conv = orient;
+                final_converged_ = true;
+                relaxation_termination_reason_ =
+                    DimerRelaxationTerminationReason::ForceConverged;
+                break;
+            }
+            measured_rotation_pending = std::isfinite(curvature) &&
+                                        curvature < 0.0;
+            if (measured_rotation_pending) continue;
+        }
 
         const bool reinitialize_hyperparameters =
             (!uses_external_gp_ && !preserve_seed_kernel_ &&
@@ -3866,6 +3942,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             if (!measured_mode_converged) {
                 final_force_converged = false;
                 curvature_requires_full_refit_ = true;
+                measured_rotation_pending = std::isfinite(curvature) &&
+                                            curvature < 0.0;
+                measured_rotation_history.clear();
+                measured_rotation_history.num_cg_iter = middle_point.R.cols();
+                measured_rotation_history.num_lbfgs_iter = middle_point.R.cols();
                 R_previous = middle_point.R;
                 orient_previous = orient;
                 log_man << "Final oracle stencil rejects saddle convergence: "
