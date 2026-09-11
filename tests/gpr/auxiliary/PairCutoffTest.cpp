@@ -133,18 +133,21 @@ TEST(PairCutoffTest, JointCovarianceMatchesIndependentChannelBlocks)
         for (Eigen::Index a = -1; a < 6; ++a) {
             for (Eigen::Index b = -1; b < 6; ++b) {
                 SCOPED_TRACE(::testing::Message()
-                             << "cutoff=" << cutoff << " channels=" << a
-                             << "," << b);
-                const auto reference = kernel.covarianceBlock(left, right, a, b);
+                             << "cutoff=" << cutoff << " channels=" << a << ","
+                             << b);
+                const auto reference =
+                    kernel.covarianceBlock(left, right, a, b);
                 EXPECT_LT(
                     (joint.block((a + 1) * 3, (b + 1) * 2, 3, 2) - reference)
                         .norm(),
                     1e-12 * std::max(1.0, reference.norm()));
             }
         }
-        EXPECT_LT((joint - kernel.jointEnergyGradientCrossCovariance(right, left)
-                               .transpose()).norm(),
-                  1e-12 * joint.norm());
+        EXPECT_LT(
+            (joint -
+             kernel.jointEnergyGradientCrossCovariance(right, left).transpose())
+                .norm(),
+            1e-12 * joint.norm());
     }
 }
 

@@ -63,7 +63,8 @@ Eigen::MatrixXd Sexpat::jointEnergyGradientCrossCovariance(
     using Matrix3 = Eigen::Matrix<long double, 3, 3>;
     const auto add_gradient = [&](Vector& output, const CutoffPairFeature& pair,
                                   long double weight) {
-        const auto contribution = (weight * pair.gradient.cast<long double>()).eval();
+        const auto contribution =
+            (weight * pair.gradient.cast<long double>()).eval();
         output.segment<3>(3 * pair.first) += contribution;
         if (3 * pair.second < dof)
             output.segment<3>(3 * pair.second) -= contribution;
@@ -92,13 +93,17 @@ Eigen::MatrixXd Sexpat::jointEnergyGradientCrossCovariance(
                     const Matrix3 cross =
                         inverse * a->gradient.cast<long double>() *
                         b->gradient.cast<long double>().transpose();
-                    jacobian_cross.block<3, 3>(3 * a->first, 3 * b->first) += cross;
+                    jacobian_cross.block<3, 3>(3 * a->first, 3 * b->first) +=
+                        cross;
                     if (3 * b->second < dof)
-                        jacobian_cross.block<3, 3>(3 * a->first, 3 * b->second) -= cross;
+                        jacobian_cross.block<3, 3>(3 * a->first,
+                                                   3 * b->second) -= cross;
                     if (3 * a->second < dof) {
-                        jacobian_cross.block<3, 3>(3 * a->second, 3 * b->first) -= cross;
+                        jacobian_cross.block<3, 3>(3 * a->second,
+                                                   3 * b->first) -= cross;
                         if (3 * b->second < dof)
-                            jacobian_cross.block<3, 3>(3 * a->second, 3 * b->second) += cross;
+                            jacobian_cross.block<3, 3>(3 * a->second,
+                                                       3 * b->second) += cross;
                     }
                 });
             const long double kernel =
@@ -112,8 +117,9 @@ Eigen::MatrixXd Sexpat::jointEnergyGradientCrossCovariance(
                 for (Eigen::Index b = 0; b < dof; ++b)
                     result((a + 1) * nl + i, (b + 1) * nr + j) =
                         static_cast<double>(
-                            kernel * (2.0L * jacobian_cross(a, b) -
-                                      4.0L * left_projection(a) * right_projection(b)));
+                            kernel *
+                            (2.0L * jacobian_cross(a, b) -
+                             4.0L * left_projection(a) * right_projection(b)));
             }
         }
     }
