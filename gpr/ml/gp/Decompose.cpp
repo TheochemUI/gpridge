@@ -142,6 +142,14 @@ bool GaussianProcessRegression::hasTrainingCholeskyFactor(
     return false;
 }
 
+Eigen::VectorXd GaussianProcessRegression::solveTrainingCovarianceInFactorLayout(
+    const Eigen::VectorXd& rhs) const
+{
+    if (!hasTrainingCholeskyFactor(rhs.size()))
+        throw std::logic_error("training covariance factor is unavailable");
+    return backend().back_solve(L, backend().forward_solve(L, rhs));
+}
+
 bool GaussianProcessRegression::parkTrainingCholeskyFactor()
 {
 #ifdef GPR_LINALG_SCALAPACK

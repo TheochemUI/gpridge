@@ -323,8 +323,7 @@ bool TCovSecondOrder::compute(const GaussianProcessRegression& gpr,
     z_.reserve(p_eff);
     for (std::size_t d = 0; d < p_eff; ++d) {
         const Eigen::VectorXd Kd_alpha = K_d_[d] * alpha_star_;
-        z_.push_back(linalg::back_solve(
-            gpr.getL(), linalg::forward_solve(gpr.getL(), Kd_alpha)));
+        z_.push_back(gpr.solveTrainingCovarianceInFactorLayout(Kd_alpha));
     }
 
     // beta_{ij} = K^{-1} (K_i z_j + K_j z_i - K_{ij} alpha_star) for
@@ -340,8 +339,7 @@ bool TCovSecondOrder::compute(const GaussianProcessRegression& gpr,
             } else {
                 rhs = K_d_[i] * z_[j] + K_d_[j] * z_[i] - K_ij * alpha_star_;
             }
-            beta_full_[ijFlatIndex(i, j)] = linalg::back_solve(
-                gpr.getL(), linalg::forward_solve(gpr.getL(), rhs));
+            beta_full_[ijFlatIndex(i, j)] = gpr.solveTrainingCovarianceInFactorLayout(rhs);
         }
     }
 
