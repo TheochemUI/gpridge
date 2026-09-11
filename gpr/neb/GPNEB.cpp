@@ -9012,8 +9012,10 @@ GPNEBResult runGpOieNeb(
             pending_fixed_point, fixed_point_applied_kind,
             measured_band_recovery);
         if (ci_active && config.climbing_image_converged_only &&
-            (fixed_point_applied_kind == FixedPointProposalKind::MeasuredNebStep ||
-             fixed_point_applied_kind == FixedPointProposalKind::Reparameterization)) {
+            (fixed_point_applied_kind ==
+                 FixedPointProposalKind::MeasuredNebStep ||
+             fixed_point_applied_kind ==
+                 FixedPointProposalKind::Reparameterization)) {
             // The measured CI stencil certifies this accepted recovery.
             // Unmeasured tail images cannot revoke its restart ownership.
             recordLatestClimbRestartSnapshot(
