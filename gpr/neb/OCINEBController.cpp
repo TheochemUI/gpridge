@@ -599,7 +599,7 @@ bool mmfPosteriorActionChanged(
     if (valid_geometry(current.trial_positions) &&
         valid_geometry(rejected.trial_positions) &&
         !atmd::dimerGeometriesCoincide(current.trial_positions,
-                                     rejected.trial_positions))
+                                       rejected.trial_positions))
         return true;
 
     if (current.termination != rejected.termination ||
