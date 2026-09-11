@@ -3,6 +3,8 @@
 // See LICENSE for details.
 
 #include <gtest/gtest.h>
+#include <cstdlib>
+#include <stdexcept>
 
 #ifdef USE_RGMIN
 #include "../../../gpr/ml/RgminLbfgs.h"
@@ -12,6 +14,45 @@ namespace gpr {
 namespace tests {
 
 #ifdef USE_RGMIN
+namespace {
+void rejectThrowingObjective(bool nonstandard, bool throw_after_trial)
+{
+    const Eigen::VectorXd initial = Eigen::VectorXd::Ones(2);
+    Eigen::VectorXd w = initial;
+    int evaluations = 0;
+    auto objective = [&](const Eigen::VectorXd& x, double& energy,
+                          Eigen::VectorXd& gradient) {
+        if (++evaluations > (throw_after_trial ? 1 : 0)) {
+            if (nonstandard) throw 17;
+            throw std::runtime_error("rejected L-BFGS trial");
+        }
+        energy = x.squaredNorm();
+        gradient = 2.0 * x;
+    };
+    funcmin::RgminLbfgs optimizer;
+    optimizer.minimize(w, objective);
+    std::exit(optimizer.failedOptim && w == initial ? 0 : 1);
+}
+}  // namespace
+
+TEST(RgminLbfgsTest, ContainsObjectiveExceptions)
+{
+    EXPECT_EXIT(rejectThrowingObjective(false, false),
+                 ::testing::ExitedWithCode(0), "rejected L-BFGS trial");
+}
+
+TEST(RgminLbfgsTest, ContainsNonstandardExceptions)
+{
+    EXPECT_EXIT(rejectThrowingObjective(true, false),
+                 ::testing::ExitedWithCode(0), "non-standard exception");
+}
+
+TEST(RgminLbfgsTest, DoesNotPublishTrialAfterCallbackFailure)
+{
+    EXPECT_EXIT(rejectThrowingObjective(false, true),
+                 ::testing::ExitedWithCode(0), "rejected L-BFGS trial");
+}
+
 TEST(RgminLbfgsTest, QuadraticBowlReachesOrigin)
 {
     Eigen::VectorXd w(2);
