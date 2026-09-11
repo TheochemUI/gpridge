@@ -722,7 +722,7 @@ bool shouldDeferOieFixedPointRecovery(bool local_recovery_owns_replaceable_work,
 void OieFixedPointHistory::observeTraining(Eigen::Index row_count,
                                            std::uint64_t revision)
 {
-    if (row_count != row_count_) {
+    if (row_count != row_count_ || revision != revision_) {
         resolutions.clear();
         mmf_grants.clear();
     }
