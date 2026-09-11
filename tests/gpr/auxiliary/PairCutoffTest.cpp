@@ -112,6 +112,42 @@ TEST(PairCutoffTest, HermiteHessianIsLinearWithFrozenAndPeriodicPairs)
     }
 }
 
+TEST(PairCutoffTest, JointCovarianceMatchesIndependentChannelBlocks)
+{
+    for (const double cutoff: {0.0, 5.0}) {
+        auto conf = configuration();
+        conf.pair_cutoff = cutoff;
+        const auto primitive = covariance(conf);
+        const gpr::Sexpat kernel(primitive);
+        gpr::Coord left(3, 6), right(2, 6);
+        left.row(0) = positions(4.3);
+        left.row(1) = positions(4.7);
+        left.row(2) = positions(5.2);
+        right.row(0) = positions(4.6);
+        right.row(1) = positions(5.1);
+        right(1, 3) += 20.0;
+        const Eigen::MatrixXd joint =
+            kernel.jointEnergyGradientCrossCovariance(left, right);
+        ASSERT_EQ(joint.rows(), 21);
+        ASSERT_EQ(joint.cols(), 14);
+        for (Eigen::Index a = -1; a < 6; ++a) {
+            for (Eigen::Index b = -1; b < 6; ++b) {
+                SCOPED_TRACE(::testing::Message()
+                             << "cutoff=" << cutoff << " channels=" << a
+                             << "," << b);
+                const auto reference = kernel.covarianceBlock(left, right, a, b);
+                EXPECT_LT(
+                    (joint.block((a + 1) * 3, (b + 1) * 2, 3, 2) - reference)
+                        .norm(),
+                    1e-12 * std::max(1.0, reference.norm()));
+            }
+        }
+        EXPECT_LT((joint - kernel.jointEnergyGradientCrossCovariance(right, left)
+                               .transpose()).norm(),
+                  1e-12 * joint.norm());
+    }
+}
+
 TEST(PairCutoffTest, ConfigurationCopyPreservesCutoffAndFrozenPolicies)
 {
     auto source = configuration();
