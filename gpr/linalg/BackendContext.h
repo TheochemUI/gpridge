@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "Backend.h"
+#include "CholeskyUpdate.h"
 #include "MpiCommunicator.h"
 
 namespace gpr::linalg {
@@ -26,6 +27,15 @@ public:
     BackendContext& operator=(const BackendContext&) = delete;
 
     [[nodiscard]] MpiContext mpi() const;
+    [[nodiscard]] bool cholesky_rank_update(EigenMatrix& lower,
+                                           const Eigen::VectorXd& vector)
+    {
+#ifdef GPR_LINALG_SCALAPACK
+        return linalg::cholesky_rank_update(lower, vector, distributed());
+#else
+        return linalg::cholesky_rank_update(lower, vector);
+#endif
+    }
 #ifdef GPR_LINALG_SCALAPACK
     [[nodiscard]] DistributedState& distributed() const;
 #endif

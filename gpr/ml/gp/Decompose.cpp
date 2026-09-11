@@ -2022,7 +2022,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                     << extra_jitter << ".\n";
         }
         return backend().cholesky_distributed(std::move(trial), desc, n, L) &&
-               linalg::cholesky_rank_update(L, constant_update);
+               backend().cholesky_rank_update(L, constant_update);
     };
 
     if (attempt_factorization(0.0)) {
@@ -2101,7 +2101,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     assemble_regularized_C(0.);
 
     if (backend().cholesky(C, L) &&
-        linalg::cholesky_rank_update(L, constant_update)) {
+        backend().cholesky_rank_update(L, constant_update)) {
         C.noalias() += constant_update * constant_update.transpose();
         return true;
     }
@@ -2114,7 +2114,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     for (int attempt = 0; attempt < 5; ++attempt) {
         assemble_regularized_C(rescue_jitter);
         if (backend().cholesky(C, L) &&
-            linalg::cholesky_rank_update(L, constant_update)) {
+            backend().cholesky_rank_update(L, constant_update)) {
             C.noalias() += constant_update * constant_update.transpose();
             return true;
         }
