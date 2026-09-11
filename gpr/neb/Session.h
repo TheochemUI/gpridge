@@ -1734,6 +1734,10 @@ struct ActiveLearningSession {
             local_parameters(count) = std::log(gp.likelihoodNoiseVariance());
         }
         local_gp->setParameters(local_parameters);
+        // Fixed likelihood noise belongs to the shared model even when its
+        // variance is absent from the optimized parameter vector.
+        (void)local_gp->setLikelihoodNoiseVariance(
+            gp.outputScale() * gp.outputScale() * gp.likelihoodNoiseVariance());
         if (model.hasGeodesicReferencePath()) {
             (void)local_gp->applyLikelihoodNoiseVarianceFloor(
                 noise_floor_sigma2, local_obs);
