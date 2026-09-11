@@ -48,6 +48,9 @@
 #include "gpr/auxiliary/MinImage.h"
 #include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/linalg/LinalgThreads.h"
+#ifdef USE_RGMIN
+#include "gpr/ml/RgminOpt.h"
+#endif
 #include "gpr/neb/DestMinMode.h"
 #include "gpr/neb/DestRgsaddleClient.h"
 #include "gpr/neb/DestSellaMin.h"
