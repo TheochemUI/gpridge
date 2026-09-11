@@ -341,7 +341,7 @@ TEST(GeodesicHeatEnergyForceKernelTest,
     composed.setLengthScale(0.4);
     composed.setGeodesicHeatReferencePath(linearReferencePath(), 0.7);
 
-    for (const bool indexed : {false, true}) {
+    for (const bool indexed: {false, true}) {
         SCOPED_TRACE(indexed);
         gpr::Coord left(2, indexed ? 10 : 9);
         gpr::Coord right(3, indexed ? 10 : 9);
@@ -357,21 +357,27 @@ TEST(GeodesicHeatEnergyForceKernelTest,
         const auto compare = [&] {
             ASSERT_EQ(actual.size(), expected.size());
             ASSERT_EQ(actual.size(), 2U);
-            for (std::size_t parameter = 0; parameter < expected.size(); ++parameter) {
-                EXPECT_TRUE(actual[parameter].isApprox(expected[parameter], 1.0e-12))
+            for (std::size_t parameter = 0; parameter < expected.size();
+                 ++parameter) {
+                EXPECT_TRUE(
+                    actual[parameter].isApprox(expected[parameter], 1.0e-12))
                     << "parameter=" << parameter;
             }
         };
         ASSERT_NO_THROW(base.calculateGradOfCovMatrix(left, right, expected));
         ASSERT_NO_THROW(composed.calculateGradOfCovMatrix(left, right, actual));
         compare();
-        ASSERT_NO_THROW(base.calculateGradOfCovMatrixWithDerivatives(left, right, first, expected));
-        ASSERT_NO_THROW(composed.calculateGradOfCovMatrixWithDerivatives(left, right, first, actual));
+        ASSERT_NO_THROW(base.calculateGradOfCovMatrixWithDerivatives(
+            left, right, first, expected));
+        ASSERT_NO_THROW(composed.calculateGradOfCovMatrixWithDerivatives(
+            left, right, first, actual));
         compare();
-        for (const gpr::Index_t channel : {1U, 4U}) {
+        for (const gpr::Index_t channel: {1U, 4U}) {
             second(0, 0) = channel;
-            ASSERT_NO_THROW(base.calculateGradOfCovMatrixWithDerivatives2(left, right, first, second, expected));
-            ASSERT_NO_THROW(composed.calculateGradOfCovMatrixWithDerivatives2(left, right, first, second, actual));
+            ASSERT_NO_THROW(base.calculateGradOfCovMatrixWithDerivatives2(
+                left, right, first, second, expected));
+            ASSERT_NO_THROW(composed.calculateGradOfCovMatrixWithDerivatives2(
+                left, right, first, second, actual));
             compare();
         }
     }
@@ -395,17 +401,21 @@ TEST(GeodesicHeatEnergyForceKernelTest,
     model.setGeodesicHeatPrior(
         std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
             linearReferencePath(), configuration,
-            model.getSexpAtCovarianceFunction().getAtomisticLengthScaleRef(), 0.7));
-    const Eigen::VectorXd theta = model.getSexpAtCovarianceFunction().combineParameters();
+            model.getSexpAtCovarianceFunction().getAtomisticLengthScaleRef(),
+            0.7));
+    const Eigen::VectorXd theta =
+        model.getSexpAtCovarianceFunction().combineParameters();
     aux::AuxiliaryFunctionality auxiliary;
     gpr::EigenMatrix coordinates;
     Eigen::VectorXd indices, targets;
-    auxiliary.assembleMatrixOfRepetitiveCoordinates(training.R, coordinates, indices);
+    auxiliary.assembleMatrixOfRepetitiveCoordinates(training.R, coordinates,
+                                                    indices);
     auxiliary.assembleVectorFromEnergyAndGradient(training, targets);
     double energy = 0.0;
     Eigen::VectorXd gradient;
     gpr::EnergyAndGradient value(energy, gradient);
-    ASSERT_NO_THROW(model.evaluateEnergyAndGradient(theta, coordinates, indices, targets, value));
+    ASSERT_NO_THROW(model.evaluateEnergyAndGradient(theta, coordinates, indices,
+                                                    targets, value));
     ASSERT_EQ(gradient.size(), theta.size());
     ASSERT_TRUE(gradient.allFinite());
     for (Eigen::Index parameter = 0; parameter < theta.size(); ++parameter) {
@@ -415,11 +425,15 @@ TEST(GeodesicHeatEnergyForceKernelTest,
         minus(parameter) -= step;
         double positive = 0.0, negative = 0.0;
         Eigen::VectorXd positive_gradient, negative_gradient;
-        gpr::EnergyAndGradient upper(positive, positive_gradient), lower(negative, negative_gradient);
-        ASSERT_NO_THROW(model.evaluateEnergyAndGradient(plus, coordinates, indices, targets, upper));
-        ASSERT_NO_THROW(model.evaluateEnergyAndGradient(minus, coordinates, indices, targets, lower));
+        gpr::EnergyAndGradient upper(positive, positive_gradient),
+            lower(negative, negative_gradient);
+        ASSERT_NO_THROW(model.evaluateEnergyAndGradient(
+            plus, coordinates, indices, targets, upper));
+        ASSERT_NO_THROW(model.evaluateEnergyAndGradient(
+            minus, coordinates, indices, targets, lower));
         const double numerical = (positive - negative) / (2.0 * step);
-        EXPECT_NEAR(gradient(parameter), numerical, 2.0e-6 * std::max(1.0, std::abs(numerical)))
+        EXPECT_NEAR(gradient(parameter), numerical,
+                    2.0e-6 * std::max(1.0, std::abs(numerical)))
             << "parameter=" << parameter;
     }
 }
