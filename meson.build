@@ -414,6 +414,7 @@ gpr_optim_sources = files(
     'gpr/linalg/CusolverEigh.cpp',
     'gpr/linalg/ProbeExecutor.cpp',
     'gpr/linalg/MpiCommunicator.cpp',
+    'gpr/linalg/BackendContext.cpp',
     'gpr/capi/gpr_optim_c.cpp',
     'gpr/neb/AcquisitionStrategy.cpp',
     'gpr/neb/oie/AcquisitionPolicy.cpp',
