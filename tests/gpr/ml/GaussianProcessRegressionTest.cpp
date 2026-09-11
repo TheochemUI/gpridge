@@ -6731,179 +6731,186 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        CompositeChartMarginalLikelihoodGradientMatchesFiniteDifference)
 {
-    for (const double heat_weight : {0.0, 0.3}) {
+    for (const double heat_weight: {0.0, 0.3}) {
         SCOPED_TRACE(heat_weight);
-    // The composed kernel carries an exact NLML gradient:
-    // 1/2 tr(C^-1 dC_j) - 1/2 b^T dC_j b. Check it against central
-    // differences of the NLML the same entry point evaluates.
-    gpr::InputParameters params;
-    // x1 is channel-blocked (rows 0 and 1 are the two fixture geometries);
-    // a third geometry is a small displacement of the first.
-    gpr::EigenMatrix R2(3, x1.cols());
-    R2.row(0) = x1.row(0);
-    R2.row(1) = x1.row(1);
-    R2.row(2) = x1.row(0);
-    R2(2, 0) += 0.04;
-    R2(2, 4) -= 0.03;
-    gpr::AtomsConfiguration conf = conf_info;
-    conf.atoms_mov.positions = R2.topRows(1);
-    this->initialize(params, conf);
-    this->setHssvdBackend(false);
-    this->setDisableOutputNormalization(true);
-    gpr::GPRSetup gpr_parameters;
-    gpr_parameters.jitter_sigma2 = 0.0;
-    this->setParameters(gpr_parameters);
-    // A one-dimensional chart on six Cartesian coordinates leaves the joint
-    // kernel rank deficient, so the NLML condition number is s^2/sigma2; the
-    // finite-difference reference carries eps * kappa / h of roundoff, and
-    // sigma2 = 1e-2 keeps that below the 1e-6 tolerance. The analytic
-    // gradient is checked against the explicit formula independently.
-    this->getLikGaussian().setSigma2(1.0e-2);
-    this->getConstantCovarianceFunction().setConstSigma2(1.0);
-    this->getSexpAtCovarianceFunction().getLengthScaleRef() =
-        gpr::FieldMatrixd::Constant(1, conf.n_pt, 0.5);
-    this->getSexpAtCovarianceFunction().setConfInfo(conf);
-    Eigen::VectorXd anchor = R2.row(0).transpose();
-    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
-        2, std::vector<char>{},
-        std::vector<gpr::geometry::PrimitiveInternal>{
-            gpr::geometry::PrimitiveInternal::bond(0, 1)});
-    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
-        internals, anchor);
-    ASSERT_TRUE(chart->valid());
-    this->getSexpAtCovarianceFunction().setManifoldChart(chart, 0.7);
-    this->getSexpAtCovarianceFunction().setMagnSigma2(1.3);
+        // The composed kernel carries an exact NLML gradient:
+        // 1/2 tr(C^-1 dC_j) - 1/2 b^T dC_j b. Check it against central
+        // differences of the NLML the same entry point evaluates.
+        gpr::InputParameters params;
+        // x1 is channel-blocked (rows 0 and 1 are the two fixture geometries);
+        // a third geometry is a small displacement of the first.
+        gpr::EigenMatrix R2(3, x1.cols());
+        R2.row(0) = x1.row(0);
+        R2.row(1) = x1.row(1);
+        R2.row(2) = x1.row(0);
+        R2(2, 0) += 0.04;
+        R2(2, 4) -= 0.03;
+        gpr::AtomsConfiguration conf = conf_info;
+        conf.atoms_mov.positions = R2.topRows(1);
+        this->initialize(params, conf);
+        this->setHssvdBackend(false);
+        this->setDisableOutputNormalization(true);
+        gpr::GPRSetup gpr_parameters;
+        gpr_parameters.jitter_sigma2 = 0.0;
+        this->setParameters(gpr_parameters);
+        // A one-dimensional chart on six Cartesian coordinates leaves the joint
+        // kernel rank deficient, so the NLML condition number is s^2/sigma2;
+        // the finite-difference reference carries eps * kappa / h of roundoff,
+        // and sigma2 = 1e-2 keeps that below the 1e-6 tolerance. The analytic
+        // gradient is checked against the explicit formula independently.
+        this->getLikGaussian().setSigma2(1.0e-2);
+        this->getConstantCovarianceFunction().setConstSigma2(1.0);
+        this->getSexpAtCovarianceFunction().getLengthScaleRef() =
+            gpr::FieldMatrixd::Constant(1, conf.n_pt, 0.5);
+        this->getSexpAtCovarianceFunction().setConfInfo(conf);
+        Eigen::VectorXd anchor = R2.row(0).transpose();
+        auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+            2, std::vector<char>{},
+            std::vector<gpr::geometry::PrimitiveInternal>{
+                gpr::geometry::PrimitiveInternal::bond(0, 1)});
+        auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+            internals, anchor);
+        ASSERT_TRUE(chart->valid());
+        this->getSexpAtCovarianceFunction().setManifoldChart(chart, 0.7);
+        this->getSexpAtCovarianceFunction().setMagnSigma2(1.3);
 
-    gpr::Observation obs;
-    obs.R = R2;
-    obs.E.resize(1, 3);
-    obs.E << 0.0, 3.7e-3, -2.1e-3;
-    obs.G.resize(3, R2.cols());
-    obs.G.setZero();
-    for (Eigen::Index i = 0; i < obs.G.rows(); ++i) {
-        for (Eigen::Index k = 0; k < obs.G.cols(); ++k) {
-            obs.G(i, k) = 1.0e-2 * std::sin(1.0 + 0.7 * i + 0.3 * k);
+        gpr::Observation obs;
+        obs.R = R2;
+        obs.E.resize(1, 3);
+        obs.E << 0.0, 3.7e-3, -2.1e-3;
+        obs.G.resize(3, R2.cols());
+        obs.G.setZero();
+        for (Eigen::Index i = 0; i < obs.G.rows(); ++i) {
+            for (Eigen::Index k = 0; k < obs.G.cols(); ++k) {
+                obs.G(i, k) = 1.0e-2 * std::sin(1.0 + 0.7 * i + 0.3 * k);
+            }
         }
-    }
-    if (heat_weight > 0.0)
-        this->getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(
-            R2, heat_weight);
-    this->updateModelWithFullData(obs);
-    ASSERT_TRUE(this->is_decomposed_succesfully);
+        if (heat_weight > 0.0)
+            this->getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(
+                R2, heat_weight);
+        this->updateModelWithFullData(obs);
+        ASSERT_TRUE(this->is_decomposed_succesfully);
 
-    Eigen::VectorXd y;
-    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(obs, y);
-    const Eigen::VectorXd w0 =
-        this->getSexpAtCovarianceFunction().combineParameters();
-    const auto energy_at = [&](const Eigen::VectorXd& w) {
-        double energy = 0.0;
-        Eigen::VectorXd gradient;
-        gpr::EnergyAndGradient eg(energy, gradient);
-        this->evaluateEnergyAndGradient(w, this->R_matrix, this->R_indices, y,
-                                        eg);
-        return std::make_pair(energy, gradient);
-    };
-    const auto [e0, g0] = energy_at(w0);
-    ASSERT_TRUE(std::isfinite(e0));
-    ASSERT_EQ(g0.size(), w0.size());
-    ASSERT_EQ(w0.size(), 2);
+        Eigen::VectorXd y;
+        aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(obs,
+                                                                          y);
+        const Eigen::VectorXd w0 =
+            this->getSexpAtCovarianceFunction().combineParameters();
+        const auto energy_at = [&](const Eigen::VectorXd& w) {
+            double energy = 0.0;
+            Eigen::VectorXd gradient;
+            gpr::EnergyAndGradient eg(energy, gradient);
+            this->evaluateEnergyAndGradient(w, this->R_matrix, this->R_indices,
+                                            y, eg);
+            return std::make_pair(energy, gradient);
+        };
+        const auto [e0, g0] = energy_at(w0);
+        ASSERT_TRUE(std::isfinite(e0));
+        ASSERT_EQ(g0.size(), w0.size());
+        ASSERT_EQ(w0.size(), 2);
 
-    // Explicit reference: C = K_chart + K_heat + K_const + sigma2 I from the same
-    // assembly, NLML and its gradient by dense linear algebra.
-    {
+        // Explicit reference: C = K_chart + K_heat + K_const + sigma2 I from
+        // the same assembly, NLML and its gradient by dense linear algebra.
+        {
+            this->getSexpAtCovarianceFunction().setParameters(w0);
+            gpr::EigenMatrix C_explicit;
+            this->evaluateTrainingCovarianceMatrix(this->R_matrix,
+                                                   this->R_indices, C_explicit,
+                                                   /*serial_per_rank=*/true);
+            const Eigen::Index n = C_explicit.rows();
+            ASSERT_EQ(n, y.size());
+            const Eigen::LLT<Eigen::MatrixXd> llt(C_explicit);
+            ASSERT_EQ(llt.info(), Eigen::Success);
+            const Eigen::VectorXd alpha = llt.solve(y);
+            const double logdet =
+                2.0 *
+                llt.matrixL().toDenseMatrix().diagonal().array().log().sum();
+            const double nlml_explicit =
+                0.5 * y.dot(alpha) + 0.5 * logdet +
+                0.5 * static_cast<double>(n) * std::log(2.0 * M_PI);
+            const double prior =
+                -this->getConstantCovarianceFunction().calculateLogPrior() -
+                this->getSexpAtCovarianceFunction().calculateLogPrior() -
+                this->getLikGaussian().evaluateLogPrior();
+            EXPECT_NEAR(e0, nlml_explicit + prior,
+                        1.0e-8 * std::max(1.0, std::fabs(nlml_explicit)))
+                << "entry-point NLML differs from the explicit NLML";
+            std::vector<gpr::EigenMatrix> dC;
+            ASSERT_TRUE(this->assembleCompositeJointCovarianceDerivatives(
+                this->R_matrix, this->R_indices,
+                this->getSexpAtCovarianceFunction(), dC));
+            const Eigen::MatrixXd Cinv =
+                llt.solve(Eigen::MatrixXd::Identity(n, n));
+            for (std::size_t j = 0; j < dC.size(); ++j) {
+                const double explicit_grad =
+                    0.5 *
+                    (Cinv.cwiseProduct(dC[j]).sum() - alpha.dot(dC[j] * alpha));
+                EXPECT_NEAR(g0(static_cast<Eigen::Index>(j)), explicit_grad,
+                            1.0e-8 * std::max(1.0, std::fabs(explicit_grad)))
+                    << "entry-point gradient differs from the explicit "
+                       "gradient "
+                       "at parameter "
+                    << j;
+            }
+        }
+        // Explicit NLML(theta) + prior from the dense assembly, for a second
+        // finite difference that does not go through the entry point.
+        const auto explicit_energy = [&](const Eigen::VectorXd& w) {
+            this->getSexpAtCovarianceFunction().setParameters(w);
+            gpr::EigenMatrix C_w;
+            this->evaluateTrainingCovarianceMatrix(
+                this->R_matrix, this->R_indices, C_w, /*serial_per_rank=*/true);
+            const Eigen::LLT<Eigen::MatrixXd> llt_w(C_w);
+            const Eigen::VectorXd alpha_w = llt_w.solve(y);
+            const double logdet_w =
+                2.0 *
+                llt_w.matrixL().toDenseMatrix().diagonal().array().log().sum();
+            const double prior_w =
+                -this->getConstantCovarianceFunction().calculateLogPrior() -
+                this->getSexpAtCovarianceFunction().calculateLogPrior() -
+                this->getLikGaussian().evaluateLogPrior();
+            return std::make_pair(0.5 * y.dot(alpha_w) + 0.5 * logdet_w +
+                                      0.5 * static_cast<double>(C_w.rows()) *
+                                          std::log(2.0 * M_PI),
+                                  prior_w);
+        };
+        // Richardson-extrapolated central differences (O(h^4)): the NLML of a
+        // near-singular joint kernel has large third derivatives in log-theta.
+        const auto central = [&](Eigen::Index j, double h,
+                                 bool via_entry_point) {
+            Eigen::VectorXd wp = w0, wm = w0;
+            wp(j) += h;
+            wm(j) -= h;
+            if (via_entry_point)
+                return (energy_at(wp).first - energy_at(wm).first) / (2.0 * h);
+            const auto ep = explicit_energy(wp);
+            const auto em = explicit_energy(wm);
+            return ((ep.first + ep.second) - (em.first + em.second)) /
+                   (2.0 * h);
+        };
+        constexpr double h = 2.0e-4;
+        for (Eigen::Index j = 0; j < 2; ++j) {
+            const double fd_entry =
+                (4.0 * central(j, 0.5 * h, true) - central(j, h, true)) / 3.0;
+            const double fd_explicit =
+                (4.0 * central(j, 0.5 * h, false) - central(j, h, false)) / 3.0;
+            Eigen::VectorXd wp = w0;
+            wp(j) += h;
+            const double prior_shift =
+                explicit_energy(wp).second - explicit_energy(w0).second;
+            EXPECT_NEAR(fd_entry, fd_explicit,
+                        1.0e-6 * std::max(1.0, std::fabs(fd_explicit)))
+                << "entry-point NLML and explicit NLML differ in their theta "
+                   "dependence at parameter "
+                << j << " (prior shift over h: " << prior_shift << ")";
+            EXPECT_NEAR(g0(j), fd_explicit,
+                        1.0e-6 * std::max(1.0, std::fabs(fd_explicit)))
+                << "parameter " << j << " (prior shift over h: " << prior_shift
+                << ")";
+        }
         this->getSexpAtCovarianceFunction().setParameters(w0);
-        gpr::EigenMatrix C_explicit;
-        this->evaluateTrainingCovarianceMatrix(this->R_matrix, this->R_indices,
-                                               C_explicit,
-                                               /*serial_per_rank=*/true);
-        const Eigen::Index n = C_explicit.rows();
-        ASSERT_EQ(n, y.size());
-        const Eigen::LLT<Eigen::MatrixXd> llt(C_explicit);
-        ASSERT_EQ(llt.info(), Eigen::Success);
-        const Eigen::VectorXd alpha = llt.solve(y);
-        const double logdet =
-            2.0 * llt.matrixL().toDenseMatrix().diagonal().array().log().sum();
-        const double nlml_explicit =
-            0.5 * y.dot(alpha) + 0.5 * logdet +
-            0.5 * static_cast<double>(n) * std::log(2.0 * M_PI);
-        const double prior =
-            -this->getConstantCovarianceFunction().calculateLogPrior() -
-            this->getSexpAtCovarianceFunction().calculateLogPrior() -
-            this->getLikGaussian().evaluateLogPrior();
-        EXPECT_NEAR(e0, nlml_explicit + prior,
-                    1.0e-8 * std::max(1.0, std::fabs(nlml_explicit)))
-            << "entry-point NLML differs from the explicit NLML";
-        std::vector<gpr::EigenMatrix> dC;
-        ASSERT_TRUE(this->assembleCompositeJointCovarianceDerivatives(
-            this->R_matrix, this->R_indices,
-            this->getSexpAtCovarianceFunction(), dC));
-        const Eigen::MatrixXd Cinv = llt.solve(Eigen::MatrixXd::Identity(n, n));
-        for (std::size_t j = 0; j < dC.size(); ++j) {
-            const double explicit_grad = 0.5 * (Cinv.cwiseProduct(dC[j]).sum() -
-                                                alpha.dot(dC[j] * alpha));
-            EXPECT_NEAR(g0(static_cast<Eigen::Index>(j)), explicit_grad,
-                        1.0e-8 * std::max(1.0, std::fabs(explicit_grad)))
-                << "entry-point gradient differs from the explicit gradient "
-                   "at parameter "
-                << j;
-        }
-    }
-    // Explicit NLML(theta) + prior from the dense assembly, for a second
-    // finite difference that does not go through the entry point.
-    const auto explicit_energy = [&](const Eigen::VectorXd& w) {
-        this->getSexpAtCovarianceFunction().setParameters(w);
-        gpr::EigenMatrix C_w;
-        this->evaluateTrainingCovarianceMatrix(this->R_matrix, this->R_indices,
-                                               C_w, /*serial_per_rank=*/true);
-        const Eigen::LLT<Eigen::MatrixXd> llt_w(C_w);
-        const Eigen::VectorXd alpha_w = llt_w.solve(y);
-        const double logdet_w =
-            2.0 *
-            llt_w.matrixL().toDenseMatrix().diagonal().array().log().sum();
-        const double prior_w =
-            -this->getConstantCovarianceFunction().calculateLogPrior() -
-            this->getSexpAtCovarianceFunction().calculateLogPrior() -
-            this->getLikGaussian().evaluateLogPrior();
-        return std::make_pair(
-            0.5 * y.dot(alpha_w) + 0.5 * logdet_w +
-                0.5 * static_cast<double>(C_w.rows()) * std::log(2.0 * M_PI),
-            prior_w);
-    };
-    // Richardson-extrapolated central differences (O(h^4)): the NLML of a
-    // near-singular joint kernel has large third derivatives in log-theta.
-    const auto central = [&](Eigen::Index j, double h, bool via_entry_point) {
-        Eigen::VectorXd wp = w0, wm = w0;
-        wp(j) += h;
-        wm(j) -= h;
-        if (via_entry_point)
-            return (energy_at(wp).first - energy_at(wm).first) / (2.0 * h);
-        const auto ep = explicit_energy(wp);
-        const auto em = explicit_energy(wm);
-        return ((ep.first + ep.second) - (em.first + em.second)) / (2.0 * h);
-    };
-    constexpr double h = 2.0e-4;
-    for (Eigen::Index j = 0; j < 2; ++j) {
-        const double fd_entry =
-            (4.0 * central(j, 0.5 * h, true) - central(j, h, true)) / 3.0;
-        const double fd_explicit =
-            (4.0 * central(j, 0.5 * h, false) - central(j, h, false)) / 3.0;
-        Eigen::VectorXd wp = w0;
-        wp(j) += h;
-        const double prior_shift =
-            explicit_energy(wp).second - explicit_energy(w0).second;
-        EXPECT_NEAR(fd_entry, fd_explicit,
-                    1.0e-6 * std::max(1.0, std::fabs(fd_explicit)))
-            << "entry-point NLML and explicit NLML differ in their theta "
-               "dependence at parameter "
-            << j << " (prior shift over h: " << prior_shift << ")";
-        EXPECT_NEAR(g0(j), fd_explicit,
-                    1.0e-6 * std::max(1.0, std::fabs(fd_explicit)))
-            << "parameter " << j << " (prior shift over h: " << prior_shift
-            << ")";
-    }
-    this->getSexpAtCovarianceFunction().setParameters(w0);
-    EXPECT_EQ(this->getSexpAtCovarianceFunction().usesGeodesicHeatKernel(),
-              heat_weight > 0.0);
+        EXPECT_EQ(this->getSexpAtCovarianceFunction().usesGeodesicHeatKernel(),
+                  heat_weight > 0.0);
     }
 }
 
