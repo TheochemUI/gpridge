@@ -559,12 +559,17 @@ TEST(GprnCliTest, MolecularBoundaryReachesTheBandConfiguration)
 TEST(GprnCliTest, ChemicalTypesPreserveTheSelectedChartAndHeatComponents)
 {
     std::array<char*, 11> argv = {
-        const_cast<char*>("gprn"), const_cast<char*>("--reactant"),
-        const_cast<char*>("r.con"), const_cast<char*>("--product"),
-        const_cast<char*>("p.con"), const_cast<char*>("--gp-environment-types"),
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--gp-environment-types"),
         const_cast<char*>("environments.json"),
-        const_cast<char*>("--gp-manifold-chart"), const_cast<char*>("true"),
-        const_cast<char*>("--gp-geodesic-prior"), const_cast<char*>("true"),
+        const_cast<char*>("--gp-manifold-chart"),
+        const_cast<char*>("true"),
+        const_cast<char*>("--gp-geodesic-prior"),
+        const_cast<char*>("true"),
     };
     const auto cli = parseCli(argv.size(), argv.data());
     ASSERT_STREQ(cli.gp_environment_types, "environments.json");
