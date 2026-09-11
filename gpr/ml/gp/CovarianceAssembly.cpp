@@ -371,9 +371,10 @@ struct JointOperand {
     std::vector<Eigen::Index> channel;   // per input row
 };
 
-[[nodiscard]] bool extractCompleteJointPositions(
-    const EigenMatrix& rows, const Eigen::VectorXd& indices,
-    Eigen::Index dimensions, JointOperand& operand)
+[[nodiscard]] bool extractCompleteJointPositions(const EigenMatrix& rows,
+                                                 const Eigen::VectorXd& indices,
+                                                 Eigen::Index dimensions,
+                                                 JointOperand& operand)
 {
     const Eigen::Index channels = dimensions + 1;
     if (dimensions <= 0 || rows.rows() <= 0 || rows.cols() < dimensions ||
@@ -381,18 +382,21 @@ struct JointOperand {
         !rows.leftCols(dimensions).allFinite())
         return false;
     const Eigen::Index count = rows.rows() / channels;
-    for (const bool observation_major : {false, true}) {
+    for (const bool observation_major: {false, true}) {
         const auto row_index = [&](Eigen::Index image, Eigen::Index channel) {
             return observation_major ? image * channels + channel
                                      : channel * count + image;
         };
         bool complete = true;
         for (Eigen::Index image = 0; image < count && complete; ++image) {
-            const auto position = rows.row(row_index(image, 0)).head(dimensions);
+            const auto position =
+                rows.row(row_index(image, 0)).head(dimensions);
             for (Eigen::Index channel = 0; channel < channels; ++channel) {
                 const Eigen::Index row = row_index(image, channel);
                 if (indices(row) != channel ||
-                    !(rows.row(row).head(dimensions).array() == position.array()).all()) {
+                    !(rows.row(row).head(dimensions).array() ==
+                      position.array())
+                         .all()) {
                     complete = false;
                     break;
                 }
@@ -406,7 +410,8 @@ struct JointOperand {
             operand.positions.row(image) =
                 rows.row(row_index(image, 0)).head(dimensions);
             for (Eigen::Index channel = 0; channel < channels; ++channel) {
-                const auto row = static_cast<std::size_t>(row_index(image, channel));
+                const auto row =
+                    static_cast<std::size_t>(row_index(image, channel));
                 operand.geometry[row] = image;
                 operand.channel[row] = channel;
             }
@@ -566,8 +571,9 @@ bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
                                            right_operand))
             return false;
         result = scatterJointBlock(
-            Sexpat(covariance).jointEnergyGradientCrossCovariance(
-                left_operand.positions, right_operand.positions),
+            Sexpat(covariance)
+                .jointEnergyGradientCrossCovariance(left_operand.positions,
+                                                    right_operand.positions),
             left_operand, right_operand);
         return true;
     }
