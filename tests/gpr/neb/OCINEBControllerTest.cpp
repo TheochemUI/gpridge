@@ -5419,7 +5419,6 @@ TEST(OCINEBControllerTest, OracleCallLedgerRejectsRankLocalProviderSlice)
 
 }  // namespace
 
-
 TEST(OCINEBControllerTest, ChangedPosteriorActionRetiresConsumedModeProbe)
 {
     using Fingerprint = gpr::neb::ActiveLearningSession::SurrogateFingerprint;
@@ -5435,7 +5434,8 @@ TEST(OCINEBControllerTest, ChangedPosteriorActionRetiresConsumedModeProbe)
     Action rejected;
     rejected.surrogate = Fingerprint::global(40);
     rejected.action.valid = true;
-    rejected.action.termination = atmd::DimerSurrogateActionTermination::Continue;
+    rejected.action.termination =
+        atmd::DimerSurrogateActionTermination::Continue;
     rejected.action.mode = gpr::Coord::Zero(1, 2);
     rejected.action.mode(0, 0) = 1.0;
     rejected.action.trial_positions = position.transpose();
@@ -5447,13 +5447,15 @@ TEST(OCINEBControllerTest, ChangedPosteriorActionRetiresConsumedModeProbe)
     Action current = rejected;
     current.surrogate = Fingerprint::global(41);
     controller.noteMmfActionChange(current);
-    EXPECT_FALSE(controller.shouldTrigger(2.0, true, 13, 18, true, true,
-        41, true, true, true, true, true, true, true));
+    EXPECT_FALSE(controller.shouldTrigger(2.0, true, 13, 18, true, true, 41,
+                                          true, true, true, true, true, true,
+                                          true));
     current.action.trial_positions(0, 0) += 0.01;
     controller.noteMmfActionChange(current);
     ASSERT_FALSE(controller.rejectedMmfSeedReplay(position, current, 13));
-    EXPECT_TRUE(controller.shouldTrigger(2.0, true, 13, 18, true, true,
-        41, true, true, true, false, true, true, true));
+    EXPECT_TRUE(controller.shouldTrigger(2.0, true, 13, 18, true, true, 41,
+                                         true, true, true, false, true, true,
+                                         true));
 }
 
 TEST(OCINEBControllerTest, NoiseFloorOpeningPreservesRejectedActionEvidence)
