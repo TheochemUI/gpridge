@@ -36,6 +36,90 @@ using CompSum = gpr::linalg::CompensatedSum;
 #endif
 }  // namespace
 
+Eigen::MatrixXd Sexpat::jointEnergyGradientCrossCovariance(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions) const
+{
+    const Eigen::Index dof = 3 * primitive_->conf_info.atoms_mov.type.size();
+    if (dof <= 0 || left_positions.cols() != dof ||
+        right_positions.cols() != dof || !left_positions.allFinite() ||
+        !right_positions.allFinite())
+        throw std::invalid_argument(
+            "Sexpat joint covariance requires molecular Cartesian rows");
+    const auto& lengths = primitive_->lengthScale;
+    if ((lengths.size() != 1 && lengths.size() != primitive_->conf_info.n_pt) ||
+        !lengths.allFinite() || (lengths.array() <= 0.0).any())
+        throw std::invalid_argument(
+            "Sexpat joint covariance requires positive pair length scales");
+
+    const auto left_rows =
+        radialPairFeatures(left_positions, primitive_->conf_info);
+    const auto right_rows =
+        radialPairFeatures(right_positions, primitive_->conf_info);
+    const Eigen::Index nl = left_positions.rows(), nr = right_positions.rows();
+    Eigen::MatrixXd result(nl * (dof + 1), nr * (dof + 1));
+    using Vector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
+    using Matrix = Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+    using Matrix3 = Eigen::Matrix<long double, 3, 3>;
+    const auto add_gradient = [&](Vector& output, const CutoffPairFeature& pair,
+                                  long double weight) {
+        const auto contribution = (weight * pair.gradient.cast<long double>()).eval();
+        output.segment<3>(3 * pair.first) += contribution;
+        if (3 * pair.second < dof)
+            output.segment<3>(3 * pair.second) -= contribution;
+    };
+
+    for (Eigen::Index i = 0; i < nl; ++i) {
+        for (Eigen::Index j = 0; j < nr; ++j) {
+            long double squared_distance = 0.0L;
+            Vector left_projection = Vector::Zero(dof);
+            Vector right_projection = Vector::Zero(dof);
+            Matrix jacobian_cross = Matrix::Zero(dof, dof);
+            forEachCutoffPair(
+                left_rows[i], right_rows[j],
+                [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
+                    const Eigen::Index type = a ? a->type : b->type;
+                    const long double length =
+                        lengths.data()[lengths.size() == 1 ? 0 : type];
+                    const long double inverse = 1.0L / (length * length);
+                    const long double delta =
+                        (a ? a->value : 0.0L) - (b ? b->value : 0.0L);
+                    squared_distance += inverse * delta * delta;
+                    if (a) add_gradient(left_projection, *a, inverse * delta);
+                    if (b) add_gradient(right_projection, *b, inverse * delta);
+                    if (!a || !b) return;
+                    // A pair Jacobian has at most two Cartesian atom blocks.
+                    const Matrix3 cross =
+                        inverse * a->gradient.cast<long double>() *
+                        b->gradient.cast<long double>().transpose();
+                    jacobian_cross.block<3, 3>(3 * a->first, 3 * b->first) += cross;
+                    if (3 * b->second < dof)
+                        jacobian_cross.block<3, 3>(3 * a->first, 3 * b->second) -= cross;
+                    if (3 * a->second < dof) {
+                        jacobian_cross.block<3, 3>(3 * a->second, 3 * b->first) -= cross;
+                        if (3 * b->second < dof)
+                            jacobian_cross.block<3, 3>(3 * a->second, 3 * b->second) += cross;
+                    }
+                });
+            const long double kernel =
+                primitive_->magnSigma2 * std::exp(-squared_distance);
+            result(i, j) = static_cast<double>(kernel);
+            for (Eigen::Index a = 0; a < dof; ++a) {
+                result((a + 1) * nl + i, j) =
+                    static_cast<double>(-2.0L * kernel * left_projection(a));
+                result(i, (a + 1) * nr + j) =
+                    static_cast<double>(2.0L * kernel * right_projection(a));
+                for (Eigen::Index b = 0; b < dof; ++b)
+                    result((a + 1) * nl + i, (b + 1) * nr + j) =
+                        static_cast<double>(
+                            kernel * (2.0L * jacobian_cross(a, b) -
+                                      4.0L * left_projection(a) * right_projection(b)));
+            }
+        }
+    }
+    return result;
+}
+
 bool Sexpat::meanHessianVector(const Coord& training,
                                const Eigen::VectorXd& weights,
                                const Eigen::VectorXd& position,

@@ -511,7 +511,30 @@ bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
         throw std::logic_error(
             "fixed manifold and soft geodesic kernels are an assembly error");
     }
-    if (!covariance.usesManifoldChart()) return false;
+    if (!covariance.usesManifoldChart()) {
+        if (covariance.usesGeodesicHeatKernel()) return false;
+        const Eigen::Index dimensions = 3 * atoms_config.atoms_mov.type.size();
+        const auto is_observation_tile = [&](const EigenMatrix& rows,
+                                             const Eigen::VectorXd& indices) {
+            if (dimensions <= 0 || rows.rows() != dimensions + 1 ||
+                indices.size() != rows.rows() || rows.cols() < dimensions)
+                return false;
+            for (Eigen::Index channel = 0; channel <= dimensions; ++channel) {
+                if (indices(channel) != channel ||
+                    !(rows.row(channel).head(dimensions).array() ==
+                      rows.row(0).head(dimensions).array()).all())
+                    return false;
+            }
+            return true;
+        };
+        if (!is_observation_tile(left, left_indices) ||
+            !is_observation_tile(right, right_indices))
+            return false;
+        result = Sexpat(covariance).jointEnergyGradientCrossCovariance(
+            left.topLeftCorner(1, dimensions),
+            right.topLeftCorner(1, dimensions));
+        return true;
+    }
     const Eigen::Index dimensions = covariance.manifoldDimensions();
     const JointOperand left_operand =
         extractJointPositions(left, left_indices, dimensions);
