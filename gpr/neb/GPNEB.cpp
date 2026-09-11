@@ -719,6 +719,17 @@ bool shouldDeferOieFixedPointRecovery(bool local_recovery_owns_replaceable_work,
     return local_recovery_owns_replaceable_work && !oracle_target_selected;
 }
 
+void OieFixedPointHistory::observeTraining(Eigen::Index row_count,
+                                          std::uint64_t revision)
+{
+    if (row_count != row_count_) {
+        resolutions.clear();
+        mmf_grants.clear();
+    }
+    row_count_ = row_count;
+    revision_ = revision;
+}
+
 bool posteriorVarianceExceedsTolerance(double max_variance, double threshold)
 {
     return threshold > 0.0 && std::isfinite(threshold) && max_variance > 0.0 &&
@@ -8639,8 +8650,8 @@ GPNEBResult runGpOieNeb(
     // training set last changed. A recurring signature after a completed
     // acquisition or redistribution attempt means the outer map remains
     // unchanged. New information resets the set.
-    std::vector<Eigen::VectorXd> fixed_point_signatures;
-    Eigen::Index fixed_point_signatures_ntrain = -1;
+    detail::OieFixedPointHistory fixed_point_history;
+    auto& fixed_point_signatures = fixed_point_history.resolutions;
     // Fixed-point signatures whose one-shot MMF grant is spent. A stalled
     // outer map (recurring signature, or a fixed point whose
     // redistribution has no measured need or GP support) authorizes one
@@ -8649,7 +8660,7 @@ GPNEBResult runGpOieNeb(
     // and the burst carries its own certificates, so this changes
     // liveness, never acceptance. The spent set resets with the
     // signature set when new training information arrives.
-    std::vector<Eigen::VectorXd> fixed_point_mmf_grants;
+    auto& fixed_point_mmf_grants = fixed_point_history.mmf_grants;
     bool fixed_point_requests_mmf = false;
     // Conn-Gould-Toint agreement-controlled trust radius (config
     // rho_trust): state lives across outer iterations; the fidelity
@@ -14352,11 +14363,10 @@ GPNEBResult runGpOieNeb(
                 }
                 const Eigen::VectorXd signature =
                     interiorPositionSignature(path);
-                if (training_obs.R.rows() != fixed_point_signatures_ntrain) {
-                    fixed_point_signatures.clear();
-                    fixed_point_mmf_grants.clear();
-                    fixed_point_signatures_ntrain = training_obs.R.rows();
-                }
+                fixed_point_history.observeTraining(
+                    training_obs.R.rows(),
+                    session ? session->trainingRevision()
+                            : static_cast<std::uint64_t>(result.oracle_calls));
                 // Only await when an acquisition target is still open.
                 // Empty reselect (all current geometries already in the
                 // training set) must fall through to re-schedule or clear;
