@@ -76,7 +76,8 @@ struct ClimbingImageIndexCertificate {
 
     /// A downhill recovery bound applies only to a verified higher-index
     /// point. Escape from a minimum requires an uphill search.
-    [[nodiscard]] double escapeEnergyCeiling(double refused_energy) const noexcept;
+    [[nodiscard]] double escapeEnergyCeiling(
+        double refused_energy) const noexcept;
 };
 
 [[nodiscard]] ClimbingImageIndexCertificate certifyClimbingImageIndex(
