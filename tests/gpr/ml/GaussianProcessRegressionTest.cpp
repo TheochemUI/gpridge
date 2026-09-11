@@ -7282,6 +7282,38 @@ TEST(ActivePosteriorTest, HssvdBackgroundMatchesSequentialConditioning)
     EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
 }
 
+TEST(ActivePosteriorTest, SpectralCovariancePreservesRepeatedTrainingChannels)
+{
+    GaussianProcessRegression model, dense;
+    configureActivePosteriorModel(model);
+    configureActivePosteriorModel(dense);
+    model.setHssvdBackend(true);
+    const Observation training = activePosteriorTraining();
+    model.updateModelWithFullData(training);
+    dense.updateModelWithFullData(training);
+
+    EigenMatrix query(5, training.R.cols());
+    query.row(0) = training.R.row(2);
+    query.row(1) = h2ZblPositions(1.17);
+    query.row(2) = training.R.row(0);
+    query.row(3) = training.R.row(2);
+    query.row(4) = training.R.row(1);
+    EigenMatrix actual, expected;
+    model.calculateObservationPosteriorCovariance(query, actual, false);
+    dense.calculateObservationPosteriorCovariance(query, expected, false);
+    ASSERT_EQ(actual.rows(), 35);
+    ASSERT_EQ(actual.cols(), 35);
+    EXPECT_LT((actual - expected).norm(), 2e-10);
+    for (Eigen::Index channel = 0; channel < 7; ++channel) {
+        EXPECT_LT((actual.row(channel * 5) - actual.row(channel * 5 + 3))
+                      .norm(),
+                  2e-12);
+        EXPECT_LT((actual.col(channel * 5) - actual.col(channel * 5 + 3))
+                      .norm(),
+                  2e-12);
+    }
+}
+
 TEST(ActivePosteriorTest, RepeatedBackgroundGeometryRetainsConditionalMean)
 {
     for (const bool spectral: {false, true}) {
