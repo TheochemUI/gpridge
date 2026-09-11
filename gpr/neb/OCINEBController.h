@@ -1028,6 +1028,15 @@ public:
     /// mode, or resolved trial geometry at the rejected seed.
     void noteMmfActionChange(detail::MmfPosteriorActionFingerprint action);
 
+    /// Record that the rejected action consumed a true-potential mode probe.
+    void noteMmfMinModeProbeConsumed()
+    {
+        min_mode_probe_spent_ = true;
+        pending_min_mode_probe_lease_ = false;
+        trap_surface_updated_ = false;
+        uncertified_hook_reject_active_ = false;
+    }
+
     /// Preview the first action selected by the same seed, model lease, and
     /// dimer configuration used by ~run~. The preview never invokes the
     /// accurate potential.

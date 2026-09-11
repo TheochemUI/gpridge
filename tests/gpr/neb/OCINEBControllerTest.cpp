@@ -5418,3 +5418,63 @@ TEST(OCINEBControllerTest, OracleCallLedgerRejectsRankLocalProviderSlice)
 // Training-energy MAD is the only amplitude ceiling: pure data scale.
 
 }  // namespace
+
+
+TEST(OCINEBControllerTest, ChangedPosteriorActionRetiresConsumedModeProbe)
+{
+    using Fingerprint = gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Action = gpr::neb::detail::MmfPosteriorActionFingerprint;
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    gpr::neb::OCINEBController controller(cfg);
+    controller.updateStabilityForOuter(13, 0);
+    controller.recordMmfHandoffForce(4.0, true);
+    Eigen::VectorXd position(2);
+    position << 1.0, 2.0;
+    Action rejected;
+    rejected.surrogate = Fingerprint::global(40);
+    rejected.action.valid = true;
+    rejected.action.termination = atmd::DimerSurrogateActionTermination::Continue;
+    rejected.action.mode = gpr::Coord::Zero(1, 2);
+    rejected.action.mode(0, 0) = 1.0;
+    rejected.action.trial_positions = position.transpose();
+    rejected.action.curvature = -1.0;
+    rejected.action.rotation_tolerance = 0.1;
+    controller.noteMmfRejectCiPosition(position, 13);
+    controller.noteMmfRejectActionSnapshot(rejected);
+    controller.noteMmfMinModeProbeConsumed();
+    Action current = rejected;
+    current.surrogate = Fingerprint::global(41);
+    controller.noteMmfActionChange(current);
+    EXPECT_FALSE(controller.shouldTrigger(2.0, true, 13, 18, true, true,
+        41, true, true, true, true, true, true, true));
+    current.action.trial_positions(0, 0) += 0.01;
+    controller.noteMmfActionChange(current);
+    ASSERT_FALSE(controller.rejectedMmfSeedReplay(position, current, 13));
+    EXPECT_TRUE(controller.shouldTrigger(2.0, true, 13, 18, true, true,
+        41, true, true, true, false, true, true, true));
+}
+
+TEST(OCINEBControllerTest, NoiseFloorOpeningPreservesRejectedActionEvidence)
+{
+    using Fingerprint = gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Action = gpr::neb::detail::MmfPosteriorActionFingerprint;
+    gpr::neb::OCINEBController controller(gpr::neb::OCINEBConfig{});
+    Eigen::VectorXd position(2);
+    position << 1.0, 2.0;
+    Action rejected;
+    rejected.surrogate = Fingerprint::global(40);
+    rejected.action.valid = true;
+    rejected.action.trial_positions = position.transpose();
+    controller.noteMmfRejectCiPosition(position, 13);
+    controller.noteMmfRejectActionSnapshot(rejected);
+    Action current = rejected;
+    current.surrogate = Fingerprint::global(41);
+    current.action.trial_positions(0, 0) += 0.01;
+    controller.noteMmfActionChange(current);
+    ASSERT_FALSE(controller.rejectedMmfSeedReplay(position, current, 13));
+    controller.openInformationGateAtNoiseFloor(position, current.surrogate, 13);
+    EXPECT_FALSE(controller.rejectedMmfSeedReplay(position, current, 13));
+    EXPECT_TRUE(controller.rejectedMmfSeedReplay(position, rejected, 13));
+}

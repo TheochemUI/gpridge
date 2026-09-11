@@ -3042,10 +3042,7 @@ void OCINEBController::recordBurstOutcome(
             // information gate re-runs the dimer rotation on the same
             // rejected geometry and burns oracle calls without a new
             // action. Keep the seed blocked until the CI moves.
-            min_mode_probe_spent_ = true;
-            pending_min_mode_probe_lease_ = false;
-            trap_surface_updated_ = false;
-            uncertified_hook_reject_active_ = false;
+            noteMmfMinModeProbeConsumed();
         }
     }
 }
