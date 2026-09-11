@@ -506,6 +506,15 @@ TEST(GeodesicHeatEnergyForceKernelTest,
     ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(position, direction,
                                                            action));
     EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
+    const Eigen::VectorXd reference_weights = factor.solve(targets);
+    EXPECT_TRUE(model.getAlpha().isApprox(
+        model.rowsInTrainingFactorLayout(reference_weights), 1.0e-10));
+    Eigen::VectorXd direct_action;
+    ASSERT_TRUE(composed->meanHessianVector(training.R, reference_weights,
+        position.row(0).transpose(), direction, direct_action));
+    EXPECT_LE((action - direct_action).norm(),
+              1.0e-9 * std::max(1.0, direct_action.norm()))
+        << "dispatched=" << action.transpose() << " direct=" << direct_action.transpose();
     gpr::Observation plus, minus;
     plus.R = position + 1.0e-5 * direction.transpose();
     minus.R = position - 1.0e-5 * direction.transpose();
@@ -514,6 +523,8 @@ TEST(GeodesicHeatEnergyForceKernelTest,
     const Eigen::VectorXd expected_action =
         (plus.G - minus.G).transpose() / 2.0e-5;
     EXPECT_GT(expected_action.norm(), 1.0e-5);
+    EXPECT_LE((direct_action - expected_action).norm(),
+              2.0e-6 * std::max(1.0, expected_action.norm()));
     EXPECT_LE((action - expected_action).norm(),
               2.0e-6 * std::max(1.0, expected_action.norm()));
 }
