@@ -5558,7 +5558,8 @@ ProposalAcquisitionTarget holdOieUnsupportedImages(
             const Eigen::Index offset = static_cast<Eigen::Index>(i - 1) * dof;
             if (!boundary && relaxable[i] &&
                 (held_positions.segment(offset, dof).array() !=
-                 accepted_positions.segment(offset, dof).array()).any()) {
+                 accepted_positions.segment(offset, dof).array())
+                    .any()) {
                 boundary.image_index = static_cast<int>(i);
                 boundary.positions = held_positions.segment(offset, dof);
             }

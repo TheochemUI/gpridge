@@ -7055,13 +7055,16 @@ TEST(GPNEBTest, UnsupportedImageHoldSelectsTheNewlyMovingBoundary)
         objective, accepted, blocked);
     ASSERT_TRUE(boundary);
     EXPECT_EQ(boundary.image_index, 3);
-    EXPECT_TRUE(boundary.positions.isApprox(proposed.segment(2 * dof, dof), 0.0));
+    EXPECT_TRUE(
+        boundary.positions.isApprox(proposed.segment(2 * dof, dof), 0.0));
     EXPECT_TRUE(path.image(1).positions.isApprox(accepted.head(dof), 0.0));
-    EXPECT_TRUE(path.image(2).positions.isApprox(accepted.segment(dof, dof), 0.0));
-    EXPECT_TRUE(path.image(3).positions.isApprox(accepted.segment(2 * dof, dof), 0.0));
+    EXPECT_TRUE(
+        path.image(2).positions.isApprox(accepted.segment(dof, dof), 0.0));
+    EXPECT_TRUE(
+        path.image(3).positions.isApprox(accepted.segment(2 * dof, dof), 0.0));
     EXPECT_TRUE(path.image(4).positions.isApprox(proposed.tail(dof), 0.0));
-    EXPECT_FALSE(gpr::neb::detail::holdOieUnsupportedImages(
-        objective, accepted, blocked));
+    EXPECT_FALSE(gpr::neb::detail::holdOieUnsupportedImages(objective, accepted,
+                                                            blocked));
 }
 
 TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicTrialStep)
