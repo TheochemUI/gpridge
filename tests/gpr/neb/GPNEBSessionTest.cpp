@@ -308,6 +308,82 @@ TEST(GPNEBTest, ActiveLearningSessionRetainsAcquiredJointObservation)
         acquired_gradient));
 }
 
+TEST(GPNEBTest, FixedPointHistoryRecognizesAcquisitionAtTheRowCeiling)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        atoms = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    const Eigen::VectorXd base = session.atoms_config.positions.row(0);
+    gpr::Coord band(3, base.size());
+    for (int i = 0; i < 6; ++i) {
+        Eigen::VectorXd position = base;
+        position(3) += 0.1 * i;
+        session.appendObservation(position, 0.5 * position.squaredNorm(),
+                                  position);
+        if (i < 3) band.row(i) = position.transpose();
+    }
+    ASSERT_EQ(session.training_obs.R.rows(), 6);
+    gpr::neb::detail::OieFixedPointHistory history;
+    history.observeTraining(session.training_obs.R.rows(),
+                            session.trainingRevision());
+    const Eigen::VectorXd signature = band.row(1).transpose();
+    history.resolutions.push_back(signature);
+    history.mmf_grants.push_back(signature);
+    const std::uint64_t revision = session.trainingRevision();
+
+    Eigen::VectorXd acquired = base;
+    acquired(3) += 1.5;
+    session.appendObservation(acquired, 0.5 * acquired.squaredNorm(), acquired);
+    ASSERT_EQ(session.boundActiveSetToBand(band, 6), 1);
+    ASSERT_EQ(session.training_obs.R.rows(), 6);
+    ASSERT_GT(session.trainingRevision(), revision);
+    ASSERT_TRUE(gpr::neb::detail::hasPosition(session.training_obs, acquired));
+
+    history.observeTraining(session.training_obs.R.rows(),
+                            session.trainingRevision());
+    EXPECT_TRUE(history.resolutions.empty());
+    EXPECT_TRUE(history.mmf_grants.empty());
+}
+
+TEST(GPNEBTest, FixedPointHistoryRetainsAttemptsWithoutNewMeasurements)
+{
+    gpr::neb::detail::OieFixedPointHistory history;
+    const Eigen::VectorXd signature = Eigen::VectorXd::LinSpaced(6, 0.0, 1.0);
+    history.observeTraining(128, 156);
+    history.resolutions.push_back(signature);
+    history.mmf_grants.push_back(signature);
+    history.observeTraining(128, 156);
+    ASSERT_EQ(history.resolutions.size(), 1U);
+    ASSERT_EQ(history.mmf_grants.size(), 1U);
+    EXPECT_TRUE(history.resolutions.front().isApprox(signature, 0.0));
+    EXPECT_TRUE(history.mmf_grants.front().isApprox(signature, 0.0));
+}
+
+TEST(GPNEBTest, FixedPointHistoryRecognizesRepeatedNoisyMeasurements)
+{
+    gpr::neb::ActiveLearningSession session;
+    const Eigen::VectorXd position = Eigen::VectorXd::Zero(6);
+    session.appendObservation(position, 1.0, Eigen::VectorXd::Ones(6));
+    gpr::neb::detail::OieFixedPointHistory history;
+    history.observeTraining(session.training_obs.R.rows(),
+                            session.trainingRevision());
+    history.resolutions.push_back(position);
+    history.mmf_grants.push_back(position);
+    session.appendObservation(position, 3.0, Eigen::VectorXd::Constant(6, 3.0));
+    ASSERT_EQ(session.training_obs.R.rows(), 1);
+    EXPECT_DOUBLE_EQ(session.training_obs.E(0, 0), 2.0);
+    EXPECT_TRUE(session.training_obs.G.row(0).isApprox(
+        Eigen::RowVectorXd::Constant(6, 2.0)));
+    history.observeTraining(session.training_obs.R.rows(),
+                            session.trainingRevision());
+    EXPECT_TRUE(history.resolutions.empty());
+    EXPECT_TRUE(history.mmf_grants.empty());
+}
+
 TEST(GPNEBTest, ActiveSetBudgetRetainsAcquiredCorrectionsAndBandAnchors)
 {
     gpr::neb::ActiveLearningSession session;

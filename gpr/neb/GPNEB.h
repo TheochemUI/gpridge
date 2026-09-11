@@ -1081,6 +1081,19 @@ bool commitOieRecoveryGrowthTrial(NEBPath& path,
 [[nodiscard]] bool shouldDeferOieFixedPointRecovery(
     bool local_recovery_owns_replaceable_work, bool oracle_target_selected);
 
+/// Resolution attempts and MMF grants belong to one set of measured data.
+/// Repeated visits to that state retain the cycle detector's history.
+struct OieFixedPointHistory {
+    std::vector<Eigen::VectorXd> resolutions;
+    std::vector<Eigen::VectorXd> mmf_grants;
+
+    void observeTraining(Eigen::Index row_count, std::uint64_t revision);
+
+private:
+    Eigen::Index row_count_ = -1;
+    std::uint64_t revision_ = 0;
+};
+
 [[nodiscard]] bool shouldActivateClimbingImage(const GPNEBConfig& config,
                                                bool ci_active, int outer,
                                                double band_force, double f0,
