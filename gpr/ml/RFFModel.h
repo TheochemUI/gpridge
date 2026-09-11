@@ -15,6 +15,11 @@
 
 namespace gpr {
 
+namespace linalg {
+class MpiCommunicator;
+class DistributedState;
+}
+
 /**
  * @brief Random Fourier Features (RFF) approximation to the SE kernel.
  *
@@ -45,6 +50,10 @@ namespace gpr {
  */
 class RFFModel {
 public:
+    RFFModel() = default;
+    explicit RFFModel(
+        std::shared_ptr<const linalg::MpiCommunicator> communication);
+
     enum class NormalEquationBackend {
         Eigen,
         Cutlass,
@@ -106,6 +115,8 @@ public:
     }
 
 private:
+    std::shared_ptr<const linalg::MpiCommunicator> communication_;
+    std::shared_ptr<linalg::DistributedState> distributed_state_;
     bool built_ = false;
     int D_rff_ = 0;
     NormalEquationBackend normal_equation_backend_ =
