@@ -224,6 +224,11 @@ public:
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
         Eigen::Index right_channel) const override;
 
+    /// Assemble all Cartesian channels from one sparse pair walk per geometry.
+    [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCrossCovariance(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions) const override;
+
     /// Prepare Cartesian derivative weights in active pair coordinates.
     /// Uniform translation weights vanish exactly for moving-moving pairs.
     [[nodiscard]] bool prepareAlphaK(
