@@ -8010,6 +8010,49 @@ TEST(ActivePosteriorTest, ComposedHessianIsContinuousNearPlanarGeometry)
     }
 }
 
+TEST(ActivePosteriorTest, CholeskyBackgroundHasPreparedSymmetricLinearHessian)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setHssvdBackend(false);
+    model.getSexpAtCovarianceFunction().setLengthScale(2e-3);
+    model.getLikGaussian().setSigma2(1e-7);
+    const auto full = activePosteriorTraining();
+    model.updateModelWithFullData(full);
+    ASSERT_FALSE(model.hasActivePosterior());
+    Coord position = full.R.row(1);
+    position(0, 3) += 8e-4;
+    position(0, 4) += 6e-4;
+    GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+    ASSERT_TRUE(model.prepareMeanHessianVectorHssvd(position, prepared));
+    Eigen::MatrixXd hessian(6, 6);
+    for (Eigen::Index d = 0; d < 6; ++d) {
+        Eigen::VectorXd action;
+        ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
+            position, Eigen::VectorXd::Unit(6, d), action));
+        hessian.col(d) = action;
+    }
+    ASSERT_GT(hessian.norm(), 1.0);
+    EXPECT_LT((hessian - hessian.transpose()).norm(),
+              1e-10 * hessian.norm());
+    Eigen::VectorXd direction(6), action, prepared_action;
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
+        position, direction, action));
+    ASSERT_TRUE(model.applyMeanHessianVectorHssvd(
+        prepared, direction, prepared_action));
+    EXPECT_LT((action - hessian * direction).norm(),
+              1e-10 * hessian.norm());
+    EXPECT_LT((action - prepared_action).norm(), 1e-12 * hessian.norm());
+    Observation plus, minus;
+    plus.R = position + 1e-7 * direction.transpose();
+    minus.R = position - 1e-7 * direction.transpose();
+    model.calculatePotentialDispatched(plus);
+    model.calculatePotentialDispatched(minus);
+    EXPECT_LT((action - (plus.G - minus.G).transpose() / 2e-7).norm(),
+              1e-5 * hessian.norm());
+}
+
 TEST(ActivePosteriorTest, ShortCartesianResidualHasSymmetricLinearHessian)
 {
     for (const bool spectral: {false, true}) {
