@@ -6978,6 +6978,62 @@ TEST(GPNEBTest, UnsupportedImageHoldPreservesTheFixedClimbingImage)
     EXPECT_TRUE(objective.positions().isApprox(accepted, 0.0));
 }
 
+namespace {
+
+void expectHeldImageBoundaryOwnership(bool held_image_measured)
+{
+    auto path = makeHarmonicBand(3);
+    path.image(3).is_climbing = true;
+    gpr::neb::detail::NEBBandObjective objective(path, []() { return true; });
+    const Eigen::Index dof = objective.imageDof();
+    const Eigen::VectorXd accepted = objective.positions();
+    const Eigen::VectorXd proposed =
+        accepted + Eigen::VectorXd::Constant(accepted.size(), 0.125);
+    objective.setPositions(proposed);
+    std::vector<char> blocked(path.numImages(), 0);
+    blocked[1] = 1;
+    const auto boundary = gpr::neb::detail::holdOieUnsupportedImages(
+        objective, accepted, blocked);
+    ASSERT_TRUE(boundary);
+    EXPECT_EQ(boundary.image_index, 1);
+    EXPECT_TRUE(boundary.positions.isApprox(proposed.head(dof), 0.0));
+    EXPECT_TRUE(path.image(1).positions.isApprox(accepted.head(dof), 0.0));
+
+    const std::vector<char> evaluated = {
+        1, static_cast<char>(held_image_measured), 1, 0, 1};
+    const std::vector<char> observed = evaluated;
+    const std::vector<char> certified(5, 0);
+    const std::vector<double> variance = {0.0, 0.01, 0.01, 10.0, 0.0};
+    const gpr::neb::detail::OieAcceptedDriftTarget drift{
+        boundary.image_index,
+        gpr::neb::detail::OieAcceptedDriftKind::PredictionKernelBoundary};
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        5, false, true, 3, evaluated, observed, certified, variance);
+    const auto selected = planner.selectPriorityTarget(
+        boundary, true, 3, 3, drift, true);
+    EXPECT_EQ(selected.image_index, 1);
+    EXPECT_EQ(selected.arm,
+              held_image_measured
+                  ? gpr::neb::detail::OieOracleSelectionArm::RejectedProposal
+                  : gpr::neb::detail::OieOracleSelectionArm::PredictionKernelDrift);
+    const auto retained = planner.selectRequiredCurrentChainMeasurementTarget(
+        selected, 3, drift);
+    EXPECT_EQ(retained.image_index, 1);
+    EXPECT_EQ(retained.arm, selected.arm);
+}
+
+}  // namespace
+
+TEST(GPNEBTest, UnsupportedImageHoldPublishesUnmeasuredBoundaryPriority)
+{
+    expectHeldImageBoundaryOwnership(false);
+}
+
+TEST(GPNEBTest, UnsupportedImageHoldPublishesMeasuredBoundaryProposal)
+{
+    expectHeldImageBoundaryOwnership(true);
+}
+
 TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicTrialStep)
 {
     gpr::EigenMatrix image_positions(3, 9);
