@@ -2145,12 +2145,11 @@ private:
      * @brief Apply covariance function and report ownership of its result.
      */
     template <typename CovFunc>
-    CovarianceAssemblyOwnership applyCovarianceFunction(const EigenMatrix& x,
-                                 const Eigen::VectorXd& ind_Ddim,
-                                 const Eigen::VectorXd& uDdim,
-                                 CovFunc& sexpat_cov_func, EigenMatrix& Ktemp,
-                                 bool do_reduce = true,
-                                 bool serial_per_rank = false) const;
+    CovarianceAssemblyOwnership applyCovarianceFunction(
+        const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
+        const Eigen::VectorXd& uDdim, CovFunc& sexpat_cov_func,
+        EigenMatrix& Ktemp, bool do_reduce = true,
+        bool serial_per_rank = false) const;
 
     /**
      * @brief Apply cross-covariance function between two sets of inputs.
