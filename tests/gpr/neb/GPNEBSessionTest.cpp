@@ -1533,6 +1533,79 @@ TEST(GPNEBTest, AttachGlobalManifoldChartReusesMatchingAnchor)
     EXPECT_FALSE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
 }
 
+TEST(GPNEBTest, IdenticalGlobalChartPreservesIndependentHeatAndLength)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int row = 0; row < 5; ++row) {
+        Eigen::VectorXd position = base;
+        const double displacement = 0.1 * (row - 2);
+        position(5) += displacement;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        gradient(2) = -8.0 * displacement;
+        gradient(5) = 8.0 * displacement;
+        session.appendObservation(position, 4.0 * displacement * displacement,
+                                  gradient);
+    }
+    session.refitGP(true);
+    const auto chart = makeTwoAtomInternalCoordinateChart(base);
+    ASSERT_TRUE(session.setGlobalInternalCoordinateChart(chart));
+    session.refitGP(false);
+    auto& covariance = session.gp.getSexpAtCovarianceFunction();
+    covariance.setGeodesicHeatReferencePath(session.training_obs.R, 50.0);
+    session.gp.updateModelWithFullData(session.training_obs);
+    const double length = covariance.getLengthScaleRef()(0, 0);
+    const auto joint =
+        covariance.assembledOperator()->jointEnergyGradientCovariance(
+            session.training_obs.R);
+    const auto epoch = session.surfaceEpoch();
+    ASSERT_TRUE(session.setGlobalInternalCoordinateChart(chart));
+    EXPECT_DOUBLE_EQ(covariance.getLengthScaleRef()(0, 0), length);
+    EXPECT_EQ(session.surfaceEpoch(), epoch);
+    EXPECT_TRUE(covariance.assembledOperator()
+                    ->jointEnergyGradientCovariance(session.training_obs.R)
+                    .isApprox(joint, 1.0e-13));
+}
+
+TEST(GPNEBTest, ChangedGlobalChartRequiresFittingTheSelectedCovariance)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int row = 0; row < 3; ++row) {
+        Eigen::VectorXd position = base;
+        position(5) += 0.1 * row;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        gradient(2) = -0.2 * row;
+        gradient(5) = 0.2 * row;
+        session.appendObservation(position, 0.01 * row * row, gradient);
+    }
+    session.refitGP(true);
+    ASSERT_FALSE(session.hyperparametersNeedRefit());
+    const auto chart = makeTwoAtomInternalCoordinateChart(base);
+    ASSERT_TRUE(session.setGlobalInternalCoordinateChart(chart));
+    EXPECT_TRUE(session.hyperparametersNeedRefit());
+    EXPECT_TRUE(session.wouldRefitAtNextRefresh());
+    EXPECT_TRUE(session.refitGPIfTrainingChanged(false));
+    EXPECT_FALSE(session.hyperparametersNeedRefit());
+    ASSERT_TRUE(session.setGlobalInternalCoordinateChart(chart));
+    EXPECT_FALSE(session.hyperparametersNeedRefit());
+    session.clearGlobalInternalCoordinateChart();
+    EXPECT_TRUE(session.hyperparametersNeedRefit());
+    EXPECT_TRUE(session.wouldRefitAtNextRefresh());
+}
+
 TEST(GPNEBTest, ClassicSetModelProfileKeepsGlobalManifoldChart)
 {
     gpr::neb::ActiveLearningSession session;
