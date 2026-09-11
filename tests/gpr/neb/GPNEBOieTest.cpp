@@ -6938,7 +6938,8 @@ TEST(GPNEBTest, UnsupportedImageHoldRestoresAcceptedGeometryBeforeFreezing)
     gpr::neb::detail::holdOieUnsupportedImages(objective, accepted, blocked);
 
     EXPECT_TRUE(path.image(1).positions.isApprox(accepted.head(dof), 0.0));
-    EXPECT_TRUE(path.image(2).positions.isApprox(proposed.segment(dof, dof), 0.0));
+    EXPECT_TRUE(
+        path.image(2).positions.isApprox(proposed.segment(dof, dof), 0.0));
     EXPECT_TRUE(path.image(3).positions.isApprox(accepted.tail(dof), 0.0));
     EXPECT_TRUE(path.image(1).is_climbing);
     EXPECT_EQ(objective.activeImages()[1], 0);
@@ -6949,7 +6950,8 @@ TEST(GPNEBTest, UnsupportedImageHoldRestoresAcceptedGeometryBeforeFreezing)
     EXPECT_TRUE(objective.positions().isApprox(accepted, 0.0));
     objective.setPositions(proposed);
     EXPECT_TRUE(path.image(1).positions.isApprox(accepted.head(dof), 0.0));
-    EXPECT_TRUE(path.image(2).positions.isApprox(proposed.segment(dof, dof), 0.0));
+    EXPECT_TRUE(
+        path.image(2).positions.isApprox(proposed.segment(dof, dof), 0.0));
     EXPECT_TRUE(path.image(3).positions.isApprox(accepted.tail(dof), 0.0));
 }
 
@@ -6968,7 +6970,8 @@ TEST(GPNEBTest, UnsupportedImageHoldPreservesTheFixedClimbingImage)
     blocked[1] = 1;
     gpr::neb::detail::holdOieUnsupportedImages(objective, accepted, blocked);
     EXPECT_TRUE(path.image(1).positions.isApprox(accepted.head(dof), 0.0));
-    EXPECT_TRUE(path.image(2).positions.isApprox(accepted.segment(dof, dof), 0.0));
+    EXPECT_TRUE(
+        path.image(2).positions.isApprox(accepted.segment(dof, dof), 0.0));
     EXPECT_TRUE(path.image(3).positions.isApprox(proposed.tail(dof), 0.0));
     EXPECT_TRUE(path.image(2).is_climbing);
     objective.setPositions(accepted);
