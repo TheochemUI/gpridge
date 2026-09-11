@@ -77,11 +77,12 @@ inline void requireRebuildableDenseL(const EigenMatrix& L, int m,
     std::abort();
 }
 
-inline void ordered_sum_bcast(double* data, int count)
+inline void ordered_sum_bcast(
+    double* data, int count,
+    DistributedState& st = DistributedState::instance())
 {
     if (count <= 0) return;
 
-    auto& st = DistributedState::instance();
     if (st.nprocs() == 1) return;
 
 #ifdef GPR_NATIVE_REDUCTIONS

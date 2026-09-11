@@ -38,6 +38,25 @@
 namespace gpr {
 namespace linalg {
 
+ScalapackPDPotrfInverse::ScalapackPDPotrfInverse(
+    std::shared_ptr<DistributedState> state)
+    : state_(std::move(state))
+{
+    if (!state_)
+        throw std::invalid_argument("distributed inverse requires a process grid");
+}
+
+DistributedState& ScalapackPDPotrfInverse::state() const
+{
+    return state_ ? *state_ : DistributedState::instance();
+}
+
+void ScalapackPDPotrfInverse::require_factor() const
+{
+    if (!factored_ || grid_generation_ != state().grid_generation())
+        throw std::logic_error("distributed inverse requires a factor on its active grid");
+}
+
 bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
                                         const int desc[9], int n)
 {
@@ -53,6 +72,12 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
     std::fill_n(L_desc_, 9, 0);
 
     if (n <= 0) return false;
+
+    auto& st = state();
+    st.initialize();
+    if (desc == nullptr || desc[1] != st.context() ||
+        desc[2] != n || desc[3] != n)
+        return false;
 
     int local_desc[9];
     std::copy_n(desc, 9, local_desc);
@@ -72,19 +97,17 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
     L_dist_ = std::move(K_distributed);
     std::copy_n(local_desc, 9, L_desc_);
     n_ = n;
+    grid_generation_ = st.grid_generation();
     factored_ = true;
     return true;
 }
 
 Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
 {
-    if (!factored_) {
-        throw std::logic_error(
-            "ScalapackPDPotrfInverse: solve called before factorise");
-    }
+    require_factor();
     // K x = b with K = L L^T factors as: solve L y = b (forward, pdtrsm
     // with trans=N), then L^T x = y (back, pdtrsm with trans=T).
-    auto& st = DistributedState::instance();
+    auto& st = state();
     int desc_b[9];
     int ncols = 1;
     std::vector<double> work = st.scatter_colvector_root(b, n_, desc_b);
@@ -111,13 +134,10 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
 
 EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
 {
-    if (!factored_) {
-        throw std::logic_error(
-            "ScalapackPDPotrfInverse: solve_mat called before factorise");
-    }
+    require_factor();
     // Solve K X = B via L L^T X = B: forward solve L Y = B, then back
     // solve L^T X = Y. At np=1 this matches DenseLLT to 1e-10.
-    auto& st = DistributedState::instance();
+    auto& st = state();
     int desc_b[9];
     int ncols = static_cast<int>(B.cols());
     std::vector<double> work = st.scatter(B, n_, ncols, desc_b);
@@ -144,11 +164,8 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
 
 double ScalapackPDPotrfInverse::log_det() const
 {
-    if (!factored_) {
-        throw std::logic_error(
-            "ScalapackPDPotrfInverse: log_det called before factorise");
-    }
-    auto& st = DistributedState::instance();
+    require_factor();
+    auto& st = state();
     const int local_rows = st.local_rows(n_);
     double local_sum = 0.0;
     for (int i = 0; i < n_; ++i) {
@@ -164,21 +181,18 @@ double ScalapackPDPotrfInverse::log_det() const
                                       static_cast<size_t>(local_j) *
                                           static_cast<size_t>(local_rows)]);
     }
-    if (st.nprocs() > 1) ordered_sum_bcast(&local_sum, 1);
+    if (st.nprocs() > 1) ordered_sum_bcast(&local_sum, 1, st);
     return 2.0 * local_sum;
 }
 
 double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
 {
-    if (!factored_) {
-        throw std::logic_error(
-            "ScalapackPDPotrfInverse: trace_inv_times called before factorise");
-    }
+    require_factor();
     // Scatter A through the BLACS layout, apply two pdtrsm's
     // (L Y = A, L^T Z = Y so Z = K^{-1} A), then sum the diagonal via
     // owner-aware local extraction + ordered_sum_bcast. No symmetry
     // exploitation on A; matches the base KernelInverse contract.
-    auto& st = DistributedState::instance();
+    auto& st = state();
     int desc_a[9];
     int ncols = static_cast<int>(A.cols());
     std::vector<double> work = st.scatter(A, n_, ncols, desc_a);
@@ -217,7 +231,7 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
                             static_cast<size_t>(local_j) *
                                 static_cast<size_t>(local_rows)];
     }
-    if (st.nprocs() > 1) ordered_sum_bcast(&local_trace, 1);
+    if (st.nprocs() > 1) ordered_sum_bcast(&local_trace, 1, st);
     return local_trace;
 }
 
