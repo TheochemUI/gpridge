@@ -14,6 +14,7 @@
 #include <exception>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 
 #include "../../structures/Structures.h"
 #include "MapObjective.h"
@@ -54,18 +55,31 @@ Eigen::Map<const Eigen::VectorXd> tensorToVec(
 /// publication belongs to the optimizer adapter after callback success.
 template <typename ClassName, typename FuncName>
 struct RgminNlmlCtx {
-    const gpr::EigenMatrix* x = nullptr;
-    const Eigen::VectorXd* x_ind = nullptr;
-    const Eigen::VectorXd* y = nullptr;
-    ClassName* holder = nullptr;
-    FuncName func = nullptr;
-    MapObjectiveConfig map_cfg{};
-    bool exact_curvature = false;
+    const gpr::EigenMatrix& x;
+    const Eigen::VectorXd& x_ind;
+    const Eigen::VectorXd& y;
+    ClassName& holder;
+    const FuncName func;
+    const MapObjectiveConfig& map_cfg;
+    const bool exact_curvature;
     Eigen::VectorXd cached_w;
     Eigen::VectorXd cached_g;
     double cached_energy = 0.0;
     bool cache_ok = false;
     RgminCallbackFailure failure;
+
+    RgminNlmlCtx(const gpr::EigenMatrix& positions,
+                 const Eigen::VectorXd& indices,
+                 const Eigen::VectorXd& targets, ClassName& model,
+                 FuncName objective, const MapObjectiveConfig& configuration,
+                 bool use_exact_curvature)
+        : x(positions), x_ind(indices), y(targets), holder(model),
+          func(objective), map_cfg(configuration),
+          exact_curvature(use_exact_curvature)
+    {
+        if (func == nullptr)
+            throw std::invalid_argument("rgmin requires an objective function");
+    }
 
     rgmin_status_t captureCallbackError(const char* callback) noexcept
     {
@@ -90,7 +104,7 @@ struct RgminNlmlCtx {
         }
         cached_energy = 0.0;
         gpr::EnergyAndGradient eg(cached_energy, cached_g);
-        (holder->*func)(w, *x, *x_ind, *y, eg);
+        (holder.*func)(w, x, x_ind, y, eg);
         cache_ok = true;
     }
 };
@@ -157,8 +171,8 @@ rgmin_status_t rgminCurv(void* user, const DLManagedTensorVersioned* x,
         const Eigen::VectorXd w = tensorToVec(x);
         const Eigen::VectorXd dir = tensorToVec(d);
         double exact = std::numeric_limits<double>::quiet_NaN();
-        if (!ctx->holder->evaluateDirectionalCurvature(*ctx->x_ind, *ctx->x,
-                                                       *ctx->y, dir, exact) ||
+        if (!ctx->holder.evaluateDirectionalCurvature(ctx->x_ind, ctx->x,
+                                                      ctx->y, dir, exact) ||
             !std::isfinite(exact)) {
             return RGMIN_INVALID_PARAMETER;
         }
