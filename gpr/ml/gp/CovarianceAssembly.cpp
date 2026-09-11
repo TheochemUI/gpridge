@@ -530,18 +530,12 @@ bool GaussianProcessRegression::assembleCompositeJointCovariance(
     const EigenMatrix& x, const Eigen::VectorXd& indices, SexpatCF& covariance,
     EigenMatrix& result) const
 {
-    if (covariance.usesManifoldChart() && covariance.usesGeodesicHeatKernel()) {
-        throw std::logic_error(
-            "fixed manifold and soft geodesic kernels are an assembly error");
-    }
     if (covariance.usesManifoldChart()) {
         const JointOperand operand =
             extractJointPositions(x, indices, covariance.manifoldDimensions());
-        const Pullback pullback(covariance.manifoldChart(),
-                                covariance.getMagnSigma2(),
-                                covariance.getLengthScaleRef()(0, 0));
+        const auto kernel = covariance.assembledOperator();
         result = scatterJointBlock(
-            pullback.jointEnergyGradientCovariance(operand.positions), operand,
+            kernel->jointEnergyGradientCovariance(operand.positions), operand,
             operand);
         covariance.addManifoldGeometryRowsEvaluatedForTesting(
             operand.positions.rows(), 0);
@@ -557,10 +551,6 @@ bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
     const Eigen::VectorXd& left_indices, const Eigen::VectorXd& right_indices,
     SexpatCF& covariance, EigenMatrix& result) const
 {
-    if (covariance.usesManifoldChart() && covariance.usesGeodesicHeatKernel()) {
-        throw std::logic_error(
-            "fixed manifold and soft geodesic kernels are an assembly error");
-    }
     if (!covariance.usesManifoldChart()) {
         if (covariance.usesGeodesicHeatKernel()) return false;
         const Eigen::Index dimensions = 3 * atoms_config.atoms_mov.type.size();
@@ -582,11 +572,9 @@ bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
         extractJointPositions(left, left_indices, dimensions);
     const JointOperand right_operand =
         extractJointPositions(right, right_indices, dimensions);
-    const Pullback pullback(covariance.manifoldChart(),
-                            covariance.getMagnSigma2(),
-                            covariance.getLengthScaleRef()(0, 0));
+    const auto kernel = covariance.assembledOperator();
     result =
-        scatterJointBlock(pullback.jointEnergyGradientCrossCovariance(
+        scatterJointBlock(kernel->jointEnergyGradientCrossCovariance(
                               left_operand.positions, right_operand.positions),
                           left_operand, right_operand);
     covariance.addManifoldGeometryRowsEvaluatedForTesting(
