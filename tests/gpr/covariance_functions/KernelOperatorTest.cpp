@@ -408,7 +408,19 @@ TEST(KernelOperatorTest, ChartParametersPreserveTheIndependentHeatMetric)
 
 TEST(KernelOperatorTest, ChartHeatHessianActionIncludesBothComponents)
 {
-    const auto chart = makeWaterChart();
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    const Eigen::VectorXd anchor = linearReferencePath().row(2).transpose();
+    const std::vector<PrimitiveInternal> topology{
+        PrimitiveInternal::bond(0, 1), PrimitiveInternal::bond(1, 2),
+        PrimitiveInternal::angle(0, 1, 2)};
+    const auto internals = std::make_shared<InternalCoordinateSet>(
+        3, std::vector<char>{},
+        gpr::geometry::resolveCollinearAngles(topology, anchor));
+    const auto chart = std::make_shared<InternalCoordinateChart>(internals, anchor);
+    ASSERT_TRUE(chart->valid());
+    ASSERT_EQ(chart->rank(), 4);
     const auto heat = std::make_shared<gpr::GeodesicHeat>(
         std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
             linearReferencePath(), makeTriatomicConfiguration(),
