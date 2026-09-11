@@ -209,9 +209,8 @@ inline void compute_kernel_prefactors(const FieldMatrixd& K,
 inline FieldMatrixd evaluate_kernel_matrix(const SexpatCF& cov_func,
                                            const Coord& x1, Coord& x2)
 {
-    FieldMatrixd K;
-    const_cast<SexpatCF&>(cov_func).calculateCovarianceMatrix(x1, x2, K);
-    return K;
+    if (x2.size() == 0) x2 = x1;
+    return Sexpat(cov_func).covarianceBlock(x1, x2, -1, -1);
 }
 
 }  // namespace
@@ -441,6 +440,38 @@ void SexpatCF::setGeodesicHeatReferencePath(const Coord& reference_path,
         std::make_shared<const GeodesicHeatEnergyForceKernel>(
             reference_path, conf_info, lengthScale, covariance_weight);
     clearDistanceCache();
+}
+
+FieldMatrixd SexpatCF::chartParameterBlock(
+    const Coord& left, const Coord& right, Eigen::Index left_channel,
+    Eigen::Index right_channel, ManifoldEnergyForceKernel::Derivative derivative) const
+{
+    auto kernel = std::make_shared<ManifoldEnergyForceKernel>(
+        manifold_chart_, magnSigma2, chart_length_scale_(0, 0));
+    kernel->setDerivative(derivative);
+    return Pullback(std::shared_ptr<const ManifoldEnergyForceKernel>(kernel))
+        .covarianceBlock(left, right, left_channel, right_channel);
+}
+
+void SexpatCF::chartDirectionalBlocks(
+    const Coord& left, const Coord& right, Eigen::Index left_channel,
+    Eigen::Index right_channel, const Eigen::VectorXd& direction,
+    FieldMatrixd& first, FieldMatrixd& second) const
+{
+    using Derivative = ManifoldEnergyForceKernel::Derivative;
+    const double magnitude_direction = direction.size() > 0 ? direction(0) : 0.0;
+    const double length_direction = direction.size() > 1 ? direction(1) : 0.0;
+    const auto value = chartParameterBlock(left, right, left_channel, right_channel,
+                                          Derivative::Value);
+    const auto length = chartParameterBlock(left, right, left_channel, right_channel,
+                                           Derivative::LogLengthScale);
+    first = magnitude_direction * value + length_direction * length;
+    second = magnitude_direction * magnitude_direction * value +
+             2.0 * magnitude_direction * length_direction * length;
+    if (length_direction != 0.0)
+        second.noalias() += length_direction * length_direction *
+            chartParameterBlock(left, right, left_channel, right_channel,
+                                Derivative::LogLengthScale2);
 }
 
 void SexpatCF::noteManifoldGeometryRows(Eigen::Index left_rows,
@@ -1864,6 +1895,15 @@ bool SexpatCF::applyCrossBlockGeometryToVector(
 void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
                                         std::vector<FieldMatrixd>& DKff)
 {
+    if (usesManifoldChart()) {
+        if (x2.size() == 0) x2 = x1;
+        DKff = {chartParameterBlock(x1, x2, -1, -1,
+                                   ManifoldEnergyForceKernel::Derivative::LogMagnitudeVariance),
+                chartParameterBlock(x1, x2, -1, -1,
+                                   ManifoldEnergyForceKernel::Derivative::LogLengthScale)};
+        return;
+    }
+
     io::ErrorManager err;
     FieldMatrixd dist;
     std::vector<FieldMatrixd> dist_pt;
@@ -1928,6 +1968,16 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     std::vector<FieldMatrixd>& DKff)
 {
+    if (usesManifoldChart()) {
+        if (x2.size() == 0) x2 = x1;
+        DKff.clear();
+        for (const auto derivative : {ManifoldEnergyForceKernel::Derivative::LogMagnitudeVariance,
+                                      ManifoldEnergyForceKernel::Derivative::LogLengthScale})
+            for (Eigen::Index i = 0; i < dims.size(); ++i)
+                DKff.push_back(chartParameterBlock(x1, x2, dims(i) - 1, -1, derivative));
+        return;
+    }
+
     // thread_local scratch, as in the two-dimension sibling above.
     thread_local std::vector<FieldMatrixd> Cdm;
     thread_local aux::Gradient grad_calculator;
@@ -1956,8 +2006,11 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     ExpDistArray expdist;
     ginput4(x1, x2, dims, Cdm, &expdist);
 
-    for (Index_t n = 0; n < Cdm.size(); ++n)
+    for (Index_t n = 0; n < Cdm.size(); ++n) {
+        if (usesGeodesicHeatKernel())
+            Cdm[n] -= geodesic_heat_kernel_->covarianceBlock(x1, x2, dims(n) - 1, -1);
         DKff.push_back(std::move(Cdm[n]));
+    }
 
     dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
@@ -2000,6 +2053,17 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
     const Coord& x1, Coord& x2, FieldMatrixIdx& dims1, FieldMatrixIdx& dims2,
     std::vector<FieldMatrixd>& DKff)
 {
+    if (usesManifoldChart()) {
+        if (dims1.size() != 1 || dims2.size() != 1)
+            throw std::invalid_argument("chart derivative dimensions must be 1x1");
+        if (x2.size() == 0) x2 = x1;
+        DKff.clear();
+        for (const auto derivative : {ManifoldEnergyForceKernel::Derivative::LogMagnitudeVariance,
+                                      ManifoldEnergyForceKernel::Derivative::LogLengthScale})
+            DKff.push_back(chartParameterBlock(x1, x2, dims1(0) - 1, dims2(0) - 1, derivative));
+        return;
+    }
+
     // thread_local assembly scratch, the same treatment ginput2/3/4 already
     // give their temporaries. These are vectors of Eigen matrices rebuilt on
     // every call; as plain locals each call reallocated every block, which is
@@ -2061,6 +2125,9 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
     else
         ginput3(x1, x2, dims1, dims2, DKdd, &expdist, &derivatives);
 
+    if (usesGeodesicHeatKernel())
+        DKdd[0] -= geodesic_heat_kernel_->covarianceBlock(
+            x1, x2, dims1(0) - 1, dims2(0) - 1);
     DKff.push_back(std::move(DKdd[0]));
 
     for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
@@ -2084,6 +2151,12 @@ void SexpatCF::calculateDirectionalCovarianceMatrix(
     const Coord& x1, Coord& x2, const Eigen::VectorXd& direction,
     FieldMatrixd& first, FieldMatrixd& second)
 {
+    if (usesManifoldChart()) {
+        if (x2.size() == 0) x2 = x1;
+        chartDirectionalBlocks(x1, x2, -1, -1, direction, first, second);
+        return;
+    }
+
     first.resize(0, 0);
     second.resize(0, 0);
     if (lengthScale.size() == 0) return;
@@ -2105,6 +2178,12 @@ void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives(
     const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     const Eigen::VectorXd& direction, FieldMatrixd& first, FieldMatrixd& second)
 {
+    if (usesManifoldChart()) {
+        if (x2.size() == 0) x2 = x1;
+        chartDirectionalBlocks(x1, x2, dims(0) - 1, -1, direction, first, second);
+        return;
+    }
+
     first.resize(0, 0);
     second.resize(0, 0);
     if (lengthScale.size() == 0) return;
@@ -2148,6 +2227,12 @@ void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives2(
     const Coord& x1, Coord& x2, FieldMatrixIdx& dims1, FieldMatrixIdx& dims2,
     const Eigen::VectorXd& direction, FieldMatrixd& first, FieldMatrixd& second)
 {
+    if (usesManifoldChart()) {
+        if (x2.size() == 0) x2 = x1;
+        chartDirectionalBlocks(x1, x2, dims1(0) - 1, dims2(0) - 1, direction, first, second);
+        return;
+    }
+
     first.resize(0, 0);
     second.resize(0, 0);
     if (lengthScale.size() == 0) return;

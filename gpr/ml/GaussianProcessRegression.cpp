@@ -1358,7 +1358,10 @@ void GaussianProcessRegression::clearGeodesicHeatPrior()
     if (sexpat_cov_func != nullptr) {
         sexpat_cov_func->clearGeodesicHeatKernel();
     }
-    restoreBaseKernelExecutionConfig();
+    if (sexpat_cov_func && sexpat_cov_func->usesManifoldChart())
+        configureExactCompositeKernel();
+    else
+        restoreBaseKernelExecutionConfig();
 }
 
 double GaussianProcessRegression::fitGeodesicHeatPrior(
@@ -1370,11 +1373,6 @@ double GaussianProcessRegression::fitGeodesicHeatPrior(
         throw std::logic_error(
             "geodesic heat prior requires an initialized GP");
     }
-    if (sexpat_cov_func->usesManifoldChart()) {
-        throw std::logic_error(
-            "fixed manifold and soft geodesic kernels are an assembly error");
-    }
-
     clearGeodesicHeatPrior();
     aux::AuxiliaryFunctionality auxiliary;
     EigenMatrix training_rows;
@@ -1392,7 +1390,7 @@ double GaussianProcessRegression::fitGeodesicHeatPrior(
                                      base_covariance,
                                      /*serial_per_rank=*/true);
     const GeodesicHeatEnergyForceKernel unit_geodesic(
-        reference_path, atoms_config, sexpat_cov_func->getLengthScaleRef(),
+        reference_path, atoms_config, sexpat_cov_func->getAtomisticLengthScaleRef(),
         /*covariance_weight=*/1.0);
     const EigenMatrix unit_geodesic_features =
         unit_geodesic.jointEnergyGradientFeatures(training_data.R);
