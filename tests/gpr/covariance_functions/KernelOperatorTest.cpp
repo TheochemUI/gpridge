@@ -425,8 +425,8 @@ TEST(KernelOperatorTest, EnergyDiagonalsMatchEveryComponentAndHyperderivative)
     std::vector<std::shared_ptr<const gpr::KernelOperator>> kernels{
         sexpat, pullback, heat,
         std::make_shared<gpr::Sum>(
-            std::vector<std::shared_ptr<const gpr::KernelOperator>>{
-                pullback, heat})};
+            std::vector<std::shared_ptr<const gpr::KernelOperator>>{pullback,
+                                                                    heat})};
     using Derivative = gpr::ManifoldEnergyForceKernel::Derivative;
     for (const auto derivative:
          {Derivative::LogMagnitudeVariance, Derivative::LogLengthScale,
@@ -439,7 +439,8 @@ TEST(KernelOperatorTest, EnergyDiagonalsMatchEveryComponentAndHyperderivative)
     for (const auto& kernel: kernels) {
         const Eigen::VectorXd expected =
             kernel->covarianceBlock(positions, positions, -1, -1).diagonal();
-        EXPECT_TRUE(kernel->energyDiagonal(positions).isApprox(expected, 1e-13));
+        EXPECT_TRUE(
+            kernel->energyDiagonal(positions).isApprox(expected, 1e-13));
         EXPECT_EQ(kernel->energyDiagonal(positions.topRows(0)).size(), 0);
     }
 }
@@ -449,9 +450,10 @@ TEST(KernelOperatorTest, DefaultEnergyDiagonalUsesOnlyPointwiseSelfCovariances)
     class PointwiseKernel final : public gpr::KernelOperator {
     public:
         mutable Eigen::Index evaluations = 0;
-        Eigen::MatrixXd covarianceBlock(
-            const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
-            Eigen::Index, Eigen::Index) const override
+        Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                        const Eigen::MatrixXd& right,
+                                        Eigen::Index,
+                                        Eigen::Index) const override
         {
             EXPECT_EQ(left.rows(), 1);
             EXPECT_EQ(right.rows(), 1);
@@ -470,12 +472,14 @@ TEST(KernelOperatorTest, EnergyCorrelationSupportHandlesExtremeVarianceScales)
     class LinearKernel final : public gpr::KernelOperator {
     public:
         explicit LinearKernel(double scale) : scale_(scale) { }
-        Eigen::MatrixXd covarianceBlock(
-            const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
-            Eigen::Index, Eigen::Index) const override
+        Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                        const Eigen::MatrixXd& right,
+                                        Eigen::Index,
+                                        Eigen::Index) const override
         {
             return scale_ * (left * right.transpose());
         }
+
     private:
         double scale_;
     };
