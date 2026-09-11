@@ -537,6 +537,8 @@ TEST(GeodesicHeatEnergyForceKernelTest,
     aux::AuxiliaryFunctionality auxiliary;
     auxiliary.assembleMatrixOfRepetitiveCoordinates(training.R, rows, indices);
     auxiliary.assembleVectorFromEnergyAndGradient(training, targets);
+    targets.head(training.R.rows()).array() -= model.outputMean();
+    targets /= model.outputScale();
     gpr::EigenMatrix base, combined;
     model.evaluateTrainingCovarianceMatrix(rows, indices, base, true);
     model.getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(
