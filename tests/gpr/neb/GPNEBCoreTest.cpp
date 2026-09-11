@@ -86,6 +86,26 @@ gpr::InputParameters makeTwoAtomGPParams()
     return params;
 }
 
+gpr::neb::NEBPath makeCoupledForceClimbingBand()
+{
+    Eigen::VectorXd initial = Eigen::VectorXd::Zero(6);
+    Eigen::VectorXd final_state = Eigen::VectorXd::Zero(6);
+    initial(1) = -1.0;
+    final_state(1) = 1.0;
+    initial(3) = final_state(3) = 2.0;
+    gpr::neb::NEBPath path(initial, final_state, 1, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).evaluated = true;
+        path.image(i).energy = i == 1 ? 0.0 : -0.5;
+        path.image(i).gradient = Eigen::VectorXd::Zero(6);
+    }
+    path.image(1).is_climbing = true;
+    path.image(1).gradient(0) = -1.0;
+    path.image(1).gradient(3) = 0.6;
+    path.computeNEBForces();
+    return path;
+}
+
 gpr::AtomsConfiguration makeTwoAtomGPConfig()
 {
     gpr::AtomsConfiguration cfg;
@@ -1284,6 +1304,61 @@ TEST(GPNEBTest, FixedPointMeasuredCandidateMovesOnlySelectedImage)
             i == selected_image ? proposal[i] : path.image(i).positions;
         EXPECT_TRUE(candidate[i].isApprox(expected, 1e-12));
     }
+}
+
+TEST(GPNEBTest, ClimbingRecoveryAcceptsMeasuredResidualDescent)
+{
+    auto source = makeCoupledForceClimbingBand();
+    auto candidate = source;
+    candidate.image(1).positions += 0.1 * source.nebForce(1);
+    candidate.image(1).gradient(0) = -1.02;
+    candidate.image(1).gradient(3) = 0.5;
+    ASSERT_GT(candidate.saddleForce(1), source.saddleForce(1));
+    ASSERT_LT(candidate.image(1).gradient.norm(),
+              source.image(1).gradient.norm());
+
+    const auto assessment =
+        gpr::neb::detail::assessMeasuredClimbingStep(source, candidate, 1);
+    EXPECT_EQ(assessment.action,
+              gpr::neb::detail::MeasuredResidualStepAction::Accept);
+    EXPECT_FALSE(assessment.backtrack_fraction.has_value());
+    EXPECT_DOUBLE_EQ(source.saddleForce(1), 1.0);
+    EXPECT_DOUBLE_EQ(candidate.saddleForce(1), 1.02);
+}
+
+TEST(GPNEBTest, ClimbingRecoveryBacktracksTheFullMeasuredResidual)
+{
+    auto source = makeCoupledForceClimbingBand();
+    auto candidate = source;
+    candidate.image(1).positions += source.nebForce(1);
+    candidate.image(1).gradient(0) = -1.2;
+    candidate.image(1).gradient(3) = -0.4;
+    ASSERT_GT(candidate.image(1).gradient.norm(),
+              source.image(1).gradient.norm());
+
+    const auto assessment =
+        gpr::neb::detail::assessMeasuredClimbingStep(source, candidate, 1);
+    EXPECT_EQ(assessment.action,
+              gpr::neb::detail::MeasuredResidualStepAction::Backtrack);
+    ASSERT_TRUE(assessment.backtrack_fraction.has_value());
+    EXPECT_NEAR(*assessment.backtrack_fraction, 5.0 / 13.0, 1e-14);
+}
+
+TEST(GPNEBTest, ClimbingRecoveryRequiresMeasuredSingleImageMotion)
+{
+    const auto source = makeCoupledForceClimbingBand();
+    auto candidate = source;
+    candidate.image(1).positions += 0.1 * source.nebForce(1);
+    candidate.image(1).gradient *= 0.5;
+    candidate.image(1).evaluated = false;
+    EXPECT_EQ(gpr::neb::detail::assessMeasuredClimbingStep(source, candidate, 1)
+                  .action,
+              gpr::neb::detail::MeasuredResidualStepAction::Reject);
+    candidate.image(1).evaluated = true;
+    candidate.image(0).positions(0) += 0.1;
+    EXPECT_EQ(gpr::neb::detail::assessMeasuredClimbingStep(source, candidate, 1)
+                  .action,
+              gpr::neb::detail::MeasuredResidualStepAction::Reject);
 }
 
 TEST(GPNEBTest, FixedPointCandidateRequiresStrictMeasuredForceImprovement)
