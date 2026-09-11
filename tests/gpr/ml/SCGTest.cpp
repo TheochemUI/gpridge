@@ -10,8 +10,10 @@
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <iomanip>
 #include <limits>
+#include <stdexcept>
 #include <vector>
 
 #include "../../../gpr/ml/MapLBFGS.h"
@@ -2842,6 +2844,109 @@ TEST_F(SCGTest, inlaDestRfoUsesFiniteUnsquashedLogBox)
 
 #ifdef USE_RGMIN
 namespace {
+struct ThrowingRgminObjective {
+    bool throw_curvature = false;
+    bool throw_nonstandard = false;
+
+    void evaluate(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  gpr::EnergyAndGradient& result)
+    {
+        if (!throw_curvature) {
+            if (throw_nonstandard) throw 17;
+            throw std::runtime_error("residual objective failed");
+        }
+        result.energy = w.squaredNorm();
+        result.gradient = 2.0 * w;
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd&, double&)
+    {
+        throw std::runtime_error("residual curvature failed");
+    }
+};
+
+template <typename Optimizer>
+bool rejectsThrowingRgminFit(bool curvature, bool nonstandard = false)
+{
+    Optimizer optimizer;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 0;
+    settings.common.report_level = 1;
+    settings.curvature_mode = gpr::ScgCurvatureMode::EXACT;
+    optimizer.setAlgorithmSettings(settings);
+    ThrowingRgminObjective objective{curvature, nonstandard};
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd empty(0);
+    Eigen::VectorXd theta = Eigen::VectorXd::Ones(2);
+    const funcmin::MapObjectiveConfig configuration;
+    optimizer.optimize(x, empty, empty, theta,
+                       &ThrowingRgminObjective::evaluate, objective, 0.0,
+                       empty, &configuration);
+    return optimizer.failedOptim && !optimizer.exhaustedIterationBudget &&
+           (theta.array() == 1.0).all();
+}
+
+TEST_F(SCGTest, RgminLbfgsContainsObjectiveExceptions)
+{
+    EXPECT_EXIT(
+        std::_Exit(rejectsThrowingRgminFit<funcmin::RgminOpt>(false) ? 0 : 1),
+        ::testing::ExitedWithCode(0), "residual objective failed");
+}
+
+TEST_F(SCGTest, RgminScgContainsObjectiveExceptions)
+{
+    EXPECT_EXIT(
+        std::_Exit(rejectsThrowingRgminFit<funcmin::RgminScg>(false) ? 0 : 1),
+        ::testing::ExitedWithCode(0), "residual objective failed");
+}
+
+TEST_F(SCGTest, RgminScgContainsCurvatureExceptions)
+{
+    EXPECT_EXIT(
+        std::_Exit(rejectsThrowingRgminFit<funcmin::RgminScg>(true) ? 0 : 1),
+        ::testing::ExitedWithCode(0), "residual curvature failed");
+}
+
+TEST_F(SCGTest, RgminLbfgsContainsNonstandardExceptions)
+{
+    EXPECT_EXIT(
+        std::_Exit(rejectsThrowingRgminFit<funcmin::RgminOpt>(false, true)
+                       ? 0 : 1),
+        ::testing::ExitedWithCode(0), "non-standard exception");
+}
+
+TEST_F(SCGTest, RgminGradientCallbackContainsObjectiveExceptions)
+{
+    using Context = funcmin::RgminNlmlCtx<
+        ThrowingRgminObjective, decltype(&ThrowingRgminObjective::evaluate)>;
+    ThrowingRgminObjective objective;
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd empty(0);
+    Context context;
+    context.x = &x;
+    context.x_ind = &empty;
+    context.y = &empty;
+    context.holder = &objective;
+    context.func = &ThrowingRgminObjective::evaluate;
+    Eigen::VectorXd theta = Eigen::VectorXd::Ones(2);
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(2);
+    auto* input = rgmin_tensor_borrow_cpu_f64(theta.data(), theta.size());
+    auto* output = rgmin_tensor_borrow_cpu_f64(gradient.data(), gradient.size());
+    ASSERT_NE(input, nullptr);
+    ASSERT_NE(output, nullptr);
+    rgmin_status_t status = RGMIN_SUCCESS;
+    EXPECT_NO_THROW(status = funcmin::rgminGrad<Context>(&context, input,
+                                                         output));
+    EXPECT_EQ(status, RGMIN_INTERNAL_ERROR);
+    EXPECT_TRUE(gradient.array().isNaN().all());
+    rgmin_tensor_free(output);
+    rgmin_tensor_free(input);
+}
+
 // Consecutive-identical w is one visit: dest eval+grad is two callbacks
 // at the same point; SCG.inl is one evaluate_penalized.
 // FD shares the algorithm and stays inside 1e-10. EXACT prices the
