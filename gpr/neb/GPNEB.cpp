@@ -5549,10 +5549,19 @@ void holdOieUnsupportedImages(NEBBandObjective& objective,
     }
     std::vector<char> relaxable = objective.activeImages();
     if (relaxable.empty()) relaxable.assign(blocked_images.size(), 1);
+    Eigen::VectorXd held_positions = objective.positions();
     for (std::size_t i = 0; i < blocked_images.size() && i < relaxable.size();
          ++i) {
-        if (blocked_images[i]) relaxable[i] = 0;
+        if (!blocked_images[i]) continue;
+        relaxable[i] = 0;
+        if (i > 0 && i + 1 < blocked_images.size()) {
+            const Eigen::Index offset = static_cast<Eigen::Index>(i - 1) * dof;
+            held_positions.segment(offset, dof) =
+                accepted_positions.segment(offset, dof);
+        }
     }
+    // Rollback uses the original motion mask; a held image cannot move.
+    objective.setPositions(held_positions);
     objective.setActiveImages(std::move(relaxable));
 }
 
@@ -10286,6 +10295,10 @@ GPNEBResult runGpOieNeb(
                 // The curvature history was built over a wider set of
                 // moving images and no longer describes this subspace.
                 band_stepper.reset();
+                if (!band_objective.refresh(false)) {
+                    inner_exit = "refresh_fail";
+                    break;
+                }
             }
             const bool drift_break =
                 !config.eon_inner_mode &&
