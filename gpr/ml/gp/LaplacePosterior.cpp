@@ -375,9 +375,9 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
 #ifdef GPR_LINALG_SCALAPACK
     if (signature.mpi_size > 1) {
         MPI_Allreduce(MPI_IN_PLACE, phi_buf.data(), K, MPI_DOUBLE, MPI_MIN,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
         MPI_Allreduce(MPI_IN_PLACE, valid_buf.data(), K, MPI_INT, MPI_MAX,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
     }
 #endif
 
@@ -437,7 +437,7 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
                 factor.alpha.resize(signature.y_train.size());
             }
             MPI_Bcast(factor.alpha.data(), alpha_count, MPI_DOUBLE,
-                      factor.owner_rank, MPI_COMM_WORLD);
+                      factor.owner_rank, mpiContext().comm);
         }
     }
 #endif
@@ -473,7 +473,7 @@ bool GaussianProcessRegression::buildUniformParticlePosteriorState(
 #ifdef GPR_LINALG_SCALAPACK
     if (signature.mpi_size > 1) {
         MPI_Allreduce(MPI_IN_PLACE, valid_buf.data(), K, MPI_INT, MPI_MAX,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
     }
 #endif
 
@@ -517,7 +517,7 @@ bool GaussianProcessRegression::calculateRankOwnedMapPosteriorMoments(
 #ifdef GPR_LINALG_SCALAPACK
     if (signature.mpi_size > 1) {
         MPI_Allreduce(MPI_IN_PLACE, &valid, 1, MPI_INT, MPI_MAX,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
     }
 #endif
     if (valid == 0) return false;
@@ -893,7 +893,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
             if (local_mean.size() > std::numeric_limits<int>::max()) {
                 return false;
             }
-            linalg::ordered_sum_bcast(local_mean.data(),
+            backend().ordered_sum_bcast(local_mean.data(),
                                       static_cast<int>(local_mean.size()));
         }
     }

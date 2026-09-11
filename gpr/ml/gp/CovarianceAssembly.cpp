@@ -263,7 +263,7 @@ namespace {
     FieldMatrixd block_out;
     std::vector<FieldMatrixd> block_derivatives;
 #ifdef GPR_LINALG_SCALAPACK
-    auto& mpi_st = linalg::DistributedState::instance();
+    auto& mpi_st = backend().distributed();
     mpi_st.initialize();
     const int mpi_rank = mpi_st.myrank();
     const int mpi_np = mpi_st.nprocs();
@@ -340,12 +340,12 @@ namespace {
     // One owner per (block, transpose-partner) pair: disjoint support,
     // exact under Allreduce (see disjoint_sum_bcast).
     if (do_reduce && !serial_per_rank && mpi_np > 1) {
-        linalg::disjoint_sum_bcast(Ktemp.data(),
+        backend().disjoint_sum_bcast(Ktemp.data(),
                                    static_cast<int>(Ktemp.size()));
         if (covariance_derivatives != nullptr)
             for (std::size_t i = 1; i < covariance_derivatives->size(); ++i) {
                 auto& derivative = (*covariance_derivatives)[i];
-                linalg::disjoint_sum_bcast(derivative.data(),
+                backend().disjoint_sum_bcast(derivative.data(),
                                            static_cast<int>(derivative.size()));
             }
     }
@@ -873,7 +873,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         out.valid = true;
         return true;
     }
-    auto& _mpi_st_subset = linalg::DistributedState::instance();
+    auto& _mpi_st_subset = backend().distributed();
     _mpi_st_subset.initialize();
     const Index_t proc_rows = static_cast<Index_t>(_mpi_st_subset.nprow());
     const Index_t proc_cols = static_cast<Index_t>(_mpi_st_subset.npcol());
@@ -1243,7 +1243,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         // Public dense assembly contract: every rank receives the same
         // covariance matrix. The direct Cholesky path uses
         // decomposeCovarianceMatrixScalapack and bypasses this dense API.
-        auto& _st = linalg::DistributedState::instance();
+        auto& _st = backend().distributed();
         const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
         _st.initialize(tile_size);
         applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp,
@@ -1256,7 +1256,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         // single-rank assembly order (const, sexpat, lik) bit-for-bit
         // at every rank count.
         if (_st.nprocs() > 1) {
-            linalg::disjoint_sum_bcast(Ktemp.data(),
+            backend().disjoint_sum_bcast(Ktemp.data(),
                                        static_cast<int>(Ktemp.size()));
             ++distributed_training_covariance_assemblies_for_testing_;
         }
@@ -1388,7 +1388,7 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
 
     EigenMatrix Ktemp;
 #ifdef GPR_LINALG_SCALAPACK
-    auto& _st = linalg::DistributedState::instance();
+    auto& _st = backend().distributed();
     // serial_per_rank callers assemble rank-locally and must not touch
     // BLACS: initialize() rebuilds the grid whenever the requested block
     // size differs from the live one, and that drops the cached Cholesky
@@ -1415,7 +1415,7 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     // Allreduce exact, and the rank-local const + lik adds reproduce
     // the single-rank assembly order bit-for-bit at every rank count.
     if (!serial_per_rank && _st.nprocs() > 1) {
-        linalg::disjoint_sum_bcast(Ktemp.data(),
+        backend().disjoint_sum_bcast(Ktemp.data(),
                                    static_cast<int>(Ktemp.size()));
         ++distributed_training_covariance_assemblies_for_testing_;
     }
@@ -1506,7 +1506,7 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
         return;
     }
 
-    auto& st = linalg::DistributedState::instance();
+    auto& st = backend().distributed();
     const Index_t obs_tile_size1 = static_cast<Index_t>(x1_ind.maxCoeff()) + 1;
     const Index_t obs_tile_size2 = static_cast<Index_t>(x2_ind.maxCoeff()) + 1;
     st.initialize(static_cast<int>(obs_tile_size1));

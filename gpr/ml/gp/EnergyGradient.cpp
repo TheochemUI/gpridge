@@ -308,13 +308,13 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
         if (!mpi_up) return local_seconds;
 
         int nprocs = 1;
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        MPI_Comm_size(mpiContext().comm, &nprocs);
         if (nprocs == 1) return local_seconds;
 
         const double send_seconds = local_seconds;
         double global_seconds = 0.0;
         MPI_Allreduce(&send_seconds, &global_seconds, 1, MPI_DOUBLE, MPI_MAX,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
         return global_seconds;
 #else
         return local_seconds;
@@ -348,7 +348,7 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
         const auto posterior_start = std::chrono::steady_clock::now();
         calculateMeanPrediction(y);
 
-        zc = linalg::log_det_cholesky(L);
+        zc = backend().log_det_cholesky(L);
         edata = 0.5 * n * log(2 * M_PI) + zc +
                 0.5 * b.dot(b);  // Line 7, zc should be negative
 
@@ -456,13 +456,13 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         if (!mpi_up) return local_seconds;
 
         int nprocs = 1;
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        MPI_Comm_size(mpiContext().comm, &nprocs);
         if (nprocs == 1) return local_seconds;
 
         const double send_seconds = local_seconds;
         double global_seconds = 0.0;
         MPI_Allreduce(&send_seconds, &global_seconds, 1, MPI_DOUBLE, MPI_MAX,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
         return global_seconds;
 #else
         return local_seconds;
@@ -521,13 +521,13 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             // The objective and gradient share the Cholesky reduction of C.
             // The diagnostic eigenbasis is materialized only on request.
 #ifdef GPR_LINALG_SCALAPACK
-            auto& st_obj = linalg::DistributedState::instance();
+            auto& st_obj = backend().distributed();
             st_obj.invalidate_L();
             st_obj.invalidate_inv();
             training_cholesky_is_distributed_ = false;
 #endif
             const bool chol_ok =
-                linalg::cholesky(C, L) &&
+                backend().cholesky(C, L) &&
                 linalg::cholesky_rank_update(L, constant_update);
             const double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
             if (chol_ok) {
@@ -540,16 +540,16 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                 // b = L^{-1} y, alpha = L^{-T} b, logdet = 2 sum log diag(L);
                 // identical reduction to the Cholesky-backend objective.
                 const Eigen::VectorXd b_obj =
-                    linalg::forward_solve(L, y_factor);
+                    backend().forward_solve(L, y_factor);
                 const Eigen::VectorXd alpha_factor =
-                    linalg::back_solve(L, b_obj);
+                    backend().back_solve(L, b_obj);
                 const Eigen::VectorXd alpha =
                     permuted_factor_layout
                         ? gpr::unpermuteVector(alpha_factor,
                                                training_permutation_)
                         : alpha_factor;
                 const double quad = b_obj.dot(b_obj);
-                const double logdet = 2.0 * linalg::log_det_cholesky(L);
+                const double logdet = 2.0 * backend().log_det_cholesky(L);
                 if (alpha.size() == y.size() && std::isfinite(logdet) &&
                     alpha.allFinite()) {
                     C.noalias() +=
@@ -591,8 +591,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                             int mpi_initialized = 0;
                             MPI_Initialized(&mpi_initialized);
                             if (mpi_initialized) {
-                                MPI_Comm_rank(MPI_COMM_WORLD, &rk);
-                                MPI_Comm_size(MPI_COMM_WORLD, &np);
+                                MPI_Comm_rank(mpiContext().comm, &rk);
+                                MPI_Comm_size(mpiContext().comm, &np);
                             }
 #endif
                             if (rk == 0)
@@ -630,13 +630,13 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 
     const auto cholesky_start = std::chrono::steady_clock::now();
 #ifdef GPR_LINALG_SCALAPACK
-    auto& st = linalg::DistributedState::instance();
+    auto& st = backend().distributed();
     st.invalidate_L();
     st.invalidate_inv();
     training_cholesky_is_distributed_ = false;
 #endif
     is_decomposed_succesfully =
-        linalg::cholesky(C, L) &&
+        backend().cholesky(C, L) &&
         linalg::cholesky_rank_update(L, constant_update);
     if (is_decomposed_succesfully)
         C.noalias() += constant_update * constant_update.transpose();
@@ -667,7 +667,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     calculateMeanPrediction(y);
 
     const Index_t n = static_cast<Index_t>(x.rows());
-    const double zc = linalg::log_det_cholesky(L);
+    const double zc = backend().log_det_cholesky(L);
     double edata = 0.5 * n * std::log(2.0 * M_PI) + zc + 0.5 * b.dot(b);
     double eprior = 0.0;
     if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
@@ -1240,7 +1240,7 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     int nprocs = 1;
 #ifdef GPR_LINALG_SCALAPACK
     {
-        auto& st = linalg::DistributedState::instance();
+        auto& st = backend().distributed();
         st.initialize();
         rank = st.myrank();
         nprocs = st.nprocs();
@@ -1263,7 +1263,7 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (nprocs > 1) {
-        linalg::ordered_sum_bcast(&local_sum, 1);
+        backend().ordered_sum_bcast(&local_sum, 1);
     }
 #endif
 
@@ -1347,13 +1347,13 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         if (!mpi_up) return local_seconds;
 
         int nprocs = 1;
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        MPI_Comm_size(mpiContext().comm, &nprocs);
         if (nprocs == 1) return local_seconds;
 
         const double send_seconds = local_seconds;
         double global_seconds = 0.0;
         MPI_Allreduce(&send_seconds, &global_seconds, 1, MPI_DOUBLE, MPI_MAX,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
         return global_seconds;
 #else
         return local_seconds;
@@ -1420,7 +1420,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     } else {
         // Keep the SCG algebra in terms of the Cholesky factor and solves:
         // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
-        alpha = linalg::back_solve(L, b);
+        alpha = backend().back_solve(L, b);
     }
     const double alpha_seconds =
         profile_gradient_split
@@ -1428,7 +1428,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             : 0.0;
 
 #ifdef GPR_LINALG_SCALAPACK
-    auto& st = linalg::DistributedState::instance();
+    auto& st = backend().distributed();
     if (!use_hssvd_gradient) {
         gpr::assertMsg(
             st.has_cached_L() && st.cached_n() == static_cast<int>(x.rows()),
@@ -1437,7 +1437,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     }
     const double inverse_seconds = 0.0;
 #else
-    if (!use_hssvd_gradient) invC = linalg::cholesky_inverse(L);
+    if (!use_hssvd_gradient) invC = backend().cholesky_inverse(L);
     const double inverse_seconds = 0.0;
 #endif
 

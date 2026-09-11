@@ -39,6 +39,7 @@
 #include "ModeRefitPolicy.h"
 #include "RFFModel.h"  // RFFModel for the layered RFF predict path
 #include "gpr/Enums.h"
+#include "gpr/linalg/BackendContext.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "gpr/linalg/DistributedState.h"
 #endif
@@ -269,7 +270,14 @@ public:
     };
 
     GaussianProcessRegression();
+    explicit GaussianProcessRegression(
+        std::shared_ptr<const linalg::MpiCommunicator> communication);
     virtual ~GaussianProcessRegression();
+
+    [[nodiscard]] linalg::MpiContext mpiContext() const
+    {
+        return backend().mpi();
+    }
 
     /**
      * @brief Initialize GPR class.
@@ -1221,7 +1229,7 @@ public:
     {
         scalapack_block_size_ = block_size;
 #ifdef GPR_LINALG_SCALAPACK
-        linalg::DistributedState::instance().configure(scalapack_block_size_,
+        backend().distributed().configure(scalapack_block_size_,
                                                        scalapack_nprow_);
 #endif
     }
@@ -1234,7 +1242,7 @@ public:
     {
         scalapack_nprow_ = nprow;
 #ifdef GPR_LINALG_SCALAPACK
-        linalg::DistributedState::instance().configure(scalapack_block_size_,
+        backend().distributed().configure(scalapack_block_size_,
                                                        scalapack_nprow_);
 #endif
     }
@@ -1693,7 +1701,7 @@ public:
                 R_matrix, R_indices, kernel_dist, desc, nobs)) {
             return false;
         }
-        EigenMatrix gathered = linalg::DistributedState::instance().gather(
+        EigenMatrix gathered = backend().distributed().gather(
             kernel_dist.data(), desc, nobs, nobs);
         kernel = hasTrainingPermutation() ? gpr::unpermuteSymmetricMatrix(
                                                 gathered, training_permutation_)
@@ -3181,6 +3189,11 @@ private:
 
     struct OptimizerState;
     std::unique_ptr<OptimizerState> optimizer_state_;
+    std::shared_ptr<linalg::BackendContext> backend_context_;
+    [[nodiscard]] linalg::BackendContext& backend() const
+    {
+        return *backend_context_;
+    }
     void selectHyperparameterOptimizer(
         HyperparameterOptimizationMode mode) noexcept;
 #ifdef USE_RGMIN

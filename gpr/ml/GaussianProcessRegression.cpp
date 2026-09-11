@@ -78,7 +78,8 @@ using namespace detail;
 // gp/LaplacePosteriorTypes.h (included above).
 
 GaussianProcessRegression::GaussianProcessRegression()
-    : optimizer_state_(std::make_unique<OptimizerState>())
+    : optimizer_state_(std::make_unique<OptimizerState>()),
+      backend_context_(std::make_shared<linalg::BackendContext>())
 {
     sigma2 = 1e-7;
     jitter_sigma2 = 1e-6;
@@ -99,6 +100,14 @@ GaussianProcessRegression::GaussianProcessRegression()
 }
 
 GaussianProcessRegression::~GaussianProcessRegression() = default;
+
+GaussianProcessRegression::GaussianProcessRegression(
+    std::shared_ptr<const linalg::MpiCommunicator> communication)
+    : GaussianProcessRegression()
+{
+    backend_context_ = std::make_shared<linalg::BackendContext>(communication);
+    rff_model_ = RFFModel(std::move(communication));
+}
 
 #ifdef USE_RGMIN
 void GaussianProcessRegression::setRgminMethod(rgmin_method_t method) noexcept
@@ -186,7 +195,7 @@ void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
     rff_replaces_exact_ = false;
 
 #ifdef GPR_LINALG_SCALAPACK
-    auto& distributed_state = linalg::DistributedState::instance();
+    auto& distributed_state = backend().distributed();
     if (distributed_state.cached_L_owned_by(this)) {
         distributed_state.invalidate_L();
     }
@@ -293,7 +302,7 @@ void GaussianProcessRegression::logProfileSplitSummary()
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    if (!linalg::DistributedState::instance().is_root()) return;
+    if (!backend().distributed().is_root()) return;
 #endif
 
     log_man << "GP profile split summary:\n";
@@ -322,7 +331,7 @@ void GaussianProcessRegression::prepareTrainingPermutation(
     // nprow=nprocs grid was measured to anti-scale the pure-CPU HostTask
     // trainstep at np>=8 relative to the square grid.
     const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
-    linalg::DistributedState::instance().initialize(tile_size);
+    backend().distributed().initialize(tile_size);
     prepareTrainingPermutationLocal(x_ind);
 #else
     prepareTrainingPermutationLocal(x_ind);
@@ -421,7 +430,7 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
 #ifdef GPR_LINALG_SCALAPACK
         const Eigen::Index n = alpha.size();
         const EigenMatrix identity = EigenMatrix::Identity(n, n);
-        trace_inv = linalg::trace_cholesky_solve_scalapack(L_factor, identity);
+        trace_inv = backend().trace_cholesky_solve_scalapack(L_factor, identity);
 #else
         trace_inv = invC.trace();
 #endif
@@ -610,7 +619,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     scalapack_nprow_ = parameters.scalapack_nprow.value;
     cutlass_plugin_path_ = parameters.cutlass_plugin_path.value;
 #ifdef GPR_LINALG_SCALAPACK
-    linalg::DistributedState::instance().configure(scalapack_block_size_,
+    backend().distributed().configure(scalapack_block_size_,
                                                    scalapack_nprow_);
 #endif
     linalg::cutlass::setPluginPath(cutlass_plugin_path_);
@@ -1093,8 +1102,8 @@ GaussianProcessRegression::currentLaplacePosteriorStamp() const
     int mpi_init = 0;
     MPI_Initialized(&mpi_init);
     if (mpi_init) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &stamp.mpi_rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &stamp.mpi_size);
+        MPI_Comm_rank(mpiContext().comm, &stamp.mpi_rank);
+        MPI_Comm_size(mpiContext().comm, &stamp.mpi_size);
     }
 #endif
 
