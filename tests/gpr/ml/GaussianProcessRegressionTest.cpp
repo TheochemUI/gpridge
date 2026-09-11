@@ -7369,6 +7369,80 @@ TEST(ActivePosteriorTest, MinimumModeRefitChecksEveryAcquiredForce)
     }
 }
 
+TEST(ActivePosteriorTest, ModeRefitUsesTheSelectedForceErrorNorm)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setActivePosteriorRefits(true);
+    Observation training = activePosteriorTraining();
+    training.E *= -1.0;
+    training.G *= -1.0;
+    model.optimize(training);
+    ASSERT_TRUE(model.hasBeenOptimized());
+
+    Observation measured;
+    measured.R = h2ZblPositions(1.01);
+    model.calculatePotentialDispatched(measured);
+    measured.G(0, 0) += 7.5;
+    measured.G(0, 3) -= 7.5;
+    Coord mode = Coord::Zero(1, 6);
+    mode(0, 0) = -1.0 / std::sqrt(2.0);
+    mode(0, 3) = 1.0 / std::sqrt(2.0);
+
+    for (bool automatic_mode: {false, true}) {
+        SCOPED_TRACE(automatic_mode);
+        const auto configure = [&](ConvergenceNormType norm) {
+            return automatic_mode
+                       ? model.configureMinimumModeRefit(measured, 10.0, norm)
+                       : model.configureModeRefit(measured, mode, 10.0, norm);
+        };
+        EXPECT_FALSE(configure(ConvergenceNormType::L2_NORM));
+        EXPECT_TRUE(configure(ConvergenceNormType::MAX_FORCE_ON_ATOM));
+        EXPECT_TRUE(model.hasPendingActivePosteriorRefit());
+    }
+}
+
+TEST(ActivePosteriorTest, ModeRefitUsesTheSelectedForceUncertaintyNorm)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setActivePosteriorRefits(true);
+    Observation training = activePosteriorTraining();
+    training.E *= -1.0;
+    training.G *= -1.0;
+    model.optimize(training);
+    ASSERT_TRUE(model.hasBeenOptimized());
+
+    Observation measured;
+    measured.R = h2ZblPositions(1.01);
+    model.calculatePotentialDispatched(measured);
+    Observation variance;
+    variance.R = measured.R;
+    model.calculateVarianceDispatched(variance);
+    const Eigen::RowVectorXd diagonal = variance.G.row(0).cwiseMax(0.0);
+    const double atom_variance =
+        std::max(diagonal.head<3>().sum(), diagonal.tail<3>().sum());
+    const double total_variance = diagonal.sum();
+    ASSERT_GT(atom_variance, 0.0);
+    ASSERT_LT(atom_variance, total_variance);
+    const double tolerance = std::sqrt(0.5 * (atom_variance + total_variance));
+    Coord mode = Coord::Zero(1, 6);
+    mode(0, 0) = -1.0 / std::sqrt(2.0);
+    mode(0, 3) = 1.0 / std::sqrt(2.0);
+
+    for (bool automatic_mode: {false, true}) {
+        SCOPED_TRACE(automatic_mode);
+        const auto configure = [&](ConvergenceNormType norm) {
+            return automatic_mode
+                       ? model.configureMinimumModeRefit(measured, tolerance, norm)
+                       : model.configureModeRefit(measured, mode, tolerance, norm);
+        };
+        EXPECT_FALSE(configure(ConvergenceNormType::L2_NORM));
+        EXPECT_TRUE(configure(ConvergenceNormType::MAX_FORCE_ON_ATOM));
+        EXPECT_TRUE(model.hasPendingActivePosteriorRefit());
+    }
+}
+
 TEST(ActivePosteriorTest, HssvdEnergyGateUsesTheActiveMarginal)
 {
     GaussianProcessRegression model;
