@@ -6645,6 +6645,89 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       CompositeChartHeatDerivativeTensorsMatchFiniteDifference)
+{
+    // d/d log s^2 and d/d log l of the charted joint covariance from the
+    // operator algebra against central differences of the assembled block.
+    gpr::InputParameters params;
+    // x1 is channel-blocked (rows 0 and 1 are the two fixture geometries);
+    // a third geometry is a small displacement of the first.
+    gpr::EigenMatrix R2(3, x1.cols());
+    R2.row(0) = x1.row(0);
+    R2.row(1) = x1.row(1);
+    R2.row(2) = x1.row(0);
+    R2(2, 0) += 0.04;
+    R2(2, 4) -= 0.03;
+    gpr::AtomsConfiguration conf = conf_info;
+    conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, conf);
+    this->setHssvdBackend(false);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef() =
+        gpr::FieldMatrixd::Constant(1, conf.n_pt, 1.0);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf);
+    Eigen::VectorXd anchor = R2.row(0).transpose();
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1)});
+    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        internals, anchor);
+    ASSERT_TRUE(chart->valid());
+    this->getSexpAtCovarianceFunction().setManifoldChart(chart, 0.7);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.3);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-6);
+    gpr::Observation obs;
+    obs.R = R2;
+    obs.E.resize(1, 3);
+    obs.E << 0.0, 3.7e-3, -2.1e-3;
+    obs.G = Eigen::MatrixXd::Zero(3, R2.cols());
+    this->getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(R2, 0.3);
+    this->updateModelWithFullData(obs);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    const gpr::EigenMatrix X = this->R_matrix;
+    const Eigen::VectorXd X_ind = this->R_indices;
+
+    std::vector<gpr::EigenMatrix> dC;
+    ASSERT_TRUE(this->assembleCompositeJointCovarianceDerivatives(
+        X, X_ind, this->getSexpAtCovarianceFunction(), dC));
+    // A charted Sexpat packs (log s^2, log l): the chart owns one length.
+    ASSERT_EQ(dC.size(), 2u);
+
+    ASSERT_TRUE(this->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+    const auto fixed_heat = this->getSexpAtCovarianceFunction()
+                                .geodesicHeatJointEnergyGradientCovariance(R2);
+    EXPECT_GT(fixed_heat.norm(), 0.0);
+    const Eigen::VectorXd theta0 =
+        this->getSexpAtCovarianceFunction().combineParameters();
+    const auto block_at = [&](const Eigen::VectorXd& theta,
+                              gpr::EigenMatrix& K) {
+        this->getSexpAtCovarianceFunction().setParameters(theta);
+        EXPECT_TRUE(this->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+        return this->assembleCompositeJointCovariance(
+            X, X_ind, this->getSexpAtCovarianceFunction(), K);
+    };
+    constexpr double h = 1.0e-5;
+    for (Eigen::Index j = 0; j < 2; ++j) {
+        Eigen::VectorXd tp = theta0, tm = theta0;
+        tp(j) += h;
+        tm(j) -= h;
+        gpr::EigenMatrix Kp, Km;
+        ASSERT_TRUE(block_at(tp, Kp));
+        ASSERT_TRUE(block_at(tm, Km));
+        const gpr::EigenMatrix fd = (Kp - Km) / (2.0 * h);
+        ASSERT_EQ(fd.rows(), dC[static_cast<std::size_t>(j)].rows());
+        EXPECT_NEAR((fd - dC[static_cast<std::size_t>(j)]).norm(), 0.0,
+                    1.0e-7 * std::max(1.0, fd.norm()))
+            << "parameter " << j;
+    }
+    this->getSexpAtCovarianceFunction().setParameters(theta0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        CompositeChartMarginalLikelihoodGradientMatchesFiniteDifference)
 {
     // The charted (composite) kernel now carries an exact NLML gradient:
