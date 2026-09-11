@@ -146,8 +146,7 @@ struct CanonicalDistributedMapObjective {
                                    const Eigen::VectorXd& y,
                                    EnergyAndGradient& energy_and_gradient)
     {
-        auto& st = backend().distributed();
-        st.initialize();
+        const auto process_group = gp.mpiContext();
 
         double energy = std::numeric_limits<double>::quiet_NaN();
         Eigen::VectorXd gradient(w.size());
@@ -176,9 +175,9 @@ struct CanonicalDistributedMapObjective {
             gradient.setZero();
         }
 
-        MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, st.world_comm());
+        MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, process_group.comm);
         MPI_Bcast(gradient.data(), static_cast<int>(gradient.size()),
-                  MPI_DOUBLE, 0, st.world_comm());
+                  MPI_DOUBLE, 0, process_group.comm);
         energy_and_gradient.energy = energy;
         energy_and_gradient.gradient = gradient;
     }
@@ -187,8 +186,7 @@ struct CanonicalDistributedMapObjective {
                           const Eigen::VectorXd& x_ind,
                           const Eigen::VectorXd& y)
     {
-        auto& st = backend().distributed();
-        st.initialize();
+        const auto process_group = gp.mpiContext();
 
         double energy = 0.0;
         if (gp.getHyperparameterObjectiveMode() ==
@@ -204,7 +202,7 @@ struct CanonicalDistributedMapObjective {
         } else {
             energy = gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
         }
-        MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, st.world_comm());
+        MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, process_group.comm);
         return energy;
     }
 
@@ -221,17 +219,16 @@ struct CanonicalDistributedMapObjective {
             return false;
         }
 
-        auto& st = backend().distributed();
-        st.initialize();
+        const auto process_group = gp.mpiContext();
         bool ok = gp.evaluateGradientAfterEnergyFromGeometry(
             w, geometry, x, x_ind, y, gradient);
         int ok_int = ok ? 1 : 0;
         if (!ok || gradient.size() != w.size()) {
             gradient = Eigen::VectorXd::Zero(w.size());
         }
-        MPI_Bcast(&ok_int, 1, MPI_INT, 0, st.world_comm());
+        MPI_Bcast(&ok_int, 1, MPI_INT, 0, process_group.comm);
         MPI_Bcast(gradient.data(), static_cast<int>(gradient.size()),
-                  MPI_DOUBLE, 0, st.world_comm());
+                  MPI_DOUBLE, 0, process_group.comm);
         return ok_int != 0 && gradient.allFinite();
     }
 
@@ -241,16 +238,15 @@ struct CanonicalDistributedMapObjective {
                                       const Eigen::VectorXd& direction,
                                       double& curvature)
     {
-        auto& st = backend().distributed();
-        st.initialize();
+        const auto process_group = gp.mpiContext();
         bool ok = gp.evaluateDirectionalCurvature(x_ind, x, y, direction,
                                                   curvature, &geometry);
         int ok_int = ok ? 1 : 0;
         if (!ok) {
             curvature = std::numeric_limits<double>::quiet_NaN();
         }
-        MPI_Bcast(&ok_int, 1, MPI_INT, 0, st.world_comm());
-        MPI_Bcast(&curvature, 1, MPI_DOUBLE, 0, st.world_comm());
+        MPI_Bcast(&ok_int, 1, MPI_INT, 0, process_group.comm);
+        MPI_Bcast(&curvature, 1, MPI_DOUBLE, 0, process_group.comm);
         return ok_int != 0 && std::isfinite(curvature);
     }
 };
