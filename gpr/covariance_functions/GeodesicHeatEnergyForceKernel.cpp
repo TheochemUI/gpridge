@@ -16,6 +16,17 @@
 
 namespace gpr {
 
+GeodesicHeatEnergyForceKernel GeodesicHeatEnergyForceKernel::withCovarianceWeight(
+    double weight) const
+{
+    if (!std::isfinite(weight) || weight < 0.0)
+        throw std::invalid_argument("geodesic covariance weight must be finite and nonnegative");
+    auto result = *this;
+    result.covariance_weight_ = weight;
+    return result;
+}
+
+
 namespace {
 
 double atomisticDistance(const Coord& left, const Coord& right,

@@ -617,6 +617,8 @@ public:
     /// Sum(Sexpat, GeodesicHeat). A zero covariance weight disables it.
     void setGeodesicHeatReferencePath(const Coord& reference_path,
                                       double covariance_weight);
+    /// Convert the additive component to a different output variance unit.
+    void rescaleGeodesicHeatCovariance(double factor);
     void clearGeodesicHeatKernel() noexcept;
     [[nodiscard]] bool usesGeodesicHeatKernel() const noexcept
     {
