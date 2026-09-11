@@ -339,7 +339,8 @@ bool TCovSecondOrder::compute(const GaussianProcessRegression& gpr,
             } else {
                 rhs = K_d_[i] * z_[j] + K_d_[j] * z_[i] - K_ij * alpha_star_;
             }
-            beta_full_[ijFlatIndex(i, j)] = gpr.solveTrainingCovarianceInFactorLayout(rhs);
+            beta_full_[ijFlatIndex(i, j)] =
+                gpr.solveTrainingCovarianceInFactorLayout(rhs);
         }
     }
 

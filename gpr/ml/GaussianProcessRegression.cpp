@@ -432,7 +432,8 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
 #ifdef GPR_LINALG_SCALAPACK
         const Eigen::Index n = alpha.size();
         const EigenMatrix identity = EigenMatrix::Identity(n, n);
-        trace_inv = backend().trace_cholesky_solve_scalapack(L_factor, identity);
+        trace_inv =
+            backend().trace_cholesky_solve_scalapack(L_factor, identity);
 #else
         trace_inv = invC.trace();
 #endif
@@ -621,8 +622,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     scalapack_nprow_ = parameters.scalapack_nprow.value;
     cutlass_plugin_path_ = parameters.cutlass_plugin_path.value;
 #ifdef GPR_LINALG_SCALAPACK
-    backend().distributed().configure(scalapack_block_size_,
-                                                   scalapack_nprow_);
+    backend().distributed().configure(scalapack_block_size_, scalapack_nprow_);
 #endif
     linalg::cutlass::setPluginPath(cutlass_plugin_path_);
 

@@ -13,7 +13,6 @@
 #ifndef GPR_SEXPAT_H_
 #define GPR_SEXPAT_H_
 
-#include "gpr/linalg/MpiContext.h"
 #include <cmath>
 #include <cstddef>
 #include <memory>
@@ -27,6 +26,7 @@
 #include "GeodesicHeatEnergyForceKernel.h"
 #include "KernelOperator.h"
 #include "ManifoldEnergyForceKernel.h"
+#include "gpr/linalg/MpiContext.h"
 
 namespace gpr {
 

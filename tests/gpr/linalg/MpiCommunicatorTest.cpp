@@ -15,8 +15,8 @@
 #include "../../../gpr/linalg/DistributedState.h"
 #include "../../../gpr/linalg/ScalapackLib.h"
 #include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
-#include "../../../gpr/ml/RFFModel.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
+#include "../../../gpr/ml/RFFModel.h"
 #endif
 
 namespace {
@@ -184,8 +184,7 @@ TEST(MpiCommunicatorTest, BackendOperationsStayOnTheirSelectedProcessGroup)
     const gpr::EigenMatrix other = 2.0 * matrix;
     const Eigen::LLT<gpr::EigenMatrix> reference(matrix);
     const gpr::EigenMatrix dense_factor = reference.matrixL();
-    const gpr::EigenMatrix rhs =
-        gpr::EigenMatrix::Identity(n, n).leftCols(3);
+    const gpr::EigenMatrix rhs = gpr::EigenMatrix::Identity(n, n).leftCols(3);
     const Eigen::VectorXd expected = Eigen::VectorXd::LinSpaced(n, -1.0, 1.0);
     gpr::EigenMatrix factor, other_factor;
     ASSERT_TRUE(gpr::linalg::cholesky(matrix, factor, first));
@@ -193,9 +192,9 @@ TEST(MpiCommunicatorTest, BackendOperationsStayOnTheirSelectedProcessGroup)
     for (int iteration = 0; iteration < 2 + color; ++iteration) {
         const Eigen::VectorXd lower =
             gpr::linalg::forward_solve(factor, matrix * expected, first);
-        EXPECT_LT((gpr::linalg::back_solve(factor, lower, first) - expected)
-                      .norm(),
-                  1e-11);
+        EXPECT_LT(
+            (gpr::linalg::back_solve(factor, lower, first) - expected).norm(),
+            1e-11);
         const gpr::EigenMatrix partial =
             gpr::linalg::forward_solve_mat(other_factor, rhs, second);
         EXPECT_LT((gpr::linalg::back_solve_mat(other_factor, partial, second) -
@@ -209,16 +208,16 @@ TEST(MpiCommunicatorTest, BackendOperationsStayOnTheirSelectedProcessGroup)
                reference.solve(gpr::EigenMatrix::Identity(n, n)))
                   .norm(),
               1e-11);
-    EXPECT_LT((gpr::linalg::cholesky_inverse_diagonal_distributed(
-                   factor, n, first) -
-               reference.solve(gpr::EigenMatrix::Identity(n, n)).diagonal())
-                  .norm(),
-              1e-11);
-    EXPECT_NEAR(gpr::linalg::trace_cholesky_solve_scalapack(factor, other,
-                                                          first),
-                2.0 * n, 1e-10);
-    EXPECT_LT((gpr::linalg::forward_solve_mat_colwise_squared_norm(
-                   factor, rhs, first) -
+    EXPECT_LT(
+        (gpr::linalg::cholesky_inverse_diagonal_distributed(factor, n, first) -
+         reference.solve(gpr::EigenMatrix::Identity(n, n)).diagonal())
+            .norm(),
+        1e-11);
+    EXPECT_NEAR(
+        gpr::linalg::trace_cholesky_solve_scalapack(factor, other, first),
+        2.0 * n, 1e-10);
+    EXPECT_LT((gpr::linalg::forward_solve_mat_colwise_squared_norm(factor, rhs,
+                                                                   first) -
                dense_factor.triangularView<Eigen::Lower>()
                    .solve(rhs)
                    .colwise()
@@ -261,8 +260,7 @@ TEST(MpiCommunicatorTest, RffConditioningAndPredictionUseTheirSharedGroup)
 
     gpr::Observation training;
     training.R.resize(3, 6);
-    training.R << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 1.2, 0.0, 0.0,
+    training.R << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.2, 0.0, 0.0,
         0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
     training.E.resize(3, 1);
     training.E << -1.0 - color, -0.9 - color, -0.7 - color;
@@ -291,7 +289,8 @@ TEST(MpiCommunicatorTest, GpPosteriorsRemainIndependentAcrossSplitGroups)
     const auto world = gpr::linalg::MpiContext::world();
     const int color = world.rank % 2;
     MPI_Comm split = MPI_COMM_NULL;
-    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split), MPI_SUCCESS);
+    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split),
+              MPI_SUCCESS);
     auto communication = std::make_shared<gpr::linalg::MpiCommunicator>(split);
     ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
     auto serial = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_SELF);
@@ -328,7 +327,8 @@ TEST(MpiCommunicatorTest, GpPosteriorsRemainIndependentAcrossSplitGroups)
         training.G(row, 0) = -displacement;
         training.G(row, 3) = displacement;
     }
-    const auto configure = [&](gpr::GaussianProcessRegression& model, bool hssvd) {
+    const auto configure = [&](gpr::GaussianProcessRegression& model,
+                               bool hssvd) {
         gpr::InputParameters parameters;
         parameters.gp_sigma2.value = 1e-3;
         parameters.sigma2.value = 1e-3;
@@ -348,7 +348,8 @@ TEST(MpiCommunicatorTest, GpPosteriorsRemainIndependentAcrossSplitGroups)
         model.updateModelWithFullData(training);
     };
     for (const bool hssvd: {false, true}) {
-        gpr::GaussianProcessRegression distributed(communication), sibling(communication), reference(serial);
+        gpr::GaussianProcessRegression distributed(communication),
+            sibling(communication), reference(serial);
         configure(distributed, hssvd);
         configure(reference, hssvd);
         configure(sibling, !hssvd);

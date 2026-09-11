@@ -2567,8 +2567,7 @@ void SexpatCF::trainingGradientAlphaK(
     const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
     const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
     Eigen::Ref<Eigen::VectorXd> quad_out, bool distributed,
-    std::size_t* local_pair_count,
-    const linalg::MpiContext* process_group)
+    std::size_t* local_pair_count, const linalg::MpiContext* process_group)
 {
     Sexpat(*this).trainingGradientAlphaK(x_train, alpha_E, alpha_G_flat,
                                          quad_out, distributed,

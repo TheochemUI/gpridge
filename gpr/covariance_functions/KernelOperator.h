@@ -5,7 +5,6 @@
 #ifndef GPR_KERNELOPERATOR_H_
 #define GPR_KERNELOPERATOR_H_
 
-#include "gpr/linalg/MpiContext.h"
 #include <Eigen/Dense>
 #include <cstddef>
 #include <memory>
@@ -17,6 +16,7 @@
 #include "ConstrainedChartCovariance.h"
 #include "GeodesicHeatEnergyForceKernel.h"
 #include "ManifoldEnergyForceKernel.h"
+#include "gpr/linalg/MpiContext.h"
 
 namespace gpr {
 

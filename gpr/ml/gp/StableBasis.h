@@ -34,12 +34,14 @@
 #include <cstdlib>
 #include <limits>
 #include <memory>
-
-#include "gpr/linalg/MpiContext.h"
 #include <vector>
 
+#include "gpr/linalg/MpiContext.h"
+
 namespace gpr {
-namespace linalg { class BackendContext; }
+namespace linalg {
+class BackendContext;
+}
 
 namespace detail {
 
@@ -602,7 +604,10 @@ public:
 
 private:
     std::shared_ptr<linalg::BackendContext> backend_context_;
-    [[nodiscard]] linalg::BackendContext& backend() const { return *backend_context_; }
+    [[nodiscard]] linalg::BackendContext& backend() const
+    {
+        return *backend_context_;
+    }
 
     // Per-dimension 1D eigenfunction values phi_n(x_k) and derivatives
     // phi_n'(x_k) at a single coordinate, n=0..max_degree, via the stably
