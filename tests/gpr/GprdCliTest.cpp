@@ -87,6 +87,55 @@ TEST(GprdCliTest, SeedKernelRoundTripPreservesOutputUnitsAndDestinationNoise)
     EXPECT_DOUBLE_EQ(gp->getSigma2(), 0.1);
 }
 
+TEST(GprdCliTest, SeedArchivePreservesChartAndHeatComponents)
+{
+    for (const bool charted: {false, true}) {
+        SCOPED_TRACE(::testing::Message() << "charted=" << charted);
+        atmd::AtomicDimer source, destination;
+        configureSeedKernelDimer(source);
+        configureSeedKernelDimer(destination);
+        auto* source_gp = source.getGPRModel();
+        auto& covariance = source_gp->getSexpAtCovarianceFunction();
+        covariance.getAtomisticLengthScaleRef() << 0.2, 0.4, 0.8;
+        source_gp->restoreOutputTransform(-3.0, 2.0, true);
+        gpr::Coord reference(4, 6);
+        reference << 0.0, 0.1, 0.0, 1.1, 0.0, 0.0,
+            0.0, 0.1, 0.0, 1.2, 0.1, 0.0,
+            0.0, 0.1, 0.0, 1.3, 0.0, 0.1,
+            0.0, 0.1, 0.0, 1.4, 0.1, 0.1;
+        if (charted) {
+            auto internals =
+                std::make_shared<gpr::geometry::InternalCoordinateSet>(
+                    2, std::vector<char>{},
+                    std::vector<gpr::geometry::PrimitiveInternal>{
+                        gpr::geometry::PrimitiveInternal::bond(0, 1)});
+            auto chart =
+                std::make_shared<gpr::geometry::InternalCoordinateChart>(
+                    internals, reference.row(1).transpose());
+            source_gp->setInternalCoordinateChart(chart, 0.37);
+        }
+        covariance.setGeodesicHeatReferencePath(reference, 0.7);
+        const auto expected =
+            covariance.assembledOperator()->jointEnergyGradientCovariance(reference);
+        std::ostringstream contents;
+        gpr::io::writeSeedKernel(contents, *source_gp, source.atoms_config);
+        SeedKernelFile file(contents.str());
+        ASSERT_TRUE(applySeedKernel(file.directory.c_str(), destination,
+                                    true, true));
+        const auto& restored =
+            destination.getGPRModel()->getSexpAtCovarianceFunction();
+        EXPECT_EQ(restored.usesManifoldChart(), charted);
+        ASSERT_TRUE(restored.usesGeodesicHeatKernel());
+        EXPECT_TRUE(restored.getAtomisticLengthScaleRef().isApprox(
+            covariance.getAtomisticLengthScaleRef(), 0.0));
+        EXPECT_TRUE(restored.getLengthScaleRef().isApprox(
+            covariance.getLengthScaleRef(), 0.0));
+        EXPECT_TRUE(restored.assembledOperator()
+                        ->jointEnergyGradientCovariance(reference)
+                        .isApprox(expected, 1e-12));
+    }
+}
+
 TEST(GprdCliTest, ArchiveNoiseHandoffPreservesThePhysicalPosterior)
 {
     atmd::AtomicDimer source, destination;
