@@ -528,7 +528,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #endif
             const bool chol_ok =
                 backend().cholesky(C, L) &&
-                linalg::cholesky_rank_update(L, constant_update);
+                backend().cholesky_rank_update(L, constant_update);
             const double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
             if (chol_ok) {
                 const bool permuted_factor_layout =
@@ -637,7 +637,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #endif
     is_decomposed_succesfully =
         backend().cholesky(C, L) &&
-        linalg::cholesky_rank_update(L, constant_update);
+        backend().cholesky_rank_update(L, constant_update);
     if (is_decomposed_succesfully)
         C.noalias() += constant_update * constant_update.transpose();
 #ifdef GPR_LINALG_SCALAPACK

@@ -173,7 +173,7 @@ inline void writeBMAOutput(const Eigen::VectorXd& flat, Index_t N_im, Index_t D,
 
 template <typename EigenObject>
 inline bool reduce_laplace_factor_vectors_in_grid_order(
-    std::vector<EigenObject>& factor_values)
+    std::vector<EigenObject>& factor_values, linalg::BackendContext& context)
 {
     if (factor_values.empty()) return true;
 
@@ -187,7 +187,7 @@ inline bool reduce_laplace_factor_vectors_in_grid_order(
     if (n_total > std::numeric_limits<int>::max()) return false;
 
 #ifdef GPR_LINALG_SCALAPACK
-    if (gpr::linalg::DistributedState::instance().nprocs() > 1 && n_total > 0) {
+    if (context.mpi().nprocs > 1 && n_total > 0) {
         std::vector<double> buffer(static_cast<std::size_t>(n_total), 0.0);
         for (Eigen::Index k = 0; k < n_factors; ++k) {
             std::copy_n(factor_values[static_cast<std::size_t>(k)].data(),
@@ -195,7 +195,7 @@ inline bool reduce_laplace_factor_vectors_in_grid_order(
                         buffer.data() + static_cast<std::size_t>(k * n_values));
         }
 
-        gpr::linalg::ordered_sum_bcast(buffer.data(),
+        context.ordered_sum_bcast(buffer.data(),
                                        static_cast<int>(n_total));
 
         for (Eigen::Index k = 0; k < n_factors; ++k) {
