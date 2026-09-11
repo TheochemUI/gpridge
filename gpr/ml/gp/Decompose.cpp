@@ -902,8 +902,9 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
                 zbl_prior_mean_->hessianPairs(R.row(0)), direction);
         return hessian_vector.allFinite();
     };
-    if (hssvd_dual_kernel_) {
-        // The prepared dual operator includes the physical prior Hessian.
+    if (hssvd_dual_kernel_ ||
+        (!use_hssvd_backend_ && descriptor_predictor_ready_)) {
+        // The prepared descriptor operator includes the physical prior Hessian.
         return calculateMeanHessianVectorHssvdDual(R, direction,
                                                    hessian_vector);
     }
