@@ -98,6 +98,8 @@ TEST(GprdCliTest, SeedArchivePreservesChartAndHeatComponents)
         auto& covariance = source_gp->getSexpAtCovarianceFunction();
         covariance.getAtomisticLengthScaleRef() << 0.2, 0.4, 0.8;
         source_gp->restoreOutputTransform(-3.0, 2.0, true);
+        ASSERT_EQ(source_gp->setLikelihoodNoiseVariance(0.004),
+                  gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
         gpr::Coord reference(4, 6);
         reference << 0.0, 0.1, 0.0, 1.1, 0.0, 0.0, 0.0, 0.1, 0.0, 1.2, 0.1, 0.0,
             0.0, 0.1, 0.0, 1.3, 0.0, 0.1, 0.0, 0.1, 0.0, 1.4, 0.1, 0.1;
@@ -113,6 +115,8 @@ TEST(GprdCliTest, SeedArchivePreservesChartAndHeatComponents)
             source_gp->setInternalCoordinateChart(chart, 0.37);
         }
         covariance.setGeodesicHeatReferencePath(reference, 0.7);
+        source_gp->setGeodesicHeatPrior(covariance.geodesicHeatKernel());
+        covariance.getAtomisticLengthScaleRef() *= 1.5;
         const auto expected =
             covariance.assembledOperator()->jointEnergyGradientCovariance(
                 reference);
@@ -132,6 +136,76 @@ TEST(GprdCliTest, SeedArchivePreservesChartAndHeatComponents)
         EXPECT_TRUE(restored.assembledOperator()
                         ->jointEnergyGradientCovariance(reference)
                         .isApprox(expected, 1e-12));
+
+        gpr::Observation training;
+        training.R = reference;
+        training.E.resize(reference.rows(), 1);
+        training.G.resize(reference.rows(), reference.cols());
+        for (Eigen::Index row = 0; row < reference.rows(); ++row) {
+            const Eigen::Vector3d bond =
+                reference.row(row).segment<3>(3).transpose() -
+                reference.row(row).head<3>().transpose();
+            const double stretch = bond.norm() - 1.2;
+            training.E(row, 0) = -3.0 + 0.05 * stretch * stretch;
+            const Eigen::Vector3d gradient = 0.1 * stretch * bond.normalized();
+            training.G.row(row).head<3>() = -gradient.transpose();
+            training.G.row(row).tail<3>() = gradient.transpose();
+        }
+        auto* destination_gp = destination.getGPRModel();
+        source_gp->updateModelWithFullData(training);
+        destination_gp->updateModelWithFullData(training);
+        gpr::Observation source_query, destination_query;
+        source_query.R = 0.5 * (reference.row(1) + reference.row(2));
+        destination_query.R = source_query.R;
+        source_gp->calculatePotentialDispatched(source_query);
+        destination_gp->calculatePotentialDispatched(destination_query);
+        EXPECT_TRUE(destination_query.E.isApprox(source_query.E, 1e-12));
+        EXPECT_TRUE(destination_query.G.isApprox(source_query.G, 1e-12));
+        source_gp->calculateVarianceDispatched(source_query);
+        destination_gp->calculateVarianceDispatched(destination_query);
+        EXPECT_TRUE(destination_query.E.isApprox(source_query.E, 1e-12));
+        EXPECT_TRUE(destination_query.G.isApprox(source_query.G, 1e-12));
+        Eigen::VectorXd source_action, destination_action;
+        const Eigen::VectorXd direction = Eigen::VectorXd::Unit(6, 4);
+        ASSERT_TRUE(source_gp->calculateMeanHessianVectorDispatched(
+            source_query.R, direction, source_action));
+        ASSERT_TRUE(destination_gp->calculateMeanHessianVectorDispatched(
+            destination_query.R, direction, destination_action));
+        EXPECT_TRUE(destination_action.isApprox(source_action, 1e-11));
+    }
+}
+
+TEST(GprdCliTest, InvalidComposedSeedLeavesTheDestinationIntact)
+{
+    atmd::AtomicDimer source;
+    configureSeedKernelDimer(source);
+    auto* source_gp = source.getGPRModel();
+    gpr::Coord reference(2, 6);
+    reference << 0.0, 0.1, 0.0, 1.1, 0.0, 0.0,
+        0.0, 0.1, 0.0, 1.2, 0.1, 0.0;
+    source_gp->getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(
+        reference, 0.7);
+    source_gp->restoreOutputTransform(-3.0, 2.0, true);
+    std::ostringstream contents;
+    gpr::io::writeSeedKernel(contents, *source_gp, source.atoms_config);
+    for (const std::string record: {"components", "heat", "identity"}) {
+        SCOPED_TRACE(record);
+        std::string truncated = contents.str();
+        const auto begin = truncated.find(record + " ");
+        ASSERT_NE(begin, std::string::npos);
+        truncated.erase(begin, truncated.find('\n', begin) - begin + 1);
+        SeedKernelFile file(truncated);
+        atmd::AtomicDimer destination;
+        configureSeedKernelDimer(destination);
+        ASSERT_FALSE(applySeedKernel(file.directory.c_str(), destination,
+                                     false, true));
+        const auto* gp = destination.getGPRModel();
+        EXPECT_DOUBLE_EQ(gp->outputMean(), 0.0);
+        EXPECT_DOUBLE_EQ(gp->outputScale(), 1.0);
+        EXPECT_DOUBLE_EQ(gp->getSigma2(), 0.1);
+        EXPECT_FALSE(gp->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+        EXPECT_FALSE(gp->getSexpAtCovarianceFunction().usesManifoldChart());
+        EXPECT_DOUBLE_EQ(gp->getSexpAtCovarianceFunction().getMagnSigma2(), 2.0);
     }
 }
 
