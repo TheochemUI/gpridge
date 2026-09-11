@@ -491,7 +491,8 @@ TEST(GeodesicHeatEnergyForceKernelTest,
     model.calculateObservationPosteriorCovariance(query.R, actual_covariance);
     EXPECT_LE((actual_covariance - expected_covariance).norm(),
               1.0e-9 * std::max(1.0, expected_covariance.norm()));
-    model.setVarianceConvention(gpr::GaussianProcessRegression::VarianceConvention::Latent);
+    model.setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Latent);
     model.calculateVarianceDispatched(query);
     Eigen::VectorXd actual_variance;
     auxiliary.assembleVectorFromEnergyAndGradient(query, actual_variance);
@@ -502,14 +503,16 @@ TEST(GeodesicHeatEnergyForceKernelTest,
     const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.2, 0.4);
     Eigen::VectorXd action;
     const auto calls = model.getNumberOfPotentialCalls();
-    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(position, direction, action));
+    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(position, direction,
+                                                           action));
     EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
     gpr::Observation plus, minus;
     plus.R = position + 1.0e-5 * direction.transpose();
     minus.R = position - 1.0e-5 * direction.transpose();
     model.calculatePotentialDispatched(plus);
     model.calculatePotentialDispatched(minus);
-    const Eigen::VectorXd expected_action = (plus.G - minus.G).transpose() / 2.0e-5;
+    const Eigen::VectorXd expected_action =
+        (plus.G - minus.G).transpose() / 2.0e-5;
     EXPECT_GT(expected_action.norm(), 1.0e-5);
     EXPECT_LE((action - expected_action).norm(),
               2.0e-6 * std::max(1.0, expected_action.norm()));
