@@ -62,6 +62,8 @@
 #include <utility>
 #include <vector>
 
+#include "gpr/linalg/MpiContext.h"
+
 namespace gpr {
 namespace laplace {
 
@@ -115,6 +117,8 @@ public:
     /// converged early).
     [[nodiscard]] int fit(GradOracle grad_oracle, int T = 30, double eps = 0.05,
                           double conv_tol = 1e-3);
+    [[nodiscard]] int fit(GradOracle grad_oracle, int T, double eps,
+                          double conv_tol, const linalg::MpiContext& process_group);
 
     /// Config-struct overload of fit. Forwards to the primitive
     /// fit(oracle, T, eps, tol) above; new code should prefer this
@@ -126,6 +130,14 @@ public:
     {
         return fit(std::move(grad_oracle), cfg.n_iterations, cfg.step_size,
                    cfg.conv_tol);
+    }
+
+    [[nodiscard]] int fit(GradOracle grad_oracle,
+                          const SteinVariationalConfig& cfg,
+                          const linalg::MpiContext& process_group)
+    {
+        return fit(std::move(grad_oracle), cfg.n_iterations, cfg.step_size,
+                   cfg.conv_tol, process_group);
     }
 
     /// Particle access (post-fit).
