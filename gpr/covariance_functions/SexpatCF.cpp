@@ -448,9 +448,8 @@ void SexpatCF::setGeodesicHeatReferencePath(const Coord& reference_path,
         clearGeodesicHeatKernel();
         return;
     }
-    setGeodesicHeatKernel(
-        std::make_shared<const GeodesicHeatEnergyForceKernel>(
-            reference_path, conf_info, lengthScale, covariance_weight));
+    setGeodesicHeatKernel(std::make_shared<const GeodesicHeatEnergyForceKernel>(
+        reference_path, conf_info, lengthScale, covariance_weight));
 }
 
 FieldMatrixd SexpatCF::chartParameterBlock(
