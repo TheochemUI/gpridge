@@ -16,6 +16,7 @@
 #include "../../../gpr/linalg/ScalapackLib.h"
 #include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
 #include "../../../gpr/ml/RFFModel.h"
+#include "../../../gpr/ml/GaussianProcessRegression.h"
 #endif
 
 namespace {
@@ -282,6 +283,90 @@ TEST(MpiCommunicatorTest, RffConditioningAndPredictionUseTheirSharedGroup)
         reference.calculateVariance(expected);
         EXPECT_LT((prediction.E - expected.E).norm(), 1e-10);
         EXPECT_LT((prediction.G - expected.G).norm(), 1e-10);
+    }
+}
+TEST(MpiCommunicatorTest, GpPosteriorsRemainIndependentAcrossSplitGroups)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    const int color = world.rank % 2;
+    MPI_Comm split = MPI_COMM_NULL;
+    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split), MPI_SUCCESS);
+    auto communication = std::make_shared<gpr::linalg::MpiCommunicator>(split);
+    ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
+    auto serial = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_SELF);
+
+    gpr::AtomsConfiguration conf;
+    conf.positions.resize(1, 6);
+    conf.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    conf.is_frozen.resize(1, 2);
+    conf.is_frozen.setZero();
+    conf.id.resize(1, 2);
+    conf.id << 0, 1;
+    conf.atomicNrs.resize(1, 2);
+    conf.atomicNrs.setConstant(1);
+    conf.type.resize(1, 2);
+    conf.type.setZero();
+    conf.atoms_mov.resize(2);
+    conf.atoms_mov.type.resize(1, 2);
+    conf.atoms_mov.type.setZero();
+    conf.atoms_mov.positions = conf.positions;
+    conf.pairtype.resize(1, 1);
+    conf.pairtype(0, 0) = 0;
+    conf.n_pt = 1;
+    gpr::Observation training;
+    const int count = 3 + color;
+    training.R.resize(count, 6);
+    training.E.resize(count, 1);
+    training.G.resize(count, 6);
+    training.G.setZero();
+    for (int row = 0; row < count; ++row) {
+        const double radius = 0.9 + 0.1 * row;
+        const double displacement = radius - 1.0;
+        training.R.row(row) << 0.0, 0.0, 0.0, radius, 0.0, 0.0;
+        training.E(row, 0) = 0.5 * displacement * displacement + color;
+        training.G(row, 0) = -displacement;
+        training.G(row, 3) = displacement;
+    }
+    const auto configure = [&](gpr::GaussianProcessRegression& model, bool hssvd) {
+        gpr::InputParameters parameters;
+        parameters.gp_sigma2.value = 1e-3;
+        parameters.sigma2.value = 1e-3;
+        parameters.jitter_sigma2.value = 1e-10;
+        parameters.report_level.value = 0;
+        model.initialize(parameters, conf);
+        model.setHssvdBackend(hssvd);
+        model.setHssvdDualLapackRrr(hssvd);
+        model.setHyperparameters(training, conf, false, false, false);
+        model.getLikGaussian().setSigma2(1e-3);
+        model.getConstantCovarianceFunction().setConstSigma2(1.0);
+        auto& kernel = model.getSexpAtCovarianceFunction();
+        kernel.getLengthScaleRef().resize(1, 1);
+        kernel.setLengthScale(1.0);
+        kernel.setMagnSigma2(1.0);
+        kernel.setConfInfo(conf);
+        model.updateModelWithFullData(training);
+    };
+    for (const bool hssvd: {false, true}) {
+        gpr::GaussianProcessRegression distributed(communication), sibling(communication), reference(serial);
+        configure(distributed, hssvd);
+        configure(reference, hssvd);
+        configure(sibling, !hssvd);
+        for (int iteration = 0; iteration < 2 + color; ++iteration) {
+            gpr::Observation prediction, expected;
+            prediction.R = training.R;
+            expected.R = training.R;
+            prediction.R(0, 3) += 0.03;
+            expected.R(0, 3) += 0.03;
+            distributed.calculatePotentialDispatched(prediction);
+            reference.calculatePotentialDispatched(expected);
+            EXPECT_LT((prediction.E - expected.E).norm(), 1e-8);
+            EXPECT_LT((prediction.G - expected.G).norm(), 1e-8);
+            distributed.calculateVarianceDispatched(prediction);
+            reference.calculateVarianceDispatched(expected);
+            EXPECT_LT((prediction.E - expected.E).norm(), 1e-8);
+            EXPECT_LT((prediction.G - expected.G).norm(), 1e-8);
+        }
     }
 }
 #endif
