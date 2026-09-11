@@ -3344,7 +3344,8 @@ int main(int argc, char** argv)
         try {
             observation_archive =
                 std::make_unique<gpr::neb::ObservationArchive>(
-                    archive_dir, reactant.atomic_numbers, reactant.box);
+                    archive_dir, reactant.atomic_numbers, reactant.box,
+                    session_owner->gp.mpiContext());
             session_owner->setObservationArchive(observation_archive.get());
         } catch (const std::exception& e) {
             std::cerr << "observation archive disabled: " << e.what()
