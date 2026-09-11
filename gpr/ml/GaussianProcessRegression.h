@@ -1897,9 +1897,10 @@ public:
         double length_scale);
 
     /// Fit the nonnegative amplitude of an additive geodesic heat covariance
-    /// against the current noisy atomistic GP by exact joint energy-gradient
-    /// marginal likelihood, then materialize the resulting posterior. A zero
-    /// optimum preserves the atomistic model exactly.
+    /// against the current noisy base GP by exact joint energy-gradient
+    /// marginal likelihood, including its configured diagonal nugget. The
+    /// base can be inverse-distance Sexpat or a chart pullback; a zero
+    /// optimum retains that base covariance.
     [[nodiscard]] double fitGeodesicHeatPrior(const Coord& reference_path,
                                               const Observation& training_data);
 
