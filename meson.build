@@ -1375,6 +1375,7 @@ if get_option('do_install')
             'FileManager.h',
             'FileManager.inl',
             'LogManager.h',
+            'SeedKernel.h',
         ],
         'structures': [
             'Structures.h',
