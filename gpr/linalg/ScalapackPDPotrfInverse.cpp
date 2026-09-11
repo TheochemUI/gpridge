@@ -82,7 +82,7 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
     int local_desc[9];
     std::copy_n(desc, 9, local_desc);
 #ifdef GPR_LINALG_SLATE
-    if (!slate_kernels::potrf_lower(K_distributed.data(), local_desc, n)) {
+    if (!slate_kernels::potrf_lower(K_distributed.data(), local_desc, n, st)) {
         return false;
     }
 #else
@@ -114,10 +114,10 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
 #ifdef GPR_LINALG_SLATE
     if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
                                         work.data(), desc_b, ncols,
-                                        /*transpose=*/false) ||
+                                        /*transpose=*/false, st) ||
         !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
                                         work.data(), desc_b, ncols,
-                                        /*transpose=*/true)) {
+                                        /*transpose=*/true, st)) {
         throw std::runtime_error(
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
@@ -144,10 +144,10 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
 #ifdef GPR_LINALG_SLATE
     if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
                                         work.data(), desc_b, ncols,
-                                        /*transpose=*/false) ||
+                                        /*transpose=*/false, st) ||
         !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
                                         work.data(), desc_b, ncols,
-                                        /*transpose=*/true)) {
+                                        /*transpose=*/true, st)) {
         throw std::runtime_error(
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
@@ -199,10 +199,10 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
 #ifdef GPR_LINALG_SLATE
     if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
                                         work.data(), desc_a, ncols,
-                                        /*transpose=*/false) ||
+                                        /*transpose=*/false, st) ||
         !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
                                         work.data(), desc_a, ncols,
-                                        /*transpose=*/true)) {
+                                        /*transpose=*/true, st)) {
         throw std::runtime_error(
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
