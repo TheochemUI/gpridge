@@ -118,6 +118,7 @@ public:
         double oracle_sign, double surrogate_equilibrium = 3.6,
         bool verify_full_refit = false);
     void verifyMeasuredRotationRejectsConvergence(bool at_start);
+    void verifyMeasuredRotationRefinesAtFixedMidpoint();
     void verifyForceQuietPhaseRefreshesMode();
     void verifyAnalyticHessianRotation();
 
