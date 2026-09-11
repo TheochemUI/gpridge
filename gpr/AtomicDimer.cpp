@@ -781,6 +781,35 @@ bool AtomicDimer::isFinalConvergenceReached(
     return false;
 }
 
+
+bool AtomicDimer::recordMeasuredModeCertificate(
+    const gpr::Observation& midpoint, const gpr::Coord& orientation,
+    const gpr::Observation& endpoint)
+{
+    latest_mode_curvature_ = std::numeric_limits<double>::quiet_NaN();
+    final_rotation_omega_ = std::numeric_limits<double>::infinity();
+    if (orientation.rows() != 1 || orientation.cols() == 0 ||
+        midpoint.G.rows() != 1 || endpoint.G.rows() != 1 ||
+        midpoint.G.cols() != orientation.cols() ||
+        endpoint.G.cols() != orientation.cols() || !orientation.allFinite() ||
+        !midpoint.G.allFinite() || !endpoint.G.allFinite())
+        return false;
+
+    dimer::Dimer measured(dimer_sep, is_subsystem(atoms_config));
+    gpr::Coord gradients = midpoint.G;
+    gpr::field::appendRows(gradients, endpoint.G);
+    latest_mode_curvature_ = measured.calculateCurvature(gradients, orientation);
+    gpr::Coord rotational_force;
+    measured.rotateForce(gradients, orientation, rotational_force);
+    const double angle =
+        measured.estimateRotationalAngle(orientation, gradients, rotational_force);
+    if (std::isfinite(angle)) final_rotation_omega_ = angle;
+    const double tolerance = stop_citeria_dimer.angle_rotation;
+    return std::isfinite(latest_mode_curvature_) && latest_mode_curvature_ < 0.0 &&
+           std::isfinite(tolerance) &&
+           (tolerance <= 0.0 || final_rotation_omega_ <= tolerance);
+}
+
 double AtomicDimer::forceNormForConvergence(
     const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const
 {
@@ -3834,24 +3863,12 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             broadcastObservation(all_obs);
             markObservedDataChanged();
             final_image1_measured = true;
-            {
-                dimer::Dimer omega_dimer(dimer_sep, is_subsystem(atoms_config));
-                gpr::Coord G01_loc = middle_point.G;
-                gpr::field::appendRows(G01_loc, image1.G);
-                curvature = omega_dimer.calculateCurvature(G01_loc, orient);
-                gpr::Coord F_rot_omega;
-                omega_dimer.rotateForce(G01_loc, orient, F_rot_omega);
-                const double omega = omega_dimer.estimateRotationalAngle(
-                    orient, G01_loc, F_rot_omega);
-                final_rotation_omega_ =
-                    std::isfinite(omega)
-                        ? omega
-                        : std::numeric_limits<double>::infinity();
-            }
-            latest_mode_curvature_ = curvature;
+            const bool measured_mode_converged =
+                recordMeasuredModeCertificate(middle_point, orient, image1);
+            curvature = latest_mode_curvature_;
             rotation_uninformative = alignment_abort_tol_ > 0.0 &&
                                      !isRotationCurvatureInformative(curvature);
-            if (!std::isfinite(curvature) || !(curvature < 0.0)) {
+            if (!measured_mode_converged) {
                 final_force_converged = false;
                 curvature_requires_full_refit_ = true;
                 R_previous = middle_point.R;
@@ -3859,8 +3876,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 log_man << "Final oracle stencil rejects saddle convergence: "
                            "measured curvature "
                         << curvature
-                        << " is not negative; retaining the measured pair "
-                           "for refitting.\n";
+                        << ", rotation angle " << final_rotation_omega_
+                        << " (tolerance " << stop_citeria_dimer.angle_rotation
+                        << "); retaining the measured pair for a full refit.\n";
             }
         }
         if (final_force_converged) {
@@ -4014,6 +4032,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
         return;
     }
     final_converged_ = false;
+    final_rotation_omega_ = std::numeric_limits<double>::quiet_NaN();
     latest_mode_curvature_ = 0.0;
     phase_history_.clear();
     dedup_rejected_observations_ = 0;
@@ -4027,13 +4046,9 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     // 1) Evaluate accurate energy E0 and force F0 at the middle point R0
     evaluateAccurateEnergyAndForceAtMidPoint(middle_point, general_potential);
 
-    // A first-order saddle certificate is |F| below tolerance AND a negative
-    // curvature along the converged lowest mode. A start that already meets
-    // the force tolerance (a band peak handed to the dimer, or a restart)
-    // is therefore not finished: the initial rotation establishes the mode
-    // and image 1 on the oracle measures the curvature along it. Only a
-    // negative curvature certifies the index; otherwise the search goes on
-    // and the translation phase climbs along the mode as usual.
+    // Force convergence requests a measured directional-mode certificate.
+    // Negative curvature and the configured rotation tolerance must hold at
+    // the same midpoint; a complete Hessian index check remains independent.
     const bool force_converged_at_start =
         isFinalConvergenceReached(middle_point, stop_citeria_dimer.force);
     gpr::Observation initial_oracle_image;
@@ -4084,12 +4099,10 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
             evaluateAccurateEnergyAndForce(image1, general_potential,
                                            /*apply_emd_dedup=*/false);
         }
-        dimer::Dimer certificate_dimer(dimer_sep, is_subsystem(atoms_config));
-        gpr::Coord G01_start = middle_point.G;
-        gpr::field::appendRows(G01_start, image1.G);
-        const double start_curvature =
-            certificate_dimer.calculateCurvature(G01_start, orient);
-        if (std::isfinite(start_curvature) && start_curvature < 0.0) {
+        const bool measured_mode_converged =
+            recordMeasuredModeCertificate(middle_point, orient, image1);
+        const double start_curvature = latest_mode_curvature_;
+        if (measured_mode_converged) {
             final_converged_ = true;
             latest_mode_curvature_ = start_curvature;
             relaxation_termination_reason_ =
@@ -4118,10 +4131,11 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
             }
             return;
         }
-        log_man << "Lowest-mode curvature " << start_curvature
-                << " is not negative at the force-converged start: the "
-                   "point is not a first-order saddle, continuing the "
-                   "search along the mode.\n";
+        curvature_requires_full_refit_ = true;
+        log_man << "Measured mode rejects the force-converged start: curvature "
+                << start_curvature << ", rotation angle " << final_rotation_omega_
+                << " (tolerance " << stop_citeria_dimer.angle_rotation
+                << "); retaining the measured pair for a full refit.\n";
     }
 
     eigen_data = performGPRIterations(middle_point, orient, general_potential);
