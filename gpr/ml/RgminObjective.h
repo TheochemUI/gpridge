@@ -10,11 +10,14 @@
 #include <rgmin.h>
 #include <Eigen/Core>
 #include <cmath>
+#include <concepts>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 
 #include "../../structures/Structures.h"
 #include "MapObjective.h"
@@ -37,6 +40,18 @@ public:
     rgmin_status_t capture(const char* callback) noexcept;
     void report() const noexcept;
 
+    template <std::invocable Callback>
+        requires std::same_as<std::invoke_result_t<Callback>, rgmin_status_t>
+    rgmin_status_t invoke(const char* name, Callback&& callback) noexcept
+    {
+        if (failed()) return RGMIN_INTERNAL_ERROR;
+        try {
+            return std::invoke(std::forward<Callback>(callback));
+        } catch (...) {
+            return capture(name);
+        }
+    }
+
 private:
     std::exception_ptr error_;
     const char* callback_ = nullptr;
@@ -48,6 +63,7 @@ namespace funcmin {
 
 Eigen::Map<const Eigen::VectorXd> tensorToVec(
     const DLManagedTensorVersioned* tensor);
+Eigen::Map<Eigen::VectorXd> tensorToVec(DLManagedTensorVersioned* tensor);
 
 /// Synchronous objective view shared by the SCG and gradient-only adapters.
 /// Input arrays, the model and the member function remain valid for the whole
