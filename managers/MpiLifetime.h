@@ -4,7 +4,7 @@
 
 #include <stdexcept>
 
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
 #include <mpi.h>
 #endif
 
@@ -15,7 +15,7 @@ class MpiLifetime {
 public:
     MpiLifetime(int& argc, char**& argv)
     {
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
         int finalized = 0;
         MPI_Finalized(&finalized);
         if (finalized)
@@ -44,7 +44,7 @@ public:
 
     void finalize() noexcept
     {
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
         if (!owns_) return;
         int finalized = 0;
         MPI_Finalized(&finalized);

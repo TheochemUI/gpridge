@@ -189,6 +189,7 @@ add_library(gpr_optim
     gpr/linalg/CusolverInverse.cpp
     gpr/linalg/CusolverEigh.cpp
     gpr/linalg/ProbeExecutor.cpp
+    gpr/linalg/MpiCommunicator.cpp
     gpr/capi/gpr_optim_c.cpp
     gpr/neb/AcquisitionStrategy.cpp
     gpr/neb/oie/AcquisitionPolicy.cpp

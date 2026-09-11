@@ -8,7 +8,7 @@
 #include <limits>
 #include <stdexcept>
 
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
 #include <mpi.h>
 #endif
 
@@ -57,7 +57,7 @@ Eigen::VectorXd ProbeExecutor::run(int n_probes,
         return run_sequential(n_probes, probe_fn);
     }
 
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
     // Distributed kind: the operator's solve / solve_mat is itself a
     // collective. Every rank must enter every probe together; partitioning
     // would deadlock at the next pdtrsm. No Allreduce on the result --
