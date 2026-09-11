@@ -47,8 +47,12 @@ Eigen::MatrixXd Sexpat::jointEnergyGradientCrossCovariance(
         throw std::invalid_argument(
             "Sexpat joint covariance requires molecular Cartesian rows");
     const auto& lengths = primitive_->lengthScale;
-    if ((lengths.size() != 1 && lengths.size() != primitive_->conf_info.n_pt) ||
-        !lengths.allFinite() || (lengths.array() <= 0.0).any())
+    bool positive_lengths =
+        lengths.size() == 1 || lengths.size() == primitive_->conf_info.n_pt;
+    for (Eigen::Index i = 0; i < lengths.size(); ++i)
+        positive_lengths = positive_lengths && lengths.data()[i] > 0.0;
+    // Infinite lengths remove inactive pair types with an exact zero weight.
+    if (!positive_lengths)
         throw std::invalid_argument(
             "Sexpat joint covariance requires positive pair length scales");
 
