@@ -1,0 +1,70 @@
+#+TITLE: GP optimizer boundary contracts
+#+FILETAGS: :gpr:architecture:
+#+DESCRIPTION: Ownership, dependencies and failure guarantees of the rgmin objective adapters.
+#+STATUS: Native verification in progress
+
+* Responsibilities and dependencies
+
+=RgminObjective.h/.cpp= owns the common C callback boundary used by
+=RgminOpt= and =RgminScg=. Neither optimizer depends on the other
+optimizer's implementation. The shared component depends on the
+objective's energy/gradient types, MAP configuration, Eigen and the
+rgmin C interface. Its implementation includes its own header first.
+
+The callbacks translate objective evaluations into rgmin values and
+status codes. Solver selection, iteration policy and publication of
+fitted parameters belong to the optimizer adapters. GP covariance,
+posterior conditioning and molecular acceptance belong to their
+respective GP and saddle-search components.
+
+* Ownership
+
+The model, observation arrays and member-function target in
+=RgminNlmlCtx= are borrowed for a synchronous optimizer call. They must
+outlive that call. The context and its exception state belong to one fit;
+they are not shared across concurrent fits.
+
+=RgminTensorHandle= owns only the DLPack descriptor allocated by
+=rgmin_tensor_borrow_cpu_f64=. Its deleter calls =rgmin_tensor_free= on
+every scope exit, including exception unwinding. The coordinate vector
+owns the underlying numerical storage and outlives the descriptor.
+Ownership adds no copy of that storage.
+
+* Failure guarantees
+
+Every C callback is =noexcept=. An objective exception is captured inside
+C++, translated to =RGMIN_INTERNAL_ERROR=, and retained for a diagnostic.
+The first exception wins. Subsequent callbacks in that fit return failure
+without calling the objective. Invalid domain trials continue to use
+the optimizer's nonfinite-value rejection mechanism.
+
+A callback failure marks optimization unsuccessful and prevents the
+solver's trial vector from being published. Feasibility normalization
+of the starting parameters is part of optimizer preparation. This is
+not a rollback guarantee for arbitrary model mutations made by an
+objective: callers must restore or recondition their posterior before
+using it. Allocation and solver-construction exceptions can propagate
+within C++, while owned tensor descriptors still release their resources.
+
+The callback containment tests exercise L-BFGS and SCG through the
+linked C interface, including exact curvature and nonstandard exceptions.
+They require process survival, failure status, retained starting
+parameters and diagnostics. The direct gradient callback test verifies
+that failure cannot expose a numerical gradient as a successful result.
+The existing optimizer trajectory, MAP-domain and active-parameter tests
+check the numerical behavior of both adapters.
+
+* Design basis
+
+Martin Reddy, /API Design for C++/, second edition (2024), pp. 60-63,
+distinguishes resource ownership from access and applies scope-based
+resource management beyond memory. Pages 173-177 require a consistent
+error-reporting convention and an explicit exception-safety guarantee.
+Pages 65-68 discuss reducing dependencies between API components.
+
+John Lakos, /Large-Scale C++: Process and Architecture/ (2020),
+sections 1.6 and 2.6, connects a component's interface to its physical
+implementation and requires headers to compile independently of include
+order. These rules motivate the shared component and its header-first
+implementation. They do not establish GP convergence or numerical
+performance; those require the molecular certificates and benchmarks.
