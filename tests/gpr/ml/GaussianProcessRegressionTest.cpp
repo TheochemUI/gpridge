@@ -7305,12 +7305,12 @@ TEST(ActivePosteriorTest, SpectralCovariancePreservesRepeatedTrainingChannels)
     ASSERT_EQ(actual.cols(), 35);
     EXPECT_LT((actual - expected).norm(), 2e-10);
     for (Eigen::Index channel = 0; channel < 7; ++channel) {
-        EXPECT_LT((actual.row(channel * 5) - actual.row(channel * 5 + 3))
-                      .norm(),
-                  2e-12);
-        EXPECT_LT((actual.col(channel * 5) - actual.col(channel * 5 + 3))
-                      .norm(),
-                  2e-12);
+        EXPECT_LT(
+            (actual.row(channel * 5) - actual.row(channel * 5 + 3)).norm(),
+            2e-12);
+        EXPECT_LT(
+            (actual.col(channel * 5) - actual.col(channel * 5 + 3)).norm(),
+            2e-12);
     }
 }
 
