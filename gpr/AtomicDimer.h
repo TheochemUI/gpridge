@@ -741,6 +741,10 @@ public:
     gpr::AtomsConfiguration atoms_config;
 
 private:
+    /// Record the measured directional mode and apply its configured tolerance.
+    bool recordMeasuredModeCertificate(const gpr::Observation& midpoint,
+                                       const gpr::Coord& orientation,
+                                       const gpr::Observation& endpoint);
     void resetTranslationHistory(gpr::LBFGSInfo& history);
 
     /**
@@ -1003,7 +1007,7 @@ private:
     gpr::Observation all_obs;
     /// Paid forces since the fitted model, including rejected training rows.
     gpr::Observation refit_oracle_batch_;
-    /// A rejected true curvature invalidates the retained posterior's mode.
+    /// Measured curvature or rotation rejection requires a full posterior refit.
     bool curvature_requires_full_refit_ = false;
     std::uint64_t all_obs_revision_ = 0;
     std::uint64_t optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
