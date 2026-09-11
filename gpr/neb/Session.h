@@ -2242,11 +2242,9 @@ struct ActiveLearningSession {
         (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                    training_obs);
         if (global_internal_coordinate_chart_) {
-            // The charted kernel is fitted on the marginal likelihood (its
-            // closed-form gradient); the stationarity shortcut reads the
-            // pair-distance geometry and does not apply here. Skipping the
-            // fit left the chart arm on its seed theta for whole boards
-            // (elbEc3: refits=0, calibration 25x, band forces of 10^4).
+            // The charted likelihood uses its analytic parameter gradient.
+            // The pair-distance stationarity shortcut does not represent
+            // this covariance and cannot certify its parameter fit.
             gp.optimize(training_obs);
             (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                        training_obs);
