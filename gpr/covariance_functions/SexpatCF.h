@@ -129,8 +129,9 @@ public:
      */
     void calculateCovarianceMatrix(const Coord& x1, Coord& x2, FieldMatrixd& C);
 
-    /// Dimensionless distances in the prediction kernel's coordinates.
-    /// A distance of one corresponds to an SE correlation of exp(-1/2).
+    /// Dimensionless support scores from the selected prediction covariance.
+    /// A score of one corresponds to normalized energy covariance exp(-1/2).
+    /// Nonpositive composed covariance gives an infinite score.
     void correlationDistances(const Coord& left, const Coord& right,
                               const AtomsConfiguration& configuration,
                               FieldMatrixd& distances) const;

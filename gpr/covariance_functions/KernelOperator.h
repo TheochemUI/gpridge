@@ -42,6 +42,17 @@ public:
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
         Eigen::Index right_channel) const = 0;
 
+    /// Energy self covariance at each geometry, without an all-pairs matrix.
+    [[nodiscard]] virtual Eigen::VectorXd energyDiagonal(
+        const Eigen::MatrixXd& positions) const;
+
+    /// sqrt(-2 log rho) for normalized positive energy covariance rho.
+    /// Nonpositive covariance or invalid variance gives infinite distance.
+    /// This support score does not require a triangle inequality.
+    [[nodiscard]] Eigen::MatrixXd energyCorrelationDistances(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions) const;
+
     /// Cross covariance in Observation order on each operand.
     [[nodiscard]] virtual Eigen::MatrixXd jointEnergyGradientCrossCovariance(
         const Eigen::MatrixXd& left_positions,
@@ -70,6 +81,9 @@ public:
     {
         return summands_;
     }
+
+    [[nodiscard]] Eigen::VectorXd energyDiagonal(
+        const Eigen::MatrixXd& positions) const override;
 
     [[nodiscard]] Eigen::MatrixXd covarianceBlock(
         const Eigen::MatrixXd& left_positions,
@@ -109,6 +123,9 @@ public:
     {
         return squared_exponential_->chart();
     }
+
+    [[nodiscard]] Eigen::VectorXd energyDiagonal(
+        const Eigen::MatrixXd& positions) const override;
 
     [[nodiscard]] Eigen::MatrixXd covarianceBlock(
         const Eigen::MatrixXd& left_positions,
@@ -219,6 +236,9 @@ public:
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
         Eigen::VectorXd& action) const override;
 
+    [[nodiscard]] Eigen::VectorXd energyDiagonal(
+        const Eigen::MatrixXd& positions) const override;
+
     [[nodiscard]] Eigen::MatrixXd covarianceBlock(
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
@@ -287,6 +307,9 @@ public:
     {
         return *kernel_;
     }
+
+    [[nodiscard]] Eigen::VectorXd energyDiagonal(
+        const Eigen::MatrixXd& positions) const override;
 
     [[nodiscard]] Eigen::MatrixXd covarianceBlock(
         const Eigen::MatrixXd& left_positions,

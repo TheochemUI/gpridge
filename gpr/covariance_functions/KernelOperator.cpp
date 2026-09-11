@@ -220,6 +220,51 @@ bool SpeciesEnvironmentKernel::meanHessianVector(
     return action.allFinite();
 }
 
+Eigen::VectorXd KernelOperator::energyDiagonal(
+    const Eigen::MatrixXd& positions) const
+{
+    if (positions.cols() <= 0 || !positions.allFinite())
+        throw std::invalid_argument(
+            "kernel operator positions have invalid shape or values");
+    Eigen::VectorXd result(positions.rows());
+    for (Eigen::Index row = 0; row < positions.rows(); ++row) {
+        const Eigen::MatrixXd point = positions.middleRows(row, 1);
+        result(row) = covarianceBlock(point, point, -1, -1)(0, 0);
+    }
+    return result;
+}
+
+Eigen::MatrixXd KernelOperator::energyCorrelationDistances(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions) const
+{
+    Eigen::MatrixXd result = Eigen::MatrixXd::Constant(
+        left_positions.rows(), right_positions.rows(),
+        std::numeric_limits<double>::infinity());
+    if (left_positions.rows() == 0 || right_positions.rows() == 0) return result;
+    const Eigen::VectorXd left_variance = energyDiagonal(left_positions);
+    const Eigen::VectorXd right_variance = energyDiagonal(right_positions);
+    const Eigen::MatrixXd covariance =
+        covarianceBlock(left_positions, right_positions, -1, -1);
+    for (Eigen::Index i = 0; i < result.rows(); ++i) {
+        if (!(left_variance(i) > 0.0) || !std::isfinite(left_variance(i)))
+            continue;
+        for (Eigen::Index j = 0; j < result.cols(); ++j) {
+            if (!(right_variance(j) > 0.0) ||
+                !std::isfinite(right_variance(j)))
+                continue;
+            // Separate square roots avoid a product of extreme variances.
+            const double correlation = covariance(i, j) /
+                                       std::sqrt(left_variance(i)) /
+                                       std::sqrt(right_variance(j));
+            if (correlation > 0.0 && std::isfinite(correlation))
+                result(i, j) =
+                    std::sqrt(-2.0 * std::log(std::min(1.0, correlation)));
+        }
+    }
+    return result;
+}
+
 Eigen::MatrixXd KernelOperator::jointEnergyGradientCrossCovariance(
     const Eigen::MatrixXd& left_positions,
     const Eigen::MatrixXd& right_positions) const
@@ -265,6 +310,19 @@ Sum::Sum(std::vector<std::shared_ptr<const KernelOperator>> summands)
             throw std::invalid_argument("sum kernel rejects a null summand");
         }
     }
+}
+
+Eigen::VectorXd Sum::energyDiagonal(const Eigen::MatrixXd& positions) const
+{
+    Eigen::VectorXd result = summands_.front()->energyDiagonal(positions);
+    for (std::size_t i = 1; i < summands_.size(); ++i) {
+        const Eigen::VectorXd term = summands_[i]->energyDiagonal(positions);
+        if (term.size() != result.size())
+            throw std::invalid_argument(
+                "sum kernel energy diagonals have mismatched shape");
+        result += term;
+    }
+    return result;
 }
 
 Eigen::MatrixXd Sum::covarianceBlock(const Eigen::MatrixXd& left_positions,
@@ -315,6 +373,22 @@ Pullback::Pullback(
         throw std::invalid_argument(
             "pullback requires a squared-exponential chart kernel");
     }
+}
+
+Eigen::VectorXd Pullback::energyDiagonal(
+    const Eigen::MatrixXd& positions) const
+{
+    if (positions.cols() != chart().anchor().size() || !positions.allFinite())
+        throw std::invalid_argument(
+            "manifold covariance positions have invalid shape or values");
+    using Derivative = ManifoldEnergyForceKernel::Derivative;
+    const auto derivative = squared_exponential_->derivative();
+    const double value =
+        derivative == Derivative::LogLengthScale ||
+                derivative == Derivative::LogLengthScale2
+            ? 0.0
+            : squared_exponential_->magnitudeVariance();
+    return Eigen::VectorXd::Constant(positions.rows(), value);
 }
 
 Eigen::MatrixXd Pullback::covarianceBlock(
@@ -403,6 +477,16 @@ GeodesicHeat::GeodesicHeat(
         throw std::invalid_argument(
             "geodesic heat operator requires a heat kernel");
     }
+}
+
+Eigen::VectorXd GeodesicHeat::energyDiagonal(
+    const Eigen::MatrixXd& positions) const
+{
+    const Eigen::Index dimensions = kernel_->dimensions();
+    if (positions.cols() < dimensions)
+        throw std::invalid_argument(
+            "geodesic heat covariance geometry dimension mismatch");
+    return kernel_->energyDiagonal(positions.leftCols(dimensions));
 }
 
 Eigen::MatrixXd GeodesicHeat::covarianceBlock(
