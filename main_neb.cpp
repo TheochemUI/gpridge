@@ -2516,8 +2516,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.band_refinement_max = cli.band_refinements;
     config.band_certificate_force_scale = cli.band_certificate_force_scale;
     config.first_attempt_wall_seconds = cli.first_attempt_wall_seconds;
-    config.attach_manifold_chart =
-        cli.gp_manifold_chart && !cli.gp_environment_types;
+    config.attach_manifold_chart = cli.gp_manifold_chart;
     config.spring_constant = cli.spring_constant;
     config.spring_constant_min = cli.spring_constant_min;
     config.max_inner_iter_gp = cli.neb_max_inner_iter;
