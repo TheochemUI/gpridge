@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
+#include "gpr/linalg/MpiCollectives.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -572,7 +573,8 @@ void Sexpat::trainingGradientAlphaK(
     const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
     const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
     Eigen::Ref<Eigen::VectorXd> quad_out, bool distributed,
-    std::size_t* local_pair_count) const
+    std::size_t* local_pair_count,
+    const linalg::MpiContext* process_group) const
 {
     const auto& lengthScale = primitive_->lengthScale;
     const double magnSigma2 = primitive_->magnSigma2;
@@ -587,12 +589,18 @@ void Sexpat::trainingGradientAlphaK(
 
     using Sum = linalg::CompensatedSum;
     Eigen::Index rank = 0, ranks = 1;
+    linalg::MpiContext selected = linalg::MpiContext::local();
 #ifdef GPR_LINALG_SCALAPACK
     if (distributed) {
-        auto& state = linalg::DistributedState::instance();
-        state.initialize();
-        rank = state.myrank();
-        ranks = state.nprocs();
+        if (process_group != nullptr) {
+            selected = *process_group;
+        } else {
+            auto& state = linalg::DistributedState::instance();
+            state.initialize();
+            selected = state.communication()->view();
+        }
+        rank = selected.rank;
+        ranks = selected.nprocs;
     }
 #else
     (void)distributed;
@@ -705,7 +713,8 @@ void Sexpat::trainingGradientAlphaK(
     }
 #ifdef GPR_LINALG_SCALAPACK
     if (ranks > 1)
-        linalg::ordered_sum_bcast(parts.data(), static_cast<int>(parts.size()));
+        linalg::ordered_sum_bcast(parts.data(), static_cast<int>(parts.size()),
+                                  selected);
 #endif
     for (Eigen::Index h = 0; h < n_hp; ++h)
         quad_out(h) += parts[h] + parts[n_hp + h];

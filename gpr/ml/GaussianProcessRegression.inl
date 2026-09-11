@@ -786,9 +786,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         : static_cast<Eigen::Index>(n_hp));
                 const EigenMatrix x_train_pts = x.topRows(num_rep);
                 const Eigen::VectorXd alpha_E = alpha_for_alpha_k.head(num_rep);
+                const auto process_group = mpiContext();
                 cov_func.trainingGradientAlphaK(x_train_pts, alpha_E,
                                                 alpha_for_alpha_k, alpha_k_quad,
-                                                !serial_per_rank);
+                                                !serial_per_rank, nullptr,
+                                                &process_group);
                 if (parameter_indices != nullptr && alpha_k_quad.size() > 0) {
                     for (const Eigen::Index index: *parameter_indices)
                         alpha_k_quadratic.push_back(alpha_k_quad(index));
