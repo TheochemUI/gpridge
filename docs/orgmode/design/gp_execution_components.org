@@ -1,0 +1,118 @@
+#+TITLE: GP execution and component ownership
+#+FILETAGS: :gpr:architecture:mpi:
+#+DESCRIPTION: Contracts connecting molecular GP composition, numerical resources, optimizers, and measured potentials.
+#+STATUS: Integration and verification in progress
+
+* Component boundaries
+
+The GP model composes a covariance, a mean prior, observations, and a
+likelihood. Conditioning produces a posterior that owns its numerical
+factor and coefficients. Fit trials belong to the fitting operation;
+publication of a usable posterior follows successful conditioning.
+
+| Component | Owns | Borrows or shares |
+|-----------+------+-------------------|
+| Kernel expression | Kernel parameters and component expression | Geometry and requested derivative channels |
+| Mean prior | Prior parameters | Geometry and species |
+| Observation store | Measured energies, forces, and identities | readcon/readcon-db interfaces |
+| Conditioned posterior | Factor, coefficients, and model support | Immutable kernel/prior definition and execution resources |
+| Fitting operation | Trial parameters and failure state | Training observations and rgmin solver |
+| Search controller | Band/dimer state and acceptance policy | GP posterior, rgsaddle, and measured potential |
+| Measured potential | Provider instance and physical-call accounting | rgpot/eOn and its execution resources |
+| Execution resources | Communicator and device resource lifetimes | Caller-selected process group and device policy |
+
+Numerical factors belong to individual posteriors. Sharing execution
+resources does not give one posterior access to another posterior's
+factor. Kernel, prior, and solver selection do not determine the process
+group or silently replace the selected device.
+
+* MPI lifetime and collective participation
+
+=MpiCommunicator= duplicates an active intracommunicator and owns the
+duplicate. Construction is collective. Components share its lifetime
+through =shared_ptr<const MpiCommunicator>=; =MpiContext= supplies a
+borrowed rank, size, and native communicator view. Owners must be
+destroyed before =MPI_Finalize=. The resource neither initializes nor
+finalizes MPI. Native entry points use =MpiLifetime= for runtime ownership.
+
+=DistributedState= accepts shared communication and owns its BLACS
+grids. Each grid instance has a private BLACS system communicator so
+releasing an interned system handle cannot release a sibling's handle.
+All three BLACS layouts are released on reconfiguration and destruction.
+
+=ScalapackPDPotrfInverse= owns its factor and retains its process grid.
+A grid generation identifies the layout on which the factor was built;
+solves reject a factor whose grid has been replaced. SLATE factorization
+and solve adapters accept that same explicit state. =ProbeExecutor=
+uses the supplied communicator and distinguishes rank-local work from
+operations that require collective participation.
+
+Collectives on a shared communicator require the same ordering on every
+participating rank. An optimizer objective may invoke collective GP
+conditioning; every participant must enter the same trial. An oracle
+that internally uses collective MPI cannot be invoked by one selected
+image owner without a separate, correctly sized process group. Potential
+adapters therefore need an explicit participation contract, as numerical
+inverse operators already expose through =KernelInverse::Kind=.
+
+* Device execution contract
+
+A device resource identifies a device and an execution stream and owns
+or explicitly borrows the associated handles. Buffers retain their
+device and allocator ownership. An asynchronous operation retains its
+inputs, outputs, and resource until completion. A synchronous adapter
+waits on its own operation before returning host-visible results.
+Process-wide device switches and synchronization do not satisfy this
+contract when GP kernels and potential providers share a process.
+
+The existing cuSOLVER and CUTLASS interfaces require integration with
+this contract. Static solver handles, pooled scratch storage, forced
+device zero, and device-wide synchronization are present in those paths.
+The MPI ownership implementation does not establish GPU resource
+isolation or overlap of communication and device work.
+
+* Kernel composition contract
+
+The joint observation layout is =[E; G_col0; ...; G_colD-1]=. Scalar
+kernel composition determines the energy covariance; differentiating
+that composition determines all energy-gradient and gradient-gradient
+blocks. Multiplying complete joint covariance matrices entrywise does
+not implement the derivative blocks of a scalar kernel product.
+
+The runtime operator interface contains =Sum=, =Pullback=, =Project=,
+=Kronecker=, and molecular primitives. Arbitrary kernel division is not
+a positive-semidefiniteness-preserving operation. A quotient requires
+an explicit admissible construction and domain contract. New algebraic
+operators require symbolic derivative checks and numerical joint-kernel
+tests before use in fitting or molecular searches.
+
+* Integration evidence
+
+The optimizer component contract is documented in
+[[file:gp_optimizer_boundary.org][GP optimizer boundary contracts]].
+MPI regressions use split process groups with different data and work
+counts, free the caller's original communicator, interleave factors on
+different layouts, and invalidate one grid while continuing to solve
+with the other. Numerical solves, matrix solves, log determinants, and
+trace actions are compared with dense references.
+
+The main GP Cholesky path retains process-wide factor storage, and
+multiple GP, search, and potential call sites use =MPI_COMM_WORLD=.
+Those call sites require explicit resource propagation. The component
+tests do not establish end-to-end communicator isolation, molecular
+convergence, device execution, or strong scaling.
+
+* Design basis
+
+Reddy, /API Design for C++/, second edition (2024), pp. 60-68,
+83-92, and 173-177, supplies the ownership, dependency, private
+implementation, and exception-contract principles. Lakos,
+/Large-Scale C++: Process and Architecture/ (2020), sections 1.6
+and 2.6, supplies the physical component and interface rules.
+
+MPI ownership follows [[https://github.com/open-mpi/ompi/blob/main/docs/man-openmpi/man3/MPI_Comm_dup.3.rst][MPI_Comm_dup]]
+and [[https://github.com/open-mpi/ompi/blob/main/docs/man-openmpi/man3/MPI_Comm_free.3.rst][MPI_Comm_free]].
+The BLACS conversion types and system-handle lifetime follow
+[[https://www.netlib.org/scalapack/explore-html/db/de5/sys2blacs___8c_source.html][Csys2blacs_handle]],
+[[https://www.netlib.org/scalapack/explore-html/db/dd0/blacs2sys___8c_source.html][Cblacs2sys_handle]],
+and [[https://netlib.org/scalapack/explore-html/da/d32/free__handle___8c_source.html][Cfree_blacs_system_handle]].

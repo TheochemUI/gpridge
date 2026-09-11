@@ -6,7 +6,7 @@
 * Responsibilities and dependencies
 
 =RgminObjective.h/.cpp= owns the common C callback boundary used by
-=RgminOpt= and =RgminScg=. Neither optimizer depends on the other
+=RgminOpt=, =RgminScg=, standalone =RgminLbfgs=, and INLA. Neither MAP optimizer depends on the other
 optimizer's implementation. The shared component depends on the
 objective's energy/gradient types, MAP configuration, Eigen and the
 rgmin C interface. Its implementation includes its own header first.
@@ -32,7 +32,7 @@ Ownership adds no copy of that storage.
 
 * Failure guarantees
 
-Every C callback is =noexcept=. An objective exception is captured inside
+The objective callbacks in these adapters are =noexcept=. An exception is captured inside
 C++, translated to =RGMIN_INTERNAL_ERROR=, and retained for a diagnostic.
 The first exception wins. Subsequent callbacks in that fit return failure
 without calling the objective. Invalid domain trials continue to use
