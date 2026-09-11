@@ -879,9 +879,9 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         const Eigen::Index count = a.size() / (R.cols() + 1);
         const Coord training = R_matrix.topRows(count).leftCols(R.cols());
         const Eigen::VectorXd weights = y_scale_ * unpermuteTrainingVector(a);
-        if (sexpat_cov_func->meanHessianVector(
-                training, weights, R.row(0).transpose(), direction,
-                hessian_vector)) {
+        if (sexpat_cov_func->meanHessianVector(training, weights,
+                                               R.row(0).transpose(), direction,
+                                               hessian_vector)) {
             if (ffPriorMeanActive())
                 hessian_vector += priors::applyPriorHessianPairs(
                     ff_prior_mean_->hessianPairs(R.row(0)), direction);
