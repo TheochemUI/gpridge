@@ -1264,8 +1264,13 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
     hssvd_last_local_active_set_config_count_for_testing_ = 0;
     hssvd_last_local_active_set_observation_count_for_testing_ = 0;
     hssvd_last_local_active_set_condition_for_testing_ = 0.0;
-    if (!use_hssvd_backend_ || !hssvd_basis_valid_ || !hssvd_dual_kernel_ ||
-        hssvd_dual_predict_weights_.size() == 0 ||
+    const bool descriptor_mean_ready =
+        use_hssvd_backend_ ? hssvd_basis_valid_ && hssvd_dual_kernel_
+                          : descriptor_predictor_ready_;
+    // The derivative follows the fitted mean representation. Cholesky and
+    // spectral factorization supply weights to the same analytic descriptor
+    // contraction, independently of how those weights are obtained.
+    if (!descriptor_mean_ready || hssvd_dual_predict_weights_.size() == 0 ||
         hssvd_train_qtil_.rows() == 0 || R.rows() != 1 ||
         sexpat_cov_func == nullptr)
         return false;
@@ -1275,7 +1280,7 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
     if (hssvd_dual_predict_weights_.size() != ntrain * (dof + 1)) return false;
 
     HssvdDualLocalModel local_model;
-    if (buildHssvdDualLocalModel(R, local_model)) {
+    if (use_hssvd_backend_ && buildHssvdDualLocalModel(R, local_model)) {
         const bool ok = prepareMeanHessianVectorHssvdDualFromWeights(
             R, local_model.train_qtil, local_model.train_jtil,
             local_model.predict_weights, local_model.force_jacobian_weights,
