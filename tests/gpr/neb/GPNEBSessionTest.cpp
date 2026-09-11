@@ -1238,8 +1238,10 @@ TEST(GPNEBTest, ImageRefitsKeepPairParametersSeparateFromChartAndNoise)
         EXPECT_TRUE(local->getSexpAtCovarianceFunction()
                         .getAtomisticLengthScaleRef()
                         .isApprox(global.getAtomisticLengthScaleRef(), 0.0));
-        EXPECT_EQ(local->packInlaHyperparameters().size(),
-                  local->getSexpAtCovarianceFunction().getLengthScaleRef().size() + 1);
+        EXPECT_EQ(
+            local->packInlaHyperparameters().size(),
+            local->getSexpAtCovarianceFunction().getLengthScaleRef().size() +
+                1);
         EXPECT_DOUBLE_EQ(local->getLikGaussian().getSigma2(), 0.025);
     }
 }

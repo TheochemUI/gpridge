@@ -1727,7 +1727,8 @@ struct ActiveLearningSession {
         // Pack this model's parameter domain: the global pair metric can
         // have several lengths while a local chart has exactly one.
         Eigen::VectorXd local_parameters = local_covariance.combineParameters();
-        if (theta_global.size() > global_covariance.getLengthScaleRef().size() + 1) {
+        if (theta_global.size() >
+            global_covariance.getLengthScaleRef().size() + 1) {
             const Eigen::Index count = local_parameters.size();
             local_parameters.conservativeResize(count + 1);
             local_parameters(count) = std::log(gp.likelihoodNoiseVariance());
