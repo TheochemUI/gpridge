@@ -43,7 +43,7 @@ std::string seedKernelAtomsIdentity(const AtomsConfiguration& atoms)
 }
 
 std::string seedKernelIdentity(const GaussianProcessRegression& gp,
-                                      const AtomsConfiguration& atoms)
+                               const AtomsConfiguration& atoms)
 {
     std::ostringstream out;
     out << "v1 " << static_cast<int>(gp.getModelProfile()) << ' '
@@ -57,9 +57,8 @@ std::string seedKernelIdentity(const GaussianProcessRegression& gp,
 /// frozen geometry, cell, and the rebuilt pair ordering must match exactly.
 /// Kernel parameters and model-profile compatibility are checked separately
 /// by readSeedKernel after the destination GP is initialized.
-bool readSeedKernelAtomTypes(std::istream& input,
-                                    AtomsConfiguration& atoms,
-                                    const InputParameters& parameters)
+bool readSeedKernelAtomTypes(std::istream& input, AtomsConfiguration& atoms,
+                             const InputParameters& parameters)
 {
     const Eigen::Index n = atoms.atomicNrs.size();
     if (n <= 0) return false;
@@ -140,9 +139,8 @@ bool readSeedKernelAtomTypes(std::istream& input,
     return true;
 }
 
-void writeSeedKernel(std::ostream& out,
-                            const GaussianProcessRegression& gp,
-                            const AtomsConfiguration& atoms)
+void writeSeedKernel(std::ostream& out, const GaussianProcessRegression& gp,
+                     const AtomsConfiguration& atoms)
 {
     const auto& covariance = gp.getSexpAtCovarianceFunction();
     const auto& lengths = covariance.getLengthScaleRef();
@@ -162,9 +160,8 @@ void writeSeedKernel(std::ostream& out,
 
 /// Validate the complete seed before changing any model parameter.
 bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
-                           const AtomsConfiguration& atoms,
-                           bool require_identity,
-                           bool preserve_source_noise)
+                    const AtomsConfiguration& atoms, bool require_identity,
+                    bool preserve_source_noise)
 {
     double magnitude = -1.0, constant = -1.0;
     double source_noise = -1.0;

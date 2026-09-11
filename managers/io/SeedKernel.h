@@ -24,12 +24,12 @@ bool readSeedKernelAtomTypes(std::istream& input, AtomsConfiguration& atoms,
 
 /// Write fitted covariance parameters, output units, and descriptor identity.
 void writeSeedKernel(std::ostream& out, const GaussianProcessRegression& gp,
-                      const AtomsConfiguration& atoms);
+                     const AtomsConfiguration& atoms);
 
 /// Validate the complete seed before changing any model parameter.
 bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
-                     const AtomsConfiguration& atoms, bool require_identity,
-                     bool preserve_source_noise = false);
+                    const AtomsConfiguration& atoms, bool require_identity,
+                    bool preserve_source_noise = false);
 
 }  // namespace io
 }  // namespace gpr
