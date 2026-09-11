@@ -2883,6 +2883,11 @@ struct MeasuredBandProposalAssessment {
 [[nodiscard]] std::vector<double> measuredBandForceProfile(
     const NEBPath& path, int climbing_image = -1);
 
+/// Assess a measured single-image climbing recovery without altering its
+/// terminal saddle-force certificate.
+[[nodiscard]] MeasuredResidualStepAssessment assessMeasuredClimbingStep(
+    const NEBPath& source, const NEBPath& candidate, int climbing_image);
+
 /// Select the force-limiting interior image of a fully measured band.
 /// Returns -1 when any required oracle value is unavailable or non-finite.
 [[nodiscard]] int selectMeasuredBandForceTarget(const NEBPath& path);

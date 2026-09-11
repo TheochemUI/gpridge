@@ -6875,6 +6875,37 @@ std::vector<double> measuredBandForceProfile(const NEBPath& source,
     return profile;
 }
 
+MeasuredResidualStepAssessment assessMeasuredClimbingStep(
+    const NEBPath& source, const NEBPath& candidate, int climbing_image)
+{
+    if (climbing_image <= 0 || climbing_image >= source.numImages() - 1 ||
+        source.numImages() != candidate.numImages() ||
+        measuredBandForceProfile(source, climbing_image).empty() ||
+        measuredBandForceProfile(candidate, climbing_image).empty()) {
+        return {};
+    }
+    for (int i = 0; i < source.numImages(); ++i) {
+        if (source.image(i).positions.size() !=
+                candidate.image(i).positions.size() ||
+            (i != climbing_image &&
+             !positionsCoincide(source.image(i).positions,
+                                candidate.image(i).positions))) {
+            return {};
+        }
+    }
+    NEBPath measured_source = source;
+    NEBPath measured_candidate = candidate;
+    measured_source.computeNEBForces();
+    measured_candidate.computeNEBForces();
+    return assessMeasuredResidualStep(
+        source.image(climbing_image).positions,
+        measured_source.nebForce(climbing_image),
+        source.saddleForce(climbing_image),
+        candidate.image(climbing_image).positions,
+        measured_candidate.nebForce(climbing_image),
+        candidate.saddleForce(climbing_image), true);
+}
+
 MeasuredBandProposalAssessment assessMeasuredBandProposal(
     const NEBPath& source, const NEBPath& candidate)
 {
@@ -7786,11 +7817,23 @@ void resolvePendingFixedPointCampaign(
                     path.computeNEBForces();
                     measured_candidate.computeNEBForces();
                 }
+                const bool measured_climbing_step =
+                    moved_image > 0 && moved_image == climbing_image;
+                const auto climbing_step =
+                    measured_climbing_step
+                        ? detail::assessMeasuredClimbingStep(
+                              path, measured_candidate, climbing_image)
+                        : detail::MeasuredResidualStepAssessment{};
                 const bool candidate_improves_anchor =
-                    !candidate_force_profile.empty() &&
-                    ((climbing_image < 0 && recovery_anchor_profile.empty()) ||
-                     detail::shouldAcceptMeasuredBandCandidate(
-                         candidate_force_profile, recovery_anchor_profile));
+                    measured_climbing_step
+                        ? climbing_step.action ==
+                              detail::MeasuredResidualStepAction::Accept
+                        : !candidate_force_profile.empty() &&
+                              ((climbing_image < 0 &&
+                                recovery_anchor_profile.empty()) ||
+                               detail::shouldAcceptMeasuredBandCandidate(
+                                   candidate_force_profile,
+                                   recovery_anchor_profile));
                 if (candidate_improves_anchor) {
                     if (moved_image > 0) {
                         (void)measured_band_recovery.observeAcceptedStep(
@@ -7808,11 +7851,14 @@ void resolvePendingFixedPointCampaign(
                 } else {
                     if (moved_image > 0) {
                         const auto fraction =
-                            detail::measuredSecantBacktrackFraction(
-                                path.image(moved_image).positions,
-                                path.nebForce(moved_image),
-                                measured_candidate.image(moved_image).positions,
-                                measured_candidate.nebForce(moved_image));
+                            measured_climbing_step
+                                ? climbing_step.backtrack_fraction
+                                : detail::measuredSecantBacktrackFraction(
+                                      path.image(moved_image).positions,
+                                      path.nebForce(moved_image),
+                                      measured_candidate.image(moved_image)
+                                          .positions,
+                                      measured_candidate.nebForce(moved_image));
                         if (fraction) {
                             const Eigen::VectorXd backtracked =
                                 path.image(moved_image).positions +
@@ -11811,9 +11857,8 @@ GPNEBResult runGpOieNeb(
                 image_observed_current[static_cast<std::size_t>(i)]) {
                 has_measured_current_force = true;
                 measured_current_force =
-                    std::isfinite(f)
-                        ? std::max(measured_current_force, f)
-                        : std::numeric_limits<double>::infinity();
+                    std::isfinite(f) ? std::max(measured_current_force, f)
+                                     : std::numeric_limits<double>::infinity();
             }
         }
         const bool force_residual_unresolved =
