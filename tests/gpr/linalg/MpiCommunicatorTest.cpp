@@ -8,6 +8,9 @@
 #include "../../../gpr/linalg/MpiCommunicator.h"
 #include "../../../gpr/linalg/ProbeExecutor.h"
 #include "../../../managers/MpiLifetime.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "../../../gpr/linalg/ScalapackLib.h"
+#endif
 
 namespace {
 void initializeMpi()
@@ -74,5 +77,18 @@ TEST(MpiCommunicatorTest, SharedOwnershipKeepsSplitProbeGroupsIndependent)
     for (int index = 0; index < count; ++index)
         EXPECT_DOUBLE_EQ(values(index), 100.0 * color + index);
     EXPECT_EQ(calls, (count + view.nprocs - 1 - view.rank) / view.nprocs);
+}
+#endif
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST(MpiCommunicatorTest, BlacsHandlePreservesNativeCommunicatorType)
+{
+    initializeMpi();
+    ASSERT_TRUE(gpr::linalg::ScalapackLib::instance().available());
+    gpr::linalg::MpiCommunicator communication(MPI_COMM_WORLD);
+    const int handle = Csys2blacs_handle(communication.view().comm);
+    const MPI_Comm restored = Cblacs2sys_handle(handle);
+    EXPECT_EQ(restored, communication.view().comm);
+    Cfree_blacs_system_handle(handle);
 }
 #endif
