@@ -5537,9 +5537,9 @@ void NEBBandObjective::setActiveImages(std::vector<char> active_images)
     active_images_ = std::move(active_images);
 }
 
-void holdOieUnsupportedImages(NEBBandObjective& objective,
-                              const Eigen::VectorXd& accepted_positions,
-                              const std::vector<char>& blocked_images)
+ProposalAcquisitionTarget holdOieUnsupportedImages(
+    NEBBandObjective& objective, const Eigen::VectorXd& accepted_positions,
+    const std::vector<char>& blocked_images)
 {
     const Eigen::Index dof = objective.imageDof();
     if (dof <= 0 || accepted_positions.size() != objective.positions().size() ||
@@ -5563,6 +5563,7 @@ void holdOieUnsupportedImages(NEBBandObjective& objective,
     // Rollback uses the original motion mask; a held image cannot move.
     objective.setPositions(held_positions);
     objective.setActiveImages(std::move(relaxable));
+    return {};
 }
 
 bool NEBBandObjective::imageIsActive(int image_idx) const
@@ -10285,13 +10286,27 @@ GPNEBResult runGpOieNeb(
             // remain the only trust gates, so relaxation is no
             // longer quantized into drift-radius installments of
             // one oracle each.
-            // Blocked images that are not stopping the band are held still
-            // for this pass while the supported ones carry on. The blocker
-            // keeps its acquisition priority either way, since
-            // kernel_support_break_image is still published.
+            // Supported images keep relaxing while the held image retains
+            // the boundary geometry needed to extend its prediction support.
             if (!kernel_stops_band && kernel_blocked_count > 0) {
-                detail::holdOieUnsupportedImages(
+                auto held_boundary = detail::holdOieUnsupportedImages(
                     band_objective, accepted_positions, kernel_blocked_images);
+                if (held_boundary && accepted_drift_priority_idx < 0) {
+                    accepted_drift_priority_idx = held_boundary.image_index;
+                    accepted_drift_kind =
+                        detail::OieAcceptedDriftKind::PredictionKernelBoundary;
+                    const Eigen::Index dof = band_objective.imageDof();
+                    const Eigen::Index offset =
+                        static_cast<Eigen::Index>(held_boundary.image_index - 1) * dof;
+                    Eigen::VectorXd boundary_positions = band_objective.positions();
+                    boundary_positions.segment(offset, dof) = held_boundary.positions;
+                    (void)projectProposalToOuterTrust(boundary_positions);
+                    held_boundary.positions = boundary_positions.segment(offset, dof);
+                    if (flattenedPositionsTrustCertified(boundary_positions) &&
+                        !detail::hasPosition(training_obs, held_boundary.positions)) {
+                        rejected_proposal_acquisition = std::move(held_boundary);
+                    }
+                }
                 // The curvature history was built over a wider set of
                 // moving images and no longer describes this subspace.
                 band_stepper.reset();
