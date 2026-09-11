@@ -11799,11 +11799,21 @@ GPNEBResult runGpOieNeb(
             detail::effectiveModelNoiseTolerance(config);
         int residual_max_force_image = -1;
         double residual_max_band_force = 0.0;
+        double measured_current_force = 0.0;
+        bool has_measured_current_force = false;
         for (int i = 1; i < path.numImages() - 1; ++i) {
             const double f = path.nebForce(i).norm();
             if (std::isfinite(f) && f > residual_max_band_force) {
                 residual_max_band_force = f;
                 residual_max_force_image = i;
+            }
+            if (image_evaluated[static_cast<std::size_t>(i)] ||
+                image_observed_current[static_cast<std::size_t>(i)]) {
+                has_measured_current_force = true;
+                measured_current_force =
+                    std::isfinite(f)
+                        ? std::max(measured_current_force, f)
+                        : std::numeric_limits<double>::infinity();
             }
         }
         const bool force_residual_unresolved =
@@ -11843,6 +11853,30 @@ GPNEBResult runGpOieNeb(
                 oracle_target_planner.selectForceResidualRemeasureTarget(
                     local_oracle_decision, residual_max_force_image,
                     residual_max_band_force, force_residual_tol);
+        }
+        // An idle exploration picker can still owe true-force confirmation
+        // of a confident band. Enter the terminal sweep before spending an
+        // outer iteration on the unchanged posterior.
+        if (local_oracle_decision.image_index < 0 &&
+            !local_recovery_acquisition_hold && !pending_band_action.active() &&
+            detail::shouldStartTerminalSweep(
+                detail::oieTerminalSweepReferenceForce(
+                    relaxed_gp_force, residual_max_band_force,
+                    has_measured_current_force),
+                max_chain_var, uncertainty_threshold,
+                has_measured_current_force, measured_current_force,
+                std::max(config.conv_tol, force_residual_tol), false,
+                config.climbing_image_converged_only && ci_active)) {
+            const detail::OieOracleTargetPlanner confirmation_planner(
+                path.numImages(), true, ci_active, ci_idx, image_evaluated,
+                image_observed_current, image_posterior_certified_current,
+                per_image_var, std::max(0.0, gp.getSigma2()),
+                local_recovery_image,
+                fixed_image_lease.allow_replaceable_acquisition,
+                config.climbing_image_converged_only);
+            local_oracle_decision = confirmation_planner.selectPriorityTarget(
+                no_rejected_action, false, -1, -1, {}, false);
+            frozen_sweep = local_oracle_decision.image_index >= 0;
         }
         if (config.verbose && log_rank == 0) {
             // Planner stage trace: which stage produced the target and
