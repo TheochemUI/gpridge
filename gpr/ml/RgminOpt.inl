@@ -114,7 +114,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
              ctrl.max_iterations == 0 || iteration < ctrl.max_iterations;
              ++iteration) {
             const std::vector<double> previous = wbuf;
-            report = session.step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt.get());
+            report =
+                session.step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt.get());
             if (ctx.failure.failed()) break;
             if (settings.common.report_level >= 2) {
                 std::fprintf(stderr,

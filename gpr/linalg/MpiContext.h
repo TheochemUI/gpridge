@@ -86,12 +86,15 @@ struct MpiContext {
         MPI_Initialized(&initialized);
         MPI_Finalized(&finalized);
         if (!initialized || finalized)
-            throw std::logic_error("MPI context requires an active MPI runtime");
+            throw std::logic_error(
+                "MPI context requires an active MPI runtime");
         int intercommunicator = 0;
-        if (MPI_Comm_test_inter(communicator, &intercommunicator) != MPI_SUCCESS)
+        if (MPI_Comm_test_inter(communicator, &intercommunicator) !=
+            MPI_SUCCESS)
             throw std::runtime_error("could not inspect MPI communicator");
         if (intercommunicator)
-            throw std::invalid_argument("MPI context requires an intracommunicator");
+            throw std::invalid_argument(
+                "MPI context requires an intracommunicator");
         MpiContext ctx;
         ctx.comm = communicator;
         if (MPI_Comm_rank(communicator, &ctx.rank) != MPI_SUCCESS ||

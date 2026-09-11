@@ -1386,7 +1386,8 @@ public:
     {
         return hyperparameter_optimization_mode_;
     }
-    [[nodiscard]] const char* getHyperparameterOptimizerBackend() const noexcept;
+    [[nodiscard]] const char* getHyperparameterOptimizerBackend()
+        const noexcept;
     void setHyperparameterObjectiveMode(
         HyperparameterObjectiveMode mode) noexcept
     {

@@ -105,8 +105,8 @@ void GaussianProcessRegression::setRgminMethod(rgmin_method_t method) noexcept
 {
     rgmin_method_ = method;
     rgmin_method_set_ = true;
-    if (auto* optimizer = std::get_if<funcmin::RgminOpt>(
-            &optimizer_state_->optimizer))
+    if (auto* optimizer =
+            std::get_if<funcmin::RgminOpt>(&optimizer_state_->optimizer))
         optimizer->setMethod(method);
 }
 #endif
@@ -136,11 +136,11 @@ void GaussianProcessRegression::selectHyperparameterOptimizer(
     if (mode == HyperparameterOptimizationMode::MAP_LBFGS ||
         mode == HyperparameterOptimizationMode::RGMIN_OPT) {
         optimizer_state_->optimizer.emplace<funcmin::RgminOpt>();
-        std::get<funcmin::RgminOpt>(optimizer_state_->optimizer).setMethod(
-            mode == HyperparameterOptimizationMode::RGMIN_OPT &&
-                    rgmin_method_set_
-                ? rgmin_method_
-                : RGMIN_LBFGS);
+        std::get<funcmin::RgminOpt>(optimizer_state_->optimizer)
+            .setMethod(mode == HyperparameterOptimizationMode::RGMIN_OPT &&
+                               rgmin_method_set_
+                           ? rgmin_method_
+                           : RGMIN_LBFGS);
     } else {
         optimizer_state_->optimizer.emplace<funcmin::RgminScg>();
     }

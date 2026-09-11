@@ -43,7 +43,8 @@ ScalapackPDPotrfInverse::ScalapackPDPotrfInverse(
     : state_(std::move(state))
 {
     if (!state_)
-        throw std::invalid_argument("distributed inverse requires a process grid");
+        throw std::invalid_argument(
+            "distributed inverse requires a process grid");
 }
 
 DistributedState& ScalapackPDPotrfInverse::state() const
@@ -54,7 +55,8 @@ DistributedState& ScalapackPDPotrfInverse::state() const
 void ScalapackPDPotrfInverse::require_factor() const
 {
     if (!factored_ || grid_generation_ != state().grid_generation())
-        throw std::logic_error("distributed inverse requires a factor on its active grid");
+        throw std::logic_error(
+            "distributed inverse requires a factor on its active grid");
 }
 
 bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
@@ -75,8 +77,8 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
 
     auto& st = state();
     st.initialize();
-    if (desc == nullptr || desc[1] != st.context() ||
-        desc[2] != n || desc[3] != n)
+    if (desc == nullptr || desc[1] != st.context() || desc[2] != n ||
+        desc[3] != n)
         return false;
 
     int local_desc[9];

@@ -229,7 +229,8 @@ inline MPI_Comm Cblacs2sys_handle(int a)
 }
 inline int Csys2blacs_handle(MPI_Comm communicator)
 {
-    return gpr::linalg::ScalapackLib::instance().Csys2blacs_handle(communicator);
+    return gpr::linalg::ScalapackLib::instance().Csys2blacs_handle(
+        communicator);
 }
 inline void Cfree_blacs_system_handle(int handle)
 {
