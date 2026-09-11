@@ -422,6 +422,12 @@ BandMidpointCertificate certifyBandMidpointsMeasured(
     return mid;
 }
 
+double ClimbingImageIndexCertificate::escapeEnergyCeiling(
+    double refused_energy) const noexcept
+{
+    return refused_energy;
+}
+
 ClimbingImageIndexCertificate certifyClimbingImageIndex(
     const NEBOracle& oracle, ActiveLearningSession& session,
     const Eigen::VectorXd& x_ci, double e_ci, const Eigen::VectorXd& g_ci,

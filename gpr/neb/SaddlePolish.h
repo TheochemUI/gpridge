@@ -73,6 +73,10 @@ struct ClimbingImageIndexCertificate {
     Eigen::VectorXd mode1;
     Eigen::VectorXd mode2;
     Eigen::VectorXd displaced_positions;  ///< non-empty when not certified
+
+    /// A downhill recovery bound applies only to a verified higher-index
+    /// point. Escape from a minimum requires an uphill search.
+    [[nodiscard]] double escapeEnergyCeiling(double refused_energy) const noexcept;
 };
 
 [[nodiscard]] ClimbingImageIndexCertificate certifyClimbingImageIndex(
