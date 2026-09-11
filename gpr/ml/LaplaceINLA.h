@@ -36,6 +36,7 @@
 #include "../../backend/Macros.h"
 
 namespace gpr {
+namespace linalg { class BackendContext; }
 
 class ObservationLikelihood;
 
@@ -181,6 +182,8 @@ public:
      */
     INLAPrediction predict(const Eigen::VectorXd& y,
                            KernelBuilder kernel_builder) const;
+    INLAPrediction predict(const Eigen::VectorXd& y, KernelBuilder kb,
+                           linalg::BackendContext& workspace) const;
 
     /// Grid accessors (for testing).
     [[nodiscard]] const std::vector<Eigen::VectorXd>& gridPoints()

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
+#include "gpr/linalg/BackendContext.h"
 #include "SteinVariational.h"
 
 #include <algorithm>
@@ -131,6 +132,13 @@ Eigen::MatrixXd SteinVariational::rbfKernel(double* h_out) const
 int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
                           double conv_tol)
 {
+    return fit(std::move(grad_oracle), T, eps, conv_tol,
+               linalg::BackendContext{}.mpi());
+}
+
+int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
+                          double conv_tol, const linalg::MpiContext& process_group)
+{
     if (particles_.empty()) {
         throw std::runtime_error(
             "SteinVariational::fit: call initFromCCD first");
@@ -143,25 +151,9 @@ int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
     const std::size_t K = particles_.size();
     const int p = static_cast<int>(particles_.front().size());
 
-#ifdef GPR_LINALG_SCALAPACK
-    // Distribute the K per-particle gradient oracle calls across MPI
-    // ranks (round-robin). Each oracle call assembles K(theta_k) and
-    // Cholesky-factors it; the K calls are fully independent, so the
-    // distributed cost is K / nprocs Choleskies per rank instead of K
-    // sequential. After the local pass an MPI_Allreduce on a stacked
-    // (K * p)-vector buffer collects every rank's owned gradients.
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    int mpi_rank = 0;
-    int mpi_size = 1;
-    if (mpi_up) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
-    }
-#else
-    constexpr int mpi_rank = 0;
-    constexpr int mpi_size = 1;
-#endif
+    const int mpi_rank = process_group.rank;
+    const int mpi_size = process_group.nprocs;
+
 
     // SVGD iteration loop. Convergence: max particle update norm
     // falls below conv_tol relative to median pairwise distance.
@@ -195,7 +187,7 @@ int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
             }
         }
 #ifdef GPR_LINALG_SCALAPACK
-        if (mpi_up && mpi_size > 1) {
+        if (mpi_size > 1) {
             // Each rank owns a disjoint subset; sum-reduce the stacked
             // (K * p)-vector to broadcast the owner's gradient to all
             // ranks. Use a stacked buffer so a single Allreduce covers
@@ -211,11 +203,11 @@ int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
             }
             MPI_Allreduce(MPI_IN_PLACE, buf.data(),
                           static_cast<int>(buf.size()), MPI_DOUBLE, MPI_SUM,
-                          MPI_COMM_WORLD);
+                          process_group.comm);
             int local_nan = any_nan ? 1 : 0;
             int global_nan = 0;
             MPI_Allreduce(&local_nan, &global_nan, 1, MPI_INT, MPI_MAX,
-                          MPI_COMM_WORLD);
+                          process_group.comm);
             any_nan = (global_nan != 0);
             for (std::size_t k = 0; k < K; ++k) {
                 grads[k] = Eigen::Map<Eigen::VectorXd>(
