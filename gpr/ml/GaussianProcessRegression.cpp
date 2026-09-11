@@ -1457,9 +1457,11 @@ GaussianProcessRegression::inferInternalCoordinateLengthScale(
     // weighted heat covariance cannot change its force-variance match.
     EigenMatrix prior;
     if (sexpat_cov_func->usesManifoldChart())
-        prior = sexpat_cov_func->manifoldJointEnergyGradientCovariance(positions);
+        prior =
+            sexpat_cov_func->manifoldJointEnergyGradientCovariance(positions);
     else
-        prior = Sexpat(*sexpat_cov_func).jointEnergyGradientCovariance(positions);
+        prior =
+            Sexpat(*sexpat_cov_func).jointEnergyGradientCovariance(positions);
     if (prior.rows() != dimensions + 1 || prior.cols() != dimensions + 1 ||
         !prior.allFinite()) {
         return std::nullopt;
