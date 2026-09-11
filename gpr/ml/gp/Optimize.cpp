@@ -798,10 +798,9 @@ void GaussianProcessRegression::leaveOptimizationObjectiveFrame(
  * @param opt_observation The subset of data to use for optimization.
  * @return An Eigen::VectorXd containing the optimized hyperparameters.
  */
-bool GaussianProcessRegression::configureModeRefit(const Observation& oracle,
-                                                   const Coord& mode,
-                                                   double force_tolerance,
-                                                   ConvergenceNormType force_norm)
+bool GaussianProcessRegression::configureModeRefit(
+    const Observation& oracle, const Coord& mode, double force_tolerance,
+    ConvergenceNormType force_norm)
 {
     clearModeRefitHint();
     double force_error = 0.0, force_sd = 0.0;
@@ -814,10 +813,9 @@ bool GaussianProcessRegression::configureModeRefit(const Observation& oracle,
                            force_error);
 }
 
-bool GaussianProcessRegression::measureModeRefitTrust(const Observation& oracle,
-                                                      double& force_sd,
-                                                      double& force_error,
-                                                      ConvergenceNormType force_norm)
+bool GaussianProcessRegression::measureModeRefitTrust(
+    const Observation& oracle, double& force_sd, double& force_error,
+    ConvergenceNormType force_norm)
 {
     (void)force_norm;
     // A conditional correction uses the fitted MAP posterior independently
