@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/InverseDistanceDescriptor.h"
 #include "gpr/auxiliary/PairCutoff.h"
@@ -149,6 +151,22 @@ TEST(PairCutoffTest, JointCovarianceMatchesIndependentChannelBlocks)
                 .norm(),
             1e-12 * joint.norm());
     }
+}
+
+TEST(PairCutoffTest, InfiniteLengthRemovesOnlyTheMaskedPairType)
+{
+    auto primitive = covariance(configuration());
+    primitive.getLengthScaleRef()(1) = std::numeric_limits<double>::infinity();
+    const gpr::Sexpat kernel(primitive);
+    const auto left = positions(4.4), right = positions(4.7);
+    const Eigen::MatrixXd joint =
+        kernel.jointEnergyGradientCrossCovariance(left, right);
+    const Eigen::MatrixXd reference =
+        kernel.gpr::KernelOperator::jointEnergyGradientCrossCovariance(left, right);
+    EXPECT_LT((joint - reference).norm(), 1e-12 * reference.norm());
+    EXPECT_EQ(joint.middleRows(1, 3).norm(), 0.0);
+    EXPECT_EQ(joint.middleCols(1, 3).norm(), 0.0);
+    EXPECT_GT(joint.bottomRightCorner(3, 3).norm(), 0.0);
 }
 
 TEST(PairCutoffTest, ConfigurationCopyPreservesCutoffAndFrozenPolicies)
