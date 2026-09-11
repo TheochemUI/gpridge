@@ -430,6 +430,17 @@ void SexpatCF::clearManifoldChart()
     clearDistanceCache();
 }
 
+void SexpatCF::setGeodesicHeatKernel(
+    std::shared_ptr<const GeodesicHeatEnergyForceKernel> kernel)
+{
+    if (kernel && kernel->dimensions() != 3 * conf_info.atoms_mov.type.size())
+        throw std::invalid_argument(
+            "geodesic heat component has incompatible Cartesian dimensions");
+    if (kernel && kernel->covarianceWeight() == 0.0) kernel.reset();
+    geodesic_heat_kernel_ = std::move(kernel);
+    clearDistanceCache();
+}
+
 void SexpatCF::setGeodesicHeatReferencePath(const Coord& reference_path,
                                             double covariance_weight)
 {
