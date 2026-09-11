@@ -1453,14 +1453,12 @@ GaussianProcessRegression::inferInternalCoordinateLengthScale(
 
     EigenMatrix positions(1, dimensions);
     positions.row(0) = chart.anchor().transpose();
-    EigenMatrix observation_rows;
-    Eigen::VectorXd observation_indices;
-    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
-        positions, observation_rows, observation_indices);
-    EigenMatrix prior;
-    evaluateCovarianceMatrix(observation_rows, observation_rows,
-                             observation_indices, observation_indices, prior,
-                             /*serial_per_rank=*/true);
+    // The chart length belongs to the base component. An independently
+    // weighted heat covariance cannot change its force-variance match.
+    const EigenMatrix prior =
+        sexpat_cov_func->usesManifoldChart()
+            ? sexpat_cov_func->manifoldJointEnergyGradientCovariance(positions)
+            : Sexpat(*sexpat_cov_func).jointEnergyGradientCovariance(positions);
     if (prior.rows() != dimensions + 1 || prior.cols() != dimensions + 1 ||
         !prior.allFinite()) {
         return std::nullopt;

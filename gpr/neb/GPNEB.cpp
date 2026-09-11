@@ -8431,6 +8431,25 @@ GPNEBResult runGpOieNeb(
     // Imported observations initialize a fresh model; their count carries no
     // information about whether this GP owns fitted hyperparameters.
     const bool cold_start = !gp.hasBeenOptimized();
+    if (config.attach_manifold_chart &&
+        usesClassicJointEnergyForcePrior(config.model_profile)) {
+        // Seed the pair metric before constructing the chart. The selected
+        // chart covariance owns the initial fit used by band relaxation.
+        gp.setHyperparameters(training_obs, atoms_config, cold_start,
+                              cold_start, cold_start);
+        detail::attachClassicGlobalManifoldChart(config, path, session, gp,
+                                                 training_obs);
+    }
+    gpr::Coord initial_heat_reference;
+    if (config.use_geodesic_prior && path.numImages() > 0) {
+        initial_heat_reference.resize(path.numImages(),
+                                      path.image(0).positions.size());
+        for (int image = 0; image < path.numImages(); ++image)
+            initial_heat_reference.row(image) =
+                path.image(image).positions.transpose();
+        if (session)
+            (void)session->setBandGeodesicReferencePath(initial_heat_reference);
+    }
     if (session) {
         session->refitGP(cold_start);
         // Amplitude is owned by the hyperparameter objective; early
@@ -8440,12 +8459,9 @@ GPNEBResult runGpOieNeb(
         gp.setHyperparameters(training_obs, atoms_config, cold_start,
                               cold_start, cold_start);
         gp.optimize(training_obs);
+        if (initial_heat_reference.rows() > 0)
+            (void)gp.fitGeodesicHeatPrior(initial_heat_reference, training_obs);
     }
-    // Classic profiles condition every decision on this one global
-    // posterior. After the Cartesian seed fit, switch the joint [E, F]
-    // tensor onto the molecular chart when internals exist.
-    detail::attachClassicGlobalManifoldChart(config, path, session, gp,
-                                             training_obs);
     ++result.hyperparameter_refits;
 
     // Global L-BFGS band optimizer. The whole interior band is a
@@ -9149,18 +9165,11 @@ GPNEBResult runGpOieNeb(
         // index it happened to be assigned. setImageNeighborhood is
         // a no-op when the membership is unchanged, so a per-image
         // refit fires only when the neighbourhood turns over.
-        // Classic profiles run every decision on the single global
-        // posterior (localEligible is false). The global Sexpat still
-        // receives the molecular chart so the campaign tensor is
-        // ManifoldEnergyForceKernel. The geodesic image prior stays off.
-        if (usesClassicJointEnergyForcePrior(config.model_profile) &&
-            !config.local_tier_classic) {
-            detail::attachClassicGlobalManifoldChart(config, path, session, gp,
-                                                     training_obs);
-        } else if (session &&
-                   usesClassicJointEnergyForcePrior(config.model_profile) &&
-                   !config.attach_manifold_chart &&
-                   !config.use_geodesic_image_prior) {
+        // A global chart changes on the refit boundary, so every band
+        // step uses the coordinate map whose parameters were fitted.
+        if (session && usesClassicJointEnergyForcePrior(config.model_profile) &&
+            config.local_tier_classic && !config.attach_manifold_chart &&
+            !config.use_geodesic_image_prior) {
             // Local tier without a composed prior uses per-image models of
             // the k nearest rows (no chart, no geodesic prior), and the
             // global posterior becomes a random-feature regulariser once
@@ -9194,7 +9203,9 @@ GPNEBResult runGpOieNeb(
                               << d_rff << std::endl;
                 }
             }
-        } else if (session) {
+        } else if (session &&
+                   (!usesClassicJointEnergyForcePrior(config.model_profile) ||
+                    config.local_tier_classic)) {
             gpr::Coord geodesic_reference_path;
             bool path_is_finite =
                 config.use_geodesic_image_prior && path.numImages() > 0;
@@ -12837,6 +12848,9 @@ GPNEBResult runGpOieNeb(
             }
         }
         if (!oracle_positions_batch.empty() || ceiling_dropped > 0) {
+            if (!config.local_tier_classic)
+                detail::attachClassicGlobalManifoldChart(config, path, session,
+                                                         gp, training_obs);
             if (config.active_posterior_refits) {
                 if (session) {
                     session->refitGP(reinit_hyperparams);
