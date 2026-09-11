@@ -548,6 +548,37 @@ TEST(GeodesicHeatEnergyForceKernelTest,
 }
 
 TEST(GeodesicHeatEnergyForceKernelTest,
+     HeatAmplitudeRefitPreservesItsIndependentPairMetric)
+{
+    const auto configuration = makeTriatomicConfiguration();
+    const auto training = linearHarmonicObservations(8.0);
+    gpr::GaussianProcessRegression model;
+    model.initialize(weakAtomisticParameters(), configuration);
+    model.setDisableOutputNormalization(true);
+    model.setHyperparameters(training, configuration, false, false, false);
+    auto& covariance = model.getSexpAtCovarianceFunction();
+    covariance.setLengthScale(1.0);
+    model.setGeodesicHeatPrior(
+        std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
+            linearReferencePath(), configuration,
+            covariance.getAtomisticLengthScaleRef(), 0.7));
+    const gpr::FieldMatrixd heat_metric =
+        covariance.geodesicHeatKernel()->atomisticLengthScales();
+    covariance.setLengthScale(0.4);
+    gpr::Coord reference = linearReferencePath();
+    reference(2, 0) -= 0.01;
+    const double weight = model.fitGeodesicHeatPrior(reference, training);
+    ASSERT_GT(weight, 0.0);
+    ASSERT_TRUE(covariance.usesGeodesicHeatKernel());
+    EXPECT_EQ(covariance.getAtomisticLengthScaleRef()(0, 0), 0.4);
+    EXPECT_EQ(covariance.geodesicHeatKernel()->atomisticLengthScales(), heat_metric);
+    EXPECT_EQ(covariance.geodesicHeatKernel()->referencePath(), reference);
+    const gpr::GeodesicHeatEnergyForceKernel expected(reference, configuration, heat_metric, weight);
+    EXPECT_TRUE(covariance.geodesicHeatJointEnergyGradientCovariance(training.R)
+                    .isApprox(expected.jointEnergyGradientCovariance(training.R), 1.0e-12));
+}
+
+TEST(GeodesicHeatEnergyForceKernelTest,
      ComposedPosteriorMatchesJointConditioningAndCartesianCurvature)
 {
     const auto configuration = makeTriatomicConfiguration();
