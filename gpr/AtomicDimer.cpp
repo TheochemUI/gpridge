@@ -1538,7 +1538,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // still needs the mode of the fitted surrogate at these coordinates.
         if (force_now < stop_dimer_gp) {
             curvature = performSurrogateRotation(middle_point, approx_obs,
-                                                  orient, rot_info);
+                                                 orient, rot_info);
             R_new = middle_point.R;
             record_first_action(
                 DimerSurrogateActionTermination::ForceConverged, curvature,
@@ -2064,9 +2064,10 @@ void AtomicDimer::writeLatticeData(gpr::Observation& middle_point)
     ++file_counter;
 }
 
-double AtomicDimer::performSurrogateRotation(
-    gpr::Observation& middle_point, gpr::Observation& approx_obs,
-    gpr::Coord& orient, gpr::LBFGSInfo& rot_info)
+double AtomicDimer::performSurrogateRotation(gpr::Observation& middle_point,
+                                             gpr::Observation& approx_obs,
+                                             gpr::Coord& orient,
+                                             gpr::LBFGSInfo& rot_info)
 {
     double curvature = 0.;
 
