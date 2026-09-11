@@ -555,6 +555,29 @@ TEST(GprnCliTest, MolecularBoundaryReachesTheBandConfiguration)
 #endif
 }
 
+#ifdef USE_READCON
+TEST(GprnCliTest, ChemicalTypesPreserveTheSelectedChartAndHeatComponents)
+{
+    std::array<char*, 11> argv = {
+        const_cast<char*>("gprn"), const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--gp-environment-types"),
+        const_cast<char*>("environments.json"),
+        const_cast<char*>("--gp-manifold-chart"), const_cast<char*>("true"),
+        const_cast<char*>("--gp-geodesic-prior"), const_cast<char*>("true"),
+    };
+    const auto cli = parseCli(argv.size(), argv.data());
+    ASSERT_STREQ(cli.gp_environment_types, "environments.json");
+    ASSERT_TRUE(cli.gp_manifold_chart);
+    ASSERT_TRUE(cli.gp_geodesic_prior);
+    LoadedFrame reactant;
+    gpr::neb::GPNEBConfig config;
+    applyCliToNebConfig(cli, reactant, reactant, config);
+    EXPECT_TRUE(config.attach_manifold_chart);
+    EXPECT_TRUE(config.use_geodesic_prior);
+}
+#endif
+
 TEST(GprnCliTest, KappaDimerSwitchingLengthIsSelectable)
 {
     std::array<char*, 7> argv = {
