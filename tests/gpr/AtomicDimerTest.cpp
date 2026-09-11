@@ -2575,6 +2575,75 @@ void AtomicDimerTest::verifyFinalCurvatureUsesMeasuredForces(
     }
 }
 
+
+void AtomicDimerTest::verifyMeasuredRotationRejectsConvergence(bool at_start)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    gpr::Observation training;
+    for (double distance: {3.0, 3.25, 3.5, 3.75, 4.0}) {
+        gpr::Observation row;
+        row.R = gpr::Coord::Zero(1, 6);
+        row.R(0, 5) = distance;
+        const double displacement = distance - 3.5;
+        row.E = gpr::FieldMatrixd::Constant(
+            1, 1, -0.5 * displacement * displacement);
+        row.G = gpr::Coord::Zero(1, 6);
+        row.G(0, 2) = displacement;
+        row.G(0, 5) = -displacement;
+        training.append(row);
+    }
+    setObservedDataAndFitGPR(training);
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseRgminTranslation(false);
+    gpr::Observation midpoint;
+    midpoint.R = dimer.middle_point_init.R;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, 6);
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 2) = -1.0 / std::sqrt(2.0);
+    orientation(0, 5) = 1.0 / std::sqrt(2.0);
+    std::size_t measured = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* r, const int*,
+                                     double* force, double* energy, double*,
+                                     const double*) {
+        ++measured;
+        const double z = r[5] - r[2] - 3.5;
+        const double x = r[3] - r[0];
+        *energy = -0.05 * z * z + 0.2 * x * z + 0.5 * x * x;
+        std::fill(force, force + 3 * n, 0.0);
+        force[2] = -0.1 * z + 0.2 * x;
+        force[5] = -force[2];
+        force[0] = 0.2 * z + x;
+        force[3] = -force[0];
+    });
+    if (at_start) {
+        dimer.execute(oracle);
+        EXPECT_TRUE(dimer.getFirstSurrogateActionCertificate().valid);
+        EXPECT_GT(measured, 2u);
+    } else {
+        const auto result =
+            dimer.performGPRIterations(midpoint, orientation, oracle);
+        ASSERT_GE(measured, 2u);
+        EXPECT_NEAR(result.first, -0.2, 1e-10);
+        EXPECT_GT(dimer.getFinalRotationAngle(),
+                  dimer.stop_citeria_dimer.angle_rotation);
+        EXPECT_FALSE(dimer.getConverged());
+        EXPECT_TRUE(dimer.curvature_requires_full_refit_);
+    }
+    EXPECT_EQ(dimer.getTotalForceCalls(), measured);
+}
+
+TEST_F(AtomicDimerTest, MeasuredRotationResidualRejectsSurrogateConvergence)
+{
+    verifyMeasuredRotationRejectsConvergence(false);
+}
+
+TEST_F(AtomicDimerTest, ForceQuietStartRequiresMeasuredRotationConvergence)
+{
+    verifyMeasuredRotationRejectsConvergence(true);
+}
+
 TEST_F(AtomicDimerTest, PositiveMeasuredCurvatureRejectsSurrogateSaddle)
 {
     verifyFinalCurvatureUsesMeasuredForces(1.0);
