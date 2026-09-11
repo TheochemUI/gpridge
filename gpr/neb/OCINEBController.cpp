@@ -3919,9 +3919,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                                  session.atoms_config, burst_disp_cap)) {
                 continue;
             }
-            session.appendObservation(
-                ci_image_idx, staged.positions, staged.energy, staged.gradient,
-                ObservationRetention::AlreadyRecorded);
+            session.appendObservation(ci_image_idx, staged.positions,
+                                      staged.energy, staged.gradient,
+                                      ObservationRetention::AlreadyRecorded);
         }
     } else if (detail::shouldHarvestAcceptedRecoveryObservation(
                    result.trusted_recovery_advanced)) {
@@ -3936,9 +3936,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                     recovery_disp_cap)) {
                 continue;
             }
-            session.appendObservation(
-                ci_image_idx, staged.positions, staged.energy, staged.gradient,
-                ObservationRetention::AlreadyRecorded);
+            session.appendObservation(ci_image_idx, staged.positions,
+                                      staged.energy, staged.gradient,
+                                      ObservationRetention::AlreadyRecorded);
         }
     }
     if (session.training_obs.R.rows() > observation_count_before) {

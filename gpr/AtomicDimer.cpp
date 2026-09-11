@@ -3053,7 +3053,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
         if (std::isfinite(residual_norm) &&
             residual_norm > stop_citeria_dimer.force) {
             all_obs.append(obs);
-                markObservedDataChanged();
+            markObservedDataChanged();
             recordImspeQueryHistory(obs.R);
             consecutive_degenerate_probes_ = 0;
             log_man << "EMD admission: accepted force-residual observation "

@@ -4821,8 +4821,8 @@ TEST_F(AtomicDimerTest, OracleArchiveRetainsRejectedDrawsAndAbsoluteEnergies)
     dimer.setObservationArchive(&archive);
     int calls = 0;
     pot::PotentialWrapper potential(pot::PotentialWrapper::ForceFn(
-        [&](long n, const double* r, const int*, double* f, double* e,
-            double*, const double*) {
+        [&](long n, const double* r, const int*, double* f, double* e, double*,
+            const double*) {
             EXPECT_EQ(n, 2);
             const double dr = r[5] - r[2] - 2.9;
             *e = 23.0 + 0.5 * dr * dr;
