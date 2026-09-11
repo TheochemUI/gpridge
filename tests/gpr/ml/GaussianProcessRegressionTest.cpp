@@ -4888,7 +4888,8 @@ TEST_F(GaussianProcessRegressionTest, calculateVarianceMatchesExplicitSolvePath)
     this->evaluateCovarianceMatrix(this->R_matrix, R_mod, this->R_indices,
                                    R_mod_ind, KK);
     KK = permuteTrainingRows(KK);
-    const gpr::EigenMatrix solved = this->backend().forward_solve_mat(this->L, KK);
+    const gpr::EigenMatrix solved =
+        this->backend().forward_solve_mat(this->L, KK);
     const Eigen::VectorXd expected_var =
         query_cov.diagonal() - solved.colwise().squaredNorm().transpose();
 
@@ -8010,7 +8011,6 @@ TEST(ActivePosteriorTest, ComposedHessianIsContinuousNearPlanarGeometry)
     }
 }
 
-
 TEST(ActivePosteriorTest, CompleteSexpatCrossBlocksRetainObservationLayouts)
 {
     GaussianProcessRegression model;
@@ -8027,28 +8027,30 @@ TEST(ActivePosteriorTest, CompleteSexpatCrossBlocksRetainObservationLayouts)
     const EigenMatrix reference =
         kernel.gpr::KernelOperator::jointEnergyGradientCrossCovariance(
             left_positions, right_positions);
-    const auto expand = [&](const EigenMatrix& positions, bool observation_major,
-                            EigenMatrix& rows, Eigen::VectorXd& indices) {
+    const auto expand = [&](const EigenMatrix& positions,
+                            bool observation_major, EigenMatrix& rows,
+                            Eigen::VectorXd& indices) {
         const Eigen::Index count = positions.rows();
         rows.resize(count * channels, dof);
         indices.resize(rows.rows());
         for (Eigen::Index image = 0; image < count; ++image)
             for (Eigen::Index channel = 0; channel < channels; ++channel) {
                 const Eigen::Index row = observation_major
-                    ? image * channels + channel : channel * count + image;
+                                             ? image * channels + channel
+                                             : channel * count + image;
                 rows.row(row) = positions.row(image);
                 indices(row) = channel;
             }
     };
-    for (const bool left_observation_major : {false, true}) {
-        for (const bool right_observation_major : {false, true}) {
-            SCOPED_TRACE(::testing::Message()
-                         << left_observation_major << " "
-                         << right_observation_major);
+    for (const bool left_observation_major: {false, true}) {
+        for (const bool right_observation_major: {false, true}) {
+            SCOPED_TRACE(::testing::Message() << left_observation_major << " "
+                                              << right_observation_major);
             EigenMatrix left, right, actual;
             Eigen::VectorXd left_indices, right_indices;
             expand(left_positions, left_observation_major, left, left_indices);
-            expand(right_positions, right_observation_major, right, right_indices);
+            expand(right_positions, right_observation_major, right,
+                   right_indices);
             ASSERT_TRUE(model.assembleCompositeJointCrossCovariance(
                 left, right, left_indices, right_indices, covariance, actual));
             ASSERT_EQ(actual.rows(), left.rows());
@@ -8056,7 +8058,8 @@ TEST(ActivePosteriorTest, CompleteSexpatCrossBlocksRetainObservationLayouts)
             const auto canonical = [&](Eigen::Index row, Eigen::Index count,
                                        bool observation_major) {
                 return observation_major
-                    ? (row % channels) * count + row / channels : row;
+                           ? (row % channels) * count + row / channels
+                           : row;
             };
             for (Eigen::Index i = 0; i < actual.rows(); ++i)
                 for (Eigen::Index j = 0; j < actual.cols(); ++j)
@@ -8093,16 +8096,14 @@ TEST(ActivePosteriorTest, CholeskyBackgroundHasPreparedSymmetricLinearHessian)
         hessian.col(d) = action;
     }
     ASSERT_GT(hessian.norm(), 1.0);
-    EXPECT_LT((hessian - hessian.transpose()).norm(),
-              1e-10 * hessian.norm());
+    EXPECT_LT((hessian - hessian.transpose()).norm(), 1e-10 * hessian.norm());
     Eigen::VectorXd direction(6), action, prepared_action;
     direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
-    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
-        position, direction, action));
-    ASSERT_TRUE(model.applyMeanHessianVectorHssvd(
-        prepared, direction, prepared_action));
-    EXPECT_LT((action - hessian * direction).norm(),
-              1e-10 * hessian.norm());
+    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(position, direction,
+                                                           action));
+    ASSERT_TRUE(model.applyMeanHessianVectorHssvd(prepared, direction,
+                                                  prepared_action));
+    EXPECT_LT((action - hessian * direction).norm(), 1e-10 * hessian.norm());
     EXPECT_LT((action - prepared_action).norm(), 1e-12 * hessian.norm());
     Observation plus, minus;
     plus.R = position + 1e-7 * direction.transpose();
