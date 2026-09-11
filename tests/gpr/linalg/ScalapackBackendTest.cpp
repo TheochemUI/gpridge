@@ -134,6 +134,47 @@ TEST(ScalapackBackendTest, ConstantUpdatePreservesSmallNoiseAndInverse)
     EXPECT_TRUE(state.has_cached_L());
 }
 
+TEST(ScalapackBackendTest, InverseEntriesRespectDescriptorLeadingDimension)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    ScopedDistributedGrid grid(4, 0);
+    for (const int n: {1, 17}) {
+        int desc[9];
+        state.make_desc(n, n, desc);
+        const int local_rows = state.local_rows(n);
+        const int local_cols = state.local_cols(n);
+        desc[8] += 3;
+        std::vector<double> storage(
+            static_cast<std::size_t>(desc[8]) * local_cols, -1.0);
+        const auto expected = [](int row, int col) {
+            return 128.0 * (std::min(row, col) + 1) +
+                   std::max(row, col) + 1;
+        };
+        for (int col = 0; col < local_cols; ++col) {
+            const int global_col = state.global_index_for_local(
+                col, state.block_size(), state.mycol(), state.npcol());
+            for (int row = 0; row < local_rows; ++row) {
+                const int global_row = state.global_index_for_local(
+                    row, state.block_size(), state.myrow(), state.nprow());
+                storage[row + static_cast<std::size_t>(col) * desc[8]] =
+                    expected(global_row, global_col);
+            }
+        }
+        state.cache_inv(std::move(storage), desc, n);
+        int checked = 0;
+        for (int col = 0; col < n; ++col) {
+            for (int row = 0; row < n; ++row) {
+                if (!state.owns_global_entry(row, col)) continue;
+                EXPECT_DOUBLE_EQ(state.cached_inv_local_entry(row, col),
+                                 expected(row, col));
+                ++checked;
+            }
+        }
+        EXPECT_EQ(checked, local_rows * local_cols);
+        state.invalidate_inv();
+    }
+}
+
 TEST(ScalapackBackendTest, DistributedStateReportsCompileBackend)
 {
     auto& state = gpr::linalg::DistributedState::instance();
