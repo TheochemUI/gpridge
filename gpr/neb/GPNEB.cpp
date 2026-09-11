@@ -6923,7 +6923,6 @@ MeasuredResidualStepAssessment assessMeasuredClimbingStep(
         }
     }
     return assessment;
-
 }
 
 MeasuredBandProposalAssessment assessMeasuredBandProposal(
