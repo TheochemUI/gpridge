@@ -445,7 +445,10 @@ foreach test : test_array
         workdir: meson.project_source_root(),
         env: test_env,
     )
-    if test.get(0) == 'test_geodesic_heat_energy_force_kernel' and linalg_backend in ['scalapack', 'slate']
+    if test.get(0) == 'test_geodesic_heat_energy_force_kernel' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
         foreach ranks : ['1', '4']
             test(
                 'test_composed_kernel_np' + ranks,
