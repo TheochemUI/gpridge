@@ -147,8 +147,7 @@ TEST(ScalapackBackendTest, InverseEntriesRespectDescriptorLeadingDimension)
         std::vector<double> storage(
             static_cast<std::size_t>(desc[8]) * local_cols, -1.0);
         const auto expected = [](int row, int col) {
-            return 128.0 * (std::min(row, col) + 1) +
-                   std::max(row, col) + 1;
+            return 128.0 * (std::min(row, col) + 1) + std::max(row, col) + 1;
         };
         for (int col = 0; col < local_cols; ++col) {
             const int global_col = state.global_index_for_local(
