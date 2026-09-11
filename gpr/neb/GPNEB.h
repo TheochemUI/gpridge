@@ -2601,6 +2601,10 @@ private:
     [[nodiscard]] bool imageIsActive(int image_idx) const;
 };
 
+void holdOieUnsupportedImages(NEBBandObjective& objective,
+                              const Eigen::VectorXd& accepted_positions,
+                              const std::vector<char>& blocked_images);
+
 class GlobalLBFGSOptimizer {
 public:
     explicit GlobalLBFGSOptimizer(GlobalLBFGSOptions options = {});
