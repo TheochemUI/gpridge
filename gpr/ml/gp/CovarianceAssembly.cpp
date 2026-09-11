@@ -222,9 +222,9 @@ const SexpatCF::CrossBlockGeometry* resolveTrainingBlockGeometry(
 namespace {
 [[nodiscard]] bool assembleSexpatCovFromGeometry(
     GaussianProcessRegression& gpr, linalg::BackendContext& workspace,
-    const TrainingKernelGeometry& geom, SexpatCF& sexpat_cf, const Eigen::VectorXd& ind_Ddim, EigenMatrix& Ktemp,
-    bool do_reduce, bool serial_per_rank,
-    const Eigen::VectorXd* supplied_theta = nullptr,
+    const TrainingKernelGeometry& geom, SexpatCF& sexpat_cf,
+    const Eigen::VectorXd& ind_Ddim, EigenMatrix& Ktemp, bool do_reduce,
+    bool serial_per_rank, const Eigen::VectorXd* supplied_theta = nullptr,
     std::vector<EigenMatrix>* covariance_derivatives = nullptr,
     const std::vector<Eigen::Index>* derivative_indices = nullptr)
 {
@@ -522,7 +522,8 @@ bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
             for (Eigen::Index channel = 0; channel <= dimensions; ++channel) {
                 if (indices(channel) != channel ||
                     !(rows.row(channel).head(dimensions).array() ==
-                      rows.row(0).head(dimensions).array()).all())
+                      rows.row(0).head(dimensions).array())
+                         .all())
                     return false;
             }
             return true;
@@ -530,9 +531,10 @@ bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
         if (!is_observation_tile(left, left_indices) ||
             !is_observation_tile(right, right_indices))
             return false;
-        result = Sexpat(covariance).jointEnergyGradientCrossCovariance(
-            left.topLeftCorner(1, dimensions),
-            right.topLeftCorner(1, dimensions));
+        result = Sexpat(covariance)
+                     .jointEnergyGradientCrossCovariance(
+                         left.topLeftCorner(1, dimensions),
+                         right.topLeftCorner(1, dimensions));
         return true;
     }
     const Eigen::Index dimensions = covariance.manifoldDimensions();
@@ -1426,8 +1428,8 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     if (std::getenv("GPR_GEOM_DEBUG"))
         std::fprintf(stderr, "[geom]   after st.init rss_mb=%.0f\n",
                      PhaseTimers::residentMegabytes());
-    if (!assembleSexpatCovFromGeometry(*this, backend(), geom, *sexpat_cov_func, x_ind,
-                                       Ktemp, /*do_reduce=*/false,
+    if (!assembleSexpatCovFromGeometry(*this, backend(), geom, *sexpat_cov_func,
+                                       x_ind, Ktemp, /*do_reduce=*/false,
                                        serial_per_rank)) {
         if (std::getenv("GPR_GEOM_DEBUG"))
             std::fprintf(stderr, "[geom] fallback at apply line %d\n",
@@ -1463,8 +1465,8 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     (void)serial_per_rank;
     addConstantCovarianceBlock(include_constant ? const_cov_fun.get() : nullptr,
                                x_ind, x_ind, cov_matrix);
-    if (!assembleSexpatCovFromGeometry(*this, backend(), geom, *sexpat_cov_func, x_ind,
-                                       Ktemp, /*do_reduce=*/false,
+    if (!assembleSexpatCovFromGeometry(*this, backend(), geom, *sexpat_cov_func,
+                                       x_ind, Ktemp, /*do_reduce=*/false,
                                        /*serial_per_rank=*/false)) {
         if (std::getenv("GPR_GEOM_DEBUG"))
             std::fprintf(stderr, "[geom] fallback at apply line %d\n",
