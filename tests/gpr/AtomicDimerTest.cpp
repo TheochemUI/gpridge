@@ -2444,6 +2444,72 @@ TEST_F(AtomicDimerTest, MeasuredForceRescueAcquiresItsDistinctProposal)
     verifyMeasuredForceRescueIsObserved();
 }
 
+void AtomicDimerTest::verifyRejectedTrialIsRefittedBeforeRescue()
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    gpr::Observation training;
+    for (double distance: {3.0, 3.25, 3.5, 3.75, 4.0}) {
+        gpr::Observation row;
+        row.R = gpr::Coord::Zero(1, 6);
+        row.R(0, 5) = distance;
+        const double displacement = distance - 3.6;
+        row.E = gpr::FieldMatrixd::Constant(
+            1, 1, -0.5 * displacement * displacement);
+        row.G = gpr::Coord::Zero(1, 6);
+        row.G(0, 2) = displacement;
+        row.G(0, 5) = -displacement;
+        training.append(row);
+    }
+    setObservedDataAndFitGPR(training);
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.max_iter_new_pairs.outer = 1;
+    dimer.setUseRgminTranslation(false);
+    gpr::Observation midpoint;
+    midpoint.R = dimer.middle_point_init.R;
+    midpoint.E = gpr::FieldMatrixd::Constant(1, 1, -0.005);
+    midpoint.G = gpr::Coord::Zero(1, 6);
+    midpoint.G(0, 2) = -0.1;
+    midpoint.G(0, 5) = 0.1;
+    const gpr::Coord accepted = midpoint.R;
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 2) = -1.0 / std::sqrt(2.0);
+    orientation(0, 5) = 1.0 / std::sqrt(2.0);
+    std::vector<Eigen::VectorXd> measured;
+    pot::PotentialWrapper oracle([&](long n, const double* r, const int*,
+                                     double* force, double* energy, double*,
+                                     const double*) {
+        measured.emplace_back(Eigen::Map<const Eigen::VectorXd>(r, 3 * n));
+        const double displacement = r[5] - r[2] - 3.5;
+        *energy = 50.0 * displacement * displacement + 0.1 * displacement - 0.005;
+        const double derivative = 100.0 * displacement + 0.1;
+        std::fill(force, force + 3 * n, 0.0);
+        force[2] = derivative;
+        force[5] = -derivative;
+    });
+    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
+    dimer.performGPRIterations(midpoint, orientation, oracle);
+    const std::string output = testing::internal::GetCapturedStdout() +
+                               testing::internal::GetCapturedStderr();
+    ASSERT_NE(output.find("GP trial requires refit:"), std::string::npos) << output;
+    EXPECT_EQ(output.find("Measured-force step:"), std::string::npos) << output;
+    ASSERT_EQ(measured.size(), 1u) << output;
+    EXPECT_TRUE(midpoint.R.isApprox(accepted, 1e-12));
+    EXPECT_GT((measured.front() - accepted.row(0).transpose()).norm(), 1e-6);
+    bool retained = false;
+    for (Eigen::Index row = 0; row < dimer.all_obs.R.rows(); ++row)
+        retained = retained ||
+            (dimer.all_obs.R.row(row).transpose() - measured.front()).norm() < 1e-12;
+    EXPECT_TRUE(retained);
+    EXPECT_FALSE(dimer.hasOptimizedCurrentObservedData());
+}
+
+TEST_F(AtomicDimerTest, RejectedTrialIsRefittedBeforeNoMotionRescue)
+{
+    verifyRejectedTrialIsRefittedBeforeRescue();
+}
+
 void AtomicDimerTest::verifyFinalCurvatureUsesMeasuredForces(
     double oracle_sign, double surrogate_equilibrium)
 {
