@@ -44,7 +44,10 @@ blocks therefore change sign together when converting observation layouts.
 The heat-weight evidence uses the same prior-mean residuals, output scale,
 and diagonal regularization as the training likelihood. Base parameters
 are fitted with the retained heat term present; the conditional heat-weight
-fit holds that base fixed.
+fit holds that base fixed. An attached heat component keeps its own metric
+through amplitude fits and changes of reference path. Base length updates
+do not overwrite it. Parameter derivatives evaluate their owning component
+directly, avoiding cancellation against independently weighted summands.
 
 GP-OIE installs its selected components before the initial fit. A changed
 global chart requires another parameter fit, and its coordinate map stays
