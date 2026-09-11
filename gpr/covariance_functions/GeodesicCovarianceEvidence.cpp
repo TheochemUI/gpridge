@@ -17,23 +17,50 @@ namespace gpr {
 
 namespace {
 
-double evidenceDifference(double weight, const Eigen::VectorXd& modes,
+long double evidenceObjective(double weight, const Eigen::VectorXd& modes,
+                              const Eigen::VectorXd& target_coordinates_squared)
+{
+    long double result = 0.0L;
+    for (Eigen::Index i = 0; i < modes.size(); ++i) {
+        const long double scaled = static_cast<long double>(weight) * modes(i);
+        result += std::log1p(scaled) +
+                  target_coordinates_squared(i) / (1.0L + scaled);
+    }
+    return 0.5L * result;
+}
+
+long double evidenceSlope(double weight, const Eigen::VectorXd& modes,
                           const Eigen::VectorXd& target_coordinates_squared)
 {
-    double result = 0.0;
+    long double result = 0.0L;
     for (Eigen::Index i = 0; i < modes.size(); ++i) {
-        const double scaled = weight * modes(i);
-        result += std::log1p(scaled) -
-                  (scaled / (1.0 + scaled)) *
-                      target_coordinates_squared(i);
+        const long double denominator = 1.0L + static_cast<long double>(weight) * modes(i);
+        result += (modes(i) / denominator) *
+                  (1.0L - target_coordinates_squared(i) / denominator);
     }
-    return 0.5 * result;
+    return 0.5L * result;
+}
+
+// A bracketed stationary point refines a candidate without subtracting the
+// target norm from the evidence; the derivative has no such large constant.
+double refineStationaryWeight(double left, double right,
+                              const Eigen::VectorXd& modes,
+                              const Eigen::VectorXd& target_coordinates_squared)
+{
+    for (;;) {
+        const double midpoint = left + 0.5 * (right - left);
+        if (!(left < midpoint && midpoint < right)) return midpoint;
+        const long double slope = evidenceSlope(midpoint, modes, target_coordinates_squared);
+        if (slope == 0.0L) return midpoint;
+        if (slope < 0.0L) left = midpoint;
+        else right = midpoint;
+    }
 }
 
 double minimizeInterval(double left, double right,
                         const Eigen::VectorXd& modes,
                         const Eigen::VectorXd& target_coordinates_squared,
-                        double& value)
+                        long double& value)
 {
     const double conjugate_golden_ratio =
         0.5 * (std::sqrt(5.0) - 1.0);
@@ -41,10 +68,10 @@ double minimizeInterval(double left, double right,
         right - conjugate_golden_ratio * (right - left);
     double x_right =
         left + conjugate_golden_ratio * (right - left);
-    double f_left =
-        evidenceDifference(x_left, modes, target_coordinates_squared);
-    double f_right =
-        evidenceDifference(x_right, modes, target_coordinates_squared);
+    long double f_left =
+        evidenceObjective(x_left, modes, target_coordinates_squared);
+    long double f_right =
+        evidenceObjective(x_right, modes, target_coordinates_squared);
 
     while (left < x_left && x_left < x_right && x_right < right) {
         if (f_left <= f_right) {
@@ -54,7 +81,7 @@ double minimizeInterval(double left, double right,
             x_left =
                 right - conjugate_golden_ratio * (right - left);
             f_left =
-                evidenceDifference(x_left, modes,
+                evidenceObjective(x_left, modes,
                                    target_coordinates_squared);
         } else {
             left = x_left;
@@ -63,13 +90,13 @@ double minimizeInterval(double left, double right,
             x_right =
                 left + conjugate_golden_ratio * (right - left);
             f_right =
-                evidenceDifference(x_right, modes,
+                evidenceObjective(x_right, modes,
                                    target_coordinates_squared);
         }
     }
 
     const double midpoint = left + 0.5 * (right - left);
-    value = evidenceDifference(midpoint, modes, target_coordinates_squared);
+    value = evidenceObjective(midpoint, modes, target_coordinates_squared);
     return midpoint;
 }
 
@@ -131,9 +158,10 @@ double selectWeightFromModes(
         interval_boundaries.end());
 
     double best_weight = 0.0;
-    double best_value = 0.0;
+    const long double base_value = evidenceObjective(0.0, modes, target_coordinates_squared);
+    long double best_value = base_value;
     for (double boundary: interval_boundaries) {
-        const double boundary_value = evidenceDifference(
+        const long double boundary_value = evidenceObjective(
             boundary, modes, target_coordinates_squared);
         if (boundary_value < best_value) {
             best_value = boundary_value;
@@ -144,7 +172,7 @@ double selectWeightFromModes(
         const double left = interval_boundaries[i - 1];
         const double right = interval_boundaries[i];
         if (!(right > left)) continue;
-        double candidate_value = 0.0;
+        long double candidate_value = 0.0L;
         const double candidate =
             minimizeInterval(left, right, modes,
                              target_coordinates_squared, candidate_value);
@@ -152,8 +180,19 @@ double selectWeightFromModes(
             best_value = candidate_value;
             best_weight = candidate;
         }
+        if (evidenceSlope(left, modes, target_coordinates_squared) < 0.0L &&
+            evidenceSlope(right, modes, target_coordinates_squared) > 0.0L) {
+            const double stationary = refineStationaryWeight(
+                left, right, modes, target_coordinates_squared);
+            const long double stationary_value = evidenceObjective(
+                stationary, modes, target_coordinates_squared);
+            if (stationary_value <= best_value) {
+                best_value = stationary_value;
+                best_weight = stationary;
+            }
+        }
     }
-    return best_value < 0.0 ? best_weight : 0.0;
+    return best_value < base_value ? best_weight : 0.0;
 }
 
 }  // namespace
