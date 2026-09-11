@@ -16,6 +16,7 @@
 #include "../auxiliary/InverseDistanceDescriptor.h"
 #include "../linalg/CutlassGemm.h"
 #include "../linalg/DenseLLTInverse.h"
+#include "../linalg/MpiCommunicator.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../linalg/DistributedState.h"
 #include "../linalg/ScalapackPDPotrfInverse.h"
@@ -29,10 +30,20 @@
 // ScalapackPDPotrfInverse holds its own L_dist_).
 namespace gpr {
 
+RFFModel::RFFModel(
+    std::shared_ptr<const linalg::MpiCommunicator> communication)
+    : communication_(std::move(communication))
+{
+    if (!communication_)
+        throw std::invalid_argument("RFF model requires communication");
+}
+
 void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
                      const Observation& training_data, int D_rff,
                      double noise_var, double grad_noise_var)
 {
+    built_ = false;
+    inverse_.reset();
     detail::requireJointTrainingObservation(training_data, "RFFModel::build");
     D_rff_ = D_rff;
     normal_equation_backend_ = NormalEquationBackend::Eigen;
@@ -139,18 +150,18 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
         int mpi_up = 0;
         MPI_Initialized(&mpi_up);
         if (mpi_up) {
-            MPI_Comm_size(MPI_COMM_WORLD, &mpi_nprocs);
-            MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
+            if (!communication_)
+                communication_ =
+                    std::make_shared<linalg::MpiCommunicator>(MPI_COMM_WORLD);
+            const auto process_group = communication_->view();
+            mpi_nprocs = process_group.nprocs;
+            mpi_rank = process_group.rank;
 
 #ifdef GPR_HAVE_CUTLASS
-            // The node-local rank is only consulted by
-            // linalg::cutlass::availableForLocalRank below, which is compiled
-            // out without CUTLASS. MPI_Comm_split_type is a collective over
-            // MPI_COMM_WORLD, so leaving it unguarded made every non-CUTLASS
-            // MPI build split and free a communicator per RFF build to
-            // produce two values nothing reads.
+            // Device selection uses the node-local ranks of this process
+            // group; other searches need not enter this collective.
             MPI_Comm local_comm = MPI_COMM_NULL;
-            MPI_Comm_split_type(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED, mpi_rank,
+            MPI_Comm_split_type(process_group.comm, MPI_COMM_TYPE_SHARED, mpi_rank,
                                 MPI_INFO_NULL, &local_comm);
             if (local_comm != MPI_COMM_NULL) {
                 MPI_Comm_size(local_comm, &mpi_local_nprocs);
@@ -273,10 +284,10 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
         }
         MPI_Reduce(A_loc.data(), mpi_rank == 0 ? A.data() : nullptr,
                    static_cast<int>(D_eff * D_eff), MPI_DOUBLE, MPI_SUM, 0,
-                   MPI_COMM_WORLD);
+                   communication_->view().comm);
         MPI_Reduce(rhs_loc.data(), mpi_rank == 0 ? rhs.data() : nullptr,
                    static_cast<int>(D_eff), MPI_DOUBLE, MPI_SUM, 0,
-                   MPI_COMM_WORLD);
+                   communication_->view().comm);
 #else
         throw std::runtime_error(
             "RFFModel::build: multi-rank MPI RFF requires "
@@ -311,12 +322,16 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
 
 #ifdef GPR_LINALG_SCALAPACK
         if (mpi_nprocs > 1) {
-            auto& st = linalg::DistributedState::instance();
+            if (!distributed_state_)
+                distributed_state_ =
+                    std::make_shared<linalg::DistributedState>(communication_);
+            auto& st = *distributed_state_;
             st.initialize();
             int desc[9];
             std::vector<double> A_dist = st.scatter(
                 A, static_cast<int>(D_eff), static_cast<int>(D_eff), desc);
-            auto inv = std::make_unique<linalg::ScalapackPDPotrfInverse>();
+            auto inv = std::make_unique<linalg::ScalapackPDPotrfInverse>(
+                distributed_state_);
             if (!inv->factorise(std::move(A_dist), desc,
                                 static_cast<int>(D_eff))) {
                 return false;
