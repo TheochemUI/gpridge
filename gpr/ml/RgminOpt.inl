@@ -125,6 +125,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
              ++iteration) {
             const std::vector<double> previous = wbuf;
             report = session.step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt);
+            if (ctx.callback_error) break;
             if (settings.common.report_level >= 2) {
                 std::fprintf(stderr,
                              "[map-rgmin] step=%zu value=%.17g "
@@ -143,14 +144,22 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
     } catch (const std::exception& error) {
         if (settings.common.report_level >= 1) {
-            std::fprintf(stderr, "rgmin MAP optimizer failed: %s\n",
-                         error.what());
+            if (ctx.callback_error)
+                ctx.reportCallbackError();
+            else
+                std::fprintf(stderr, "rgmin MAP optimizer failed: %s\n",
+                             error.what());
         }
         rgmin_tensor_free(xt);
         failedOptim = true;
         return;
     }
     rgmin_tensor_free(xt);
+    if (ctx.callback_error) {
+        if (settings.common.report_level >= 1) ctx.reportCallbackError();
+        failedOptim = true;
+        return;
+    }
     w = Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size());
 
     const bool converged = std::isfinite(report.value) &&

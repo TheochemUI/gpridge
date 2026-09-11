@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <exception>
 
 namespace funcmin {
 namespace {
@@ -37,6 +39,33 @@ struct RgminNlmlCtx {
     Eigen::VectorXd cached_g;
     double cached_energy = 0.0;
     bool cache_ok = false;
+    std::exception_ptr callback_error;
+    const char* failed_callback = nullptr;
+
+    rgmin_status_t captureCallbackError(const char* callback) noexcept
+    {
+        if (!callback_error) {
+            callback_error = std::current_exception();
+            failed_callback = callback;
+        }
+        cache_ok = false;
+        return RGMIN_INTERNAL_ERROR;
+    }
+
+    void reportCallbackError() const noexcept
+    {
+        if (!callback_error) return;
+        try {
+            std::rethrow_exception(callback_error);
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "rgmin %s callback failed: %s\n",
+                         failed_callback, error.what());
+        } catch (...) {
+            std::fprintf(stderr,
+                         "rgmin %s callback failed: non-standard exception\n",
+                         failed_callback);
+        }
+    }
 
     void evalAt(const Eigen::VectorXd& w)
     {
@@ -44,6 +73,7 @@ struct RgminNlmlCtx {
             (cached_w - w).lpNorm<Eigen::Infinity>() == 0.0) {
             return;
         }
+        cache_ok = false;
         cached_w = w;
         cached_g.resize(w.size());
         if (!mapParametersInDomain(w, map_cfg)) {
@@ -61,61 +91,76 @@ struct RgminNlmlCtx {
 
 template <typename Ctx>
 rgmin_status_t rgminEval(void* user, const DLManagedTensorVersioned* x,
-                         double* value_out)
+                         double* value_out) noexcept
 {
     auto* ctx = static_cast<Ctx*>(user);
-    const Eigen::VectorXd w = tensorToVec(x);
-    ctx->evalAt(w);
-    double energy = ctx->cached_energy;
-    Eigen::VectorXd g = ctx->cached_g;
-    if (g.size() != w.size() || !std::isfinite(energy)) {
-        *value_out = std::numeric_limits<double>::infinity();
+    *value_out = std::numeric_limits<double>::infinity();
+    if (ctx->callback_error) return RGMIN_INTERNAL_ERROR;
+    try {
+        const Eigen::VectorXd w = tensorToVec(x);
+        ctx->evalAt(w);
+        double energy = ctx->cached_energy;
+        if (ctx->cached_g.size() != w.size() || !std::isfinite(energy))
+            return RGMIN_SUCCESS;
+        applyMapPenalty(w, ctx->map_cfg, energy, nullptr);
+        *value_out = energy;
         return RGMIN_SUCCESS;
+    } catch (...) {
+        return ctx->captureCallbackError("objective");
     }
-    applyMapPenalty(w, ctx->map_cfg, energy, nullptr);
-    *value_out = energy;
-    return RGMIN_SUCCESS;
 }
 
 template <typename Ctx>
 rgmin_status_t rgminGrad(void* user, const DLManagedTensorVersioned* x,
-                         DLManagedTensorVersioned* grad_out)
+                         DLManagedTensorVersioned* grad_out) noexcept
 {
     auto* ctx = static_cast<Ctx*>(user);
-    const Eigen::VectorXd w = tensorToVec(x);
-    ctx->evalAt(w);
-    double energy = ctx->cached_energy;
-    Eigen::VectorXd g = ctx->cached_g;
-    if (g.size() != w.size() || !std::isfinite(energy)) {
-        g.setConstant(std::numeric_limits<double>::quiet_NaN());
-    } else {
-        applyMapPenalty(w, ctx->map_cfg, energy, &g);
-        projectMapGradient(ctx->map_cfg, g);
-    }
     auto* gp = reinterpret_cast<double*>(
         static_cast<uint8_t*>(grad_out->dl_tensor.data) +
         static_cast<std::size_t>(grad_out->dl_tensor.byte_offset));
-    Eigen::Map<Eigen::VectorXd> gout(gp, w.size());
-    gout = g;
-    return RGMIN_SUCCESS;
+    Eigen::Map<Eigen::VectorXd> gout(gp, grad_out->dl_tensor.shape[0]);
+    gout.setConstant(std::numeric_limits<double>::quiet_NaN());
+    if (ctx->callback_error) return RGMIN_INTERNAL_ERROR;
+    try {
+        const Eigen::VectorXd w = tensorToVec(x);
+        ctx->evalAt(w);
+        double energy = ctx->cached_energy;
+        Eigen::VectorXd g = ctx->cached_g;
+        if (g.size() != w.size() || g.size() != gout.size() ||
+            !std::isfinite(energy))
+            return RGMIN_SUCCESS;
+        applyMapPenalty(w, ctx->map_cfg, energy, &g);
+        projectMapGradient(ctx->map_cfg, g);
+        gout = g;
+        return RGMIN_SUCCESS;
+    } catch (...) {
+        return ctx->captureCallbackError("gradient");
+    }
 }
 
 template <typename Ctx>
 rgmin_status_t rgminCurv(void* user, const DLManagedTensorVersioned* x,
-                         const DLManagedTensorVersioned* d, double* curv_out)
+                         const DLManagedTensorVersioned* d,
+                         double* curv_out) noexcept
 {
     auto* ctx = static_cast<Ctx*>(user);
+    *curv_out = std::numeric_limits<double>::quiet_NaN();
+    if (ctx->callback_error) return RGMIN_INTERNAL_ERROR;
     if (!ctx->exact_curvature) return RGMIN_INVALID_PARAMETER;
-    const Eigen::VectorXd w = tensorToVec(x);
-    const Eigen::VectorXd dir = tensorToVec(d);
-    double exact = std::numeric_limits<double>::quiet_NaN();
-    if (!ctx->holder->evaluateDirectionalCurvature(*ctx->x_ind, *ctx->x,
-                                                   *ctx->y, dir, exact) ||
-        !std::isfinite(exact)) {
-        return RGMIN_INVALID_PARAMETER;
+    try {
+        const Eigen::VectorXd w = tensorToVec(x);
+        const Eigen::VectorXd dir = tensorToVec(d);
+        double exact = std::numeric_limits<double>::quiet_NaN();
+        if (!ctx->holder->evaluateDirectionalCurvature(*ctx->x_ind, *ctx->x,
+                                                       *ctx->y, dir, exact) ||
+            !std::isfinite(exact)) {
+            return RGMIN_INVALID_PARAMETER;
+        }
+        *curv_out = exact + mapPenaltyDirectionalCurvature(w, dir, ctx->map_cfg);
+        return RGMIN_SUCCESS;
+    } catch (...) {
+        return ctx->captureCallbackError("curvature");
     }
-    *curv_out = exact + mapPenaltyDirectionalCurvature(w, dir, ctx->map_cfg);
-    return RGMIN_SUCCESS;
 }
 
 }  // namespace
@@ -180,6 +225,11 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                            ctx.exact_curvature ? &rgminCurv<Ctx> : nullptr,
                            &ctx, xt, &ctrl, &params, &report);
     rgmin_tensor_free(xt);
+    if (ctx.callback_error) {
+        if (settings.common.report_level >= 1) ctx.reportCallbackError();
+        failedOptim = true;
+        return;
+    }
     w = Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size());
 
     if (st != RGMIN_SUCCESS) {
