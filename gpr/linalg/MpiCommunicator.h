@@ -21,7 +21,10 @@ public:
     MpiCommunicator(const MpiCommunicator&) = delete;
     MpiCommunicator& operator=(const MpiCommunicator&) = delete;
 
-    [[nodiscard]] MpiContext view() const noexcept { return view_; }
+    [[nodiscard]] MpiContext view() const noexcept
+    {
+        return view_;
+    }
 
 private:
     MpiContext view_;

@@ -46,9 +46,9 @@
 
 #ifdef GPR_LINALG_SCALAPACK
 
-#include <vector>
-#include <memory>
 #include <cstdint>
+#include <memory>
+#include <vector>
 
 #include "KernelInverse.h"
 

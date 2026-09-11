@@ -27,7 +27,9 @@
 #endif
 #endif
 #include <rgmin.h>
+
 #include <rgmin/optimize.hpp>
+
 #include "../RgminObjective.h"
 #endif
 
@@ -83,10 +85,9 @@ struct InlaDestCtx {
         }
         cached_grad = eg.gradient;
         cache_ok = true;
-        factor_ok = std::isfinite(cached_energy) &&
-                    gp->isDecomposedSuccessfully() &&
-                    cached_grad.size() == theta.size() &&
-                    cached_grad.allFinite();
+        factor_ok =
+            std::isfinite(cached_energy) && gp->isDecomposedSuccessfully() &&
+            cached_grad.size() == theta.size() && cached_grad.allFinite();
     }
 };
 
@@ -118,11 +119,11 @@ rgmin_status_t inlaHess(void* user, const DLManagedTensorVersioned* x,
     return ctx->failure.invoke("INLA Hessian", [&] {
         ctx->evalAt(funcmin::tensorToVec(x));
         Eigen::MatrixXd H;
-        const bool assembled =
-            ctx->factor_ok &&
-            ctx->gp->assembleExactHessian(*ctx->x_ind, *ctx->x, *ctx->y,
-                                          ctx->p, H) &&
-            H.rows() == ctx->p && H.cols() == ctx->p && H.allFinite();
+        const bool assembled = ctx->factor_ok &&
+                               ctx->gp->assembleExactHessian(
+                                   *ctx->x_ind, *ctx->x, *ctx->y, ctx->p, H) &&
+                               H.rows() == ctx->p && H.cols() == ctx->p &&
+                               H.allFinite();
         if (assembled) {
             ctx->cached_hessian = H;
             ctx->hessian_ok = true;
@@ -298,8 +299,8 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         rgmin::Report report{};
         for (int iter = 0; iter < kMaxIterations; ++iter) {
             last_inla_iterations_ = static_cast<std::size_t>(iter + 1);
-            report = session.step_hess_fg(&inlaEvalGrad, &inlaHess, &ctx,
-                                          xt.get());
+            report =
+                session.step_hess_fg(&inlaEvalGrad, &inlaHess, &ctx, xt.get());
             if (ctx.failure.failed()) {
                 ctx.failure.report();
                 return false;

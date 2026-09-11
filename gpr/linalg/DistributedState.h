@@ -25,8 +25,8 @@
 // loader provides global forwarders preserving the original symbol names so the
 // calls below are unchanged. Conda-forge scalapack 2.1.0 bundles BLACS into
 // libscalapack.so. See ScalapackLib.h for the runtime-vs-Eigen rationale.
-#include "ScalapackLib.h"
 #include "MpiCommunicator.h"
+#include "ScalapackLib.h"
 
 namespace gpr {
 namespace linalg {
@@ -91,7 +91,8 @@ public:
         : communication_(std::move(communication))
     {
         if (!communication_)
-            throw std::invalid_argument("distributed state requires communication");
+            throw std::invalid_argument(
+                "distributed state requires communication");
     }
 
     ~DistributedState()

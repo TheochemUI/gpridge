@@ -42,7 +42,7 @@ struct RgminLbfgsCtx {
 
 template <typename Ctx>
 rgmin_status_t lbfgsEval(void* user, const DLManagedTensorVersioned* x,
-                       double* value_out) noexcept
+                         double* value_out) noexcept
 {
     auto* ctx = static_cast<Ctx*>(user);
     *value_out = std::numeric_limits<double>::infinity();
@@ -55,15 +55,14 @@ rgmin_status_t lbfgsEval(void* user, const DLManagedTensorVersioned* x,
 
 template <typename Ctx>
 rgmin_status_t lbfgsGrad(void* user, const DLManagedTensorVersioned* x,
-                       DLManagedTensorVersioned* grad_out) noexcept
+                         DLManagedTensorVersioned* grad_out) noexcept
 {
     auto* ctx = static_cast<Ctx*>(user);
     auto gout = tensorToVec(grad_out);
     gout.setConstant(std::numeric_limits<double>::quiet_NaN());
     return ctx->failure.invoke("gradient", [&] {
         ctx->evalAt(tensorToVec(x));
-        if (ctx->cached_g.size() == gout.size() &&
-            std::isfinite(ctx->cached_e))
+        if (ctx->cached_g.size() == gout.size() && std::isfinite(ctx->cached_e))
             gout = ctx->cached_g;
         return RGMIN_SUCCESS;
     });
@@ -101,9 +100,9 @@ void RgminLbfgs::minimize(Eigen::VectorXd& x, EvalGrad eval_grad)
     ctrl.maxmove = maxmove;
 
     rgmin_report_t report{};
-    const rgmin_status_t st = rgmin_minimize(
-        &lbfgsEval<Ctx>, &lbfgsGrad<Ctx>, &ctx, xt.get(), &ctrl, RGMIN_LBFGS,
-        &report);
+    const rgmin_status_t st =
+        rgmin_minimize(&lbfgsEval<Ctx>, &lbfgsGrad<Ctx>, &ctx, xt.get(), &ctrl,
+                       RGMIN_LBFGS, &report);
     if (ctx.failure.failed()) {
         ctx.failure.report();
         failedOptim = true;
