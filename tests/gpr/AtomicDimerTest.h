@@ -104,7 +104,8 @@ public:
     void verifyMeasuredForceRescueIsObserved();
     void verifyRejectedTrialIsRefittedBeforeRescue();
     void verifyFinalCurvatureUsesMeasuredForces(
-        double oracle_sign, double surrogate_equilibrium = 3.6);
+        double oracle_sign, double surrogate_equilibrium = 3.6,
+        bool verify_full_refit = false);
     void verifyForceQuietPhaseRefreshesMode();
     void verifyAnalyticHessianRotation();
 
