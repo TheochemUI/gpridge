@@ -418,7 +418,8 @@ TEST(KernelOperatorTest, ChartHeatHessianActionIncludesBothComponents)
     const auto internals = std::make_shared<InternalCoordinateSet>(
         3, std::vector<char>{},
         gpr::geometry::resolveCollinearAngles(topology, anchor));
-    const auto chart = std::make_shared<InternalCoordinateChart>(internals, anchor);
+    const auto chart =
+        std::make_shared<InternalCoordinateChart>(internals, anchor);
     ASSERT_TRUE(chart->valid());
     ASSERT_EQ(chart->rank(), 4);
     const auto heat = std::make_shared<gpr::GeodesicHeat>(
