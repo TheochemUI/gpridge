@@ -33,9 +33,13 @@
 #include <Eigen/Core>
 #include <cstdlib>
 #include <limits>
+#include <memory>
+
+#include "gpr/linalg/MpiContext.h"
 #include <vector>
 
 namespace gpr {
+namespace linalg { class BackendContext; }
 
 namespace detail {
 
@@ -43,6 +47,8 @@ namespace detail {
 [[nodiscard]] bool useRankBlockKernelAppend(
     bool gpu_full_eigensolver_available) noexcept;
 [[nodiscard]] bool gpuFullKernelEigensolverAvailable() noexcept;
+[[nodiscard]] bool gpuFullKernelEigensolverAvailable(
+    const linalg::MpiContext& process_group) noexcept;
 
 }  // namespace detail
 
@@ -132,6 +138,8 @@ double looVarianceCalibrationFactor(const Eigen::VectorXd& alpha,
 
 class StableBasisND {
 public:
+    StableBasisND();
+    explicit StableBasisND(std::shared_ptr<linalg::BackendContext> context);
     /// Likelihood variance (noise + jitter) the plateau chop must respect:
     /// a component with s^2 > chop_tol * sigma2 is never dropped, because
     /// its removal perturbs (K + sigma2 I)^-1 by s^2/sigma2 relative.
@@ -593,6 +601,9 @@ public:
                                   Eigen::MatrixXd& dPhi_eps) const;
 
 private:
+    std::shared_ptr<linalg::BackendContext> backend_context_;
+    [[nodiscard]] linalg::BackendContext& backend() const { return *backend_context_; }
+
     // Per-dimension 1D eigenfunction values phi_n(x_k) and derivatives
     // phi_n'(x_k) at a single coordinate, n=0..max_degree, via the stably
     // scaled Hermite recurrence (avoids 2^n n! overflow).

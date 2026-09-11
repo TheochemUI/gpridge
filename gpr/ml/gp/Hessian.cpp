@@ -395,7 +395,7 @@ bool GaussianProcessRegression::assembleExactHessian(
                     // mu_i = eig(C)); the signal-kernel subtract-then-
                     // eigendecompose path loses precision on an
                     // ill-conditioned C and can flip the Hessian sign.
-                    StableBasisND objective_basis;
+                    StableBasisND objective_basis(backend_context_);
                     objective_basis.factorizeNoisyKernel(noisy_cov,
                                                          total_sigma2);
                     const Eigen::VectorXd y_factor =
