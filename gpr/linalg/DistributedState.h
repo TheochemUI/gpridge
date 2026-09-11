@@ -837,9 +837,10 @@ public:
             local_index_for_global(global_row, mb_, myrow_, nprow_);
         const int local_j =
             local_index_for_global(global_col, mb_, mycol_, npcol_);
-        const int local_rows_cached = local_rows(Inv_n_);
+        // The descriptor's leading dimension includes any storage padding.
+        const int leading_dimension = Inv_desc_[8];
         return Inv_cache_[static_cast<size_t>(local_i) +
-                          static_cast<size_t>(local_j) * local_rows_cached];
+                          static_cast<size_t>(local_j) * leading_dimension];
     }
 
     // Accessors
