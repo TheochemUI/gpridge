@@ -1329,10 +1329,10 @@ public:
 
 #ifdef USE_READCON_DB
     /// Non-owning archive hook, the dimer analogue of the band's:
-    /// every accurate-oracle observation entering ~all_obs~ is also
-    /// persisted to the readcon-db corpus so pruning and restarts stay
-    /// non-destructive. Energies are archived exactly as trained on
-    /// (zero-levelled), matching ~all_obs~.
+    /// every accurate evaluation is persisted before training admission,
+    /// including repeated, coalesced, and rejected rows. Energies retain
+    /// the potential's absolute origin; GP normalization affects only
+    /// the active training observations.
     void setObservationArchive(gpr::neb::ObservationArchive* archive) noexcept
     {
         observation_archive_ = archive;
