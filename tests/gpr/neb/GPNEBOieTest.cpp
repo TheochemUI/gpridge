@@ -7035,6 +7035,35 @@ TEST(GPNEBTest, UnsupportedImageHoldPublishesMeasuredBoundaryProposal)
     expectHeldImageBoundaryOwnership(true);
 }
 
+TEST(GPNEBTest, UnsupportedImageHoldSelectsTheNewlyMovingBoundary)
+{
+    auto path = makeHarmonicBand(4);
+    path.image(2).is_climbing = true;
+    std::vector<char> active(path.numImages(), 1);
+    active[1] = 0;
+    gpr::neb::detail::NEBBandObjective objective(
+        path, []() { return true; }, {}, 2, active);
+    const Eigen::Index dof = objective.imageDof();
+    const Eigen::VectorXd accepted = objective.positions();
+    const Eigen::VectorXd proposed =
+        accepted + Eigen::VectorXd::Constant(accepted.size(), 0.125);
+    objective.setPositions(proposed);
+    std::vector<char> blocked(path.numImages(), 0);
+    blocked[1] = blocked[2] = blocked[3] = 1;
+
+    const auto boundary = gpr::neb::detail::holdOieUnsupportedImages(
+        objective, accepted, blocked);
+    ASSERT_TRUE(boundary);
+    EXPECT_EQ(boundary.image_index, 3);
+    EXPECT_TRUE(boundary.positions.isApprox(proposed.segment(2 * dof, dof), 0.0));
+    EXPECT_TRUE(path.image(1).positions.isApprox(accepted.head(dof), 0.0));
+    EXPECT_TRUE(path.image(2).positions.isApprox(accepted.segment(dof, dof), 0.0));
+    EXPECT_TRUE(path.image(3).positions.isApprox(accepted.segment(2 * dof, dof), 0.0));
+    EXPECT_TRUE(path.image(4).positions.isApprox(proposed.tail(dof), 0.0));
+    EXPECT_FALSE(gpr::neb::detail::holdOieUnsupportedImages(
+        objective, accepted, blocked));
+}
+
 TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicTrialStep)
 {
     gpr::EigenMatrix image_positions(3, 9);

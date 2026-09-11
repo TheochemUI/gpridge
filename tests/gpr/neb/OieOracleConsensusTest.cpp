@@ -215,7 +215,11 @@ TEST(OieOracleConsensusTest, HoldsRejectedImagesAtAcceptedCoordinatesOnAllRanks)
     std::vector<char> blocked(path.numImages(), 0);
     blocked[1] = 1;
 
-    gpr::neb::detail::holdOieUnsupportedImages(objective, accepted, blocked);
+    const auto boundary = gpr::neb::detail::holdOieUnsupportedImages(
+        objective, accepted, blocked);
+    ASSERT_TRUE(boundary);
+    EXPECT_EQ(boundary.image_index, 1);
+    EXPECT_TRUE(boundary.positions.isApprox(root_trial.head(dof), 0.0));
 
     EXPECT_TRUE(path.image(1).positions.isApprox(accepted.head(dof), 0.0));
     EXPECT_TRUE(
