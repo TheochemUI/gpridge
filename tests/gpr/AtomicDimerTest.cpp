@@ -5574,6 +5574,30 @@ void AtomicDimerTest::verifyProjectedStepContractsToTheSurrogateSaddle()
     dimer.estimateLowestModeAndCurvatureFromGP(midpoint.R, &axis);
     dimer.translateDimer(midpoint, mode, midpoint, curvature, history, step);
     EXPECT_NEAR((step - midpoint.R).norm(), 0.005, 1.0e-8);
+
+    // A surrogate with every pair stretch unstable has two transverse
+    // negative modes; the step has no component along either.
+    const PairSpringSurface unstable(reference, {-0.05, -0.05, -0.05});
+    setObservedDataAndFitGPR(unstable.stencilTraining(reference));
+    dimer.transition_param.max_step_length = 0.2;
+    midpoint.R = reference + 0.02 * axis + 0.02 * across;
+    dimer.calculateApproximatePotential(midpoint);
+    const auto [unstable_mode, unstable_curvature] =
+        dimer.estimateLowestModeAndCurvatureFromGP(midpoint.R, &axis);
+    ASSERT_LT(unstable_curvature, 0.0);
+    ASSERT_GE(dimer.lastNegativeModeCount(), 2);
+    const atmd::AtomicDimer::SurrogateSpectrum spectrum =
+        dimer.surrogate_spectrum_;
+    dimer.translateDimer(midpoint, unstable_mode, midpoint, unstable_curvature,
+                         history, step);
+    const Eigen::VectorXd displacement = (step - midpoint.R).row(0).transpose();
+    ASSERT_GT(displacement.norm(), 0.0);
+    for (Eigen::Index k = 0; k < spectrum.curvatures.size(); ++k) {
+        if (k == spectrum.mode_index || spectrum.curvatures(k) > 0.0) continue;
+        EXPECT_LT(std::abs(spectrum.modes.col(k).dot(displacement)),
+                  1.0e-9 * displacement.norm())
+            << "transverse negative mode " << k;
+    }
 }
 
 // The fitted kernel of a handoff is retained while measured rows lie within
