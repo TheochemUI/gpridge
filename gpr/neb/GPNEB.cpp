@@ -14066,6 +14066,16 @@ GPNEBResult runGpOieNeb(
             result.oracle_calls += measured_step_calls;
             result.oracle_calls_outer += measured_step_calls;
             if (measured_ci_step_applied) {
+                // An accepted step is a measured improvement at a measured
+                // point and supersedes the climb-restart bookkeeping: the
+                // best-climb restart otherwise restores the higher-barrier
+                // geometry the step left and undoes it on the next outer
+                // (10_tetrazine: the same step accepted four times from
+                // the same point).
+                best_climb_oracle_force =
+                    saddleForceMagnitude(path.image(conv_ci_idx).gradient);
+                last_outer_oracle_force = best_climb_oracle_force;
+                recordBestClimbRestartSnapshot(conv_ci_idx);
                 // The recovery anchors refer to the geometry before the
                 // step; left active they re-stage that geometry and
                 // suppress the measurement the step asks for.
