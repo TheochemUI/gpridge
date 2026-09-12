@@ -4699,7 +4699,8 @@ TEST(DimerRelaxationProgressCertificateTest,
         EXPECT_TRUE(atmd::dimerOracleTrialNeedsRefit(
             0.1 * scale, 2.0 * scale, 2.1 * scale, 2.0 * scale, 0.05 * scale));
         EXPECT_FALSE(atmd::dimerOracleTrialNeedsRefit(
-            0.1 * scale, 2.0 * scale, 2.1 * scale, 0.001 * scale, 0.05 * scale));
+            0.1 * scale, 2.0 * scale, 2.1 * scale, 0.001 * scale,
+            0.05 * scale));
     }
 }
 
