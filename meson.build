@@ -759,6 +759,11 @@ _rgpot_opts = [
 if get_option('use_rgpot_xtb')
     _rgpot_opts += ['with_xtb=true']
 endif
+if get_option('use_rgpot_mopac')
+    gpr_optim_args += ['-DGPRN_HAS_MOPAC']
+    gpr_optim_sources += files('gpr/potentials/MopacRgPot.cpp')
+    gpr_optim_deps += meson.get_compiler('cpp').find_library('dl', required: false)
+endif
 if get_option('use_rgpot_metatomic') or get_option('use_rgpot_uma')
     # potlib emits -DRGPOT_HAS_UMA from inside its metatomic branch, so UmaPot
     # rides on with_metatomic. Naming the UMA switch separately keeps
