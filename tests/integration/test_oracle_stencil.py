@@ -11,7 +11,7 @@ from ase.calculators.calculator import Calculator, all_changes
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from oracle_stencil import OracleStencilCalculator
-from validate_saddle import analyze_saddle
+from validate_saddle import EV_PER_ANG2_AMU_TO_INV_CM, analyze_saddle
 
 
 class QuadraticCalculator(Calculator):
@@ -173,3 +173,47 @@ def test_saddle_certificate_retains_the_mass_weighted_imaginary_mode():
     np.testing.assert_allclose(hessian @ mode, eigenvalue * masses * mode, atol=1.0e-10)
     np.testing.assert_allclose(np.linalg.norm(mode), 1.0, atol=1.0e-12)
     assert atoms.calc.oracle_calls == 13
+
+
+@pytest.mark.parametrize("sign", [-1.0, 1.0])
+def test_soft_bond_mode_is_not_a_rigid_mode(sign):
+    atoms = Atoms("HF", positions=[[0, 0, 0], [1, 0.3, 0.4]])
+    direction = atoms.positions[1] - atoms.positions[0]
+    direction /= np.linalg.norm(direction)
+    bond = np.concatenate((-direction, direction))
+    inverse_mass_sum = np.sum(1 / atoms.get_masses())
+    curvature = sign * (14.0 / EV_PER_ANG2_AMU_TO_INV_CM) ** 2 / inverse_mass_sum
+    atoms.calc = QuadraticCalculator(atoms.positions, curvature * np.outer(bond, bond))
+    report = analyze_saddle(atoms)
+    assert report["n_dof"] == 1
+    assert report["n_zero_modes_filtered_out"] == 5
+    assert report["n_imaginary"] == int(sign < 0)
+    assert report["is_first_order_saddle"] == (sign < 0)
+    np.testing.assert_allclose(np.max(np.abs(report["frequencies_cm_inv"])), 14.0,
+                               atol=1.0e-9)
+    assert atoms.calc.oracle_calls == 13
+
+
+@pytest.mark.parametrize("negative_modes", [1, 2])
+def test_nonlinear_saddle_index_counts_soft_physical_modes(negative_modes):
+    atoms = Atoms("H3", positions=[[0, 0, 0], [1, 0, 0], [0.2, 0.9, 0]])
+    hessian = np.zeros((9, 9))
+    for (left, right), stiffness in zip(
+        [(0, 1), (1, 2), (0, 2)],
+        [-0.0003, -0.0002 if negative_modes == 2 else 0.0002, 0.1],
+    ):
+        direction = atoms.positions[right] - atoms.positions[left]
+        direction /= np.linalg.norm(direction)
+        bond = np.zeros((3, 3))
+        bond[left] = -direction
+        bond[right] = direction
+        hessian += stiffness * np.outer(bond.ravel(), bond.ravel())
+    atoms.calc = QuadraticCalculator(atoms.positions, hessian)
+    report = analyze_saddle(atoms)
+    assert report["n_dof"] == 3
+    assert report["n_zero_modes_filtered_out"] == 6
+    assert report["n_imaginary"] == negative_modes
+    assert report["is_first_order_saddle"] == (negative_modes == 1)
+    assert all(-50.0 < frequency < 0.0
+               for frequency in report["imaginary_frequencies_cm_inv"])
+    assert atoms.calc.oracle_calls == 19
