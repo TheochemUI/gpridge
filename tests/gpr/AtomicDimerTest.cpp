@@ -5214,5 +5214,94 @@ TEST_F(AtomicDimerTest, ForceQuietStartCannotBypassHigherIndexRecovery)
     verifyHigherIndexCannotConvergeAfterRecovery(true);
 }
 
+void AtomicDimerTest::verifyPositiveGpSecondModeIsMeasured()
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const std::array<std::pair<int, int>, 3> pairs = {{{0, 1}, {0, 2}, {1, 2}}};
+    std::array<double, 3> lengths;
+    for (std::size_t pair = 0; pair < pairs.size(); ++pair) {
+        const auto [left, right] = pairs[pair];
+        lengths[pair] = (reference.row(0).segment<3>(3 * left) -
+                         reference.row(0).segment<3>(3 * right)).norm();
+    }
+    const auto surface = [&](const Eigen::VectorXd& positions, bool training) {
+        double energy = 0.0;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
+        for (std::size_t pair = 0; pair < pairs.size(); ++pair) {
+            const auto [left, right] = pairs[pair];
+            const Eigen::Vector3d bond = positions.segment<3>(3 * left) -
+                                         positions.segment<3>(3 * right);
+            const double distance = bond.norm();
+            const double extension = distance - lengths[pair];
+            const double stiffness = training && pair > 0 ? 0.1 : -0.1;
+            energy += 0.5 * stiffness * extension * extension;
+            const Eigen::Vector3d contribution = stiffness * extension * bond / distance;
+            gradient.segment<3>(3 * left) += contribution;
+            gradient.segment<3>(3 * right) -= contribution;
+        }
+        return std::make_pair(energy, gradient);
+    };
+    gpr::Observation training;
+    for (Eigen::Index coordinate = 0; coordinate < reference.cols(); ++coordinate) {
+        for (double step: {-0.06, 0.0, 0.06}) {
+            if (step == 0.0 && coordinate != 0) continue;
+            gpr::Observation row;
+            row.R = reference;
+            row.R(0, coordinate) += step;
+            const auto [energy, gradient] = surface(row.R.row(0).transpose(), true);
+            row.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+            row.G = gradient.transpose();
+            training.append(row);
+        }
+    }
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(training);
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    dimer.transition_param.max_step_length = 0.05;
+    gpr::Coord seed = gpr::Coord::Zero(1, reference.cols());
+    seed(0, 3) = 1.0;
+    seed(0, 6) = -1.0;
+    seed.normalize();
+    gpr::Coord orientation = estimateLowestModeFromGP(reference, seed);
+    ASSERT_EQ(orientation.size(), reference.size());
+    ASSERT_EQ(dimer.lastNegativeModeCount(), 1);
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, reference.cols());
+    std::size_t measured = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++measured;
+        const auto [value, gradient] =
+            surface(Eigen::Map<const Eigen::VectorXd>(positions, 3 * n), false);
+        *energy = value;
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -gradient;
+    });
+    dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
+    dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
+    gpr::Observation recovery;
+    EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                      oracle, recovery));
+    EXPECT_GT((recovery.R - reference).norm(), 0.0);
+    EXPECT_TRUE(dimer.curvature_requires_full_refit_);
+    EXPECT_EQ(measured, 5u);
+    EXPECT_EQ(dimer.getTotalForceCalls(), measured);
+    EXPECT_EQ(dimer.getMidPointCoordForAllObservationPointsRef().rows(),
+              training.R.rows() + measured);
+}
+
+TEST_F(AtomicDimerTest, PositiveGpSecondModeDoesNotSkipMeasuredCurvature)
+{
+    verifyPositiveGpSecondModeIsMeasured();
+}
+
 } /* namespace tests */
 } /* namespace gpr */
