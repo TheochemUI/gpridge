@@ -19,6 +19,13 @@ struct PhaseTimers {
     static inline double objective_seconds = 0.0;
     static inline int objective_count = 0;
     static inline double gradient_seconds = 0.0;
+    /// Stable-basis factorizations since the last reset and the rows they
+    /// factorized in total: which of a refit's factorizations are the
+    /// objective's subset and which the full-data rebuild.
+    static inline int factorization_count = 0;
+    static inline long factorization_rows = 0;
+    /// Residual-kernel candidate fits of the active correction.
+    static inline double residual_seconds = 0.0;
     /// Peak resident size seen at the end of any timed phase since the last
     /// reset (MB), and the phase that set it: where an outer iteration's
     /// memory goes (a refit's dense temporaries are freed before the outer
@@ -48,6 +55,9 @@ struct PhaseTimers {
         objective_seconds = 0.0;
         objective_count = 0;
         gradient_seconds = 0.0;
+        factorization_count = 0;
+        factorization_rows = 0;
+        residual_seconds = 0.0;
         rss_peak_mb = 0.0;
         rss_peak_phase = "";
     }
@@ -71,6 +81,7 @@ public:
                 ? "factorization"
             : &accumulator_ == &PhaseTimers::objective_seconds ? "objective"
             : &accumulator_ == &PhaseTimers::gradient_seconds  ? "gradient"
+            : &accumulator_ == &PhaseTimers::residual_seconds  ? "residual"
                                                                : "phase");
     }
     ScopedPhaseTimer(const ScopedPhaseTimer&) = delete;
