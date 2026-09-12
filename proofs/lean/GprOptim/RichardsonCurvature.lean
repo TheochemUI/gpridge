@@ -33,7 +33,7 @@ theorem centralCurvature_forceModel (F0 c b d e h : ℝ) (hh : h ≠ 0) :
 theorem richardson_exact (F0 c b d e h : ℝ) (hh : h ≠ 0) :
     (4 * centralCurvature (forceModel F0 c b d e) h
       - centralCurvature (forceModel F0 c b d e) (2 * h)) / 3 = c := by
-  have h2 : (2 * h) ≠ 0 := by positivity
+  have h2 : (2 * h) ≠ 0 := mul_ne_zero two_ne_zero hh
   rw [centralCurvature_forceModel F0 c b d e h hh,
     centralCurvature_forceModel F0 c b d e (2 * h) h2]
   ring
@@ -42,9 +42,38 @@ theorem richardson_exact (F0 c b d e h : ℝ) (hh : h ≠ 0) :
 theorem richardson_estimate (F0 c b d e h : ℝ) (hh : h ≠ 0) :
     (centralCurvature (forceModel F0 c b d e) (2 * h)
       - centralCurvature (forceModel F0 c b d e) h) / 3 = d * h ^ 2 := by
-  have h2 : (2 * h) ≠ 0 := by positivity
+  have h2 : (2 * h) ≠ 0 := mul_ne_zero two_ne_zero hh
   rw [centralCurvature_forceModel F0 c b d e h hh,
     centralCurvature_forceModel F0 c b d e (2 * h) h2]
+  ring
+
+/-- Forward-difference curvature at separation h (one measured side). -/
+def forwardCurvature (F : ℝ → ℝ) (h : ℝ) : ℝ := (F h - F 0) / h
+
+/-- The forward difference of the quadratic force model carries the linear
+    coefficient plus the first-order truncation term b h. -/
+theorem forwardCurvature_quadratic (F0 c b h : ℝ) (hh : h ≠ 0) :
+    forwardCurvature (forceModel F0 c b 0 0) h = c + b * h := by
+  unfold forwardCurvature forceModel
+  field_simp
+  ring
+
+/-- The forward Richardson combination 2 c_f(h) - c_f(2h) is exact for the
+    quadratic force model, and c_f(2h) - c_f(h) is the truncation term. -/
+theorem forward_richardson_exact (F0 c b h : ℝ) (hh : h ≠ 0) :
+    2 * forwardCurvature (forceModel F0 c b 0 0) h
+      - forwardCurvature (forceModel F0 c b 0 0) (2 * h) = c := by
+  have h2 : (2 * h) ≠ 0 := mul_ne_zero two_ne_zero hh
+  rw [forwardCurvature_quadratic F0 c b h hh,
+    forwardCurvature_quadratic F0 c b (2 * h) h2]
+  ring
+
+theorem forward_richardson_estimate (F0 c b h : ℝ) (hh : h ≠ 0) :
+    forwardCurvature (forceModel F0 c b 0 0) (2 * h)
+      - forwardCurvature (forceModel F0 c b 0 0) h = b * h := by
+  have h2 : (2 * h) ≠ 0 := mul_ne_zero two_ne_zero hh
+  rw [forwardCurvature_quadratic F0 c b h hh,
+    forwardCurvature_quadratic F0 c b (2 * h) h2]
   ring
 
 /-- A sign certified against the estimate is the sign of the coefficient:

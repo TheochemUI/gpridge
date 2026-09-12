@@ -2878,6 +2878,19 @@ TEST(RichardsonCurvatureTest, ExactForQuarticForceAndCertifiesTheSign)
     EXPECT_TRUE(gpr::optim::curvatureResolvedByStencil(-0.5, anharmonic_scale));
     EXPECT_FALSE(gpr::optim::curvatureResolvedByStencil(
         0.2, std::numeric_limits<double>::quiet_NaN()));
+    // One measured side: the forward difference carries c + b h + d h^2
+    // and the forward combination returns c for a quadratic force.
+    const auto quadratic = [&](double s) { return F0 + c * s + b * s * s; };
+    const double f_h = (quadratic(h) - quadratic(0.0)) / h;
+    const double f_2h = (quadratic(2.0 * h) - quadratic(0.0)) / (2.0 * h);
+    EXPECT_NEAR(f_h, c + b * h, 1e-12);
+    EXPECT_NEAR(gpr::optim::richardsonForwardExtrapolate(f_h, f_2h), c, 1e-12);
+    EXPECT_NEAR(gpr::optim::richardsonForwardTruncation(f_h, f_2h), b * h,
+                1e-12);
+    EXPECT_FALSE(gpr::optim::curvatureResolvedBySurrogate(0.0118, 0.0706));
+    EXPECT_TRUE(gpr::optim::curvatureResolvedBySurrogate(0.0354, 0.0529));
+    EXPECT_TRUE(gpr::optim::curvatureResolvedBySurrogate(
+        0.2, std::numeric_limits<double>::quiet_NaN()));
     // The certified sign follows the extrapolated value against the
     // truncation estimate; a value inside the estimate is unresolved.
     EXPECT_EQ(gpr::optim::certifiedCurvatureSign(0.02, 0.004), 1);

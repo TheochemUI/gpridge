@@ -903,6 +903,7 @@ bool AtomicDimer::recordMeasuredModeCertificate(
     const gpr::Observation& endpoint)
 {
     latest_mode_curvature_ = std::numeric_limits<double>::quiet_NaN();
+    latest_mode_curvature_resolution_ = 0.0;
     final_rotation_omega_ = std::numeric_limits<double>::infinity();
     final_rotation_residual_ = std::numeric_limits<double>::infinity();
     measured_rotation_stationary_ = false;
@@ -945,14 +946,58 @@ bool AtomicDimer::recordMeasuredModeCertificate(
 bool AtomicDimer::measuredModeIsCertified() const noexcept
 {
     const double angle_tolerance = stop_citeria_dimer.angle_rotation;
+    // A negative curvature within its own truncation estimate is not a
+    // certified negative (17_claisen: -0.007 at the escape dimer's end,
+    // the validation stencil found no negative mode).
     if (!std::isfinite(latest_mode_curvature_) ||
-        !(latest_mode_curvature_ < 0.0))
+        !(latest_mode_curvature_ < -latest_mode_curvature_resolution_))
         return false;
     const bool angle_certified =
         std::isfinite(angle_tolerance) &&
         (angle_tolerance <= 0.0 || (std::isfinite(final_rotation_omega_) &&
                                     final_rotation_omega_ <= angle_tolerance));
     return angle_certified || measured_rotation_stationary_;
+}
+
+void AtomicDimer::refineMeasuredModeCurvature(const gpr::Observation& midpoint,
+                                              const gpr::Coord& orientation,
+                                              pot::PotentialWrapper& potential,
+                                              double surrogate_curvature)
+{
+    latest_mode_curvature_resolution_ = 0.0;
+    if (gpr::optim::curvatureResolvedBySurrogate(latest_mode_curvature_,
+                                                 surrogate_curvature))
+        return;
+    if (orientation.rows() != 1 || midpoint.G.rows() != 1 ||
+        midpoint.G.cols() != orientation.cols() ||
+        !(std::isfinite(dimer_sep) && dimer_sep > 0.0))
+        return;
+    const Eigen::RowVectorXd axis =
+        orientation.row(0) /
+        std::max(orientation.row(0).norm(), std::numeric_limits<double>::min());
+    gpr::Observation far_image;
+    far_image.R = midpoint.R + 2.0 * dimer_sep * axis;
+    evaluateAccurateEnergyAndForce(far_image, potential,
+                                   /*apply_emd_dedup=*/false);
+    broadcastObservation(far_image);
+    broadcastObservation(all_obs);
+    markObservedDataChanged();
+    if (!far_image.G.allFinite() || far_image.G.cols() != orientation.cols())
+        return;
+    const double at_2h =
+        axis.dot(far_image.G.row(0) - midpoint.G.row(0)) / (2.0 * dimer_sep);
+    const double at_h = latest_mode_curvature_;
+    latest_mode_curvature_ =
+        gpr::optim::richardsonForwardExtrapolate(at_h, at_2h);
+    latest_mode_curvature_resolution_ =
+        std::abs(gpr::optim::richardsonForwardTruncation(at_h, at_2h));
+    log_man << "Measured mode curvature refined: " << at_h
+            << " at the dimer separation, " << at_2h << " at twice it, "
+            << latest_mode_curvature_
+            << " extrapolated with truncation "
+               "estimate "
+            << latest_mode_curvature_resolution_ << " (surrogate "
+            << surrogate_curvature << ").\n";
 }
 
 bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
@@ -4554,8 +4599,12 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             broadcastObservation(all_obs);
             markObservedDataChanged();
             final_image1_measured = true;
-            const bool measured_mode_converged =
+            const double surrogate_axis_curvature = curvature;
+            bool measured_mode_converged =
                 recordMeasuredModeCertificate(middle_point, orient, image1);
+            refineMeasuredModeCurvature(middle_point, orient, potential,
+                                        surrogate_axis_curvature);
+            measured_mode_converged = measuredModeIsCertified();
             curvature = latest_mode_curvature_;
             rotation_uninformative = alignment_abort_tol_ > 0.0 &&
                                      !isRotationCurvatureInformative(curvature);
