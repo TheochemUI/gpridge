@@ -140,7 +140,7 @@ featomic_dep = dependency(
     'featomic',
     method: 'cmake',
     modules: ['featomic::shared'],
-    version: ['>=0.6.5', '<0.6.6'],
+    version: ['>=0.6.5', '<0.7'],
     required: get_option('use_featomic'),
 )
 if featomic_dep.found()
