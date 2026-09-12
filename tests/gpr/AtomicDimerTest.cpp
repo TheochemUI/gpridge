@@ -5122,8 +5122,8 @@ void AtomicDimerTest::verifyHigherIndexCannotConvergeAfterRecovery()
     std::array<double, 3> lengths;
     for (std::size_t pair = 0; pair < pairs.size(); ++pair) {
         const auto [left, right] = pairs[pair];
-        lengths[pair] = (reference.segment<3>(3 * left) -
-                         reference.segment<3>(3 * right)).norm();
+        lengths[pair] = (reference.row(0).segment<3>(3 * left) -
+                         reference.row(0).segment<3>(3 * right)).norm();
     }
     auto surface = [pairs, lengths](const Eigen::VectorXd& positions) {
         double energy = 0.0;
