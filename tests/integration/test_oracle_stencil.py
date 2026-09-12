@@ -189,8 +189,9 @@ def test_soft_bond_mode_is_not_a_rigid_mode(sign):
     assert report["n_zero_modes_filtered_out"] == 5
     assert report["n_imaginary"] == int(sign < 0)
     assert report["is_first_order_saddle"] == (sign < 0)
-    np.testing.assert_allclose(np.max(np.abs(report["frequencies_cm_inv"])), 14.0,
-                               atol=1.0e-9)
+    np.testing.assert_allclose(
+        np.max(np.abs(report["frequencies_cm_inv"])), 14.0, atol=1.0e-9
+    )
     assert atoms.calc.oracle_calls == 13
 
 
@@ -214,6 +215,7 @@ def test_nonlinear_saddle_index_counts_soft_physical_modes(negative_modes):
     assert report["n_zero_modes_filtered_out"] == 6
     assert report["n_imaginary"] == negative_modes
     assert report["is_first_order_saddle"] == (negative_modes == 1)
-    assert all(-50.0 < frequency < 0.0
-               for frequency in report["imaginary_frequencies_cm_inv"])
+    assert all(
+        -50.0 < frequency < 0.0 for frequency in report["imaginary_frequencies_cm_inv"]
+    )
     assert atoms.calc.oracle_calls == 19
