@@ -3606,28 +3606,6 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
             es.eigenvalues(), Eigen::MatrixXd(Q * es.eigenvectors()), 0,
             Eigen::VectorXd(-image.gradient), radius, {});
     if (!solved.valid) return false;
-    // The model's own force error at this point is the resolution of the
-    // trust-region test: a step whose predicted force reduction lies
-    // within it cannot be told from no step by its measurement, so it is
-    // not measured (12_ethane: sixteen halvings from 0.05 to 1e-6 A, each
-    // measured within 1e-5 eV/A of the origin force).
-    const Eigen::VectorXd predicted_gradient =
-        image.gradient + HQ * (Q.transpose() * solved.step);
-    const double predicted_reduction =
-        true_force - saddleForceMagnitude(predicted_gradient);
-    if (!std::isfinite(predicted_reduction) ||
-        !(predicted_reduction > model_error)) {
-        if (verbose) {
-            std::cout << "[oie-measured-step] outer=" << outer
-                      << " image=" << image_idx << " true_force=" << true_force
-                      << " model_error=" << model_error
-                      << " length=" << solved.length
-                      << " predicted_reduction=" << predicted_reduction
-                      << " below the model resolution; not measured"
-                      << std::endl;
-        }
-        return false;
-    }
     // The step and its measurement are one action. A stepped image left
     // for the next outer's acquisition was restored to its measured
     // geometry by the drift bookkeeping and refused by three acquisition
