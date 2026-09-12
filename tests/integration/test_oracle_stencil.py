@@ -219,3 +219,61 @@ def test_nonlinear_saddle_index_counts_soft_physical_modes(negative_modes):
         -50.0 < frequency < 0.0 for frequency in report["imaginary_frequencies_cm_inv"]
     )
     assert atoms.calc.oracle_calls == 19
+
+
+class NoisyQuadraticCalculator(QuadraticCalculator):
+    """Quadratic forces with a fixed antisymmetric measurement error."""
+
+    def __init__(self, center, hessian, antisymmetric):
+        super().__init__(center, hessian)
+        self.antisymmetric = antisymmetric
+
+    def calculate(self, atoms=None, properties=None, system_changes=all_changes):
+        super().calculate(atoms, properties, system_changes)
+        delta = self.atoms.positions.ravel() - self.center
+        self.results["forces"] = -((self.hessian + self.antisymmetric) @ delta).reshape(
+            -1, 3
+        )
+
+
+def _three_bond_hessian(atoms, stiffnesses):
+    hessian = np.zeros((9, 9))
+    for (left, right), stiffness in zip([(0, 1), (1, 2), (0, 2)], stiffnesses):
+        direction = atoms.positions[right] - atoms.positions[left]
+        direction /= np.linalg.norm(direction)
+        bond = np.zeros((3, 3))
+        bond[left] = -direction
+        bond[right] = direction
+        hessian += stiffness * np.outer(bond.ravel(), bond.ravel())
+    return hessian
+
+
+def test_stencil_resolution_leaves_modes_below_the_force_noise_unresolved():
+    atoms = Atoms("H3", positions=[[0, 0, 0], [1, 0, 0], [0.2, 0.9, 0]])
+    hessian = _three_bond_hessian(atoms, [-0.1, -0.0003, 0.1])
+    generator = np.random.default_rng(7).normal(size=(9, 9))
+    antisymmetric = 0.002 * (generator - generator.T)
+
+    exact = analyze_saddle(
+        Atoms("H3", positions=atoms.positions.copy(), calculator=QuadraticCalculator(
+            atoms.positions, hessian))
+    )
+    assert exact["stencil_resolution_eV_per_A2_amu"] < 1.0e-12
+    assert exact["n_imaginary"] == 2
+    assert exact["n_unresolved_vibrational_modes"] == 0
+
+    noisy_atoms = Atoms("H3", positions=atoms.positions.copy())
+    noisy_atoms.calc = NoisyQuadraticCalculator(atoms.positions, hessian, antisymmetric)
+    noisy = analyze_saddle(noisy_atoms)
+    masses = np.repeat(noisy_atoms.get_masses(), 3)
+    weighted = antisymmetric / np.sqrt(np.outer(masses, masses))
+    np.testing.assert_allclose(
+        noisy["stencil_resolution_eV_per_A2_amu"], np.linalg.norm(weighted, 2)
+    )
+    # The stiff bond is resolved far beyond the noise; the soft bond is not.
+    soft = 0.0003 / np.sum(1 / noisy_atoms.get_masses()[[1, 2]])
+    assert soft < noisy["stencil_resolution_eV_per_A2_amu"] < 0.1
+    assert noisy["n_imaginary"] == 1
+    assert noisy["is_first_order_saddle"]
+    assert noisy["n_unresolved_vibrational_modes"] == 1
+    assert noisy_atoms.calc.oracle_calls == 19
