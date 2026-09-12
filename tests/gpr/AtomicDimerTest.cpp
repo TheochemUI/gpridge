@@ -32,7 +32,12 @@
 #endif
 
 #include "../../gpr/auxiliary/InternalCoordinates.h"
+#include "../../gpr/linalg/DistributedState.h"
 #include "../../gpr/potentials/PotentialWrapper.h"
+
+#ifdef GPR_HAVE_MPI
+#include <mpi.h>
+#endif
 #include "../../managers/io/FileManager.h"
 #include "EONPotential/Morse.h"
 #include "data_types/EigenHelpers.h"
@@ -41,6 +46,23 @@ namespace gpr {
 namespace tests {
 
 namespace {
+
+void initializeRecoveryCommunicator()
+{
+#ifdef GPR_HAVE_MPI
+    gpr::linalg::DistributedState::instance().initialize();
+#endif
+}
+
+std::uint64_t totalRecoveryCalls(std::size_t local_calls)
+{
+    const std::uint64_t local = local_calls;
+    std::uint64_t total = local;
+#ifdef GPR_HAVE_MPI
+    MPI_Allreduce(&local, &total, 1, MPI_UINT64_T, MPI_SUM, MPI_COMM_WORLD);
+#endif
+    return total;
+}
 
 void initializeDimerForStartPathTest(atmd::AtomicDimer& dimer,
                                      const int num_bigiter_initloc,
@@ -5130,6 +5152,7 @@ TEST_F(AtomicDimerTest, WriteTraceFrameSelectMetaSeesEnergyFlag)
 void AtomicDimerTest::verifyHigherIndexCannotConvergeAfterRecovery(
     bool force_quiet_start)
 {
+    initializeRecoveryCommunicator();
     gpr::Coord reference(1, 9);
     reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
     initializeTriatomicDimerForHssvdTest(dimer, reference);
@@ -5230,6 +5253,7 @@ TEST_F(AtomicDimerTest, ForceQuietStartCannotBypassHigherIndexRecovery)
 
 void AtomicDimerTest::verifyPositiveGpSecondModeIsMeasured()
 {
+    initializeRecoveryCommunicator();
     gpr::Coord reference(1, 9);
     reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
     initializeTriatomicDimerForHssvdTest(dimer, reference);
@@ -5310,10 +5334,11 @@ void AtomicDimerTest::verifyPositiveGpSecondModeIsMeasured()
                                                      oracle, recovery));
     EXPECT_GT((recovery.R - reference).norm(), 0.0);
     EXPECT_TRUE(dimer.curvature_requires_full_refit_);
-    EXPECT_EQ(measured, 5u);
-    EXPECT_EQ(dimer.getTotalForceCalls(), measured);
+    const auto total_measured = totalRecoveryCalls(measured);
+    EXPECT_EQ(total_measured, 5u);
+    EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
     EXPECT_EQ(dimer.getMidPointCoordForAllObservationPointsRef().rows(),
-              training.R.rows() + measured);
+              training.R.rows() + total_measured);
 }
 
 TEST_F(AtomicDimerTest, PositiveGpSecondModeDoesNotSkipMeasuredCurvature)
