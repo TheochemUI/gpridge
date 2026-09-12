@@ -2188,10 +2188,39 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             backtrack = backtrackDimerRelaxationForResidualDecrease(
                 middle_point.R, R_new, current_residual, evaluate_residual);
         }
-        const DimerResidualGlobalizationAction residual_action =
+        DimerResidualGlobalizationAction residual_action =
             selectDimerPosteriorResidualGlobalizationAction(
                 proposal_action, curvature, current_residual,
                 backtrack.accepted);
+        // A trusted global step is still a step of a saddle search: on the
+        // surrogate it must lower the translated-force residual. A proposal
+        // that raises it is the surrogate saying no saddle lies that way,
+        // and its measurement, one step from a measured point, is what
+        // corrects the surrogate; walking on to the trust boundary measured
+        // 0.5-3 eV/A forces 0.1 A out on every phase of 14_hydro without
+        // one accepted step.
+        double proposed_residual = std::numeric_limits<double>::infinity();
+        if (residual_action == DimerResidualGlobalizationAction::AcceptTrial &&
+            std::isfinite(curvature) && curvature < 0.0) {
+            gpr::Observation proposed;
+            proposed.R = R_new;
+            calculateApproximatePotential(proposed);
+            if (proposed.G.rows() > 0 &&
+                proposed.G.cols() == middle_point.R.cols() &&
+                proposed.G.row(0).allFinite())
+                proposed_residual =
+                    translated_force_residual(proposed.G.row(0));
+            if (shouldTerminateDimerRelaxationForLostProgress(
+                    curvature, current_residual, proposed_residual)) {
+                residual_action =
+                    DimerResidualGlobalizationAction::OracleTrustedTrial;
+                log_man << "Surrogate residual does not decrease along the "
+                           "trusted step (current="
+                        << current_residual
+                        << ", proposed=" << proposed_residual
+                        << "); measuring the proposal.\n";
+            }
+        }
         if (residual_action ==
             DimerResidualGlobalizationAction::AcceptBacktrackedTrial) {
             const bool shortened =
