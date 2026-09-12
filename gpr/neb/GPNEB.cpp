@@ -8885,6 +8885,9 @@ GPNEBResult runGpOieNeb(
     // band can return to that measured point within an outer.
     double best_climb_ci_energy = std::numeric_limits<double>::quiet_NaN();
     Eigen::VectorXd best_climb_ci_gradient;
+    // Surrogate walks from the current best climb the oracle measured as
+    // non-descent; a new best climb starts the count over.
+    int best_climb_walk_failures = 0;
     auto climbRestartBarrier = [&](int climb_idx) {
         if (!(ci_active && climb_idx > 0 && climb_idx < path.numImages() - 1)) {
             return std::numeric_limits<double>::infinity();
@@ -8922,8 +8925,10 @@ GPNEBResult runGpOieNeb(
     auto recordBestClimbRestartSnapshot = [&](int climb_idx) {
         best_climb_positions = snapshotPathPositions();
         have_best_climb_positions = true;
-        // The step radius describes the model at the previous best climb.
+        // The step radius and the walk record describe the model at the
+        // previous best climb.
         measured_step_radius.erase(climb_idx);
+        best_climb_walk_failures = 0;
         best_climb_ci_idx = certifiedClimbIndex(climb_idx);
         best_climb_barrier = climbRestartBarrier(best_climb_ci_idx);
         best_climb_ci_energy = std::numeric_limits<double>::quiet_NaN();
@@ -14129,8 +14134,7 @@ GPNEBResult runGpOieNeb(
                 // geometry the step left and undoes it on the next outer
                 // (10_tetrazine: the same step accepted four times from
                 // the same point).
-                best_climb_oracle_force =
-                    saddleForceMagnitude(path.image(conv_ci_idx).gradient);
+                best_climb_oracle_force = path.nebForce(conv_ci_idx).norm();
                 last_outer_oracle_force = best_climb_oracle_force;
                 recordBestClimbRestartSnapshot(conv_ci_idx);
                 // The recovery anchors refer to the geometry before the
@@ -14166,10 +14170,22 @@ GPNEBResult runGpOieNeb(
             const auto found = measured_step_radius.find(conv_ci_idx);
             return found == measured_step_radius.end() || found->second > 0.0;
         }();
+        // One failed walk teaches the model: its endpoint row enters the
+        // refit and the next walk from the restored best climb is a
+        // different walk. The return waits for that walk to fail too;
+        // early in a search the second walk usually succeeds (09_dfcp:
+        // fourteen returns at 0.9-3 eV/A cost forty calls against the
+        // walk), at the tolerance edge it fails again (17_claisen).
+        const bool walk_measured_worse =
+            ci_active && current_ci_oracle_updates_path &&
+            have_best_climb_positions && best_climb_ci_idx == conv_ci_idx &&
+            std::isfinite(best_climb_oracle_force) &&
+            std::isfinite(current_ci_oracle_force) &&
+            current_ci_oracle_force > best_climb_oracle_force;
+        if (walk_measured_worse) ++best_climb_walk_failures;
         const bool surrogate_walk_measured_non_descent =
-            measured_step_available && ci_active &&
-            current_ci_oracle_updates_path && have_best_climb_positions &&
-            best_climb_ci_idx == conv_ci_idx &&
+            measured_step_available && walk_measured_worse &&
+            best_climb_walk_failures >= 2 &&
             std::isfinite(best_climb_oracle_force) &&
             best_climb_oracle_force > config.conv_tol &&
             std::isfinite(current_ci_oracle_force) &&
@@ -14205,12 +14221,15 @@ GPNEBResult runGpOieNeb(
             // force is the best measured at this image; the restart
             // bookkeeping records that geometry so the next outer relaxes
             // from it rather than from the walk's endpoint.
-            best_climb_oracle_force = saddleForceMagnitude(climb.gradient);
+            best_climb_oracle_force = path.nebForce(conv_ci_idx).norm();
             last_outer_oracle_force = best_climb_oracle_force;
             const double retained_radius = step_radius;
+            const int retained_failures = best_climb_walk_failures;
             recordBestClimbRestartSnapshot(conv_ci_idx);
-            if (!measured_ci_step_applied)
+            if (!measured_ci_step_applied) {
                 measured_step_radius[conv_ci_idx] = retained_radius;
+                best_climb_walk_failures = retained_failures;
+            }
             adjacent_mep_recovery.clear();
             recovery_stencil_anchor.clear();
             recovery_growth_backtrack_target.clear();
