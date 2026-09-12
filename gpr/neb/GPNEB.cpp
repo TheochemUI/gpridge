@@ -14166,8 +14166,21 @@ GPNEBResult runGpOieNeb(
             std::isfinite(walk_endpoint_gp_force) &&
             std::isfinite(best_climb_oracle_force) &&
             walk_endpoint_gp_force >= best_climb_oracle_force;
+        // A walk that ended where the previous walk ended measured a point
+        // the model already holds: the return would restore the same best
+        // climb for the same walk (23_hcn_h2: fifteen outers at one drift
+        // endpoint, the true force creeping 2.70 to 2.89 eV/A, the step
+        // radius spent). The band keeps that endpoint and the drift
+        // restart continues from it.
+        const bool walk_reproduced_endpoint =
+            current_ci_oracle_updates_path && previous_ci_oracle_position &&
+            same_previous_ci_oracle &&
+            current_ci_oracle_position.size() ==
+                previous_ci_oracle_position->size() &&
+            detail::positionsCoincide(current_ci_oracle_position,
+                                      *previous_ci_oracle_position);
         const bool surrogate_walk_measured_non_descent =
-            walk_not_a_proposal && ci_active &&
+            walk_not_a_proposal && !walk_reproduced_endpoint && ci_active &&
             current_ci_oracle_updates_path && have_best_climb_positions &&
             best_climb_ci_idx == conv_ci_idx &&
             std::isfinite(best_climb_oracle_force) &&

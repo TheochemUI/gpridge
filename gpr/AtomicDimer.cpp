@@ -1123,8 +1123,10 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     const double anharmonic_scale = transverse.dot(even_residual) / separation;
     log_man << "Second negative mode: stencil anharmonicity scale "
             << anharmonic_scale << ".\n";
+    bool refined_transverse = false;
     if (!gpr::optim::curvatureResolvedByStencil(spectrum.eigenvalues()(1),
                                                 anharmonic_scale)) {
+        refined_transverse = true;
         gpr::Observation plus2, minus2;
         plus2.R = midpoint.R + 2.0 * separation * transverse.transpose();
         minus2.R = midpoint.R - 2.0 * separation * transverse.transpose();
@@ -1142,23 +1144,59 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         if (spectrum.info() != Eigen::Success ||
             !spectrum.eigenvalues().allFinite())
             return false;
-        const int sign = gpr::optim::certifiedCurvatureSign(
-            spectrum.eigenvalues()(1), estimate);
+        int sign = gpr::optim::certifiedCurvatureSign(spectrum.eigenvalues()(1),
+                                                      estimate);
         log_man << "Second negative mode: Richardson curvature "
                 << spectrum.eigenvalues()(1) << " with truncation estimate "
                 << estimate << " ("
                 << (sign > 0   ? "positive"
                     : sign < 0 ? "negative"
-                               : "unresolved, kept as index one")
+                               : "unresolved at the separation")
                 << ").\n";
-        if (sign >= 0) return true;
+        if (sign == 0) {
+            // The truncation term scales with the separation squared: the
+            // half separation with the full one resolves four times finer
+            // (14_hydro: -0.0047 inside an estimate of 0.0069 at the dimer
+            // separation, the validation stencil read the mode negative).
+            gpr::Observation plus_half, minus_half;
+            plus_half.R =
+                midpoint.R + 0.5 * separation * transverse.transpose();
+            minus_half.R =
+                midpoint.R - 0.5 * separation * transverse.transpose();
+            measure(plus_half);
+            measure(minus_half);
+            if (!plus_half.G.allFinite() || !minus_half.G.allFinite())
+                return false;
+            const Eigen::VectorXd action_half =
+                (plus_half.G - minus_half.G).transpose() / separation;
+            Eigen::MatrixXd refined_half = action;
+            refined_half.col(1) =
+                gpr::optim::richardsonExtrapolate(action_half, action.col(1));
+            const double estimate_half = std::abs(transverse.dot(
+                gpr::optim::richardsonTruncation(action_half, action.col(1))));
+            spectrum = ritzSpectrum(refined_half);
+            if (spectrum.info() != Eigen::Success ||
+                !spectrum.eigenvalues().allFinite())
+                return false;
+            sign = gpr::optim::certifiedCurvatureSign(spectrum.eigenvalues()(1),
+                                                      estimate_half);
+            log_man << "Second negative mode: Richardson curvature "
+                    << spectrum.eigenvalues()(1)
+                    << " at the half separation with truncation estimate "
+                    << estimate_half << " ("
+                    << (sign > 0   ? "positive"
+                        : sign < 0 ? "negative"
+                                   : "unresolved; the escape resolves it")
+                    << ").\n";
+        }
+        if (sign > 0) return true;
     }
 
     // Two negative Ritz values establish a negative two-dimensional
     // subspace. Two negative directional diagonals alone do not. A
     // nonnegative upper Ritz value clears this particular curvature hint;
     // full saddle-index certification is a separate observation stencil.
-    if (spectrum.eigenvalues()(1) >= 0.0) return true;
+    if (!refined_transverse && spectrum.eigenvalues()(1) >= 0.0) return true;
 
     const Eigen::VectorXd escape = basis * spectrum.eigenvectors().col(1);
     const double step = std::isfinite(transition_param.max_step_length) &&
