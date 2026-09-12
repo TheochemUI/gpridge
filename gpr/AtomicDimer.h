@@ -1210,14 +1210,15 @@ private:
 
     bool profile_phase_timing_ = false;
     bool use_hssvd_analytic_curvature_ = false;
-    /// Resolve the full GP spectrum and check an additional unstable mode
-    /// with measured forces at each terminal candidate. A negative measured
+    /// Resolve the full GP spectrum and check the lowest transverse mode
+    /// with measured forces at each terminal candidate, regardless of its
+    /// predicted curvature sign. A negative measured
     /// two-dimensional subspace requests a measured escape and a full refit.
     /// Independent full-Hessian validation determines the saddle index.
     bool want_second_negative_mode_ = false;
     Eigen::Index last_negative_mode_count_ = -1;
-    Eigen::VectorXd second_negative_mode_;
-    double second_negative_curvature_ =
+    Eigen::VectorXd additional_mode_;
+    double additional_gp_curvature_ =
         std::numeric_limits<double>::quiet_NaN();
     /// UA-Dimer: remove the axial component of the rotational force in the
     /// surrogate's Sigma^{-1} force-variance metric rather than the Euclidean
