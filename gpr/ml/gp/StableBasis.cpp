@@ -895,6 +895,8 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
                                     double sv_chop_tol)
 {
     ScopedPhaseTimer factorization_timer(PhaseTimers::factorization_seconds);
+    ++PhaseTimers::factorization_count;
+    PhaseTimers::factorization_rows += kernel.rows();
     g_stable_basis_factorizations.fetch_add(1, std::memory_order_relaxed);
     lapack_rrr_value_range_used_ = false;
     fast_kernel_eigensolver_used_ = false;
@@ -956,6 +958,8 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
                                                double sv_chop_tol)
 {
     ScopedPhaseTimer factorization_timer(PhaseTimers::factorization_seconds);
+    ++PhaseTimers::factorization_count;
+    PhaseTimers::factorization_rows += kernel.rows();
     lapack_rrr_value_range_used_ = false;
     last_kernel_factorize_driver_ = "serial_floor";
     condition_number_ = 0.0;
@@ -1061,6 +1065,8 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
                                              bool allow_value_range)
 {
     ScopedPhaseTimer factorization_timer(PhaseTimers::factorization_seconds);
+    ++PhaseTimers::factorization_count;
+    PhaseTimers::factorization_rows += kernel.rows();
     lapack_rrr_value_range_used_ = false;
     last_kernel_factorize_driver_ = "unset";
     condition_number_ = 0.0;
@@ -1176,6 +1182,8 @@ void StableBasisND::factorizeNoisyKernel(const Eigen::MatrixXd& noisy_kernel,
                                          double sigma2)
 {
     ScopedPhaseTimer factorization_timer(PhaseTimers::factorization_seconds);
+    ++PhaseTimers::factorization_count;
+    PhaseTimers::factorization_rows += noisy_kernel.rows();
     lapack_rrr_value_range_used_ = false;
     condition_number_ = 0.0;
     dim_ = 0;
@@ -1226,6 +1234,8 @@ bool StableBasisND::factorizeNoisyKernelLapackRrr(
     const Eigen::MatrixXd& noisy_kernel, double sigma2)
 {
     ScopedPhaseTimer factorization_timer(PhaseTimers::factorization_seconds);
+    ++PhaseTimers::factorization_count;
+    PhaseTimers::factorization_rows += noisy_kernel.rows();
     lapack_rrr_value_range_used_ = false;
     condition_number_ = 0.0;
     dim_ = 0;

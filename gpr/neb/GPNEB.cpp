@@ -14885,6 +14885,9 @@ GPNEBResult runGpOieNeb(
                       << " nobj=" << gpr::PhaseTimers::objective_count
                       << " pt_obj=" << gpr::PhaseTimers::objective_seconds
                       << " pt_grad=" << gpr::PhaseTimers::gradient_seconds
+                      << " nfac=" << gpr::PhaseTimers::factorization_count
+                      << " fac_rows=" << gpr::PhaseTimers::factorization_rows
+                      << " pt_resid=" << gpr::PhaseTimers::residual_seconds
                       << " rss_mb=" << detail::residentSetMegabytes()
                       << " rss_peak_mb=" << gpr::PhaseTimers::rss_peak_mb
                       << " rss_peak_phase=" << gpr::PhaseTimers::rss_peak_phase;
