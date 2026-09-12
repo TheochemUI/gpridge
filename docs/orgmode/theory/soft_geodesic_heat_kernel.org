@@ -77,6 +77,23 @@ adds its component diagonals. Heat energy queries omit Cartesian
 Jacobians. Separate square roots in the normalization avoid multiplying
 extreme variances; no query cache is required.
 
+Energy correlation alone does not bound Cartesian force uncertainty. For
+positive scalar coordinates, the valid summed kernel
+
+\[
+k(x,y)=\exp[-2(1/x-1/y)^2]+2
+\]
+
+has joint training covariance =diag(3, 4)= for exact energy and gradient
+observations at =x=1=. As =x= approaches zero, its energy correlation with
+that training point approaches =2/3 > exp(-1/2)=. Its conditional gradient
+variance nevertheless grows as =4/x^4=: the derivative cross covariance
+with the training point vanishes exponentially while the gradient prior
+variance diverges. A summed kernel can therefore satisfy the energy
+support rule with unresolved force channels. Force support requires a
+separate assessment of those channels. This counterexample does not
+establish the cause of a particular molecular trajectory.
+
 * Why not exponentiate the geodesic distance directly
 
 One way to build a "position along the path" kernel measures a
