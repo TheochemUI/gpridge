@@ -20,6 +20,7 @@
 #include <memory>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -52,6 +53,22 @@ void initializeRecoveryCommunicator()
 #ifdef GPR_HAVE_MPI
     gpr::linalg::DistributedState::instance().initialize();
 #endif
+}
+
+std::string recoveryRootLog(std::string output)
+{
+#ifdef GPR_HAVE_MPI
+    // Diagnostics have one writer; every rank verifies the same log witness
+    // together with its own curvature state and convergence flag.
+    std::uint64_t size = output.size();
+    MPI_Bcast(&size, 1, MPI_UINT64_T, 0, MPI_COMM_WORLD);
+    if (size > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+        throw std::overflow_error("recovery diagnostic exceeds MPI count range");
+    output.resize(size);
+    MPI_Bcast(output.data(), static_cast<int>(size), MPI_CHAR, 0,
+              MPI_COMM_WORLD);
+#endif
+    return output;
 }
 
 std::uint64_t totalRecoveryCalls(std::size_t local_calls)
@@ -5233,8 +5250,9 @@ void AtomicDimerTest::verifyHigherIndexCannotConvergeAfterRecovery(
     } else {
         dimer.performGPRIterations(midpoint, orientation, oracle);
     }
-    const std::string output = testing::internal::GetCapturedStdout() +
-                               testing::internal::GetCapturedStderr();
+    const std::string output = recoveryRootLog(
+        testing::internal::GetCapturedStdout() +
+        testing::internal::GetCapturedStderr());
     ASSERT_NE(output.find("Second negative mode:"), std::string::npos)
         << output;
     EXPECT_GE(dimer.lastNegativeModeCount(), 2) << output;
