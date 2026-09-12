@@ -404,6 +404,11 @@ public:
     {
         return active_kernel_evidence_;
     }
+    /// MAP objective at the start of the last active correction fit.
+    [[nodiscard]] double activeFitStartForTesting() const noexcept
+    {
+        return active_fit_start_for_testing_;
+    }
     [[nodiscard]] bool hasPendingActivePosteriorRefit() const noexcept
     {
         return !active_refit_lengths_.empty();
@@ -2527,6 +2532,8 @@ private:
     bool active_posterior_refits_ = false;
     bool environment_residuals_ = false;
     std::vector<ActiveKernelEvidence> active_kernel_evidence_;
+    double active_fit_start_for_testing_ =
+        std::numeric_limits<double>::quiet_NaN();
     bool active_refit_setup_skipped_ = false;
     bool residual_model_refit_ = false;
     std::vector<bool> active_refit_lengths_;
