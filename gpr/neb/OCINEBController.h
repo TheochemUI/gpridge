@@ -870,8 +870,6 @@ struct OCINEBConfig {
 
     /// Xiao contour curvature restraint; zero disables, paper uses 5 Angstrom.
     double dimer_kappa_beta = 0.0;
-    /// Projected gradient L2 threshold for ordinary-dimer saddle refinement.
-    double dimer_kappa_refine_force = 0.1;
 
     /// Evaluate the forward dimer image through the oracle at each
     /// dimer phase. The improved dimer curvature is a one-sided
