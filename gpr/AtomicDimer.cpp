@@ -748,8 +748,13 @@ void AtomicDimer::refreshGPRModelFixedTheta()
     // the fitted prefix no longer matches (rows coalesced or replaced). A
     // rebuild on every phase was the O(n^3) term that grew with every
     // measurement.
+    // A session model attached by a band burst keeps the band's own
+    // factorization contract: the burst may not leave an active posterior
+    // on it that the band's refits and Hessian shortcuts then have to
+    // honour. The dimer's own model conditions incrementally.
+    const bool own_model = !uses_external_gp_;
     if (!gpr_model->refreshActivePosterior(all_obs) &&
-        !gpr_model->conditionActivePosterior(all_obs, nullptr))
+        !(own_model && gpr_model->conditionActivePosterior(all_obs, nullptr)))
         gpr_model->updateModelWithFullData(all_obs);
     ++fixed_theta_refresh_calls_;
     if (!profile_phase_timing_) return;
