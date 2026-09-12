@@ -7981,6 +7981,49 @@ TEST(ActivePosteriorTest, ActiveFitPreservesTheFullPosterior)
     model.calculatePotentialDispatched(minus);
     EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / 2e-5, query.G(0, 3), 2e-7);
 }
+TEST(ActivePosteriorTest, RefitStartsFromThePreviousCorrectionOptimum)
+{
+    // Two models share one frozen background. The sequential model fits the
+    // correction on one added row and then on two; the cold model fits the
+    // two-row correction directly from the background parameters. Both
+    // minimize the same conditional MAP objective, so they meet at the same
+    // optimum; the sequential fit starts from its previous optimum, below
+    // the background start the cold fit is left with.
+    GaussianProcessRegression sequential, cold;
+    configureActivePosteriorModel(sequential);
+    configureActivePosteriorModel(cold);
+    const Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    sequential.updateModelWithFullData(old);
+    cold.updateModelWithFullData(old);
+    Observation partial;
+    partial.R = full.R.topRows(2);
+    partial.E = full.E.topRows(2);
+    partial.G = full.G.topRows(2);
+    ASSERT_TRUE(sequential.fitActivePosterior(partial, {true}));
+    ASSERT_TRUE(sequential.fitActivePosterior(full, {true}));
+    const double warm_start = sequential.activeFitStartForTesting();
+    ASSERT_TRUE(cold.fitActivePosterior(full, {true}));
+    const double cold_start = cold.activeFitStartForTesting();
+    ASSERT_TRUE(std::isfinite(warm_start));
+    ASSERT_TRUE(std::isfinite(cold_start));
+    EXPECT_LT(warm_start, cold_start);
+    ASSERT_EQ(sequential.activeKernelEvidence().size(), 1);
+    ASSERT_EQ(cold.activeKernelEvidence().size(), 1);
+    // Both fits stop at the optimizer's gradient tolerance, so the optima
+    // agree to that resolution rather than to round-off.
+    EXPECT_NEAR(sequential.activeKernelEvidence().front().nlml,
+                cold.activeKernelEvidence().front().nlml, 1e-3);
+    Observation query, reference;
+    query.R = reference.R = h2ZblPositions(1.17);
+    sequential.calculatePotentialDispatched(query);
+    cold.calculatePotentialDispatched(reference);
+    EXPECT_NEAR(query.E(0, 0), reference.E(0, 0), 1e-4);
+    EXPECT_LT((query.G - reference.G).norm(), 1e-3);
+}
 #ifdef GPR_USE_FEATOMIC
 TEST(ActivePosteriorTest,
      EnvironmentSelectionPreservesTheBackgroundAndScoresEveryCandidate)

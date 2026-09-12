@@ -220,6 +220,7 @@ struct GaussianProcessRegression::ActivePosteriorState {
     std::shared_ptr<const ManifoldEnergyForceKernel> cartesian_kernel;
     ConditionalPosterior posterior;
     Eigen::VectorXd fitted_lengths;
+    Eigen::VectorXd fitted_theta;
     Coord mean_positions;
     Eigen::VectorXd mean_weights;
     LaplacePosteriorStamp background;
@@ -460,6 +461,36 @@ bool GaussianProcessRegression::fitActivePosterior(
     evaluate_map(reduced, initial_value, gradient);
     if (!std::isfinite(initial_value) || !gradient.allFinite()) return false;
 
+    // The correction kernel is refitted on every outer against the same
+    // frozen background with a superset of the corrected observations, so
+    // the previous fit's optimum is the warm start of that objective. The
+    // background parameters remain the start whenever they sit lower; the
+    // comparison costs one objective evaluation.
+    if (active_posterior_ && active_posterior_->fitted_theta.size() ==
+                                 objective.background_theta.size()) {
+        Eigen::VectorXd warm = reduced;
+        for (Eigen::Index i = 0; i < warm.size(); ++i) {
+            const double value = active_posterior_->fitted_theta(
+                objective.parameters[static_cast<std::size_t>(i)]);
+            if (std::isfinite(value))
+                warm(i) =
+                    i == 0 ? value - objective.log_output_variance : value;
+        }
+        warm = warm.cwiseMax(lower);
+        funcmin::restoreMapAmplitudeFeasibility(warm, config);
+        double warm_value = 0.0;
+        Eigen::VectorXd warm_gradient;
+        evaluate_map(warm, warm_value, warm_gradient);
+        if (std::isfinite(warm_value) && warm_gradient.allFinite() &&
+            warm_value < initial_value) {
+            reduced = warm;
+            initial_value = warm_value;
+            gradient = warm_gradient;
+        }
+    }
+
+    active_fit_start_for_testing_ = initial_value;
+
     funcmin::RgminOpt optimizer;
     optimizer.setAlgorithmSettings(settings);
     optimizer.setBox(lower, upper);
@@ -480,10 +511,9 @@ bool GaussianProcessRegression::fitActivePosterior(
     if (!state->posterior.valid()) return false;
     state->kernel = makeActiveCovarianceOperator(
         objective.physicalParameters(reduced), active_lengths);
-    state->fitted_lengths = objective.physicalParameters(reduced)
-                                .tail(active_lengths.size())
-                                .array()
-                                .exp();
+    state->fitted_theta = objective.physicalParameters(reduced);
+    state->fitted_lengths =
+        state->fitted_theta.tail(active_lengths.size()).array().exp();
     for (std::size_t i = 0; i < active_lengths.size(); ++i)
         if (!active_lengths[i])
             state->fitted_lengths(static_cast<Eigen::Index>(i)) =
@@ -809,6 +839,7 @@ bool GaussianProcessRegression::refreshActivePosterior(
     state->environment_kernel = retained->environment_kernel;
     state->cartesian_kernel = retained->cartesian_kernel;
     state->fitted_lengths = retained->fitted_lengths;
+    state->fitted_theta = retained->fitted_theta;
     prepareActivePosteriorMeanExpansion(*state);
     active_posterior_ = std::move(state);
     ++factor_epoch_;
