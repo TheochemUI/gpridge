@@ -456,9 +456,24 @@ public:
     // training-cov assembly. Stored once; the inner hyperparameter sweep
     // re-evaluates K(theta) via evaluateTrainingCovarianceMatrixFromGeometry
     // by elementwise apply, no dist_at / per-pair derivative recompute.
+    // @p reused: the geometry serves every objective evaluation of one
+    // hyperparameter fit; it is then kept in memory whenever the absolute
+    // budget allows, while a geometry applied once streams its blocks when
+    // storing them would outweigh the kernel it assembles.
     [[nodiscard]] bool prepareTrainingKernelGeometry(
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-        TrainingKernelGeometry& out) const;
+        TrainingKernelGeometry& out, bool reused = false) const;
+    /// The theta-independent block geometry of the rows a hyperparameter
+    /// fit evaluates, built on the first objective evaluation of the fit
+    /// and reused by the rest; nullptr when the rows have no geometry.
+    /// Keyed on the rows themselves and released when the fit ends.
+    [[nodiscard]] const TrainingKernelGeometry* fitGeometryFor(
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind) const;
+    void releaseFitGeometry() const noexcept;
+    [[nodiscard]] std::size_t fitGeometryBuildsForTesting() const noexcept
+    {
+        return fit_geometry_builds_for_testing_;
+    }
 
     // Algebraic dual of evaluateTrainingCovarianceMatrix: produces the same
     // n*n training covariance for the current hyperparameters, but reads
@@ -2943,6 +2958,9 @@ private:
     // (e.g. to inject a non-finite energy) therefore intercepts the geometry
     // path too, instead of being silently bypassed.
     const TrainingKernelGeometry* active_training_geom_ = nullptr;
+    mutable TrainingKernelGeometry fit_geometry_cache_;
+    mutable EigenMatrix fit_geometry_cache_rows_;
+    mutable std::size_t fit_geometry_builds_for_testing_ = 0;
     const Eigen::VectorXd* active_training_w_ = nullptr;
 
     // When true, setHyperparameters leaves y_scale_=1, y_mean_=0 (raw targets).

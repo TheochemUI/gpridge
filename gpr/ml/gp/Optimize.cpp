@@ -1052,6 +1052,14 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     Eigen::MatrixXd opt_R_matrix;
     Eigen::VectorXd opt_R_indices;
     Eigen::VectorXd opt_energy_and_gradient;
+    // The fit's block geometry lives for the fit.
+    struct FitGeometryLease {
+        const GaussianProcessRegression& model;
+        ~FitGeometryLease()
+        {
+            model.releaseFitGeometry();
+        }
+    } fit_geometry_lease{*this};
 
     aux_func.assembleMatrixOfRepetitiveCoordinates(opt_observation.R,
                                                    opt_R_matrix, opt_R_indices);
@@ -1240,7 +1248,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const bool training_geom_ready =
         canUseTrainingGeometryObjective() && use_training_geometry_handle_ &&
         prepareTrainingKernelGeometry(opt_R_matrix, opt_R_indices,
-                                      training_geom);
+                                      training_geom, /*reused=*/true);
     const bool using_loo_objective =
         hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO;
     // Unlike LOO, LOCAL_LOO does not need the training geometry handle
