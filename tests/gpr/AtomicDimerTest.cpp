@@ -561,7 +561,6 @@ void AtomicDimerTest::verifyFailedContourPreviewRetainsModel()
     orientation << 0.0, 0.0, -1.0, 0.0, 0.0, 1.0;
     orientation.normalize();
     dimer.kappa_dimer_beta_ = 5.0;
-    dimer.kappa_dimer_refine_force_ = 0.0;
     dimer.kappa_dimer_client_ =
         std::make_unique<gpr::neb::DestRgsaddleClient>();
     atmd::DimerSurrogateActionCertificate preview;
@@ -621,19 +620,16 @@ void AtomicDimerTest::verifyKappaSaddleRefinement()
                    "fresh translation history";
             EXPECT_EQ(dimer.getTotalForceCalls(), 0u);
 
+            // The switch is the sign of the dimer curvature alone: a large
+            // gradient at negative curvature is still on the ridge.
             midpoint.G = 0.2 * mode;
-            EXPECT_THROW(dimer.translateDimer(midpoint, mode, midpoint, -2.0,
-                                              history, step),
-                         std::runtime_error);
+            ASSERT_NO_THROW(dimer.translateDimer(midpoint, mode, midpoint, -2.0,
+                                                 history, step));
+            EXPECT_EQ(dimer.getTotalForceCalls(), 0u);
             midpoint.G = 0.03 * mode;
             EXPECT_THROW(dimer.translateDimer(midpoint, mode, midpoint, 2.0,
                                               history, step),
                          std::runtime_error);
-            dimer.kappa_dimer_refine_force_ = 0.0;
-            EXPECT_THROW(dimer.translateDimer(midpoint, mode, midpoint, -2.0,
-                                              history, step),
-                         std::runtime_error);
-            dimer.kappa_dimer_refine_force_ = 0.1;
         }
     }
 }

@@ -1504,15 +1504,11 @@ double AtomicDimer::exactEmdDuplicateThreshold(
            std::max(1.0, query.norm());
 }
 
-void AtomicDimer::setKappaDimer(double beta, double refinement_force)
+void AtomicDimer::setKappaDimer(double beta)
 {
     if (!std::isfinite(beta) || beta < 0.0)
         throw std::invalid_argument(
             "kappa dimer beta must be finite and nonnegative");
-    if (!std::isfinite(refinement_force) || refinement_force < 0.0)
-        throw std::invalid_argument(
-            "kappa dimer refinement force must be finite and nonnegative");
-    kappa_dimer_refine_force_ = refinement_force;
     if (beta == 0.0) {
         kappa_dimer_beta_ = 0.0;
         kappa_dimer_client_.reset();
@@ -1575,18 +1571,22 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
             middle_point.R,
             !gpr::geometry::cellIsMicLattice(atoms_config.cell));
     const Eigen::VectorXd gradient = approx_obs.G.row(0).transpose();
-    const Eigen::VectorXd physical_gradient =
-        gradient - excluded * (excluded.transpose() * gradient);
-    const double gradient_norm = physical_gradient.norm();
-    const bool refine = curvature < 0.0 && std::isfinite(gradient_norm) &&
-                        gradient_norm < kappa_dimer_refine_force_;
+    // The contour force is a basin constraint: it keeps a dimer that has
+    // not yet reached a ridge from converging to a saddle of another basin.
+    // At certified negative curvature along the dimer the search is on the
+    // ridge, and Xiao's near-saddle protocol sets both switching
+    // coefficients to unity, the ordinary dimer force. Near a saddle the
+    // contour mode is the dimer mode itself: kappa = -nu/|g| diverges as
+    // the gradient vanishes, the parallel coefficient tends to -1, and the
+    // contour force walks the dimer back down its own mode. A gradient
+    // threshold on the switch (12_h2co: 55 of 57 phases measured a step
+    // that raised the residual, the search alternating between the two
+    // forces) only moves where that happens.
+    const bool refine = curvature < 0.0;
     if (refine != kappa_dimer_refining_) resetTranslationHistory(trans_info);
     kappa_dimer_refining_ = refine;
     if (refine) {
-        // Xiao's near-saddle protocol sets both switching coefficients to
-        // unity. At negative curvature this is the ordinary dimer force.
-        log_man << "Kappa dimer refinement: projected_gradient_norm="
-                << gradient_norm << " threshold=" << kappa_dimer_refine_force_
+        log_man << "Kappa dimer refinement: curvature=" << curvature
                 << " hessian_actions=0\n";
         dimer.translate(middle_point.R, orient, G01_approx_negative, curvature,
                         transition_param, trans_info, R_new);
