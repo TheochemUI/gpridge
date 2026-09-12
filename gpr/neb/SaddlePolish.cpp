@@ -13,6 +13,8 @@
 #include <limits>
 #include <vector>
 
+#include "../optimization/RichardsonCurvature.h"
+
 namespace gpr {
 namespace neb {
 
@@ -536,10 +538,61 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     out.rounds = static_cast<int>(dimension);
     out.verified = true;
 
+    // The Ritz residual over the probe step is the resolution of each
+    // curvature. A curvature within it is re-measured along its own mode
+    // at h and 2h; the Richardson combination is exact through the
+    // quartic force term and its estimate is the truncation of the
+    // single-step value (gpr/optimization/RichardsonCurvature.h;
+    // 17_claisen: c1=-0.009 against a resolution of 0.019 certified a
+    // point the validation found without a negative mode, 20_hconh3: c2 of
+    // 5e-5 against 0.013 sent a rotor into the index escape).
+    for (int k = 0; k < 2; ++k) {
+        double& curvature =
+            k == 0 ? out.oracle_curvature1 : out.oracle_curvature2;
+        double& residual = k == 0 ? out.residual1 : out.residual2;
+        const Eigen::VectorXd& mode = k == 0 ? out.mode1 : out.mode2;
+        if (!std::isfinite(curvature) || std::abs(curvature) > residual / h)
+            continue;
+        Eigen::MatrixXd refine(n, 4);
+        refine.col(0) = x + h * mode;
+        refine.col(1) = x - h * mode;
+        refine.col(2) = x + 2.0 * h * mode;
+        refine.col(3) = x - 2.0 * h * mode;
+        const auto probed =
+            detail::evaluateOwnedOraclePositions(refine, oracle);
+        out.oracle_calls += 4;
+        bool probed_valid = true;
+        for (int i = 0; i < 4; ++i) {
+            if (probed.valid[i])
+                session.appendObservation(refine.col(i), probed.energy[i],
+                                          probed.gradient.row(i).transpose());
+            else
+                probed_valid = false;
+        }
+        if (!probed_valid) continue;
+        Eigen::VectorXd at_h(1), at_2h(1);
+        at_h << mode.dot(probed.gradient.row(0) - probed.gradient.row(1)) /
+                    (2.0 * h);
+        at_2h << mode.dot(probed.gradient.row(2) - probed.gradient.row(3)) /
+                     (4.0 * h);
+        const double refined =
+            gpr::optim::richardsonExtrapolate(at_h, at_2h)(0);
+        const double estimate =
+            std::abs(gpr::optim::richardsonTruncation(at_h, at_2h)(0));
+        std::cout << "[ocineb] index certificate refined mode " << (k + 1)
+                  << ": " << curvature << " (resolution " << residual / h
+                  << ") -> " << at_h(0) << " at h, " << at_2h(0) << " at 2h, "
+                  << refined << " extrapolated, estimate " << estimate
+                  << std::endl;
+        curvature = refined;
+        residual = estimate * h;
+    }
+    const double resolution1 = out.residual1 / h;
+    const double resolution2 = out.residual2 / h;
     out.certified = out.verified && std::isfinite(out.oracle_curvature1) &&
                     std::isfinite(out.oracle_curvature2) &&
-                    out.oracle_curvature1 < 0.0 &&
-                    !(out.oracle_curvature2 < 0.0);
+                    out.oracle_curvature1 < -resolution1 &&
+                    !(out.oracle_curvature2 < -resolution2);
     if (out.certified) {
         session.conditionGPOnTrainingData();
     } else {

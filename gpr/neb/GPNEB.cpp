@@ -10239,6 +10239,11 @@ GPNEBResult runGpOieNeb(
         // flags persist across sweep rounds.
         const char* inner_exit =
             config.max_inner_iter_gp > 0 ? "itercap" : "condition";
+        // The surrogate's climbing force at the walk's endpoint, read when
+        // the acquisition is planned: whether the walk proposed an
+        // improvement on the best measured climb or was cut short.
+        double walk_endpoint_gp_force =
+            std::numeric_limits<double>::quiet_NaN();
         int accepted_inner_steps = pending_band_action_applied ? 1 : 0;
         int accepted_drift_priority_idx = -1;
         detail::ProposalAcquisitionTarget held_boundary_acquisition;
@@ -11780,6 +11785,7 @@ GPNEBResult runGpOieNeb(
         const double current_ci_gp_force =
             valid_current_ci ? path.nebForce(ci_idx).norm()
                              : std::numeric_limits<double>::quiet_NaN();
+        walk_endpoint_gp_force = current_ci_gp_force;
         const bool saddle_handoff_needs_ci_oracle = [&]() {
             if (!valid_current_ci) {
                 return false;
@@ -14186,18 +14192,22 @@ GPNEBResult runGpOieNeb(
             const auto found = measured_step_radius.find(conv_ci_idx);
             return found == measured_step_radius.end() || found->second > 0.0;
         }();
-        // A walk endpoint the posterior did not explain within its own
-        // uncertainty is information: its row enters the refit and the
-        // next walk from the restored best climb is a different walk
-        // (09_dfcp: endpoints at 3-13 eV/A against a model that predicted
-        // less, fourteen returns for nothing). A walk endpoint the
-        // posterior already explained is the model's fixed point; walking
-        // again reproduces it, and the measured step is what is left.
-        const bool walk_endpoint_explained =
-            ci_walk_verdict ==
-            gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent;
+        // A walk whose endpoint the surrogate itself ranks below the best
+        // measured climb proposed an improvement; when the oracle refuses
+        // it, the row is information and the refit makes the next walk a
+        // different walk (09_dfcp: fourteen returns for nothing). A walk
+        // whose endpoint the surrogate ranks no better than the best climb
+        // was cut short by its budget, not proposed: the measured step
+        // from the best climb is the step the model still owns
+        // (17_claisen: the surrogate's climbing force at every endpoint
+        // above the best climb's measured force). The posterior verdict
+        // on the endpoint row is logged with the return.
+        const bool walk_not_a_proposal =
+            std::isfinite(walk_endpoint_gp_force) &&
+            std::isfinite(best_climb_oracle_force) &&
+            walk_endpoint_gp_force >= best_climb_oracle_force;
         const bool surrogate_walk_measured_non_descent =
-            measured_step_available && walk_endpoint_explained && ci_active &&
+            measured_step_available && walk_not_a_proposal && ci_active &&
             current_ci_oracle_updates_path && have_best_climb_positions &&
             best_climb_ci_idx == conv_ci_idx &&
             std::isfinite(best_climb_oracle_force) &&
@@ -14254,8 +14264,10 @@ GPNEBResult runGpOieNeb(
                           << best_climb_oracle_force
                           << ") after the walk "
                              "measured "
-                          << current_ci_oracle_force << " (walk error "
-                          << ci_walk_force_error << " within posterior sd "
+                          << current_ci_oracle_force << " (surrogate "
+                          << walk_endpoint_gp_force
+                          << " at the endpoint; walk error "
+                          << ci_walk_force_error << ", posterior sd "
                           << ci_walk_force_sd << ")"
                           << (measured_ci_step_applied ? "; step accepted"
                                                        : "; step rejected")

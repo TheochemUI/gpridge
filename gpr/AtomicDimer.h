@@ -483,6 +483,13 @@ public:
     /// rotation angle is within the angle tolerance or the measured
     /// rotation sequence at its midpoint stopped lowering the residual.
     bool measuredModeIsCertified() const noexcept;
+    /// Refine the measured mode curvature with a second image at twice the
+    /// dimer separation when the single forward difference is within the
+    /// surrogate's disagreement with it; one oracle call.
+    void refineMeasuredModeCurvature(const gpr::Observation& midpoint,
+                                     const gpr::Coord& orientation,
+                                     pot::PotentialWrapper& potential,
+                                     double surrogate_curvature);
 
     /**
      * @brief Return final force at the middle point.
@@ -1067,6 +1074,9 @@ private:
     gpr::Coord orient_final;
     bool final_converged_ = false;
     double latest_mode_curvature_ = 0.0;
+    /// Truncation estimate of the measured mode curvature after a second
+    /// separation refined it; zero when the single estimate stood.
+    double latest_mode_curvature_resolution_ = 0.0;
     // Rotational angle omega (radians) of the min-mode at the converged
     // midpoint, recorded alongside final_converged_. A small omega certifies
     // that the dimer axis is aligned with the true lowest-curvature eigenvector
