@@ -42,6 +42,7 @@
 #include "ml/GaussianProcessRegression.h"
 #include "ml/ObservationAcquisition.h"
 #include "ml/TrustRadius.h"
+#include "optimization/SpectralTrustRegion.h"
 #include "potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
 
@@ -1255,15 +1256,22 @@ bool AtomicDimer::projectedTrustRegionStep(const gpr::Coord& R,
 {
     // The surrogate's quadratic model at R in the eigenbasis of its
     // projected Hessian, with the selected curvature reversed, is the
-    // model of the modified surface whose minimum the dimer follows
-    // (Banerjee 1985; Baker 1986): m(s) = -F.s + s^T M s / 2 with
-    // M = sum_k mu_k q_k q_k^T, mu_selected = -lambda_selected. The step
-    // is the exact trust-region minimizer of m on the spectrum
-    // (More and Sorensen 1983): s(sigma) = sum_k c_k q_k / (mu_k + sigma)
-    // with sigma >= max(0, -min mu) and |s| <= radius. A steepest-descent
-    // first step scaled by a constant (the two-loop's empty memory) is
-    // what a stiff mode turns into a crawl.
+    // model of the modified surface whose minimum the dimer follows; the
+    // step is its exact trust-region minimizer on the spectrum
+    // (gpr::optim::spectralTrustRegionStep). A steepest-descent first
+    // step scaled by a constant (the two-loop's empty memory) is what a
+    // stiff mode turns into a crawl.
+    //
+    // A transverse curvature at or below zero has no minimizer: the
+    // trust-region answer there is the boundary along that direction, the
+    // transverse descent a seeded surrogate's spurious negative modes
+    // turned into 0.1 A phases measured at 0.5-3 eV/A (14_hydro, 19_sn2).
+    // Such a mode is left out unless the oracle measured its direction
+    // negative, and the one carrying the most residual is requested for
+    // measurement when the left-out modes together carry more residual
+    // than the modes the step acts on.
     const SurrogateSpectrum& spectrum = surrogate_spectrum_;
+    last_step_descends_measured_negative_ = false;
     if (!spectrum.valid || R.rows() != 1 || F.rows() != 1 ||
         F.cols() != R.cols() || spectrum.R.cols() != R.cols() ||
         spectrum.modes.rows() != R.cols() || spectrum.mode_index < 0 ||
@@ -1273,131 +1281,28 @@ bool AtomicDimer::projectedTrustRegionStep(const gpr::Coord& R,
     if (!(R.row(0) - spectrum.R.row(0)).isZero(0.0) &&
         !R.row(0).isApprox(spectrum.R.row(0), 1.0e-12))
         return false;
-    const Eigen::Index m = spectrum.curvatures.size();
-    if (!(spectrum.curvatures(spectrum.mode_index) < 0.0)) return false;
-    Eigen::VectorXd mu = spectrum.curvatures;
-    mu(spectrum.mode_index) = -mu(spectrum.mode_index);
-    // The modified-surface force: the selected component reversed.
-    const Eigen::VectorXd force = F.row(0).transpose();
-    Eigen::VectorXd c = spectrum.modes.transpose() * force;
-    c(spectrum.mode_index) = -c(spectrum.mode_index);
-    if (!c.allFinite()) return false;
-    // The step lives in the subspace where the index-one model has a
-    // minimizer. A transverse curvature at or below zero, clamped or
-    // asserted, has none: the trust-region answer there is the boundary
-    // along that direction, the transverse descent a seeded surrogate's
-    // spurious negative modes turned into 0.1 A phases measured at 0.5-3
-    // eV/A (14_hydro, 19_sn2). Their force components stay in the
-    // residual for the measured rows to resolve.
-    // A transverse negative mode the oracle has measured negative, to
-    // within the mode's own majority overlap with the measured direction,
-    // is one the search descends along: the modified surface has a
-    // maximum there and the trust region takes the step to its boundary.
-    // Any other transverse nonpositive mode is left out, and the one that
-    // carries the most residual is requested for measurement when those
-    // modes together carry more residual than the modes the step acts on.
-    Eigen::Index flat = 0;
-    double flat_residual_sq = 0.0;
-    double kept_residual_sq = 0.0;
-    Eigen::Index request = -1;
-    last_step_descends_measured_negative_ = false;
-    for (Eigen::Index k = 0; k < m; ++k) {
-        if (k == spectrum.mode_index || mu(k) > 0.0) {
-            kept_residual_sq += c(k) * c(k);
-            continue;
-        }
-        bool measured = false;
-        for (const auto& [direction, measured_curvature]:
-             measured_negative_directions_) {
-            if (direction.size() != spectrum.modes.rows()) continue;
-            const double overlap = direction.dot(spectrum.modes.col(k));
-            if (overlap * overlap > 0.5 * direction.squaredNorm()) {
-                mu(k) = measured_curvature;
-                measured = true;
-                break;
-            }
-        }
-        if (measured) {
-            kept_residual_sq += c(k) * c(k);
-            if (c(k) != 0.0) last_step_descends_measured_negative_ = true;
-            continue;
-        }
-        flat_residual_sq += c(k) * c(k);
-        if (request < 0 || std::abs(c(k)) > std::abs(c(request))) request = k;
-        c(k) = 0.0;
-        mu(k) = 0.0;
-        ++flat;
-    }
+    const gpr::optim::SpectralTrustRegionStep solved =
+        gpr::optim::spectralTrustRegionStep(
+            spectrum.curvatures, spectrum.modes, spectrum.mode_index,
+            Eigen::VectorXd(F.row(0).transpose()), radius,
+            measured_negative_directions_);
+    if (!solved.valid) return false;
+    last_step_descends_measured_negative_ = solved.descends_measured;
     pending_flat_direction_.resize(0);
     pending_flat_curvature_ = std::numeric_limits<double>::quiet_NaN();
-    if (request >= 0 && flat_residual_sq > kept_residual_sq) {
-        pending_flat_direction_ = spectrum.modes.col(request);
-        pending_flat_curvature_ = spectrum.curvatures(request);
+    if (solved.request >= 0 &&
+        solved.flat_residual_sq > solved.kept_residual_sq) {
+        pending_flat_direction_ = spectrum.modes.col(solved.request);
+        pending_flat_curvature_ = spectrum.curvatures(solved.request);
     }
-    const double mu_min = mu.minCoeff();
-    const double sigma_floor = std::max(0.0, -mu_min);
-    auto step_norm = [&](double sigma) {
-        double sum = 0.0;
-        for (Eigen::Index k = 0; k < m; ++k) {
-            const double d = mu(k) + sigma;
-            if (!(d > 0.0)) {
-                if (c(k) != 0.0) return std::numeric_limits<double>::infinity();
-                continue;
-            }
-            sum += (c(k) / d) * (c(k) / d);
-        }
-        return std::sqrt(sum);
-    };
-    double sigma = sigma_floor;
-    double length = step_norm(sigma);
-    if (!(length <= radius)) {
-        // Newton on 1/|s(sigma)| - 1/radius, monotone and nearly linear
-        // in sigma; bisection safeguards the bracket.
-        double lower = sigma_floor;
-        double upper = sigma_floor + c.norm() / radius;
-        while (step_norm(upper) > radius)
-            upper = 2.0 * upper + c.norm() / radius;
-        sigma = upper;
-        for (int iteration = 0; iteration < 200; ++iteration) {
-            const double s_norm = step_norm(sigma);
-            if (std::isfinite(s_norm) && s_norm > 0.0) {
-                double derivative = 0.0;
-                for (Eigen::Index k = 0; k < m; ++k) {
-                    const double d = mu(k) + sigma;
-                    if (d > 0.0) derivative += (c(k) * c(k)) / (d * d * d);
-                }
-                derivative /= (s_norm * s_norm * s_norm);
-                const double phi = 1.0 / s_norm - 1.0 / radius;
-                if (std::abs(phi) * radius <= 1.0e-10) break;
-                if (s_norm > radius)
-                    lower = sigma;
-                else
-                    upper = sigma;
-                double next = sigma - phi / derivative;
-                if (!(next > lower) || !(next < upper) || !std::isfinite(next))
-                    next = 0.5 * (lower + upper);
-                sigma = next;
-            } else {
-                lower = sigma;
-                sigma = 0.5 * (lower + upper);
-            }
-            if (upper - lower <= 1.0e-14 * std::max(1.0, upper)) break;
-        }
-        length = step_norm(sigma);
-    }
-    Eigen::VectorXd step = Eigen::VectorXd::Zero(R.cols());
-    for (Eigen::Index k = 0; k < m; ++k) {
-        const double d = mu(k) + sigma;
-        if (d > 0.0) step += (c(k) / d) * spectrum.modes.col(k);
-    }
-    if (!step.allFinite() || !(step.norm() > 0.0)) return false;
     R_new = R;
-    R_new.row(0) += step.transpose();
-    log_man << "Projected trust-region step: length=" << step.norm()
-            << " radius=" << radius << " sigma=" << sigma
+    R_new.row(0) += solved.step.transpose();
+    log_man << "Projected trust-region step: length=" << solved.length
+            << " radius=" << radius << " sigma=" << solved.sigma
             << " selected_curvature="
-            << spectrum.curvatures(spectrum.mode_index) << " modes=" << m
-            << " flat=" << flat
+            << spectrum.curvatures(spectrum.mode_index)
+            << " modes=" << spectrum.curvatures.size()
+            << " flat=" << solved.flat
             << " measured_descent=" << last_step_descends_measured_negative_
             << " flat_request=" << (pending_flat_direction_.size() > 0)
             << ".\n";
