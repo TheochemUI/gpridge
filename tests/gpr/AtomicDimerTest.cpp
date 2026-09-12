@@ -4691,6 +4691,19 @@ TEST(DimerRelaxationProgressCertificateTest,
 }
 
 TEST(DimerRelaxationProgressCertificateTest,
+     ForceReversalCannotHideAnArbitrarilyBadPrediction)
+{
+    for (const double scale: {1e-3, 1.0, 1e3}) {
+        // An opposite trial force makes the measured change larger than
+        // the error of a zero-force prediction, regardless of overshoot.
+        EXPECT_TRUE(atmd::dimerOracleTrialNeedsRefit(
+            0.1 * scale, 2.0 * scale, 2.1 * scale, 2.0 * scale, 0.05 * scale));
+        EXPECT_FALSE(atmd::dimerOracleTrialNeedsRefit(
+            0.1 * scale, 2.0 * scale, 2.1 * scale, 0.001 * scale, 0.05 * scale));
+    }
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
      PosteriorTrustControlsGlobalizationOutsideLocalForceBasin)
 {
     using Action = atmd::DimerProposalGlobalizationAction;
