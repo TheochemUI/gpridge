@@ -426,6 +426,9 @@ bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
               covariance.getAtomisticLengthScaleRef().data());
     if (chart) gp.setInternalCoordinateChart(std::move(chart), lengths.front());
     if (heat) gp.setGeodesicHeatPrior(std::move(heat));
+    // The archive kernel is the band's fitted maximum-evidence kernel for
+    // these rows; the destination starts from a fitted state.
+    gp.markHyperparametersFitted();
     return true;
 }
 

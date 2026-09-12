@@ -122,6 +122,9 @@ public:
     void verifyForceQuietPhaseRefreshesMode();
     void verifyAnalyticHessianRotation();
     void verifyPositiveGpSecondModeIsMeasured();
+    void verifySurrogateNegativeModesMeasuredBeforeTranslation();
+    void verifyFittedKernelRetainedUntilContradiction();
+    void verifyMeasuredRotationStopsAtResolution();
     void verifyHigherIndexCannotConvergeAfterRecovery(
         bool force_quiet_start = false);
 
