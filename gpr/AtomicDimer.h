@@ -768,6 +768,14 @@ private:
     /// posterior on all rows at fixed hyperparameters and reports whether a
     /// hyperparameter fit is still required.
     bool retainFittedKernelForConsistentRows();
+    /// Posterior standard deviation of the directional curvature along
+    /// ~direction~ at ~R~, measured across the dimer separation.
+    double directionalCurvatureUncertainty(const gpr::Coord& R,
+                                           const Eigen::VectorXd& direction);
+    /// Correct a surrogate Hessian action by the clamped pairs of the
+    /// nearest index-one matrix recorded by the last spectrum.
+    void applyIndexOneProjection(const Eigen::VectorXd& direction,
+                                 Eigen::VectorXd& action) const;
     /// Measure every surrogate negative direction beyond the lowest at the
     /// phase start and condition the posterior on the pairs whose measured
     /// curvature is nonnegative.
@@ -1259,6 +1267,12 @@ private:
     /// Independent full-Hessian validation determines the saddle index.
     bool want_second_negative_mode_ = false;
     Eigen::Index last_negative_mode_count_ = -1;
+    // Negative eigenpairs of the last surrogate spectrum other than the
+    // selected mode: the rank-k correction of the nearest index-one matrix.
+    std::vector<std::pair<double, Eigen::VectorXd>> index_one_clamped_modes_;
+    // Transverse negative eigenvalues the posterior asserts beyond its own
+    // curvature uncertainty; left in the surrogate for the index stencil.
+    Eigen::Index last_asserted_negative_modes_ = 0;
     Eigen::VectorXd additional_mode_;
     double additional_gp_curvature_ = std::numeric_limits<double>::quiet_NaN();
     /// UA-Dimer: remove the axial component of the rotational force in the
