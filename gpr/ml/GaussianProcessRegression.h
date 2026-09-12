@@ -358,6 +358,17 @@ public:
     {
         has_been_optimized_ = true;
     }
+    /// Restrict the hyperparameter-optimization subset to the flagged rows
+    /// of the next optimize() call; the posterior is still conditioned on
+    /// every row. An empty pool or a size mismatch selects from all rows.
+    void setOptimizationRowPool(std::vector<bool> pool)
+    {
+        optimization_row_pool_ = std::move(pool);
+    }
+    void clearOptimizationRowPool() noexcept
+    {
+        optimization_row_pool_.clear();
+    }
     void clearModeRefitHint() noexcept
     {
         scg_opt_settings.active_parameters.clear();
@@ -3312,6 +3323,7 @@ protected:
     const int history_increment_ = 2;
     // A sane upper limit to prevent performance issues.
     const int max_history_ = 30;
+    std::vector<bool> optimization_row_pool_;
     Observation selectOptimizationSubset(
         const Observation& full_observation) const;
     struct OptimizationObjectiveFrame {

@@ -587,6 +587,45 @@ void AtomicDimer::reseedAttachedModelIfWarmStartInfeasible()
     applyLikelihoodNoiseFloorAfterRefit();
 }
 
+std::vector<bool> AtomicDimer::hyperparameterRowPool()
+{
+    // A handed-over archive spans a whole path; the farthest-point subset
+    // the optimizer fits on then holds the path's ends and nothing near the
+    // search. The rows that inform the hyperparameters of a local search
+    // are the rows within its own footprint: every row this search
+    // measured, and every seed row no farther (in the pair-distance metric
+    // the admission rules use) from the last measured center than the
+    // farthest of the search's own rows. The posterior itself is
+    // conditioned on every row. Without a measured center or without own
+    // rows the pool is empty and the optimizer selects as published.
+    std::vector<bool> pool;
+    if (!(preserve_seed_kernel_ || uses_external_gp_) ||
+        hyperparameter_pool_reference_.rows() != 1 || N_obs_init <= 0 ||
+        all_obs.R.rows() <= N_obs_init ||
+        hyperparameter_pool_reference_.cols() != all_obs.R.cols())
+        return pool;
+    aux::Distance distance;
+    gpr::FieldMatrixd dist;
+    distance.dist_emd(hyperparameter_pool_reference_, all_obs.R, atoms_config,
+                      dist);
+    const Eigen::Index rows = all_obs.R.rows();
+    if (dist.size() != rows || !dist.allFinite()) return pool;
+    double radius = 0.0;
+    for (Eigen::Index i = N_obs_init; i < rows; ++i)
+        radius = std::max(radius, dist.data()[i]);
+    pool.assign(static_cast<std::size_t>(rows), false);
+    std::size_t members = 0;
+    for (Eigen::Index i = 0; i < rows; ++i) {
+        const bool member = i >= N_obs_init || dist.data()[i] <= radius;
+        pool[static_cast<std::size_t>(i)] = member;
+        if (member) ++members;
+    }
+    log_man << "Hyperparameter subset pool: " << members << " of " << rows
+            << " rows within the search footprint (pair-distance radius "
+            << radius << ").\n";
+    return pool;
+}
+
 void AtomicDimer::optimizeGPRModel()
 {
     if (gpr_model->getSexpAtCovarianceFunction().usesManifoldChart()) {
@@ -595,7 +634,9 @@ void AtomicDimer::optimizeGPRModel()
         return;
     }
     const auto start = std::chrono::steady_clock::now();
+    gpr_model->setOptimizationRowPool(hyperparameterRowPool());
     gpr_model->optimize(all_obs);
+    gpr_model->clearOptimizationRowPool();
     markGPRModelOptimizedForObservedData();
     if (!profile_phase_timing_) return;
 
@@ -610,6 +651,8 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
                                 const gpr::Coord& mode)
 {
     gpr_model->clearModeRefitHint();
+    if (witness.R.rows() == 1 && witness.R.allFinite())
+        hyperparameter_pool_reference_ = witness.R;
     bool restricted_refit = false;
     if (!reinitialize && !curvature_requires_full_refit_) {
         restricted_refit =
@@ -1057,6 +1100,7 @@ void AtomicDimer::resolveSurrogateNegativeModesBeforePhase(
         projectedCartesianBasis(midpoint.R, midpoint.R.cols(), atoms_config)
             .cols();
     const double separation = std::max(dimer_sep, 1.0e-3);
+    std::vector<Eigen::VectorXd> measured_directions;
     for (Eigen::Index round = 0; round < span; ++round) {
         const auto mode =
             estimateLowestModeAndCurvatureFromGP(midpoint.R, &orientation);
@@ -1075,6 +1119,27 @@ void AtomicDimer::resolveSurrogateNegativeModesBeforePhase(
                 std::sqrt(std::numeric_limits<double>::epsilon()))
             return;
         transverse /= transverse_norm;
+        // A direction measured in an earlier round and still claimed
+        // negative, to within the dimer's own angular resolution, is one
+        // the measured pair did not condition out; measuring it again adds
+        // nothing and the phase proceeds with the rows it has.
+        const double resolved_overlap =
+            std::cos(std::isfinite(stop_citeria_dimer.angle_rotation) &&
+                             stop_citeria_dimer.angle_rotation > 0.0
+                         ? stop_citeria_dimer.angle_rotation
+                         : 0.0);
+        for (const Eigen::VectorXd& measured: measured_directions) {
+            if (std::abs(measured.dot(transverse)) >= resolved_overlap) {
+                log_man << "Surrogate negative mode check: "
+                        << last_negative_mode_count_
+                        << " surrogate negative modes remain after " << round
+                        << " measured directions and the second mode was "
+                           "already measured; proceeding with the measured "
+                           "rows.\n";
+                return;
+            }
+        }
+        measured_directions.push_back(transverse);
 
         gpr::Observation plus, minus;
         plus.R = midpoint.R + separation * transverse.transpose();
@@ -1101,6 +1166,10 @@ void AtomicDimer::resolveSurrogateNegativeModesBeforePhase(
                 << "(surrogate " << additional_gp_curvature_ << ").\n";
         if (!std::isfinite(measured_curvature) || measured_curvature < 0.0)
             return;
+        // The pair enters the refit like every other measurement: a pair
+        // the posterior explains conditions the direction out at fixed
+        // theta; a pair it cannot explain refits the hyperparameters on
+        // the search's footprint.
         refitGPRModel(false, plus, mode.first);
     }
 }
