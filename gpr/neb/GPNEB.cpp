@@ -11932,12 +11932,17 @@ GPNEBResult runGpOieNeb(
                     image_evaluated, image_observed_current));
         const bool classic_ci_current_row_required =
             classic_oie_relaxation && valid_current_ci;
+        // The held image keys the measurement, not the climbing marker: an
+        // image without an evaluated energy can lose the marker to a
+        // neighbour for the outer in which it must be measured.
         const bool measured_step_needs_ci_oracle =
-            measured_step_hold_image > 0 && measured_step_hold_image == ci_idx;
+            measured_step_hold_image > 0 &&
+            measured_step_hold_image < path.numImages() - 1 &&
+            !path.image(measured_step_hold_image).evaluated;
         const int oracle_chain_priority_idx =
-            (classic_ci_current_row_required || measured_step_needs_ci_oracle)
-                ? ci_idx
-                : certificate_chain_priority_idx;
+            measured_step_needs_ci_oracle     ? measured_step_hold_image
+            : classic_ci_current_row_required ? ci_idx
+                                              : certificate_chain_priority_idx;
         const int local_recovery_image =
             fixed_image_lease.model_growth_required
                 ? fixed_image
@@ -12243,15 +12248,26 @@ GPNEBResult runGpOieNeb(
         // the acceptance of a step, not an information purchase, and the
         // noise-floor gate refuses a point one step from a measured row
         // (10_tetrazine: four outers of chain measurements after the step).
-        if (measured_step_needs_ci_oracle && ci_idx > 0 &&
-            ci_idx < path.numImages() - 1 &&
-            !image_evaluated[static_cast<std::size_t>(ci_idx)] &&
-            !image_observed_current[static_cast<std::size_t>(ci_idx)]) {
+        if (measured_step_needs_ci_oracle) {
+            const detail::OieOracleTargetDecision planned =
+                local_oracle_decision;
             local_oracle_decision =
                 oracle_target_planner
                     .selectRequiredCurrentChainMeasurementTarget(
-                        local_oracle_decision, ci_idx,
+                        local_oracle_decision, measured_step_hold_image,
                         detail::OieAcceptedDriftTarget{});
+            if (config.verbose && log_rank == 0) {
+                neb_log() << "[oie-measured-step] outer=" << outer
+                          << " measure held image=" << measured_step_hold_image
+                          << " ci_idx=" << ci_idx
+                          << " planned=" << planned.image_index << "/"
+                          << detail::oieOracleSelectionArmName(planned.arm)
+                          << " forced=" << local_oracle_decision.image_index
+                          << "/"
+                          << detail::oieOracleSelectionArmName(
+                                 local_oracle_decision.arm)
+                          << std::endl;
+            }
         }
         const int local_worst_idx = local_oracle_decision.image_index;
         const bool local_oracle_target_from_rejected_arm =
