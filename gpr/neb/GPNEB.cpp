@@ -8671,6 +8671,10 @@ GPNEBResult runGpOieNeb(
     // The climbing image held through the surrogate relaxation that follows
     // a measured climbing-image step, so the oracle measures the step.
     int measured_step_hold_image = -1;
+    // Geometries the oracle refused (an exception from the potential). A
+    // refused geometry is a failed measurement, not an abort: it appends
+    // no row and is not asked again while an image sits on it.
+    std::vector<Eigen::VectorXd> oracle_refused_geometries;
     detail::OieRecoveryStencilAnchor recovery_stencil_anchor;
     detail::ProposalAcquisitionTarget recovery_growth_backtrack_target;
     // Barrier of the last certified-best snapshot whose restore fired
@@ -9386,6 +9390,11 @@ GPNEBResult runGpOieNeb(
             fixed_image_lease.image_index <= 0) {
             fixed_image_lease.image_index = measured_step_hold_image;
             fixed_image_lease.retain_climbing_marker = true;
+            // The held image is exactly the one to measure: a lease that
+            // suppressed replaceable acquisition made the local recovery
+            // own the climbing image and refuse its measurement for
+            // seventeen outers (10_tetrazine, plain seed).
+            fixed_image_lease.allow_replaceable_acquisition = true;
         }
         const int fixed_image = fixed_image_lease.image_index;
         const int protected_oie_ci_idx =
@@ -11493,6 +11502,15 @@ GPNEBResult runGpOieNeb(
                 image_evaluated,
                 /*require_true_handover_certificate=*/true,
                 protected_oie_ci_idx);
+        for (int i = 1; i < path.numImages() - 1; ++i) {
+            for (const Eigen::VectorXd& refused: oracle_refused_geometries) {
+                if (detail::positionsCoincide(path.image(i).positions,
+                                              refused)) {
+                    image_observed_current[static_cast<std::size_t>(i)] = 1;
+                    break;
+                }
+            }
+        }
         int ci_idx = current_observation_state.ci_idx;
         if (protected_oie_ci_idx < 1 && session &&
             detail::activateOracleTransitionFocalClimbingImage(
@@ -12618,166 +12636,198 @@ GPNEBResult runGpOieNeb(
                 }
             }
             gpr::PhaseTimers::notePeak("before_oracle");
-            const auto oracle_results = parallelEvaluate(
-                oracle_positions_batch, oracle, &oracle_context_batch,
-                config.oracle_evaluation_context,
-                config.oracle_session_restart_requested);
+            // The potential can refuse a geometry (the UMA graph raised an
+            // index error on a band image of 10_tetrazine and the process
+            // aborted). A refusal is a failed measurement: the outer keeps
+            // its band, records the geometry so it is not asked again, and
+            // the acquisition moves on. Single-rank contract: every rank
+            // evaluates its own points, so a refusal on one rank of a
+            // multi-rank run still propagates.
+            std::vector<EvalResult> oracle_results;
+            bool oracle_refused = false;
+            try {
+                oracle_results = parallelEvaluate(
+                    oracle_positions_batch, oracle, &oracle_context_batch,
+                    config.oracle_evaluation_context,
+                    config.oracle_session_restart_requested);
+            } catch (const OracleSessionRestartRequested&) {
+                throw;
+            } catch (const std::exception& error) {
+                oracle_refused = true;
+                for (const Eigen::VectorXd& refused: oracle_positions_batch)
+                    oracle_refused_geometries.push_back(refused);
+                if (log_rank == 0) {
+                    neb_log() << "[oracle-refused] outer=" << outer
+                              << " geometries=" << oracle_positions_batch.size()
+                              << " what=" << error.what() << std::endl;
+                }
+            }
             gpr::PhaseTimers::notePeak("after_oracle");
-            if (config.active_posterior_refits) {
-                const Eigen::Index count = oracle_positions_batch.size();
-                const Eigen::Index dof = oracle_positions_batch.front().size();
-                refit_oracle_batch.R.resize(count, dof);
-                refit_oracle_batch.G.resize(count, dof);
-                for (Eigen::Index row = 0; row < count; ++row) {
-                    refit_oracle_batch.R.row(row) =
-                        oracle_positions_batch[row].transpose();
-                    refit_oracle_batch.G.row(row) =
-                        oracle_results[row].gradient.transpose();
-                }
-            }
-            result.oracle_calls +=
-                static_cast<int>(oracle_positions_batch.size());
-            result.oracle_calls_outer +=
-                static_cast<int>(oracle_positions_batch.size());
-            if (config.rho_trust && !oracle_results.empty() &&
-                rho_pred_gradient.size() > 0 &&
-                rho_pred_gradient.size() == oracle_results[0].gradient.size()) {
-                // Relative gradient error at the frontier row. The
-                // scale floors at conv_tol so a near-stationary true
-                // gradient cannot inflate the ratio into a spurious
-                // shrink. Conn-Gould-Toint Algorithm 6.1.1 constants:
-                // eta_1 = 0.25, eta_2 = 0.75, gamma_1 = 0.25,
-                // gamma_2 = 2. Floor trust_t_min, cap the physical
-                // limit -- both existing documented constants.
-                const double err =
-                    (rho_pred_gradient - oracle_results[0].gradient).norm();
-                const double scale = std::max(oracle_results[0].gradient.norm(),
-                                              config.conv_tol);
-                const double fidelity = err / scale;
-                rho_last_fidelity = fidelity;
-                if (std::isfinite(fidelity)) {
-                    if (fidelity > 0.75) {
-                        rho_trust_radius = std::max(0.25 * rho_trust_radius,
-                                                    config.trust_t_min);
-                    } else if (fidelity < 0.25) {
-                        rho_trust_radius =
-                            std::min(2.0 * rho_trust_radius, rho_trust_cap);
+            if (!oracle_refused) {
+                if (config.active_posterior_refits) {
+                    const Eigen::Index count = oracle_positions_batch.size();
+                    const Eigen::Index dof =
+                        oracle_positions_batch.front().size();
+                    refit_oracle_batch.R.resize(count, dof);
+                    refit_oracle_batch.G.resize(count, dof);
+                    for (Eigen::Index row = 0; row < count; ++row) {
+                        refit_oracle_batch.R.row(row) =
+                            oracle_positions_batch[row].transpose();
+                        refit_oracle_batch.G.row(row) =
+                            oracle_results[row].gradient.transpose();
                     }
                 }
-            }
-            for (std::size_t k = 0; k < oracle_positions_batch.size(); ++k) {
-                const int image_idx = oracle_indices[k];
-                const Eigen::VectorXd& oracle_positions =
-                    oracle_positions_batch[k];
-                const bool off_path_position = oracle_off_path_position[k] != 0;
-                // Geometry-based current-chain test: fixed-point /
-                // rejected arms still target live band positions
-                // (measured-chain sweep). The rejected flag alone must
-                // not mark those rows off-path or skip_off_path_growth
-                // drops durable training while residual force is high
-                // (Baker 01: arm=rejected, oracle_calls↑, ntrain frozen).
-                const bool geometry_is_current_path = detail::positionsCoincide(
-                    oracle_positions, path.image(image_idx).positions);
-                if (!off_path_position) {
-                    path.image(image_idx).positions = oracle_positions;
-                }
-                const bool updates_current_path = geometry_is_current_path;
-                if (k == 0) {
-                    oracle_updates_current_path = updates_current_path;
-                }
-                // A rewrite that reproduces the image's stored state
-                // bitwise changes nothing; counting it as an update
-                // suppresses the fixed-point detector and the loop
-                // replays verbatim at one wasted oracle call per outer.
-                bool oracle_state_changes = false;
-                if (updates_current_path) {
-                    const auto& image_prior = path.image(image_idx);
-                    oracle_state_changes =
-                        !image_prior.evaluated ||
-                        image_prior.energy != oracle_results[k].energy ||
-                        image_prior.gradient.size() !=
-                            oracle_results[k].gradient.size() ||
-                        (image_prior.gradient.size() > 0 &&
-                         !(image_prior.gradient.array() ==
-                           oracle_results[k].gradient.array())
-                              .all());
-                }
-                const double e_oracle = oracle_results[k].energy;
-                const Eigen::VectorXd& g_oracle = oracle_results[k].gradient;
-                if (config.oracle_optimization_outcome) {
-                    const auto progress = oracle_force_progress.observe(
-                        image_idx, g_oracle.norm());
-                    if (progress) {
-                        config.oracle_optimization_outcome(*progress);
+                result.oracle_calls +=
+                    static_cast<int>(oracle_positions_batch.size());
+                result.oracle_calls_outer +=
+                    static_cast<int>(oracle_positions_batch.size());
+                if (config.rho_trust && !oracle_results.empty() &&
+                    rho_pred_gradient.size() > 0 &&
+                    rho_pred_gradient.size() ==
+                        oracle_results[0].gradient.size()) {
+                    // Relative gradient error at the frontier row. The
+                    // scale floors at conv_tol so a near-stationary true
+                    // gradient cannot inflate the ratio into a spurious
+                    // shrink. Conn-Gould-Toint Algorithm 6.1.1 constants:
+                    // eta_1 = 0.25, eta_2 = 0.75, gamma_1 = 0.25,
+                    // gamma_2 = 2. Floor trust_t_min, cap the physical
+                    // limit -- both existing documented constants.
+                    const double err =
+                        (rho_pred_gradient - oracle_results[0].gradient).norm();
+                    const double scale = std::max(
+                        oracle_results[0].gradient.norm(), config.conv_tol);
+                    const double fidelity = err / scale;
+                    rho_last_fidelity = fidelity;
+                    if (std::isfinite(fidelity)) {
+                        if (fidelity > 0.75) {
+                            rho_trust_radius = std::max(0.25 * rho_trust_radius,
+                                                        config.trust_t_min);
+                        } else if (fidelity < 0.25) {
+                            rho_trust_radius =
+                                std::min(2.0 * rho_trust_radius, rho_trust_cap);
+                        }
                     }
                 }
-                if (adjacent_mep_recovery_active &&
-                    adjacent_mep_recovery.hasPendingTrial() &&
-                    image_idx == adjacent_mep_recovery.targetImage() &&
-                    detail::positionsCoincide(
-                        oracle_positions,
-                        adjacent_mep_recovery.pendingTrialPosition())) {
-                    adjacent_mep_trial.measured = true;
-                    adjacent_mep_trial.energy = e_oracle;
-                    adjacent_mep_trial.gradient = g_oracle;
-                }
-                if (oracle_uses_recovery_growth_proposal &&
-                    recovery_model_growth_target &&
-                    image_idx == recovery_model_growth_target.image_index &&
-                    detail::positionsCoincide(
-                        oracle_positions,
-                        recovery_model_growth_target.positions)) {
-                    recovery_growth_trial.measured = true;
-                    recovery_growth_trial.energy = e_oracle;
-                    recovery_growth_trial.gradient = g_oracle;
-                    recovery_growth_trial.positions = oracle_positions;
-                }
-                if (updates_current_path) {
-                    path.image(image_idx).energy = e_oracle;
-                    path.image(image_idx).gradient = g_oracle;
-                    path.image(image_idx).evaluated = true;
-                    if (image_idx == ci_idx) {
-                        current_ci_oracle_updates_path = true;
+                for (std::size_t k = 0; k < oracle_positions_batch.size();
+                     ++k) {
+                    const int image_idx = oracle_indices[k];
+                    const Eigen::VectorXd& oracle_positions =
+                        oracle_positions_batch[k];
+                    const bool off_path_position =
+                        oracle_off_path_position[k] != 0;
+                    // Geometry-based current-chain test: fixed-point /
+                    // rejected arms still target live band positions
+                    // (measured-chain sweep). The rejected flag alone must
+                    // not mark those rows off-path or skip_off_path_growth
+                    // drops durable training while residual force is high
+                    // (Baker 01: arm=rejected, oracle_calls↑, ntrain frozen).
+                    const bool geometry_is_current_path =
+                        detail::positionsCoincide(
+                            oracle_positions, path.image(image_idx).positions);
+                    if (!off_path_position) {
+                        path.image(image_idx).positions = oracle_positions;
                     }
-                }
-                // Per-image dual-update: the session overload writes to
-                // both the global ~training_obs~ and to image
-                // ~image_idx~'s local set, so the per-image GP at
-                // ~image_idx~ accumulates evidence of its own
-                // neighbourhood across outer iters. Without a session
-                // there is no per-image storage; fall back to a
-                // global-only append.
-                //
-                // Every measurement enters the ledger. The planner selects
-                // a rejected proposal exactly because the ledger lacks it;
-                // withholding the row would re-select the same geometry on
-                // the next outer and spend an oracle call per outer without
-                // changing the model. Redundant rows leave through the
-                // influence pruner, not through an admission gate.
-                const bool force_quality_current_chain =
-                    updates_current_path &&
-                    oracle_context_batch[k].force_quality;
-                if (session) {
-                    if (force_quality_current_chain) {
-                        session->appendCurrentChainObservation(
-                            image_idx, oracle_positions, e_oracle, g_oracle);
+                    const bool updates_current_path = geometry_is_current_path;
+                    if (k == 0) {
+                        oracle_updates_current_path = updates_current_path;
+                    }
+                    // A rewrite that reproduces the image's stored state
+                    // bitwise changes nothing; counting it as an update
+                    // suppresses the fixed-point detector and the loop
+                    // replays verbatim at one wasted oracle call per outer.
+                    bool oracle_state_changes = false;
+                    if (updates_current_path) {
+                        const auto& image_prior = path.image(image_idx);
+                        oracle_state_changes =
+                            !image_prior.evaluated ||
+                            image_prior.energy != oracle_results[k].energy ||
+                            image_prior.gradient.size() !=
+                                oracle_results[k].gradient.size() ||
+                            (image_prior.gradient.size() > 0 &&
+                             !(image_prior.gradient.array() ==
+                               oracle_results[k].gradient.array())
+                                  .all());
+                    }
+                    const double e_oracle = oracle_results[k].energy;
+                    const Eigen::VectorXd& g_oracle =
+                        oracle_results[k].gradient;
+                    if (config.oracle_optimization_outcome) {
+                        const auto progress = oracle_force_progress.observe(
+                            image_idx, g_oracle.norm());
+                        if (progress) {
+                            config.oracle_optimization_outcome(*progress);
+                        }
+                    }
+                    if (adjacent_mep_recovery_active &&
+                        adjacent_mep_recovery.hasPendingTrial() &&
+                        image_idx == adjacent_mep_recovery.targetImage() &&
+                        detail::positionsCoincide(
+                            oracle_positions,
+                            adjacent_mep_recovery.pendingTrialPosition())) {
+                        adjacent_mep_trial.measured = true;
+                        adjacent_mep_trial.energy = e_oracle;
+                        adjacent_mep_trial.gradient = g_oracle;
+                    }
+                    if (oracle_uses_recovery_growth_proposal &&
+                        recovery_model_growth_target &&
+                        image_idx == recovery_model_growth_target.image_index &&
+                        detail::positionsCoincide(
+                            oracle_positions,
+                            recovery_model_growth_target.positions)) {
+                        recovery_growth_trial.measured = true;
+                        recovery_growth_trial.energy = e_oracle;
+                        recovery_growth_trial.gradient = g_oracle;
+                        recovery_growth_trial.positions = oracle_positions;
+                    }
+                    if (updates_current_path) {
+                        path.image(image_idx).energy = e_oracle;
+                        path.image(image_idx).gradient = g_oracle;
+                        path.image(image_idx).evaluated = true;
+                        if (image_idx == ci_idx) {
+                            current_ci_oracle_updates_path = true;
+                        }
+                    }
+                    // Per-image dual-update: the session overload writes to
+                    // both the global ~training_obs~ and to image
+                    // ~image_idx~'s local set, so the per-image GP at
+                    // ~image_idx~ accumulates evidence of its own
+                    // neighbourhood across outer iters. Without a session
+                    // there is no per-image storage; fall back to a
+                    // global-only append.
+                    //
+                    // Every measurement enters the ledger. The planner selects
+                    // a rejected proposal exactly because the ledger lacks it;
+                    // withholding the row would re-select the same geometry on
+                    // the next outer and spend an oracle call per outer without
+                    // changing the model. Redundant rows leave through the
+                    // influence pruner, not through an admission gate.
+                    const bool force_quality_current_chain =
+                        updates_current_path &&
+                        oracle_context_batch[k].force_quality;
+                    if (session) {
+                        if (force_quality_current_chain) {
+                            session->appendCurrentChainObservation(
+                                image_idx, oracle_positions, e_oracle,
+                                g_oracle);
+                        } else {
+                            session->appendObservation(image_idx,
+                                                       oracle_positions,
+                                                       e_oracle, g_oracle);
+                        }
                     } else {
-                        session->appendObservation(image_idx, oracle_positions,
-                                                   e_oracle, g_oracle);
+                        appendObservation(training_obs, oracle_positions,
+                                          e_oracle, g_oracle);
                     }
-                } else {
-                    appendObservation(training_obs, oracle_positions, e_oracle,
-                                      g_oracle);
+                    // Oracle progress requires durable evidence across the
+                    // outer-top restore and re-derivation.
+                    any_oracle_path_update =
+                        any_oracle_path_update ||
+                        (oracle_state_changes &&
+                         detail::hasPosition(training_obs, oracle_positions));
                 }
-                // Oracle progress requires durable evidence across the
-                // outer-top restore and re-derivation.
-                any_oracle_path_update =
-                    any_oracle_path_update ||
-                    (oracle_state_changes &&
-                     detail::hasPosition(training_obs, oracle_positions));
+                detail::throwIfOracleSessionRestartRequested(
+                    config.oracle_session_restart_requested);
             }
-            detail::throwIfOracleSessionRestartRequested(
-                config.oracle_session_restart_requested);
         }
 
         if (recovery_growth_trial.measured) {
