@@ -2839,6 +2839,11 @@ TEST_F(AtomicDimerTest, FailedContourPreviewRetainsTheUnchangedModel)
     verifyFailedContourPreviewRetainsModel();
 }
 
+TEST_F(AtomicDimerTest, ProjectedStepContractsToTheSurrogateSaddle)
+{
+    verifyProjectedStepContractsToTheSurrogateSaddle();
+}
+
 TEST_F(AtomicDimerTest, LowestModeSelectionEscapesStationaryHigherMode)
 {
     gpr::FieldMatrixd gradient_jacobian(3, 3);
@@ -5507,6 +5512,68 @@ void AtomicDimerTest::verifyFailedContourPreviewRetainsModel()
     EXPECT_EQ(dimer.all_obs.R, observed.R);
     EXPECT_EQ(dimer.all_obs.G, observed.G);
     EXPECT_EQ(dimer.all_obs.E, observed.E);
+}
+
+// The translation step on the projected spectrum is the trust-region
+// minimizer of the surrogate's modified quadratic model: from a midpoint
+// displaced along and across the mode it lands near the surrogate saddle
+// in one step, where a constant-scaled steepest-descent step moves a
+// fraction of a percent of the way.
+void AtomicDimerTest::verifyProjectedStepContractsToTheSurrogateSaddle()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.want_second_negative_mode_ = true;
+    dimer.transition_param.max_step_length = 0.2;
+    gpr::Coord axis = gpr::Coord::Zero(1, reference.cols());
+    axis(0, 3) = 1.0;
+    axis(0, 6) = -1.0;
+    axis.normalize();
+    gpr::Coord across = gpr::Coord::Zero(1, reference.cols());
+    across(0, 4) = 1.0;
+    across(0, 7) = -1.0;
+    across(0, 1) = 0.5;
+    across.normalize();
+
+    gpr::Observation midpoint;
+    midpoint.R = reference + 0.02 * axis + 0.02 * across;
+    dimer.calculateApproximatePotential(midpoint);
+    ASSERT_EQ(midpoint.G.cols(), reference.cols());
+    const auto [mode, curvature] =
+        dimer.estimateLowestModeAndCurvatureFromGP(midpoint.R, &axis);
+    ASSERT_EQ(mode.cols(), reference.cols());
+    ASSERT_LT(curvature, 0.0);
+    ASSERT_TRUE(dimer.surrogate_spectrum_.valid);
+
+    const auto residual = [&](const gpr::Coord& positions) {
+        gpr::Observation probe;
+        probe.R = positions;
+        dimer.calculateApproximatePotential(probe);
+        gpr::Coord force = -probe.G;
+        return (force - 2.0 * gpr::field::flatDot(force, mode) * mode).norm();
+    };
+    gpr::LBFGSInfo history;
+    dimer.resetTranslationHistory(history);
+    gpr::Coord step;
+    dimer.translateDimer(midpoint, mode, midpoint, curvature, history, step);
+    const double before = residual(midpoint.R);
+    const double after = residual(step);
+    EXPECT_LT(after, 0.3 * before)
+        << "modified-surface residual before=" << before << " after=" << after;
+    EXPECT_LE((step - midpoint.R).norm(),
+              dimer.transition_param.max_step_length * (1.0 + 1.0e-9));
+
+    // Outside the trust radius the step lies on it.
+    dimer.transition_param.max_step_length = 0.005;
+    dimer.estimateLowestModeAndCurvatureFromGP(midpoint.R, &axis);
+    dimer.translateDimer(midpoint, mode, midpoint, curvature, history, step);
+    EXPECT_NEAR((step - midpoint.R).norm(), 0.005, 1.0e-8);
 }
 
 // The fitted kernel of a handoff is retained while measured rows lie within
