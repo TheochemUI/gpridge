@@ -69,6 +69,7 @@ public:
     void verifyTranslationHistoryResetsAtPhaseBoundary();
     void verifyKappaSaddleRefinement();
     void verifyFailedContourPreviewRetainsModel();
+    void verifyProjectedStepContractsToTheSurrogateSaddle();
     std::size_t performPureWithInitialApproxPredictDeltaForTest(
         const gpr::Coord& R, gpr::Coord& orient);
     std::size_t performPureWithApproxOrientPredictDeltaForTest(
