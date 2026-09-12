@@ -854,6 +854,101 @@ bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
     return recordMeasuredModeCertificate(midpoint, orientation, image1);
 }
 
+bool AtomicDimer::resolveAdditionalNegativeMode(
+    const gpr::Observation& midpoint, const gpr::Coord& orientation,
+    pot::PotentialWrapper& potential, gpr::Observation& recovery)
+{
+    recovery = midpoint;
+    if (!want_second_negative_mode_) return true;
+
+    // The curvature hint belongs to this terminal geometry, including a
+    // midpoint reached by measured rotation rather than GP translation.
+    const auto mode = estimateLowestModeAndCurvatureFromGP(midpoint.R,
+                                                          &orientation);
+    if (mode.first.size() != midpoint.R.size() ||
+        !std::isfinite(mode.second)) {
+        curvature_requires_full_refit_ = true;
+        return false;
+    }
+    if (last_negative_mode_count_ < 2) return true;
+
+    const Eigen::VectorXd axis = orientation.row(0).transpose().normalized();
+    Eigen::VectorXd transverse = second_negative_mode_;
+    transverse -= axis * axis.dot(transverse);
+    const double transverse_norm = transverse.norm();
+    curvature_requires_full_refit_ = true;
+    if (!std::isfinite(transverse_norm) || transverse_norm <=
+            std::sqrt(std::numeric_limits<double>::epsilon()))
+        return false;
+    transverse /= transverse_norm;
+
+    const auto measure = [&](gpr::Observation& observation) {
+        // Curvature observations must survive pair-distance coalescence.
+        evaluateAccurateEnergyAndForce(observation, potential,
+                                       /*apply_emd_dedup=*/false);
+        broadcastObservation(observation);
+        broadcastObservation(all_obs);
+        markObservedDataChanged();
+    };
+    const double separation = std::max(dimer_sep, 1.0e-3);
+    gpr::Observation plus, minus;
+    plus.R = midpoint.R + separation * transverse.transpose();
+    minus.R = midpoint.R - separation * transverse.transpose();
+    measure(plus);
+    measure(minus);
+    if (!plus.G.allFinite() || !minus.G.allFinite() ||
+        !(std::isfinite(dimer_sep) && dimer_sep > 0.0))
+        return false;
+
+    Eigen::MatrixXd basis(midpoint.R.cols(), 2);
+    basis.col(0) = axis;
+    basis.col(1) = transverse;
+    Eigen::MatrixXd action(midpoint.R.cols(), 2);
+    action.col(0) = (image1.G - midpoint.G).transpose() / dimer_sep;
+    action.col(1) = (plus.G - minus.G).transpose() / (2.0 * separation);
+    Eigen::Matrix2d ritz = basis.transpose() * action;
+    ritz = (0.5 * (ritz + ritz.transpose())).eval();
+    Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> spectrum(ritz);
+    if (spectrum.info() != Eigen::Success ||
+        !spectrum.eigenvalues().allFinite())
+        return false;
+    log_man << "Second negative mode: measured subspace curvatures "
+            << spectrum.eigenvalues().transpose() << " (surrogate second "
+            << second_negative_curvature_ << ").\n";
+
+    // Two negative Ritz values establish a negative two-dimensional
+    // subspace. Two negative directional diagonals alone do not. A
+    // nonnegative upper Ritz value clears this particular curvature hint;
+    // full saddle-index certification is a separate observation stencil.
+    if (spectrum.eigenvalues()(1) >= 0.0) return true;
+
+    const Eigen::VectorXd escape = basis * spectrum.eigenvectors().col(1);
+    const double step = std::isfinite(transition_param.max_step_length) &&
+                                transition_param.max_step_length > 0.0
+                            ? transition_param.max_step_length
+                            : separation;
+    double best_energy = std::numeric_limits<double>::infinity();
+    for (double sign: {-1.0, 1.0}) {
+        gpr::Observation trial;
+        trial.R = midpoint.R + sign * step * escape.transpose();
+        gpr::LBFGSInfo step_info;
+        (void)limitTranslation(midpoint.R, step_info, trial.R);
+        if (!trial.R.allFinite() ||
+            dimerGeometriesCoincide(trial.R, midpoint.R))
+            continue;
+        measure(trial);
+        if (trial.E.size() > 0 && std::isfinite(trial.E(0, 0)) &&
+            trial.G.allFinite() && trial.E(0, 0) < best_energy) {
+            best_energy = trial.E(0, 0);
+            recovery = trial;
+        }
+    }
+    log_man << "Second negative mode: retaining the measured escape at "
+            << (recovery.R - midpoint.R).norm()
+            << " displacement for a full GP refit.\n";
+    return false;
+}
+
 double AtomicDimer::forceNormForConvergence(
     const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const
 {
@@ -2447,8 +2542,9 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         second_negative_mode_.resize(0);
         second_negative_curvature_ = std::numeric_limits<double>::quiet_NaN();
         if (negative_mode_count >= 2) {
-            second_negative_mode_ = Q * es.eigenvectors().col(1);
-            second_negative_curvature_ = es.eigenvalues()(1);
+            const Eigen::Index transverse_index = mode_index == 0 ? 1 : 0;
+            second_negative_mode_ = Q * es.eigenvectors().col(transverse_index);
+            second_negative_curvature_ = es.eigenvalues()(transverse_index);
         }
         const double first_nonnegative_curvature =
             negative_mode_count < es.eigenvalues().size()
@@ -3477,7 +3573,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     gpr::Coord alignment_reference = orient_init_gpr;
     seed_min_interatomic_ = std::numeric_limits<double>::quiet_NaN();
     converged_above_energy_ceiling_ = false;
-    second_mode_step_taken_ = false;
     if (abort_on_interatomic_collapse_ && middle_point.R.cols() > 0) {
         aux::Distance distance;
         gpr::FieldMatrixd dist;
@@ -3507,6 +3602,17 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         DimerRelaxationTerminationReason::Unspecified;
     first_surrogate_action_ = {};
     bool measured_rotation_pending = false;
+    bool measured_recovery_pending = false;
+    const auto retain_measured_recovery = [&](const gpr::Observation& recovery) {
+        refit_oracle_midpoint = recovery;
+        R_previous = recovery.R;
+        orient_previous = orient;
+        measured_recovery_pending = true;
+        measured_rotation_pending = false;
+        consecutive_degenerate_probes_ = 0;
+        certificate_fixed_point_ = false;
+        last_nonterminal_certificate_r_.resize(0);
+    };
     gpr::LBFGSInfo measured_rotation_history;
     measured_rotation_history.num_cg_iter = middle_point.R.cols();
     measured_rotation_history.num_lbfgs_iter = middle_point.R.cols();
@@ -3534,16 +3640,22 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     << forceNormForConvergence(middle_point) << ".\n";
             if (certified && isFinalConvergenceReached(
                                  middle_point, stop_citeria_dimer.force)) {
-                R_latest_conv = middle_point.R;
-                orient_latest_conv = orient;
-                final_converged_ = true;
-                relaxation_termination_reason_ =
-                    DimerRelaxationTerminationReason::ForceConverged;
-                break;
+                gpr::Observation recovery;
+                if (resolveAdditionalNegativeMode(middle_point, orient,
+                                                   potential, recovery)) {
+                    R_latest_conv = middle_point.R;
+                    orient_latest_conv = orient;
+                    final_converged_ = true;
+                    relaxation_termination_reason_ =
+                        DimerRelaxationTerminationReason::ForceConverged;
+                    break;
+                }
+                retain_measured_recovery(recovery);
+            } else {
+                measured_rotation_pending =
+                    std::isfinite(curvature) && curvature < 0.0;
+                if (measured_rotation_pending) continue;
             }
-            measured_rotation_pending =
-                std::isfinite(curvature) && curvature < 0.0;
-            if (measured_rotation_pending) continue;
         }
 
         const bool reinitialize_hyperparameters =
@@ -3565,9 +3677,17 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         middle_point.R = middle_point_init.R;
         orient = orient_init_gpr;
 
-        defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr,
-                        outer_iter, R_previous, orient_previous, middle_point,
-                        orient);
+        if (measured_recovery_pending) {
+            middle_point = refit_oracle_midpoint;
+            orient = orient_previous;
+            R_previous.resize(0, 0);
+            orient_previous.resize(0, 0);
+            measured_recovery_pending = false;
+        } else {
+            defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr,
+                            outer_iter, R_previous, orient_previous, middle_point,
+                            orient);
+        }
         const gpr::Coord R_phase_start = middle_point.R;
 
         bool require_midpoint_oracle = false;
@@ -3626,88 +3746,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // Force convergence requests the terminal oracle stencil. A GP phase
         // can stop before computing curvature; only the measured pair below
         // determines whether the candidate has a negative saddle direction.
-        if (final_force_converged && want_second_negative_mode_ &&
-            !second_mode_step_taken_ && last_negative_mode_count_ >= 2 &&
-            second_negative_mode_.size() == middle_point.R.cols() &&
-            second_negative_mode_.allFinite()) {
-            // Force-converged with two negative surrogate curvatures: a
-            // stationary point of index two or more. The index-one saddle
-            // sought lies at the surrogate minimum along the second mode;
-            // bracket it by doubling steps from the dimer separation, within
-            // the interatomic bound, and continue the search from there.
-            Eigen::VectorXd v = second_negative_mode_.normalized();
-            gpr::Observation probe;
-            // Trust: a probe is admissible only where the surrogate is at
-            // least as certain as at the midpoint (its rows reach there).
-            auto variance_at = [&](const gpr::Coord& R) {
-                gpr::Observation vp;
-                vp.R = R;
-                vp.E.resize(1, 1);
-                vp.G.resize(1, R.cols());
-                calculateApproximateVariance(vp);
-                return vp.E.size() > 0
-                           ? vp.E(0, 0)
-                           : std::numeric_limits<double>::quiet_NaN();
-            };
-            const double v_mid = variance_at(middle_point.R);
-            const double trust_cap =
-                std::isfinite(v_mid) ? std::max(gpr_model->getSigma2(), v_mid)
-                                     : std::numeric_limits<double>::infinity();
-            double best_e = std::numeric_limits<double>::infinity();
-            double best_s = 0.0;
-            for (const double sign: {1.0, -1.0}) {
-                double prev_e = std::numeric_limits<double>::infinity();
-                for (double s = std::max(dimer_sep, 1.0e-3); s <= 0.5;
-                     s *= 2.0) {
-                    probe.R = middle_point.R;
-                    for (Eigen::Index j = 0; j < v.size(); ++j)
-                        probe.R(0, j) += sign * s * v(j);
-                    const double vs = variance_at(probe.R);
-                    if (!(std::isfinite(vs) && vs <= trust_cap)) break;
-                    calculateApproximatePotential(probe);
-                    const double e =
-                        probe.E.size() > 0
-                            ? probe.E(0, 0)
-                            : std::numeric_limits<double>::quiet_NaN();
-                    if (!std::isfinite(e)) break;
-                    if (e < best_e) {
-                        best_e = e;
-                        best_s = sign * s;
-                    }
-                    if (e > prev_e) break;
-                    prev_e = e;
-                }
-            }
-            // One dimer step at most: the surrogate minimum along a soft
-            // mode can lie 0.3 A away in another conformer basin
-            // (06_cycbut); the following phases measure and continue.
-            if (best_s != 0.0 && transition_param.max_step_length > 0.0 &&
-                std::abs(best_s) > transition_param.max_step_length) {
-                best_s = (best_s > 0.0 ? 1.0 : -1.0) *
-                         transition_param.max_step_length;
-            }
-            if (best_s != 0.0) {
-                gpr::Coord R_step = middle_point.R;
-                for (Eigen::Index j = 0; j < v.size(); ++j)
-                    R_step(0, j) += best_s * v(j);
-                log_man << "Second negative mode: force-converged midpoint has "
-                        << last_negative_mode_count_
-                        << " negative surrogate curvatures (second "
-                        << second_negative_curvature_ << "); stepping "
-                        << best_s
-                        << " along the second mode to the surrogate minimum "
-                           "and continuing.\n";
-                R_previous = R_step;
-                orient_previous = orient;
-                final_force_converged = false;
-                consecutive_degenerate_probes_ = 0;
-                // Once per search: the surrogate's second curvature on a
-                // soft mode flips sign between phases (06_cycbut: seven
-                // alternating steps of 0.05 A on a -0.1 eV/A^2 torsion);
-                // the oracle Lanczos certificate decides the index.
-                second_mode_step_taken_ = true;
-            }
-        }
         if (midpoint_from_surrogate && final_force_converged) {
             log_man << "Final convergence certificate: confirming GP-filled "
                        "midpoint with accurate force.\n";
@@ -3940,6 +3978,14 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             curvature = latest_mode_curvature_;
             rotation_uninformative = alignment_abort_tol_ > 0.0 &&
                                      !isRotationCurvatureInformative(curvature);
+            if (measured_mode_converged) {
+                gpr::Observation recovery;
+                if (!resolveAdditionalNegativeMode(middle_point, orient,
+                                                    potential, recovery)) {
+                    retain_measured_recovery(recovery);
+                    continue;
+                }
+            }
             if (!measured_mode_converged) {
                 final_force_converged = false;
                 curvature_requires_full_refit_ = true;
@@ -4160,8 +4206,9 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
         log_man << "Evaluated image 1 of the dimer for the initial GP model.\n";
     }
 
-    // 6) Repeat GPR iterations until final convergence
-    if (force_converged_at_start) {
+    // The additional-mode policy needs a fitted GP at the candidate, so its
+    // terminal check belongs to the common relaxation path.
+    if (force_converged_at_start && !want_second_negative_mode_) {
         // Oracle two-point curvature along the rotated mode.
         updateLocation(orient, middle_point.R, image1.R);
         // Reuse the measured force when rotation leaves the certificate at
