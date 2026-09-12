@@ -3607,6 +3607,29 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
             es.eigenvalues(), Eigen::MatrixXd(Q * es.eigenvectors()), 0,
             Eigen::VectorXd(-image.gradient), radius, {});
     if (!solved.valid) return false;
+    // The model's own force error at this point is the resolution of the
+    // trust-region test: a step whose predicted force reduction lies
+    // within it cannot be told from no step by its measurement, so it is
+    // not measured (12_ethane: sixteen halvings from 0.05 to 1e-6 A, each
+    // measured within 1e-5 eV/A of the origin force).
+    const Eigen::VectorXd predicted_gradient =
+        image.gradient + HQ * (Q.transpose() * solved.step);
+    const double predicted_reduction =
+        true_force - saddleForceMagnitude(predicted_gradient);
+    if (!std::isfinite(predicted_reduction) ||
+        !(predicted_reduction > model_error)) {
+        if (verbose) {
+            std::cout << "[oie-measured-step] outer=" << outer
+                      << " image=" << image_idx << " true_force=" << true_force
+                      << " model_error=" << model_error
+                      << " length=" << solved.length
+                      << " predicted_reduction=" << predicted_reduction
+                      << " below the model resolution; not measured"
+                      << std::endl;
+        }
+        radius = 0.0;
+        return false;
+    }
     // The step and its measurement are one action. A stepped image left
     // for the next outer's acquisition was restored to its measured
     // geometry by the drift bookkeeping and refused by three acquisition
@@ -3645,8 +3668,18 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
         image.evaluated = true;
         path.computeNEBForces();
         radius = max_radius;
-    } else {
+    } else if (std::abs(stepped_force - true_force) > model_error) {
+        // The force answered the step, against the model: a shorter step
+        // on the same model is the trust-region contraction.
         radius = 0.5 * std::min(radius, solved.length);
+    } else {
+        // The force did not answer the step within the model's resolution
+        // while the model predicted a reduction above it: the model is
+        // wrong at first order here, and no shorter step on it can tell
+        // (10_ene: halvings to 2e-4 A, each measured within 1e-3 eV/A).
+        // The measured row corrects the model; the radius returns with
+        // the next best climb.
+        radius = 0.0;
     }
     if (verbose) {
         std::cout << "[oie-measured-step] outer=" << outer
@@ -8889,6 +8922,8 @@ GPNEBResult runGpOieNeb(
     auto recordBestClimbRestartSnapshot = [&](int climb_idx) {
         best_climb_positions = snapshotPathPositions();
         have_best_climb_positions = true;
+        // The step radius describes the model at the previous best climb.
+        measured_step_radius.erase(climb_idx);
         best_climb_ci_idx = certifiedClimbIndex(climb_idx);
         best_climb_barrier = climbRestartBarrier(best_climb_ci_idx);
         best_climb_ci_energy = std::numeric_limits<double>::quiet_NaN();
@@ -14160,7 +14195,10 @@ GPNEBResult runGpOieNeb(
             // from it rather than from the walk's endpoint.
             best_climb_oracle_force = saddleForceMagnitude(climb.gradient);
             last_outer_oracle_force = best_climb_oracle_force;
+            const double retained_radius = step_radius;
             recordBestClimbRestartSnapshot(conv_ci_idx);
+            if (!measured_ci_step_applied)
+                measured_step_radius[conv_ci_idx] = retained_radius;
             adjacent_mep_recovery.clear();
             recovery_stencil_anchor.clear();
             recovery_growth_backtrack_target.clear();
@@ -14168,7 +14206,7 @@ GPNEBResult runGpOieNeb(
                                              /*from_drift=*/false);
             frozen_sweep = false;
             band_stepper.reset();
-            if (config.verbose && log_rank == 0) {
+            if (config.verbose && log_rank == 0 && measured_step_calls > 0) {
                 neb_log() << "[oie-measured-step] outer=" << outer
                           << " returned to the best measured climb (force "
                           << best_climb_oracle_force
