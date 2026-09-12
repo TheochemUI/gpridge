@@ -42,6 +42,7 @@
 #include "ml/GaussianProcessRegression.h"
 #include "ml/ObservationAcquisition.h"
 #include "ml/TrustRadius.h"
+#include "optimization/RichardsonCurvature.h"
 #include "optimization/SpectralTrustRegion.h"
 #include "potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
@@ -1051,15 +1052,62 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     Eigen::MatrixXd action(midpoint.R.cols(), 2);
     action.col(0) = (image1.G - midpoint.G).transpose() / dimer_sep;
     action.col(1) = (plus.G - minus.G).transpose() / (2.0 * separation);
-    Eigen::Matrix2d ritz = basis.transpose() * action;
-    ritz = (0.5 * (ritz + ritz.transpose())).eval();
-    Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> spectrum(ritz);
+    const auto ritzSpectrum = [&](const Eigen::MatrixXd& measured_action) {
+        Eigen::Matrix2d ritz = basis.transpose() * measured_action;
+        ritz = (0.5 * (ritz + ritz.transpose())).eval();
+        return Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d>(ritz);
+    };
+    Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> spectrum =
+        ritzSpectrum(action);
     if (spectrum.info() != Eigen::Success ||
         !spectrum.eigenvalues().allFinite())
         return false;
     log_man << "Second negative mode: measured subspace curvatures "
             << spectrum.eigenvalues().transpose() << " (surrogate second "
             << additional_gp_curvature_ << ").\n";
+
+    // A transverse curvature below the stencil's own anharmonicity scale
+    // is not resolved at one separation (14_hydro: 0.012 measured, read
+    // as index one; the validation stencil at the same point read the
+    // mode negative). The separations h and 2h combine into the curvature
+    // exact through the quartic force term, with the truncation term of
+    // the first estimate as the resolution
+    // (gpr/optimization/RichardsonCurvature.h).
+    const Eigen::VectorXd even_residual =
+        (0.5 * (plus.G + minus.G) - midpoint.G).row(0).transpose();
+    const double anharmonic_scale = transverse.dot(even_residual) / separation;
+    log_man << "Second negative mode: stencil anharmonicity scale "
+            << anharmonic_scale << ".\n";
+    if (!gpr::optim::curvatureResolvedByStencil(spectrum.eigenvalues()(1),
+                                                anharmonic_scale)) {
+        gpr::Observation plus2, minus2;
+        plus2.R = midpoint.R + 2.0 * separation * transverse.transpose();
+        minus2.R = midpoint.R - 2.0 * separation * transverse.transpose();
+        measure(plus2);
+        measure(minus2);
+        if (!plus2.G.allFinite() || !minus2.G.allFinite()) return false;
+        const Eigen::VectorXd action_2h =
+            (plus2.G - minus2.G).transpose() / (4.0 * separation);
+        Eigen::MatrixXd refined = action;
+        refined.col(1) =
+            gpr::optim::richardsonExtrapolate(action.col(1), action_2h);
+        const double estimate = std::abs(transverse.dot(
+            gpr::optim::richardsonTruncation(action.col(1), action_2h)));
+        spectrum = ritzSpectrum(refined);
+        if (spectrum.info() != Eigen::Success ||
+            !spectrum.eigenvalues().allFinite())
+            return false;
+        const int sign = gpr::optim::certifiedCurvatureSign(
+            spectrum.eigenvalues()(1), estimate);
+        log_man << "Second negative mode: Richardson curvature "
+                << spectrum.eigenvalues()(1) << " with truncation estimate "
+                << estimate << " ("
+                << (sign > 0   ? "positive"
+                    : sign < 0 ? "negative"
+                               : "unresolved, kept as index one")
+                << ").\n";
+        if (sign >= 0) return true;
+    }
 
     // Two negative Ritz values establish a negative two-dimensional
     // subspace. Two negative directional diagonals alone do not. A
