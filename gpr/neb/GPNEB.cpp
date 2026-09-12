@@ -39,6 +39,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <streambuf>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -3520,6 +3521,7 @@ bool AdjacentMepRecoveryState::commitPendingTrial(
 /// next surrogate relaxation and measures it there.
 bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
                                        ActiveLearningSession& session,
+                                       NEBOracle& oracle, int& oracle_calls,
                                        bool project_rotations, double conv_tol,
                                        double radius, int outer, bool verbose)
 {
@@ -3591,8 +3593,38 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
             es.eigenvalues(), Eigen::MatrixXd(Q * es.eigenvectors()), 0,
             Eigen::VectorXd(-image.gradient), radius, {});
     if (!solved.valid) return false;
-    image.positions += solved.step;
-    image.evaluated = false;
+    // The step and its measurement are one action. A stepped image left
+    // for the next outer's acquisition was restored to its measured
+    // geometry by the drift bookkeeping and refused by three acquisition
+    // gates in turn; measured here, the row enters the session and the
+    // image carries its true force into the next convergence check.
+    const Eigen::VectorXd stepped = image.positions + solved.step;
+    double energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd gradient;
+    try {
+        std::tie(energy, gradient) = oracle(stepped);
+    } catch (const OracleSessionRestartRequested&) {
+        throw;
+    } catch (const std::exception& error) {
+        if (verbose) {
+            std::cout << "[oie-measured-step] outer=" << outer
+                      << " image=" << image_idx
+                      << " oracle refused the stepped geometry: "
+                      << error.what() << std::endl;
+        }
+        return false;
+    }
+    ++oracle_calls;
+    if (!std::isfinite(energy) || gradient.size() != dof ||
+        !gradient.allFinite())
+        return false;
+    const double stepped_force = saddleForceMagnitude(gradient);
+    session.appendObservation(image_idx, stepped, energy, gradient);
+    session.refreshCovarianceCache();
+    image.positions = stepped;
+    image.energy = energy;
+    image.gradient = gradient;
+    image.evaluated = true;
     path.computeNEBForces();
     if (verbose) {
         std::cout << "[oie-measured-step] outer=" << outer
@@ -3600,7 +3632,8 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
                   << " model_error=" << model_error << " tolerance=" << conv_tol
                   << " length=" << solved.length << " sigma=" << solved.sigma
                   << " lowest_curvature=" << es.eigenvalues()(0)
-                  << " flat=" << solved.flat << std::endl;
+                  << " flat=" << solved.flat
+                  << " stepped_force=" << stepped_force << std::endl;
     }
     return true;
 }
@@ -13995,14 +14028,16 @@ GPNEBResult runGpOieNeb(
             current_ci_oracle_updates_path && ci_true_saddle_energy_ok &&
             conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1 &&
             path.image(conv_ci_idx).evaluated) {
+            int measured_step_calls = 0;
             measured_ci_step_applied =
                 detail::applyOieMeasuredClimbingImageStep(
-                    path, conv_ci_idx, *session,
+                    path, conv_ci_idx, *session, oracle, measured_step_calls,
                     !gpr::geometry::cellIsMicLattice(atoms_config.cell),
                     config.conv_tol, band_max_step, outer,
                     config.verbose && log_rank == 0);
+            result.oracle_calls += measured_step_calls;
+            result.oracle_calls_outer += measured_step_calls;
             if (measured_ci_step_applied) {
-                measured_step_hold_image = conv_ci_idx;
                 // The recovery anchors refer to the geometry before the
                 // step; left active they re-stage that geometry and
                 // suppress the measurement the step asks for.
