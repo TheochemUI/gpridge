@@ -126,6 +126,7 @@ public:
     void verifyFittedKernelRetainedUntilContradiction();
     void verifyMeasuredRotationStopsAtResolution();
     void verifyHyperparameterPoolFollowsTheFootprint();
+    void verifyFixedThetaRefreshConditionsWithoutRebuild();
     void verifyHigherIndexCannotConvergeAfterRecovery(
         bool force_quiet_start = false);
 

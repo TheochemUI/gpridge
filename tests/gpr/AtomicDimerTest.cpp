@@ -5729,6 +5729,45 @@ void AtomicDimerTest::verifyHyperparameterPoolFollowsTheFootprint()
     EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData()) << output;
 }
 
+// Rows appended to a fitted, factorized posterior condition it without a
+// dense rebuild; the conditioned posterior reproduces the appended forces.
+void AtomicDimerTest::verifyFixedThetaRefreshConditionsWithoutRebuild()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    dimer.getGPRModel()->markHyperparametersFitted();
+    dimer.preserveSeedKernel();
+    dimer.markGPRModelOptimizedForObservedData();
+    const auto rebuilds = dimer.getGPRModel()->fullDataRebuildsForTesting();
+    gpr::Observation appended;
+    for (double step: {0.03, -0.03}) {
+        gpr::Observation row;
+        row.R = reference;
+        row.R(0, 5) += step;
+        const auto [energy, gradient] = surface(row.R.row(0).transpose());
+        row.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+        row.G = gradient.transpose();
+        appended.append(row);
+    }
+    dimer.all_obs.append(appended);
+    dimer.markObservedDataChanged();
+    dimer.refreshGPRModelFixedTheta();
+    EXPECT_EQ(dimer.getGPRModel()->fullDataRebuildsForTesting(), rebuilds);
+    EXPECT_TRUE(dimer.getGPRModel()->hasActivePosterior());
+    gpr::Observation predicted;
+    predicted.R = appended.R.row(0);
+    dimer.calculateApproximatePotential(predicted);
+    ASSERT_EQ(predicted.G.cols(), appended.G.cols());
+    EXPECT_LT((predicted.G.row(0) - appended.G.row(0)).norm(), 1.0e-3)
+        << predicted.G.row(0) << "\n"
+        << appended.G.row(0);
+}
+
 TEST_F(AtomicDimerTest, SurrogateNegativeModesAreMeasuredBeforeTranslation)
 {
     verifySurrogateNegativeModesMeasuredBeforeTranslation();
@@ -5747,6 +5786,11 @@ TEST_F(AtomicDimerTest, MeasuredRotationStopsAtTheOracleResolution)
 TEST_F(AtomicDimerTest, HyperparameterPoolFollowsTheSearchFootprint)
 {
     verifyHyperparameterPoolFollowsTheFootprint();
+}
+
+TEST_F(AtomicDimerTest, FixedThetaRefreshConditionsWithoutRebuild)
+{
+    verifyFixedThetaRefreshConditionsWithoutRebuild();
 }
 
 } /* namespace tests */
