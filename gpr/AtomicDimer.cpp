@@ -869,10 +869,12 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         curvature_requires_full_refit_ = true;
         return false;
     }
-    if (last_negative_mode_count_ < 2) return true;
+    // The GP sign does not certify the true transverse curvature. A system
+    // with one physical degree of freedom has no transverse mode to test.
+    if (additional_mode_.size() == 0) return true;
 
     const Eigen::VectorXd axis = orientation.row(0).transpose().normalized();
-    Eigen::VectorXd transverse = second_negative_mode_;
+    Eigen::VectorXd transverse = additional_mode_;
     transverse -= axis * axis.dot(transverse);
     const double transverse_norm = transverse.norm();
     curvature_requires_full_refit_ = true;
@@ -913,7 +915,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         return false;
     log_man << "Second negative mode: measured subspace curvatures "
             << spectrum.eigenvalues().transpose() << " (surrogate second "
-            << second_negative_curvature_ << ").\n";
+            << additional_gp_curvature_ << ").\n";
 
     // Two negative Ritz values establish a negative two-dimensional
     // subspace. Two negative directional diagonals alone do not. A
@@ -2538,12 +2540,12 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         const Eigen::Index negative_mode_count =
             (es.eigenvalues().array() < 0.0).count();
         last_negative_mode_count_ = negative_mode_count;
-        second_negative_mode_.resize(0);
-        second_negative_curvature_ = std::numeric_limits<double>::quiet_NaN();
-        if (negative_mode_count >= 2) {
+        additional_mode_.resize(0);
+        additional_gp_curvature_ = std::numeric_limits<double>::quiet_NaN();
+        if (es.eigenvectors().cols() >= 2) {
             const Eigen::Index transverse_index = mode_index == 0 ? 1 : 0;
-            second_negative_mode_ = Q * es.eigenvectors().col(transverse_index);
-            second_negative_curvature_ = es.eigenvalues()(transverse_index);
+            additional_mode_ = Q * es.eigenvectors().col(transverse_index);
+            additional_gp_curvature_ = es.eigenvalues()(transverse_index);
         }
         const double first_nonnegative_curvature =
             negative_mode_count < es.eigenvalues().size()
