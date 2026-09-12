@@ -858,6 +858,35 @@ bool GaussianProcessRegression::measureModeRefitTrust(
     return std::isfinite(force_sd) && std::isfinite(force_error);
 }
 
+GaussianProcessRegression::MeasuredRowVerdict
+GaussianProcessRegression::measuredRowsAgreeWithPosterior(
+    const Observation& rows, ConvergenceNormType force_norm,
+    double* max_force_error, double* max_force_sd)
+{
+    double worst_error = 0.0, worst_sd = 0.0;
+    if (max_force_error) *max_force_error = worst_error;
+    if (max_force_sd) *max_force_sd = worst_sd;
+    if (rows.R.rows() <= 0 || rows.G.rows() != rows.R.rows() ||
+        rows.G.cols() != rows.R.cols())
+        return MeasuredRowVerdict::Unmeasurable;
+    bool contradicted = false;
+    for (Eigen::Index row = 0; row < rows.R.rows(); ++row) {
+        Observation measured;
+        measured.R = rows.R.middleRows(row, 1);
+        measured.G = rows.G.middleRows(row, 1);
+        double row_sd = 0.0, row_error = 0.0;
+        if (!measureModeRefitTrust(measured, row_sd, row_error, force_norm))
+            return MeasuredRowVerdict::Unmeasurable;
+        worst_error = std::max(worst_error, row_error);
+        worst_sd = std::max(worst_sd, row_sd);
+        contradicted = contradicted || row_error > row_sd;
+    }
+    if (max_force_error) *max_force_error = worst_error;
+    if (max_force_sd) *max_force_sd = worst_sd;
+    return contradicted ? MeasuredRowVerdict::Contradicted
+                        : MeasuredRowVerdict::Consistent;
+}
+
 bool GaussianProcessRegression::configureMinimumModeRefit(
     const Observation& oracle, double force_tolerance,
     ConvergenceNormType force_norm)

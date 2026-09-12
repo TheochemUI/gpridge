@@ -470,12 +470,19 @@ public:
      */
     bool isMinModeAngleCertified() const noexcept
     {
-        return final_converged_ && std::isfinite(final_rotation_omega_) &&
-               stop_citeria_dimer.angle_rotation > 0.0 &&
-               final_rotation_omega_ <= stop_citeria_dimer.angle_rotation &&
-               std::isfinite(latest_mode_curvature_) &&
-               latest_mode_curvature_ < 0.0;
+        return final_converged_ && measuredModeIsCertified();
     }
+    /// Measured eigen-residual |(g1 - g0) - v (v . (g1 - g0))| of the
+    /// terminal mode in the convergence force norm; infinite until a
+    /// converged phase records it.
+    double getFinalRotationResidual() const noexcept
+    {
+        return final_rotation_residual_;
+    }
+    /// The recorded terminal mode has negative curvature and either its
+    /// rotation angle is within the angle tolerance or the measured
+    /// rotation sequence at its midpoint stopped lowering the residual.
+    bool measuredModeIsCertified() const noexcept;
 
     /**
      * @brief Return final force at the middle point.
@@ -753,6 +760,17 @@ private:
                                        const gpr::Coord& orientation,
                                        pot::PotentialWrapper& potential,
                                        gpr::Observation& recovery);
+    /// Keep the fitted kernel when every measured row of the pending refit
+    /// batch lies within the posterior force uncertainty; conditions the
+    /// posterior on all rows at fixed hyperparameters and reports whether a
+    /// hyperparameter fit is still required.
+    bool retainFittedKernelForConsistentRows();
+    /// Measure every surrogate negative direction beyond the lowest at the
+    /// phase start and condition the posterior on the pairs whose measured
+    /// curvature is nonnegative.
+    void resolveSurrogateNegativeModesBeforePhase(
+        const gpr::Observation& midpoint, const gpr::Coord& orientation,
+        pot::PotentialWrapper& potential);
     /// Resolve the terminal mode using measured forces at a fixed midpoint.
     bool refineMeasuredMode(const gpr::Observation& midpoint,
                             gpr::Coord& orientation,
@@ -1045,6 +1063,22 @@ private:
     // the (conv_tol, 2 conv_tol) band can be accepted on the angle + negative
     // curvature instead of force alone. NaN until a converged phase records it.
     double final_rotation_omega_ = std::numeric_limits<double>::quiet_NaN();
+    double final_rotation_residual_ = std::numeric_limits<double>::infinity();
+    // Measured terminal rotation rounds at the current force-converged
+    // midpoint; bounded by the dimension of the rigid complement.
+    Eigen::Index measured_rotation_rounds_ = 0;
+    // The terminal rotation stopped because a round no longer lowered the
+    // measured residual (or the rounds span the rigid complement); the best
+    // measured round is the certified mode.
+    bool measured_rotation_stationary_ = false;
+    double best_measured_rotation_residual_ =
+        std::numeric_limits<double>::infinity();
+    double best_measured_rotation_angle_ =
+        std::numeric_limits<double>::quiet_NaN();
+    double best_measured_rotation_curvature_ =
+        std::numeric_limits<double>::quiet_NaN();
+    gpr::Coord best_measured_orientation_;
+    gpr::Observation best_measured_image1_;
 
     /**
      * @brief Number of initial observations for counting new evaluations.

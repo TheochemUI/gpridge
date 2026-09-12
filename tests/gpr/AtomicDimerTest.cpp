@@ -5365,5 +5365,314 @@ TEST_F(AtomicDimerTest, PositiveGpSecondModeDoesNotSkipMeasuredCurvature)
     verifyPositiveGpSecondModeIsMeasured();
 }
 
+namespace {
+
+/// Pair-spring surface on the triatomic reference; a negative stiffness on
+/// a pair makes its stretch an unstable direction.
+struct PairSpringSurface {
+    std::array<std::pair<int, int>, 3> pairs{{{0, 1}, {0, 2}, {1, 2}}};
+    std::array<double, 3> lengths{};
+    std::array<double, 3> stiffness{};
+
+    PairSpringSurface(const gpr::Coord& reference,
+                      const std::array<double, 3>& stiffness_values)
+        : stiffness(stiffness_values)
+    {
+        for (std::size_t pair = 0; pair < pairs.size(); ++pair) {
+            const auto [left, right] = pairs[pair];
+            lengths[pair] = (reference.row(0).segment<3>(3 * left) -
+                             reference.row(0).segment<3>(3 * right))
+                                .norm();
+        }
+    }
+
+    std::pair<double, Eigen::VectorXd> operator()(
+        const Eigen::VectorXd& positions) const
+    {
+        double energy = 0.0;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
+        for (std::size_t pair = 0; pair < pairs.size(); ++pair) {
+            const auto [left, right] = pairs[pair];
+            const Eigen::Vector3d bond = positions.segment<3>(3 * left) -
+                                         positions.segment<3>(3 * right);
+            const double distance = bond.norm();
+            const double extension = distance - lengths[pair];
+            energy += stiffness[pair] * extension * extension;
+            const Eigen::Vector3d contribution =
+                2.0 * stiffness[pair] * extension * bond / distance;
+            gradient.segment<3>(3 * left) += contribution;
+            gradient.segment<3>(3 * right) -= contribution;
+        }
+        return {energy, gradient};
+    }
+
+    gpr::Observation stencilTraining(const gpr::Coord& reference) const
+    {
+        gpr::Observation training;
+        for (Eigen::Index coordinate = 0; coordinate < reference.cols();
+             ++coordinate) {
+            for (double step: {-0.06, 0.0, 0.06}) {
+                if (step == 0.0 && coordinate != 0) continue;
+                gpr::Observation row;
+                row.R = reference;
+                row.R(0, coordinate) += step;
+                const auto [energy, gradient] =
+                    (*this)(row.R.row(0).transpose());
+                row.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+                row.G = gradient.transpose();
+                training.append(row);
+            }
+        }
+        return training;
+    }
+
+    pot::PotentialWrapper oracle(std::size_t& measured) const
+    {
+        return pot::PotentialWrapper(
+            [this, &measured](long n, const double* positions, const int*,
+                              double* forces, double* energy, double*,
+                              const double*) {
+                ++measured;
+                const auto [value, gradient] = (*this)(
+                    Eigen::Map<const Eigen::VectorXd>(positions, 3 * n));
+                *energy = value;
+                Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -gradient;
+            });
+    }
+};
+
+gpr::Coord triatomicReference()
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    return reference;
+}
+
+}  // namespace
+
+// A surrogate fitted to a surface where every pair stretch is unstable
+// claims three negative modes at the seed. The oracle surface has one. Each
+// surrogate negative direction beyond the lowest is measured before the
+// phase translates, and the measured pairs condition the spurious
+// curvature out of the posterior.
+void AtomicDimerTest::verifySurrogateNegativeModesMeasuredBeforeTranslation()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surrogate_surface(reference, {-0.05, -0.05, -0.05});
+    const PairSpringSurface oracle_surface(reference, {-0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(surrogate_surface.stencilTraining(reference));
+    dimer.getGPRModel()->markHyperparametersFitted();
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    dimer.setUseRgminTranslation(false);
+    dimer.stop_citeria_dimer.force = 0.0514221;
+    gpr::Coord seed = gpr::Coord::Zero(1, reference.cols());
+    seed(0, 3) = 1.0;
+    seed(0, 6) = -1.0;
+    seed.normalize();
+    gpr::Coord orientation = estimateLowestModeFromGP(reference, seed);
+    ASSERT_EQ(orientation.size(), reference.size());
+    ASSERT_GE(dimer.lastNegativeModeCount(), 2);
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, reference.cols());
+    std::size_t measured = 0;
+    pot::PotentialWrapper oracle = oracle_surface.oracle(measured);
+    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
+    dimer.resolveSurrogateNegativeModesBeforePhase(midpoint, orientation,
+                                                   oracle);
+    const std::string output =
+        recoveryRootLog(testing::internal::GetCapturedStdout() +
+                        testing::internal::GetCapturedStderr());
+    ASSERT_NE(output.find("Surrogate negative mode check:"), std::string::npos)
+        << output;
+    const auto total_measured = totalRecoveryCalls(measured);
+    EXPECT_GE(total_measured, 2u) << output;
+    EXPECT_EQ(total_measured % 2, 0u) << output;
+    (void)estimateLowestModeFromGP(reference, seed);
+    EXPECT_EQ(dimer.lastNegativeModeCount(), 1) << output;
+}
+
+// The fitted kernel of a handoff is retained while measured rows lie within
+// the posterior force uncertainty; a row the posterior cannot explain
+// requests the hyperparameter fit.
+void AtomicDimerTest::verifyFittedKernelRetainedUntilContradiction()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    const gpr::Observation training = surface.stencilTraining(reference);
+    setObservedDataAndFitGPR(training);
+    // The rows and their fitted kernel arrive together, as from a band
+    // archive.
+    dimer.getGPRModel()->markHyperparametersFitted();
+    dimer.preserveSeedKernel();
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseRgminTranslation(false);
+    dimer.stop_citeria_dimer.force = 0.0514221;
+    const double magnitude =
+        dimer.getGPRModel()->getSexpAtCovarianceFunction().getMagnSigma2();
+    const Eigen::MatrixXd lengths =
+        dimer.getGPRModel()->getSexpAtCovarianceFunction().getLengthScaleRef();
+    gpr::Coord axis = gpr::Coord::Zero(1, reference.cols());
+    axis(0, 3) = 1.0;
+    axis(0, 6) = -1.0;
+    axis.normalize();
+
+    // A training geometry re-measured on the same surface.
+    gpr::Observation consistent;
+    consistent.R = training.R.row(1);
+    consistent.E = gpr::FieldMatrixd::Constant(1, 1, training.E(0, 1));
+    consistent.G = training.G.row(1);
+    dimer.all_obs.append(consistent);
+    dimer.refit_oracle_batch_.clear();
+    dimer.refit_oracle_batch_.append(consistent);
+    dimer.markObservedDataChanged();
+    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
+    dimer.refitGPRModel(false, consistent, axis);
+    std::string output =
+        recoveryRootLog(testing::internal::GetCapturedStdout() +
+                        testing::internal::GetCapturedStderr());
+    EXPECT_NE(output.find("retaining the fitted kernel"), std::string::npos)
+        << output;
+    EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData()) << output;
+    EXPECT_DOUBLE_EQ(
+        dimer.getGPRModel()->getSexpAtCovarianceFunction().getMagnSigma2(),
+        magnitude)
+        << output;
+    EXPECT_TRUE(lengths.isApprox(
+        dimer.getGPRModel()->getSexpAtCovarianceFunction().getLengthScaleRef()))
+        << output;
+
+    // The same geometry with a force the posterior does not predict.
+    gpr::Observation contradicting = consistent;
+    contradicting.G(0, 3) += 1.0;
+    dimer.all_obs.append(contradicting);
+    dimer.refit_oracle_batch_.clear();
+    dimer.refit_oracle_batch_.append(contradicting);
+    dimer.markObservedDataChanged();
+    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
+    dimer.refitGPRModel(false, contradicting, axis);
+    output = recoveryRootLog(testing::internal::GetCapturedStdout() +
+                             testing::internal::GetCapturedStderr());
+    EXPECT_NE(output.find("refitting hyperparameters"), std::string::npos)
+        << output;
+    EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData()) << output;
+}
+
+// A soft lowest mode whose curvature times the dimer separation lies below
+// the oracle's force resolution gives a rotation angle estimate that never
+// reaches the angle tolerance: the residual it divides is measurement
+// noise. The measured rotation must stop when a round no longer lowers the
+// residual and certify the best measured mode, instead of re-measuring the
+// same midpoint until the phase budget.
+void AtomicDimerTest::verifyMeasuredRotationStopsAtResolution()
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    dimer.max_iter_new_pairs.outer = 12;
+    gpr::Observation training;
+    for (double distance: {3.0, 3.25, 3.5, 3.75, 4.0}) {
+        gpr::Observation row;
+        row.R = gpr::Coord::Zero(1, 6);
+        row.R(0, 5) = distance;
+        const double displacement = distance - 3.5;
+        row.E = gpr::FieldMatrixd::Constant(
+            1, 1, -0.002 * displacement * displacement);
+        row.G = gpr::Coord::Zero(1, 6);
+        row.G(0, 2) = 0.004 * displacement;
+        row.G(0, 5) = -0.004 * displacement;
+        training.append(row);
+    }
+    setObservedDataAndFitGPR(training);
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseRgminTranslation(false);
+    gpr::Observation midpoint;
+    midpoint.R = dimer.middle_point_init.R;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, 6);
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 2) = -1.0 / std::sqrt(2.0);
+    orientation(0, 5) = 1.0 / std::sqrt(2.0);
+    std::size_t measured = 0;
+    // Soft, degenerate curvature (-0.008 along any axis in the (x, z)
+    // plane at this separation) plus an oracle force error of amplitude
+    // 3e-5 that varies on a scale far below the separation. The error is
+    // below the curvature times the separation (8e-5), so the sign of the
+    // measured curvature is resolved, and above the perpendicular gradient
+    // difference a resolved mode would leave, so every rotation re-samples
+    // error rather than mode information.
+    pot::PotentialWrapper oracle([&](long n, const double* r, const int*,
+                                     double* force, double* energy, double*,
+                                     const double*) {
+        ++measured;
+        const double z = r[5] - r[2] - 3.5;
+        const double x = r[3] - r[0];
+        constexpr double amplitude = 3.0e-5;
+        constexpr double wavenumber = 1.0e4;
+        *energy = -0.002 * z * z - 0.002 * x * x;
+        std::fill(force, force + 3 * n, 0.0);
+        force[2] =
+            -0.004 * z + amplitude * std::sin(wavenumber * (1.7 * x + 0.6 * z));
+        force[5] = -force[2];
+        force[0] =
+            -0.004 * x + amplitude * std::cos(wavenumber * (z + 0.3 * x));
+        force[3] = -force[0];
+    });
+    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
+    const auto result =
+        dimer.performGPRIterations(midpoint, orientation, oracle);
+    const std::string output = testing::internal::GetCapturedStdout() +
+                               testing::internal::GetCapturedStderr();
+    EXPECT_TRUE(dimer.getConverged()) << output;
+    EXPECT_LT(result.first, 0.0) << output;
+    EXPECT_NE(output.find("resolving the index with the measured mode"),
+              std::string::npos)
+        << output;
+    EXPECT_TRUE(dimer.isMinModeAngleCertified()) << output;
+    EXPECT_GT(dimer.getFinalRotationAngle(),
+              dimer.stop_citeria_dimer.angle_rotation)
+        << output;
+    std::size_t rounds = 0;
+    for (std::size_t at = output.find("Measured terminal rotation: curvature");
+         at != std::string::npos;
+         at = output.find("Measured terminal rotation: curvature", at + 1))
+        ++rounds;
+    EXPECT_GE(rounds, 1u) << output;
+    EXPECT_LE(rounds, 6u) << output;
+    EXPECT_LE(measured, 2u + 2u * rounds + 1u) << output;
+    EXPECT_EQ(dimer.getTotalForceCalls(), measured);
+}
+
+TEST_F(AtomicDimerTest, SurrogateNegativeModesAreMeasuredBeforeTranslation)
+{
+    verifySurrogateNegativeModesMeasuredBeforeTranslation();
+}
+
+TEST_F(AtomicDimerTest, FittedKernelRetainedUntilMeasuredRowsContradict)
+{
+    verifyFittedKernelRetainedUntilContradiction();
+}
+
+TEST_F(AtomicDimerTest, MeasuredRotationStopsAtTheOracleResolution)
+{
+    verifyMeasuredRotationStopsAtResolution();
+}
+
 } /* namespace tests */
 } /* namespace gpr */
