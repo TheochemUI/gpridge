@@ -3525,6 +3525,7 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
                                        NEBOracle& oracle, int& oracle_calls,
                                        bool project_rotations, double conv_tol,
                                        double max_radius, double& radius,
+                                       bool surrogate_measured_non_descent,
                                        int outer, bool verbose)
 {
     if (image_idx <= 0 || image_idx >= path.numImages() - 1) return false;
@@ -3554,7 +3555,12 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
     const Eigen::VectorXd model_error_vector =
         probe.G.row(0).transpose() - image.gradient;
     const double model_error = saddleForceMagnitude(model_error_vector);
-    if (!(model_error > true_force - conv_tol)) return false;
+    // A surrogate walk from this point that the oracle measured as
+    // non-descent is the same evidence as a model error above the
+    // residual: the model cannot converge the image from here on its own.
+    if (!surrogate_measured_non_descent &&
+        !(model_error > true_force - conv_tol))
+        return false;
     // The physical subspace: the complement of the rigid motions.
     const Eigen::MatrixXd rigid =
         dimer::rigid_motion_basis(probe.R, project_rotations);
@@ -8842,6 +8848,10 @@ GPNEBResult runGpOieNeb(
     double best_oracle_force = std::numeric_limits<double>::infinity();
     double best_climb_oracle_force = std::numeric_limits<double>::infinity();
     double last_outer_oracle_force = std::numeric_limits<double>::infinity();
+    // The best climb's own measurement travels with its snapshot so the
+    // band can return to that measured point within an outer.
+    double best_climb_ci_energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd best_climb_ci_gradient;
     auto climbRestartBarrier = [&](int climb_idx) {
         if (!(ci_active && climb_idx > 0 && climb_idx < path.numImages() - 1)) {
             return std::numeric_limits<double>::infinity();
@@ -8881,6 +8891,17 @@ GPNEBResult runGpOieNeb(
         have_best_climb_positions = true;
         best_climb_ci_idx = certifiedClimbIndex(climb_idx);
         best_climb_barrier = climbRestartBarrier(best_climb_ci_idx);
+        best_climb_ci_energy = std::numeric_limits<double>::quiet_NaN();
+        best_climb_ci_gradient.resize(0);
+        if (climb_idx > 0 && climb_idx < path.numImages() - 1 &&
+            path.image(climb_idx).evaluated &&
+            path.image(climb_idx).gradient.size() ==
+                path.image(climb_idx).positions.size() &&
+            path.image(climb_idx).gradient.allFinite() &&
+            std::isfinite(path.image(climb_idx).energy)) {
+            best_climb_ci_energy = path.image(climb_idx).energy;
+            best_climb_ci_gradient = path.image(climb_idx).gradient;
+        }
     };
     std::optional<Eigen::VectorXd> previous_ci_oracle_position;
     std::optional<Eigen::VectorXd> previous_ci_oracle_force;
@@ -14061,7 +14082,8 @@ GPNEBResult runGpOieNeb(
                 detail::applyOieMeasuredClimbingImageStep(
                     path, conv_ci_idx, *session, oracle, measured_step_calls,
                     !gpr::geometry::cellIsMicLattice(atoms_config.cell),
-                    config.conv_tol, band_max_step, step_radius, outer,
+                    config.conv_tol, band_max_step, step_radius,
+                    /*surrogate_measured_non_descent=*/false, outer,
                     config.verbose && log_rank == 0);
             result.oracle_calls += measured_step_calls;
             result.oracle_calls_outer += measured_step_calls;
@@ -14086,6 +14108,76 @@ GPNEBResult runGpOieNeb(
                                                  /*from_drift=*/false);
                 frozen_sweep = false;
                 band_stepper.reset();
+            }
+        }
+        // The surrogate walk from the best measured climb was measured as
+        // non-descent: the climbing image's true force this outer is above
+        // the best measured at the same image. Left to the next outer, the
+        // restart restores that geometry and the same surrogate relaxes it
+        // along the same walk (17_claisen: 0.065 eV/A at the restored point,
+        // 0.2-2 eV/A after each walk, outers 60-90). A measured non-descent
+        // is the trust-region evidence: the band returns to the best
+        // measured climb now and takes the measured step from it, the step
+        // radius the only walk the model still owns. A rejected step halves
+        // that radius and the band stands at the measured point either way.
+        const bool surrogate_walk_measured_non_descent =
+            ci_active && current_ci_oracle_updates_path &&
+            have_best_climb_positions && best_climb_ci_idx == conv_ci_idx &&
+            std::isfinite(best_climb_oracle_force) &&
+            best_climb_oracle_force > config.conv_tol &&
+            std::isfinite(current_ci_oracle_force) &&
+            current_ci_oracle_force > best_climb_oracle_force &&
+            std::isfinite(best_climb_ci_energy) && conv_ci_idx > 0 &&
+            conv_ci_idx < n_imgs - 1 &&
+            best_climb_ci_gradient.size() ==
+                path.image(conv_ci_idx).positions.size();
+        if (!measured_ci_step_applied && !result.converged &&
+            !config.outer_iter_hook && session &&
+            config.climbing_image_converged_only &&
+            surrogate_walk_measured_non_descent) {
+            restorePathPositions(best_climb_positions);
+            Image& climb = path.image(conv_ci_idx);
+            climb.energy = best_climb_ci_energy;
+            climb.gradient = best_climb_ci_gradient;
+            climb.evaluated = true;
+            path.computeNEBForces();
+            int measured_step_calls = 0;
+            double& step_radius =
+                measured_step_radius.try_emplace(conv_ci_idx, band_max_step)
+                    .first->second;
+            measured_ci_step_applied =
+                detail::applyOieMeasuredClimbingImageStep(
+                    path, conv_ci_idx, *session, oracle, measured_step_calls,
+                    !gpr::geometry::cellIsMicLattice(atoms_config.cell),
+                    config.conv_tol, band_max_step, step_radius,
+                    /*surrogate_measured_non_descent=*/true, outer,
+                    config.verbose && log_rank == 0);
+            result.oracle_calls += measured_step_calls;
+            result.oracle_calls_outer += measured_step_calls;
+            // Accepted or not, the band stands at a measured climb whose
+            // force is the best measured at this image; the restart
+            // bookkeeping records that geometry so the next outer relaxes
+            // from it rather than from the walk's endpoint.
+            best_climb_oracle_force = saddleForceMagnitude(climb.gradient);
+            last_outer_oracle_force = best_climb_oracle_force;
+            recordBestClimbRestartSnapshot(conv_ci_idx);
+            adjacent_mep_recovery.clear();
+            recovery_stencil_anchor.clear();
+            recovery_growth_backtrack_target.clear();
+            recordLatestClimbRestartSnapshot(conv_ci_idx,
+                                             /*from_drift=*/false);
+            frozen_sweep = false;
+            band_stepper.reset();
+            if (config.verbose && log_rank == 0) {
+                neb_log() << "[oie-measured-step] outer=" << outer
+                          << " returned to the best measured climb (force "
+                          << best_climb_oracle_force
+                          << ") after the walk "
+                             "measured "
+                          << current_ci_oracle_force
+                          << (measured_ci_step_applied ? "; step accepted"
+                                                       : "; step rejected")
+                          << std::endl;
             }
         }
         if (!measured_ci_step_applied && !result.converged &&
