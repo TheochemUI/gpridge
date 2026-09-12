@@ -541,7 +541,11 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
     std::vector<int> valid_indices;
     valid_indices.reserve(num_total_points);
 
+    const bool pooled =
+        static_cast<int>(optimization_row_pool_.size()) == num_total_points;
     for (int i = 0; i < num_total_points; ++i) {
+        if (pooled && !optimization_row_pool_[static_cast<std::size_t>(i)])
+            continue;
         double max_force = 0.0;
         for (int j = 0; j < full_observation.G.cols(); ++j) {
             max_force = std::max(max_force, std::abs(full_observation.G(i, j)));

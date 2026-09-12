@@ -125,6 +125,7 @@ public:
     void verifySurrogateNegativeModesMeasuredBeforeTranslation();
     void verifyFittedKernelRetainedUntilContradiction();
     void verifyMeasuredRotationStopsAtResolution();
+    void verifyHyperparameterPoolFollowsTheFootprint();
     void verifyHigherIndexCannotConvergeAfterRecovery(
         bool force_quiet_start = false);
 

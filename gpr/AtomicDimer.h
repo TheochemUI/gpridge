@@ -760,6 +760,9 @@ private:
                                        const gpr::Coord& orientation,
                                        pot::PotentialWrapper& potential,
                                        gpr::Observation& recovery);
+    /// Rows the hyperparameter optimizer may select from: the search's own
+    /// rows and the seed rows within its footprint. Empty selects all rows.
+    std::vector<bool> hyperparameterRowPool();
     /// Keep the fitted kernel when every measured row of the pending refit
     /// batch lies within the posterior force uncertainty; conditions the
     /// posterior on all rows at fixed hyperparameters and reports whether a
@@ -1071,6 +1074,9 @@ private:
     // measured residual (or the rounds span the rigid complement); the best
     // measured round is the certified mode.
     bool measured_rotation_stationary_ = false;
+    // Last measured center handed to a refit; anchors the hyperparameter
+    // subset pool of a handed-over archive.
+    gpr::Coord hyperparameter_pool_reference_;
     double best_measured_rotation_residual_ =
         std::numeric_limits<double>::infinity();
     double best_measured_rotation_angle_ =

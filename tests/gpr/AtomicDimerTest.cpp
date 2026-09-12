@@ -5659,6 +5659,76 @@ void AtomicDimerTest::verifyMeasuredRotationStopsAtResolution()
     EXPECT_EQ(dimer.getTotalForceCalls(), measured);
 }
 
+// A handed-over archive spans a whole path; the hyperparameter subset of a
+// seeded search is drawn from the rows within the search's own footprint,
+// not from the path's ends.
+void AtomicDimerTest::verifyHyperparameterPoolFollowsTheFootprint()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    // Seed rows: the stencil around a geometry stretched by half, far from
+    // the search in pair distances, plus three rows at the search itself.
+    gpr::Observation seed = surface.stencilTraining(1.5 * reference);
+    const Eigen::Index far_rows = seed.R.rows();
+    for (double step: {-0.01, 0.0, 0.01}) {
+        gpr::Observation row;
+        row.R = reference;
+        row.R(0, 3) += step;
+        const auto [energy, gradient] = surface(row.R.row(0).transpose());
+        row.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+        row.G = gradient.transpose();
+        seed.append(row);
+    }
+    setObservedDataAndFitGPR(seed);
+    dimer.getGPRModel()->markHyperparametersFitted();
+    dimer.preserveSeedKernel();
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.N_obs_init = seed.R.rows();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseRgminTranslation(false);
+    dimer.stop_citeria_dimer.force = 0.0514221;
+    gpr::Coord axis = gpr::Coord::Zero(1, reference.cols());
+    axis(0, 3) = 1.0;
+    axis(0, 6) = -1.0;
+    axis.normalize();
+    // Two rows measured by the search, one of which contradicts the
+    // posterior so that the hyperparameters are refit.
+    gpr::Observation measured;
+    for (double step: {0.02, -0.02}) {
+        gpr::Observation row;
+        row.R = reference;
+        row.R(0, 4) += step;
+        const auto [energy, gradient] = surface(row.R.row(0).transpose());
+        row.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+        row.G = gradient.transpose();
+        row.G(0, 3) += 1.0;
+        measured.append(row);
+    }
+    dimer.all_obs.append(measured);
+    dimer.refit_oracle_batch_ = measured;
+    dimer.markObservedDataChanged();
+    gpr::Observation witness;
+    witness.R = measured.R.row(0);
+    witness.G = measured.G.row(0);
+    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
+    dimer.refitGPRModel(false, witness, axis);
+    const std::string output =
+        recoveryRootLog(testing::internal::GetCapturedStdout() +
+                        testing::internal::GetCapturedStderr());
+    EXPECT_NE(output.find("refitting hyperparameters"), std::string::npos)
+        << output;
+    const std::string expected =
+        "Hyperparameter subset pool: 5 of " +
+        std::to_string(far_rows + 3 + measured.R.rows()) + " rows";
+    EXPECT_NE(output.find(expected), std::string::npos) << output;
+    EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData()) << output;
+}
+
 TEST_F(AtomicDimerTest, SurrogateNegativeModesAreMeasuredBeforeTranslation)
 {
     verifySurrogateNegativeModesMeasuredBeforeTranslation();
@@ -5672,6 +5742,11 @@ TEST_F(AtomicDimerTest, FittedKernelRetainedUntilMeasuredRowsContradict)
 TEST_F(AtomicDimerTest, MeasuredRotationStopsAtTheOracleResolution)
 {
     verifyMeasuredRotationStopsAtResolution();
+}
+
+TEST_F(AtomicDimerTest, HyperparameterPoolFollowsTheSearchFootprint)
+{
+    verifyHyperparameterPoolFollowsTheFootprint();
 }
 
 } /* namespace tests */
