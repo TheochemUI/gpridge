@@ -99,6 +99,9 @@
 #ifdef RGPOT_HAS_SKALA
 #include "rgpot/SkalaPot/SkalaPot.hpp"
 #endif
+#ifdef GPRN_HAS_MOPAC
+#include "gpr/potentials/MopacRgPot.hpp"
+#endif
 
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -374,6 +377,9 @@ struct CliArgs {
     std::string task_name = "omol";  // --task-name (UMA task head)
     int uma_charge = 0;              // --uma-charge
     int uma_spin = 1;                // --uma-spin (multiplicity)
+    int mopac_charge = 0;            // --mopac-charge
+    int mopac_spin = 0;              // --mopac-spin (OpenMOPAC excitations)
+    int mopac_model = 4;             // --mopac-model (4 = AM1)
     long metatomic_rotations = 0;  // --metatomic-rotations N (SO(3) averaging)
     bool metatomic_so3_probe = false;      // --metatomic-so3-probe true|false
     bool metatomic_deterministic = false;  // --metatomic-deterministic bool
@@ -1166,6 +1172,15 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Oracle / potential", "--nwchem-dft-energy-convergence <tol>",
      "Optional DFT energy convergence in Hartree; 0 keeps the NWChem "
      "default. Default 0."},
+    {"Oracle / potential", "--potential am1|mopac",
+     "OpenMOPAC AM1 via libmopacc.so (mopac_scf model 4). Needs "
+     "-Duse_rgpot_mopac=true and MOPACC_LIBRARY / RGPOT_MOPACC_ENGINE."},
+    {"Oracle / potential", "--mopac-charge N",
+     "Net charge for --potential am1. Default 0."},
+    {"Oracle / potential", "--mopac-spin N",
+     "OpenMOPAC spin excitations (not multiplicity). Default 0."},
+    {"Oracle / potential", "--mopac-model N",
+     "OpenMOPAC model index. Default 4 (AM1)."},
     {"Oracle / potential", "--nwchem-charge N",
      "Total molecular charge. Default 0."},
     {"Oracle / potential", "--nwchem-multiplicity N",
@@ -1546,6 +1561,9 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--task-name", a.task_name);
     intOpt("--uma-charge", a.uma_charge);
     intOpt("--uma-spin", a.uma_spin);
+    intOpt("--mopac-charge", a.mopac_charge);
+    intOpt("--mopac-spin", a.mopac_spin);
+    intOpt("--mopac-model", a.mopac_model);
     longOpt("--metatomic-rotations", a.metatomic_rotations);
     boolOpt("--metatomic-so3-probe", a.metatomic_so3_probe);
     boolOpt("--metatomic-deterministic", a.metatomic_deterministic);
@@ -2939,6 +2957,14 @@ int main(int argc, char** argv)
 #ifdef GPRN_HAS_RGPOT_NWCHEM
     potential_available = potential_available || cli.potential == "nwchem";
 #endif
+#ifdef GPRN_HAS_MOPAC
+    potential_available = potential_available || cli.potential == "mopac" ||
+                          cli.potential == "am1";
+#endif
+#ifdef GPRN_HAS_MOPAC
+    potential_available = potential_available || cli.potential == "mopac" ||
+                          cli.potential == "am1";
+#endif
     if (!potential_available) {
         std::cerr << "unknown potential: " << cli.potential << "\n";
         std::exit(1);
@@ -2951,6 +2977,9 @@ int main(int argc, char** argv)
     const std::string task_name = cli.task_name;
     const int uma_charge = cli.uma_charge;
     const int uma_spin = cli.uma_spin;
+    const int mopac_charge = cli.mopac_charge;
+    const int mopac_spin = cli.mopac_spin;
+    const int mopac_model = cli.mopac_model;
     const long metatomic_rotations = cli.metatomic_rotations;
     const MetatomicSO3Policy metatomic_so3_policy = cli.metatomic_so3_policy;
     const double metatomic_uncertainty = cli.metatomic_uncertainty;
@@ -2976,7 +3005,8 @@ int main(int argc, char** argv)
         metatomic_so3_policy == MetatomicSO3Policy::Adaptive &&
         !metatomic_so3_probe;
     auto potential_factory = [potential_name, model_path, device, task_name,
-                              uma_charge, uma_spin, metatomic_rotations,
+                              uma_charge, uma_spin, mopac_charge, mopac_spin,
+                              mopac_model, metatomic_rotations,
                               metatomic_so3_policy, metatomic_so3_probe,
                               metatomic_uncertainty, metatomic_deterministic,
                               adaptive_so3_session,
@@ -3021,6 +3051,16 @@ int main(int argc, char** argv)
             populateNwchemParams(params, nwchem_config);
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::NWChemPot>(params.asReader()));
+        }
+#endif
+#ifdef GPRN_HAS_MOPAC
+        if (potential_name == "mopac" || potential_name == "am1") {
+            pot::MopacRgPot::Config mcfg;
+            mcfg.charge = mopac_charge;
+            mcfg.spin = mopac_spin;
+            mcfg.model = mopac_model;
+            return pot::PotentialWrapper::from_rgpot(
+                std::make_shared<pot::MopacRgPot>(mcfg));
         }
 #endif
 #ifdef RGPOT_HAS_UMA
