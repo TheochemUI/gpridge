@@ -1270,6 +1270,24 @@ private:
     // Negative eigenpairs of the last surrogate spectrum other than the
     // selected mode: the rank-k correction of the nearest index-one matrix.
     std::vector<std::pair<double, Eigen::VectorXd>> index_one_clamped_modes_;
+    /// The projected surrogate Hessian spectrum at the midpoint of the last
+    /// full subspace solve: ascending curvatures, Cartesian modes as
+    /// columns, and the selected mode. The translation takes its step in
+    /// this basis.
+    struct SurrogateSpectrum {
+        bool valid = false;
+        gpr::Coord R;
+        Eigen::VectorXd curvatures;
+        Eigen::MatrixXd modes;
+        Eigen::Index mode_index = -1;
+    } surrogate_spectrum_;
+    /// The translation step of a first-order saddle search on the
+    /// surrogate's quadratic model in the eigenbasis of its projected
+    /// Hessian, the selected curvature reversed, bounded by the radius:
+    /// the trust-region subproblem solved exactly on its spectrum. False
+    /// when no spectrum is recorded at ~R~.
+    bool projectedTrustRegionStep(const gpr::Coord& R, const gpr::Coord& F,
+                                  double radius, gpr::Coord& R_new);
     // Transverse negative eigenvalues the posterior asserts beyond its own
     // curvature uncertainty; left in the surrogate for the index stencil.
     Eigen::Index last_asserted_negative_modes_ = 0;
