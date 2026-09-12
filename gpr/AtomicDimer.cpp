@@ -743,7 +743,13 @@ void AtomicDimer::refreshGPRModelFixedTheta()
 {
     if (gpr_model == nullptr || all_obs.R.rows() == 0) return;
     const auto start = std::chrono::steady_clock::now();
-    if (!gpr_model->refreshActivePosterior(all_obs))
+    // Rows appended to a fitted, factorized posterior condition it in the
+    // cost of their own count; the dense factorization is rebuilt only when
+    // the fitted prefix no longer matches (rows coalesced or replaced). A
+    // rebuild on every phase was the O(n^3) term that grew with every
+    // measurement.
+    if (!gpr_model->refreshActivePosterior(all_obs) &&
+        !gpr_model->conditionActivePosterior(all_obs, nullptr))
         gpr_model->updateModelWithFullData(all_obs);
     ++fixed_theta_refresh_calls_;
     if (!profile_phase_timing_) return;
