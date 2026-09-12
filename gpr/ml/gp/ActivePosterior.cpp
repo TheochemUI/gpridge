@@ -17,6 +17,7 @@
 #include "../ConditionalPosterior.h"
 #include "../GaussianProcessRegression.h"
 #include "../JointObservation.h"
+#include "../PhaseTimers.h"
 #include "../RgminOpt.h"
 #include "LaplacePosteriorTypes.h"
 
@@ -523,10 +524,13 @@ bool GaussianProcessRegression::fitActivePosterior(
          state->posterior.negativeLogLeaveOneGeometryOut(
              state->observations.R.rows()),
          pair_optimized, pair_optimized});
-    if (environment_residuals_) selectEnvironmentResidual(*state);
-    if (compare_cartesian_residual) {
-        const auto selected_kernel = state->kernel;
-        selectCartesianResidual(*state, selected_kernel);
+    {
+        ScopedPhaseTimer residual_timer(PhaseTimers::residual_seconds);
+        if (environment_residuals_) selectEnvironmentResidual(*state);
+        if (compare_cartesian_residual) {
+            const auto selected_kernel = state->kernel;
+            selectCartesianResidual(*state, selected_kernel);
+        }
     }
     if (std::none_of(active_kernel_evidence_.begin(),
                      active_kernel_evidence_.end(),
