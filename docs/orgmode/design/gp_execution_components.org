@@ -55,6 +55,15 @@ image owner without a separate, correctly sized process group. Potential
 adapters therefore need an explicit participation contract, as numerical
 inverse operators already expose through =KernelInverse::Kind=.
 
+Covariance assembly returns an explicit =Complete= or =Disjoint= ownership
+state. A complete dense result is replicated and requires no sum across
+ranks. Disjoint contributions require exactly one reduction before adding
+the diagonal observation noise. Summing complete replicas multiplies the
+kernel by the communicator size and changes the statistical model.
+Distributed factorization assigns geometry tiles before invoking the joint
+operator; the operator completes the requested tile without changing its
+process ownership.
+
 * Device execution contract
 
 A device resource identifies a device and an execution stream and owns
@@ -78,6 +87,13 @@ kernel composition determines the energy covariance; differentiating
 that composition determines all energy-gradient and gradient-gradient
 blocks. Multiplying complete joint covariance matrices entrywise does
 not implement the derivative blocks of a scalar kernel product.
+
+Heat compositions assemble full energy-gradient records through the same
+joint operator for training and cross covariance. The observation adapter
+restores channel-major or geometry-major row order after assembly. Heat
+features and Jacobians are evaluated together for each geometry set rather
+than separately for every Cartesian channel pair. Partial uncharted records
+use the scalar block interface with the same component parameters.
 
 The runtime operator interface contains =Sum=, =Pullback=, =Project=,
 =Kronecker=, and molecular primitives. Arbitrary kernel division is not
