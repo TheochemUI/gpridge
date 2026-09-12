@@ -863,10 +863,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
 
     // The curvature hint belongs to this terminal geometry, including a
     // midpoint reached by measured rotation rather than GP translation.
-    const auto mode = estimateLowestModeAndCurvatureFromGP(midpoint.R,
-                                                          &orientation);
-    if (mode.first.size() != midpoint.R.size() ||
-        !std::isfinite(mode.second)) {
+    const auto mode =
+        estimateLowestModeAndCurvatureFromGP(midpoint.R, &orientation);
+    if (mode.first.size() != midpoint.R.size() || !std::isfinite(mode.second)) {
         curvature_requires_full_refit_ = true;
         return false;
     }
@@ -877,8 +876,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     transverse -= axis * axis.dot(transverse);
     const double transverse_norm = transverse.norm();
     curvature_requires_full_refit_ = true;
-    if (!std::isfinite(transverse_norm) || transverse_norm <=
-            std::sqrt(std::numeric_limits<double>::epsilon()))
+    if (!std::isfinite(transverse_norm) ||
+        transverse_norm <= std::sqrt(std::numeric_limits<double>::epsilon()))
         return false;
     transverse /= transverse_norm;
 
@@ -3603,16 +3602,17 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     first_surrogate_action_ = {};
     bool measured_rotation_pending = false;
     bool measured_recovery_pending = false;
-    const auto retain_measured_recovery = [&](const gpr::Observation& recovery) {
-        refit_oracle_midpoint = recovery;
-        R_previous = recovery.R;
-        orient_previous = orient;
-        measured_recovery_pending = true;
-        measured_rotation_pending = false;
-        consecutive_degenerate_probes_ = 0;
-        certificate_fixed_point_ = false;
-        last_nonterminal_certificate_r_.resize(0);
-    };
+    const auto retain_measured_recovery =
+        [&](const gpr::Observation& recovery) {
+            refit_oracle_midpoint = recovery;
+            R_previous = recovery.R;
+            orient_previous = orient;
+            measured_recovery_pending = true;
+            measured_rotation_pending = false;
+            consecutive_degenerate_probes_ = 0;
+            certificate_fixed_point_ = false;
+            last_nonterminal_certificate_r_.resize(0);
+        };
     gpr::LBFGSInfo measured_rotation_history;
     measured_rotation_history.num_cg_iter = middle_point.R.cols();
     measured_rotation_history.num_lbfgs_iter = middle_point.R.cols();
@@ -3642,7 +3642,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                  middle_point, stop_citeria_dimer.force)) {
                 gpr::Observation recovery;
                 if (resolveAdditionalNegativeMode(middle_point, orient,
-                                                   potential, recovery)) {
+                                                  potential, recovery)) {
                     R_latest_conv = middle_point.R;
                     orient_latest_conv = orient;
                     final_converged_ = true;
@@ -3685,8 +3685,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             measured_recovery_pending = false;
         } else {
             defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr,
-                            outer_iter, R_previous, orient_previous, middle_point,
-                            orient);
+                            outer_iter, R_previous, orient_previous,
+                            middle_point, orient);
         }
         const gpr::Coord R_phase_start = middle_point.R;
 
@@ -3981,7 +3981,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             if (measured_mode_converged) {
                 gpr::Observation recovery;
                 if (!resolveAdditionalNegativeMode(middle_point, orient,
-                                                    potential, recovery)) {
+                                                   potential, recovery)) {
                     retain_measured_recovery(recovery);
                     continue;
                 }
