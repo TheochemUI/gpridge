@@ -121,6 +121,7 @@ public:
     void verifyMeasuredRotationRefinesAtFixedMidpoint();
     void verifyForceQuietPhaseRefreshesMode();
     void verifyAnalyticHessianRotation();
+    void verifyPositiveGpSecondModeIsMeasured();
     void verifyHigherIndexCannotConvergeAfterRecovery(
         bool force_quiet_start = false);
 
