@@ -129,8 +129,16 @@ def attach_metatomic(atoms: Atoms, model_path: str) -> Atoms:
     return atoms
 
 
-def central_difference_hessian(atoms: Atoms, h: float) -> np.ndarray:
-    """Mass-weighted Hessian in eV/(A^2 * amu) via central FD on forces."""
+def central_difference_stencil(atoms: Atoms, h: float) -> tuple[np.ndarray, float]:
+    """Mass-weighted Hessian in eV/(A^2 * amu) via central FD on forces.
+
+    Returns the symmetrized Hessian and the stencil's own resolution: the
+    spectral norm of the antisymmetric part of the measured matrix. The exact
+    Hessian is symmetric, so every antisymmetric component is measurement
+    error (force noise of the oracle divided by the displacement); the
+    symmetric part carries the same error statistically, and an eigenvalue
+    within this norm of zero cannot be assigned a sign by this stencil.
+    """
     n = len(atoms)
     pos0 = atoms.get_positions().copy()
     H = np.zeros((3 * n, 3 * n))
@@ -142,10 +150,17 @@ def central_difference_hessian(atoms: Atoms, h: float) -> np.ndarray:
             f_minus = -atoms.get_forces().ravel()
             H[:, i * 3 + k] = (f_plus - f_minus) / (2.0 * h)
     atoms.set_positions(pos0)
-    H = 0.5 * (H + H.T)  # symmetrize against FD noise
     masses = np.repeat(atoms.get_masses(), 3)
     M_inv_sqrt = 1.0 / np.sqrt(masses)
-    return np.outer(M_inv_sqrt, M_inv_sqrt) * H
+    weight = np.outer(M_inv_sqrt, M_inv_sqrt)
+    antisymmetric = 0.5 * (H - H.T) * weight
+    resolution = float(np.linalg.norm(antisymmetric, 2)) if H.size else 0.0
+    return 0.5 * (H + H.T) * weight, resolution
+
+
+def central_difference_hessian(atoms: Atoms, h: float) -> np.ndarray:
+    """Mass-weighted Hessian in eV/(A^2 * amu) via central FD on forces."""
+    return central_difference_stencil(atoms, h)[0]
 
 
 def rigid_motion_basis(atoms: Atoms) -> np.ndarray:
@@ -205,17 +220,20 @@ def analyze_saddle(
     max_force = float(np.max(np.linalg.norm(forces, axis=1)))
     force_l2 = float(np.linalg.norm(forces))
 
-    Hmw = central_difference_hessian(atoms, displacement)
+    Hmw, stencil_resolution = central_difference_stencil(atoms, displacement)
     basis = vibrational_basis(atoms)
     Hproj = basis.T @ Hmw @ basis
     eigvals, eigvecs = np.linalg.eigh(0.5 * (Hproj + Hproj.T))
     n_dof = basis.shape[1]
     rigid_rank = 3 * len(atoms) - n_dof
 
-    # Eigensolver roundoff scales with matrix dimension and spectral norm.
-    # A frequency cutoff cannot distinguish rigid motion from a soft vibration.
-    eigenvalue_tolerance = (
-        np.finfo(float).eps * max(1, n_dof) * np.max(np.abs(eigvals), initial=0.0)
+    # Eigensolver roundoff scales with matrix dimension and spectral norm;
+    # the stencil's antisymmetric part measures the oracle's force noise at
+    # this displacement. Neither is a frequency cutoff: a soft vibration is
+    # resolved when the stencil resolves it and unresolved otherwise.
+    eigenvalue_tolerance = max(
+        np.finfo(float).eps * max(1, n_dof) * np.max(np.abs(eigvals), initial=0.0),
+        stencil_resolution,
     )
     imag = eigvals < -eigenvalue_tolerance
     unresolved = np.abs(eigvals) <= eigenvalue_tolerance
@@ -251,6 +269,7 @@ def analyze_saddle(
         "n_zero_modes_filtered_out": rigid_rank,
         "n_unresolved_vibrational_modes": int(unresolved.sum()),
         "eigenvalue_tolerance_eV_per_A2_amu": float(eigenvalue_tolerance),
+        "stencil_resolution_eV_per_A2_amu": float(stencil_resolution),
         "n_soft_vibrational_modes": int(
             (np.abs(vibration_freqs) <= frequency_tolerance).sum()
         ),
