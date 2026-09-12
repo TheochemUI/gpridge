@@ -1324,6 +1324,14 @@ private:
     Eigen::Index last_asserted_negative_modes_ = 0;
     Eigen::VectorXd additional_mode_;
     double additional_gp_curvature_ = std::numeric_limits<double>::quiet_NaN();
+    /// Empirical calibration of the posterior force variance by the last
+    /// measured trial: (prediction error)^2 over the variance the walk
+    /// stopped on, never below one. The local complement of the model's
+    /// leave-one-out calibration, applied to the variance the next walk
+    /// stops on.
+    double trial_variance_calibration_ = 1.0;
+    double last_trial_force_variance_ =
+        std::numeric_limits<double>::quiet_NaN();
     /// UA-Dimer: remove the axial component of the rotational force in the
     /// surrogate's Sigma^{-1} force-variance metric rather than the Euclidean
     /// one (DOI 10.48550/arxiv.2605.24401). Costs one extra variance probe

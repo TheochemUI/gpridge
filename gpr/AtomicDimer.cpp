@@ -2428,8 +2428,17 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 : std::numeric_limits<double>::infinity();
         variance_probe_scratch_.R = R_new;
         calculateApproximateVariance(variance_probe_scratch_);
-        const double proposed_force_variance = maxPredictiveForceVariance(
-            variance_probe_scratch_.G, convergence_force_norm);
+        // The walk stops where the posterior force variance reaches the
+        // action scale. The last measured trial calibrates that variance:
+        // where the model's error at its trial was twice the reported
+        // uncertainty, the next walk stops at a quarter of the reported
+        // variance (17_claisen: 3-26 boundary steps per phase on a model
+        // whose trials measured 0.08-0.10 eV/A of error against a reported
+        // uncertainty of 0.03-0.05).
+        const double proposed_force_variance =
+            maxPredictiveForceVariance(variance_probe_scratch_.G,
+                                       convergence_force_norm) *
+            trial_variance_calibration_;
         const double reported_variance_calibration =
             gpr_model->reportedVarianceCalibrationFactor();
         const double latent_force_variance =
@@ -2530,6 +2539,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             R_previous = R_new;
             orient_previous = orient;
             require_midpoint_oracle = true;
+            last_trial_force_variance_ = proposed_force_variance;
             log_man << "Stopped the relaxation phase after " << inner_iter + 1
                     << " inner iterations: handing the trust-bounded GP MMF "
                        "trial to the true oracle after posterior/residual "
@@ -4508,6 +4518,19 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 forceNormForConvergence(accepted_oracle_midpoint);
             const bool trial_moved = !dimerGeometriesCoincide(
                 middle_point.R, accepted_oracle_midpoint.R);
+            if (trial_moved && std::isfinite(prediction_error) &&
+                std::isfinite(last_trial_force_variance_) &&
+                last_trial_force_variance_ > 0.0) {
+                trial_variance_calibration_ =
+                    std::max(1.0, prediction_error * prediction_error /
+                                      last_trial_force_variance_);
+                log_man << "Trial variance calibration: prediction error "
+                        << prediction_error << " against the stop variance "
+                        << last_trial_force_variance_ << " gives "
+                        << trial_variance_calibration_ << ".\n";
+            }
+            last_trial_force_variance_ =
+                std::numeric_limits<double>::quiet_NaN();
             if (!final_force_converged && trial_moved &&
                 dimerOracleTrialNeedsRefit(reference_force, trial_oracle_force,
                                            measured_change, prediction_error,
