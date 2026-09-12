@@ -1288,6 +1288,27 @@ private:
     /// when no spectrum is recorded at ~R~.
     bool projectedTrustRegionStep(const gpr::Coord& R, const gpr::Coord& F,
                                   double radius, gpr::Coord& R_new);
+    /// Transverse directions whose curvature the oracle measured negative:
+    /// the projected step descends along them. Each entry is the Cartesian
+    /// direction and its measured curvature.
+    std::vector<std::pair<Eigen::VectorXd, double>>
+        measured_negative_directions_;
+    /// The transverse negative surrogate mode the last projected step left
+    /// out while it carried more of the residual than the modes the step
+    /// acted on; empty when no such request stands.
+    Eigen::VectorXd pending_flat_direction_;
+    double pending_flat_curvature_ = std::numeric_limits<double>::quiet_NaN();
+    /// The last projected step descended along a measured negative
+    /// transverse direction, along which the translated force grows by
+    /// construction.
+    bool last_step_descends_measured_negative_ = false;
+    /// Measure the curvature along the pending flat direction with a
+    /// central difference across the dimer separation: a negative value
+    /// registers the direction for descent, a nonnegative one conditions
+    /// the posterior on the pair, which removes the surrogate's claim.
+    void resolveFlatResidualDirection(const gpr::Observation& midpoint,
+                                      const gpr::Coord& orientation,
+                                      pot::PotentialWrapper& potential);
     // Transverse negative eigenvalues the posterior asserts beyond its own
     // curvature uncertainty; left in the surrogate for the index stencil.
     Eigen::Index last_asserted_negative_modes_ = 0;

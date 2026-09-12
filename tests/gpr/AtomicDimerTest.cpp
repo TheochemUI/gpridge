@@ -5598,6 +5598,37 @@ void AtomicDimerTest::verifyProjectedStepContractsToTheSurrogateSaddle()
                   1.0e-9 * displacement.norm())
             << "transverse negative mode " << k;
     }
+
+    // A midpoint displaced along a transverse negative mode carries its
+    // residual there: the step requests that direction for measurement.
+    // Once the oracle has measured it negative the step descends along it.
+    Eigen::Index transverse = -1;
+    for (Eigen::Index k = 0; k < spectrum.curvatures.size(); ++k) {
+        if (k != spectrum.mode_index && spectrum.curvatures(k) < 0.0) {
+            transverse = k;
+            break;
+        }
+    }
+    ASSERT_GE(transverse, 0);
+    const Eigen::VectorXd transverse_mode = spectrum.modes.col(transverse);
+    midpoint.R = reference;
+    midpoint.R.row(0) += 0.02 * transverse_mode.transpose();
+    dimer.calculateApproximatePotential(midpoint);
+    const auto [across_mode, across_curvature] =
+        dimer.estimateLowestModeAndCurvatureFromGP(midpoint.R, &axis);
+    ASSERT_LT(across_curvature, 0.0);
+    dimer.translateDimer(midpoint, across_mode, midpoint, across_curvature,
+                         history, step);
+    ASSERT_EQ(dimer.pending_flat_direction_.size(), reference.cols());
+    const Eigen::VectorXd requested = dimer.pending_flat_direction_;
+    dimer.measured_negative_directions_.emplace_back(requested, -0.1);
+    dimer.estimateLowestModeAndCurvatureFromGP(midpoint.R, &axis);
+    dimer.translateDimer(midpoint, across_mode, midpoint, across_curvature,
+                         history, step);
+    const Eigen::VectorXd descent = (step - midpoint.R).row(0).transpose();
+    EXPECT_TRUE(dimer.last_step_descends_measured_negative_);
+    EXPECT_GT(std::abs(requested.dot(descent)), 0.5 * descent.norm());
+    EXPECT_EQ(dimer.pending_flat_direction_.size(), 0);
 }
 
 // The fitted kernel of a handoff is retained while measured rows lie within
