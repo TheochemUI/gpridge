@@ -5113,5 +5113,91 @@ TEST_F(AtomicDimerTest, WriteTraceFrameSelectMetaSeesEnergyFlag)
 
 #endif /* USE_READCON_DB */
 
+void AtomicDimerTest::verifyHigherIndexCannotConvergeAfterRecovery()
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const std::array<std::pair<int, int>, 3> pairs = {{{0, 1}, {0, 2}, {1, 2}}};
+    std::array<double, 3> lengths;
+    for (std::size_t pair = 0; pair < pairs.size(); ++pair) {
+        const auto [left, right] = pairs[pair];
+        lengths[pair] = (reference.segment<3>(3 * left) -
+                         reference.segment<3>(3 * right)).norm();
+    }
+    auto surface = [pairs, lengths](const Eigen::VectorXd& positions) {
+        double energy = 0.0;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
+        for (std::size_t pair = 0; pair < pairs.size(); ++pair) {
+            const auto [left, right] = pairs[pair];
+            const Eigen::Vector3d bond = positions.segment<3>(3 * left) -
+                                         positions.segment<3>(3 * right);
+            const double distance = bond.norm();
+            const double extension = distance - lengths[pair];
+            energy -= 0.05 * extension * extension;
+            const Eigen::Vector3d contribution = -0.1 * extension * bond / distance;
+            gradient.segment<3>(3 * left) += contribution;
+            gradient.segment<3>(3 * right) -= contribution;
+        }
+        return std::make_pair(energy, gradient);
+    };
+    gpr::Observation training;
+    for (Eigen::Index coordinate = 0; coordinate < reference.cols(); ++coordinate) {
+        for (double step : {-0.06, 0.0, 0.06}) {
+            if (step == 0.0 && coordinate != 0) continue;
+            gpr::Observation row;
+            row.R = reference;
+            row.R(0, coordinate) += step;
+            const auto [energy, gradient] = surface(row.R.row(0).transpose());
+            row.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+            row.G = gradient.transpose();
+            training.append(row);
+        }
+    }
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(training);
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    dimer.setUseRgminTranslation(false);
+    dimer.max_iter_new_pairs.outer = 3;
+    dimer.stop_citeria_dimer.force = 0.0514221;
+    dimer.transition_param.max_step_length = 0.05;
+    gpr::Coord seed = gpr::Coord::Zero(1, reference.cols());
+    seed(0, 3) = 1.0;
+    seed(0, 6) = -1.0;
+    seed.normalize();
+    gpr::Coord orientation = estimateLowestModeFromGP(reference, seed);
+    ASSERT_EQ(orientation.size(), reference.size());
+    ASSERT_GE(dimer.lastNegativeModeCount(), 2);
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, reference.cols());
+    pot::PotentialWrapper oracle([&](long n, const double* positions, const int*,
+                                     double* forces, double* energy, double*,
+                                     const double*) {
+        const auto [value, gradient] = surface(
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n));
+        *energy = value;
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -gradient;
+    });
+    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
+    dimer.performGPRIterations(midpoint, orientation, oracle);
+    const std::string output = testing::internal::GetCapturedStdout() +
+                               testing::internal::GetCapturedStderr();
+    ASSERT_NE(output.find("Second negative mode:"), std::string::npos) << output;
+    EXPECT_GE(dimer.lastNegativeModeCount(), 2) << output;
+    EXPECT_FALSE(dimer.final_converged_) << output;
+}
+
+TEST_F(AtomicDimerTest, HigherIndexCannotConvergeAfterOneRecoveryStep)
+{
+    verifyHigherIndexCannotConvergeAfterRecovery();
+}
+
 } /* namespace tests */
 } /* namespace gpr */
