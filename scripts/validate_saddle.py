@@ -219,9 +219,9 @@ def analyze_saddle(
     )
     # Retain the full 3N spectrum with exact zeros for the excluded rigid modes.
     freqs = np.sort(np.concatenate((np.zeros(rigid_rank), vibration_freqs)))
-    modes = (basis @ eigvecs[:, imag]) / np.sqrt(
-        np.repeat(atoms.get_masses(), 3)
-    )[:, None]
+    modes = (basis @ eigvecs[:, imag]) / np.sqrt(np.repeat(atoms.get_masses(), 3))[
+        :, None
+    ]
     modes /= np.linalg.norm(modes, axis=0)
     for column in range(n_imag):
         # The largest Cartesian component defines a reproducible mode sign.
