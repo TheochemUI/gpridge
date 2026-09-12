@@ -34,6 +34,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <numeric>
 #include <random>
 #include <sstream>
@@ -3523,10 +3524,17 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
                                        ActiveLearningSession& session,
                                        NEBOracle& oracle, int& oracle_calls,
                                        bool project_rotations, double conv_tol,
-                                       double radius, int outer, bool verbose)
+                                       double max_radius, double& radius,
+                                       int outer, bool verbose)
 {
     if (image_idx <= 0 || image_idx >= path.numImages() - 1) return false;
     Image& image = path.image(image_idx);
+    // A step the oracle measured worse than its origin was rejected and
+    // halved the radius (the trust-region contraction); a step measured
+    // better restores the full radius. Below the coordinate resolution
+    // there is no step left to take.
+    if (!(radius > 0.0) || !std::isfinite(radius) || radius * radius <= 1.0e-12)
+        return false;
     const Eigen::Index dof = image.positions.size();
     if (!image.evaluated || image.gradient.size() != dof || dof % 3 != 0 ||
         !image.gradient.allFinite() || !image.positions.allFinite() ||
@@ -3619,13 +3627,21 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
         !gradient.allFinite())
         return false;
     const double stepped_force = saddleForceMagnitude(gradient);
+    // The row is information either way; the image moves only when the
+    // oracle measured the step as progress.
     session.appendObservation(image_idx, stepped, energy, gradient);
     session.refreshCovarianceCache();
-    image.positions = stepped;
-    image.energy = energy;
-    image.gradient = gradient;
-    image.evaluated = true;
-    path.computeNEBForces();
+    const bool accepted = stepped_force < true_force;
+    if (accepted) {
+        image.positions = stepped;
+        image.energy = energy;
+        image.gradient = gradient;
+        image.evaluated = true;
+        path.computeNEBForces();
+        radius = max_radius;
+    } else {
+        radius = 0.5 * std::min(radius, solved.length);
+    }
     if (verbose) {
         std::cout << "[oie-measured-step] outer=" << outer
                   << " image=" << image_idx << " true_force=" << true_force
@@ -3633,9 +3649,11 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
                   << " length=" << solved.length << " sigma=" << solved.sigma
                   << " lowest_curvature=" << es.eigenvalues()(0)
                   << " flat=" << solved.flat
-                  << " stepped_force=" << stepped_force << std::endl;
+                  << " stepped_force=" << stepped_force
+                  << (accepted ? " accepted" : " rejected")
+                  << " next_radius=" << radius << std::endl;
     }
-    return true;
+    return accepted;
 }
 
 bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
@@ -8704,6 +8722,8 @@ GPNEBResult runGpOieNeb(
     // The climbing image held through the surrogate relaxation that follows
     // a measured climbing-image step, so the oracle measures the step.
     int measured_step_hold_image = -1;
+    // Trust radius of the measured climbing-image step per image.
+    std::map<int, double> measured_step_radius;
     // Geometries the oracle refused (an exception from the potential). A
     // refused geometry is a failed measurement, not an abort: it appends
     // no row and is not asked again while an image sits on it.
@@ -14023,17 +14043,25 @@ GPNEBResult runGpOieNeb(
                     config.climbing_image_converged_only && ci_active);
         }
         bool measured_ci_step_applied = false;
+        // The image is at a measured point above tolerance, whether the
+        // measurement is this outer's or a restored row's: a band whose
+        // surrogate reports the climbing image converged relaxes nothing
+        // and measures chain images while the true force stands
+        // (09_parentdielsalder: inner=0 every outer after one rejected
+        // step). The step's own trust radius bounds the retries.
         if (!result.converged && !config.outer_iter_hook && session &&
             ci_active && config.climbing_image_converged_only &&
-            current_ci_oracle_updates_path && ci_true_saddle_energy_ok &&
-            conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1 &&
-            path.image(conv_ci_idx).evaluated) {
+            ci_true_saddle_energy_ok && conv_ci_idx > 0 &&
+            conv_ci_idx < n_imgs - 1 && path.image(conv_ci_idx).evaluated) {
             int measured_step_calls = 0;
+            double& step_radius =
+                measured_step_radius.try_emplace(conv_ci_idx, band_max_step)
+                    .first->second;
             measured_ci_step_applied =
                 detail::applyOieMeasuredClimbingImageStep(
                     path, conv_ci_idx, *session, oracle, measured_step_calls,
                     !gpr::geometry::cellIsMicLattice(atoms_config.cell),
-                    config.conv_tol, band_max_step, outer,
+                    config.conv_tol, band_max_step, step_radius, outer,
                     config.verbose && log_rank == 0);
             result.oracle_calls += measured_step_calls;
             result.oracle_calls_outer += measured_step_calls;
