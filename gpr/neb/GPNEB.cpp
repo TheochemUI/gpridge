@@ -14155,9 +14155,21 @@ GPNEBResult runGpOieNeb(
         // measured climb now and takes the measured step from it, the step
         // radius the only walk the model still owns. A rejected step halves
         // that radius and the band stands at the measured point either way.
+        // The return is worth its call only while the model still has a
+        // step to offer at the best climb. With that step exhausted (its
+        // radius zero) the band keeps the walk's endpoint and continues
+        // from it under the drift budget (12_ethane: returned every outer
+        // to the best climb, the walk reached the same drift boundary
+        // every outer and measured a point the model already predicted
+        // within its error).
+        const bool measured_step_available = [&]() {
+            const auto found = measured_step_radius.find(conv_ci_idx);
+            return found == measured_step_radius.end() || found->second > 0.0;
+        }();
         const bool surrogate_walk_measured_non_descent =
-            ci_active && current_ci_oracle_updates_path &&
-            have_best_climb_positions && best_climb_ci_idx == conv_ci_idx &&
+            measured_step_available && ci_active &&
+            current_ci_oracle_updates_path && have_best_climb_positions &&
+            best_climb_ci_idx == conv_ci_idx &&
             std::isfinite(best_climb_oracle_force) &&
             best_climb_oracle_force > config.conv_tol &&
             std::isfinite(current_ci_oracle_force) &&
