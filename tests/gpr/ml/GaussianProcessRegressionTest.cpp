@@ -4185,6 +4185,46 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(covariance.combineParameters(), initial);
 }
 
+TEST_F(GaussianProcessRegressionTest, FitGeometryIsBuiltOnceAndStoredForReuse)
+{
+    // The block geometry of the rows a fit evaluates does not depend on
+    // theta. A geometry marked reused stores its blocks whenever the
+    // absolute budget allows, and assembles the same training covariance
+    // as the direct evaluation; the cache keyed on the rows builds it once
+    // for repeated evaluations and releases it on request.
+    GaussianProcessRegression model;
+    gpr::InputParameters parameters;
+    model.initialize(parameters, conf_info);
+    (void)configureTrainingGeometryModel(model, conf_info);
+    EigenMatrix packed;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality auxiliary;
+    auxiliary.assembleMatrixOfRepetitiveCoordinates(x1.topRows(2), packed,
+                                                    indices);
+    TrainingKernelGeometry reused;
+    ASSERT_TRUE(model.prepareTrainingKernelGeometry(packed, indices, reused,
+                                                    /*reused=*/true));
+    EXPECT_FALSE(reused.streamed);
+    EigenMatrix from_geometry, direct;
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        reused, packed, indices, from_geometry, /*serial_per_rank=*/true,
+        /*include_constant=*/true));
+    model.evaluateTrainingCovarianceMatrix(packed, indices, direct,
+                                           /*serial_per_rank=*/true);
+    ASSERT_EQ(from_geometry.rows(), direct.rows());
+    EXPECT_LT((from_geometry - direct).norm(), 1e-10 * (1.0 + direct.norm()));
+    const std::size_t builds = model.fitGeometryBuildsForTesting();
+    const TrainingKernelGeometry* first = model.fitGeometryFor(packed, indices);
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 1);
+    EXPECT_EQ(model.fitGeometryFor(packed, indices), first);
+    EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 1);
+    model.releaseFitGeometry();
+    EXPECT_NE(model.fitGeometryFor(packed, indices), nullptr);
+    EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 2);
+    model.releaseFitGeometry();
+}
+
 TEST_F(GaussianProcessRegressionTest,
        FeasibleWarmAmplitudeIsNotClampedToAnEnergyOnlyCeiling)
 {

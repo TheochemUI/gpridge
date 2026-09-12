@@ -662,7 +662,7 @@ bool GaussianProcessRegression::
 
 bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-    TrainingKernelGeometry& out) const
+    TrainingKernelGeometry& out, bool reused) const
 {
     // RAII timer: accumulate this build's wall into g_geom_build_seconds on
     // every return path (attribution probe for the incremental-geometry work).
@@ -810,7 +810,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         const std::size_t budget = geometryCacheBudgetBytes();
         const double n_joint = static_cast<double>(x.rows());
         const double working_set = 4.0 * n_joint * n_joint * sizeof(double);
-        out.streamed = bytes > working_set ||
+        out.streamed = (!reused && bytes > working_set) ||
                        (budget > 0 && bytes > static_cast<double>(budget));
         if (out.streamed) {
             const Index_t max_dim =
@@ -1222,6 +1222,32 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 
     out.valid = true;
     return true;
+}
+
+const TrainingKernelGeometry* GaussianProcessRegression::fitGeometryFor(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind) const
+{
+    if (fit_geometry_cache_.valid &&
+        fit_geometry_cache_rows_.rows() == x.rows() &&
+        fit_geometry_cache_rows_.cols() == x.cols() &&
+        fit_geometry_cache_rows_ == x)
+        return &fit_geometry_cache_;
+    fit_geometry_cache_.clear();
+    fit_geometry_cache_rows_.resize(0, 0);
+    if (!prepareTrainingKernelGeometry(x, x_ind, fit_geometry_cache_,
+                                       /*reused=*/true)) {
+        fit_geometry_cache_.clear();
+        return nullptr;
+    }
+    ++fit_geometry_builds_for_testing_;
+    fit_geometry_cache_rows_ = x;
+    return &fit_geometry_cache_;
+}
+
+void GaussianProcessRegression::releaseFitGeometry() const noexcept
+{
+    fit_geometry_cache_.clear();
+    fit_geometry_cache_rows_.resize(0, 0);
 }
 
 double GaussianProcessRegression::kernelNuggetCoefficient(

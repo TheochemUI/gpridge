@@ -72,9 +72,12 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     ScopedPhaseTimer objective_timer(PhaseTimers::objective_seconds);
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
-        TrainingKernelGeometry geom;
-        if (prepareTrainingKernelGeometry(x, x_ind, geom)) {
-            evaluateEnergyAndGradientFromGeometry(w, geom, x, x_ind, y,
+        // The block geometry does not depend on theta: one build serves
+        // every evaluation of the fit (16_oxirane: 31 evaluations per
+        // refit each rebuilt and streamed the 3403 blocks of the same ten
+        // configurations, 0.5 s each).
+        if (const TrainingKernelGeometry* geom = fitGeometryFor(x, x_ind)) {
+            evaluateEnergyAndGradientFromGeometry(w, *geom, x, x_ind, y,
                                                   energy_and_gradient);
             return;
         }
@@ -274,9 +277,8 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
     }
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
-        TrainingKernelGeometry geom;
-        if (prepareTrainingKernelGeometry(x, x_ind, geom)) {
-            return evaluateEnergyFromGeometry(w, geom, x, x_ind, y);
+        if (const TrainingKernelGeometry* geom = fitGeometryFor(x, x_ind)) {
+            return evaluateEnergyFromGeometry(w, *geom, x, x_ind, y);
         }
     }
 
