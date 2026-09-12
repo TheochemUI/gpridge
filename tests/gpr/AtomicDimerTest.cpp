@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "gpr/optimization/RichardsonCurvature.h"
 #include "gpr/optimization/SpectralTrustRegion.h"
 
 #ifdef USE_READCON
@@ -2845,6 +2846,49 @@ TEST_F(AtomicDimerTest, FailedContourPreviewRetainsTheUnchangedModel)
 // inside the radius, the boundary outside it, a transverse negative mode
 // left out unless measured, and the request for the mode that carries the
 // residual.
+TEST(RichardsonCurvatureTest, ExactForQuarticForceAndCertifiesTheSign)
+{
+    // Force component along a direction: F(s) = F0 + c s + b s^2 + d s^3
+    // + e s^4. The central difference at h carries c + d h^2; the h, 2h
+    // combination returns c exactly and the estimate returns d h^2.
+    const double F0 = 0.3, c = 0.0118, b = -2.0, d = 1.5, e = -0.7;
+    const auto force = [&](double s) {
+        return F0 + c * s + b * s * s + d * s * s * s + e * s * s * s * s;
+    };
+    const double h = 0.05;
+    Eigen::VectorXd at_h(1), at_2h(1);
+    at_h << (force(h) - force(-h)) / (2.0 * h);
+    at_2h << (force(2.0 * h) - force(-2.0 * h)) / (4.0 * h);
+    EXPECT_NEAR(at_h(0), c + d * h * h, 1e-12);
+    const Eigen::VectorXd extrapolated =
+        gpr::optim::richardsonExtrapolate(at_h, at_2h);
+    const Eigen::VectorXd estimate =
+        gpr::optim::richardsonTruncation(at_h, at_2h);
+    EXPECT_NEAR(extrapolated(0), c, 1e-12);
+    EXPECT_NEAR(estimate(0), d * h * h, 1e-12);
+    // The stencil's even residual over h is its cubic coefficient scale:
+    // (F(h) + F(-h))/2 - F(0) = b h^2. A curvature below it is not
+    // resolved at one separation; above it, it is.
+    const double anharmonic_scale =
+        (0.5 * (force(h) + force(-h)) - force(0.0)) / h;
+    EXPECT_NEAR(anharmonic_scale, b * h + e * h * h * h, 1e-12);
+    EXPECT_FALSE(
+        gpr::optim::curvatureResolvedByStencil(at_h(0), anharmonic_scale));
+    EXPECT_TRUE(gpr::optim::curvatureResolvedByStencil(0.5, anharmonic_scale));
+    EXPECT_TRUE(gpr::optim::curvatureResolvedByStencil(-0.5, anharmonic_scale));
+    EXPECT_FALSE(gpr::optim::curvatureResolvedByStencil(
+        0.2, std::numeric_limits<double>::quiet_NaN()));
+    // The certified sign follows the extrapolated value against the
+    // truncation estimate; a value inside the estimate is unresolved.
+    EXPECT_EQ(gpr::optim::certifiedCurvatureSign(0.02, 0.004), 1);
+    EXPECT_EQ(gpr::optim::certifiedCurvatureSign(-0.02, 0.004), -1);
+    EXPECT_EQ(gpr::optim::certifiedCurvatureSign(0.002, 0.004), 0);
+    EXPECT_EQ(gpr::optim::certifiedCurvatureSign(-0.002, 0.004), 0);
+    EXPECT_EQ(gpr::optim::certifiedCurvatureSign(
+                  std::numeric_limits<double>::quiet_NaN(), 0.004),
+              0);
+}
+
 TEST(SpectralTrustRegionTest, NewtonInsideAndBoundaryOutsideTheRadius)
 {
     Eigen::VectorXd curvatures(3);
