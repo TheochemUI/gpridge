@@ -5123,7 +5123,8 @@ void AtomicDimerTest::verifyHigherIndexCannotConvergeAfterRecovery()
     for (std::size_t pair = 0; pair < pairs.size(); ++pair) {
         const auto [left, right] = pairs[pair];
         lengths[pair] = (reference.row(0).segment<3>(3 * left) -
-                         reference.row(0).segment<3>(3 * right)).norm();
+                         reference.row(0).segment<3>(3 * right))
+                            .norm();
     }
     auto surface = [pairs, lengths](const Eigen::VectorXd& positions) {
         double energy = 0.0;
@@ -5135,15 +5136,17 @@ void AtomicDimerTest::verifyHigherIndexCannotConvergeAfterRecovery()
             const double distance = bond.norm();
             const double extension = distance - lengths[pair];
             energy -= 0.05 * extension * extension;
-            const Eigen::Vector3d contribution = -0.1 * extension * bond / distance;
+            const Eigen::Vector3d contribution =
+                -0.1 * extension * bond / distance;
             gradient.segment<3>(3 * left) += contribution;
             gradient.segment<3>(3 * right) -= contribution;
         }
         return std::make_pair(energy, gradient);
     };
     gpr::Observation training;
-    for (Eigen::Index coordinate = 0; coordinate < reference.cols(); ++coordinate) {
-        for (double step : {-0.06, 0.0, 0.06}) {
+    for (Eigen::Index coordinate = 0; coordinate < reference.cols();
+         ++coordinate) {
+        for (double step: {-0.06, 0.0, 0.06}) {
             if (step == 0.0 && coordinate != 0) continue;
             gpr::Observation row;
             row.R = reference;
@@ -5176,11 +5179,11 @@ void AtomicDimerTest::verifyHigherIndexCannotConvergeAfterRecovery()
     midpoint.R = reference;
     midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
     midpoint.G = gpr::Coord::Zero(1, reference.cols());
-    pot::PotentialWrapper oracle([&](long n, const double* positions, const int*,
-                                     double* forces, double* energy, double*,
-                                     const double*) {
-        const auto [value, gradient] = surface(
-            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n));
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        const auto [value, gradient] =
+            surface(Eigen::Map<const Eigen::VectorXd>(positions, 3 * n));
         *energy = value;
         Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -gradient;
     });
@@ -5189,7 +5192,8 @@ void AtomicDimerTest::verifyHigherIndexCannotConvergeAfterRecovery()
     dimer.performGPRIterations(midpoint, orientation, oracle);
     const std::string output = testing::internal::GetCapturedStdout() +
                                testing::internal::GetCapturedStderr();
-    ASSERT_NE(output.find("Second negative mode:"), std::string::npos) << output;
+    ASSERT_NE(output.find("Second negative mode:"), std::string::npos)
+        << output;
     EXPECT_GE(dimer.lastNegativeModeCount(), 2) << output;
     EXPECT_FALSE(dimer.final_converged_) << output;
 }
