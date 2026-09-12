@@ -5457,21 +5457,22 @@ gpr::Coord triatomicReference()
 // curvature out of the posterior.
 void AtomicDimerTest::verifySurrogateNegativeModesMeasuredBeforeTranslation()
 {
+    // A surrogate fitted to a surface where every pair stretch is unstable
+    // claims three negative modes at the seed. The nearest index-one
+    // matrix keeps the selected mode and clamps the other two; the
+    // corrected Hessian action along those directions is nonnegative, at
+    // no oracle cost.
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
     initializeTriatomicDimerForHssvdTest(dimer, reference);
     const PairSpringSurface surrogate_surface(reference, {-0.05, -0.05, -0.05});
-    const PairSpringSurface oracle_surface(reference, {-0.05, 0.05, 0.05});
     dimer.getGPRModel()->setHssvdBackend(true);
     dimer.getGPRModel()->setDisableOutputNormalization(true);
     setObservedDataAndFitGPR(surrogate_surface.stencilTraining(reference));
     dimer.getGPRModel()->markHyperparametersFitted();
     dimer.markGPRModelOptimizedForObservedData();
-    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.setUseHssvdAnalyticCurvature(true);
     dimer.setRejectHigherIndexSurrogateConvergence(true);
-    dimer.setUseRgminTranslation(false);
-    dimer.stop_citeria_dimer.force = 0.0514221;
     gpr::Coord seed = gpr::Coord::Zero(1, reference.cols());
     seed(0, 3) = 1.0;
     seed(0, 6) = -1.0;
@@ -5479,26 +5480,29 @@ void AtomicDimerTest::verifySurrogateNegativeModesMeasuredBeforeTranslation()
     gpr::Coord orientation = estimateLowestModeFromGP(reference, seed);
     ASSERT_EQ(orientation.size(), reference.size());
     ASSERT_GE(dimer.lastNegativeModeCount(), 2);
-    gpr::Observation midpoint;
-    midpoint.R = reference;
-    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
-    midpoint.G = gpr::Coord::Zero(1, reference.cols());
-    std::size_t measured = 0;
-    pot::PotentialWrapper oracle = oracle_surface.oracle(measured);
-    testing::internal::CaptureStdout();
-    testing::internal::CaptureStderr();
-    dimer.resolveSurrogateNegativeModesBeforePhase(midpoint, orientation,
-                                                   oracle);
-    const std::string output =
-        recoveryRootLog(testing::internal::GetCapturedStdout() +
-                        testing::internal::GetCapturedStderr());
-    ASSERT_NE(output.find("Surrogate negative mode check:"), std::string::npos)
-        << output;
-    const auto total_measured = totalRecoveryCalls(measured);
-    EXPECT_GE(total_measured, 2u) << output;
-    EXPECT_EQ(total_measured % 2, 0u) << output;
-    (void)estimateLowestModeFromGP(reference, seed);
-    EXPECT_EQ(dimer.lastNegativeModeCount(), 1) << output;
+    // Every transverse negative eigenvalue is either clamped or asserted by
+    // the posterior beyond its curvature uncertainty; the sum is the count.
+    ASSERT_EQ(static_cast<Eigen::Index>(dimer.index_one_clamped_modes_.size()) +
+                  dimer.last_asserted_negative_modes_,
+              dimer.lastNegativeModeCount() - 1);
+    for (const auto& [value, mode]: dimer.index_one_clamped_modes_) {
+        EXPECT_LT(value, 0.0);
+        Eigen::VectorXd action;
+        ASSERT_TRUE(dimer.getGPRModel()->calculateMeanHessianVectorDispatched(
+            reference, mode, action));
+        EXPECT_LT(mode.dot(action), 0.0);
+        dimer.applyIndexOneProjection(mode, action);
+        EXPECT_NEAR(mode.dot(action), 0.0, 1.0e-9);
+    }
+    // The selected mode is left as the surrogate found it.
+    Eigen::VectorXd axis = orientation.row(0).transpose().normalized();
+    Eigen::VectorXd action;
+    ASSERT_TRUE(dimer.getGPRModel()->calculateMeanHessianVectorDispatched(
+        reference, axis, action));
+    const double raw = axis.dot(action);
+    dimer.applyIndexOneProjection(axis, action);
+    EXPECT_NEAR(axis.dot(action), raw, 1.0e-9);
+    EXPECT_LT(raw, 0.0);
 }
 
 // The fitted kernel of a handoff is retained while measured rows lie within
@@ -5768,7 +5772,7 @@ void AtomicDimerTest::verifyFixedThetaRefreshConditionsWithoutRebuild()
         << appended.G.row(0);
 }
 
-TEST_F(AtomicDimerTest, SurrogateNegativeModesAreMeasuredBeforeTranslation)
+TEST_F(AtomicDimerTest, SurrogateNegativeModesAreClampedToIndexOne)
 {
     verifySurrogateNegativeModesMeasuredBeforeTranslation();
 }
