@@ -48,6 +48,9 @@
 #endif
 #include "rgpot/UmaPot/UmaPot.hpp"
 #endif
+#ifdef GPRN_HAS_MOPAC
+#include "gpr/potentials/MopacRgPot.hpp"
+#endif
 
 #if defined(RGPOT_HAS_NWCHEM_FRONTEND) &&             \
     __has_include("rgpot/NWChemPot/NWChemPot.hpp") && \
@@ -448,6 +451,9 @@ struct CliArgs {
     std::string task_name = "omol";  // --task-name (UMA task head)
     int uma_charge = 0;              // --uma-charge
     int uma_spin = 1;                // --uma-spin (multiplicity)
+    int mopac_charge = 0;
+    int mopac_spin = 0;
+    int mopac_model = 4;
     std::string nwchem_basis = "sto-3g";  // --nwchem-basis
     std::string nwchem_theory = "scf";    // --nwchem-theory
     std::string nwchem_scf_type = "rhf";  // --nwchem-scf-type
@@ -716,7 +722,7 @@ CliArgs parseCli(int argc, char** argv)
 
     parser.add(Option("--potential")
                    .argName("NAME")
-                   .help("lj|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|uma|omol")
+                   .help("lj|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|uma|omol|am1|mopac")
                    .handler([&](std::string_view value) {
                        args.potential = std::string(value);
                        args.potential_set = true;
@@ -742,6 +748,24 @@ CliArgs parseCli(int argc, char** argv)
                    .help("UMA spin multiplicity (default 1)")
                    .handler([&](std::string_view value) {
                        args.uma_spin = parseCliInt(value);
+                   }));
+    parser.add(Option("--mopac-charge")
+                   .argName("N")
+                   .help("OpenMOPAC net charge (default 0)")
+                   .handler([&](std::string_view value) {
+                       args.mopac_charge = parseCliInt(value);
+                   }));
+    parser.add(Option("--mopac-spin")
+                   .argName("N")
+                   .help("OpenMOPAC spin excitations, not multiplicity (default 0)")
+                   .handler([&](std::string_view value) {
+                       args.mopac_spin = parseCliInt(value);
+                   }));
+    parser.add(Option("--mopac-model")
+                   .argName("N")
+                   .help("OpenMOPAC model; 4 is AM1 (default 4)")
+                   .handler([&](std::string_view value) {
+                       args.mopac_model = parseCliInt(value);
                    }));
     parser.add(Option("--gp-variance-convention")
                    .argName("NAME")
@@ -1936,6 +1960,23 @@ int main(int argc, char** argv)
                 return 2;
             }
 #endif
+#endif
+#ifdef GPRN_HAS_MOPAC
+        } else if (cli.potential == "mopac" || cli.potential == "am1") {
+            pot::MopacRgPot::Config mcfg;
+            mcfg.charge = cli.mopac_charge;
+            mcfg.spin = cli.mopac_spin;
+            mcfg.model = cli.mopac_model;
+            try {
+                pot::MopacRgPot mpot(mcfg);
+                auto potential = pot::PotentialWrapper::from_rgpot(mpot);
+                atomic_dimer.execute(potential);
+            } catch (const std::exception& ex) {
+                std::cerr << "Error: AM1/MOPAC potential failed: " << ex.what()
+                          << '\n';
+                mpi_lifetime.finalize();
+                return 2;
+            }
 #endif
         } else {
             std::cerr << "Unknown potential: " << cli.potential << "\n";
