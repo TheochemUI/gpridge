@@ -548,32 +548,6 @@ void AtomicDimerTest::verifyTranslationHistoryResetsAtPhaseBoundary()
         << "The first step of a GP phase must not use another phase's secants";
 }
 
-void AtomicDimerTest::verifyFailedContourPreviewRetainsModel()
-{
-    initializeDimerForFirstStepTrustTest(dimer);
-    gpr::Observation observed;
-    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
-        appendHarmonicBondObservation(observed, z);
-    setObservedDataAndFitGPR(observed);
-    gpr::Observation midpoint;
-    appendHarmonicBondObservation(midpoint, 3.5);
-    gpr::Coord orientation(1, 6);
-    orientation << 0.0, 0.0, -1.0, 0.0, 0.0, 1.0;
-    orientation.normalize();
-    dimer.kappa_dimer_beta_ = 5.0;
-    dimer.kappa_dimer_client_ =
-        std::make_unique<gpr::neb::DestRgsaddleClient>();
-    atmd::DimerSurrogateActionCertificate preview;
-    ASSERT_NO_THROW(
-        preview = dimer.previewFirstSurrogateAction(midpoint, orientation));
-    EXPECT_FALSE(preview.valid);
-    EXPECT_FALSE(dimer.getFirstSurrogateActionCertificate().valid);
-    EXPECT_EQ(dimer.getTotalForceCalls(), 0u);
-    EXPECT_EQ(dimer.all_obs.R, observed.R);
-    EXPECT_EQ(dimer.all_obs.G, observed.G);
-    EXPECT_EQ(dimer.all_obs.E, observed.E);
-}
-
 void AtomicDimerTest::verifyKappaSaddleRefinement()
 {
     initializeDimerForFirstStepTrustTest(dimer);
@@ -5499,6 +5473,40 @@ void AtomicDimerTest::verifySurrogateNegativeModesMeasuredBeforeTranslation()
     dimer.applyIndexOneProjection(axis, action);
     EXPECT_NEAR(axis.dot(action), raw, 1.0e-9);
     EXPECT_LT(raw, 0.0);
+}
+
+void AtomicDimerTest::verifyFailedContourPreviewRetainsModel()
+{
+    // The contour force acts at nonnegative dimer curvature, so the
+    // fixture is a minimum of a pair-spring surface with every stiffness
+    // positive; the midpoint is displaced so the gradient is nonzero.
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    const gpr::Observation observed = surface.stencilTraining(reference);
+    setObservedDataAndFitGPR(observed);
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    gpr::Coord orientation = gpr::Coord::Zero(1, reference.cols());
+    orientation(0, 3) = 1.0;
+    orientation(0, 6) = -1.0;
+    orientation.normalize();
+    gpr::Observation midpoint;
+    midpoint.R = reference + 0.02 * orientation;
+    dimer.kappa_dimer_beta_ = 5.0;
+    dimer.kappa_dimer_client_ =
+        std::make_unique<gpr::neb::DestRgsaddleClient>();
+    atmd::DimerSurrogateActionCertificate preview;
+    ASSERT_NO_THROW(
+        preview = dimer.previewFirstSurrogateAction(midpoint, orientation));
+    EXPECT_FALSE(preview.valid);
+    EXPECT_FALSE(dimer.getFirstSurrogateActionCertificate().valid);
+    EXPECT_EQ(dimer.getTotalForceCalls(), 0u);
+    EXPECT_EQ(dimer.all_obs.R, observed.R);
+    EXPECT_EQ(dimer.all_obs.G, observed.G);
+    EXPECT_EQ(dimer.all_obs.E, observed.E);
 }
 
 // The fitted kernel of a handoff is retained while measured rows lie within
