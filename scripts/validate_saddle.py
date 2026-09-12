@@ -148,13 +148,8 @@ def central_difference_hessian(atoms: Atoms, h: float) -> np.ndarray:
     return np.outer(M_inv_sqrt, M_inv_sqrt) * H
 
 
-def vibrational_basis(atoms: Atoms) -> np.ndarray:
-    """Orthonormal complement of mass-weighted rigid translations and rotations.
-
-    The complement has 3N-6 columns for a nonlinear molecule, 3N-5 for a
-    linear molecule, and no columns for an isolated atom. Its dimension
-    depends on geometry, independently of the Hessian spectrum.
-    """
+def rigid_motion_basis(atoms: Atoms) -> np.ndarray:
+    """Mass-weighted translations and rotations as six row vectors."""
     n = len(atoms)
     masses = atoms.get_masses()
     sqrt_m = np.sqrt(masses)
@@ -174,16 +169,27 @@ def vibrational_basis(atoms: Atoms) -> np.ndarray:
         for i in range(n):
             basis[3 + k, 3 * i : 3 * i + 3] = sqrt_m[i] * cross[i]
 
+    return basis
+
+
+def vibrational_basis(atoms: Atoms) -> np.ndarray:
+    """Orthonormal complement of mass-weighted rigid translations and rotations.
+
+    The complement has 3N-6 columns for a nonlinear molecule, 3N-5 for a
+    linear molecule, and no columns for an isolated atom. Its dimension
+    depends on geometry, independently of the Hessian spectrum.
+    """
     # Full U supplies the orthogonal complement even when 3N exceeds six.
-    Q, S, _ = np.linalg.svd(basis.T, full_matrices=True)
+    Q, S, _ = np.linalg.svd(rigid_motion_basis(atoms).T, full_matrices=True)
     rank = int(np.count_nonzero(S > 1e-8))
     return Q[:, rank:]
 
 
 def projector_rigid(atoms: Atoms) -> np.ndarray:
     """Wilson projector onto the mass-weighted vibrational subspace."""
-    basis = vibrational_basis(atoms)
-    return basis @ basis.T
+    Q, S, _ = np.linalg.svd(rigid_motion_basis(atoms).T, full_matrices=False)
+    Q = Q[:, S > 1e-8]
+    return np.eye(3 * len(atoms)) - Q @ Q.T
 
 
 def analyze_saddle(
@@ -217,8 +223,15 @@ def analyze_saddle(
     vibration_freqs = (
         np.sign(eigvals) * np.sqrt(np.abs(eigvals)) * EV_PER_ANG2_AMU_TO_INV_CM
     )
-    # Retain the full 3N spectrum with exact zeros for the excluded rigid modes.
-    freqs = np.sort(np.concatenate((np.zeros(rigid_rank), vibration_freqs)))
+    # The full projected spectrum exposes rigid-mode roundoff for diagnostics.
+    # Classification and physical modes use only the reduced eigenproblem.
+    projector = projector_rigid(atoms)
+    full_eigvals, _ = np.linalg.eigh(projector @ Hmw @ projector)
+    freqs = (
+        np.sign(full_eigvals)
+        * np.sqrt(np.abs(full_eigvals))
+        * EV_PER_ANG2_AMU_TO_INV_CM
+    )
     modes = (basis @ eigvecs[:, imag]) / np.sqrt(np.repeat(atoms.get_masses(), 3))[
         :, None
     ]
