@@ -5113,7 +5113,8 @@ TEST_F(AtomicDimerTest, WriteTraceFrameSelectMetaSeesEnergyFlag)
 
 #endif /* USE_READCON_DB */
 
-void AtomicDimerTest::verifyHigherIndexCannotConvergeAfterRecovery()
+void AtomicDimerTest::verifyHigherIndexCannotConvergeAfterRecovery(
+    bool force_quiet_start)
 {
     gpr::Coord reference(1, 9);
     reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
@@ -5189,7 +5190,12 @@ void AtomicDimerTest::verifyHigherIndexCannotConvergeAfterRecovery()
     });
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
-    dimer.performGPRIterations(midpoint, orientation, oracle);
+    if (force_quiet_start) {
+        dimer.orient_init = orientation;
+        dimer.execute(oracle);
+    } else {
+        dimer.performGPRIterations(midpoint, orientation, oracle);
+    }
     const std::string output = testing::internal::GetCapturedStdout() +
                                testing::internal::GetCapturedStderr();
     ASSERT_NE(output.find("Second negative mode:"), std::string::npos)
@@ -5201,6 +5207,11 @@ void AtomicDimerTest::verifyHigherIndexCannotConvergeAfterRecovery()
 TEST_F(AtomicDimerTest, HigherIndexCannotConvergeAfterOneRecoveryStep)
 {
     verifyHigherIndexCannotConvergeAfterRecovery();
+}
+
+TEST_F(AtomicDimerTest, ForceQuietStartCannotBypassHigherIndexRecovery)
+{
+    verifyHigherIndexCannotConvergeAfterRecovery(true);
 }
 
 } /* namespace tests */

@@ -121,7 +121,7 @@ public:
     void verifyMeasuredRotationRefinesAtFixedMidpoint();
     void verifyForceQuietPhaseRefreshesMode();
     void verifyAnalyticHessianRotation();
-    void verifyHigherIndexCannotConvergeAfterRecovery();
+    void verifyHigherIndexCannotConvergeAfterRecovery(bool force_quiet_start = false);
 
     atmd::AtomicDimer dimer;
 
