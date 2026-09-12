@@ -9375,13 +9375,18 @@ GPNEBResult runGpOieNeb(
                 requested_fixed_image_lease, oie_ci_idx,
                 adjacent_mep_recovery.ciIndex(),
                 adjacent_mep_recovery.targetImage());
+        // The hold lasts until the oracle has measured the stepped image;
+        // a surrogate relaxation of the image before that undoes the step.
+        if (measured_step_hold_image > 0 &&
+            measured_step_hold_image < path.numImages() - 1 &&
+            path.image(measured_step_hold_image).evaluated)
+            measured_step_hold_image = -1;
         if (measured_step_hold_image > 0 &&
             measured_step_hold_image < path.numImages() - 1 &&
             fixed_image_lease.image_index <= 0) {
             fixed_image_lease.image_index = measured_step_hold_image;
             fixed_image_lease.retain_climbing_marker = true;
         }
-        measured_step_hold_image = -1;
         const int fixed_image = fixed_image_lease.image_index;
         const int protected_oie_ci_idx =
             fixed_image_lease.retain_climbing_marker ? fixed_image : -1;
@@ -11909,9 +11914,12 @@ GPNEBResult runGpOieNeb(
                     image_evaluated, image_observed_current));
         const bool classic_ci_current_row_required =
             classic_oie_relaxation && valid_current_ci;
+        const bool measured_step_needs_ci_oracle =
+            measured_step_hold_image > 0 && measured_step_hold_image == ci_idx;
         const int oracle_chain_priority_idx =
-            classic_ci_current_row_required ? ci_idx
-                                            : certificate_chain_priority_idx;
+            (classic_ci_current_row_required || measured_step_needs_ci_oracle)
+                ? ci_idx
+                : certificate_chain_priority_idx;
         const int local_recovery_image =
             fixed_image_lease.model_growth_required
                 ? fixed_image
@@ -11953,7 +11961,9 @@ GPNEBResult runGpOieNeb(
                                            accepted_drift_kind},
             ci_activation_needs_oracle || saddle_handoff_needs_ci_oracle ||
                 ci_candidate_handover_needs_oracle ||
-                ci_convergence_needs_oracle || classic_ci_current_row_required,
+                ci_convergence_needs_oracle ||
+                classic_ci_current_row_required ||
+                measured_step_needs_ci_oracle,
             pending_band_action_acquisition);
         if (current_band_acquisition_image > 0) {
             local_oracle_decision =
@@ -13912,6 +13922,12 @@ GPNEBResult runGpOieNeb(
                     config.verbose && log_rank == 0);
             if (measured_ci_step_applied) {
                 measured_step_hold_image = conv_ci_idx;
+                // The recovery anchors refer to the geometry before the
+                // step; left active they re-stage that geometry and
+                // suppress the measurement the step asks for.
+                adjacent_mep_recovery.clear();
+                recovery_stencil_anchor.clear();
+                recovery_growth_backtrack_target.clear();
                 recordLatestClimbRestartSnapshot(conv_ci_idx,
                                                  /*from_drift=*/false);
                 frozen_sweep = false;
