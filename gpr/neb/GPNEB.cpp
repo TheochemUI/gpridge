@@ -3525,21 +3525,16 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
                                        NEBOracle& oracle, int& oracle_calls,
                                        bool project_rotations, double conv_tol,
                                        double max_radius, double& radius,
+                                       Eigen::VectorXd& exhausted_prediction,
                                        bool surrogate_measured_non_descent,
                                        int outer, bool verbose)
 {
     if (image_idx <= 0 || image_idx >= path.numImages() - 1) return false;
     Image& image = path.image(image_idx);
-    // A step the oracle measured worse than its origin was rejected and
-    // halved the radius (the trust-region contraction); a step measured
-    // better restores the full radius. Below the coordinate resolution
-    // there is no step left to take.
-    if (!(radius > 0.0) || !std::isfinite(radius) || radius * radius <= 1.0e-12)
-        return false;
+    if (!std::isfinite(radius) || radius < 0.0) return false;
     const Eigen::Index dof = image.positions.size();
     if (!image.evaluated || image.gradient.size() != dof || dof % 3 != 0 ||
         !image.gradient.allFinite() || !image.positions.allFinite() ||
-        !(radius > 0.0) || !std::isfinite(radius) ||
         !(std::isfinite(conv_tol) && conv_tol >= 0.0))
         return false;
     const double true_force = saddleForceMagnitude(image.gradient);
@@ -3555,6 +3550,30 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
     const Eigen::VectorXd model_error_vector =
         probe.G.row(0).transpose() - image.gradient;
     const double model_error = saddleForceMagnitude(model_error_vector);
+    // A step the oracle measured worse than its origin was rejected and
+    // halved the radius (the trust-region contraction); a step measured
+    // better restores the full radius. A rejection inside the model's
+    // resolution ended the stepping on that model: its prediction at the
+    // point is kept, and the stepping resumes at the full radius once the
+    // refits have moved that prediction by more than the model's error
+    // here, a new model with a new step (17_claisen on the proposal-gated
+    // runtime: the radius zeroed at outer 30 and the cycle ran to outer 85
+    // while every refit changed the model).
+    if (!(radius > 0.0)) {
+        if (exhausted_prediction.size() != dof) return false;
+        const double prediction_change = saddleForceMagnitude(
+            probe.G.row(0).transpose() - exhausted_prediction);
+        if (!(prediction_change > model_error)) return false;
+        radius = max_radius;
+        exhausted_prediction.resize(0);
+        if (verbose) {
+            std::cout << "[oie-measured-step] outer=" << outer
+                      << " image=" << image_idx << " prediction moved by "
+                      << prediction_change << " against model error "
+                      << model_error << "; step radius restored" << std::endl;
+        }
+    }
+    if (radius * radius <= 1.0e-12) return false;
     // A surrogate walk from this point that the oracle measured as
     // non-descent is the same evidence as a model error above the
     // residual: the model cannot converge the image from here on its own.
@@ -3628,6 +3647,7 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
                       << std::endl;
         }
         radius = 0.0;
+        exhausted_prediction = probe.G.row(0).transpose();
         return false;
     }
     // The step and its measurement are one action. A stepped image left
@@ -3677,9 +3697,10 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
         // while the model predicted a reduction above it: the model is
         // wrong at first order here, and no shorter step on it can tell
         // (10_ene: halvings to 2e-4 A, each measured within 1e-3 eV/A).
-        // The measured row corrects the model; the radius returns with
-        // the next best climb.
+        // The measured row corrects the model; the radius returns when
+        // the model's prediction here has moved.
         radius = 0.0;
+        exhausted_prediction = probe.G.row(0).transpose();
     }
     if (verbose) {
         std::cout << "[oie-measured-step] outer=" << outer
@@ -8763,6 +8784,7 @@ GPNEBResult runGpOieNeb(
     int measured_step_hold_image = -1;
     // Trust radius of the measured climbing-image step per image.
     std::map<int, double> measured_step_radius;
+    std::map<int, Eigen::VectorXd> measured_step_exhausted_prediction;
     // Geometries the oracle refused (an exception from the potential). A
     // refused geometry is a failed measurement, not an abort: it appends
     // no row and is not asked again while an image sits on it.
@@ -8924,6 +8946,7 @@ GPNEBResult runGpOieNeb(
         have_best_climb_positions = true;
         // The step radius describes the model at the previous best climb.
         measured_step_radius.erase(climb_idx);
+        measured_step_exhausted_prediction.erase(climb_idx);
         best_climb_ci_idx = certifiedClimbIndex(climb_idx);
         best_climb_barrier = climbRestartBarrier(best_climb_ci_idx);
         best_climb_ci_energy = std::numeric_limits<double>::quiet_NaN();
@@ -14145,6 +14168,7 @@ GPNEBResult runGpOieNeb(
                     path, conv_ci_idx, *session, oracle, measured_step_calls,
                     !gpr::geometry::cellIsMicLattice(atoms_config.cell),
                     config.conv_tol, band_max_step, step_radius,
+                    measured_step_exhausted_prediction[conv_ci_idx],
                     /*surrogate_measured_non_descent=*/false, outer,
                     config.verbose && log_rank == 0);
             result.oracle_calls += measured_step_calls;
@@ -14181,17 +14205,10 @@ GPNEBResult runGpOieNeb(
         // measured climb now and takes the measured step from it, the step
         // radius the only walk the model still owns. A rejected step halves
         // that radius and the band stands at the measured point either way.
-        // The return is worth its call only while the model still has a
-        // step to offer at the best climb. With that step exhausted (its
-        // radius zero) the band keeps the walk's endpoint and continues
-        // from it under the drift budget (12_ethane: returned every outer
-        // to the best climb, the walk reached the same drift boundary
-        // every outer and measured a point the model already predicted
-        // within its error).
-        const bool measured_step_available = [&]() {
-            const auto found = measured_step_radius.find(conv_ci_idx);
-            return found == measured_step_radius.end() || found->second > 0.0;
-        }();
+        // The measured step decides for itself whether the model at the
+        // best climb still has a step to offer (its radius, restored when
+        // the refits have moved the model's prediction there); the return
+        // costs no call when it has none.
         // A walk whose endpoint the surrogate itself ranks below the best
         // measured climb proposed an improvement; when the oracle refuses
         // it, the row is information and the refit makes the next walk a
@@ -14207,7 +14224,7 @@ GPNEBResult runGpOieNeb(
             std::isfinite(best_climb_oracle_force) &&
             walk_endpoint_gp_force >= best_climb_oracle_force;
         const bool surrogate_walk_measured_non_descent =
-            measured_step_available && walk_not_a_proposal && ci_active &&
+            walk_not_a_proposal && ci_active &&
             current_ci_oracle_updates_path && have_best_climb_positions &&
             best_climb_ci_idx == conv_ci_idx &&
             std::isfinite(best_climb_oracle_force) &&
@@ -14237,6 +14254,7 @@ GPNEBResult runGpOieNeb(
                     path, conv_ci_idx, *session, oracle, measured_step_calls,
                     !gpr::geometry::cellIsMicLattice(atoms_config.cell),
                     config.conv_tol, band_max_step, step_radius,
+                    measured_step_exhausted_prediction[conv_ci_idx],
                     /*surrogate_measured_non_descent=*/true, outer,
                     config.verbose && log_rank == 0);
             result.oracle_calls += measured_step_calls;
@@ -14248,9 +14266,14 @@ GPNEBResult runGpOieNeb(
             best_climb_oracle_force = path.nebForce(conv_ci_idx).norm();
             last_outer_oracle_force = best_climb_oracle_force;
             const double retained_radius = step_radius;
+            const Eigen::VectorXd retained_prediction =
+                measured_step_exhausted_prediction[conv_ci_idx];
             recordBestClimbRestartSnapshot(conv_ci_idx);
-            if (!measured_ci_step_applied)
+            if (!measured_ci_step_applied) {
                 measured_step_radius[conv_ci_idx] = retained_radius;
+                measured_step_exhausted_prediction[conv_ci_idx] =
+                    retained_prediction;
+            }
             adjacent_mep_recovery.clear();
             recovery_stencil_anchor.clear();
             recovery_growth_backtrack_target.clear();
