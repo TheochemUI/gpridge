@@ -1185,6 +1185,43 @@ void AtomicDimer::resolveSurrogateNegativeModesBeforePhase(
     }
 }
 
+double AtomicDimer::directionalCurvatureUncertainty(
+    const gpr::Coord& R, const Eigen::VectorXd& direction)
+{
+    // sd of (g(x + h u) - g(x - h u)) . u / (2 h) under the posterior
+    // gradient variance at the two stencil points, with h the dimer
+    // separation; the gradient variances are taken uncorrelated, which
+    // bounds the true value from above.
+    if (gpr_model == nullptr || R.rows() != 1 || direction.size() != R.cols() ||
+        !(dimer_sep > 0.0) || !std::isfinite(dimer_sep))
+        return std::numeric_limits<double>::quiet_NaN();
+    double variance = 0.0;
+    for (const double sign: {1.0, -1.0}) {
+        variance_probe_scratch_.R =
+            R + sign * dimer_sep * direction.transpose();
+        calculateApproximateVariance(variance_probe_scratch_);
+        if (variance_probe_scratch_.G.rows() < 1 ||
+            variance_probe_scratch_.G.cols() != direction.size() ||
+            !variance_probe_scratch_.G.row(0).allFinite())
+            return std::numeric_limits<double>::quiet_NaN();
+        variance += variance_probe_scratch_.G.row(0).cwiseMax(0.0).dot(
+            direction.cwiseAbs2().transpose());
+    }
+    return std::sqrt(variance) / (2.0 * dimer_sep);
+}
+
+void AtomicDimer::applyIndexOneProjection(const Eigen::VectorXd& direction,
+                                          Eigen::VectorXd& action) const
+{
+    // H_proj v = H v - sum_k lambda_k (u_k . v) u_k over the clamped
+    // pairs: the action of the nearest index-one matrix.
+    if (action.size() != direction.size()) return;
+    for (const auto& [value, mode]: index_one_clamped_modes_) {
+        if (mode.size() != direction.size()) continue;
+        action -= value * mode.dot(direction) * mode;
+    }
+}
+
 double AtomicDimer::forceNormForConvergence(
     const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const
 {
@@ -1560,10 +1597,13 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
         gpr_model->prepareMeanHessianVectorHssvd(middle_point.R, prepared);
     std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)> action =
         [&](const Eigen::VectorXd& v, Eigen::VectorXd& hv) {
-            if (have_prepared)
-                return gpr_model->applyMeanHessianVectorHssvd(prepared, v, hv);
-            return gpr_model->calculateMeanHessianVectorDispatched(
-                middle_point.R, v, hv);
+            const bool ok =
+                have_prepared
+                    ? gpr_model->applyMeanHessianVectorHssvd(prepared, v, hv)
+                    : gpr_model->calculateMeanHessianVectorDispatched(
+                          middle_point.R, v, hv);
+            if (ok) applyIndexOneProjection(v, hv);
+            return ok;
         };
     const auto callback = [](void* user, int64_t n, const double* v,
                              double* hv) -> int {
@@ -2804,6 +2844,32 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         const Eigen::Index negative_mode_count =
             (es.eigenvalues().array() < 0.0).count();
         last_negative_mode_count_ = negative_mode_count;
+        // Nearest index-one matrix in the Frobenius norm (Higham's nearest
+        // PSD projection with the selected mode exempt): every other
+        // negative eigenvalue is clamped to zero. The clamped pairs are the
+        // rank-k correction the translation applies to the surrogate
+        // Hessian action; the measured terminal stencil, not the surrogate,
+        // certifies the index.
+        // The projection is weighted by the posterior: a transverse
+        // eigenvalue the posterior asserts to be negative beyond its own
+        // curvature uncertainty along that direction is kept, so it reaches
+        // the measured index stencil as a genuine second mode; one the
+        // posterior cannot distinguish from zero is clamped. The curvature
+        // uncertainty is the posterior gradient variance across the dimer's
+        // own separation, the stencil the search measures curvature with.
+        index_one_clamped_modes_.clear();
+        Eigen::Index asserted = 0;
+        for (Eigen::Index k = 0; k < es.eigenvalues().size(); ++k) {
+            if (k == mode_index || !(es.eigenvalues()(k) < 0.0)) continue;
+            const Eigen::VectorXd mode = Q * es.eigenvectors().col(k);
+            const double sigma = directionalCurvatureUncertainty(R, mode);
+            if (std::isfinite(sigma) && es.eigenvalues()(k) < -sigma) {
+                ++asserted;
+                continue;
+            }
+            index_one_clamped_modes_.emplace_back(es.eigenvalues()(k), mode);
+        }
+        last_asserted_negative_modes_ = asserted;
         additional_mode_.resize(0);
         additional_gp_curvature_ = std::numeric_limits<double>::quiet_NaN();
         if (es.eigenvectors().cols() >= 2) {
@@ -2820,7 +2886,10 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
                 << ", lowest_curvature=" << es.eigenvalues()(0)
                 << ", selected_curvature=" << es.eigenvalues()(mode_index)
                 << ", first_nonnegative_curvature="
-                << first_nonnegative_curvature << ").\n";
+                << first_nonnegative_curvature
+                << ", index_one_clamped=" << index_one_clamped_modes_.size()
+                << ", asserted_negative=" << last_asserted_negative_modes_
+                << ").\n";
         gpr::Coord mode =
             rowModeFromVector(Q * es.eigenvectors().col(mode_index));
         if (mode.size() != dof) return empty_mode();
@@ -4005,8 +4074,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                             middle_point, orient);
         }
         const gpr::Coord R_phase_start = middle_point.R;
-        resolveSurrogateNegativeModesBeforePhase(middle_point, orient,
-                                                 potential);
 
         bool require_midpoint_oracle = false;
         curvature = performRotationAndTranslationWithGPR(
