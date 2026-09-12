@@ -45,6 +45,8 @@
 #include "../auxiliary/Distance.h"
 #include "../auxiliary/MinImage.h"
 #include "../auxiliary/PairCutoff.h"
+#include "../dimer/Dimer.h"
+#include "../optimization/SpectralTrustRegion.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/ObservationAcquisition.h"
 #include "gpr/ml/ScaleFreeTrustRegion.h"
@@ -3503,6 +3505,103 @@ bool AdjacentMepRecoveryState::commitPendingTrial(
     target.evaluated = true;
     path.computeNEBForces();
     retainMeasuredInverseCurvature(trial_gradient);
+    return true;
+}
+
+/// A measured climbing-image step for the tolerance edge. The surrogate
+/// band cannot converge a climbing image whose measured force is above
+/// tolerance when the surrogate's own force error at that point exceeds
+/// the remaining residual: its relaxation walks the image within the
+/// model's error, measured (17_claisen: 20 outers at 0.056-0.066 eV/A
+/// against 0.0514, the surrogate climbing force at 0.14). The step is
+/// the trust-region minimizer of the modified quadratic model on the
+/// surrogate Hessian's spectrum with the measured gradient as the force,
+/// the lowest curvature reversed; the caller holds the image through the
+/// next surrogate relaxation and measures it there.
+bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
+                                       ActiveLearningSession& session,
+                                       bool project_rotations, double conv_tol,
+                                       double radius, int outer, bool verbose)
+{
+    if (image_idx <= 0 || image_idx >= path.numImages() - 1) return false;
+    Image& image = path.image(image_idx);
+    const Eigen::Index dof = image.positions.size();
+    if (!image.evaluated || image.gradient.size() != dof || dof % 3 != 0 ||
+        !image.gradient.allFinite() || !image.positions.allFinite() ||
+        !(radius > 0.0) || !std::isfinite(radius) ||
+        !(std::isfinite(conv_tol) && conv_tol >= 0.0))
+        return false;
+    const double true_force = saddleForceMagnitude(image.gradient);
+    if (!(true_force > conv_tol)) return false;
+    auto model = session.acquireGlobalModel();
+    gpr::Observation probe;
+    probe.R.resize(1, dof);
+    probe.R.row(0) = image.positions.transpose();
+    model.gp().calculatePotentialDispatched(probe);
+    if (probe.G.rows() < 1 || probe.G.cols() != dof ||
+        !probe.G.row(0).allFinite())
+        return false;
+    const Eigen::VectorXd model_error_vector =
+        probe.G.row(0).transpose() - image.gradient;
+    const double model_error = saddleForceMagnitude(model_error_vector);
+    if (!(model_error > true_force - conv_tol)) return false;
+    // The physical subspace: the complement of the rigid motions.
+    const Eigen::MatrixXd rigid =
+        dimer::rigid_motion_basis(probe.R, project_rotations);
+    Eigen::MatrixXd Q;
+    if (rigid.cols() > 0 && rigid.cols() < dof) {
+        Eigen::HouseholderQR<Eigen::MatrixXd> qr(rigid);
+        const Eigen::MatrixXd full = qr.householderQ();
+        Q = full.rightCols(dof - rigid.cols());
+    } else if (rigid.cols() == 0) {
+        Q = Eigen::MatrixXd::Identity(dof, dof);
+    } else {
+        return false;
+    }
+    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+    const bool have_prepared =
+        model.gp().prepareMeanHessianVectorHssvd(probe.R, prepared);
+    Eigen::MatrixXd HQ;
+    bool have_block = have_prepared &&
+                      model.gp().applyMeanHessianBlockHssvd(prepared, Q, HQ) &&
+                      HQ.rows() == dof && HQ.cols() == Q.cols() &&
+                      HQ.allFinite();
+    if (!have_block) {
+        HQ.resize(dof, Q.cols());
+        for (Eigen::Index c = 0; c < Q.cols(); ++c) {
+            Eigen::VectorXd hv;
+            const Eigen::VectorXd q = Q.col(c);
+            const bool ok =
+                have_prepared
+                    ? model.gp().applyMeanHessianVectorHssvd(prepared, q, hv)
+                    : model.gp().calculateMeanHessianVectorDispatched(probe.R,
+                                                                      q, hv);
+            if (!ok || hv.size() != dof || !hv.allFinite()) return false;
+            HQ.col(c) = hv;
+        }
+    }
+    Eigen::MatrixXd Hsub = Q.transpose() * HQ;
+    Hsub = 0.5 * (Hsub + Hsub.transpose());
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hsub);
+    if (es.info() != Eigen::Success || es.eigenvalues().size() == 0 ||
+        !(es.eigenvalues()(0) < 0.0))
+        return false;
+    const gpr::optim::SpectralTrustRegionStep solved =
+        gpr::optim::spectralTrustRegionStep(
+            es.eigenvalues(), Eigen::MatrixXd(Q * es.eigenvectors()), 0,
+            Eigen::VectorXd(-image.gradient), radius, {});
+    if (!solved.valid) return false;
+    image.positions += solved.step;
+    image.evaluated = false;
+    path.computeNEBForces();
+    if (verbose) {
+        std::cout << "[oie-measured-step] outer=" << outer
+                  << " image=" << image_idx << " true_force=" << true_force
+                  << " model_error=" << model_error << " tolerance=" << conv_tol
+                  << " length=" << solved.length << " sigma=" << solved.sigma
+                  << " lowest_curvature=" << es.eigenvalues()(0)
+                  << " flat=" << solved.flat << std::endl;
+    }
     return true;
 }
 
@@ -8569,6 +8668,9 @@ GPNEBResult runGpOieNeb(
             : static_cast<detail::BandRelaxationEngine&>(band_optimizer);
 #endif
     int active_oie_fixed_image = -1;
+    // The climbing image held through the surrogate relaxation that follows
+    // a measured climbing-image step, so the oracle measures the step.
+    int measured_step_hold_image = -1;
     detail::OieRecoveryStencilAnchor recovery_stencil_anchor;
     detail::ProposalAcquisitionTarget recovery_growth_backtrack_target;
     // Barrier of the last certified-best snapshot whose restore fired
@@ -9268,11 +9370,18 @@ GPNEBResult runGpOieNeb(
             detail::selectOieClimbingImageIndex(ci_active, path);
         const OieFixedImageLease requested_fixed_image_lease =
             detail::resolveOieFixedImageLease(config, path, oie_ci_idx, outer);
-        const OieFixedImageLease fixed_image_lease =
+        OieFixedImageLease fixed_image_lease =
             detail::arbitrateOieRecoveryBandOwnership(
                 requested_fixed_image_lease, oie_ci_idx,
                 adjacent_mep_recovery.ciIndex(),
                 adjacent_mep_recovery.targetImage());
+        if (measured_step_hold_image > 0 &&
+            measured_step_hold_image < path.numImages() - 1 &&
+            fixed_image_lease.image_index <= 0) {
+            fixed_image_lease.image_index = measured_step_hold_image;
+            fixed_image_lease.retain_climbing_marker = true;
+        }
+        measured_step_hold_image = -1;
         const int fixed_image = fixed_image_lease.image_index;
         const int protected_oie_ci_idx =
             fixed_image_lease.retain_climbing_marker ? fixed_image : -1;
@@ -13789,7 +13898,28 @@ GPNEBResult runGpOieNeb(
                     ci_force_confident,
                     config.climbing_image_converged_only && ci_active);
         }
-        if (!result.converged && !config.outer_iter_hook &&
+        bool measured_ci_step_applied = false;
+        if (!result.converged && !config.outer_iter_hook && session &&
+            ci_active && config.climbing_image_converged_only &&
+            current_ci_oracle_updates_path && ci_true_saddle_energy_ok &&
+            conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1 &&
+            path.image(conv_ci_idx).evaluated) {
+            measured_ci_step_applied =
+                detail::applyOieMeasuredClimbingImageStep(
+                    path, conv_ci_idx, *session,
+                    !gpr::geometry::cellIsMicLattice(atoms_config.cell),
+                    config.conv_tol, band_max_step, outer,
+                    config.verbose && log_rank == 0);
+            if (measured_ci_step_applied) {
+                measured_step_hold_image = conv_ci_idx;
+                recordLatestClimbRestartSnapshot(conv_ci_idx,
+                                                 /*from_drift=*/false);
+                frozen_sweep = false;
+                band_stepper.reset();
+            }
+        }
+        if (!measured_ci_step_applied && !result.converged &&
+            !config.outer_iter_hook &&
             (ci_gp_min_trap || ci_true_force_worsened) &&
             current_ci_oracle_updates_path && previous_ci_oracle_position &&
             previous_ci_oracle_force && same_previous_ci_oracle &&

@@ -25,6 +25,8 @@
 #include <utility>
 #include <vector>
 
+#include "gpr/optimization/SpectralTrustRegion.h"
+
 #ifdef USE_READCON
 #include "readcon-core.h"
 #endif
@@ -2837,6 +2839,51 @@ TEST_F(AtomicDimerTest, HssvdFirstSurrogateActionPreviewMatchesExecutedStep)
 TEST_F(AtomicDimerTest, FailedContourPreviewRetainsTheUnchangedModel)
 {
     verifyFailedContourPreviewRetainsModel();
+}
+
+// The spectral trust-region step on a diagonal model: the Newton step
+// inside the radius, the boundary outside it, a transverse negative mode
+// left out unless measured, and the request for the mode that carries the
+// residual.
+TEST(SpectralTrustRegionTest, NewtonInsideAndBoundaryOutsideTheRadius)
+{
+    Eigen::VectorXd curvatures(3);
+    curvatures << -2.0, 1.0, 4.0;
+    const Eigen::MatrixXd modes = Eigen::MatrixXd::Identity(3, 3);
+    Eigen::VectorXd force(3);
+    force << 0.4, -0.3, 0.8;
+    const auto inside = gpr::optim::spectralTrustRegionStep(curvatures, modes,
+                                                            0, force, 10.0, {});
+    ASSERT_TRUE(inside.valid);
+    // Reversed selected curvature: s0 = -F0 / 2; transverse Newton steps.
+    EXPECT_NEAR(inside.step(0), -0.2, 1e-12);
+    EXPECT_NEAR(inside.step(1), -0.3, 1e-12);
+    EXPECT_NEAR(inside.step(2), 0.2, 1e-12);
+    EXPECT_EQ(inside.sigma, 0.0);
+    const auto outside = gpr::optim::spectralTrustRegionStep(curvatures, modes,
+                                                             0, force, 0.1, {});
+    ASSERT_TRUE(outside.valid);
+    EXPECT_NEAR(outside.length, 0.1, 1e-8);
+    EXPECT_GT(outside.sigma, 0.0);
+
+    curvatures << -2.0, -1.0, 4.0;
+    const auto flat = gpr::optim::spectralTrustRegionStep(curvatures, modes, 0,
+                                                          force, 10.0, {});
+    ASSERT_TRUE(flat.valid);
+    EXPECT_EQ(flat.flat, 1);
+    EXPECT_EQ(flat.step(1), 0.0);
+    EXPECT_EQ(flat.request, 1);
+    EXPECT_FALSE(flat.descends_measured);
+    Eigen::VectorXd measured_direction = Eigen::VectorXd::Zero(3);
+    measured_direction(1) = 1.0;
+    const auto measured = gpr::optim::spectralTrustRegionStep(
+        curvatures, modes, 0, force, 10.0, {{measured_direction, -1.0}});
+    ASSERT_TRUE(measured.valid);
+    EXPECT_TRUE(measured.descends_measured);
+    EXPECT_EQ(measured.flat, 0);
+    // Descent along the measured negative mode follows the force to the
+    // boundary of the shifted model.
+    EXPECT_GT(measured.step(1) * force(1), 0.0);
 }
 
 TEST_F(AtomicDimerTest, ProjectedStepContractsToTheSurrogateSaddle)
