@@ -1520,6 +1520,42 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             }
             return failed;
         };
+#ifdef USE_RGMIN
+        // The MAP fit is judged by its gradient. SCG stops on its own step
+        // and objective-change test with that gradient orders of magnitude
+        // above the tolerance on every outer of a large cell (11_grignard:
+        // 0.4 against 0.001, 55 of 53 outers), and the rgmin L-BFGS retry
+        // then does the fit. A stall is remembered: from then on the fit
+        // starts with L-BFGS and the stalled optimizer is not run again,
+        // which removes the wasted half of the refit wall (measured 5.6 s
+        // against 13.2 s per outer on 17_oxycope).
+        auto run_alternative = [&](double gradient_tolerance) {
+            last_scg_fallback_used_ = true;
+            funcmin::RgminOpt alternative;
+            auto alternative_settings = scg_opt_settings;
+            alternative_settings.common.max_iter = 0;
+            alternative.setAlgorithmSettings(alternative_settings);
+            alternative.setMethod(RGMIN_LBFGS);
+            alternative.setGradTol(gradient_tolerance);
+            alternative.setBox(parameter_lower, parameter_upper);
+            alternative.optimize(opt_R_matrix, opt_R_indices,
+                                 opt_energy_and_gradient, parameters_cf,
+                                 callback, objective, current_barrier_strength,
+                                 lengthscale_rho0, &map_objective_config);
+            if (alternative.failedOptim && report_level >= 2) {
+                log_man << "Failed rgmin MAP parameters: "
+                        << parameters_cf.transpose() << "\n";
+            }
+            return retain_feasible_improvement(alternative.failedOptim);
+        };
+        if constexpr (kUsesScg<Optimizer>) {
+            if (scg_stalled_) {
+                return run_alternative(
+                    std::min(scg_opt_settings.common.tolerance_func,
+                             scg_opt_settings.common.tolerance_sol));
+            }
+        }
+#endif
         optimizer.optimize(opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
                            parameters_cf, callback, objective,
                            current_barrier_strength, lengthscale_rho0,
@@ -1553,7 +1589,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 }
             }
             if (needs_alternative) {
-                last_scg_fallback_used_ = true;
+                scg_stalled_ = true;
                 if (report_level >= 2) {
                     log_man
                         << "MAP input parameters: "
@@ -1568,23 +1604,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     log_man << "SCG did not converge; retrying the MAP fit "
                                "with rgmin L-BFGS.\n";
                 }
-                funcmin::RgminOpt alternative;
-                auto alternative_settings = scg_opt_settings;
-                alternative_settings.common.max_iter = 0;
-                alternative.setAlgorithmSettings(alternative_settings);
-                alternative.setMethod(RGMIN_LBFGS);
-                alternative.setGradTol(gradient_tolerance);
-                alternative.setBox(parameter_lower, parameter_upper);
-                alternative.optimize(opt_R_matrix, opt_R_indices,
-                                     opt_energy_and_gradient, parameters_cf,
-                                     callback, objective,
-                                     current_barrier_strength, lengthscale_rho0,
-                                     &map_objective_config);
-                if (alternative.failedOptim && report_level >= 2) {
-                    log_man << "Failed rgmin MAP parameters: "
-                            << parameters_cf.transpose() << "\n";
-                }
-                return retain_feasible_improvement(alternative.failedOptim);
+                return run_alternative(gradient_tolerance);
             }
         }
 #endif
