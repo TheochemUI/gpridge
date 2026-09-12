@@ -9,8 +9,8 @@ translation+rotation modes that sit at zero frequency for a free molecule
 surviving mode spectrum + the imaginary-frequency count.
 
 A proper transition state has exactly one imaginary mode after projection.
-Zero modes indicate the geometry is a minimum (or higher-order saddle if
->1 imaginary).
+No imaginary modes indicate a minimum; more than one indicates a higher-order
+saddle. Soft physical modes remain part of the vibrational spectrum.
 
 The optional --irc-step branch performs a minimum-mode-displaced
 relaxation rather than a true Page-McIver IRC: it perturbs by +/- the
@@ -50,8 +50,8 @@ Inputs:
     --model         metatomic .pt model or UMA .pt2 package path
     --uma-engine    rgpot libuma_engine shared library; selects the UMA oracle
     --displacement  per-atom Cartesian step for FD Hessian (default 0.01 A)
-    --freq-tol      threshold below which a frequency is treated as zero
-                    (default 50 cm^-1, generous for free-molecule rigid modes)
+    --freq-tol      diagnostic threshold for soft physical frequencies
+                    (default 50 cm^-1); does not change the saddle index
     --json          write a JSON report to this path (in addition to stdout)
     --irc-step      if > 0, follow the imaginary mode +/- this displacement
                     (Angstrom) and minimize, then print the resulting basin
@@ -148,12 +148,12 @@ def central_difference_hessian(atoms: Atoms, h: float) -> np.ndarray:
     return np.outer(M_inv_sqrt, M_inv_sqrt) * H
 
 
-def projector_rigid(atoms: Atoms) -> np.ndarray:
-    """Wilson projector P that annihilates the rigid trans+rot subspace.
+def vibrational_basis(atoms: Atoms) -> np.ndarray:
+    """Orthonormal complement of mass-weighted rigid translations and rotations.
 
-    Builds the 6 (non-linear) or 5 (linear) basis vectors of trans+rot in
-    mass-weighted coordinates and returns I - VV^T, the projector onto the
-    vibrational subspace.
+    The complement has 3N-6 columns for a nonlinear molecule, 3N-5 for a
+    linear molecule, and no columns for an isolated atom. Its dimension
+    depends on geometry, independently of the Hessian spectrum.
     """
     n = len(atoms)
     masses = atoms.get_masses()
@@ -174,12 +174,16 @@ def projector_rigid(atoms: Atoms) -> np.ndarray:
         for i in range(n):
             basis[3 + k, 3 * i : 3 * i + 3] = sqrt_m[i] * cross[i]
 
-    # Orthonormalize; drop near-zero (linear molecules have only 5 rigid modes).
-    Q, S, _ = np.linalg.svd(basis.T, full_matrices=False)
-    keep = S > 1e-8
-    Q = Q[:, keep]
-    P = np.eye(3 * n) - Q @ Q.T
-    return P
+    # Full U supplies the orthogonal complement even when 3N exceeds six.
+    Q, S, _ = np.linalg.svd(basis.T, full_matrices=True)
+    rank = int(np.count_nonzero(S > 1e-8))
+    return Q[:, rank:]
+
+
+def projector_rigid(atoms: Atoms) -> np.ndarray:
+    """Wilson projector onto the mass-weighted vibrational subspace."""
+    basis = vibrational_basis(atoms)
+    return basis @ basis.T
 
 
 def analyze_saddle(
@@ -196,16 +200,28 @@ def analyze_saddle(
     force_l2 = float(np.linalg.norm(forces))
 
     Hmw = central_difference_hessian(atoms, displacement)
-    P = projector_rigid(atoms)
-    Hproj = P @ Hmw @ P
-    eigvals, eigvecs = np.linalg.eigh(Hproj)
+    basis = vibrational_basis(atoms)
+    Hproj = basis.T @ Hmw @ basis
+    eigvals, eigvecs = np.linalg.eigh(0.5 * (Hproj + Hproj.T))
+    n_dof = basis.shape[1]
+    rigid_rank = 3 * len(atoms) - n_dof
 
-    # Frequencies in cm^-1 (imaginary -> negative sign on the cm^-1 value).
-    freqs = np.sign(eigvals) * np.sqrt(np.abs(eigvals)) * EV_PER_ANG2_AMU_TO_INV_CM
-    real = np.abs(freqs) > frequency_tolerance
-    imag = freqs < -frequency_tolerance
+    # Eigensolver roundoff scales with matrix dimension and spectral norm.
+    # A frequency cutoff cannot distinguish rigid motion from a soft vibration.
+    eigenvalue_tolerance = (
+        np.finfo(float).eps * max(1, n_dof) * np.max(np.abs(eigvals), initial=0.0)
+    )
+    imag = eigvals < -eigenvalue_tolerance
+    unresolved = np.abs(eigvals) <= eigenvalue_tolerance
     n_imag = int(imag.sum())
-    modes = eigvecs[:, imag] / np.sqrt(np.repeat(atoms.get_masses(), 3))[:, None]
+    vibration_freqs = (
+        np.sign(eigvals) * np.sqrt(np.abs(eigvals)) * EV_PER_ANG2_AMU_TO_INV_CM
+    )
+    # Retain the full 3N spectrum with exact zeros for the excluded rigid modes.
+    freqs = np.sort(np.concatenate((np.zeros(rigid_rank), vibration_freqs)))
+    modes = (basis @ eigvecs[:, imag]) / np.sqrt(
+        np.repeat(atoms.get_masses(), 3)
+    )[:, None]
     modes /= np.linalg.norm(modes, axis=0)
     for column in range(n_imag):
         # The largest Cartesian component defines a reproducible mode sign.
@@ -218,13 +234,22 @@ def analyze_saddle(
         "energy_eV": saddle_energy,
         "max_force_eV_per_A": max_force,
         "force_l2_eV_per_A": force_l2,
-        "n_dof": int(real.sum()),
-        "n_zero_modes_filtered_out": int(3 * len(atoms) - real.sum()),
+        "n_dof": n_dof,
+        "n_zero_modes_filtered_out": rigid_rank,
+        "n_unresolved_vibrational_modes": int(unresolved.sum()),
+        "eigenvalue_tolerance_eV_per_A2_amu": float(eigenvalue_tolerance),
+        "n_soft_vibrational_modes": int(
+            (np.abs(vibration_freqs) <= frequency_tolerance).sum()
+        ),
+        "n_imaginary_above_frequency_tolerance": int(
+            (vibration_freqs < -frequency_tolerance).sum()
+        ),
         "n_imaginary": n_imag,
         "is_first_order_saddle": n_imag == 1,
         "frequencies_cm_inv": [float(x) for x in freqs],
         "smallest_5": [float(x) for x in sorted(freqs, key=lambda v: abs(v))[:5]],
-        "imaginary_frequencies_cm_inv": [float(x) for x in freqs[imag]],
+        "vibrational_frequencies_cm_inv": [float(x) for x in vibration_freqs],
+        "imaginary_frequencies_cm_inv": [float(x) for x in vibration_freqs[imag]],
         "imaginary_modes_cartesian": modes.T.reshape(n_imag, len(atoms), 3).tolist(),
     }
 
@@ -295,7 +320,8 @@ def main() -> int:
         "--freq-tol",
         type=float,
         default=50.0,
-        help="treat |omega| <= tol as zero, cm^-1 (default 50)",
+        help="diagnose soft physical modes below this cm^-1 value (default 50); "
+        "the saddle index includes them",
     )
     p.add_argument("--json", default=None, help="write JSON report to this path")
     p.add_argument(
