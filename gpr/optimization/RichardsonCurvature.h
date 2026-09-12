@@ -45,6 +45,32 @@ inline bool curvatureResolvedByStencil(double measured,
     return std::abs(measured) > std::abs(anharmonic_scale);
 }
 
+/// One measured side only (the dimer axis: the midpoint and one image):
+/// the forward difference c_f(h) = (F(h) - F(0))/h carries c + b h + d h^2,
+/// and 2 c_f(h) - c_f(2h) = c - 2 d h^2 is exact through the quadratic
+/// force term; c_f(2h) - c_f(h) = b h + 3 d h^2 is the first-order
+/// truncation the single estimate carried.
+inline double richardsonForwardExtrapolate(double at_h, double at_2h) noexcept
+{
+    return 2.0 * at_h - at_2h;
+}
+
+inline double richardsonForwardTruncation(double at_h, double at_2h) noexcept
+{
+    return at_2h - at_h;
+}
+
+/// With one measured side there is no even residual; the surrogate's
+/// disagreement with the measurement is the only resolution scale a
+/// single-separation estimate carries.
+inline bool curvatureResolvedBySurrogate(double measured,
+                                         double surrogate) noexcept
+{
+    if (!std::isfinite(measured)) return false;
+    if (!std::isfinite(surrogate)) return true;
+    return std::abs(measured) > std::abs(measured - surrogate);
+}
+
 /// The sign of the extrapolated curvature certified against its
 /// truncation estimate: +1 or -1 when the magnitude exceeds the estimate,
 /// 0 when the measurement cannot resolve the sign.
