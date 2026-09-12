@@ -339,6 +339,25 @@ public:
     bool configureMinimumModeRefit(
         const Observation& oracle, double force_tolerance,
         ConvergenceNormType force_norm = ConvergenceNormType::L2_NORM);
+    /// Agreement between measured rows and the current posterior.
+    enum class MeasuredRowVerdict { Unmeasurable, Consistent, Contradicted };
+    /// Compare every measured row with the posterior it was drawn against.
+    /// A row contradicts the posterior when its force error exceeds the
+    /// posterior force standard deviation at that row (both in the caller's
+    /// convergence norm): the fitted hyperparameters are then refit. Rows the
+    /// posterior explains within its own uncertainty leave the hyperparameters
+    /// in place; conditioning on the rows is what reduces the uncertainty.
+    /// Unmeasurable when no fitted, decomposed posterior exists or the rows
+    /// carry no measured forces.
+    MeasuredRowVerdict measuredRowsAgreeWithPosterior(
+        const Observation& rows, ConvergenceNormType force_norm,
+        double* max_force_error = nullptr, double* max_force_sd = nullptr);
+    /// Fitted hyperparameters installed from outside the optimizer, e.g. a
+    /// seed kernel handed over by the band that produced the training rows.
+    void markHyperparametersFitted() noexcept
+    {
+        has_been_optimized_ = true;
+    }
     void clearModeRefitHint() noexcept
     {
         scg_opt_settings.active_parameters.clear();
