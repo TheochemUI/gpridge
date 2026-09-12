@@ -488,6 +488,10 @@ void AtomicDimer::clear()
     rgmin_trans_.forget();
 #endif
     surrogate_spectrum_ = SurrogateSpectrum{};
+    measured_negative_directions_.clear();
+    pending_flat_direction_.resize(0);
+    pending_flat_curvature_ = std::numeric_limits<double>::quiet_NaN();
+    last_step_descends_measured_negative_ = false;
     atoms_config.clear();
     cell_dimensions[0].setZero();
     cell_dimensions[1].setZero();
@@ -1186,6 +1190,65 @@ void AtomicDimer::resolveSurrogateNegativeModesBeforePhase(
     }
 }
 
+void AtomicDimer::resolveFlatResidualDirection(const gpr::Observation& midpoint,
+                                               const gpr::Coord& orientation,
+                                               pot::PotentialWrapper& potential)
+{
+    // The projected step left a transverse negative surrogate mode out and
+    // that mode carried the residual: every phase then measured a step
+    // that changed nothing (24_h2cnh: 37 phases, residual 0.29 along the
+    // asserted second mode). Two calls settle the direction: a measured
+    // negative curvature makes it a descent direction for the step, a
+    // nonnegative one conditions the posterior on the pair and the claim
+    // leaves the spectrum.
+    if (pending_flat_direction_.size() != midpoint.R.cols() ||
+        midpoint.R.rows() != 1 || !(dimer_sep > 0.0) ||
+        !std::isfinite(dimer_sep)) {
+        pending_flat_direction_.resize(0);
+        return;
+    }
+    Eigen::VectorXd direction = pending_flat_direction_;
+    const double surrogate_curvature = pending_flat_curvature_;
+    pending_flat_direction_.resize(0);
+    pending_flat_curvature_ = std::numeric_limits<double>::quiet_NaN();
+    const double norm = direction.norm();
+    if (!std::isfinite(norm) || !(norm > 0.0)) return;
+    direction /= norm;
+    for (const auto& [measured, curvature]: measured_negative_directions_) {
+        if (measured.size() != direction.size()) continue;
+        const double overlap = measured.dot(direction);
+        if (overlap * overlap > 0.5) return;
+    }
+    const double separation = std::max(dimer_sep, 1.0e-3);
+    gpr::Observation plus, minus;
+    plus.R = midpoint.R + separation * direction.transpose();
+    minus.R = midpoint.R - separation * direction.transpose();
+    for (gpr::Observation* probe: {&plus, &minus}) {
+        evaluateAccurateEnergyAndForce(*probe, potential,
+                                       /*apply_emd_dedup=*/false);
+        broadcastObservation(*probe);
+    }
+    broadcastObservation(all_obs);
+    markObservedDataChanged();
+    if (!plus.G.allFinite() || !minus.G.allFinite() ||
+        plus.G.cols() != midpoint.R.cols() ||
+        minus.G.cols() != midpoint.R.cols())
+        return;
+    const double measured_curvature =
+        (plus.G.row(0) - minus.G.row(0)).dot(direction.transpose()) /
+        (2.0 * separation);
+    log_man << "Flat residual direction: measured curvature "
+            << measured_curvature << " along the transverse surrogate mode "
+            << "(surrogate " << surrogate_curvature << ").\n";
+    if (!std::isfinite(measured_curvature)) return;
+    if (measured_curvature < 0.0) {
+        measured_negative_directions_.emplace_back(direction,
+                                                   measured_curvature);
+        return;
+    }
+    refitGPRModel(false, plus, orientation);
+}
+
 bool AtomicDimer::projectedTrustRegionStep(const gpr::Coord& R,
                                            const gpr::Coord& F, double radius,
                                            gpr::Coord& R_new)
@@ -1226,12 +1289,50 @@ bool AtomicDimer::projectedTrustRegionStep(const gpr::Coord& R,
     // spurious negative modes turned into 0.1 A phases measured at 0.5-3
     // eV/A (14_hydro, 19_sn2). Their force components stay in the
     // residual for the measured rows to resolve.
+    // A transverse negative mode the oracle has measured negative, to
+    // within the mode's own majority overlap with the measured direction,
+    // is one the search descends along: the modified surface has a
+    // maximum there and the trust region takes the step to its boundary.
+    // Any other transverse nonpositive mode is left out, and the one that
+    // carries the most residual is requested for measurement when those
+    // modes together carry more residual than the modes the step acts on.
     Eigen::Index flat = 0;
+    double flat_residual_sq = 0.0;
+    double kept_residual_sq = 0.0;
+    Eigen::Index request = -1;
+    last_step_descends_measured_negative_ = false;
     for (Eigen::Index k = 0; k < m; ++k) {
-        if (k == spectrum.mode_index || mu(k) > 0.0) continue;
+        if (k == spectrum.mode_index || mu(k) > 0.0) {
+            kept_residual_sq += c(k) * c(k);
+            continue;
+        }
+        bool measured = false;
+        for (const auto& [direction, measured_curvature]:
+             measured_negative_directions_) {
+            if (direction.size() != spectrum.modes.rows()) continue;
+            const double overlap = direction.dot(spectrum.modes.col(k));
+            if (overlap * overlap > 0.5 * direction.squaredNorm()) {
+                mu(k) = measured_curvature;
+                measured = true;
+                break;
+            }
+        }
+        if (measured) {
+            kept_residual_sq += c(k) * c(k);
+            if (c(k) != 0.0) last_step_descends_measured_negative_ = true;
+            continue;
+        }
+        flat_residual_sq += c(k) * c(k);
+        if (request < 0 || std::abs(c(k)) > std::abs(c(request))) request = k;
         c(k) = 0.0;
         mu(k) = 0.0;
         ++flat;
+    }
+    pending_flat_direction_.resize(0);
+    pending_flat_curvature_ = std::numeric_limits<double>::quiet_NaN();
+    if (request >= 0 && flat_residual_sq > kept_residual_sq) {
+        pending_flat_direction_ = spectrum.modes.col(request);
+        pending_flat_curvature_ = spectrum.curvatures(request);
     }
     const double mu_min = mu.minCoeff();
     const double sigma_floor = std::max(0.0, -mu_min);
@@ -1296,7 +1397,10 @@ bool AtomicDimer::projectedTrustRegionStep(const gpr::Coord& R,
             << " radius=" << radius << " sigma=" << sigma
             << " selected_curvature="
             << spectrum.curvatures(spectrum.mode_index) << " modes=" << m
-            << " flat=" << flat << ".\n";
+            << " flat=" << flat
+            << " measured_descent=" << last_step_descends_measured_negative_
+            << " flat_request=" << (pending_flat_direction_.size() > 0)
+            << ".\n";
     return true;
 }
 
@@ -2383,8 +2487,18 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 proposed.G.row(0).allFinite())
                 proposed_residual =
                     translated_force_residual(proposed.G.row(0));
-            if (shouldTerminateDimerRelaxationForLostProgress(
-                    curvature, current_residual, proposed_residual)) {
+            if (last_step_descends_measured_negative_ &&
+                std::isfinite(proposed_residual)) {
+                // Along a measured negative transverse direction the
+                // translated force grows with every step by the measured
+                // curvature; the descent, not the residual, is the
+                // progress, and the trust bound ends the phase.
+                log_man << "Trusted step descends along a measured negative "
+                           "transverse direction (current="
+                        << current_residual
+                        << ", proposed=" << proposed_residual << ").\n";
+            } else if (shouldTerminateDimerRelaxationForLostProgress(
+                           curvature, current_residual, proposed_residual)) {
                 residual_action =
                     DimerResidualGlobalizationAction::OracleTrustedTrial;
                 log_man << "Surrogate residual does not decrease along the "
@@ -4202,6 +4316,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                             middle_point, orient);
         }
         const gpr::Coord R_phase_start = middle_point.R;
+        resolveFlatResidualDirection(middle_point, orient, potential);
 
         bool require_midpoint_oracle = false;
         curvature = performRotationAndTranslationWithGPR(
