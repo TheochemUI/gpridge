@@ -1218,8 +1218,7 @@ private:
     bool want_second_negative_mode_ = false;
     Eigen::Index last_negative_mode_count_ = -1;
     Eigen::VectorXd additional_mode_;
-    double additional_gp_curvature_ =
-        std::numeric_limits<double>::quiet_NaN();
+    double additional_gp_curvature_ = std::numeric_limits<double>::quiet_NaN();
     /// UA-Dimer: remove the axial component of the rotational force in the
     /// surrogate's Sigma^{-1} force-variance metric rather than the Euclidean
     /// one (DOI 10.48550/arxiv.2605.24401). Costs one extra variance probe
