@@ -12238,6 +12238,21 @@ GPNEBResult runGpOieNeb(
                         detail::OieOracleSelectionArm::PSBAX);
             }
         }
+        // The stepped climbing image is measured next, whatever the
+        // certificate and noise-floor arms would pick: its measurement is
+        // the acceptance of a step, not an information purchase, and the
+        // noise-floor gate refuses a point one step from a measured row
+        // (10_tetrazine: four outers of chain measurements after the step).
+        if (measured_step_needs_ci_oracle && ci_idx > 0 &&
+            ci_idx < path.numImages() - 1 &&
+            !image_evaluated[static_cast<std::size_t>(ci_idx)] &&
+            !image_observed_current[static_cast<std::size_t>(ci_idx)]) {
+            local_oracle_decision =
+                oracle_target_planner
+                    .selectRequiredCurrentChainMeasurementTarget(
+                        local_oracle_decision, ci_idx,
+                        detail::OieAcceptedDriftTarget{});
+        }
         const int local_worst_idx = local_oracle_decision.image_index;
         const bool local_oracle_target_from_rejected_arm =
             local_oracle_decision.selectedByRejectedProposal();
