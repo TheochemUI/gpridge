@@ -5224,7 +5224,8 @@ void AtomicDimerTest::verifyPositiveGpSecondModeIsMeasured()
     for (std::size_t pair = 0; pair < pairs.size(); ++pair) {
         const auto [left, right] = pairs[pair];
         lengths[pair] = (reference.row(0).segment<3>(3 * left) -
-                         reference.row(0).segment<3>(3 * right)).norm();
+                         reference.row(0).segment<3>(3 * right))
+                            .norm();
     }
     const auto surface = [&](const Eigen::VectorXd& positions, bool training) {
         double energy = 0.0;
@@ -5237,20 +5238,23 @@ void AtomicDimerTest::verifyPositiveGpSecondModeIsMeasured()
             const double extension = distance - lengths[pair];
             const double stiffness = training && pair > 0 ? 0.1 : -0.1;
             energy += 0.5 * stiffness * extension * extension;
-            const Eigen::Vector3d contribution = stiffness * extension * bond / distance;
+            const Eigen::Vector3d contribution =
+                stiffness * extension * bond / distance;
             gradient.segment<3>(3 * left) += contribution;
             gradient.segment<3>(3 * right) -= contribution;
         }
         return std::make_pair(energy, gradient);
     };
     gpr::Observation training;
-    for (Eigen::Index coordinate = 0; coordinate < reference.cols(); ++coordinate) {
+    for (Eigen::Index coordinate = 0; coordinate < reference.cols();
+         ++coordinate) {
         for (double step: {-0.06, 0.0, 0.06}) {
             if (step == 0.0 && coordinate != 0) continue;
             gpr::Observation row;
             row.R = reference;
             row.R(0, coordinate) += step;
-            const auto [energy, gradient] = surface(row.R.row(0).transpose(), true);
+            const auto [energy, gradient] =
+                surface(row.R.row(0).transpose(), true);
             row.E = gpr::FieldMatrixd::Constant(1, 1, energy);
             row.G = gradient.transpose();
             training.append(row);
@@ -5289,7 +5293,7 @@ void AtomicDimerTest::verifyPositiveGpSecondModeIsMeasured()
     dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
     gpr::Observation recovery;
     EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
-                                                      oracle, recovery));
+                                                     oracle, recovery));
     EXPECT_GT((recovery.R - reference).norm(), 0.0);
     EXPECT_TRUE(dimer.curvature_requires_full_refit_);
     EXPECT_EQ(measured, 5u);
