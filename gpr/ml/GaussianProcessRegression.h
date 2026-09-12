@@ -2737,6 +2737,10 @@ private:
 
     bool last_scg_exhausted_iteration_budget_ = false;
     bool last_scg_fallback_used_ = false;
+    /// SCG stopped on its step and objective-change test with the MAP
+    /// gradient above tolerance once; the fit starts with L-BFGS from then
+    /// on.
+    bool scg_stalled_ = false;
     bool last_warm_start_infeasible_ = false;
 
     std::unique_ptr<LaplacePosteriorState> laplace_posterior_;
