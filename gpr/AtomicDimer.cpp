@@ -1219,6 +1219,20 @@ bool AtomicDimer::projectedTrustRegionStep(const gpr::Coord& R,
     Eigen::VectorXd c = spectrum.modes.transpose() * force;
     c(spectrum.mode_index) = -c(spectrum.mode_index);
     if (!c.allFinite()) return false;
+    // The step lives in the subspace where the index-one model has a
+    // minimizer. A transverse curvature at or below zero, clamped or
+    // asserted, has none: the trust-region answer there is the boundary
+    // along that direction, the transverse descent a seeded surrogate's
+    // spurious negative modes turned into 0.1 A phases measured at 0.5-3
+    // eV/A (14_hydro, 19_sn2). Their force components stay in the
+    // residual for the measured rows to resolve.
+    Eigen::Index flat = 0;
+    for (Eigen::Index k = 0; k < m; ++k) {
+        if (k == spectrum.mode_index || mu(k) > 0.0) continue;
+        c(k) = 0.0;
+        mu(k) = 0.0;
+        ++flat;
+    }
     const double mu_min = mu.minCoeff();
     const double sigma_floor = std::max(0.0, -mu_min);
     auto step_norm = [&](double sigma) {
@@ -1282,7 +1296,7 @@ bool AtomicDimer::projectedTrustRegionStep(const gpr::Coord& R,
             << " radius=" << radius << " sigma=" << sigma
             << " selected_curvature="
             << spectrum.curvatures(spectrum.mode_index) << " modes=" << m
-            << ".\n";
+            << " flat=" << flat << ".\n";
     return true;
 }
 
