@@ -63,7 +63,8 @@ std::string recoveryRootLog(std::string output)
     std::uint64_t size = output.size();
     MPI_Bcast(&size, 1, MPI_UINT64_T, 0, MPI_COMM_WORLD);
     if (size > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
-        throw std::overflow_error("recovery diagnostic exceeds MPI count range");
+        throw std::overflow_error(
+            "recovery diagnostic exceeds MPI count range");
     output.resize(size);
     MPI_Bcast(output.data(), static_cast<int>(size), MPI_CHAR, 0,
               MPI_COMM_WORLD);
@@ -5250,9 +5251,9 @@ void AtomicDimerTest::verifyHigherIndexCannotConvergeAfterRecovery(
     } else {
         dimer.performGPRIterations(midpoint, orientation, oracle);
     }
-    const std::string output = recoveryRootLog(
-        testing::internal::GetCapturedStdout() +
-        testing::internal::GetCapturedStderr());
+    const std::string output =
+        recoveryRootLog(testing::internal::GetCapturedStdout() +
+                        testing::internal::GetCapturedStderr());
     ASSERT_NE(output.find("Second negative mode:"), std::string::npos)
         << output;
     EXPECT_GE(dimer.lastNegativeModeCount(), 2) << output;
