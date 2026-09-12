@@ -745,6 +745,12 @@ private:
     bool recordMeasuredModeCertificate(const gpr::Observation& midpoint,
                                        const gpr::Coord& orientation,
                                        const gpr::Observation& endpoint);
+    /// Resolve a GP higher-index hint using measured forces. False requests
+    /// another fit and relaxation from the returned measured recovery point.
+    bool resolveAdditionalNegativeMode(const gpr::Observation& midpoint,
+                                       const gpr::Coord& orientation,
+                                       pot::PotentialWrapper& potential,
+                                       gpr::Observation& recovery);
     /// Resolve the terminal mode using measured forces at a fixed midpoint.
     bool refineMeasuredMode(const gpr::Observation& midpoint,
                             gpr::Coord& orientation,
@@ -1204,15 +1210,12 @@ private:
 
     bool profile_phase_timing_ = false;
     bool use_hssvd_analytic_curvature_ = false;
-    /// Escape mode: the full HS-SVD subspace spectrum is solved at every
-    /// mode estimate, the second negative mode is kept, and a force-
-    /// converged midpoint with two negative surrogate curvatures is not
-    /// accepted: the search steps to the surrogate minimum along that
-    /// second mode and continues (the dimer condition alone accepts any
-    /// stationary point of index >= 1).
+    /// Resolve the full GP spectrum and check an additional unstable mode
+    /// with measured forces at each terminal candidate. A negative measured
+    /// two-dimensional subspace requests a measured escape and a full refit.
+    /// Independent full-Hessian validation determines the saddle index.
     bool want_second_negative_mode_ = false;
     Eigen::Index last_negative_mode_count_ = -1;
-    bool second_mode_step_taken_ = false;
     Eigen::VectorXd second_negative_mode_;
     double second_negative_curvature_ =
         std::numeric_limits<double>::quiet_NaN();
