@@ -954,22 +954,26 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             transpose_field
                                 ? EigenMatrix(fields[elt].transpose())
                                 : EigenMatrix(fields[elt]);
-                        double trace_term = 0.0;
+                        // Compensated products as in the entrywise path,
+                        // so the two orderings differ only at the level of
+                        // the final rounding.
+                        linalg::CompensatedSum block_trace;
                         for (Eigen::Index j = 0; j < num_rep; ++j) {
                             const double* column =
                                 inverse + (j * stride + col_val) * lld +
                                 row_val;
                             for (Eigen::Index i = j + 1; i < num_rep; ++i)
-                                trace_term +=
-                                    2.0 * column[i * stride] * F(i, j);
+                                block_trace.addProduct(2.0 * column[i * stride],
+                                                       F(i, j));
                             if (include_equal_obs) {
                                 const double weight =
                                     diagonal_block ? 1.0 + diagonal_nugget
                                                    : 2.0;
-                                trace_term +=
-                                    weight * column[j * stride] * F(j, j);
+                                block_trace.addProduct(
+                                    weight * column[j * stride], F(j, j));
                             }
                         }
+                        const double trace_term = block_trace.value();
                         double quad_term =
                             quadratic ? b_rows.dot(F * b_cols) : 0.0;
                         if (diagonal_block && diagonal_nugget > 0.0) {
