@@ -19,6 +19,7 @@
 
 #include <gtest/gtest.h>
 
+#include <Eigen/Dense>
 #include <limits>
 #include <vector>
 
@@ -29,6 +30,9 @@ bool posteriorVarianceResolvedAcrossBand(double max_variance,
                                          double threshold,
                                          double spread_factor);
 double medianPositive(std::vector<double> values);
+double measuredVarianceCalibration(double force_error,
+                                   double reported_force_variance,
+                                   Eigen::Index dof, double noise_variance);
 }  // namespace gpr::neb::detail
 
 namespace {
@@ -36,8 +40,8 @@ namespace {
 using gpr::neb::detail::medianPositive;
 using gpr::neb::detail::posteriorVarianceResolvedAcrossBand;
 
-constexpr double kBar = 0.05;      // absolute ceiling
-constexpr double kSpread = 4.0;    // worst may be 4x the typical
+constexpr double kBar = 0.05;    // absolute ceiling
+constexpr double kSpread = 4.0;  // worst may be 4x the typical
 
 // The case that stalls acquisition: every image well under the absolute
 // bar, but one image far worse than its neighbours. A dense design makes
@@ -51,8 +55,7 @@ TEST(BandVarianceResolved, OneBadImageIsNotAResolvedBand)
 
     EXPECT_TRUE(gpr::neb::detail::posteriorVarianceConverged(0.030, kBar))
         << "the absolute bar alone calls this resolved, which is the defect";
-    EXPECT_FALSE(
-        posteriorVarianceResolvedAcrossBand(0.030, med, kBar, kSpread))
+    EXPECT_FALSE(posteriorVarianceResolvedAcrossBand(0.030, med, kBar, kSpread))
         << "one image 30x the typical is not a resolved band";
 }
 
@@ -61,8 +64,8 @@ TEST(BandVarianceResolved, UniformlySmallVarianceIsResolved)
 {
     std::vector<double> v(18, 0.002);
     v[3] = 0.0035;  // ordinary variation
-    EXPECT_TRUE(posteriorVarianceResolvedAcrossBand(
-        0.0035, medianPositive(v), kBar, kSpread));
+    EXPECT_TRUE(posteriorVarianceResolvedAcrossBand(0.0035, medianPositive(v),
+                                                    kBar, kSpread));
 }
 
 // The point of the change: the verdict must not depend on band length.
@@ -97,18 +100,39 @@ TEST(BandVarianceResolved, DisabledFactorRestoresTheAbsoluteBar)
 {
     std::vector<double> v(18, 0.001);
     v[7] = 0.030;
-    EXPECT_TRUE(
-        posteriorVarianceResolvedAcrossBand(0.030, medianPositive(v), kBar, 0.0));
+    EXPECT_TRUE(posteriorVarianceResolvedAcrossBand(0.030, medianPositive(v),
+                                                    kBar, 0.0));
 }
 
 // One bad image must not drag the reference it is compared against,
 // which is why the typical value is a median rather than a mean.
 TEST(BandVarianceResolved, MedianIgnoresTheOutlierAndBadEntries)
 {
-    std::vector<double> v{0.001, 0.001, 0.001, 5.0, -1.0,
-                          std::numeric_limits<double>::quiet_NaN()};
+    std::vector<double> v{0.001, 0.001,
+                          0.001, 5.0,
+                          -1.0,  std::numeric_limits<double>::quiet_NaN()};
     EXPECT_NEAR(medianPositive(v), 0.001, 1e-12);
     EXPECT_LT(medianPositive({}), 0.0) << "no usable value must be signalled";
 }
 
 }  // namespace
+
+// The surrogate reported a force spread; the oracle's answer decides how
+// far to believe it. Inside the spread the factor is one; outside it is
+// the squared standardized residual, so the scaled variance reproduces
+// the measured error; the likelihood noise counts once per coordinate.
+TEST(BandVarianceResolved, MeasuredCalibrationIsTheSquaredStandardizedResidual)
+{
+    using gpr::neb::detail::measuredVarianceCalibration;
+    EXPECT_DOUBLE_EQ(measuredVarianceCalibration(0.1, 0.04, 6, 0.0), 1.0);
+    EXPECT_DOUBLE_EQ(measuredVarianceCalibration(0.2, 0.04, 6, 0.0), 1.0);
+    EXPECT_DOUBLE_EQ(measuredVarianceCalibration(2.0, 0.04, 6, 0.0), 100.0);
+    // Six coordinates of noise 0.01 add 0.06 to the reported variance.
+    EXPECT_DOUBLE_EQ(measuredVarianceCalibration(1.0, 0.04, 6, 0.01),
+                     1.0 / 0.10);
+    // Without a finite error or spread the surrogate's variance stands.
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_DOUBLE_EQ(measuredVarianceCalibration(nan, 0.04, 6, 0.0), 1.0);
+    EXPECT_DOUBLE_EQ(measuredVarianceCalibration(1.0, nan, 6, 0.0), 1.0);
+    EXPECT_DOUBLE_EQ(measuredVarianceCalibration(1.0, 0.0, 6, 0.0), 1.0);
+}
