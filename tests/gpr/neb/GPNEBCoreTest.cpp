@@ -584,12 +584,10 @@ TEST(GPNEBTest, ContactCutoffExcludesFrozenPairsAndIncludesMovingFrozenPairs)
 {
     Eigen::VectorXd positions(9);
     positions << 0, 0, 0, 1, 0, 0, 1.01, 0, 0;
-    EXPECT_DOUBLE_EQ(gpr::geometry::minimumContactDistance(
-                         positions, {}, 0.4, 1),
-                     0.4);
+    EXPECT_DOUBLE_EQ(
+        gpr::geometry::minimumContactDistance(positions, {}, 0.4, 1), 0.4);
     positions(0) = 0.8;
-    EXPECT_NEAR(gpr::geometry::minimumContactDistance(
-                    positions, {}, 0.4, 1),
+    EXPECT_NEAR(gpr::geometry::minimumContactDistance(positions, {}, 0.4, 1),
                 0.2, 1e-15);
 }
 

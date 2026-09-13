@@ -2035,9 +2035,10 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R,
             return gpr::geometry::minimumContactDistance(
                 all_positions, cell, floor, point.size() / 3);
         };
-        const Eigen::VectorXd constrained = gpr::geometry::limitPairDistanceStep(
-            R.row(0).transpose(), R_new.row(0).transpose(),
-            floor, minimum_distance);
+        const Eigen::VectorXd constrained =
+            gpr::geometry::limitPairDistanceStep(R.row(0).transpose(),
+                                                 R_new.row(0).transpose(),
+                                                 floor, minimum_distance);
         if ((constrained.array() != R_new.row(0).transpose().array()).any()) {
             R_new.row(0) = constrained.transpose();
             resetTranslationHistory(trans_info);
