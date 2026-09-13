@@ -971,7 +971,15 @@ bool AtomicDimer::measuredModeIsCertified() const noexcept
         std::isfinite(angle_tolerance) &&
         (angle_tolerance <= 0.0 || (std::isfinite(final_rotation_omega_) &&
                                     final_rotation_omega_ <= angle_tolerance));
-    return angle_certified || measured_rotation_stationary_;
+    // The eigen-residual is already in force units. At or below the
+    // force tolerance the mode is as aligned as the measurements
+    // resolve; more measured rotations only grind the Newton angle.
+    const bool residual_certified =
+        std::isfinite(final_rotation_residual_) &&
+        std::isfinite(stop_citeria_dimer.force) &&
+        final_rotation_residual_ <= stop_citeria_dimer.force;
+    return angle_certified || residual_certified ||
+           measured_rotation_stationary_;
 }
 
 void AtomicDimer::refineMeasuredModeCurvature(const gpr::Observation& midpoint,
