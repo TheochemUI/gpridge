@@ -128,6 +128,7 @@ public:
     void verifyPositiveGpSecondModeIsMeasured();
     void verifySurrogateNegativeModesMeasuredBeforeTranslation();
     void verifyFittedKernelRetainedUntilContradiction();
+    void verifyRefitChecksCurrentPosterior(bool curvature_contradiction);
     void verifyMeasuredRotationStopsAtResolution();
     void verifyHyperparameterPoolFollowsTheFootprint();
     void verifyFixedThetaRefreshConditionsWithoutRebuild();
