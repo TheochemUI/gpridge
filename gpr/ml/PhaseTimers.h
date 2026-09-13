@@ -34,6 +34,9 @@ struct PhaseTimers {
     /// Residual-kernel candidate fits of the active correction.
     static inline double residual_seconds = 0.0;
     static inline double correction_seconds = 0.0;
+    static inline double subset_seconds = 0.0;     // FPS subset selection
+    static inline double condition_seconds = 0.0;  // full-data conditioning
+    static inline double cholesky_seconds = 0.0;   // dense/ScaLAPACK factor
     /// Peak resident size seen at the end of any timed phase since the last
     /// reset (MB), and the phase that set it: where an outer iteration's
     /// memory goes (a refit's dense temporaries are freed before the outer
@@ -74,6 +77,9 @@ struct PhaseTimers {
         factorization_rows = 0;
         residual_seconds = 0.0;
         correction_seconds = 0.0;
+        subset_seconds = 0.0;
+        condition_seconds = 0.0;
+        cholesky_seconds = 0.0;
         rss_peak_mb = 0.0;
         rss_peak_phase = "";
     }
