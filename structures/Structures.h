@@ -250,6 +250,10 @@ struct ScgOptimizationSettings {
     double map_lengthscale_prior_nu;
     /// Empty selects every parameter; false entries remain fixed during
     /// fitting.
+    /// Stop the fit when the step falls below tolerance_sol times one
+    /// plus the parameter norm, the stationarity scale of the refit-skip
+    /// test; set by the model when that test is in force.
+    bool stationarity_step_stop = false;
     std::vector<bool> active_parameters;
 
     ScgOptimizationSettings()
@@ -265,6 +269,7 @@ struct ScgOptimizationSettings {
         use_tail_lower_barrier = false;
         tail_lower_barrier = -std::numeric_limits<double>::infinity();
         curvature_mode = ScgCurvatureMode::EXACT;
+        stationarity_step_stop = false;
         model_profile = GPModelProfile::EXTENDED;
         map_prior_weight_mode = MapPriorWeightMode::Annealed;
         map_use_configured_magn_prior = false;
