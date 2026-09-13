@@ -478,7 +478,7 @@ struct CliArgs {
         hyperparameter_objective;  // --hyperparameter-objective nlml|loo
     bool use_hssvd = true;         // --gp-hssvd: stable-basis GP solver
     bool principled_nugget = true;  // --principled-nugget: shared NEB default
-    double kappa_max = 0.0;          // --kappa-max: machine precision default
+    double kappa_max = 0.0;         // --kappa-max: machine precision default
     bool use_hssvd_objective_contractions =
         true;  // --gp-hssvd-objective-contractions
     // Spectrum-rank truncation: the fixture kernel carries 99.9
