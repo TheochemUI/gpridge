@@ -46,6 +46,7 @@
 
 #include "../auxiliary/Distance.h"
 #include "../auxiliary/MinImage.h"
+#include "../auxiliary/MlflowFileStore.h"
 #include "../auxiliary/PairCutoff.h"
 #include "../dimer/Dimer.h"
 #include "../optimization/SpectralTrustRegion.h"
@@ -14729,6 +14730,132 @@ GPNEBResult runGpOieNeb(
             adjacent_mep_recovery.clear();
         }
 
+        if (auto* tracker = gpr::track::activeRun(); tracker && log_rank == 0) {
+            // One record per outer: the state of the surrogate and of the
+            // band at the boundary, with the per-image energies and the
+            // GP's own prediction at the climbing image against its
+            // measured row, so a post-mortem can locate a surrogate-only
+            // ridge or a misfit without re-running the search.
+            const int hi = detail::selectOieClimbingImageIndex(ci_active, path);
+            const double bar = detail::forwardBarrierEnergy(path, hi);
+            const auto& cf = gp.getSexpAtCovarianceFunction();
+            const auto& ls = cf.getLengthScaleRef();
+            Eigen::VectorXd length_scales(ls.size());
+            for (Eigen::Index k = 0; k < ls.size(); ++k)
+                length_scales(k) = *(ls.data() + k);
+            Eigen::VectorXd image_energy(path.numImages());
+            Eigen::VectorXd image_force(path.numImages());
+            Eigen::VectorXd image_variance(path.numImages());
+            Eigen::VectorXd image_evaluated(path.numImages());
+            for (int i = 0; i < path.numImages(); ++i) {
+                image_energy(i) = path.image(i).energy;
+                image_force(i) = path.nebForce(i).norm();
+                image_variance(i) = path.image(i).posterior_variance;
+                image_evaluated(i) = path.image(i).evaluated ? 1.0 : 0.0;
+            }
+            gpr::track::JsonRecord record;
+            record.add("outer", outer)
+                .add("inner", inner)
+                .add("exit", inner_exit)
+                .add("arm", detail::oieOracleSelectionArmName(
+                                local_oracle_decision.arm))
+                .add("ci_active", ci_active)
+                .add("ci", hi)
+                .add("ci_oracle", current_ci_oracle_updates_path)
+                .add("barrier", bar)
+                .add("max_gp_force", max_inner)
+                .add("ci_gp_force", ci_candidate_gp_force)
+                .add("ci_true_force", ci_force_now)
+                .add("max_oracle_force", max_oracle_force)
+                .add("max_variance", max_chain_var)
+                .add("oracle_calls", static_cast<long>(result.oracle_calls))
+                .add("oracle_calls_outer",
+                     static_cast<long>(result.oracle_calls_outer))
+                .add("ntrain", static_cast<long>(training_obs.R.rows()))
+                .add("nvirtual",
+                     static_cast<long>(session ? session->virtual_obs.R.rows()
+                                               : Eigen::Index{0}))
+                .add("magnitude_sigma2", cf.getMagnSigma2())
+                .add("noise_sigma2", gp.getSigma2())
+                .add("length_scales", length_scales)
+                .add("refit", gp.lastRefitKind())
+                .add("hmode", gp.hyperparameterOptimizationModeName())
+                .add("active_posterior", gp.hasActivePosterior())
+                .add("accepted_inner_steps",
+                     static_cast<long>(accepted_inner_steps))
+                .add("band_max_step", band_max_step)
+                .add("seconds_inner", phase_inner_seconds)
+                .add("seconds_refit", phase_refit_seconds)
+                .add("seconds_path", phase_path_seconds)
+                .add("seconds_predict", phase_predict_seconds)
+                .add("seconds_certificate", phase_cert_seconds)
+                .add("seconds_drift", phase_drift_seconds)
+                .add("seconds_assembly", gpr::PhaseTimers::assembly_seconds)
+                .add("seconds_factorization",
+                     gpr::PhaseTimers::factorization_seconds)
+                .add("seconds_objective", gpr::PhaseTimers::objective_seconds)
+                .add("seconds_residual", gpr::PhaseTimers::residual_seconds)
+                .add("objective_count",
+                     static_cast<long>(gpr::PhaseTimers::objective_count))
+                .add("factorization_count",
+                     static_cast<long>(gpr::PhaseTimers::factorization_count))
+                .add("factorization_rows",
+                     static_cast<long>(gpr::PhaseTimers::factorization_rows))
+                .add("rss_mb", detail::residentSetMegabytes())
+                .add("image_energy", image_energy)
+                .add("image_force", image_force)
+                .add("image_variance", image_variance)
+                .add("image_evaluated", image_evaluated);
+            if (hi > 0 && hi < path.numImages() - 1) {
+                const auto& ci_image = path.image(hi);
+                record.add("ci_positions", ci_image.positions);
+                if (ci_image.evaluated)
+                    record.add("ci_oracle_gradient", ci_image.gradient);
+                if (session) {
+                    gpr::Observation probe = makeProbe(hi);
+                    {
+                        auto model = session->acquireGlobalModel();
+                        model.gp().calculatePotentialDispatched(probe);
+                    }
+                    const Eigen::VectorXd gp_gradient =
+                        observationGradient(probe);
+                    record.add("ci_gp_gradient", gp_gradient);
+                    if (probe.E.size() > 0)
+                        record.add("ci_gp_energy", probe.E(0));
+                    if (ci_image.evaluated &&
+                        ci_image.gradient.size() == gp_gradient.size())
+                        record.add("ci_gradient_misfit",
+                                   (gp_gradient - ci_image.gradient).norm());
+                }
+            }
+            tracker->appendRecord("band/outer", record);
+            const long step = static_cast<long>(outer);
+            tracker->logMetric("band.ci_true_force", ci_force_now, step);
+            tracker->logMetric("band.ci_gp_force", ci_candidate_gp_force, step);
+            tracker->logMetric("band.max_gp_force", max_inner, step);
+            tracker->logMetric("band.max_oracle_force", max_oracle_force, step);
+            tracker->logMetric("band.max_variance", max_chain_var, step);
+            tracker->logMetric("band.barrier", bar, step);
+            tracker->logMetric("band.oracle_calls",
+                               static_cast<double>(result.oracle_calls), step);
+            tracker->logMetric("band.ntrain",
+                               static_cast<double>(training_obs.R.rows()),
+                               step);
+            tracker->logMetric("band.seconds_refit", phase_refit_seconds, step);
+            tracker->logMetric("band.seconds_inner", phase_inner_seconds, step);
+            tracker->logMetric("band.seconds_predict", phase_predict_seconds,
+                               step);
+            tracker->logMetric(
+                "band.factorization_count",
+                static_cast<double>(gpr::PhaseTimers::factorization_count),
+                step);
+            tracker->logMetric("band.noise_sigma2", gp.getSigma2(), step);
+            tracker->logMetric("band.magnitude_sigma2", cf.getMagnSigma2(),
+                               step);
+            tracker->logMetric("band.rss_mb", detail::residentSetMegabytes(),
+                               step);
+            tracker->flush();
+        }
         if (config.verbose && log_rank == 0) {
             int hi = detail::selectOieClimbingImageIndex(ci_active, path);
             const double bar = detail::forwardBarrierEnergy(path, hi);

@@ -36,6 +36,7 @@
 #include "auxiliary/Distance.h"
 #include "auxiliary/ForceNorm.h"
 #include "auxiliary/MinImage.h"
+#include "auxiliary/MlflowFileStore.h"
 #include "dimer/Dimer.h"
 #include "gpr/Enums.h"
 #include "linalg/RayleighRitz.h"
@@ -4245,6 +4246,37 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
          ++outer_iter) {
         log_man << "Outer relaxation iteration: " << outer_iter
                 << " (oracle_calls=" << getNumEvaluations() << ")\n";
+        if (auto* tracker = gpr::track::activeRun()) {
+            // The dimer's state at every outer boundary: where the midpoint
+            // is, what the oracle said there, which way the lowest mode
+            // points, and how far the surrogate's trial prediction was from
+            // the measurement it was checked against.
+            gpr::track::JsonRecord record;
+            record.add("outer", static_cast<long>(outer_iter))
+                .add("oracle_calls", static_cast<long>(getNumEvaluations()))
+                .add("curvature", curvature)
+                .add("force", forceNormForConvergence(middle_point))
+                .add("trial_variance_calibration", trial_variance_calibration_)
+                .add("trial_force_variance", last_trial_force_variance_)
+                .add("positions",
+                     Eigen::VectorXd(middle_point.R.row(0).transpose()))
+                .add("orientation", Eigen::VectorXd(orient.row(0).transpose()));
+            if (middle_point.G.rows() > 0)
+                record.add("gradient",
+                           Eigen::VectorXd(middle_point.G.row(0).transpose()));
+            if (middle_point.E.size() > 0)
+                record.add("energy", middle_point.E(0));
+            tracker->appendRecord("dimer/outer", record);
+            const long step = static_cast<long>(outer_iter);
+            tracker->logMetric("dimer.force",
+                               forceNormForConvergence(middle_point), step);
+            tracker->logMetric("dimer.curvature", curvature, step);
+            tracker->logMetric("dimer.oracle_calls",
+                               static_cast<double>(getNumEvaluations()), step);
+            tracker->logMetric("dimer.trial_variance_calibration",
+                               trial_variance_calibration_, step);
+            tracker->flush();
+        }
 
         if (measured_rotation_pending) {
             bool certified = refineMeasuredMode(middle_point, orient, potential,
@@ -4666,6 +4698,31 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             refineMeasuredModeCurvature(middle_point, orient, potential,
                                         surrogate_axis_curvature);
             measured_mode_converged = measuredModeIsCertified();
+            if (auto* tracker = gpr::track::activeRun()) {
+                gpr::track::JsonRecord record;
+                record.add("outer", static_cast<long>(outer_iter))
+                    .add("oracle_calls", static_cast<long>(getNumEvaluations()))
+                    .add("surrogate_curvature", surrogate_axis_curvature)
+                    .add("measured_curvature", latest_mode_curvature_)
+                    .add("curvature_resolution",
+                         latest_mode_curvature_resolution_)
+                    .add("certified", measured_mode_converged)
+                    .add("positions",
+                         Eigen::VectorXd(middle_point.R.row(0).transpose()))
+                    .add("orientation",
+                         Eigen::VectorXd(orient.row(0).transpose()));
+                tracker->appendRecord("dimer/mode_certificate", record);
+                const long step = static_cast<long>(outer_iter);
+                tracker->logMetric("dimer.measured_curvature",
+                                   latest_mode_curvature_, step);
+                tracker->logMetric("dimer.curvature_resolution",
+                                   latest_mode_curvature_resolution_, step);
+                tracker->logMetric("dimer.surrogate_curvature",
+                                   surrogate_axis_curvature, step);
+                tracker->logMetric("dimer.mode_certified",
+                                   measured_mode_converged ? 1.0 : 0.0, step);
+                tracker->flush();
+            }
             curvature = latest_mode_curvature_;
             rotation_uninformative = alignment_abort_tol_ > 0.0 &&
                                      !isRotationCurvatureInformative(curvature);

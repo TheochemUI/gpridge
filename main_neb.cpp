@@ -46,6 +46,7 @@
 #include "gpr/auxiliary/ChainRealign.h"
 #include "gpr/auxiliary/IRAAlign.h"
 #include "gpr/auxiliary/MinImage.h"
+#include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/linalg/LinalgThreads.h"
 #ifdef USE_RGMIN
@@ -561,6 +562,14 @@ struct CliArgs {
     bool dump_cli_args = false;  // --dump-cli-args
     bool quiet = false;          // --quiet (GPNEBConfig::verbose = false)
     bool verbose = true;         // --verbose (default; cancels --quiet)
+    // ---- Tracking (MLflow) ----
+    std::string mlflow_store;         // --mlflow-store DIR (file store)
+    std::string mlflow_tracking_uri;  // --mlflow-tracking-uri http://host:port
+    std::string mlflow_experiment;    // --mlflow-experiment NAME
+    std::string mlflow_run_name;      // --mlflow-run-name NAME
+    std::vector<std::string>
+        mlflow_tags;  // --mlflow-tag KEY=VALUE (repeatable)
+    double mlflow_timeout_seconds = 10.0;  // --mlflow-timeout-seconds
 };
 
 struct NwchemPotentialConfig {
@@ -1591,6 +1600,16 @@ CliArgs parseCli(int argc, char** argv)
 
     // -- Output / report --
     cstrOpt("--output", a.output);
+    strOpt("--mlflow-store", a.mlflow_store);
+    strOpt("--mlflow-tracking-uri", a.mlflow_tracking_uri);
+    strOpt("--mlflow-experiment", a.mlflow_experiment);
+    strOpt("--mlflow-run-name", a.mlflow_run_name);
+    parser.add(Option("--mlflow-tag")
+                   .argName("KEY=VALUE")
+                   .handler([&](std::string_view v) {
+                       a.mlflow_tags.emplace_back(v);
+                   }));
+    doubleOpt("--mlflow-timeout-seconds", a.mlflow_timeout_seconds);
     cstrOpt("--write-con", a.con_output);
     cstrOpt("--oracle-stencil", a.oracle_stencil_output);
     doubleOpt("--oracle-stencil-step", a.oracle_stencil_step);
@@ -1646,7 +1665,7 @@ CliArgs parseCli(int argc, char** argv)
 // caller exits. Equivalence harness for the argum CLI port: this
 // listing is captured before and after the parser rewrite, and the two
 // captures must be byte-identical for the same argv.
-void dumpCliArgs(const CliArgs& a)
+std::vector<std::string> cliArgLines(const CliArgs& a)
 {
     auto cstr = [](const char* s) {
         return s ? std::string(s) : std::string();
@@ -1845,10 +1864,57 @@ void dumpCliArgs(const CliArgs& a)
     add("dump_cli_args", bstr(a.dump_cli_args));
     add("quiet", bstr(a.quiet));
     add("verbose", bstr(a.verbose));
+    add("mlflow_store", a.mlflow_store);
+    add("mlflow_tracking_uri", a.mlflow_tracking_uri);
+    add("mlflow_experiment", a.mlflow_experiment);
+    add("mlflow_run_name", a.mlflow_run_name);
 
     std::sort(lines.begin(), lines.end());
-    for (const auto& line: lines)
+    return lines;
+}
+
+void dumpCliArgs(const CliArgs& a)
+{
+    for (const auto& line: cliArgLines(a))
         std::cout << line << "\n";
+}
+
+/// Start the tracking run on the writer rank: every CLI value is a
+/// parameter, the identity is written next to the output so a later stage
+/// (validation) can attach its own metrics to the same run.
+std::unique_ptr<gpr::track::MlflowRun> startTrackingRun(const CliArgs& cli,
+                                                        int rank)
+{
+    if (rank != 0) return nullptr;
+    gpr::track::MlflowRun::Options options;
+    options.store = cli.mlflow_store;
+    options.tracking_uri = cli.mlflow_tracking_uri;
+    options.experiment = cli.mlflow_experiment;
+    options.run_name = cli.mlflow_run_name;
+    options.timeout_seconds = cli.mlflow_timeout_seconds;
+    for (const auto& tag: cli.mlflow_tags) {
+        const std::size_t eq = tag.find('=');
+        if (eq == std::string::npos) continue;
+        options.tags[tag.substr(0, eq)] = tag.substr(eq + 1);
+    }
+    options.tags["stage"] = "search";
+    options.tags["binary"] = "gprn";
+    auto run = gpr::track::MlflowRun::start(options);
+    if (!run) return nullptr;
+    for (const auto& line: cliArgLines(cli)) {
+        const std::size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        run->logParam(line.substr(0, eq), line.substr(eq + 1));
+    }
+    run->flush();
+    const std::filesystem::path output = cli.output ? cli.output : "";
+    const std::filesystem::path identity =
+        (output.has_parent_path() ? output.parent_path()
+                                  : std::filesystem::path(".")) /
+        "mlflow.run.json";
+    std::ofstream(identity) << run->identityJson() << "\n";
+    gpr::track::setActiveRun(run.get());
+    return run;
 }
 
 // ---- .con loader -----------------------------------------------------
@@ -2837,6 +2903,7 @@ int main(int argc, char** argv)
         if (mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &log_rank);
     }
 #endif
+    auto tracking_run = startTrackingRun(cli, log_rank);
 
     // Endpoint pre-assignment (default ON): an IRA shape match maps the
     // product onto the reactant frame (permutation + rotation +
@@ -3956,6 +4023,52 @@ int main(int argc, char** argv)
             (!config.ci_index_certificate || !config.climbing_image ||
              (oci.ci_index_evaluated && oci.ci_index_verified &&
               oci.ci_index_certified));
+        if (tracking_run) {
+            // The oracle-call breakdown the summary prints, as metrics the
+            // campaign compares across cells: search calls by phase, the
+            // validation pass apart, wall time, and the verdicts.
+            const double wall = std::chrono::duration<double>(
+                                    std::chrono::steady_clock::now() - t_start)
+                                    .count();
+            auto& t = *tracking_run;
+            t.logMetric("search.oracle_total", oracle_summary.total);
+            t.logMetric("search.oracle_to_convergence",
+                        oracle_summary.to_convergence);
+            t.logMetric("search.oracle_endpoints", oracle_summary.endpoints);
+            t.logMetric("search.oracle_initial", oracle_summary.initial);
+            t.logMetric("search.oracle_outer", oracle_summary.outer);
+            t.logMetric("search.oracle_dimer", oracle_summary.dimer);
+            t.logMetric("search.oracle_certificate",
+                        oracle_summary.certificate);
+            t.logMetric("search.oracle_transition", oracle_summary.transition);
+            t.logMetric("search.oracle_validation", oracle_summary.validation);
+            t.logMetric("search.hyperparameter_refits",
+                        oracle_summary.hyperparameter_refits);
+            t.logMetric("search.fixed_theta_refreshes",
+                        oracle_summary.fixed_theta_refreshes);
+            t.logMetric("search.outer_iterations",
+                        oracle_summary.outer_iterations);
+            t.logMetric("search.attempts", oracle_summary.attempts);
+            t.logMetric("search.wall_seconds", wall);
+            t.logMetric("search.converged", overall_converged ? 1.0 : 0.0);
+            t.logMetric("search.certified", certified ? 1.0 : 0.0);
+            t.logMetric("search.dimer_ran", oci.dimer_ran ? 1.0 : 0.0);
+            t.logMetric("search.dimer_converged",
+                        oci.dimer_converged ? 1.0 : 0.0);
+            t.logMetric("search.barrier_ev", oci.barrier_energy);
+            t.logMetric("search.reverse_barrier_ev",
+                        result.reverse_barrier_energy);
+            t.logMetric("search.max_energy_image", result.max_energy_image);
+            t.logMetric("search.ci_index_curvature1", oci.ci_index_curvature1);
+            t.logMetric("search.ci_index_curvature2", oci.ci_index_curvature2);
+            t.logMetric("search.ci_index_certified",
+                        oci.ci_index_certified ? 1.0 : 0.0);
+            t.logMetric("search.ci_index_oracle_calls",
+                        oci.ci_index_oracle_calls);
+            t.setTag("search.converged", overall_converged ? "yes" : "no");
+            t.setTag("search.certified", certified ? "yes" : "no");
+            t.flush();
+        }
         std::cout << "Certified: " << (certified ? "yes" : "no");
         if (!certified) {
             std::cout << "  (";
@@ -4039,6 +4152,11 @@ int main(int argc, char** argv)
 
     (void)oracle_calls;
 
+    if (tracking_run) {
+        if (cli.output) tracking_run->logArtifact(cli.output);
+        tracking_run->finish(gpr::track::MlflowRun::Status::Finished);
+        gpr::track::setActiveRun(nullptr);
+    }
     mpi_lifetime.finalize();
     const int exit_code = overall_converged && oracle_stencil_ok ? 0 : 2;
     // All results are computed, written, and the HDF5 file is closed (the
