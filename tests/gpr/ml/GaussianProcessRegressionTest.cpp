@@ -8202,6 +8202,42 @@ TEST(ActivePosteriorTest, RefitStartsFromThePreviousCorrectionOptimum)
     EXPECT_LT((query.G - reference.G).norm(), 1e-3);
 }
 #ifdef GPR_USE_FEATOMIC
+TEST(ActivePosteriorTest, EnvironmentRefitChecksAllUncertainAcquiredRows)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setEnvironmentResiduals(true);
+    Observation training = activePosteriorTraining();
+    model.optimize(training);
+    ASSERT_TRUE(model.hasBeenOptimized());
+
+    Observation trusted, contradicted, variance;
+    trusted.R = h2ZblPositions(1.17);
+    contradicted.R = h2ZblPositions(1.23);
+    model.calculatePotentialDispatched(trusted);
+    model.calculatePotentialDispatched(contradicted);
+    variance.R = trusted.R;
+    model.calculateVarianceDispatched(variance);
+    const double trusted_sd =
+        variance.G.row(0).cwiseMax(0.0).cwiseSqrt().norm();
+    variance.R = contradicted.R;
+    model.calculateVarianceDispatched(variance);
+    const double contradicted_sd =
+        variance.G.row(0).cwiseMax(0.0).cwiseSqrt().norm();
+    const double tolerance = 0.5 * std::min(trusted_sd, contradicted_sd);
+    ASSERT_GT(tolerance, 0.0);
+    contradicted.G(0, 0) += 2.0 * contradicted_sd;
+    contradicted.G(0, 3) -= 2.0 * contradicted_sd;
+    for (const bool reverse: {false, true}) {
+        SCOPED_TRACE(reverse);
+        Observation acquired = reverse ? contradicted : trusted;
+        acquired.append(reverse ? trusted : contradicted);
+        EXPECT_FALSE(model.configureMinimumModeRefit(acquired, tolerance));
+        EXPECT_FALSE(model.hasPendingActivePosteriorRefit());
+        EXPECT_TRUE(model.hasPendingResidualModelRefit());
+    }
+}
+
 TEST(ActivePosteriorTest,
      EnvironmentRefitRespondsToContradictionsAboveTheForceTolerance)
 {
