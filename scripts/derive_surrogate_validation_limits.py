@@ -93,6 +93,23 @@ def check_quadratic_joint_observation_rank():
     print("PASS: three joint observations need not determine a 3D quadratic")
 
 
+def check_small_dimer_force_residual_does_not_certify_orientation():
+    h = sp.symbols("h", positive=True)
+    hessian = sp.Matrix([[sp.Rational(-1, 5), sp.Rational(2, 5)],
+                         [sp.Rational(2, 5), 2]])
+    axis = sp.Matrix([1, 0])
+    curvature = (axis.T * hessian * axis)[0]
+    residual = h * (hessian * axis - curvature * axis)
+    assert curvature == -sp.Rational(1, 5)
+    assert residual.norm() == 2 * h / 5
+    assert residual.norm().subs(h, sp.Rational(1, 100)) < sp.Rational(1, 20)
+    lowest = (9 - sp.sqrt(137)) / 10
+    assert lowest in hessian.eigenvals()
+    assert sp.simplify(curvature - lowest) > 0
+    assert sp.limit(residual.norm(), h, 0) == 0
+    print("PASS: shrinking dimer separation hides a fixed orientation error")
+
+
 if __name__ == "__main__":
     check_finite_observations_do_not_determine_index()
     check_soft_stable_mode_controls_displacement()
@@ -100,3 +117,4 @@ if __name__ == "__main__":
     check_derivatives_carry_length_scale_information()
     check_conditional_derivative_variance()
     check_quadratic_joint_observation_rank()
+    check_small_dimer_force_residual_does_not_certify_orientation()
