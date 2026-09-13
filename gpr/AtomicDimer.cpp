@@ -37,6 +37,7 @@
 #include "auxiliary/ForceNorm.h"
 #include "auxiliary/MinImage.h"
 #include "auxiliary/MlflowFileStore.h"
+#include "auxiliary/PairDistanceDomain.h"
 #include "dimer/Dimer.h"
 #include "gpr/Enums.h"
 #include "linalg/RayleighRitz.h"
@@ -2020,6 +2021,25 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R,
         resetTranslationHistory(trans_info);
     }
 
+    if (ratio_at_limit > 0.0 && ratio_at_limit < 1.0 &&
+        std::isfinite(seed_min_interatomic_) && seed_min_interatomic_ > 0.0) {
+        const auto minimum_distance = [&](const Eigen::VectorXd& point) {
+            const gpr::Coord coordinates = point.transpose();
+            gpr::FieldMatrixd distances;
+            distance.mindist_interatomic(coordinates, atoms_config, distances);
+            return distances.size() > 0
+                       ? distances.minCoeff()
+                       : std::numeric_limits<double>::infinity();
+        };
+        const Eigen::VectorXd constrained = gpr::geometry::limitPairDistanceStep(
+            R.row(0).transpose(), R_new.row(0).transpose(),
+            ratio_at_limit * seed_min_interatomic_, minimum_distance);
+        if ((constrained.array() != R_new.row(0).transpose().array()).any()) {
+            R_new.row(0) = constrained.transpose();
+            resetTranslationHistory(trans_info);
+            step_length_is_larger_than_limit = true;
+        }
+    }
     return step_length_is_larger_than_limit;
 }
 
@@ -4210,7 +4230,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     gpr::Coord alignment_reference = orient_init_gpr;
     seed_min_interatomic_ = std::numeric_limits<double>::quiet_NaN();
     converged_above_energy_ceiling_ = false;
-    if (abort_on_interatomic_collapse_ && middle_point.R.cols() > 0) {
+    if (middle_point.R.cols() > 0) {
         aux::Distance distance;
         gpr::FieldMatrixd dist;
         distance.mindist_interatomic(middle_point.R, atoms_config, dist);

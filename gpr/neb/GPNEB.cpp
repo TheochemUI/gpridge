@@ -5,6 +5,7 @@
 #include "GPNEB.h"
 
 #include "../ml/PhaseTimers.h"
+#include "../auxiliary/PairDistanceDomain.h"
 #include "IDPP.h"
 #include "OCINEBController.h"
 #include "OieOracleConsensus.h"
@@ -5968,13 +5969,33 @@ Eigen::VectorXd internalTrustFromPathSpacing(
 Eigen::VectorXd NEBBandObjective::stepPositions(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& step) const
 {
+    const geometry::PairBox pair_box(geodesic_.cell);
+    const auto minimum_distance = [&](const Eigen::VectorXd& point) {
+        return geometry::minimumPairDistance(point, pair_box);
+    };
+    const double contact_floor =
+        geodesic_.n_atoms > 1 && geodesic_.min_distance_ratio_limit > 0.0 &&
+                geodesic_.min_distance_ratio_limit < 1.0
+            ? geodesic_.min_distance_ratio_limit *
+                  std::min(minimum_distance(path_.image(0).positions),
+                           minimum_distance(
+                               path_.image(path_.numImages() - 1).positions))
+            : 0.0;
     const auto preserve_inactive_images = [&](Eigen::VectorXd trial) {
         const Eigen::Index per = imageDof();
         if (per > 0 && trial.size() == positions.size()) {
             for (int i = 1; i < path_.numImages() - 1; ++i) {
-                if (imageIsActive(i)) continue;
                 const Eigen::Index offset =
                     static_cast<Eigen::Index>(i - 1) * per;
+                if (imageIsActive(i)) {
+                    if (contact_floor > 0.0)
+                        trial.segment(offset, per) =
+                            geometry::limitPairDistanceStep(
+                                positions.segment(offset, per),
+                                trial.segment(offset, per), contact_floor,
+                                minimum_distance);
+                    continue;
+                }
                 trial.segment(offset, per) = positions.segment(offset, per);
             }
         }
@@ -6794,6 +6815,7 @@ std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
             candidate, *geodesic.internal_coordinates);
     }
     geodesic.min_distance_ratio_limit = config.trust_ratio_at_limit;
+    geodesic.cell = config.cell;
 
     std::vector<char> active_images;
     if (targeted) {
@@ -9831,6 +9853,7 @@ GPNEBResult runGpOieNeb(
                     path, *geodesic_options.internal_coordinates);
         }
         geodesic_options.min_distance_ratio_limit = config.trust_ratio_at_limit;
+        geodesic_options.cell = config.cell;
         const int adjacent_mep_live_ci_idx =
             detail::selectOieClimbingImageIndex(ci_active, path);
         const bool adjacent_mep_recovery_active =
