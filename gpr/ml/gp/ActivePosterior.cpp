@@ -179,11 +179,10 @@ struct EnvironmentFitObjective {
     }
 };
 
-/// The resolution of the data in descriptor space per species: the
-/// smallest nonzero distance between two environments of that species in
-/// the training set. A residual kernel narrower than this is not
-/// identifiable from the rows and acts as a delta; it is the floor of the
-/// candidate fits' length scales (no constant involved).
+/// Minimum nonzero same-species descriptor separation, used as a smoothness
+/// floor for the candidate residual kernels. Derivative observations carry
+/// scale information below this separation; the floor regularizes candidate
+/// fits toward coupling distinct sampled environments.
 SpeciesEnvironmentKernel::LengthScales environmentSpacingFloors(
     const std::vector<AtomicEnvironments>& environments)
 {
@@ -614,8 +613,8 @@ void GaussianProcessRegression::selectCartesianResidual(
     const double motion =
         std::sqrt(2.0 * squared_motion / ((count + 1) * chart->rank()));
     const double initial_length = motion > 0.0 ? motion : 1.0;
-    // The data's own spacing in the chart: the floor of the candidate's
-    // length scale (a narrower kernel is a delta on these rows).
+    // Use the closest distinct chart rows as a smoothness floor for this
+    // candidate's length scale.
     double chart_spacing = std::numeric_limits<double>::infinity();
     for (std::size_t i = 0; i < chart_rows.size(); ++i)
         for (std::size_t j = i + 1; j < chart_rows.size(); ++j) {
