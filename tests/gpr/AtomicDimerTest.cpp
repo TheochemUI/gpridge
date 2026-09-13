@@ -6087,7 +6087,8 @@ void AtomicDimerTest::verifyRefitChecksCurrentPosterior(
         model->calculatePotentialDispatched(base);
         gpr::Observation variance = consistent;
         model->calculateVarianceDispatched(variance);
-        const auto [energy, gradient] = surface(consistent.R.row(0).transpose());
+        const auto [energy, gradient] =
+            surface(consistent.R.row(0).transpose());
         gpr::Observation acquired = consistent;
         acquired.E = gpr::FieldMatrixd::Constant(1, 1, 1000.0 * energy);
         acquired.G = 1000.0 * gradient.transpose();
@@ -6111,7 +6112,8 @@ void AtomicDimerTest::verifyRefitChecksCurrentPosterior(
     const auto fits = dimer.gp_optimize_calls_;
     const gpr::Coord axis = gpr::Coord::Zero(1, reference.cols());
     dimer.refitGPRModel(false, consistent, axis);
-    EXPECT_EQ(dimer.gp_optimize_calls_, fits + (curvature_contradiction ? 1 : 0));
+    EXPECT_EQ(dimer.gp_optimize_calls_,
+              fits + (curvature_contradiction ? 1 : 0));
     EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData());
     EXPECT_FALSE(dimer.curvature_requires_full_refit_);
 }
