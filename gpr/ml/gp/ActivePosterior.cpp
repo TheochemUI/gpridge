@@ -592,6 +592,8 @@ void GaussianProcessRegression::selectCartesianResidual(
     aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
         state.observations.R, rows, indices);
     const Eigen::VectorXd targets = state.posterior.residual() / y_scale_;
+    const double residual_amplitude_floor =
+        std::log(likelihoodDiagonal(rows).mean() + jitter_sigma2);
     EigenMatrix residual_gradient(count, dimension);
     for (Eigen::Index channel = 0; channel < dimension; ++channel)
         residual_gradient.col(channel) =
@@ -633,6 +635,13 @@ void GaussianProcessRegression::selectCartesianResidual(
         config.parameter_lower(1) =
             std::log(initial_length) +
             0.5 * std::log(std::numeric_limits<double>::epsilon());
+        // A candidate whose amplitude falls below the observation noise
+        // explains nothing, and below it the objective is flat in the
+        // length scales: the fit walked that valley for hundreds of steps
+        // (17_oxycope: amplitude to e^-85, one log length to 242). The
+        // noise is the floor.
+        config.parameter_lower(0) = residual_amplitude_floor;
+        theta(0) = std::max(theta(0), residual_amplitude_floor);
         funcmin::restoreMapAmplitudeFeasibility(theta, config);
         double initial = 0.0;
         Eigen::VectorXd gradient;
@@ -725,6 +734,8 @@ void GaussianProcessRegression::selectEnvironmentResidual(
     aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
         state.observations.R, rows, indices);
     const Eigen::VectorXd targets = state.posterior.residual() / y_scale_;
+    const double residual_amplitude_floor =
+        std::log(likelihoodDiagonal(rows).mean() + jitter_sigma2);
     const ConditionalPosterior background = state.posterior;
     double best_nlml = baseline_nlml;
     ScgOptimizationSettings settings = scg_opt_settings;
@@ -763,6 +774,8 @@ void GaussianProcessRegression::selectEnvironmentResidual(
         config.parameter_lower.tail(rho0.size()) =
             rho0.array().log() +
             0.5 * std::log(std::numeric_limits<double>::epsilon());
+        config.parameter_lower(0) = residual_amplitude_floor;
+        theta(0) = std::max(theta(0), residual_amplitude_floor);
         funcmin::restoreMapAmplitudeFeasibility(theta, config);
         double initial = 0.0;
         Eigen::VectorXd gradient;
