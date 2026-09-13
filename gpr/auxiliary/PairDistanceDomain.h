@@ -23,7 +23,7 @@ inline double minimumPairDistance(const Eigen::VectorXd& positions,
     std::copy(cell.begin(), cell.end(), configuration.cell);
     FieldMatrixd distances;
     aux::Distance{}.mindist_interatomic(positions.transpose(), configuration,
-                                       distances);
+                                        distances);
     return distances.size() > 0 ? distances.minCoeff()
                                 : std::numeric_limits<double>::infinity();
 }
@@ -41,7 +41,7 @@ inline double minimumContactDistance(const Eigen::VectorXd& positions,
     if (moving_count < 0) moving_count = count;
     const PairBox box(cell);
     const std::array<bool, 3> periodic{box.periodic(), box.periodic(),
-                                      box.periodic()};
+                                       box.periodic()};
     double minimum = cutoff;
     for (const auto& pair:
          cutoffNeighbors(positions.data(), count, cell, periodic, cutoff)) {
@@ -49,10 +49,10 @@ inline double minimumContactDistance(const Eigen::VectorXd& positions,
             std::min(pair.first, pair.second) >=
                 static_cast<std::size_t>(moving_count))
             continue;
-        minimum = std::min(minimum,
-                           std::sqrt(box.dist2(
-                               positions.segment<3>(3 * pair.first),
-                               positions.segment<3>(3 * pair.second))));
+        minimum = std::min(
+            minimum,
+            std::sqrt(box.dist2(positions.segment<3>(3 * pair.first),
+                                positions.segment<3>(3 * pair.second))));
     }
     return minimum;
 }

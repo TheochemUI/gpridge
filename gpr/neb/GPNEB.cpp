@@ -5726,7 +5726,8 @@ NEBBandObjective::NEBBandObjective(NEBPath& path, std::function<bool()> refresh,
 {
     if (geodesic_.n_atoms > 1 && geodesic_.min_distance_ratio_limit > 0.0 &&
         geodesic_.min_distance_ratio_limit < 1.0) {
-        contact_floor_ = geodesic_.min_distance_ratio_limit *
+        contact_floor_ =
+            geodesic_.min_distance_ratio_limit *
             std::min(geometry::minimumPairDistance(path_.image(0).positions,
                                                    geodesic_.cell),
                      geometry::minimumPairDistance(
@@ -5980,7 +5981,7 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
 {
     const auto minimum_distance = [&](const Eigen::VectorXd& point) {
         return geometry::minimumContactDistance(point, geodesic_.cell,
-                                                 contact_floor_);
+                                                contact_floor_);
     };
     const auto preserve_inactive_images = [&](Eigen::VectorXd trial) {
         const Eigen::Index per = imageDof();
@@ -12648,8 +12649,8 @@ GPNEBResult runGpOieNeb(
                 return;
             }
             if (acquisition_contact_floor > 0.0 &&
-                geometry::minimumContactDistance(
-                    positions, config.cell, acquisition_contact_floor) <
+                geometry::minimumContactDistance(positions, config.cell,
+                                                 acquisition_contact_floor) <
                     acquisition_contact_floor) {
                 oracle_refused_geometries.push_back(positions);
                 if (log_rank == 0)
