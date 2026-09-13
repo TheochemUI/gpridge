@@ -872,8 +872,8 @@ TEST(GprdCliTest, ExplicitKernelRegularizationControlsReachTheModel)
     for (const char* enabled: {"true", "false"}) {
         SCOPED_TRACE(enabled);
         std::array<const char*, 7> arguments = {
-            "gprd", "--pos", "pos.con", "--principled-nugget", enabled,
-            "--kappa-max", "512"};
+            "gprd",  "--pos",       "pos.con", "--principled-nugget",
+            enabled, "--kappa-max", "512"};
         std::vector<char*> argv;
         for (const char* argument: arguments)
             argv.push_back(const_cast<char*>(argument));
