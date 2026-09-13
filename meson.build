@@ -799,33 +799,10 @@ if get_option('use_rgpot_nwchem')
         )
     endif
 endif
-# rgpot's Cap'n Proto RPC stack (Potentials.capnp) is generated only when a
-# frontend that needs it is on; tests that include it are gated on this.
-rgpot_rpc_enabled = (
-    get_option('use_rgpot_uma')
-    or get_option('use_rgpot_skala')
-    or get_option(
-    'use_rgpot_nwchem',
-    )
-)
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
+rgpot_rpc_enabled = rgpot_proj.get_variable('rgpot_has_rpc')
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 gpr_optim_deps += rgpot_dep
-# rgpot's Fortran kernels reach every executable as static archives through
-# the transitive link, but the Fortran runtime they need does not; carry it
-# explicitly so tests and tools that link no other Fortran-bearing dependency
-# resolve _gfortran_* symbols.
-gpr_optim_deps += rgpot_proj.get_variable('fortran_rt_deps', [])
-if get_option('use_rgpot_uma') or get_option('use_rgpot_nwchem') or get_option(
-    'use_rgpot_skala',
-)
-    # rgpot's convenience-archive export leaves the generated capnp
-    # schema TU to final binaries ("only final binaries take the
-    # objects through ptlrpc_dep"); with the rpc stack on, nwchempot
-    # and cpmdpot in _linkto reference those symbols, so the consumer
-    # must fold them in exactly once.
-    gpr_optim_deps += rgpot_proj.get_variable('ptlrpc_dep')
-endif
 # GP cutoff lists and potential frontends share rgpot's Vesin ABI.
 gpr_optim_deps += rgpot_proj.get_variable('vesin_dep')
 
