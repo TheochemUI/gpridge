@@ -20,6 +20,7 @@
 
 #include "../../managers/io/ErrorManager.h"
 #include "../../managers/io/LogManager.h"
+#include "../ml/PhaseTimers.h"
 #include "../optimization/LBFGS.h"
 #include "gpr/ml/UncertaintyAwareSaddle.h"
 
@@ -619,7 +620,12 @@ void Dimer::calculatePotential(const uint8_t potential,
             // dispatched wrapper restores physical units and the prior
             // mean. The dimer's energies meet raw oracle energies in the
             // saddle certificates, so they must be physical.
-            gpr_model->calculatePotentialDispatched(image1);
+            {
+                gpr::ScopedPhaseTimer predict_timer(
+                    gpr::PhaseTimers::predict_seconds);
+                ++gpr::PhaseTimers::predict_count;
+                gpr_model->calculatePotentialDispatched(image1);
+            }
             break;
 
         // This case is used in unit tests
