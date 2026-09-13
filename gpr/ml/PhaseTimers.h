@@ -18,6 +18,10 @@ struct PhaseTimers {
     static inline double factorization_seconds = 0.0;
     static inline double objective_seconds = 0.0;
     static inline int objective_count = 0;
+    static inline long objective_rows = 0;      // sum of rows per objective
+    static inline long objective_channels = 0;  // sum of targets per objective
+    static inline int gradient_count = 0;
+    static inline int geometry_builds = 0;
     static inline double gradient_seconds = 0.0;
     /// Stable-basis factorizations since the last reset and the rows they
     /// factorized in total: which of a refit's factorizations are the
@@ -55,6 +59,10 @@ struct PhaseTimers {
         factorization_seconds = 0.0;
         objective_seconds = 0.0;
         objective_count = 0;
+        objective_rows = 0;
+        objective_channels = 0;
+        gradient_count = 0;
+        geometry_builds = 0;
         gradient_seconds = 0.0;
         factorization_count = 0;
         factorization_rows = 0;

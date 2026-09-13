@@ -522,6 +522,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     const TrainingKernelGeometry* training_geom)
 {
     ScopedPhaseTimer gradient_timer(PhaseTimers::gradient_seconds);
+    ++PhaseTimers::gradient_count;
     const double diagonal_nugget = kernelNuggetCoefficient(x.rows());
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank) (void)invC;
