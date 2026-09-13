@@ -2023,17 +2023,21 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R,
 
     if (ratio_at_limit > 0.0 && ratio_at_limit < 1.0 &&
         std::isfinite(seed_min_interatomic_) && seed_min_interatomic_ > 0.0) {
+        std::array<double, 9> cell{};
+        std::copy_n(atoms_config.cell, cell.size(), cell.begin());
+        const double floor = ratio_at_limit * seed_min_interatomic_;
+        const auto& frozen = atoms_config.atoms_froz_active.positions;
         const auto minimum_distance = [&](const Eigen::VectorXd& point) {
-            const gpr::Coord coordinates = point.transpose();
-            gpr::FieldMatrixd distances;
-            distance.mindist_interatomic(coordinates, atoms_config, distances);
-            return distances.size() > 0
-                       ? distances.minCoeff()
-                       : std::numeric_limits<double>::infinity();
+            Eigen::VectorXd all_positions(point.size() + frozen.size());
+            all_positions.head(point.size()) = point;
+            if (frozen.size() > 0)
+                all_positions.tail(frozen.size()) = frozen.row(0).transpose();
+            return gpr::geometry::minimumContactDistance(
+                all_positions, cell, floor, point.size() / 3);
         };
         const Eigen::VectorXd constrained = gpr::geometry::limitPairDistanceStep(
             R.row(0).transpose(), R_new.row(0).transpose(),
-            ratio_at_limit * seed_min_interatomic_, minimum_distance);
+            floor, minimum_distance);
         if ((constrained.array() != R_new.row(0).transpose().array()).any()) {
             R_new.row(0) = constrained.transpose();
             resetTranslationHistory(trans_info);
