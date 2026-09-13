@@ -1922,6 +1922,13 @@ private:
     void retainMeasuredInverseCurvature(const Eigen::VectorXd& trial_gradient);
 };
 
+bool applyOieMeasuredClimbingImageStep(
+    NEBPath& path, int image_idx, ActiveLearningSession& session,
+    NEBOracle& oracle, int& oracle_calls, bool project_rotations,
+    double conv_tol, double max_radius, double& radius,
+    bool surrogate_measured_non_descent, int outer, bool verbose,
+    const std::array<double, 9>& cell, double contact_floor);
+
 bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                const Eigen::VectorXd& previous_position,
                                const Eigen::VectorXd& previous_force,
