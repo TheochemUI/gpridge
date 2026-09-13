@@ -47,6 +47,8 @@ public:
     bool limitTranslationAtSeed(const gpr::Coord& seed,
                                 const gpr::Coord& current,
                                 gpr::Coord& proposed);
+    bool retractTranslationForTest(const gpr::Coord& current,
+                                   gpr::Coord& proposed);
     bool projectInterAtomicTrustBoundaryForTest(const gpr::Coord& R_current,
                                                 const gpr::Coord& R_trial,
                                                 const gpr::Coord& R_all,

@@ -281,6 +281,30 @@ TEST(InternalCoordinateTest, LinearizedRetractionPreservesFrozenAtoms)
     EXPECT_TRUE(coords.values(moved).isApprox(target, 2.0e-7));
 }
 
+TEST(InternalCoordinateTest, RestrictedStepKeepsABondInsideSellaTrust)
+{
+    // Sella MaxInternalStep + retraction: a Cartesian clash along a 1.5 A
+    // bond is scaled to the 0.2 A bond radius and retracted, so the oracle
+    // never sees the 0.1 A contact the raw step would produce.
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    InternalCoordinateSet coords(2, {}, {PrimitiveInternal::bond(0, 1)});
+    Eigen::VectorXd x(6);
+    x << 0.0, 0.0, 0.0, 1.5, 0.0, 0.0;
+    Eigen::VectorXd step = Eigen::VectorXd::Zero(6);
+    step(3) = -1.4;
+    const Eigen::VectorXd naive = x + step;
+    const Eigen::VectorXd retracted =
+        gpr::geometry::retractRestrictedStep(coords, x, step);
+    const double naive_bond = (naive.segment<3>(3) - naive.segment<3>(0)).norm();
+    const double retracted_bond =
+        (retracted.segment<3>(3) - retracted.segment<3>(0)).norm();
+    EXPECT_NEAR(naive_bond, 0.1, 1.0e-12);
+    EXPECT_GE(retracted_bond, 1.5 - 0.2 - 1.0e-9);
+    EXPECT_LE(retracted_bond, 1.5 + 1.0e-9);
+    EXPECT_TRUE(retracted.allFinite());
+}
+
 TEST(InternalCoordinateTest, LinearizedRetractionHandlesLinearTopology)
 {
     Eigen::VectorXd x(12);
