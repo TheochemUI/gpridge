@@ -3550,7 +3550,9 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
                                        bool project_rotations, double conv_tol,
                                        double max_radius, double& radius,
                                        bool surrogate_measured_non_descent,
-                                       int outer, bool verbose)
+                                       int outer, bool verbose,
+                                       const std::array<double, 9>& cell,
+                                       double contact_floor)
 {
     if (image_idx <= 0 || image_idx >= path.numImages() - 1) return false;
     Image& image = path.image(image_idx);
@@ -14220,7 +14222,8 @@ GPNEBResult runGpOieNeb(
                     !gpr::geometry::cellIsMicLattice(atoms_config.cell),
                     config.conv_tol, band_max_step, step_radius,
                     /*surrogate_measured_non_descent=*/false, outer,
-                    config.verbose && log_rank == 0);
+                    config.verbose && log_rank == 0, config.cell,
+                    acquisition_contact_floor);
             result.oracle_calls += measured_step_calls;
             result.oracle_calls_outer += measured_step_calls;
             if (measured_ci_step_applied) {
@@ -14333,7 +14336,8 @@ GPNEBResult runGpOieNeb(
                     !gpr::geometry::cellIsMicLattice(atoms_config.cell),
                     config.conv_tol, band_max_step, step_radius,
                     /*surrogate_measured_non_descent=*/true, outer,
-                    config.verbose && log_rank == 0);
+                    config.verbose && log_rank == 0, config.cell,
+                    acquisition_contact_floor);
             result.oracle_calls += measured_step_calls;
             result.oracle_calls_outer += measured_step_calls;
             // Accepted or not, the band stands at a measured climb whose
