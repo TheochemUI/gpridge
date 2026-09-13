@@ -801,7 +801,11 @@ bool AtomicDimer::refreshGPRModelFixedThetaIfObjectiveStationary()
 void AtomicDimer::calculateApproximatePotential(gpr::Observation& obs)
 {
     const auto start = std::chrono::steady_clock::now();
-    gpr_model->calculatePotentialDispatched(obs);
+    {
+        gpr::ScopedPhaseTimer predict_timer(gpr::PhaseTimers::predict_seconds);
+        ++gpr::PhaseTimers::predict_count;
+        gpr_model->calculatePotentialDispatched(obs);
+    }
     if (!profile_phase_timing_) return;
 
     const double seconds =
@@ -816,7 +820,11 @@ void AtomicDimer::calculateApproximatePotential(gpr::Observation& obs)
 void AtomicDimer::calculateApproximateVariance(gpr::Observation& obs)
 {
     const auto start = std::chrono::steady_clock::now();
-    gpr_model->calculateVarianceDispatched(obs);
+    {
+        gpr::ScopedPhaseTimer predict_timer(gpr::PhaseTimers::predict_seconds);
+        ++gpr::PhaseTimers::predict_count;
+        gpr_model->calculateVarianceDispatched(obs);
+    }
     if (!profile_phase_timing_) return;
 
     const double seconds =
@@ -3359,7 +3367,10 @@ void AtomicDimer::callGeneralPotentialFromEON(
     atomicNrs = atoms_config.atomicNrs.data();
 
     // Call for the potential calculations
-    potential.force(N, R, atomicNrs, F, U, nullptr /*variance*/, box);
+    {
+        gpr::ScopedPhaseTimer oracle_timer(gpr::PhaseTimers::oracle_seconds);
+        potential.force(N, R, atomicNrs, F, U, nullptr /*variance*/, box);
+    }
 }
 
 void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
@@ -4294,7 +4305,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 << " pt_subset=" << gpr::PhaseTimers::subset_seconds
                 << " pt_cond=" << gpr::PhaseTimers::condition_seconds
                 << " pt_chol=" << gpr::PhaseTimers::cholesky_seconds
-                << " pt_asm=" << gpr::PhaseTimers::assembly_seconds << "\n";
+                << " pt_asm=" << gpr::PhaseTimers::assembly_seconds
+                << " pt_pred=" << gpr::PhaseTimers::predict_seconds
+                << " npred=" << gpr::PhaseTimers::predict_count
+                << " pt_oracle=" << gpr::PhaseTimers::oracle_seconds << "\n";
         if (auto* tracker = gpr::track::activeRun()) {
             // The dimer's state at every outer boundary: where the midpoint
             // is, what the oracle said there, which way the lowest mode
@@ -4334,6 +4348,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                gpr::PhaseTimers::residual_seconds, step);
             tracker->logMetric("dimer.seconds_condition",
                                gpr::PhaseTimers::condition_seconds, step);
+            tracker->logMetric("dimer.seconds_predict",
+                               gpr::PhaseTimers::predict_seconds, step);
+            tracker->logMetric("dimer.seconds_oracle",
+                               gpr::PhaseTimers::oracle_seconds, step);
             tracker->flush();
         }
         // The timers are per outer iteration, as in the band.
