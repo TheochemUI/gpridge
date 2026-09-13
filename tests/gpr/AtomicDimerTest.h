@@ -44,6 +44,18 @@ public:
     bool isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
                                      const gpr::Coord& R_all,
                                      gpr::Index_t& num_es1);
+    bool limitTranslationAtSeed(const gpr::Coord& seed,
+                                const gpr::Coord& current,
+                                gpr::Coord& proposed)
+    {
+        aux::Distance distance;
+        gpr::FieldMatrixd distances;
+        distance.mindist_interatomic(seed, dimer.atoms_config, distances);
+        dimer.seed_min_interatomic_ = distances.minCoeff();
+        dimer.ratio_at_limit = 0.4;
+        gpr::LBFGSInfo history;
+        return dimer.limitTranslation(current, history, proposed);
+    }
     bool projectInterAtomicTrustBoundaryForTest(const gpr::Coord& R_current,
                                                 const gpr::Coord& R_trial,
                                                 const gpr::Coord& R_all,
