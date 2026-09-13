@@ -70,6 +70,8 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     }
     ++PhaseTimers::objective_count;
     ScopedPhaseTimer objective_timer(PhaseTimers::objective_seconds);
+    PhaseTimers::objective_rows += x.rows();
+    PhaseTimers::objective_channels += y.size();
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
         // The block geometry does not depend on theta: one build serves
@@ -693,6 +695,8 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
     if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) return;
     ++PhaseTimers::objective_count;
     ScopedPhaseTimer objective_timer(PhaseTimers::objective_seconds);
+    PhaseTimers::objective_rows += x.rows();
+    PhaseTimers::objective_channels += y.size();
     // Route the scalar energy through the virtual evaluateEnergy so a subclass
     // that overrides it (e.g. forcing a non-finite energy to exercise the
     // optimizer rollback) intercepts the geometry fast path. setParameters is
