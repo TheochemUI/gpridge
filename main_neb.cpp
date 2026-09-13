@@ -1117,7 +1117,7 @@ constexpr FlagDoc kFlagDocs[] = {
     // -- Oracle / potential ---------------------------------------------
     {"Oracle / potential", "--potential <name>",
      "One of lj, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, skala, uma, omol, "
-     "depending on build options. Default lj."},
+     "mopac, depending on build options. Default lj."},
     {"Oracle / potential", "--model <path.pt2>",
      "Model path; required for metatomic (.pt) and uma/omol (AOTI .pt2 "
      "UmaPot). "
@@ -1195,11 +1195,11 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Oracle / potential", "--nwchem-dft-energy-convergence <tol>",
      "Optional DFT energy convergence in Hartree; 0 keeps the NWChem "
      "default. Default 0."},
-    {"Oracle / potential", "--potential am1|mopac",
-     "OpenMOPAC AM1 via rgpot::MOPACPot (dlopen libmopacc.so). Needs "
+    {"Oracle / potential", "--potential mopac",
+     "OpenMOPAC via rgpot::MOPACPot (dlopen libmopacc.so). Needs "
      "-Duse_rgpot_mopac=true and MOPACC_LIBRARY / RGPOT_MOPACC_ENGINE."},
     {"Oracle / potential", "--mopac-charge N",
-     "Net charge for --potential am1. Default 0."},
+     "Net charge for --potential mopac. Default 0."},
     {"Oracle / potential", "--mopac-spin N",
      "OpenMOPAC spin excitations (not multiplicity). Default 0."},
     {"Oracle / potential", "--mopac-model N",
@@ -3045,12 +3045,7 @@ int main(int argc, char** argv)
     potential_available = potential_available || cli.potential == "nwchem";
 #endif
 #ifdef GPRN_HAS_MOPAC
-    potential_available = potential_available || cli.potential == "mopac" ||
-                          cli.potential == "am1";
-#endif
-#ifdef GPRN_HAS_MOPAC
-    potential_available = potential_available || cli.potential == "mopac" ||
-                          cli.potential == "am1";
+    potential_available = potential_available || cli.potential == "mopac";
 #endif
     if (!potential_available) {
         std::cerr << "unknown potential: " << cli.potential << "\n";
@@ -3141,7 +3136,7 @@ int main(int argc, char** argv)
         }
 #endif
 #ifdef GPRN_HAS_MOPAC
-        if (potential_name == "mopac" || potential_name == "am1") {
+        if (potential_name == "mopac") {
             rgpot::MOPACPot::Config mcfg;
             mcfg.charge = mopac_charge;
             mcfg.spin = mopac_spin;
