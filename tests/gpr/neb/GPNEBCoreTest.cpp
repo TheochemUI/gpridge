@@ -16,6 +16,7 @@
 
 #include "../../../gpr/ParameterDefaults.h"
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
+#include "../../../gpr/auxiliary/PairDistanceDomain.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../../gpr/linalg/DistributedState.h"
 #endif
@@ -553,6 +554,28 @@ TEST(GPNEBTest, RepeatedCompressionRetainsTheEndpointDistanceFloor)
     step << -0.1, 0, 0, 0.1, 0, 0;
     const Eigen::VectorXd separated = objective.stepPositions(positions, step);
     EXPECT_GT((separated.head<3>() - separated.tail<3>()).norm(), 0.4);
+}
+
+TEST(GPNEBTest, ContactFloorUsesPeriodicPairDistances)
+{
+    Eigen::VectorXd seed(6), step(6);
+    seed << 0.2, 0, 0, 9.2, 0, 0;
+    step << -0.4, 0, 0, 0.4, 0, 0;
+    gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+    options.n_atoms = 2;
+    options.min_distance_ratio_limit = 0.4;
+    options.cell = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+    const gpr::geometry::PairBox box(options.cell);
+    const double floor = 0.4 * gpr::geometry::minimumPairDistance(seed, box);
+    Eigen::VectorXd positions = seed;
+    for (int i = 0; i < 30; ++i) {
+        positions = objective.stepPositions(positions, step);
+        EXPECT_GE(gpr::geometry::minimumPairDistance(positions, box), floor);
+    }
+    EXPECT_NEAR(gpr::geometry::minimumPairDistance(positions, box), floor,
+                1e-12);
 }
 
 TEST(GPNEBTest, InternalTrustFloorsSpectatorsAtKindMedian)

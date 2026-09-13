@@ -4,8 +4,8 @@
 
 #include "GPNEB.h"
 
-#include "../ml/PhaseTimers.h"
 #include "../auxiliary/PairDistanceDomain.h"
+#include "../ml/PhaseTimers.h"
 #include "IDPP.h"
 #include "OCINEBController.h"
 #include "OieOracleConsensus.h"
@@ -12844,6 +12844,22 @@ GPNEBResult runGpOieNeb(
             std::vector<EvalResult> oracle_results;
             bool oracle_refused = false;
             try {
+                if (config.n_atoms > 1 && config.trust_ratio_at_limit > 0.0 &&
+                    config.trust_ratio_at_limit < 1.0) {
+                    const geometry::PairBox box(config.cell);
+                    const double floor =
+                        config.trust_ratio_at_limit *
+                        std::min(geometry::minimumPairDistance(
+                                     path.image(0).positions, box),
+                                 geometry::minimumPairDistance(
+                                     path.image(path.numImages() - 1).positions,
+                                     box));
+                    for (const auto& point: oracle_positions_batch)
+                        if (geometry::minimumPairDistance(point, box) < floor)
+                            throw std::domain_error(
+                                "acquisition lies outside the endpoint contact "
+                                "domain");
+                }
                 oracle_results = parallelEvaluate(
                     oracle_positions_batch, oracle, &oracle_context_batch,
                     config.oracle_evaluation_context,
@@ -14890,6 +14906,10 @@ GPNEBResult runGpOieNeb(
                 .add("seconds_residual", gpr::PhaseTimers::residual_seconds)
                 .add("seconds_correction", gpr::PhaseTimers::correction_seconds)
                 .add("seconds_gradient", gpr::PhaseTimers::gradient_seconds)
+                .add("seconds_gradient_inverse",
+                     gpr::PhaseTimers::gradient_inverse_seconds)
+                .add("seconds_gradient_accumulate",
+                     gpr::PhaseTimers::gradient_accumulate_seconds)
                 .add("objective_rows",
                      static_cast<long>(gpr::PhaseTimers::objective_rows))
                 .add("objective_channels",
@@ -15131,6 +15151,10 @@ GPNEBResult runGpOieNeb(
                       << " fac_rows=" << gpr::PhaseTimers::factorization_rows
                       << " pt_resid=" << gpr::PhaseTimers::residual_seconds
                       << " pt_corr=" << gpr::PhaseTimers::correction_seconds
+                      << " pt_ginv="
+                      << gpr::PhaseTimers::gradient_inverse_seconds
+                      << " pt_gacc="
+                      << gpr::PhaseTimers::gradient_accumulate_seconds
                       << " obj_rows=" << gpr::PhaseTimers::objective_rows
                       << " obj_ch=" << gpr::PhaseTimers::objective_channels
                       << " ngrad=" << gpr::PhaseTimers::gradient_count

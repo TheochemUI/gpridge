@@ -820,7 +820,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         if (use_observation_tile_fast_path) {
             const bool had_usable_cached_inverse =
                 _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
-            backend().cache_cholesky_inverse(L);
+            {
+                ScopedPhaseTimer inverse_timer(
+                    PhaseTimers::gradient_inverse_seconds);
+                backend().cache_cholesky_inverse(L);
+            }
             use_cached_inverse_trace =
                 _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
             release_cached_inverse_trace =
@@ -1035,6 +1039,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 [&](const Index_t row_val, const Index_t col_val,
                     const std::vector<FieldMatrixd>& fields,
                     const bool transpose_field = false) {
+                    ScopedPhaseTimer accumulate_timer(
+                        PhaseTimers::gradient_accumulate_seconds);
                     if (single_rank_dense_trace &&
                         !check_dense_against_entrywise) {
                         accumulate_owned_subset_dense(
