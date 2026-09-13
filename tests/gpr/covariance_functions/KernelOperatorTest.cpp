@@ -731,6 +731,45 @@ TEST(SpeciesEnvironmentKernelTest,
 }
 
 TEST(SpeciesEnvironmentKernelTest,
+     FusedJointDerivativesPreserveSpeciesOrderAndCartesianChannels)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    Eigen::MatrixXd positions(3, 6);
+    positions << 0, 0, 0, 1, 0, 0, 0, 0, 0, 1.1, 0.1, 0, 0.1, 0, 0,
+        1.2, 0.1, 0.2;
+    const Kernel::LengthScales scales{{1, 0.4}, {8, 0.8}, {6, 0.7}};
+    std::vector<gpr::AtomicEnvironments> environments;
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        environments.push_back(radialEnvironments(positions.row(row).transpose()));
+    const std::vector<int> species{8, 6, 1};
+    const auto fused = Kernel::jointWithLogLengthDerivatives(
+        environments, scales, 1.7, species);
+    ASSERT_EQ(fused.size(), 4u);
+    const Kernel kernel(radialEnvironments, scales, 1.7);
+    EXPECT_LT((fused.front() - kernel.jointEnergyGradientCovariance(positions)).norm(), 1e-12);
+    EXPECT_EQ(fused[2].norm(), 0.0);
+    constexpr double step = 1e-5;
+    for (std::size_t parameter = 0; parameter < species.size(); ++parameter) {
+        auto plus = scales, minus = scales;
+        plus[species[parameter]] *= std::exp(step);
+        minus[species[parameter]] *= std::exp(-step);
+        const Kernel upper(radialEnvironments, plus, 1.7);
+        const Kernel lower(radialEnvironments, minus, 1.7);
+        const Eigen::MatrixXd numerical =
+            (upper.jointEnergyGradientCovariance(positions) -
+             lower.jointEnergyGradientCovariance(positions)) / (2 * step);
+        EXPECT_LT((fused[parameter + 1] - numerical).norm(), 1e-7);
+        EXPECT_LT((fused[parameter + 1] -
+                   Kernel::jointFromEnvironments(environments, scales, 1.7,
+                                                 species[parameter])).norm(), 1e-12);
+    }
+    auto invalid = environments;
+    invalid[1].jacobians[0](0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(Kernel::jointWithLogLengthDerivatives(invalid, scales, 1.7, species), std::invalid_argument);
+    EXPECT_THROW(Kernel::jointWithLogLengthDerivatives(environments, scales, 1.7, {0}), std::invalid_argument);
+}
+
+TEST(SpeciesEnvironmentKernelTest,
      JointLayoutIsPositiveSemidefiniteAndTranslationInvariant)
 {
     const gpr::SpeciesEnvironmentKernel kernel(radialEnvironments,

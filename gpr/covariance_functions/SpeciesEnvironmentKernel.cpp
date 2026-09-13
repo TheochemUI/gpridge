@@ -5,61 +5,144 @@
 
 namespace gpr {
 
+namespace {
+std::vector<Eigen::MatrixXd> environmentBlocks(
+    const AtomicEnvironments& left, const AtomicEnvironments& right,
+    const SpeciesEnvironmentKernel::LengthScales& length_scales,
+    double magnitude_variance, const std::vector<int>& channels)
+{
+    const Eigen::Index dl = left.jacobians.front().rows();
+    const Eigen::Index dr = right.jacobians.front().rows();
+    std::vector<Eigen::MatrixXd> result(
+        channels.size(), Eigen::MatrixXd::Zero(1 + dl, 1 + dr));
+    if (magnitude_variance == 0.0) return result;
+    std::vector<Eigen::MatrixXd> weighted_right(
+        channels.size(), Eigen::MatrixXd(dr, right.values.cols()));
+    std::vector<std::size_t> active;
+    active.reserve(channels.size());
+    for (Eigen::Index a = 0; a < left.values.rows(); ++a) {
+        const int species = left.atomic_numbers[a];
+        active.clear();
+        for (std::size_t channel = 0; channel < channels.size(); ++channel) {
+            if (channels[channel] == 0 || channels[channel] == species) {
+                active.push_back(channel);
+                weighted_right[channel].setZero();
+            }
+        }
+        if (active.empty()) continue;
+        const auto found = length_scales.find(species);
+        const double length = found == length_scales.end() ? 1.0 : found->second;
+        const double inverse_variance = 1.0 / (length * length);
+        const auto& ja = left.jacobians[a];
+        for (Eigen::Index b = 0; b < right.values.rows(); ++b) {
+            if (species != right.atomic_numbers[b]) continue;
+            const Eigen::VectorXd difference =
+                (left.values.row(a) - right.values.row(b)).transpose();
+            const double distance = inverse_variance * difference.squaredNorm();
+            const double k = magnitude_variance * std::exp(-0.5 * distance);
+            const auto& jb = right.jacobians[b];
+            const Eigen::VectorXd l = ja * difference;
+            const Eigen::VectorXd r = jb * difference;
+            for (const auto channel: active) {
+                const bool derivative = channels[channel] != 0;
+                const double energy_weight = derivative ? distance : 1.0;
+                const double gradient_weight = derivative ? distance - 2.0 : 1.0;
+                const double product_weight = derivative ? distance - 4.0 : 1.0;
+                auto& block = result[channel];
+                block(0, 0) += energy_weight * k;
+                block.block(1, 0, dl, 1).noalias() -=
+                    gradient_weight * k * inverse_variance * l;
+                block.block(0, 1, 1, dr).noalias() +=
+                    gradient_weight * k * inverse_variance * r.transpose();
+                weighted_right[channel].noalias() +=
+                    (k * inverse_variance * gradient_weight) * jb;
+                block.bottomRightCorner(dl, dr).noalias() -=
+                    k * inverse_variance *
+                    (product_weight * inverse_variance * l * r.transpose());
+            }
+        }
+        // Linear Jacobian contraction uses one weighted Gram product for each
+        // requested covariance or species derivative at this left environment.
+        for (const auto channel: active)
+            result[channel].bottomRightCorner(dl, dr).noalias() +=
+                ja * weighted_right[channel].transpose();
+    }
+    return result;
+}
+}  // namespace
+
 Eigen::MatrixXd SpeciesEnvironmentKernel::energyGradientBlock(
     const AtomicEnvironments& left, const AtomicEnvironments& right,
     const LengthScales& length_scales, double magnitude_variance,
     int log_length_species)
 {
-    const Eigen::Index dl = validateEnvironments(left);
-    const Eigen::Index dr = validateEnvironments(right);
+    validateEnvironments(left);
+    validateEnvironments(right);
     if (left.values.cols() != right.values.cols())
-        throw std::invalid_argument(
-            "atomic descriptor feature dimensions differ");
+        throw std::invalid_argument("atomic descriptor feature dimensions differ");
     validateParameters(length_scales, magnitude_variance);
-    Eigen::MatrixXd result = Eigen::MatrixXd::Zero(1 + dl, 1 + dr);
-    if (magnitude_variance == 0.0) return result;
-    Eigen::MatrixXd weighted_right(dr, right.values.cols());
-    for (Eigen::Index a = 0; a < left.values.rows(); ++a) {
-        const int species = left.atomic_numbers[a];
-        if (log_length_species != 0 && species != log_length_species) continue;
-        const auto found = length_scales.find(species);
-        const double length =
-            found == length_scales.end() ? 1.0 : found->second;
-        const double inverse_variance = 1.0 / (length * length);
-        const auto& ja = left.jacobians[a];
-        weighted_right.setZero();
-        for (Eigen::Index b = 0; b < right.values.rows(); ++b) {
-            if (species != right.atomic_numbers[b]) continue;
-            const Eigen::VectorXd difference =
-                (left.values.row(a) - right.values.row(b)).transpose();
-            const double k =
-                magnitude_variance *
-                std::exp(-0.5 * inverse_variance * difference.squaredNorm());
-            const auto& jb = right.jacobians[b];
-            const Eigen::VectorXd l = ja * difference;
-            const Eigen::VectorXd r = jb * difference;
-            const bool derivative = log_length_species != 0;
-            const double distance = inverse_variance * difference.squaredNorm();
-            const double energy_weight = derivative ? distance : 1.0;
-            const double gradient_weight = derivative ? distance - 2.0 : 1.0;
-            const double product_weight = derivative ? distance - 4.0 : 1.0;
-            result(0, 0) += energy_weight * k;
-            result.block(1, 0, dl, 1).noalias() -=
-                gradient_weight * k * inverse_variance * l;
-            result.block(0, 1, 1, dr).noalias() +=
-                gradient_weight * k * inverse_variance * r.transpose();
-            weighted_right.noalias() +=
-                (k * inverse_variance * gradient_weight) * jb;
-            result.bottomRightCorner(dl, dr).noalias() -=
-                k * inverse_variance *
-                (product_weight * inverse_variance * l * r.transpose());
+    auto blocks = environmentBlocks(left, right, length_scales,
+                                    magnitude_variance, {log_length_species});
+    return std::move(blocks.front());
+}
+
+std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::jointChannels(
+    const std::vector<AtomicEnvironments>& environments,
+    const LengthScales& length_scales, double magnitude_variance,
+    const std::vector<int>& channels)
+{
+    if (environments.empty()) return std::vector<Eigen::MatrixXd>(channels.size());
+    validateParameters(length_scales, magnitude_variance);
+    const Eigen::Index dimensions = validateEnvironments(environments.front());
+    const Eigen::Index features = environments.front().values.cols();
+    for (const auto& environment: environments) {
+        if (validateEnvironments(environment) != dimensions ||
+            environment.values.cols() != features)
+            throw std::invalid_argument("environment rows have incompatible dimensions");
+    }
+    const Eigen::Index count = environments.size();
+    std::vector<Eigen::MatrixXd> result(
+        channels.size(), Eigen::MatrixXd(count * (dimensions + 1),
+                                         count * (dimensions + 1)));
+    for (Eigen::Index i = 0; i < count; ++i) {
+        for (Eigen::Index j = 0; j <= i; ++j) {
+            const auto blocks = environmentBlocks(environments[i], environments[j],
+                                                  length_scales, magnitude_variance,
+                                                  channels);
+            for (std::size_t channel = 0; channel < channels.size(); ++channel) {
+                const auto& block = blocks[channel];
+                for (Eigen::Index a = 0; a <= dimensions; ++a)
+                    for (Eigen::Index b = 0; b <= dimensions; ++b) {
+                        result[channel](a * count + i, b * count + j) = block(a, b);
+                        result[channel](b * count + j, a * count + i) = block(a, b);
+                    }
+            }
         }
-        // Jacobian products are linear in the right-center weights. Their
-        // weighted sum requires one matrix product per left environment.
-        result.bottomRightCorner(dl, dr).noalias() +=
-            ja * weighted_right.transpose();
     }
     return result;
+}
+
+Eigen::MatrixXd SpeciesEnvironmentKernel::jointFromEnvironments(
+    const std::vector<AtomicEnvironments>& environments,
+    const LengthScales& length_scales, double magnitude_variance,
+    int log_length_species)
+{
+    auto result = jointChannels(environments, length_scales, magnitude_variance,
+                                 {log_length_species});
+    return std::move(result.front());
+}
+
+std::vector<Eigen::MatrixXd>
+SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
+    const std::vector<AtomicEnvironments>& environments,
+    const LengthScales& length_scales, double magnitude_variance,
+    const std::vector<int>& species)
+{
+    if (std::any_of(species.begin(), species.end(), [](int value) { return value <= 0; }))
+        throw std::invalid_argument("log-length derivatives require positive species");
+    std::vector<int> channels{0};
+    channels.insert(channels.end(), species.begin(), species.end());
+    return jointChannels(environments, length_scales, magnitude_variance, channels);
 }
 
 Eigen::MatrixXd SpeciesEnvironmentKernel::covarianceBlock(
