@@ -53,18 +53,20 @@ struct SaddlePolishResult {
 /// shares the observations with every training set. The reduced symmetric
 /// Hessian spans all non-rigid directions, including complements of invariant
 /// Krylov subspaces. Its spectrum includes the finite-difference error.
-/// Index one requires c1 < 0 <= c2. A refused point is displaced along the
-/// offending mode by max_move toward the lower surrogate energy.
+/// Numerical acceptance requires one resolved negative curvature and a
+/// resolved positive second curvature. Stencil error is assessed separately.
+/// A refused point is displaced along the offending mode by max_move toward
+/// the lower surrogate energy.
 struct ClimbingImageIndexCertificate {
     bool evaluated = false;  ///< the surrogate Hessian was available
-    std::string reason;      ///< why it could not be evaluated
-    bool certified = false;  ///< c1 < 0 and c2 >= 0 on the oracle
+    std::string reason;      ///< why evaluation or sign resolution failed
+    bool certified = false;  ///< both required curvature signs are resolved
     double surrogate_lambda1 = 0.0;
     double surrogate_lambda2 = 0.0;
     double oracle_curvature1 = 0.0;
     double oracle_curvature2 = 0.0;
-    /// Residuals of the unsymmetrised projected force-difference operator,
-    /// multiplied by the probe step to report force units.
+    /// Curvature-resolution estimates multiplied by the probe step, in force
+    /// units. Each retains the full matrix's asymmetry and roundoff floor.
     double residual1 = 0.0;
     double residual2 = 0.0;
     int rounds = 0;         ///< Hessian-vector products taken
