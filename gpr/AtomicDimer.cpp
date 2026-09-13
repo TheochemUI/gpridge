@@ -4108,6 +4108,14 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
     gpr::Observation& obs, pot::PotentialWrapper& general_potential,
     bool apply_emd_dedup)
 {
+    return evaluateAccurateObservation(obs, general_potential, apply_emd_dedup)
+        .appended;
+}
+
+AtomicDimer::AccurateObservationResult AtomicDimer::evaluateAccurateObservation(
+    gpr::Observation& obs, pot::PotentialWrapper& general_potential,
+    bool apply_emd_dedup)
+{
     aux::ProblemSetUp problem_setup;
 
     // Force eval: MPI image-wise distribution lives inside
@@ -4126,7 +4134,7 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
     } catch (const std::exception& error) {
         log_man << "True-PES evaluation failed: " << error.what()
                 << "; rejecting the trial.\n";
-        return false;
+        return {false, false};
     }
     archiveObservations(obs);
     if (profile_phase_timing_) {
@@ -4145,13 +4153,13 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
-        return true;
+        return {true, true};
     }
     // EMD dedup at the all_obs entry point: a near-duplicate row makes
     // the GP covariance singular and per-burst SCG diverge. Reject it
     // here so the dimer's own hyperparameter optimisation always runs
     // on an EMD-distinct training set.
-    return appendObservationIfInformative(obs);
+    return {true, appendObservationIfInformative(obs)};
 }
 
 void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
@@ -4579,9 +4587,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             if (accepted_oracle_midpoint.R.size() == trial.R.size()) {
                 (void)retractTranslation(accepted_oracle_midpoint.R, trial.R);
             }
-            midpoint_appended =
-                evaluateAccurateEnergyAndForce(trial, potential);
-            if (midpoint_appended) {
+            const auto evaluation = evaluateAccurateObservation(trial, potential);
+            midpoint_appended = evaluation.appended;
+            if (evaluation.measured) {
                 middle_point = std::move(trial);
             } else {
                 log_man << "Oracle trial SCF/potential failed; restoring "

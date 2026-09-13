@@ -840,6 +840,16 @@ private:
         gpr::Observation& obs, pot::PotentialWrapper& general_potential,
         bool apply_emd_dedup = true);
 
+    struct AccurateObservationResult {
+        bool measured;
+        bool appended;
+    };
+
+    /// Measurement success is independent of training-set admission.
+    AccurateObservationResult evaluateAccurateObservation(
+        gpr::Observation& obs, pot::PotentialWrapper& general_potential,
+        bool apply_emd_dedup = true);
+
     enum class DimerOracleProbeRole { Midpoint, StructuralImage1 };
 
     /// Variance-gated acquisition helper: checks whether the GPR
