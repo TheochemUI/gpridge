@@ -916,6 +916,12 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
         const bool eligible =
             measureModeRefitTrust(measured, row_sd, row_error, force_norm);
         if (!eligible || row_sd >= force_tolerance) {
+            // A contradicted posterior can require a richer kernel even
+            // when its uncertainty exceeds the convergence tolerance.
+            // The residual fit varies every length scale and retains the
+            // fitted background; candidate evidence decides its adoption.
+            residual_model_refit_ =
+                eligible && environment_residuals_ && row_error > row_sd;
             if (report_level >= 1)
                 log_man << "Minimum-mode refit: full fit, acquired row " << row
                         << "/" << oracle.R.rows() << ", eligible " << eligible
@@ -989,8 +995,10 @@ bool GaussianProcessRegression::selectModeRefit(const Observation& oracle,
     if (active.empty()) {
         residual_model_refit_ =
             active_posterior_refits_ && std::isfinite(force_tolerance) &&
-            force_tolerance > 0.0 && force_sd < force_tolerance &&
-            force_error >= force_tolerance;
+            force_tolerance > 0.0 && std::isfinite(force_sd) &&
+            std::isfinite(force_error) &&
+            ((force_sd < force_tolerance && force_error >= force_tolerance) ||
+             (environment_residuals_ && force_error > force_sd));
         if (report_level >= 1) {
             log_man << "Mode refit: full length scales, "
                     << "force uncertainty " << force_sd
