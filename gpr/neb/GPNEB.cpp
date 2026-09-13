@@ -14180,38 +14180,19 @@ GPNEBResult runGpOieNeb(
             detail::positionsCoincide(current_ci_oracle_position,
                                       *previous_ci_oracle_position);
         // The return applies the tolerance-edge step, and the tolerance
-        // edge is where the best climb's residual above tolerance lies
-        // within the model's force uncertainty at that climb: the model
-        // cannot tell the climb from converged, and the walk it relaxes
-        // from there is its error (17_claisen: 0.014 eV/A of residual
-        // against an uncertainty of that order). A best climb whose
-        // residual the model resolves (23_hcn_h2 at 1.0 eV/A, 09_dfcp at
-        // 0.86, 12_ethane at 0.39) is explored by the walk; returning to
-        // it restored a band the walks had left for good reason.
-        const auto bestClimbResidualWithinUncertainty = [&]() {
-            if (!session || best_climb_ci_gradient.size() == 0 ||
-                conv_ci_idx < 0 ||
-                conv_ci_idx >= static_cast<int>(best_climb_positions.size()))
-                return false;
-            const Eigen::Index dof = best_climb_ci_gradient.size();
+        // edge is the best climb within one tolerance of convergence: its
+        // residual above the tolerance no larger than the tolerance itself
+        // (17_claisen: 0.014 eV/A of residual against 0.051). A best climb
+        // further out (23_hcn_h2 at 1.0 eV/A, 09_dfcp at 0.86, 12_ethane
+        // at 0.39) is explored by the walk; returning to it restored a
+        // band the walks had left for good reason. The model's force
+        // uncertainty at a measured climb is far below either residual and
+        // does not separate them.
+        const auto bestClimbAtTheToleranceEdge = [&]() {
+            if (best_climb_ci_gradient.size() == 0) return false;
             const double residual =
                 saddleForceMagnitude(best_climb_ci_gradient) - config.conv_tol;
-            if (!(residual > 0.0)) return false;
-            auto model = session->acquireGlobalModel();
-            gpr::Observation probe;
-            probe.R.resize(1, dof);
-            probe.R.row(0) =
-                best_climb_positions[static_cast<std::size_t>(conv_ci_idx)]
-                    .transpose();
-            model.gp().calculateVarianceDispatched(probe);
-            const auto variance = detail::jointObservationVariance(probe, 0);
-            if (variance.gradient.size() != dof || dof % 3 != 0) return false;
-            double max_atom_variance = 0.0;
-            for (Eigen::Index atom = 0; atom < dof / 3; ++atom)
-                max_atom_variance =
-                    std::max(max_atom_variance,
-                             variance.gradient.segment(3 * atom, 3).sum());
-            return residual <= std::sqrt(max_atom_variance);
+            return residual > 0.0 && residual <= config.conv_tol;
         };
         const bool surrogate_walk_measured_non_descent =
             walk_not_a_proposal && !walk_reproduced_endpoint && ci_active &&
@@ -14225,7 +14206,7 @@ GPNEBResult runGpOieNeb(
             conv_ci_idx < n_imgs - 1 &&
             best_climb_ci_gradient.size() ==
                 path.image(conv_ci_idx).positions.size() &&
-            bestClimbResidualWithinUncertainty();
+            bestClimbAtTheToleranceEdge();
         if (!measured_ci_step_applied && !result.converged &&
             !config.outer_iter_hook && session &&
             config.climbing_image_converged_only &&
