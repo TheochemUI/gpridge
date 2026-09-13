@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "AcquisitionStrategy.h"
+#include "BandTrace.h"
 #include "NEBPath.h"
 #include "OuterIterCompositionTrace.h"
 #include "Session.h"    // gpr::neb::ActiveLearningSession
@@ -2935,43 +2936,6 @@ struct MeasuredBandProposalAssessment {
 /// objective and every switch keyed on the effective objective.
 void applyConfigToGP(const GPNEBConfig& config,
                      gpr::GaussianProcessRegression& gp);
-
-/**
- * @brief Per-outer-iteration diagnostic snapshot of the GP-OIE band.
- *
- * One record is appended per outer iteration when
- * GPNEBConfig::record_band_trace is set. It captures the quantities needed to
- * diagnose a variance-driven band collapse: the predicted band energies, the
- * per-image posterior ENERGY variance that drives max-variance acquisition, and
- * the live GP hyperparameters (signal magnitude, per-pairtype length scales,
- * likelihood noise). A correct GP must report HIGH posterior variance at an
- * unsampled saddle ridge; a low variance there is the
- * over-confident-extrapolation signature that lets the band slide past the
- * saddle without sampling it.
- *
- * Geometries are stored per (outer, image) only when the driver also requested
- * con-v2 trace frames, keyed by the same outer index.
- */
-struct OieBandTraceRecord {
-    int outer = 0;
-    // Whole-band, indexed by full image id [0 .. n_images-1]. Endpoints
-    // included so the saddle_exists predicate (interior max > max endpoints)
-    // is reconstructable offline.
-    std::vector<double> energies;
-    // Posterior ENERGY variance per image (same indexing). Interior entries
-    // are the values acquisition scores; endpoints are 0.
-    std::vector<double> posterior_energy_variance;
-    // NEB force norm per image (same indexing), GP-true where evaluated.
-    std::vector<double> neb_force_norm;
-    // Live GP hyperparameters at this outer iteration.
-    double magn_sigma2 = 0.0;           // signal variance (sexpat magnSigma2)
-    double sigma2_noise = 0.0;          // likelihood noise sigma2
-    std::vector<double> length_scales;  // per-pairtype length scales
-    // Flat per-image geometries [n_images][3*N_atoms], stored only when the
-    // driver requested con-v2 trace frames (kept empty otherwise to bound the
-    // result size). Indexed by full image id.
-    std::vector<std::vector<double>> positions;
-};
 
 /**
  * @brief Result of GP-NEB optimization.
