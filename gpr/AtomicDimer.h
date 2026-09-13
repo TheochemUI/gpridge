@@ -286,8 +286,14 @@ selectDimerProposalGlobalizationAction(
         return DimerProposalGlobalizationAction::OracleTrustedTrial;
     }
     const double proposed_force_std = std::sqrt(proposed_force_variance);
+    // Far from the force basin the GP walk is the point of the
+    // surrogate. Measure only when the residual is within a few
+    // tolerances of convergence, or the variance is non-finite.
+    const bool near_force_basin =
+        current_residual <= 2.0 * force_tolerance;
     if (!std::isfinite(proposed_force_std) ||
-        proposed_force_std >= posterior_action_force_scale) {
+        (near_force_basin &&
+         proposed_force_std >= posterior_action_force_scale)) {
         return DimerProposalGlobalizationAction::OracleTrustedTrial;
     }
     if (curvature < 0.0 && current_residual <= force_tolerance) {
@@ -480,9 +486,8 @@ public:
         return final_rotation_residual_;
     }
     /// The recorded terminal mode has negative curvature and either its
-    /// rotation angle is within the angle tolerance, its eigen-residual
-    /// is at or below the force tolerance, or the measured rotation
-    /// sequence at its midpoint stopped lowering the residual.
+    /// rotation angle is within the angle tolerance or the measured
+    /// rotation sequence at its midpoint stopped lowering the residual.
     bool measuredModeIsCertified() const noexcept;
     /// Refine the measured mode curvature with a second image at twice the
     /// dimer separation when the single forward difference is within the
