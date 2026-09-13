@@ -41,8 +41,8 @@ private:
 /// channel. Anchor noise is fixed with respect to the fitted parameters.
 [[nodiscard]] bool conditionKernelMatrix(
     const Eigen::MatrixXd& joint,
-    const std::vector<Eigen::MatrixXd>& derivatives,
-    Eigen::Index anchor_rows, Eigen::Index query_rows, Eigen::Index dimensions,
+    const std::vector<Eigen::MatrixXd>& derivatives, Eigen::Index anchor_rows,
+    Eigen::Index query_rows, Eigen::Index dimensions,
     const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
     std::vector<Eigen::MatrixXd>& conditional_derivatives);
 
