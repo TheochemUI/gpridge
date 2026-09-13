@@ -911,25 +911,23 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                 };
 
-            // One rank owns every entry, the local index is the global
-            // index, and the cached inverse is a plain column-major
-            // matrix: a (row block, column block) pair contracts as a
-            // strided sub-block against the derivative field with two
-            // dense operations per hyperparameter instead of an
+            // One rank owns every entry and the local index is the global
+            // index, so a (row block, column block) pair contracts against
+            // the cached inverse with plain strided reads instead of an
             // ownership test, an index translation, and a compensated
-            // update per entry. The trace sums every entry of every
-            // visited block (both orders of a pair are visited), which
-            // equals the lower-triangle-times-two rule.
+            // update per entry. The inverse is held in its lower triangle
+            // only, so the trace walks the entries with global row >= column
+            // (weight two off the global diagonal), exactly the rule of the
+            // entrywise path; the quadratic form needs only the field and
+            // is a dense product.
             const bool single_rank_dense_trace =
                 use_cached_inverse_trace && _mpi_st.nprow() == 1 &&
                 _mpi_st.npcol() == 1 &&
+                std::getenv("GPR_GRADIENT_ENTRYWISE") == nullptr &&
                 owned_obs_rows.size() == static_cast<std::size_t>(num_rep) &&
                 owned_obs_cols.size() == static_cast<std::size_t>(num_rep);
             const Eigen::Index inverse_leading_dimension =
                 single_rank_dense_trace ? _mpi_st.cached_inv_desc()[8] : 0;
-            using StridedBlock =
-                Eigen::Map<const EigenMatrix, 0,
-                           Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>>;
             using StridedVector =
                 Eigen::Map<const Eigen::VectorXd, 0, Eigen::InnerStride<>>;
             auto accumulate_owned_subset_dense =
@@ -939,32 +937,43 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     const double* inverse = _mpi_st.cached_inv();
                     const Eigen::Index stride =
                         static_cast<Eigen::Index>(tile_size);
-                    const StridedBlock G(
-                        inverse + row_val + col_val * inverse_leading_dimension,
-                        num_rep, num_rep,
-                        Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(
-                            stride * inverse_leading_dimension, stride));
+                    const Eigen::Index lld = inverse_leading_dimension;
                     const StridedVector b_rows(b.data() + row_val, num_rep,
                                                Eigen::InnerStride<>(stride));
                     const StridedVector b_cols(b.data() + col_val, num_rep,
                                                Eigen::InnerStride<>(stride));
                     const bool diagonal_block = row_val == col_val;
                     const bool quadratic = alpha_k_quadratic.empty();
+                    // Global row >= column holds for obs_i > obs_j in every
+                    // block, and for obs_i == obs_j when row_val >= col_val.
+                    const bool include_equal_obs = row_val >= col_val;
                     for (Index_t elt = 0; elt < n_hp; ++elt) {
                         const EigenMatrix F =
                             transpose_field
                                 ? EigenMatrix(fields[elt].transpose())
                                 : EigenMatrix(fields[elt]);
-                        double trace_term = G.cwiseProduct(F).sum();
+                        double trace_term = 0.0;
+                        for (Eigen::Index j = 0; j < num_rep; ++j) {
+                            const double* column =
+                                inverse + (j * stride + col_val) * lld +
+                                row_val;
+                            for (Eigen::Index i = j + 1; i < num_rep; ++i)
+                                trace_term +=
+                                    2.0 * column[i * stride] * F(i, j);
+                            if (include_equal_obs) {
+                                const double weight =
+                                    diagonal_block ? 1.0 + diagonal_nugget
+                                                   : 2.0;
+                                trace_term +=
+                                    weight * column[j * stride] * F(j, j);
+                            }
+                        }
                         double quad_term =
                             quadratic ? b_rows.dot(F * b_cols) : 0.0;
                         if (diagonal_block && diagonal_nugget > 0.0) {
-                            const Eigen::VectorXd diag = F.diagonal();
-                            trace_term += diagonal_nugget *
-                                          G.diagonal().cwiseProduct(diag).sum();
                             const double shift =
                                 diagonal_nugget *
-                                b_rows.cwiseProduct(b_rows).dot(diag);
+                                b_rows.cwiseProduct(b_rows).dot(F.diagonal());
                             if (quadratic)
                                 quad_term += shift;
                             else
