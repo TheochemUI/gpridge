@@ -15,7 +15,7 @@ namespace gpr {
 namespace pot {
 namespace {
 
-using units = rgpot::units;
+
 
 struct MopacCParams {
     int charge;
@@ -144,11 +144,11 @@ void MopacRgPot::forceImpl(const rgpot::ForceInput& in,
         throw std::runtime_error(std::string("MOPAC AM1 failed: ") +
                                  res.message);
     }
-    out->energy = res.energy_h * units::HARTREE_TO_EV;
+    out->energy = res.energy_h * rgpot::units::HARTREE_TO_EV;
     out->variance = 0.0;
     for (int i = 0; i < n * 3; ++i) {
         out->F[static_cast<size_t>(i)] =
-            impl_->grad[static_cast<size_t>(i)] * units::NEG_GRAD_TO_FORCE;
+            impl_->grad[static_cast<size_t>(i)] * rgpot::units::NEG_GRAD_TO_FORCE;
     }
 }
 
