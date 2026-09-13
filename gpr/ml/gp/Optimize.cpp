@@ -908,6 +908,8 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
     Observation witness;
     double worst_trust = -1.0;
     bool overconfident = false;
+    bool full_length_fit = false;
+    bool environment_contradiction = false;
     for (Eigen::Index row = 0; row < oracle.R.rows(); ++row) {
         Observation measured;
         measured.R = oracle.R.middleRows(row, 1);
@@ -915,13 +917,7 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
         double row_sd = 0.0, row_error = 0.0;
         const bool eligible =
             measureModeRefitTrust(measured, row_sd, row_error, force_norm);
-        if (!eligible || row_sd >= force_tolerance) {
-            // A contradicted posterior can require a richer kernel even
-            // when its uncertainty exceeds the convergence tolerance.
-            // The residual fit varies every length scale and retains the
-            // fitted background; candidate evidence decides its adoption.
-            residual_model_refit_ =
-                eligible && environment_residuals_ && row_error > row_sd;
+        if (!eligible) {
             if (report_level >= 1)
                 log_man << "Minimum-mode refit: full fit, acquired row " << row
                         << "/" << oracle.R.rows() << ", eligible " << eligible
@@ -932,6 +928,10 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
             mode_refit_policy_.reset();
             return false;
         }
+        full_length_fit = full_length_fit || row_sd >= force_tolerance;
+        environment_contradiction =
+            environment_contradiction ||
+            (environment_residuals_ && row_error > row_sd);
         overconfident = overconfident || row_error >= force_tolerance;
         force_sd = std::max(force_sd, row_sd);
         force_error = std::max(force_error, row_error);
@@ -940,6 +940,21 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
             worst_trust = trust;
             witness = std::move(measured);
         }
+    }
+    if (full_length_fit) {
+        // Any acquired contradiction can require a richer kernel, even
+        // when another acquired row has high, calibrated uncertainty.
+        // All residual length scales vary; candidate evidence decides
+        // whether to retain the background and adopt the correction.
+        residual_model_refit_ = environment_contradiction;
+        if (report_level >= 1)
+            log_man << "Minimum-mode refit: "
+                    << (residual_model_refit_ ? "residual model fit" : "full fit")
+                    << ", acquired rows " << oracle.R.rows()
+                    << ", force uncertainty " << force_sd
+                    << ", measured force error " << force_error << "\n";
+        mode_refit_policy_.reset();
+        return false;
     }
     if (overconfident) {
         residual_model_refit_ = true;
