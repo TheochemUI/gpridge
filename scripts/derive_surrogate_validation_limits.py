@@ -121,6 +121,24 @@ def check_unresolved_modes_do_not_determine_index():
     print("PASS: one resolved negative mode does not determine the full index")
 
 
+def check_full_basis_is_needed_to_preserve_index():
+    hessian = sp.diag(-2, -1, 3)
+    start = sp.Matrix([1, 0, 0])
+    krylov = sp.Matrix.hstack(start, hessian * start, hessian**2 * start)
+    assert krylov.rank() == 1
+    assert hessian * start + 2 * start == sp.zeros(3, 1)
+    assert list(hessian.eigenvals()) == [-2, -1, 3]
+    # An exact eigenvector residual leaves the second negative mode unseen.
+    full = sp.Matrix([[sp.Rational(3, 5), -sp.Rational(4, 5), 0],
+                      [sp.Rational(4, 5), sp.Rational(3, 5), 0],
+                      [0, 0, 1]])
+    assert full.T * full == sp.eye(3)
+    reduced = full.T * hessian * full
+    assert reduced.charpoly().as_expr() == hessian.charpoly().as_expr()
+    assert reduced.eigenvals() == hessian.eigenvals()
+    print("PASS: invariant-subspace termination does not certify the full index")
+
+
 if __name__ == "__main__":
     check_finite_observations_do_not_determine_index()
     check_soft_stable_mode_controls_displacement()
@@ -130,3 +148,4 @@ if __name__ == "__main__":
     check_quadratic_joint_observation_rank()
     check_small_dimer_force_residual_does_not_certify_orientation()
     check_unresolved_modes_do_not_determine_index()
+    check_full_basis_is_needed_to_preserve_index()

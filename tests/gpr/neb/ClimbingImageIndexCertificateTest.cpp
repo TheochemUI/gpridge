@@ -349,6 +349,21 @@ TEST(ClimbingImageIndexCertificate, IndexOneSaddleIsCertified)
     EXPECT_EQ(cert.displaced_positions.size(), 0);
 }
 
+class UnresolvedSecondCurvature : public ::testing::TestWithParam<double> {};
+
+TEST_P(UnresolvedSecondCurvature, DoesNotCertifyIndexOne)
+{
+    const auto cert = runCertificate(Eigen::Vector3d(-4.0, GetParam(), 3.0));
+    ASSERT_TRUE(cert.evaluated) << cert.reason;
+    ASSERT_TRUE(cert.verified) << cert.reason;
+    ASSERT_LT(cert.oracle_curvature1, -cert.residual1 / 1e-3);
+    ASSERT_LE(std::abs(cert.oracle_curvature2), cert.residual2 / 1e-3);
+    EXPECT_FALSE(cert.certified);
+}
+
+INSTANTIATE_TEST_SUITE_P(SoftPhysicalMode, UnresolvedSecondCurvature,
+                        ::testing::Values(-1e-12, 0.0, 1e-12));
+
 TEST(ClimbingImageIndexCertificate,
      ForceConvergenceDoesNotRequestExtraOracleRows)
 {
