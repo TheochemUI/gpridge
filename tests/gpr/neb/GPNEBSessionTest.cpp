@@ -1238,8 +1238,8 @@ TEST(GPNEBTest, MeasuredClimbingStepRetainsTheContactFloorBeforeTheOracle)
         .setConstant(2.0);
     session.gp.updateModelWithFullData(session.training_obs);
 
-    gpr::neb::NEBPath path(positionAtDistance(1.0), positionAtDistance(1.0),
-                            1, 0.0);
+    gpr::neb::NEBPath path(positionAtDistance(1.0), positionAtDistance(1.0), 1,
+                           0.0);
     path.image(1).positions = positionAtDistance(0.5);
     const auto [energy, gradient] = surface(path.image(1).positions);
     path.image(1).energy = energy;
@@ -1261,8 +1261,8 @@ TEST(GPNEBTest, MeasuredClimbingStepRetainsTheContactFloorBeforeTheOracle)
     EXPECT_EQ(actual_calls, 1);
     EXPECT_EQ(accounted_calls, actual_calls);
     const double measured_distance =
-        (path.image(1).positions.tail<3>() -
-         path.image(1).positions.head<3>()).norm();
+        (path.image(1).positions.tail<3>() - path.image(1).positions.head<3>())
+            .norm();
     EXPECT_NEAR(measured_distance, floor, 1e-12);
     EXPECT_LT(gpr::neb::saddleForceMagnitude(path.image(1).gradient),
               gpr::neb::saddleForceMagnitude(gradient));
