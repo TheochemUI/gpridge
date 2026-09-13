@@ -23,6 +23,9 @@ struct PhaseTimers {
     static inline int gradient_count = 0;
     static inline int geometry_builds = 0;
     static inline double gradient_seconds = 0.0;
+    static inline double gradient_inverse_seconds = 0.0;  // cached inverse
+    static inline double gradient_blocks_seconds = 0.0;   // derivative blocks
+    static inline double gradient_accumulate_seconds = 0.0;  // trace/quadratic
     /// Stable-basis factorizations since the last reset and the rows they
     /// factorized in total: which of a refit's factorizations are the
     /// objective's subset and which the full-data rebuild.
@@ -64,6 +67,9 @@ struct PhaseTimers {
         gradient_count = 0;
         geometry_builds = 0;
         gradient_seconds = 0.0;
+        gradient_inverse_seconds = 0.0;
+        gradient_blocks_seconds = 0.0;
+        gradient_accumulate_seconds = 0.0;
         factorization_count = 0;
         factorization_rows = 0;
         residual_seconds = 0.0;
