@@ -867,6 +867,25 @@ TEST(GprdCliTest, DefaultCholeskyConditionsCloseAtomTrainingRows)
     ASSERT_TRUE(query.G.allFinite());
 }
 
+TEST(GprdCliTest, ExplicitKernelRegularizationControlsReachTheModel)
+{
+    for (const char* enabled: {"true", "false"}) {
+        SCOPED_TRACE(enabled);
+        std::array<const char*, 7> arguments = {
+            "gprd", "--pos", "pos.con", "--principled-nugget", enabled,
+            "--kappa-max", "512"};
+        std::vector<char*> argv;
+        for (const char* argument: arguments)
+            argv.push_back(const_cast<char*>(argument));
+        atmd::AtomicDimer dimer;
+        configureSeedKernelDimer(dimer);
+        applyGpCliOptions(parseCli(argv.size(), argv.data()), dimer);
+        EXPECT_EQ(dimer.getGPRModel()->getPrincipledNugget(),
+                  std::string(enabled) == "true");
+        EXPECT_DOUBLE_EQ(dimer.getGPRModel()->getKappaMax(), 512.0);
+    }
+}
+
 TEST(GprdCliTest,
      ExplicitObjectiveSelectsItsRequiredFactorizationAfterTheProfile)
 {
