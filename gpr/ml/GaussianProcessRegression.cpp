@@ -85,6 +85,7 @@ GaussianProcessRegression::GaussianProcessRegression()
     sigma2 = 1e-7;
     jitter_sigma2 = 1e-6;
     optimization_alg = INLA_opt;
+    report_level = 0;
 
     lik_gaussian = std::make_unique<LikGaussian>();
     const_cov_fun = std::make_unique<ConstantCF>();
