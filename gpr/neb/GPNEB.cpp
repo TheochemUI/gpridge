@@ -3637,7 +3637,18 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
     // geometry by the drift bookkeeping and refused by three acquisition
     // gates in turn; measured here, the row enters the session and the
     // image carries its true force into the next convergence check.
-    const Eigen::VectorXd stepped = image.positions + solved.step;
+    const auto minimum_distance = [&](const Eigen::VectorXd& point) {
+        return geometry::minimumContactDistance(point, cell, contact_floor);
+    };
+    const Eigen::VectorXd stepped = geometry::limitPairDistanceStep(
+        image.positions, Eigen::VectorXd(image.positions + solved.step),
+        contact_floor, minimum_distance);
+    const double stepped_length = (stepped - image.positions).norm();
+    if (stepped_length * stepped_length <= 1.0e-12 ||
+        (contact_floor > 0.0 && minimum_distance(stepped) < contact_floor)) {
+        radius = 0.0;
+        return false;
+    }
     double energy = std::numeric_limits<double>::quiet_NaN();
     Eigen::VectorXd gradient;
     try {
@@ -3673,13 +3684,15 @@ bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
     } else {
         // The trust-region contraction; the halvings end at the coordinate
         // resolution, and a new best climb restores the radius.
-        radius = 0.5 * std::min(radius, solved.length);
+        radius = 0.5 * std::min(radius, stepped_length);
     }
     if (verbose) {
         std::cout << "[oie-measured-step] outer=" << outer
                   << " image=" << image_idx << " true_force=" << true_force
                   << " model_error=" << model_error << " tolerance=" << conv_tol
-                  << " length=" << solved.length << " sigma=" << solved.sigma
+                  << " length=" << stepped_length
+                  << " proposed_length=" << solved.length
+                  << " sigma=" << solved.sigma
                   << " lowest_curvature=" << es.eigenvalues()(0)
                   << " flat=" << solved.flat
                   << " stepped_force=" << stepped_force
