@@ -1045,6 +1045,7 @@ if get_option('with_tests')
                 meson.project_source_root() / 'scripts' / 'strip_openblas_needed.py',
                 _ira_so,
                 _ira_patch_so,
+                env_libdir,
                 check: false,
             )
             if _ira_strip.returncode() != 0
