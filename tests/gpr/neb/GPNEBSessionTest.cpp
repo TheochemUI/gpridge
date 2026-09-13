@@ -733,6 +733,53 @@ TEST(GPNEBTest, GpOieUsesBaker02EndpointsForHssvdSessionInit)
 #endif
 }
 
+TEST(GPNEBTest, RefinedInitialDesignRetainsPurchasedRowsWithoutRepeatingCalls)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& parameters,
+                          gpr::AtomsConfiguration& atoms) {
+        parameters = makeTwoAtomGPParams();
+        parameters.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::GP_OIE;
+    config.seed_full_chain = true;
+    config.n_atoms = 2;
+    config.max_outer_iter = 0;
+    config.verbose = false;
+    config.gp_setup = session.gp_setup;
+    config.use_hssvd_solver = true;
+    config.disable_output_normalization = true;
+    Eigen::VectorXd initial = makeTwoAtomGPConfig().positions.row(0).transpose();
+    Eigen::VectorXd final = initial;
+    final(5) = 4.1;
+    int calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& position) {
+        ++calls;
+        const Eigen::Vector3d displacement = position.tail<3>() - position.head<3>();
+        const double distance = displacement.norm();
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() = (distance - 3.8) * displacement / distance;
+        gradient.head<3>() = -gradient.tail<3>();
+        return std::make_pair(0.5 * std::pow(distance - 3.8, 2), gradient);
+    };
+    (void)gpr::neb::gpNEB(oracle, initial, final, 1, config, &session);
+    ASSERT_EQ(calls, 3);
+    ASSERT_EQ(session.training_obs.R.rows(), 3);
+    const auto refined = gpr::neb::gpNEB(oracle, initial, final, 3, config, &session);
+    EXPECT_EQ(refined.oracle_calls, 2);
+    EXPECT_EQ(calls, 5);
+    ASSERT_NE(refined.path, nullptr);
+    for (int image = 0; image < refined.path->numImages(); ++image)
+        EXPECT_GE(gpr::neb::detail::findRestorableObservationRow(
+                      session.training_obs, refined.path->image(image)), 0);
+    EXPECT_EQ(session.training_obs.R.rows(), 5);
+    const auto repeated = gpr::neb::gpNEB(oracle, initial, final, 3, config, &session);
+    EXPECT_EQ(repeated.oracle_calls, 0);
+    EXPECT_EQ(calls, 5);
+}
+
 TEST(GPNEBTest, ActiveLearningSessionMergesDuplicateGlobalRowsWeighted)
 {
     // A re-oracled configuration is a repeated observation of one
