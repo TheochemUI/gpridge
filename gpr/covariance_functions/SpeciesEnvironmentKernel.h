@@ -109,33 +109,22 @@ public:
     [[nodiscard]] static Eigen::MatrixXd jointFromEnvironments(
         const std::vector<AtomicEnvironments>& environments,
         const LengthScales& length_scales, double magnitude_variance,
-        int log_length_species = 0)
-    {
-        if (environments.empty()) return Eigen::MatrixXd();
-        const Eigen::Index dimensions =
-            validateEnvironments(environments.front());
-        const Eigen::Index count = environments.size();
-        Eigen::MatrixXd result(count * (dimensions + 1),
-                               count * (dimensions + 1));
-        for (Eigen::Index i = 0; i < count; ++i) {
-            if (validateEnvironments(environments[i]) != dimensions)
-                throw std::invalid_argument(
-                    "environment rows have different coordinate counts");
-            for (Eigen::Index j = 0; j <= i; ++j) {
-                const Eigen::MatrixXd block = energyGradientBlock(
-                    environments[i], environments[j], length_scales,
-                    magnitude_variance, log_length_species);
-                for (Eigen::Index a = 0; a <= dimensions; ++a)
-                    for (Eigen::Index b = 0; b <= dimensions; ++b) {
-                        result(a * count + i, b * count + j) = block(a, b);
-                        result(b * count + j, a * count + i) = block(a, b);
-                    }
-            }
-        }
-        return result;
-    }
+        int log_length_species = 0);
+
+    /// Covariance followed by log-length derivatives in requested species order.
+    /// Descriptor differences and directional contractions share one traversal.
+    [[nodiscard]] static std::vector<Eigen::MatrixXd>
+    jointWithLogLengthDerivatives(
+        const std::vector<AtomicEnvironments>& environments,
+        const LengthScales& length_scales, double magnitude_variance,
+        const std::vector<int>& species);
 
 private:
+    [[nodiscard]] static std::vector<Eigen::MatrixXd> jointChannels(
+        const std::vector<AtomicEnvironments>& environments,
+        const LengthScales& length_scales, double magnitude_variance,
+        const std::vector<int>& channels);
+
     static void validateParameters(const LengthScales& scales, double magnitude)
     {
         if (!std::isfinite(magnitude) || magnitude < 0.0)

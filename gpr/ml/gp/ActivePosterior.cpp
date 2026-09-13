@@ -200,14 +200,9 @@ struct EnvironmentFitObjective {
             if (!(length > 0.0) || !std::isfinite(length) ||
                 !std::isfinite(1.0 / (length * length)))
                 return;
-        std::vector<EigenMatrix> derivatives;
-        derivatives.reserve(theta.size());
-        derivatives.push_back(SpeciesEnvironmentKernel::jointFromEnvironments(
-            environments, scales, magnitude));
-        for (const int number: species)
-            derivatives.push_back(
-                SpeciesEnvironmentKernel::jointFromEnvironments(
-                    environments, scales, magnitude, number));
+        const auto derivatives =
+            SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
+                environments, scales, magnitude, species);
         EigenMatrix covariance;
         std::vector<EigenMatrix> projected;
         if (!conditioning.apply(fixed_pair_covariance + derivatives.front(),
