@@ -527,25 +527,20 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     out.mode2 = Q * exact.eigenvectors().col(1);
     out.oracle_curvature1 = exact.eigenvalues()(0);
     out.oracle_curvature2 = exact.eigenvalues()(1);
-    // The residual measures the unsymmetrised force-difference operator,
-    // including its finite-difference asymmetry, in force units.
-    out.residual1 = h * (projected * exact.eigenvectors().col(0) -
-                         out.oracle_curvature1 * exact.eigenvectors().col(0))
-                            .norm();
-    out.residual2 = h * (projected * exact.eigenvectors().col(1) -
-                         out.oracle_curvature2 * exact.eigenvectors().col(1))
-                            .norm();
+    // The Frobenius norm bounds the asymmetry residual in every direction.
+    // It supplies a common empirical resolution for the measured spectrum;
+    // neither asymmetry nor roundoff bounds symmetric truncation error.
+    const double stencil_resolution = std::max(
+        (0.5 * (projected - projected.transpose())).norm(),
+        std::numeric_limits<double>::epsilon() * dimension * reduced.norm());
+    out.residual1 = h * stencil_resolution;
+    out.residual2 = h * stencil_resolution;
     out.rounds = static_cast<int>(dimension);
     out.verified = true;
 
-    // The Ritz residual over the probe step is the resolution of each
-    // curvature. A curvature within it is re-measured along its own mode
-    // at h and 2h; the Richardson combination is exact through the
-    // quartic force term and its estimate is the truncation of the
-    // single-step value (gpr/optimization/RichardsonCurvature.h;
-    // 17_claisen: c1=-0.009 against a resolution of 0.019 certified a
-    // point the validation found without a negative mode, 20_hconh3: c2 of
-    // 5e-5 against 0.013 sent a rotor into the index escape).
+    // Re-measure unresolved curvatures at h and 2h. Richardson extrapolation
+    // cancels the leading h^2 term; its step difference estimates truncation.
+    // A directional refinement retains the resolution of the full matrix.
     for (int k = 0; k < 2; ++k) {
         double& curvature =
             k == 0 ? out.oracle_curvature1 : out.oracle_curvature2;
@@ -585,14 +580,19 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
                   << refined << " extrapolated, estimate " << estimate
                   << std::endl;
         curvature = refined;
-        residual = estimate * h;
+        residual = std::max(estimate, stencil_resolution) * h;
     }
     const double resolution1 = out.residual1 / h;
     const double resolution2 = out.residual2 / h;
     out.certified = out.verified && std::isfinite(out.oracle_curvature1) &&
                     std::isfinite(out.oracle_curvature2) &&
+                    std::isfinite(resolution1) && std::isfinite(resolution2) &&
                     out.oracle_curvature1 < -resolution1 &&
-                    !(out.oracle_curvature2 < -resolution2);
+                    out.oracle_curvature2 > resolution2;
+    if (!out.certified &&
+        std::abs(out.oracle_curvature2) <= resolution2) {
+        out.reason = "second physical curvature is unresolved";
+    }
     if (out.certified) {
         session.conditionGPOnTrainingData();
     } else {
