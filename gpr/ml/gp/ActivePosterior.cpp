@@ -384,6 +384,9 @@ bool GaussianProcessRegression::fitActivePosterior(
     const Observation& full_observation,
     const std::vector<bool>& active_lengths, bool compare_cartesian_residual)
 {
+    // The correction fit runs on every training row; its share of a refit
+    // is reported apart from the background fit on the FPS subset.
+    ScopedPhaseTimer correction_timer(PhaseTimers::correction_seconds);
     active_kernel_evidence_.clear();
 #ifndef USE_RGMIN
     (void)full_observation;
