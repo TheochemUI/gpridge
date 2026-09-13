@@ -503,6 +503,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 Observation GaussianProcessRegression::selectOptimizationSubset(
     const Observation& full_observation) const
 {
+    ScopedPhaseTimer subset_timer(PhaseTimers::subset_seconds);
     Observation optimization_observation;
     const int num_optimization_points = fps_options.history;
     const int num_latest_points = fps_options.latest_points;
@@ -2287,6 +2288,7 @@ bool GaussianProcessRegression::cacheObjectiveStationarityInverseHessian(
 void GaussianProcessRegression::updateModelWithFullData(
     const Observation& full_observation)
 {
+    ScopedPhaseTimer condition_timer(PhaseTimers::condition_seconds);
     detail::requireJointTrainingObservation(
         full_observation, "GaussianProcessRegression::updateModelWithFullData");
     active_posterior_.reset();
