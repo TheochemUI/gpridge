@@ -2,161 +2,143 @@
 #+AUTHOR: Theochem UI
 #+OPTIONS: toc:nil num:nil
 
-This chapter explains the mathematical structure that makes
-=gpr_optim= a /surrogate-accelerated/ saddle search rather than just a
-direct numerical optimisation. The intended audience is a contributor
-who understands GP regression but has not seen the gradient-augmented
-kernel in action.
+A surrogate saddle search alternates predictions with measured energies and
+forces. The GP supplies a differentiable model for the inner optimizer;
+the underlying potential supplies the observations and the force used for
+acceptance. NEB and the dimer retain Cartesian positions, including for
+linear molecules and systems with frozen atoms.
 
-* What "surrogate-accelerated" means
+* Joint energy and gradient observations
 
-A direct dimer or NEB calls the underlying potential (typically a DFT
-or ML force-field, the /oracle/) at every step. For a few hundred
-oracle calls per run, with a single PET-MAD evaluation costing 0.3 s
-on the d016 fixture, that lower bound on wall time is fixed.
+Write \(g(x)=\nabla E(x)\), so the physical force is \(-g(x)\).
+For \(D\) moving Cartesian coordinates, each oracle evaluation returns one
+energy and \(D\) gradient components. These constrain one latent scalar
+function. They need not be independent: translation invariance, for example,
+introduces exact relations among gradient components.
 
-A surrogate-accelerated dimer interleaves expensive oracle calls with
-cheap predicted calls on a Gaussian process surrogate. The dimer
-walks on the surrogate /surface/ between oracle calls: it queries the
-GP for energy and gradient at trial geometries, and only invokes the
-oracle when (i) the surrogate variance grows past a trust threshold,
-or (ii) the inner relaxation phase has converged on the surrogate and
-the next outer iteration starts.
-
-The code path is in =gpr/AtomicDimer.cpp=. The relevant counters are:
-
-- =num_of_potential_calls= -- predicted (cheap) calls on the GP.
-- =num_of_calls= in =ProblemSetUp= -- oracle (expensive) calls.
-
-For PET-MAD d016 the typical ratio is ~17 oracle calls vs several
-hundred predicted calls per saddle search.
-
-* Why we need derivative observations
-
-A standard GP regresses on a scalar function: given training points
-\(\{(x_i, y_i)\}_{i=1}^{N}\), it produces a posterior over the latent
-function \(f\) so that \(f(x^*) | \mathcal{D}\) is Gaussian.
-
-For PES surrogates, every oracle call returns BOTH the energy
-\(E(x_i)\) and the gradient \(\nabla E(x_i)\). Throwing the gradient
-away at training time would be wasteful: a single oracle call at a
-\(D\)-dimensional point gives \(D + 1\) independent constraints
-(one energy, \(D\) derivative components). Augmenting the GP with
-those \(D + 1\) constraints per oracle call reduces the number of
-oracle calls needed for a given posterior accuracy by ~\(D\).
-
-The augmented kernel matrix has size \((D + 1) N \times (D + 1) N\).
-Each block is a covariance between an observation type at one point
-and an observation type at another. For two squared-exponential
-kernels \(k(\cdot, \cdot)\) the four block types are
+For a scalar energy kernel \(k(x,z)\), the observation covariance is
 
 \[
-K^{ff}_{ij} = k(x_i, x_j), \quad
-K^{f\partial}_{ij,a} = \partial_{a} k(x_i, x_j),
+\operatorname{Cov}\!\left(
+  \begin{bmatrix}E(x)\\g(x)\end{bmatrix},
+  \begin{bmatrix}E(z)\\g(z)\end{bmatrix}\right)
+=
+\begin{bmatrix}
+ k(x,z) & \nabla_z k(x,z)^\top\\
+ \nabla_x k(x,z) & \nabla_x\nabla_z^\top k(x,z)
+\end{bmatrix}.
 \]
+
+For observations stored as forces, both off-diagonal blocks change sign.
+The gradient--gradient block retains its sign. With \(N\) geometries, the
+joint training matrix has \(N(D+1)\) channels. The implementation groups
+energies first and then each derivative component across geometries.
+See [[file:../theory/joint_energy_force_gp.org][the joint energy--force kernel]] for the derivative construction.
+
+Every purchased observation includes its complete energy and gradient.
+Training-set selection can reduce the hyperparameter fitting set;
+observation retention and posterior conditioning are separate operations.
+Deduplicating an identical geometry must not turn a joint observation into
+an energy-only or force-only row. Gradient information improves local
+constraints, but the number of channels alone supplies no fixed reduction
+in oracle calls.
+
+* A fitted background and an active residual
+
+The model can retain a fitted posterior as its background and condition it
+on disjoint new observations. Let \(m_B\) and \(C_B\) be the background
+posterior mean and covariance, and let \(K_A\) be an optional independent
+active residual kernel. All three refer to joint energy--gradient channels
+in the same physical units. For new channels \(U\), define
 
 \[
-K^{\partial f}_{ia,j} = \partial_{a} k(x_i, x_j), \quad
-K^{\partial \partial}_{ia,jb} = \partial_{a} \partial_{b} k(x_i, x_j).
+ Q(X,Z)=C_B(X,Z)+K_A(X,Z),\qquad
+ A=Q(U,U)+\Sigma_U,\qquad r=y_U-m_B(U).
 \]
 
-The full training kernel is
+The updated posterior is
 
 \[
-K = \begin{pmatrix}
-K^{ff}        & K^{f\partial} \\
-K^{\partial f} & K^{\partial \partial}
-\end{pmatrix}.
+ m_+(X)=m_B(X)+Q(X,U)A^{-1}r,
+\qquad
+ C_+(X,Z)=Q(X,Z)-Q(X,U)A^{-1}Q(U,Z).
 \]
 
-This is what =SexpatCF::evaluateCovarianceMatrix= produces. The
-fused-distributed assembly in
-=gpr/ml/gp/CovarianceAssembly.cpp::evaluateTrainingCovarianceMatrix=
-walks block-cyclic tiles of \(K\) across MPI ranks and reduces only
-to root before the ScaLAPACK Cholesky.
+=ConditionalPosterior= implements these equations. With \(K_A=0\), this
+is sequential conditioning under the fixed background model. Adding a
+nonzero residual changes the model; its parameters are fitted to the
+conditional residual likelihood. The background observations must not be
+purchased or assimilated again as independent new evidence.
 
-* Joint observation invariant
+=GaussianProcessRegression::prepareActivePosterior= checks that the
+background's fitted observations are a prefix of the full data, and forms
+new channels from the suffix. =AtomicDimer::refreshGPRModelFixedTheta=
+uses this route when its state contract permits it; otherwise it updates
+the model with the full observations. The correction factor has the size
+of the new channels, while evaluation of its background covariance still
+has a cost. This identity does not establish a wall-time speedup by itself.
 
-An oracle purchase is one indivisible energy-and-gradient observation.
-There is no oracle mode, GP training path, or acquisition callback that buys
-or retains only one channel. Every distinct purchased geometry is appended to
-the training set with its energy and complete Cartesian gradient; geometric
-deduplication may coalesce the same geometry but uncertainty or residual
-scores do not discard an acquired row.
+* What triggers a refit
 
-=calculatePotentialDispatched= and =calculateVarianceDispatched= fill both
-channels of an =Observation=. Joint posterior covariance follows the same
-ordering: all queried energies followed by every queried gradient component.
-EI may project that posterior onto saddle energy, while force convergence and
-UCB project gradient variance perpendicular to the band. These are scoring
-projections of one joint posterior, not separate observation modalities.
+A measurement must be compared with the posterior that proposed it, before
+conditioning on that measurement. Comparing with a reset model loses the
+active correction and its output transform; comparing after assimilation
+can conceal a prediction error.
 
-* The Schur complement makes adding observations cheap
+=AtomicDimer::refitGPRModel= checks for a restricted active refit and for
+agreement with the retained posterior. A measured curvature contradiction
+requires a full refit even when forces agree. Parameter initialization must
+follow the agreement check because it replaces posterior state.
+The regressions =RefitConsistencyUsesTheActivePosterior= and
+=CurvatureContradictionOverridesConsistentForces= exercise these decisions.
 
-When the surrogate gets a new oracle observation, naively we would
-re-factor the entire \(K(N+1)\) matrix from scratch -- an
-\(O((D+1)^3 N^3)\) cost.
+The inner optimizer uses GP predictions. A selected trial is measured on
+the underlying potential, retained, and used to update the surrogate.
+For GP-OIE, one selected band image is acquired at a time; GP-AIE acquires
+all intermediate images at the outer boundary. Neither schedule identifies
+the true saddle index from predicted forces alone.
 
-The Schur complement update lets us extend an existing Cholesky
-factor without re-factoring. Partition the new kernel as
+* Geometry and acceptance
 
-\[
-K_{N+1} = \begin{pmatrix} K_N & b \\ b^\top & c \end{pmatrix},
-\]
+The contact-domain limiter bounds admitted trial geometries using a fixed
+minimum separation derived from the input geometry. Its candidate pairs
+come from =cutoffNeighbors=, which uses Vesin; distances use MinImage.
+It is an acquisition-domain constraint and does not modify an energy or
+force returned by the potential. It does restrict the geometries the
+search can visit. Derivative stencils retain the coordinates at which the
+derivative is defined.
 
-where \(K_N\) is the previously factored block, \(b\) is the
-covariance of the new point against the old, and \(c\) is the
-self-covariance of the new point.
+The primary molecular force criterion is
+\(\max_i\sqrt{F_{ix}^2+F_{iy}^2+F_{iz}^2}\).
+A force-converged point still requires a curvature check to distinguish a
+minimum, a first-order saddle, and a higher-index stationary point.
+Path connectivity is a separate property from the local saddle index.
 
-If \(K_N = L_N L_N^\top\), then
+* Limits of the convergence claim
 
-\[
-L_{N+1} = \begin{pmatrix} L_N & 0 \\ \ell^\top & \lambda \end{pmatrix},
-\]
+Finite energy and gradient observations do not determine the potential
+between the measured geometries. Posterior variance is uncertainty under
+the chosen GP model, not a deterministic error bound on an arbitrary
+potential. Exact interpolation and a small variance therefore do not
+prove that a surrogate search reaches the same saddle as a direct search.
 
-with \(\ell = L_N^{-1} b\) (one triangular solve, \(O((D+1)^2 N^2)\))
-and \(\lambda = \sqrt{c - \ell^\top \ell}\). The augmented factor is
-ready for the next predict at a fraction of the full re-factor cost.
+=scripts/derive_surrogate_validation_limits.py= checks three exact examples:
+identical joint observations can coexist with different stationary-point
+indices; a soft stable mode can dominate saddle displacement; and a
+symmetric finite-difference Hessian can have the wrong curvature sign.
+The last example means the antisymmetric part of a force stencil alone
+cannot bound its symmetric truncation error.
 
-The training path currently re-factors \(K\) from scratch via
-=cholesky_distributed= inside =refreshPosteriorWeights=. Incremental
-Cholesky changes that contract to one triangular solve and one
-diagonal Schur-complement update per appended oracle observation.
+For a nondegenerate quadratic saddle with Hessian \(H\), a gradient
+perturbation \(e\) displaces its stationary point by \(-H^{-1}e\).
+The worst-case sensitivity is \(1/\min_j|\lambda_j(H)|\), after removing
+exact symmetry modes. It is not generally the reciprocal of the most
+negative eigenvalue. Nonlinear local bounds also require control of the
+Hessian throughout the neighborhood being considered.
 
-* Putting it together: the dimer loop
-
-The high-level loop in
-=gpr/AtomicDimer.cpp::run= alternates two phases per /outer/
-iteration:
-
-1. /Inner relaxation phase./ The dimer walks on the surrogate
-   surface. Each step queries the GP via
-   =calculatePotentialDispatched= / the Python =predict= wrapper and
-   possibly =calculateVarianceDispatched= / =predict_variance= for
-   uncertainty-aware step
-   limiting). Inner steps run until convergence or a trust-radius
-   bound; no oracle calls happen here.
-
-2. /Outer iteration boundary./ The current trial geometry is sent to
-   the oracle (=ProblemSetUp::calculateGeneralPotential= -> the
-   plugged-in PotentialWrapper). Energy + gradient come back. The
-   training set grows by one observation. =refreshPosteriorWeights=
-   re-fits the posterior weights \(\alpha = K^{-1} y\), and SCG (or
-   one of the Laplace / INLA / BMA / SVGD arms) refreshes the
-   hyperparameters under the new data.
-
-The contraction-mapping argument (paper Theorem 1) shows that this
-loop converges to the same saddle the direct dimer would, provided
-the kernel is data-faithful (the \(\sigma^2\) noise is small) and
-the surrogate variance gates trust the new observations enough.
-
-* References
-
-- Schmitz et al., /Algorithmic differentiation of distance-based
-  observations in Gaussian process regression/, ACS J. Chem. Theory
-  Comput. (2025).
-- Goswami et al., /Bayesian optimisation for Gaussian-process-based
-  saddle searches/ (2026).
-- The Lean 4 mechanisation of the contraction theorem lives in
-  =proofs/=. The =theorem contraction_mapping= lemma in
-  =proofs/Surrogate.lean= matches the dimer loop structure here.
+=proofs/lean/GprOptim/DimerConvergence.lean= proves that an assumed gradient
+error bound transfers to the true gradient at a surrogate critical point.
+=SurrogateConvergence.lean= propagates assumed error bounds and decay.
+Those statements do not prove that the implemented acquisition and refit
+schedule satisfies their assumptions. Measured forces, numerical curvature
+checks, and complete benchmark records establish the reported outcomes.
