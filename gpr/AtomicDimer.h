@@ -1330,6 +1330,10 @@ private:
     /// leave-one-out calibration, applied to the variance the next walk
     /// stops on.
     double trial_variance_calibration_ = 1.0;
+    /// The midpoint the final oracle stencil last refused: a refusal at the
+    /// same midpoint again is the surrogate's fixed point the oracle
+    /// rejects, and no further rows there change it.
+    gpr::Coord last_refused_midpoint_;
     double last_trial_force_variance_ =
         std::numeric_limits<double>::quiet_NaN();
     /// UA-Dimer: remove the axial component of the rotational force in the
