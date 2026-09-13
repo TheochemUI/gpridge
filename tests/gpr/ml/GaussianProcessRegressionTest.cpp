@@ -4301,15 +4301,16 @@ TEST_F(GaussianProcessRegressionTest, RobustRowsDownweightThePlantedOutlier)
     const Eigen::RowVectorXd span = x1.row(1) - x1.row(0);
     gpr::Observation observation;
     observation.R.resize(n, x1.cols());
-    observation.E.resize(n);
+    Eigen::VectorXd energies(n);
     observation.G.resize(n, x1.cols());
     for (Eigen::Index k = 0; k < n; ++k) {
         const double t = static_cast<double>(k) / static_cast<double>(n - 1);
         observation.R.row(k) = origin + t * span;
         const Eigen::RowVectorXd displacement = observation.R.row(k) - origin;
-        observation.E(k) = 0.5 * displacement.squaredNorm();
+        energies(k) = 0.5 * displacement.squaredNorm();
         observation.G.row(k) = displacement;
     }
+    observation.E = energies;
     const Eigen::Index outlier = n - 1;
     const double spread =
         observation.E.maxCoeff() - observation.E.minCoeff() + 1.0;
