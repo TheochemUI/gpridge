@@ -43,6 +43,7 @@
 #include "linalg/RayleighRitz.h"
 #include "ml/GaussianProcessRegression.h"
 #include "ml/ObservationAcquisition.h"
+#include "ml/PhaseTimers.h"
 #include "ml/TrustRadius.h"
 #include "optimization/RichardsonCurvature.h"
 #include "optimization/SpectralTrustRegion.h"
@@ -4284,7 +4285,16 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
          dimerPhaseBudgetAllows(outer_iter, max_iter_new_pairs.outer);
          ++outer_iter) {
         log_man << "Outer relaxation iteration: " << outer_iter
-                << " (oracle_calls=" << getNumEvaluations() << ")\n";
+                << " (oracle_calls=" << getNumEvaluations() << ")"
+                << " pt_obj=" << gpr::PhaseTimers::objective_seconds
+                << " nobj=" << gpr::PhaseTimers::objective_count
+                << " pt_grad=" << gpr::PhaseTimers::gradient_seconds
+                << " pt_corr=" << gpr::PhaseTimers::correction_seconds
+                << " pt_resid=" << gpr::PhaseTimers::residual_seconds
+                << " pt_subset=" << gpr::PhaseTimers::subset_seconds
+                << " pt_cond=" << gpr::PhaseTimers::condition_seconds
+                << " pt_chol=" << gpr::PhaseTimers::cholesky_seconds
+                << " pt_asm=" << gpr::PhaseTimers::assembly_seconds << "\n";
         if (auto* tracker = gpr::track::activeRun()) {
             // The dimer's state at every outer boundary: where the midpoint
             // is, what the oracle said there, which way the lowest mode
@@ -4314,8 +4324,20 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                static_cast<double>(getNumEvaluations()), step);
             tracker->logMetric("dimer.trial_variance_calibration",
                                trial_variance_calibration_, step);
+            tracker->logMetric("dimer.seconds_objective",
+                               gpr::PhaseTimers::objective_seconds, step);
+            tracker->logMetric("dimer.seconds_gradient",
+                               gpr::PhaseTimers::gradient_seconds, step);
+            tracker->logMetric("dimer.seconds_correction",
+                               gpr::PhaseTimers::correction_seconds, step);
+            tracker->logMetric("dimer.seconds_residual",
+                               gpr::PhaseTimers::residual_seconds, step);
+            tracker->logMetric("dimer.seconds_condition",
+                               gpr::PhaseTimers::condition_seconds, step);
             tracker->flush();
         }
+        // The timers are per outer iteration, as in the band.
+        gpr::PhaseTimers::reset();
 
         if (measured_rotation_pending) {
             bool certified = refineMeasuredMode(middle_point, orient, potential,
