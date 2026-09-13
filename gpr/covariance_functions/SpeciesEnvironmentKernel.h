@@ -62,21 +62,7 @@ public:
     [[nodiscard]] Eigen::MatrixXd covarianceBlock(
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
-        Eigen::Index right_channel) const override
-    {
-        if (left_channel < -1 || left_channel >= left_positions.cols() ||
-            right_channel < -1 || right_channel >= right_positions.cols())
-            throw std::invalid_argument("atomic covariance channel is invalid");
-        const auto left = evaluate(left_positions);
-        const auto right = evaluate(right_positions);
-        Eigen::MatrixXd result(left_positions.rows(), right_positions.rows());
-        for (Eigen::Index i = 0; i < result.rows(); ++i)
-            for (Eigen::Index j = 0; j < result.cols(); ++j)
-                result(i, j) = energyGradientBlock(
-                    left[i], right[j], length_scales_, magnitude_variance_)(
-                    left_channel + 1, right_channel + 1);
-        return result;
-    }
+        Eigen::Index right_channel) const override;
 
     [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCrossCovariance(
         const Eigen::MatrixXd& left_positions,

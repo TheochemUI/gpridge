@@ -65,4 +65,62 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::energyGradientBlock(
     return result;
 }
 
+
+Eigen::MatrixXd SpeciesEnvironmentKernel::covarianceBlock(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
+    Eigen::Index right_channel) const
+{
+    if (left_channel < -1 || left_channel >= left_positions.cols() ||
+        right_channel < -1 || right_channel >= right_positions.cols())
+        throw std::invalid_argument("atomic covariance channel is invalid");
+    const auto left = evaluate(left_positions);
+    const auto right = evaluate(right_positions);
+    Eigen::MatrixXd result = Eigen::MatrixXd::Zero(left_positions.rows(),
+                                                   right_positions.rows());
+    for (Eigen::Index i = 0; i < result.rows(); ++i) {
+        for (Eigen::Index j = 0; j < result.cols(); ++j) {
+            if (left[i].values.cols() != right[j].values.cols())
+                throw std::invalid_argument(
+                    "atomic descriptor feature dimensions differ");
+            for (Eigen::Index a = 0; a < left[i].values.rows(); ++a) {
+                const int species = left[i].atomic_numbers[a];
+                const auto found = length_scales_.find(species);
+                const double length =
+                    found == length_scales_.end() ? 1.0 : found->second;
+                const double inverse_variance = 1.0 / (length * length);
+                for (Eigen::Index b = 0; b < right[j].values.rows(); ++b) {
+                    if (species != right[j].atomic_numbers[b]) continue;
+                    const Eigen::VectorXd difference =
+                        (left[i].values.row(a) - right[j].values.row(b))
+                            .transpose();
+                    const double k = magnitude_variance_ *
+                        std::exp(-0.5 * inverse_variance * difference.squaredNorm());
+                    // A selected channel contracts only its Jacobian row;
+                    // energy covariance requires no Jacobian product.
+                    if (left_channel < 0 && right_channel < 0) {
+                        result(i, j) += k;
+                        continue;
+                    }
+                    const auto& ja = left[i].jacobians[a];
+                    const auto& jb = right[j].jacobians[b];
+                    const double l = left_channel < 0
+                        ? 0.0 : ja.row(left_channel).dot(difference);
+                    const double r = right_channel < 0
+                        ? 0.0 : jb.row(right_channel).dot(difference);
+                    if (left_channel < 0)
+                        result(i, j) += k * inverse_variance * r;
+                    else if (right_channel < 0)
+                        result(i, j) -= k * inverse_variance * l;
+                    else
+                        result(i, j) += k * inverse_variance *
+                            (ja.row(left_channel).dot(jb.row(right_channel)) -
+                             inverse_variance * l * r);
+                }
+            }
+        }
+    }
+    return result;
+}
+
 }  // namespace gpr
