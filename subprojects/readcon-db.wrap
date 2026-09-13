@@ -1,15 +1,9 @@
 [wrap-git]
 directory = readcon-db
 url = https://github.com/lode-org/readcon-db.git
-# v0.1.5. Adds unit-aware trajectory entry points
-# (rkrdb_extend_trajectory_units, rkrdb_append_trajectory_frame/_str/_units,
-# rkrdb_set_units), frame accessors (rkrdb_get_frame/_positions/_forces/
-# _velocities), rkrdb_open_readonly, and an MPI header. Every symbol this
-# project calls is unchanged: the rkrdb_archive_* surface and
-# rkrdb_extend_trajectory keep their signatures.
-# Headers shipped, no cbindgen at build time. Native LMDB compilation follows
-# the consumer's configured compiler and sysroot.
-revision = c80bcbcd3dffcb9addce6c367626b585b1da7ed3
+# Joint observations retain exact numeric CON and JSON values.
+# The C ABI exposes extension of a trajectory by one parsed frame.
+revision = 45a108b
 depth = 1
 
 [provide]
