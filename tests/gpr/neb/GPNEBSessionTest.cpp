@@ -1266,6 +1266,13 @@ TEST(GPNEBTest, MeasuredClimbingStepRetainsTheContactFloorBeforeTheOracle)
     EXPECT_NEAR(measured_distance, floor, 1e-12);
     EXPECT_LT(gpr::neb::saddleForceMagnitude(path.image(1).gradient),
               gpr::neb::saddleForceMagnitude(gradient));
+    const auto rows_at_boundary = session.training_obs.R.rows();
+    EXPECT_FALSE(gpr::neb::detail::applyOieMeasuredClimbingImageStep(
+        path, 1, session, oracle, accounted_calls, true, 0.01, 1.0, radius,
+        true, 1, false, {}, floor));
+    EXPECT_EQ(actual_calls, 1);
+    EXPECT_EQ(accounted_calls, actual_calls);
+    EXPECT_EQ(session.training_obs.R.rows(), rows_at_boundary);
 }
 
 TEST(GPNEBTest, ImageRefitsKeepPairParametersSeparateFromChartAndNoise)
