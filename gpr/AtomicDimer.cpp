@@ -681,14 +681,16 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
             << gpr_model->hasPendingResidualModelRefit() << ", reinitialize "
             << reinitialize << ", curvature contradiction "
             << curvature_requires_full_refit_ << "\n";
-    gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
-                                  reinitialize, reinitialize);
     // A handed-over kernel was fit on the evidence of every row it came
     // with; a kernel this search fitted on its own optimization subset was
     // not and is refit as the subset grows.
     const bool fitted_on_full_evidence =
         preserve_seed_kernel_ || uses_external_gp_;
-    if (!restricted_refit && !reinitialize && fitted_on_full_evidence &&
+    // Row agreement is measured against the proposing posterior, including
+    // its active correction and output transform. Parameter setup replaces
+    // that state. Measured curvature contradictions require a full refit.
+    if (!restricted_refit && !reinitialize && !curvature_requires_full_refit_ &&
+        fitted_on_full_evidence &&
         !gpr_model->hasPendingActivePosteriorRefit() &&
         !gpr_model->hasPendingResidualModelRefit() &&
         retainFittedKernelForConsistentRows()) {
@@ -697,6 +699,8 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
         curvature_requires_full_refit_ = false;
         return;
     }
+    gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
+                                  reinitialize, reinitialize);
     if (gpr_model->hasPendingActivePosteriorRefit() ||
         gpr_model->hasPendingResidualModelRefit() || !restricted_refit ||
         !refreshGPRModelFixedThetaIfObjectiveStationary())
