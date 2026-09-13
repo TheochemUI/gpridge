@@ -787,7 +787,9 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     double energy;
     Eigen::VectorXd gradient;
     gpr::GPRSetup gpr_parameters;
-    double energy_ref = -28.951279344641254;
+    // Independent 50-digit joint covariance evaluation, including the
+    // constant covariance as a separate rank-one contribution.
+    double energy_ref = -28.951279351285272664;
     Eigen::Vector3d gradient_ref;
 
     y.resize(14);
@@ -797,8 +799,9 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 
     this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
 
-    gradient_ref = Eigen::Vector3d(3.529329079428027, -1.7235900087417584,
-                                   -6.5771527576491877);
+    gradient_ref = Eigen::Vector3d(3.5293290857631140733,
+                                   -1.7235900087417623053,
+                                   -6.5771527576201544244);
 
     w(0) = -18.7861445569979e+000;
     w(1) = -7.02546595438817e+000;
