@@ -827,10 +827,7 @@ gpr_optim_dep = declare_dependency(
 # libgpr_engine.so: the learning GP behind the generic rgpot engine C
 # ABI, so eOn (GenericEngineLoader) and ASE (rgpot bindings) can hold
 # the surrogate as an ordinary potential (gpr_optim-trg7).
-# The engine's PotentialSpec capnp path needs rgpot's ptlrpc schema.
-# That variable exists only when rgpot is configured with_rpc (the
-# nwchem/skala arms above already fold ptlrpc_dep into gpr_optim_deps).
-# Requesting it when the rpc stack is off aborts meson setup.
+# The engine's PotentialSpec schema is carried by rgpot's dependency.
 gpr_engine_deps = gpr_optim_deps
 
 libgpr_engine = shared_library(
