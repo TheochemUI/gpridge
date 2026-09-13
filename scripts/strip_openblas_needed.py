@@ -6,7 +6,10 @@ maps cblas_sgemm_batch into gprn even after libgpr_optim static-includes
 libopenblas.a, and torch AOTI then SIGSEGVs at 0x160. The copy lives in
 the build dir so the prebuilt IRA tree is not mutated.
 
-Usage: strip_openblas_needed.py <src.so> <dst.so>
+An explicit runtime directory replaces the donor's library search path,
+so the copy resolves its Fortran dependencies in the host environment.
+
+Usage: strip_openblas_needed.py <src.so> <dst.so> [runtime-library-directory]
 """
 
 from __future__ import annotations
@@ -40,25 +43,29 @@ def _openblas_needed(binary: Path) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 3:
-        print(f"usage: {argv[0]} <src.so> <dst.so>", file=sys.stderr)
+    if len(argv) not in (3, 4):
+        print(
+            f"usage: {argv[0]} <src.so> <dst.so> [runtime-library-directory]",
+            file=sys.stderr,
+        )
         return 2
     src = Path(argv[1])
     dst = Path(argv[2])
+    runtime_directory = argv[3] if len(argv) == 4 else None
     if not src.is_file():
         print(f"{src}: not a file", file=sys.stderr)
         return 1
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, dst)
     leftover = _openblas_needed(dst)
-    if not leftover:
+    if not leftover and runtime_directory is None:
         print(f"{dst}: no DT_NEEDED libopenblas")
         return 0
     patchelf = shutil.which("patchelf")
     if patchelf is None:
         print(
-            f"{src} DT_NEEDs {leftover}; patchelf is required to drop it "
-            "for use_openblas + UMA/IRA (or keep use_openblas=false)",
+            f"{src}: patchelf is required to adapt the library dependencies "
+            "and runtime search path for use_openblas + UMA/IRA",
             file=sys.stderr,
         )
         return 1
@@ -67,6 +74,16 @@ def main(argv: list[str]) -> int:
         if proc.returncode != 0:
             print(
                 f"patchelf --remove-needed {name} {dst} failed: "
+                + (proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}"),
+                file=sys.stderr,
+            )
+            return 1
+    if runtime_directory is not None:
+        search = "$ORIGIN" + (":" + runtime_directory if runtime_directory else "")
+        proc = _run([patchelf, "--set-rpath", search, str(dst)])
+        if proc.returncode != 0:
+            print(
+                f"patchelf --set-rpath {search} {dst} failed: "
                 + (proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}"),
                 file=sys.stderr,
             )
