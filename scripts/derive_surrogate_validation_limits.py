@@ -63,8 +63,40 @@ def check_derivatives_carry_length_scale_information():
     print("PASS: joint energy/gradient covariance identifies a scale without row spacing")
 
 
+def check_conditional_derivative_variance():
+    a, b, c, u, v, prior = sp.symbols("a b c u v prior", real=True)
+    observations = sp.Matrix([[a, b], [b, c]])
+    cross = sp.Matrix([u, v])
+    joint = prior - (cross.T * observations.inv() * cross)[0]
+    energy_only = prior - u**2 / a
+    residual = v - b * u / a
+    schur = c - b**2 / a
+    assert sp.cancel(energy_only - joint - residual**2 / schur) == 0
+    # Marginally uncorrelated derivative data can carry conditional information.
+    example = {a: 1, b: sp.Rational(1, 2), c: 1, u: sp.Rational(1, 2), v: 0}
+    assert (energy_only - joint).subs(example) == sp.Rational(1, 12)
+    print("PASS: derivative variance reduction uses the conditional cross-covariance")
+
+
+def check_quadratic_joint_observation_rank():
+    x, y, z = sp.symbols("x y z", real=True)
+    basis = sp.Matrix([[1, x, y, z, x**2, x * y, x * z, y**2, y * z, z**2]])
+    rows = []
+    for point in ((0, 0, 0), (1, 0, 0), (0, 1, 0)):
+        location = dict(zip((x, y, z), point))
+        rows.append(basis.subs(location))
+        rows.extend(basis.diff(q).subs(location) for q in (x, y, z))
+    design = sp.Matrix.vstack(*rows)
+    assert design.shape == (12, 10)
+    assert design.rank() == 9
+    assert design * sp.eye(10)[:, 9] == sp.zeros(12, 1)
+    print("PASS: three joint observations need not determine a 3D quadratic")
+
+
 if __name__ == "__main__":
     check_finite_observations_do_not_determine_index()
     check_soft_stable_mode_controls_displacement()
     check_symmetry_does_not_bound_stencil_error()
     check_derivatives_carry_length_scale_information()
+    check_conditional_derivative_variance()
+    check_quadratic_joint_observation_rank()
