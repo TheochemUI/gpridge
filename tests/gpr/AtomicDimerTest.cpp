@@ -409,6 +409,12 @@ bool AtomicDimerTest::limitTranslationAtSeed(const gpr::Coord& seed,
     return dimer.limitTranslation(current, history, proposed);
 }
 
+bool AtomicDimerTest::retractTranslationForTest(const gpr::Coord& current,
+                                               gpr::Coord& proposed)
+{
+    return dimer.retractTranslation(current, proposed);
+}
+
 TEST_F(AtomicDimerTest, RepeatedCompressionRetainsTheSeedDistanceFloor)
 {
     gpr::Observation middle;
@@ -440,6 +446,25 @@ TEST_F(AtomicDimerTest, RepeatedCompressionRetainsTheSeedDistanceFloor)
     limitTranslationAtSeed(seed, current, proposed);
     EXPECT_GT((proposed.block<1, 3>(0, 0) - proposed.block<1, 3>(0, 3)).norm(),
               floor);
+}
+
+TEST_F(AtomicDimerTest, TranslationRetractsAClashOntoTheInternalChart)
+{
+    gpr::Observation middle;
+    middle.R = gpr::Coord::Zero(1, 6);
+    middle.R(0, 3) = 1.5;
+    middle.E = gpr::FieldMatrixd::Zero(1, 1);
+    middle.G = gpr::Coord::Zero(1, 6);
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 3) = 1.0;
+    initializeDimerForStartPathTest(dimer, 0, middle, orientation);
+    gpr::Coord proposed = middle.R;
+    proposed(0, 3) = 0.1;
+    ASSERT_TRUE(retractTranslationForTest(middle.R, proposed));
+    const double bond =
+        (proposed.block<1, 3>(0, 0) - proposed.block<1, 3>(0, 3)).norm();
+    EXPECT_GE(bond, 1.5 - 0.2 - 1.0e-9);
+    EXPECT_LE(bond, 1.5 + 1.0e-9);
 }
 
 void AtomicDimerTest::setObservedDataAndFitGPR(

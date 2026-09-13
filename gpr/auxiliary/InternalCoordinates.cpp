@@ -1090,6 +1090,74 @@ InternalCoordinateSet::retractLinearizedReport(
     return finish(best);
 }
 
+Eigen::VectorXd sellaInternalTrust(const InternalCoordinateSet& coordinates)
+{
+    const auto& primitives = coordinates.primitives();
+    Eigen::VectorXd trust(static_cast<Eigen::Index>(primitives.size()));
+    for (std::size_t i = 0; i < primitives.size(); ++i) {
+        switch (primitives[i].kind) {
+            case PrimitiveKind::Dihedral:
+                trust(static_cast<Eigen::Index>(i)) = 0.3;
+                break;
+            case PrimitiveKind::Bond:
+            case PrimitiveKind::Angle:
+            case PrimitiveKind::LinearBend:
+                trust(static_cast<Eigen::Index>(i)) = 0.2;
+                break;
+        }
+    }
+    return trust;
+}
+
+Eigen::VectorXd scaleCartesianStepToInternalTrust(
+    const InternalCoordinateSet& coordinates,
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& cartesian_step,
+    const Eigen::VectorXd& internal_trust_per_primitive)
+{
+    if (cartesian_step.size() != positions.size() ||
+        !cartesian_step.allFinite() || !positions.allFinite()) {
+        return cartesian_step;
+    }
+    const Eigen::VectorXd trust = internal_trust_per_primitive.size() > 0
+                                      ? internal_trust_per_primitive
+                                      : sellaInternalTrust(coordinates);
+    if (trust.size() == 0 || trust.maxCoeff() <= 0.0) return cartesian_step;
+    const Eigen::MatrixXd B = coordinates.jacobian(positions);
+    if (B.cols() != cartesian_step.size() || B.rows() == 0) {
+        return cartesian_step;
+    }
+    const Eigen::VectorXd ds = B * cartesian_step;
+    double worst_ratio = 1.0;
+    for (Eigen::Index k = 0; k < ds.size(); ++k) {
+        const double radius = k < trust.size() ? trust(k) : 0.0;
+        if (!(radius > 0.0)) continue;
+        const double change = std::abs(ds(k));
+        if (std::isfinite(change) && change / radius > worst_ratio)
+            worst_ratio = change / radius;
+    }
+    if (worst_ratio > 1.0) return cartesian_step / worst_ratio;
+    return cartesian_step;
+}
+
+Eigen::VectorXd retractRestrictedStep(
+    const InternalCoordinateSet& coordinates,
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& cartesian_step,
+    const Eigen::VectorXd& internal_trust_per_primitive)
+{
+    const Eigen::VectorXd scaled = scaleCartesianStepToInternalTrust(
+        coordinates, positions, cartesian_step,
+        internal_trust_per_primitive);
+    try {
+        const Eigen::VectorXd retracted =
+            coordinates.retractLinearized(positions, scaled);
+        if (retracted.size() == positions.size() && retracted.allFinite())
+            return retracted;
+    } catch (const std::invalid_argument&) {
+    } catch (const std::runtime_error&) {
+    }
+    return positions + scaled;
+}
+
 AffineCoordinateChart::AffineCoordinateChart(
     Eigen::VectorXd anchor, const Eigen::MatrixXd& constraint_jacobian)
     : anchor_(std::move(anchor))
