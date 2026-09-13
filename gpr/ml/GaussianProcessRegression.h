@@ -958,6 +958,8 @@ public:
     void setObjectiveStationaritySkipAuto(bool use) noexcept
     {
         objective_stationarity_skip_auto_ = use;
+        // The fit stops at the same stationarity scale the skip test uses.
+        scg_opt_settings.stationarity_step_stop = use;
     }
     [[nodiscard]] bool getObjectiveStationaritySkipAuto() const noexcept
     {
