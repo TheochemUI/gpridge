@@ -2906,6 +2906,13 @@ struct MeasuredBandProposalAssessment {
     const std::vector<double>& candidate_force_profile,
     const std::vector<double>& anchor_force_profile) noexcept;
 
+/// Empirical scale of the posterior variance from one measurement: the
+/// squared force prediction error over the reported force variance (plus
+/// the likelihood noise per coordinate), floored at one.
+[[nodiscard]] double measuredVarianceCalibration(double force_error,
+                                                 double reported_force_variance,
+                                                 Eigen::Index dof,
+                                                 double noise_variance);
 }  // namespace detail
 
 /// Push a GPNEBConfig onto a GP: profile first, then the explicit

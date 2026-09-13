@@ -1269,6 +1269,28 @@ double observationGradientVarianceTrace(const ObservationVariance& variance)
     return sanitizePosteriorVariance(trace);
 }
 
+double measuredVarianceCalibration(double force_error,
+                                   double reported_force_variance,
+                                   Eigen::Index dof, double noise_variance)
+{
+    // The maximum-likelihood scale of a Gaussian whose one observed
+    // standardized residual is z: z^2, so the reported variance times the
+    // factor reproduces the measured squared error. The likelihood noise
+    // enters the reported variance once per coordinate because the
+    // measurement carries it too. Floored at one: an error inside the
+    // reported spread leaves the surrogate's own variance in force.
+    if (!std::isfinite(force_error) || !std::isfinite(reported_force_variance))
+        return 1.0;
+    const double noise = std::isfinite(noise_variance) && noise_variance > 0.0
+                             ? noise_variance
+                             : 0.0;
+    const double reported =
+        reported_force_variance +
+        static_cast<double>(std::max<Eigen::Index>(dof, 0)) * noise;
+    if (!(reported > 0.0)) return 1.0;
+    return std::max(1.0, force_error * force_error / reported);
+}
+
 bool allInteriorImagesObserved(const NEBPath& path, const gpr::Observation& obs,
                                int climbing_image)
 {
@@ -8981,6 +9003,19 @@ GPNEBResult runGpOieNeb(
     // rho_trust): state lives across outer iterations; the fidelity
     // update after each oracle evaluation moves it.
     double rho_trust_radius = config.trust_radius;
+    // Empirical calibration of the posterior variance: the squared error
+    // of the surrogate's force prediction at the latest oracle target over
+    // the variance it reported there (with the likelihood noise), floored
+    // at one. The same rule the dimer applies to its stop test. Every
+    // consumer of the chain's posterior variance (readiness, acquisition,
+    // trust certificates) sees the variance scaled by it, so a surrogate
+    // that was wrong by many standard deviations is not trusted at the
+    // next outer as though it had been right; a surrogate that predicted
+    // the measurement is unaffected.
+    double measured_variance_calibration = 1.0;
+    double measured_variance_error = std::numeric_limits<double>::quiet_NaN();
+    double measured_variance_reported =
+        std::numeric_limits<double>::quiet_NaN();
     double rho_last_fidelity = std::numeric_limits<double>::quiet_NaN();
     const double rho_trust_cap = std::max(
         config.trust_adaptive_floor,
@@ -9702,6 +9737,13 @@ GPNEBResult runGpOieNeb(
                 if (force_cert_variance.gradient.size() != dof) {
                     force_cert_variance = variance;
                     force_cert_calibration = variance_calibration;
+                }
+                if (measured_variance_calibration > 1.0) {
+                    variance.energy *= measured_variance_calibration;
+                    variance.gradient *= measured_variance_calibration;
+                    force_cert_variance.energy *= measured_variance_calibration;
+                    force_cert_variance.gradient *=
+                        measured_variance_calibration;
                 }
                 result.per_image[i] = variance;
                 result.force_certification_per_image[i] =
@@ -12742,18 +12784,29 @@ GPNEBResult runGpOieNeb(
             // oracle gradient below is the agreement signal that
             // drives the rho-controlled trust radius.
             Eigen::VectorXd rho_pred_gradient;
-            if (config.rho_trust) {
+            double fidelity_force_variance =
+                std::numeric_limits<double>::quiet_NaN();
+            {
                 gpr::Observation fidelity_probe;
                 fidelity_probe.R.resize(1, oracle_positions_batch[0].size());
                 fidelity_probe.R.row(0) = oracle_positions_batch[0].transpose();
+                gpr::Observation fidelity_variance = fidelity_probe;
                 if (session) {
                     auto model = session->acquireGlobalModel();
                     model.gp().calculatePotentialDispatched(fidelity_probe);
+                    model.gp().calculateVarianceDispatched(fidelity_variance);
                 } else {
                     gp.calculatePotentialDispatched(fidelity_probe);
+                    gp.calculateVarianceDispatched(fidelity_variance);
                 }
                 if (fidelity_probe.G.size() > 0) {
                     rho_pred_gradient = fidelity_probe.G.row(0).transpose();
+                }
+                const ObservationVariance reported =
+                    detail::jointObservationVariance(fidelity_variance);
+                if (reported.gradient.size() == rho_pred_gradient.size()) {
+                    fidelity_force_variance =
+                        detail::observationGradientVarianceTrace(reported);
                 }
             }
             gpr::PhaseTimers::notePeak("before_oracle");
@@ -12843,6 +12896,18 @@ GPNEBResult runGpOieNeb(
                                 std::min(2.0 * rho_trust_radius, rho_trust_cap);
                         }
                     }
+                }
+                if (!oracle_results.empty() && rho_pred_gradient.size() > 0 &&
+                    rho_pred_gradient.size() ==
+                        oracle_results[0].gradient.size() &&
+                    std::isfinite(fidelity_force_variance)) {
+                    measured_variance_error =
+                        (rho_pred_gradient - oracle_results[0].gradient).norm();
+                    measured_variance_reported = fidelity_force_variance;
+                    measured_variance_calibration =
+                        detail::measuredVarianceCalibration(
+                            measured_variance_error, fidelity_force_variance,
+                            rho_pred_gradient.size(), gp.getSigma2());
                 }
                 for (std::size_t k = 0; k < oracle_positions_batch.size();
                      ++k) {
@@ -14768,6 +14833,10 @@ GPNEBResult runGpOieNeb(
                 .add("ci_true_force", ci_force_now)
                 .add("max_oracle_force", max_oracle_force)
                 .add("max_variance", max_chain_var)
+                .add("measured_variance_calibration",
+                     measured_variance_calibration)
+                .add("measured_force_error", measured_variance_error)
+                .add("measured_force_variance", measured_variance_reported)
                 .add("oracle_calls", static_cast<long>(result.oracle_calls))
                 .add("oracle_calls_outer",
                      static_cast<long>(result.oracle_calls_outer))
@@ -14835,6 +14904,10 @@ GPNEBResult runGpOieNeb(
             tracker->logMetric("band.max_gp_force", max_inner, step);
             tracker->logMetric("band.max_oracle_force", max_oracle_force, step);
             tracker->logMetric("band.max_variance", max_chain_var, step);
+            tracker->logMetric("band.measured_variance_calibration",
+                               measured_variance_calibration, step);
+            tracker->logMetric("band.measured_force_error",
+                               measured_variance_error, step);
             tracker->logMetric("band.barrier", bar, step);
             tracker->logMetric("band.oracle_calls",
                                static_cast<double>(result.oracle_calls), step);
@@ -14879,6 +14952,9 @@ GPNEBResult runGpOieNeb(
                 << reported_joint_readiness.max_force_ratio
                 << " variance_calibration="
                 << variance_probe.max_reported_variance_calibration
+                << " measured_calibration=" << measured_variance_calibration
+                << " measured_error=" << measured_variance_error
+                << " measured_reported_var=" << measured_variance_reported
                 << " force_cert_image="
                 << variance_probe.max_gradient_trace.second
                 << " force_cert_observed="
