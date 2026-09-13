@@ -608,7 +608,7 @@ bool GaussianProcessRegression::fitActivePosterior(
         {"pair", state->posterior.negativeLogLikelihood(),
          state->posterior.negativeLogLeaveOneGeometryOut(
              state->observations.R.rows()),
-         pair_optimized, pair_optimized});
+         pair_optimized, true});
     {
         ScopedPhaseTimer residual_timer(PhaseTimers::residual_seconds);
         if (environment_residuals_) selectEnvironmentResidual(*state);
@@ -772,14 +772,17 @@ void GaussianProcessRegression::selectCartesianResidual(
         funcmin::applyMapPenalty(theta, config, value, &gradient);
         optimized = optimized && std::isfinite(value) && value <= initial &&
                     gradient.allFinite() && posterior.valid();
-        const bool feasible = std::isfinite(value) && posterior.valid();
+        const bool feasible = std::isfinite(value) && value <= initial &&
+                              gradient.allFinite() && posterior.valid();
         const double nlml = feasible ? posterior.negativeLogLikelihood()
                                      : std::numeric_limits<double>::infinity();
         const double loo = feasible
                                ? posterior.negativeLogLeaveOneGeometryOut(count)
                                : std::numeric_limits<double>::infinity();
+        // Model evidence compares feasible candidates. Optimizer stationarity
+        // is reported separately from the value of the fitted posterior.
         const bool selected =
-            optimized && nlml < best_nlml && loo < baseline_loo;
+            feasible && nlml < best_nlml && loo < baseline_loo;
         if (selected) {
             for (auto& evidence: active_kernel_evidence_)
                 evidence.selected = false;
@@ -917,14 +920,17 @@ void GaussianProcessRegression::selectEnvironmentResidual(
         funcmin::applyMapPenalty(theta, config, value, &gradient);
         optimized = optimized && std::isfinite(value) && value <= initial &&
                     gradient.allFinite() && posterior.valid();
-        const bool feasible = std::isfinite(value) && posterior.valid();
+        const bool feasible = std::isfinite(value) && value <= initial &&
+                              gradient.allFinite() && posterior.valid();
         const double nlml = feasible ? posterior.negativeLogLikelihood()
                                      : std::numeric_limits<double>::infinity();
         const double loo = feasible
                                ? posterior.negativeLogLeaveOneGeometryOut(count)
                                : std::numeric_limits<double>::infinity();
+        // Model evidence compares feasible candidates. Optimizer stationarity
+        // is reported separately from the value of the fitted posterior.
         const bool selected =
-            optimized && nlml < best_nlml && loo < baseline_loo;
+            feasible && nlml < best_nlml && loo < baseline_loo;
         if (selected) {
             for (auto& evidence: active_kernel_evidence_)
                 evidence.selected = false;
