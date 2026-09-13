@@ -110,6 +110,17 @@ def check_small_dimer_force_residual_does_not_certify_orientation():
     print("PASS: shrinking dimer separation hides a fixed orientation error")
 
 
+def check_unresolved_modes_do_not_determine_index():
+    tolerance = sp.Rational(1, 100)
+    for soft in (-sp.Rational(1, 10000), 0, sp.Rational(1, 10000)):
+        hessian = sp.diag(-1, soft, 2)
+        eigenvalues = list(hessian.eigenvals())
+        assert sum(1 for value in eigenvalues if value < -tolerance) == 1
+        assert sum(1 for value in eigenvalues if abs(value) <= tolerance) == 1
+        assert sum(1 for value in eigenvalues if value < 0) == (2 if soft < 0 else 1)
+    print("PASS: one resolved negative mode does not determine the full index")
+
+
 if __name__ == "__main__":
     check_finite_observations_do_not_determine_index()
     check_soft_stable_mode_controls_displacement()
@@ -118,3 +129,4 @@ if __name__ == "__main__":
     check_conditional_derivative_variance()
     check_quadratic_joint_observation_rank()
     check_small_dimer_force_residual_does_not_certify_orientation()
+    check_unresolved_modes_do_not_determine_index()
