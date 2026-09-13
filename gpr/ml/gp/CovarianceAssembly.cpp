@@ -811,7 +811,8 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         const double n_joint = static_cast<double>(x.rows());
         const double working_set = 4.0 * n_joint * n_joint * sizeof(double);
         out.streamed = (!reused && bytes > working_set) ||
-                       (budget > 0 && bytes > static_cast<double>(budget));
+                       (budget > 0 && bytes > static_cast<double>(budget)) ||
+                       std::getenv("GPR_GEOM_FORCE_STREAM") != nullptr;
         if (out.streamed) {
             const Index_t max_dim =
                 out.uDdim.size() > 0
