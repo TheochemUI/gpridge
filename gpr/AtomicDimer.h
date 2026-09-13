@@ -480,8 +480,9 @@ public:
         return final_rotation_residual_;
     }
     /// The recorded terminal mode has negative curvature and either its
-    /// rotation angle is within the angle tolerance or the measured
-    /// rotation sequence at its midpoint stopped lowering the residual.
+    /// rotation angle is within the angle tolerance, its eigen-residual
+    /// is at or below the force tolerance, or the measured rotation
+    /// sequence at its midpoint stopped lowering the residual.
     bool measuredModeIsCertified() const noexcept;
     /// Refine the measured mode curvature with a second image at twice the
     /// dimer separation when the single forward difference is within the
