@@ -14,6 +14,7 @@
 #include <sstream>
 #include <utility>
 
+#include "../auxiliary/MlflowFileStore.h"
 #include "SaddlePolish.h"
 
 #ifdef GPR_HAVE_MPI
@@ -5174,6 +5175,52 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
             result.ci_index_verified = cert.verified;
             result.ci_index_residual1 = cert.residual1;
             result.ci_index_residual2 = cert.residual2;
+            if (auto* tracker = gpr::track::activeRun()) {
+                // The oracle's verdict on the climbing image's index: the
+                // two lowest curvatures with the resolution of the
+                // measurement, the modes, and the point that was probed.
+                gpr::track::JsonRecord record;
+                record.add("attempt", static_cast<long>(attempt + 1))
+                    .add("evaluated", cert.evaluated)
+                    .add("verified", cert.verified)
+                    .add("certified", cert.certified)
+                    .add("reason", cert.reason)
+                    .add("oracle_calls", static_cast<long>(cert.oracle_calls))
+                    .add("rounds", static_cast<long>(cert.rounds))
+                    .add("surrogate_lambda1", cert.surrogate_lambda1)
+                    .add("surrogate_lambda2", cert.surrogate_lambda2)
+                    .add("oracle_curvature1", cert.oracle_curvature1)
+                    .add("oracle_curvature2", cert.oracle_curvature2)
+                    .add("residual1", cert.residual1)
+                    .add("residual2", cert.residual2)
+                    .add("energy", image.energy)
+                    .add("positions", image.positions)
+                    .add("gradient", image.gradient)
+                    .add("mode1", cert.mode1)
+                    .add("mode2", cert.mode2);
+                tracker->appendRecord("certificate/index", record);
+                const long step = static_cast<long>(attempt + 1);
+                tracker->logMetric("certificate.oracle_curvature1",
+                                   cert.oracle_curvature1, step);
+                tracker->logMetric("certificate.oracle_curvature2",
+                                   cert.oracle_curvature2, step);
+                tracker->logMetric("certificate.surrogate_lambda1",
+                                   cert.surrogate_lambda1, step);
+                tracker->logMetric("certificate.surrogate_lambda2",
+                                   cert.surrogate_lambda2, step);
+                tracker->logMetric("certificate.residual1", cert.residual1,
+                                   step);
+                tracker->logMetric("certificate.residual2", cert.residual2,
+                                   step);
+                tracker->logMetric("certificate.oracle_calls",
+                                   static_cast<double>(cert.oracle_calls),
+                                   step);
+                tracker->logMetric("certificate.certified",
+                                   cert.certified ? 1.0 : 0.0, step);
+                tracker->logMetric("certificate.verified",
+                                   cert.verified ? 1.0 : 0.0, step);
+                tracker->flush();
+            }
             if (!cert.evaluated || !cert.verified || cert.certified ||
                 cert.displaced_positions.size() != image.positions.size())
                 break;
