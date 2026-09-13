@@ -503,6 +503,9 @@ struct GPNEBConfig {
     // the NLML objective; the noise floor still applies after each
     // refit, so learning can only raise the noise above the floor.
     bool learn_likelihood_noise = false;
+    /// Student-t degrees of freedom of the robust row model; 0 keeps the
+    /// Gaussian likelihood.
+    double robust_nu = 0.0;
     // Virtual derivative observations (Riihimaki-Vehtari conjugate
     // constraints) at internal-trust clip points: when the inner loop
     // breaks on drift, pin the posterior toward the prior mean at the

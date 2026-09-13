@@ -2375,13 +2375,24 @@ void GaussianProcessRegression::updateModelWithFullData(
                 << (use_hssvd_backend_ ? 1 : 0) << ".\n";
     }
     bool posterior_refreshed = false;
-    if (use_hssvd_backend_) {
-        posterior_refreshed = refreshFullDataPosteriorHssvd();
-        is_decomposed_succesfully = posterior_refreshed;
-    }
-    if (!posterior_refreshed) {
-        is_decomposed_succesfully =
-            decomposeCovarianceMatrix(R_matrix, R_indices);
+    const auto condition_on_rows = [&]() {
+        posterior_refreshed = false;
+        if (use_hssvd_backend_) {
+            posterior_refreshed = refreshFullDataPosteriorHssvd();
+            is_decomposed_succesfully = posterior_refreshed;
+        }
+        if (!posterior_refreshed) {
+            is_decomposed_succesfully =
+                decomposeCovarianceMatrix(R_matrix, R_indices);
+        }
+    };
+    condition_on_rows();
+    // Robust rows: one EM sweep per rebuild. The E-step reads the
+    // conditioned model's leave-one-geometry-out residuals; the M-step
+    // is the same conditioning with the reweighted noise.
+    if (is_decomposed_succesfully && robust_nu_ > 0.0 &&
+        updateRobustRowWeights(full_observation)) {
+        condition_on_rows();
     }
     if (this->report_level >= 2) {
         log_man << "Full-data rebuild: covariance decompose status="
