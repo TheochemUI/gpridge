@@ -8158,6 +8158,34 @@ TEST(ActivePosteriorTest, ActiveFitPreservesTheFullPosterior)
     model.calculatePotentialDispatched(minus);
     EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / 2e-5, query.G(0, 3), 2e-7);
 }
+TEST(ActivePosteriorTest, FittedResidualRetainsMeasuredForcesAtSmallNoise)
+{
+    for (const bool spectral : {false, true}) {
+        SCOPED_TRACE(spectral);
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setHssvdBackend(spectral);
+        model.restoreOutputTransform(0.0, 1.0, true);
+        constexpr double noise = 1e-8;
+        model.getLikGaussian().setSigma2(noise);
+        const Observation full = activePosteriorTraining();
+        Observation retained;
+        retained.R = full.R.topRows(1);
+        retained.E = full.E.topRows(1);
+        retained.G = full.G.topRows(1);
+        model.updateModelWithFullData(retained);
+        ASSERT_TRUE(model.fitActivePosterior(full, {true}));
+        Observation prediction;
+        prediction.R = full.R;
+        model.calculatePotentialDispatched(prediction);
+        for (Eigen::Index row = 0; row < full.R.rows(); ++row)
+            for (Eigen::Index atom = 0; atom < 2; ++atom)
+                EXPECT_LT((prediction.G.block(row, 3 * atom, 1, 3) -
+                           full.G.block(row, 3 * atom, 1, 3)).norm(),
+                          5.0 * std::sqrt(noise));
+    }
+}
+
 TEST(ActivePosteriorTest, RefitStartsFromThePreviousCorrectionOptimum)
 {
     // Two models share one frozen background. The sequential model fits the
