@@ -664,6 +664,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     TrainingKernelGeometry& out, bool reused) const
 {
+    ++PhaseTimers::geometry_builds;
     // RAII timer: accumulate this build's wall into g_geom_build_seconds on
     // every return path (attribution probe for the incremental-geometry work).
     struct GeomTimer {

@@ -14866,6 +14866,14 @@ GPNEBResult runGpOieNeb(
                 .add("seconds_residual", gpr::PhaseTimers::residual_seconds)
                 .add("seconds_correction", gpr::PhaseTimers::correction_seconds)
                 .add("seconds_gradient", gpr::PhaseTimers::gradient_seconds)
+                .add("objective_rows",
+                     static_cast<long>(gpr::PhaseTimers::objective_rows))
+                .add("objective_channels",
+                     static_cast<long>(gpr::PhaseTimers::objective_channels))
+                .add("gradient_count",
+                     static_cast<long>(gpr::PhaseTimers::gradient_count))
+                .add("geometry_builds",
+                     static_cast<long>(gpr::PhaseTimers::geometry_builds))
                 .add("objective_count",
                      static_cast<long>(gpr::PhaseTimers::objective_count))
                 .add("factorization_count",
@@ -15099,6 +15107,10 @@ GPNEBResult runGpOieNeb(
                       << " fac_rows=" << gpr::PhaseTimers::factorization_rows
                       << " pt_resid=" << gpr::PhaseTimers::residual_seconds
                       << " pt_corr=" << gpr::PhaseTimers::correction_seconds
+                      << " obj_rows=" << gpr::PhaseTimers::objective_rows
+                      << " obj_ch=" << gpr::PhaseTimers::objective_channels
+                      << " ngrad=" << gpr::PhaseTimers::gradient_count
+                      << " ngeom=" << gpr::PhaseTimers::geometry_builds
                       << " rss_mb=" << detail::residentSetMegabytes()
                       << " rss_peak_mb=" << gpr::PhaseTimers::rss_peak_mb
                       << " rss_peak_phase=" << gpr::PhaseTimers::rss_peak_phase;
