@@ -326,8 +326,11 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             // than the shift that would trigger the next refit buys
             // nothing the surrogate can use.
             const bool solution_converged =
-                (p * alpha).norm() <
-                settings.common.tolerance_sol * (1.0 + w.norm());
+                settings.stationarity_step_stop
+                    ? (p * alpha).norm() <
+                          settings.common.tolerance_sol * (1.0 + w.norm())
+                    : findMaxAbsValue(p * alpha) <
+                          settings.common.tolerance_sol;
             const bool objective_converged =
                 std::fabs(f_new - f_old) <
                 settings.common.tolerance_func *
