@@ -773,7 +773,7 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(
         Option("--potential")
             .argName("NAME")
-            .help("lj|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|uma|omol|am1|mopac")
+            .help("lj|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|uma|omol|mopac")
             .handler([&](std::string_view value) {
                 args.potential = std::string(value);
                 args.potential_set = true;
@@ -2083,7 +2083,7 @@ int main(int argc, char** argv)
 #endif
 #endif
 #ifdef GPRN_HAS_MOPAC
-        } else if (cli.potential == "mopac" || cli.potential == "am1") {
+        } else if (cli.potential == "mopac") {
             rgpot::MOPACPot::Config mcfg;
             mcfg.charge = cli.mopac_charge;
             mcfg.spin = cli.mopac_spin;
@@ -2100,7 +2100,7 @@ int main(int argc, char** argv)
                 auto potential = pot::PotentialWrapper::from_rgpot(mpot);
                 atomic_dimer.execute(potential);
             } catch (const std::exception& ex) {
-                std::cerr << "Error: AM1/MOPAC potential failed: " << ex.what()
+                std::cerr << "Error: MOPAC potential failed: " << ex.what()
                           << '\n';
                 mpi_lifetime.finalize();
                 return 2;
