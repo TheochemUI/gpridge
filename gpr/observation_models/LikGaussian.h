@@ -106,6 +106,30 @@ public:
     {
         return virtual_geometries_.rows();
     }
+    /**
+     * @brief Register per-geometry extra noise for every row of a
+     *        geometry (energy and derivatives alike): the robust-row
+     *        weights of the Student-t scale mixture, applied as
+     *        heteroscedastic Gaussian noise. Rows are matched by bitwise
+     *        coordinate equality, as for the virtual tag. An empty matrix
+     *        clears the registration.
+     */
+    inline void setGeometryExtraNoise(const Coord& geometries,
+                                      const Eigen::VectorXd& extra_sigma2)
+    {
+        if (geometries.rows() != extra_sigma2.size()) {
+            robust_geometries_.resize(0, 0);
+            robust_extra_sigma2_.resize(0);
+            return;
+        }
+        robust_geometries_ = geometries;
+        robust_extra_sigma2_ = extra_sigma2;
+    }
+    [[nodiscard]] inline const Eigen::VectorXd& geometryExtraNoise()
+        const noexcept
+    {
+        return robust_extra_sigma2_;
+    }
 
     inline void setPriorParametersGaussian(const PriorBase& prior);
 
@@ -130,6 +154,8 @@ private:
     bool optimize_sigma2_ = false;
     Coord virtual_geometries_;
     double virtual_noise_sigma2_ = 0.0;
+    Coord robust_geometries_;
+    Eigen::VectorXd robust_extra_sigma2_;
     PriorBase prior_parameters_gaussian;
     PriorBase prior_parameters_sqrtt;
 };

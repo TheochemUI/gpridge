@@ -499,6 +499,7 @@ struct CliArgs {
     bool use_zbl_prior_mean = false;   // --gp-zbl-prior-mean
     bool use_ff_prior_mean = false;    // --gp-ff-prior-mean
     bool learn_noise = false;          // --gp-learn-noise (NLML only)
+    double robust_nu = 0.0;            // --gp-robust-nu (0 = Gaussian)
     // Two-sided log-Gaussian length-scale prior. The band path enables this
     // (GPNEB.h use_ls_prior, default true) while GaussianProcessRegression
     // itself defaults it off, so a dimer that never set it fitted without a
@@ -1137,6 +1138,14 @@ CliArgs parseCli(int argc, char** argv)
                                args.learn_noise = false;
                        }
                    }));
+    parser.add(Option("--gp-robust-nu")
+                   .argName("NU")
+                   .help("Student-t degrees of freedom of the robust row "
+                         "model (one EM sweep per full-data rebuild); 0 "
+                         "keeps the Gaussian likelihood")
+                   .handler([&](std::string_view value) {
+                       args.robust_nu = std::atof(std::string(value).c_str());
+                   }));
     parser.add(Option("--ls-prior")
                    .argName("[BOOL]")
                    .help("ls-prior [true|false] (bare=true, default true)")
@@ -1492,6 +1501,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->getLikGaussian().setOptimizeSigma2(
         cli.learn_noise && gp->getHyperparameterObjectiveMode() ==
                                gpr::HyperparameterObjectiveMode::NLML);
+    gp->setRobustNu(cli.robust_nu);
     if (cli.variance_convention == "latent") {
         gp->setVarianceConvention(
             gpr::GaussianProcessRegression::VarianceConvention::Latent);

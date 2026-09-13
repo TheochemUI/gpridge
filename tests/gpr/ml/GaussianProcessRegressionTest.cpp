@@ -4288,6 +4288,76 @@ TEST_F(GaussianProcessRegressionTest, FitGeometryIsBuiltOnceAndStoredForReuse)
     model.releaseFitGeometry();
 }
 
+// Robust rows: a configuration whose targets the rest of the data cannot
+// explain gets the extra noise its leave-one-geometry-out misfit
+// prescribes; the well-explained rows keep the Gaussian noise. Under the
+// Gaussian likelihood (nu = 0) nothing is registered. Eight
+// configurations on the segment between the fixture's two geometries
+// carry a quadratic bowl; the last one becomes an oracle hole.
+TEST_F(GaussianProcessRegressionTest, RobustRowsDownweightThePlantedOutlier)
+{
+    const Eigen::Index n = 8;
+    const Eigen::RowVectorXd origin = x1.row(0);
+    const Eigen::RowVectorXd span = x1.row(1) - x1.row(0);
+    gpr::Observation observation;
+    observation.R.resize(n, x1.cols());
+    observation.E.resize(n);
+    observation.G.resize(n, x1.cols());
+    for (Eigen::Index k = 0; k < n; ++k) {
+        const double t = static_cast<double>(k) / static_cast<double>(n - 1);
+        observation.R.row(k) = origin + t * span;
+        const Eigen::RowVectorXd displacement = observation.R.row(k) - origin;
+        observation.E(k) = 0.5 * displacement.squaredNorm();
+        observation.G.row(k) = displacement;
+    }
+    const Eigen::Index outlier = n - 1;
+    const double spread =
+        observation.E.maxCoeff() - observation.E.minCoeff() + 1.0;
+    observation.E(outlier) -= 100.0 * spread;
+    observation.G.row(outlier) *= -25.0;
+
+    auto build = [&](double nu) {
+        auto model = std::make_unique<GaussianProcessRegression>();
+        gpr::InputParameters parameters;
+        model->initialize(parameters, conf_info);
+        (void)configureTrainingGeometryModel(*model, conf_info);
+        model->setRobustNu(nu);
+        model->updateModelWithFullData(observation);
+        return model;
+    };
+    auto gaussian = build(0.0);
+    EXPECT_EQ(gaussian->robustExtraNoiseForTesting().size(), 0);
+    EXPECT_EQ(gaussian->getLikGaussian().geometryExtraNoise().size(), 0);
+
+    auto robust = build(4.0);
+    const Eigen::VectorXd& z2 = robust->robustResidualNormsForTesting();
+    const Eigen::VectorXd& extra = robust->robustExtraNoiseForTesting();
+    ASSERT_EQ(z2.size(), n);
+    ASSERT_EQ(extra.size(), n);
+    Eigen::Index worst = 0;
+    z2.maxCoeff(&worst);
+    EXPECT_EQ(worst, outlier);
+    EXPECT_GT(extra(outlier), 0.0);
+    EXPECT_GT(extra(outlier), extra.head(outlier).maxCoeff());
+    // The registered noise is what the likelihood now adds to the
+    // outlier's rows.
+    ASSERT_EQ(robust->getLikGaussian().geometryExtraNoise().size(), n);
+    EXPECT_DOUBLE_EQ(robust->getLikGaussian().geometryExtraNoise()(outlier),
+                     extra(outlier));
+    // With the outlier explained as noise, the posterior mean at that
+    // geometry sits farther from the planted energy than the Gaussian
+    // model's interpolation of it.
+    gpr::Observation robust_probe, gaussian_probe;
+    robust_probe.R = observation.R.row(outlier);
+    gaussian_probe.R = observation.R.row(outlier);
+    robust->calculatePotential(robust_probe);
+    gaussian->calculatePotential(gaussian_probe);
+    ASSERT_EQ(robust_probe.E.size(), 1);
+    ASSERT_EQ(gaussian_probe.E.size(), 1);
+    EXPECT_GT(std::abs(robust_probe.E(0) - observation.E(outlier)),
+              std::abs(gaussian_probe.E(0) - observation.E(outlier)));
+}
+
 TEST_F(GaussianProcessRegressionTest,
        FeasibleWarmAmplitudeIsNotClampedToAnEnergyOnlyCeiling)
 {

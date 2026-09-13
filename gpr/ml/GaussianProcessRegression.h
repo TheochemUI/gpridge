@@ -1220,6 +1220,33 @@ public:
 
     // Marchildon-Zingg principled diagonal nugget (was env
     // GPR_PRINCIPLED_NUGGET).
+    /// Robust rows: the Student-t degrees of freedom of the per-
+    /// configuration observation model, fitted as a Gaussian scale
+    /// mixture by one EM sweep per full-data rebuild (0 keeps the
+    /// Gaussian likelihood).
+    void setRobustNu(double nu) noexcept
+    {
+        robust_nu_ = std::isfinite(nu) && nu > 0.0 ? nu : 0.0;
+    }
+    [[nodiscard]] double robustNu() const noexcept
+    {
+        return robust_nu_;
+    }
+    /// E-step over the conditioned model: leave-one-geometry-out
+    /// residuals of every training configuration, their squared
+    /// Mahalanobis norm, and the extra noise the M-step registers with
+    /// the likelihood. Returns true when any registered noise changed.
+    bool updateRobustRowWeights(const Observation& full_observation);
+    [[nodiscard]] const Eigen::VectorXd& robustResidualNormsForTesting()
+        const noexcept
+    {
+        return robust_z2_;
+    }
+    [[nodiscard]] const Eigen::VectorXd& robustExtraNoiseForTesting()
+        const noexcept
+    {
+        return robust_extra_;
+    }
     void setPrincipledNugget(bool use) noexcept
     {
         principled_nugget_ = use;
@@ -2755,6 +2782,9 @@ private:
     bool use_ls_prior_ = false;
     bool ls_seed_chemical_floor_ = false;
     bool principled_nugget_ = false;
+    double robust_nu_ = 0.0;
+    Eigen::VectorXd robust_z2_;
+    Eigen::VectorXd robust_extra_;
     double kappa_max_ = 0.0;
 
     bool last_scg_exhausted_iteration_budget_ = false;
