@@ -9403,6 +9403,17 @@ GPNEBResult runGpOieNeb(
                 trust_threshold = sftr.radius();
             }
         }
+        // The kernel-drift budget under the measured variance calibration:
+        // the predictive spread grows linearly with the kernel distance
+        // near the data, so a surrogate whose spread was measured kappa
+        // times its report reaches a given tolerance at 1/sqrt(kappa) of
+        // the distance (scripts/derive_calibrated_trust_radius.py). A
+        // surrogate that predicted its measurement keeps the full budget.
+        if (measured_variance_calibration > 1.0 &&
+            std::isfinite(measured_variance_calibration) &&
+            std::isfinite(trust_threshold) && trust_threshold > 0.0) {
+            trust_threshold /= std::sqrt(measured_variance_calibration);
+        }
         // Refresh each intermediate image's local GP neighbourhood:
         // the EMD k-nearest global observations to that image's
         // current position. Recomputed every outer iteration so the
