@@ -533,6 +533,28 @@ TEST(GPNEBTest, MinDistanceStepLimitPreventsContactCollapse)
     EXPECT_NEAR((benign - (positions + step)).norm(), 0.0, 1e-12);
 }
 
+TEST(GPNEBTest, RepeatedCompressionRetainsTheEndpointDistanceFloor)
+{
+    Eigen::VectorXd seed(6), step(6);
+    seed << 0, 0, 0, 1, 0, 0;
+    step << 0.4, 0, 0, -0.4, 0, 0;
+    gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+    options.n_atoms = 2;
+    options.min_distance_ratio_limit = 0.4;
+    gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+    Eigen::VectorXd positions = seed;
+    for (int iteration = 0; iteration < 30; ++iteration) {
+        positions = objective.stepPositions(positions, step);
+        EXPECT_GE((positions.head<3>() - positions.tail<3>()).norm(), 0.4);
+    }
+    EXPECT_NEAR((positions.head<3>() - positions.tail<3>()).norm(), 0.4,
+                1e-12);
+    step << -0.1, 0, 0, 0.1, 0, 0;
+    const Eigen::VectorXd separated = objective.stepPositions(positions, step);
+    EXPECT_GT((separated.head<3>() - separated.tail<3>()).norm(), 0.4);
+}
+
 TEST(GPNEBTest, InternalTrustFloorsSpectatorsAtKindMedian)
 {
     // The 0-1 bond barely changes (1e-9 per segment); the 0-2 bond
