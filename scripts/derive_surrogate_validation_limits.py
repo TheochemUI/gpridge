@@ -139,6 +139,20 @@ def check_full_basis_is_needed_to_preserve_index():
     print("PASS: invariant-subspace termination does not certify the full index")
 
 
+def check_matrix_resolution_bounds_every_direction():
+    matrix = sp.Matrix(3, 3, sp.symbols("a:9", real=True))
+    vector = sp.Matrix(sp.symbols("v:3", real=True))
+    gap = sum(value**2 for value in matrix) * vector.dot(vector)
+    gap -= (matrix * vector).dot(matrix * vector)
+    squares = [
+        (matrix[i, j] * vector[k] - matrix[i, k] * vector[j]) ** 2
+        for i in range(3) for j in range(3) for k in range(j + 1, 3)
+    ]
+    assert sp.expand(gap - sum(squares)) == 0
+    assert all(square.is_nonnegative for square in squares)
+    print("PASS: the matrix Frobenius norm bounds every directional residual")
+
+
 if __name__ == "__main__":
     check_finite_observations_do_not_determine_index()
     check_soft_stable_mode_controls_displacement()
@@ -149,3 +163,4 @@ if __name__ == "__main__":
     check_small_dimer_force_residual_does_not_certify_orientation()
     check_unresolved_modes_do_not_determine_index()
     check_full_basis_is_needed_to_preserve_index()
+    check_matrix_resolution_bounds_every_direction()
