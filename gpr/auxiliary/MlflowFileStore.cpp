@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -70,12 +71,18 @@ std::string jsonEscape(std::string_view text)
     return out;
 }
 
+/// The shortest decimal that round-trips the double (0.05 stays "0.05").
+std::string shortestDecimal(double value)
+{
+    char buffer[32];
+    const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
+    return std::string(buffer, result.ptr);
+}
+
 std::string jsonNumber(double value)
 {
     if (!std::isfinite(value)) return "null";
-    std::ostringstream out;
-    out << std::setprecision(17) << value;
-    return out.str();
+    return shortestDecimal(value);
 }
 
 /// A YAML scalar in single quotes.
@@ -627,8 +634,8 @@ void MlflowRun::logMetric(std::string_view key, double value, long step)
 {
     if (!std::isfinite(value)) return;
     std::ostringstream line;
-    line << nowMilliseconds() << ' ' << std::setprecision(17) << value << ' '
-         << step << '\n';
+    line << nowMilliseconds() << ' ' << shortestDecimal(value) << ' ' << step
+         << '\n';
     appendText(run_dir_ / "metrics" / sanitizeKey(key), line.str());
     if (rest_) {
         pending_metrics_.push_back(
