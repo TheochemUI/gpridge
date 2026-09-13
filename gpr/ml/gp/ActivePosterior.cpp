@@ -10,6 +10,7 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../covariance_functions/KernelOperator.h"
+#include "../../covariance_functions/ConditionedKernel.h"
 #include "../../covariance_functions/SpeciesEnvironmentKernel.h"
 #ifdef GPR_USE_FEATOMIC
 #include "../../covariance_functions/FeatomicEnvironmentDescriptor.h"
@@ -56,9 +57,34 @@ bool hasFullFitPrefix(const Observation& full, const Observation& background)
     return true;
 }
 
+struct ResidualFitConditioning {
+    Coord anchors;
+    Eigen::VectorXd noise;
+
+    Coord positions(const Coord& added) const
+    {
+        Coord result(anchors.rows() + added.rows(), added.cols());
+        result.topRows(anchors.rows()) = anchors;
+        result.bottomRows(added.rows()) = added;
+        return result;
+    }
+
+    bool apply(const EigenMatrix& joint,
+               const std::vector<EigenMatrix>& derivatives,
+               EigenMatrix& covariance,
+               std::vector<EigenMatrix>& projected) const
+    {
+        const Eigen::Index channels = anchors.cols() + 1;
+        return conditionKernelMatrix(joint, derivatives, anchors.rows(),
+                                     joint.rows() / channels - anchors.rows(),
+                                     anchors.cols(), noise, covariance, projected);
+    }
+};
+
 #ifdef USE_RGMIN
 struct ChartFitObjective {
     ConditionalPosterior& posterior;
+    const ResidualFitConditioning& conditioning;
     const EigenMatrix& positions;
     const EigenMatrix& fixed_covariance;
     std::shared_ptr<const geometry::CoordinateChart> chart;
@@ -80,14 +106,17 @@ struct ChartFitObjective {
         ManifoldEnergyForceKernel kernel(chart, magnitude, length);
         std::vector<EigenMatrix> derivatives;
         derivatives.push_back(kernel.jointEnergyGradientCovariance(positions));
-        if (!posterior.condition(fixed_covariance + derivatives.front()))
-            return;
         kernel.setDerivative(
             ManifoldEnergyForceKernel::Derivative::LogLengthScale);
         derivatives.push_back(kernel.jointEnergyGradientCovariance(positions));
+        EigenMatrix covariance;
+        std::vector<EigenMatrix> projected;
+        if (!conditioning.apply(fixed_covariance + derivatives.front(),
+                                derivatives, covariance, projected) ||
+            !posterior.condition(covariance))
+            return;
         result.energy = posterior.negativeLogLikelihood();
-        result.gradient =
-            posterior.negativeLogLikelihoodDerivatives(derivatives);
+        result.gradient = posterior.negativeLogLikelihoodDerivatives(projected);
     }
 };
 
@@ -95,6 +124,8 @@ struct ActiveFitObjective {
     GaussianProcessRegression& model;
     ConditionalPosterior& posterior;
     const TrainingKernelGeometry& geometry;
+    const Eigen::VectorXd& geometry_indices;
+    const ResidualFitConditioning& conditioning;
     const std::vector<bool>& active;
     Eigen::VectorXd background_theta;
     double log_output_variance;
@@ -110,7 +141,7 @@ struct ActiveFitObjective {
     }
 
     void evaluate(const Eigen::VectorXd& reduced, const EigenMatrix&,
-                  const Eigen::VectorXd& indices, const Eigen::VectorXd&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
                   EnergyAndGradient& result)
     {
         result.energy = std::numeric_limits<double>::infinity();
@@ -119,20 +150,24 @@ struct ActiveFitObjective {
         EigenMatrix covariance;
         std::vector<EigenMatrix> derivatives;
         if (!model.evaluateActiveCovarianceFromGeometry(
-                geometry, indices, physicalParameters(reduced), active,
+                geometry, geometry_indices, physicalParameters(reduced), active,
                 covariance, false, &derivatives) ||
-            derivatives.size() != parameters.size() ||
-            !posterior.condition(covariance))
+            derivatives.size() != parameters.size())
+            return;
+        EigenMatrix projected_covariance;
+        std::vector<EigenMatrix> projected;
+        if (!conditioning.apply(covariance, derivatives, projected_covariance, projected) ||
+            !posterior.condition(projected_covariance))
             return;
         result.energy = posterior.negativeLogLikelihood();
-        result.gradient =
-            posterior.negativeLogLikelihoodDerivatives(derivatives);
+        result.gradient = posterior.negativeLogLikelihoodDerivatives(projected);
     }
 };
 
 #ifdef GPR_USE_FEATOMIC
 struct EnvironmentFitObjective {
     ConditionalPosterior& posterior;
+    const ResidualFitConditioning& conditioning;
     const std::vector<AtomicEnvironments>& environments;
     const EigenMatrix& fixed_pair_covariance;
     std::vector<int> species;
@@ -167,15 +202,18 @@ struct EnvironmentFitObjective {
         derivatives.reserve(theta.size());
         derivatives.push_back(SpeciesEnvironmentKernel::jointFromEnvironments(
             environments, scales, magnitude));
-        if (!posterior.condition(fixed_pair_covariance + derivatives.front()))
-            return;
         for (const int number: species)
             derivatives.push_back(
                 SpeciesEnvironmentKernel::jointFromEnvironments(
                     environments, scales, magnitude, number));
+        EigenMatrix covariance;
+        std::vector<EigenMatrix> projected;
+        if (!conditioning.apply(fixed_pair_covariance + derivatives.front(),
+                                derivatives, covariance, projected) ||
+            !posterior.condition(covariance))
+            return;
         result.energy = posterior.negativeLogLikelihood();
-        result.gradient =
-            posterior.negativeLogLikelihoodDerivatives(derivatives);
+        result.gradient = posterior.negativeLogLikelihoodDerivatives(projected);
     }
 };
 
@@ -245,6 +283,7 @@ struct GaussianProcessRegression::ActivePosteriorState {
     std::shared_ptr<const SpeciesEnvironmentKernel> environment_kernel;
     std::shared_ptr<const ManifoldEnergyForceKernel> cartesian_kernel;
     ConditionalPosterior posterior;
+    ResidualFitConditioning conditioning;
     Eigen::VectorXd fitted_lengths;
     Eigen::VectorXd fitted_theta;
     Coord mean_positions;
@@ -409,8 +448,8 @@ bool GaussianProcessRegression::fitActivePosterior(
     const Observation& full_observation,
     const std::vector<bool>& active_lengths, bool compare_cartesian_residual)
 {
-    // The correction fit runs on every training row; its share of a refit
-    // is reported apart from the background fit on the FPS subset.
+    // The residual is conditioned near zero at the background's measured
+    // rows, then fitted to the added observations with the background fixed.
     ScopedPhaseTimer correction_timer(PhaseTimers::correction_seconds);
     active_kernel_evidence_.clear();
 #ifndef USE_RGMIN
@@ -433,11 +472,25 @@ bool GaussianProcessRegression::fitActivePosterior(
     Eigen::VectorXd indices;
     aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
         state->observations.R, rows, indices);
+    state->conditioning.anchors = full_fit_observations_.R;
+    EigenMatrix anchor_rows;
+    Eigen::VectorXd anchor_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        state->conditioning.anchors, anchor_rows, anchor_indices);
+    state->conditioning.noise = likelihoodDiagonal(anchor_rows);
+    state->conditioning.noise.array() += jitter_sigma2;
+    state->conditioning.noise *= outputVarianceScaleSquared();
+    EigenMatrix fit_rows;
+    Eigen::VectorXd fit_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        state->conditioning.positions(state->observations.R), fit_rows, fit_indices);
     TrainingKernelGeometry geometry;
-    if (!prepareTrainingKernelGeometry(rows, indices, geometry)) return false;
+    if (!prepareTrainingKernelGeometry(fit_rows, fit_indices, geometry)) return false;
     ActiveFitObjective objective{*this,
                                  state->posterior,
                                  geometry,
+                                 fit_indices,
+                                 state->conditioning,
                                  active_lengths,
                                  sexpat_cov_func->combineParameters(),
                                  std::log(outputVarianceScaleSquared()),
@@ -564,6 +617,8 @@ bool GaussianProcessRegression::fitActivePosterior(
                      active_kernel_evidence_.end(),
                      [](const auto& evidence) { return evidence.selected; }))
         return false;
+    state->kernel = std::make_shared<ConditionedKernel>(
+        state->kernel, state->conditioning.anchors, state->conditioning.noise);
     prepareActivePosteriorMeanExpansion(*state);
     active_posterior_ = std::move(state);
     ++factor_epoch_;
@@ -625,8 +680,9 @@ void GaussianProcessRegression::selectCartesianResidual(
         std::isfinite(chart_spacing) && chart_spacing > 0.0
             ? std::log(chart_spacing)
             : -std::numeric_limits<double>::infinity();
+    const Coord fit_positions = state.conditioning.positions(state.observations.R);
     const EigenMatrix pair_covariance =
-        pair_kernel->jointEnergyGradientCovariance(state.observations.R);
+        pair_kernel->jointEnergyGradientCovariance(fit_positions);
     const auto background = state.posterior;
     const double baseline_loo = active_kernel_evidence_.front().geometry_loo;
     double best_nlml = state.posterior.negativeLogLikelihood();
@@ -665,8 +721,8 @@ void GaussianProcessRegression::selectCartesianResidual(
             include_pairs ? pair_covariance
                           : EigenMatrix::Zero(pair_covariance.rows(),
                                               pair_covariance.cols());
-        ChartFitObjective objective{posterior, state.observations.R, fixed,
-                                    chart, log_output_variance};
+        ChartFitObjective objective{posterior, state.conditioning, fit_positions,
+                                    fixed, chart, log_output_variance};
         Eigen::VectorXd theta(2), rho0(1);
         theta << initial_log_magnitude, std::log(initial_length);
         rho0 << initial_length;
@@ -766,15 +822,15 @@ void GaussianProcessRegression::selectEnvironmentResidual(
         state.posterior.negativeLogLeaveOneGeometryOut(count);
     const auto descriptor =
         FeatomicEnvironmentDescriptor::forConfiguration(atoms_config);
+    const Coord fit_positions = state.conditioning.positions(state.observations.R);
     std::vector<AtomicEnvironments> environments;
-    environments.reserve(count);
-    for (Eigen::Index row = 0; row < count; ++row)
-        environments.push_back(
-            descriptor(state.observations.R.row(row).transpose()));
+    environments.reserve(fit_positions.rows());
+    for (Eigen::Index row = 0; row < fit_positions.rows(); ++row)
+        environments.push_back(descriptor(fit_positions.row(row).transpose()));
     const auto motion_scales = environmentMotionScales(environments);
     const auto spacing_floors = environmentSpacingFloors(environments);
     const EigenMatrix pair_covariance =
-        pair_kernel->jointEnergyGradientCovariance(state.observations.R);
+        pair_kernel->jointEnergyGradientCovariance(fit_positions);
     EigenMatrix rows;
     Eigen::VectorXd indices;
     aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
@@ -796,6 +852,7 @@ void GaussianProcessRegression::selectEnvironmentResidual(
                                               pair_covariance.cols());
         EnvironmentFitObjective objective{
             posterior,
+            state.conditioning,
             environments,
             fixed,
             {},
