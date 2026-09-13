@@ -839,6 +839,34 @@ TEST(GprdCliTest, ExplicitCholeskyAvoidsTheFullKernelEigensolve)
     }
 }
 
+TEST(GprdCliTest, DefaultCholeskyConditionsCloseAtomTrainingRows)
+{
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+    CliArgs cli;
+    cli.use_hssvd = false;
+    applyGpCliOptions(cli, dimer);
+    auto* gp = dimer.getGPRModel();
+    EXPECT_TRUE(gp->getPrincipledNugget());
+    gp->getLikGaussian().setSigma2(1e-4);
+
+    gpr::Observation training;
+    training.R.resize(2, 6);
+    training.R << 0.0, 0.0, 0.0, 2e-5, 2e-5, 0.0,
+        0.0, 0.0, 0.0, 2.1e-5, 2e-5, 0.0;
+    training.E = gpr::FieldMatrixd::Constant(2, 1, -1.0);
+    training.G = gpr::FieldMatrixd::Zero(2, 6);
+    training.G.row(0) << 1.0, 1.0, 0.0, -1.0, -1.0, 0.0;
+    training.G.row(1) = training.G.row(0);
+    gp->updateModelWithFullData(training);
+    ASSERT_TRUE(gp->isDecomposedSuccessfully());
+    gpr::Observation query;
+    query.R = training.R.row(0);
+    gp->calculatePotentialDispatched(query);
+    ASSERT_TRUE(query.E.allFinite());
+    ASSERT_TRUE(query.G.allFinite());
+}
+
 TEST(GprdCliTest,
      ExplicitObjectiveSelectsItsRequiredFactorizationAfterTheProfile)
 {
