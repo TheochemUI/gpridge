@@ -111,8 +111,9 @@ public:
         const LengthScales& length_scales, double magnitude_variance,
         int log_length_species = 0);
 
-    /// Covariance followed by log-length derivatives in requested species order.
-    /// Descriptor differences and directional contractions share one traversal.
+    /// Covariance followed by log-length derivatives in requested species
+    /// order. Descriptor differences and directional contractions share one
+    /// traversal.
     [[nodiscard]] static std::vector<Eigen::MatrixXd>
     jointWithLogLengthDerivatives(
         const std::vector<AtomicEnvironments>& environments,
