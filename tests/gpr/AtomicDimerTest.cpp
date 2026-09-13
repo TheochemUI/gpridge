@@ -6061,6 +6061,71 @@ void AtomicDimerTest::verifyFixedThetaRefreshConditionsWithoutRebuild()
         << appended.G.row(0);
 }
 
+void AtomicDimerTest::verifyRefitChecksCurrentPosterior(
+    bool curvature_contradiction)
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    auto* model = dimer.getGPRModel();
+    model->setHssvdBackend(true);
+    model->setDisableOutputNormalization(true);
+    model->setActivePosteriorRefits(false);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    model->markHyperparametersFitted();
+    dimer.preserveSeedKernel();
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.profile_phase_timing_ = true;
+    dimer.stop_citeria_dimer.force = 0.0514221;
+
+    gpr::Observation consistent;
+    consistent.R = reference;
+    consistent.R(0, 5) += 0.1;
+    if (!curvature_contradiction) {
+        gpr::Observation base = consistent;
+        model->calculatePotentialDispatched(base);
+        gpr::Observation variance = consistent;
+        model->calculateVarianceDispatched(variance);
+        const auto [energy, gradient] = surface(consistent.R.row(0).transpose());
+        gpr::Observation acquired = consistent;
+        acquired.E = gpr::FieldMatrixd::Constant(1, 1, 1000.0 * energy);
+        acquired.G = 1000.0 * gradient.transpose();
+        dimer.all_obs.append(acquired);
+        dimer.refreshGPRModelFixedTheta();
+        ASSERT_TRUE(model->hasActivePosterior());
+        model->calculatePotentialDispatched(consistent);
+        ASSERT_GT((consistent.G - base.G).norm(),
+                  std::sqrt(variance.G.cwiseMax(0.0).sum()));
+    } else {
+        model->calculatePotentialDispatched(consistent);
+    }
+    using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    ASSERT_EQ(model->measuredRowsAgreeWithPosterior(
+                  consistent, dimer.convergence_force_norm),
+              Verdict::Consistent);
+    dimer.all_obs.append(consistent);
+    dimer.refit_oracle_batch_ = consistent;
+    dimer.markObservedDataChanged();
+    dimer.curvature_requires_full_refit_ = curvature_contradiction;
+    const auto fits = dimer.gp_optimize_calls_;
+    const gpr::Coord axis = gpr::Coord::Zero(1, reference.cols());
+    dimer.refitGPRModel(false, consistent, axis);
+    EXPECT_EQ(dimer.gp_optimize_calls_, fits + (curvature_contradiction ? 1 : 0));
+    EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData());
+    EXPECT_FALSE(dimer.curvature_requires_full_refit_);
+}
+
+TEST_F(AtomicDimerTest, RefitConsistencyUsesTheActivePosterior)
+{
+    verifyRefitChecksCurrentPosterior(false);
+}
+
+TEST_F(AtomicDimerTest, CurvatureContradictionOverridesConsistentForces)
+{
+    verifyRefitChecksCurrentPosterior(true);
+}
+
 TEST_F(AtomicDimerTest, SurrogateNegativeModesAreClampedToIndexOne)
 {
     verifySurrogateNegativeModesMeasuredBeforeTranslation();
