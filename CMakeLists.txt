@@ -196,6 +196,7 @@ add_library(gpr_optim
     gpr/neb/AcquisitionStrategy.cpp
     gpr/neb/oie/AcquisitionPolicy.cpp
     gpr/neb/GPNEB.cpp
+    gpr/neb/BandTrace.cpp
     gpr/neb/EonRelaxClient.cpp
     gpr/neb/DestRgsaddleClient.cpp
     gpr/neb/IDPP.cpp

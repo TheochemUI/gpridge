@@ -2333,13 +2333,8 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result,
     dump.dump("/summary/convergence_status", &conv_status, 1);
     dump.dump("/summary/max_energy_image", &max_idx, 1);
 
-    // Per-outer band history (opt-in via --trace-band-history). One group per
-    // outer iteration holding the predicted band energies, the per-image
-    // posterior ENERGY variance that drives max-variance acquisition, the NEB
-    // force norms, and the live GP hyperparameters (magnSigma2, per-pairtype
-    // length scales, likelihood noise). A variance-collapse failure shows as a
-    // LOW /trace/<outer>/posterior_energy_variance at the unsampled saddle
-    // ridge while /trace/<outer>/energies dips below the endpoints.
+    // The band state mixes measured and surrogate rows. A separate global
+    // posterior snapshot carries its own exact geometries, means and variances.
     if (!result.band_trace.empty()) {
         const double n_trace = static_cast<double>(result.band_trace.size());
         dump.dump("/trace/n_records", &n_trace, 1);
@@ -2357,6 +2352,40 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result,
             if (!rec.neb_force_norm.empty())
                 dump.dump(base + "/neb_force_norm", rec.neb_force_norm.data(),
                           rec.neb_force_norm.size());
+            if (!rec.measured.empty())
+                dump.dump(base + "/measured", rec.measured.data(),
+                          rec.measured.size());
+            const auto& mean = rec.global_posterior_mean;
+            const auto& variance = rec.global_posterior_variance;
+            if (mean.R.rows() > 0) {
+                const double images = mean.R.rows();
+                const double dof = mean.R.cols();
+                dump.dump(base + "/global_gp/n_images", &images, 1);
+                dump.dump(base + "/global_gp/dof", &dof, 1);
+                const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                    Eigen::RowMajor> positions = mean.R,
+                                    gradients = mean.G;
+                dump.dump(base + "/global_gp/positions", positions.data(),
+                          positions.size());
+                dump.dump(base + "/global_gp/energies", mean.E.data(),
+                          mean.E.size());
+                dump.dump(base + "/global_gp/gradients", gradients.data(),
+                          gradients.size());
+                std::vector<double> energy_variance(mean.R.rows());
+                Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                              Eigen::RowMajor> gradient_variance(mean.R.rows(),
+                                                                  mean.R.cols());
+                for (Eigen::Index i = 0; i < mean.R.rows(); ++i) {
+                    const auto joint = gpr::neb::detail::jointObservationVariance(
+                        variance, i);
+                    energy_variance[i] = joint.energy;
+                    gradient_variance.row(i) = joint.gradient.transpose();
+                }
+                dump.dump(base + "/global_gp/energy_variance",
+                          energy_variance.data(), energy_variance.size());
+                dump.dump(base + "/global_gp/gradient_variance",
+                          gradient_variance.data(), gradient_variance.size());
+            }
             dump.dump(base + "/magn_sigma2", &rec.magn_sigma2, 1);
             dump.dump(base + "/sigma2_noise", &rec.sigma2_noise, 1);
             if (!rec.length_scales.empty())
