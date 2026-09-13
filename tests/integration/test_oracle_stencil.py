@@ -274,6 +274,6 @@ def test_stencil_resolution_leaves_modes_below_the_force_noise_unresolved():
     soft = 0.0003 / np.sum(1 / noisy_atoms.get_masses()[[1, 2]])
     assert soft < noisy["stencil_resolution_eV_per_A2_amu"] < 0.1
     assert noisy["n_imaginary"] == 1
-    assert noisy["is_first_order_saddle"]
+    assert not noisy["is_first_order_saddle"]
     assert noisy["n_unresolved_vibrational_modes"] == 1
     assert noisy_atoms.calc.oracle_calls == 19

@@ -132,12 +132,10 @@ def attach_metatomic(atoms: Atoms, model_path: str) -> Atoms:
 def central_difference_stencil(atoms: Atoms, h: float) -> tuple[np.ndarray, float]:
     """Mass-weighted Hessian in eV/(A^2 * amu) via central FD on forces.
 
-    Returns the symmetrized Hessian and the stencil's own resolution: the
-    spectral norm of the antisymmetric part of the measured matrix. The exact
-    Hessian is symmetric, so every antisymmetric component is measurement
-    error (force noise of the oracle divided by the displacement); the
-    symmetric part carries the same error statistically, and an eigenvalue
-    within this norm of zero cannot be assigned a sign by this stencil.
+    Returns the symmetrized Hessian and an empirical resolution diagnostic:
+    the spectral norm of the antisymmetric part of the measured matrix.
+    This detects asymmetric measurement or truncation error; it does not
+    bound symmetric error. Eigenvalues inside this scale remain unresolved.
     """
     n = len(atoms)
     pos0 = atoms.get_positions().copy()
@@ -227,10 +225,9 @@ def analyze_saddle(
     n_dof = basis.shape[1]
     rigid_rank = 3 * len(atoms) - n_dof
 
-    # Eigensolver roundoff scales with matrix dimension and spectral norm;
-    # the stencil's antisymmetric part measures the oracle's force noise at
-    # this displacement. Neither is a frequency cutoff: a soft vibration is
-    # resolved when the stencil resolves it and unresolved otherwise.
+    # Roundoff and stencil asymmetry provide an empirical sign-resolution
+    # threshold, independent of the diagnostic soft-frequency cutoff.
+    # Symmetric discretization error requires a separate accuracy assessment.
     eigenvalue_tolerance = max(
         np.finfo(float).eps * max(1, n_dof) * np.max(np.abs(eigvals), initial=0.0),
         stencil_resolution,
@@ -238,6 +235,7 @@ def analyze_saddle(
     imag = eigvals < -eigenvalue_tolerance
     unresolved = np.abs(eigvals) <= eigenvalue_tolerance
     n_imag = int(imag.sum())
+    first_order = n_imag == 1 and not np.any(unresolved)
     vibration_freqs = (
         np.sign(eigvals) * np.sqrt(np.abs(eigvals)) * EV_PER_ANG2_AMU_TO_INV_CM
     )
@@ -277,7 +275,7 @@ def analyze_saddle(
             (vibration_freqs < -frequency_tolerance).sum()
         ),
         "n_imaginary": n_imag,
-        "is_first_order_saddle": n_imag == 1,
+        "is_first_order_saddle": bool(first_order),
         "frequencies_cm_inv": [float(x) for x in freqs],
         "smallest_5": [float(x) for x in sorted(freqs, key=lambda v: abs(v))[:5]],
         "vibrational_frequencies_cm_inv": [float(x) for x in vibration_freqs],
@@ -285,7 +283,7 @@ def analyze_saddle(
         "imaginary_modes_cartesian": modes.T.reshape(n_imag, len(atoms), 3).tolist(),
     }
 
-    if irc_step > 0.0 and n_imag == 1:
+    if irc_step > 0.0 and first_order:
         from ase.optimize import LBFGS
 
         ts_pos = atoms.get_positions().copy()
