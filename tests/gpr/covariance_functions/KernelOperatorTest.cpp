@@ -784,43 +784,48 @@ TEST(SpeciesEnvironmentKernelTest, EnvironmentOrderingDoesNotChangeCovariance)
 TEST(ConditionedKernelTest, RetainedEnergyAndForceVarianceRespectsAnchorNoise)
 {
     Eigen::MatrixXd positions(3, 6);
-    positions << 0, 0, 0, 1, 0, 0,
-                 0, 0, 0, 1.1, 0.1, 0,
-                 0.1, 0, 0, 1.2, 0.1, 0.2;
+    positions << 0, 0, 0, 1, 0, 0, 0, 0, 0, 1.1, 0.1, 0, 0.1, 0, 0, 1.2, 0.1,
+        0.2;
     const auto primitive = std::make_shared<gpr::SpeciesEnvironmentKernel>(
-        radialEnvironments, gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.4}, {8, 0.8}}, 1.7);
+        radialEnvironments,
+        gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.4}, {8, 0.8}}, 1.7);
     constexpr double noise = 1e-6;
     const gpr::ConditionedKernel kernel(primitive, positions.topRows(1),
-                                       Eigen::VectorXd::Constant(7, noise));
+                                        Eigen::VectorXd::Constant(7, noise));
     const auto covariance = kernel.jointEnergyGradientCovariance(positions);
     expectSymmetricPositiveSemidefinite(covariance);
     for (Eigen::Index channel = 0; channel < 7; ++channel)
         EXPECT_LE(covariance(3 * channel, 3 * channel), noise * (1.0 + 1e-8));
     for (Eigen::Index left = -1; left < 6; ++left)
         for (Eigen::Index right = -1; right < 6; ++right)
-            EXPECT_LT((kernel.covarianceBlock(positions, positions, left, right) -
-                       covariance.block(3 * (left + 1), 3 * (right + 1), 3, 3)).norm(),
-                      1e-12);
+            EXPECT_LT(
+                (kernel.covarianceBlock(positions, positions, left, right) -
+                 covariance.block(3 * (left + 1), 3 * (right + 1), 3, 3))
+                    .norm(),
+                1e-12);
 }
 
-TEST(ConditionedKernelTest, ParameterDerivativeDifferentiatesTheSameConditioning)
+TEST(ConditionedKernelTest,
+     ParameterDerivativeDifferentiatesTheSameConditioning)
 {
     using Kernel = gpr::SpeciesEnvironmentKernel;
     Eigen::MatrixXd positions(3, 6);
-    positions << 0, 0, 0, 1, 0, 0,
-                 0, 0, 0, 1.1, 0.1, 0,
-                 0.1, 0, 0, 1.2, 0.1, 0.2;
+    positions << 0, 0, 0, 1, 0, 0, 0, 0, 0, 1.1, 0.1, 0, 0.1, 0, 0, 1.2, 0.1,
+        0.2;
     std::vector<gpr::AtomicEnvironments> environments;
     for (Eigen::Index row = 0; row < positions.rows(); ++row)
-        environments.push_back(radialEnvironments(positions.row(row).transpose()));
+        environments.push_back(
+            radialEnvironments(positions.row(row).transpose()));
     const Kernel::LengthScales lengths{{1, 0.4}, {8, 0.8}};
-    const auto joint = Kernel::jointFromEnvironments(environments, lengths, 1.7);
-    const auto derivative = Kernel::jointFromEnvironments(environments, lengths, 1.7, 1);
+    const auto joint =
+        Kernel::jointFromEnvironments(environments, lengths, 1.7);
+    const auto derivative =
+        Kernel::jointFromEnvironments(environments, lengths, 1.7, 1);
     const Eigen::VectorXd noise = Eigen::VectorXd::Constant(7, 1e-3);
     Eigen::MatrixXd covariance;
     std::vector<Eigen::MatrixXd> derivatives;
-    ASSERT_TRUE(gpr::conditionKernelMatrix(joint, {derivative}, 1, 2, 6,
-                                           noise, covariance, derivatives));
+    ASSERT_TRUE(gpr::conditionKernelMatrix(joint, {derivative}, 1, 2, 6, noise,
+                                           covariance, derivatives));
     auto evaluated = [&](double shift) {
         auto shifted = lengths;
         shifted[1] *= std::exp(shift);
@@ -830,7 +835,8 @@ TEST(ConditionedKernelTest, ParameterDerivativeDifferentiatesTheSameConditioning
         return kernel.jointEnergyGradientCovariance(positions.bottomRows(2));
     };
     EXPECT_LT((covariance - evaluated(0.0)).norm(), 1e-12);
-    const Eigen::MatrixXd finite_difference = (evaluated(1e-5) - evaluated(-1e-5)) / 2e-5;
+    const Eigen::MatrixXd finite_difference =
+        (evaluated(1e-5) - evaluated(-1e-5)) / 2e-5;
     ASSERT_EQ(derivatives.size(), 1);
     EXPECT_LT((derivatives[0] - finite_difference).norm(), 1e-6);
 }
@@ -843,18 +849,20 @@ TEST(ConditionedKernelTest, HessianActionDifferentiatesConditionedMean)
     anchor << 0, 0, 0, 1, 0, 0;
     query << 0, 0, 0, 1.15, 0.1, 0.1;
     const gpr::ConditionedKernel kernel(
-        std::make_shared<Kernel>(radialEnvironments, Kernel::LengthScales{{1, 0.4}, {8, 0.8}}, 1.7),
+        std::make_shared<Kernel>(radialEnvironments,
+                                 Kernel::LengthScales{{1, 0.4}, {8, 0.8}}, 1.7),
         anchor, Eigen::VectorXd::Constant(7, 1e-3));
     const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(14, -0.5, 0.8);
     Eigen::VectorXd direction = Eigen::VectorXd::Zero(6), action;
     direction(3) = 1.0;
-    ASSERT_TRUE(kernel.meanHessianVector(training, weights, query.row(0).transpose(),
-                                         direction, action));
+    ASSERT_TRUE(kernel.meanHessianVector(
+        training, weights, query.row(0).transpose(), direction, action));
     auto plus = query, minus = query;
     plus(0, 3) += 1e-5;
     minus(0, 3) -= 1e-5;
     const Eigen::VectorXd difference =
         (kernel.jointEnergyGradientCrossCovariance(plus, training) -
-         kernel.jointEnergyGradientCrossCovariance(minus, training)) * weights / 2e-5;
+         kernel.jointEnergyGradientCrossCovariance(minus, training)) *
+        weights / 2e-5;
     EXPECT_LT((action - difference.tail(6)).norm(), 1e-6);
 }
