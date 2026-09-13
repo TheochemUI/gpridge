@@ -603,10 +603,23 @@ void AtomicDimerTest::verifyKappaSaddleRefinement()
             ASSERT_NO_THROW(dimer.translateDimer(midpoint, mode, midpoint, -2.0,
                                                  history, step));
             EXPECT_EQ(dimer.getTotalForceCalls(), 0u);
+            // At positive curvature the contour solve is attempted; the
+            // unloaded client refuses it, and the step degrades to the
+            // plain dimer translation instead of ending the search.
             midpoint.G = 0.03 * mode;
-            EXPECT_THROW(dimer.translateDimer(midpoint, mode, midpoint, 2.0,
-                                              history, step),
-                         std::runtime_error);
+            gpr::LBFGSInfo refused_history;
+            dimer.resetTranslationHistory(refused_history);
+            ASSERT_NO_THROW(dimer.translateDimer(midpoint, mode, midpoint, 2.0,
+                                                 refused_history, step));
+            dimer.kappa_dimer_beta_ = 0.0;
+            gpr::LBFGSInfo plain_history;
+            dimer.resetTranslationHistory(plain_history);
+            gpr::Coord plain_step;
+            dimer.translateDimer(midpoint, mode, midpoint, 2.0, plain_history,
+                                 plain_step);
+            EXPECT_LT((step - plain_step).norm(), 1e-12)
+                << "A refused kappa force takes the plain dimer step";
+            EXPECT_EQ(dimer.getTotalForceCalls(), 0u);
         }
     }
 }
