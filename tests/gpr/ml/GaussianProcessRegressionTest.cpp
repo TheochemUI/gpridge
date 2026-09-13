@@ -8203,6 +8203,50 @@ TEST(ActivePosteriorTest, RefitStartsFromThePreviousCorrectionOptimum)
 }
 #ifdef GPR_USE_FEATOMIC
 TEST(ActivePosteriorTest,
+     EnvironmentRefitRespondsToContradictionsAboveTheForceTolerance)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setEnvironmentResiduals(true);
+    Observation training = activePosteriorTraining();
+    model.optimize(training);
+    ASSERT_TRUE(model.hasBeenOptimized());
+
+    Observation measured;
+    measured.R = h2ZblPositions(1.17);
+    model.calculatePotentialDispatched(measured);
+    Observation variance;
+    variance.R = measured.R;
+    model.calculateVarianceDispatched(variance);
+    const double uncertainty =
+        variance.G.row(0).cwiseMax(0.0).cwiseSqrt().norm();
+    ASSERT_GT(uncertainty, 0.0);
+    const double tolerance = uncertainty / 2.0;
+    measured.G(0, 0) += 2.0 * uncertainty;
+    measured.G(0, 3) -= 2.0 * uncertainty;
+    Coord mode = Coord::Zero(1, 6);
+    mode(0, 0) = -1.0 / std::sqrt(2.0);
+    mode(0, 3) = 1.0 / std::sqrt(2.0);
+    const Eigen::VectorXd background =
+        model.getSexpAtCovarianceFunction().combineParameters();
+
+    for (const bool automatic_mode: {false, true}) {
+        SCOPED_TRACE(automatic_mode);
+        const bool reduced =
+            automatic_mode
+                ? model.configureMinimumModeRefit(measured, tolerance)
+                : model.configureModeRefit(measured, mode, tolerance);
+        EXPECT_FALSE(reduced);
+        EXPECT_FALSE(model.hasPendingActivePosteriorRefit());
+        EXPECT_TRUE(model.hasPendingResidualModelRefit());
+        EXPECT_EQ((model.getSexpAtCovarianceFunction().combineParameters() -
+                   background)
+                      .norm(),
+                  0.0);
+    }
+}
+
+TEST(ActivePosteriorTest,
      EnvironmentSelectionPreservesTheBackgroundAndScoresEveryCandidate)
 {
     GaussianProcessRegression model;
