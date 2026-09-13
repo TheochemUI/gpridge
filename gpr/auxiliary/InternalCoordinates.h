@@ -181,6 +181,27 @@ private:
     void validatePositions(const Eigen::VectorXd& positions) const;
 };
 
+/// Sella restricted_step.MaxInternalStep radii: 0.2 Å for bonds and
+/// linear bends, 0.2 rad for valence angles, 0.3 rad for dihedrals.
+[[nodiscard]] Eigen::VectorXd sellaInternalTrust(
+    const InternalCoordinateSet& coordinates);
+
+/// Scale a Cartesian step so no linearized primitive change exceeds its
+/// trust radius (Sella MaxInternalStep). An empty trust vector uses
+/// ~sellaInternalTrust~.
+[[nodiscard]] Eigen::VectorXd scaleCartesianStepToInternalTrust(
+    const InternalCoordinateSet& coordinates,
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& cartesian_step,
+    const Eigen::VectorXd& internal_trust_per_primitive = {});
+
+/// MaxInternalStep, then Gauss-Newton retraction onto the linearized
+/// internal-coordinate target. A broken or empty chart returns the
+/// (possibly scaled) Cartesian trial.
+[[nodiscard]] Eigen::VectorXd retractRestrictedStep(
+    const InternalCoordinateSet& coordinates,
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& cartesian_step,
+    const Eigen::VectorXd& internal_trust_per_primitive = {});
+
 /// A differentiable scalar-coordinate map on Cartesian positions.
 /// The anchor basis describes local directions; it does not impose constraints
 /// on atomic motion unless those constraints define the chart explicitly.

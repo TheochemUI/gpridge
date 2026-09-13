@@ -883,6 +883,10 @@ private:
      */
     bool limitTranslation(const gpr::Coord& R, gpr::LBFGSInfo& trans_info,
                           gpr::Coord& R_new);
+    /// Sella MaxInternalStep + Gauss-Newton retraction onto the
+    /// linearized internals of ~R~. Leaves ~R_new~ unchanged if the
+    /// chart cannot be built.
+    bool retractTranslation(const gpr::Coord& R, gpr::Coord& R_new);
 
     struct InterAtomicTrustDistance {
         double distance = std::numeric_limits<double>::infinity();

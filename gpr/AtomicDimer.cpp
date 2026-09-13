@@ -35,6 +35,7 @@
 #include "../managers/io/FileManager.h"
 #include "auxiliary/Distance.h"
 #include "auxiliary/ForceNorm.h"
+#include "auxiliary/InternalCoordinates.h"
 #include "auxiliary/MinImage.h"
 #include "auxiliary/MlflowFileStore.h"
 #include "auxiliary/PairDistanceDomain.h"
@@ -1228,6 +1229,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         trial.R = midpoint.R + sign * step * escape.transpose();
         gpr::LBFGSInfo step_info;
         (void)limitTranslation(midpoint.R, step_info, trial.R);
+        (void)retractTranslation(midpoint.R, trial.R);
         if (!trial.R.allFinite() ||
             dimerGeometriesCoincide(trial.R, midpoint.R))
             continue;
@@ -2065,6 +2067,48 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R,
     return step_length_is_larger_than_limit;
 }
 
+bool AtomicDimer::retractTranslation(const gpr::Coord& R, gpr::Coord& R_new)
+{
+    if (R.rows() != 1 || R_new.rows() != 1 || R.cols() != R_new.cols() ||
+        R.cols() < 6 || R.cols() % 3 != 0 || !R.allFinite() ||
+        !R_new.allFinite()) {
+        return false;
+    }
+    const int n_atoms = static_cast<int>(R.cols() / 3);
+    const Eigen::VectorXd positions = R.row(0).transpose();
+    const Eigen::VectorXd step = (R_new - R).row(0).transpose();
+    if (step.norm() == 0.0) return false;
+    std::array<double, 9> cell{};
+    std::copy_n(atoms_config.cell, cell.size(), cell.begin());
+    std::vector<char> moving(static_cast<std::size_t>(n_atoms), 1);
+    if (atoms_config.is_frozen.rows() == 1 &&
+        atoms_config.is_frozen.cols() == n_atoms) {
+        for (int atom = 0; atom < n_atoms; ++atom) {
+            moving[static_cast<std::size_t>(atom)] =
+                atoms_config.is_frozen(0, atom) == 0 ? 1 : 0;
+        }
+    }
+    try {
+        auto primitives = gpr::geometry::primitiveTopologyFromGeometry(
+            n_atoms, positions, moving, gpr::geometry::BondGraphKind::Gabriel,
+            cell);
+        if (primitives.empty()) return false;
+        const gpr::geometry::InternalCoordinateSet coords(
+            n_atoms, std::move(moving), std::move(primitives), cell);
+        const Eigen::VectorXd retracted =
+            gpr::geometry::retractRestrictedStep(coords, positions, step);
+        if (retracted.size() != positions.size() || !retracted.allFinite())
+            return false;
+        if ((retracted.array() == positions.array()).all()) return false;
+        R_new.row(0) = retracted.transpose();
+        return true;
+    } catch (const std::invalid_argument&) {
+        return false;
+    } catch (const std::runtime_error&) {
+        return false;
+    }
+}
+
 AtomicDimer::InterAtomicTrustDistance
 AtomicDimer::evaluateInterAtomicTrustDistance(const gpr::Coord& R_new,
                                               const gpr::Coord& R_all) const
@@ -2415,6 +2459,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         if (limitTranslation(middle_point.R, trans_info, R_new)) {
             log_man << "Warning: the step length of inner iteration "
                     << inner_iter + 1 << " limited.\n";
+        }
+        if (retractTranslation(middle_point.R, R_new)) {
+            log_man << "Retracted the inner trial onto the linearized "
+                       "internal-coordinate chart.\n";
         }
 
         // Condition-driven cycle terminality: if the deterministic
@@ -4528,6 +4576,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         bool midpoint_oracle_certified = !midpoint_from_surrogate;
         if (!midpoint_from_surrogate) {
             gpr::Observation trial = middle_point;
+            if (accepted_oracle_midpoint.R.size() == trial.R.size()) {
+                (void)retractTranslation(accepted_oracle_midpoint.R, trial.R);
+            }
             midpoint_appended =
                 evaluateAccurateEnergyAndForce(trial, potential);
             if (midpoint_appended) {
@@ -4746,6 +4797,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                            step_info, R_step);
             if (R_step.size() == middle_point.R.size() && R_step.allFinite()) {
                 (void)limitTranslation(middle_point.R, step_info, R_step);
+                (void)retractTranslation(middle_point.R, R_step);
             }
             if (R_step.size() == middle_point.R.size() && R_step.allFinite() &&
                 !dimerGeometriesCoincide(R_step, middle_point.R)) {
