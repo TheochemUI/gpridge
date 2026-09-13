@@ -4678,6 +4678,24 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 }
             }
             if (!measured_mode_converged) {
+                // A refusal at the midpoint the stencil refused last
+                // outer: the surrogate returns to the same point, the two
+                // rows measured there each outer repeat, and nothing
+                // changes (12_ethane's escape dimer: 42 outers at one
+                // point, measured curvature +0.003 against the surrogate's
+                // negative). The relaxation ends unconverged and the
+                // caller's recovery decides.
+                if (last_refused_midpoint_.size() == middle_point.R.size() &&
+                    dimerGeometriesCoincide(middle_point.R,
+                                            last_refused_midpoint_)) {
+                    log_man << "Final oracle stencil refused the same "
+                               "midpoint twice: stopping the relaxation "
+                               "unconverged.\n";
+                    relaxation_termination_reason_ =
+                        DimerRelaxationTerminationReason::DegenerateProbe;
+                    break;
+                }
+                last_refused_midpoint_ = middle_point.R;
                 final_force_converged = false;
                 curvature_requires_full_refit_ = true;
                 measured_rotation_pending =
