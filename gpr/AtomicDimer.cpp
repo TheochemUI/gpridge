@@ -4068,7 +4068,10 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
     };
 
     const auto start = std::chrono::steady_clock::now();
-    callPotential(obs);
+    {
+        gpr::ScopedPhaseTimer oracle_timer(gpr::PhaseTimers::oracle_seconds);
+        callPotential(obs);
+    }
     archiveObservations(obs);
     if (profile_phase_timing_) {
         accurate_potential_seconds_ +=
