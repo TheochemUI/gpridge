@@ -50,7 +50,21 @@ def check_symmetry_does_not_bound_stencil_error():
     print("PASS: a symmetric force stencil can give the wrong curvature sign")
 
 
+def check_derivatives_carry_length_scale_information():
+    x, z = sp.symbols("x z", real=True)
+    variance, length = sp.symbols("variance length", positive=True)
+    kernel = variance * sp.exp(-(x - z) ** 2 / (2 * length**2))
+    energy_variance = kernel.subs(z, x)
+    gradient_variance = sp.diff(kernel, x, z).subs(z, x)
+    assert energy_variance == variance
+    assert gradient_variance == variance / length**2
+    assert sp.simplify(energy_variance / gradient_variance) == length**2
+    assert sp.diff(gradient_variance, length) == -2 * variance / length**3
+    print("PASS: joint energy/gradient covariance identifies a scale without row spacing")
+
+
 if __name__ == "__main__":
     check_finite_observations_do_not_determine_index()
     check_soft_stable_mode_controls_displacement()
     check_symmetry_does_not_bound_stencil_error()
+    check_derivatives_carry_length_scale_information()
