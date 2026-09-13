@@ -4185,6 +4185,69 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(covariance.combineParameters(), initial);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       StoredAndStreamedGeometryGiveTheSameObjective)
+{
+    // A stored geometry applies its per-block derivative tensors; a
+    // streamed one recomputes them from the coordinates on every apply.
+    // The covariance and the hyperparameter objective with its gradient
+    // must not depend on which path assembled them.
+    GaussianProcessRegression model;
+    gpr::InputParameters parameters;
+    model.initialize(parameters, conf_info);
+    const auto inputs = configureTrainingGeometryModel(model, conf_info);
+    EigenMatrix packed;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality auxiliary;
+    auxiliary.assembleMatrixOfRepetitiveCoordinates(x1.topRows(2), packed,
+                                                    indices);
+    TrainingKernelGeometry stored;
+    ASSERT_TRUE(model.prepareTrainingKernelGeometry(packed, indices, stored,
+                                                    /*reused=*/true));
+    ASSERT_FALSE(stored.streamed);
+    setenv("GPR_GEOM_FORCE_STREAM", "1", 1);
+    TrainingKernelGeometry streamed;
+    ASSERT_TRUE(model.prepareTrainingKernelGeometry(packed, indices, streamed,
+                                                    /*reused=*/false));
+    ASSERT_TRUE(streamed.streamed);
+    EigenMatrix from_stored, from_streamed;
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        stored, packed, indices, from_stored, /*serial_per_rank=*/true,
+        /*include_constant=*/true));
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        streamed, packed, indices, from_streamed, /*serial_per_rank=*/true,
+        /*include_constant=*/true));
+    unsetenv("GPR_GEOM_FORCE_STREAM");
+    ASSERT_EQ(from_stored.rows(), from_streamed.rows());
+    EXPECT_LT((from_stored - from_streamed).norm(),
+              1e-10 * (1.0 + from_stored.norm()));
+    // The fit itself: two identical models, one fitting on the stored
+    // geometry and one forced to stream it, must reach the same
+    // hyperparameters.
+    GaussianProcessRegression stored_model, streamed_model;
+    stored_model.initialize(parameters, conf_info);
+    streamed_model.initialize(parameters, conf_info);
+    (void)configureTrainingGeometryModel(stored_model, conf_info);
+    (void)configureTrainingGeometryModel(streamed_model, conf_info);
+    gpr::Observation observation;
+    observation.R = x1.topRows(2);
+    observation.E = inputs.y.head(2);
+    observation.G.resize(2, x1.cols());
+    for (Eigen::Index dim = 0; dim < observation.G.cols(); ++dim)
+        observation.G.col(dim) = inputs.y.segment(2 + 2 * dim, 2);
+    stored_model.optimize(observation);
+    setenv("GPR_GEOM_FORCE_STREAM", "1", 1);
+    streamed_model.optimize(observation);
+    unsetenv("GPR_GEOM_FORCE_STREAM");
+    const Eigen::VectorXd stored_theta =
+        stored_model.getSexpAtCovarianceFunction().combineParameters();
+    const Eigen::VectorXd streamed_theta =
+        streamed_model.getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_EQ(stored_theta.size(), streamed_theta.size());
+    EXPECT_LT((stored_theta - streamed_theta).norm(),
+              1e-8 * (1.0 + stored_theta.norm()));
+}
+
 TEST_F(GaussianProcessRegressionTest, FitGeometryIsBuiltOnceAndStoredForReuse)
 {
     // The block geometry of the rows a fit evaluates does not depend on
