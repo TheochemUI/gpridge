@@ -13,8 +13,8 @@ std::vector<Eigen::MatrixXd> environmentBlocks(
 {
     const Eigen::Index dl = left.jacobians.front().rows();
     const Eigen::Index dr = right.jacobians.front().rows();
-    std::vector<Eigen::MatrixXd> result(
-        channels.size(), Eigen::MatrixXd::Zero(1 + dl, 1 + dr));
+    std::vector<Eigen::MatrixXd> result(channels.size(),
+                                        Eigen::MatrixXd::Zero(1 + dl, 1 + dr));
     if (magnitude_variance == 0.0) return result;
     std::vector<Eigen::MatrixXd> weighted_right(
         channels.size(), Eigen::MatrixXd(dr, right.values.cols()));
@@ -31,7 +31,8 @@ std::vector<Eigen::MatrixXd> environmentBlocks(
         }
         if (active.empty()) continue;
         const auto found = length_scales.find(species);
-        const double length = found == length_scales.end() ? 1.0 : found->second;
+        const double length =
+            found == length_scales.end() ? 1.0 : found->second;
         const double inverse_variance = 1.0 / (length * length);
         const auto& ja = left.jacobians[a];
         for (Eigen::Index b = 0; b < right.values.rows(); ++b) {
@@ -46,7 +47,8 @@ std::vector<Eigen::MatrixXd> environmentBlocks(
             for (const auto channel: active) {
                 const bool derivative = channels[channel] != 0;
                 const double energy_weight = derivative ? distance : 1.0;
-                const double gradient_weight = derivative ? distance - 2.0 : 1.0;
+                const double gradient_weight =
+                    derivative ? distance - 2.0 : 1.0;
                 const double product_weight = derivative ? distance - 4.0 : 1.0;
                 auto& block = result[channel];
                 block(0, 0) += energy_weight * k;
@@ -79,7 +81,8 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::energyGradientBlock(
     validateEnvironments(left);
     validateEnvironments(right);
     if (left.values.cols() != right.values.cols())
-        throw std::invalid_argument("atomic descriptor feature dimensions differ");
+        throw std::invalid_argument(
+            "atomic descriptor feature dimensions differ");
     validateParameters(length_scales, magnitude_variance);
     auto blocks = environmentBlocks(left, right, length_scales,
                                     magnitude_variance, {log_length_species});
@@ -91,30 +94,35 @@ std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::jointChannels(
     const LengthScales& length_scales, double magnitude_variance,
     const std::vector<int>& channels)
 {
-    if (environments.empty()) return std::vector<Eigen::MatrixXd>(channels.size());
+    if (environments.empty())
+        return std::vector<Eigen::MatrixXd>(channels.size());
     validateParameters(length_scales, magnitude_variance);
     const Eigen::Index dimensions = validateEnvironments(environments.front());
     const Eigen::Index features = environments.front().values.cols();
     for (const auto& environment: environments) {
         if (validateEnvironments(environment) != dimensions ||
             environment.values.cols() != features)
-            throw std::invalid_argument("environment rows have incompatible dimensions");
+            throw std::invalid_argument(
+                "environment rows have incompatible dimensions");
     }
     const Eigen::Index count = environments.size();
     std::vector<Eigen::MatrixXd> result(
-        channels.size(), Eigen::MatrixXd(count * (dimensions + 1),
-                                         count * (dimensions + 1)));
+        channels.size(),
+        Eigen::MatrixXd(count * (dimensions + 1), count * (dimensions + 1)));
     for (Eigen::Index i = 0; i < count; ++i) {
         for (Eigen::Index j = 0; j <= i; ++j) {
-            const auto blocks = environmentBlocks(environments[i], environments[j],
-                                                  length_scales, magnitude_variance,
-                                                  channels);
-            for (std::size_t channel = 0; channel < channels.size(); ++channel) {
+            const auto blocks =
+                environmentBlocks(environments[i], environments[j],
+                                  length_scales, magnitude_variance, channels);
+            for (std::size_t channel = 0; channel < channels.size();
+                 ++channel) {
                 const auto& block = blocks[channel];
                 for (Eigen::Index a = 0; a <= dimensions; ++a)
                     for (Eigen::Index b = 0; b <= dimensions; ++b) {
-                        result[channel](a * count + i, b * count + j) = block(a, b);
-                        result[channel](b * count + j, a * count + i) = block(a, b);
+                        result[channel](a * count + i, b * count + j) =
+                            block(a, b);
+                        result[channel](b * count + j, a * count + i) =
+                            block(a, b);
                     }
             }
         }
@@ -128,7 +136,7 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::jointFromEnvironments(
     int log_length_species)
 {
     auto result = jointChannels(environments, length_scales, magnitude_variance,
-                                 {log_length_species});
+                                {log_length_species});
     return std::move(result.front());
 }
 
@@ -138,11 +146,14 @@ SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
     const LengthScales& length_scales, double magnitude_variance,
     const std::vector<int>& species)
 {
-    if (std::any_of(species.begin(), species.end(), [](int value) { return value <= 0; }))
-        throw std::invalid_argument("log-length derivatives require positive species");
+    if (std::any_of(species.begin(), species.end(),
+                    [](int value) { return value <= 0; }))
+        throw std::invalid_argument(
+            "log-length derivatives require positive species");
     std::vector<int> channels{0};
     channels.insert(channels.end(), species.begin(), species.end());
-    return jointChannels(environments, length_scales, magnitude_variance, channels);
+    return jointChannels(environments, length_scales, magnitude_variance,
+                         channels);
 }
 
 Eigen::MatrixXd SpeciesEnvironmentKernel::covarianceBlock(
