@@ -319,8 +319,15 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         if (success) {
             objective_min = std::min(objective_min, f_new);
             objective_max = std::max(objective_max, f_new);
+            // The step is measured against the same stationarity scale
+            // the refit-skip test uses on the Newton step
+            // (objectiveStationaritySkipThreshold: tolerance_sol times
+            // one plus the parameter norm): converging the fit tighter
+            // than the shift that would trigger the next refit buys
+            // nothing the surrogate can use.
             const bool solution_converged =
-                findMaxAbsValue(p * alpha) < settings.common.tolerance_sol;
+                (p * alpha).norm() <
+                settings.common.tolerance_sol * (1.0 + w.norm());
             const bool objective_converged =
                 std::fabs(f_new - f_old) <
                 settings.common.tolerance_func *
