@@ -133,9 +133,9 @@ public:
         result.values = Eigen::MatrixXd::Zero(n_atoms, n_features);
         result.jacobians.assign(
             n_atoms, Eigen::MatrixXd::Zero(positions.size(), n_features));
-        // The label arrays are bound once: the array view is an rvalue
-        // whose call operator later metatensor releases delete.
-        const auto sample_labels = samples.values();
+        // Keep a borrowed label view alive for indexing without copying
+        // metatensor's noncopyable array wrapper.
+        const auto& sample_labels = samples.values();
         for (std::size_t row = 0; row < samples.count(); ++row) {
             const auto atom = sample_labels(row, atom_column);
             for (Eigen::Index feature = 0; feature < n_features; ++feature)
@@ -146,7 +146,7 @@ public:
         const auto gradient_samples = gradient.samples();
         const auto gradient_atom = column(gradient_samples, "atom");
         const auto gradient_sample = column(gradient_samples, "sample");
-        const auto gradient_labels = gradient_samples.values();
+        const auto& gradient_labels = gradient_samples.values();
         for (std::size_t row = 0; row < gradient_samples.count(); ++row) {
             const auto sample = gradient_labels(row, gradient_sample);
             const auto center = sample_labels(sample, atom_column);
