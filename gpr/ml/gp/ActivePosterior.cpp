@@ -179,6 +179,32 @@ struct EnvironmentFitObjective {
     }
 };
 
+/// The resolution of the data in descriptor space per species: the
+/// smallest nonzero distance between two environments of that species in
+/// the training set. A residual kernel narrower than this is not
+/// identifiable from the rows and acts as a delta; it is the floor of the
+/// candidate fits' length scales (no constant involved).
+SpeciesEnvironmentKernel::LengthScales environmentSpacingFloors(
+    const std::vector<AtomicEnvironments>& environments)
+{
+    std::map<int, std::vector<Eigen::VectorXd>> rows;
+    for (const auto& environment: environments)
+        for (Eigen::Index atom = 0; atom < environment.values.rows(); ++atom)
+            rows[environment.atomic_numbers[atom]].push_back(
+                environment.values.row(atom).transpose());
+    SpeciesEnvironmentKernel::LengthScales floors;
+    for (const auto& [number, values]: rows) {
+        double spacing = std::numeric_limits<double>::infinity();
+        for (std::size_t i = 0; i < values.size(); ++i)
+            for (std::size_t j = i + 1; j < values.size(); ++j) {
+                const double d = (values[i] - values[j]).norm();
+                if (d > 0.0) spacing = std::min(spacing, d);
+            }
+        floors[number] = std::isfinite(spacing) ? spacing : 0.0;
+    }
+    return floors;
+}
+
 SpeciesEnvironmentKernel::LengthScales environmentMotionScales(
     const std::vector<AtomicEnvironments>& environments)
 {
@@ -575,16 +601,31 @@ void GaussianProcessRegression::selectCartesianResidual(
     if (!chart->valid()) return;
 
     double squared_motion = 0.0;
-    for (Eigen::Index row = 0; row < count; ++row)
-        squared_motion +=
-            chart->coordinates(state.observations.R.row(row).transpose())
-                .squaredNorm();
-    squared_motion +=
-        chart->coordinates(full_fit_observations_.R.bottomRows(1).transpose())
-            .squaredNorm();
+    std::vector<Eigen::VectorXd> chart_rows;
+    chart_rows.reserve(static_cast<std::size_t>(count) + 1);
+    for (Eigen::Index row = 0; row < count; ++row) {
+        chart_rows.push_back(
+            chart->coordinates(state.observations.R.row(row).transpose()));
+        squared_motion += chart_rows.back().squaredNorm();
+    }
+    chart_rows.push_back(
+        chart->coordinates(full_fit_observations_.R.bottomRows(1).transpose()));
+    squared_motion += chart_rows.back().squaredNorm();
     const double motion =
         std::sqrt(2.0 * squared_motion / ((count + 1) * chart->rank()));
     const double initial_length = motion > 0.0 ? motion : 1.0;
+    // The data's own spacing in the chart: the floor of the candidate's
+    // length scale (a narrower kernel is a delta on these rows).
+    double chart_spacing = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < chart_rows.size(); ++i)
+        for (std::size_t j = i + 1; j < chart_rows.size(); ++j) {
+            const double d = (chart_rows[i] - chart_rows[j]).norm();
+            if (d > 0.0) chart_spacing = std::min(chart_spacing, d);
+        }
+    const double chart_log_floor =
+        std::isfinite(chart_spacing) && chart_spacing > 0.0
+            ? std::log(chart_spacing)
+            : -std::numeric_limits<double>::infinity();
     const EigenMatrix pair_covariance =
         pair_kernel->jointEnergyGradientCovariance(state.observations.R);
     const auto background = state.posterior;
@@ -636,8 +677,10 @@ void GaussianProcessRegression::selectCartesianResidual(
         config.parameter_lower = Eigen::VectorXd::Constant(
             2, -std::numeric_limits<double>::infinity());
         config.parameter_lower(1) =
-            std::log(initial_length) +
-            0.5 * std::log(std::numeric_limits<double>::epsilon());
+            std::max(std::log(initial_length) +
+                         0.5 * std::log(std::numeric_limits<double>::epsilon()),
+                     chart_log_floor);
+        theta(1) = std::max(theta(1), config.parameter_lower(1));
         // A candidate whose amplitude falls below the observation noise
         // explains nothing, and below it the objective is flat in the
         // length scales: the fit walked that valley for hundreds of steps
@@ -730,6 +773,7 @@ void GaussianProcessRegression::selectEnvironmentResidual(
         environments.push_back(
             descriptor(state.observations.R.row(row).transpose()));
     const auto motion_scales = environmentMotionScales(environments);
+    const auto spacing_floors = environmentSpacingFloors(environments);
     const EigenMatrix pair_covariance =
         pair_kernel->jointEnergyGradientCovariance(state.observations.R);
     EigenMatrix rows;
@@ -777,6 +821,17 @@ void GaussianProcessRegression::selectEnvironmentResidual(
         config.parameter_lower.tail(rho0.size()) =
             rho0.array().log() +
             0.5 * std::log(std::numeric_limits<double>::epsilon());
+        // Length scales no shorter than the data's own spacing per species.
+        for (Eigen::Index index = 0; index < rho0.size(); ++index) {
+            const auto floor_it = spacing_floors.find(
+                objective.species[static_cast<std::size_t>(index)]);
+            if (floor_it == spacing_floors.end() || !(floor_it->second > 0.0))
+                continue;
+            const double log_floor = std::log(floor_it->second);
+            config.parameter_lower(index + 1) =
+                std::max(config.parameter_lower(index + 1), log_floor);
+            theta(index + 1) = std::max(theta(index + 1), log_floor);
+        }
         config.parameter_lower(0) = residual_amplitude_floor;
         theta(0) = std::max(theta(0), residual_amplitude_floor);
         funcmin::restoreMapAmplitudeFeasibility(theta, config);
