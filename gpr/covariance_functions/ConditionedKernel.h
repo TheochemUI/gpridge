@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include "KernelOperator.h"
+
+namespace gpr {
+
+/// Condition an additive kernel on zero energy/gradient observations at fixed
+/// anchors. Anchor variances express the permitted residual at measured rows.
+/// The factor belongs to this fitted covariance operator, not to a query.
+class ConditionedKernel final : public KernelOperator {
+public:
+    ConditionedKernel(std::shared_ptr<const KernelOperator> kernel,
+                      Coord anchors, Eigen::VectorXd noise);
+    ~ConditionedKernel() override;
+
+    [[nodiscard]] Eigen::MatrixXd covarianceBlock(
+        const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
+        Eigen::Index left_channel, Eigen::Index right_channel) const override;
+    [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCrossCovariance(
+        const Eigen::MatrixXd& left,
+        const Eigen::MatrixXd& right) const override;
+    [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCovariance(
+        const Eigen::MatrixXd& positions) const override;
+    [[nodiscard]] bool meanHessianVector(
+        const Coord& training, const Eigen::VectorXd& weights,
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& action) const override;
+
+private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
+
+/// Project covariance and parameter derivatives using the same Schur
+/// complement. Joint rows are channel-major with anchors first in each
+/// channel. Anchor noise is fixed with respect to the fitted parameters.
+[[nodiscard]] bool conditionKernelMatrix(
+    const Eigen::MatrixXd& joint,
+    const std::vector<Eigen::MatrixXd>& derivatives,
+    Eigen::Index anchor_rows, Eigen::Index query_rows, Eigen::Index dimensions,
+    const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
+    std::vector<Eigen::MatrixXd>& conditional_derivatives);
+
+}  // namespace gpr
