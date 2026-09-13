@@ -2043,6 +2043,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             log_man << "ScaLAPACK decompose: cholesky start extra_jitter="
                     << extra_jitter << ".\n";
         }
+        ScopedPhaseTimer cholesky_timer(PhaseTimers::cholesky_seconds);
         return backend().cholesky_distributed(std::move(trial), desc, n, L) &&
                backend().cholesky_rank_update(L, constant_update);
     };
@@ -2085,6 +2086,11 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
     prepareTrainingPermutation(x_ind);
+    const auto timedCholesky = [&](const EigenMatrix& matrix,
+                                   EigenMatrix& factor) {
+        ScopedPhaseTimer cholesky_timer(PhaseTimers::cholesky_seconds);
+        return backend().cholesky(matrix, factor);
+    };
 #ifdef GPR_LINALG_SCALAPACK
     return decomposeCovarianceMatrixScalapack(x, x_ind);
 #else
@@ -2122,7 +2128,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
 
     assemble_regularized_C(0.);
 
-    if (backend().cholesky(C, L) &&
+    if (timedCholesky(C, L) &&
         backend().cholesky_rank_update(L, constant_update)) {
         C.noalias() += constant_update * constant_update.transpose();
         return true;
@@ -2135,7 +2141,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     double rescue_jitter = std::max(jitter_sigma2, 1e-10);
     for (int attempt = 0; attempt < 5; ++attempt) {
         assemble_regularized_C(rescue_jitter);
-        if (backend().cholesky(C, L) &&
+        if (timedCholesky(C, L) &&
             backend().cholesky_rank_update(L, constant_update)) {
             C.noalias() += constant_update * constant_update.transpose();
             return true;

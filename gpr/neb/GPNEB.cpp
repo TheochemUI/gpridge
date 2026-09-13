@@ -14905,6 +14905,9 @@ GPNEBResult runGpOieNeb(
                 .add("seconds_objective", gpr::PhaseTimers::objective_seconds)
                 .add("seconds_residual", gpr::PhaseTimers::residual_seconds)
                 .add("seconds_correction", gpr::PhaseTimers::correction_seconds)
+                .add("seconds_subset", gpr::PhaseTimers::subset_seconds)
+                .add("seconds_condition", gpr::PhaseTimers::condition_seconds)
+                .add("seconds_cholesky", gpr::PhaseTimers::cholesky_seconds)
                 .add("seconds_gradient", gpr::PhaseTimers::gradient_seconds)
                 .add("seconds_gradient_inverse",
                      gpr::PhaseTimers::gradient_inverse_seconds)
@@ -15151,6 +15154,9 @@ GPNEBResult runGpOieNeb(
                       << " fac_rows=" << gpr::PhaseTimers::factorization_rows
                       << " pt_resid=" << gpr::PhaseTimers::residual_seconds
                       << " pt_corr=" << gpr::PhaseTimers::correction_seconds
+                      << " pt_subset=" << gpr::PhaseTimers::subset_seconds
+                      << " pt_cond=" << gpr::PhaseTimers::condition_seconds
+                      << " pt_chol=" << gpr::PhaseTimers::cholesky_seconds
                       << " pt_ginv="
                       << gpr::PhaseTimers::gradient_inverse_seconds
                       << " pt_gacc="
