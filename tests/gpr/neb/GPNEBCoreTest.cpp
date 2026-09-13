@@ -568,14 +568,29 @@ TEST(GPNEBTest, ContactFloorUsesPeriodicPairDistances)
     options.cell = {10, 0, 0, 0, 10, 0, 0, 0, 10};
     gpr::neb::detail::NEBBandObjective objective(path, {}, options);
     const gpr::geometry::PairBox box(options.cell);
-    const double floor = 0.4 * gpr::geometry::minimumPairDistance(seed, box);
+    const auto pair_distance = [&](const Eigen::VectorXd& point) {
+        return std::sqrt(box.dist2(point.head<3>(), point.tail<3>()));
+    };
+    const double floor = 0.4 * pair_distance(seed);
     Eigen::VectorXd positions = seed;
     for (int i = 0; i < 30; ++i) {
         positions = objective.stepPositions(positions, step);
-        EXPECT_GE(gpr::geometry::minimumPairDistance(positions, box), floor);
+        EXPECT_GE(pair_distance(positions), floor);
     }
-    EXPECT_NEAR(gpr::geometry::minimumPairDistance(positions, box), floor,
-                1e-12);
+    EXPECT_NEAR(pair_distance(positions), floor, 1e-12);
+}
+
+TEST(GPNEBTest, ContactCutoffExcludesFrozenPairsAndIncludesMovingFrozenPairs)
+{
+    Eigen::VectorXd positions(9);
+    positions << 0, 0, 0, 1, 0, 0, 1.01, 0, 0;
+    EXPECT_DOUBLE_EQ(gpr::geometry::minimumContactDistance(
+                         positions, {}, 0.4, 1),
+                     0.4);
+    positions(0) = 0.8;
+    EXPECT_NEAR(gpr::geometry::minimumContactDistance(
+                    positions, {}, 0.4, 1),
+                0.2, 1e-15);
 }
 
 TEST(GPNEBTest, InternalTrustFloorsSpectatorsAtKindMedian)

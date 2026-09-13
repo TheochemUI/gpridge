@@ -9,20 +9,52 @@
 #include <numeric>
 #include <utility>
 
+#include "CutoffNeighbors.h"
+#include "Distance.h"
 #include "MinImage.h"
 
 namespace gpr::geometry {
 
 inline double minimumPairDistance(const Eigen::VectorXd& positions,
-                                  const PairBox& box)
+                                  const std::array<double, 9>& cell)
 {
     if (positions.size() % 3 != 0 || !positions.allFinite()) return 0.0;
-    double squared = std::numeric_limits<double>::infinity();
-    for (Eigen::Index i = 0; i + 3 < positions.size(); i += 3)
-        for (Eigen::Index j = i + 3; j < positions.size(); j += 3)
-            squared = std::min(squared, box.dist2(positions.segment<3>(i),
-                                                positions.segment<3>(j)));
-    return std::sqrt(squared);
+    AtomsConfiguration configuration;
+    std::copy(cell.begin(), cell.end(), configuration.cell);
+    FieldMatrixd distances;
+    aux::Distance{}.mindist_interatomic(positions.transpose(), configuration,
+                                       distances);
+    return distances.size() > 0 ? distances.minCoeff()
+                                : std::numeric_limits<double>::infinity();
+}
+
+/// Minimum distance capped at the contact radius. Vesin supplies candidates;
+/// MinImage owns their distances. Frozen atoms follow the moving coordinates,
+/// and frozen-frozen contacts do not constrain the moving domain.
+inline double minimumContactDistance(const Eigen::VectorXd& positions,
+                                     const std::array<double, 9>& cell,
+                                     double cutoff,
+                                     Eigen::Index moving_count = -1)
+{
+    if (positions.size() % 3 != 0 || !positions.allFinite()) return 0.0;
+    const Eigen::Index count = positions.size() / 3;
+    if (moving_count < 0) moving_count = count;
+    const PairBox box(cell);
+    const std::array<bool, 3> periodic{box.periodic(), box.periodic(),
+                                      box.periodic()};
+    double minimum = cutoff;
+    for (const auto& pair:
+         cutoffNeighbors(positions.data(), count, cell, periodic, cutoff)) {
+        if (pair.first == pair.second ||
+            std::min(pair.first, pair.second) >=
+                static_cast<std::size_t>(moving_count))
+            continue;
+        minimum = std::min(minimum,
+                           std::sqrt(box.dist2(
+                               positions.segment<3>(3 * pair.first),
+                               positions.segment<3>(3 * pair.second))));
+    }
+    return minimum;
 }
 
 /// Keep a proposed Cartesian geometry inside a fixed contact domain.
