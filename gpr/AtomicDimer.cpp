@@ -4072,9 +4072,13 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
     };
 
     const auto start = std::chrono::steady_clock::now();
-    {
+    try {
         gpr::ScopedPhaseTimer oracle_timer(gpr::PhaseTimers::oracle_seconds);
         callPotential(obs);
+    } catch (const std::exception& error) {
+        log_man << "True-PES evaluation failed: " << error.what()
+                << "; rejecting the trial.\n";
+        return false;
     }
     archiveObservations(obs);
     if (profile_phase_timing_) {
@@ -4523,8 +4527,17 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         midpoint_from_surrogate = broadcastBool(midpoint_from_surrogate);
         bool midpoint_oracle_certified = !midpoint_from_surrogate;
         if (!midpoint_from_surrogate) {
+            gpr::Observation trial = middle_point;
             midpoint_appended =
-                evaluateAccurateEnergyAndForce(middle_point, potential);
+                evaluateAccurateEnergyAndForce(trial, potential);
+            if (midpoint_appended) {
+                middle_point = std::move(trial);
+            } else {
+                log_man << "Oracle trial SCF/potential failed; restoring "
+                           "the last accepted midpoint.\n";
+                middle_point = accepted_oracle_midpoint;
+                midpoint_oracle_certified = false;
+            }
         }
         midpoint_appended = broadcastBool(midpoint_appended);
         broadcastObservation(middle_point);
