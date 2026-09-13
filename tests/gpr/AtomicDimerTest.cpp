@@ -396,6 +396,51 @@ bool AtomicDimerTest::projectInterAtomicTrustBoundaryForTest(
                                                  R_projected);
 }
 
+bool AtomicDimerTest::limitTranslationAtSeed(const gpr::Coord& seed,
+                                            const gpr::Coord& current,
+                                            gpr::Coord& proposed)
+{
+    aux::Distance distance;
+    gpr::FieldMatrixd distances;
+    distance.mindist_interatomic(seed, dimer.atoms_config, distances);
+    dimer.seed_min_interatomic_ = distances.minCoeff();
+    dimer.ratio_at_limit = 0.4;
+    gpr::LBFGSInfo history;
+    return dimer.limitTranslation(current, history, proposed);
+}
+
+TEST_F(AtomicDimerTest, RepeatedCompressionRetainsTheSeedDistanceFloor)
+{
+    gpr::Observation middle;
+    middle.R = gpr::Coord::Zero(1, 6);
+    middle.R(0, 5) = 3.0;
+    middle.E = gpr::FieldMatrixd::Zero(1, 1);
+    middle.G = gpr::Coord::Zero(1, 6);
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 5) = 1.0;
+    initializeDimerForStartPathTest(dimer, 0, middle, orientation);
+    const gpr::Coord seed = middle.R;
+    gpr::Coord current = seed;
+    const double floor = 0.4 * 3.0;
+    for (int i = 0; i < 30; ++i) {
+        gpr::Coord proposed = current;
+        proposed(0, 2) += 0.4;
+        proposed(0, 5) -= 0.4;
+        limitTranslationAtSeed(seed, current, proposed);
+        EXPECT_GE((proposed.block<1, 3>(0, 0) -
+                   proposed.block<1, 3>(0, 3)).norm(), floor);
+        current = proposed;
+    }
+    EXPECT_NEAR((current.block<1, 3>(0, 0) -
+                 current.block<1, 3>(0, 3)).norm(), floor, 1e-12);
+    gpr::Coord proposed = current;
+    proposed(0, 2) -= 0.1;
+    proposed(0, 5) += 0.1;
+    limitTranslationAtSeed(seed, current, proposed);
+    EXPECT_GT((proposed.block<1, 3>(0, 0) -
+               proposed.block<1, 3>(0, 3)).norm(), floor);
+}
+
 void AtomicDimerTest::setObservedDataAndFitGPR(
     const gpr::Observation& observed_data)
 {

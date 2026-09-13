@@ -2509,7 +2509,8 @@ struct NEBBandObjectiveGeodesicOptions {
     // 0.5 * (1 - r_limit) * d_min, so a single step cannot close any contact
     // below r_limit * d_min. The trust radius catches feature-space
     // extrapolation; this catches the physically unacceptable geometry the
-    // feature-space metric can miss. <= 0 disables.
+    // feature-space metric can miss. The endpoint minimum also fixes a
+    // contact floor at r_limit * d_endpoint across all steps. <= 0 disables.
     double min_distance_ratio_limit = 0.0;
     std::array<double, 9> cell{};
     // Per-primitive internal trust radii derived from the band's own
@@ -2602,6 +2603,7 @@ private:
     NEBPath& path_;
     std::function<bool()> refresh_;
     NEBBandObjectiveGeodesicOptions geodesic_;
+    double contact_floor_ = 0.0;
     int fixed_image_index_ = -1;
     std::vector<char> active_images_;
     bool clean_ = false;

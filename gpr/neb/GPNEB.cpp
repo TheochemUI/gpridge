@@ -5724,6 +5724,15 @@ NEBBandObjective::NEBBandObjective(NEBPath& path, std::function<bool()> refresh,
       fixed_image_index_(fixed_image_index),
       active_images_(std::move(active_images))
 {
+    if (geodesic_.n_atoms > 1 && geodesic_.min_distance_ratio_limit > 0.0 &&
+        geodesic_.min_distance_ratio_limit < 1.0) {
+        contact_floor_ = geodesic_.min_distance_ratio_limit *
+            std::min(geometry::minimumPairDistance(path_.image(0).positions,
+                                                   geodesic_.cell),
+                     geometry::minimumPairDistance(
+                         path_.image(path_.numImages() - 1).positions,
+                         geodesic_.cell));
+    }
 }
 
 void NEBBandObjective::setActiveImages(std::vector<char> active_images)
@@ -5969,18 +5978,10 @@ Eigen::VectorXd internalTrustFromPathSpacing(
 Eigen::VectorXd NEBBandObjective::stepPositions(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& step) const
 {
-    const geometry::PairBox pair_box(geodesic_.cell);
     const auto minimum_distance = [&](const Eigen::VectorXd& point) {
-        return geometry::minimumPairDistance(point, pair_box);
+        return geometry::minimumContactDistance(point, geodesic_.cell,
+                                                 contact_floor_);
     };
-    const double contact_floor =
-        geodesic_.n_atoms > 1 && geodesic_.min_distance_ratio_limit > 0.0 &&
-                geodesic_.min_distance_ratio_limit < 1.0
-            ? geodesic_.min_distance_ratio_limit *
-                  std::min(minimum_distance(path_.image(0).positions),
-                           minimum_distance(
-                               path_.image(path_.numImages() - 1).positions))
-            : 0.0;
     const auto preserve_inactive_images = [&](Eigen::VectorXd trial) {
         const Eigen::Index per = imageDof();
         if (per > 0 && trial.size() == positions.size()) {
@@ -5988,11 +5989,11 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
                 const Eigen::Index offset =
                     static_cast<Eigen::Index>(i - 1) * per;
                 if (imageIsActive(i)) {
-                    if (contact_floor > 0.0)
+                    if (contact_floor_ > 0.0)
                         trial.segment(offset, per) =
                             geometry::limitPairDistanceStep(
                                 positions.segment(offset, per),
-                                trial.segment(offset, per), contact_floor,
+                                trial.segment(offset, per), contact_floor_,
                                 minimum_distance);
                     continue;
                 }
@@ -6046,19 +6047,12 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
                 // feature-space trust radius cannot provide: a wall
                 // geometry oracled once poisons the amplitude fit for the
                 // rest of the run.
-                double d_min2 = std::numeric_limits<double>::infinity();
-                for (int a = 0; a + 1 < geodesic_.n_atoms; ++a) {
-                    for (int b = a + 1; b < geodesic_.n_atoms; ++b) {
-                        const double d2 =
-                            (p.segment(3 * a, 3) - p.segment(3 * b, 3))
-                                .squaredNorm();
-                        d_min2 = std::min(d_min2, d2);
-                    }
-                }
-                if (std::isfinite(d_min2) && d_min2 > 0.0) {
+                const double d_min =
+                    geometry::minimumPairDistance(p, geodesic_.cell);
+                if (std::isfinite(d_min) && d_min > 0.0) {
                     const double cap =
                         0.5 * (1.0 - geodesic_.min_distance_ratio_limit) *
-                        std::sqrt(d_min2);
+                        d_min;
                     double max_disp = 0.0;
                     for (int a = 0; a < geodesic_.n_atoms; ++a) {
                         max_disp =
@@ -12633,6 +12627,16 @@ GPNEBResult runGpOieNeb(
         Observation refit_oracle_batch;
         std::vector<char> oracle_off_path_position;
         std::vector<NEBOracleEvaluationContext> oracle_context_batch;
+        const double acquisition_contact_floor =
+            config.n_atoms > 1 && config.trust_ratio_at_limit > 0.0 &&
+                    config.trust_ratio_at_limit < 1.0
+                ? config.trust_ratio_at_limit *
+                      std::min(geometry::minimumPairDistance(
+                                   path.image(0).positions, config.cell),
+                               geometry::minimumPairDistance(
+                                   path.image(path.numImages() - 1).positions,
+                                   config.cell))
+                : 0.0;
         auto appendOracleTarget = [&](int image_idx,
                                       const Eigen::VectorXd& positions,
                                       bool off_path_position,
@@ -12641,6 +12645,17 @@ GPNEBResult runGpOieNeb(
                                       bool current_chain_certificate = false,
                                       bool force_stencil = false) {
             if (image_idx <= 0 || image_idx >= path.numImages() - 1) {
+                return;
+            }
+            if (acquisition_contact_floor > 0.0 &&
+                geometry::minimumContactDistance(
+                    positions, config.cell, acquisition_contact_floor) <
+                    acquisition_contact_floor) {
+                oracle_refused_geometries.push_back(positions);
+                if (log_rank == 0)
+                    neb_log() << "[contact-domain] image=" << image_idx
+                              << " acquisition rejected before evaluation"
+                              << std::endl;
                 return;
             }
             for (std::size_t i = 0; i < oracle_positions_batch.size(); ++i) {
@@ -12844,22 +12859,6 @@ GPNEBResult runGpOieNeb(
             std::vector<EvalResult> oracle_results;
             bool oracle_refused = false;
             try {
-                if (config.n_atoms > 1 && config.trust_ratio_at_limit > 0.0 &&
-                    config.trust_ratio_at_limit < 1.0) {
-                    const geometry::PairBox box(config.cell);
-                    const double floor =
-                        config.trust_ratio_at_limit *
-                        std::min(geometry::minimumPairDistance(
-                                     path.image(0).positions, box),
-                                 geometry::minimumPairDistance(
-                                     path.image(path.numImages() - 1).positions,
-                                     box));
-                    for (const auto& point: oracle_positions_batch)
-                        if (geometry::minimumPairDistance(point, box) < floor)
-                            throw std::domain_error(
-                                "acquisition lies outside the endpoint contact "
-                                "domain");
-                }
                 oracle_results = parallelEvaluate(
                     oracle_positions_batch, oracle, &oracle_context_batch,
                     config.oracle_evaluation_context,
