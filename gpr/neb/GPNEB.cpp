@@ -7479,6 +7479,7 @@ void applyConfigToGP(const GPNEBConfig& config,
         config.learn_likelihood_noise &&
         gp.getHyperparameterObjectiveMode() ==
             gpr::HyperparameterObjectiveMode::NLML);
+    gp.setRobustNu(config.robust_nu);
 
     // Same effective-objective keying for the HS-SVD backend: only the
     // LOO objective REQUIRES the dual basis, and under a classic

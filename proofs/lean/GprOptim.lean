@@ -21,3 +21,4 @@ import GprOptim.BandLeak
 import GprOptim.KrylovIndex
 import GprOptim.BandRtr
 import GprOptim.RichardsonCurvature
+import GprOptim.RobustRowWeight
