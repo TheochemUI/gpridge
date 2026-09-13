@@ -632,9 +632,10 @@ if get_option('use_hdf5')
                 dirs: [env_libdir],
                 required: false,
             )
-            hdf5_inc = []
+            hdf5_include_args = []
             if fs.is_dir(conda_prefix / 'include')
-                hdf5_inc = include_directories(conda_prefix / 'include')
+                # An external environment can reside beneath the source root.
+                hdf5_include_args = ['-I' + (conda_prefix / 'include')]
             endif
             hdf5_libs = [hdf5_lib]
             if hdf5_hl_lib.found()
@@ -642,7 +643,7 @@ if get_option('use_hdf5')
             endif
             hdf5_dep = declare_dependency(
                 dependencies: hdf5_libs,
-                include_directories: hdf5_inc,
+                compile_args: hdf5_include_args,
             )
         endif
     endif
