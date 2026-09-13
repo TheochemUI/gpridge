@@ -477,6 +477,8 @@ struct CliArgs {
     std::string
         hyperparameter_objective;  // --hyperparameter-objective nlml|loo
     bool use_hssvd = true;         // --gp-hssvd: stable-basis GP solver
+    bool principled_nugget = true;  // --principled-nugget: shared NEB default
+    double kappa_max = 0.0;          // --kappa-max: machine precision default
     bool use_hssvd_objective_contractions =
         true;  // --gp-hssvd-objective-contractions
     // Spectrum-rank truncation: the fixture kernel carries 99.9
@@ -1032,6 +1034,29 @@ CliArgs parseCli(int argc, char** argv)
                     if (s == "false" || s == "0") args.use_hssvd = false;
                 }
             }));
+    parser.add(Option("--principled-nugget")
+                   .argName("[BOOL]")
+                   .help("scale-aware kernel diagonal regularization; "
+                         "[true|false] (default=true)")
+                   .handler([&](std::optional<std::string_view> value) {
+                       if (!value || *value == "true" || *value == "1")
+                           args.principled_nugget = true;
+                       else if (*value == "false" || *value == "0")
+                           args.principled_nugget = false;
+                       else
+                           throw std::invalid_argument(
+                               "--principled-nugget requires true or false");
+                   }));
+    parser.add(Option("--kappa-max")
+                   .argName("K")
+                   .help("condition-number cap under --principled-nugget; "
+                         "<=1 selects the machine precision default")
+                   .handler([&](std::string_view value) {
+                       args.kappa_max = parseCliDouble(value);
+                       if (!std::isfinite(args.kappa_max))
+                           throw std::invalid_argument(
+                               "--kappa-max requires a finite value");
+                   }));
     parser.add(
         Option("--gp-hssvd-objective-contractions")
             .argName("[BOOL]")
@@ -1492,6 +1517,8 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         gp->getHyperparameterObjectiveMode() ==
         gpr::HyperparameterObjectiveMode::LOO;
     gp->setHssvdBackend(cli.use_hssvd || objective_requires_hssvd);
+    gp->setPrincipledNugget(cli.principled_nugget);
+    gp->setKappaMax(cli.kappa_max);
     gp->setHssvdObjectiveContractions(cli.use_hssvd_objective_contractions ||
                                       objective_requires_hssvd);
     gp->setActivePosteriorRefits(cli.gp_active_posterior);
