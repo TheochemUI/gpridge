@@ -3133,12 +3133,12 @@ int main(int argc, char** argv)
 #endif
 #ifdef GPRN_HAS_MOPAC
         if (potential_name == "mopac" || potential_name == "am1") {
-            pot::MopacRgPot::Config mcfg;
+            gpr::pot::MopacRgPot::Config mcfg;
             mcfg.charge = mopac_charge;
             mcfg.spin = mopac_spin;
             mcfg.model = mopac_model;
             return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<pot::MopacRgPot>(mcfg));
+                std::make_shared<gpr::pot::MopacRgPot>(mcfg));
         }
 #endif
 #ifdef RGPOT_HAS_UMA

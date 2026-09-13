@@ -2057,12 +2057,12 @@ int main(int argc, char** argv)
 #endif
 #ifdef GPRN_HAS_MOPAC
         } else if (cli.potential == "mopac" || cli.potential == "am1") {
-            pot::MopacRgPot::Config mcfg;
+            gpr::pot::MopacRgPot::Config mcfg;
             mcfg.charge = cli.mopac_charge;
             mcfg.spin = cli.mopac_spin;
             mcfg.model = cli.mopac_model;
             try {
-                pot::MopacRgPot mpot(mcfg);
+                gpr::pot::MopacRgPot mpot(mcfg);
                 auto potential = pot::PotentialWrapper::from_rgpot(mpot);
                 atomic_dimer.execute(potential);
             } catch (const std::exception& ex) {
