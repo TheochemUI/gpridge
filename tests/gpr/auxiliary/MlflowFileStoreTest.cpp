@@ -288,6 +288,25 @@ TEST(MlflowFileStore, WritesTheTrackingLayoutForARun)
     std::filesystem::remove_all(store);
 }
 
+// The experiment id is FNV-1a 64 of the name modulo 10^15, the rule the
+// campaign runner shares: "a" hashes to 0xaf63dc4c8601ec8c.
+TEST(MlflowFileStore, ExperimentIdIsTheSharedHashOfTheName)
+{
+    const std::filesystem::path store =
+        std::filesystem::temp_directory_path() /
+        ("gpr_mlflow_hash_" + std::to_string(::getpid()));
+    std::filesystem::remove_all(store);
+    gpr::track::MlflowRun::Options options;
+    options.store = store;
+    options.experiment = "a";
+    auto run = gpr::track::MlflowRun::start(options);
+    ASSERT_NE(run, nullptr);
+    EXPECT_EQ(run->experimentId(),
+              std::to_string(0xaf63dc4c8601ec8cULL % 1000000000000000ULL));
+    run->finish(gpr::track::MlflowRun::Status::Finished);
+    std::filesystem::remove_all(store);
+}
+
 TEST(MlflowFileStore, EmptyStoreMeansNoRunAndKeysAreSanitized)
 {
     gpr::track::MlflowRun::Options options;
