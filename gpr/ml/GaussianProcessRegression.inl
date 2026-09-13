@@ -773,6 +773,14 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #endif
 
         const Index_t n_hp = static_cast<Index_t>(DKffa.size());
+        if (n_hp == 0) {
+            // A covariance function without hyperparameter derivative
+            // blocks (the constant kernel) contributes only its prior
+            // gradient; walking every channel-block pair for it doubled
+            // the block traffic of each gradient.
+            gpr::field::appendRows(gprior, gprior_cf);
+            return;
+        }
         std::vector<double> Cdl(n_hp, 0.0);
         std::vector<double> Bdl(n_hp, 0.0);
         const Index_t Ddim_rows = (Index_t)ind_Ddim.rows();
@@ -1280,7 +1288,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     return block == nullptr ? nullptr : &block->geometry;
                 };
 
-                pair_lower.clear();
                 bool kff_geom = false;
                 if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
                     if (rc_ready) {
@@ -1291,6 +1298,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                 }
                 if (!kff_geom) {
+                    pair_lower.clear();
                     cov_func.calculateGradOfCovMatrix(ff_rows, ff_cols,
                                                       pair_lower);
                     select_live_gradient_blocks(pair_lower);
@@ -1301,8 +1309,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     pair_dims1(0, 0) = uDdim[n];
                     build_observation_subset(uDdim[n], owned_obs_rows, df_rows);
                     build_observation_subset(uDdim[n], owned_obs_cols, df_cols);
-
-                    pair_lower.clear();
                     bool kdf_geom = false;
                     if constexpr (std::is_same_v<std::decay_t<CovFunc>,
                                                  SexpatCF>) {
@@ -1323,14 +1329,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         }
                     }
                     if (!kdf_geom) {
+                        pair_lower.clear();
                         record_live_gradient_geometry();
                         cov_func.calculateGradOfCovMatrixWithDerivatives(
                             df_rows, ff_cols, pair_dims1, pair_lower);
                         select_live_gradient_blocks(pair_lower);
                     }
                     accumulate_owned_subset(uDdim[n], 0, pair_lower);
-
-                    pair_lower.clear();
                     bool kdf_t_geom = false;
                     if constexpr (std::is_same_v<std::decay_t<CovFunc>,
                                                  SexpatCF>) {
@@ -1353,14 +1358,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         }
                     }
                     if (!kdf_t_geom) {
+                        pair_lower.clear();
                         record_live_gradient_geometry();
                         cov_func.calculateGradOfCovMatrixWithDerivatives(
                             df_cols, ff_rows, pair_dims1, pair_lower);
                         select_live_gradient_blocks(pair_lower);
                     }
                     accumulate_owned_subset(0, uDdim[n], pair_lower, true);
-
-                    pair_lower.clear();
                     bool d_geom = false;
                     if constexpr (std::is_same_v<std::decay_t<CovFunc>,
                                                  SexpatCF>) {
@@ -1381,6 +1385,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         }
                     }
                     if (!d_geom) {
+                        pair_lower.clear();
                         record_live_gradient_geometry();
                         cov_func.calculateGradOfCovMatrixWithDerivatives2(
                             df_rows, df_cols, pair_dims1, pair_dims1,
@@ -1395,8 +1400,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                                  dg_rows);
                         build_observation_subset(uDdim[m], owned_obs_cols,
                                                  dg_cols);
-
-                        pair_lower.clear();
                         bool kdf2_geom = false;
                         if constexpr (std::is_same_v<std::decay_t<CovFunc>,
                                                      SexpatCF>) {
@@ -1418,6 +1421,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             }
                         }
                         if (!kdf2_geom) {
+                            pair_lower.clear();
                             record_live_gradient_geometry();
                             cov_func.calculateGradOfCovMatrixWithDerivatives2(
                                 df_rows, dg_cols, pair_dims1, pair_dims2,
@@ -1425,8 +1429,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             select_live_gradient_blocks(pair_lower);
                         }
                         accumulate_owned_subset(uDdim[n], uDdim[m], pair_lower);
-
-                        pair_lower.clear();
                         bool kdf2_t_geom = false;
                         if constexpr (std::is_same_v<std::decay_t<CovFunc>,
                                                      SexpatCF>) {
@@ -1453,6 +1455,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             }
                         }
                         if (!kdf2_t_geom) {
+                            pair_lower.clear();
                             record_live_gradient_geometry();
                             cov_func.calculateGradOfCovMatrixWithDerivatives2(
                                 dg_rows, df_cols, pair_dims2, pair_dims1,
