@@ -104,7 +104,8 @@ std::string yamlQuoted(std::string_view text)
 /// registry is needed to agree on it.
 std::string experimentIdFor(std::string_view name)
 {
-    unsigned long long hash = 1469598103934665603ULL;
+    // FNV-1a, 64-bit offset basis and prime.
+    unsigned long long hash = 14695981039346656037ULL;
     for (const unsigned char c: name) {
         hash ^= c;
         hash *= 1099511628211ULL;
