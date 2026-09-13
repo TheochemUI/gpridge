@@ -109,6 +109,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     }
 
     rgmin::Report report{};
+    bool step_converged = false;
     try {
         for (std::size_t iteration = 0;
              ctrl.max_iterations == 0 || iteration < ctrl.max_iterations;
@@ -132,6 +133,25 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 break;
             }
             if (wbuf == previous) break;
+            // Stationarity on the step, the scale of the refit-skip test
+            // (tolerance_sol times one plus the parameter norm): a move
+            // below the shift that would trigger the next refit ends the
+            // fit as converged.
+            {
+                double step_sq = 0.0, norm_sq = 0.0;
+                for (std::size_t k = 0; k < wbuf.size(); ++k) {
+                    const double d = wbuf[k] - previous[k];
+                    step_sq += d * d;
+                    norm_sq += wbuf[k] * wbuf[k];
+                }
+                const double step_tolerance =
+                    settings.common.tolerance_sol * (1.0 + std::sqrt(norm_sq));
+                if (step_tolerance > 0.0 &&
+                    std::sqrt(step_sq) <= step_tolerance) {
+                    step_converged = true;
+                    break;
+                }
+            }
         }
     } catch (const std::exception& error) {
         if (settings.common.report_level >= 1) {
@@ -153,7 +173,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     const bool converged = std::isfinite(report.value) &&
                            std::isfinite(report.grad_norm) &&
-                           report.grad_norm <= ctrl.gtol;
+                           (report.grad_norm <= ctrl.gtol || step_converged);
     failedOptim = !converged;
     exhaustedIterationBudget = !converged && ctrl.max_iterations > 0 &&
                                report.steps >= ctrl.max_iterations;
