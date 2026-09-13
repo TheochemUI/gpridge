@@ -21,6 +21,7 @@
 #include "gpr/AtomicDimerExitStatus.h"
 #include "gpr/Enums.h"
 #include "gpr/ParameterDefaults.h"
+#include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/linalg/LinalgThreads.h"
@@ -587,6 +588,13 @@ struct CliArgs {
         false;                        // --profile-gradient-split [true|false]
     int eval_image1_each_phase = -1;  // --eval-image1-each-phase {true|false}
     std::string convergence_force_norm;  // --convergence-force-norm <norm>
+    // ---- Tracking (MLflow) ----
+    std::string mlflow_store;
+    std::string mlflow_tracking_uri;
+    std::string mlflow_experiment;
+    std::string mlflow_run_name;
+    std::vector<std::string> mlflow_tags;
+    double mlflow_timeout_seconds = 10.0;
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -627,6 +635,45 @@ CliArgs parseCli(int argc, char** argv)
                    .help("orientation file")
                    .handler([&](std::string_view value) {
                        args.orient_file = value;
+                   }));
+    parser.add(Option("--mlflow-store")
+                   .argName("DIR")
+                   .help("MLflow file store directory (mlruns) written "
+                         "directly by this process")
+                   .handler([&](std::string_view value) {
+                       args.mlflow_store = value;
+                   }));
+    parser.add(Option("--mlflow-tracking-uri")
+                   .argName("URI")
+                   .help("running MLflow tracking server (http://host:port) "
+                         "the run is streamed to")
+                   .handler([&](std::string_view value) {
+                       args.mlflow_tracking_uri = value;
+                   }));
+    parser.add(Option("--mlflow-experiment")
+                   .argName("NAME")
+                   .help("MLflow experiment name")
+                   .handler([&](std::string_view value) {
+                       args.mlflow_experiment = value;
+                   }));
+    parser.add(Option("--mlflow-run-name")
+                   .argName("NAME")
+                   .help("MLflow run name")
+                   .handler([&](std::string_view value) {
+                       args.mlflow_run_name = value;
+                   }));
+    parser.add(Option("--mlflow-tag")
+                   .argName("KEY=VALUE")
+                   .help("MLflow run tag (repeatable)")
+                   .handler([&](std::string_view value) {
+                       args.mlflow_tags.emplace_back(value);
+                   }));
+    parser.add(Option("--mlflow-timeout-seconds")
+                   .argName("SECONDS")
+                   .help("timeout per MLflow REST request")
+                   .handler([&](std::string_view value) {
+                       args.mlflow_timeout_seconds =
+                           std::atof(std::string(value).c_str());
                    }));
     parser.add(Option("--gp-environment-types")
                    .argName("FILE")
@@ -720,13 +767,14 @@ CliArgs parseCli(int argc, char** argv)
             .help("metatomic .pt or UMA/OMol AOTI .pt2 model path")
             .handler([&](std::string_view value) { args.model_path = value; }));
 
-    parser.add(Option("--potential")
-                   .argName("NAME")
-                   .help("lj|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|uma|omol|am1|mopac")
-                   .handler([&](std::string_view value) {
-                       args.potential = std::string(value);
-                       args.potential_set = true;
-                   }));
+    parser.add(
+        Option("--potential")
+            .argName("NAME")
+            .help("lj|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|uma|omol|am1|mopac")
+            .handler([&](std::string_view value) {
+                args.potential = std::string(value);
+                args.potential_set = true;
+            }));
     parser.add(
         Option("--device")
             .argName("DEV")
@@ -755,12 +803,13 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.mopac_charge = parseCliInt(value);
                    }));
-    parser.add(Option("--mopac-spin")
-                   .argName("N")
-                   .help("OpenMOPAC spin excitations, not multiplicity (default 0)")
-                   .handler([&](std::string_view value) {
-                       args.mopac_spin = parseCliInt(value);
-                   }));
+    parser.add(
+        Option("--mopac-spin")
+            .argName("N")
+            .help("OpenMOPAC spin excitations, not multiplicity (default 0)")
+            .handler([&](std::string_view value) {
+                args.mopac_spin = parseCliInt(value);
+            }));
     parser.add(Option("--mopac-model")
                    .argName("N")
                    .help("OpenMOPAC model; 4 is AM1 (default 4)")
@@ -1750,6 +1799,41 @@ int main(int argc, char** argv)
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
     applyNwchemSafeGpDefaults(cli);
     atmd::AtomicDimer atomic_dimer;
+    std::unique_ptr<gpr::track::MlflowRun> tracking_run;
+    if (shouldReportProcessStatus()) {
+        gpr::track::MlflowRun::Options options;
+        options.store = cli.mlflow_store;
+        options.tracking_uri = cli.mlflow_tracking_uri;
+        options.experiment = cli.mlflow_experiment;
+        options.run_name = cli.mlflow_run_name;
+        options.timeout_seconds = cli.mlflow_timeout_seconds;
+        for (const auto& tag: cli.mlflow_tags) {
+            const std::size_t eq = tag.find('=');
+            if (eq == std::string::npos) continue;
+            options.tags[tag.substr(0, eq)] = tag.substr(eq + 1);
+        }
+        options.tags["stage"] = "search";
+        options.tags["binary"] = "gprd";
+        tracking_run = gpr::track::MlflowRun::start(options);
+        if (tracking_run) {
+            std::string argv_line;
+            for (int i = 1; i < argc; ++i)
+                argv_line += (i > 1 ? " " : "") + std::string(argv[i]);
+            tracking_run->logParam("argv", argv_line);
+            tracking_run->logParam("pos_file", cli.pos_file);
+            tracking_run->logParam("config_file", cli.config_file);
+            tracking_run->logParam("orient_file", cli.orient_file);
+            tracking_run->logParam("linalg_threads",
+                                   static_cast<long>(cli.linalg_threads));
+            tracking_run->flush();
+            const std::filesystem::path pos = cli.pos_file;
+            std::ofstream((pos.has_parent_path() ? pos.parent_path()
+                                                 : std::filesystem::path(".")) /
+                          "mlflow.run.json")
+                << tracking_run->identityJson() << "\n";
+            gpr::track::setActiveRun(tracking_run.get());
+        }
+    }
 
     if (!cli.pos_file.empty()) {
 #ifdef USE_READCON
@@ -2051,6 +2135,19 @@ int main(int argc, char** argv)
         std::cout << "End of final midpoint coordinates\n";
     }
     const int exit_code = atmd::convergenceExitCode(atomic_dimer);
+    if (tracking_run) {
+        auto& t = *tracking_run;
+        t.logMetric("search.oracle_total", atomic_dimer.getTotalForceCalls());
+        t.logMetric("search.outer_iterations", atomic_dimer.getIterations());
+        t.logMetric("search.converged", exit_code == EXIT_SUCCESS ? 1.0 : 0.0);
+        t.logMetric("search.final_energy_ev", atomic_dimer.getFinalEnergy());
+        t.logMetric("search.final_force",
+                    atomic_dimer.getFinalForceNormForConvergence());
+        t.logMetric("search.final_curvature", atomic_dimer.getFinalCurvature());
+        t.setTag("search.converged", exit_code == EXIT_SUCCESS ? "yes" : "no");
+        t.finish(gpr::track::MlflowRun::Status::Finished);
+        gpr::track::setActiveRun(nullptr);
+    }
     if (exit_code != EXIT_SUCCESS && shouldReportProcessStatus()) {
         std::cerr << "Error: dimer search did not converge after "
                   << atomic_dimer.getIterations()
