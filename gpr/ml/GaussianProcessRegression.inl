@@ -923,7 +923,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             const bool single_rank_dense_trace =
                 use_cached_inverse_trace && _mpi_st.nprow() == 1 &&
                 _mpi_st.npcol() == 1 &&
-                std::getenv("GPR_GRADIENT_ENTRYWISE") == nullptr &&
+                std::getenv("GPR_GRADIENT_DENSE") != nullptr &&
                 owned_obs_rows.size() == static_cast<std::size_t>(num_rep) &&
                 owned_obs_cols.size() == static_cast<std::size_t>(num_rep);
             const Eigen::Index inverse_leading_dimension =
@@ -933,7 +933,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             auto accumulate_owned_subset_dense =
                 [&](const Index_t row_val, const Index_t col_val,
                     const std::vector<FieldMatrixd>& fields,
-                    const bool transpose_field) {
+                    const bool transpose_field,
+                    std::vector<linalg::CompensatedSum>& trace_out,
+                    std::vector<double>& quad_out) {
                     const double* inverse = _mpi_st.cached_inv();
                     const Eigen::Index stride =
                         static_cast<Eigen::Index>(tile_size);
@@ -977,20 +979,82 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             if (quadratic)
                                 quad_term += shift;
                             else
-                                Bdl[elt] += shift;
+                                quad_out[elt] += shift;
                         }
-                        cached_inverse_trace[elt].add(trace_term);
-                        if (quadratic) Bdl[elt] += quad_term;
+                        trace_out[elt].add(trace_term);
+                        if (quadratic) quad_out[elt] += quad_term;
                     }
                 };
+            // GPR_GRADIENT_DENSE selects the dense contraction.
+            // GPR_GRADIENT_CHECK compares both accumulations on each block
+            // and reports disagreements in trace or quadratic contributions.
+            const bool check_dense_against_entrywise =
+                single_rank_dense_trace &&
+                std::getenv("GPR_GRADIENT_CHECK") != nullptr;
+            struct DenseCheck {
+                std::vector<linalg::CompensatedSum>& trace;
+                std::vector<double>& quad;
+                std::vector<linalg::CompensatedSum> trace_dense;
+                std::vector<double> quad_dense;
+                std::vector<double> trace_before;
+                std::vector<double> quad_before;
+                Index_t row_val, col_val;
+                ~DenseCheck()
+                {
+                    for (std::size_t elt = 0; elt < trace_dense.size(); ++elt) {
+                        const double entry_trace = trace[elt].sum +
+                                                   trace[elt].corr -
+                                                   trace_before[elt];
+                        const double entry_quad = quad[elt] - quad_before[elt];
+                        const double dense_trace =
+                            trace_dense[elt].sum + trace_dense[elt].corr;
+                        const double dense_quad = quad_dense[elt];
+                        const bool trace_off =
+                            std::abs(entry_trace - dense_trace) >
+                            1e-9 * (1.0 + std::abs(entry_trace));
+                        const bool quad_off =
+                            std::abs(entry_quad - dense_quad) >
+                            1e-9 * (1.0 + std::abs(entry_quad));
+                        if (trace_off || quad_off)
+                            std::fprintf(stderr,
+                                         "[gradient-check] block (%ld,%ld) "
+                                         "elt %zu trace entry %.17g dense "
+                                         "%.17g quad entry %.17g dense %.17g\n",
+                                         static_cast<long>(row_val),
+                                         static_cast<long>(col_val), elt,
+                                         entry_trace, dense_trace, entry_quad,
+                                         dense_quad);
+                    }
+                }
+            };
             auto accumulate_owned_subset =
                 [&](const Index_t row_val, const Index_t col_val,
                     const std::vector<FieldMatrixd>& fields,
                     const bool transpose_field = false) {
-                    if (single_rank_dense_trace) {
-                        accumulate_owned_subset_dense(row_val, col_val, fields,
-                                                      transpose_field);
+                    if (single_rank_dense_trace &&
+                        !check_dense_against_entrywise) {
+                        accumulate_owned_subset_dense(
+                            row_val, col_val, fields, transpose_field,
+                            cached_inverse_trace, Bdl);
                         return;
+                    }
+                    std::unique_ptr<DenseCheck> check;
+                    if (check_dense_against_entrywise) {
+                        check.reset(new DenseCheck{
+                            cached_inverse_trace, Bdl,
+                            std::vector<linalg::CompensatedSum>(n_hp),
+                            std::vector<double>(n_hp, 0.0),
+                            std::vector<double>(n_hp, 0.0),
+                            std::vector<double>(n_hp, 0.0), row_val, col_val});
+                        for (Index_t elt = 0; elt < n_hp; ++elt) {
+                            check->trace_before[elt] =
+                                cached_inverse_trace[elt].sum +
+                                cached_inverse_trace[elt].corr;
+                            check->quad_before[elt] = Bdl[elt];
+                        }
+                        accumulate_owned_subset_dense(
+                            row_val, col_val, fields, transpose_field,
+                            check->trace_dense, check->quad_dense);
                     }
                     // Pass 1 walks owned entries in column-major order. The
                     // solve-based fallback stores DKdist contiguously, while
@@ -1757,6 +1821,20 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         static_cast<int>(trace_parts.size()));
                 for (Index_t elt = 0; elt < n_hp; ++elt)
                     Cdl[elt] = trace_parts[elt] + trace_parts[n_hp + elt];
+                if (std::getenv("GPR_GRADIENT_PRINT") != nullptr) {
+                    std::fprintf(stderr, "[gradient-final] n=%ld",
+                                 static_cast<long>(Ddim_rows));
+                    const Eigen::VectorXd theta_now =
+                        cov_func.combineParameters();
+                    for (Eigen::Index k = 0; k < theta_now.size(); ++k)
+                        std::fprintf(stderr, " w[%ld]=%.17g",
+                                     static_cast<long>(k), theta_now(k));
+                    for (Index_t elt = 0; elt < n_hp; ++elt)
+                        std::fprintf(stderr, " C[%ld]=%.17g B[%ld]=%.17g",
+                                     static_cast<long>(elt), Cdl[elt],
+                                     static_cast<long>(elt), Bdl[elt]);
+                    std::fprintf(stderr, "\n");
+                }
             }
             if (!serial_per_rank && _mpi_np > 1 && n_hp > 0) {
                 if (use_cached_inverse_trace) {
