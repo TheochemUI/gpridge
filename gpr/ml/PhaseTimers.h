@@ -37,6 +37,9 @@ struct PhaseTimers {
     static inline double subset_seconds = 0.0;     // FPS subset selection
     static inline double condition_seconds = 0.0;  // full-data conditioning
     static inline double cholesky_seconds = 0.0;   // dense/ScaLAPACK factor
+    static inline double predict_seconds = 0.0;    // surrogate predictions
+    static inline int predict_count = 0;
+    static inline double oracle_seconds = 0.0;  // oracle evaluations
     /// Peak resident size seen at the end of any timed phase since the last
     /// reset (MB), and the phase that set it: where an outer iteration's
     /// memory goes (a refit's dense temporaries are freed before the outer
@@ -80,6 +83,9 @@ struct PhaseTimers {
         subset_seconds = 0.0;
         condition_seconds = 0.0;
         cholesky_seconds = 0.0;
+        predict_seconds = 0.0;
+        predict_count = 0;
+        oracle_seconds = 0.0;
         rss_peak_mb = 0.0;
         rss_peak_phase = "";
     }
