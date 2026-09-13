@@ -430,6 +430,7 @@ executable(
     link_language: 'cpp',
 )
 
+test_env.set('GPR_ENGINE_LIBRARY', libgpr_engine.full_path())
 foreach test : test_array
     test_executable = executable(
         test.get(0),
@@ -445,6 +446,7 @@ foreach test : test_array
         test_executable,
         workdir: meson.project_source_root(),
         env: test_env,
+        depends: test.get(0) == 'test_gpr_params_oracle' ? [libgpr_engine] : [],
     )
     if test.get(0) == 'test_atomic_dimer' and linalg_backend in [
         'scalapack',
