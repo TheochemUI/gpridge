@@ -14864,6 +14864,8 @@ GPNEBResult runGpOieNeb(
                      gpr::PhaseTimers::factorization_seconds)
                 .add("seconds_objective", gpr::PhaseTimers::objective_seconds)
                 .add("seconds_residual", gpr::PhaseTimers::residual_seconds)
+                .add("seconds_correction", gpr::PhaseTimers::correction_seconds)
+                .add("seconds_gradient", gpr::PhaseTimers::gradient_seconds)
                 .add("objective_count",
                      static_cast<long>(gpr::PhaseTimers::objective_count))
                 .add("factorization_count",
@@ -14915,6 +14917,10 @@ GPNEBResult runGpOieNeb(
                                static_cast<double>(training_obs.R.rows()),
                                step);
             tracker->logMetric("band.seconds_refit", phase_refit_seconds, step);
+            tracker->logMetric("band.seconds_correction",
+                               gpr::PhaseTimers::correction_seconds, step);
+            tracker->logMetric("band.seconds_gradient",
+                               gpr::PhaseTimers::gradient_seconds, step);
             tracker->logMetric("band.seconds_inner", phase_inner_seconds, step);
             tracker->logMetric("band.seconds_predict", phase_predict_seconds,
                                step);
@@ -15092,6 +15098,7 @@ GPNEBResult runGpOieNeb(
                       << " nfac=" << gpr::PhaseTimers::factorization_count
                       << " fac_rows=" << gpr::PhaseTimers::factorization_rows
                       << " pt_resid=" << gpr::PhaseTimers::residual_seconds
+                      << " pt_corr=" << gpr::PhaseTimers::correction_seconds
                       << " rss_mb=" << detail::residentSetMegabytes()
                       << " rss_peak_mb=" << gpr::PhaseTimers::rss_peak_mb
                       << " rss_peak_phase=" << gpr::PhaseTimers::rss_peak_phase;

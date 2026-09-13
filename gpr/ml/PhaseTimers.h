@@ -26,6 +26,7 @@ struct PhaseTimers {
     static inline long factorization_rows = 0;
     /// Residual-kernel candidate fits of the active correction.
     static inline double residual_seconds = 0.0;
+    static inline double correction_seconds = 0.0;
     /// Peak resident size seen at the end of any timed phase since the last
     /// reset (MB), and the phase that set it: where an outer iteration's
     /// memory goes (a refit's dense temporaries are freed before the outer
@@ -58,6 +59,7 @@ struct PhaseTimers {
         factorization_count = 0;
         factorization_rows = 0;
         residual_seconds = 0.0;
+        correction_seconds = 0.0;
         rss_peak_mb = 0.0;
         rss_peak_phase = "";
     }
