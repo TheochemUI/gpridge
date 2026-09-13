@@ -3544,15 +3544,12 @@ bool AdjacentMepRecoveryState::commitPendingTrial(
 /// surrogate Hessian's spectrum with the measured gradient as the force,
 /// the lowest curvature reversed; the caller holds the image through the
 /// next surrogate relaxation and measures it there.
-bool applyOieMeasuredClimbingImageStep(NEBPath& path, int image_idx,
-                                       ActiveLearningSession& session,
-                                       NEBOracle& oracle, int& oracle_calls,
-                                       bool project_rotations, double conv_tol,
-                                       double max_radius, double& radius,
-                                       bool surrogate_measured_non_descent,
-                                       int outer, bool verbose,
-                                       const std::array<double, 9>& cell,
-                                       double contact_floor)
+bool applyOieMeasuredClimbingImageStep(
+    NEBPath& path, int image_idx, ActiveLearningSession& session,
+    NEBOracle& oracle, int& oracle_calls, bool project_rotations,
+    double conv_tol, double max_radius, double& radius,
+    bool surrogate_measured_non_descent, int outer, bool verbose,
+    const std::array<double, 9>& cell, double contact_floor)
 {
     if (image_idx <= 0 || image_idx >= path.numImages() - 1) return false;
     Image& image = path.image(image_idx);
