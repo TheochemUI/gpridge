@@ -8598,30 +8598,19 @@ GPNEBResult runGpOieNeb(
             }
         };
 
-    // Initial training set: include the just-evaluated endpoints
-    // (and any pre-existing intermediates marked evaluated).
-    // With a session that already carries observations from a
-    // previous phase, skip if those positions are already in the
-    // training set. Simplest correct check: if training_obs is
-    // already non-empty, leave it; the outer loop will add new
-    // oracle observations as they come in. Cold-start sessions
-    // (empty training_obs) get seeded here.
-    if (training_obs.R.rows() == 0) {
-        for (int i = 0; i < path.numImages(); ++i) {
-            if (path.image(i).evaluated) {
-                // Seed both the global ~training_obs~ and the
-                // image's local set so each per-image GP starts
-                // with the observation at its own position.
-                if (session) {
-                    session->appendObservation(i, path.image(i).positions,
-                                               path.image(i).energy,
-                                               path.image(i).gradient);
-                } else {
-                    appendObservation(training_obs, path.image(i).positions,
-                                      path.image(i).energy,
-                                      path.image(i).gradient);
-                }
-            }
+    // Initial-design evaluations enter the global corpus at measurement.
+    // Populate each image's local view, including a refined warm band, without
+    // recording those same acquisitions twice.
+    for (int i = 0; i < path.numImages(); ++i) {
+        if (!path.image(i).evaluated) continue;
+        if (session) {
+            session->appendObservation(i, path.image(i).positions,
+                                       path.image(i).energy,
+                                       path.image(i).gradient,
+                                       ObservationRetention::AlreadyRecorded);
+        } else {
+            appendObservation(training_obs, path.image(i).positions,
+                              path.image(i).energy, path.image(i).gradient);
         }
     }
 
@@ -15696,6 +15685,9 @@ GPNEBResult runGpOieNeb(
             path.image(gp_max_idx).energy = e_saddle;
             path.image(gp_max_idx).gradient = g_saddle;
             path.image(gp_max_idx).evaluated = true;
+            if (session)
+                session->appendObservation(gp_max_idx, saddle_pos, e_saddle,
+                                           g_saddle);
             result.max_energy_image = gp_max_idx;
         } else {
             result.max_energy_image =
@@ -15816,6 +15808,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             path.image(path.numImages() - 1).energy = res[1].energy;
             path.image(path.numImages() - 1).gradient = res[1].gradient;
             path.image(path.numImages() - 1).evaluated = true;
+            if (session) {
+                session->appendObservation(0, path.image(0).positions,
+                                           res[0].energy, res[0].gradient);
+                session->appendObservation(path.numImages() - 1,
+                                           path.image(path.numImages() - 1).positions,
+                                           res[1].energy, res[1].gradient);
+            }
 
             // Oracle calls are distributed; we increment by the number of
             // points evaluated across all ranks.
@@ -15862,6 +15861,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.image(i).energy = res[k].energy;
                 path.image(i).gradient = res[k].gradient;
                 path.image(i).evaluated = true;
+                if (session)
+                    session->appendObservation(i, path.image(i).positions,
+                                               res[k].energy, res[k].gradient);
             }
             result.oracle_calls += static_cast<int>(intermediates.size());
             result.oracle_calls_initial +=
