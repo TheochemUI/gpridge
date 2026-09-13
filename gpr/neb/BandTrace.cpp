@@ -35,8 +35,9 @@ OieBandTraceRecord captureOieBandTrace(
             rec.neb_force_norm[i] = std::isfinite(force) ? force : 0.0;
         }
         if (con_geometry)
-            rec.positions[i].assign(image.positions.data(),
-                                    image.positions.data() + image.positions.size());
+            rec.positions[i].assign(
+                image.positions.data(),
+                image.positions.data() + image.positions.size());
     }
     rec.global_posterior_variance.R = rec.global_posterior_mean.R;
     gp.calculatePotentialDispatched(rec.global_posterior_mean);

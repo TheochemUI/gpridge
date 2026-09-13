@@ -21,8 +21,7 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::energyGradientBlock(
     Eigen::MatrixXd weighted_right(dr, right.values.cols());
     for (Eigen::Index a = 0; a < left.values.rows(); ++a) {
         const int species = left.atomic_numbers[a];
-        if (log_length_species != 0 && species != log_length_species)
-            continue;
+        if (log_length_species != 0 && species != log_length_species) continue;
         const auto found = length_scales.find(species);
         const double length =
             found == length_scales.end() ? 1.0 : found->second;
@@ -34,17 +33,15 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::energyGradientBlock(
             const Eigen::VectorXd difference =
                 (left.values.row(a) - right.values.row(b)).transpose();
             const double k =
-                magnitude_variance * std::exp(-0.5 * inverse_variance *
-                                              difference.squaredNorm());
+                magnitude_variance *
+                std::exp(-0.5 * inverse_variance * difference.squaredNorm());
             const auto& jb = right.jacobians[b];
             const Eigen::VectorXd l = ja * difference;
             const Eigen::VectorXd r = jb * difference;
             const bool derivative = log_length_species != 0;
-            const double distance =
-                inverse_variance * difference.squaredNorm();
+            const double distance = inverse_variance * difference.squaredNorm();
             const double energy_weight = derivative ? distance : 1.0;
-            const double gradient_weight =
-                derivative ? distance - 2.0 : 1.0;
+            const double gradient_weight = derivative ? distance - 2.0 : 1.0;
             const double product_weight = derivative ? distance - 4.0 : 1.0;
             result(0, 0) += energy_weight * k;
             result.block(1, 0, dl, 1).noalias() -=
@@ -65,7 +62,6 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::energyGradientBlock(
     return result;
 }
 
-
 Eigen::MatrixXd SpeciesEnvironmentKernel::covarianceBlock(
     const Eigen::MatrixXd& left_positions,
     const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
@@ -76,8 +72,8 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::covarianceBlock(
         throw std::invalid_argument("atomic covariance channel is invalid");
     const auto left = evaluate(left_positions);
     const auto right = evaluate(right_positions);
-    Eigen::MatrixXd result = Eigen::MatrixXd::Zero(left_positions.rows(),
-                                                   right_positions.rows());
+    Eigen::MatrixXd result =
+        Eigen::MatrixXd::Zero(left_positions.rows(), right_positions.rows());
     for (Eigen::Index i = 0; i < result.rows(); ++i) {
         for (Eigen::Index j = 0; j < result.cols(); ++j) {
             if (left[i].values.cols() != right[j].values.cols())
@@ -95,7 +91,8 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::covarianceBlock(
                         (left[i].values.row(a) - right[j].values.row(b))
                             .transpose();
                     const double k = magnitude_variance_ *
-                        std::exp(-0.5 * inverse_variance * difference.squaredNorm());
+                                     std::exp(-0.5 * inverse_variance *
+                                              difference.squaredNorm());
                     // A selected channel contracts only its Jacobian row;
                     // energy covariance requires no Jacobian product.
                     if (left_channel < 0 && right_channel < 0) {
@@ -105,15 +102,19 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::covarianceBlock(
                     const auto& ja = left[i].jacobians[a];
                     const auto& jb = right[j].jacobians[b];
                     const double l = left_channel < 0
-                        ? 0.0 : ja.row(left_channel).dot(difference);
-                    const double r = right_channel < 0
-                        ? 0.0 : jb.row(right_channel).dot(difference);
+                                         ? 0.0
+                                         : ja.row(left_channel).dot(difference);
+                    const double r =
+                        right_channel < 0
+                            ? 0.0
+                            : jb.row(right_channel).dot(difference);
                     if (left_channel < 0)
                         result(i, j) += k * inverse_variance * r;
                     else if (right_channel < 0)
                         result(i, j) -= k * inverse_variance * l;
                     else
-                        result(i, j) += k * inverse_variance *
+                        result(i, j) +=
+                            k * inverse_variance *
                             (ja.row(left_channel).dot(jb.row(right_channel)) -
                              inverse_variance * l * r);
                 }
