@@ -2511,6 +2511,7 @@ struct NEBBandObjectiveGeodesicOptions {
     // extrapolation; this catches the physically unacceptable geometry the
     // feature-space metric can miss. <= 0 disables.
     double min_distance_ratio_limit = 0.0;
+    std::array<double, 9> cell{};
     // Per-primitive internal trust radii derived from the band's own
     // discretization (internalTrustFromPathSpacing): a relaxation step may
     // change each internal by about one inter-image spacing before it jumps
