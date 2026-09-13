@@ -959,7 +959,14 @@ public:
     {
         objective_stationarity_skip_auto_ = use;
         // The fit stops at the same stationarity scale the skip test uses.
-        scg_opt_settings.stationarity_step_stop = use;
+        scg_opt_settings.stationarity_step_stop = use && fit_step_stop_;
+    }
+    /// Whether the auto stationarity mode also ends each fit at its scale.
+    void setFitStepStop(bool use) noexcept
+    {
+        fit_step_stop_ = use;
+        scg_opt_settings.stationarity_step_stop =
+            objective_stationarity_skip_auto_ && use;
     }
     [[nodiscard]] bool getObjectiveStationaritySkipAuto() const noexcept
     {
@@ -2825,6 +2832,7 @@ private:
     bool use_alpha_k_laplace_mean_ = true;
     double laplace_skip_scg_threshold_ = 0.0;
     bool objective_stationarity_skip_auto_ = false;
+    bool fit_step_stop_ = true;
     bool use_training_geometry_handle_ = true;
     struct BaseKernelExecutionConfig {
         bool use_hssvd_backend = true;

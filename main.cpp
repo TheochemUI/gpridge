@@ -50,7 +50,7 @@
 #include "rgpot/UmaPot/UmaPot.hpp"
 #endif
 #ifdef GPRN_HAS_MOPAC
-#include "gpr/potentials/MopacRgPot.hpp"
+#include "rgpot/MOPACPot/MOPACPot.hpp"
 #endif
 
 #if defined(RGPOT_HAS_NWCHEM_FRONTEND) &&             \
@@ -2084,12 +2084,19 @@ int main(int argc, char** argv)
 #endif
 #ifdef GPRN_HAS_MOPAC
         } else if (cli.potential == "mopac" || cli.potential == "am1") {
-            gpr::pot::MopacRgPot::Config mcfg;
+            rgpot::MOPACPot::Config mcfg;
             mcfg.charge = cli.mopac_charge;
             mcfg.spin = cli.mopac_spin;
             mcfg.model = cli.mopac_model;
             try {
-                gpr::pot::MopacRgPot mpot(mcfg);
+                rgpot::MOPACPot mpot(mcfg);
+                if (!mpot.available()) {
+                    std::cerr << "Error: MOPACPot unavailable; set "
+                                 "MOPACC_LIBRARY (or RGPOT_MOPACC_ENGINE) to "
+                                 "libmopacc.so\n";
+                    mpi_lifetime.finalize();
+                    return 1;
+                }
                 auto potential = pot::PotentialWrapper::from_rgpot(mpot);
                 atomic_dimer.execute(potential);
             } catch (const std::exception& ex) {

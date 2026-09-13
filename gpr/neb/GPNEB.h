@@ -506,6 +506,9 @@ struct GPNEBConfig {
     /// Student-t degrees of freedom of the robust row model; 0 keeps the
     /// Gaussian likelihood.
     double robust_nu = 0.0;
+    /// Stop each hyperparameter fit at the stationarity scale of the auto
+    /// skip test (the model turns this on with that mode).
+    bool fit_step_stop = true;
     // Virtual derivative observations (Riihimaki-Vehtari conjugate
     // constraints) at internal-trust clip points: when the inner loop
     // breaks on drift, pin the posterior toward the prior mean at the
