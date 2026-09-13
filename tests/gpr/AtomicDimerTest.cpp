@@ -4895,7 +4895,7 @@ TEST(DimerRelaxationProgressCertificateTest,
     EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
                   /*curvature=*/-3.0, /*current_residual=*/1.0, force_tolerance,
                   /*proposed_force_variance=*/0.04),
-              Action::OracleTrustedTrial);
+              Action::AcceptTrustedTrial);
     EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
                   /*curvature=*/-3.0, /*current_residual=*/1.0, force_tolerance,
                   std::numeric_limits<double>::infinity()),
@@ -4919,7 +4919,7 @@ TEST(DimerRelaxationProgressCertificateTest,
     EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
                   /*curvature=*/-3.0, /*current_residual=*/1.0, force_tolerance,
                   /*proposed_force_variance=*/1.0, far_from_convergence_scale),
-              Action::OracleTrustedTrial);
+              Action::AcceptTrustedTrial);
 
     EXPECT_DOUBLE_EQ(atmd::dimerPosteriorActionForceScale(
                          /*current_residual=*/0.1, force_tolerance),
@@ -4973,6 +4973,34 @@ TEST(DimerRelaxationProgressCertificateTest,
                   /*curvature=*/-3.0, /*current_residual=*/0.1, force_tolerance,
                   /*proposed_force_variance=*/0.05),
               Action::OracleTrustedTrial);
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/-3.0, /*current_residual=*/0.3, force_tolerance,
+                  /*proposed_force_variance=*/0.25, /*scale=*/0.3),
+              Action::OracleTrustedTrial);
+}
+
+TEST_F(AtomicDimerTest, AccurateForceRejectsAThrowingTruePes)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0, 0, 0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    gpr::Observation seed;
+    seed.R = reference;
+    seed.E = gpr::FieldMatrixd::Constant(1, 1, 4.0);
+    seed.G = gpr::Coord::Constant(1, 9, 0.2);
+    initializeTriatomicDimerForHssvdTest(dimer, reference, nullptr, &seed,
+                                         &seed);
+    const auto rows_before =
+        dimer.getMidPointCoordForAllObservationPointsRef().rows();
+    pot::PotentialWrapper boom([](long, const double*, const int*, double*,
+                                  double*, double*, const double*) {
+        throw std::runtime_error("THE SCF CALCULATION FAILED");
+    });
+    gpr::Observation trial;
+    trial.R = reference;
+    trial.R(0, 3) += 0.2;
+    EXPECT_FALSE(measureArchiveCandidate(trial, boom));
+    EXPECT_EQ(dimer.getMidPointCoordForAllObservationPointsRef().rows(),
+              rows_before);
 }
 
 #ifdef USE_READCON_DB
