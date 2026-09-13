@@ -1660,7 +1660,10 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivativesFromGeometry(
     // at unit lengthscale (negated by buildCrossBlockGeometry /
     // DerivativesOnly). So accumulating inv_l_pt^2 * geometry.d1[pt] gives
     // -derivatives.D1[0]_actual.
-    FieldMatrixd d1_accum_neg = FieldMatrixd::Zero(rows, cols);
+    static thread_local FieldMatrixd d1_accum_neg;
+    if (d1_accum_neg.rows() != rows || d1_accum_neg.cols() != cols)
+        d1_accum_neg.resize(rows, cols);
+    d1_accum_neg.setZero();
     if (!accumulate_per_pt(geometry.d1, d1_accum_neg, theta, scalar_length,
                            n_pt)) {
         return fail();
@@ -1757,9 +1760,14 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivatives2FromGeometry(
 
     // Per-dim accumulates at actual lengthscale (negated, matching the
     // d1_accum_neg / d2_accum_neg / d12_accum_neg pattern).
-    FieldMatrixd d1_neg = FieldMatrixd::Zero(rows, cols);
-    FieldMatrixd d2_neg = FieldMatrixd::Zero(rows, cols);
-    FieldMatrixd d12_neg = FieldMatrixd::Zero(rows, cols);
+    // Scratch reused across the channel-block pairs of a gradient: the
+    // routine runs once per pair, tens of thousands of times per gradient.
+    static thread_local FieldMatrixd d1_neg, d2_neg, d12_neg;
+    for (FieldMatrixd* scratch: {&d1_neg, &d2_neg, &d12_neg}) {
+        if (scratch->rows() != rows || scratch->cols() != cols)
+            scratch->resize(rows, cols);
+        scratch->setZero();
+    }
     if (!accumulate_per_pt(geometry.d1, d1_neg, theta, scalar_length, n_pt) ||
         !accumulate_per_pt(geometry.d2, d2_neg, theta, scalar_length, n_pt) ||
         !accumulate_per_pt(geometry.d12, d12_neg, theta, scalar_length, n_pt)) {
