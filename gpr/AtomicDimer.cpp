@@ -1889,9 +1889,23 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
     const int status = kappa_dimer_client_->kappaDimerForce(
         &config, dof, gradient.data(), orient.data(), excluded.cols(),
         excluded.data(), callback, &action, force.data(), &report);
-    if (status != 0)
-        throw std::runtime_error("rgsaddle kappa force failed with status " +
-                                 std::to_string(status));
+    if (status != 0) {
+        // A refused kappa force (a non-finite surrogate Hessian action at
+        // this midpoint, a solver failure) is a statement about the
+        // surrogate here, not a reason to end the search: the plain dimer
+        // translation on the surrogate gradient takes the step, and the
+        // measured checks of the outer loop judge it. A non-finite
+        // gradient leaves the midpoint in place for the same judgement.
+        log_man << "Kappa dimer force unavailable (rgsaddle status " << status
+                << "); plain dimer translation on the surrogate gradient.\n";
+        if (!G01_approx_negative.allFinite()) {
+            R_new = middle_point.R;
+            return;
+        }
+        dimer.translate(middle_point.R, orient, G01_approx_negative, curvature,
+                        transition_param, trans_info, R_new);
+        return;
+    }
     log_man << "Kappa dimer: kappa=" << report.kappa
             << " tangent_curvature=" << report.tangent_curvature
             << " hessian_actions=" << report.hessian_actions << "\n";
