@@ -744,6 +744,75 @@ TEST(SpeciesEnvironmentKernelTest, DifferentCentralElementsDoNotShareEnergy)
     EXPECT_EQ(same.bottomRows(3).squaredNorm(), 0.0);
 }
 
+TEST(SpeciesEnvironmentKernelTest, MeanProductAvoidsDenseCartesianBlocks)
+{
+    struct CountingKernel : gpr::SpeciesEnvironmentKernel {
+        using SpeciesEnvironmentKernel::SpeciesEnvironmentKernel;
+        mutable int dense_products = 0;
+        Eigen::MatrixXd jointEnergyGradientCrossCovariance(
+            const Eigen::MatrixXd& left,
+            const Eigen::MatrixXd& right) const override
+        {
+            ++dense_products;
+            return SpeciesEnvironmentKernel::jointEnergyGradientCrossCovariance(
+                left, right);
+        }
+    };
+    using Executor = gpr::linalg::LocalExecutor;
+    const gpr::SpeciesEnvironmentKernel reference(
+        affineEnvironments, {{1, 0.7}, {8, 1.1}}, 1.7, Executor(1));
+    Eigen::MatrixXd training(7, 9);
+    for (Eigen::Index row = 0; row < training.rows(); ++row)
+        for (Eigen::Index d = 0; d < training.cols(); ++d)
+            training(row, d) = waterAnchor()(d) +
+                               0.07 * std::sin((row + 1.0) * (d + 1.0));
+    const Eigen::MatrixXd query = training.bottomRows(3).array() + 0.11;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(70, -1.3, 1.7);
+    const Eigen::VectorXd expected =
+        reference.jointEnergyGradientCrossCovariance(query, training) * weights;
+    const int maximum = Executor::parallelAvailable() ? 4 : 1;
+    for (int threads = 1; threads <= maximum; ++threads) {
+        const CountingKernel kernel(affineEnvironments,
+                                    {{1, 0.7}, {8, 1.1}}, 1.7,
+                                    Executor(threads));
+        const auto actual = kernel.applyJointCrossCovariance(query, training,
+                                                              weights);
+        ASSERT_EQ(actual.size(), expected.size());
+        EXPECT_LT((actual - expected).norm(), 1e-12 * expected.norm());
+        EXPECT_EQ(kernel.dense_products, 0);
+    }
+}
+
+TEST(SpeciesEnvironmentKernelTest, MeanProductPreservesNonlinearFeatureForces)
+{
+    const gpr::SpeciesEnvironmentKernel kernel(radialEnvironments,
+                                               {{1, 0.3}, {8, 0.7}}, 1.3);
+    gpr::Coord training(2, 6);
+    training << 0, 0, 0, 1.0, 0.2, 0, 0.1, 0, 0.1, 1.2, 0.1, 0.2;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(14, -1.5, 2.0);
+    const gpr::Coord query = training.array() + 0.03;
+    const Eigen::VectorXd explicit_product =
+        kernel.jointEnergyGradientCrossCovariance(query, training) * weights;
+    const auto actual = kernel.applyJointCrossCovariance(query, training, weights);
+    EXPECT_LT((actual - explicit_product).norm(), 1e-12 * explicit_product.norm());
+    for (Eigen::Index d = 0; d < query.cols(); ++d) {
+        gpr::Coord plus = query, minus = query;
+        plus.col(d).array() += 1e-6;
+        minus.col(d).array() -= 1e-6;
+        const Eigen::VectorXd fd =
+            (kernel.applyJointCrossCovariance(plus, training, weights) -
+             kernel.applyJointCrossCovariance(minus, training, weights)) / 2e-6;
+        EXPECT_LT((fd.head(2) - actual.segment((d + 1) * 2, 2)).norm(), 1e-7);
+    }
+    EXPECT_THROW((void)kernel.applyJointCrossCovariance(query, training,
+                                                       weights.head(13)),
+                 std::invalid_argument);
+    EXPECT_EQ(kernel.applyJointCrossCovariance(gpr::Coord(0, 6), training,
+                                               weights).size(), 0);
+    EXPECT_EQ(kernel.applyJointCrossCovariance(query, gpr::Coord(0, 6),
+                                               Eigen::VectorXd()).norm(), 0.0);
+}
+
 TEST(SpeciesEnvironmentKernelTest, HermiteHessianDifferentiatesFeatureCurvature)
 {
     const gpr::SpeciesEnvironmentKernel kernel(radialEnvironments,

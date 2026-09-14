@@ -299,6 +299,20 @@ Eigen::MatrixXd KernelOperator::jointEnergyGradientCovariance(
     return jointEnergyGradientCrossCovariance(positions, positions);
 }
 
+Eigen::VectorXd KernelOperator::applyJointCrossCovariance(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions,
+    const Eigen::VectorXd& weights) const
+{
+    if (left_positions.cols() <= 0 || right_positions.cols() <= 0 ||
+        !left_positions.allFinite() || !right_positions.allFinite() ||
+        weights.size() != right_positions.rows() * (right_positions.cols() + 1) ||
+        !weights.allFinite())
+        throw std::invalid_argument("invalid joint covariance product inputs");
+    return jointEnergyGradientCrossCovariance(left_positions, right_positions) *
+           weights;
+}
+
 Sum::Sum(std::vector<std::shared_ptr<const KernelOperator>> summands)
     : summands_(std::move(summands))
 {
