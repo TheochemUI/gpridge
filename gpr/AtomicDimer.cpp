@@ -1112,11 +1112,30 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         !(std::isfinite(dimer_sep) && dimer_sep > 0.0))
         return false;
 
+    // Every column of the index stencil has second-order truncation. A
+    // forward axis action would contaminate the matrix's asymmetry with
+    // first-order error and obscure resolved positive transverse modes.
+    gpr::Observation axis_plus, axis_minus;
+    axis_plus.R = midpoint.R + separation * axis.transpose();
+    axis_minus.R = midpoint.R - separation * axis.transpose();
+    if (image1.R.rows() == axis_plus.R.rows() &&
+        image1.R.cols() == axis_plus.R.cols() &&
+        (image1.R.array() == axis_plus.R.array()).all() &&
+        image1.G.rows() == 1 && image1.G.cols() == midpoint.R.cols() &&
+        image1.G.allFinite()) {
+        axis_plus = image1;
+    } else {
+        measure(axis_plus);
+    }
+    measure(axis_minus);
+    if (!axis_plus.G.allFinite() || !axis_minus.G.allFinite()) return false;
+
     Eigen::MatrixXd basis(midpoint.R.cols(), 2);
     basis.col(0) = axis;
     basis.col(1) = transverse;
     Eigen::MatrixXd action(midpoint.R.cols(), 2);
-    action.col(0) = (image1.G - midpoint.G).transpose() / dimer_sep;
+    action.col(0) =
+        (axis_plus.G - axis_minus.G).transpose() / (2.0 * separation);
     action.col(1) = (plus.G - minus.G).transpose() / (2.0 * separation);
     const auto ritzSpectrum = [&](const Eigen::MatrixXd& measured_action) {
         Eigen::Matrix2d ritz = basis.transpose() * measured_action;
