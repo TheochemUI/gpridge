@@ -57,6 +57,18 @@ bool hasFullFitPrefix(const Observation& full, const Observation& background)
     return true;
 }
 
+/// Active objectives report work on their calling thread after workers join.
+struct ActiveObjectiveTimer {
+    ScopedPhaseTimer timer{PhaseTimers::objective_seconds};
+
+    ActiveObjectiveTimer(Eigen::Index rows, Eigen::Index targets)
+    {
+        ++PhaseTimers::objective_count;
+        PhaseTimers::objective_rows += rows;
+        PhaseTimers::objective_channels += targets;
+    }
+};
+
 struct ResidualFitConditioning {
     Coord anchors;
     Eigen::VectorXd noise;
@@ -75,15 +87,29 @@ struct ResidualFitConditioning {
                  EigenMatrix& covariance) const
     {
         const Eigen::Index channels = anchors.cols() + 1;
+        ScopedPhaseTimer timer(PhaseTimers::factorization_seconds);
+        ++PhaseTimers::factorization_count;
+        PhaseTimers::factorization_rows += anchors.rows() * channels;
         return projection.prepare(joint, anchors.rows(),
                                   joint.rows() / channels - anchors.rows(),
                                   anchors.cols(), noise, covariance);
+    }
+
+    bool condition(ConditionalPosterior& posterior,
+                   const EigenMatrix& covariance) const
+    {
+        ScopedPhaseTimer timer(PhaseTimers::factorization_seconds);
+        ++PhaseTimers::factorization_count;
+        PhaseTimers::factorization_rows += covariance.rows();
+        return posterior.condition(covariance);
     }
 
     Eigen::VectorXd gradient(const ConditionalPosterior& posterior,
                              const ConditionalKernelProjection& projection,
                              const std::vector<EigenMatrix>& derivatives) const
     {
+        ScopedPhaseTimer timer(PhaseTimers::gradient_seconds);
+        ++PhaseTimers::gradient_count;
         const EigenMatrix weight = projection.adjoint(
             posterior.negativeLogLikelihoodWeight().transpose());
         Eigen::VectorXd result(derivatives.size());
@@ -138,6 +164,7 @@ struct ChartFitObjective {
                   const Eigen::VectorXd&, const Eigen::VectorXd&,
                   EnergyAndGradient& result)
     {
+        ActiveObjectiveTimer objective_timer(positions.rows() * (positions.cols() + 1), posterior.channels());
         ++evaluations;
         result.energy = std::numeric_limits<double>::infinity();
         result.gradient = Eigen::VectorXd::Constant(
@@ -148,17 +175,20 @@ struct ChartFitObjective {
             !std::isfinite(magnitude) || !(length > 0.0) ||
             !std::isfinite(length) || !std::isfinite(1.0 / (length * length)))
             return;
-        ManifoldEnergyForceKernel kernel(chart, magnitude, length);
         std::vector<EigenMatrix> derivatives;
+        {
+            ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
+        ManifoldEnergyForceKernel kernel(chart, magnitude, length);
         derivatives.push_back(kernel.jointEnergyGradientCovariance(positions));
         kernel.setDerivative(
             ManifoldEnergyForceKernel::Derivative::LogLengthScale);
         derivatives.push_back(kernel.jointEnergyGradientCovariance(positions));
+        }
         EigenMatrix covariance;
         ConditionalKernelProjection projection;
         if (!conditioning.prepare(fixed_covariance + derivatives.front(),
                                   projection, covariance) ||
-            !posterior.condition(covariance))
+            !conditioning.condition(posterior, covariance))
             return;
         result.energy = posterior.negativeLogLikelihood();
         result.gradient =
@@ -191,21 +221,31 @@ struct ActiveFitObjective {
                   const Eigen::VectorXd&, const Eigen::VectorXd&,
                   EnergyAndGradient& result)
     {
+        ActiveObjectiveTimer objective_timer(geometry_indices.size(), posterior.channels());
         ++evaluations;
         result.energy = std::numeric_limits<double>::infinity();
         result.gradient = Eigen::VectorXd::Constant(
             reduced.size(), std::numeric_limits<double>::quiet_NaN());
         const Eigen::VectorXd theta = physicalParameters(reduced);
+        const auto assemble = [&](EigenMatrix& covariance,
+                                  std::vector<EigenMatrix>* derivatives = nullptr,
+                                  const std::vector<Eigen::Index>& selected = {}) {
+            ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
+            return model.evaluateActiveCovarianceFromGeometry(
+                geometry, geometry_indices, theta, active, covariance, false,
+                derivatives, selected);
+        };
         EigenMatrix covariance;
-        if (!model.evaluateActiveCovarianceFromGeometry(
-                geometry, geometry_indices, theta, active, covariance, false))
+        if (!assemble(covariance))
             return;
         ConditionalKernelProjection projection;
         EigenMatrix projected_covariance;
         if (!conditioning.prepare(covariance, projection,
                                   projected_covariance) ||
-            !posterior.condition(projected_covariance))
+            !conditioning.condition(posterior, projected_covariance))
             return;
+        ScopedPhaseTimer gradient_timer(PhaseTimers::gradient_seconds);
+        ++PhaseTimers::gradient_count;
         const EigenMatrix weight = projection.adjoint(
             posterior.negativeLogLikelihoodWeight().transpose());
         const auto contract = [&](const EigenMatrix& derivative) {
@@ -219,9 +259,7 @@ struct ActiveFitObjective {
             const std::vector<Eigen::Index> selected(parameters.begin() + begin,
                                                      parameters.begin() + end);
             std::vector<EigenMatrix> derivatives;
-            if (!model.evaluateActiveCovarianceFromGeometry(
-                    geometry, geometry_indices, theta, active, covariance,
-                    false, &derivatives, selected) ||
+            if (!assemble(covariance, &derivatives, selected) ||
                 derivatives.size() != selected.size() + 1)
                 return;
             covariance.resize(0, 0);
@@ -262,6 +300,8 @@ struct EnvironmentFitObjective {
                   const Eigen::VectorXd&, const Eigen::VectorXd&,
                   EnergyAndGradient& result)
     {
+        ActiveObjectiveTimer objective_timer(static_cast<Eigen::Index>(environments.size()) *
+                (conditioning.anchors.cols() + 1), posterior.channels());
         ++evaluations;
         result.energy = std::numeric_limits<double>::infinity();
         result.gradient = Eigen::VectorXd::Constant(
@@ -275,15 +315,17 @@ struct EnvironmentFitObjective {
             if (!(length > 0.0) || !std::isfinite(length) ||
                 !std::isfinite(1.0 / (length * length)))
                 return;
-        const auto derivatives =
-            SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
+        const auto derivatives = [&] {
+            ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
+            return SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
                 environments, scales, magnitude, species, communication,
                 execution, device);
+        }();
         EigenMatrix covariance;
         ConditionalKernelProjection projection;
         if (!conditioning.prepare(fixed_pair_covariance + derivatives.front(),
                                   projection, covariance) ||
-            !posterior.condition(covariance))
+            !conditioning.condition(posterior, covariance))
             return;
         result.energy = posterior.negativeLogLikelihood();
         result.gradient =
