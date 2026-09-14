@@ -111,8 +111,7 @@ inline void disjoint_sum_bcast(
 
     if (st.nprocs() == 1) return;
 
-    MPI_Allreduce(MPI_IN_PLACE, data, count, MPI_DOUBLE, MPI_SUM,
-                  st.world_comm());
+    disjoint_sum_bcast(data, count, st.communication()->view());
 }
 
 // Replicated inputs and output, with each rank computing disjoint output
