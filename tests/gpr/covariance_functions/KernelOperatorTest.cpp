@@ -123,9 +123,10 @@ TEST(KernelOperatorTest, MeanProductHandlesEmptyObservationSets)
     const gpr::Pullback kernel(makeWaterChart(), 1.3, 0.5);
     const gpr::Coord positions = queryPositions(), empty(0, 9);
     const Eigen::VectorXd weights = Eigen::VectorXd::Ones(20);
-    EXPECT_EQ(kernel.applyJointCrossCovariance(empty, positions, weights).size(), 0);
-    const auto product = kernel.applyJointCrossCovariance(positions, empty,
-                                                         Eigen::VectorXd());
+    EXPECT_EQ(
+        kernel.applyJointCrossCovariance(empty, positions, weights).size(), 0);
+    const auto product =
+        kernel.applyJointCrossCovariance(positions, empty, Eigen::VectorXd());
     EXPECT_EQ(product.size(), 20);
     EXPECT_EQ(product.norm(), 0.0);
 }

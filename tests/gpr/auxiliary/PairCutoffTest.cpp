@@ -140,11 +140,15 @@ TEST(PairCutoffTest, MeanProductUsesSparseFrozenAndPeriodicPairContractions)
         query.row(0) = positions(4.6);
         query.row(1) = positions(5.1);
         query(1, 3) += 20.0;
-        const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(21, -2.0, 3.0);
+        const Eigen::VectorXd weights =
+            Eigen::VectorXd::LinSpaced(21, -2.0, 3.0);
         const Eigen::VectorXd expected =
-            reference.jointEnergyGradientCrossCovariance(query, training) * weights;
-        const auto actual = kernel.applyJointCrossCovariance(query, training, weights);
-        EXPECT_LT((actual - expected).norm(), 2e-12 * std::max(1.0, expected.norm()));
+            reference.jointEnergyGradientCrossCovariance(query, training) *
+            weights;
+        const auto actual =
+            kernel.applyJointCrossCovariance(query, training, weights);
+        EXPECT_LT((actual - expected).norm(),
+                  2e-12 * std::max(1.0, expected.norm()));
         EXPECT_EQ(kernel.dense_products, 0);
     }
 }
