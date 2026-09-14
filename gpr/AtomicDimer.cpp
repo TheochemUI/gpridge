@@ -4583,10 +4583,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         midpoint_from_surrogate = broadcastBool(midpoint_from_surrogate);
         bool midpoint_oracle_certified = !midpoint_from_surrogate;
         if (!midpoint_from_surrogate) {
+            // Mean, variance and oracle force refer to the same endpoint.
+            // Each surrogate step enforces its trial constraints before
+            // the completed burst reaches this measurement boundary.
             gpr::Observation trial = middle_point;
-            if (accepted_oracle_midpoint.R.size() == trial.R.size()) {
-                (void)retractTranslation(accepted_oracle_midpoint.R, trial.R);
-            }
             const auto evaluation = evaluateAccurateObservation(trial, potential);
             midpoint_appended = evaluation.appended;
             if (evaluation.measured) {
