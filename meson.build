@@ -530,7 +530,10 @@ if stdpar_dep.found()
     gpr_optim_deps += stdpar_dep
 endif
 
-stdpar_gpu_compiler = find_program('nvc++', required: get_option('use_stdpar_gpu'))
+stdpar_gpu_compiler = find_program(
+    'nvc++',
+    required: get_option('use_stdpar_gpu'),
+)
 if stdpar_gpu_compiler.found()
     custom_target(
         'stdpar_environment_gpu',
@@ -543,11 +546,19 @@ if stdpar_gpu_compiler.found()
             'scripts/stdpar-environment.map',
         ),
         command: [
-            stdpar_gpu_compiler, '-std=c++20', '-stdpar=gpu',
+            stdpar_gpu_compiler,
+            '-std=c++20',
+            '-stdpar=gpu',
             '-gpu=' + get_option('stdpar_gpu_arch') + ',managed,nofma',
-            '-cudalib=cublas', '-O3', '-shared', '-fpic', '-static-nvidia',
+            '-cudalib=cublas',
+            '-O3',
+            '-shared',
+            '-fpic',
+            '-static-nvidia',
             '-Wl,--version-script=' + meson.project_source_root() / 'scripts/stdpar-environment.map',
-            '@INPUT@', '-o', '@OUTPUT@',
+            '@INPUT@',
+            '-o',
+            '@OUTPUT@',
         ],
         build_by_default: true,
         install: get_option('do_install'),
