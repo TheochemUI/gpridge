@@ -170,11 +170,7 @@ if get_option('use_openblas')
     # leaves DT_NEEDED libopenblas.so.0 and still interposes. UMA
     # builds therefore static-include the archive by path and hide
     # cblas_* from .dynsym so libtorch_cpu keeps its own batch GEMM.
-    add_project_arguments(
-        '-DEIGEN_USE_BLAS',
-        '-DEIGEN_USE_LAPACKE',
-        language: 'cpp',
-    )
+    gpr_optim_args += ['-DEIGEN_USE_BLAS', '-DEIGEN_USE_LAPACKE']
     if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
         _ob_search_dirs = []
         if env_libdir != ''
@@ -721,7 +717,7 @@ endif
 if get_option('use_mkl')
     message('Be warned, MKL has not been tested extensively!')
     mkldep = dependency('mkl-dynamic-ilp64-iomp', required: true)
-    add_project_arguments('-DEIGEN_USE_MKL_ALL', language: 'cpp')
+    gpr_optim_args += ['-DEIGEN_USE_MKL_ALL']
     add_project_link_arguments(
         '-lmkl_intel_lp64',
         '-lmkl_core',
@@ -885,6 +881,9 @@ libgpr_optim = library(
 gpr_optim_dep = declare_dependency(
     link_with: libgpr_optim,
     include_directories: gpr_optim_incdirs,
+    # Public templates and Eigen objects share the library's configuration.
+    compile_args: gpr_optim_args,
+    dependencies: gpr_optim_deps,
 )
 
 # libgpr_engine.so: the learning GP behind the generic rgpot engine C
