@@ -114,6 +114,41 @@ TEST(PairCutoffTest, HermiteHessianIsLinearWithFrozenAndPeriodicPairs)
     }
 }
 
+TEST(PairCutoffTest, MeanProductUsesSparseFrozenAndPeriodicPairContractions)
+{
+    struct CountingKernel : gpr::Sexpat {
+        using Sexpat::Sexpat;
+        mutable int dense_products = 0;
+        Eigen::MatrixXd jointEnergyGradientCrossCovariance(
+            const Eigen::MatrixXd& left,
+            const Eigen::MatrixXd& right) const override
+        {
+            ++dense_products;
+            return Sexpat::jointEnergyGradientCrossCovariance(left, right);
+        }
+    };
+    for (const double cutoff: {0.0, 5.0}) {
+        auto conf = configuration();
+        conf.pair_cutoff = cutoff;
+        const auto primitive = covariance(conf);
+        const gpr::Sexpat reference(primitive);
+        const CountingKernel kernel(primitive);
+        gpr::Coord training(3, 6), query(2, 6);
+        training.row(0) = positions(4.3);
+        training.row(1) = positions(4.7);
+        training.row(2) = positions(5.2);
+        query.row(0) = positions(4.6);
+        query.row(1) = positions(5.1);
+        query(1, 3) += 20.0;
+        const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(21, -2.0, 3.0);
+        const Eigen::VectorXd expected =
+            reference.jointEnergyGradientCrossCovariance(query, training) * weights;
+        const auto actual = kernel.applyJointCrossCovariance(query, training, weights);
+        EXPECT_LT((actual - expected).norm(), 2e-12 * std::max(1.0, expected.norm()));
+        EXPECT_EQ(kernel.dense_products, 0);
+    }
+}
+
 TEST(PairCutoffTest, JointCovarianceMatchesIndependentChannelBlocks)
 {
     for (const double cutoff: {0.0, 5.0}) {
