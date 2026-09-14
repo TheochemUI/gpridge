@@ -236,7 +236,6 @@ namespace {
         std::fprintf(stderr, "[geom]   ktemp n=%lld rss_mb=%.0f\n",
                      static_cast<long long>(n),
                      PhaseTimers::residentMegabytes());
-    std::size_t geom_dbg_block = 0;
 
     const Eigen::VectorXd theta = supplied_theta != nullptr
                                       ? *supplied_theta
@@ -260,30 +259,36 @@ namespace {
         covariance_derivatives->assign(1 + derivative_indices->size(),
                                        EigenMatrix::Zero(n, n));
     }
-    FieldMatrixd block_out;
-    std::vector<FieldMatrixd> block_derivatives;
 #ifdef GPR_LINALG_SCALAPACK
     auto& mpi_st = workspace.distributed();
     mpi_st.initialize();
     const int mpi_rank = mpi_st.myrank();
     const int mpi_np = mpi_st.nprocs();
 #else
-    (void)workspace;
     const int mpi_rank = 0;
     const int mpi_np = 1;
 #endif
-    int mpi_blk = 0;
-    SexpatCF::CrossBlockGeometry streamed_scratch;
-
-    for (const auto& block: geom.blocks) {
-        if (geom_dbg && (geom_dbg_block % 64 == 0))
+    std::vector<std::size_t> owned;
+    owned.reserve(geom.blocks.size());
+    for (std::size_t index = 0; index < geom.blocks.size(); ++index)
+        if (ownsBlock(index, mpi_rank, mpi_np, serial_per_rank))
+            owned.push_back(index);
+    const std::size_t workers = std::min(
+        owned.size(), static_cast<std::size_t>(workspace.local().concurrency()));
+    std::vector<uint8_t> valid_workers(workers, 1);
+    // A channel block and its transpose have one owner. Scratch is bounded
+    // by worker count; shared matrices are allocated before workers enter.
+    workspace.local().forEach(workers, [&](std::size_t worker) {
+        FieldMatrixd block_out;
+        std::vector<FieldMatrixd> block_derivatives;
+        SexpatCF::CrossBlockGeometry streamed_scratch;
+        for (std::size_t task = worker; task < owned.size(); task += workers) {
+        const std::size_t index = owned[task];
+        const auto& block = geom.blocks[index];
+        if (geom_dbg && (index % 64 == 0))
             std::fprintf(stderr, "[geom]   block %zu/%zu rss_mb=%.0f\n",
-                         geom_dbg_block, geom.blocks.size(),
+                         index, geom.blocks.size(),
                          PhaseTimers::residentMegabytes());
-        ++geom_dbg_block;
-        const bool own =
-            ownsBlock(mpi_blk++, mpi_rank, mpi_np, serial_per_rank);
-        if (!own) continue;
 
         const bool energy_block = block.derivative_options == 0;
         const SexpatCF::CrossBlockGeometry* block_geometry = nullptr;
@@ -294,8 +299,10 @@ namespace {
                 sexpat_cf, geom, block, streamed_scratch);
             if (block_geometry == nullptr ||
                 !sexpat_cf.evaluateCrossBlockGeometryWithSharedKernel(
-                    *block_geometry, shared_kernel, theta, block_out))
-                return false;
+                    *block_geometry, shared_kernel, theta, block_out)) {
+                valid_workers[worker] = 0;
+                return;
+            }
         }
         const auto assign = [&](const FieldMatrixd& values,
                                 EigenMatrix& destination) {
@@ -330,12 +337,24 @@ namespace {
                             block_derivatives, derivative_indices);
             }
             if (!valid ||
-                block_derivatives.size() != derivative_indices->size())
-                return false;
+                block_derivatives.size() != derivative_indices->size()) {
+                valid_workers[worker] = 0;
+                return;
+            }
             for (std::size_t i = 0; i < block_derivatives.size(); ++i)
                 assign(block_derivatives[i], (*covariance_derivatives)[i + 1]);
         }
-    }
+        }
+    });
+    double failed =
+        std::find(valid_workers.begin(), valid_workers.end(), 0) !=
+        valid_workers.end();
+#ifdef GPR_LINALG_SCALAPACK
+    // All owners agree on failure before entering covariance collectives.
+    if (do_reduce && !serial_per_rank && mpi_np > 1)
+        workspace.ordered_sum_bcast(&failed, 1);
+#endif
+    if (failed != 0.0) return false;
 
 #ifdef GPR_LINALG_SCALAPACK
     // One owner per (block, transpose-partner) pair: disjoint support,
