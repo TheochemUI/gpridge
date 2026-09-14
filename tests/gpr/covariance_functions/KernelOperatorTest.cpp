@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Eigenvalues>
+#include <atomic>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -795,6 +796,45 @@ TEST(SpeciesEnvironmentKernelTest, MeanProductAvoidsDenseCartesianBlocks)
     }
 }
 
+TEST(SpeciesEnvironmentKernelTest, FittedMeanOwnsTermsAndEvaluatesEveryQuery)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    gpr::Coord training(2, 6);
+    training << 0, 0, 0, 1.0, 0.2, 0, 0.1, 0, 0.1, 1.2, 0.1, 0.2;
+    Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(14, -1.5, 2.0);
+    const gpr::Coord query = training.array() + 0.03;
+    const Kernel reference(radialEnvironments, {{1, 0.3}, {8, 0.7}}, 1.3);
+    const Eigen::VectorXd expected =
+        reference.jointEnergyGradientCrossCovariance(query, training) * weights;
+    const auto calls = std::make_shared<std::atomic<int>>(0);
+    gpr::KernelOperator::MeanFunction fitted;
+    {
+        const Kernel kernel([calls](const Eigen::VectorXd& position) {
+            ++*calls;
+            return radialEnvironments(position);
+        }, {{1, 0.3}, {8, 0.7}}, 1.3);
+        fitted = kernel.prepareMean(training, weights);
+        ASSERT_TRUE(fitted);
+        EXPECT_EQ(calls->load(), training.rows());
+    }
+    training.setConstant(100.0);
+    weights.setZero();
+    for (int repeat = 0; repeat < 2; ++repeat) {
+        const int before = calls->load();
+        const Eigen::VectorXd actual = fitted(query);
+        EXPECT_EQ(calls->load(), before + query.rows());
+        EXPECT_LT((actual - expected).norm(), 1e-12 * expected.norm());
+    }
+    for (Eigen::Index d = 0; d < query.cols(); ++d) {
+        gpr::Coord plus = query, minus = query;
+        plus.col(d).array() += 1e-6;
+        minus.col(d).array() -= 1e-6;
+        const Eigen::VectorXd fd = (fitted(plus) - fitted(minus)) / 2e-6;
+        EXPECT_LT((fd.head(2) - fitted(query).segment((d + 1) * 2, 2)).norm(), 1e-7);
+    }
+    EXPECT_EQ(fitted(gpr::Coord(0, 6)).size(), 0);
+}
+
 TEST(SpeciesEnvironmentKernelTest, MeanProductPreservesNonlinearFeatureForces)
 {
     const gpr::SpeciesEnvironmentKernel kernel(radialEnvironments,
@@ -1058,6 +1098,30 @@ TEST(ConditionedKernelTest, MeanProductComposesWithTheFullKernelPrior)
                       2e-12 * std::max(1.0, explicit_product.norm()));
         }
     }
+}
+
+TEST(ConditionedKernelTest, FittedMeanOwnsTheComposedKernelAndAnchorSolve)
+{
+    const gpr::Coord training = queryPositions();
+    const gpr::Coord query = training.array() + 0.04;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.7, 1.1);
+    gpr::KernelOperator::MeanFunction fitted;
+    Eigen::VectorXd expected;
+    {
+        auto environment = std::make_shared<gpr::SpeciesEnvironmentKernel>(
+            affineEnvironments,
+            gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}}, 1.7);
+        auto primitive = std::make_shared<gpr::Sum>(
+            std::vector<std::shared_ptr<const gpr::KernelOperator>>{
+                std::make_shared<gpr::Pullback>(makeWaterChart(), 1.3, 0.5),
+                environment});
+        const gpr::ConditionedKernel kernel(
+            primitive, training.topRows(1), Eigen::VectorXd::Constant(10, 1e-4));
+        expected = kernel.applyJointCrossCovariance(query, training, weights);
+        fitted = kernel.prepareMean(training, weights);
+        ASSERT_TRUE(fitted);
+    }
+    EXPECT_EQ((fitted(query) - expected).norm(), 0.0);
 }
 
 TEST(ConditionedKernelTest, SelfCrossCovarianceMatchesFittedResidualTensor)
