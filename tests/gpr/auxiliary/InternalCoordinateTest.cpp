@@ -899,6 +899,38 @@ TEST(InternalCoordinateTest, CollinearityAnywhereOnAPathResolvesTheAngle)
     EXPECT_TRUE(chart.coordinates(bent).allFinite());
 }
 
+TEST(InternalCoordinateTest, NearLinearTopologyPreservesCartesianMotion)
+{
+    // A nearly linear substitution axis must use the same regular chart
+    // whether its angle is tested during topology construction or evaluation.
+    Eigen::VectorXd x(18);
+    x << 15.087093001115081, 14.798682738157668, 14.928274571111626,
+        14.959415143144962, 14.142862412964737, 14.091014369962927,
+        14.962747231931592, 14.400186073671303, 15.91404264748112,
+        14.969114843047034, 15.853824619571149, 14.778028290911861,
+        17.195925151512423, 14.796562439097221, 14.92969269730613,
+        13.024330629248896, 14.800756716537922, 14.926887423226328;
+    const auto raw = std::vector<gpr::geometry::PrimitiveInternal>{
+        gpr::geometry::PrimitiveInternal::angle(4, 0, 5)};
+    for (const auto& resolved: {
+             gpr::geometry::resolveCollinearAngles(raw, x),
+             gpr::geometry::resolveCollinearAngles(
+                 raw, std::vector<Eigen::VectorXd>{x})}) {
+        EXPECT_EQ(gpr::geometry::countAngles(resolved), 0);
+        EXPECT_EQ(resolved.size(), 2u);
+    }
+    const gpr::geometry::InternalCoordinateSet coordinates(
+        6, {}, gpr::geometry::primitiveTopologyFromGeometry(6, x));
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(x.size());
+    direction(1) = 1.0;
+    for (const double length: {1e-3, 1e-4}) {
+        const Eigen::VectorXd step = length * direction;
+        const Eigen::VectorXd actual =
+            gpr::geometry::retractRestrictedStep(coordinates, x, step) - x;
+        EXPECT_LT((actual - step).norm(), 10.0 * length * length);
+    }
+}
+
 TEST(InternalCoordinateTest, CollinearQueryUsesTheLimitGradient)
 {
     // An angle bent on the path but exactly linear at a later query: the
