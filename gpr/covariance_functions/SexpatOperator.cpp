@@ -238,21 +238,23 @@ Eigen::VectorXd Sexpat::applyJointCrossCovariance(
 {
     const Eigen::Index dof = 3 * primitive_->conf_info.atoms_mov.type.size();
     const Eigen::Index nl = left_positions.rows(), nr = right_positions.rows();
-    if (dof <= 0 || left_positions.cols() != dof || right_positions.cols() != dof ||
-        !left_positions.allFinite() || !right_positions.allFinite() ||
-        weights.size() != nr * (dof + 1) || !weights.allFinite())
+    if (dof <= 0 || left_positions.cols() != dof ||
+        right_positions.cols() != dof || !left_positions.allFinite() ||
+        !right_positions.allFinite() || weights.size() != nr * (dof + 1) ||
+        !weights.allFinite())
         throw std::invalid_argument("invalid Sexpat covariance product inputs");
     const auto& lengths = primitive_->lengthScale;
     if ((lengths.size() != 1 && lengths.size() != primitive_->conf_info.n_pt) ||
         !(lengths.array() > 0.0).all())
-        throw std::invalid_argument("Sexpat covariance product requires positive lengths");
+        throw std::invalid_argument(
+            "Sexpat covariance product requires positive lengths");
     Eigen::VectorXd result = Eigen::VectorXd::Zero(nl * (dof + 1));
     if (nl == 0 || nr == 0) return result;
     const Coord training = right_positions, query = left_positions;
     PreparedAlphaK prepared;
     if (!prepareAlphaK(training, weights.head(nr), weights, prepared))
-        return KernelOperator::applyJointCrossCovariance(left_positions,
-                                                         right_positions, weights);
+        return KernelOperator::applyJointCrossCovariance(
+            left_positions, right_positions, weights);
     Eigen::VectorXd energy = Eigen::VectorXd::Zero(nl);
     Coord gradient = Coord::Zero(nl, dof);
     predictMeanAlphaKPrepared(prepared, query, energy, gradient);
