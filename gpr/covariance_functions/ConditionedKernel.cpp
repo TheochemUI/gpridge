@@ -122,8 +122,9 @@ bool ConditionedKernel::meanHessianVector(const Coord& training,
                                           Eigen::VectorXd& action) const
 {
     const auto& state = *state_;
-    const Eigen::VectorXd anchor_weights = state.factor.solve(
-        state.kernel->applyJointCrossCovariance(state.anchors, training, weights));
+    const Eigen::VectorXd anchor_weights =
+        state.factor.solve(state.kernel->applyJointCrossCovariance(
+            state.anchors, training, weights));
     Eigen::VectorXd correction;
     if (!state.kernel->meanHessianVector(training, weights, position, direction,
                                          action) ||
