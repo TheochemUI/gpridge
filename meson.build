@@ -1322,6 +1322,7 @@ if get_option('do_install')
             'Backend.h',
             'BackendContext.h',
             'LocalExecutor.h',
+            'LinalgThreads.h',
             'EnvironmentGpuExecutor.h',
             'CholeskyUpdate.h',
             'CompensatedSum.h',
