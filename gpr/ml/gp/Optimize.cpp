@@ -946,7 +946,8 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
         residual_model_refit_ = environment_contradiction;
         if (report_level >= 1)
             log_man << "Minimum-mode refit: "
-                    << (residual_model_refit_ ? "residual model fit" : "full fit")
+                    << (residual_model_refit_ ? "residual model fit"
+                                              : "full fit")
                     << ", acquired rows " << oracle.R.rows()
                     << ", force uncertainty " << force_sd
                     << ", measured force error " << force_error << "\n";
