@@ -410,7 +410,7 @@ bool AtomicDimerTest::limitTranslationAtSeed(const gpr::Coord& seed,
 }
 
 bool AtomicDimerTest::retractTranslationForTest(const gpr::Coord& current,
-                                               gpr::Coord& proposed)
+                                                gpr::Coord& proposed)
 {
     return dimer.retractTranslation(current, proposed);
 }
@@ -2523,9 +2523,9 @@ void AtomicDimerTest::verifyOracleKeepsSurrogateEndpoint()
               atmd::DimerSurrogateActionTermination::ForceConverged);
     ASSERT_GT((endpoint.trial_positions - accepted).norm(), 0.2);
     ASSERT_FALSE(measured.empty());
-    EXPECT_LT((measured.front() - endpoint.trial_positions.row(0).transpose())
-                  .norm(),
-              1e-13);
+    EXPECT_LT(
+        (measured.front() - endpoint.trial_positions.row(0).transpose()).norm(),
+        1e-13);
     EXPECT_EQ(dimer.getTotalForceCalls(), measured.size());
 }
 
