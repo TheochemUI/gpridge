@@ -8780,6 +8780,29 @@ TEST(ConditionalPosteriorTest, GeometryLeaveOneOutMatchesDirectConditioning)
                  std::invalid_argument);
 }
 
+TEST(ConditionalPosteriorTest,
+     GeometryLeaveOneOutPreservesIllConditionedIndependentDensities)
+{
+    for (const Eigen::Index geometries: {1, 2, 3}) {
+        constexpr Eigen::Index dimensions = 8;
+        const Eigen::Index channels = dimensions * geometries;
+        Eigen::MatrixXd covariance = Eigen::MatrixXd::Zero(channels, channels);
+        for (Eigen::Index row = 0; row < geometries; ++row)
+            for (Eigen::Index a = 0; a < dimensions; ++a)
+                for (Eigen::Index b = 0; b < dimensions; ++b)
+                    covariance(row + a * geometries, row + b * geometries) =
+                        1.0 / static_cast<double>(a + b + 1);
+        ConditionalPosterior posterior(covariance,
+                                        Eigen::VectorXd::Zero(channels),
+                                        Eigen::VectorXd::Zero(channels));
+        ASSERT_TRUE(posterior.condition(
+            Eigen::MatrixXd::Zero(channels, channels)));
+        // Independent geometry groups have their joint density as LOO density.
+        EXPECT_NEAR(posterior.negativeLogLeaveOneGeometryOut(geometries),
+                    posterior.negativeLogLikelihood(), 1e-9);
+    }
+}
+
 TEST(ConditionalPosteriorTest, SmallNoiseRetainsTrainingPosteriorVariance)
 {
     for (const int exponent: {-300, 0, 600}) {
