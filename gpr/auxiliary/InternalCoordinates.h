@@ -20,8 +20,8 @@ enum class PrimitiveKind {
     Dihedral,
     /// Linear bend n . (u_hat + v_hat) for a collinear triple a-b-c with
     /// u = a - b, v = c - b and a fixed unit reference n orthogonal to the
-    /// axis. The valence angle has a cone singularity at collinearity (its
-    /// Jacobian carries 1/sin theta); the two linear bends with orthogonal
+    /// axis. The valence angle has a cone singularity at collinearity;
+    /// the two linear bends with orthogonal
     /// references are the smooth chart of the same bending manifold.
     LinearBend,
 };
@@ -40,10 +40,8 @@ struct PrimitiveInternal {
     [[nodiscard]] int arity() const;
 };
 
-/// Floating-point collinearity test for a valence angle: true when sin^2 of
-/// the angle is below its own rounding-error bound (Higham gamma_n for the
-/// dot product, two norms and the quotient), i.e. when the sine cannot be
-/// distinguished from zero in double precision.
+/// Treat a bending plane as unresolved when sin^2(theta) <= machine epsilon,
+/// consistent with the 1/sqrt(epsilon) conditioning limit for chart inverses.
 [[nodiscard]] bool angleIsCollinear(double sin2);
 
 /// Replace every valence angle that is collinear at ~positions~ by the pair
@@ -146,7 +144,9 @@ public:
         const Eigen::VectorXd& full_step) const;
     /// Outcome of a linearized retraction: the retracted positions, the
     /// Gauss-Newton iterations taken, and the final internal-coordinate
-    /// residual norm.
+    /// residual norm. An angle target outside [0, pi] retains the Cartesian
+    /// trial and reports an infinite residual because the target has no
+    /// inverse.
     struct RetractionReport {
         Eigen::VectorXd positions;
         int iterations = 0;
@@ -190,16 +190,16 @@ private:
 /// trust radius (Sella MaxInternalStep). An empty trust vector uses
 /// ~sellaInternalTrust~.
 [[nodiscard]] Eigen::VectorXd scaleCartesianStepToInternalTrust(
-    const InternalCoordinateSet& coordinates,
-    const Eigen::VectorXd& positions, const Eigen::VectorXd& cartesian_step,
+    const InternalCoordinateSet& coordinates, const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& cartesian_step,
     const Eigen::VectorXd& internal_trust_per_primitive = {});
 
 /// MaxInternalStep, then Gauss-Newton retraction onto the linearized
 /// internal-coordinate target. A broken or empty chart returns the
 /// (possibly scaled) Cartesian trial.
 [[nodiscard]] Eigen::VectorXd retractRestrictedStep(
-    const InternalCoordinateSet& coordinates,
-    const Eigen::VectorXd& positions, const Eigen::VectorXd& cartesian_step,
+    const InternalCoordinateSet& coordinates, const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& cartesian_step,
     const Eigen::VectorXd& internal_trust_per_primitive = {});
 
 /// A differentiable scalar-coordinate map on Cartesian positions.
