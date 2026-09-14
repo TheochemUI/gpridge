@@ -3871,17 +3871,17 @@ bool isImageWithinTrainingTrust(const Eigen::VectorXd& positions,
     return std::isfinite(distance) && distance <= trust_threshold;
 }
 
-bool imageWithinSurrogateTrust(
-    const Eigen::VectorXd& positions,
-    const gpr::AtomsConfiguration& atoms_config,
-    const gpr::Observation& global_observations,
-    const gpr::SexpatCF& global_kernel,
-    const gpr::Observation& trust_observations, const gpr::TrustRadius& trust,
-    std::optional<double> measured_radius)
+bool imageWithinSurrogateTrust(const Eigen::VectorXd& positions,
+                               const gpr::AtomsConfiguration& atoms_config,
+                               const gpr::Observation& global_observations,
+                               const gpr::SexpatCF& global_kernel,
+                               const gpr::Observation& trust_observations,
+                               const gpr::TrustRadius& trust,
+                               std::optional<double> measured_radius)
 {
     if (measured_radius &&
         !isImageWithinTrainingTrust(positions, trust_observations, trust,
-                                   *measured_radius))
+                                    *measured_radius))
         return false;
     return imageWithinPredictionKernelSupport(
         positions, atoms_config, global_observations, global_kernel);
