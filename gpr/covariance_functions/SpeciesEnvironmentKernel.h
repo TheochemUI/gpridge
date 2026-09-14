@@ -52,6 +52,16 @@ public:
         validateParameters(length_scales_, magnitude_variance_);
     }
 
+    [[nodiscard]] double magnitudeVariance() const noexcept
+    {
+        return magnitude_variance_;
+    }
+
+    [[nodiscard]] const LengthScales& lengthScales() const noexcept
+    {
+        return length_scales_;
+    }
+
     /// One configuration pair in [E; Cartesian gradients] order. The default
     /// length scale is one for elements absent from the supplied map.
     [[nodiscard]] static Eigen::MatrixXd energyGradientBlock(

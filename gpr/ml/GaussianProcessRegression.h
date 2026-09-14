@@ -398,6 +398,11 @@ public:
         double geometry_loo;
         bool optimized;
         bool selected;
+        double default_initial_map = std::numeric_limits<double>::quiet_NaN();
+        double initial_map = std::numeric_limits<double>::quiet_NaN();
+        double final_map = std::numeric_limits<double>::quiet_NaN();
+        bool warm_start_used = false;
+        std::size_t objective_evaluations = 0;
     };
     [[nodiscard]] const std::vector<ActiveKernelEvidence>&
     activeKernelEvidence() const noexcept
