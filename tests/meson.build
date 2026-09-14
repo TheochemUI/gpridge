@@ -22,6 +22,35 @@ else
     test_deps += gtest_proj.get_variable('gtest_main')
 endif
 
+if host_machine.system() == 'linux'
+    environment_runtime_fixture = shared_library(
+        'environment_runtime_fixture',
+        'gpr/linalg/EnvironmentRuntimeFixture.cpp',
+        include_directories: gpr_optim_incdirs,
+        install: false,
+    )
+    environment_runtime_test = executable(
+        'test_environment_gpu_executor',
+        'gpr/linalg/EnvironmentGpuExecutorTest.cpp',
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        export_dynamic: true,
+    )
+    environment_runtime_env = environment()
+    environment_runtime_env.set(
+        'GPR_TEST_ENVIRONMENT_LIBRARY', environment_runtime_fixture.full_path(),
+    )
+    if conda_prefix != ''
+        environment_runtime_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+    endif
+    test(
+        'test_environment_gpu_executor', environment_runtime_test,
+        env: environment_runtime_env, depends: environment_runtime_fixture,
+    )
+endif
+
 test_array = [  #
     ['test_field', files('data_types/FieldTest.cpp')],
     ['test_observation', files('data_types/ObservationTest.cpp')],
