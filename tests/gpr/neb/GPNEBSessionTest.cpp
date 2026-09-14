@@ -3184,6 +3184,38 @@ TEST(GPNEBTest, KernelSupportMatchesManifoldCorrelation)
     }
 }
 
+TEST(GPNEBTest, KernelSupportCannotBypassMeasuredTrustRadius)
+{
+    const auto atoms = makeTwoAtomGPConfig();
+    const Eigen::VectorXd anchor = atoms.positions.row(0).transpose();
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1)});
+    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        internals, anchor);
+    ASSERT_TRUE(chart->valid());
+    gpr::SexpatCF covariance;
+    covariance.setManifoldChart(chart, 1.0);
+    covariance.setMagnSigma2(1.0);
+    gpr::Observation observations;
+    observations.R = anchor.transpose();
+    gpr::TrustRadius trust;
+    trust.setTrainingData(observations.R);
+    Eigen::VectorXd proposal = anchor;
+    proposal(5) += 0.1;
+    ASSERT_TRUE(gpr::neb::detail::imageWithinPredictionKernelSupport(
+        proposal, atoms, observations, covariance));
+    ASSERT_GT(trust.distanceToTraining(proposal), 0.001);
+    EXPECT_FALSE(gpr::neb::detail::imageWithinSurrogateTrust(
+        proposal, atoms, observations, covariance, observations, trust, 0.001));
+    EXPECT_TRUE(gpr::neb::detail::imageWithinSurrogateTrust(
+        anchor, atoms, observations, covariance, observations, trust, 0.001));
+    EXPECT_TRUE(gpr::neb::detail::imageWithinSurrogateTrust(
+        proposal, atoms, observations, covariance, observations, trust,
+        std::nullopt));
+}
+
 TEST(GPNEBTest, ClassicMolecularProfilesKeepCartesianCovarianceByDefault)
 {
     for (const auto profile:
