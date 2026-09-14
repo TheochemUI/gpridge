@@ -436,4 +436,13 @@ TEST(GPNEBConfig, MeasuredForceErrorContractsBelowTheExplorationFloor)
     EXPECT_DOUBLE_EQ(gpr::neb::detail::gradientFidelityTrustRadius(
                          config, 0.01, 2.0),
                      0.0025);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::gradientFidelityTrustRadius(
+                         config, 0.01, 0.1),
+                     0.02);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::gradientFidelityTrustRadius(
+                         config, 0.01, 0.5),
+                     0.01);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::gradientFidelityTrustRadius(
+                         config, 1.0, 0.0),
+                     config.trust_adaptive_A);
 }
