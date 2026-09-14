@@ -10,6 +10,25 @@
 
 namespace gpr {
 
+/// A Schur-complement projection at one hyperparameter point. Parameter
+/// derivatives can be consumed in bounded batches using the same weights.
+class ConditionalKernelProjection {
+public:
+    [[nodiscard]] bool prepare(
+        const Eigen::MatrixXd& joint, Eigen::Index anchor_rows,
+        Eigen::Index query_rows, Eigen::Index dimensions,
+        const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance);
+    [[nodiscard]] Eigen::MatrixXd derivative(
+        const Eigen::MatrixXd& matrix) const;
+
+private:
+    void blocks(const Eigen::MatrixXd& matrix, Eigen::MatrixXd& aa,
+                Eigen::MatrixXd& aq, Eigen::MatrixXd& qq) const;
+    Eigen::Index anchor_rows_ = 0, query_rows_ = 0, dimensions_ = 0;
+    Eigen::MatrixXd weights_;
+    bool valid_ = false;
+};
+
 /// Condition an additive kernel on zero energy/gradient observations at fixed
 /// anchors. Anchor variances express the permitted residual at measured rows.
 /// The factor belongs to this fitted covariance operator, not to a query.
