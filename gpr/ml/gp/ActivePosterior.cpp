@@ -83,6 +83,35 @@ struct ResidualFitConditioning {
 };
 
 #ifdef USE_RGMIN
+template <typename Evaluate>
+bool improveMapStart(Eigen::VectorXd warm,
+                     const funcmin::MapObjectiveConfig& config,
+                     const Evaluate& evaluate, Eigen::VectorXd& theta,
+                     double& value, Eigen::VectorXd& gradient)
+{
+    if (warm.size() != theta.size() || !warm.allFinite()) return false;
+    if (config.parameter_lower.size() == warm.size())
+        warm = warm.cwiseMax(config.parameter_lower);
+    if (config.parameter_upper.size() == warm.size())
+        warm = warm.cwiseMin(config.parameter_upper);
+    funcmin::restoreMapAmplitudeFeasibility(warm, config);
+    if (!funcmin::mapParametersInDomain(warm, config)) return false;
+    double trial = 0.0;
+    Eigen::VectorXd trial_gradient;
+    evaluate(warm, trial, trial_gradient);
+    if (std::isfinite(trial) && trial_gradient.allFinite() &&
+        (!std::isfinite(value) || trial < value)) {
+        theta = std::move(warm);
+        value = trial;
+        gradient = std::move(trial_gradient);
+        return true;
+    }
+    // The objective also owns its factorized posterior. Restore the selected
+    // point when the retained parameters do not improve the starting value.
+    evaluate(theta, value, gradient);
+    return false;
+}
+
 struct ChartFitObjective {
     ConditionalPosterior& posterior;
     const ResidualFitConditioning& conditioning;
@@ -90,11 +119,13 @@ struct ChartFitObjective {
     const EigenMatrix& fixed_covariance;
     std::shared_ptr<const geometry::CoordinateChart> chart;
     double log_output_variance;
+    std::size_t evaluations = 0;
 
     void evaluate(const Eigen::VectorXd& theta, const EigenMatrix&,
                   const Eigen::VectorXd&, const Eigen::VectorXd&,
                   EnergyAndGradient& result)
     {
+        ++evaluations;
         result.energy = std::numeric_limits<double>::infinity();
         result.gradient = Eigen::VectorXd::Constant(
             2, std::numeric_limits<double>::quiet_NaN());
@@ -174,6 +205,7 @@ struct EnvironmentFitObjective {
     const EigenMatrix& fixed_pair_covariance;
     std::vector<int> species;
     double log_output_variance;
+    std::size_t evaluations = 0;
 
     SpeciesEnvironmentKernel::LengthScales lengths(
         const Eigen::VectorXd& theta) const
@@ -188,6 +220,7 @@ struct EnvironmentFitObjective {
                   const Eigen::VectorXd&, const Eigen::VectorXd&,
                   EnergyAndGradient& result)
     {
+        ++evaluations;
         result.energy = std::numeric_limits<double>::infinity();
         result.gradient = Eigen::VectorXd::Constant(
             theta.size(), std::numeric_limits<double>::quiet_NaN());
