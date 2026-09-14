@@ -890,11 +890,11 @@ void GaussianProcessRegression::selectCartesianResidual(
         bool warm_start_used = false;
         if (active_posterior_ && active_posterior_->cartesian_kernel) {
             const auto& retained = *active_posterior_->cartesian_kernel;
-            Eigen::Vector2d warm;
+            Eigen::VectorXd warm(2);
             warm << std::log(retained.magnitudeVariance()) -
                         log_output_variance,
                 std::log(retained.lengthScale());
-            warm_start_used = improveMapStart(warm, config, evaluate_map, theta,
+            warm_start_used = improveMapStart(std::move(warm), config, evaluate_map, theta,
                                               initial, gradient);
         }
         bool optimized = std::isfinite(initial) && gradient.allFinite();
