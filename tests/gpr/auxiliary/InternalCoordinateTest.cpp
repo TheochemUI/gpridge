@@ -296,7 +296,8 @@ TEST(InternalCoordinateTest, RestrictedStepKeepsABondInsideSellaTrust)
     const Eigen::VectorXd naive = x + step;
     const Eigen::VectorXd retracted =
         gpr::geometry::retractRestrictedStep(coords, x, step);
-    const double naive_bond = (naive.segment<3>(3) - naive.segment<3>(0)).norm();
+    const double naive_bond =
+        (naive.segment<3>(3) - naive.segment<3>(0)).norm();
     const double retracted_bond =
         (retracted.segment<3>(3) - retracted.segment<3>(0)).norm();
     EXPECT_NEAR(naive_bond, 0.1, 1.0e-12);
@@ -912,10 +913,9 @@ TEST(InternalCoordinateTest, NearLinearTopologyPreservesCartesianMotion)
         13.024330629248896, 14.800756716537922, 14.926887423226328;
     const auto raw = std::vector<gpr::geometry::PrimitiveInternal>{
         gpr::geometry::PrimitiveInternal::angle(4, 0, 5)};
-    for (const auto& resolved: {
-             gpr::geometry::resolveCollinearAngles(raw, x),
-             gpr::geometry::resolveCollinearAngles(
-                 raw, std::vector<Eigen::VectorXd>{x})}) {
+    for (const auto& resolved: {gpr::geometry::resolveCollinearAngles(raw, x),
+                                gpr::geometry::resolveCollinearAngles(
+                                    raw, std::vector<Eigen::VectorXd>{x})}) {
         EXPECT_EQ(gpr::geometry::countAngles(resolved), 0);
         EXPECT_EQ(resolved.size(), 2u);
     }
