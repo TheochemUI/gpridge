@@ -3140,6 +3140,34 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       ActiveDerivativeBatchesPreserveTheFullCovarianceMetric)
+{
+    configureTrainingGeometryModel(*this, conf_info);
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, geometry));
+    Eigen::VectorXd theta(3);
+    theta << std::log(0.3), std::log(0.2), std::log(0.4);
+    const std::vector<bool> active{true, true};
+    EigenMatrix reference;
+    std::vector<EigenMatrix> derivatives;
+    ASSERT_TRUE(evaluateActiveCovarianceFromGeometry(
+        geometry, x1_ind, theta, active, reference, true, &derivatives));
+    for (const std::vector<Eigen::Index> selected :
+         {std::vector<Eigen::Index>{}, {1}, {2}, {2, 1}}) {
+        EigenMatrix covariance;
+        std::vector<EigenMatrix> batch;
+        ASSERT_TRUE(evaluateActiveCovarianceFromGeometry(
+            geometry, x1_ind, theta, active, covariance, true, &batch, selected));
+        EXPECT_TRUE((covariance.array() == reference.array()).all());
+        ASSERT_EQ(batch.size(), selected.size() + 1);
+        EXPECT_TRUE((batch.front().array() == reference.array()).all());
+        for (std::size_t index = 0; index < selected.size(); ++index)
+            EXPECT_TRUE((batch[index + 1].array() ==
+                         derivatives[selected[index]].array()).all());
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
        ObjectiveTraceBasisIsBuiltOnDemandAndInvalidatedByNewParameters)
 {
     const TrainingGeometryInputs inputs =
