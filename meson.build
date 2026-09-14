@@ -418,6 +418,7 @@ gpr_optim_sources = files(
     'gpr/linalg/ProbeExecutor.cpp',
     'gpr/linalg/MpiCommunicator.cpp',
     'gpr/linalg/BackendContext.cpp',
+    'gpr/linalg/LocalExecutor.cpp',
     'gpr/capi/gpr_optim_c.cpp',
     'gpr/neb/AcquisitionStrategy.cpp',
     'gpr/neb/oie/AcquisitionPolicy.cpp',
@@ -518,6 +519,13 @@ if hwy_dep.found()
         'gpr/auxiliary/GradientHwy.cpp',
         'gpr/covariance_functions/SexpatCFHwy.cpp',
     )
+endif
+
+stdpar_feature = get_option('use_stdpar')
+stdpar_dep = dependency('tbb', required: stdpar_feature)
+if stdpar_dep.found()
+    gpr_optim_args += ['-DGPR_USE_STDPAR']
+    gpr_optim_deps += stdpar_dep
 endif
 
 if get_option('use_openmp')
@@ -1285,6 +1293,7 @@ if get_option('do_install')
         'gpr/linalg': [
             'Backend.h',
             'BackendContext.h',
+            'LocalExecutor.h',
             'CholeskyUpdate.h',
             'CompensatedSum.h',
             'CusolverBackend.h',
