@@ -5,6 +5,7 @@
 
 #include <limits>
 
+#include "../linalg/CompensatedSum.h"
 #include "../linalg/MpiCollectives.h"
 #include "EnvironmentGpuApi.h"
 #include "GaussianEnvironmentWeights.h"
@@ -488,14 +489,26 @@ Eigen::VectorXd SpeciesEnvironmentKernel::applyJointCrossCovariance(
         }
         partial[task].resize(dl + 1);
         partial[task](0) = energy;
-        partial[task].tail(dl).noalias() =
-            query.jacobians[atom] * feature_gradient;
+        // Cartesian cancellation carries descriptor translation nullspaces.
+        // Retain product residuals through the feature contraction.
+        std::vector<linalg::CompensatedSum> cartesian(dl);
+        for (Eigen::Index feature = 0; feature < features; ++feature)
+            for (Eigen::Index coordinate = 0; coordinate < dl; ++coordinate)
+                cartesian[coordinate].addProduct(
+                    query.jacobians[atom](coordinate, feature),
+                    feature_gradient(feature));
+        for (Eigen::Index coordinate = 0; coordinate < dl; ++coordinate)
+            partial[task](coordinate + 1) = cartesian[coordinate].value();
     });
     // Each worker owns one atom contribution; the channel-major reduction
     // follows descriptor order independently of the worker count.
+    std::vector<linalg::CompensatedSum> accumulated(result.size());
     for (std::size_t task = 0; task < tasks.size(); ++task)
         for (Eigen::Index channel = 0; channel <= dl; ++channel)
-            result(channel * nl + tasks[task].first) += partial[task](channel);
+            accumulated[channel * nl + tasks[task].first].add(
+                partial[task](channel));
+    for (Eigen::Index entry = 0; entry < result.size(); ++entry)
+        result(entry) = accumulated[entry].value();
     return result;
 }
 
