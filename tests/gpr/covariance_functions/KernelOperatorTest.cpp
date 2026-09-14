@@ -1025,7 +1025,8 @@ TEST(ConditionedKernelTest, MeanProductComposesWithTheFullKernelPrior)
     for (const gpr::KernelOperator* kernel:
          {static_cast<const gpr::KernelOperator*>(primitive.get()),
           static_cast<const gpr::KernelOperator*>(&conditioned)}) {
-        for (const gpr::Coord* positions: {&query, &training}) {
+        for (const gpr::Coord* positions:
+             {static_cast<const gpr::Coord*>(&query), &training}) {
             const Eigen::VectorXd explicit_product =
                 kernel->jointEnergyGradientCrossCovariance(*positions, training) *
                 weights;
