@@ -90,8 +90,8 @@ public:
         const Eigen::MatrixXd& positions) const override
     {
         const auto environments = evaluate(positions);
-        return assemble(environments, environments, positions.cols(),
-                        positions.cols());
+        return jointFromEnvironments(environments, length_scales_,
+                                     magnitude_variance_);
     }
 
     /// Inverse Cartesian step scale induced by the fitted environment metric.
