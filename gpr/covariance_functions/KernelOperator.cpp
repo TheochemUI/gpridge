@@ -311,6 +311,9 @@ Eigen::VectorXd KernelOperator::applyJointCrossCovariance(
             right_positions.rows() * (right_positions.cols() + 1) ||
         !weights.allFinite())
         throw std::invalid_argument("invalid joint covariance product inputs");
+    if (left_positions.rows() == 0 || right_positions.rows() == 0)
+        return Eigen::VectorXd::Zero(left_positions.rows() *
+                                     (left_positions.cols() + 1));
     return jointEnergyGradientCrossCovariance(left_positions, right_positions) *
            weights;
 }
