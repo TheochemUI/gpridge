@@ -8382,8 +8382,7 @@ TEST(ActivePosteriorTest, ContradictionRetainsTheEvidenceSelectedPairResidual)
     model.calculatePotentialDispatched(measured);
     variance.R = measured.R;
     model.calculateVarianceDispatched(variance);
-    const double uncertainty =
-        variance.G.cwiseMax(0.0).cwiseSqrt().norm();
+    const double uncertainty = variance.G.cwiseMax(0.0).cwiseSqrt().norm();
     ASSERT_GT(uncertainty, 0.0);
     const double tolerance = 2.0 * uncertainty;
     measured.G(0, 0) += 4.0 * tolerance;
@@ -8400,8 +8399,10 @@ TEST(ActivePosteriorTest, ContradictionRetainsTheEvidenceSelectedPairResidual)
     ASSERT_TRUE(model.activeKernelEvidence().front().selected);
     ASSERT_TRUE(model.hasActivePosterior());
     EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
-    EXPECT_EQ((model.getSexpAtCovarianceFunction().combineParameters() -
-               background).norm(), 0.0);
+    EXPECT_EQ(
+        (model.getSexpAtCovarianceFunction().combineParameters() - background)
+            .norm(),
+        0.0);
     Observation corrected;
     corrected.R = measured.R;
     model.calculatePotentialDispatched(corrected);
