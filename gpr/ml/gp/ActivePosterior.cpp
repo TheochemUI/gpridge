@@ -162,6 +162,7 @@ struct ActiveFitObjective {
     Eigen::VectorXd background_theta;
     double log_output_variance;
     std::vector<Eigen::Index> parameters;
+    std::size_t evaluations = 0;
 
     Eigen::VectorXd physicalParameters(const Eigen::VectorXd& reduced) const
     {
@@ -176,6 +177,7 @@ struct ActiveFitObjective {
                   const Eigen::VectorXd&, const Eigen::VectorXd&,
                   EnergyAndGradient& result)
     {
+        ++evaluations;
         result.energy = std::numeric_limits<double>::infinity();
         result.gradient = Eigen::VectorXd::Constant(
             reduced.size(), std::numeric_limits<double>::quiet_NaN());
@@ -574,6 +576,8 @@ bool GaussianProcessRegression::fitActivePosterior(
     Eigen::VectorXd gradient;
     evaluate_map(reduced, initial_value, gradient);
     if (!std::isfinite(initial_value) || !gradient.allFinite()) return false;
+    const double default_initial_value = initial_value;
+    bool warm_start_used = false;
 
     // The correction kernel is refitted on every outer against the same
     // frozen background with a superset of the corrected observations, so
@@ -600,6 +604,7 @@ bool GaussianProcessRegression::fitActivePosterior(
             reduced = warm;
             initial_value = warm_value;
             gradient = warm_gradient;
+            warm_start_used = true;
         }
     }
 
@@ -636,7 +641,8 @@ bool GaussianProcessRegression::fitActivePosterior(
         {"pair", state->posterior.negativeLogLikelihood(),
          state->posterior.negativeLogLeaveOneGeometryOut(
              state->observations.R.rows()),
-         pair_optimized, true});
+         pair_optimized, true, default_initial_value, initial_value, value,
+         warm_start_used, objective.evaluations});
     {
         ScopedPhaseTimer residual_timer(PhaseTimers::residual_seconds);
         if (environment_residuals_) selectEnvironmentResidual(*state);
@@ -780,9 +786,25 @@ void GaussianProcessRegression::selectCartesianResidual(
         funcmin::restoreMapAmplitudeFeasibility(theta, config);
         double initial = 0.0;
         Eigen::VectorXd gradient;
-        EnergyAndGradient result(initial, gradient);
-        objective.evaluate(theta, rows, indices, targets, result);
-        funcmin::applyMapPenalty(theta, config, initial, &gradient);
+        const auto evaluate_map = [&](const Eigen::VectorXd& point,
+                                      double& value,
+                                      Eigen::VectorXd& derivative) {
+            EnergyAndGradient result(value, derivative);
+            objective.evaluate(point, rows, indices, targets, result);
+            funcmin::applyMapPenalty(point, config, value, &derivative);
+        };
+        evaluate_map(theta, initial, gradient);
+        const double default_initial = initial;
+        bool warm_start_used = false;
+        if (active_posterior_ && active_posterior_->cartesian_kernel) {
+            const auto& retained = *active_posterior_->cartesian_kernel;
+            Eigen::Vector2d warm;
+            warm << std::log(retained.magnitudeVariance()) -
+                        log_output_variance,
+                std::log(retained.lengthScale());
+            warm_start_used = improveMapStart(warm, config, evaluate_map, theta,
+                                              initial, gradient);
+        }
         bool optimized = std::isfinite(initial) && gradient.allFinite();
         if (optimized) {
             funcmin::RgminOpt optimizer;
@@ -833,7 +855,8 @@ void GaussianProcessRegression::selectCartesianResidual(
         }
         active_kernel_evidence_.push_back(
             {include_pairs ? retained_name + "+cartesian" : "cartesian", nlml,
-             loo, optimized, selected});
+             loo, optimized, selected, default_initial, initial, value,
+             warm_start_used, objective.evaluations});
     }
     if (report_level >= 1)
         for (const auto& evidence: active_kernel_evidence_)
@@ -841,7 +864,11 @@ void GaussianProcessRegression::selectCartesianResidual(
                     << evidence.nlml << " geometry_LOO "
                     << evidence.geometry_loo << " optimized "
                     << evidence.optimized << " selected " << evidence.selected
-                    << "\n";
+                    << " initial_MAP " << evidence.initial_map
+                    << " default_initial_MAP " << evidence.default_initial_map
+                    << " final_MAP " << evidence.final_map << " warm_start "
+                    << evidence.warm_start_used << " evaluations "
+                    << evidence.objective_evaluations << "\n";
 #else
     (void)state;
     (void)pair_kernel;
@@ -928,9 +955,30 @@ void GaussianProcessRegression::selectEnvironmentResidual(
         funcmin::restoreMapAmplitudeFeasibility(theta, config);
         double initial = 0.0;
         Eigen::VectorXd gradient;
-        EnergyAndGradient result(initial, gradient);
-        objective.evaluate(theta, rows, indices, targets, result);
-        funcmin::applyMapPenalty(theta, config, initial, &gradient);
+        const auto evaluate_map = [&](const Eigen::VectorXd& point,
+                                      double& value,
+                                      Eigen::VectorXd& derivative) {
+            EnergyAndGradient result(value, derivative);
+            objective.evaluate(point, rows, indices, targets, result);
+            funcmin::applyMapPenalty(point, config, value, &derivative);
+        };
+        evaluate_map(theta, initial, gradient);
+        const double default_initial = initial;
+        bool warm_start_used = false;
+        if (active_posterior_ && active_posterior_->environment_kernel) {
+            const auto& retained = *active_posterior_->environment_kernel;
+            Eigen::VectorXd warm = theta;
+            warm(0) = std::log(retained.magnitudeVariance()) -
+                      objective.log_output_variance;
+            for (std::size_t i = 0; i < objective.species.size(); ++i) {
+                const auto found =
+                    retained.lengthScales().find(objective.species[i]);
+                if (found != retained.lengthScales().end())
+                    warm(i + 1) = std::log(found->second);
+            }
+            warm_start_used = improveMapStart(warm, config, evaluate_map, theta,
+                                              initial, gradient);
+        }
         bool optimized = std::isfinite(initial) && gradient.allFinite();
         if (optimized) {
             funcmin::RgminOpt optimizer;
@@ -976,8 +1024,10 @@ void GaussianProcessRegression::selectEnvironmentResidual(
                           state.environment_kernel);
             best_nlml = nlml;
         }
-        active_kernel_evidence_.push_back({include_pairs ? "pair+soap" : "soap",
-                                           nlml, loo, optimized, selected});
+        active_kernel_evidence_.push_back(
+            {include_pairs ? "pair+soap" : "soap", nlml, loo, optimized,
+             selected, default_initial, initial, value, warm_start_used,
+             objective.evaluations});
     }
     if (report_level >= 1)
         for (const auto& evidence: active_kernel_evidence_)
@@ -985,7 +1035,11 @@ void GaussianProcessRegression::selectEnvironmentResidual(
                     << evidence.nlml << " geometry_LOO "
                     << evidence.geometry_loo << " optimized "
                     << evidence.optimized << " selected " << evidence.selected
-                    << "\n";
+                    << " initial_MAP " << evidence.initial_map
+                    << " default_initial_MAP " << evidence.default_initial_map
+                    << " final_MAP " << evidence.final_map << " warm_start "
+                    << evidence.warm_start_used << " evaluations "
+                    << evidence.objective_evaluations << "\n";
 #else
     (void)state;
 #endif
