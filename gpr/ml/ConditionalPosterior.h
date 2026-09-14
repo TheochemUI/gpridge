@@ -116,6 +116,15 @@ public:
     }
 
     /// One lexical precision contraction serves every selected parameter.
+    [[nodiscard]] Eigen::MatrixXd negativeLogLikelihoodWeight() const
+    {
+        requireValid();
+        if (channels() == 0) return Eigen::MatrixXd(0, 0);
+        return factor_.solve(Eigen::MatrixXd::Identity(channels(), channels())) -
+               alpha_ * alpha_.transpose();
+    }
+
+    /// Parameter contractions share one precision weight at the fitted point.
     [[nodiscard]] Eigen::VectorXd negativeLogLikelihoodDerivatives(
         const std::vector<Eigen::MatrixXd>& derivatives) const
     {
@@ -128,9 +137,7 @@ public:
         }
         Eigen::VectorXd gradient = Eigen::VectorXd::Zero(derivatives.size());
         if (channels() == 0 || derivatives.empty()) return gradient;
-        const Eigen::MatrixXd weight =
-            factor_.solve(Eigen::MatrixXd::Identity(channels(), channels())) -
-            alpha_ * alpha_.transpose();
+        const Eigen::MatrixXd weight = negativeLogLikelihoodWeight();
         for (std::size_t i = 0; i < derivatives.size(); ++i) {
             const auto& derivative = derivatives[i];
             gradient(i) =
