@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../auxiliary/MatrixComparison.h"
+#include "../linalg/LocalExecutor.h"
 #include "KernelOperator.h"
 
 namespace gpr {
@@ -47,10 +48,12 @@ public:
         Eigen::VectorXd& action) const override;
 
     SpeciesEnvironmentKernel(Descriptor descriptor, LengthScales length_scales,
-                             double magnitude_variance = 1.0)
+                             double magnitude_variance = 1.0,
+                             linalg::LocalExecutor execution = {})
         : descriptor_(std::move(descriptor)),
           length_scales_(std::move(length_scales)),
-          magnitude_variance_(magnitude_variance)
+          magnitude_variance_(magnitude_variance),
+          execution_(std::move(execution))
     {
         if (!descriptor_)
             throw std::invalid_argument("atomic descriptor is required");
@@ -94,7 +97,7 @@ public:
     {
         const auto environments = evaluate(positions);
         return jointFromEnvironments(environments, length_scales_,
-                                     magnitude_variance_);
+                                     magnitude_variance_, 0, execution_);
     }
 
     /// Inverse Cartesian step scale induced by the fitted environment metric.
@@ -128,6 +131,11 @@ public:
         const LengthScales& length_scales, double magnitude_variance,
         int log_length_species = 0);
 
+    [[nodiscard]] static Eigen::MatrixXd jointFromEnvironments(
+        const std::vector<AtomicEnvironments>& environments,
+        const LengthScales& length_scales, double magnitude_variance,
+        int log_length_species, const linalg::LocalExecutor& execution);
+
     /// Covariance followed by log-length derivatives in requested species
     /// order. Descriptor differences and directional contractions share one
     /// traversal.
@@ -146,11 +154,21 @@ public:
         const LengthScales& length_scales, double magnitude_variance,
         const std::vector<int>& species, const linalg::MpiContext& context);
 
+    /// Local workers assemble disjoint pairs before the calling thread enters
+    /// collectives. An MPI application supplies at least FUNNELED support.
+    [[nodiscard]] static std::vector<Eigen::MatrixXd>
+    jointWithLogLengthDerivatives(
+        const std::vector<AtomicEnvironments>& environments,
+        const LengthScales& length_scales, double magnitude_variance,
+        const std::vector<int>& species, const linalg::MpiContext& context,
+        const linalg::LocalExecutor& execution);
+
 private:
     [[nodiscard]] static std::vector<Eigen::MatrixXd> jointChannels(
         const std::vector<AtomicEnvironments>& environments,
         const LengthScales& length_scales, double magnitude_variance,
-        const std::vector<int>& channels, const linalg::MpiContext& context);
+        const std::vector<int>& channels, const linalg::MpiContext& context,
+        const linalg::LocalExecutor& execution);
 
     static void validateParameters(const LengthScales& scales, double magnitude)
     {
@@ -214,21 +232,22 @@ private:
     {
         const Eigen::Index nl = left.size(), nr = right.size();
         Eigen::MatrixXd result(nl * (1 + dl), nr * (1 + dr));
-        for (Eigen::Index i = 0; i < nl; ++i) {
-            for (Eigen::Index j = 0; j < nr; ++j) {
-                const auto block = energyGradientBlock(
-                    left[i], right[j], length_scales_, magnitude_variance_);
-                for (Eigen::Index a = 0; a <= dl; ++a)
-                    for (Eigen::Index b = 0; b <= dr; ++b)
-                        result(a * nl + i, b * nr + j) = block(a, b);
-            }
-        }
+        execution_.forEach(nl * nr, [&](std::size_t pair) {
+            const Eigen::Index i = pair / nr;
+            const Eigen::Index j = pair % nr;
+            const auto block = energyGradientBlock(
+                left[i], right[j], length_scales_, magnitude_variance_);
+            for (Eigen::Index a = 0; a <= dl; ++a)
+                for (Eigen::Index b = 0; b <= dr; ++b)
+                    result(a * nl + i, b * nr + j) = block(a, b);
+        });
         return result;
     }
 
     Descriptor descriptor_;
     LengthScales length_scales_;
     double magnitude_variance_;
+    linalg::LocalExecutor execution_;
 };
 
 }  // namespace gpr

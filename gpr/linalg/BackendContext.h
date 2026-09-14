@@ -9,6 +9,7 @@
 
 #include "Backend.h"
 #include "CholeskyUpdate.h"
+#include "LocalExecutor.h"
 #include "MpiCommunicator.h"
 
 namespace gpr::linalg {
@@ -28,6 +29,10 @@ public:
     BackendContext& operator=(const BackendContext&) = delete;
 
     [[nodiscard]] MpiContext mpi() const;
+    [[nodiscard]] const LocalExecutor& local() const noexcept
+    {
+        return local_;
+    }
     [[nodiscard]] bool cholesky_rank_update(EigenMatrix& lower,
                                             const Eigen::VectorXd& vector)
     {
@@ -263,6 +268,7 @@ public:
 #endif
 
 private:
+    LocalExecutor local_;
     mutable std::shared_ptr<const MpiCommunicator> communication_;
     mutable std::shared_ptr<DistributedState> distributed_;
 };

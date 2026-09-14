@@ -599,6 +599,7 @@ TEST(KernelOperatorTest, GeodesicHeatRejectsNullKernel)
 }
 
 #include "../../../gpr/covariance_functions/SpeciesEnvironmentKernel.h"
+#include "../../../gpr/linalg/MpiContext.h"
 
 namespace {
 
@@ -670,6 +671,60 @@ TEST(SpeciesEnvironmentKernelTest, SelfCrossCovarianceMatchesTrainingTensor)
     const auto cross =
         kernel.jointEnergyGradientCrossCovariance(positions, positions);
     EXPECT_EQ((cross - covariance).cwiseAbs().maxCoeff(), 0.0);
+}
+
+TEST(SpeciesEnvironmentKernelTest,
+     ParallelFittingAndPredictionPreserveEveryEntry)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    using Executor = gpr::linalg::LocalExecutor;
+    const Kernel::LengthScales lengths{{1, 0.7}, {8, 1.1}};
+    const Kernel serial(affineEnvironments, lengths, 1e12, Executor(1));
+    Eigen::MatrixXd positions(7, 9);
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        for (Eigen::Index column = 0; column < positions.cols(); ++column)
+            positions(row, column) =
+                waterAnchor()(column) +
+                0.07 * std::sin(static_cast<double>((row + 1) * (column + 1)));
+    const Eigen::MatrixXd query = positions.bottomRows(3).array() + 0.11;
+    std::vector<gpr::AtomicEnvironments> environments;
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        environments.push_back(
+            affineEnvironments(positions.row(row).transpose()));
+    const auto context = gpr::linalg::MpiContext::local();
+    const auto fitted = Kernel::jointWithLogLengthDerivatives(
+        environments, lengths, 1e12, {1, 8}, context, Executor(1));
+    const auto covariance = serial.jointEnergyGradientCovariance(positions);
+    const auto cross =
+        serial.jointEnergyGradientCrossCovariance(positions, query);
+    const int maximum = Executor::parallelAvailable() ? 4 : 1;
+    for (int threads = 1; threads <= maximum; ++threads) {
+        const Executor execution(threads);
+        const Kernel parallel(affineEnvironments, lengths, 1e12, execution);
+        const auto actual = Kernel::jointWithLogLengthDerivatives(
+            environments, lengths, 1e12, {1, 8}, context, execution);
+        ASSERT_EQ(actual.size(), fitted.size());
+        for (std::size_t channel = 0; channel < actual.size(); ++channel)
+            EXPECT_EQ((actual[channel] - fitted[channel]).cwiseAbs().maxCoeff(),
+                      0.0);
+        EXPECT_EQ(
+            (parallel.jointEnergyGradientCovariance(positions) - covariance)
+                .cwiseAbs()
+                .maxCoeff(),
+            0.0);
+        EXPECT_EQ(
+            (parallel.jointEnergyGradientCrossCovariance(positions, query) -
+             cross)
+                .cwiseAbs()
+                .maxCoeff(),
+            0.0);
+        for (const auto channel: {-1, 0, 5, 8})
+            EXPECT_EQ((parallel.covarianceBlock(positions, query, channel, 2) -
+                       serial.covarianceBlock(positions, query, channel, 2))
+                          .cwiseAbs()
+                          .maxCoeff(),
+                      0.0);
+    }
 }
 
 TEST(SpeciesEnvironmentKernelTest, DifferentCentralElementsDoNotShareEnergy)
