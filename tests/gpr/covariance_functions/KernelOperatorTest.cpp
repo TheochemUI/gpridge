@@ -618,7 +618,47 @@ gpr::AtomicEnvironments radialEnvironments(const Eigen::VectorXd& positions)
     return result;
 }
 
+gpr::AtomicEnvironments affineEnvironments(const Eigen::VectorXd& positions)
+{
+    gpr::AtomicEnvironments result;
+    result.atomic_numbers = {1, 1, 8};
+    result.values.resize(3, 7);
+    for (Eigen::Index atom = 0; atom < 3; ++atom) {
+        Eigen::MatrixXd jacobian = Eigen::MatrixXd::Zero(9, 7);
+        for (Eigen::Index feature = 0; feature < 7; ++feature) {
+            for (Eigen::Index dimension = 0; dimension < 6; ++dimension) {
+                jacobian(dimension, feature) =
+                    std::sin(0.17 * (1 + atom + 3 * dimension + 7 * feature));
+                jacobian(6 + dimension % 3, feature) -=
+                    jacobian(dimension, feature);
+            }
+            result.values(atom, feature) =
+                0.03 * (atom + feature) + jacobian.col(feature).dot(positions);
+        }
+        result.jacobians.push_back(std::move(jacobian));
+    }
+    return result;
+}
+
 }  // namespace
+
+TEST(SpeciesEnvironmentKernelTest,
+     TrainingCovarianceReusesTheFittedSymmetricTensor)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    const auto positions = queryPositions();
+    std::vector<gpr::AtomicEnvironments> environments;
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        environments.push_back(
+            affineEnvironments(positions.row(row).transpose()));
+    const Kernel::LengthScales lengths{{1, 0.7}, {8, 1.1}};
+    const Kernel kernel(affineEnvironments, lengths, 1e12);
+    const auto fitted = Kernel::jointWithLogLengthDerivatives(
+        environments, lengths, 1e12, {1, 8}).front();
+    const auto training = kernel.jointEnergyGradientCovariance(positions);
+    EXPECT_EQ((training - training.transpose()).cwiseAbs().maxCoeff(), 0.0);
+    EXPECT_EQ((training - fitted).cwiseAbs().maxCoeff(), 0.0);
+}
 
 TEST(SpeciesEnvironmentKernelTest, DifferentCentralElementsDoNotShareEnergy)
 {
