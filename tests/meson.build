@@ -11,6 +11,13 @@ if conda_prefix != ''
     test_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
 endif
 
+public_dependency_consumer = executable(
+    'test_public_dependency_consumer',
+    'gpr/linalg/PublicDependencyConsumer.cpp',
+    dependencies: gpr_optim_dep,
+)
+test('test_public_dependency_consumer', public_dependency_consumer, env: test_env)
+
 # Handle GTest dependencies gracefully
 gtest = dependency('gtest_main', required: false)
 if gtest.found()
