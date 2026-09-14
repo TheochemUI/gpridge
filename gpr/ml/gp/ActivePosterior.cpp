@@ -207,6 +207,7 @@ struct EnvironmentFitObjective {
     const EigenMatrix& fixed_pair_covariance;
     std::vector<int> species;
     double log_output_variance;
+    linalg::MpiContext communication;
     std::size_t evaluations = 0;
 
     SpeciesEnvironmentKernel::LengthScales lengths(
@@ -237,7 +238,7 @@ struct EnvironmentFitObjective {
                 return;
         const auto derivatives =
             SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
-                environments, scales, magnitude, species);
+                environments, scales, magnitude, species, communication);
         EigenMatrix covariance;
         std::vector<EigenMatrix> projected;
         if (!conditioning.apply(fixed_pair_covariance + derivatives.front(),
@@ -916,9 +917,13 @@ void GaussianProcessRegression::selectEnvironmentResidual(
                           : EigenMatrix::Zero(pair_covariance.rows(),
                                               pair_covariance.cols());
         EnvironmentFitObjective objective{
-            posterior,    state.conditioning,
-            environments, fixed,
-            {},           std::log(outputVarianceScaleSquared())};
+            posterior,
+            state.conditioning,
+            environments,
+            fixed,
+            {},
+            std::log(outputVarianceScaleSquared()),
+            backend().mpi()};
         Eigen::VectorXd theta(1 + motion_scales.size()),
             rho0(motion_scales.size());
         const double atoms =
