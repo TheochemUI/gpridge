@@ -161,7 +161,8 @@ struct ChartFitObjective {
             !posterior.condition(covariance))
             return;
         result.energy = posterior.negativeLogLikelihood();
-        result.gradient = conditioning.gradient(posterior, projection, derivatives);
+        result.gradient =
+            conditioning.gradient(posterior, projection, derivatives);
     }
 };
 
@@ -201,7 +202,8 @@ struct ActiveFitObjective {
             return;
         ConditionalKernelProjection projection;
         EigenMatrix projected_covariance;
-        if (!conditioning.prepare(covariance, projection, projected_covariance) ||
+        if (!conditioning.prepare(covariance, projection,
+                                  projected_covariance) ||
             !posterior.condition(projected_covariance))
             return;
         const EigenMatrix weight = projection.adjoint(
@@ -284,7 +286,8 @@ struct EnvironmentFitObjective {
             !posterior.condition(covariance))
             return;
         result.energy = posterior.negativeLogLikelihood();
-        result.gradient = conditioning.gradient(posterior, projection, derivatives);
+        result.gradient =
+            conditioning.gradient(posterior, projection, derivatives);
     }
 };
 
