@@ -292,8 +292,7 @@ selectDimerProposalGlobalizationAction(
     // Far from the force basin the GP walk is the point of the
     // surrogate. Measure only when the residual is within a few
     // tolerances of convergence, or the variance is non-finite.
-    const bool near_force_basin =
-        current_residual <= 2.0 * force_tolerance;
+    const bool near_force_basin = current_residual <= 2.0 * force_tolerance;
     if (!std::isfinite(proposed_force_std) ||
         (near_force_basin &&
          proposed_force_std >= posterior_action_force_scale)) {
