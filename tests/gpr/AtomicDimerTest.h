@@ -119,6 +119,7 @@ public:
                                         pot::PotentialWrapper& potential);
     void verifyInitialRotationResidualFit();
     void verifyMeasuredForceRescueIsObserved();
+    void verifyOracleKeepsSurrogateEndpoint();
     void verifyRejectedTrialIsRefittedBeforeRescue();
     void verifyFinalCurvatureUsesMeasuredForces(
         double oracle_sign, double surrogate_equilibrium = 3.6,
