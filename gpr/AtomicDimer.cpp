@@ -1311,22 +1311,33 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                                 transition_param.max_step_length > 0.0
                             ? transition_param.max_step_length
                             : separation;
-    double best_energy = std::numeric_limits<double>::infinity();
-    for (double sign: {-1.0, 1.0}) {
-        gpr::Observation trial;
-        trial.R = midpoint.R + sign * step * escape.transpose();
-        gpr::LBFGSInfo step_info;
-        (void)limitTranslation(midpoint.R, step_info, trial.R);
-        (void)retractTranslation(midpoint.R, trial.R);
-        if (!trial.R.allFinite() ||
-            dimerGeometriesCoincide(trial.R, midpoint.R))
-            continue;
-        measure(trial);
-        if (trial.E.size() > 0 && std::isfinite(trial.E(0, 0)) &&
-            trial.G.allFinite() && trial.E(0, 0) < best_energy) {
-            best_energy = trial.E(0, 0);
-            recovery = trial;
+    if (midpoint.E.size() == 0 || !std::isfinite(midpoint.E(0, 0)))
+        return false;
+    // Negative curvature supplies an escape direction; the measured energy
+    // determines its admissible length on the nonlinear surface. The first
+    // downhill trial suffices. Halving ends at coordinate resolution.
+    bool escaped = false;
+    for (double length = step; !escaped; length *= 0.5) {
+        bool distinct_trial = false;
+        for (double sign: {-1.0, 1.0}) {
+            gpr::Observation trial;
+            trial.R = midpoint.R + sign * length * escape.transpose();
+            gpr::LBFGSInfo step_info;
+            (void)limitTranslation(midpoint.R, step_info, trial.R);
+            (void)retractTranslation(midpoint.R, trial.R);
+            if (!trial.R.allFinite() ||
+                dimerGeometriesCoincide(trial.R, midpoint.R))
+                continue;
+            distinct_trial = true;
+            measure(trial);
+            if (trial.E.size() > 0 && std::isfinite(trial.E(0, 0)) &&
+                trial.G.allFinite() && trial.E(0, 0) < midpoint.E(0, 0)) {
+                recovery = trial;
+                escaped = true;
+                break;
+            }
         }
+        if (!distinct_trial) break;
     }
     if (measured_trial_trust_ &&
         !dimerGeometriesCoincide(recovery.R, midpoint.R))
