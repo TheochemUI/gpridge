@@ -3140,6 +3140,68 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       ActiveGeometryWorkersPreserveCovarianceAndSelectedDerivatives)
+{
+    using linalg::LocalExecutor;
+    struct RestoreThreads {
+        int original = LocalExecutor().concurrency();
+        ~RestoreThreads() { linalg::configureKernelThreads(original); }
+    } restore;
+    configureTrainingGeometryModel(*this, conf_info);
+    TrainingKernelGeometry stored;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, stored, true));
+    ASSERT_FALSE(stored.streamed);
+    TrainingKernelGeometry streamed = stored;
+    streamed.streamed = true;
+    streamed.has_per_rank_subset = false;
+    streamed.rows_cols.clear();
+    streamed.cols_rows.clear();
+    streamed.x_loc_by_dim.resize(static_cast<std::size_t>(x1.cols()) + 1);
+    for (Eigen::Index dim = 0; dim <= x1.cols(); ++dim) {
+        streamed.x_loc_by_dim[dim] = FieldMatrixd::Zero(
+            stored.num_repetitive_indices, x1.cols() + 1);
+        extractCoordinatesByIndex(x1, x1_ind, dim, streamed.x_loc_by_dim[dim]);
+    }
+    ASSERT_TRUE(buildFactoredTrainingGeometry(
+        conf_info, streamed.x_loc_by_dim[0], streamed.factors));
+    for (auto& block: streamed.blocks)
+        if (block.derivative_options != 0) block.geometry = {};
+    Eigen::VectorXd theta(3);
+    theta << std::log(0.3), std::log(0.2), std::log(0.4);
+    const int maximum = LocalExecutor::parallelAvailable() ? 4 : 1;
+    for (const auto* geometry: {&stored, &streamed}) {
+        linalg::configureKernelThreads(1);
+        GaussianProcessRegression serial;
+        configureTrainingGeometryModel(serial, conf_info);
+        EigenMatrix reference;
+        std::vector<EigenMatrix> expected;
+        ASSERT_TRUE(serial.evaluateActiveCovarianceFromGeometry(
+            *geometry, x1_ind, theta, {true, true}, reference, true, &expected));
+        for (int workers = 1; workers <= maximum; ++workers) {
+            linalg::configureKernelThreads(workers);
+            GaussianProcessRegression parallel;
+            configureTrainingGeometryModel(parallel, conf_info);
+            for (const bool per_rank: {true, false})
+                for (const std::vector<Eigen::Index> selected:
+                     {std::vector<Eigen::Index>{}, {1}, {2}, {2, 1}}) {
+                    EigenMatrix covariance;
+                    std::vector<EigenMatrix> derivatives;
+                    ASSERT_TRUE(parallel.evaluateActiveCovarianceFromGeometry(
+                        *geometry, x1_ind, theta, {true, true}, covariance,
+                        per_rank, &derivatives, selected));
+                    EXPECT_TRUE((covariance.array() == reference.array()).all());
+                    ASSERT_EQ(derivatives.size(), selected.size() + 1);
+                    EXPECT_TRUE((derivatives.front().array() ==
+                                 reference.array()).all());
+                    for (std::size_t index = 0; index < selected.size(); ++index)
+                        EXPECT_TRUE((derivatives[index + 1].array() ==
+                                     expected[selected[index]].array()).all());
+                }
+        }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
        ActiveDerivativeBatchesPreserveTheFullCovarianceMetric)
 {
     configureTrainingGeometryModel(*this, conf_info);
