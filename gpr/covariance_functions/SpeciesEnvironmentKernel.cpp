@@ -411,14 +411,16 @@ std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::forceFeatureWeights(
     const Eigen::Index count = environments.size();
     std::vector<Eigen::MatrixXd> contracted(count);
     if (count == 0) return contracted;
-    const Eigen::Index dimensions = environments.front().jacobians.front().rows();
+    const Eigen::Index dimensions =
+        environments.front().jacobians.front().rows();
     execution_.forEach(count, [&](std::size_t row) {
         Eigen::VectorXd coefficients(dimensions);
         for (Eigen::Index d = 0; d < dimensions; ++d)
             coefficients(d) = weights((d + 1) * count + row);
         contracted[row].resize(environments[row].values.rows(),
                                environments[row].values.cols());
-        for (Eigen::Index atom = 0; atom < environments[row].values.rows(); ++atom)
+        for (Eigen::Index atom = 0; atom < environments[row].values.rows();
+             ++atom)
             contracted[row].row(atom).noalias() =
                 coefficients.transpose() * environments[row].jacobians[atom];
     });
