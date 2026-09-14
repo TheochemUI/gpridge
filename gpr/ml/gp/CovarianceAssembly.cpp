@@ -1398,6 +1398,21 @@ bool GaussianProcessRegression::evaluateActiveCovarianceFromGeometry(
     EigenMatrix& covariance, bool serial_per_rank,
     std::vector<EigenMatrix>* covariance_derivatives)
 {
+    std::vector<Eigen::Index> derivative_lengths;
+    for (std::size_t index = 0; index < active_lengths.size(); ++index)
+        if (active_lengths[index]) derivative_lengths.push_back(index + 1);
+    return evaluateActiveCovarianceFromGeometry(
+        geom, x_ind, theta, active_lengths, covariance, serial_per_rank,
+        covariance_derivatives, derivative_lengths);
+}
+
+bool GaussianProcessRegression::evaluateActiveCovarianceFromGeometry(
+    const TrainingKernelGeometry& geom, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& theta, const std::vector<bool>& active_lengths,
+    EigenMatrix& covariance, bool serial_per_rank,
+    std::vector<EigenMatrix>* covariance_derivatives,
+    const std::vector<Eigen::Index>& derivative_lengths)
+{
     const auto fail = [&]() {
         covariance.resize(0, 0);
         if (covariance_derivatives != nullptr) covariance_derivatives->clear();
@@ -1414,21 +1429,21 @@ bool GaussianProcessRegression::evaluateActiveCovarianceFromGeometry(
     const double amplitude = std::exp(theta(0));
     if (!(amplitude > 0.0) || !std::isfinite(amplitude)) return fail();
     Eigen::VectorXd active_theta = theta;
-    std::vector<Eigen::Index> derivative_indices;
+    for (const auto index : derivative_lengths)
+        if (index <= 0 || index > count || !active_lengths[index - 1])
+            return fail();
     for (Eigen::Index index = 0; index < count; ++index) {
         if (!active_lengths[static_cast<std::size_t>(index)]) {
             // Infinite length is the exact zero weight in the SE metric.
             active_theta(index + 1) = std::numeric_limits<double>::infinity();
         } else if (!std::isfinite(std::exp(-2.0 * theta(index + 1)))) {
             return fail();
-        } else {
-            derivative_indices.push_back(index + 1);
         }
     }
     if (!assembleSexpatCovFromGeometry(
             *this, backend(), geom, *sexpat_cov_func, x_ind, covariance,
             /*do_reduce=*/true, serial_per_rank, &active_theta,
-            covariance_derivatives, &derivative_indices) ||
+            covariance_derivatives, &derivative_lengths) ||
         !covariance.allFinite())
         return fail();
     if (covariance_derivatives != nullptr)

@@ -504,6 +504,15 @@ public:
         EigenMatrix& covariance, bool serial_per_rank = false,
         std::vector<EigenMatrix>* covariance_derivatives = nullptr);
 
+    /// Select derivative outputs independently of the active covariance's
+    /// metric. The output contains amplitude followed by requested lengths.
+    [[nodiscard]] bool evaluateActiveCovarianceFromGeometry(
+        const TrainingKernelGeometry& geom, const Eigen::VectorXd& x_ind,
+        const Eigen::VectorXd& theta, const std::vector<bool>& active_lengths,
+        EigenMatrix& covariance, bool serial_per_rank,
+        std::vector<EigenMatrix>* covariance_derivatives,
+        const std::vector<Eigen::Index>& derivative_lengths);
+
     // Companion to evaluateEnergyAndGradient that reaches the same energy /
     // gradient values but routes the K assembly through the geometry
     // handle. Used by the SCG / ADAM driver in Optimize.cpp after a single
