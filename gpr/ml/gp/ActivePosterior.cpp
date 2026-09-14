@@ -164,7 +164,8 @@ struct ChartFitObjective {
                   const Eigen::VectorXd&, const Eigen::VectorXd&,
                   EnergyAndGradient& result)
     {
-        ActiveObjectiveTimer objective_timer(positions.rows() * (positions.cols() + 1), posterior.channels());
+        ActiveObjectiveTimer objective_timer(
+            positions.rows() * (positions.cols() + 1), posterior.channels());
         ++evaluations;
         result.energy = std::numeric_limits<double>::infinity();
         result.gradient = Eigen::VectorXd::Constant(
@@ -178,11 +179,13 @@ struct ChartFitObjective {
         std::vector<EigenMatrix> derivatives;
         {
             ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
-        ManifoldEnergyForceKernel kernel(chart, magnitude, length);
-        derivatives.push_back(kernel.jointEnergyGradientCovariance(positions));
-        kernel.setDerivative(
-            ManifoldEnergyForceKernel::Derivative::LogLengthScale);
-        derivatives.push_back(kernel.jointEnergyGradientCovariance(positions));
+            ManifoldEnergyForceKernel kernel(chart, magnitude, length);
+            derivatives.push_back(
+                kernel.jointEnergyGradientCovariance(positions));
+            kernel.setDerivative(
+                ManifoldEnergyForceKernel::Derivative::LogLengthScale);
+            derivatives.push_back(
+                kernel.jointEnergyGradientCovariance(positions));
         }
         EigenMatrix covariance;
         ConditionalKernelProjection projection;
@@ -221,23 +224,24 @@ struct ActiveFitObjective {
                   const Eigen::VectorXd&, const Eigen::VectorXd&,
                   EnergyAndGradient& result)
     {
-        ActiveObjectiveTimer objective_timer(geometry_indices.size(), posterior.channels());
+        ActiveObjectiveTimer objective_timer(geometry_indices.size(),
+                                             posterior.channels());
         ++evaluations;
         result.energy = std::numeric_limits<double>::infinity();
         result.gradient = Eigen::VectorXd::Constant(
             reduced.size(), std::numeric_limits<double>::quiet_NaN());
         const Eigen::VectorXd theta = physicalParameters(reduced);
-        const auto assemble = [&](EigenMatrix& covariance,
-                                  std::vector<EigenMatrix>* derivatives = nullptr,
-                                  const std::vector<Eigen::Index>& selected = {}) {
-            ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
-            return model.evaluateActiveCovarianceFromGeometry(
-                geometry, geometry_indices, theta, active, covariance, false,
-                derivatives, selected);
-        };
+        const auto assemble =
+            [&](EigenMatrix& covariance,
+                std::vector<EigenMatrix>* derivatives = nullptr,
+                const std::vector<Eigen::Index>& selected = {}) {
+                ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
+                return model.evaluateActiveCovarianceFromGeometry(
+                    geometry, geometry_indices, theta, active, covariance,
+                    false, derivatives, selected);
+            };
         EigenMatrix covariance;
-        if (!assemble(covariance))
-            return;
+        if (!assemble(covariance)) return;
         ConditionalKernelProjection projection;
         EigenMatrix projected_covariance;
         if (!conditioning.prepare(covariance, projection,
@@ -300,8 +304,10 @@ struct EnvironmentFitObjective {
                   const Eigen::VectorXd&, const Eigen::VectorXd&,
                   EnergyAndGradient& result)
     {
-        ActiveObjectiveTimer objective_timer(static_cast<Eigen::Index>(environments.size()) *
-                (conditioning.anchors.cols() + 1), posterior.channels());
+        ActiveObjectiveTimer objective_timer(
+            static_cast<Eigen::Index>(environments.size()) *
+                (conditioning.anchors.cols() + 1),
+            posterior.channels());
         ++evaluations;
         result.energy = std::numeric_limits<double>::infinity();
         result.gradient = Eigen::VectorXd::Constant(
