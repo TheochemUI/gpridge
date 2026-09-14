@@ -2,8 +2,18 @@
 // Copyright (c) 2026 Theochem
 #pragma once
 
+#include <algorithm>
+#include <concepts>
 #include <cstddef>
-#include <functional>
+#include <exception>
+#include <numeric>
+#include <vector>
+
+#ifdef GPR_USE_STDPAR
+#include <tbb/task_arena.h>
+
+#include <execution>
+#endif
 
 namespace gpr::linalg {
 
@@ -12,9 +22,9 @@ namespace gpr::linalg {
 /// limits belong to the application that owns the process.
 void configureKernelThreads(int threads);
 
-/// Bounded execution of independent outputs, without MPI calls or numerical
-/// reductions. Each callback owns its output storage. Exceptions reach the
-/// calling thread after workers join, in increasing work-index order.
+/// Bounded host execution of independent outputs, without MPI calls or
+/// numerical reductions. Each callback owns its output storage. Exceptions
+/// reach the calling thread after workers join, in increasing work-index order.
 class LocalExecutor {
 public:
     LocalExecutor();
@@ -24,8 +34,34 @@ public:
         return concurrency_;
     }
     [[nodiscard]] static bool parallelAvailable() noexcept;
-    void forEach(std::size_t count,
-                 const std::function<void(std::size_t)>& operation) const;
+    template <class Operation>
+        requires std::invocable<Operation&, std::size_t>
+    void forEach(std::size_t count, Operation&& operation) const
+    {
+        if (concurrency_ == 1 || count < 2) {
+            for (std::size_t index = 0; index < count; ++index)
+                operation(index);
+            return;
+        }
+#ifdef GPR_USE_STDPAR
+        std::vector<std::size_t> indices(count);
+        std::iota(indices.begin(), indices.end(), std::size_t{0});
+        std::vector<std::exception_ptr> failures(count);
+        tbb::task_arena arena(concurrency_);
+        arena.execute([&] {
+            std::for_each(std::execution::par, indices.begin(), indices.end(),
+                          [&](std::size_t index) noexcept {
+                              try {
+                                  operation(index);
+                              } catch (...) {
+                                  failures[index] = std::current_exception();
+                              }
+                          });
+        });
+        for (const auto& failure: failures)
+            if (failure) std::rethrow_exception(failure);
+#endif
+    }
 
 private:
     int concurrency_;
