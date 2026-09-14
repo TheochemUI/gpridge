@@ -55,8 +55,8 @@ struct SaddlePolishResult {
 /// Krylov subspaces. Its spectrum includes the finite-difference error.
 /// Numerical acceptance requires one resolved negative curvature and a
 /// resolved positive second curvature. Stencil error is assessed separately.
-/// A refused point is displaced along the offending mode by max_move toward
-/// the lower surrogate energy.
+/// A resolved incorrect index supplies an escape mode. An unresolved
+/// curvature preserves the geometry for further measurement or refinement.
 struct ClimbingImageIndexCertificate {
     bool evaluated = false;  ///< the surrogate Hessian was available
     std::string reason;      ///< why evaluation or sign resolution failed
@@ -74,7 +74,7 @@ struct ClimbingImageIndexCertificate {
     int oracle_calls = 0;
     Eigen::VectorXd mode1;
     Eigen::VectorXd mode2;
-    Eigen::VectorXd displaced_positions;  ///< non-empty when not certified
+    Eigen::VectorXd displaced_positions;  ///< non-empty for a resolved escape
 
     /// A downhill recovery bound applies only to a verified higher-index
     /// point. Escape from a minimum requires an uphill search.
