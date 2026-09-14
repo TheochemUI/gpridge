@@ -455,32 +455,77 @@ std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::forceFeatureWeights(
     return contracted;
 }
 
+struct SpeciesEnvironmentKernel::MeanBasis {
+    std::vector<int> species;
+    Eigen::MatrixXd values;
+    Eigen::MatrixXd force_weights;
+    Eigen::VectorXd energy_weights;
+};
+
+KernelOperator::MeanFunction SpeciesEnvironmentKernel::prepareMean(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    const Eigen::Index rows = training.rows(), dimensions = training.cols();
+    if (dimensions <= 0 || !training.allFinite() ||
+        weights.size() != rows * (dimensions + 1) || !weights.allFinite())
+        throw std::invalid_argument("invalid environment mean coefficients");
+    auto basis = std::make_shared<MeanBasis>();
+    if (rows > 0) {
+        const auto environments = evaluate(training);
+        const auto projected = forceFeatureWeights(environments, weights);
+        const Eigen::Index features = environments.front().values.cols();
+        Eigen::Index atoms = 0;
+        for (const auto& environment: environments) {
+            if (environment.values.cols() != features)
+                throw std::invalid_argument("atomic descriptor feature dimensions differ");
+            atoms += environment.values.rows();
+        }
+        basis->values.resize(atoms, features);
+        basis->force_weights.resize(atoms, features);
+        basis->energy_weights.resize(atoms);
+        basis->species.reserve(atoms);
+        Eigen::Index offset = 0;
+        for (Eigen::Index row = 0; row < rows; ++row) {
+            const auto& environment = environments[row];
+            const Eigen::Index count = environment.values.rows();
+            basis->values.middleRows(offset, count) = environment.values;
+            basis->force_weights.middleRows(offset, count) = projected[row];
+            basis->energy_weights.segment(offset, count).setConstant(weights(row));
+            basis->species.insert(basis->species.end(), environment.atomic_numbers.begin(),
+                                  environment.atomic_numbers.end());
+            offset += count;
+        }
+    }
+    // Feature centers and Hermite coefficients define the fitted scalar mean.
+    // Training Jacobians and query results are not retained by this value.
+    return [kernel = *this, basis = std::shared_ptr<const MeanBasis>(std::move(basis))](
+               const Eigen::MatrixXd& query) -> Eigen::VectorXd {
+        return kernel.applyMeanBasis(query, *basis);
+    };
+}
+
 Eigen::VectorXd SpeciesEnvironmentKernel::applyJointCrossCovariance(
-    const Eigen::MatrixXd& left_positions,
-    const Eigen::MatrixXd& right_positions,
+    const Eigen::MatrixXd& left_positions, const Eigen::MatrixXd& right_positions,
     const Eigen::VectorXd& weights) const
 {
-    const Eigen::Index nl = left_positions.rows(), nr = right_positions.rows();
-    const Eigen::Index dl = left_positions.cols(), dr = right_positions.cols();
-    if (dl <= 0 || dr <= 0 || !left_positions.allFinite() ||
-        !right_positions.allFinite() || weights.size() != nr * (dr + 1) ||
-        !weights.allFinite())
-        throw std::invalid_argument(
-            "invalid environment covariance product inputs");
-    Eigen::VectorXd result = Eigen::VectorXd::Zero(nl * (dl + 1));
-    if (nl == 0 || nr == 0) return result;
-    const auto left = evaluate(left_positions),
-               right = evaluate(right_positions);
-    const Eigen::Index features = left.front().values.cols();
-    for (const auto* batch: {&left, &right})
-        for (const auto& row: *batch)
-            if (row.values.cols() != features)
-                throw std::invalid_argument(
-                    "atomic descriptor feature dimensions differ");
+    if (left_positions.cols() <= 0 || !left_positions.allFinite())
+        throw std::invalid_argument("invalid environment covariance product inputs");
+    return prepareMean(right_positions, weights)(left_positions);
+}
 
-    // Training force coefficients contract once per environment. Their
-    // feature vectors are shared by all query atoms within this application.
-    const auto contracted = forceFeatureWeights(right, weights);
+Eigen::VectorXd SpeciesEnvironmentKernel::applyMeanBasis(
+    const Eigen::MatrixXd& left_positions, const MeanBasis& basis) const
+{
+    const Eigen::Index nl = left_positions.rows(), dl = left_positions.cols();
+    if (dl <= 0 || !left_positions.allFinite())
+        throw std::invalid_argument("invalid environment mean query");
+    Eigen::VectorXd result = Eigen::VectorXd::Zero(nl * (dl + 1));
+    if (nl == 0 || basis.values.rows() == 0) return result;
+    const auto left = evaluate(left_positions);
+    const Eigen::Index features = basis.values.cols();
+    for (const auto& environment: left)
+        if (environment.values.cols() != features)
+            throw std::invalid_argument("atomic descriptor feature dimensions differ");
     std::vector<std::pair<Eigen::Index, Eigen::Index>> tasks;
     for (Eigen::Index row = 0; row < nl; ++row)
         for (Eigen::Index atom = 0; atom < left[row].values.rows(); ++atom)
@@ -496,23 +541,18 @@ Eigen::VectorXd SpeciesEnvironmentKernel::applyJointCrossCovariance(
         const double inverse_variance = 1.0 / (length * length);
         double energy = 0.0;
         Eigen::VectorXd feature_gradient = Eigen::VectorXd::Zero(features);
-        for (Eigen::Index j = 0; j < nr; ++j) {
-            for (Eigen::Index other = 0; other < right[j].values.rows();
-                 ++other) {
-                if (right[j].atomic_numbers[other] != species) continue;
-                const Eigen::VectorXd difference =
-                    (query.values.row(atom) - right[j].values.row(other))
-                        .transpose();
-                const auto force = contracted[j].row(other).transpose();
-                const double k =
-                    magnitude_variance_ * std::exp(-0.5 * inverse_variance *
-                                                   difference.squaredNorm());
-                const double amplitude =
-                    weights(j) + inverse_variance * difference.dot(force);
-                energy += k * amplitude;
-                feature_gradient.noalias() +=
-                    (inverse_variance * k) * (force - amplitude * difference);
-            }
+        Eigen::VectorXd difference(features);
+        for (Eigen::Index term = 0; term < basis.values.rows(); ++term) {
+            if (basis.species[term] != species) continue;
+            difference = (query.values.row(atom) - basis.values.row(term)).transpose();
+            const auto force = basis.force_weights.row(term).transpose();
+            const double k = magnitude_variance_ *
+                std::exp(-0.5 * inverse_variance * difference.squaredNorm());
+            const double amplitude = basis.energy_weights(term) +
+                inverse_variance * difference.dot(force);
+            energy += k * amplitude;
+            feature_gradient.noalias() +=
+                (inverse_variance * k) * (force - amplitude * difference);
         }
         partial[task].resize(dl + 1);
         partial[task](0) = energy;

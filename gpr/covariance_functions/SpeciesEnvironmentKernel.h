@@ -86,6 +86,10 @@ public:
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
         Eigen::Index right_channel) const override;
 
+    [[nodiscard]] MeanFunction prepareMean(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
     [[nodiscard]] Eigen::VectorXd applyJointCrossCovariance(
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions,
@@ -188,6 +192,10 @@ public:
         const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device);
 
 private:
+    struct MeanBasis;
+    [[nodiscard]] Eigen::VectorXd applyMeanBasis(
+        const Eigen::MatrixXd& query, const MeanBasis& basis) const;
+
     [[nodiscard]] std::vector<Eigen::MatrixXd> forceFeatureWeights(
         const std::vector<AtomicEnvironments>& environments,
         const Eigen::VectorXd& weights) const;
