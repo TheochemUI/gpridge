@@ -54,6 +54,37 @@ TEST(FeatomicEnvironmentTest, MeanProductPreservesSoapForcesAndTranslations)
     }
 }
 
+TEST(FeatomicEnvironmentTest, HermiteActionPreservesWorkerCountAndForceDerivative)
+{
+    using Executor = gpr::linalg::LocalExecutor;
+    const gpr::FeatomicEnvironmentDescriptor descriptor({8, 1, 1});
+    const gpr::SpeciesEnvironmentKernel::LengthScales lengths{{1, 0.03}, {8, 0.05}};
+    Eigen::MatrixXd training(2, 9);
+    training << 0, 0, 0, 0.96, 0, 0, -0.24, 0.93, 0,
+        0, 0, 0, 0.98, 0.03, 0, -0.23, 0.90, 0.02;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -1.5, 2.0);
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.5, 0.7);
+    const Eigen::VectorXd position = training.row(0).transpose();
+    const gpr::SpeciesEnvironmentKernel serial(descriptor, lengths, 1.7, Executor(1));
+    Eigen::VectorXd expected;
+    ASSERT_TRUE(serial.meanHessianVector(training, weights, position, direction, expected));
+    const Eigen::MatrixXd plus = (position + 1e-6 * direction).transpose();
+    const Eigen::MatrixXd minus = (position - 1e-6 * direction).transpose();
+    const Eigen::VectorXd derivative =
+        ((serial.jointEnergyGradientCrossCovariance(plus, training) -
+          serial.jointEnergyGradientCrossCovariance(minus, training)) * weights)
+            .tail(9) / 2e-6;
+    EXPECT_LT((expected - derivative).norm(), 2e-7 * expected.norm());
+    const int maximum = Executor::parallelAvailable() ? 4 : 1;
+    for (int workers = 1; workers <= maximum; ++workers) {
+        const gpr::SpeciesEnvironmentKernel kernel(descriptor, lengths, 1.7,
+                                                   Executor(workers));
+        Eigen::VectorXd actual;
+        ASSERT_TRUE(kernel.meanHessianVector(training, weights, position, direction, actual));
+        EXPECT_EQ((actual - expected).cwiseAbs().maxCoeff(), 0.0);
+    }
+}
+
 TEST(FeatomicEnvironmentTest, NeighborSpeciesVocabularySurvivesCutoffCrossings)
 {
     gpr::FeatomicEnvironmentDescriptor descriptor({1, 1, 8});
