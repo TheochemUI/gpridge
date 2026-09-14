@@ -456,9 +456,12 @@ std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::forceFeatureWeights(
 }
 
 struct SpeciesEnvironmentKernel::MeanBasis {
+    using FeatureRows =
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
     std::vector<int> species;
-    Eigen::MatrixXd values;
-    Eigen::MatrixXd force_weights;
+    // Prediction traverses all features of one fitted atomic environment.
+    FeatureRows values;
+    FeatureRows force_weights;
     Eigen::VectorXd energy_weights;
 };
 
