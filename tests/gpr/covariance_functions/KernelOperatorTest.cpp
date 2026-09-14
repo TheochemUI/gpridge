@@ -809,10 +809,12 @@ TEST(SpeciesEnvironmentKernelTest, FittedMeanOwnsTermsAndEvaluatesEveryQuery)
     const auto calls = std::make_shared<std::atomic<int>>(0);
     gpr::KernelOperator::MeanFunction fitted;
     {
-        const Kernel kernel([calls](const Eigen::VectorXd& position) {
-            ++*calls;
-            return radialEnvironments(position);
-        }, {{1, 0.3}, {8, 0.7}}, 1.3);
+        const Kernel kernel(
+            [calls](const Eigen::VectorXd& position) {
+                ++*calls;
+                return radialEnvironments(position);
+            },
+            {{1, 0.3}, {8, 0.7}}, 1.3);
         fitted = kernel.prepareMean(training, weights);
         ASSERT_TRUE(fitted);
         EXPECT_EQ(calls->load(), training.rows());
@@ -830,7 +832,8 @@ TEST(SpeciesEnvironmentKernelTest, FittedMeanOwnsTermsAndEvaluatesEveryQuery)
         plus.col(d).array() += 1e-6;
         minus.col(d).array() -= 1e-6;
         const Eigen::VectorXd fd = (fitted(plus) - fitted(minus)) / 2e-6;
-        EXPECT_LT((fd.head(2) - fitted(query).segment((d + 1) * 2, 2)).norm(), 1e-7);
+        EXPECT_LT((fd.head(2) - fitted(query).segment((d + 1) * 2, 2)).norm(),
+                  1e-7);
     }
     EXPECT_EQ(fitted(gpr::Coord(0, 6)).size(), 0);
 }
@@ -1110,13 +1113,15 @@ TEST(ConditionedKernelTest, FittedMeanOwnsTheComposedKernelAndAnchorSolve)
     {
         auto environment = std::make_shared<gpr::SpeciesEnvironmentKernel>(
             affineEnvironments,
-            gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}}, 1.7);
+            gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}},
+            1.7);
         auto primitive = std::make_shared<gpr::Sum>(
             std::vector<std::shared_ptr<const gpr::KernelOperator>>{
                 std::make_shared<gpr::Pullback>(makeWaterChart(), 1.3, 0.5),
                 environment});
         const gpr::ConditionedKernel kernel(
-            primitive, training.topRows(1), Eigen::VectorXd::Constant(10, 1e-4));
+            primitive, training.topRows(1),
+            Eigen::VectorXd::Constant(10, 1e-4));
         expected = kernel.applyJointCrossCovariance(query, training, weights);
         fitted = kernel.prepareMean(training, weights);
         ASSERT_TRUE(fitted);

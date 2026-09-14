@@ -1171,9 +1171,10 @@ bool GaussianProcessRegression::refreshActivePosterior(
 void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
     ActivePosteriorState& state)
 {
-    state.residual_mean = state.kernel
-        ? makeKernelMean(state.kernel, state.observations.R, state.posterior.weights())
-        : KernelOperator::MeanFunction{};
+    state.residual_mean =
+        state.kernel ? makeKernelMean(state.kernel, state.observations.R,
+                                      state.posterior.weights())
+                     : KernelOperator::MeanFunction{};
     state.mean_weights.resize(0);
     if (!sexpat_cov_func ||
         (use_hssvd_backend_ &&
