@@ -70,16 +70,28 @@ struct ResidualFitConditioning {
         return result;
     }
 
-    bool apply(const EigenMatrix& joint,
-               const std::vector<EigenMatrix>& derivatives,
-               EigenMatrix& covariance,
-               std::vector<EigenMatrix>& projected) const
+    bool prepare(const EigenMatrix& joint,
+                 ConditionalKernelProjection& projection,
+                 EigenMatrix& covariance) const
     {
         const Eigen::Index channels = anchors.cols() + 1;
-        return conditionKernelMatrix(joint, derivatives, anchors.rows(),
-                                     joint.rows() / channels - anchors.rows(),
-                                     anchors.cols(), noise, covariance,
-                                     projected, execution);
+        return projection.prepare(joint, anchors.rows(),
+                                  joint.rows() / channels - anchors.rows(),
+                                  anchors.cols(), noise, covariance);
+    }
+
+    Eigen::VectorXd gradient(const ConditionalPosterior& posterior,
+                             const ConditionalKernelProjection& projection,
+                             const std::vector<EigenMatrix>& derivatives) const
+    {
+        const EigenMatrix weight = projection.adjoint(
+            posterior.negativeLogLikelihoodWeight().transpose());
+        Eigen::VectorXd result(derivatives.size());
+        execution.forEach(derivatives.size(), [&](std::size_t index) {
+            result(index) =
+                0.5 * (weight.array() * derivatives[index].array()).sum();
+        });
+        return result;
     }
 };
 
@@ -143,13 +155,13 @@ struct ChartFitObjective {
             ManifoldEnergyForceKernel::Derivative::LogLengthScale);
         derivatives.push_back(kernel.jointEnergyGradientCovariance(positions));
         EigenMatrix covariance;
-        std::vector<EigenMatrix> projected;
-        if (!conditioning.apply(fixed_covariance + derivatives.front(),
-                                derivatives, covariance, projected) ||
+        ConditionalKernelProjection projection;
+        if (!conditioning.prepare(fixed_covariance + derivatives.front(),
+                                  projection, covariance) ||
             !posterior.condition(covariance))
             return;
         result.energy = posterior.negativeLogLikelihood();
-        result.gradient = posterior.negativeLogLikelihoodDerivatives(projected);
+        result.gradient = conditioning.gradient(posterior, projection, derivatives);
     }
 };
 
@@ -189,20 +201,15 @@ struct ActiveFitObjective {
             return;
         ConditionalKernelProjection projection;
         EigenMatrix projected_covariance;
-        const Eigen::Index dimensions = conditioning.anchors.cols();
-        if (!projection.prepare(covariance, conditioning.anchors.rows(),
-                                covariance.rows() / (dimensions + 1) -
-                                    conditioning.anchors.rows(),
-                                dimensions, conditioning.noise,
-                                projected_covariance) ||
+        if (!conditioning.prepare(covariance, projection, projected_covariance) ||
             !posterior.condition(projected_covariance))
             return;
-        const EigenMatrix weight = posterior.negativeLogLikelihoodWeight();
+        const EigenMatrix weight = projection.adjoint(
+            posterior.negativeLogLikelihoodWeight().transpose());
         const auto contract = [&](const EigenMatrix& derivative) {
-            return 0.5 *
-                   (weight.array() * derivative.transpose().array()).sum();
+            return 0.5 * (weight.array() * derivative.array()).sum();
         };
-        result.gradient(0) = contract(projection.derivative(covariance));
+        result.gradient(0) = contract(covariance);
         covariance.resize(0, 0);
         const std::size_t width = conditioning.execution.concurrency();
         for (std::size_t begin = 1; begin < parameters.size(); begin += width) {
@@ -220,7 +227,7 @@ struct ActiveFitObjective {
             conditioning.execution.forEach(
                 selected.size(), [&](std::size_t index) {
                     result.gradient(begin + index) =
-                        contract(projection.derivative(derivatives[index + 1]));
+                        contract(derivatives[index + 1]);
                 });
         }
         result.energy = posterior.negativeLogLikelihood();
@@ -271,13 +278,13 @@ struct EnvironmentFitObjective {
                 environments, scales, magnitude, species, communication,
                 execution, device);
         EigenMatrix covariance;
-        std::vector<EigenMatrix> projected;
-        if (!conditioning.apply(fixed_pair_covariance + derivatives.front(),
-                                derivatives, covariance, projected) ||
+        ConditionalKernelProjection projection;
+        if (!conditioning.prepare(fixed_pair_covariance + derivatives.front(),
+                                  projection, covariance) ||
             !posterior.condition(covariance))
             return;
         result.energy = posterior.negativeLogLikelihood();
-        result.gradient = posterior.negativeLogLikelihoodDerivatives(projected);
+        result.gradient = conditioning.gradient(posterior, projection, derivatives);
     }
 };
 
