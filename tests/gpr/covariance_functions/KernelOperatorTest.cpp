@@ -1152,6 +1152,33 @@ TEST(ConditionedKernelTest, FittedMeanOwnsTheComposedKernelAndAnchorSolve)
     EXPECT_EQ((fitted(query) - expected).norm(), 0.0);
 }
 
+TEST(ConditionedKernelTest, FittedMeanEvaluatesEachQueryOnce)
+{
+    const auto evaluations = std::make_shared<std::atomic<int>>(0);
+    auto primitive = std::make_shared<gpr::SpeciesEnvironmentKernel>(
+        [evaluations](const Eigen::VectorXd& position) {
+            ++*evaluations;
+            return affineEnvironments(position);
+        },
+        gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}}, 1.7);
+    const gpr::Coord training = queryPositions();
+    const gpr::Coord query = training.array() + 0.04;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.7, 1.1);
+    const gpr::ConditionedKernel kernel(
+        primitive, training.topRows(1), Eigen::VectorXd::Constant(10, 1e-4));
+    const Eigen::VectorXd expected =
+        kernel.jointEnergyGradientCrossCovariance(query, training) * weights;
+    const auto fitted = kernel.prepareMean(training, weights);
+    ASSERT_TRUE(fitted);
+    evaluations->store(0);
+    for (int call = 1; call <= 2; ++call) {
+        const auto actual = fitted(query);
+        EXPECT_EQ(evaluations->load(), call * query.rows());
+        EXPECT_LT((actual - expected).norm(),
+                  2e-12 * std::max(1.0, expected.norm()));
+    }
+}
+
 TEST(ConditionedKernelTest, SelfCrossCovarianceMatchesFittedResidualTensor)
 {
     using Kernel = gpr::SpeciesEnvironmentKernel;
