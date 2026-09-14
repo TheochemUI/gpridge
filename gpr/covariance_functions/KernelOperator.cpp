@@ -76,8 +76,8 @@ KernelOperator::MeanFunction makeKernelMean(
         !weights.allFinite())
         throw std::invalid_argument("invalid fitted kernel mean");
     if (auto prepared = kernel->prepareMean(training, weights)) return prepared;
-    return [kernel = std::move(kernel), training, weights](
-               const Eigen::MatrixXd& query) -> Eigen::VectorXd {
+    return [kernel = std::move(kernel), training,
+            weights](const Eigen::MatrixXd& query) -> Eigen::VectorXd {
         return kernel->applyJointCrossCovariance(query, training, weights);
     };
 }
@@ -89,12 +89,14 @@ KernelOperator::MeanFunction Sum::prepareMean(
     terms.reserve(summands_.size());
     for (const auto& kernel: summands_)
         terms.push_back(makeKernelMean(kernel, training, weights));
-    return [terms = std::move(terms)](const Eigen::MatrixXd& query) -> Eigen::VectorXd {
+    return [terms = std::move(terms)](
+               const Eigen::MatrixXd& query) -> Eigen::VectorXd {
         Eigen::VectorXd result = terms.front()(query);
         for (std::size_t i = 1; i < terms.size(); ++i) {
             const Eigen::VectorXd term = terms[i](query);
             if (term.size() != result.size())
-                throw std::invalid_argument("sum kernel products have mismatched shape");
+                throw std::invalid_argument(
+                    "sum kernel products have mismatched shape");
             result += term;
         }
         return result;

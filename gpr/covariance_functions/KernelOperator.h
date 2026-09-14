@@ -34,8 +34,8 @@ public:
 
     /// Immutable fitted coefficients with fresh evaluation at every query.
     /// An empty function requests the owning generic covariance product.
-    [[nodiscard]] virtual MeanFunction prepareMean(
-        const Eigen::MatrixXd&, const Eigen::VectorXd&) const
+    [[nodiscard]] virtual MeanFunction prepareMean(const Eigen::MatrixXd&,
+                                                   const Eigen::VectorXd&) const
     {
         return {};
     }
