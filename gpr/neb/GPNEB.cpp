@@ -8786,13 +8786,9 @@ GPNEBResult runGpOieNeb(
     // distinct snapshot.
     double last_restore_stencil_barrier =
         std::numeric_limits<double>::quiet_NaN();
-    // Maximum L-BFGS band step. A fixed cap, not an adaptive trust
-    // radius: the NEB force (spring + tangent projection) is
-    // non-conservative, so no merit function exists to drive a
-    // grow/shrink schedule, and force-norm-based adaptation freezes
-    // the band on rough GP surfaces (see the no-rejection rationale
-    // at the step-acceptance site below). The geometric trust
-    // certifier bounds how far the band may leave the training data.
+    // Individual L-BFGS steps are capped by the configured displacement.
+    // Measured model agreement controls the separate geometric trust radius;
+    // a nonconservative NEB relaxation can increase its residual on one step.
     const double band_max_step = config.lbfgs_max_move;
 
     TrustRadius trust;
@@ -10442,19 +10438,9 @@ GPNEBResult runGpOieNeb(
                 inner_exit = "refresh_fail";
                 break;
             }
-            // No force-norm step rejection: the NEB force (spring +
-            // tangent projection) is non-conservative -- it is not the
-            // gradient of any potential, so its norm is NOT a merit
-            // function that decreases monotonically along NEB steps.
-            // Rejecting steps that raise ||F|| (and resetting the
-            // L-BFGS history) rejected essentially every step, drove
-            // band_max_step to the floor, and left the band frozen
-            // (instrumented: exit=itercap, bms=1e-6, kappa=0). Standard
-            // NEB-L-BFGS (eOn / ASE) takes the capped quasi-Newton step
-            // and lets ||F|| relax non-monotonically to the MEP. The
-            // band step stays capped at lbfgs_max_move; the geometric
-            // trust certifier below bounds how far the band may leave
-            // the training data before another oracle call.
+            // A nonconservative NEB step need not decrease the force norm.
+            // Its displacement is capped, and the geometric trust certifier
+            // bounds extrapolation independently of residual monotonicity.
             const Eigen::VectorXd proposal_positions =
                 band_objective.positions();
             // A proposal below the training-set coordinate resolution
