@@ -404,6 +404,79 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::assemble(
     return result;
 }
 
+Eigen::VectorXd SpeciesEnvironmentKernel::applyJointCrossCovariance(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions,
+    const Eigen::VectorXd& weights) const
+{
+    const Eigen::Index nl = left_positions.rows(), nr = right_positions.rows();
+    const Eigen::Index dl = left_positions.cols(), dr = right_positions.cols();
+    if (dl <= 0 || dr <= 0 || !left_positions.allFinite() ||
+        !right_positions.allFinite() || weights.size() != nr * (dr + 1) ||
+        !weights.allFinite())
+        throw std::invalid_argument("invalid environment covariance product inputs");
+    Eigen::VectorXd result = Eigen::VectorXd::Zero(nl * (dl + 1));
+    if (nl == 0 || nr == 0) return result;
+    const auto left = evaluate(left_positions), right = evaluate(right_positions);
+    const Eigen::Index features = left.front().values.cols();
+    for (const auto* batch: {&left, &right})
+        for (const auto& row: *batch)
+            if (row.values.cols() != features)
+                throw std::invalid_argument("atomic descriptor feature dimensions differ");
+
+    // Training force coefficients contract once per environment. Their
+    // feature vectors are shared by all query atoms within this application.
+    std::vector<Eigen::MatrixXd> contracted(nr);
+    execution_.forEach(nr, [&](std::size_t row) {
+        Eigen::VectorXd coefficients(dr);
+        for (Eigen::Index d = 0; d < dr; ++d)
+            coefficients(d) = weights((d + 1) * nr + row);
+        contracted[row].resize(right[row].values.rows(), features);
+        for (Eigen::Index atom = 0; atom < right[row].values.rows(); ++atom)
+            contracted[row].row(atom).noalias() =
+                coefficients.transpose() * right[row].jacobians[atom];
+    });
+    std::vector<std::pair<Eigen::Index, Eigen::Index>> tasks;
+    for (Eigen::Index row = 0; row < nl; ++row)
+        for (Eigen::Index atom = 0; atom < left[row].values.rows(); ++atom)
+            tasks.emplace_back(row, atom);
+    std::vector<Eigen::VectorXd> partial(tasks.size());
+    execution_.forEach(tasks.size(), [&](std::size_t task) {
+        const auto [i, atom] = tasks[task];
+        const auto& query = left[i];
+        const int species = query.atomic_numbers[atom];
+        const auto found = length_scales_.find(species);
+        const double length = found == length_scales_.end() ? 1.0 : found->second;
+        const double inverse_variance = 1.0 / (length * length);
+        double energy = 0.0;
+        Eigen::VectorXd feature_gradient = Eigen::VectorXd::Zero(features);
+        for (Eigen::Index j = 0; j < nr; ++j) {
+            for (Eigen::Index other = 0; other < right[j].values.rows(); ++other) {
+                if (right[j].atomic_numbers[other] != species) continue;
+                const Eigen::VectorXd difference =
+                    (query.values.row(atom) - right[j].values.row(other)).transpose();
+                const auto force = contracted[j].row(other).transpose();
+                const double k = magnitude_variance_ *
+                    std::exp(-0.5 * inverse_variance * difference.squaredNorm());
+                const double amplitude = weights(j) +
+                    inverse_variance * difference.dot(force);
+                energy += k * amplitude;
+                feature_gradient.noalias() +=
+                    (inverse_variance * k) * (force - amplitude * difference);
+            }
+        }
+        partial[task].resize(dl + 1);
+        partial[task](0) = energy;
+        partial[task].tail(dl).noalias() = query.jacobians[atom] * feature_gradient;
+    });
+    // Each worker owns one atom contribution; the channel-major reduction
+    // follows descriptor order independently of the worker count.
+    for (std::size_t task = 0; task < tasks.size(); ++task)
+        for (Eigen::Index channel = 0; channel <= dl; ++channel)
+            result(channel * nl + tasks[task].first) += partial[task](channel);
+    return result;
+}
+
 Eigen::MatrixXd SpeciesEnvironmentKernel::covarianceBlock(
     const Eigen::MatrixXd& left_positions,
     const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,

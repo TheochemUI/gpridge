@@ -103,6 +103,18 @@ Eigen::MatrixXd ConditionedKernel::covarianceBlock(
            la * state.factor.solve(ra.transpose());
 }
 
+Eigen::VectorXd ConditionedKernel::applyJointCrossCovariance(
+    const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
+    const Eigen::VectorXd& weights) const
+{
+    const auto& state = *state_;
+    const Eigen::VectorXd anchor_weights = state.factor.solve(
+        state.kernel->applyJointCrossCovariance(state.anchors, right, weights));
+    return state.kernel->applyJointCrossCovariance(left, right, weights) -
+           state.kernel->applyJointCrossCovariance(left, state.anchors,
+                                                   anchor_weights);
+}
+
 bool ConditionedKernel::meanHessianVector(const Coord& training,
                                           const Eigen::VectorXd& weights,
                                           const Eigen::VectorXd& position,
@@ -110,10 +122,8 @@ bool ConditionedKernel::meanHessianVector(const Coord& training,
                                           Eigen::VectorXd& action) const
 {
     const auto& state = *state_;
-    const Eigen::MatrixXd cross =
-        state.kernel->jointEnergyGradientCrossCovariance(state.anchors,
-                                                         training);
-    const Eigen::VectorXd anchor_weights = state.factor.solve(cross * weights);
+    const Eigen::VectorXd anchor_weights = state.factor.solve(
+        state.kernel->applyJointCrossCovariance(state.anchors, training, weights));
     Eigen::VectorXd correction;
     if (!state.kernel->meanHessianVector(training, weights, position, direction,
                                          action) ||
