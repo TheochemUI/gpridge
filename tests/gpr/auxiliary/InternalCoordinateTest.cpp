@@ -949,6 +949,9 @@ TEST(InternalCoordinateTest, RetractionPreservesCartesianStepOutsideAngleChart)
         const Eigen::VectorXd moved =
             gpr::geometry::retractRestrictedStep(coordinates, x, step);
         EXPECT_EQ(moved, x + step);
+        const auto report = coordinates.retractLinearizedReport(x, step);
+        EXPECT_EQ(report.positions, moved);
+        EXPECT_TRUE(std::isinf(report.residual));
     }
 }
 
