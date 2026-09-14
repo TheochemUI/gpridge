@@ -3145,7 +3145,10 @@ TEST_F(GaussianProcessRegressionTest,
     using linalg::LocalExecutor;
     struct RestoreThreads {
         int original = LocalExecutor().concurrency();
-        ~RestoreThreads() { linalg::configureKernelThreads(original); }
+        ~RestoreThreads()
+        {
+            linalg::configureKernelThreads(original);
+        }
     } restore;
     configureTrainingGeometryModel(*this, conf_info);
     TrainingKernelGeometry stored;
@@ -3158,8 +3161,8 @@ TEST_F(GaussianProcessRegressionTest,
     streamed.cols_rows.clear();
     streamed.x_loc_by_dim.resize(static_cast<std::size_t>(x1.cols()) + 1);
     for (Eigen::Index dim = 0; dim <= x1.cols(); ++dim) {
-        streamed.x_loc_by_dim[dim] = FieldMatrixd::Zero(
-            stored.num_repetitive_indices, x1.cols() + 1);
+        streamed.x_loc_by_dim[dim] =
+            FieldMatrixd::Zero(stored.num_repetitive_indices, x1.cols() + 1);
         extractCoordinatesByIndex(x1, x1_ind, dim, streamed.x_loc_by_dim[dim]);
     }
     ASSERT_TRUE(buildFactoredTrainingGeometry(
@@ -3176,7 +3179,8 @@ TEST_F(GaussianProcessRegressionTest,
         EigenMatrix reference;
         std::vector<EigenMatrix> expected;
         ASSERT_TRUE(serial.evaluateActiveCovarianceFromGeometry(
-            *geometry, x1_ind, theta, {true, true}, reference, true, &expected));
+            *geometry, x1_ind, theta, {true, true}, reference, true,
+            &expected));
         for (int workers = 1; workers <= maximum; ++workers) {
             linalg::configureKernelThreads(workers);
             GaussianProcessRegression parallel;
@@ -3189,13 +3193,17 @@ TEST_F(GaussianProcessRegressionTest,
                     ASSERT_TRUE(parallel.evaluateActiveCovarianceFromGeometry(
                         *geometry, x1_ind, theta, {true, true}, covariance,
                         per_rank, &derivatives, selected));
-                    EXPECT_TRUE((covariance.array() == reference.array()).all());
+                    EXPECT_TRUE(
+                        (covariance.array() == reference.array()).all());
                     ASSERT_EQ(derivatives.size(), selected.size() + 1);
-                    EXPECT_TRUE((derivatives.front().array() ==
-                                 reference.array()).all());
-                    for (std::size_t index = 0; index < selected.size(); ++index)
+                    EXPECT_TRUE(
+                        (derivatives.front().array() == reference.array())
+                            .all());
+                    for (std::size_t index = 0; index < selected.size();
+                         ++index)
                         EXPECT_TRUE((derivatives[index + 1].array() ==
-                                     expected[selected[index]].array()).all());
+                                     expected[selected[index]].array())
+                                        .all());
                 }
         }
     }
@@ -3214,18 +3222,20 @@ TEST_F(GaussianProcessRegressionTest,
     std::vector<EigenMatrix> derivatives;
     ASSERT_TRUE(evaluateActiveCovarianceFromGeometry(
         geometry, x1_ind, theta, active, reference, true, &derivatives));
-    for (const std::vector<Eigen::Index> selected :
+    for (const std::vector<Eigen::Index> selected:
          {std::vector<Eigen::Index>{}, {1}, {2}, {2, 1}}) {
         EigenMatrix covariance;
         std::vector<EigenMatrix> batch;
         ASSERT_TRUE(evaluateActiveCovarianceFromGeometry(
-            geometry, x1_ind, theta, active, covariance, true, &batch, selected));
+            geometry, x1_ind, theta, active, covariance, true, &batch,
+            selected));
         EXPECT_TRUE((covariance.array() == reference.array()).all());
         ASSERT_EQ(batch.size(), selected.size() + 1);
         EXPECT_TRUE((batch.front().array() == reference.array()).all());
         for (std::size_t index = 0; index < selected.size(); ++index)
             EXPECT_TRUE((batch[index + 1].array() ==
-                         derivatives[selected[index]].array()).all());
+                         derivatives[selected[index]].array())
+                            .all());
     }
 }
 
