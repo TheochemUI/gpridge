@@ -472,6 +472,7 @@ struct CliArgs {
     bool nn_auto = true;     // --radius-only disables radius-seeded NN default
     int linalg_threads = 1;  // --linalg-threads
     int kernel_threads = 1;  // --kernel-threads
+    std::string environment_gpu_library;
     std::string variance_convention = "latent";  // --gp-variance-convention
     std::string uncertainty_mode;  // --uncertainty-mode map|bma|laplace|eb|svgd
     std::string hyperparameter_mode;  // --hyperparameter-mode
@@ -842,6 +843,12 @@ CliArgs parseCli(int argc, char** argv)
                    .help("independent kernel-block threads per MPI rank (default 1)")
                    .handler([&](std::string_view value) {
                        args.kernel_threads = parseCliInt(value);
+                   }));
+    parser.add(Option("--environment-gpu-library")
+                   .argName("PATH")
+                   .help("stdpar GPU library for environment GP fitting and prediction")
+                   .handler([&](std::string_view value) {
+                       args.environment_gpu_library = value;
                    }));
     parser.add(Option("--nwchem-basis")
                    .argName("NAME")
@@ -1846,6 +1853,7 @@ int main(int argc, char** argv)
         throw std::invalid_argument(
             "parallel kernel blocks require --linalg-threads 1");
     gpr::linalg::configureKernelThreads(cli.kernel_threads);
+    gpr::linalg::configureEnvironmentGpu(cli.environment_gpu_library);
     applyNwchemSafeGpDefaults(cli);
     atmd::AtomicDimer atomic_dimer;
     std::unique_ptr<gpr::track::MlflowRun> tracking_run;
@@ -1876,6 +1884,8 @@ int main(int argc, char** argv)
                                    static_cast<long>(cli.linalg_threads));
             tracking_run->logParam("kernel_threads",
                                    static_cast<long>(cli.kernel_threads));
+            tracking_run->logParam("environment_gpu_library",
+                                   cli.environment_gpu_library);
             tracking_run->flush();
             const std::filesystem::path pos = cli.pos_file;
             std::ofstream((pos.has_parent_path() ? pos.parent_path()
