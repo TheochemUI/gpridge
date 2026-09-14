@@ -25,6 +25,7 @@
 #include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/linalg/LinalgThreads.h"
+#include "gpr/linalg/LocalExecutor.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/MpiLifetime.h"
 #include "managers/io/FileManager.h"
@@ -470,6 +471,7 @@ struct CliArgs {
     int nn_frozen = 0;          // --nn-frozen <N>: fixed-N nearest frozen set
     bool nn_auto = true;     // --radius-only disables radius-seeded NN default
     int linalg_threads = 1;  // --linalg-threads
+    int kernel_threads = 1;  // --kernel-threads
     std::string variance_convention = "latent";  // --gp-variance-convention
     std::string uncertainty_mode;  // --uncertainty-mode map|bma|laplace|eb|svgd
     std::string hyperparameter_mode;  // --hyperparameter-mode
@@ -835,6 +837,12 @@ CliArgs parseCli(int argc, char** argv)
             .handler([&](std::string_view value) {
                 args.linalg_threads = parseCliInt(value);
             }));
+    parser.add(Option("--kernel-threads")
+                   .argName("N")
+                   .help("independent kernel-block threads per MPI rank (default 1)")
+                   .handler([&](std::string_view value) {
+                       args.kernel_threads = parseCliInt(value);
+                   }));
     parser.add(Option("--nwchem-basis")
                    .argName("NAME")
                    .help("NWChem Gaussian basis (default sto-3g)")
@@ -1834,6 +1842,10 @@ int main(int argc, char** argv)
     auto cli = parseCli(argc, argv);
 
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
+    if (cli.kernel_threads > 1 && cli.linalg_threads > 1)
+        throw std::invalid_argument(
+            "parallel kernel blocks require --linalg-threads 1");
+    gpr::linalg::configureKernelThreads(cli.kernel_threads);
     applyNwchemSafeGpDefaults(cli);
     atmd::AtomicDimer atomic_dimer;
     std::unique_ptr<gpr::track::MlflowRun> tracking_run;
@@ -1862,6 +1874,8 @@ int main(int argc, char** argv)
             tracking_run->logParam("orient_file", cli.orient_file);
             tracking_run->logParam("linalg_threads",
                                    static_cast<long>(cli.linalg_threads));
+            tracking_run->logParam("kernel_threads",
+                                   static_cast<long>(cli.kernel_threads));
             tracking_run->flush();
             const std::filesystem::path pos = cli.pos_file;
             std::ofstream((pos.has_parent_path() ? pos.parent_path()

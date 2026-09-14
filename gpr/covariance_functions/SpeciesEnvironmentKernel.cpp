@@ -96,7 +96,8 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::energyGradientBlock(
 std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::jointChannels(
     const std::vector<AtomicEnvironments>& environments,
     const LengthScales& length_scales, double magnitude_variance,
-    const std::vector<int>& channels, const linalg::MpiContext& context)
+    const std::vector<int>& channels, const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution)
 {
     if (context.nprocs <= 0 || context.rank < 0 ||
         context.rank >= context.nprocs ||
@@ -121,10 +122,18 @@ std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::jointChannels(
     if (context.is_distributed())
         for (auto& matrix: result)
             matrix.setZero();
+    std::vector<std::pair<Eigen::Index, Eigen::Index>> pairs;
     Eigen::Index pair = 0;
     for (Eigen::Index i = 0; i < count; ++i) {
         for (Eigen::Index j = 0; j <= i; ++j) {
             if (pair++ % context.nprocs != context.rank) continue;
+            pairs.emplace_back(i, j);
+        }
+    }
+    std::exception_ptr failure;
+    try {
+        execution.forEach(pairs.size(), [&](std::size_t index) {
+            const auto [i, j] = pairs[index];
             const auto blocks =
                 environmentBlocks(environments[i], environments[j],
                                   length_scales, magnitude_variance, channels);
@@ -139,8 +148,23 @@ std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::jointChannels(
                             block(a, b);
                     }
             }
-        }
+        });
+    } catch (...) {
+        failure = std::current_exception();
     }
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    if (context.is_distributed()) {
+        int failed = failure ? 1 : 0;
+        if (MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX,
+                          context.comm) != MPI_SUCCESS)
+            throw std::runtime_error(
+                "could not share environment assembly status");
+        if (failed && !failure)
+            throw std::runtime_error(
+                "environment assembly failed on another rank");
+    }
+#endif
+    if (failure) std::rethrow_exception(failure);
     if (context.is_distributed()) {
         constexpr Eigen::Index maximum = std::numeric_limits<int>::max();
         for (auto& matrix: result)
@@ -160,9 +184,19 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::jointFromEnvironments(
     const LengthScales& length_scales, double magnitude_variance,
     int log_length_species)
 {
-    auto result =
-        jointChannels(environments, length_scales, magnitude_variance,
-                      {log_length_species}, linalg::MpiContext::local());
+    return jointFromEnvironments(environments, length_scales,
+                                 magnitude_variance, log_length_species,
+                                 linalg::LocalExecutor{});
+}
+
+Eigen::MatrixXd SpeciesEnvironmentKernel::jointFromEnvironments(
+    const std::vector<AtomicEnvironments>& environments,
+    const LengthScales& length_scales, double magnitude_variance,
+    int log_length_species, const linalg::LocalExecutor& execution)
+{
+    auto result = jointChannels(environments, length_scales, magnitude_variance,
+                                {log_length_species},
+                                linalg::MpiContext::local(), execution);
     return std::move(result.front());
 }
 
@@ -183,6 +217,18 @@ SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
     const LengthScales& length_scales, double magnitude_variance,
     const std::vector<int>& species, const linalg::MpiContext& context)
 {
+    return jointWithLogLengthDerivatives(environments, length_scales,
+                                         magnitude_variance, species, context,
+                                         linalg::LocalExecutor{});
+}
+
+std::vector<Eigen::MatrixXd>
+SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
+    const std::vector<AtomicEnvironments>& environments,
+    const LengthScales& length_scales, double magnitude_variance,
+    const std::vector<int>& species, const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution)
+{
     if (std::any_of(species.begin(), species.end(),
                     [](int value) { return value <= 0; }))
         throw std::invalid_argument(
@@ -190,7 +236,7 @@ SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
     std::vector<int> channels{0};
     channels.insert(channels.end(), species.begin(), species.end());
     return jointChannels(environments, length_scales, magnitude_variance,
-                         channels, context);
+                         channels, context, execution);
 }
 
 Eigen::MatrixXd SpeciesEnvironmentKernel::covarianceBlock(
@@ -205,53 +251,52 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::covarianceBlock(
     const auto right = evaluate(right_positions);
     Eigen::MatrixXd result =
         Eigen::MatrixXd::Zero(left_positions.rows(), right_positions.rows());
-    for (Eigen::Index i = 0; i < result.rows(); ++i) {
-        for (Eigen::Index j = 0; j < result.cols(); ++j) {
-            if (left[i].values.cols() != right[j].values.cols())
-                throw std::invalid_argument(
-                    "atomic descriptor feature dimensions differ");
-            for (Eigen::Index a = 0; a < left[i].values.rows(); ++a) {
-                const int species = left[i].atomic_numbers[a];
-                const auto found = length_scales_.find(species);
-                const double length =
-                    found == length_scales_.end() ? 1.0 : found->second;
-                const double inverse_variance = 1.0 / (length * length);
-                for (Eigen::Index b = 0; b < right[j].values.rows(); ++b) {
-                    if (species != right[j].atomic_numbers[b]) continue;
-                    const Eigen::VectorXd difference =
-                        (left[i].values.row(a) - right[j].values.row(b))
-                            .transpose();
-                    const double k = magnitude_variance_ *
-                                     std::exp(-0.5 * inverse_variance *
-                                              difference.squaredNorm());
-                    // A selected channel contracts only its Jacobian row;
-                    // energy covariance requires no Jacobian product.
-                    if (left_channel < 0 && right_channel < 0) {
-                        result(i, j) += k;
-                        continue;
-                    }
-                    const auto& ja = left[i].jacobians[a];
-                    const auto& jb = right[j].jacobians[b];
-                    const double l = left_channel < 0
-                                         ? 0.0
-                                         : ja.row(left_channel).dot(difference);
-                    const double r =
-                        right_channel < 0
-                            ? 0.0
-                            : jb.row(right_channel).dot(difference);
-                    if (left_channel < 0)
-                        result(i, j) += k * inverse_variance * r;
-                    else if (right_channel < 0)
-                        result(i, j) -= k * inverse_variance * l;
-                    else
-                        result(i, j) +=
-                            k * inverse_variance *
-                            (ja.row(left_channel).dot(jb.row(right_channel)) -
-                             inverse_variance * l * r);
+    execution_.forEach(result.size(), [&](std::size_t pair) {
+        const Eigen::Index i = pair / result.cols();
+        const Eigen::Index j = pair % result.cols();
+        if (left[i].values.cols() != right[j].values.cols())
+            throw std::invalid_argument(
+                "atomic descriptor feature dimensions differ");
+        for (Eigen::Index a = 0; a < left[i].values.rows(); ++a) {
+            const int species = left[i].atomic_numbers[a];
+            const auto found = length_scales_.find(species);
+            const double length =
+                found == length_scales_.end() ? 1.0 : found->second;
+            const double inverse_variance = 1.0 / (length * length);
+            for (Eigen::Index b = 0; b < right[j].values.rows(); ++b) {
+                if (species != right[j].atomic_numbers[b]) continue;
+                const Eigen::VectorXd difference =
+                    (left[i].values.row(a) - right[j].values.row(b))
+                        .transpose();
+                const double k =
+                    magnitude_variance_ * std::exp(-0.5 * inverse_variance *
+                                                   difference.squaredNorm());
+                // A selected channel contracts only its Jacobian row;
+                // energy covariance requires no Jacobian product.
+                if (left_channel < 0 && right_channel < 0) {
+                    result(i, j) += k;
+                    continue;
                 }
+                const auto& ja = left[i].jacobians[a];
+                const auto& jb = right[j].jacobians[b];
+                const double l = left_channel < 0
+                                     ? 0.0
+                                     : ja.row(left_channel).dot(difference);
+                const double r = right_channel < 0
+                                     ? 0.0
+                                     : jb.row(right_channel).dot(difference);
+                if (left_channel < 0)
+                    result(i, j) += k * inverse_variance * r;
+                else if (right_channel < 0)
+                    result(i, j) -= k * inverse_variance * l;
+                else
+                    result(i, j) +=
+                        k * inverse_variance *
+                        (ja.row(left_channel).dot(jb.row(right_channel)) -
+                         inverse_variance * l * r);
             }
         }
-    }
+    });
     return result;
 }
 

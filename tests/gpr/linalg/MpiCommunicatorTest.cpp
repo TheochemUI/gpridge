@@ -138,6 +138,15 @@ TEST(MpiCommunicatorTest, EnvironmentDerivativesUseOnlyTheirFittingGroup)
         for (std::size_t channel = 0; channel < actual.size(); ++channel)
             EXPECT_TRUE(
                 (actual[channel].array() == expected[channel].array()).all());
+        const gpr::linalg::LocalExecutor execution(
+            gpr::linalg::LocalExecutor::parallelAvailable() ? 2 : 1);
+        const auto hybrid = Kernel::jointWithLogLengthDerivatives(
+            environments, lengths, 1.7, {1, 8}, communication.view(),
+            execution);
+        ASSERT_EQ(hybrid.size(), expected.size());
+        for (std::size_t channel = 0; channel < hybrid.size(); ++channel)
+            EXPECT_TRUE(
+                (hybrid[channel].array() == expected[channel].array()).all());
     }
 }
 #endif
