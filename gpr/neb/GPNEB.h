@@ -885,8 +885,9 @@ struct GPNEBConfig {
     // Empirical gradient-fidelity radius: strong disagreement at a measured
     // row contracts by 1/4; strong agreement permits expansion by two. The
     // shared trust-region component supplies its numerical floor, and the
-    // physical cap is max(trust_adaptive_floor, trust_adaptive_A/sqrt(n_atoms)).
-    // The exploration schedule's trust_t_min does not constrain contraction.
+    // physical cap is max(trust_adaptive_floor,
+    // trust_adaptive_A/sqrt(n_atoms)). The exploration schedule's trust_t_min
+    // does not constrain contraction.
     bool rho_trust = false;
     double trust_radius = 0.5;
     double trust_adaptive_A = 1.3;
