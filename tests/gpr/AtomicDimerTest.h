@@ -132,6 +132,7 @@ public:
     void verifyPositiveGpSecondModeIsMeasured();
     void verifyCompleteMeasuredTransverseSpace(
         double hidden_curvature, bool verify_trust_anchor = false);
+    void verifyCenteredMeasuredSpectrum();
     void verifySurrogateNegativeModesMeasuredBeforeTranslation();
     void verifyFittedKernelRetainedUntilContradiction();
     void verifyRefitChecksCurrentPosterior(bool curvature_contradiction);
