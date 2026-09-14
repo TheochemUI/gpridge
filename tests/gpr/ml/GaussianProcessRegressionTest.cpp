@@ -8368,6 +8368,45 @@ TEST(ActivePosteriorTest, RefitStartsFromThePreviousCorrectionOptimum)
     EXPECT_NEAR(query.E(0, 0), reference.E(0, 0), 1e-4);
     EXPECT_LT((query.G - reference.G).norm(), 1e-3);
 }
+
+TEST(ActivePosteriorTest, ContradictionRetainsTheEvidenceSelectedPairResidual)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setActivePosteriorRefits(true);
+    Observation training = activePosteriorTraining();
+    model.optimize(training);
+    ASSERT_TRUE(model.hasBeenOptimized());
+    Observation measured, variance;
+    measured.R = h2ZblPositions(1.17);
+    model.calculatePotentialDispatched(measured);
+    variance.R = measured.R;
+    model.calculateVarianceDispatched(variance);
+    const double uncertainty =
+        variance.G.cwiseMax(0.0).cwiseSqrt().norm();
+    ASSERT_GT(uncertainty, 0.0);
+    const double tolerance = 2.0 * uncertainty;
+    measured.G(0, 0) += 4.0 * tolerance;
+    measured.G(0, 3) -= 4.0 * tolerance;
+    EXPECT_FALSE(model.configureMinimumModeRefit(measured, tolerance));
+    ASSERT_TRUE(model.hasPendingResidualModelRefit());
+    const auto background =
+        model.getSexpAtCovarianceFunction().combineParameters();
+    const auto rebuilds = model.fullDataRebuildsForTesting();
+    training.append(measured);
+    model.optimize(training);
+    ASSERT_FALSE(model.activeKernelEvidence().empty());
+    ASSERT_EQ(model.activeKernelEvidence().front().kernel, "pair");
+    ASSERT_TRUE(model.activeKernelEvidence().front().selected);
+    ASSERT_TRUE(model.hasActivePosterior());
+    EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
+    EXPECT_EQ((model.getSexpAtCovarianceFunction().combineParameters() -
+               background).norm(), 0.0);
+    Observation corrected;
+    corrected.R = measured.R;
+    model.calculatePotentialDispatched(corrected);
+    EXPECT_LT((corrected.G - measured.G).norm(), tolerance);
+}
 #ifdef GPR_USE_FEATOMIC
 TEST(ActivePosteriorTest, EnvironmentRefitChecksAllUncertainAcquiredRows)
 {
