@@ -5,6 +5,7 @@
 
 #include <memory>
 
+#include "../../../gpr/covariance_functions/SpeciesEnvironmentKernel.h"
 #include "../../../gpr/linalg/MpiCommunicator.h"
 #include "../../../gpr/linalg/ProbeExecutor.h"
 #include "../../../managers/MpiLifetime.h"
@@ -84,6 +85,49 @@ TEST(MpiCommunicatorTest, SharedOwnershipKeepsSplitProbeGroupsIndependent)
     for (int index = 0; index < count; ++index)
         EXPECT_DOUBLE_EQ(values(index), 100.0 * color + index);
     EXPECT_EQ(calls, (count + view.nprocs - 1 - view.rank) / view.nprocs);
+}
+
+TEST(MpiCommunicatorTest, EnvironmentDerivativesUseOnlyTheirFittingGroup)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    const int color = world.rank % 2;
+    MPI_Comm split = MPI_COMM_NULL;
+    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split),
+              MPI_SUCCESS);
+    gpr::linalg::MpiCommunicator communication(split);
+    ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    std::vector<gpr::AtomicEnvironments> environments;
+    for (int row = 0; row < 3 + color; ++row) {
+        gpr::AtomicEnvironments environment;
+        environment.atomic_numbers = {1, 8};
+        environment.values.resize(2, 4);
+        for (Eigen::Index entry = 0; entry < environment.values.size(); ++entry)
+            environment.values.data()[entry] =
+                std::sin(0.1 * (entry + 1) * (row + 1));
+        for (int atom = 0; atom < 2; ++atom) {
+            Eigen::MatrixXd jacobian(4 + color, 4);
+            for (Eigen::Index entry = 0; entry < jacobian.size(); ++entry)
+                jacobian.data()[entry] =
+                    std::cos(0.2 * (entry + 1) * (atom + row + 1));
+            environment.jacobians.push_back(std::move(jacobian));
+        }
+        environments.push_back(std::move(environment));
+    }
+    // Process groups fit different data and perform different numbers of
+    // trials. Each collective tensor equals the local scalar assembly.
+    for (int trial = 0; trial < 2 + color; ++trial) {
+        const Kernel::LengthScales lengths{{1, 0.7 + 0.1 * trial}, {8, 1.2}};
+        const auto expected = Kernel::jointWithLogLengthDerivatives(
+            environments, lengths, 1.7, {1, 8});
+        const auto actual = Kernel::jointWithLogLengthDerivatives(
+            environments, lengths, 1.7, {1, 8}, communication.view());
+        ASSERT_EQ(actual.size(), expected.size());
+        for (std::size_t channel = 0; channel < actual.size(); ++channel)
+            EXPECT_TRUE(
+                (actual[channel].array() == expected[channel].array()).all());
+    }
 }
 #endif
 
