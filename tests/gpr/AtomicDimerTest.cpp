@@ -5798,7 +5798,8 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
             dimer.limitTranslation(recovery.R, step_info, next);
             dimer.retractTranslation(recovery.R, next);
             EXPECT_GT((next - recovery.R).norm(), 0.5 * displacement.norm())
-                << "A measured escape must permit progress beyond the refused center's boundary.";
+                << "A measured escape must permit progress beyond the refused "
+                   "center's boundary.";
             EXPECT_LE((next - recovery.R).norm(),
                       dimer.measured_trial_trust_->radius() + 1e-12);
         }
