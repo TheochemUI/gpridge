@@ -107,28 +107,34 @@ Eigen::VectorXd ConditionedKernel::applyJointCrossCovariance(
     const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
     const Eigen::VectorXd& weights) const
 {
-    const auto& state = *state_;
-    const Eigen::VectorXd anchor_weights = state.factor.solve(
-        state.kernel->applyJointCrossCovariance(state.anchors, right, weights));
-    return state.kernel->applyJointCrossCovariance(left, right, weights) -
-           state.kernel->applyJointCrossCovariance(left, state.anchors,
-                                                   anchor_weights);
+    return prepareMean(right, weights)(left);
 }
 
 KernelOperator::MeanFunction ConditionedKernel::prepareMean(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
     const auto& state = *state_;
+    if (training.cols() != state.anchors.cols() ||
+        weights.size() != training.rows() * (training.cols() + 1) ||
+        !training.allFinite() || !weights.allFinite())
+        throw std::invalid_argument("invalid conditioned mean training data");
     const Eigen::VectorXd anchor_weights =
         state.factor.solve(state.kernel->applyJointCrossCovariance(
             state.anchors, training, weights));
-    auto mean = makeKernelMean(state.kernel, training, weights);
-    auto correction =
-        makeKernelMean(state.kernel, state.anchors, anchor_weights);
-    return [mean = std::move(mean), correction = std::move(correction)](
-               const Eigen::MatrixXd& query) -> Eigen::VectorXd {
-        return mean(query) - correction(query);
-    };
+    const Eigen::Index rows = training.rows() + state.anchors.rows();
+    Eigen::MatrixXd positions(rows, training.cols());
+    positions.topRows(training.rows()) = training;
+    positions.bottomRows(state.anchors.rows()) = state.anchors;
+    Eigen::VectorXd combined(rows * (training.cols() + 1));
+    for (Eigen::Index channel = 0; channel <= training.cols(); ++channel) {
+        combined.segment(channel * rows, training.rows()) =
+            weights.segment(channel * training.rows(), training.rows());
+        combined.segment(channel * rows + training.rows(),
+                         state.anchors.rows()) =
+            -anchor_weights.segment(channel * state.anchors.rows(),
+                                    state.anchors.rows());
+    }
+    return makeKernelMean(state.kernel, positions, combined);
 }
 
 bool ConditionedKernel::meanHessianVector(const Coord& training,
