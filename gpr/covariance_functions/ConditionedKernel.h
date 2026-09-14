@@ -21,6 +21,10 @@ public:
                                Eigen::MatrixXd& covariance);
     [[nodiscard]] Eigen::MatrixXd derivative(
         const Eigen::MatrixXd& matrix) const;
+    /// Frobenius adjoint on symmetric joint covariance perturbations. Applying
+    /// it once to a likelihood weight avoids a projection per parameter.
+    [[nodiscard]] Eigen::MatrixXd adjoint(
+        const Eigen::MatrixXd& conditional_weight) const;
 
 private:
     void blocks(const Eigen::MatrixXd& matrix, Eigen::MatrixXd& aa,

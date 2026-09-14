@@ -1023,6 +1023,61 @@ TEST(ConditionedKernelTest,
     EXPECT_LT((derivatives[0] - finite_difference).norm(), 1e-6);
 }
 
+TEST(ConditionedKernelTest, AdjointPreservesDerivativeContractions)
+{
+    for (Eigen::Index anchors : {1, 2})
+        for (Eigen::Index queries : {1, 3}) {
+            constexpr Eigen::Index dimensions = 2;
+            const Eigen::Index channels = (anchors + queries) * (dimensions + 1);
+            const Eigen::Index nq = queries * (dimensions + 1);
+            Eigen::MatrixXd basis(channels, channels);
+            for (Eigen::Index i = 0; i < channels; ++i)
+                for (Eigen::Index j = 0; j < channels; ++j)
+                    basis(i, j) = std::sin(0.17 * i + 0.31 * j + 0.013 * i * j);
+            const Eigen::MatrixXd joint = basis * basis.transpose() +
+                Eigen::MatrixXd::Identity(channels, channels);
+            const Eigen::MatrixXd direction = basis + basis.transpose();
+            const Eigen::MatrixXd weight = basis.topLeftCorner(nq, nq);
+            const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(
+                anchors * (dimensions + 1), 0.01, 0.08);
+            gpr::ConditionalKernelProjection projection;
+            Eigen::MatrixXd covariance;
+            ASSERT_TRUE(projection.prepare(joint, anchors, queries, dimensions,
+                                           noise, covariance));
+            const Eigen::MatrixXd pulled = projection.adjoint(weight);
+            const double forward =
+                (weight.array() * projection.derivative(direction).array()).sum();
+            const double backward = (pulled.array() * direction.array()).sum();
+            EXPECT_NEAR(forward, backward, 1e-11);
+            EXPECT_LT((pulled - pulled.transpose()).norm(), 1e-13);
+            auto objective = [&](double step) {
+                gpr::ConditionalKernelProjection shifted;
+                Eigen::MatrixXd value;
+                if (!shifted.prepare(joint + step * direction, anchors, queries,
+                                     dimensions, noise, value))
+                    throw std::runtime_error("invalid finite difference covariance");
+                return (weight.array() * value.array()).sum();
+            };
+            EXPECT_NEAR(backward, (objective(1e-5) - objective(-1e-5)) / 2e-5,
+                        1e-7);
+        }
+}
+
+TEST(ConditionedKernelTest, AdjointRejectsInvalidWeightsAndUnpreparedState)
+{
+    gpr::ConditionalKernelProjection projection;
+    const Eigen::MatrixXd joint = Eigen::MatrixXd::Identity(4, 4);
+    const Eigen::MatrixXd weight = Eigen::MatrixXd::Identity(2, 2);
+    EXPECT_THROW(projection.adjoint(weight), std::invalid_argument);
+    Eigen::MatrixXd covariance;
+    ASSERT_TRUE(projection.prepare(joint, 1, 1, 1, Eigen::VectorXd::Ones(2),
+                                   covariance));
+    EXPECT_THROW(projection.adjoint(joint), std::invalid_argument);
+    Eigen::MatrixXd invalid = weight;
+    invalid(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(projection.adjoint(invalid), std::invalid_argument);
+}
+
 TEST(ConditionedKernelTest, ParallelDerivativesPreserveEveryEntry)
 {
     constexpr Eigen::Index anchors = 2, queries = 5, dimensions = 6;
