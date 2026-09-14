@@ -5726,7 +5726,6 @@ gpr::Coord triatomicReference()
 
 }  // namespace
 
-
 void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
     double hidden_curvature)
 {
@@ -5753,18 +5752,19 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
     const Eigen::MatrixXd modes = dimer.surrogate_spectrum_.modes;
     ASSERT_EQ(modes.cols(), 3);
     const Eigen::Vector3d eigenvalues(-2.0, 1.0, hidden_curvature);
-    const Eigen::MatrixXd H = modes * eigenvalues.asDiagonal() * modes.transpose();
+    const Eigen::MatrixXd H =
+        modes * eigenvalues.asDiagonal() * modes.transpose();
     std::size_t measured = 0;
-    pot::PotentialWrapper oracle(
-        [&](long n, const double* positions, const int*, double* forces,
-            double* energy, double*, const double*) {
-            ++measured;
-            const Eigen::VectorXd delta =
-                Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
-                reference.row(0).transpose();
-            *energy = 0.5 * delta.dot(H * delta);
-            Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -H * delta;
-        });
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++measured;
+        const Eigen::VectorXd delta =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
+            reference.row(0).transpose();
+        *energy = 0.5 * delta.dot(H * delta);
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -H * delta;
+    });
     gpr::Observation midpoint;
     midpoint.R = reference;
     midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
@@ -5772,8 +5772,8 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
     dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
     dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
     gpr::Observation recovery;
-    EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(
-        midpoint, orientation, oracle, recovery));
+    EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                     oracle, recovery));
     const auto total_measured = totalRecoveryCalls(measured);
     EXPECT_GT(total_measured, 3u);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
