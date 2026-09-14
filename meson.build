@@ -529,6 +529,29 @@ if stdpar_dep.found()
     gpr_optim_deps += stdpar_dep
 endif
 
+stdpar_gpu_compiler = find_program('nvc++', required: get_option('use_stdpar_gpu'))
+if stdpar_gpu_compiler.found()
+    custom_target(
+        'stdpar_environment_gpu',
+        input: 'gpr/covariance_functions/EnvironmentStdparGpu.cpp',
+        output: 'libgpr_stdpar_environment.so',
+        depend_files: files(
+            'gpr/covariance_functions/EnvironmentGpuApi.h',
+            'gpr/covariance_functions/EnvironmentKernelWork.h',
+            'gpr/covariance_functions/GaussianEnvironmentWeights.h',
+        ),
+        command: [
+            stdpar_gpu_compiler, '-std=c++20', '-stdpar=gpu',
+            '-gpu=' + get_option('stdpar_gpu_arch') + ',managed,nofma',
+            '-cudalib=cublas', '-O3', '-shared', '-fpic',
+            '@INPUT@', '-o', '@OUTPUT@',
+        ],
+        build_by_default: true,
+        install: get_option('do_install'),
+        install_dir: get_option('libdir'),
+    )
+endif
+
 if get_option('use_openmp')
     # Project-level OpenMP is incompatible with distributed linear algebra:
     # distributed tile assembly saturates cores via MPI ranks, and the
