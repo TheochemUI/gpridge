@@ -1,0 +1,7 @@
+{
+  global:
+    gpr_stdpar_environment_create_v1;
+    gpr_stdpar_environment_destroy_v1;
+    gpr_stdpar_environment_blocks_v1;
+  local: *;
+};
