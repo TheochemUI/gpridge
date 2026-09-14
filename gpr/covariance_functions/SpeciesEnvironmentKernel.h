@@ -15,6 +15,7 @@
 
 #include "../auxiliary/MatrixComparison.h"
 #include "../linalg/LocalExecutor.h"
+#include "../linalg/EnvironmentGpuExecutor.h"
 #include "KernelOperator.h"
 
 namespace gpr {
@@ -49,11 +50,13 @@ public:
 
     SpeciesEnvironmentKernel(Descriptor descriptor, LengthScales length_scales,
                              double magnitude_variance = 1.0,
-                             linalg::LocalExecutor execution = {})
+                             linalg::LocalExecutor execution = {},
+                             std::shared_ptr<const linalg::EnvironmentGpuExecutor>
+                                 device = linalg::configuredEnvironmentGpu())
         : descriptor_(std::move(descriptor)),
           length_scales_(std::move(length_scales)),
           magnitude_variance_(magnitude_variance),
-          execution_(std::move(execution))
+          execution_(std::move(execution)), device_(std::move(device))
     {
         if (!descriptor_)
             throw std::invalid_argument("atomic descriptor is required");
@@ -97,7 +100,7 @@ public:
     {
         const auto environments = evaluate(positions);
         return jointFromEnvironments(environments, length_scales_,
-                                     magnitude_variance_, 0, execution_);
+                                     magnitude_variance_, 0, execution_, device_);
     }
 
     /// Inverse Cartesian step scale induced by the fitted environment metric.
@@ -136,6 +139,12 @@ public:
         const LengthScales& length_scales, double magnitude_variance,
         int log_length_species, const linalg::LocalExecutor& execution);
 
+    [[nodiscard]] static Eigen::MatrixXd jointFromEnvironments(
+        const std::vector<AtomicEnvironments>& environments,
+        const LengthScales& length_scales, double magnitude_variance,
+        int log_length_species, const linalg::LocalExecutor& execution,
+        const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device);
+
     /// Covariance followed by log-length derivatives in requested species
     /// order. Descriptor differences and directional contractions share one
     /// traversal.
@@ -163,12 +172,21 @@ public:
         const std::vector<int>& species, const linalg::MpiContext& context,
         const linalg::LocalExecutor& execution);
 
+    [[nodiscard]] static std::vector<Eigen::MatrixXd>
+    jointWithLogLengthDerivatives(
+        const std::vector<AtomicEnvironments>& environments,
+        const LengthScales& length_scales, double magnitude_variance,
+        const std::vector<int>& species, const linalg::MpiContext& context,
+        const linalg::LocalExecutor& execution,
+        const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device);
+
 private:
     [[nodiscard]] static std::vector<Eigen::MatrixXd> jointChannels(
         const std::vector<AtomicEnvironments>& environments,
         const LengthScales& length_scales, double magnitude_variance,
         const std::vector<int>& channels, const linalg::MpiContext& context,
-        const linalg::LocalExecutor& execution);
+        const linalg::LocalExecutor& execution,
+        const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device);
 
     static void validateParameters(const LengthScales& scales, double magnitude)
     {
@@ -228,26 +246,13 @@ private:
     [[nodiscard]] Eigen::MatrixXd assemble(
         const std::vector<AtomicEnvironments>& left,
         const std::vector<AtomicEnvironments>& right, Eigen::Index dl,
-        Eigen::Index dr) const
-    {
-        const Eigen::Index nl = left.size(), nr = right.size();
-        Eigen::MatrixXd result(nl * (1 + dl), nr * (1 + dr));
-        execution_.forEach(nl * nr, [&](std::size_t pair) {
-            const Eigen::Index i = pair / nr;
-            const Eigen::Index j = pair % nr;
-            const auto block = energyGradientBlock(
-                left[i], right[j], length_scales_, magnitude_variance_);
-            for (Eigen::Index a = 0; a <= dl; ++a)
-                for (Eigen::Index b = 0; b <= dr; ++b)
-                    result(a * nl + i, b * nr + j) = block(a, b);
-        });
-        return result;
-    }
+        Eigen::Index dr) const;
 
     Descriptor descriptor_;
     LengthScales length_scales_;
     double magnitude_variance_;
     linalg::LocalExecutor execution_;
+    std::shared_ptr<const linalg::EnvironmentGpuExecutor> device_;
 };
 
 }  // namespace gpr

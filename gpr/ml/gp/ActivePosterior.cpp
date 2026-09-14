@@ -210,6 +210,7 @@ struct EnvironmentFitObjective {
     double log_output_variance;
     linalg::MpiContext communication;
     const linalg::LocalExecutor& execution;
+    std::shared_ptr<const linalg::EnvironmentGpuExecutor> device;
     std::size_t evaluations = 0;
 
     SpeciesEnvironmentKernel::LengthScales lengths(
@@ -241,7 +242,7 @@ struct EnvironmentFitObjective {
         const auto derivatives =
             SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
                 environments, scales, magnitude, species, communication,
-                execution);
+                execution, device);
         EigenMatrix covariance;
         std::vector<EigenMatrix> projected;
         if (!conditioning.apply(fixed_pair_covariance + derivatives.front(),
@@ -509,6 +510,7 @@ bool GaussianProcessRegression::fitActivePosterior(
     aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
         state->observations.R, rows, indices);
     state->conditioning.anchors = full_fit_observations_.R;
+    state->conditioning.execution = backend().local();
     EigenMatrix anchor_rows;
     Eigen::VectorXd anchor_indices;
     aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
@@ -927,7 +929,8 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             {},
             std::log(outputVarianceScaleSquared()),
             backend().mpi(),
-            backend().local()};
+            backend().local(),
+            backend().environmentGpu()};
         Eigen::VectorXd theta(1 + motion_scales.size()),
             rho0(motion_scales.size());
         const double atoms =
@@ -1023,7 +1026,8 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             state.environment_kernel =
                 std::make_shared<SpeciesEnvironmentKernel>(
                     descriptor, objective.lengths(theta),
-                    std::exp(theta(0) + objective.log_output_variance));
+                    std::exp(theta(0) + objective.log_output_variance),
+                    backend().local(), backend().environmentGpu());
             state.kernel =
                 include_pairs
                     ? std::make_shared<Sum>(
