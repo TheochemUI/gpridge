@@ -70,8 +70,9 @@ void environmentBlocks(
         for (Eigen::Index b = 0; b < nb; ++b) {
             workspace.left_differences.col(b) =
                 (left.values.row(a) - right.values.row(b)).transpose();
-            const double distance = workspace.inverse_variance(a) *
-                                    workspace.left_differences.col(b).squaredNorm();
+            const double distance =
+                workspace.inverse_variance(a) *
+                workspace.left_differences.col(b).squaredNorm();
             workspace.distances(a, b) = distance;
             workspace.kernel_values(a, b) =
                 magnitude_variance * std::exp(-0.5 * distance);
@@ -141,8 +142,8 @@ void environmentBlocks(
              row < workspace.contraction_offsets[a + 1]; ++row) {
             const auto channel = workspace.contractions[row].second;
             const Eigen::Map<const Eigen::MatrixXd> weighted(
-                workspace.weighted_right.data() + row * dr * features,
-                dr, features);
+                workspace.weighted_right.data() + row * dr * features, dr,
+                features);
             result[channel].bottomRightCorner(dl, dr).noalias() +=
                 ja * weighted.transpose();
         }
