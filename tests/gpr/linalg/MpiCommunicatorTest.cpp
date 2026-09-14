@@ -159,12 +159,16 @@ TEST(MpiCommunicatorTest, ActivePairWorkersPreserveTheirFittingGroup)
     using gpr::linalg::LocalExecutor;
     struct RestoreThreads {
         int original = LocalExecutor().concurrency();
-        ~RestoreThreads() { gpr::linalg::configureKernelThreads(original); }
+        ~RestoreThreads()
+        {
+            gpr::linalg::configureKernelThreads(original);
+        }
     } restore;
     const auto world = gpr::linalg::MpiContext::world();
     const int color = world.rank % 2;
     MPI_Comm split = MPI_COMM_NULL;
-    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split), MPI_SUCCESS);
+    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split),
+              MPI_SUCCESS);
     auto group = std::make_shared<gpr::linalg::MpiCommunicator>(split);
     ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
     auto self = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_SELF);
@@ -202,13 +206,15 @@ TEST(MpiCommunicatorTest, ActivePairWorkersPreserveTheirFittingGroup)
     gpr::GaussianProcessRegression serial(self);
     configure(serial);
     gpr::TrainingKernelGeometry geometry;
-    ASSERT_TRUE(serial.prepareTrainingKernelGeometry(packed, indices, geometry));
+    ASSERT_TRUE(
+        serial.prepareTrainingKernelGeometry(packed, indices, geometry));
     Eigen::VectorXd theta(2);
     theta << std::log(1.7), std::log(0.7);
     gpr::EigenMatrix expected;
     std::vector<gpr::EigenMatrix> expected_derivatives;
     ASSERT_TRUE(serial.evaluateActiveCovarianceFromGeometry(
-        geometry, indices, theta, {true}, expected, true, &expected_derivatives));
+        geometry, indices, theta, {true}, expected, true,
+        &expected_derivatives));
     const int maximum = LocalExecutor::parallelAvailable() ? 4 : 1;
     for (int workers = 1; workers <= maximum; ++workers) {
         gpr::linalg::configureKernelThreads(workers);
@@ -223,7 +229,8 @@ TEST(MpiCommunicatorTest, ActivePairWorkersPreserveTheirFittingGroup)
             ASSERT_EQ(derivatives.size(), expected_derivatives.size());
             for (std::size_t index = 0; index < derivatives.size(); ++index)
                 EXPECT_TRUE((derivatives[index].array() ==
-                             expected_derivatives[index].array()).all());
+                             expected_derivatives[index].array())
+                                .all());
         }
         auto invalid = geometry;
         const auto context = group->view();
