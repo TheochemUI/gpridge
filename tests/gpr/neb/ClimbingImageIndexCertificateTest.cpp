@@ -21,6 +21,28 @@
 
 namespace {
 
+TEST(SaddlePolishTest, ForceAcceptanceUsesTheAtomicVectorNorm)
+{
+    const Eigen::VectorXd positions = Eigen::VectorXd::Zero(9);
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(9);
+    gradient.head<3>() << 0.04, 0.04, 0.0;
+    gpr::neb::ActiveLearningSession session;
+    int calls = 0;
+    const gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& point) {
+        ++calls;
+        return std::make_pair(0.0, Eigen::VectorXd::Zero(point.size()).eval());
+    };
+    const auto diagonal = gpr::neb::polishSaddleOnSurrogate(
+        oracle, session, positions, 0.0, gradient, 0.05, 0, 0.05, 1e-3);
+    gradient.head<3>() << std::sqrt(0.0032), 0.0, 0.0;
+    const auto axial = gpr::neb::polishSaddleOnSurrogate(
+        oracle, session, positions, 0.0, gradient, 0.05, 0, 0.05, 1e-3);
+    EXPECT_FALSE(diagonal.converged);
+    EXPECT_FALSE(axial.converged);
+    EXPECT_EQ(diagonal.converged, axial.converged);
+    EXPECT_EQ(calls, 0);
+}
+
 gpr::InputParameters makeParams()
 {
     gpr::InputParameters params;
