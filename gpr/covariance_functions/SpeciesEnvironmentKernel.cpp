@@ -477,7 +477,8 @@ KernelOperator::MeanFunction SpeciesEnvironmentKernel::prepareMean(
         Eigen::Index atoms = 0;
         for (const auto& environment: environments) {
             if (environment.values.cols() != features)
-                throw std::invalid_argument("atomic descriptor feature dimensions differ");
+                throw std::invalid_argument(
+                    "atomic descriptor feature dimensions differ");
             atoms += environment.values.rows();
         }
         basis->values.resize(atoms, features);
@@ -490,26 +491,31 @@ KernelOperator::MeanFunction SpeciesEnvironmentKernel::prepareMean(
             const Eigen::Index count = environment.values.rows();
             basis->values.middleRows(offset, count) = environment.values;
             basis->force_weights.middleRows(offset, count) = projected[row];
-            basis->energy_weights.segment(offset, count).setConstant(weights(row));
-            basis->species.insert(basis->species.end(), environment.atomic_numbers.begin(),
+            basis->energy_weights.segment(offset, count)
+                .setConstant(weights(row));
+            basis->species.insert(basis->species.end(),
+                                  environment.atomic_numbers.begin(),
                                   environment.atomic_numbers.end());
             offset += count;
         }
     }
     // Feature centers and Hermite coefficients define the fitted scalar mean.
     // Training Jacobians and query results are not retained by this value.
-    return [kernel = *this, basis = std::shared_ptr<const MeanBasis>(std::move(basis))](
+    return [kernel = *this,
+            basis = std::shared_ptr<const MeanBasis>(std::move(basis))](
                const Eigen::MatrixXd& query) -> Eigen::VectorXd {
         return kernel.applyMeanBasis(query, *basis);
     };
 }
 
 Eigen::VectorXd SpeciesEnvironmentKernel::applyJointCrossCovariance(
-    const Eigen::MatrixXd& left_positions, const Eigen::MatrixXd& right_positions,
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions,
     const Eigen::VectorXd& weights) const
 {
     if (left_positions.cols() <= 0 || !left_positions.allFinite())
-        throw std::invalid_argument("invalid environment covariance product inputs");
+        throw std::invalid_argument(
+            "invalid environment covariance product inputs");
     return prepareMean(right_positions, weights)(left_positions);
 }
 
@@ -525,7 +531,8 @@ Eigen::VectorXd SpeciesEnvironmentKernel::applyMeanBasis(
     const Eigen::Index features = basis.values.cols();
     for (const auto& environment: left)
         if (environment.values.cols() != features)
-            throw std::invalid_argument("atomic descriptor feature dimensions differ");
+            throw std::invalid_argument(
+                "atomic descriptor feature dimensions differ");
     std::vector<std::pair<Eigen::Index, Eigen::Index>> tasks;
     for (Eigen::Index row = 0; row < nl; ++row)
         for (Eigen::Index atom = 0; atom < left[row].values.rows(); ++atom)
@@ -544,12 +551,14 @@ Eigen::VectorXd SpeciesEnvironmentKernel::applyMeanBasis(
         Eigen::VectorXd difference(features);
         for (Eigen::Index term = 0; term < basis.values.rows(); ++term) {
             if (basis.species[term] != species) continue;
-            difference = (query.values.row(atom) - basis.values.row(term)).transpose();
+            difference =
+                (query.values.row(atom) - basis.values.row(term)).transpose();
             const auto force = basis.force_weights.row(term).transpose();
-            const double k = magnitude_variance_ *
+            const double k =
+                magnitude_variance_ *
                 std::exp(-0.5 * inverse_variance * difference.squaredNorm());
             const double amplitude = basis.energy_weights(term) +
-                inverse_variance * difference.dot(force);
+                                     inverse_variance * difference.dot(force);
             energy += k * amplitude;
             feature_gradient.noalias() +=
                 (inverse_variance * k) * (force - amplitude * difference);

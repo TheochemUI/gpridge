@@ -193,8 +193,8 @@ public:
 
 private:
     struct MeanBasis;
-    [[nodiscard]] Eigen::VectorXd applyMeanBasis(
-        const Eigen::MatrixXd& query, const MeanBasis& basis) const;
+    [[nodiscard]] Eigen::VectorXd applyMeanBasis(const Eigen::MatrixXd& query,
+                                                 const MeanBasis& basis) const;
 
     [[nodiscard]] std::vector<Eigen::MatrixXd> forceFeatureWeights(
         const std::vector<AtomicEnvironments>& environments,

@@ -119,10 +119,12 @@ KernelOperator::MeanFunction ConditionedKernel::prepareMean(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
     const auto& state = *state_;
-    const Eigen::VectorXd anchor_weights = state.factor.solve(
-        state.kernel->applyJointCrossCovariance(state.anchors, training, weights));
+    const Eigen::VectorXd anchor_weights =
+        state.factor.solve(state.kernel->applyJointCrossCovariance(
+            state.anchors, training, weights));
     auto mean = makeKernelMean(state.kernel, training, weights);
-    auto correction = makeKernelMean(state.kernel, state.anchors, anchor_weights);
+    auto correction =
+        makeKernelMean(state.kernel, state.anchors, anchor_weights);
     return [mean = std::move(mean), correction = std::move(correction)](
                const Eigen::MatrixXd& query) -> Eigen::VectorXd {
         return mean(query) - correction(query);
