@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "../auxiliary/MatrixComparison.h"
 #include "KernelOperator.h"
 
 namespace gpr {
@@ -82,6 +83,8 @@ public:
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions) const override
     {
+        if (detail::matrixExactlyEqual(left_positions, right_positions))
+            return jointEnergyGradientCovariance(left_positions);
         return assemble(evaluate(left_positions), evaluate(right_positions),
                         left_positions.cols(), right_positions.cols());
     }

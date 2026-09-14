@@ -14,22 +14,11 @@
 #include <vector>
 
 #include "../../../backend/Macros.h"
+#include "../../auxiliary/MatrixComparison.h"
 #include "../GaussianProcessRegression.h"
 #include "../LaplaceINLA.h"
 
 namespace gpr {
-
-namespace detail {
-
-template <typename Lhs, typename Rhs>
-inline bool matrixExactlyEqual(const Lhs& lhs, const Rhs& rhs)
-{
-    if (lhs.rows() != rhs.rows() || lhs.cols() != rhs.cols()) return false;
-    if (lhs.size() == 0) return true;
-    return (lhs.array() == rhs.array()).all();
-}
-
-}  // namespace detail
 
 struct GaussianProcessRegression::LaplacePosteriorStamp {
     std::uint64_t model_revision = 0;
