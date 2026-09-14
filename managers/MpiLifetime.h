@@ -24,9 +24,16 @@ public:
         MPI_Initialized(&initialized);
         borrowed_ = initialized != 0;
         if (!borrowed_) {
-            if (MPI_Init(&argc, &argv) != MPI_SUCCESS)
+            int provided = MPI_THREAD_SINGLE;
+            if (MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED,
+                                &provided) != MPI_SUCCESS)
                 throw std::runtime_error("could not initialize MPI");
             owns_ = true;
+            if (provided < MPI_THREAD_FUNNELED) {
+                finalize();
+                throw std::runtime_error(
+                    "native execution requires funneled MPI thread support");
+            }
         }
 #else
         (void)argc;
