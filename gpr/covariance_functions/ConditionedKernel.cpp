@@ -7,6 +7,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "../auxiliary/MatrixComparison.h"
+
 namespace gpr {
 namespace {
 Eigen::MatrixXd channelRows(const Eigen::MatrixXd& joint, Eigen::Index rows,
@@ -20,6 +22,13 @@ Eigen::MatrixXd channelRows(const Eigen::MatrixXd& joint, Eigen::Index rows,
 Eigen::MatrixXd symmetric(const Eigen::MatrixXd& matrix)
 {
     return 0.5 * (matrix + matrix.transpose());
+}
+
+Eigen::MatrixXd conditionalCovariance(const Eigen::MatrixXd& query,
+                                     const Eigen::MatrixXd& anchor_query,
+                                     const Eigen::MatrixXd& weights)
+{
+    return symmetric(query - anchor_query.transpose() * weights);
 }
 }  // namespace
 
@@ -53,6 +62,8 @@ ConditionedKernel::~ConditionedKernel() = default;
 Eigen::MatrixXd ConditionedKernel::jointEnergyGradientCrossCovariance(
     const Eigen::MatrixXd& left, const Eigen::MatrixXd& right) const
 {
+    if (detail::matrixExactlyEqual(left, right))
+        return jointEnergyGradientCovariance(left);
     const auto& state = *state_;
     const Eigen::MatrixXd la =
         state.kernel->jointEnergyGradientCrossCovariance(left, state.anchors);
@@ -66,11 +77,14 @@ Eigen::MatrixXd ConditionedKernel::jointEnergyGradientCovariance(
     const Eigen::MatrixXd& positions) const
 {
     const auto& state = *state_;
-    const Eigen::MatrixXd cross =
+    const Eigen::MatrixXd anchor_query =
         state.kernel->jointEnergyGradientCrossCovariance(positions,
-                                                         state.anchors);
-    return symmetric(state.kernel->jointEnergyGradientCovariance(positions) -
-                     cross * state.factor.solve(cross.transpose()));
+                                                         state.anchors)
+            .transpose();
+    const Eigen::MatrixXd weights = state.factor.solve(anchor_query);
+    return conditionalCovariance(
+        state.kernel->jointEnergyGradientCovariance(positions), anchor_query,
+        weights);
 }
 
 Eigen::MatrixXd ConditionedKernel::covarianceBlock(
@@ -151,7 +165,7 @@ bool conditionKernelMatrix(
     const Eigen::LLT<Eigen::MatrixXd> factor(aa);
     if (factor.info() != Eigen::Success) return false;
     const Eigen::MatrixXd weights = factor.solve(aq);
-    covariance = symmetric(qq - aq.transpose() * weights);
+    covariance = conditionalCovariance(qq, aq, weights);
     conditional_derivatives.clear();
     conditional_derivatives.reserve(derivatives.size());
     for (const auto& derivative: derivatives) {
