@@ -3871,6 +3871,21 @@ bool isImageWithinTrainingTrust(const Eigen::VectorXd& positions,
     return std::isfinite(distance) && distance <= trust_threshold;
 }
 
+bool imageWithinSurrogateTrust(
+    const Eigen::VectorXd& positions,
+    const gpr::AtomsConfiguration& atoms_config,
+    const gpr::Observation& global_observations,
+    const gpr::SexpatCF& global_kernel,
+    const gpr::Observation& trust_observations, const gpr::TrustRadius& trust,
+    std::optional<double> measured_radius)
+{
+    (void)trust_observations;
+    (void)trust;
+    (void)measured_radius;
+    return imageWithinPredictionKernelSupport(
+        positions, atoms_config, global_observations, global_kernel);
+}
+
 bool clipImageToOuterTrust(Eigen::VectorXd& positions,
                            const gpr::Observation& training_obs,
                            const gpr::TrustRadius& trust,
@@ -10059,11 +10074,26 @@ GPNEBResult runGpOieNeb(
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const Eigen::Index offset =
                         static_cast<Eigen::Index>(i - 1) * image_dof;
-                    if (!detail::imageWithinPredictionKernelSupport(
+                    const gpr::Observation* trust_obs = &training_obs;
+                    const gpr::TrustRadius* trust_model = &trust;
+                    if (session && localEligible(i) &&
+                        i < static_cast<int>(session->image_models.size())) {
+                        const auto& image_obs =
+                            session->image_models[i].observations();
+                        if (image_obs.R.rows() > 0) {
+                            image_trust.setTrainingData(image_obs.R);
+                            trust_obs = &image_obs;
+                            trust_model = &image_trust;
+                        }
+                    }
+                    const std::optional<double> measured_radius =
+                        config.use_drift_budget || config.rho_trust
+                            ? std::optional<double>{trust_threshold}
+                            : std::nullopt;
+                    if (!detail::imageWithinSurrogateTrust(
                             positions.segment(offset, image_dof), atoms_config,
-                            training_obs, band_global_kernel,
-                            /*local_observations=*/nullptr,
-                            /*local_kernel=*/nullptr)) {
+                            training_obs, band_global_kernel, *trust_obs,
+                            *trust_model, measured_radius)) {
                         return false;
                     }
                 }
