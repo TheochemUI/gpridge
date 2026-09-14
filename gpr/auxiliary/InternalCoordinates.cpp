@@ -1112,8 +1112,8 @@ Eigen::VectorXd sellaInternalTrust(const InternalCoordinateSet& coordinates)
 }
 
 Eigen::VectorXd scaleCartesianStepToInternalTrust(
-    const InternalCoordinateSet& coordinates,
-    const Eigen::VectorXd& positions, const Eigen::VectorXd& cartesian_step,
+    const InternalCoordinateSet& coordinates, const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& cartesian_step,
     const Eigen::VectorXd& internal_trust_per_primitive)
 {
     if (cartesian_step.size() != positions.size() ||
@@ -1142,13 +1142,12 @@ Eigen::VectorXd scaleCartesianStepToInternalTrust(
 }
 
 Eigen::VectorXd retractRestrictedStep(
-    const InternalCoordinateSet& coordinates,
-    const Eigen::VectorXd& positions, const Eigen::VectorXd& cartesian_step,
+    const InternalCoordinateSet& coordinates, const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& cartesian_step,
     const Eigen::VectorXd& internal_trust_per_primitive)
 {
     const Eigen::VectorXd scaled = scaleCartesianStepToInternalTrust(
-        coordinates, positions, cartesian_step,
-        internal_trust_per_primitive);
+        coordinates, positions, cartesian_step, internal_trust_per_primitive);
     try {
         const Eigen::VectorXd retracted =
             coordinates.retractLinearized(positions, scaled);
