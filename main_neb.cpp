@@ -264,6 +264,7 @@ struct CliArgs {
     int max_iterations = 200;           // --max-iterations
     int linalg_threads = 1;             // --linalg-threads
     int kernel_threads = 1;             // --kernel-threads
+    std::string environment_gpu_library;
     double spring_constant = 5.0;       // --spring-constant (k_max). The
                                         // eOn energy-weighted taper varies
                                         // k between 0.1*k_max and k_max by
@@ -753,6 +754,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). Default 1."},
     {"Runtime", "--kernel-threads <N>",
      "Independent kernel-block threads per MPI rank. Requires linalg-threads 1. Default 1."},
+    {"Runtime", "--environment-gpu-library <PATH>",
+     "stdpar GPU library for environment GP fitting and prediction."},
     // -- L-BFGS inner relaxation --------------------------------------
     {"NEB core", "--ci-index-certificate <bool>",
      "Additional true-PES first-order-saddle certificate on the converged "
@@ -1420,6 +1423,7 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--max-iterations", a.max_iterations);
     intOpt("--linalg-threads", a.linalg_threads);
     intOpt("--kernel-threads", a.kernel_threads);
+    strOpt("--environment-gpu-library", a.environment_gpu_library);
     doubleOpt("--spring-constant", a.spring_constant);
     doubleOpt("--spring-constant-min", a.spring_constant_min);
     intOpt("--neb-max-inner-iter", a.neb_max_inner_iter);
@@ -1775,6 +1779,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("seed", std::to_string(a.seed));
     add("linalg_threads", std::to_string(a.linalg_threads));
     add("kernel_threads", std::to_string(a.kernel_threads));
+    add("environment_gpu_library", a.environment_gpu_library);
     add("output", cstr(a.output));
     add("con_output", cstr(a.con_output));
     add("oracle_stencil_output", cstr(a.oracle_stencil_output));
@@ -2925,6 +2930,7 @@ int main(int argc, char** argv)
         throw std::invalid_argument(
             "parallel kernel blocks require --linalg-threads 1");
     gpr::linalg::configureKernelThreads(cli.kernel_threads);
+    gpr::linalg::configureEnvironmentGpu(cli.environment_gpu_library);
     // libnwchemc ships LAPACK symbols that clash with the dual-RRR
     // eigensolve; force the Eigen dual path when the oracle is NWChem.
     if (cli.potential == "nwchem") {
