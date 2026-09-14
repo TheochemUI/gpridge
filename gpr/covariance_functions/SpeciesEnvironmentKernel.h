@@ -17,6 +17,10 @@
 
 namespace gpr {
 
+namespace linalg {
+struct MpiContext;
+}
+
 /// Species-resolved descriptors of one configuration. Each row of values is
 /// an atomic environment. Its Jacobian has Cartesian components in rows and
 /// descriptor features in columns; frozen atoms can contribute environments
@@ -130,11 +134,20 @@ public:
         const LengthScales& length_scales, double magnitude_variance,
         const std::vector<int>& species);
 
+    /// Collective fitting assembly on the supplied process group. All ranks
+    /// provide identical descriptor rows and parameters; each geometry pair
+    /// has one owner and every rank receives the complete tensors.
+    [[nodiscard]] static std::vector<Eigen::MatrixXd>
+    jointWithLogLengthDerivatives(
+        const std::vector<AtomicEnvironments>& environments,
+        const LengthScales& length_scales, double magnitude_variance,
+        const std::vector<int>& species, const linalg::MpiContext& context);
+
 private:
     [[nodiscard]] static std::vector<Eigen::MatrixXd> jointChannels(
         const std::vector<AtomicEnvironments>& environments,
         const LengthScales& length_scales, double magnitude_variance,
-        const std::vector<int>& channels);
+        const std::vector<int>& channels, const linalg::MpiContext& context);
 
     static void validateParameters(const LengthScales& scales, double magnitude)
     {

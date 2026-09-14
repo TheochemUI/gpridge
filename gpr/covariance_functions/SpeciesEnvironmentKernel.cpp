@@ -3,6 +3,10 @@
 
 #include "SpeciesEnvironmentKernel.h"
 
+#include <limits>
+
+#include "../linalg/MpiCollectives.h"
+
 namespace gpr {
 
 namespace {
@@ -92,8 +96,13 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::energyGradientBlock(
 std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::jointChannels(
     const std::vector<AtomicEnvironments>& environments,
     const LengthScales& length_scales, double magnitude_variance,
-    const std::vector<int>& channels)
+    const std::vector<int>& channels, const linalg::MpiContext& context)
 {
+    if (context.nprocs <= 0 || context.rank < 0 ||
+        context.rank >= context.nprocs ||
+        (context.is_distributed() && context.comm == linalg::kMpiCommNull))
+        throw std::invalid_argument(
+            "invalid environment fitting process group");
     if (environments.empty())
         return std::vector<Eigen::MatrixXd>(channels.size());
     validateParameters(length_scales, magnitude_variance);
@@ -109,8 +118,13 @@ std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::jointChannels(
     std::vector<Eigen::MatrixXd> result(
         channels.size(),
         Eigen::MatrixXd(count * (dimensions + 1), count * (dimensions + 1)));
+    if (context.is_distributed())
+        for (auto& matrix: result)
+            matrix.setZero();
+    Eigen::Index pair = 0;
     for (Eigen::Index i = 0; i < count; ++i) {
         for (Eigen::Index j = 0; j <= i; ++j) {
+            if (pair++ % context.nprocs != context.rank) continue;
             const auto blocks =
                 environmentBlocks(environments[i], environments[j],
                                   length_scales, magnitude_variance, channels);
@@ -127,6 +141,17 @@ std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::jointChannels(
             }
         }
     }
+    if (context.is_distributed()) {
+        constexpr Eigen::Index maximum = std::numeric_limits<int>::max();
+        for (auto& matrix: result)
+            for (Eigen::Index offset = 0; offset < matrix.size();) {
+                const int entries =
+                    static_cast<int>(std::min(maximum, matrix.size() - offset));
+                linalg::disjoint_sum_bcast(matrix.data() + offset, entries,
+                                           context);
+                offset += entries;
+            }
+    }
     return result;
 }
 
@@ -135,8 +160,9 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::jointFromEnvironments(
     const LengthScales& length_scales, double magnitude_variance,
     int log_length_species)
 {
-    auto result = jointChannels(environments, length_scales, magnitude_variance,
-                                {log_length_species});
+    auto result =
+        jointChannels(environments, length_scales, magnitude_variance,
+                      {log_length_species}, linalg::MpiContext::local());
     return std::move(result.front());
 }
 
@@ -146,6 +172,17 @@ SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
     const LengthScales& length_scales, double magnitude_variance,
     const std::vector<int>& species)
 {
+    return jointWithLogLengthDerivatives(environments, length_scales,
+                                         magnitude_variance, species,
+                                         linalg::MpiContext::local());
+}
+
+std::vector<Eigen::MatrixXd>
+SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
+    const std::vector<AtomicEnvironments>& environments,
+    const LengthScales& length_scales, double magnitude_variance,
+    const std::vector<int>& species, const linalg::MpiContext& context)
+{
     if (std::any_of(species.begin(), species.end(),
                     [](int value) { return value <= 0; }))
         throw std::invalid_argument(
@@ -153,7 +190,7 @@ SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
     std::vector<int> channels{0};
     channels.insert(channels.end(), species.begin(), species.end());
     return jointChannels(environments, length_scales, magnitude_variance,
-                         channels);
+                         channels, context);
 }
 
 Eigen::MatrixXd SpeciesEnvironmentKernel::covarianceBlock(
