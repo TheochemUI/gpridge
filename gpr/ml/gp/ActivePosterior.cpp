@@ -190,15 +190,17 @@ struct ActiveFitObjective {
         ConditionalKernelProjection projection;
         EigenMatrix projected_covariance;
         const Eigen::Index dimensions = conditioning.anchors.cols();
-        if (!projection.prepare(
-                covariance, conditioning.anchors.rows(),
-                covariance.rows() / (dimensions + 1) - conditioning.anchors.rows(),
-                dimensions, conditioning.noise, projected_covariance) ||
+        if (!projection.prepare(covariance, conditioning.anchors.rows(),
+                                covariance.rows() / (dimensions + 1) -
+                                    conditioning.anchors.rows(),
+                                dimensions, conditioning.noise,
+                                projected_covariance) ||
             !posterior.condition(projected_covariance))
             return;
         const EigenMatrix weight = posterior.negativeLogLikelihoodWeight();
         const auto contract = [&](const EigenMatrix& derivative) {
-            return 0.5 * (weight.array() * derivative.transpose().array()).sum();
+            return 0.5 *
+                   (weight.array() * derivative.transpose().array()).sum();
         };
         result.gradient(0) = contract(projection.derivative(covariance));
         covariance.resize(0, 0);
@@ -206,18 +208,20 @@ struct ActiveFitObjective {
         for (std::size_t begin = 1; begin < parameters.size(); begin += width) {
             const std::size_t end = std::min(parameters.size(), begin + width);
             const std::vector<Eigen::Index> selected(parameters.begin() + begin,
-                                                       parameters.begin() + end);
+                                                     parameters.begin() + end);
             std::vector<EigenMatrix> derivatives;
             if (!model.evaluateActiveCovarianceFromGeometry(
-                    geometry, geometry_indices, theta, active, covariance, false,
-                    &derivatives, selected) || derivatives.size() != selected.size() + 1)
+                    geometry, geometry_indices, theta, active, covariance,
+                    false, &derivatives, selected) ||
+                derivatives.size() != selected.size() + 1)
                 return;
             covariance.resize(0, 0);
             derivatives.front().resize(0, 0);
-            conditioning.execution.forEach(selected.size(), [&](std::size_t index) {
-                result.gradient(begin + index) =
-                    contract(projection.derivative(derivatives[index + 1]));
-            });
+            conditioning.execution.forEach(
+                selected.size(), [&](std::size_t index) {
+                    result.gradient(begin + index) =
+                        contract(projection.derivative(derivatives[index + 1]));
+                });
         }
         result.energy = posterior.negativeLogLikelihood();
     }

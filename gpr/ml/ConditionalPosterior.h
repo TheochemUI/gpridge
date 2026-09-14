@@ -120,7 +120,8 @@ public:
     {
         requireValid();
         if (channels() == 0) return Eigen::MatrixXd(0, 0);
-        return factor_.solve(Eigen::MatrixXd::Identity(channels(), channels())) -
+        return factor_.solve(
+                   Eigen::MatrixXd::Identity(channels(), channels())) -
                alpha_ * alpha_.transpose();
     }
 
