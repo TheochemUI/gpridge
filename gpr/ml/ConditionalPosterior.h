@@ -6,6 +6,7 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
+#include <Eigen/QR>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -148,30 +149,33 @@ public:
         if (channels() == 0 || geometry_rows <= 0 ||
             channels() % geometry_rows != 0)
             throw std::invalid_argument("LOO requires complete geometry rows");
+        if (geometry_rows == 1) return negative_log_likelihood_;
         const Eigen::Index dimensions = channels() / geometry_rows;
-        const Eigen::MatrixXd precision =
-            factor_.solve(Eigen::MatrixXd::Identity(channels(), channels()));
-        Eigen::MatrixXd local(dimensions, dimensions);
-        Eigen::VectorXd alpha(dimensions);
+        const Eigen::VectorXd whitened = factor_.matrixL().solve(residual_);
+        Eigen::MatrixXd columns(channels(), dimensions);
         double score = 0.0;
         for (Eigen::Index row = 0; row < geometry_rows; ++row) {
-            for (Eigen::Index a = 0; a < dimensions; ++a) {
-                alpha(a) = alpha_(row + a * geometry_rows);
-                for (Eigen::Index b = 0; b < dimensions; ++b)
-                    local(a, b) = precision(row + a * geometry_rows,
-                                            row + b * geometry_rows);
-            }
-            const Eigen::LLT<Eigen::MatrixXd> factor(local);
-            if (factor.info() != Eigen::Success)
-                throw std::runtime_error(
-                    "LOO precision block is not positive definite");
-            score += 0.5 * alpha.dot(factor.solve(alpha)) -
-                     factor.matrixL()
-                         .toDenseMatrix()
-                         .diagonal()
-                         .array()
-                         .log()
-                         .sum() +
+            columns.setZero();
+            for (Eigen::Index a = 0; a < dimensions; ++a)
+                columns(row + a * geometry_rows, a) = 1.0;
+            factor_.matrixL().solveInPlace(columns);
+            if (!columns.allFinite())
+                throw std::runtime_error("LOO square root is not finite");
+            // L^-1 E_g = Q_g R_g gives precision R_g^T R_g. The
+            // predictive quadratic is ||Q_g^T L^-1 residual||^2, so neither
+            // the precision Gram matrix nor its refactorization is needed.
+            const Eigen::HouseholderQR<Eigen::MatrixXd> qr(columns);
+            const Eigen::VectorXd projected =
+                qr.householderQ().adjoint() * whitened;
+            const Eigen::VectorXd diagonal =
+                qr.matrixQR()
+                    .topLeftCorner(dimensions, dimensions)
+                    .diagonal()
+                    .cwiseAbs();
+            if (!diagonal.allFinite() || (diagonal.array() <= 0.0).any())
+                throw std::runtime_error("LOO square root is singular");
+            score += 0.5 * projected.head(dimensions).squaredNorm() -
+                     diagonal.array().log().sum() +
                      0.5 * dimensions * std::log(2.0 * std::acos(-1.0));
         }
         return score;
