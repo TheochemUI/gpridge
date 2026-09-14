@@ -369,8 +369,8 @@ int PrimitiveInternal::arity() const
 
 bool angleIsCollinear(double sin2)
 {
-    // The valence-angle Jacobian row carries 1/sin(theta): the angle is a
-    // usable chart coordinate only while that amplification stays inside
+    // The normalized bending-plane normal carries 1/sin(theta): the plane
+    // is a usable chart direction only while that amplification stays inside
     // the conditioning bound the chart itself applies to its B-matrix,
     // kappa_max = 1/sqrt(eps) (the singular-value cutoff of the chart SVD).
     // 1/sin(theta) <= 1/sqrt(eps)  <=>  sin^2(theta) >= eps. Below that the
