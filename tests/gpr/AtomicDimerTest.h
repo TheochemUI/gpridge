@@ -120,7 +120,8 @@ public:
     void verifyInitialRotationResidualFit();
     void verifyMeasuredForceRescueIsObserved();
     void verifyOracleKeepsSurrogateEndpoint();
-    void verifyRejectedTrialIsRefittedBeforeRescue(bool verify_contraction = false);
+    void verifyRejectedTrialIsRefittedBeforeRescue(
+        bool verify_contraction = false);
     void verifyFinalCurvatureUsesMeasuredForces(
         double oracle_sign, double surrogate_equilibrium = 3.6,
         bool verify_full_refit = false);

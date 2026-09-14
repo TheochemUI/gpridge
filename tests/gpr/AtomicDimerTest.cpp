@@ -2672,14 +2672,16 @@ void AtomicDimerTest::verifyRejectedTrialIsRefittedBeforeRescue(
         repeated.row(0) = measured.front().transpose();
         gpr::LBFGSInfo step_info;
         EXPECT_TRUE(dimer.limitTranslation(accepted, step_info, repeated));
-        EXPECT_LE((repeated - accepted).norm(),
-                  0.5 * (measured.front() - accepted.row(0).transpose()).norm() +
-                      1e-12)
+        EXPECT_LE(
+            (repeated - accepted).norm(),
+            0.5 * (measured.front() - accepted.row(0).transpose()).norm() +
+                1e-12)
             << "The measured model rejection must contract the next proposal.";
         dimer.retractTranslation(accepted, repeated);
-        EXPECT_LE((repeated - accepted).norm(),
-                  0.5 * (measured.front() - accepted.row(0).transpose()).norm() +
-                      1e-12)
+        EXPECT_LE(
+            (repeated - accepted).norm(),
+            0.5 * (measured.front() - accepted.row(0).transpose()).norm() +
+                1e-12)
             << "Retraction must preserve the measured trust region.";
     }
 }

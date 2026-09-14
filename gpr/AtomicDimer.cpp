@@ -4617,7 +4617,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             // Each surrogate step enforces its trial constraints before
             // the completed burst reaches this measurement boundary.
             gpr::Observation trial = middle_point;
-            const auto evaluation = evaluateAccurateObservation(trial, potential);
+            const auto evaluation =
+                evaluateAccurateObservation(trial, potential);
             midpoint_appended = evaluation.appended;
             if (evaluation.measured) {
                 middle_point = std::move(trial);
@@ -4810,8 +4811,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     trust.tau = 1.0;
                     // Geometry identity uses a 1e-6 A Euclidean resolution.
                     trust.radius_floor = 1e-6;
-                    trust.radius_ceiling =
-                        std::max(displacement, transition_param.max_step_length);
+                    trust.radius_ceiling = std::max(
+                        displacement, transition_param.max_step_length);
                     measured_trial_trust_.emplace(trust);
                     measured_trial_trust_->initFromTrainingSpread(displacement);
                 } else if (displacement < measured_trial_trust_->radius()) {
@@ -4846,7 +4847,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         rho = measured_trial_trust_->config().rho_grow;
                     measured_trial_trust_->updateRadiusFromRhoValue(rho);
                     measured_trial_anchor_ = middle_point.R;
-                    measured_trial_region_.setTrainingData(measured_trial_anchor_);
+                    measured_trial_region_.setTrainingData(
+                        measured_trial_anchor_);
                     log_man << "Measured trial trust: accepted displacement "
                             << displacement << ", agreement " << rho
                             << ", radius " << measured_trial_trust_->radius()
