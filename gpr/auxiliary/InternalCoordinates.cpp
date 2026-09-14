@@ -896,6 +896,7 @@ InternalCoordinateSet::retractLinearizedReport(
     const PairBox box(cell_);
     std::vector<std::size_t> regular_rows;
     std::vector<double> target_values;
+    bool target_in_domain = true;
     Eigen::VectorXd full_gradient(positions.size());
     for (std::size_t row = 0; row < primitives_.size(); ++row) {
         try {
@@ -911,7 +912,11 @@ InternalCoordinateSet::retractLinearizedReport(
                     active_columns_[static_cast<std::size_t>(col)]);
             }
             regular_rows.push_back(row);
-            target_values.push_back(value + active_gradient.dot(active_step));
+            const double target = value + active_gradient.dot(active_step);
+            target_values.push_back(target);
+            if (primitives_[row].kind == PrimitiveKind::Angle &&
+                (target < 0.0 || target > kPi))
+                target_in_domain = false;
         } catch (const std::invalid_argument&) {
             // A primitive that cannot be evaluated at these positions (a
             // degenerate angle, say) contributes no row: it is left out of
@@ -926,8 +931,13 @@ InternalCoordinateSet::retractLinearizedReport(
             active_columns_[static_cast<std::size_t>(col)];
         x(full_col) += cartesian_step(full_col);
     }
-    if (regular_rows.empty()) {
+    // A valence-angle target outside [0, pi] has no Cartesian inverse.
+    // Crossing the cone point is valid atomic motion, so this chart-domain
+    // failure retains the requested Cartesian step with frozen atoms fixed.
+    if (regular_rows.empty() || !target_in_domain) {
         report.positions = x;
+        if (!target_in_domain)
+            report.residual = std::numeric_limits<double>::infinity();
         return report;
     }
 
