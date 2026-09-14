@@ -31,10 +31,12 @@ void environmentBlocks(
     const Eigen::Index dr = right.jacobians.front().rows();
     auto& [result, weighted_right, active, difference, l, r] = workspace;
     result.resize(channels.size());
-    for (auto& block: result) block.setZero(1 + dl, 1 + dr);
+    for (auto& block: result)
+        block.setZero(1 + dl, 1 + dr);
     if (magnitude_variance == 0.0) return;
     weighted_right.resize(channels.size());
-    for (auto& block: weighted_right) block.resize(dr, right.values.cols());
+    for (auto& block: weighted_right)
+        block.resize(dr, right.values.cols());
     active.reserve(channels.size());
     for (Eigen::Index a = 0; a < left.values.rows(); ++a) {
         const int species = left.atomic_numbers[a];
@@ -53,8 +55,7 @@ void environmentBlocks(
         const auto& ja = left.jacobians[a];
         for (Eigen::Index b = 0; b < right.values.rows(); ++b) {
             if (species != right.atomic_numbers[b]) continue;
-            difference =
-                (left.values.row(a) - right.values.row(b)).transpose();
+            difference = (left.values.row(a) - right.values.row(b)).transpose();
             const double distance = inverse_variance * difference.squaredNorm();
             const double k = magnitude_variance * std::exp(-0.5 * distance);
             const detail::GaussianEnvironmentWeights weights{distance, k};
@@ -173,15 +174,17 @@ void assemblePairs(
                 throw std::invalid_argument(
                     "atomic descriptor feature dimensions differ");
     if (!device) {
-        const std::size_t workers =
-            std::min(pairs.size(), static_cast<std::size_t>(execution.concurrency()));
+        const std::size_t workers = std::min(
+            pairs.size(), static_cast<std::size_t>(execution.concurrency()));
         execution.forEach(workers, [&](std::size_t worker) {
             EnvironmentBlockWorkspace workspace;
-            for (std::size_t index = worker; index < pairs.size(); index += workers) {
+            for (std::size_t index = worker; index < pairs.size();
+                 index += workers) {
                 const auto [i, j] = pairs[index];
-                environmentBlocks(left[i], right[j], lengths, magnitude, channels,
-                                  workspace);
-                for (std::size_t channel = 0; channel < channels.size(); ++channel)
+                environmentBlocks(left[i], right[j], lengths, magnitude,
+                                  channels, workspace);
+                for (std::size_t channel = 0; channel < channels.size();
+                     ++channel)
                     scatter(i, j, channel, workspace.result[channel]);
             }
         });
