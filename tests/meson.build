@@ -27,6 +27,7 @@ if host_machine.system() == 'linux'
         'environment_runtime_fixture',
         'gpr/linalg/EnvironmentRuntimeFixture.cpp',
         include_directories: gpr_optim_incdirs,
+        link_args: environment_runtime_link_args,
         install: false,
     )
     environment_runtime_test = executable(
