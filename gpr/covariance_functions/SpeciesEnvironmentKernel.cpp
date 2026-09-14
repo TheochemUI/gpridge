@@ -15,10 +15,16 @@ namespace gpr {
 namespace {
 /// Scratch storage belongs to one assembly worker and contains no query state.
 struct EnvironmentBlockWorkspace {
+    using FeatureRows =
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
     std::vector<Eigen::MatrixXd> result;
-    std::vector<Eigen::MatrixXd> weighted_right;
-    std::vector<std::size_t> active;
-    Eigen::VectorXd difference, l, r;
+    std::vector<Eigen::MatrixXd> left_projected, right_projected;
+    std::vector<std::pair<Eigen::Index, std::size_t>> contractions;
+    std::vector<Eigen::Index> contraction_offsets;
+    Eigen::MatrixXd left_differences, right_differences;
+    Eigen::MatrixXd distances, kernel_values, packed_right, jacobian_weights;
+    FeatureRows weighted_right;
+    Eigen::VectorXd inverse_variance;
 };
 
 void environmentBlocks(
@@ -29,40 +35,93 @@ void environmentBlocks(
 {
     const Eigen::Index dl = left.jacobians.front().rows();
     const Eigen::Index dr = right.jacobians.front().rows();
-    auto& [result, weighted_right, active, difference, l, r] = workspace;
+    auto& result = workspace.result;
     result.resize(channels.size());
     for (auto& block: result)
         block.setZero(1 + dl, 1 + dr);
     if (magnitude_variance == 0.0) return;
-    weighted_right.resize(channels.size());
-    for (auto& block: weighted_right)
-        block.resize(dr, right.values.cols());
-    active.reserve(channels.size());
-    for (Eigen::Index a = 0; a < left.values.rows(); ++a) {
+    const Eigen::Index na = left.values.rows(), nb = right.values.rows();
+    const Eigen::Index features = left.values.cols();
+    workspace.contractions.clear();
+    workspace.contraction_offsets.resize(na + 1);
+    workspace.inverse_variance.resize(na);
+    for (Eigen::Index a = 0; a < na; ++a) {
         const int species = left.atomic_numbers[a];
-        active.clear();
+        workspace.contraction_offsets[a] = workspace.contractions.size();
         for (std::size_t channel = 0; channel < channels.size(); ++channel) {
-            if (channels[channel] == 0 || channels[channel] == species) {
-                active.push_back(channel);
-                weighted_right[channel].setZero();
-            }
+            if (channels[channel] == 0 || channels[channel] == species)
+                workspace.contractions.emplace_back(a, channel);
         }
-        if (active.empty()) continue;
         const auto found = length_scales.find(species);
         const double length =
             found == length_scales.end() ? 1.0 : found->second;
-        const double inverse_variance = 1.0 / (length * length);
+        workspace.inverse_variance(a) = 1.0 / (length * length);
+    }
+    workspace.contraction_offsets[na] = workspace.contractions.size();
+    if (workspace.contractions.empty()) return;
+
+    workspace.left_projected.resize(na);
+    workspace.right_projected.resize(nb);
+    workspace.left_differences.resize(features, nb);
+    workspace.right_differences.resize(features, na);
+    workspace.distances.resize(na, nb);
+    workspace.kernel_values.resize(na, nb);
+    for (Eigen::Index a = 0; a < na; ++a) {
+        for (Eigen::Index b = 0; b < nb; ++b) {
+            workspace.left_differences.col(b) =
+                (left.values.row(a) - right.values.row(b)).transpose();
+            const double distance = workspace.inverse_variance(a) *
+                                    workspace.left_differences.col(b).squaredNorm();
+            workspace.distances(a, b) = distance;
+            workspace.kernel_values(a, b) =
+                magnitude_variance * std::exp(-0.5 * distance);
+        }
+        workspace.left_projected[a].noalias() =
+            left.jacobians[a] * workspace.left_differences;
+    }
+    workspace.packed_right.resize(nb, dr * features);
+    for (Eigen::Index b = 0; b < nb; ++b) {
+        for (Eigen::Index a = 0; a < na; ++a)
+            workspace.right_differences.col(a) =
+                (left.values.row(a) - right.values.row(b)).transpose();
+        workspace.right_projected[b].noalias() =
+            right.jacobians[b] * workspace.right_differences;
+        const auto& jacobian = right.jacobians[b];
+        workspace.packed_right.row(b) =
+            Eigen::Map<const Eigen::VectorXd>(jacobian.data(), jacobian.size())
+                .transpose();
+    }
+    const Eigen::Index count = workspace.contractions.size();
+    workspace.jacobian_weights.setZero(count, nb);
+    for (Eigen::Index row = 0; row < count; ++row) {
+        const auto [a, channel] = workspace.contractions[row];
+        for (Eigen::Index b = 0; b < nb; ++b) {
+            if (left.atomic_numbers[a] != right.atomic_numbers[b]) continue;
+            const double k = workspace.kernel_values(a, b);
+            const detail::GaussianEnvironmentWeights weights{
+                workspace.distances(a, b), k};
+            workspace.jacobian_weights(row, b) =
+                k * workspace.inverse_variance(a) *
+                weights.gradient(channels[channel] != 0);
+        }
+    }
+    // Each packed row is vec(J_b) in Cartesian-column order. This product
+    // forms all weighted right Jacobians with one matrix multiplication.
+    workspace.weighted_right.noalias() =
+        workspace.jacobian_weights * workspace.packed_right;
+    for (Eigen::Index a = 0; a < na; ++a) {
+        const double inverse_variance = workspace.inverse_variance(a);
         const auto& ja = left.jacobians[a];
-        for (Eigen::Index b = 0; b < right.values.rows(); ++b) {
-            if (species != right.atomic_numbers[b]) continue;
-            difference = (left.values.row(a) - right.values.row(b)).transpose();
-            const double distance = inverse_variance * difference.squaredNorm();
-            const double k = magnitude_variance * std::exp(-0.5 * distance);
-            const detail::GaussianEnvironmentWeights weights{distance, k};
-            const auto& jb = right.jacobians[b];
-            l.noalias() = ja * difference;
-            r.noalias() = jb * difference;
-            for (const auto channel: active) {
+        for (Eigen::Index b = 0; b < nb; ++b) {
+            if (left.atomic_numbers[a] != right.atomic_numbers[b]) continue;
+            const double k = workspace.kernel_values(a, b);
+            const detail::GaussianEnvironmentWeights weights{
+                workspace.distances(a, b), k};
+            const auto l = workspace.left_projected[a].col(b);
+            const auto r = workspace.right_projected[b].col(a);
+            for (Eigen::Index row = workspace.contraction_offsets[a];
+                 row < workspace.contraction_offsets[a + 1]; ++row) {
+                const auto channel = workspace.contractions[row].second;
                 const bool derivative = channels[channel] != 0;
                 const double energy_weight = weights.energy(derivative);
                 const double gradient_weight = weights.gradient(derivative);
@@ -73,18 +132,20 @@ void environmentBlocks(
                     gradient_weight * k * inverse_variance * l;
                 block.block(0, 1, 1, dr).noalias() +=
                     gradient_weight * k * inverse_variance * r.transpose();
-                weighted_right[channel].noalias() +=
-                    (k * inverse_variance * gradient_weight) * jb;
                 block.bottomRightCorner(dl, dr).noalias() -=
                     k * inverse_variance *
                     (product_weight * inverse_variance * l * r.transpose());
             }
         }
-        // Linear Jacobian contraction uses one weighted Gram product for each
-        // requested covariance or species derivative at this left environment.
-        for (const auto channel: active)
+        for (Eigen::Index row = workspace.contraction_offsets[a];
+             row < workspace.contraction_offsets[a + 1]; ++row) {
+            const auto channel = workspace.contractions[row].second;
+            const Eigen::Map<const Eigen::MatrixXd> weighted(
+                workspace.weighted_right.data() + row * dr * features,
+                dr, features);
             result[channel].bottomRightCorner(dl, dr).noalias() +=
-                ja * weighted_right[channel].transpose();
+                ja * weighted.transpose();
+        }
     }
 }
 std::vector<Eigen::MatrixXd> environmentBlocks(
