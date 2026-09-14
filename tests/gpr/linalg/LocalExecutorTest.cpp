@@ -11,8 +11,23 @@
 #include <vector>
 
 #include "../../../gpr/linalg/LocalExecutor.h"
+#include "../../../gpr/linalg/LinalgThreads.h"
 
 using gpr::linalg::LocalExecutor;
+
+TEST(LocalExecutorTest, ThreadSelectionControlsTheLibraryBlasRuntime)
+{
+    const int original = std::max(1, gpr::linalg::blasThreadCount());
+    for (const int threads : {1, 3, 1}) {
+        gpr::linalg::configureLinalgThreads(threads);
+#ifdef EIGEN_USE_BLAS
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
+#else
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), 0);
+#endif
+    }
+    gpr::linalg::configureLinalgThreads(original);
+}
 
 TEST(LocalExecutorTest, RejectsInvalidConcurrency)
 {

@@ -11,6 +11,10 @@ extern "C" void openblas_set_num_threads(int) __attribute__((weak));
 namespace gpr {
 namespace linalg {
 
+/// Actual thread count of the BLAS runtime linked inside this library, or
+/// zero when the build uses no OpenBLAS runtime.
+[[nodiscard]] int blasThreadCount() noexcept;
+
 /// Dense linear-algebra thread count for this process: Eigen's parallel
 /// kernels and OpenBLAS when linked. The OpenMP runtime is left alone on
 /// purpose: the oracle's compiled kernels share it, and their reductions are
