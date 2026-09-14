@@ -34,7 +34,10 @@ TEST(FeatomicEnvironmentTest, NormalizedSoapHasCartesianPositionDerivatives)
 TEST(FeatomicEnvironmentTest, MeanProductPreservesSoapForcesAndTranslations)
 {
     const gpr::FeatomicEnvironmentDescriptor descriptor({8, 1, 1});
-    const gpr::SpeciesEnvironmentKernel kernel(descriptor,
+    const auto environments = [&descriptor](const Eigen::VectorXd& position) {
+        return descriptor(position);
+    };
+    const gpr::SpeciesEnvironmentKernel kernel(environments,
                                                {{1, 0.03}, {8, 0.05}}, 1.7);
     Eigen::MatrixXd training(3, 9);
     training << 0, 0, 0, 0.96, 0, 0, -0.24, 0.93, 0, 0, 0, 0, 0.98, 0.03, 0,
@@ -59,6 +62,9 @@ TEST(FeatomicEnvironmentTest,
 {
     using Executor = gpr::linalg::LocalExecutor;
     const gpr::FeatomicEnvironmentDescriptor descriptor({8, 1, 1});
+    const auto environments = [&descriptor](const Eigen::VectorXd& position) {
+        return descriptor(position);
+    };
     const gpr::SpeciesEnvironmentKernel::LengthScales lengths{{1, 0.03},
                                                               {8, 0.05}};
     Eigen::MatrixXd training(2, 9);
@@ -67,7 +73,7 @@ TEST(FeatomicEnvironmentTest,
     const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -1.5, 2.0);
     const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.5, 0.7);
     const Eigen::VectorXd position = training.row(0).transpose();
-    const gpr::SpeciesEnvironmentKernel serial(descriptor, lengths, 1.7,
+    const gpr::SpeciesEnvironmentKernel serial(environments, lengths, 1.7,
                                                Executor(1));
     Eigen::VectorXd expected;
     ASSERT_TRUE(serial.meanHessianVector(training, weights, position, direction,
@@ -83,7 +89,7 @@ TEST(FeatomicEnvironmentTest,
     EXPECT_LT((expected - derivative).norm(), 2e-7 * expected.norm());
     const int maximum = Executor::parallelAvailable() ? 4 : 1;
     for (int workers = 1; workers <= maximum; ++workers) {
-        const gpr::SpeciesEnvironmentKernel kernel(descriptor, lengths, 1.7,
+        const gpr::SpeciesEnvironmentKernel kernel(environments, lengths, 1.7,
                                                    Executor(workers));
         Eigen::VectorXd actual;
         ASSERT_TRUE(kernel.meanHessianVector(training, weights, position,
