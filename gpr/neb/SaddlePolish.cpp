@@ -13,6 +13,7 @@
 #include <limits>
 #include <vector>
 
+#include "../optimization/MeasuredCurvatureSpectrum.h"
 #include "../optimization/RichardsonCurvature.h"
 
 namespace gpr {
@@ -515,24 +516,17 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
                      observations.gradient.row(2 * j + 1))
                         .transpose() /
                     (2.0 * h);
-    const Eigen::MatrixXd projected = Q.transpose() * HQ;
-    const Eigen::MatrixXd reduced = 0.5 * (projected + projected.transpose());
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> exact(reduced);
-    if (exact.info() != Eigen::Success) {
+    const auto measured = gpr::optim::analyzeMeasuredCurvature(Q, HQ);
+    if (!measured.valid) {
         out.reason = "projected eigensolver failed";
         (void)session.refitGPIfTrainingChanged(false);
         return out;
     }
-    out.mode1 = Q * exact.eigenvectors().col(0);
-    out.mode2 = Q * exact.eigenvectors().col(1);
-    out.oracle_curvature1 = exact.eigenvalues()(0);
-    out.oracle_curvature2 = exact.eigenvalues()(1);
-    // The Frobenius norm bounds the asymmetry residual in every direction.
-    // It supplies a common empirical resolution for the measured spectrum;
-    // neither asymmetry nor roundoff bounds symmetric truncation error.
-    const double stencil_resolution = std::max(
-        (0.5 * (projected - projected.transpose())).norm(),
-        std::numeric_limits<double>::epsilon() * dimension * reduced.norm());
+    out.mode1 = measured.modes.col(0);
+    out.mode2 = measured.modes.col(1);
+    out.oracle_curvature1 = measured.curvatures(0);
+    out.oracle_curvature2 = measured.curvatures(1);
+    const double stencil_resolution = measured.resolution;
     out.residual1 = h * stencil_resolution;
     out.residual2 = h * stencil_resolution;
     out.rounds = static_cast<int>(dimension);
