@@ -894,8 +894,9 @@ void GaussianProcessRegression::selectCartesianResidual(
             warm << std::log(retained.magnitudeVariance()) -
                         log_output_variance,
                 std::log(retained.lengthScale());
-            warm_start_used = improveMapStart(std::move(warm), config, evaluate_map, theta,
-                                              initial, gradient);
+            warm_start_used =
+                improveMapStart(std::move(warm), config, evaluate_map, theta,
+                                initial, gradient);
         }
         bool optimized = std::isfinite(initial) && gradient.allFinite();
         if (optimized) {
