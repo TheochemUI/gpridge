@@ -247,12 +247,17 @@ KernelOperator::MeanFunction Sexpat::prepareMean(
     primitive->clearDistanceCache();
     auto kernel = std::make_shared<const Sexpat>(std::move(primitive));
     auto prepared = std::make_shared<PreparedAlphaK>();
-    if (count > 0 && !kernel->prepareAlphaK(training, weights.head(count), weights, *prepared)) {
-        return [kernel, training, weights](const Eigen::MatrixXd& query) -> Eigen::VectorXd {
-            return kernel->KernelOperator::applyJointCrossCovariance(query, training, weights);
+    if (count > 0 && !kernel->prepareAlphaK(training, weights.head(count),
+                                            weights, *prepared)) {
+        return [kernel, training,
+                weights](const Eigen::MatrixXd& query) -> Eigen::VectorXd {
+            return kernel->KernelOperator::applyJointCrossCovariance(
+                query, training, weights);
         };
     }
-    return [kernel, prepared = std::shared_ptr<const PreparedAlphaK>(std::move(prepared)),
+    return [kernel,
+            prepared =
+                std::shared_ptr<const PreparedAlphaK>(std::move(prepared)),
             dof, count](const Eigen::MatrixXd& query) -> Eigen::VectorXd {
         if (query.cols() != dof || !query.allFinite())
             throw std::invalid_argument("invalid Sexpat mean query");
