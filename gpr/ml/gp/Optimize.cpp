@@ -264,7 +264,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     detail::requireJointTrainingObservation(
         observation, "GaussianProcessRegression::optimize");
     if (hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit()) {
-        const bool expand_model = hasPendingResidualModelRefit();
         const auto active =
             hasPendingResidualModelRefit()
                 ? std::vector<bool>(sexpat_cov_func->getLengthScaleRef().size(),
@@ -273,12 +272,10 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         const bool skipped_setup = active_refit_setup_skipped_;
         clearModeRefitHint();
         const bool fitted = fitActivePosterior(observation, active, true);
-        const bool expanded = std::any_of(
-            active_kernel_evidence_.begin(), active_kernel_evidence_.end(),
-            [](const auto& evidence) {
-                return evidence.selected && evidence.kernel != "pair";
-            });
-        if (fitted && (!expand_model || expanded)) {
+        // An independent, anchor-conditioned residual expands the retained
+        // posterior even when both components use the pair primitive. The
+        // fitted candidate evidence determines which correction is retained.
+        if (fitted) {
             has_been_optimized_ = true;
             return;
         }
