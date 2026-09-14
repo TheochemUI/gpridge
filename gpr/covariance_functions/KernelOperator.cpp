@@ -372,6 +372,23 @@ Eigen::MatrixXd Sum::jointEnergyGradientCrossCovariance(
     return result;
 }
 
+Eigen::VectorXd Sum::applyJointCrossCovariance(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions,
+    const Eigen::VectorXd& weights) const
+{
+    Eigen::VectorXd result = summands_.front()->applyJointCrossCovariance(
+        left_positions, right_positions, weights);
+    for (std::size_t i = 1; i < summands_.size(); ++i) {
+        const Eigen::VectorXd term = summands_[i]->applyJointCrossCovariance(
+            left_positions, right_positions, weights);
+        if (term.size() != result.size())
+            throw std::invalid_argument("sum kernel products have mismatched shape");
+        result += term;
+    }
+    return result;
+}
+
 Pullback::Pullback(std::shared_ptr<const geometry::CoordinateChart> chart,
                    double magnitude_variance, double length_scale)
     : squared_exponential_(std::make_shared<ManifoldEnergyForceKernel>(

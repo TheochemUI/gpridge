@@ -101,6 +101,11 @@ public:
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions) const override;
 
+    [[nodiscard]] Eigen::VectorXd applyJointCrossCovariance(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions,
+        const Eigen::VectorXd& weights) const override;
+
 private:
     std::vector<std::shared_ptr<const KernelOperator>> summands_;
 };
