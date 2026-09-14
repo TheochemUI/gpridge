@@ -419,6 +419,7 @@ gpr_optim_sources = files(
     'gpr/linalg/MpiCommunicator.cpp',
     'gpr/linalg/BackendContext.cpp',
     'gpr/linalg/LocalExecutor.cpp',
+    'gpr/linalg/LinalgThreads.cpp',
     'gpr/linalg/EnvironmentGpuExecutor.cpp',
     'gpr/capi/gpr_optim_c.cpp',
     'gpr/neb/AcquisitionStrategy.cpp',
