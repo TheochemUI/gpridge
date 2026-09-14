@@ -3214,6 +3214,15 @@ TEST(GPNEBTest, KernelSupportCannotBypassMeasuredTrustRadius)
     EXPECT_TRUE(gpr::neb::detail::imageWithinSurrogateTrust(
         proposal, atoms, observations, covariance, observations, trust,
         std::nullopt));
+    Eigen::VectorXd unsupported = anchor;
+    unsupported(5) += 10.0;
+    ASSERT_TRUE(gpr::neb::detail::isImageWithinTrainingTrust(
+        unsupported, observations, trust, 20.0));
+    ASSERT_FALSE(gpr::neb::detail::imageWithinPredictionKernelSupport(
+        unsupported, atoms, observations, covariance));
+    EXPECT_FALSE(gpr::neb::detail::imageWithinSurrogateTrust(
+        unsupported, atoms, observations, covariance, observations, trust,
+        20.0));
 }
 
 TEST(GPNEBTest, ClassicMolecularProfilesKeepCartesianCovarianceByDefault)
