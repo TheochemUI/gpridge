@@ -104,6 +104,10 @@ private:
                                     const ChartPoint& right,
                                     Eigen::Index left_channel,
                                     Eigen::Index right_channel) const;
+    [[nodiscard]] double covarianceEntry(
+        double kernel, double inverse_length_squared, double scaled_distance,
+        double left_delta, double right_delta, double tangent_inner,
+        Eigen::Index left_channel, Eigen::Index right_channel) const;
     [[nodiscard]] Eigen::MatrixXd assembleJointEnergyGradientCovariance(
         const std::vector<ChartPoint>& left,
         const std::vector<ChartPoint>& right, Eigen::Index dimensions) const;

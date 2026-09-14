@@ -92,6 +92,24 @@ double ManifoldEnergyForceKernel::covariance(const ChartPoint& left,
     const double a = 1.0 / (length_scale_ * length_scale_);
     const double r2 = delta.squaredNorm();
     const double kernel = magnitude_variance_ * std::exp(-0.5 * a * r2);
+    const double left_delta =
+        left_channel < 0 ? 0.0 : left.jacobian.col(left_channel).dot(delta);
+    const double right_delta =
+        right_channel < 0 ? 0.0 : right.jacobian.col(right_channel).dot(delta);
+    const double tangent_inner =
+        left_channel < 0 || right_channel < 0
+            ? 0.0
+            : left.jacobian.col(left_channel)
+                  .dot(right.jacobian.col(right_channel));
+    return covarianceEntry(kernel, a, a * r2, left_delta, right_delta,
+                           tangent_inner, left_channel, right_channel);
+}
+
+double ManifoldEnergyForceKernel::covarianceEntry(
+    double kernel, double a, double s, double left_delta, double right_delta,
+    double tangent_inner, Eigen::Index left_channel,
+    Eigen::Index right_channel) const
+{
     // With a = 1/l^2, d_L = J_L . delta, d_R = J_R . delta, t = J_L . J_R:
     //   EE = k, EG = k a d_R, GE = -k a d_L, GG = k (a t - a^2 d_L d_R).
     // d/dlog sigma^2 multiplies every entry by 1 (the tensor itself). For
@@ -106,16 +124,11 @@ double ManifoldEnergyForceKernel::covariance(const ChartPoint& left,
     //   GG'' = k [a t (s^2 - 6 s + 4) - a^2 d_L d_R (s^2 - 10 s + 16)].
     const bool dl = derivative_ == Derivative::LogLengthScale;
     const bool dl2 = derivative_ == Derivative::LogLengthScale2;
-    const double s = a * r2;
     const double q2 = s * s - 6.0 * s + 4.0;
     if (left_channel < 0 && right_channel < 0) {
         return dl2 ? kernel * s * (s - 2.0) : (dl ? kernel * s : kernel);
     }
 
-    const double left_delta =
-        left_channel < 0 ? 0.0 : left.jacobian.col(left_channel).dot(delta);
-    const double right_delta =
-        right_channel < 0 ? 0.0 : right.jacobian.col(right_channel).dot(delta);
     if (left_channel < 0) {
         return kernel * a * right_delta * (dl2 ? q2 : (dl ? (s - 2.0) : 1.0));
     }
@@ -123,8 +136,6 @@ double ManifoldEnergyForceKernel::covariance(const ChartPoint& left,
         return -kernel * a * left_delta * (dl2 ? q2 : (dl ? (s - 2.0) : 1.0));
     }
 
-    const double tangent_inner =
-        left.jacobian.col(left_channel).dot(right.jacobian.col(right_channel));
     if (dl2) {
         return kernel *
                (a * tangent_inner * q2 -
@@ -183,25 +194,42 @@ ManifoldEnergyForceKernel::assembleJointEnergyGradientCovariance(
 {
     const Eigen::Index n_left = static_cast<Eigen::Index>(left.size());
     const Eigen::Index n_right = static_cast<Eigen::Index>(right.size());
-    Eigen::MatrixXd result = Eigen::MatrixXd::Zero(n_left * (dimensions + 1),
-                                                   n_right * (dimensions + 1));
-    const auto channelOffset = [](Eigen::Index channel, Eigen::Index n) {
-        return channel < 0 ? Eigen::Index{0} : n + channel * n;
-    };
-    for (Eigen::Index left_channel = -1; left_channel < dimensions;
-         ++left_channel) {
-        const Eigen::Index row0 = channelOffset(left_channel, n_left);
-        for (Eigen::Index right_channel = -1; right_channel < dimensions;
-             ++right_channel) {
-            const Eigen::Index col0 = channelOffset(right_channel, n_right);
-            for (Eigen::Index i = 0; i < n_left; ++i) {
-                for (Eigen::Index j = 0; j < n_right; ++j) {
-                    result(row0 + i, col0 + j) =
-                        covariance(left[static_cast<std::size_t>(i)],
-                                   right[static_cast<std::size_t>(j)],
-                                   left_channel, right_channel);
-                }
+    Eigen::MatrixXd result(n_left * (dimensions + 1),
+                           n_right * (dimensions + 1));
+    const double a = 1.0 / (length_scale_ * length_scale_);
+    Eigen::VectorXd left_delta(dimensions), right_delta(dimensions);
+    for (Eigen::Index j = 0; j < n_right; ++j) {
+        const auto& right_point = right[static_cast<std::size_t>(j)];
+        for (Eigen::Index i = 0; i < n_left; ++i) {
+            const auto& left_point = left[static_cast<std::size_t>(i)];
+            const Eigen::VectorXd delta =
+                left_point.coordinates - right_point.coordinates;
+            const double r2 = delta.squaredNorm();
+            const double kernel = magnitude_variance_ * std::exp(-0.5 * a * r2);
+            const double s = a * r2;
+            // One geometry pair supplies all observation channels. Scalar
+            // contractions preserve the block evaluator's accumulation order.
+            for (Eigen::Index channel = 0; channel < dimensions; ++channel) {
+                left_delta(channel) =
+                    left_point.jacobian.col(channel).dot(delta);
+                right_delta(channel) =
+                    right_point.jacobian.col(channel).dot(delta);
             }
+            result(i, j) = covarianceEntry(kernel, a, s, 0.0, 0.0, 0.0, -1, -1);
+            for (Eigen::Index channel = 0; channel < dimensions; ++channel) {
+                result((channel + 1) * n_left + i, j) = covarianceEntry(
+                    kernel, a, s, left_delta(channel), 0.0, 0.0, channel, -1);
+                result(i, (channel + 1) * n_right + j) = covarianceEntry(
+                    kernel, a, s, 0.0, right_delta(channel), 0.0, -1, channel);
+            }
+            for (Eigen::Index b = 0; b < dimensions; ++b)
+                for (Eigen::Index c = 0; c < dimensions; ++c)
+                    result((c + 1) * n_left + i, (b + 1) * n_right + j) =
+                        covarianceEntry(kernel, a, s, left_delta(c),
+                                        right_delta(b),
+                                        left_point.jacobian.col(c).dot(
+                                            right_point.jacobian.col(b)),
+                                        c, b);
         }
     }
     return result;
