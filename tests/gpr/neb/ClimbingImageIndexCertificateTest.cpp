@@ -361,6 +361,15 @@ TEST_P(UnresolvedSecondCurvature, DoesNotCertifyIndexOne)
     EXPECT_FALSE(cert.certified);
 }
 
+TEST_P(UnresolvedSecondCurvature, DoesNotDisplaceWithoutAResolvedEscapeMode)
+{
+    const auto cert = runCertificate(Eigen::Vector3d(-4.0, GetParam(), 3.0));
+    ASSERT_TRUE(cert.verified) << cert.reason;
+    ASSERT_FALSE(cert.certified);
+    EXPECT_EQ(cert.displaced_positions.size(), 0)
+        << "An unresolved second curvature supplies no additional unstable mode.";
+}
+
 INSTANTIATE_TEST_SUITE_P(SoftPhysicalMode, UnresolvedSecondCurvature,
                         ::testing::Values(-1e-12, 0.0, 1e-12));
 
