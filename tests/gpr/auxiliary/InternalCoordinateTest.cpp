@@ -931,6 +931,27 @@ TEST(InternalCoordinateTest, NearLinearTopologyPreservesCartesianMotion)
     }
 }
 
+TEST(InternalCoordinateTest, RetractionPreservesCartesianStepOutsideAngleChart)
+{
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    // Crossing a linear configuration is valid Cartesian motion. Its
+    // linearized valence-angle target lies outside the angle's image.
+    for (const double side: {-1.0, 1.0}) {
+        Eigen::VectorXd x(9), step = Eigen::VectorXd::Zero(9);
+        x << side, 0, 0, 0, 0, 0, 2, 1e-4, 0;
+        step(7) = -2e-4;
+        const InternalCoordinateSet coordinates(
+            3, {}, {PrimitiveInternal::angle(0, 1, 2)});
+        const double target =
+            (coordinates.values(x) + coordinates.jacobian(x) * step)(0);
+        ASSERT_TRUE(target < 0.0 || target > M_PI);
+        const Eigen::VectorXd moved =
+            gpr::geometry::retractRestrictedStep(coordinates, x, step);
+        EXPECT_EQ(moved, x + step);
+    }
+}
+
 TEST(InternalCoordinateTest, CollinearQueryUsesTheLimitGradient)
 {
     // An angle bent on the path but exactly linear at a later query: the
