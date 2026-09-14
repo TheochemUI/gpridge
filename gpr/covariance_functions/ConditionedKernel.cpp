@@ -131,6 +131,20 @@ bool conditionKernelMatrix(
     const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
     std::vector<Eigen::MatrixXd>& conditional_derivatives)
 {
+    return conditionKernelMatrix(joint, derivatives, anchor_rows, query_rows,
+                                 dimensions, anchor_noise, covariance,
+                                 conditional_derivatives,
+                                 linalg::LocalExecutor{});
+}
+
+bool conditionKernelMatrix(
+    const Eigen::MatrixXd& joint,
+    const std::vector<Eigen::MatrixXd>& derivatives, Eigen::Index anchor_rows,
+    Eigen::Index query_rows, Eigen::Index dimensions,
+    const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
+    std::vector<Eigen::MatrixXd>& conditional_derivatives,
+    const linalg::LocalExecutor& execution)
+{
     const Eigen::Index rows = anchor_rows + query_rows;
     const Eigen::Index na = anchor_rows * (dimensions + 1);
     const Eigen::Index nq = query_rows * (dimensions + 1);
@@ -167,17 +181,20 @@ bool conditionKernelMatrix(
     const Eigen::MatrixXd weights = factor.solve(aq);
     covariance = conditionalCovariance(qq, aq, weights);
     conditional_derivatives.clear();
-    conditional_derivatives.reserve(derivatives.size());
     for (const auto& derivative: derivatives) {
         if (derivative.rows() != joint.rows() ||
             derivative.cols() != joint.cols() || !derivative.allFinite())
             return false;
-        blocks(derivative, aa, aq, qq);
-        const Eigen::MatrixXd cross = aq.transpose() * weights;
-        conditional_derivatives.push_back(
-            symmetric(qq - cross - cross.transpose() +
-                      weights.transpose() * aa * weights));
     }
+    conditional_derivatives.resize(derivatives.size());
+    execution.forEach(derivatives.size(), [&](std::size_t index) {
+        Eigen::MatrixXd daa, daq, dqq;
+        blocks(derivatives[index], daa, daq, dqq);
+        const Eigen::MatrixXd cross = daq.transpose() * weights;
+        conditional_derivatives[index] =
+            symmetric(dqq - cross - cross.transpose() +
+                      weights.transpose() * daa * weights);
+    });
     return covariance.allFinite();
 }
 
