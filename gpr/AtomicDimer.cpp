@@ -1240,9 +1240,10 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         for (Eigen::Index j = 0; j < dimension && filled < dimension; ++j) {
             Eigen::VectorXd direction = physical.col(j);
             for (int pass = 0; pass < 2; ++pass)
-                direction -= complete_basis.leftCols(filled) *
-                             (complete_basis.leftCols(filled).transpose() *
-                              direction).eval();
+                direction -=
+                    complete_basis.leftCols(filled) *
+                    (complete_basis.leftCols(filled).transpose() * direction)
+                        .eval();
             const double norm = direction.norm();
             if (norm > independence)
                 complete_basis.col(filled++) = direction / norm;
@@ -1266,7 +1267,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 return false;
             for (Eigen::Index j = 0; j < missing; ++j)
                 complete_action.col(j + 2) =
-                    (probes.G.row(2 * j) - probes.G.row(2 * j + 1)).transpose() /
+                    (probes.G.row(2 * j) - probes.G.row(2 * j + 1))
+                        .transpose() /
                     (2.0 * separation);
         }
         const auto complete = gpr::optim::analyzeMeasuredCurvature(
@@ -1275,9 +1277,10 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         const double resolution =
             std::max(complete.resolution, transverse_resolution);
         log_man << "Measured complete dimer spectrum: dimension " << dimension
-                << ", lowest curvatures " << complete.curvatures.head(2).transpose()
-                << ", resolution " << resolution
-                << ", additional observations " << 2 * missing << ".\n";
+                << ", lowest curvatures "
+                << complete.curvatures.head(2).transpose() << ", resolution "
+                << resolution << ", additional observations " << 2 * missing
+                << ".\n";
         if (complete.curvatures(0) < -resolution &&
             complete.curvatures(1) > resolution)
             return true;
