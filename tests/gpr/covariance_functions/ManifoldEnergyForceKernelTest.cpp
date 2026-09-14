@@ -541,4 +541,35 @@ TEST(ManifoldEnergyForceKernelTest,
     EXPECT_LT((derivative - (plus - minus) / (2 * step)).norm(), 2e-8);
 }
 
+TEST(ManifoldEnergyForceKernelTest,
+     RectangularJointDerivativesPreserveEveryScalarChannel)
+{
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    Eigen::MatrixXd left = queryPositions();
+    Eigen::MatrixXd right(3, left.cols());
+    right.topRows(2) = left;
+    right.row(2) = left.row(0);
+    right(2, 4) += 0.07;
+    right(2, 8) -= 0.04;
+    Kernel kernel(makeChart(), 1.3, 0.8);
+    for (const auto mode:
+         {Kernel::Derivative::Value, Kernel::Derivative::LogMagnitudeVariance,
+          Kernel::Derivative::LogLengthScale,
+          Kernel::Derivative::LogLengthScale2}) {
+        kernel.setDerivative(mode);
+        const auto joint =
+            kernel.jointEnergyGradientCrossCovariance(left, right);
+        for (Eigen::Index a = -1; a < left.cols(); ++a)
+            for (Eigen::Index b = -1; b < right.cols(); ++b) {
+                const auto expected = kernel.covarianceBlock(left, right, a, b);
+                EXPECT_TRUE(
+                    (joint
+                         .block((a + 1) * left.rows(), (b + 1) * right.rows(),
+                                left.rows(), right.rows())
+                         .array() == expected.array())
+                        .all());
+            }
+    }
+}
+
 }  // namespace
