@@ -81,6 +81,11 @@ public:
         const Eigen::MatrixXd& positions) const;
 };
 
+/// Owning fitted mean, using the kernel's representation or its exact product.
+[[nodiscard]] KernelOperator::MeanFunction makeKernelMean(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
+
 /// K = sum_i K_i on the same [E; G] layout.
 ///
 /// Nonnegative weights live on the summands, not on this operator and not
@@ -88,6 +93,10 @@ public:
 class Sum : public KernelOperator {
 public:
     explicit Sum(std::vector<std::shared_ptr<const KernelOperator>> summands);
+
+    [[nodiscard]] MeanFunction prepareMean(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
 
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,

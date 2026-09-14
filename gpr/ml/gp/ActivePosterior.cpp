@@ -410,6 +410,7 @@ struct GaussianProcessRegression::ActivePosteriorState {
     Eigen::VectorXd fitted_theta;
     Coord mean_positions;
     Eigen::VectorXd mean_weights;
+    KernelOperator::MeanFunction residual_mean;
     LaplacePosteriorStamp background;
     double output_mean;
     double output_scale;
@@ -1170,6 +1171,9 @@ bool GaussianProcessRegression::refreshActivePosterior(
 void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
     ActivePosteriorState& state)
 {
+    state.residual_mean = state.kernel
+        ? makeKernelMean(state.kernel, state.observations.R, state.posterior.weights())
+        : KernelOperator::MeanFunction{};
     state.mean_weights.resize(0);
     if (!sexpat_cov_func ||
         (use_hssvd_backend_ &&
@@ -1369,9 +1373,7 @@ void GaussianProcessRegression::calculateActivePosteriorMean(
     calculateBackgroundObservationPosteriorCrossCovariance(
         observation.R, state.observations.R, cross, &weights);
     Eigen::VectorXd mean = observationChannels(observation) + cross.col(0);
-    if (state.kernel)
-        mean += state.kernel->applyJointCrossCovariance(
-            observation.R, state.observations.R, weights);
+    if (state.kernel) mean += state.residual_mean(observation.R);
     if (!mean.allFinite())
         throw std::invalid_argument("nonfinite conditional posterior mean");
     assignObservationChannels(mean, observation);

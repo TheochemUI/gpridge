@@ -43,6 +43,10 @@ public:
                       Coord anchors, Eigen::VectorXd noise);
     ~ConditionedKernel() override;
 
+    [[nodiscard]] MeanFunction prepareMean(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
     [[nodiscard]] Eigen::MatrixXd covarianceBlock(
         const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
         Eigen::Index left_channel, Eigen::Index right_channel) const override;
