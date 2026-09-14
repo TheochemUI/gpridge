@@ -40,14 +40,17 @@ if host_machine.system() == 'linux'
     )
     environment_runtime_env = environment()
     environment_runtime_env.set(
-        'GPR_TEST_ENVIRONMENT_LIBRARY', environment_runtime_fixture.full_path(),
+        'GPR_TEST_ENVIRONMENT_LIBRARY',
+        environment_runtime_fixture.full_path(),
     )
     if conda_prefix != ''
         environment_runtime_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
     endif
     test(
-        'test_environment_gpu_executor', environment_runtime_test,
-        env: environment_runtime_env, depends: environment_runtime_fixture,
+        'test_environment_gpu_executor',
+        environment_runtime_test,
+        env: environment_runtime_env,
+        depends: environment_runtime_fixture,
     )
 endif
 
@@ -206,7 +209,10 @@ test_array = [  #
     ['test_probe_executor', files('gpr/linalg/ProbeExecutorTest.cpp')],
     ['test_mpi_communicator', files('gpr/linalg/MpiCommunicatorTest.cpp')],
     ['test_local_executor', files('gpr/linalg/LocalExecutorTest.cpp')],
-    ['test_environment_kernel_work', files('gpr/covariance_functions/EnvironmentKernelWorkTest.cpp')],
+    [
+        'test_environment_kernel_work',
+        files('gpr/covariance_functions/EnvironmentKernelWorkTest.cpp'),
+    ],
     ['test_cusolver_eigh', files('gpr/linalg/CusolverEighTest.cpp')],
     ['test_two_stage_eigen', files('gpr/linalg/TwoStageEigenTest.cpp')],
     ['test_arrowhead_eigen', files('gpr/linalg/ArrowheadEigenTest.cpp')],
