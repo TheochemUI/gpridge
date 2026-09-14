@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "KernelOperator.h"
+#include "../linalg/LocalExecutor.h"
 
 namespace gpr {
 
@@ -45,5 +46,13 @@ private:
     Eigen::Index query_rows, Eigen::Index dimensions,
     const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
     std::vector<Eigen::MatrixXd>& conditional_derivatives);
+
+[[nodiscard]] bool conditionKernelMatrix(
+    const Eigen::MatrixXd& joint,
+    const std::vector<Eigen::MatrixXd>& derivatives, Eigen::Index anchor_rows,
+    Eigen::Index query_rows, Eigen::Index dimensions,
+    const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
+    std::vector<Eigen::MatrixXd>& conditional_derivatives,
+    const linalg::LocalExecutor& execution);
 
 }  // namespace gpr

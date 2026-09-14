@@ -60,6 +60,7 @@ bool hasFullFitPrefix(const Observation& full, const Observation& background)
 struct ResidualFitConditioning {
     Coord anchors;
     Eigen::VectorXd noise;
+    linalg::LocalExecutor execution;
 
     Coord positions(const Coord& added) const
     {
@@ -78,7 +79,7 @@ struct ResidualFitConditioning {
         return conditionKernelMatrix(joint, derivatives, anchors.rows(),
                                      joint.rows() / channels - anchors.rows(),
                                      anchors.cols(), noise, covariance,
-                                     projected);
+                                     projected, execution);
     }
 };
 
