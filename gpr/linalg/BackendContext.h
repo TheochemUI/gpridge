@@ -9,6 +9,7 @@
 
 #include "Backend.h"
 #include "CholeskyUpdate.h"
+#include "EnvironmentGpuExecutor.h"
 #include "LocalExecutor.h"
 #include "MpiCommunicator.h"
 
@@ -32,6 +33,11 @@ public:
     [[nodiscard]] const LocalExecutor& local() const noexcept
     {
         return local_;
+    }
+    [[nodiscard]] const std::shared_ptr<const EnvironmentGpuExecutor>&
+    environmentGpu() const noexcept
+    {
+        return environment_gpu_;
     }
     [[nodiscard]] bool cholesky_rank_update(EigenMatrix& lower,
                                             const Eigen::VectorXd& vector)
@@ -269,6 +275,8 @@ public:
 
 private:
     LocalExecutor local_;
+    std::shared_ptr<const EnvironmentGpuExecutor> environment_gpu_ =
+        configuredEnvironmentGpu();
     mutable std::shared_ptr<const MpiCommunicator> communication_;
     mutable std::shared_ptr<DistributedState> distributed_;
 };
