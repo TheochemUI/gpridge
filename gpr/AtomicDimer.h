@@ -1358,6 +1358,7 @@ private:
     gpr::TrustRadius measured_trial_region_;
     gpr::Coord measured_trial_anchor_;
     bool limitMeasuredTrial(const gpr::Coord& current, gpr::Coord& proposed);
+    void setMeasuredTrialAnchor(const gpr::Coord& measured);
     /// The midpoint the final oracle stencil last refused: a refusal at the
     /// same midpoint again is the surrogate's fixed point the oracle
     /// rejects, and no further rows there change it.
