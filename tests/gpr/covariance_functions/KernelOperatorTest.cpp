@@ -1031,8 +1031,8 @@ TEST(ConditionedKernelTest, ParallelDerivativesPreserveEveryEntry)
     for (Eigen::Index i = 0; i < channels; ++i)
         for (Eigen::Index j = 0; j < channels; ++j)
             basis(i, j) = std::sin(0.17 * i + 0.31 * j + 0.013 * i * j);
-    const Eigen::MatrixXd joint =
-        basis * basis.transpose() + Eigen::MatrixXd::Identity(channels, channels);
+    const Eigen::MatrixXd joint = basis * basis.transpose() +
+                                  Eigen::MatrixXd::Identity(channels, channels);
     std::vector<Eigen::MatrixXd> derivatives;
     for (int parameter = 0; parameter < 9; ++parameter) {
         const Eigen::MatrixXd raw =
@@ -1057,7 +1057,8 @@ TEST(ConditionedKernelTest, ParallelDerivativesPreserveEveryEntry)
         ASSERT_EQ(result_derivatives.size(), reference_derivatives.size());
         for (std::size_t i = 0; i < result_derivatives.size(); ++i)
             EXPECT_TRUE((result_derivatives[i].array() ==
-                         reference_derivatives[i].array()).all());
+                         reference_derivatives[i].array())
+                            .all());
     }
 }
 

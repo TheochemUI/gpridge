@@ -14,8 +14,8 @@
 #include <vector>
 
 #include "../auxiliary/MatrixComparison.h"
-#include "../linalg/LocalExecutor.h"
 #include "../linalg/EnvironmentGpuExecutor.h"
+#include "../linalg/LocalExecutor.h"
 #include "KernelOperator.h"
 
 namespace gpr {
@@ -48,15 +48,16 @@ public:
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
         Eigen::VectorXd& action) const override;
 
-    SpeciesEnvironmentKernel(Descriptor descriptor, LengthScales length_scales,
-                             double magnitude_variance = 1.0,
-                             linalg::LocalExecutor execution = {},
-                             std::shared_ptr<const linalg::EnvironmentGpuExecutor>
-                                 device = linalg::configuredEnvironmentGpu())
+    SpeciesEnvironmentKernel(
+        Descriptor descriptor, LengthScales length_scales,
+        double magnitude_variance = 1.0, linalg::LocalExecutor execution = {},
+        std::shared_ptr<const linalg::EnvironmentGpuExecutor> device =
+            linalg::configuredEnvironmentGpu())
         : descriptor_(std::move(descriptor)),
           length_scales_(std::move(length_scales)),
           magnitude_variance_(magnitude_variance),
-          execution_(std::move(execution)), device_(std::move(device))
+          execution_(std::move(execution)),
+          device_(std::move(device))
     {
         if (!descriptor_)
             throw std::invalid_argument("atomic descriptor is required");
@@ -100,7 +101,8 @@ public:
     {
         const auto environments = evaluate(positions);
         return jointFromEnvironments(environments, length_scales_,
-                                     magnitude_variance_, 0, execution_, device_);
+                                     magnitude_variance_, 0, execution_,
+                                     device_);
     }
 
     /// Inverse Cartesian step scale induced by the fitted environment metric.

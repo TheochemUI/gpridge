@@ -25,8 +25,8 @@ Eigen::MatrixXd symmetric(const Eigen::MatrixXd& matrix)
 }
 
 Eigen::MatrixXd conditionalCovariance(const Eigen::MatrixXd& query,
-                                     const Eigen::MatrixXd& anchor_query,
-                                     const Eigen::MatrixXd& weights)
+                                      const Eigen::MatrixXd& anchor_query,
+                                      const Eigen::MatrixXd& weights)
 {
     return symmetric(query - anchor_query.transpose() * weights);
 }
@@ -78,8 +78,8 @@ Eigen::MatrixXd ConditionedKernel::jointEnergyGradientCovariance(
 {
     const auto& state = *state_;
     const Eigen::MatrixXd anchor_query =
-        state.kernel->jointEnergyGradientCrossCovariance(positions,
-                                                         state.anchors)
+        state.kernel
+            ->jointEnergyGradientCrossCovariance(positions, state.anchors)
             .transpose();
     const Eigen::MatrixXd weights = state.factor.solve(anchor_query);
     return conditionalCovariance(
@@ -131,10 +131,9 @@ bool conditionKernelMatrix(
     const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
     std::vector<Eigen::MatrixXd>& conditional_derivatives)
 {
-    return conditionKernelMatrix(joint, derivatives, anchor_rows, query_rows,
-                                 dimensions, anchor_noise, covariance,
-                                 conditional_derivatives,
-                                 linalg::LocalExecutor{});
+    return conditionKernelMatrix(
+        joint, derivatives, anchor_rows, query_rows, dimensions, anchor_noise,
+        covariance, conditional_derivatives, linalg::LocalExecutor{});
 }
 
 bool conditionKernelMatrix(

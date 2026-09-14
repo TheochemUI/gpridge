@@ -5,8 +5,8 @@
 #include <memory>
 #include <vector>
 
-#include "KernelOperator.h"
 #include "../linalg/LocalExecutor.h"
+#include "KernelOperator.h"
 
 namespace gpr {
 
