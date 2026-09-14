@@ -357,6 +357,9 @@ std::string trustedRecoveryAdvanceDiagnostic(
         case atmd::DimerRelaxationTerminationReason::AlignmentLoss:
             termination = "alignment termination";
             break;
+        case atmd::DimerRelaxationTerminationReason::InteratomicCollapse:
+            termination = "interatomic-collapse termination";
+            break;
         case atmd::DimerRelaxationTerminationReason::PhaseBudget:
             termination = "step-budget termination";
             break;
