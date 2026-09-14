@@ -598,16 +598,18 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     } else {
         (void)session.refitGPIfTrainingChanged(false);
     }
-    if (out.certified || !(max_move > 0.0)) return out;
+    const bool resolved_minimum = out.oracle_curvature1 > resolution1;
+    const bool resolved_higher_index = out.oracle_curvature2 < -resolution2;
+    if (out.certified || !(max_move > 0.0) ||
+        !(resolved_minimum || resolved_higher_index))
+        return out;
 
     // Leave the higher-index stationary point along the offending mode
     // (mode 2 when the second curvature is negative, mode 1 when the image
     // is not even a saddle along its lowest mode), toward the side the
     // surrogate ranks lower.
     const Eigen::VectorXd& mode =
-        (std::isfinite(out.oracle_curvature2) && out.oracle_curvature2 < 0.0)
-            ? out.mode2
-            : out.mode1;
+        resolved_higher_index ? out.mode2 : out.mode1;
     const Eigen::VectorXd xa = x + max_move * mode;
     const Eigen::VectorXd xb = x - max_move * mode;
     const double ea = surrogateEnergy(session, xa);
