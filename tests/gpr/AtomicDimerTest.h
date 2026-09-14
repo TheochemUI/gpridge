@@ -130,6 +130,7 @@ public:
     void verifyForceQuietPhaseRefreshesMode();
     void verifyAnalyticHessianRotation();
     void verifyPositiveGpSecondModeIsMeasured();
+    void verifyCompleteMeasuredTransverseSpace(double hidden_curvature);
     void verifySurrogateNegativeModesMeasuredBeforeTranslation();
     void verifyFittedKernelRetainedUntilContradiction();
     void verifyRefitChecksCurrentPosterior(bool curvature_contradiction);
