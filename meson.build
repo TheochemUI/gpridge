@@ -532,7 +532,14 @@ endif
 
 # Optional runtime hooks stay null unless the device library defines them.
 # Driver instrumentation shares the application's ordinary ELF namespace.
-environment_runtime_link_args = ['-Wl,-z,nodynamic-undefined-weak']
+environment_runtime_link_args = [
+    '-Wl,-z,nodynamic-undefined-weak',
+    # The device runtime requires libc lifecycle, TLS and environment support.
+    # Required imports stay strong; absent accelerator hooks bind to null.
+    '-Wl,-u,__cxa_finalize',
+    '-Wl,-u,__pthread_key_create',
+    '-Wl,-u,_environ',
+]
 stdpar_gpu_compiler = find_program(
     'nvc++',
     required: get_option('use_stdpar_gpu'),
