@@ -1025,16 +1025,18 @@ TEST(ConditionedKernelTest,
 
 TEST(ConditionedKernelTest, AdjointPreservesDerivativeContractions)
 {
-    for (Eigen::Index anchors : {1, 2})
-        for (Eigen::Index queries : {1, 3}) {
+    for (Eigen::Index anchors: {1, 2})
+        for (Eigen::Index queries: {1, 3}) {
             constexpr Eigen::Index dimensions = 2;
-            const Eigen::Index channels = (anchors + queries) * (dimensions + 1);
+            const Eigen::Index channels =
+                (anchors + queries) * (dimensions + 1);
             const Eigen::Index nq = queries * (dimensions + 1);
             Eigen::MatrixXd basis(channels, channels);
             for (Eigen::Index i = 0; i < channels; ++i)
                 for (Eigen::Index j = 0; j < channels; ++j)
                     basis(i, j) = std::sin(0.17 * i + 0.31 * j + 0.013 * i * j);
-            const Eigen::MatrixXd joint = basis * basis.transpose() +
+            const Eigen::MatrixXd joint =
+                basis * basis.transpose() +
                 Eigen::MatrixXd::Identity(channels, channels);
             const Eigen::MatrixXd direction = basis + basis.transpose();
             const Eigen::MatrixXd weight = basis.topLeftCorner(nq, nq);
@@ -1046,7 +1048,8 @@ TEST(ConditionedKernelTest, AdjointPreservesDerivativeContractions)
                                            noise, covariance));
             const Eigen::MatrixXd pulled = projection.adjoint(weight);
             const double forward =
-                (weight.array() * projection.derivative(direction).array()).sum();
+                (weight.array() * projection.derivative(direction).array())
+                    .sum();
             const double backward = (pulled.array() * direction.array()).sum();
             EXPECT_NEAR(forward, backward, 1e-11);
             EXPECT_LT((pulled - pulled.transpose()).norm(), 1e-13);
@@ -1055,7 +1058,8 @@ TEST(ConditionedKernelTest, AdjointPreservesDerivativeContractions)
                 Eigen::MatrixXd value;
                 if (!shifted.prepare(joint + step * direction, anchors, queries,
                                      dimensions, noise, value))
-                    throw std::runtime_error("invalid finite difference covariance");
+                    throw std::runtime_error(
+                        "invalid finite difference covariance");
                 return (weight.array() * value.array()).sum();
             };
             EXPECT_NEAR(backward, (objective(1e-5) - objective(-1e-5)) / 2e-5,

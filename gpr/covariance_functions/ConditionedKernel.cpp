@@ -232,7 +232,8 @@ Eigen::MatrixXd ConditionalKernelProjection::adjoint(
             result.block(a * rows + anchor_rows_, b * rows, query_rows_,
                          anchor_rows_) =
                 aq.block(b * anchor_rows_, a * query_rows_, anchor_rows_,
-                         query_rows_).transpose();
+                         query_rows_)
+                    .transpose();
             result.block(a * rows + anchor_rows_, b * rows + anchor_rows_,
                          query_rows_, query_rows_) =
                 qq.block(a * query_rows_, b * query_rows_, query_rows_,
