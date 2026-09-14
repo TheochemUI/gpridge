@@ -58,6 +58,13 @@ public:
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions) const;
 
+    /// Contract the joint cross covariance with coefficients in [E; G] order.
+    /// Operators can apply their feature contractions without a dense tensor.
+    [[nodiscard]] virtual Eigen::VectorXd applyJointCrossCovariance(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions,
+        const Eigen::VectorXd& weights) const;
+
     /// Joint covariance in Observation order [E; G_col0; ...; G_colD-1].
     [[nodiscard]] virtual Eigen::MatrixXd jointEnergyGradientCovariance(
         const Eigen::MatrixXd& positions) const;
