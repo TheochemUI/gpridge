@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <stdexcept>
 #include <thread>
 #include <vector>
@@ -53,6 +54,18 @@ TEST(LocalExecutorTest, BoundsConcurrentCallbacks)
         EXPECT_GE(peak.load(), 1);
         EXPECT_LE(peak.load(), threads);
     }
+}
+
+TEST(LocalExecutorTest, PreservesMoveOnlyCallableTypes)
+{
+    const LocalExecutor executor(LocalExecutor::parallelAvailable() ? 3 : 1);
+    std::vector<int> outputs(29);
+    executor.forEach(outputs.size(), [value = std::make_unique<int>(7),
+                                      &outputs](std::size_t index) {
+        outputs[index] = *value + static_cast<int>(index);
+    });
+    for (std::size_t index = 0; index < outputs.size(); ++index)
+        EXPECT_EQ(outputs[index], 7 + static_cast<int>(index));
 }
 
 TEST(LocalExecutorTest, ReturnsWorkerExceptionsToTheCallingThread)
