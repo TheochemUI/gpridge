@@ -654,7 +654,8 @@ TEST(SpeciesEnvironmentKernelTest,
     const Kernel::LengthScales lengths{{1, 0.7}, {8, 1.1}};
     const Kernel kernel(affineEnvironments, lengths, 1e12);
     const auto fitted = Kernel::jointWithLogLengthDerivatives(
-        environments, lengths, 1e12, {1, 8}).front();
+                            environments, lengths, 1e12, {1, 8})
+                            .front();
     const auto training = kernel.jointEnergyGradientCovariance(positions);
     EXPECT_EQ((training - training.transpose()).cwiseAbs().maxCoeff(), 0.0);
     EXPECT_EQ((training - fitted).cwiseAbs().maxCoeff(), 0.0);
@@ -662,8 +663,8 @@ TEST(SpeciesEnvironmentKernelTest,
 
 TEST(SpeciesEnvironmentKernelTest, SelfCrossCovarianceMatchesTrainingTensor)
 {
-    const gpr::SpeciesEnvironmentKernel kernel(
-        affineEnvironments, {{1, 0.7}, {8, 1.1}}, 1e12);
+    const gpr::SpeciesEnvironmentKernel kernel(affineEnvironments,
+                                               {{1, 0.7}, {8, 1.1}}, 1e12);
     const auto positions = queryPositions();
     const auto covariance = kernel.jointEnergyGradientCovariance(positions);
     const auto cross =
@@ -886,8 +887,8 @@ TEST(ConditionedKernelTest, SelfCrossCovarianceMatchesFittedResidualTensor)
     using Kernel = gpr::SpeciesEnvironmentKernel;
     const auto positions = queryPositions();
     const Kernel::LengthScales lengths{{1, 0.7}, {8, 1.1}};
-    const auto primitive = std::make_shared<Kernel>(
-        affineEnvironments, lengths, 1e12);
+    const auto primitive =
+        std::make_shared<Kernel>(affineEnvironments, lengths, 1e12);
     const Eigen::VectorXd noise = Eigen::VectorXd::Constant(10, 10.0);
     const gpr::ConditionedKernel kernel(primitive, positions.topRows(1), noise);
     const gpr::Coord query = positions.bottomRows(1);
@@ -895,11 +896,12 @@ TEST(ConditionedKernelTest, SelfCrossCovarianceMatchesFittedResidualTensor)
     for (Eigen::Index row = 0; row < positions.rows(); ++row)
         environments.push_back(
             affineEnvironments(positions.row(row).transpose()));
-    const auto joint = Kernel::jointFromEnvironments(environments, lengths, 1e12);
+    const auto joint =
+        Kernel::jointFromEnvironments(environments, lengths, 1e12);
     Eigen::MatrixXd fitted;
     std::vector<Eigen::MatrixXd> derivatives;
-    ASSERT_TRUE(gpr::conditionKernelMatrix(joint, {}, 1, 1, 9, noise,
-                                           fitted, derivatives));
+    ASSERT_TRUE(gpr::conditionKernelMatrix(joint, {}, 1, 1, 9, noise, fitted,
+                                           derivatives));
     const auto covariance = kernel.jointEnergyGradientCovariance(query);
     const auto cross = kernel.jointEnergyGradientCrossCovariance(query, query);
     EXPECT_EQ((covariance - fitted).cwiseAbs().maxCoeff(), 0.0);
