@@ -1300,10 +1300,13 @@ double gradientFidelityTrustRadius(const GPNEBConfig& config, double radius,
         config.trust_adaptive_floor,
         config.trust_adaptive_A /
             std::sqrt(std::max(1.0, static_cast<double>(config.n_atoms))));
-    if (fidelity > 0.75)
-        return std::max(0.25 * radius, config.trust_t_min);
-    if (fidelity < 0.25) return std::min(2.0 * radius, cap);
-    return radius;
+    ScaleFreeTrustConfig measured;
+    measured.tau = 1.0;
+    measured.shrink_factor = 0.25;
+    measured.radius_ceiling = cap;
+    ScaleFreeTrustRegion trust(measured);
+    trust.initFromTrainingSpread(radius);
+    return trust.updateRadiusFromRhoValue(1.0 - fidelity);
 }
 
 bool allInteriorImagesObserved(const NEBPath& path, const gpr::Observation& obs,
@@ -9029,9 +9032,8 @@ GPNEBResult runGpOieNeb(
     // signature set when new training information arrives.
     auto& fixed_point_mmf_grants = fixed_point_history.mmf_grants;
     bool fixed_point_requests_mmf = false;
-    // Conn-Gould-Toint agreement-controlled trust radius (config
-    // rho_trust): state lives across outer iterations; the fidelity
-    // update after each oracle evaluation moves it.
+    // The empirical gradient-fidelity radius persists across outer iterations.
+    // Its numerical floor is independent of the exploration schedule.
     double rho_trust_radius = config.trust_radius;
     // Empirical calibration of the posterior variance: the squared error
     // of the surrogate's force prediction at the latest oracle target over
@@ -12926,10 +12928,9 @@ GPNEBResult runGpOieNeb(
                     // Relative gradient error at the frontier row. The
                     // scale floors at conv_tol so a near-stationary true
                     // gradient cannot inflate the ratio into a spurious
-                    // shrink. Conn-Gould-Toint Algorithm 6.1.1 constants:
-                    // eta_1 = 0.25, eta_2 = 0.75, gamma_1 = 0.25,
-                    // gamma_2 = 2. Floor trust_t_min, cap the physical
-                    // limit -- both existing documented constants.
+                    // shrink. The radius uses the shared trust-region update
+                    // with quality 1 - fidelity; this empirical error measure
+                    // is separate from an actual/predicted merit ratio.
                     const double err =
                         (rho_pred_gradient - oracle_results[0].gradient).norm();
                     const double scale = std::max(
