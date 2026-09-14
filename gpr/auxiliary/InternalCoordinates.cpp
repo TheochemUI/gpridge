@@ -391,8 +391,10 @@ bool tripleIsCollinear(const Eigen::VectorXd& x, const PairBox& box, int ia,
         box.displacement(atomPosition(x, ib), atomPosition(x, ic));
     const double denom = u.norm() * v.norm();
     if (denom <= std::numeric_limits<double>::min()) return false;
-    const double cos_theta = u.dot(v) / denom;
-    if (!angleIsCollinear(1.0 - cos_theta * cos_theta)) return false;
+    // The cross product resolves small bends without subtracting two
+    // numbers near one. Topology and gradient evaluation share this test.
+    const double sin_theta = u.cross(v).norm() / denom;
+    if (!angleIsCollinear(sin_theta * sin_theta)) return false;
     if (axis) {
         // u and v are antiparallel: u - v is twice the axis.
         const Eigen::Vector3d d = u / u.norm() - v / v.norm();
