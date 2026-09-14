@@ -306,7 +306,8 @@ Eigen::VectorXd KernelOperator::applyJointCrossCovariance(
 {
     if (left_positions.cols() <= 0 || right_positions.cols() <= 0 ||
         !left_positions.allFinite() || !right_positions.allFinite() ||
-        weights.size() != right_positions.rows() * (right_positions.cols() + 1) ||
+        weights.size() !=
+            right_positions.rows() * (right_positions.cols() + 1) ||
         !weights.allFinite())
         throw std::invalid_argument("invalid joint covariance product inputs");
     return jointEnergyGradientCrossCovariance(left_positions, right_positions) *
@@ -383,7 +384,8 @@ Eigen::VectorXd Sum::applyJointCrossCovariance(
         const Eigen::VectorXd term = summands_[i]->applyJointCrossCovariance(
             left_positions, right_positions, weights);
         if (term.size() != result.size())
-            throw std::invalid_argument("sum kernel products have mismatched shape");
+            throw std::invalid_argument(
+                "sum kernel products have mismatched shape");
         result += term;
     }
     return result;
