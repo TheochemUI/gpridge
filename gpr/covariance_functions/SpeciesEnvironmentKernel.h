@@ -188,6 +188,10 @@ public:
         const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device);
 
 private:
+    [[nodiscard]] std::vector<Eigen::MatrixXd> forceFeatureWeights(
+        const std::vector<AtomicEnvironments>& environments,
+        const Eigen::VectorXd& weights) const;
+
     [[nodiscard]] static std::vector<Eigen::MatrixXd> jointChannels(
         const std::vector<AtomicEnvironments>& environments,
         const LengthScales& length_scales, double magnitude_variance,
