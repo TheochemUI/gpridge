@@ -273,8 +273,9 @@ namespace {
     for (std::size_t index = 0; index < geom.blocks.size(); ++index)
         if (ownsBlock(index, mpi_rank, mpi_np, serial_per_rank))
             owned.push_back(index);
-    const std::size_t workers = std::min(
-        owned.size(), static_cast<std::size_t>(workspace.local().concurrency()));
+    const std::size_t workers =
+        std::min(owned.size(),
+                 static_cast<std::size_t>(workspace.local().concurrency()));
     std::vector<uint8_t> valid_workers(workers, 1);
     // A channel block and its transpose have one owner. Scratch is bounded
     // by worker count; shared matrices are allocated before workers enter.
@@ -283,72 +284,73 @@ namespace {
         std::vector<FieldMatrixd> block_derivatives;
         SexpatCF::CrossBlockGeometry streamed_scratch;
         for (std::size_t task = worker; task < owned.size(); task += workers) {
-        const std::size_t index = owned[task];
-        const auto& block = geom.blocks[index];
-        if (geom_dbg && (index % 64 == 0))
-            std::fprintf(stderr, "[geom]   block %zu/%zu rss_mb=%.0f\n",
-                         index, geom.blocks.size(),
-                         PhaseTimers::residentMegabytes());
+            const std::size_t index = owned[task];
+            const auto& block = geom.blocks[index];
+            if (geom_dbg && (index % 64 == 0))
+                std::fprintf(stderr, "[geom]   block %zu/%zu rss_mb=%.0f\n",
+                             index, geom.blocks.size(),
+                             PhaseTimers::residentMegabytes());
 
-        const bool energy_block = block.derivative_options == 0;
-        const SexpatCF::CrossBlockGeometry* block_geometry = nullptr;
-        if (energy_block) {
-            block_out = shared_kernel;
-        } else {
-            block_geometry = resolveTrainingBlockGeometry(
-                sexpat_cf, geom, block, streamed_scratch);
-            if (block_geometry == nullptr ||
-                !sexpat_cf.evaluateCrossBlockGeometryWithSharedKernel(
-                    *block_geometry, shared_kernel, theta, block_out)) {
-                valid_workers[worker] = 0;
-                return;
-            }
-        }
-        const auto assign = [&](const FieldMatrixd& values,
-                                EigenMatrix& destination) {
-            gpr.assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
-                                    block.block_m, values, destination);
-            if (block.block_n != block.block_m)
-                gpr.assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_m,
-                                        block.block_n, values, destination,
-                                        /*transpose=*/true);
-        };
-        assign(block_out, Ktemp);
-        if (covariance_derivatives != nullptr && !derivative_indices->empty()) {
-            bool valid = false;
+            const bool energy_block = block.derivative_options == 0;
+            const SexpatCF::CrossBlockGeometry* block_geometry = nullptr;
             if (energy_block) {
-                valid = sexpat_cf.calculateGradOfCovMatrixFromGeometry(
-                    shared_kernel, geom.shared_distance_neg_per_pt, theta,
-                    block_derivatives, derivative_indices);
-            } else if (block.derivative_options ==
-                       OptionsForGradCalculation::D1) {
-                valid =
-                    sexpat_cf
-                        .calculateGradOfCovMatrixWithDerivativesFromGeometry(
-                            *block_geometry, shared_kernel,
-                            geom.shared_distance_neg_per_pt, theta,
-                            block_derivatives, derivative_indices);
+                block_out = shared_kernel;
             } else {
-                valid =
-                    sexpat_cf
-                        .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                            *block_geometry, shared_kernel,
-                            geom.shared_distance_neg_per_pt, theta,
-                            block_derivatives, derivative_indices);
+                block_geometry = resolveTrainingBlockGeometry(
+                    sexpat_cf, geom, block, streamed_scratch);
+                if (block_geometry == nullptr ||
+                    !sexpat_cf.evaluateCrossBlockGeometryWithSharedKernel(
+                        *block_geometry, shared_kernel, theta, block_out)) {
+                    valid_workers[worker] = 0;
+                    return;
+                }
             }
-            if (!valid ||
-                block_derivatives.size() != derivative_indices->size()) {
-                valid_workers[worker] = 0;
-                return;
+            const auto assign = [&](const FieldMatrixd& values,
+                                    EigenMatrix& destination) {
+                gpr.assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
+                                        block.block_m, values, destination);
+                if (block.block_n != block.block_m)
+                    gpr.assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_m,
+                                            block.block_n, values, destination,
+                                            /*transpose=*/true);
+            };
+            assign(block_out, Ktemp);
+            if (covariance_derivatives != nullptr &&
+                !derivative_indices->empty()) {
+                bool valid = false;
+                if (energy_block) {
+                    valid = sexpat_cf.calculateGradOfCovMatrixFromGeometry(
+                        shared_kernel, geom.shared_distance_neg_per_pt, theta,
+                        block_derivatives, derivative_indices);
+                } else if (block.derivative_options ==
+                           OptionsForGradCalculation::D1) {
+                    valid =
+                        sexpat_cf
+                            .calculateGradOfCovMatrixWithDerivativesFromGeometry(
+                                *block_geometry, shared_kernel,
+                                geom.shared_distance_neg_per_pt, theta,
+                                block_derivatives, derivative_indices);
+                } else {
+                    valid =
+                        sexpat_cf
+                            .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+                                *block_geometry, shared_kernel,
+                                geom.shared_distance_neg_per_pt, theta,
+                                block_derivatives, derivative_indices);
+                }
+                if (!valid ||
+                    block_derivatives.size() != derivative_indices->size()) {
+                    valid_workers[worker] = 0;
+                    return;
+                }
+                for (std::size_t i = 0; i < block_derivatives.size(); ++i)
+                    assign(block_derivatives[i],
+                           (*covariance_derivatives)[i + 1]);
             }
-            for (std::size_t i = 0; i < block_derivatives.size(); ++i)
-                assign(block_derivatives[i], (*covariance_derivatives)[i + 1]);
-        }
         }
     });
-    double failed =
-        std::find(valid_workers.begin(), valid_workers.end(), 0) !=
-        valid_workers.end();
+    double failed = std::find(valid_workers.begin(), valid_workers.end(), 0) !=
+                    valid_workers.end();
 #ifdef GPR_LINALG_SCALAPACK
     // All owners agree on failure before entering covariance collectives.
     if (do_reduce && !serial_per_rank && mpi_np > 1)
@@ -1448,7 +1450,7 @@ bool GaussianProcessRegression::evaluateActiveCovarianceFromGeometry(
     const double amplitude = std::exp(theta(0));
     if (!(amplitude > 0.0) || !std::isfinite(amplitude)) return fail();
     Eigen::VectorXd active_theta = theta;
-    for (const auto index : derivative_lengths)
+    for (const auto index: derivative_lengths)
         if (index <= 0 || index > count || !active_lengths[index - 1])
             return fail();
     for (Eigen::Index index = 0; index < count; ++index) {
