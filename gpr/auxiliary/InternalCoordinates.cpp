@@ -1010,7 +1010,13 @@ InternalCoordinateSet::retractLinearizedReport(
         return finish(best);
     }
     Eigen::JacobiSVD<Eigen::MatrixXd> anchor_svd(anchor_jacobian,
-                                                 Eigen::ComputeThinV);
+                                              Eigen::ComputeThinV);
+    // Near-linear bend references leave rotational derivatives at the
+    // coordinate resolution. Inverting them amplifies quadratic target
+    // residuals into first-order changes to the requested Cartesian step.
+    const double rank_threshold =
+        std::sqrt(std::numeric_limits<double>::epsilon());
+    anchor_svd.setThreshold(rank_threshold);
     if (anchor_svd.rank() == 0) return finish(best);
     const Eigen::MatrixXd correction_basis =
         anchor_svd.matrixV().leftCols(anchor_svd.rank());
@@ -1037,6 +1043,7 @@ InternalCoordinateSet::retractLinearizedReport(
         }
         Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> cod(
             correction_jacobian);
+        cod.setThreshold(rank_threshold);
         if (cod.rank() == 0) break;
         const Eigen::VectorXd delta_active =
             correction_basis * cod.solve(residual);
