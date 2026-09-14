@@ -38,6 +38,17 @@ TEST(MpiCommunicatorTest, LocalViewHasNoCollectives)
 }
 
 #ifdef GPR_HAVE_MPI
+TEST(MpiCommunicatorTest, NativeLifetimePermitsFunneledWorkers)
+{
+    initializeMpi();
+    int provided = MPI_THREAD_SINGLE;
+    ASSERT_EQ(MPI_Query_thread(&provided), MPI_SUCCESS);
+    EXPECT_GE(provided, MPI_THREAD_FUNNELED);
+    int main_thread = 0;
+    ASSERT_EQ(MPI_Is_thread_main(&main_thread), MPI_SUCCESS);
+    EXPECT_EQ(main_thread, 1);
+}
+
 TEST(MpiCommunicatorTest, RejectsNullOwnership)
 {
     initializeMpi();
