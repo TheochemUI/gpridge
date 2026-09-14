@@ -191,7 +191,15 @@ public:
         int mpi_up = 0;
         MPI_Initialized(&mpi_up);
         if (!mpi_up) {
-            MPI_Init(nullptr, nullptr);
+            int provided = MPI_THREAD_SINGLE;
+            if (MPI_Init_thread(nullptr, nullptr, MPI_THREAD_FUNNELED,
+                                &provided) != MPI_SUCCESS)
+                throw std::runtime_error("could not initialize MPI");
+            if (provided < MPI_THREAD_FUNNELED) {
+                MPI_Finalize();
+                throw std::runtime_error(
+                    "distributed execution requires funneled MPI thread support");
+            }
             owns_mpi_ = true;
         }
 
