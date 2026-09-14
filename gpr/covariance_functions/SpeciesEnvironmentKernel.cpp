@@ -13,19 +13,28 @@
 namespace gpr {
 
 namespace {
-std::vector<Eigen::MatrixXd> environmentBlocks(
+/// Scratch storage belongs to one assembly worker and contains no query state.
+struct EnvironmentBlockWorkspace {
+    std::vector<Eigen::MatrixXd> result;
+    std::vector<Eigen::MatrixXd> weighted_right;
+    std::vector<std::size_t> active;
+    Eigen::VectorXd difference, l, r;
+};
+
+void environmentBlocks(
     const AtomicEnvironments& left, const AtomicEnvironments& right,
     const SpeciesEnvironmentKernel::LengthScales& length_scales,
-    double magnitude_variance, const std::vector<int>& channels)
+    double magnitude_variance, const std::vector<int>& channels,
+    EnvironmentBlockWorkspace& workspace)
 {
     const Eigen::Index dl = left.jacobians.front().rows();
     const Eigen::Index dr = right.jacobians.front().rows();
-    std::vector<Eigen::MatrixXd> result(channels.size(),
-                                        Eigen::MatrixXd::Zero(1 + dl, 1 + dr));
-    if (magnitude_variance == 0.0) return result;
-    std::vector<Eigen::MatrixXd> weighted_right(
-        channels.size(), Eigen::MatrixXd(dr, right.values.cols()));
-    std::vector<std::size_t> active;
+    auto& [result, weighted_right, active, difference, l, r] = workspace;
+    result.resize(channels.size());
+    for (auto& block: result) block.setZero(1 + dl, 1 + dr);
+    if (magnitude_variance == 0.0) return;
+    weighted_right.resize(channels.size());
+    for (auto& block: weighted_right) block.resize(dr, right.values.cols());
     active.reserve(channels.size());
     for (Eigen::Index a = 0; a < left.values.rows(); ++a) {
         const int species = left.atomic_numbers[a];
@@ -44,14 +53,14 @@ std::vector<Eigen::MatrixXd> environmentBlocks(
         const auto& ja = left.jacobians[a];
         for (Eigen::Index b = 0; b < right.values.rows(); ++b) {
             if (species != right.atomic_numbers[b]) continue;
-            const Eigen::VectorXd difference =
+            difference =
                 (left.values.row(a) - right.values.row(b)).transpose();
             const double distance = inverse_variance * difference.squaredNorm();
             const double k = magnitude_variance * std::exp(-0.5 * distance);
             const detail::GaussianEnvironmentWeights weights{distance, k};
             const auto& jb = right.jacobians[b];
-            const Eigen::VectorXd l = ja * difference;
-            const Eigen::VectorXd r = jb * difference;
+            l.noalias() = ja * difference;
+            r.noalias() = jb * difference;
             for (const auto channel: active) {
                 const bool derivative = channels[channel] != 0;
                 const double energy_weight = weights.energy(derivative);
@@ -76,8 +85,18 @@ std::vector<Eigen::MatrixXd> environmentBlocks(
             result[channel].bottomRightCorner(dl, dr).noalias() +=
                 ja * weighted_right[channel].transpose();
     }
-    return result;
 }
+std::vector<Eigen::MatrixXd> environmentBlocks(
+    const AtomicEnvironments& left, const AtomicEnvironments& right,
+    const SpeciesEnvironmentKernel::LengthScales& length_scales,
+    double magnitude_variance, const std::vector<int>& channels)
+{
+    EnvironmentBlockWorkspace workspace;
+    environmentBlocks(left, right, length_scales, magnitude_variance, channels,
+                      workspace);
+    return std::move(workspace.result);
+}
+
 struct PackedEnvironments {
     std::vector<int> species;
     std::vector<double> values, jacobians, inverse_variance;
@@ -154,12 +173,17 @@ void assemblePairs(
                 throw std::invalid_argument(
                     "atomic descriptor feature dimensions differ");
     if (!device) {
-        execution.forEach(pairs.size(), [&](std::size_t index) {
-            const auto [i, j] = pairs[index];
-            const auto blocks = environmentBlocks(left[i], right[j], lengths,
-                                                  magnitude, channels);
-            for (std::size_t channel = 0; channel < channels.size(); ++channel)
-                scatter(i, j, channel, blocks[channel]);
+        const std::size_t workers =
+            std::min(pairs.size(), static_cast<std::size_t>(execution.concurrency()));
+        execution.forEach(workers, [&](std::size_t worker) {
+            EnvironmentBlockWorkspace workspace;
+            for (std::size_t index = worker; index < pairs.size(); index += workers) {
+                const auto [i, j] = pairs[index];
+                environmentBlocks(left[i], right[j], lengths, magnitude, channels,
+                                  workspace);
+                for (std::size_t channel = 0; channel < channels.size(); ++channel)
+                    scatter(i, j, channel, workspace.result[channel]);
+            }
         });
         return;
     }
