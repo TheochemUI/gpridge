@@ -46,6 +46,7 @@
 #include "ml/ObservationAcquisition.h"
 #include "ml/PhaseTimers.h"
 #include "ml/TrustRadius.h"
+#include "optimization/MeasuredCurvatureSpectrum.h"
 #include "optimization/RichardsonCurvature.h"
 #include "optimization/SpectralTrustRegion.h"
 #include "potentials/PotentialWrapper.h"
@@ -1144,6 +1145,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     log_man << "Second negative mode: stencil anharmonicity scale "
             << anharmonic_scale << ".\n";
     bool refined_transverse = false;
+    bool positive_transverse = false;
+    double transverse_resolution = 0.0;
     if (!gpr::optim::curvatureResolvedByStencil(spectrum.eigenvalues()(1),
                                                 anharmonic_scale)) {
         refined_transverse = true;
@@ -1155,12 +1158,15 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         if (!plus2.G.allFinite() || !minus2.G.allFinite()) return false;
         const Eigen::VectorXd action_2h =
             (plus2.G - minus2.G).transpose() / (4.0 * separation);
+        const Eigen::VectorXd original_at_h = action.col(1);
         Eigen::MatrixXd refined = action;
         refined.col(1) =
             gpr::optim::richardsonExtrapolate(action.col(1), action_2h);
         const double estimate = std::abs(transverse.dot(
             gpr::optim::richardsonTruncation(action.col(1), action_2h)));
         spectrum = ritzSpectrum(refined);
+        action = refined;
+        transverse_resolution = estimate;
         if (spectrum.info() != Eigen::Success ||
             !spectrum.eigenvalues().allFinite())
             return false;
@@ -1191,10 +1197,12 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 (plus_half.G - minus_half.G).transpose() / separation;
             Eigen::MatrixXd refined_half = action;
             refined_half.col(1) =
-                gpr::optim::richardsonExtrapolate(action_half, action.col(1));
+                gpr::optim::richardsonExtrapolate(action_half, original_at_h);
             const double estimate_half = std::abs(transverse.dot(
-                gpr::optim::richardsonTruncation(action_half, action.col(1))));
+                gpr::optim::richardsonTruncation(action_half, original_at_h)));
             spectrum = ritzSpectrum(refined_half);
+            action = refined_half;
+            transverse_resolution = estimate_half;
             if (spectrum.info() != Eigen::Success ||
                 !spectrum.eigenvalues().allFinite())
                 return false;
@@ -1209,16 +1217,74 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                                    : "unresolved; the escape resolves it")
                     << ").\n";
         }
-        if (sign > 0) return true;
+        if (sign == 0) return false;
+        positive_transverse = sign > 0;
     }
 
-    // Two negative Ritz values establish a negative two-dimensional
-    // subspace. Two negative directional diagonals alone do not. A
-    // nonnegative upper Ritz value clears this particular curvature hint;
-    // full saddle-index certification is a separate observation stencil.
-    if (!refined_transverse && spectrum.eigenvalues()(1) >= 0.0) return true;
+    // Two negative Ritz values suffice to reject an index-one candidate.
+    // A positive upper Ritz value requires the remaining physical directions:
+    // an invariant measured subspace can miss another negative mode.
+    Eigen::VectorXd escape = basis * spectrum.eigenvectors().col(1);
+    if (positive_transverse ||
+        (!refined_transverse && spectrum.eigenvalues()(1) >= 0.0)) {
+        const Eigen::MatrixXd physical = projectedCartesianBasis(
+            midpoint.R, midpoint.R.cols(), atoms_config);
+        const Eigen::Index dimension = physical.cols();
+        if (dimension < basis.cols()) return false;
+        Eigen::MatrixXd complete_basis(midpoint.R.cols(), dimension);
+        complete_basis.leftCols(2) = basis;
+        Eigen::Index filled = 2;
+        const double independence =
+            std::sqrt(std::numeric_limits<double>::epsilon()) *
+            std::sqrt(static_cast<double>(midpoint.R.cols()));
+        for (Eigen::Index j = 0; j < dimension && filled < dimension; ++j) {
+            Eigen::VectorXd direction = physical.col(j);
+            for (int pass = 0; pass < 2; ++pass)
+                direction -= complete_basis.leftCols(filled) *
+                             (complete_basis.leftCols(filled).transpose() *
+                              direction).eval();
+            const double norm = direction.norm();
+            if (norm > independence)
+                complete_basis.col(filled++) = direction / norm;
+        }
+        if (filled != dimension) return false;
+        Eigen::MatrixXd complete_action(midpoint.R.cols(), dimension);
+        complete_action.leftCols(2) = action;
+        const Eigen::Index missing = dimension - 2;
+        if (missing > 0) {
+            gpr::Observation probes;
+            probes.R.resize(2 * missing, midpoint.R.cols());
+            for (Eigen::Index j = 0; j < missing; ++j) {
+                const Eigen::RowVectorXd offset =
+                    separation * complete_basis.col(j + 2).transpose();
+                probes.R.row(2 * j) = midpoint.R.row(0) + offset;
+                probes.R.row(2 * j + 1) = midpoint.R.row(0) - offset;
+            }
+            measure(probes);
+            if (probes.G.rows() != probes.R.rows() ||
+                probes.G.cols() != probes.R.cols() || !probes.G.allFinite())
+                return false;
+            for (Eigen::Index j = 0; j < missing; ++j)
+                complete_action.col(j + 2) =
+                    (probes.G.row(2 * j) - probes.G.row(2 * j + 1)).transpose() /
+                    (2.0 * separation);
+        }
+        const auto complete = gpr::optim::analyzeMeasuredCurvature(
+            complete_basis, complete_action);
+        if (!complete.valid) return false;
+        const double resolution =
+            std::max(complete.resolution, transverse_resolution);
+        log_man << "Measured complete dimer spectrum: dimension " << dimension
+                << ", lowest curvatures " << complete.curvatures.head(2).transpose()
+                << ", resolution " << resolution
+                << ", additional observations " << 2 * missing << ".\n";
+        if (complete.curvatures(0) < -resolution &&
+            complete.curvatures(1) > resolution)
+            return true;
+        if (!(complete.curvatures(1) < -resolution)) return false;
+        escape = complete.modes.col(1);
+    }
 
-    const Eigen::VectorXd escape = basis * spectrum.eigenvectors().col(1);
     const double step = std::isfinite(transition_param.max_step_length) &&
                                 transition_param.max_step_length > 0.0
                             ? transition_param.max_step_length
