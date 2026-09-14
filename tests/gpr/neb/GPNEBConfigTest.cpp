@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "../../../gpr/ParameterDefaults.h"
+#include "../../../gpr/ml/ScaleFreeTrustRegion.h"
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../../gpr/linalg/DistributedState.h"
@@ -417,4 +418,22 @@ TEST(GPNEBConfigTest, ExplicitObjectiveOutranksModelProfileDefault)
     EXPECT_FALSE(gp.getLikGaussian().getOptimizeSigma2())
         << "LOO does not fit the likelihood noise";
     EXPECT_TRUE(gp.getHssvdBackend()) << "LOO needs the HS-SVD dual factor";
+}
+
+TEST(GPNEBConfig, MeasuredForceErrorContractsBelowTheExplorationFloor)
+{
+    gpr::neb::GPNEBConfig config;
+    config.trust_t_min = 0.15;
+    const double resolution = gpr::ScaleFreeTrustConfig{}.radius_floor;
+    double radius = config.trust_radius;
+    for (int iteration = 0; iteration < 12; ++iteration) {
+        const double expected = std::max(0.25 * radius, resolution);
+        radius = gpr::neb::detail::gradientFidelityTrustRadius(config, radius,
+                                                             16.4213);
+        EXPECT_DOUBLE_EQ(radius, expected);
+    }
+    EXPECT_DOUBLE_EQ(radius, resolution);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::gradientFidelityTrustRadius(
+                         config, 0.01, 2.0),
+                     0.0025);
 }

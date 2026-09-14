@@ -1292,6 +1292,20 @@ double measuredVarianceCalibration(double force_error,
     return std::max(1.0, force_error * force_error / reported);
 }
 
+double gradientFidelityTrustRadius(const GPNEBConfig& config, double radius,
+                                  double fidelity)
+{
+    if (!std::isfinite(fidelity)) return radius;
+    const double cap = std::max(
+        config.trust_adaptive_floor,
+        config.trust_adaptive_A /
+            std::sqrt(std::max(1.0, static_cast<double>(config.n_atoms))));
+    if (fidelity > 0.75)
+        return std::max(0.25 * radius, config.trust_t_min);
+    if (fidelity < 0.25) return std::min(2.0 * radius, cap);
+    return radius;
+}
+
 bool allInteriorImagesObserved(const NEBPath& path, const gpr::Observation& obs,
                                int climbing_image)
 {
@@ -9033,10 +9047,6 @@ GPNEBResult runGpOieNeb(
     double measured_variance_reported =
         std::numeric_limits<double>::quiet_NaN();
     double rho_last_fidelity = std::numeric_limits<double>::quiet_NaN();
-    const double rho_trust_cap = std::max(
-        config.trust_adaptive_floor,
-        config.trust_adaptive_A /
-            std::sqrt(std::max(1.0, static_cast<double>(config.n_atoms))));
     const auto gpneb_wall_t0 = std::chrono::steady_clock::now();
     auto previous_outer_wall_t0 = gpneb_wall_t0;
     double longest_outer_seconds = 0.0;
@@ -12926,15 +12936,8 @@ GPNEBResult runGpOieNeb(
                         oracle_results[0].gradient.norm(), config.conv_tol);
                     const double fidelity = err / scale;
                     rho_last_fidelity = fidelity;
-                    if (std::isfinite(fidelity)) {
-                        if (fidelity > 0.75) {
-                            rho_trust_radius = std::max(0.25 * rho_trust_radius,
-                                                        config.trust_t_min);
-                        } else if (fidelity < 0.25) {
-                            rho_trust_radius =
-                                std::min(2.0 * rho_trust_radius, rho_trust_cap);
-                        }
-                    }
+                    rho_trust_radius = detail::gradientFidelityTrustRadius(
+                        config, rho_trust_radius, fidelity);
                 }
                 if (!oracle_results.empty() && rho_pred_gradient.size() > 0 &&
                     rho_pred_gradient.size() ==
