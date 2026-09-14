@@ -6,6 +6,7 @@
 #include <limits>
 
 #include "../linalg/MpiCollectives.h"
+#include "GaussianEnvironmentWeights.h"
 
 namespace gpr {
 
@@ -45,15 +46,15 @@ std::vector<Eigen::MatrixXd> environmentBlocks(
                 (left.values.row(a) - right.values.row(b)).transpose();
             const double distance = inverse_variance * difference.squaredNorm();
             const double k = magnitude_variance * std::exp(-0.5 * distance);
+            const detail::GaussianEnvironmentWeights weights{distance, k};
             const auto& jb = right.jacobians[b];
             const Eigen::VectorXd l = ja * difference;
             const Eigen::VectorXd r = jb * difference;
             for (const auto channel: active) {
                 const bool derivative = channels[channel] != 0;
-                const double energy_weight = derivative ? distance : 1.0;
-                const double gradient_weight =
-                    derivative ? distance - 2.0 : 1.0;
-                const double product_weight = derivative ? distance - 4.0 : 1.0;
+                const double energy_weight = weights.energy(derivative);
+                const double gradient_weight = weights.gradient(derivative);
+                const double product_weight = weights.product(derivative);
                 auto& block = result[channel];
                 block(0, 0) += energy_weight * k;
                 block.block(1, 0, dl, 1).noalias() -=
