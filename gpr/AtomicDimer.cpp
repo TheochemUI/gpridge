@@ -1309,6 +1309,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             recovery = trial;
         }
     }
+    if (measured_trial_trust_ &&
+        !dimerGeometriesCoincide(recovery.R, midpoint.R))
+        setMeasuredTrialAnchor(recovery.R);
     log_man << "Second negative mode: retaining the measured escape at "
             << (recovery.R - midpoint.R).norm()
             << " displacement for a full GP refit.\n";
@@ -2050,6 +2053,12 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
         }
     }
     return atoms_were_updated;
+}
+
+void AtomicDimer::setMeasuredTrialAnchor(const gpr::Coord& measured)
+{
+    measured_trial_anchor_ = measured;
+    measured_trial_region_.setTrainingData(measured_trial_anchor_);
 }
 
 bool AtomicDimer::limitMeasuredTrial(const gpr::Coord& current,
@@ -4426,14 +4435,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             HssvdModeSelectionPolicy::ReferenceConnectedNegative &&
         preserve_initial_alignment_reference_;
     double best_oracle_force = forceNormForConvergence(middle_point);
-    // Burst-level progress contract: the leashed-recovery handback fires
-    // when a measured trial is worse than the SEED, not worse than the
-    // running best. Per-phase best-monotonicity is stricter than the
-    // controller's own recovery acceptance (recovery_force < pre_force)
-    // and a saddle approach routinely passes through non-monotone
-    // measured forces; demanding descent on every measured phase capped
-    // real bursts at one or two phases and no burst ever converged.
-    const double seed_oracle_force = best_oracle_force;
+    // The progress reference belongs to the seed or an explicitly measured
+    // index escape. Leaving a higher-index stationary point increases force
+    // from zero, so the refused point cannot constrain that recovery phase.
+    double progress_reference_force = best_oracle_force;
     gpr::Observation best_oracle_midpoint = middle_point;
     gpr::Observation accepted_oracle_midpoint = middle_point;
     measured_trial_trust_.reset();
@@ -4450,6 +4455,13 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     const auto retain_measured_recovery =
         [&](const gpr::Observation& recovery) {
             refit_oracle_midpoint = recovery;
+            accepted_oracle_midpoint = recovery;
+            if (!dimerGeometriesCoincide(recovery.R, middle_point.R)) {
+                best_oracle_force = forceNormForConvergence(recovery);
+                progress_reference_force = best_oracle_force;
+                best_oracle_midpoint = recovery;
+                best_oracle_orientation = orient;
+            }
             R_previous = recovery.R;
             orient_previous = orient;
             measured_recovery_pending = true;
@@ -4810,13 +4822,13 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         const DimerOracleProgressAction oracle_progress_action =
             selectDimerOracleProgressAction(
                 path_leashed_recovery, midpoint_oracle_certified,
-                seed_oracle_force, trial_oracle_force);
+                progress_reference_force, trial_oracle_force);
         if (!final_force_converged &&
             oracle_progress_action ==
                 DimerOracleProgressAction::RestoreBestAndHandBack) {
             log_man << "True-PES trust handback: measured force "
-                    << trial_oracle_force << " regressed past seed force "
-                    << seed_oracle_force << " after " << outer_iter + 1
+                    << trial_oracle_force << " regressed past reference force "
+                    << progress_reference_force << " after " << outer_iter + 1
                     << " phases; restored best oracle midpoint for outer "
                        "path refresh.\n";
             middle_point = best_oracle_midpoint;
@@ -4888,8 +4900,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     measured_trial_trust_->initFromTrainingSpread(displacement);
                 }
                 measured_trial_trust_->updateRadiusFromRhoValue(0.0);
-                measured_trial_anchor_ = accepted_oracle_midpoint.R;
-                measured_trial_region_.setTrainingData(measured_trial_anchor_);
+                setMeasuredTrialAnchor(accepted_oracle_midpoint.R);
                 log_man << "Measured trial trust: rejected displacement "
                         << displacement << ", radius "
                         << measured_trial_trust_->radius() << ".\n";
@@ -4915,9 +4926,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         rho > measured_trial_trust_->config().rho_grow)
                         rho = measured_trial_trust_->config().rho_grow;
                     measured_trial_trust_->updateRadiusFromRhoValue(rho);
-                    measured_trial_anchor_ = middle_point.R;
-                    measured_trial_region_.setTrainingData(
-                        measured_trial_anchor_);
+                    setMeasuredTrialAnchor(middle_point.R);
                     log_man << "Measured trial trust: accepted displacement "
                             << displacement << ", agreement " << rho
                             << ", radius " << measured_trial_trust_->radius()
