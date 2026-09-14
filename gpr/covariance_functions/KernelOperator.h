@@ -268,6 +268,11 @@ public:
         const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
         PreparedAlphaK& prepared) const;
 
+    [[nodiscard]] Eigen::VectorXd applyJointCrossCovariance(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions,
+        const Eigen::VectorXd& weights) const override;
+
     /// Add the joint kernel action at query geometries to the output arrays.
     void predictMeanAlphaK(
         const Coord& x_train, const Coord& x_test,
