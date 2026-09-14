@@ -799,9 +799,8 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 
     this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
 
-    gradient_ref = Eigen::Vector3d(3.5293290857631140733,
-                                   -1.7235900087417623053,
-                                   -6.5771527576201544244);
+    gradient_ref = Eigen::Vector3d(
+        3.5293290857631140733, -1.7235900087417623053, -6.5771527576201544244);
 
     w(0) = -18.7861445569979e+000;
     w(1) = -7.02546595438817e+000;
@@ -8074,6 +8073,45 @@ TEST(ActivePosteriorTest, CartesianResidualFitsAllowedNormalForces)
     EXPECT_LT((action - (plus.G - minus.G).transpose() / 2e-5).norm(), 2e-6);
 }
 
+TEST(ActivePosteriorTest, ComponentRefitRetainsAFeasibleFittedStart)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.restoreOutputTransform(0.0, 2.5, true);
+    model.getLikGaussian().setSigma2(1e-6);
+    Observation full = activePosteriorTraining();
+    full.E.setZero();
+    full.G.setZero();
+    for (Eigen::Index row = 0; row < full.R.rows(); ++row) {
+        const double normal = full.R(row, 3) - full.R(row, 0) - 0.9;
+        full.G(row, 1) = -normal;
+        full.G(row, 4) = normal;
+    }
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.fitActivePosterior(full, {true}, true));
+    const auto rebuilds = model.fullDataRebuildsForTesting();
+    ASSERT_TRUE(model.fitActivePosterior(full, {true}, true));
+    bool used_fitted_start = false;
+    for (const auto& score: model.activeKernelEvidence()) {
+        if (score.kernel.find("cartesian") == std::string::npos) continue;
+        EXPECT_TRUE(std::isfinite(score.initial_map));
+        EXPECT_LE(score.initial_map, score.default_initial_map);
+        EXPECT_GT(score.objective_evaluations, 0u);
+        used_fitted_start |= score.warm_start_used;
+        if (score.selected) EXPECT_LE(score.final_map, score.initial_map);
+    }
+    EXPECT_TRUE(used_fitted_start);
+    EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
+    Observation prediction;
+    prediction.R = full.R;
+    model.calculatePotentialDispatched(prediction);
+    EXPECT_LT((prediction.G - full.G).norm(), 5e-3);
+}
+
 TEST(ActivePosteriorTest, CartesianResidualKeepsMotionRelativeToFrozenAtoms)
 {
     GaussianProcessRegression model;
@@ -8160,7 +8198,7 @@ TEST(ActivePosteriorTest, ActiveFitPreservesTheFullPosterior)
 }
 TEST(ActivePosteriorTest, FittedResidualRetainsMeasuredForcesAtSmallNoise)
 {
-    for (const bool spectral : {false, true}) {
+    for (const bool spectral: {false, true}) {
         SCOPED_TRACE(spectral);
         GaussianProcessRegression model;
         configureActivePosteriorModel(model);
@@ -8181,7 +8219,8 @@ TEST(ActivePosteriorTest, FittedResidualRetainsMeasuredForcesAtSmallNoise)
         for (Eigen::Index row = 0; row < full.R.rows(); ++row)
             for (Eigen::Index atom = 0; atom < 2; ++atom)
                 EXPECT_LT((prediction.G.block(row, 3 * atom, 1, 3) -
-                           full.G.block(row, 3 * atom, 1, 3)).norm(),
+                           full.G.block(row, 3 * atom, 1, 3))
+                              .norm(),
                           5.0 * std::sqrt(noise));
     }
 }
@@ -8793,10 +8832,10 @@ TEST(ConditionalPosteriorTest,
                     covariance(row + a * geometries, row + b * geometries) =
                         1.0 / static_cast<double>(a + b + 1);
         ConditionalPosterior posterior(covariance,
-                                        Eigen::VectorXd::Zero(channels),
-                                        Eigen::VectorXd::Zero(channels));
-        ASSERT_TRUE(posterior.condition(
-            Eigen::MatrixXd::Zero(channels, channels)));
+                                       Eigen::VectorXd::Zero(channels),
+                                       Eigen::VectorXd::Zero(channels));
+        ASSERT_TRUE(
+            posterior.condition(Eigen::MatrixXd::Zero(channels, channels)));
         // Independent geometry groups have their joint density as LOO density.
         EXPECT_NEAR(posterior.negativeLogLeaveOneGeometryOut(geometries),
                     posterior.negativeLogLikelihood(), 1e-9);
