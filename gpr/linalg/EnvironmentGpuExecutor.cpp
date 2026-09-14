@@ -35,7 +35,15 @@ EnvironmentGpuExecutor::EnvironmentGpuExecutor(const std::string& library)
     : implementation_(std::make_unique<Impl>())
 {
     auto& state = *implementation_;
-    state.library = dlopen(library.c_str(), RTLD_NOW | RTLD_LOCAL);
+    // A device runtime's optional weak hooks must not resolve to symbols
+    // exported by the oracle's runtime. The boundary carries plain data and
+    // opaque handles; all C++ allocation and exceptions stay in their owner.
+#ifdef __GLIBC__
+    state.library = dlmopen(LM_ID_NEWLM, library.c_str(), RTLD_NOW | RTLD_LOCAL);
+#else
+    throw std::runtime_error(
+        "environment GPU libraries require isolated ELF namespaces");
+#endif
     if (!state.library) throw std::runtime_error(dlerror());
     const auto create =
         reinterpret_cast<decltype(&gpr_stdpar_environment_create_v1)>(
