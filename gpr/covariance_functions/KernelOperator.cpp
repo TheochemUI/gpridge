@@ -202,9 +202,9 @@ bool SpeciesEnvironmentKernel::meanHessianVector(
                 if (other.atomic_numbers[b] != species) continue;
                 accumulateGaussianHermiteJet(
                     (other.values.row(b) - query.values.row(a)).transpose(),
-                    contracted[row].row(b).transpose(), rate,
-                    weights(row), 1.0 / (length * length), magnitude_variance_,
-                    gradient, hessian);
+                    contracted[row].row(b).transpose(), rate, weights(row),
+                    1.0 / (length * length), magnitude_variance_, gradient,
+                    hessian);
             }
         }
         const Eigen::MatrixXd curvature =
@@ -215,7 +215,8 @@ bool SpeciesEnvironmentKernel::meanHessianVector(
                      curvature.cast<long double>() * gradient;
     });
     ExtendedVector result = ExtendedVector::Zero(dof);
-    for (const auto& contribution: partial) result += contribution;
+    for (const auto& contribution: partial)
+        result += contribution;
     action = result.cast<double>();
     return action.allFinite();
 }
