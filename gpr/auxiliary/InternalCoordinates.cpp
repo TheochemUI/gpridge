@@ -1010,7 +1010,7 @@ InternalCoordinateSet::retractLinearizedReport(
         return finish(best);
     }
     Eigen::JacobiSVD<Eigen::MatrixXd> anchor_svd(anchor_jacobian,
-                                              Eigen::ComputeThinV);
+                                                 Eigen::ComputeThinV);
     // Near-linear bend references leave rotational derivatives at the
     // coordinate resolution. Inverting them amplifies quadratic target
     // residuals into first-order changes to the requested Cartesian step.
