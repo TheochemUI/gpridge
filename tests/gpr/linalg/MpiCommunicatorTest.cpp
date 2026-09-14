@@ -12,6 +12,7 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include <Eigen/Cholesky>
 
+#include "../../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../../gpr/linalg/Backend.h"
 #include "../../../gpr/linalg/DistributedState.h"
 #include "../../../gpr/linalg/ScalapackLib.h"
@@ -152,6 +153,91 @@ TEST(MpiCommunicatorTest, EnvironmentDerivativesUseOnlyTheirFittingGroup)
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK
+TEST(MpiCommunicatorTest, ActivePairWorkersPreserveTheirFittingGroup)
+{
+    initializeMpi();
+    using gpr::linalg::LocalExecutor;
+    struct RestoreThreads {
+        int original = LocalExecutor().concurrency();
+        ~RestoreThreads() { gpr::linalg::configureKernelThreads(original); }
+    } restore;
+    const auto world = gpr::linalg::MpiContext::world();
+    const int color = world.rank % 2;
+    MPI_Comm split = MPI_COMM_NULL;
+    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split), MPI_SUCCESS);
+    auto group = std::make_shared<gpr::linalg::MpiCommunicator>(split);
+    ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
+    auto self = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_SELF);
+    gpr::AtomsConfiguration conf;
+    conf.positions.resize(1, 6);
+    conf.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    conf.is_frozen.setZero(1, 2);
+    conf.id.resize(1, 2);
+    conf.id << 0, 1;
+    conf.atomicNrs.setConstant(1, 2, 1);
+    conf.type.setZero(1, 2);
+    conf.atoms_mov.resize(2);
+    conf.atoms_mov.type.setZero(1, 2);
+    conf.atoms_mov.positions = conf.positions;
+    conf.pairtype.setZero(1, 1);
+    conf.n_pt = 1;
+    const auto configure = [&](gpr::GaussianProcessRegression& model) {
+        gpr::InputParameters parameters;
+        parameters.report_level.value = 0;
+        model.initialize(parameters, conf);
+        auto& kernel = model.getSexpAtCovarianceFunction();
+        kernel.getLengthScaleRef().resize(1, 1);
+        kernel.setLengthScale(0.7);
+        kernel.setMagnSigma2(1.7);
+        kernel.setConfInfo(conf);
+    };
+    gpr::Coord positions = gpr::Coord::Zero(3 + color, 6);
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        positions(row, 3) = 0.9 + 0.1 * row;
+    gpr::EigenMatrix packed;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, packed, indices);
+    gpr::linalg::configureKernelThreads(1);
+    gpr::GaussianProcessRegression serial(self);
+    configure(serial);
+    gpr::TrainingKernelGeometry geometry;
+    ASSERT_TRUE(serial.prepareTrainingKernelGeometry(packed, indices, geometry));
+    Eigen::VectorXd theta(2);
+    theta << std::log(1.7), std::log(0.7);
+    gpr::EigenMatrix expected;
+    std::vector<gpr::EigenMatrix> expected_derivatives;
+    ASSERT_TRUE(serial.evaluateActiveCovarianceFromGeometry(
+        geometry, indices, theta, {true}, expected, true, &expected_derivatives));
+    const int maximum = LocalExecutor::parallelAvailable() ? 4 : 1;
+    for (int workers = 1; workers <= maximum; ++workers) {
+        gpr::linalg::configureKernelThreads(workers);
+        gpr::GaussianProcessRegression distributed(group);
+        configure(distributed);
+        for (int trial = 0; trial < 2 + color; ++trial) {
+            gpr::EigenMatrix actual;
+            std::vector<gpr::EigenMatrix> derivatives;
+            ASSERT_TRUE(distributed.evaluateActiveCovarianceFromGeometry(
+                geometry, indices, theta, {true}, actual, false, &derivatives));
+            EXPECT_TRUE((actual.array() == expected.array()).all());
+            ASSERT_EQ(derivatives.size(), expected_derivatives.size());
+            for (std::size_t index = 0; index < derivatives.size(); ++index)
+                EXPECT_TRUE((derivatives[index].array() ==
+                             expected_derivatives[index].array()).all());
+        }
+        auto invalid = geometry;
+        const auto context = group->view();
+        const std::size_t block = context.nprocs == 1 ? 1 : context.nprocs - 1;
+        ASSERT_GT(invalid.blocks.size(), block);
+        if (context.rank == context.nprocs - 1)
+            invalid.blocks[block].geometry.valid = false;
+        gpr::EigenMatrix rejected;
+        EXPECT_FALSE(distributed.evaluateActiveCovarianceFromGeometry(
+            invalid, indices, theta, {true}, rejected, false));
+        EXPECT_EQ(rejected.size(), 0);
+    }
+}
+
 TEST(MpiCommunicatorTest, BlacsHandlePreservesNativeCommunicatorType)
 {
     initializeMpi();
