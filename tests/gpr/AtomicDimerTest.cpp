@@ -5727,7 +5727,7 @@ gpr::Coord triatomicReference()
 }  // namespace
 
 void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
-    double hidden_curvature, bool verify_trust_anchor)
+    double hidden_curvature, bool verify_trust_anchor, double quartic)
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
@@ -5762,8 +5762,11 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
         const Eigen::VectorXd delta =
             Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
             reference.row(0).transpose();
-        *energy = 0.5 * delta.dot(H * delta);
-        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -H * delta;
+        const double squared_distance = delta.squaredNorm();
+        *energy = 0.5 * delta.dot(H * delta) +
+                  0.25 * quartic * squared_distance * squared_distance;
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
+            -H * delta - quartic * squared_distance * delta;
     });
     gpr::Observation midpoint;
     midpoint.R = reference;
@@ -5822,6 +5825,11 @@ TEST_F(AtomicDimerTest, UnresolvedComplementCannotRequestAnEscape)
 TEST_F(AtomicDimerTest, MeasuredIndexEscapeReanchorsItsTrustRegion)
 {
     verifyCompleteMeasuredTransverseSpace(-0.1, true);
+}
+
+TEST_F(AtomicDimerTest, HigherIndexEscapeBacktracksUntilMeasuredEnergyDecreases)
+{
+    verifyCompleteMeasuredTransverseSpace(-0.1, false, 200.0);
 }
 
 void AtomicDimerTest::verifyCenteredMeasuredSpectrum()
