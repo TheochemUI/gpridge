@@ -177,6 +177,7 @@ test_array = [  #
     ['test_probe_executor', files('gpr/linalg/ProbeExecutorTest.cpp')],
     ['test_mpi_communicator', files('gpr/linalg/MpiCommunicatorTest.cpp')],
     ['test_local_executor', files('gpr/linalg/LocalExecutorTest.cpp')],
+    ['test_environment_kernel_work', files('gpr/covariance_functions/EnvironmentKernelWorkTest.cpp')],
     ['test_cusolver_eigh', files('gpr/linalg/CusolverEighTest.cpp')],
     ['test_two_stage_eigen', files('gpr/linalg/TwoStageEigenTest.cpp')],
     ['test_arrowhead_eigen', files('gpr/linalg/ArrowheadEigenTest.cpp')],
