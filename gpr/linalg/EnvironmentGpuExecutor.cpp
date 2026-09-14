@@ -60,10 +60,9 @@ void EnvironmentGpuExecutor::assemble(const detail::EnvironmentPairBatch& batch,
         batch.right.dimensions <= 0)
         throw std::invalid_argument("invalid environment output dimensions");
     std::size_t required = batch.pair_count;
-    for (const std::size_t extent :
-         {std::size_t(batch.channel_count),
-          std::size_t(batch.left.dimensions) + 1,
-          std::size_t(batch.right.dimensions) + 1}) {
+    for (const std::size_t extent: {std::size_t(batch.channel_count),
+                                    std::size_t(batch.left.dimensions) + 1,
+                                    std::size_t(batch.right.dimensions) + 1}) {
         if (required > std::numeric_limits<std::size_t>::max() / extent)
             throw std::length_error("environment output dimensions overflow");
         required *= extent;
@@ -78,9 +77,10 @@ void EnvironmentGpuExecutor::assemble(const detail::EnvironmentPairBatch& batch,
 
 void configureEnvironmentGpu(const std::string& library)
 {
-    auto executor = library.empty()
-                        ? nullptr
-                        : std::make_shared<const EnvironmentGpuExecutor>(library);
+    auto executor =
+        library.empty()
+            ? nullptr
+            : std::make_shared<const EnvironmentGpuExecutor>(library);
     std::lock_guard guard(default_mutex);
     default_executor = std::move(executor);
 }

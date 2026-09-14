@@ -6,8 +6,8 @@
 #include <limits>
 
 #include "../linalg/MpiCollectives.h"
-#include "GaussianEnvironmentWeights.h"
 #include "EnvironmentGpuApi.h"
+#include "GaussianEnvironmentWeights.h"
 
 namespace gpr {
 
@@ -87,15 +87,16 @@ struct PackedEnvironments {
     {
         const auto& first = environments.front();
         Eigen::Index atoms = 0;
-        for (const auto& row : environments)
+        for (const auto& row: environments)
             atoms = std::max(atoms, row.values.rows());
         const Eigen::Index dimensions = first.jacobians.front().rows();
         const Eigen::Index features = first.values.cols();
-        for (const std::size_t extent :
+        for (const std::size_t extent:
              {environments.size(), std::size_t(atoms), std::size_t(dimensions),
               std::size_t(features)})
             if (extent > std::size_t(std::numeric_limits<int>::max()))
-                throw std::length_error("GPU environment dimension exceeds its ABI");
+                throw std::length_error(
+                    "GPU environment dimension exceeds its ABI");
         const std::size_t count = environments.size() * atoms;
         species.resize(count);
         inverse_variance.resize(count, 1.0);
@@ -105,42 +106,49 @@ struct PackedEnvironments {
              ++configuration) {
             const auto& row = environments[configuration];
             if (row.values.cols() != features)
-                throw std::invalid_argument("atomic descriptor feature dimensions differ");
+                throw std::invalid_argument(
+                    "atomic descriptor feature dimensions differ");
             for (Eigen::Index atom = 0; atom < row.values.rows(); ++atom) {
                 const std::size_t offset = configuration * atoms + atom;
                 const int number = row.atomic_numbers[atom];
                 species[offset] = number;
                 const auto found = lengths.find(number);
-                const double length = found == lengths.end() ? 1.0 : found->second;
+                const double length =
+                    found == lengths.end() ? 1.0 : found->second;
                 inverse_variance[offset] = 1.0 / (length * length);
                 for (Eigen::Index feature = 0; feature < features; ++feature)
-                    values[offset * features + feature] = row.values(atom, feature);
+                    values[offset * features + feature] =
+                        row.values(atom, feature);
                 const auto& jacobian = row.jacobians[atom];
                 std::copy_n(jacobian.data(), jacobian.size(),
                             jacobians.data() + offset * dimensions * features);
             }
         }
-        view = {static_cast<int>(environments.size()), static_cast<int>(atoms),
-                static_cast<int>(dimensions), static_cast<int>(features),
-                species.data(), values.data(), jacobians.data(),
+        view = {static_cast<int>(environments.size()),
+                static_cast<int>(atoms),
+                static_cast<int>(dimensions),
+                static_cast<int>(features),
+                species.data(),
+                values.data(),
+                jacobians.data(),
                 inverse_variance.data()};
     }
 };
 
 template <class Scatter>
-void assemblePairs(const std::vector<AtomicEnvironments>& left,
-                   const std::vector<AtomicEnvironments>& right,
-                   const std::vector<std::pair<Eigen::Index, Eigen::Index>>& pairs,
-                   const SpeciesEnvironmentKernel::LengthScales& lengths,
-                   double magnitude, const std::vector<int>& channels,
-                   const linalg::LocalExecutor& execution,
-                   const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device,
-                   const Scatter& scatter)
+void assemblePairs(
+    const std::vector<AtomicEnvironments>& left,
+    const std::vector<AtomicEnvironments>& right,
+    const std::vector<std::pair<Eigen::Index, Eigen::Index>>& pairs,
+    const SpeciesEnvironmentKernel::LengthScales& lengths, double magnitude,
+    const std::vector<int>& channels, const linalg::LocalExecutor& execution,
+    const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device,
+    const Scatter& scatter)
 {
     if (pairs.empty()) return;
     const Eigen::Index features = left.front().values.cols();
-    for (const auto* environments : {&left, &right})
-        for (const auto& environment : *environments)
+    for (const auto* environments: {&left, &right})
+        for (const auto& environment: *environments)
             if (environment.values.cols() != features)
                 throw std::invalid_argument(
                     "atomic descriptor feature dimensions differ");
@@ -148,27 +156,32 @@ void assemblePairs(const std::vector<AtomicEnvironments>& left,
         execution.forEach(pairs.size(), [&](std::size_t index) {
             const auto [i, j] = pairs[index];
             const auto blocks = environmentBlocks(left[i], right[j], lengths,
-                                                    magnitude, channels);
+                                                  magnitude, channels);
             for (std::size_t channel = 0; channel < channels.size(); ++channel)
                 scatter(i, j, channel, blocks[channel]);
         });
         return;
     }
     const PackedEnvironments packed_left(left, lengths);
-    const auto packed_right = &left == &right
-                                  ? nullptr
-                                  : std::make_unique<PackedEnvironments>(right, lengths);
+    const auto packed_right =
+        &left == &right ? nullptr
+                        : std::make_unique<PackedEnvironments>(right, lengths);
     std::vector<int> left_indices, right_indices;
     left_indices.reserve(pairs.size());
     right_indices.reserve(pairs.size());
-    for (const auto& [i, j] : pairs) {
+    for (const auto& [i, j]: pairs) {
         left_indices.push_back(static_cast<int>(i));
         right_indices.push_back(static_cast<int>(j));
     }
     const detail::EnvironmentPairBatch batch{
-        packed_left.view, packed_right ? packed_right->view : packed_left.view,
-        left_indices.data(), right_indices.data(), channels.data(),
-        static_cast<int>(channels.size()), pairs.size(), magnitude};
+        packed_left.view,
+        packed_right ? packed_right->view : packed_left.view,
+        left_indices.data(),
+        right_indices.data(),
+        channels.data(),
+        static_cast<int>(channels.size()),
+        pairs.size(),
+        magnitude};
     const std::size_t dl = batch.left.dimensions, dr = batch.right.dimensions;
     const std::size_t block_size = (dl + 1) * (dr + 1);
     std::vector<double> blocks(pairs.size() * channels.size() * block_size);
@@ -177,7 +190,8 @@ void assemblePairs(const std::vector<AtomicEnvironments>& left,
         const auto [i, j] = pairs[index];
         for (std::size_t channel = 0; channel < channels.size(); ++channel) {
             const Eigen::Map<const Eigen::MatrixXd> block(
-                blocks.data() + (index * channels.size() + channel) * block_size,
+                blocks.data() +
+                    (index * channels.size() + channel) * block_size,
                 dl + 1, dr + 1);
             scatter(i, j, channel, block);
         }
@@ -245,14 +259,14 @@ std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::jointChannels(
                       magnitude_variance, channels, execution, device,
                       [&](Eigen::Index i, Eigen::Index j, std::size_t channel,
                           const auto& block) {
-                for (Eigen::Index a = 0; a <= dimensions; ++a)
-                    for (Eigen::Index b = 0; b <= dimensions; ++b) {
-                        result[channel](a * count + i, b * count + j) =
-                            block(a, b);
-                        result[channel](b * count + j, a * count + i) =
-                            block(a, b);
-                    }
-        });
+                          for (Eigen::Index a = 0; a <= dimensions; ++a)
+                              for (Eigen::Index b = 0; b <= dimensions; ++b) {
+                                  result[channel](a * count + i,
+                                                  b * count + j) = block(a, b);
+                                  result[channel](b * count + j,
+                                                  a * count + i) = block(a, b);
+                              }
+                      });
     } catch (...) {
         failure = std::current_exception();
     }
@@ -298,9 +312,9 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::jointFromEnvironments(
     const LengthScales& length_scales, double magnitude_variance,
     int log_length_species, const linalg::LocalExecutor& execution)
 {
-    return jointFromEnvironments(environments, length_scales, magnitude_variance,
-                                 log_length_species, execution,
-                                 linalg::configuredEnvironmentGpu());
+    return jointFromEnvironments(environments, length_scales,
+                                 magnitude_variance, log_length_species,
+                                 execution, linalg::configuredEnvironmentGpu());
 }
 
 Eigen::MatrixXd SpeciesEnvironmentKernel::jointFromEnvironments(
@@ -379,14 +393,14 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::assemble(
     for (Eigen::Index i = 0; i < nl; ++i)
         for (Eigen::Index j = 0; j < nr; ++j)
             pairs.emplace_back(i, j);
-    assemblePairs(left, right, pairs, length_scales_, magnitude_variance_, {0},
-                  execution_, device_,
-                  [&](Eigen::Index i, Eigen::Index j, std::size_t,
-                      const auto& block) {
-                      for (Eigen::Index a = 0; a <= dl; ++a)
-                          for (Eigen::Index b = 0; b <= dr; ++b)
-                              result(a * nl + i, b * nr + j) = block(a, b);
-                  });
+    assemblePairs(
+        left, right, pairs, length_scales_, magnitude_variance_, {0},
+        execution_, device_,
+        [&](Eigen::Index i, Eigen::Index j, std::size_t, const auto& block) {
+            for (Eigen::Index a = 0; a <= dl; ++a)
+                for (Eigen::Index b = 0; b <= dr; ++b)
+                    result(a * nl + i, b * nr + j) = block(a, b);
+        });
     return result;
 }
 
