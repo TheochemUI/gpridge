@@ -5727,7 +5727,7 @@ gpr::Coord triatomicReference()
 }  // namespace
 
 void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
-    double hidden_curvature)
+    double hidden_curvature, bool verify_trust_anchor)
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
@@ -5769,6 +5769,14 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
     midpoint.R = reference;
     midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
     midpoint.G = gpr::Coord::Zero(1, reference.cols());
+    if (verify_trust_anchor) {
+        gpr::ScaleFreeTrustConfig trust;
+        trust.tau = 1.0;
+        dimer.measured_trial_trust_.emplace(trust);
+        dimer.measured_trial_trust_->initFromTrainingSpread(0.002);
+        dimer.measured_trial_anchor_ = reference;
+        dimer.measured_trial_region_.setTrainingData(reference);
+    }
     dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
     dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
     gpr::Observation recovery;
@@ -5784,6 +5792,16 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
             (recovery.R - reference).row(0).transpose();
         EXPECT_LT(displacement.dot(H * displacement), 0.0);
         EXPECT_LT(recovery.E(0), midpoint.E(0));
+        if (verify_trust_anchor) {
+            gpr::Coord next = recovery.R + (recovery.R - reference);
+            gpr::LBFGSInfo step_info;
+            dimer.limitTranslation(recovery.R, step_info, next);
+            dimer.retractTranslation(recovery.R, next);
+            EXPECT_GT((next - recovery.R).norm(), 0.5 * displacement.norm())
+                << "A measured escape must permit progress beyond the refused center's boundary.";
+            EXPECT_LE((next - recovery.R).norm(),
+                      dimer.measured_trial_trust_->radius() + 1e-12);
+        }
     } else {
         EXPECT_EQ(recovery.R, reference);
     }
@@ -5798,6 +5816,11 @@ TEST_F(AtomicDimerTest, PositiveRitzPairCannotHideNegativeComplement)
 TEST_F(AtomicDimerTest, UnresolvedComplementCannotRequestAnEscape)
 {
     verifyCompleteMeasuredTransverseSpace(0.0);
+}
+
+TEST_F(AtomicDimerTest, MeasuredIndexEscapeReanchorsItsTrustRegion)
+{
+    verifyCompleteMeasuredTransverseSpace(-0.1, true);
 }
 
 // A surrogate fitted to a surface where every pair stretch is unstable
