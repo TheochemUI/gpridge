@@ -3879,9 +3879,10 @@ bool imageWithinSurrogateTrust(
     const gpr::Observation& trust_observations, const gpr::TrustRadius& trust,
     std::optional<double> measured_radius)
 {
-    (void)trust_observations;
-    (void)trust;
-    (void)measured_radius;
+    if (measured_radius &&
+        !isImageWithinTrainingTrust(positions, trust_observations, trust,
+                                   *measured_radius))
+        return false;
     return imageWithinPredictionKernelSupport(
         positions, atoms_config, global_observations, global_kernel);
 }
@@ -10069,6 +10070,8 @@ GPNEBResult runGpOieNeb(
                 // they can extend the region supported by observations.
                 // The global model gives every image the same motion
                 // policy despite changes in local neighbour subsets.
+                // A selected measured radius additionally bounds motion in
+                // the same neighbourhood used by the line projector.
                 const auto& band_global_kernel =
                     gp.getSexpAtCovarianceFunction();
                 for (int i = 1; i < path.numImages() - 1; ++i) {
