@@ -14,10 +14,11 @@ namespace gpr {
 /// derivatives can be consumed in bounded batches using the same weights.
 class ConditionalKernelProjection {
 public:
-    [[nodiscard]] bool prepare(
-        const Eigen::MatrixXd& joint, Eigen::Index anchor_rows,
-        Eigen::Index query_rows, Eigen::Index dimensions,
-        const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance);
+    [[nodiscard]] bool prepare(const Eigen::MatrixXd& joint,
+                               Eigen::Index anchor_rows,
+                               Eigen::Index query_rows, Eigen::Index dimensions,
+                               const Eigen::VectorXd& anchor_noise,
+                               Eigen::MatrixXd& covariance);
     [[nodiscard]] Eigen::MatrixXd derivative(
         const Eigen::MatrixXd& matrix) const;
 

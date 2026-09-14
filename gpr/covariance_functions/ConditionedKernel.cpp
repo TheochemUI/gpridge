@@ -136,10 +136,12 @@ bool conditionKernelMatrix(
         covariance, conditional_derivatives, linalg::LocalExecutor{});
 }
 
-bool ConditionalKernelProjection::prepare(
-    const Eigen::MatrixXd& joint, Eigen::Index anchor_rows,
-    Eigen::Index query_rows, Eigen::Index dimensions,
-    const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance)
+bool ConditionalKernelProjection::prepare(const Eigen::MatrixXd& joint,
+                                          Eigen::Index anchor_rows,
+                                          Eigen::Index query_rows,
+                                          Eigen::Index dimensions,
+                                          const Eigen::VectorXd& anchor_noise,
+                                          Eigen::MatrixXd& covariance)
 {
     valid_ = false;
     const Eigen::Index na = anchor_rows * (dimensions + 1);
@@ -163,9 +165,10 @@ bool ConditionalKernelProjection::prepare(
     return valid_;
 }
 
-void ConditionalKernelProjection::blocks(
-    const Eigen::MatrixXd& matrix, Eigen::MatrixXd& aa, Eigen::MatrixXd& aq,
-    Eigen::MatrixXd& qq) const
+void ConditionalKernelProjection::blocks(const Eigen::MatrixXd& matrix,
+                                         Eigen::MatrixXd& aa,
+                                         Eigen::MatrixXd& aq,
+                                         Eigen::MatrixXd& qq) const
 {
     const Eigen::Index rows = anchor_rows_ + query_rows_;
     const Eigen::Index na = anchor_rows_ * (dimensions_ + 1);
@@ -182,7 +185,8 @@ void ConditionalKernelProjection::blocks(
                      query_rows_) =
                 matrix.block(a * rows, b * rows + anchor_rows_, anchor_rows_,
                              query_rows_);
-            qq.block(a * query_rows_, b * query_rows_, query_rows_, query_rows_) =
+            qq.block(a * query_rows_, b * query_rows_, query_rows_,
+                     query_rows_) =
                 matrix.block(a * rows + anchor_rows_, b * rows + anchor_rows_,
                              query_rows_, query_rows_);
         }
@@ -216,13 +220,14 @@ bool conditionKernelMatrix(
                             anchor_noise, covariance))
         return false;
     conditional_derivatives.clear();
-    for (const auto& derivative : derivatives)
+    for (const auto& derivative: derivatives)
         if (derivative.rows() != joint.rows() ||
             derivative.cols() != joint.cols() || !derivative.allFinite())
             return false;
     conditional_derivatives.resize(derivatives.size());
     execution.forEach(derivatives.size(), [&](std::size_t index) {
-        conditional_derivatives[index] = projection.derivative(derivatives[index]);
+        conditional_derivatives[index] =
+            projection.derivative(derivatives[index]);
     });
     return true;
 }
