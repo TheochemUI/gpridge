@@ -1023,6 +1023,44 @@ TEST(ConditionedKernelTest,
     EXPECT_LT((derivatives[0] - finite_difference).norm(), 1e-6);
 }
 
+TEST(ConditionedKernelTest, ParallelDerivativesPreserveEveryEntry)
+{
+    constexpr Eigen::Index anchors = 2, queries = 5, dimensions = 6;
+    constexpr Eigen::Index channels = (anchors + queries) * (dimensions + 1);
+    Eigen::MatrixXd basis(channels, channels);
+    for (Eigen::Index i = 0; i < channels; ++i)
+        for (Eigen::Index j = 0; j < channels; ++j)
+            basis(i, j) = std::sin(0.17 * i + 0.31 * j + 0.013 * i * j);
+    const Eigen::MatrixXd joint =
+        basis * basis.transpose() + Eigen::MatrixXd::Identity(channels, channels);
+    std::vector<Eigen::MatrixXd> derivatives;
+    for (int parameter = 0; parameter < 9; ++parameter) {
+        const Eigen::MatrixXd raw =
+            basis.array().sin().matrix() * (0.1 + parameter);
+        derivatives.push_back((raw + raw.transpose()).eval());
+    }
+    const Eigen::VectorXd noise =
+        Eigen::VectorXd::LinSpaced(anchors * (dimensions + 1), 0.01, 0.08);
+    Eigen::MatrixXd reference;
+    std::vector<Eigen::MatrixXd> reference_derivatives;
+    ASSERT_TRUE(gpr::conditionKernelMatrix(
+        joint, derivatives, anchors, queries, dimensions, noise, reference,
+        reference_derivatives, gpr::linalg::LocalExecutor(1)));
+    const int maximum = gpr::linalg::LocalExecutor::parallelAvailable() ? 4 : 1;
+    for (int threads = 1; threads <= maximum; ++threads) {
+        Eigen::MatrixXd result;
+        std::vector<Eigen::MatrixXd> result_derivatives;
+        ASSERT_TRUE(gpr::conditionKernelMatrix(
+            joint, derivatives, anchors, queries, dimensions, noise, result,
+            result_derivatives, gpr::linalg::LocalExecutor(threads)));
+        EXPECT_TRUE((result.array() == reference.array()).all());
+        ASSERT_EQ(result_derivatives.size(), reference_derivatives.size());
+        for (std::size_t i = 0; i < result_derivatives.size(); ++i)
+            EXPECT_TRUE((result_derivatives[i].array() ==
+                         reference_derivatives[i].array()).all());
+    }
+}
+
 TEST(ConditionedKernelTest, HessianActionDifferentiatesConditionedMean)
 {
     using Kernel = gpr::SpeciesEnvironmentKernel;
