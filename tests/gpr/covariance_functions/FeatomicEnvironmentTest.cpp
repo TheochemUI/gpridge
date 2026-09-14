@@ -31,6 +31,29 @@ TEST(FeatomicEnvironmentTest, NormalizedSoapHasCartesianPositionDerivatives)
     }
 }
 
+TEST(FeatomicEnvironmentTest, MeanProductPreservesSoapForcesAndTranslations)
+{
+    const gpr::FeatomicEnvironmentDescriptor descriptor({8, 1, 1});
+    const gpr::SpeciesEnvironmentKernel kernel(descriptor,
+                                               {{1, 0.03}, {8, 0.05}}, 1.7);
+    Eigen::MatrixXd training(3, 9);
+    training << 0, 0, 0, 0.96, 0, 0, -0.24, 0.93, 0,
+        0, 0, 0, 0.98, 0.03, 0, -0.23, 0.90, 0.02,
+        0, 0, 0, 0.91, 0.01, 0.02, -0.20, 0.96, 0;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(30, -1.5, 2.0);
+    const Eigen::MatrixXd query = training.bottomRows(2).array() + 0.1;
+    const Eigen::VectorXd expected =
+        kernel.jointEnergyGradientCrossCovariance(query, training) * weights;
+    const auto actual = kernel.applyJointCrossCovariance(query, training, weights);
+    EXPECT_LT((actual - expected).norm(), 1e-12 * expected.norm());
+    for (Eigen::Index axis = 0; axis < 3; ++axis) {
+        const Eigen::VectorXd net = actual.segment((1 + axis) * 2, 2) +
+                                    actual.segment((4 + axis) * 2, 2) +
+                                    actual.segment((7 + axis) * 2, 2);
+        EXPECT_LT(net.norm(), 1e-11);
+    }
+}
+
 TEST(FeatomicEnvironmentTest, NeighborSpeciesVocabularySurvivesCutoffCrossings)
 {
     gpr::FeatomicEnvironmentDescriptor descriptor({1, 1, 8});

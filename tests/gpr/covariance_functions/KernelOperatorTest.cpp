@@ -1006,6 +1006,37 @@ TEST(SpeciesEnvironmentKernelTest, EnvironmentOrderingDoesNotChangeCovariance)
 
 #include "../../../gpr/covariance_functions/ConditionedKernel.h"
 
+TEST(ConditionedKernelTest, MeanProductComposesWithTheFullKernelPrior)
+{
+    const auto chart = makeWaterChart();
+    const auto environment = std::make_shared<gpr::SpeciesEnvironmentKernel>(
+        affineEnvironments,
+        gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}}, 1.7);
+    const auto primitive = std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const gpr::KernelOperator>>{
+            std::make_shared<gpr::Pullback>(chart, 1.3, 0.5), environment});
+    const gpr::Coord training = queryPositions();
+    gpr::Coord query = training;
+    query(0, 3) += 0.03;
+    query(1, 7) -= 0.02;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.7, 1.1);
+    const gpr::ConditionedKernel conditioned(
+        primitive, training.topRows(1), Eigen::VectorXd::Constant(10, 1e-4));
+    for (const gpr::KernelOperator* kernel:
+         {static_cast<const gpr::KernelOperator*>(primitive.get()),
+          static_cast<const gpr::KernelOperator*>(&conditioned)}) {
+        for (const gpr::Coord* positions: {&query, &training}) {
+            const Eigen::VectorXd explicit_product =
+                kernel->jointEnergyGradientCrossCovariance(*positions, training) *
+                weights;
+            EXPECT_LT((kernel->applyJointCrossCovariance(*positions, training,
+                                                         weights) -
+                       explicit_product).norm(),
+                      2e-12 * std::max(1.0, explicit_product.norm()));
+        }
+    }
+}
+
 TEST(ConditionedKernelTest, SelfCrossCovarianceMatchesFittedResidualTensor)
 {
     using Kernel = gpr::SpeciesEnvironmentKernel;
