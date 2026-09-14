@@ -207,6 +207,40 @@ Eigen::MatrixXd ConditionalKernelProjection::derivative(
                      weights_.transpose() * aa * weights_);
 }
 
+Eigen::MatrixXd ConditionalKernelProjection::adjoint(
+    const Eigen::MatrixXd& conditional_weight) const
+{
+    const Eigen::Index nq = query_rows_ * (dimensions_ + 1);
+    if (!valid_ || conditional_weight.rows() != nq ||
+        conditional_weight.cols() != nq || !conditional_weight.allFinite())
+        throw std::invalid_argument("invalid conditioned kernel weight");
+    const Eigen::MatrixXd qq = symmetric(conditional_weight);
+    const Eigen::MatrixXd aq = -weights_ * qq;
+    const Eigen::MatrixXd aa = symmetric(-aq * weights_.transpose());
+    const Eigen::Index rows = anchor_rows_ + query_rows_;
+    const Eigen::Index channels = rows * (dimensions_ + 1);
+    Eigen::MatrixXd result(channels, channels);
+    for (Eigen::Index a = 0; a <= dimensions_; ++a)
+        for (Eigen::Index b = 0; b <= dimensions_; ++b) {
+            result.block(a * rows, b * rows, anchor_rows_, anchor_rows_) =
+                aa.block(a * anchor_rows_, b * anchor_rows_, anchor_rows_,
+                         anchor_rows_);
+            result.block(a * rows, b * rows + anchor_rows_, anchor_rows_,
+                         query_rows_) =
+                aq.block(a * anchor_rows_, b * query_rows_, anchor_rows_,
+                         query_rows_);
+            result.block(a * rows + anchor_rows_, b * rows, query_rows_,
+                         anchor_rows_) =
+                aq.block(b * anchor_rows_, a * query_rows_, anchor_rows_,
+                         query_rows_).transpose();
+            result.block(a * rows + anchor_rows_, b * rows + anchor_rows_,
+                         query_rows_, query_rows_) =
+                qq.block(a * query_rows_, b * query_rows_, query_rows_,
+                         query_rows_);
+        }
+    return result;
+}
+
 bool conditionKernelMatrix(
     const Eigen::MatrixXd& joint,
     const std::vector<Eigen::MatrixXd>& derivatives, Eigen::Index anchor_rows,
