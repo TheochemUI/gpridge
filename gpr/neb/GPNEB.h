@@ -2930,6 +2930,11 @@ struct MeasuredBandProposalAssessment {
                                                  double reported_force_variance,
                                                  Eigen::Index dof,
                                                  double noise_variance);
+
+/// Adapt the measured-error radius independently of the exploration schedule.
+[[nodiscard]] double gradientFidelityTrustRadius(const GPNEBConfig& config,
+                                                 double radius,
+                                                 double fidelity);
 }  // namespace detail
 
 /// Push a GPNEBConfig onto a GP: profile first, then the explicit
