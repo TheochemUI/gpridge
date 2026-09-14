@@ -231,6 +231,44 @@ bool Sexpat::meanHessianVector(const Coord& training,
     return action.allFinite();
 }
 
+KernelOperator::MeanFunction Sexpat::prepareMean(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    const Eigen::Index dof = 3 * primitive_->conf_info.atoms_mov.type.size();
+    const Eigen::Index count = training.rows();
+    if (dof <= 0 || training.cols() != dof || !training.allFinite() ||
+        weights.size() != count * (dof + 1) || !weights.allFinite())
+        throw std::invalid_argument("invalid Sexpat mean coefficients");
+    const auto& lengths = primitive_->lengthScale;
+    if ((lengths.size() != 1 && lengths.size() != primitive_->conf_info.n_pt) ||
+        !(lengths.array() > 0.0).all())
+        throw std::invalid_argument("Sexpat mean requires positive lengths");
+    auto primitive = std::make_shared<SexpatCF>(*primitive_);
+    primitive->clearDistanceCache();
+    auto kernel = std::make_shared<const Sexpat>(std::move(primitive));
+    auto prepared = std::make_shared<PreparedAlphaK>();
+    if (count > 0 && !kernel->prepareAlphaK(training, weights.head(count), weights, *prepared)) {
+        return [kernel, training, weights](const Eigen::MatrixXd& query) -> Eigen::VectorXd {
+            return kernel->KernelOperator::applyJointCrossCovariance(query, training, weights);
+        };
+    }
+    return [kernel, prepared = std::shared_ptr<const PreparedAlphaK>(std::move(prepared)),
+            dof, count](const Eigen::MatrixXd& query) -> Eigen::VectorXd {
+        if (query.cols() != dof || !query.allFinite())
+            throw std::invalid_argument("invalid Sexpat mean query");
+        const Eigen::Index rows = query.rows();
+        Eigen::VectorXd result = Eigen::VectorXd::Zero(rows * (dof + 1));
+        if (rows == 0 || count == 0) return result;
+        Eigen::VectorXd energy = Eigen::VectorXd::Zero(rows);
+        Coord gradient = Coord::Zero(rows, dof);
+        kernel->predictMeanAlphaKPrepared(*prepared, query, energy, gradient);
+        result.head(rows) = energy;
+        for (Eigen::Index d = 0; d < dof; ++d)
+            result.segment((d + 1) * rows, rows) = gradient.col(d);
+        return result;
+    };
+}
+
 Eigen::VectorXd Sexpat::applyJointCrossCovariance(
     const Eigen::MatrixXd& left_positions,
     const Eigen::MatrixXd& right_positions,

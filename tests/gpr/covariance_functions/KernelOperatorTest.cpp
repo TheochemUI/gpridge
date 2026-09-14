@@ -284,6 +284,29 @@ gpr::Coord linearReferencePath()
 
 }  // namespace
 
+TEST(KernelOperatorTest, FittedSexpatMeanOwnsParametersAndPairCoefficients)
+{
+    const gpr::Coord training = linearReferencePath();
+    const gpr::Coord query = training.bottomRows(2).array() + 0.02;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(50, -0.7, 1.1);
+    gpr::KernelOperator::MeanFunction fitted;
+    Eigen::VectorXd expected;
+    {
+        gpr::SexpatCF primitive;
+        primitive.setConfInfo(makeTriatomicConfiguration());
+        primitive.setMagnSigma2(1.3);
+        primitive.setLengthScale(0.5);
+        const gpr::Sexpat kernel(primitive);
+        expected = kernel.applyJointCrossCovariance(query, training, weights);
+        fitted = kernel.prepareMean(training, weights);
+        ASSERT_TRUE(fitted);
+        primitive.setMagnSigma2(200.0);
+        primitive.setLengthScale(0.01);
+    }
+    EXPECT_EQ((fitted(query) - expected).norm(), 0.0);
+    EXPECT_EQ(fitted(gpr::Coord(0, 9)).size(), 0);
+}
+
 TEST(KernelOperatorTest, SumOfSexpatAndGeodesicHeatIsAdditive)
 {
     const gpr::AtomsConfiguration configuration = makeTriatomicConfiguration();
