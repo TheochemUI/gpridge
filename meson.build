@@ -555,6 +555,10 @@ if stdpar_gpu_compiler.found()
             '-shared',
             '-fpic',
             '-static-nvidia',
+            # Managed allocations beyond the runtime pool call weak hooks.
+            # Require their archive members inside the isolated device library.
+            '-Wl,-u,__pgi_uacc_cudaMemAllocManaged',
+            '-Wl,-u,__pgi_uacc_cudaMemFree',
             '-Wl,--version-script=' + meson.project_source_root() / 'scripts/stdpar-environment.map',
             '@INPUT@',
             '-o',
