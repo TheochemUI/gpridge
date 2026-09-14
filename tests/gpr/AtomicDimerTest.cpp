@@ -2603,7 +2603,8 @@ TEST_F(AtomicDimerTest, MeasuredForceRescueAcquiresItsDistinctProposal)
     verifyMeasuredForceRescueIsObserved();
 }
 
-void AtomicDimerTest::verifyRejectedTrialIsRefittedBeforeRescue()
+void AtomicDimerTest::verifyRejectedTrialIsRefittedBeforeRescue(
+    bool verify_contraction)
 {
     initializeDimerForFirstStepTrustTest(dimer, 0.05, false, 0.1);
     gpr::Observation training;
@@ -2666,11 +2667,31 @@ void AtomicDimerTest::verifyRejectedTrialIsRefittedBeforeRescue()
                 1e-12;
     EXPECT_TRUE(retained);
     EXPECT_FALSE(dimer.hasOptimizedCurrentObservedData());
+    if (verify_contraction) {
+        gpr::Coord repeated = accepted;
+        repeated.row(0) = measured.front().transpose();
+        gpr::LBFGSInfo step_info;
+        EXPECT_TRUE(dimer.limitTranslation(accepted, step_info, repeated));
+        EXPECT_LE((repeated - accepted).norm(),
+                  0.5 * (measured.front() - accepted.row(0).transpose()).norm() +
+                      1e-12)
+            << "The measured model rejection must contract the next proposal.";
+        dimer.retractTranslation(accepted, repeated);
+        EXPECT_LE((repeated - accepted).norm(),
+                  0.5 * (measured.front() - accepted.row(0).transpose()).norm() +
+                      1e-12)
+            << "Retraction must preserve the measured trust region.";
+    }
 }
 
 TEST_F(AtomicDimerTest, RejectedTrialIsRefittedBeforeNoMotionRescue)
 {
     verifyRejectedTrialIsRefittedBeforeRescue();
+}
+
+TEST_F(AtomicDimerTest, RejectedTrialContractsItsMeasuredTrustRegion)
+{
+    verifyRejectedTrialIsRefittedBeforeRescue(true);
 }
 
 void AtomicDimerTest::verifyFinalCurvatureUsesMeasuredForces(
