@@ -530,6 +530,9 @@ if stdpar_dep.found()
     gpr_optim_deps += stdpar_dep
 endif
 
+# Optional runtime hooks stay null unless the device library defines them.
+# Driver instrumentation shares the application's ordinary ELF namespace.
+environment_runtime_link_args = ['-Wl,-z,nodynamic-undefined-weak']
 stdpar_gpu_compiler = find_program(
     'nvc++',
     required: get_option('use_stdpar_gpu'),
@@ -563,7 +566,7 @@ if stdpar_gpu_compiler.found()
             '@INPUT@',
             '-o',
             '@OUTPUT@',
-        ],
+        ] + environment_runtime_link_args,
         build_by_default: true,
         install: get_option('do_install'),
         install_dir: get_option('libdir'),
