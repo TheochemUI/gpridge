@@ -2472,6 +2472,68 @@ TEST_F(AtomicDimerTest, SurrogateConvergenceDoesNotAcceptDimerBeforeOracleForce)
     EXPECT_TRUE(orient_previous.isApprox(initial_orient, 1e-12));
 }
 
+void AtomicDimerTest::verifyOracleKeepsSurrogateEndpoint()
+{
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, false, 1e-14, 0);
+    gpr::Observation training;
+    for (double distance: {3.0, 3.25, 3.5, 3.75, 4.0}) {
+        gpr::Observation row;
+        row.R = gpr::Coord::Zero(1, 6);
+        row.R(0, 5) = distance;
+        const double displacement = distance - 3.5;
+        row.E = gpr::FieldMatrixd::Constant(1, 1,
+                                            -0.5 * displacement * displacement);
+        row.G = gpr::Coord::Zero(1, 6);
+        row.G(0, 2) = displacement;
+        row.G(0, 5) = -displacement;
+        training.append(row);
+    }
+    setObservedDataAndFitGPR(training);
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.max_iter_new_pairs.outer = 1;
+    dimer.divisor_stop_criteria_gpr = 1e-6;
+    dimer.setUseRgminTranslation(false);
+    gpr::Observation midpoint;
+    midpoint.R = dimer.middle_point_init.R;
+    midpoint.R(0, 5) = 3.9;
+    midpoint.E = gpr::FieldMatrixd::Constant(1, 1, -0.08);
+    midpoint.G = gpr::Coord::Zero(1, 6);
+    midpoint.G(0, 2) = 0.4;
+    midpoint.G(0, 5) = -0.4;
+    const gpr::Coord accepted = midpoint.R;
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 2) = -1.0 / std::sqrt(2.0);
+    orientation(0, 5) = 1.0 / std::sqrt(2.0);
+    std::vector<Eigen::VectorXd> measured;
+    pot::PotentialWrapper oracle([&](long n, const double* r, const int*,
+                                     double* force, double* energy, double*,
+                                     const double*) {
+        measured.emplace_back(Eigen::Map<const Eigen::VectorXd>(r, 3 * n));
+        const double displacement = r[5] - r[2] - 3.5;
+        *energy = -0.5 * displacement * displacement;
+        std::fill(force, force + 3 * n, 0.0);
+        force[2] = -displacement;
+        force[5] = displacement;
+    });
+    dimer.performGPRIterations(midpoint, orientation, oracle);
+    const auto& endpoint = dimer.getFirstSurrogateActionCertificate();
+    ASSERT_TRUE(endpoint.valid);
+    ASSERT_EQ(endpoint.termination,
+              atmd::DimerSurrogateActionTermination::ForceConverged);
+    ASSERT_GT((endpoint.trial_positions - accepted).norm(), 0.2);
+    ASSERT_FALSE(measured.empty());
+    EXPECT_LT((measured.front() - endpoint.trial_positions.row(0).transpose())
+                  .norm(),
+              1e-13);
+    EXPECT_EQ(dimer.getTotalForceCalls(), measured.size());
+}
+
+TEST_F(AtomicDimerTest, OracleMeasuresTheCompletedSurrogateProposal)
+{
+    verifyOracleKeepsSurrogateEndpoint();
+}
+
 void AtomicDimerTest::verifyMeasuredForceRescueIsObserved()
 {
     initializeDimerForFirstStepTrustTest(dimer);
