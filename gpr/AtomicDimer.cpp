@@ -1406,6 +1406,8 @@ bool AtomicDimer::projectedTrustRegionStep(const gpr::Coord& R,
                                            const gpr::Coord& F, double radius,
                                            gpr::Coord& R_new)
 {
+    if (measured_trial_trust_)
+        radius = std::min(radius, measured_trial_trust_->radius());
     // The surrogate's quadratic model at R in the eigenbasis of its
     // projected Hessian, with the selected curvature reversed, is the
     // model of the modified surface whose minimum the dimer follows; the
@@ -1981,6 +1983,27 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
     return atoms_were_updated;
 }
 
+bool AtomicDimer::limitMeasuredTrial(const gpr::Coord& current,
+                                     gpr::Coord& proposed)
+{
+    if (!measured_trial_trust_ || current.rows() != 1 || proposed.rows() != 1 ||
+        measured_trial_anchor_.rows() != 1 ||
+        current.cols() != proposed.cols() ||
+        measured_trial_anchor_.cols() != current.cols())
+        return false;
+    const double radius = measured_trial_trust_->radius();
+    Eigen::VectorXd start = current.row(0).transpose();
+    if (!measured_trial_region_.isWithinTrust(start, radius))
+        start = measured_trial_anchor_.row(0).transpose();
+    Eigen::VectorXd bounded = proposed.row(0).transpose();
+    measured_trial_region_.projectLineToTrustBoundary(
+        start, proposed.row(0).transpose(), radius, bounded);
+    if ((bounded.array() == proposed.row(0).transpose().array()).all())
+        return false;
+    proposed.row(0) = bounded.transpose();
+    return true;
+}
+
 bool AtomicDimer::limitTranslation(const gpr::Coord& R,
                                    gpr::LBFGSInfo& trans_info,
                                    gpr::Coord& R_new)
@@ -2064,6 +2087,10 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R,
             step_length_is_larger_than_limit = true;
         }
     }
+    if (limitMeasuredTrial(R, R_new)) {
+        resetTranslationHistory(trans_info);
+        step_length_is_larger_than_limit = true;
+    }
     return step_length_is_larger_than_limit;
 }
 
@@ -2101,6 +2128,7 @@ bool AtomicDimer::retractTranslation(const gpr::Coord& R, gpr::Coord& R_new)
             return false;
         if ((retracted.array() == positions.array()).all()) return false;
         R_new.row(0) = retracted.transpose();
+        (void)limitMeasuredTrial(R, R_new);
         return true;
     } catch (const std::invalid_argument&) {
         return false;
@@ -4339,6 +4367,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     const double seed_oracle_force = best_oracle_force;
     gpr::Observation best_oracle_midpoint = middle_point;
     gpr::Observation accepted_oracle_midpoint = middle_point;
+    measured_trial_trust_.reset();
+    measured_trial_anchor_.resize(0, 0);
     gpr::Observation refit_oracle_midpoint = middle_point;
     gpr::Coord best_oracle_orientation = orient;
     bool use_first_hssvd_mode_as_alignment_reference =
@@ -4773,10 +4803,55 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         << ", measured force change " << measured_change
                         << "; retaining the observation and accepted center.\n";
                 oracle_trial_requires_refit = true;
+                const double displacement =
+                    (middle_point.R - accepted_oracle_midpoint.R).norm();
+                if (!measured_trial_trust_) {
+                    gpr::ScaleFreeTrustConfig trust;
+                    trust.tau = 1.0;
+                    // Geometry identity uses a 1e-6 A Euclidean resolution.
+                    trust.radius_floor = 1e-6;
+                    trust.radius_ceiling =
+                        std::max(displacement, transition_param.max_step_length);
+                    measured_trial_trust_.emplace(trust);
+                    measured_trial_trust_->initFromTrainingSpread(displacement);
+                } else if (displacement < measured_trial_trust_->radius()) {
+                    measured_trial_trust_->initFromTrainingSpread(displacement);
+                }
+                measured_trial_trust_->updateRadiusFromRhoValue(0.0);
+                measured_trial_anchor_ = accepted_oracle_midpoint.R;
+                measured_trial_region_.setTrainingData(measured_trial_anchor_);
+                log_man << "Measured trial trust: rejected displacement "
+                        << displacement << ", radius "
+                        << measured_trial_trust_->radius() << ".\n";
                 middle_point = accepted_oracle_midpoint;
                 R_previous = middle_point.R;
                 orient_previous = orient;
             } else {
+                if (measured_trial_trust_ && trial_moved) {
+                    const double predicted_force =
+                        forceNormForConvergence(predicted_endpoint);
+                    const double predicted_reduction =
+                        reference_force * reference_force -
+                        predicted_force * predicted_force;
+                    const double actual_reduction =
+                        reference_force * reference_force -
+                        trial_oracle_force * trial_oracle_force;
+                    double rho = predicted_reduction > 0.0
+                                     ? actual_reduction / predicted_reduction
+                                     : 0.0;
+                    const double displacement =
+                        (middle_point.R - accepted_oracle_midpoint.R).norm();
+                    if (displacement < 0.9 * measured_trial_trust_->radius() &&
+                        rho > measured_trial_trust_->config().rho_grow)
+                        rho = measured_trial_trust_->config().rho_grow;
+                    measured_trial_trust_->updateRadiusFromRhoValue(rho);
+                    measured_trial_anchor_ = middle_point.R;
+                    measured_trial_region_.setTrainingData(measured_trial_anchor_);
+                    log_man << "Measured trial trust: accepted displacement "
+                            << displacement << ", agreement " << rho
+                            << ", radius " << measured_trial_trust_->radius()
+                            << ".\n";
+                }
                 accepted_oracle_midpoint = middle_point;
             }
         }

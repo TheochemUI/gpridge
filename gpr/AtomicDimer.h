@@ -22,6 +22,7 @@
 #include <iosfwd>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -34,6 +35,8 @@
 #include "covariance_functions/SexpatCF.h"
 #include "gpr/Enums.h"
 #include "ml/GaussianProcessRegression.h"
+#include "ml/ScaleFreeTrustRegion.h"
+#include "ml/TrustRadius.h"
 #include "neb/DestRgsaddleClient.h"
 #include "neb/ObservationArchive.h"
 #ifdef USE_RGMIN
@@ -1350,6 +1353,12 @@ private:
     /// leave-one-out calibration, applied to the variance the next walk
     /// stops on.
     double trial_variance_calibration_ = 1.0;
+    /// The accepted-center region learned from measured model disagreement.
+    /// Its radius survives refits and bounds the whole surrogate phase.
+    std::optional<gpr::ScaleFreeTrustRegion> measured_trial_trust_;
+    gpr::TrustRadius measured_trial_region_;
+    gpr::Coord measured_trial_anchor_;
+    bool limitMeasuredTrial(const gpr::Coord& current, gpr::Coord& proposed);
     /// The midpoint the final oracle stencil last refused: a refusal at the
     /// same midpoint again is the surrogate's fixed point the oracle
     /// rejects, and no further rows there change it.
