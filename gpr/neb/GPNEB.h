@@ -1994,6 +1994,15 @@ struct OieRelaxableForceMeasure {
     const Eigen::VectorXd& local_gradient, double local_variance,
     double& pooled_energy, Eigen::VectorXd& pooled_gradient);
 
+/// Kernel support and the selected measured geometric bound govern motion.
+[[nodiscard]] bool imageWithinSurrogateTrust(
+    const Eigen::VectorXd& positions,
+    const gpr::AtomsConfiguration& atoms_config,
+    const gpr::Observation& global_observations,
+    const gpr::SexpatCF& global_kernel,
+    const gpr::Observation& trust_observations, const gpr::TrustRadius& trust,
+    std::optional<double> measured_radius);
+
 [[nodiscard]] bool precisionPoolVariance(double global_variance,
                                          double local_variance,
                                          double& pooled_variance);
