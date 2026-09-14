@@ -185,8 +185,9 @@ bool SpeciesEnvironmentKernel::meanHessianVector(
             stencil->atomic_numbers != query.atomic_numbers ||
             stencil->values.cols() != query.values.cols())
             return false;
-    ExtendedVector result = ExtendedVector::Zero(dof);
-    for (Eigen::Index a = 0; a < query.values.rows(); ++a) {
+    const auto contracted = forceFeatureWeights(rows, weights);
+    std::vector<ExtendedVector> partial(query.values.rows());
+    execution_.forEach(query.values.rows(), [&](std::size_t a) {
         const int species = query.atomic_numbers[a];
         const auto found = length_scales_.find(species);
         const double length =
@@ -196,15 +197,12 @@ bool SpeciesEnvironmentKernel::meanHessianVector(
         ExtendedVector gradient = ExtendedVector::Zero(query.values.cols());
         ExtendedVector hessian = ExtendedVector::Zero(query.values.cols());
         for (Eigen::Index row = 0; row < n; ++row) {
-            Eigen::VectorXd coefficients(dof);
-            for (Eigen::Index d = 0; d < dof; ++d)
-                coefficients(d) = weights((d + 1) * n + row);
             const auto& other = rows[row];
             for (Eigen::Index b = 0; b < other.values.rows(); ++b) {
                 if (other.atomic_numbers[b] != species) continue;
                 accumulateGaussianHermiteJet(
                     (other.values.row(b) - query.values.row(a)).transpose(),
-                    other.jacobians[b].transpose() * coefficients, rate,
+                    contracted[row].row(b).transpose(), rate,
                     weights(row), 1.0 / (length * length), magnitude_variance_,
                     gradient, hessian);
             }
@@ -213,9 +211,11 @@ bool SpeciesEnvironmentKernel::meanHessianVector(
             (norm / (12.0 * step)) *
             (8.0 * (plus1.jacobians[a] - minus1.jacobians[a]) -
              (plus2.jacobians[a] - minus2.jacobians[a]));
-        result += jacobian.cast<long double>() * hessian +
-                  curvature.cast<long double>() * gradient;
-    }
+        partial[a] = jacobian.cast<long double>() * hessian +
+                     curvature.cast<long double>() * gradient;
+    });
+    ExtendedVector result = ExtendedVector::Zero(dof);
+    for (const auto& contribution: partial) result += contribution;
     action = result.cast<double>();
     return action.allFinite();
 }
