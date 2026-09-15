@@ -24,27 +24,14 @@ struct SaddlePolishResult {
     int oracle_calls = 0;       ///< true-PES evaluations spent
     double initial_force_inf = 0.0;
     double final_force_inf = 0.0;
+    double initial_max_atom_force = 0.0;
+    double final_max_atom_force = 0.0;
     /// Quadratic-model energy correction 1/2 g^T H^{-1} g at the final
     /// point (eV): the energy the remaining force still hides.
     double quadratic_correction = 0.0;
-    bool converged = false;  ///< final_force_inf <= force_tol
+    bool converged = false;  ///< final_max_atom_force <= force_tol
 };
 
-/// Newton polish of a first-order saddle on the surrogate.
-///
-/// The climbing-image criterion stops at ||g||_inf < eps, which leaves an
-/// energy uncertainty of order eps^2 / (2 lambda) for a mode of curvature
-/// lambda: at eps = 0.05 eV/A that is 0.1 to 1.3 meV, the width of the
-/// reference barrier intervals. Each polish step takes the TRUE gradient g
-/// at the current point, the surrogate Hessian H there (central differences
-/// of the GP mean gradient, no oracle cost), solves the stationary-point
-/// condition of the quadratic model, d = -H^+ g, on the complement of the
-/// numerically null (rigid-body) space, caps the step at @p max_move per
-/// component, and spends ONE oracle call at x + d. The step is accepted when
-/// the true force decreased; otherwise it is halved once. The new row joins
-/// the session so the surrogate sharpens with every call. Stops when
-/// ||g||_inf <= @p force_tol, when a halved step still fails, or after
-/// @p max_steps accepted steps. Returns the last accepted point.
 /// First-order-saddle certificate for a converged climbing image.
 ///
 /// Verify the true-PES Hessian index in the complete Cartesian complement
@@ -140,6 +127,14 @@ struct BandMidpointCertificate {
     ActiveLearningSession& session, const NEBPath& path, double force_tol,
     NEBOracle& oracle, int max_measurements, int* oracle_calls);
 
+/// Newton polish driven by measured gradients and the surrogate Hessian.
+/// Each step solves d = -H^+ g on the resolved Hessian subspace and caps
+/// Cartesian components at max_move. Acceptance and convergence use the
+/// maximum per-atom Euclidean force, shared with the climbing-image criterion.
+/// A rejected trial is halved once; every measured row joins the session.
+/// The result retains component infinity norms as additional diagnostics.
+/// Termination occurs at force_tol, a failed halving, or max_steps accepted
+/// steps. The returned gradient is measured at the returned positions.
 [[nodiscard]] SaddlePolishResult polishSaddleOnSurrogate(
     const NEBOracle& oracle, ActiveLearningSession& session,
     const Eigen::VectorXd& x0, double e0, const Eigen::VectorXd& g0,

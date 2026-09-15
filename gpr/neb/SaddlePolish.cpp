@@ -13,6 +13,7 @@
 #include <limits>
 #include <vector>
 
+#include "NEBPath.h"
 #include "../optimization/MeasuredCurvatureSpectrum.h"
 #include "../optimization/RichardsonCurvature.h"
 
@@ -625,7 +626,9 @@ SaddlePolishResult polishSaddleOnSurrogate(
     }
     out.initial_force_inf = g0.lpNorm<Eigen::Infinity>();
     out.final_force_inf = out.initial_force_inf;
-    out.converged = out.final_force_inf <= force_tol;
+    out.initial_max_atom_force = saddleForceMagnitude(g0);
+    out.final_max_atom_force = out.initial_max_atom_force;
+    out.converged = out.final_max_atom_force <= force_tol;
     if (out.converged) return out;
 
     Eigen::VectorXd x = x0, g = g0;
@@ -641,7 +644,7 @@ SaddlePolishResult polishSaddleOnSurrogate(
         if (max_move > 0.0 && dmax > max_move) d *= max_move / dmax;
 
         bool accepted = false;
-        const double f_before = g.lpNorm<Eigen::Infinity>();
+        const double f_before = saddleForceMagnitude(g);
         for (int halving = 0; halving < 2 && !accepted; ++halving) {
             const Eigen::VectorXd x_try = x + d;
             const auto [e_try, g_try] = oracle(x_try);
@@ -649,7 +652,7 @@ SaddlePolishResult polishSaddleOnSurrogate(
             if (g_try.size() == x.size() && g_try.allFinite()) {
                 session.appendObservation(x_try, e_try, g_try);
                 (void)session.refitGPIfTrainingChanged(false);
-                if (g_try.lpNorm<Eigen::Infinity>() < f_before) {
+                if (saddleForceMagnitude(g_try) < f_before) {
                     x = x_try;
                     e = e_try;
                     g = g_try;
@@ -664,7 +667,8 @@ SaddlePolishResult polishSaddleOnSurrogate(
         out.energy = e;
         out.gradient = g;
         out.final_force_inf = g.lpNorm<Eigen::Infinity>();
-        if (out.final_force_inf <= force_tol) {
+        out.final_max_atom_force = saddleForceMagnitude(g);
+        if (out.final_max_atom_force <= force_tol) {
             out.converged = true;
             break;
         }
