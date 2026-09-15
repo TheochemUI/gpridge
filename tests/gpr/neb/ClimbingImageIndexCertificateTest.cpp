@@ -41,7 +41,8 @@ TEST(SaddlePolishTest, ForceAcceptanceUsesTheAtomicVectorNorm)
     EXPECT_FALSE(axial.converged);
     EXPECT_EQ(diagonal.converged, axial.converged);
     EXPECT_NEAR(diagonal.final_max_atom_force, std::sqrt(0.0032), 1e-14);
-    EXPECT_NEAR(diagonal.final_max_atom_force, axial.final_max_atom_force, 1e-14);
+    EXPECT_NEAR(diagonal.final_max_atom_force, axial.final_max_atom_force,
+                1e-14);
     EXPECT_EQ(calls, 0);
 }
 
