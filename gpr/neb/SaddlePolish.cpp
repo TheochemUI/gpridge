@@ -13,9 +13,9 @@
 #include <limits>
 #include <vector>
 
-#include "NEBPath.h"
 #include "../optimization/MeasuredCurvatureSpectrum.h"
 #include "../optimization/RichardsonCurvature.h"
+#include "NEBPath.h"
 
 namespace gpr {
 namespace neb {
