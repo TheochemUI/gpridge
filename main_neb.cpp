@@ -3750,9 +3750,9 @@ int main(int argc, char** argv)
                 oci.ci_final_position = polish.positions;
             }
             std::cout << "Saddle polish: steps=" << polish.steps
-                      << " calls=" << polish.oracle_calls << " |F|inf "
-                      << polish.initial_force_inf << " -> "
-                      << polish.final_force_inf << " eV/A"
+                      << " calls=" << polish.oracle_calls << " max_atom |F| "
+                      << polish.initial_max_atom_force << " -> "
+                      << polish.final_max_atom_force << " eV/A"
                       << " quadratic_correction=" << polish.quadratic_correction
                       << " eV converged=" << (polish.converged ? "yes" : "no")
                       << "\n";
