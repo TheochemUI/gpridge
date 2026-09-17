@@ -1489,8 +1489,7 @@ TEST_F(AtomicDimerTest, ObservationBroadcastRetainsFittedRows)
 #ifdef GPR_HAVE_MPI
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
 #endif
-    if (rank == 0)
-        dimer.getEnergyForAllObservationPointsRef()(0, 0) += 1e-3;
+    if (rank == 0) dimer.getEnergyForAllObservationPointsRef()(0, 0) += 1e-3;
     synchronizeObservedDataForTest();
     EXPECT_FALSE(hasOptimizedCurrentObservedDataForTest());
     optimizeGPRModelForTest();
