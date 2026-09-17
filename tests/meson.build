@@ -505,7 +505,7 @@ foreach test : test_array
                 '4',
                 '--oversubscribe',
                 test_executable,
-                '--gtest_filter=AtomicDimerTest.HigherIndexCannotConvergeAfterOneRecoveryStep:AtomicDimerTest.ForceQuietStartCannotBypassHigherIndexRecovery:AtomicDimerTest.PositiveGpSecondModeDoesNotSkipMeasuredCurvature:AtomicDimerTest.PositiveRitzPairCannotHideNegativeComplement:AtomicDimerTest.UnresolvedComplementCannotRequestAnEscape:AtomicDimerTest.MeasuredIndexEscapeReanchorsItsTrustRegion:AtomicDimerTest.CenteredIndexSpectrumResolvesCubicAxisCoupling:AtomicDimerTest.HigherIndexEscapeBacktracksUntilMeasuredEnergyDecreases',
+                '--gtest_filter=AtomicDimerTest.HigherIndexCannotConvergeAfterOneRecoveryStep:AtomicDimerTest.ForceQuietStartCannotBypassHigherIndexRecovery:AtomicDimerTest.PositiveGpSecondModeDoesNotSkipMeasuredCurvature:AtomicDimerTest.PositiveRitzPairCannotHideNegativeComplement:AtomicDimerTest.ResolvedNegativeRitzPairEscapesAnUnresolvedFullStencil:AtomicDimerTest.UnresolvedComplementCannotRequestAnEscape:AtomicDimerTest.MeasuredIndexEscapeReanchorsItsTrustRegion:AtomicDimerTest.CenteredIndexSpectrumResolvesCubicAxisCoupling:AtomicDimerTest.HigherIndexEscapeBacktracksUntilMeasuredEnergyDecreases',
             ],
             workdir: meson.project_source_root(),
             env: test_env,
