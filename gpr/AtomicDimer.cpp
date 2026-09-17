@@ -1627,8 +1627,8 @@ double AtomicDimer::directionalCurvatureUncertainty(
     {
         gpr::ScopedPhaseTimer timer(gpr::PhaseTimers::predict_seconds);
         ++gpr::PhaseTimers::predict_count;
-        variance = gpr_model->calculateObservationFunctionalVariance(stencil,
-                                                                    weights);
+        variance =
+            gpr_model->calculateObservationFunctionalVariance(stencil, weights);
         if (std::isfinite(variance) && variance < 0.0L) {
             // A negative contraction requires the full posterior's roundoff
             // bound; the prior scale cannot resolve cancellation at zero.
@@ -1637,9 +1637,10 @@ double AtomicDimer::directionalCurvatureUncertainty(
                 stencil, covariance, false);
             variance = weights.cast<long double>().dot(
                 covariance.cast<long double>() * weights.cast<long double>());
-            const long double scale = weights.cast<long double>().cwiseAbs().dot(
-                covariance.cast<long double>().cwiseAbs() *
-                weights.cast<long double>().cwiseAbs());
+            const long double scale =
+                weights.cast<long double>().cwiseAbs().dot(
+                    covariance.cast<long double>().cwiseAbs() *
+                    weights.cast<long double>().cwiseAbs());
             roundoff = 8.0L * channels *
                        std::numeric_limits<double>::epsilon() * scale;
         }

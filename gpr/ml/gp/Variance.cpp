@@ -610,9 +610,9 @@ double GaussianProcessRegression::calculateObservationFunctionalVariance(
     return calculateBackgroundObservationFunctionalVariance(positions, weights);
 }
 
-double GaussianProcessRegression::
-    calculateBackgroundObservationFunctionalVariance(
-        const EigenMatrix& positions, const Eigen::VectorXd& weights)
+double
+GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
+    const EigenMatrix& positions, const Eigen::VectorXd& weights)
 {
     ensurePosteriorFactorForPrediction();
     const bool spectral = canUseHssvdVariance();
@@ -621,8 +621,8 @@ double GaussianProcessRegression::
         // Coincident channels use the statistical-noise identity, whose
         // entrywise corrections must precede the functional contraction.
         EigenMatrix covariance;
-        calculateBackgroundObservationPosteriorCovariance(positions,
-                                                          covariance, false);
+        calculateBackgroundObservationPosteriorCovariance(positions, covariance,
+                                                          false);
         return static_cast<double>(weights.cast<long double>().dot(
             covariance.cast<long double>() * weights.cast<long double>()));
     }
