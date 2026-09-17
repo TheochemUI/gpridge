@@ -6807,6 +6807,59 @@ TEST_F(AtomicDimerTest, MeasuredDescentDoesNotAuthorizeAnotherGeometry)
     verifyMeasuredCurvatureIsLocal(true);
 }
 
+void AtomicDimerTest::verifyTerminalCertificateKeepsConfiguredTranslation()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, -0.03, 0.05});
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    dimer.setUseHssvdAnalyticCurvature(false);
+    dimer.setUseRgminTranslation(true);
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.R(0, 3) += 0.02;
+    midpoint.R(0, 7) += 0.03;
+    gpr::Coord orient = gpr::Coord::Zero(1, reference.cols());
+    orient(0, 3) = 1.0;
+    orient(0, 0) = -1.0;
+    orient.normalize();
+    gpr::Observation approximate;
+    approximate.R = midpoint.R;
+    gpr::Coord image;
+    dimer.updateLocation(orient, midpoint.R, image);
+    gpr::field::appendRows(approximate.R, image);
+    dimer.calculateApproximatePotential(approximate);
+    gpr::LBFGSInfo rotation;
+    const double curvature = dimer.performSurrogateRotation(
+        midpoint, approximate, orient, rotation);
+    ASSERT_LT(curvature, 0.0);
+
+    gpr::LBFGSInfo actual_history;
+    dimer.resetTranslationHistory(actual_history);
+    gpr::Coord actual;
+    dimer.translateDimer(midpoint, orient, approximate, curvature,
+                         actual_history, actual);
+    // The configured translator defines the proposal; a terminal index
+    // certificate only controls acceptance of a converged candidate.
+    dimer::Dimer configured(dimer.dimer_sep, false);
+    configured.setProjectRotations(true);
+    configured.setUseRgminTranslation(true);
+    gpr::LBFGSInfo expected_history;
+    gpr::Coord expected;
+    configured.translate(midpoint.R, orient, -approximate.G.topRows(1),
+                         curvature, dimer.transition_param, expected_history,
+                         expected);
+    ASSERT_GT((expected - midpoint.R).norm(), 0.0);
+    EXPECT_LT((actual - expected).norm(), 1e-12);
+}
+
+TEST_F(AtomicDimerTest, TerminalCertificateKeepsConfiguredTranslation)
+{
+    verifyTerminalCertificateKeepsConfiguredTranslation();
+}
+
 TEST_F(AtomicDimerTest, SurrogateNegativeModesAreClampedToIndexOne)
 {
     verifySurrogateNegativeModesMeasuredBeforeTranslation();
