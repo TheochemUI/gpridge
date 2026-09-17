@@ -31,8 +31,18 @@ public:
     virtual ~KernelOperator() = default;
 
     using MeanFunction = std::function<Eigen::VectorXd(const Eigen::MatrixXd&)>;
+    using CrossCovarianceFunction =
+        std::function<Eigen::MatrixXd(const Eigen::MatrixXd&)>;
     using MeanHessianFunction = std::function<bool(
         const Eigen::VectorXd&, const Eigen::VectorXd&, Eigen::VectorXd&)>;
+
+    /// Immutable observation functionals for a fixed right operand. Query
+    /// geometries are evaluated afresh; an empty function requests fallback.
+    [[nodiscard]] virtual CrossCovarianceFunction prepareCrossCovariance(
+        const Eigen::MatrixXd&) const
+    {
+        return {};
+    }
 
     /// Owning fitted derivative coefficients; query geometry is evaluated
     /// afresh. An empty function requests the generic scalar-kernel action.
@@ -95,6 +105,10 @@ public:
 [[nodiscard]] KernelOperator::MeanFunction makeKernelMean(
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
+
+[[nodiscard]] KernelOperator::CrossCovarianceFunction makeKernelCrossCovariance(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training);
 
 [[nodiscard]] KernelOperator::MeanHessianFunction makeKernelMeanHessianVector(
     std::shared_ptr<const KernelOperator> kernel,
