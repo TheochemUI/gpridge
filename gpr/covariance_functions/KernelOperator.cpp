@@ -128,9 +128,9 @@ KernelOperator::MeanHessianFunction Sum::prepareMeanHessianVector(
     terms.reserve(summands_.size());
     for (const auto& kernel: summands_)
         terms.push_back(makeKernelMeanHessianVector(kernel, training, weights));
-    return [terms = std::move(terms)](
-               const Eigen::VectorXd& position,
-               const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+    return [terms = std::move(terms)](const Eigen::VectorXd& position,
+                                      const Eigen::VectorXd& direction,
+                                      Eigen::VectorXd& action) {
         ExtendedVector result = ExtendedVector::Zero(position.size());
         for (const auto& evaluate: terms) {
             Eigen::VectorXd term;
@@ -257,7 +257,8 @@ SpeciesEnvironmentKernel::prepareMeanHessianVector(
                         const Eigen::VectorXd& direction,
                         Eigen::VectorXd& action) {
         return position.size() == dimensions &&
-               kernel.applyMeanHessianBasis(*basis, position, direction, action);
+               kernel.applyMeanHessianBasis(*basis, position, direction,
+                                            action);
     };
 }
 

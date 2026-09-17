@@ -1327,9 +1327,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         requireActivePosteriorBackground();
         const auto& state = *active_posterior_;
         Eigen::VectorXd residual = Eigen::VectorXd::Zero(direction.size());
-        if ((!state.kernel ||
-             state.residual_hessian(R.row(0).transpose(), direction,
-                                     residual)) &&
+        if ((!state.kernel || state.residual_hessian(R.row(0).transpose(),
+                                                     direction, residual)) &&
             sexpat_cov_func->meanHessianVector(
                 state.mean_positions, state.mean_weights, R.row(0).transpose(),
                 direction, hessian_vector)) {

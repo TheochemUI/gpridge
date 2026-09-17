@@ -561,8 +561,8 @@ std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::forceFeatureWeights(
 }
 
 std::shared_ptr<const SpeciesEnvironmentKernel::MeanBasis>
-SpeciesEnvironmentKernel::prepareMeanBasis(
-    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+SpeciesEnvironmentKernel::prepareMeanBasis(const Eigen::MatrixXd& training,
+                                           const Eigen::VectorXd& weights) const
 {
     const Eigen::Index rows = training.rows(), dimensions = training.cols();
     if (dimensions <= 0 || !training.allFinite() ||

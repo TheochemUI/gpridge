@@ -1164,8 +1164,8 @@ TEST(ConditionedKernelTest, FittedMeanEvaluatesEachQueryOnce)
     const gpr::Coord training = queryPositions();
     const gpr::Coord query = training.array() + 0.04;
     const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.7, 1.1);
-    const gpr::ConditionedKernel kernel(
-        primitive, training.topRows(1), Eigen::VectorXd::Constant(10, 1e-4));
+    const gpr::ConditionedKernel kernel(primitive, training.topRows(1),
+                                        Eigen::VectorXd::Constant(10, 1e-4));
     const Eigen::VectorXd expected =
         kernel.jointEnergyGradientCrossCovariance(query, training) * weights;
     const auto fitted = kernel.prepareMean(training, weights);
@@ -1202,7 +1202,7 @@ TEST(ConditionedKernelTest, FittedHessianEvaluatesOnlyTheQueryStencil)
         auto kernel = std::make_shared<gpr::ConditionedKernel>(
             sum, training.topRows(1), Eigen::VectorXd::Constant(10, 1e-4));
         ASSERT_TRUE(kernel->meanHessianVector(training, weights, position,
-                                               direction, expected));
+                                              direction, expected));
         fitted = gpr::makeKernelMeanHessianVector(kernel, training, weights);
         ASSERT_TRUE(fitted);
     }
