@@ -528,7 +528,9 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         // Alpha-K Path 2 (Schmitz/Chmiela JPCL 2022 eq.6):
         // per-test-point per-pair predict-mean, bypassing the
         // (D_train x D_test) accumulator sub-block loop.
-        if (use_alpha_k_predict_mean_ && sexpat_cov_func) {
+        if (use_alpha_k_predict_mean_ && sexpat_cov_func &&
+            !sexpat_cov_func->usesManifoldChart() &&
+            !sexpat_cov_func->usesGeodesicHeatKernel()) {
             // R_matrix is the per-observation training matrix with each
             // training POSITION repeated (D + 1) times (one row per
             // energy + per gradient component). Extract the unique
