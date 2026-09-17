@@ -1616,12 +1616,33 @@ double AtomicDimer::directionalCurvatureUncertainty(
     gpr::Coord stencil(2, R.cols());
     stencil.row(0) = R.row(0) + dimer_sep * direction.transpose();
     stencil.row(1) = R.row(0) - dimer_sep * direction.transpose();
-    gpr::EigenMatrix covariance;
+    const Eigen::Index channels = 2 * (R.cols() + 1);
+    Eigen::VectorXd weights = Eigen::VectorXd::Zero(channels);
+    for (Eigen::Index d = 0; d < R.cols(); ++d) {
+        weights(2 * (d + 1)) = direction(d) / (2.0 * dimer_sep);
+        weights(2 * (d + 1) + 1) = -weights(2 * (d + 1));
+    }
+    long double variance;
+    long double roundoff = 0.0L;
     {
         gpr::ScopedPhaseTimer timer(gpr::PhaseTimers::predict_seconds);
         ++gpr::PhaseTimers::predict_count;
-        gpr_model->calculateObservationPosteriorCovariance(stencil, covariance,
-                                                           false);
+        variance = gpr_model->calculateObservationFunctionalVariance(stencil,
+                                                                    weights);
+        if (std::isfinite(variance) && variance < 0.0L) {
+            // A negative contraction requires the full posterior's roundoff
+            // bound; the prior scale cannot resolve cancellation at zero.
+            gpr::EigenMatrix covariance;
+            gpr_model->calculateObservationPosteriorCovariance(
+                stencil, covariance, false);
+            variance = weights.cast<long double>().dot(
+                covariance.cast<long double>() * weights.cast<long double>());
+            const long double scale = weights.cast<long double>().cwiseAbs().dot(
+                covariance.cast<long double>().cwiseAbs() *
+                weights.cast<long double>().cwiseAbs());
+            roundoff = 8.0L * channels *
+                       std::numeric_limits<double>::epsilon() * scale;
+        }
     }
     const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
@@ -1630,22 +1651,6 @@ double AtomicDimer::directionalCurvatureUncertainty(
     gp_predict_variance_seconds_ += seconds;
     ++gp_predict_calls_;
     ++gp_predict_variance_calls_;
-    using ExtendedVector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
-    const Eigen::Index channels = 2 * (R.cols() + 1);
-    if (covariance.rows() != channels || covariance.cols() != channels ||
-        !covariance.allFinite())
-        return std::numeric_limits<double>::quiet_NaN();
-    ExtendedVector weights = ExtendedVector::Zero(channels);
-    for (Eigen::Index d = 0; d < R.cols(); ++d) {
-        weights(2 * (d + 1)) = direction(d) / (2.0L * dimer_sep);
-        weights(2 * (d + 1) + 1) = -weights(2 * (d + 1));
-    }
-    const long double variance =
-        weights.dot(covariance.cast<long double>() * weights);
-    const long double scale = weights.cwiseAbs().dot(
-        covariance.cast<long double>().cwiseAbs() * weights.cwiseAbs());
-    const long double roundoff =
-        8.0L * channels * std::numeric_limits<double>::epsilon() * scale;
     if (!std::isfinite(variance) || variance < -roundoff)
         return std::numeric_limits<double>::quiet_NaN();
     return std::sqrt(static_cast<double>(std::max(0.0L, variance)) *
