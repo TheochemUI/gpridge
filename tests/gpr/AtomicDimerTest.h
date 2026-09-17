@@ -111,6 +111,7 @@ public:
     void setObservedDataForOptimizationTest(
         const gpr::Observation& observed_data);
     bool hasOptimizedCurrentObservedDataForTest() const;
+    void synchronizeObservedDataForTest();
     void optimizeGPRModelForTest();
     gpr::Index_t gpOptimizeCallsForTest() const;
     void appendPhaseRecordForTest(double curvature);

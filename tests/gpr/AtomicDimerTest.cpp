@@ -913,6 +913,11 @@ void AtomicDimerTest::optimizeGPRModelForTest()
     dimer.optimizeGPRModel();
 }
 
+void AtomicDimerTest::synchronizeObservedDataForTest()
+{
+    dimer.synchronizeObservedData();
+}
+
 gpr::Index_t AtomicDimerTest::gpOptimizeCallsForTest() const
 {
     return dimer.gp_optimize_calls_;
@@ -1462,6 +1467,36 @@ TEST_F(AtomicDimerTest, OptimizeGuardSkipsUnchangedObservedData)
 
     EXPECT_EQ(gpOptimizeCallsForTest(), static_cast<gpr::Index_t>(1))
         << "Unchanged all_obs must not pay a second GP optimization.";
+}
+
+TEST_F(AtomicDimerTest, ObservationBroadcastRetainsFittedRows)
+{
+    initializeRecoveryCommunicator();
+    initializeDimerForFirstStepTrustTest(dimer);
+    gpr::Observation observed_data;
+    for (const double z: {3.0, 3.2, 3.4})
+        appendHarmonicBondObservation(observed_data, z);
+    setObservedDataForOptimizationTest(observed_data);
+    optimizeGPRModelForTest();
+    ASSERT_TRUE(hasOptimizedCurrentObservedDataForTest());
+
+    synchronizeObservedDataForTest();
+    EXPECT_TRUE(hasOptimizedCurrentObservedDataForTest());
+    if (!hasOptimizedCurrentObservedDataForTest()) optimizeGPRModelForTest();
+    EXPECT_EQ(gpOptimizeCallsForTest(), static_cast<gpr::Index_t>(1));
+
+    int rank = 0;
+#ifdef GPR_HAVE_MPI
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+#endif
+    if (rank == 0)
+        dimer.getEnergyForAllObservationPointsRef()(0, 0) += 1e-3;
+    synchronizeObservedDataForTest();
+    EXPECT_FALSE(hasOptimizedCurrentObservedDataForTest());
+    optimizeGPRModelForTest();
+    EXPECT_TRUE(hasOptimizedCurrentObservedDataForTest());
+    synchronizeObservedDataForTest();
+    EXPECT_TRUE(hasOptimizedCurrentObservedDataForTest());
 }
 
 TEST_F(AtomicDimerTest, FixedChartRefitConditionsCompleteGeometryRows)
