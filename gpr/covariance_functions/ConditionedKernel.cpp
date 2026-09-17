@@ -36,6 +36,7 @@ struct ConditionedKernel::State {
     std::shared_ptr<const KernelOperator> kernel;
     Coord anchors;
     Eigen::LLT<Eigen::MatrixXd> factor;
+    CrossCovarianceFunction anchor_covariance;
 };
 
 ConditionedKernel::ConditionedKernel(
@@ -55,9 +56,25 @@ ConditionedKernel::ConditionedKernel(
         throw std::invalid_argument("conditioned kernel anchors are singular");
     state_->kernel = std::move(kernel);
     state_->anchors = std::move(anchors);
+    state_->anchor_covariance =
+        makeKernelCrossCovariance(state_->kernel, state_->anchors);
 }
 
 ConditionedKernel::~ConditionedKernel() = default;
+
+KernelOperator::CrossCovarianceFunction
+ConditionedKernel::prepareCrossCovariance(
+    const Eigen::MatrixXd& training) const
+{
+    const auto& state = *state_;
+    const Eigen::MatrixXd weights =
+        state.factor.solve(state.anchor_covariance(training).transpose());
+    return [cross = makeKernelCrossCovariance(state.kernel, training),
+            anchors = state.anchor_covariance, weights](
+               const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
+        return cross(query) - anchors(query) * weights;
+    };
+}
 
 Eigen::MatrixXd ConditionedKernel::jointEnergyGradientCrossCovariance(
     const Eigen::MatrixXd& left, const Eigen::MatrixXd& right) const
@@ -65,10 +82,8 @@ Eigen::MatrixXd ConditionedKernel::jointEnergyGradientCrossCovariance(
     if (detail::matrixExactlyEqual(left, right))
         return jointEnergyGradientCovariance(left);
     const auto& state = *state_;
-    const Eigen::MatrixXd la =
-        state.kernel->jointEnergyGradientCrossCovariance(left, state.anchors);
-    const Eigen::MatrixXd ar =
-        state.kernel->jointEnergyGradientCrossCovariance(state.anchors, right);
+    const Eigen::MatrixXd la = state.anchor_covariance(left);
+    const Eigen::MatrixXd ar = state.anchor_covariance(right).transpose();
     return state.kernel->jointEnergyGradientCrossCovariance(left, right) -
            la * state.factor.solve(ar);
 }
@@ -78,9 +93,7 @@ Eigen::MatrixXd ConditionedKernel::jointEnergyGradientCovariance(
 {
     const auto& state = *state_;
     const Eigen::MatrixXd anchor_query =
-        state.kernel
-            ->jointEnergyGradientCrossCovariance(positions, state.anchors)
-            .transpose();
+        state.anchor_covariance(positions).transpose();
     const Eigen::MatrixXd weights = state.factor.solve(anchor_query);
     return conditionalCovariance(
         state.kernel->jointEnergyGradientCovariance(positions), anchor_query,
@@ -93,10 +106,10 @@ Eigen::MatrixXd ConditionedKernel::covarianceBlock(
 {
     const auto& state = *state_;
     const Eigen::MatrixXd la = channelRows(
-        state.kernel->jointEnergyGradientCrossCovariance(left, state.anchors),
+        state.anchor_covariance(left),
         left.rows(), left_channel);
     const Eigen::MatrixXd ra = channelRows(
-        state.kernel->jointEnergyGradientCrossCovariance(right, state.anchors),
+        state.anchor_covariance(right),
         right.rows(), right_channel);
     return state.kernel->covarianceBlock(left, right, left_channel,
                                          right_channel) -
