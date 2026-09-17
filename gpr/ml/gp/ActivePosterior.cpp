@@ -1293,10 +1293,11 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
     }
     auto primitive = std::make_shared<SexpatCF>(*sexpat_cov_func);
     primitive->clearDistanceCache();
-    state.background_mean = makeKernelMean(
-        std::make_shared<Sexpat>(std::move(primitive)), state.mean_positions,
-        state.mean_weights);
-    const double constant = const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+    state.background_mean =
+        makeKernelMean(std::make_shared<Sexpat>(std::move(primitive)),
+                       state.mean_positions, state.mean_weights);
+    const double constant =
+        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
     state.background_mean_offset = static_cast<double>(
         static_cast<long double>(y_mean_) +
         constant * state.mean_weights.head(count).cast<long double>().sum());
@@ -1465,7 +1466,8 @@ void GaussianProcessRegression::calculateActivePosteriorMean(
         for (Eigen::Index i = 0; i < observation.R.rows() && !coincident; ++i)
             for (Eigen::Index j = 0; j < state.mean_positions.rows(); ++j)
                 if ((observation.R.row(i).array() ==
-                     state.mean_positions.row(j).array()).all()) {
+                     state.mean_positions.row(j).array())
+                        .all()) {
                     coincident = true;
                     break;
                 }

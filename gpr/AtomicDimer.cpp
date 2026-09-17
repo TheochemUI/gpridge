@@ -1623,9 +1623,9 @@ double AtomicDimer::directionalCurvatureUncertainty(
         gpr_model->calculateObservationPosteriorCovariance(stencil, covariance,
                                                            false);
     }
-    const double seconds = std::chrono::duration<double>(
-                               std::chrono::steady_clock::now() - start)
-                               .count();
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
     gp_predict_seconds_ += seconds;
     gp_predict_variance_seconds_ += seconds;
     ++gp_predict_calls_;
