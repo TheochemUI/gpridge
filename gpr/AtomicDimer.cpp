@@ -5031,9 +5031,14 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     const double actual_reduction =
                         reference_force * reference_force -
                         trial_oracle_force * trial_oracle_force;
-                    double rho = predicted_reduction > 0.0
-                                     ? actual_reduction / predicted_reduction
-                                     : 0.0;
+                    const Eigen::RowVectorXd measured_force_change =
+                        middle_point.G.row(0) -
+                        accepted_oracle_midpoint.G.row(0);
+                    const Eigen::RowVectorXd predicted_force_change =
+                        predicted_endpoint.G.row(0) -
+                        predicted_reference.G.row(0);
+                    double rho = gpr::optim::gradientChangeAgreement(
+                        measured_force_change, predicted_force_change);
                     const double displacement =
                         (middle_point.R - accepted_oracle_midpoint.R).norm();
                     if (displacement < 0.9 * measured_trial_trust_->radius() &&
