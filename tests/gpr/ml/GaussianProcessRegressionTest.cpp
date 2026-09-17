@@ -7593,9 +7593,14 @@ TEST(ActivePosteriorTest, FittedMeanRetainsComposedBackgroundKernel)
             configureActivePosteriorModel(*gp);
             auto& kernel = gp->getSexpAtCovarianceFunction();
             if (chart_base) {
+                const auto internals =
+                    std::make_shared<gpr::geometry::InternalCoordinateSet>(
+                        2, std::vector<char>{},
+                        std::vector<gpr::geometry::PrimitiveInternal>{
+                            gpr::geometry::PrimitiveInternal::bond(0, 1)});
                 const auto chart =
-                    std::make_shared<gpr::geometry::AffineCoordinateChart>(
-                        full.R.row(0).transpose(), Eigen::MatrixXd(0, 6));
+                    std::make_shared<gpr::geometry::InternalCoordinateChart>(
+                        internals, full.R.row(0).transpose());
                 kernel.setManifoldChart(chart, 0.5);
             }
             kernel.setGeodesicHeatReferencePath(full.R, 0.4);
