@@ -140,6 +140,7 @@ public:
     void verifyFittedKernelRetainedUntilContradiction();
     void verifyRefitChecksCurrentPosterior(bool curvature_contradiction);
     void verifyTransverseCurvatureContradictionRefits(bool before_phase);
+    void verifyMeasuredCurvatureIsLocal(bool verify_step);
     void verifyMeasuredRotationStopsAtResolution();
     void verifyHyperparameterPoolFollowsTheFootprint();
     void verifyFixedThetaRefreshConditionsWithoutRebuild();

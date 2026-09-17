@@ -6724,6 +6724,86 @@ TEST_F(AtomicDimerTest, PhaseCurvatureContradictionRefitsTheFullModel)
     verifyTransverseCurvatureContradictionRefits(true);
 }
 
+void AtomicDimerTest::verifyMeasuredCurvatureIsLocal(bool verify_step)
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surrogate(reference, {-0.05, -0.05, -0.05});
+    setObservedDataAndFitGPR(surrogate.stencilTraining(reference));
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.dimer_sep = 1e-3;
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(reference.cols());
+    const Eigen::Vector3d bond =
+        (reference.row(0).segment<3>(3) - reference.row(0).head<3>()).transpose();
+    const double length = bond.norm();
+    direction.head<3>() = -bond.normalized() / std::sqrt(2.0);
+    direction.segment<3>(3) = -direction.head<3>();
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::Map<const Eigen::VectorXd> point(positions, 3 * n);
+        const Eigen::Vector3d separation = point.segment<3>(3) - point.head<3>();
+        const double distance = separation.norm();
+        const double q = distance - length;
+        *energy = -0.5 * q * q + q * q * q * q;
+        Eigen::Map<Eigen::VectorXd> force(forces, 3 * n);
+        force.setZero();
+        force.head<3>() = (-q + 4.0 * q * q * q) * separation / distance;
+        force.segment<3>(3) = -force.head<3>();
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    const gpr::Coord mode = direction.transpose();
+    const auto probe = [&]() {
+        dimer.pending_flat_direction_ = direction;
+        dimer.pending_flat_curvature_ = -1.0;
+        dimer.resolveFlatResidualDirection(midpoint, mode, oracle);
+    };
+    probe();
+    ASSERT_EQ(totalRecoveryCalls(calls), 2u);
+    ASSERT_EQ(dimer.measured_negative_directions_.size(), 1u);
+    ASSERT_LT(dimer.measured_negative_directions_.front().second, 0.0);
+    probe();
+    EXPECT_EQ(totalRecoveryCalls(calls), 2u);
+
+    // The same bond direction has positive curvature at q = 1/2.
+    midpoint.R.row(0) += (0.5 / std::sqrt(2.0)) * direction.transpose();
+    if (verify_step) {
+        auto& spectrum = dimer.surrogate_spectrum_;
+        spectrum.valid = true;
+        spectrum.R = midpoint.R;
+        spectrum.curvatures = Eigen::Vector2d(-2.0, -1.0);
+        spectrum.modes = Eigen::MatrixXd::Zero(reference.cols(), 2);
+        spectrum.modes(8, 0) = 1.0;
+        spectrum.modes.col(1) = direction;
+        spectrum.mode_index = 0;
+        gpr::Coord force = direction.transpose();
+        force(0, 8) = 0.1;
+        gpr::Coord proposed;
+        ASSERT_TRUE(dimer.projectedTrustRegionStep(midpoint.R, force, 0.1,
+                                                    proposed));
+        EXPECT_FALSE(dimer.last_step_descends_measured_negative_);
+        EXPECT_NEAR((proposed - midpoint.R).row(0).dot(direction), 0.0, 1e-12);
+    } else {
+        probe();
+        EXPECT_EQ(totalRecoveryCalls(calls), 4u);
+        EXPECT_TRUE(dimer.measured_negative_directions_.empty());
+    }
+}
+
+TEST_F(AtomicDimerTest, TransverseCurvatureIsRemeasuredAtMovedMidpoint)
+{
+    verifyMeasuredCurvatureIsLocal(false);
+}
+
+TEST_F(AtomicDimerTest, MeasuredDescentDoesNotAuthorizeAnotherGeometry)
+{
+    verifyMeasuredCurvatureIsLocal(true);
+}
+
 TEST_F(AtomicDimerTest, SurrogateNegativeModesAreClampedToIndexOne)
 {
     verifySurrogateNegativeModesMeasuredBeforeTranslation();
