@@ -1,0 +1,19 @@
+prec = 256!;
+display = decimal!;
+h = 2^(-20);
+for length in [|25, 30, 64|] do {
+    for centre in [|length/2, 0|] do {
+        xp = round(centre - 1/2 + h/2, 24, RN);
+        yp = round(centre + 1/2 - h/2, 24, RN);
+        xm = round(centre - 1/2 - h/2, 24, RN);
+        ym = round(centre + 1/2 + h/2, 24, RN);
+        gp = round(1 - round(yp - xp, 24, RN), 24, RN);
+        gm = round(1 - round(ym - xm, 24, RN), 24, RN);
+        curvature = (gp - gm)/(2*h);
+        expected = 0;
+        if centre == 0 then expected = 1;
+        print("FRAME", length, centre, "CURVATURE", curvature);
+        print("CHECK dyadic_curvature", curvature == expected);
+    };
+};
+quit;
