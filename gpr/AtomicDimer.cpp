@@ -1303,8 +1303,49 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         if (complete.curvatures(0) < -resolution &&
             complete.curvatures(1) > resolution)
             return true;
-        if (!(complete.curvatures(1) < -resolution)) return false;
-        escape = complete.modes.col(1);
+        if (complete.curvatures(1) < -resolution) {
+            escape = complete.modes.col(1);
+        } else {
+            // Errors in the positive complement can obscure a negative Ritz
+            // pair. Measure that pair directly at two separations: two
+            // resolved negative directions suffice for an escape, while
+            // index-one acceptance still requires the complete spectrum.
+            const Eigen::MatrixXd pair = complete.modes.leftCols(2);
+            gpr::Observation probes;
+            probes.R.resize(8, midpoint.R.cols());
+            for (Eigen::Index j = 0; j < 2; ++j) {
+                const Eigen::RowVectorXd offset =
+                    separation * pair.col(j).transpose();
+                probes.R.row(4 * j) = midpoint.R.row(0) + offset;
+                probes.R.row(4 * j + 1) = midpoint.R.row(0) - offset;
+                probes.R.row(4 * j + 2) = midpoint.R.row(0) + 0.5 * offset;
+                probes.R.row(4 * j + 3) = midpoint.R.row(0) - 0.5 * offset;
+            }
+            measure(probes);
+            if (probes.G.rows() != probes.R.rows() ||
+                probes.G.cols() != probes.R.cols() || !probes.G.allFinite())
+                return false;
+            Eigen::MatrixXd coarse(midpoint.R.cols(), 2),
+                fine(midpoint.R.cols(), 2);
+            for (Eigen::Index j = 0; j < 2; ++j) {
+                coarse.col(j) =
+                    (probes.G.row(4 * j) - probes.G.row(4 * j + 1))
+                        .transpose() /
+                    (2.0 * separation);
+                fine.col(j) =
+                    (probes.G.row(4 * j + 2) - probes.G.row(4 * j + 3))
+                        .transpose() /
+                    separation;
+            }
+            const auto refined =
+                gpr::optim::analyzeRefinedMeasuredCurvature(pair, fine, coarse);
+            if (!refined.valid) return false;
+            log_man << "Refined measured dimer Ritz pair: curvatures "
+                    << refined.curvatures.transpose() << ", resolution "
+                    << refined.resolution << ", additional observations 8.\n";
+            if (!(refined.curvatures(1) < -refined.resolution)) return false;
+            escape = refined.modes.col(1);
+        }
     }
 
     const double step = std::isfinite(transition_param.max_step_length) &&
