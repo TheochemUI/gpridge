@@ -5002,8 +5002,8 @@ TEST(DimerRelaxationProgressCertificateTest,
                   0.0);
         EXPECT_GT(predicted_reduction, 0.0);
         EXPECT_NEAR(actual_reduction / predicted_reduction, 1.0, 1e-13);
-        EXPECT_EQ(gpr::optim::consistentGradientPrediction(
-                      measured, prediction, prediction),
+        EXPECT_EQ(gpr::optim::consistentGradientPrediction(measured, prediction,
+                                                           prediction),
                   measured);
     }
 }
