@@ -6735,7 +6735,8 @@ void AtomicDimerTest::verifyMeasuredCurvatureIsLocal(bool verify_step)
     dimer.dimer_sep = 1e-3;
     Eigen::VectorXd direction = Eigen::VectorXd::Zero(reference.cols());
     const Eigen::Vector3d bond =
-        (reference.row(0).segment<3>(3) - reference.row(0).head<3>()).transpose();
+        (reference.row(0).segment<3>(3) - reference.row(0).head<3>())
+            .transpose();
     const double length = bond.norm();
     direction.head<3>() = -bond.normalized() / std::sqrt(2.0);
     direction.segment<3>(3) = -direction.head<3>();
@@ -6745,7 +6746,8 @@ void AtomicDimerTest::verifyMeasuredCurvatureIsLocal(bool verify_step)
                                      double*, const double*) {
         ++calls;
         const Eigen::Map<const Eigen::VectorXd> point(positions, 3 * n);
-        const Eigen::Vector3d separation = point.segment<3>(3) - point.head<3>();
+        const Eigen::Vector3d separation =
+            point.segment<3>(3) - point.head<3>();
         const double distance = separation.norm();
         const double q = distance - length;
         *energy = -0.5 * q * q + q * q * q * q;
@@ -6783,8 +6785,8 @@ void AtomicDimerTest::verifyMeasuredCurvatureIsLocal(bool verify_step)
         gpr::Coord force = direction.transpose();
         force(0, 8) = 0.1;
         gpr::Coord proposed;
-        ASSERT_TRUE(dimer.projectedTrustRegionStep(midpoint.R, force, 0.1,
-                                                    proposed));
+        ASSERT_TRUE(
+            dimer.projectedTrustRegionStep(midpoint.R, force, 0.1, proposed));
         EXPECT_FALSE(dimer.last_step_descends_measured_negative_);
         EXPECT_NEAR((proposed - midpoint.R).row(0).dot(direction), 0.0, 1e-12);
     } else {
