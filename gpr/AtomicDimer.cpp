@@ -640,6 +640,12 @@ std::vector<bool> AtomicDimer::hyperparameterRowPool()
     return pool;
 }
 
+void AtomicDimer::synchronizeObservedData()
+{
+    broadcastObservation(all_obs);
+    markObservedDataChanged();
+}
+
 void AtomicDimer::optimizeGPRModel()
 {
     if (gpr_model->getSexpAtCovarianceFunction().usesManifoldChart()) {
@@ -999,8 +1005,7 @@ void AtomicDimer::refineMeasuredModeCurvature(const gpr::Observation& midpoint,
     evaluateAccurateEnergyAndForce(far_image, potential,
                                    /*apply_emd_dedup=*/false);
     broadcastObservation(far_image);
-    broadcastObservation(all_obs);
-    markObservedDataChanged();
+    synchronizeObservedData();
     if (!far_image.G.allFinite() || far_image.G.cols() != orientation.cols())
         return;
     const double at_2h =
@@ -1058,8 +1063,7 @@ bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
     }
     broadcastDenseMatrix(orientation);
     broadcastObservation(image1);
-    broadcastObservation(all_obs);
-    markObservedDataChanged();
+    synchronizeObservedData();
     return recordMeasuredModeCertificate(midpoint, orientation, image1);
 }
 
@@ -1097,8 +1101,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         evaluateAccurateEnergyAndForce(observation, potential,
                                        /*apply_emd_dedup=*/false);
         broadcastObservation(observation);
-        broadcastObservation(all_obs);
-        markObservedDataChanged();
+        synchronizeObservedData();
     };
     const double separation = std::max(dimer_sep, 1.0e-3);
     gpr::Observation plus, minus;
@@ -1458,8 +1461,7 @@ void AtomicDimer::resolveSurrogateNegativeModesBeforePhase(
                                            /*apply_emd_dedup=*/false);
             broadcastObservation(*probe);
         }
-        broadcastObservation(all_obs);
-        markObservedDataChanged();
+        synchronizeObservedData();
         if (!plus.G.allFinite() || !minus.G.allFinite() ||
             plus.G.cols() != midpoint.R.cols() ||
             minus.G.cols() != midpoint.R.cols())
@@ -1521,8 +1523,7 @@ void AtomicDimer::resolveFlatResidualDirection(const gpr::Observation& midpoint,
                                        /*apply_emd_dedup=*/false);
         broadcastObservation(*probe);
     }
-    broadcastObservation(all_obs);
-    markObservedDataChanged();
+    synchronizeObservedData();
     if (!plus.G.allFinite() || !minus.G.allFinite() ||
         plus.G.cols() != midpoint.R.cols() ||
         minus.G.cols() != midpoint.R.cols())
@@ -4821,8 +4822,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         }
         midpoint_appended = broadcastBool(midpoint_appended);
         broadcastObservation(middle_point);
-        broadcastObservation(all_obs);
-        markObservedDataChanged();
+        synchronizeObservedData();
 
         bool rotation_uninformative =
             alignment_abort_tol_ > 0.0 &&
@@ -4849,8 +4849,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         }
         final_force_converged = broadcastBool(final_force_converged);
         broadcastObservation(middle_point);
-        broadcastObservation(all_obs);
-        markObservedDataChanged();
+        synchronizeObservedData();
 
         // Refit trust uses measured data at the trial, including a trial
         // rejected by the accepted-center policy. Surrogate-filled values
@@ -5101,8 +5100,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 evaluateAccurateEnergyAndForce(rescue, potential,
                                                /*apply_emd_dedup=*/false);
                 broadcastObservation(rescue);
-                broadcastObservation(all_obs);
-                markObservedDataChanged();
+                synchronizeObservedData();
                 refit_oracle_midpoint = rescue;
                 R_previous = rescue.R;
                 orient_previous = orient;
@@ -5128,8 +5126,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             evaluateAccurateEnergyAndForce(image1, potential,
                                            /*apply_emd_dedup=*/false);
             broadcastObservation(image1);
-            broadcastObservation(all_obs);
-            markObservedDataChanged();
+            synchronizeObservedData();
             final_image1_measured = true;
             const double surrogate_axis_curvature = curvature;
             bool measured_mode_converged =
@@ -5264,8 +5261,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 evaluateAccurateEnergyAndForce(image1, potential);
             }
             broadcastObservation(image1);
-            broadcastObservation(all_obs);
-            markObservedDataChanged();
+            synchronizeObservedData();
         }
         if (rotation_uninformative) {
             ++consecutive_uninformative_rotations_;
