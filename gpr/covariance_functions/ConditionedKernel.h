@@ -44,6 +44,9 @@ public:
                       Coord anchors, Eigen::VectorXd noise);
     ~ConditionedKernel() override;
 
+    [[nodiscard]] CrossCovarianceFunction prepareCrossCovariance(
+        const Eigen::MatrixXd& training) const override;
+
     [[nodiscard]] MeanHessianFunction prepareMeanHessianVector(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;

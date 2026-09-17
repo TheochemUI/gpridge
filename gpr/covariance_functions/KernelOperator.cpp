@@ -114,6 +114,27 @@ KernelOperator::MeanHessianFunction makeKernelMeanHessianVector(
     };
 }
 
+KernelOperator::CrossCovarianceFunction Sum::prepareCrossCovariance(
+    const Eigen::MatrixXd& training) const
+{
+    std::vector<CrossCovarianceFunction> terms;
+    terms.reserve(summands_.size());
+    for (const auto& kernel: summands_)
+        terms.push_back(makeKernelCrossCovariance(kernel, training));
+    return [terms = std::move(terms)](
+               const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
+        Eigen::MatrixXd result = terms.front()(query);
+        for (std::size_t i = 1; i < terms.size(); ++i) {
+            const Eigen::MatrixXd term = terms[i](query);
+            if (term.rows() != result.rows() || term.cols() != result.cols())
+                throw std::invalid_argument(
+                    "sum covariance operands have mismatched shape");
+            result += term;
+        }
+        return result;
+    };
+}
+
 KernelOperator::MeanFunction Sum::prepareMean(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {

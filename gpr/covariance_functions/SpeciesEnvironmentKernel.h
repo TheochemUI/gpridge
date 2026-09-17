@@ -43,6 +43,9 @@ public:
     using Descriptor =
         std::function<AtomicEnvironments(const Eigen::VectorXd&)>;
 
+    [[nodiscard]] CrossCovarianceFunction prepareCrossCovariance(
+        const Eigen::MatrixXd& training) const override;
+
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
