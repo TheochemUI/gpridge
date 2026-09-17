@@ -1473,6 +1473,15 @@ bool GaussianProcessRegression::evaluateActiveCovarianceFromGeometry(
     return true;
 }
 
+bool GaussianProcessRegression::contractActiveCovarianceDerivatives(
+    const TrainingKernelGeometry&, const Eigen::VectorXd&,
+    const Eigen::VectorXd&, const std::vector<bool>&, const EigenMatrix&,
+    const std::vector<Eigen::Index>&, Eigen::VectorXd& contractions, bool)
+{
+    contractions.resize(0);
+    return false;
+}
+
 bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     const TrainingKernelGeometry& geom, const EigenMatrix& x,
     const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix, bool serial_per_rank,
