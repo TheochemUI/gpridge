@@ -73,6 +73,7 @@ public:
     void expectFirstSurrogateActionPreviewMatchesExecutedStep(bool use_hssvd);
     void verifyTranslationHistoryResetsAtPhaseBoundary();
     void verifyKappaSaddleRefinement();
+    void verifyCurvatureUncertaintyUsesJointCovariance();
     void verifyFailedContourPreviewRetainsModel();
     void verifyProjectedStepContractsToTheSurrogateSaddle();
     std::size_t performPureWithInitialApproxPredictDeltaForTest(
