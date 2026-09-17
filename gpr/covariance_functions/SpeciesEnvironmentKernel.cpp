@@ -560,17 +560,8 @@ std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::forceFeatureWeights(
     return contracted;
 }
 
-struct SpeciesEnvironmentKernel::MeanBasis {
-    using FeatureRows =
-        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
-    std::vector<int> species;
-    // Prediction traverses all features of one fitted atomic environment.
-    FeatureRows values;
-    FeatureRows force_weights;
-    Eigen::VectorXd energy_weights;
-};
-
-KernelOperator::MeanFunction SpeciesEnvironmentKernel::prepareMean(
+std::shared_ptr<const SpeciesEnvironmentKernel::MeanBasis>
+SpeciesEnvironmentKernel::prepareMeanBasis(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
     const Eigen::Index rows = training.rows(), dimensions = training.cols();
@@ -607,10 +598,15 @@ KernelOperator::MeanFunction SpeciesEnvironmentKernel::prepareMean(
             offset += count;
         }
     }
+    return basis;
+}
+
+KernelOperator::MeanFunction SpeciesEnvironmentKernel::prepareMean(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
     // Feature centers and Hermite coefficients define the fitted scalar mean.
     // Training Jacobians and query results are not retained by this value.
-    return [kernel = *this,
-            basis = std::shared_ptr<const MeanBasis>(std::move(basis))](
+    return [kernel = *this, basis = prepareMeanBasis(training, weights)](
                const Eigen::MatrixXd& query) -> Eigen::VectorXd {
         return kernel.applyMeanBasis(query, *basis);
     };

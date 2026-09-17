@@ -418,6 +418,7 @@ struct GaussianProcessRegression::ActivePosteriorState {
     Coord mean_positions;
     Eigen::VectorXd mean_weights;
     KernelOperator::MeanFunction residual_mean;
+    KernelOperator::MeanHessianFunction residual_hessian;
     LaplacePosteriorStamp background;
     double output_mean;
     double output_scale;
@@ -1244,6 +1245,11 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
         state.kernel ? makeKernelMean(state.kernel, state.observations.R,
                                       state.posterior.weights())
                      : KernelOperator::MeanFunction{};
+    state.residual_hessian =
+        state.kernel
+            ? makeKernelMeanHessianVector(state.kernel, state.observations.R,
+                                          state.posterior.weights())
+            : KernelOperator::MeanHessianFunction{};
     state.mean_weights.resize(0);
     if (!sexpat_cov_func ||
         (use_hssvd_backend_ &&
@@ -1322,9 +1328,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         const auto& state = *active_posterior_;
         Eigen::VectorXd residual = Eigen::VectorXd::Zero(direction.size());
         if ((!state.kernel ||
-             state.kernel->meanHessianVector(
-                 state.observations.R, state.posterior.weights(),
-                 R.row(0).transpose(), direction, residual)) &&
+             state.residual_hessian(R.row(0).transpose(), direction,
+                                     residual)) &&
             sexpat_cov_func->meanHessianVector(
                 state.mean_positions, state.mean_weights, R.row(0).transpose(),
                 direction, hessian_vector)) {

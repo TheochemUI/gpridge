@@ -121,6 +121,29 @@ KernelOperator::MeanFunction Sum::prepareMean(
     };
 }
 
+KernelOperator::MeanHessianFunction Sum::prepareMeanHessianVector(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    std::vector<MeanHessianFunction> terms;
+    terms.reserve(summands_.size());
+    for (const auto& kernel: summands_)
+        terms.push_back(makeKernelMeanHessianVector(kernel, training, weights));
+    return [terms = std::move(terms)](
+               const Eigen::VectorXd& position,
+               const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+        ExtendedVector result = ExtendedVector::Zero(position.size());
+        for (const auto& evaluate: terms) {
+            Eigen::VectorXd term;
+            if (!evaluate(position, direction, term) ||
+                term.size() != position.size())
+                return false;
+            result += term.cast<long double>();
+        }
+        action = result.cast<double>();
+        return action.allFinite();
+    };
+}
+
 bool KernelOperator::meanHessianVector(const Coord&, const Eigen::VectorXd&,
                                        const Eigen::VectorXd&,
                                        const Eigen::VectorXd&,
@@ -220,9 +243,36 @@ bool SpeciesEnvironmentKernel::meanHessianVector(
         !training.allFinite() || !weights.allFinite() ||
         !position.allFinite() || !direction.allFinite())
         return false;
+    return applyMeanHessianBasis(*prepareMeanBasis(training, weights), position,
+                                 direction, action);
+}
+
+KernelOperator::MeanHessianFunction
+SpeciesEnvironmentKernel::prepareMeanHessianVector(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    const Eigen::Index dimensions = training.cols();
+    return [kernel = *this, basis = prepareMeanBasis(training, weights),
+            dimensions](const Eigen::VectorXd& position,
+                        const Eigen::VectorXd& direction,
+                        Eigen::VectorXd& action) {
+        return position.size() == dimensions &&
+               kernel.applyMeanHessianBasis(*basis, position, direction, action);
+    };
+}
+
+bool SpeciesEnvironmentKernel::applyMeanHessianBasis(
+    const MeanBasis& basis, const Eigen::VectorXd& position,
+    const Eigen::VectorXd& direction, Eigen::VectorXd& action) const
+{
+    const Eigen::Index dof = position.size();
+    if (dof <= 0 || direction.size() != dof || !position.allFinite() ||
+        !direction.allFinite())
+        return false;
     const auto query = descriptor_(position);
-    if (validateEnvironments(query) != dof) return false;
-    const auto rows = evaluate(training);
+    if (validateEnvironments(query) != dof ||
+        query.values.cols() != basis.values.cols())
+        return false;
     const double norm = direction.norm();
     if (norm == 0.0) {
         action = Eigen::VectorXd::Zero(dof);
@@ -239,7 +289,6 @@ bool SpeciesEnvironmentKernel::meanHessianVector(
             stencil->atomic_numbers != query.atomic_numbers ||
             stencil->values.cols() != query.values.cols())
             return false;
-    const auto contracted = forceFeatureWeights(rows, weights);
     std::vector<ExtendedVector> partial(query.values.rows());
     execution_.forEach(query.values.rows(), [&](std::size_t a) {
         const int species = query.atomic_numbers[a];
@@ -250,16 +299,13 @@ bool SpeciesEnvironmentKernel::meanHessianVector(
         const Eigen::VectorXd rate = jacobian.transpose() * direction;
         ExtendedVector gradient = ExtendedVector::Zero(query.values.cols());
         ExtendedVector hessian = ExtendedVector::Zero(query.values.cols());
-        for (Eigen::Index row = 0; row < n; ++row) {
-            const auto& other = rows[row];
-            for (Eigen::Index b = 0; b < other.values.rows(); ++b) {
-                if (other.atomic_numbers[b] != species) continue;
-                accumulateGaussianHermiteJet(
-                    (other.values.row(b) - query.values.row(a)).transpose(),
-                    contracted[row].row(b).transpose(), rate, weights(row),
-                    1.0 / (length * length), magnitude_variance_, gradient,
-                    hessian);
-            }
+        for (Eigen::Index term = 0; term < basis.values.rows(); ++term) {
+            if (basis.species[term] != species) continue;
+            accumulateGaussianHermiteJet(
+                (basis.values.row(term) - query.values.row(a)).transpose(),
+                basis.force_weights.row(term).transpose(), rate,
+                basis.energy_weights(term), 1.0 / (length * length),
+                magnitude_variance_, gradient, hessian);
         }
         const Eigen::MatrixXd curvature =
             (norm / (12.0 * step)) *

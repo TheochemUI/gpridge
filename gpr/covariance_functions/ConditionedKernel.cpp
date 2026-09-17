@@ -113,6 +113,20 @@ Eigen::VectorXd ConditionedKernel::applyJointCrossCovariance(
 KernelOperator::MeanFunction ConditionedKernel::prepareMean(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
+    const auto [positions, combined] = meanExpansion(training, weights);
+    return makeKernelMean(state_->kernel, positions, combined);
+}
+
+KernelOperator::MeanHessianFunction ConditionedKernel::prepareMeanHessianVector(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    const auto [positions, combined] = meanExpansion(training, weights);
+    return makeKernelMeanHessianVector(state_->kernel, positions, combined);
+}
+
+std::pair<Coord, Eigen::VectorXd> ConditionedKernel::meanExpansion(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
     const auto& state = *state_;
     if (training.cols() != state.anchors.cols() ||
         weights.size() != training.rows() * (training.cols() + 1) ||
@@ -134,7 +148,7 @@ KernelOperator::MeanFunction ConditionedKernel::prepareMean(
             -anchor_weights.segment(channel * state.anchors.rows(),
                                     state.anchors.rows());
     }
-    return makeKernelMean(state.kernel, positions, combined);
+    return {std::move(positions), std::move(combined)};
 }
 
 bool ConditionedKernel::meanHessianVector(const Coord& training,

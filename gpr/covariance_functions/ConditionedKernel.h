@@ -3,6 +3,7 @@
 #pragma once
 
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "../linalg/LocalExecutor.h"
@@ -43,6 +44,10 @@ public:
                       Coord anchors, Eigen::VectorXd noise);
     ~ConditionedKernel() override;
 
+    [[nodiscard]] MeanHessianFunction prepareMeanHessianVector(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
     [[nodiscard]] MeanFunction prepareMean(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
@@ -64,6 +69,8 @@ public:
         Eigen::VectorXd& action) const override;
 
 private:
+    [[nodiscard]] std::pair<Coord, Eigen::VectorXd> meanExpansion(
+        const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const;
     struct State;
     std::unique_ptr<State> state_;
 };
