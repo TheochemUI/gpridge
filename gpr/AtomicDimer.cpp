@@ -1608,26 +1608,52 @@ bool AtomicDimer::projectedTrustRegionStep(const gpr::Coord& R,
 double AtomicDimer::directionalCurvatureUncertainty(
     const gpr::Coord& R, const Eigen::VectorXd& direction)
 {
-    // sd of (g(x + h u) - g(x - h u)) . u / (2 h) under the posterior
-    // gradient variance at the two stencil points, with h the dimer
-    // separation; the gradient variances are taken uncorrelated, which
-    // bounds the true value from above.
+    // The centered directional derivative is one linear functional of the
+    // latent GP. Its variance includes both Cartesian and cross-point
+    // correlations; independent measurement noise is not latent curvature.
     if (gpr_model == nullptr || R.rows() != 1 || direction.size() != R.cols() ||
-        !(dimer_sep > 0.0) || !std::isfinite(dimer_sep))
+        !direction.allFinite() || !(dimer_sep > 0.0) ||
+        !std::isfinite(dimer_sep))
         return std::numeric_limits<double>::quiet_NaN();
-    double variance = 0.0;
-    for (const double sign: {1.0, -1.0}) {
-        variance_probe_scratch_.R =
-            R + sign * dimer_sep * direction.transpose();
-        calculateApproximateVariance(variance_probe_scratch_);
-        if (variance_probe_scratch_.G.rows() < 1 ||
-            variance_probe_scratch_.G.cols() != direction.size() ||
-            !variance_probe_scratch_.G.row(0).allFinite())
-            return std::numeric_limits<double>::quiet_NaN();
-        variance += variance_probe_scratch_.G.row(0).cwiseMax(0.0).dot(
-            direction.cwiseAbs2().transpose());
+    const auto start = std::chrono::steady_clock::now();
+    gpr::Coord stencil(2, R.cols());
+    stencil.row(0) = R.row(0) + dimer_sep * direction.transpose();
+    stencil.row(1) = R.row(0) - dimer_sep * direction.transpose();
+    gpr::EigenMatrix covariance;
+    {
+        gpr::ScopedPhaseTimer timer(gpr::PhaseTimers::predict_seconds);
+        ++gpr::PhaseTimers::predict_count;
+        gpr_model->calculateObservationPosteriorCovariance(stencil, covariance,
+                                                           false);
     }
-    return std::sqrt(variance) / (2.0 * dimer_sep);
+    if (profile_phase_timing_) {
+        const double seconds = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - start).count();
+        gp_predict_seconds_ += seconds;
+        gp_predict_variance_seconds_ += seconds;
+        ++gp_predict_calls_;
+        ++gp_predict_variance_calls_;
+    }
+    using ExtendedVector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
+    const Eigen::Index channels = 2 * (R.cols() + 1);
+    if (covariance.rows() != channels || covariance.cols() != channels ||
+        !covariance.allFinite())
+        return std::numeric_limits<double>::quiet_NaN();
+    ExtendedVector weights = ExtendedVector::Zero(channels);
+    for (Eigen::Index d = 0; d < R.cols(); ++d) {
+        weights(2 * (d + 1)) = direction(d) / (2.0L * dimer_sep);
+        weights(2 * (d + 1) + 1) = -weights(2 * (d + 1));
+    }
+    const long double variance =
+        weights.dot(covariance.cast<long double>() * weights);
+    const long double scale = weights.cwiseAbs().dot(
+        covariance.cast<long double>().cwiseAbs() * weights.cwiseAbs());
+    const long double roundoff =
+        8.0L * channels * std::numeric_limits<double>::epsilon() * scale;
+    if (!std::isfinite(variance) || variance < -roundoff)
+        return std::numeric_limits<double>::quiet_NaN();
+    return std::sqrt(static_cast<double>(std::max(0.0L, variance)) *
+                     gpr_model->reportedVarianceCalibrationFactor());
 }
 
 void AtomicDimer::applyIndexOneProjection(const Eigen::VectorXd& direction,
