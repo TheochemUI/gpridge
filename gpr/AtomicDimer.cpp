@@ -1489,10 +1489,10 @@ void AtomicDimer::resolveSurrogateNegativeModesBeforePhase(
                 << "(surrogate " << additional_gp_curvature_ << ").\n";
         if (!std::isfinite(measured_curvature) || measured_curvature < 0.0)
             return;
-        // The pair enters the refit like every other measurement: a pair
-        // the posterior explains conditions the direction out at fixed
-        // theta; a pair it cannot explain refits the hyperparameters on
-        // the search's footprint.
+        // Force errors scale with probe separation, so pointwise agreement
+        // cannot validate a contradicted curvature sign. Refit the full
+        // model before retaining its kernel as an active correction's prior.
+        curvature_requires_full_refit_ = true;
         refitGPRModel(false, plus, mode.first);
     }
 }
@@ -1552,6 +1552,8 @@ void AtomicDimer::resolveFlatResidualDirection(const gpr::Observation& midpoint,
                                                    measured_curvature);
         return;
     }
+    if (surrogate_curvature < 0.0)
+        curvature_requires_full_refit_ = true;
     refitGPRModel(false, plus, orientation);
 }
 
