@@ -3240,6 +3240,66 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       ActiveDerivativeContractionsMatchDenseAndFiniteDifference)
+{
+    configureTrainingGeometryModel(*this, conf_info);
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, geometry));
+    Eigen::VectorXd theta(3);
+    theta << std::log(0.3), std::log(0.2), std::log(0.4);
+    const Eigen::VectorXd background =
+        getSexpAtCovarianceFunction().combineParameters();
+    EigenMatrix weight(x1.rows(), x1.rows());
+    for (Eigen::Index i = 0; i < weight.rows(); ++i)
+        for (Eigen::Index j = 0; j < weight.cols(); ++j)
+            weight(i, j) = std::sin(0.3 * i + 0.7 * j);
+    for (const std::vector<bool> mask:
+         {std::vector<bool>{true, false}, {false, true}, {false, false},
+          {true, true}}) {
+        std::vector<Eigen::Index> selected;
+        for (Eigen::Index p = 2; p >= 1; --p)
+            if (mask[p - 1]) selected.push_back(p);
+        EigenMatrix covariance;
+        std::vector<EigenMatrix> derivatives;
+        ASSERT_TRUE(evaluateActiveCovarianceFromGeometry(
+            geometry, x1_ind, theta, mask, covariance, true, &derivatives,
+            selected));
+        Eigen::VectorXd contractions;
+        ASSERT_TRUE(contractActiveCovarianceDerivatives(
+            geometry, x1_ind, theta, mask, weight, selected, contractions, true));
+        ASSERT_EQ(contractions.size(), derivatives.size());
+        for (Eigen::Index p = 0; p < contractions.size(); ++p) {
+            const double expected =
+                (weight.array() * derivatives[p].array()).sum();
+            EXPECT_NEAR(contractions(p), expected,
+                        1e-10 * std::max(1.0, std::abs(expected)));
+            const Eigen::Index parameter = p == 0 ? 0 : selected[p - 1];
+            EigenMatrix displaced[2];
+            constexpr double step = 1e-6;
+            for (int sign: {-1, 1}) {
+                Eigen::VectorXd trial = theta;
+                trial(parameter) += sign * step;
+                ASSERT_TRUE(evaluateActiveCovarianceFromGeometry(
+                    geometry, x1_ind, trial, mask, displaced[(sign + 1) / 2],
+                    true));
+            }
+            const double difference =
+                (weight.array() * (displaced[1] - displaced[0]).array()).sum() /
+                (2 * step);
+            EXPECT_NEAR(contractions(p), difference,
+                        1e-7 * std::max(1.0, std::abs(expected)));
+        }
+    }
+    EXPECT_EQ((getSexpAtCovarianceFunction().combineParameters() - background)
+                  .norm(),
+              0.0);
+    Eigen::VectorXd rejected;
+    EXPECT_FALSE(contractActiveCovarianceDerivatives(
+        geometry, x1_ind, theta, {true, false}, weight, {2}, rejected, true));
+    EXPECT_EQ(rejected.size(), 0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        ObjectiveTraceBasisIsBuiltOnDemandAndInvalidatedByNewParameters)
 {
     const TrainingGeometryInputs inputs =
