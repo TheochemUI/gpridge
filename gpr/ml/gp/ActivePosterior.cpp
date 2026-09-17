@@ -418,6 +418,7 @@ struct GaussianProcessRegression::ActivePosteriorState {
     Coord mean_positions;
     Eigen::VectorXd mean_weights;
     KernelOperator::MeanFunction background_mean;
+    KernelOperator::MeanHessianFunction background_hessian;
     double background_mean_offset = 0.0;
     KernelOperator::MeanFunction residual_mean;
     KernelOperator::CrossCovarianceFunction residual_cross;
@@ -1259,6 +1260,7 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
             : KernelOperator::MeanHessianFunction{};
     state.mean_weights.resize(0);
     state.background_mean = {};
+    state.background_hessian = {};
     if (!sexpat_cov_func ||
         (use_hssvd_backend_ &&
          (!hssvd_dual_kernel_ || hssvd_local_active_set_size_ > 0)))
@@ -1293,9 +1295,12 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
     }
     auto primitive = std::make_shared<SexpatCF>(*sexpat_cov_func);
     primitive->clearDistanceCache();
+    auto background = primitive->assembledOperator();
+    if (!background) background = std::make_shared<Sexpat>(std::move(primitive));
     state.background_mean =
-        makeKernelMean(std::make_shared<Sexpat>(std::move(primitive)),
-                       state.mean_positions, state.mean_weights);
+        makeKernelMean(background, state.mean_positions, state.mean_weights);
+    state.background_hessian = makeKernelMeanHessianVector(
+        background, state.mean_positions, state.mean_weights);
     const double constant =
         const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
     state.background_mean_offset = static_cast<double>(
@@ -1347,9 +1352,9 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         Eigen::VectorXd residual = Eigen::VectorXd::Zero(direction.size());
         if ((!state.kernel || state.residual_hessian(R.row(0).transpose(),
                                                      direction, residual)) &&
-            sexpat_cov_func->meanHessianVector(
-                state.mean_positions, state.mean_weights, R.row(0).transpose(),
-                direction, hessian_vector)) {
+            state.background_hessian &&
+            state.background_hessian(R.row(0).transpose(), direction,
+                                     hessian_vector)) {
             hessian_vector += residual;
             if (ffPriorMeanActive())
                 hessian_vector += priors::applyPriorHessianPairs(

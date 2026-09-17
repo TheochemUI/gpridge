@@ -136,18 +136,57 @@ bool Sexpat::meanHessianVector(const Coord& training,
                                const Eigen::VectorXd& direction,
                                Eigen::VectorXd& action) const
 {
+    const auto fitted = prepareMeanHessianVector(training, weights);
+    return fitted && fitted(position, direction, action);
+}
+
+KernelOperator::MeanHessianFunction Sexpat::prepareMeanHessianVector(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
     const Eigen::Index n = training.rows(), dof = training.cols();
-    if (n <= 0 || dof <= 0 || position.size() != dof ||
-        direction.size() != dof || weights.size() != n * (dof + 1) ||
-        !training.allFinite() || !weights.allFinite() ||
-        !position.allFinite() || !direction.allFinite())
-        return false;
-    const auto rows = radialPairFeatures(training, primitive_->conf_info);
+    if (dof <= 0 || dof != 3 * primitive_->conf_info.atoms_mov.type.size() ||
+        weights.size() != n * (dof + 1) || !training.allFinite() ||
+        !weights.allFinite())
+        return {};
+    auto primitive = std::make_shared<SexpatCF>(*primitive_);
+    primitive->clearDistanceCache();
+    struct Basis {
+        std::vector<CutoffPairFeatures> rows;
+        std::vector<std::vector<long double>> gradient_weights;
+        Eigen::VectorXd energy_weights;
+    };
+    auto basis = std::make_shared<Basis>();
+    basis->rows = radialPairFeatures(training, primitive->conf_info);
+    basis->energy_weights = weights.head(n);
+    basis->gradient_weights.resize(n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        auto& contractions = basis->gradient_weights[i];
+        for (const auto& pair: basis->rows[i]) {
+            long double contraction = 0.0L;
+            for (Eigen::Index d = 0; d < 3; ++d) {
+                const long double first =
+                    weights((3 * pair.first + d + 1) * n + i);
+                const long double second =
+                    pair.second < dof / 3
+                        ? weights((3 * pair.second + d + 1) * n + i)
+                        : 0.0L;
+                contraction += (first - second) * pair.gradient(d);
+            }
+            contractions.push_back(contraction);
+        }
+    }
+    return [primitive = std::shared_ptr<const SexpatCF>(std::move(primitive)),
+            basis = std::shared_ptr<const Basis>(std::move(basis)), n, dof](
+               const Eigen::VectorXd& position,
+               const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+        if (position.size() != dof || direction.size() != dof ||
+            !position.allFinite() || !direction.allFinite())
+            return false;
     const Coord query_position = position.transpose();
     const auto query_rows =
-        radialPairFeatures(query_position, primitive_->conf_info);
+        radialPairFeatures(query_position, primitive->conf_info);
     const auto& query = query_rows.front();
-    const auto& lengths = primitive_->lengthScale;
+    const auto& lengths = primitive->lengthScale;
     using Vector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
     using Vector3 = Eigen::Matrix<long double, 3, 1>;
     std::vector<Vector3> velocities;
@@ -169,22 +208,9 @@ bool Sexpat::meanHessianVector(const Coord& training,
         return 1.0L / (length * length);
     };
     for (Eigen::Index i = 0; i < n; ++i) {
-        const auto& row = rows[i];
-        std::vector<long double> contractions;
-        for (const auto& pair: row) {
-            long double contraction = 0.0L;
-            for (Eigen::Index d = 0; d < 3; ++d) {
-                const long double first =
-                    weights((3 * pair.first + d + 1) * n + i);
-                const long double second =
-                    pair.second < dof / 3
-                        ? weights((3 * pair.second + d + 1) * n + i)
-                        : 0.0L;
-                contraction += (first - second) * pair.gradient(d);
-            }
-            contractions.push_back(contraction);
-        }
-        long double distance = 0.0L, scalar = weights(i), kernel_rate = 0.0L,
+        const auto& row = basis->rows[i];
+        const auto& contractions = basis->gradient_weights[i];
+        long double distance = 0.0L, scalar = basis->energy_weights(i), kernel_rate = 0.0L,
                     scalar_rate = 0.0L;
         forEachCutoffPair(
             row, query,
@@ -200,7 +226,7 @@ bool Sexpat::meanHessianVector(const Coord& training,
                 kernel_rate += 2.0L * inverse * delta * rate;
                 scalar_rate += 2.0L * inverse * rate * c;
             });
-        const long double kernel = primitive_->magnSigma2 * std::exp(-distance);
+        const long double kernel = primitive->magnSigma2 * std::exp(-distance);
         forEachCutoffPair(
             row, query,
             [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
@@ -229,6 +255,7 @@ bool Sexpat::meanHessianVector(const Coord& training,
     }
     action = result.cast<double>();
     return action.allFinite();
+    };
 }
 
 KernelOperator::MeanFunction Sexpat::prepareMean(
