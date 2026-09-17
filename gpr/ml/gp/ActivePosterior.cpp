@@ -232,14 +232,11 @@ struct ActiveFitObjective {
         result.gradient = Eigen::VectorXd::Constant(
             reduced.size(), std::numeric_limits<double>::quiet_NaN());
         const Eigen::VectorXd theta = physicalParameters(reduced);
-        const auto assemble =
-            [&](EigenMatrix& covariance,
-                std::vector<EigenMatrix>* derivatives = nullptr,
-                const std::vector<Eigen::Index>& selected = {}) {
+        const auto assemble = [&](EigenMatrix& covariance) {
                 ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
                 return model.evaluateActiveCovarianceFromGeometry(
                     geometry, geometry_indices, theta, active, covariance,
-                    false, derivatives, selected);
+                    false);
             };
         EigenMatrix covariance;
         if (!assemble(covariance)) return;
@@ -254,31 +251,18 @@ struct ActiveFitObjective {
         ++PhaseTimers::gradient_count;
         const EigenMatrix weight = projection.adjoint(
             posterior.negativeLogLikelihoodWeight().transpose());
-        const auto contract = [&](const EigenMatrix& derivative) {
-            return 0.5 * (weight.array() * derivative.array()).sum();
-        };
-        result.gradient(0) =
-            fixed_covariance.size()
-                ? contract((covariance - fixed_covariance).eval())
-                : contract(covariance);
         covariance.resize(0, 0);
-        const std::size_t width = conditioning.execution.concurrency();
-        for (std::size_t begin = 1; begin < parameters.size(); begin += width) {
-            const std::size_t end = std::min(parameters.size(), begin + width);
-            const std::vector<Eigen::Index> selected(parameters.begin() + begin,
-                                                     parameters.begin() + end);
-            std::vector<EigenMatrix> derivatives;
-            if (!assemble(covariance, &derivatives, selected) ||
-                derivatives.size() != selected.size() + 1)
+        const std::vector<Eigen::Index> selected(parameters.begin() + 1,
+                                                 parameters.end());
+        Eigen::VectorXd products;
+        {
+            ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
+            if (!model.contractActiveCovarianceDerivatives(
+                    geometry, geometry_indices, theta, active, weight, selected,
+                    products))
                 return;
-            covariance.resize(0, 0);
-            derivatives.front().resize(0, 0);
-            conditioning.execution.forEach(
-                selected.size(), [&](std::size_t index) {
-                    result.gradient(begin + index) =
-                        contract(derivatives[index + 1]);
-                });
         }
+        result.gradient = 0.5 * products;
         result.energy = posterior.negativeLogLikelihood();
     }
 };
