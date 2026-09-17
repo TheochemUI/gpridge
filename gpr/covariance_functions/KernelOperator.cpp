@@ -67,6 +67,20 @@ void requireMatchingShape(const Eigen::MatrixXd& left,
 
 }  // namespace
 
+KernelOperator::CrossCovarianceFunction makeKernelCrossCovariance(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training)
+{
+    if (!kernel || training.cols() <= 0 || !training.allFinite())
+        throw std::invalid_argument("invalid fitted covariance operand");
+    if (auto prepared = kernel->prepareCrossCovariance(training))
+        return prepared;
+    return [kernel = std::move(kernel), training](
+               const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
+        return kernel->jointEnergyGradientCrossCovariance(query, training);
+    };
+}
+
 KernelOperator::MeanFunction makeKernelMean(
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights)
