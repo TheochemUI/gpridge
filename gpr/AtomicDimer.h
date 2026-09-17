@@ -1596,6 +1596,10 @@ public:
     {
         want_second_negative_mode_ = enabled;
     }
+    [[nodiscard]] bool measuredIndexRecoveryEnabled() const noexcept
+    {
+        return want_second_negative_mode_;
+    }
     [[nodiscard]] Eigen::Index lastNegativeModeCount() const noexcept
     {
         return last_negative_mode_count_;
