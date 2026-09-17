@@ -418,6 +418,7 @@ struct GaussianProcessRegression::ActivePosteriorState {
     Coord mean_positions;
     Eigen::VectorXd mean_weights;
     KernelOperator::MeanFunction residual_mean;
+    KernelOperator::CrossCovarianceFunction residual_cross;
     KernelOperator::MeanHessianFunction residual_hessian;
     LaplacePosteriorStamp background;
     double output_mean;
@@ -1241,6 +1242,10 @@ bool GaussianProcessRegression::refreshActivePosterior(
 void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
     ActivePosteriorState& state)
 {
+    state.residual_cross =
+        state.kernel ? makeKernelCrossCovariance(state.kernel,
+                                                state.observations.R)
+                     : KernelOperator::CrossCovarianceFunction{};
     state.residual_mean =
         state.kernel ? makeKernelMean(state.kernel, state.observations.R,
                                       state.posterior.weights())
@@ -1426,8 +1431,7 @@ void GaussianProcessRegression::activePosteriorCovarianceBlocks(
         positions, state.observations.R, cross);
     if (state.kernel) {
         prior += state.kernel->jointEnergyGradientCovariance(positions);
-        cross += state.kernel->jointEnergyGradientCrossCovariance(
-            positions, state.observations.R);
+        cross += state.residual_cross(positions);
     }
 }
 
