@@ -6,7 +6,7 @@ import sympy as sp
 
 x, y, z = sp.symbols("x y z", real=True)
 coordinates = sp.Matrix([x, y, z])
-energy = -x**2 - y**2 / 2 + y**4 / 4 + 2 * z**2
+energy = -(x**2) - y**2 / 2 + y**4 / 4 + 2 * z**2
 gradient = sp.Matrix([sp.diff(energy, q) for q in coordinates])
 hessian = sp.hessian(energy, coordinates)
 point = {x: 0, y: sp.Rational(1, 4), z: 0}
