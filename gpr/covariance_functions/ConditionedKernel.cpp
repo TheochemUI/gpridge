@@ -63,15 +63,14 @@ ConditionedKernel::ConditionedKernel(
 ConditionedKernel::~ConditionedKernel() = default;
 
 KernelOperator::CrossCovarianceFunction
-ConditionedKernel::prepareCrossCovariance(
-    const Eigen::MatrixXd& training) const
+ConditionedKernel::prepareCrossCovariance(const Eigen::MatrixXd& training) const
 {
     const auto& state = *state_;
     const Eigen::MatrixXd weights =
         state.factor.solve(state.anchor_covariance(training).transpose());
     return [cross = makeKernelCrossCovariance(state.kernel, training),
-            anchors = state.anchor_covariance, weights](
-               const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
+            anchors = state.anchor_covariance,
+            weights](const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
         return cross(query) - anchors(query) * weights;
     };
 }
@@ -105,12 +104,10 @@ Eigen::MatrixXd ConditionedKernel::covarianceBlock(
     Eigen::Index left_channel, Eigen::Index right_channel) const
 {
     const auto& state = *state_;
-    const Eigen::MatrixXd la = channelRows(
-        state.anchor_covariance(left),
-        left.rows(), left_channel);
-    const Eigen::MatrixXd ra = channelRows(
-        state.anchor_covariance(right),
-        right.rows(), right_channel);
+    const Eigen::MatrixXd la =
+        channelRows(state.anchor_covariance(left), left.rows(), left_channel);
+    const Eigen::MatrixXd ra = channelRows(state.anchor_covariance(right),
+                                           right.rows(), right_channel);
     return state.kernel->covarianceBlock(left, right, left_channel,
                                          right_channel) -
            la * state.factor.solve(ra.transpose());
