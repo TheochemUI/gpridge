@@ -1628,7 +1628,8 @@ double AtomicDimer::directionalCurvatureUncertainty(
     }
     if (profile_phase_timing_) {
         const double seconds = std::chrono::duration<double>(
-            std::chrono::steady_clock::now() - start).count();
+                                   std::chrono::steady_clock::now() - start)
+                                   .count();
         gp_predict_seconds_ += seconds;
         gp_predict_variance_seconds_ += seconds;
         ++gp_predict_calls_;
