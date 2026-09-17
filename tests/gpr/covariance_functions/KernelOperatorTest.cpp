@@ -1179,6 +1179,45 @@ TEST(ConditionedKernelTest, FittedMeanEvaluatesEachQueryOnce)
     }
 }
 
+TEST(ConditionedKernelTest, FittedHessianEvaluatesOnlyTheQueryStencil)
+{
+    const auto evaluations = std::make_shared<std::atomic<int>>(0);
+    gpr::Coord training = queryPositions();
+    Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.7, 1.1);
+    const Eigen::VectorXd position = training.row(0).transpose().array() + 0.04;
+    const Eigen::VectorXd direction =
+        Eigen::VectorXd::LinSpaced(position.size(), -0.4, 0.8).normalized();
+    gpr::KernelOperator::MeanHessianFunction fitted;
+    Eigen::VectorXd expected;
+    {
+        auto primitive = std::make_shared<gpr::SpeciesEnvironmentKernel>(
+            [evaluations](const Eigen::VectorXd& point) {
+                ++*evaluations;
+                return affineEnvironments(point);
+            },
+            gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}},
+            1.7);
+        auto sum = std::make_shared<gpr::Sum>(
+            std::vector<std::shared_ptr<const gpr::KernelOperator>>{primitive});
+        auto kernel = std::make_shared<gpr::ConditionedKernel>(
+            sum, training.topRows(1), Eigen::VectorXd::Constant(10, 1e-4));
+        ASSERT_TRUE(kernel->meanHessianVector(training, weights, position,
+                                               direction, expected));
+        fitted = gpr::makeKernelMeanHessianVector(kernel, training, weights);
+        ASSERT_TRUE(fitted);
+    }
+    training.setConstant(100.0);
+    weights.setZero();
+    evaluations->store(0);
+    for (int call = 1; call <= 2; ++call) {
+        Eigen::VectorXd actual;
+        ASSERT_TRUE(fitted(position, direction, actual));
+        EXPECT_EQ(evaluations->load(), 5 * call);
+        EXPECT_LT((actual - expected).norm(),
+                  2e-11 * std::max(1.0, expected.norm()));
+    }
+}
+
 TEST(ConditionedKernelTest, SelfCrossCovarianceMatchesFittedResidualTensor)
 {
     using Kernel = gpr::SpeciesEnvironmentKernel;

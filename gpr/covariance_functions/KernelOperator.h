@@ -31,6 +31,16 @@ public:
     virtual ~KernelOperator() = default;
 
     using MeanFunction = std::function<Eigen::VectorXd(const Eigen::MatrixXd&)>;
+    using MeanHessianFunction = std::function<bool(
+        const Eigen::VectorXd&, const Eigen::VectorXd&, Eigen::VectorXd&)>;
+
+    /// Owning fitted derivative coefficients; query geometry is evaluated
+    /// afresh. An empty function requests the generic scalar-kernel action.
+    [[nodiscard]] virtual MeanHessianFunction prepareMeanHessianVector(
+        const Eigen::MatrixXd&, const Eigen::VectorXd&) const
+    {
+        return {};
+    }
 
     /// Immutable fitted coefficients with fresh evaluation at every query.
     /// An empty function requests the owning generic covariance product.
@@ -83,6 +93,10 @@ public:
 
 /// Owning fitted mean, using the kernel's representation or its exact product.
 [[nodiscard]] KernelOperator::MeanFunction makeKernelMean(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
+
+[[nodiscard]] KernelOperator::MeanHessianFunction makeKernelMeanHessianVector(
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
 
