@@ -5901,6 +5901,47 @@ void AtomicDimerTest::verifyCenteredMeasuredSpectrum()
     EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured);
 }
 
+void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.1, 0.2});
+    auto* model = dimer.getGPRModel();
+    model->setHssvdBackend(true);
+    model->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(reference.cols());
+    direction(3) = std::sqrt(0.5);
+    direction(6) = -std::sqrt(0.5);
+    gpr::Coord stencil(2, reference.cols());
+    stencil.row(0) = reference.row(0) + dimer.dimer_sep * direction.transpose();
+    stencil.row(1) = reference.row(0) - dimer.dimer_sep * direction.transpose();
+    Eigen::VectorXd weights = Eigen::VectorXd::Zero(2 * (reference.cols() + 1));
+    for (Eigen::Index d = 0; d < reference.cols(); ++d) {
+        weights(2 * (d + 1)) = direction(d) / (2 * dimer.dimer_sep);
+        weights(2 * (d + 1) + 1) = -weights(2 * (d + 1));
+    }
+    gpr::FieldMatrixd covariance;
+    model->calculateObservationPosteriorCovariance(stencil, covariance, false);
+    const double expected = std::sqrt(std::max(
+        0.0, weights.dot(covariance * weights) *
+                 model->reportedVarianceCalibrationFactor()));
+    ASSERT_GT(expected, 0.0);
+    for (const auto convention:
+         {gpr::GaussianProcessRegression::VarianceConvention::Latent,
+          gpr::GaussianProcessRegression::VarianceConvention::Predictive}) {
+        model->setVarianceConvention(convention);
+        EXPECT_NEAR(dimer.directionalCurvatureUncertainty(reference, direction),
+                    expected, 2e-11 * std::max(1.0, expected));
+    }
+}
+
+TEST_F(AtomicDimerTest, CurvatureUncertaintyUsesJointCovariance)
+{
+    verifyCurvatureUncertaintyUsesJointCovariance();
+}
+
 TEST_F(AtomicDimerTest, CenteredIndexSpectrumResolvesCubicAxisCoupling)
 {
     verifyCenteredMeasuredSpectrum();
