@@ -4860,6 +4860,35 @@ TEST(DimerRelaxationCycleCertificateTest, ProgressingStateIsNotACycle)
 }
 
 TEST(DimerRelaxationCycleCertificateTest,
+     ResolvedTrustRadiusStepsAreNotGeometryCycles)
+{
+    gpr::Coord current(1, 6);
+    current << -2.0, 0.5, 0.25, 2.0, -0.5, -0.25;
+    for (double step: {1e-6, std::ldexp(1.0, -20), std::ldexp(1.0, -30)}) {
+        gpr::Coord proposed = current;
+        proposed(0, 0) += step;
+        const auto certificate = atmd::certifyDimerRelaxationCycle(
+            current, proposed, nullptr, 0.075, 0.075);
+        EXPECT_FALSE(certificate.terminate) << "step=" << step;
+        EXPECT_EQ(certificate.kind, atmd::DimerRelaxationCycleKind::None);
+    }
+}
+
+TEST(DimerRelaxationCycleCertificateTest,
+     OnlyFiniteCoordinatesCanCertifyARepeatedState)
+{
+    gpr::Coord current = gpr::Coord::Constant(1, 3, 2.0);
+    gpr::Coord proposed = current;
+    proposed(0, 0) = std::nextafter(current(0, 0), 3.0);
+    EXPECT_TRUE(atmd::dimerGeometriesCoincide(current, proposed));
+    proposed(0, 0) = std::numeric_limits<double>::infinity();
+    EXPECT_FALSE(atmd::dimerGeometriesCoincide(current, proposed));
+    EXPECT_FALSE(atmd::dimerGeometriesCoincide(proposed, proposed));
+    proposed(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(atmd::dimerGeometriesCoincide(current, proposed));
+}
+
+TEST(DimerRelaxationCycleCertificateTest,
      FirstStepWithoutPrecedingCannotBePeriodTwo)
 {
     gpr::Coord current(1, 3);
