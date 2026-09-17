@@ -25,14 +25,19 @@ assert sp.simplify(1 - (change + predicted_change).norm() / change.norm()) == -1
 merit_reduction = sp.expand(reference.dot(reference) - trial.dot(trial))
 assert merit_reduction == -sp.Rational(21, 10000) * scale**2
 
-print(json.dumps({
-    "status": "proved",
-    "sympy_version": sp.__version__,
-    "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-    "exact_model_agreement": "1",
-    "opposite_change_agreement": "-1",
-    "force_merit_reduction": str(merit_reduction),
-    "constant_bias_change_error": "0",
-    "bound_argument": "||a-b|| <= ||a||+||b|| <= 2 max(||a||,||b||)",
-    "scope": "Radius adaptation measures model accuracy; oracle acceptance and saddle index remain separate.",
-}, indent=2))
+print(
+    json.dumps(
+        {
+            "status": "proved",
+            "sympy_version": sp.__version__,
+            "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            "exact_model_agreement": "1",
+            "opposite_change_agreement": "-1",
+            "force_merit_reduction": str(merit_reduction),
+            "constant_bias_change_error": "0",
+            "bound_argument": "||a-b|| <= ||a||+||b|| <= 2 max(||a||,||b||)",
+            "scope": "Radius adaptation measures model accuracy; oracle acceptance and saddle index remain separate.",
+        },
+        indent=2,
+    )
+)
