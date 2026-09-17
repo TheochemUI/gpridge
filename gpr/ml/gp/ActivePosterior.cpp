@@ -233,11 +233,10 @@ struct ActiveFitObjective {
             reduced.size(), std::numeric_limits<double>::quiet_NaN());
         const Eigen::VectorXd theta = physicalParameters(reduced);
         const auto assemble = [&](EigenMatrix& covariance) {
-                ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
-                return model.evaluateActiveCovarianceFromGeometry(
-                    geometry, geometry_indices, theta, active, covariance,
-                    false);
-            };
+            ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
+            return model.evaluateActiveCovarianceFromGeometry(
+                geometry, geometry_indices, theta, active, covariance, false);
+        };
         EigenMatrix covariance;
         if (!assemble(covariance)) return;
         if (fixed_covariance.size()) covariance += fixed_covariance;
