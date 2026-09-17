@@ -1388,6 +1388,8 @@ private:
     double gp_predict_seconds_ = 0.0;
     double gp_predict_mean_seconds_ = 0.0;
     double gp_predict_variance_seconds_ = 0.0;
+    // Mode timing includes covariance queries used to classify its spectrum.
+    double gp_mode_seconds_ = 0.0;
     double gp_fixed_theta_refresh_seconds_ = 0.0;
     gpr::Index_t accurate_potential_calls_ = 0;
     gpr::Index_t gp_optimize_calls_ = 0;

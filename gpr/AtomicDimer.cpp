@@ -549,6 +549,7 @@ void AtomicDimer::clear()
     gp_predict_seconds_ = 0.0;
     gp_predict_mean_seconds_ = 0.0;
     gp_predict_variance_seconds_ = 0.0;
+    gp_mode_seconds_ = 0.0;
     gp_fixed_theta_refresh_seconds_ = 0.0;
     use_hssvd_analytic_curvature_ = false;
     accurate_potential_calls_ = 0;
@@ -812,8 +813,6 @@ void AtomicDimer::calculateApproximatePotential(gpr::Observation& obs)
         ++gpr::PhaseTimers::predict_count;
         gpr_model->calculatePotentialDispatched(obs);
     }
-    if (!profile_phase_timing_) return;
-
     const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
             .count();
@@ -831,8 +830,6 @@ void AtomicDimer::calculateApproximateVariance(gpr::Observation& obs)
         ++gpr::PhaseTimers::predict_count;
         gpr_model->calculateVarianceDispatched(obs);
     }
-    if (!profile_phase_timing_) return;
-
     const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
             .count();
@@ -1626,15 +1623,13 @@ double AtomicDimer::directionalCurvatureUncertainty(
         gpr_model->calculateObservationPosteriorCovariance(stencil, covariance,
                                                            false);
     }
-    if (profile_phase_timing_) {
-        const double seconds = std::chrono::duration<double>(
-                                   std::chrono::steady_clock::now() - start)
-                                   .count();
-        gp_predict_seconds_ += seconds;
-        gp_predict_variance_seconds_ += seconds;
-        ++gp_predict_calls_;
-        ++gp_predict_variance_calls_;
-    }
+    const double seconds = std::chrono::duration<double>(
+                               std::chrono::steady_clock::now() - start)
+                               .count();
+    gp_predict_seconds_ += seconds;
+    gp_predict_variance_seconds_ += seconds;
+    ++gp_predict_calls_;
+    ++gp_predict_variance_calls_;
     using ExtendedVector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
     const Eigen::Index channels = 2 * (R.cols() + 1);
     if (covariance.rows() != channels || covariance.cols() != channels ||
@@ -3364,6 +3359,7 @@ gpr::Coord AtomicDimer::lowestModeFromGradientJacobian(
 std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
     const gpr::Coord& R, const gpr::Coord* seed_orient)
 {
+    gpr::ScopedPhaseTimer mode_timer(gp_mode_seconds_);
     const double no_curvature = std::numeric_limits<double>::quiet_NaN();
     auto empty_mode = [&]() -> std::pair<gpr::Coord, double> {
         return {gpr::Coord{}, no_curvature};
@@ -4587,6 +4583,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 << " pt_asm=" << gpr::PhaseTimers::assembly_seconds
                 << " pt_pred=" << gpr::PhaseTimers::predict_seconds
                 << " npred=" << gpr::PhaseTimers::predict_count
+                << " gp_mean_total=" << gp_predict_mean_seconds_
+                << " gp_variance_total=" << gp_predict_variance_seconds_
+                << " gp_mode_total=" << gp_mode_seconds_
                 << " pt_oracle=" << gpr::PhaseTimers::oracle_seconds << "\n";
         if (auto* tracker = gpr::track::activeRun()) {
             // The dimer's state at every outer boundary: where the midpoint
