@@ -3253,9 +3253,10 @@ TEST_F(GaussianProcessRegressionTest,
     for (Eigen::Index i = 0; i < weight.rows(); ++i)
         for (Eigen::Index j = 0; j < weight.cols(); ++j)
             weight(i, j) = std::sin(0.3 * i + 0.7 * j);
-    for (const std::vector<bool> mask:
-         {std::vector<bool>{true, false}, {false, true}, {false, false},
-          {true, true}}) {
+    for (const std::vector<bool> mask: {std::vector<bool>{true, false},
+                                        {false, true},
+                                        {false, false},
+                                        {true, true}}) {
         std::vector<Eigen::Index> selected;
         for (Eigen::Index p = 2; p >= 1; --p)
             if (mask[p - 1]) selected.push_back(p);
@@ -3265,8 +3266,9 @@ TEST_F(GaussianProcessRegressionTest,
             geometry, x1_ind, theta, mask, covariance, true, &derivatives,
             selected));
         Eigen::VectorXd contractions;
-        ASSERT_TRUE(contractActiveCovarianceDerivatives(
-            geometry, x1_ind, theta, mask, weight, selected, contractions, true));
+        ASSERT_TRUE(contractActiveCovarianceDerivatives(geometry, x1_ind, theta,
+                                                        mask, weight, selected,
+                                                        contractions, true));
         ASSERT_EQ(contractions.size(), derivatives.size());
         for (Eigen::Index p = 0; p < contractions.size(); ++p) {
             const double expected =
@@ -3290,9 +3292,9 @@ TEST_F(GaussianProcessRegressionTest,
                         1e-7 * std::max(1.0, std::abs(expected)));
         }
     }
-    EXPECT_EQ((getSexpAtCovarianceFunction().combineParameters() - background)
-                  .norm(),
-              0.0);
+    EXPECT_EQ(
+        (getSexpAtCovarianceFunction().combineParameters() - background).norm(),
+        0.0);
     Eigen::VectorXd rejected;
     EXPECT_FALSE(contractActiveCovarianceDerivatives(
         geometry, x1_ind, theta, {true, false}, weight, {2}, rejected, true));
