@@ -1296,7 +1296,8 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
     auto primitive = std::make_shared<SexpatCF>(*sexpat_cov_func);
     primitive->clearDistanceCache();
     auto background = primitive->assembledOperator();
-    if (!background) background = std::make_shared<Sexpat>(std::move(primitive));
+    if (!background)
+        background = std::make_shared<Sexpat>(std::move(primitive));
     state.background_mean =
         makeKernelMean(background, state.mean_positions, state.mean_weights);
     state.background_hessian = makeKernelMeanHessianVector(

@@ -7625,8 +7625,8 @@ TEST(ActivePosteriorTest, FittedMeanRetainsComposedBackgroundKernel)
         const Coord point = query.R.topRows(1);
         const Eigen::VectorXd direction =
             Eigen::VectorXd::LinSpaced(6, -0.3, 0.5);
-        ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
-            point, direction, actual_action));
+        ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(point, direction,
+                                                               actual_action));
         ASSERT_TRUE(dense.calculateMeanHessianVectorDispatched(
             point, direction, expected_action));
         EXPECT_LT((actual_action - expected_action).norm(),
