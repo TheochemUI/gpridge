@@ -7737,6 +7737,55 @@ TEST(ActivePosteriorTest, HssvdBackgroundMatchesSequentialConditioning)
     EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
 }
 
+TEST(ActivePosteriorTest, FunctionalVarianceMatchesTheGlobalLatentCovariance)
+{
+    const Observation full = activePosteriorTraining();
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(14, -0.4, 0.8);
+    for (const bool spectral: {false, true}) {
+        for (const bool active: {false, true}) {
+            SCOPED_TRACE(::testing::Message() << spectral << " " << active);
+            GaussianProcessRegression model;
+            configureActivePosteriorModel(model);
+            model.setHssvdBackend(spectral);
+            Observation old;
+            old.R = full.R.topRows(1);
+            old.E = full.E.topRows(1);
+            old.G = full.G.topRows(1);
+            model.updateModelWithFullData(active ? old : full);
+            if (active)
+                ASSERT_TRUE(model.conditionActivePosterior(
+                    full, std::make_shared<RelativeCoordinateCorrection>()));
+            for (int query_kind = 0; query_kind < 3; ++query_kind) {
+                Coord positions = full.R.bottomRows(2);
+                if (query_kind == 0) {
+                    positions.row(0) = h2ZblPositions(1.01);
+                    positions.row(1) = h2ZblPositions(1.27);
+                } else if (query_kind == 1) {
+                    positions.row(0) = full.R.row(0);
+                }
+                EigenMatrix covariance;
+                model.calculateObservationPosteriorCovariance(
+                    positions, covariance, false);
+                const double expected = weights.dot(covariance * weights);
+                for (const auto convention: {
+                         GaussianProcessRegression::VarianceConvention::Latent,
+                         GaussianProcessRegression::VarianceConvention::Predictive}) {
+                    model.setVarianceConvention(convention);
+                    EXPECT_NEAR(model.calculateObservationFunctionalVariance(
+                                    positions, weights),
+                                expected, 1e-10 * std::max(1.0, std::abs(expected)));
+                }
+            }
+            EXPECT_DOUBLE_EQ(model.calculateObservationFunctionalVariance(
+                                 Coord(0, 6), Eigen::VectorXd()),
+                             0.0);
+            EXPECT_THROW((void)model.calculateObservationFunctionalVariance(
+                             full.R, weights),
+                         std::invalid_argument);
+        }
+    }
+}
+
 TEST(ActivePosteriorTest, SpectralCovariancePreservesRepeatedTrainingChannels)
 {
     GaussianProcessRegression model, dense;
