@@ -39,6 +39,7 @@
 #include "ml/TrustRadius.h"
 #include "neb/DestRgsaddleClient.h"
 #include "neb/ObservationArchive.h"
+#include "optimization/CoordinateResolution.h"
 #ifdef USE_RGMIN
 #include "optimization/RgminStep.h"
 #endif
@@ -107,16 +108,11 @@ struct DimerRelaxationCycleCertificate {
     bool retain_current = true;
 };
 
-/// Coordinate-resolution geometry identity for dimer cycle certificates.
-/// Matches the GPNEB ~positionsCoincide~ threshold: squared Euclidean
-/// residual of 1e-12 on the flattened coordinate matrix.
+/// Numerical geometry identity for cycle detection and measured-force rescue.
 [[nodiscard]] inline bool dimerGeometriesCoincide(const gpr::Coord& a,
                                                   const gpr::Coord& b) noexcept
 {
-    if (a.rows() != b.rows() || a.cols() != b.cols() || a.size() == 0) {
-        return false;
-    }
-    return (a - b).squaredNorm() <= 1e-12;
+    return gpr::optim::coordinatesCoincideAtRoundoff(a, b);
 }
 
 /// Terminal certificate for a condition-driven dimer relaxation step.

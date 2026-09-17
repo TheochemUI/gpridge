@@ -5012,7 +5012,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 if (!measured_trial_trust_) {
                     gpr::ScaleFreeTrustConfig trust;
                     trust.tau = 1.0;
-                    // Geometry identity uses a 1e-6 A Euclidean resolution.
+                    // The acquisition radius is independent of the
+                    // roundoff criterion for numerical stagnation.
                     trust.radius_floor = 1e-6;
                     trust.radius_ceiling = std::max(
                         displacement, transition_param.max_step_length);
