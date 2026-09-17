@@ -16,12 +16,21 @@ def dot(left, right):
     return sum(left.multiply_elementwise(right))
 
 
-blocks = (dot(weight[:2, :2], diagonal_first)
-          + dot(weight[2:, 2:], diagonal_second)
-          + dot(weight[:2, 2:] + weight[2:, :2].T, c))
+blocks = (
+    dot(weight[:2, :2], diagonal_first)
+    + dot(weight[2:, 2:], diagonal_second)
+    + dot(weight[:2, 2:] + weight[2:, :2].T, c)
+)
 assert sp.expand(dot(weight, joint) - blocks) == 0
-print(json.dumps({"status": "proved", "sympy_version": sp.__version__,
-                  "weight_symmetry_required": False,
-                  "off_diagonal_pair": "<W_ab + transpose(W_ba), dK_ab>",
-                  "diagonal": "<W_aa, dK_aa>",
-                  "scope": "Exact block contraction; floating-point error is checked separately."}))
+print(
+    json.dumps(
+        {
+            "status": "proved",
+            "sympy_version": sp.__version__,
+            "weight_symmetry_required": False,
+            "off_diagonal_pair": "<W_ab + transpose(W_ba), dK_ab>",
+            "diagonal": "<W_aa, dK_aa>",
+            "scope": "Exact block contraction; floating-point error is checked separately.",
+        }
+    )
+)
