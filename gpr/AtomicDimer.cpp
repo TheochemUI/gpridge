@@ -1328,10 +1328,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             Eigen::MatrixXd coarse(midpoint.R.cols(), 2),
                 fine(midpoint.R.cols(), 2);
             for (Eigen::Index j = 0; j < 2; ++j) {
-                coarse.col(j) =
-                    (probes.G.row(4 * j) - probes.G.row(4 * j + 1))
-                        .transpose() /
-                    (2.0 * separation);
+                coarse.col(j) = (probes.G.row(4 * j) - probes.G.row(4 * j + 1))
+                                    .transpose() /
+                                (2.0 * separation);
                 fine.col(j) =
                     (probes.G.row(4 * j + 2) - probes.G.row(4 * j + 3))
                         .transpose() /
