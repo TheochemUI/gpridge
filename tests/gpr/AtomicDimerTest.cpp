@@ -4979,6 +4979,35 @@ TEST(DimerRelaxationProgressCertificateTest,
 }
 
 TEST(DimerRelaxationProgressCertificateTest,
+     TrustMeritUsesTheMeasuredReferenceUnderSurrogateBias)
+{
+    for (const double scale: {1e-3, 1.0, 1e3}) {
+        Eigen::RowVectorXd measured(6), prediction(6), trial(6);
+        measured << 0.08, 0.0, 0.0, -0.08, 0.0, 0.0;
+        prediction = 2.0 * measured;
+        trial = 0.9375 * prediction;
+        measured *= scale;
+        prediction *= scale;
+        trial *= scale;
+        const auto corrected = gpr::optim::consistentGradientPrediction(
+            measured, prediction, trial);
+        const Eigen::RowVectorXd expected = 0.875 * measured;
+        EXPECT_LT((corrected - expected).norm(), 1e-14 * scale);
+        const double actual_reduction =
+            measured.head(3).squaredNorm() - expected.head(3).squaredNorm();
+        const double predicted_reduction =
+            measured.head(3).squaredNorm() - corrected.head(3).squaredNorm();
+        EXPECT_LT(measured.head(3).squaredNorm() - trial.head(3).squaredNorm(),
+                  0.0);
+        EXPECT_GT(predicted_reduction, 0.0);
+        EXPECT_NEAR(actual_reduction / predicted_reduction, 1.0, 1e-13);
+        EXPECT_EQ(gpr::optim::consistentGradientPrediction(
+                      measured, prediction, prediction),
+                  measured);
+    }
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
      ForceReversalCannotHideAnArbitrarilyBadPrediction)
 {
     for (const double scale: {1e-3, 1.0, 1e3}) {
