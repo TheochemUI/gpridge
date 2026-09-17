@@ -513,6 +513,16 @@ public:
         std::vector<EigenMatrix>* covariance_derivatives,
         const std::vector<Eigen::Index>& derivative_lengths);
 
+    /// Frobenius products with latent active-kernel parameter derivatives.
+    /// Returns amplitude followed by the requested log lengths. Block owners
+    /// reduce scalar products without storing full derivative matrices.
+    [[nodiscard]] bool contractActiveCovarianceDerivatives(
+        const TrainingKernelGeometry& geom, const Eigen::VectorXd& x_ind,
+        const Eigen::VectorXd& theta, const std::vector<bool>& active_lengths,
+        const EigenMatrix& weight,
+        const std::vector<Eigen::Index>& derivative_lengths,
+        Eigen::VectorXd& contractions, bool serial_per_rank = false);
+
     // Companion to evaluateEnergyAndGradient that reaches the same energy /
     // gradient values but routes the K assembly through the geometry
     // handle. Used by the SCG / ADAM driver in Optimize.cpp after a single
