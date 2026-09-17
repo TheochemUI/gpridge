@@ -8490,6 +8490,50 @@ TEST(ActivePosteriorTest,
 }
 
 TEST(ActivePosteriorTest,
+     TrustedModeRefitRetainsThePairKernelFamily)
+{
+    for (const bool environments: {false, true}) {
+        SCOPED_TRACE(environments);
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setActivePosteriorRefits(true);
+        model.setEnvironmentResiduals(environments);
+        Observation history = activePosteriorTraining();
+        history.E *= -1.0;
+        history.G *= -1.0;
+        model.optimize(history);
+        ASSERT_FALSE(model.failedOptim());
+        const auto rebuilds = model.fullDataRebuildsForTesting();
+        const auto theta =
+            model.getSexpAtCovarianceFunction().combineParameters();
+        Coord mode = Coord::Zero(1, 6);
+        mode(0, 0) = -std::sqrt(0.5);
+        mode(0, 3) = std::sqrt(0.5);
+        for (int step = 1; step <= 2; ++step) {
+            SCOPED_TRACE(step);
+            Observation measured;
+            measured.R = history.R.middleRows(1, 1);
+            measured.R(0, 3) += step * 1e-4;
+            model.calculatePotentialDispatched(measured);
+            ASSERT_TRUE(model.configureModeRefit(measured, mode, 1.0));
+            ASSERT_TRUE(model.hasPendingActivePosteriorRefit());
+            ASSERT_FALSE(model.hasPendingResidualModelRefit());
+            history.append(measured);
+            model.optimize(history);
+            ASSERT_TRUE(model.hasActivePosterior());
+            EXPECT_EQ(model.activeKernelEvidence().size(), 1);
+            EXPECT_EQ(model.activeKernelEvidence().front().kernel, "pair");
+            EXPECT_EQ(model.activePosteriorObservationCount(), step);
+            EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
+            EXPECT_EQ(
+                (theta - model.getSexpAtCovarianceFunction().combineParameters())
+                    .norm(),
+                0.0);
+        }
+    }
+}
+
+TEST(ActivePosteriorTest,
      EnvironmentSelectionPreservesTheBackgroundAndScoresEveryCandidate)
 {
     GaussianProcessRegression model;
