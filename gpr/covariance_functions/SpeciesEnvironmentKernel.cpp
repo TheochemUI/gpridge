@@ -607,12 +607,14 @@ SpeciesEnvironmentKernel::prepareCrossCovariance(
 {
     // Centers and Jacobians specify the fixed energy and force observation
     // functionals in descriptor space. They belong to the fitted operator.
-    return [kernel = *this, right = evaluate(training),
+    return [kernel = *this,
+            right = std::make_shared<const std::vector<AtomicEnvironments>>(
+                evaluate(training)),
             dimensions = training.cols()](
                const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
         if (query.cols() != dimensions || !query.allFinite())
             throw std::invalid_argument("invalid fitted covariance query");
-        return kernel.assemble(kernel.evaluate(query), right, dimensions,
+        return kernel.assemble(kernel.evaluate(query), *right, dimensions,
                                dimensions);
     };
 }
