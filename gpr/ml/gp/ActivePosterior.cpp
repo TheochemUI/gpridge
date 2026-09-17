@@ -607,9 +607,6 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
         std::none_of(active_lengths.begin(), active_lengths.end(),
                      [](bool active) { return active; }))
         return false;
-    auto state = prepareActivePosterior(full_observation);
-    if (!state) return false;
-
     // Trusted updates optimize the active pair parameters inside the selected
     // model. Other components retain their fitted parameters. A model without
     // a pair component only needs conditioning on the extended suffix.
@@ -625,6 +622,8 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
         failedOptimizer = false;
         return true;
     }
+    auto state = prepareActivePosterior(full_observation);
+    if (!state) return false;
 
     EigenMatrix rows;
     Eigen::VectorXd indices;
