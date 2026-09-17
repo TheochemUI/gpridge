@@ -307,6 +307,39 @@ TEST(KernelOperatorTest, FittedSexpatMeanOwnsParametersAndPairCoefficients)
     EXPECT_EQ(fitted(gpr::Coord(0, 9)).size(), 0);
 }
 
+TEST(KernelOperatorTest, FittedSexpatHessianOwnsObservationFunctionals)
+{
+    gpr::Coord training = linearReferencePath();
+    training(1, 1) = 0.06;
+    Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(50, -0.7, 1.1);
+    Eigen::VectorXd point = training.row(2).transpose();
+    point(7) += 0.03;
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.4, 0.6);
+    Eigen::VectorXd expected;
+    gpr::KernelOperator::MeanHessianFunction fitted;
+    {
+        auto primitive = std::make_shared<gpr::SexpatCF>();
+        primitive->setConfInfo(makeTriatomicConfiguration());
+        primitive->setMagnSigma2(1.3);
+        primitive->setLengthScale(0.5);
+        const gpr::Sexpat kernel(primitive);
+        ASSERT_TRUE(kernel.meanHessianVector(training, weights, point,
+                                               direction, expected));
+        fitted = kernel.prepareMeanHessianVector(training, weights);
+        ASSERT_TRUE(fitted);
+        primitive->setMagnSigma2(200.0);
+        primitive->setLengthScale(0.01);
+        training.setZero();
+        weights.setZero();
+    }
+    Eigen::VectorXd actual, again;
+    ASSERT_TRUE(fitted(point, direction, actual));
+    EXPECT_LT((actual - expected).norm(), 1e-12 * expected.norm());
+    ASSERT_TRUE(fitted(point, 2.0 * direction, again));
+    EXPECT_LT((again - 2.0 * expected).norm(), 2e-12 * expected.norm());
+    EXPECT_FALSE(fitted(point.head(6), direction, again));
+}
+
 TEST(KernelOperatorTest, SumOfSexpatAndGeodesicHeatIsAdditive)
 {
     const gpr::AtomsConfiguration configuration = makeTriatomicConfiguration();
