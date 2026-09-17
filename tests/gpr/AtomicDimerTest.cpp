@@ -6832,8 +6832,8 @@ void AtomicDimerTest::verifyTerminalCertificateKeepsConfiguredTranslation()
     gpr::field::appendRows(approximate.R, image);
     dimer.calculateApproximatePotential(approximate);
     gpr::LBFGSInfo rotation;
-    const double curvature = dimer.performSurrogateRotation(
-        midpoint, approximate, orient, rotation);
+    const double curvature =
+        dimer.performSurrogateRotation(midpoint, approximate, orient, rotation);
     ASSERT_LT(curvature, 0.0);
 
     gpr::LBFGSInfo actual_history;
