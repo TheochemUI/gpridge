@@ -10,6 +10,7 @@
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../../covariance_functions/KernelOperator.h"
+#include "../../linalg/CompensatedSum.h"
 #include "../BlockOwnership.h"
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
@@ -220,17 +221,52 @@ const SexpatCF::CrossBlockGeometry* resolveTrainingBlockGeometry(
 }
 
 namespace {
+bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
+                         const std::vector<bool>& active,
+                         const std::vector<Eigen::Index>& derivatives,
+                         Eigen::VectorXd& result)
+{
+    if (kernel == nullptr || kernel->usesManifoldChart()) return false;
+    const Eigen::Index count = kernel->getLengthScaleRef().size();
+    if (count <= 0 || theta.size() != count + 1 ||
+        active.size() != static_cast<std::size_t>(count) || !theta.allFinite())
+        return false;
+    const double amplitude = std::exp(theta(0));
+    if (!(amplitude > 0.0) || !std::isfinite(amplitude)) return false;
+    for (const auto index: derivatives)
+        if (index <= 0 || index > count || !active[index - 1]) return false;
+    result = theta;
+    for (Eigen::Index index = 0; index < count; ++index) {
+        if (!active[index]) {
+            // Infinite length gives the exact zero weight in the SE metric.
+            result(index + 1) = std::numeric_limits<double>::infinity();
+        } else if (!std::isfinite(std::exp(-2.0 * theta(index + 1)))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 [[nodiscard]] bool assembleSexpatCovFromGeometry(
     GaussianProcessRegression& gpr, linalg::BackendContext& workspace,
     const TrainingKernelGeometry& geom, SexpatCF& sexpat_cf,
     const Eigen::VectorXd& ind_Ddim, EigenMatrix& Ktemp, bool do_reduce,
     bool serial_per_rank, const Eigen::VectorXd* supplied_theta = nullptr,
     std::vector<EigenMatrix>* covariance_derivatives = nullptr,
-    const std::vector<Eigen::Index>* derivative_indices = nullptr)
+    const std::vector<Eigen::Index>* derivative_indices = nullptr,
+    const EigenMatrix* contraction_weight = nullptr,
+    Eigen::VectorXd* contractions = nullptr)
 {
     const Index_t n = static_cast<Index_t>(geom.n);
-    Ktemp.resize(n, n);
-    Ktemp.setZero();
+    const bool contract_only = contractions != nullptr;
+    if (contract_only) {
+        if (contraction_weight == nullptr || derivative_indices == nullptr ||
+            covariance_derivatives != nullptr)
+            return false;
+        Ktemp.resize(0, 0);
+    } else {
+        Ktemp.setZero(n, n);
+    }
     const bool geom_dbg = std::getenv("GPR_GEOM_DEBUG") != nullptr;
     if (geom_dbg)
         std::fprintf(stderr, "[geom]   ktemp n=%lld rss_mb=%.0f\n",
@@ -259,6 +295,9 @@ namespace {
         covariance_derivatives->assign(1 + derivative_indices->size(),
                                        EigenMatrix::Zero(n, n));
     }
+    EigenMatrix block_products;
+    if (contract_only)
+        block_products.setZero(geom.blocks.size(), 1 + derivative_indices->size());
 #ifdef GPR_LINALG_SCALAPACK
     auto& mpi_st = workspace.distributed();
     mpi_st.initialize();
@@ -314,8 +353,8 @@ namespace {
                                             block.block_n, values, destination,
                                             /*transpose=*/true);
             };
-            assign(block_out, Ktemp);
-            if (covariance_derivatives != nullptr &&
+            if (!contract_only) assign(block_out, Ktemp);
+            if ((covariance_derivatives != nullptr || contract_only) &&
                 !derivative_indices->empty()) {
                 bool valid = false;
                 if (energy_block) {
@@ -343,9 +382,27 @@ namespace {
                     valid_workers[worker] = 0;
                     return;
                 }
-                for (std::size_t i = 0; i < block_derivatives.size(); ++i)
-                    assign(block_derivatives[i],
-                           (*covariance_derivatives)[i + 1]);
+                if (!contract_only)
+                    for (std::size_t i = 0; i < block_derivatives.size(); ++i)
+                        assign(block_derivatives[i],
+                               (*covariance_derivatives)[i + 1]);
+            }
+            if (contract_only) {
+                const Eigen::Index rows = shared_kernel.rows();
+                const Eigen::Index row = block.block_n * rows;
+                const Eigen::Index col = block.block_m * rows;
+                const auto product = [&](const FieldMatrixd& values) {
+                    const double direct =
+                        (contraction_weight->block(row, col, rows, rows).array() *
+                         values.array()).sum();
+                    if (row == col) return direct;
+                    return direct +
+                        (contraction_weight->block(col, row, rows, rows).array() *
+                         values.transpose().array()).sum();
+                };
+                block_products(index, 0) = product(block_out);
+                for (std::size_t i = 0; i < derivative_indices->size(); ++i)
+                    block_products(index, i + 1) = product(block_derivatives[i]);
             }
         }
     });
@@ -357,6 +414,24 @@ namespace {
         workspace.ordered_sum_bcast(&failed, 1);
 #endif
     if (failed != 0.0) return false;
+
+    if (contract_only) {
+#ifdef GPR_LINALG_SCALAPACK
+        // One owner writes each block product. Collectives occur only after
+        // host workers join, and the final sum uses the same block order.
+        if (do_reduce && !serial_per_rank && mpi_np > 1)
+            workspace.disjoint_sum_bcast(block_products.data(),
+                                         static_cast<int>(block_products.size()));
+#endif
+        contractions->resize(block_products.cols());
+        for (Eigen::Index parameter = 0; parameter < block_products.cols(); ++parameter) {
+            linalg::CompensatedSum sum;
+            for (Eigen::Index block = 0; block < block_products.rows(); ++block)
+                sum.add(block_products(block, parameter));
+            (*contractions)(parameter) = sum.value();
+        }
+        return contractions->allFinite();
+    }
 
 #ifdef GPR_LINALG_SCALAPACK
     // One owner per (block, transpose-partner) pair: disjoint support,
@@ -1442,25 +1517,11 @@ bool GaussianProcessRegression::evaluateActiveCovarianceFromGeometry(
     if (!geom.valid || geom.n <= 0 || geom.n != x_ind.size() ||
         sexpat_cov_func == nullptr || sexpat_cov_func->usesManifoldChart())
         return fail();
-    const Eigen::Index count = sexpat_cov_func->getLengthScaleRef().size();
-    if (count <= 0 || theta.size() != count + 1 ||
-        active_lengths.size() != static_cast<std::size_t>(count) ||
-        !theta.allFinite() || !x_ind.allFinite())
+    Eigen::VectorXd active_theta;
+    if (!x_ind.allFinite() ||
+        !activeLogParameters(sexpat_cov_func.get(), theta, active_lengths,
+                             derivative_lengths, active_theta))
         return fail();
-    const double amplitude = std::exp(theta(0));
-    if (!(amplitude > 0.0) || !std::isfinite(amplitude)) return fail();
-    Eigen::VectorXd active_theta = theta;
-    for (const auto index: derivative_lengths)
-        if (index <= 0 || index > count || !active_lengths[index - 1])
-            return fail();
-    for (Eigen::Index index = 0; index < count; ++index) {
-        if (!active_lengths[static_cast<std::size_t>(index)]) {
-            // Infinite length is the exact zero weight in the SE metric.
-            active_theta(index + 1) = std::numeric_limits<double>::infinity();
-        } else if (!std::isfinite(std::exp(-2.0 * theta(index + 1)))) {
-            return fail();
-        }
-    }
     if (!assembleSexpatCovFromGeometry(
             *this, backend(), geom, *sexpat_cov_func, x_ind, covariance,
             /*do_reduce=*/true, serial_per_rank, &active_theta,
@@ -1474,12 +1535,29 @@ bool GaussianProcessRegression::evaluateActiveCovarianceFromGeometry(
 }
 
 bool GaussianProcessRegression::contractActiveCovarianceDerivatives(
-    const TrainingKernelGeometry&, const Eigen::VectorXd&,
-    const Eigen::VectorXd&, const std::vector<bool>&, const EigenMatrix&,
-    const std::vector<Eigen::Index>&, Eigen::VectorXd& contractions, bool)
+    const TrainingKernelGeometry& geom, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& theta, const std::vector<bool>& active_lengths,
+    const EigenMatrix& weight,
+    const std::vector<Eigen::Index>& derivative_lengths,
+    Eigen::VectorXd& contractions, bool serial_per_rank)
 {
     contractions.resize(0);
-    return false;
+    Eigen::VectorXd active_theta;
+    if (!geom.valid || geom.n <= 0 || geom.n != x_ind.size() ||
+        !x_ind.allFinite() || weight.rows() != geom.n || weight.cols() != geom.n ||
+        !weight.allFinite() ||
+        !activeLogParameters(sexpat_cov_func.get(), theta, active_lengths,
+                             derivative_lengths, active_theta))
+        return false;
+    EigenMatrix unused;
+    if (!assembleSexpatCovFromGeometry(
+            *this, backend(), geom, *sexpat_cov_func, x_ind, unused,
+            /*do_reduce=*/true, serial_per_rank, &active_theta, nullptr,
+            &derivative_lengths, &weight, &contractions)) {
+        contractions.resize(0);
+        return false;
+    }
+    return true;
 }
 
 bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
