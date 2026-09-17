@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "gpr/dimer/Dimer.h"
 #include "gpr/optimization/ConsistentForceModel.h"
 #include "gpr/optimization/RichardsonCurvature.h"
 #include "gpr/optimization/SpectralTrustRegion.h"
@@ -6843,7 +6844,7 @@ void AtomicDimerTest::verifyTerminalCertificateKeepsConfiguredTranslation()
                          actual_history, actual);
     // The configured translator defines the proposal; a terminal index
     // certificate only controls acceptance of a converged candidate.
-    dimer::Dimer configured(dimer.dimer_sep, false);
+    ::dimer::Dimer configured(dimer.dimer_sep, false);
     configured.setProjectRotations(true);
     configured.setUseRgminTranslation(true);
     gpr::LBFGSInfo expected_history;
