@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "gpr/optimization/ConsistentForceModel.h"
 #include "gpr/optimization/RichardsonCurvature.h"
 #include "gpr/optimization/SpectralTrustRegion.h"
 
@@ -5005,6 +5006,33 @@ TEST(DimerRelaxationProgressCertificateTest,
                       measured, prediction, prediction),
                   measured);
     }
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
+     TrustMeritRejectsMismatchedOrNonfiniteGradients)
+{
+    const Eigen::RowVectorXd valid = Eigen::RowVectorXd::Ones(6);
+    const Eigen::RowVectorXd short_row = Eigen::RowVectorXd::Ones(3);
+    const Eigen::RowVectorXd empty;
+    Eigen::RowVectorXd invalid = valid;
+    invalid(0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(gpr::optim::consistentGradientPrediction(empty, empty, empty),
+                 std::invalid_argument);
+    EXPECT_THROW(
+        gpr::optim::consistentGradientPrediction(valid, short_row, valid),
+        std::invalid_argument);
+    EXPECT_THROW(
+        gpr::optim::consistentGradientPrediction(valid, valid, short_row),
+        std::invalid_argument);
+    EXPECT_THROW(
+        gpr::optim::consistentGradientPrediction(invalid, valid, valid),
+        std::invalid_argument);
+    EXPECT_THROW(
+        gpr::optim::consistentGradientPrediction(valid, invalid, valid),
+        std::invalid_argument);
+    EXPECT_THROW(
+        gpr::optim::consistentGradientPrediction(valid, valid, invalid),
+        std::invalid_argument);
 }
 
 TEST(DimerRelaxationProgressCertificateTest,

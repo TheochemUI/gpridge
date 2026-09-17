@@ -46,6 +46,7 @@
 #include "ml/ObservationAcquisition.h"
 #include "ml/PhaseTimers.h"
 #include "ml/TrustRadius.h"
+#include "optimization/ConsistentForceModel.h"
 #include "optimization/MeasuredCurvatureSpectrum.h"
 #include "optimization/RichardsonCurvature.h"
 #include "optimization/SpectralTrustRegion.h"
@@ -4789,6 +4790,12 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         gpr::Observation predicted_endpoint;
         predicted_endpoint.R = middle_point.R;
         calculateApproximatePotential(predicted_endpoint);
+        gpr::Observation predicted_reference;
+        if (measured_trial_trust_ && !path_leashed_recovery) {
+            // Freeze both model gradients before the trial is measured.
+            predicted_reference.R = accepted_oracle_midpoint.R;
+            calculateApproximatePotential(predicted_reference);
+        }
         bool midpoint_appended = false;
         bool midpoint_from_surrogate =
             !require_midpoint_oracle &&
@@ -5011,8 +5018,13 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 orient_previous = orient;
             } else {
                 if (measured_trial_trust_ && trial_moved) {
-                    const double predicted_force =
-                        forceNormForConvergence(predicted_endpoint);
+                    const Eigen::RowVectorXd consistent_gradient =
+                        gpr::optim::consistentGradientPrediction(
+                            accepted_oracle_midpoint.G.row(0),
+                            predicted_reference.G.row(0),
+                            predicted_endpoint.G.row(0));
+                    const double predicted_force = forceNormForConvergence(
+                        predicted_endpoint.R.row(0), consistent_gradient);
                     const double predicted_reduction =
                         reference_force * reference_force -
                         predicted_force * predicted_force;
@@ -5031,6 +5043,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     setMeasuredTrialAnchor(middle_point.R);
                     log_man << "Measured trial trust: accepted displacement "
                             << displacement << ", agreement " << rho
+                            << ", predicted reduction " << predicted_reduction
+                            << ", actual reduction " << actual_reduction
                             << ", radius " << measured_trial_trust_->radius()
                             << ".\n";
                 }
