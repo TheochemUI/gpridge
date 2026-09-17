@@ -141,6 +141,7 @@ public:
     void verifyRefitChecksCurrentPosterior(bool curvature_contradiction);
     void verifyTransverseCurvatureContradictionRefits(bool before_phase);
     void verifyMeasuredCurvatureIsLocal(bool verify_step);
+    void verifyTerminalCertificateKeepsConfiguredTranslation();
     void verifyMeasuredRotationStopsAtResolution();
     void verifyHyperparameterPoolFollowsTheFootprint();
     void verifyFixedThetaRefreshConditionsWithoutRebuild();
