@@ -1552,8 +1552,7 @@ void AtomicDimer::resolveFlatResidualDirection(const gpr::Observation& midpoint,
                                                    measured_curvature);
         return;
     }
-    if (surrogate_curvature < 0.0)
-        curvature_requires_full_refit_ = true;
+    if (surrogate_curvature < 0.0) curvature_requires_full_refit_ = true;
     refitGPRModel(false, plus, orientation);
 }
 
