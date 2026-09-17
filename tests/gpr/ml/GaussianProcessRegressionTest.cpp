@@ -7612,9 +7612,11 @@ TEST(ActivePosteriorTest, FittedMeanRetainsComposedBackgroundKernel)
         model.updateModelWithFullData(old);
         dense.updateModelWithFullData(full);
         const auto check_weights = [](GaussianProcessRegression& gp,
-                                       const Observation& data) {
-            const auto kernel = gp.getSexpAtCovarianceFunction().assembledOperator();
-            EigenMatrix covariance = kernel->jointEnergyGradientCovariance(data.R);
+                                      const Observation& data) {
+            const auto kernel =
+                gp.getSexpAtCovarianceFunction().assembledOperator();
+            EigenMatrix covariance =
+                kernel->jointEnergyGradientCovariance(data.R);
             covariance.topLeftCorner(data.R.rows(), data.R.rows()).array() +=
                 gp.getConstantCovarianceFunction().getConstSigma2();
             covariance.diagonal().array() += gp.getLikGaussian().getSigma2();
@@ -7628,7 +7630,8 @@ TEST(ActivePosteriorTest, FittedMeanRetainsComposedBackgroundKernel)
             const Eigen::LLT<EigenMatrix> factor(covariance);
             ASSERT_EQ(factor.info(), Eigen::Success);
             const Eigen::VectorXd expected = factor.solve(target);
-            EXPECT_LT((gp.getAlpha() - gp.rowsInTrainingFactorLayout(expected)).norm(),
+            EXPECT_LT((gp.getAlpha() - gp.rowsInTrainingFactorLayout(expected))
+                          .norm(),
                       1e-9 * std::max(1.0, expected.norm()));
         };
         check_weights(model, old);
@@ -7767,13 +7770,15 @@ TEST(ActivePosteriorTest, FunctionalVarianceMatchesTheGlobalLatentCovariance)
                 model.calculateObservationPosteriorCovariance(
                     positions, covariance, false);
                 const double expected = weights.dot(covariance * weights);
-                for (const auto convention: {
-                         GaussianProcessRegression::VarianceConvention::Latent,
-                         GaussianProcessRegression::VarianceConvention::Predictive}) {
+                for (const auto convention:
+                     {GaussianProcessRegression::VarianceConvention::Latent,
+                      GaussianProcessRegression::VarianceConvention::
+                          Predictive}) {
                     model.setVarianceConvention(convention);
                     EXPECT_NEAR(model.calculateObservationFunctionalVariance(
                                     positions, weights),
-                                expected, 1e-10 * std::max(1.0, std::abs(expected)));
+                                expected,
+                                1e-10 * std::max(1.0, std::abs(expected)));
                 }
             }
             EXPECT_DOUBLE_EQ(model.calculateObservationFunctionalVariance(
