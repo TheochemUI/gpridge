@@ -2612,6 +2612,10 @@ private:
                          double force_error);
     [[nodiscard]] std::shared_ptr<ActivePosteriorState> prepareActivePosterior(
         const Observation& full_observation);
+    [[nodiscard]] bool fitActivePosteriorImpl(
+        const Observation& full_observation,
+        const std::vector<bool>& active_lengths,
+        bool compare_cartesian_residual, bool select_components);
     void prepareActivePosteriorMeanExpansion(ActivePosteriorState& state);
     [[nodiscard]] Eigen::VectorXd conditionalBackgroundMeanWeights(
         const EigenMatrix& positions, const Eigen::VectorXd& weights);
