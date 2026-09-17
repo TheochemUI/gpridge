@@ -205,6 +205,7 @@ struct ActiveFitObjective {
     const TrainingKernelGeometry& geometry;
     const Eigen::VectorXd& geometry_indices;
     const ResidualFitConditioning& conditioning;
+    const EigenMatrix& fixed_covariance;
     const std::vector<bool>& active;
     Eigen::VectorXd background_theta;
     double log_output_variance;
@@ -242,6 +243,7 @@ struct ActiveFitObjective {
             };
         EigenMatrix covariance;
         if (!assemble(covariance)) return;
+        if (fixed_covariance.size()) covariance += fixed_covariance;
         ConditionalKernelProjection projection;
         EigenMatrix projected_covariance;
         if (!conditioning.prepare(covariance, projection,
@@ -255,7 +257,10 @@ struct ActiveFitObjective {
         const auto contract = [&](const EigenMatrix& derivative) {
             return 0.5 * (weight.array() * derivative.array()).sum();
         };
-        result.gradient(0) = contract(covariance);
+        result.gradient(0) =
+            fixed_covariance.size()
+                ? contract((covariance - fixed_covariance).eval())
+                : contract(covariance);
         covariance.resize(0, 0);
         const std::size_t width = conditioning.execution.concurrency();
         for (std::size_t begin = 1; begin < parameters.size(); begin += width) {
@@ -404,6 +409,8 @@ struct GaussianProcessRegression::ActivePosteriorState {
     std::shared_ptr<const KernelOperator> kernel;
     std::shared_ptr<const SpeciesEnvironmentKernel> environment_kernel;
     std::shared_ptr<const ManifoldEnergyForceKernel> cartesian_kernel;
+    bool includes_pair = true;
+    std::string kernel_name = "pair";
     ConditionalPosterior posterior;
     ResidualFitConditioning conditioning;
     Eigen::VectorXd fitted_lengths;
@@ -561,6 +568,8 @@ bool GaussianProcessRegression::conditionActivePosterior(
             active_kernel->jointEnergyGradientCovariance(state->observations.R);
     if (!state->posterior.condition(active)) return false;
     state->kernel = std::move(active_kernel);
+    state->includes_pair = false;
+    state->kernel_name = state->kernel ? "fixed" : "background";
     prepareActivePosteriorMeanExpansion(*state);
     active_posterior_ = std::move(state);
     ++factor_epoch_;
@@ -571,6 +580,15 @@ bool GaussianProcessRegression::fitActivePosterior(
     const Observation& full_observation,
     const std::vector<bool>& active_lengths, bool compare_cartesian_residual)
 {
+    return fitActivePosteriorImpl(full_observation, active_lengths,
+                                  compare_cartesian_residual, true);
+}
+
+bool GaussianProcessRegression::fitActivePosteriorImpl(
+    const Observation& full_observation,
+    const std::vector<bool>& active_lengths, bool compare_cartesian_residual,
+    bool select_components)
+{
     // The residual is conditioned near zero at the background's measured
     // rows, then fitted to the added observations with the background fixed.
     ScopedPhaseTimer correction_timer(PhaseTimers::correction_seconds);
@@ -579,6 +597,7 @@ bool GaussianProcessRegression::fitActivePosterior(
     (void)full_observation;
     (void)active_lengths;
     (void)compare_cartesian_residual;
+    (void)select_components;
     return false;
 #else
     if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
@@ -590,6 +609,22 @@ bool GaussianProcessRegression::fitActivePosterior(
         return false;
     auto state = prepareActivePosterior(full_observation);
     if (!state) return false;
+
+    // Trusted updates optimize the active pair parameters inside the selected
+    // model. Other components retain their fitted parameters. A model without
+    // a pair component only needs conditioning on the extended suffix.
+    const bool retain_components = !select_components && active_posterior_;
+    if (retain_components && !active_posterior_->includes_pair) {
+        if (!refreshActivePosterior(full_observation)) return false;
+        active_kernel_evidence_.push_back(
+            {active_posterior_->kernel_name,
+             active_posterior_->posterior.negativeLogLikelihood(),
+             active_posterior_->posterior.negativeLogLeaveOneGeometryOut(
+                 active_posterior_->observations.R.rows()),
+             false, true});
+        failedOptimizer = false;
+        return true;
+    }
 
     EigenMatrix rows;
     Eigen::VectorXd indices;
@@ -612,11 +647,31 @@ bool GaussianProcessRegression::fitActivePosterior(
     TrainingKernelGeometry geometry;
     if (!prepareTrainingKernelGeometry(fit_rows, fit_indices, geometry))
         return false;
+    std::vector<std::shared_ptr<const KernelOperator>> retained_components;
+    EigenMatrix fixed_covariance;
+    if (retain_components) {
+        state->environment_kernel = active_posterior_->environment_kernel;
+        state->cartesian_kernel = active_posterior_->cartesian_kernel;
+        state->kernel_name = active_posterior_->kernel_name;
+        if (state->environment_kernel)
+            retained_components.push_back(state->environment_kernel);
+        if (state->cartesian_kernel)
+            retained_components.push_back(
+                std::make_shared<Pullback>(state->cartesian_kernel));
+        if (!retained_components.empty()) {
+            ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
+            fixed_covariance = Sum(retained_components)
+                                   .jointEnergyGradientCovariance(
+                                       state->conditioning.positions(
+                                           state->observations.R));
+        }
+    }
     ActiveFitObjective objective{*this,
                                  state->posterior,
                                  geometry,
                                  fit_indices,
                                  state->conditioning,
+                                 fixed_covariance,
                                  active_lengths,
                                  sexpat_cov_func->combineParameters(),
                                  std::log(outputVarianceScaleSquared()),
@@ -722,6 +777,10 @@ bool GaussianProcessRegression::fitActivePosterior(
     if (!state->posterior.valid()) return false;
     state->kernel = makeActiveCovarianceOperator(
         objective.physicalParameters(reduced), active_lengths);
+    if (!retained_components.empty()) {
+        retained_components.insert(retained_components.begin(), state->kernel);
+        state->kernel = std::make_shared<Sum>(std::move(retained_components));
+    }
     state->fitted_theta = objective.physicalParameters(reduced);
     state->fitted_lengths =
         state->fitted_theta.tail(active_lengths.size()).array().exp();
@@ -730,15 +789,16 @@ bool GaussianProcessRegression::fitActivePosterior(
             state->fitted_lengths(static_cast<Eigen::Index>(i)) =
                 std::numeric_limits<double>::infinity();
     active_kernel_evidence_.push_back(
-        {"pair", state->posterior.negativeLogLikelihood(),
+        {state->kernel_name, state->posterior.negativeLogLikelihood(),
          state->posterior.negativeLogLeaveOneGeometryOut(
              state->observations.R.rows()),
          pair_optimized, true, default_initial_value, initial_value, value,
          warm_start_used, objective.evaluations});
     {
         ScopedPhaseTimer residual_timer(PhaseTimers::residual_seconds);
-        if (environment_residuals_) selectEnvironmentResidual(*state);
-        if (compare_cartesian_residual) {
+        if (select_components && environment_residuals_)
+            selectEnvironmentResidual(*state);
+        if (select_components && compare_cartesian_residual) {
             const auto selected_kernel = state->kernel;
             selectCartesianResidual(*state, selected_kernel);
         }
@@ -838,6 +898,7 @@ void GaussianProcessRegression::selectCartesianResidual(
         residual_magnitude > 0.0 ? std::log(residual_magnitude)
                                  : sexpat_cov_func->combineParameters()(0);
     const auto retained_environment = state.environment_kernel;
+    const bool retained_pair = state.includes_pair;
     std::string retained_name = "pair";
     for (const auto& evidence: active_kernel_evidence_)
         if (evidence.selected) retained_name = evidence.kernel;
@@ -932,6 +993,9 @@ void GaussianProcessRegression::selectCartesianResidual(
             state.posterior = std::move(posterior);
             state.environment_kernel =
                 include_pairs ? retained_environment : nullptr;
+            state.includes_pair = include_pairs && retained_pair;
+            state.kernel_name =
+                include_pairs ? retained_name + "+cartesian" : "cartesian";
             state.cartesian_kernel =
                 std::make_shared<ManifoldEnergyForceKernel>(
                     chart, std::exp(theta(0) + log_output_variance),
@@ -1110,6 +1174,8 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             for (auto& evidence: active_kernel_evidence_)
                 evidence.selected = false;
             state.posterior = std::move(posterior);
+            state.includes_pair = include_pairs;
+            state.kernel_name = include_pairs ? "pair+soap" : "soap";
             state.environment_kernel =
                 std::make_shared<SpeciesEnvironmentKernel>(
                     descriptor, objective.lengths(theta),
@@ -1161,6 +1227,8 @@ bool GaussianProcessRegression::refreshActivePosterior(
     state->kernel = retained->kernel;
     state->environment_kernel = retained->environment_kernel;
     state->cartesian_kernel = retained->cartesian_kernel;
+    state->includes_pair = retained->includes_pair;
+    state->kernel_name = retained->kernel_name;
     state->fitted_lengths = retained->fitted_lengths;
     state->fitted_theta = retained->fitted_theta;
     prepareActivePosteriorMeanExpansion(*state);
