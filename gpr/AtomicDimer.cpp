@@ -3170,13 +3170,6 @@ double AtomicDimer::performSurrogateRotation(gpr::Observation& middle_point,
                                              gpr::LBFGSInfo& rot_info)
 {
     double curvature = 0.;
-    if (!use_hssvd_analytic_curvature_) {
-        // A terminal index certificate cannot select a different translator.
-        // Finite-dimer rotation supplies the configured rgmin step with its
-        // mode; the complete spectrum belongs to terminal verification.
-        surrogate_spectrum_.valid = false;
-        index_one_clamped_modes_.clear();
-    }
 
     rot_info.deltaOrient.resize(0, 0);
     rot_info.deltaF.resize(0, 0);
@@ -3203,9 +3196,8 @@ double AtomicDimer::performSurrogateRotation(gpr::Observation& middle_point,
         finite_stencil_rotated
             ? std::make_pair(gpr::Coord{},
                              std::numeric_limits<double>::quiet_NaN())
-            : estimateLowestModeAndCurvatureFromGP(
-                  middle_point.R, &hssvd_mode_reference,
-                  use_hssvd_analytic_curvature_);
+            : estimateLowestModeAndCurvatureFromGP(middle_point.R,
+                                                   &hssvd_mode_reference);
     const gpr::Coord& hssvd_mode = hssvd_mode_estimate.first;
     if (!finite_stencil_rotated && hssvd_mode.size() == orient.size()) {
         const gpr::Coord aligned_hssvd_mode =
@@ -3395,8 +3387,7 @@ gpr::Coord AtomicDimer::lowestModeFromGradientJacobian(
 }
 
 std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
-    const gpr::Coord& R, const gpr::Coord* seed_orient,
-    bool resolve_full_spectrum)
+    const gpr::Coord& R, const gpr::Coord* seed_orient)
 {
     gpr::ScopedPhaseTimer mode_timer(gp_mode_seconds_);
     const double no_curvature = std::numeric_limits<double>::quiet_NaN();
@@ -3467,9 +3458,6 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         const Eigen::Index mode_index =
             selectHssvdModeIndex(es.eigenvalues(), es.eigenvectors(), q0,
                                  hssvd_mode_selection_policy_);
-        if (!resolve_full_spectrum)
-            return {rowModeFromVector(Q * es.eigenvectors().col(mode_index)),
-                    es.eigenvalues()(mode_index)};
         const Eigen::Index negative_mode_count =
             (es.eigenvalues().array() < 0.0).count();
         last_negative_mode_count_ = negative_mode_count;
@@ -3531,7 +3519,7 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
     };
 
     const Eigen::Index sub_dim = Q.cols();
-    if (want_second_negative_mode_ && resolve_full_spectrum) {
+    if (want_second_negative_mode_) {
         if (!have_prepared_hssvd) {
             have_prepared_hssvd =
                 gpr_model->prepareMeanHessianVectorHssvd(R, prepared_hssvd);
@@ -3597,8 +3585,7 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
 
     // A physical angle target and a budget spanning the projected space admit
     // an exact mode certificate with one batched HSSVD kernel contraction.
-    const bool use_full_budget_block = resolve_full_spectrum &&
-                                       eigenvalue_relative_residual_tol > 0.0 &&
+    const bool use_full_budget_block = eigenvalue_relative_residual_tol > 0.0 &&
                                        configured_subspace >= sub_dim;
     if (use_full_budget_block && !have_prepared_hssvd)
         have_prepared_hssvd =
