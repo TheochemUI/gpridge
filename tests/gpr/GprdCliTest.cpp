@@ -839,6 +839,26 @@ TEST(GprdCliTest, ExplicitCholeskyAvoidsTheFullKernelEigensolve)
     }
 }
 
+TEST(GprdCliTest, FactorizationAndRotationCannotDisableMeasuredIndexRecovery)
+{
+    for (const bool spectral: {false, true}) {
+        for (const int analytic_rotation: {-1, 0, 1}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "spectral=" << spectral
+                         << " analytic_rotation=" << analytic_rotation);
+            atmd::AtomicDimer dimer;
+            configureSeedKernelDimer(dimer);
+            CliArgs cli;
+            cli.use_hssvd = spectral;
+            cli.dimer_hssvd_analytic_curvature = analytic_rotation;
+            applyGpCliOptions(cli, dimer);
+            applyDimerCliOptions(cli, dimer);
+            EXPECT_TRUE(dimer.measuredIndexRecoveryEnabled());
+            EXPECT_EQ(dimer.getGPRModel()->getHssvdBackend(), spectral);
+        }
+    }
+}
+
 TEST(GprdCliTest, DefaultCholeskyConditionsCloseAtomTrainingRows)
 {
     atmd::AtomicDimer dimer;
