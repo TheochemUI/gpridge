@@ -603,7 +603,7 @@ bool mmfPosteriorActionChanged(
     if (valid_geometry(current.trial_positions) &&
         valid_geometry(rejected.trial_positions) &&
         !positionsCoincide(current.trial_positions.row(0).transpose(),
-                            rejected.trial_positions.row(0).transpose()))
+                           rejected.trial_positions.row(0).transpose()))
         return true;
 
     if (current.termination != rejected.termination ||
