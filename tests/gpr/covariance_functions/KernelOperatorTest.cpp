@@ -324,7 +324,7 @@ TEST(KernelOperatorTest, FittedSexpatHessianOwnsObservationFunctionals)
         primitive->setLengthScale(0.5);
         const gpr::Sexpat kernel(primitive);
         ASSERT_TRUE(kernel.meanHessianVector(training, weights, point,
-                                               direction, expected));
+                                             direction, expected));
         fitted = kernel.prepareMeanHessianVector(training, weights);
         ASSERT_TRUE(fitted);
         primitive->setMagnSigma2(200.0);

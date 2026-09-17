@@ -176,85 +176,88 @@ KernelOperator::MeanHessianFunction Sexpat::prepareMeanHessianVector(
         }
     }
     return [primitive = std::shared_ptr<const SexpatCF>(std::move(primitive)),
-            basis = std::shared_ptr<const Basis>(std::move(basis)), n, dof](
-               const Eigen::VectorXd& position,
-               const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+            basis = std::shared_ptr<const Basis>(std::move(basis)), n,
+            dof](const Eigen::VectorXd& position,
+                 const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
         if (position.size() != dof || direction.size() != dof ||
             !position.allFinite() || !direction.allFinite())
             return false;
-    const Coord query_position = position.transpose();
-    const auto query_rows =
-        radialPairFeatures(query_position, primitive->conf_info);
-    const auto& query = query_rows.front();
-    const auto& lengths = primitive->lengthScale;
-    using Vector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
-    using Vector3 = Eigen::Matrix<long double, 3, 1>;
-    std::vector<Vector3> velocities;
-    std::vector<long double> rates, gradient_coeff(query.size(), 0.0L),
-        hessian_coeff(query.size(), 0.0L);
-    for (const auto& pair: query) {
-        Vector3 velocity =
-            direction.segment<3>(3 * pair.first).cast<long double>();
-        if (pair.second < dof / 3)
-            velocity -=
-                direction.segment<3>(3 * pair.second).cast<long double>();
-        velocities.push_back(velocity);
-        rates.push_back(pair.gradient.cast<long double>().dot(velocity));
-    }
-    const auto inverse_length = [&](Eigen::Index type) -> long double {
-        if (lengths.size() != 1 && type >= lengths.size()) return 0.0L;
-        const long double length =
-            lengths.data()[lengths.size() == 1 ? 0 : type];
-        return 1.0L / (length * length);
-    };
-    for (Eigen::Index i = 0; i < n; ++i) {
-        const auto& row = basis->rows[i];
-        const auto& contractions = basis->gradient_weights[i];
-        long double distance = 0.0L, scalar = basis->energy_weights(i), kernel_rate = 0.0L,
-                    scalar_rate = 0.0L;
-        forEachCutoffPair(
-            row, query,
-            [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
-                const long double inverse =
-                    inverse_length(a ? a->type : b->type);
-                const long double delta =
-                    (a ? a->value : 0.0L) - (b ? b->value : 0.0L);
-                const long double c = a ? contractions[a - row.data()] : 0.0L;
-                const long double rate = b ? rates[b - query.data()] : 0.0L;
-                distance += inverse * delta * delta;
-                scalar -= 2.0L * inverse * delta * c;
-                kernel_rate += 2.0L * inverse * delta * rate;
-                scalar_rate += 2.0L * inverse * rate * c;
-            });
-        const long double kernel = primitive->magnSigma2 * std::exp(-distance);
-        forEachCutoffPair(
-            row, query,
-            [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
-                if (!b) return;
-                const auto p = b - query.data();
-                const long double inverse = inverse_length(b->type);
-                const long double delta = (a ? a->value : 0.0L) - b->value;
-                const long double c = a ? contractions[a - row.data()] : 0.0L;
-                const long double factor = 2.0L * inverse * kernel;
-                gradient_coeff[p] += factor * (delta * scalar + c);
-                hessian_coeff[p] +=
-                    factor * (kernel_rate * (delta * scalar + c) -
-                              rates[p] * scalar + delta * scalar_rate);
-            });
-    }
-    Vector result = Vector::Zero(dof);
-    for (std::size_t p = 0; p < query.size(); ++p) {
-        const auto& pair = query[p];
-        const Vector3 contribution =
-            hessian_coeff[p] * pair.gradient.cast<long double>() +
-            gradient_coeff[p] * pair.hessian.cast<long double>() *
-                velocities[p];
-        result.segment<3>(3 * pair.first) += contribution;
-        if (pair.second < dof / 3)
-            result.segment<3>(3 * pair.second) -= contribution;
-    }
-    action = result.cast<double>();
-    return action.allFinite();
+        const Coord query_position = position.transpose();
+        const auto query_rows =
+            radialPairFeatures(query_position, primitive->conf_info);
+        const auto& query = query_rows.front();
+        const auto& lengths = primitive->lengthScale;
+        using Vector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
+        using Vector3 = Eigen::Matrix<long double, 3, 1>;
+        std::vector<Vector3> velocities;
+        std::vector<long double> rates, gradient_coeff(query.size(), 0.0L),
+            hessian_coeff(query.size(), 0.0L);
+        for (const auto& pair: query) {
+            Vector3 velocity =
+                direction.segment<3>(3 * pair.first).cast<long double>();
+            if (pair.second < dof / 3)
+                velocity -=
+                    direction.segment<3>(3 * pair.second).cast<long double>();
+            velocities.push_back(velocity);
+            rates.push_back(pair.gradient.cast<long double>().dot(velocity));
+        }
+        const auto inverse_length = [&](Eigen::Index type) -> long double {
+            if (lengths.size() != 1 && type >= lengths.size()) return 0.0L;
+            const long double length =
+                lengths.data()[lengths.size() == 1 ? 0 : type];
+            return 1.0L / (length * length);
+        };
+        for (Eigen::Index i = 0; i < n; ++i) {
+            const auto& row = basis->rows[i];
+            const auto& contractions = basis->gradient_weights[i];
+            long double distance = 0.0L, scalar = basis->energy_weights(i),
+                        kernel_rate = 0.0L, scalar_rate = 0.0L;
+            forEachCutoffPair(
+                row, query,
+                [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
+                    const long double inverse =
+                        inverse_length(a ? a->type : b->type);
+                    const long double delta =
+                        (a ? a->value : 0.0L) - (b ? b->value : 0.0L);
+                    const long double c =
+                        a ? contractions[a - row.data()] : 0.0L;
+                    const long double rate = b ? rates[b - query.data()] : 0.0L;
+                    distance += inverse * delta * delta;
+                    scalar -= 2.0L * inverse * delta * c;
+                    kernel_rate += 2.0L * inverse * delta * rate;
+                    scalar_rate += 2.0L * inverse * rate * c;
+                });
+            const long double kernel =
+                primitive->magnSigma2 * std::exp(-distance);
+            forEachCutoffPair(
+                row, query,
+                [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
+                    if (!b) return;
+                    const auto p = b - query.data();
+                    const long double inverse = inverse_length(b->type);
+                    const long double delta = (a ? a->value : 0.0L) - b->value;
+                    const long double c =
+                        a ? contractions[a - row.data()] : 0.0L;
+                    const long double factor = 2.0L * inverse * kernel;
+                    gradient_coeff[p] += factor * (delta * scalar + c);
+                    hessian_coeff[p] +=
+                        factor * (kernel_rate * (delta * scalar + c) -
+                                  rates[p] * scalar + delta * scalar_rate);
+                });
+        }
+        Vector result = Vector::Zero(dof);
+        for (std::size_t p = 0; p < query.size(); ++p) {
+            const auto& pair = query[p];
+            const Vector3 contribution =
+                hessian_coeff[p] * pair.gradient.cast<long double>() +
+                gradient_coeff[p] * pair.hessian.cast<long double>() *
+                    velocities[p];
+            result.segment<3>(3 * pair.first) += contribution;
+            if (pair.second < dof / 3)
+                result.segment<3>(3 * pair.second) -= contribution;
+        }
+        action = result.cast<double>();
+        return action.allFinite();
     };
 }
 
