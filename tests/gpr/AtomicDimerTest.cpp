@@ -6818,6 +6818,8 @@ void AtomicDimerTest::verifyTerminalCertificateKeepsConfiguredTranslation()
     dimer.setRejectHigherIndexSurrogateConvergence(true);
     dimer.setUseHssvdAnalyticCurvature(false);
     dimer.setUseRgminTranslation(true);
+    dimer.transition_param.step_length = 0.1;
+    dimer.transition_param.max_step_length = 0.05;
     gpr::Observation midpoint;
     midpoint.R = reference;
     midpoint.R(0, 3) += 0.02;
@@ -6847,6 +6849,10 @@ void AtomicDimerTest::verifyTerminalCertificateKeepsConfiguredTranslation()
     ::dimer::Dimer configured(dimer.dimer_sep, false);
     configured.setProjectRotations(true);
     configured.setUseRgminTranslation(true);
+#ifdef USE_RGMIN
+    dimer.rgmin_trans_.forget();
+    configured.bindRgminTranslation(&dimer.rgmin_trans_);
+#endif
     gpr::LBFGSInfo expected_history;
     gpr::Coord expected;
     configured.translate(midpoint.R, orient, -approximate.G.topRows(1),
