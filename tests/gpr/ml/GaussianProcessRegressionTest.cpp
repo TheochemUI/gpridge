@@ -8212,6 +8212,70 @@ TEST(ActivePosteriorTest, ComponentRefitRetainsAFeasibleFittedStart)
     EXPECT_LT((prediction.G - full.G).norm(), 5e-3);
 }
 
+TEST(ActivePosteriorTest, TrustedRefitPreservesTheSelectedCartesianComponent)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setActivePosteriorRefits(true);
+    model.restoreOutputTransform(0.0, 1.0, true);
+    model.getLikGaussian().setSigma2(1e-6);
+    Observation history = activePosteriorTraining();
+    history.E.setZero();
+    history.G.setZero();
+    for (Eigen::Index row = 0; row < history.R.rows(); ++row) {
+        const double normal = history.R(row, 3) - history.R(row, 0) - 0.9;
+        history.G(row, 1) = -normal;
+        history.G(row, 4) = normal;
+    }
+    Observation background;
+    background.R = history.R.topRows(1);
+    background.E = history.E.topRows(1);
+    background.G = history.G.topRows(1);
+    model.updateModelWithFullData(background);
+    ASSERT_TRUE(model.fitActivePosterior(history, {true}, true));
+    std::string selected;
+    for (const auto& evidence: model.activeKernelEvidence())
+        if (evidence.selected) selected = evidence.kernel;
+    ASSERT_NE(selected.find("cartesian"), std::string::npos);
+    const auto rebuilds = model.fullDataRebuildsForTesting();
+    const auto theta = model.getSexpAtCovarianceFunction().combineParameters();
+
+    Observation measured;
+    measured.R = h2ZblPositions(1.2);
+    model.calculatePotentialDispatched(measured);
+    Coord mode = Coord::Zero(1, 6);
+    mode(0, 0) = -std::sqrt(0.5);
+    mode(0, 3) = std::sqrt(0.5);
+    ASSERT_TRUE(model.configureModeRefit(measured, mode, 1.0));
+    ASSERT_TRUE(model.hasPendingActivePosteriorRefit());
+    history.append(measured);
+    model.optimize(history);
+    ASSERT_TRUE(model.hasActivePosterior());
+    ASSERT_EQ(model.activeKernelEvidence().size(), 1);
+    EXPECT_EQ(model.activeKernelEvidence().front().kernel, selected);
+    EXPECT_TRUE(model.activeKernelEvidence().front().selected);
+    EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
+    EXPECT_EQ((theta - model.getSexpAtCovarianceFunction().combineParameters())
+                  .norm(),
+              0.0);
+    Observation prediction, plus, minus;
+    prediction.R = measured.R;
+    plus.R = minus.R = prediction.R;
+    plus.R(0, 4) += 1e-5;
+    minus.R(0, 4) -= 1e-5;
+    model.calculatePotentialDispatched(prediction);
+    model.calculatePotentialDispatched(plus);
+    model.calculatePotentialDispatched(minus);
+    EXPECT_GT(prediction.G(0, 4), 0.1);
+    EXPECT_LT((prediction.G - measured.G).norm(), 5e-3);
+    EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / 2e-5,
+                prediction.G(0, 4), 2e-7);
+    Eigen::VectorXd action, direction = Eigen::VectorXd::Unit(6, 4);
+    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
+        prediction.R, direction, action));
+    EXPECT_LT((action - (plus.G - minus.G).transpose() / 2e-5).norm(), 2e-6);
+}
+
 TEST(ActivePosteriorTest, CartesianResidualKeepsMotionRelativeToFrozenAtoms)
 {
     GaussianProcessRegression model;
