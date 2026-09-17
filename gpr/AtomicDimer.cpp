@@ -643,7 +643,19 @@ std::vector<bool> AtomicDimer::hyperparameterRowPool()
 void AtomicDimer::synchronizeObservedData()
 {
     broadcastObservation(all_obs);
-    markObservedDataChanged();
+#ifdef GPR_LINALG_SCALAPACK
+    int rank = 0;
+    int nprocs = 1;
+    if (mpiWorld(rank, nprocs)) {
+        // A broadcast preserves the root's evidence and fitted state. Only
+        // a training-data mutation invalidates the posterior it supports.
+        std::uint64_t revisions[] = {all_obs_revision_,
+                                     optimized_all_obs_revision_};
+        MPI_Bcast(revisions, 2, MPI_UINT64_T, 0, MPI_COMM_WORLD);
+        all_obs_revision_ = revisions[0];
+        optimized_all_obs_revision_ = revisions[1];
+    }
+#endif
 }
 
 void AtomicDimer::optimizeGPRModel()
@@ -4429,7 +4441,8 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
             continue;
         }
 
-        if (!hasOptimizedCurrentObservedData()) {
+        if (curvature_requires_full_refit_ ||
+            !hasOptimizedCurrentObservedData()) {
             // A fitted model retains its parameter origin and posterior;
             // acquired forces choose the active, expanded, or full refit.
             const bool reseed =
