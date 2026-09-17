@@ -1179,6 +1179,40 @@ TEST(ConditionedKernelTest, FittedMeanEvaluatesEachQueryOnce)
     }
 }
 
+TEST(ConditionedKernelTest, FittedCrossCovarianceOwnsItsObservationFunctionals)
+{
+    const auto evaluations = std::make_shared<std::atomic<int>>(0);
+    gpr::Coord training = queryPositions();
+    const gpr::Coord query = training.array() + 0.04;
+    Eigen::MatrixXd expected;
+    gpr::KernelOperator::CrossCovarianceFunction fitted;
+    {
+        auto primitive = std::make_shared<gpr::SpeciesEnvironmentKernel>(
+            [evaluations](const Eigen::VectorXd& position) {
+                ++*evaluations;
+                return affineEnvironments(position);
+            },
+            gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}},
+            1.7);
+        auto sum = std::make_shared<gpr::Sum>(
+            std::vector<std::shared_ptr<const gpr::KernelOperator>>{primitive});
+        auto kernel = std::make_shared<gpr::ConditionedKernel>(
+            sum, training.topRows(1), Eigen::VectorXd::Constant(10, 1e-4));
+        expected = kernel->jointEnergyGradientCrossCovariance(query, training);
+        fitted = gpr::makeKernelCrossCovariance(kernel, training);
+        ASSERT_TRUE(fitted);
+    }
+    training.setConstant(100.0);
+    evaluations->store(0);
+    for (int call = 1; call <= 2; ++call) {
+        const Eigen::MatrixXd actual = fitted(query);
+        EXPECT_EQ(evaluations->load(), 2 * call * query.rows());
+        EXPECT_LT((actual - expected).norm(),
+                  2e-12 * std::max(1.0, expected.norm()));
+    }
+    EXPECT_EQ(fitted(query.topRows(0)).rows(), 0);
+}
+
 TEST(ConditionedKernelTest, FittedHessianEvaluatesOnlyTheQueryStencil)
 {
     const auto evaluations = std::make_shared<std::atomic<int>>(0);
