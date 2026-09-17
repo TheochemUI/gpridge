@@ -1243,9 +1243,9 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
     ActivePosteriorState& state)
 {
     state.residual_cross =
-        state.kernel ? makeKernelCrossCovariance(state.kernel,
-                                                state.observations.R)
-                     : KernelOperator::CrossCovarianceFunction{};
+        state.kernel
+            ? makeKernelCrossCovariance(state.kernel, state.observations.R)
+            : KernelOperator::CrossCovarianceFunction{};
     state.residual_mean =
         state.kernel ? makeKernelMean(state.kernel, state.observations.R,
                                       state.posterior.weights())

@@ -75,8 +75,8 @@ KernelOperator::CrossCovarianceFunction makeKernelCrossCovariance(
         throw std::invalid_argument("invalid fitted covariance operand");
     if (auto prepared = kernel->prepareCrossCovariance(training))
         return prepared;
-    return [kernel = std::move(kernel), training](
-               const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
+    return [kernel = std::move(kernel),
+            training](const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
         return kernel->jointEnergyGradientCrossCovariance(query, training);
     };
 }
