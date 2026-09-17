@@ -30,15 +30,25 @@ for length in (25, 30, 64):
             gradients.append(binary32(1 - bond))
         curvatures[frame] = (gradients[0] - gradients[1]) / (2 * h)
     assert curvatures == {"cell": 0, "origin": 1}
-    reports.append({"cell_length": length, "curvatures": {k: str(v) for k, v in curvatures.items()}})
+    reports.append(
+        {
+            "cell_length": length,
+            "curvatures": {k: str(v) for k, v in curvatures.items()},
+        }
+    )
 
-print(json.dumps({
-    "status": "verified",
-    "sympy_version": sp.__version__,
-    "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-    "exact_relative_vectors": "translation invariant including cell offsets",
-    "exact_curvature": 1,
-    "displacement": str(h),
-    "binary32_checks": reports,
-    "scope": "Coordinate rounding of a harmonic bond; not a convergence proof.",
-}, indent=2))
+print(
+    json.dumps(
+        {
+            "status": "verified",
+            "sympy_version": sp.__version__,
+            "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            "exact_relative_vectors": "translation invariant including cell offsets",
+            "exact_curvature": 1,
+            "displacement": str(h),
+            "binary32_checks": reports,
+            "scope": "Coordinate rounding of a harmonic bond; not a convergence proof.",
+        },
+        indent=2,
+    )
+)

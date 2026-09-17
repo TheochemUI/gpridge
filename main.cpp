@@ -478,8 +478,8 @@ struct CliArgs {
     std::string hyperparameter_mode;  // --hyperparameter-mode
                                       // scg|inla|map_lbfgs|rgmin_scg
     std::string
-        hyperparameter_objective;  // --hyperparameter-objective nlml|loo
-    bool use_hssvd = true;         // --gp-hssvd: stable-basis GP solver
+        hyperparameter_objective;   // --hyperparameter-objective nlml|loo
+    bool use_hssvd = true;          // --gp-hssvd: stable-basis GP solver
     bool principled_nugget = true;  // --principled-nugget: shared NEB default
     double kappa_max = 0.0;         // --kappa-max: machine precision default
     bool use_hssvd_objective_contractions =
@@ -838,18 +838,21 @@ CliArgs parseCli(int argc, char** argv)
             .handler([&](std::string_view value) {
                 args.linalg_threads = parseCliInt(value);
             }));
-    parser.add(Option("--kernel-threads")
-                   .argName("N")
-                   .help("independent kernel-block threads per MPI rank (default 1)")
-                   .handler([&](std::string_view value) {
-                       args.kernel_threads = parseCliInt(value);
-                   }));
-    parser.add(Option("--environment-gpu-library")
-                   .argName("PATH")
-                   .help("stdpar GPU library for environment GP fitting and prediction")
-                   .handler([&](std::string_view value) {
-                       args.environment_gpu_library = value;
-                   }));
+    parser.add(
+        Option("--kernel-threads")
+            .argName("N")
+            .help("independent kernel-block threads per MPI rank (default 1)")
+            .handler([&](std::string_view value) {
+                args.kernel_threads = parseCliInt(value);
+            }));
+    parser.add(
+        Option("--environment-gpu-library")
+            .argName("PATH")
+            .help(
+                "stdpar GPU library for environment GP fitting and prediction")
+            .handler([&](std::string_view value) {
+                args.environment_gpu_library = value;
+            }));
     parser.add(Option("--nwchem-basis")
                    .argName("NAME")
                    .help("NWChem Gaussian basis (default sto-3g)")
