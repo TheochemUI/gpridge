@@ -206,9 +206,10 @@ private:
     };
     [[nodiscard]] std::shared_ptr<const MeanBasis> prepareMeanBasis(
         const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const;
-    [[nodiscard]] bool applyMeanHessianBasis(
-        const MeanBasis& basis, const Eigen::VectorXd& position,
-        const Eigen::VectorXd& direction, Eigen::VectorXd& action) const;
+    [[nodiscard]] bool applyMeanHessianBasis(const MeanBasis& basis,
+                                             const Eigen::VectorXd& position,
+                                             const Eigen::VectorXd& direction,
+                                             Eigen::VectorXd& action) const;
     [[nodiscard]] Eigen::VectorXd applyMeanBasis(const Eigen::MatrixXd& query,
                                                  const MeanBasis& basis) const;
 
