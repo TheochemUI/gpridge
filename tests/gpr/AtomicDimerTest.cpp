@@ -5030,6 +5030,18 @@ TEST(DimerRelaxationProgressCertificateTest,
 }
 
 TEST(DimerRelaxationProgressCertificateTest,
+     ForceChangeAgreementIsStableAcrossFloatingPointScales)
+{
+    for (const double scale: {1e-300, 1.0, 1e300}) {
+        Eigen::RowVectorXd measured(3), predicted(3);
+        measured << scale, 0.5 * scale, -scale;
+        predicted = 0.5 * measured;
+        EXPECT_NEAR(gpr::optim::gradientChangeAgreement(measured, predicted),
+                    0.5, 1e-14);
+    }
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
      TrustMeritRejectsMismatchedOrNonfiniteGradients)
 {
     const Eigen::RowVectorXd valid = Eigen::RowVectorXd::Ones(6);
