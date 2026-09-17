@@ -3203,9 +3203,9 @@ double AtomicDimer::performSurrogateRotation(gpr::Observation& middle_point,
         finite_stencil_rotated
             ? std::make_pair(gpr::Coord{},
                              std::numeric_limits<double>::quiet_NaN())
-            : estimateLowestModeAndCurvatureFromGP(middle_point.R,
-                                                   &hssvd_mode_reference,
-                                                   use_hssvd_analytic_curvature_);
+            : estimateLowestModeAndCurvatureFromGP(
+                  middle_point.R, &hssvd_mode_reference,
+                  use_hssvd_analytic_curvature_);
     const gpr::Coord& hssvd_mode = hssvd_mode_estimate.first;
     if (!finite_stencil_rotated && hssvd_mode.size() == orient.size()) {
         const gpr::Coord aligned_hssvd_mode =
