@@ -864,7 +864,8 @@ private:
     gpr::Coord lowestModeFromGradientJacobian(
         const gpr::FieldMatrixd& gradient_jacobian, const gpr::Coord& R) const;
     std::pair<gpr::Coord, double> estimateLowestModeAndCurvatureFromGP(
-        const gpr::Coord& R, const gpr::Coord* seed_orient = nullptr);
+        const gpr::Coord& R, const gpr::Coord* seed_orient = nullptr,
+        bool resolve_full_spectrum = true);
     gpr::Coord estimateLowestModeFromGP(
         const gpr::Coord& R, const gpr::Coord* seed_orient = nullptr);
 
