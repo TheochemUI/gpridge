@@ -7583,6 +7583,52 @@ TEST(ActivePosteriorTest, DispatchMatchesDenseSequentialConditioning)
     EXPECT_LT((query.G - reference.G).norm(), 2e-10);
 }
 
+TEST(ActivePosteriorTest, FittedMeanRetainsComposedBackgroundKernel)
+{
+    const Observation full = activePosteriorTraining();
+    for (const bool chart_base: {false, true}) {
+        SCOPED_TRACE(chart_base);
+        GaussianProcessRegression model, dense;
+        for (auto* gp: {&model, &dense}) {
+            configureActivePosteriorModel(*gp);
+            auto& kernel = gp->getSexpAtCovarianceFunction();
+            if (chart_base) {
+                const auto chart =
+                    std::make_shared<gpr::geometry::AffineCoordinateChart>(
+                        full.R.row(0).transpose(), Eigen::MatrixXd(0, 6));
+                kernel.setManifoldChart(chart, 0.5);
+            }
+            kernel.setGeodesicHeatReferencePath(full.R, 0.4);
+        }
+        Observation old;
+        old.R = full.R.topRows(1);
+        old.E = full.E.topRows(1);
+        old.G = full.G.topRows(1);
+        model.updateModelWithFullData(old);
+        dense.updateModelWithFullData(full);
+        ASSERT_TRUE(model.conditionActivePosterior(full));
+        Observation query;
+        query.R.resize(2, 6);
+        query.R.row(0) = h2ZblPositions(1.01);
+        query.R.row(1) = h2ZblPositions(1.27);
+        Observation expected = query;
+        model.calculatePotentialDispatched(query);
+        dense.calculatePotentialDispatched(expected);
+        EXPECT_LT((query.E - expected.E).norm(), 2e-10);
+        EXPECT_LT((query.G - expected.G).norm(), 2e-10);
+        Eigen::VectorXd actual_action, expected_action;
+        const Coord point = query.R.topRows(1);
+        const Eigen::VectorXd direction =
+            Eigen::VectorXd::LinSpaced(6, -0.3, 0.5);
+        ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
+            point, direction, actual_action));
+        ASSERT_TRUE(dense.calculateMeanHessianVectorDispatched(
+            point, direction, expected_action));
+        EXPECT_LT((actual_action - expected_action).norm(),
+                  1e-9 * std::max(1.0, expected_action.norm()));
+    }
+}
+
 TEST(ActivePosteriorTest, MeanDoesNotEvaluateUnusedQueryCovariance)
 {
     class RecordingZeroKernel final : public KernelOperator {
