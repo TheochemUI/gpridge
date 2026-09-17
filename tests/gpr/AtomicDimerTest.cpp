@@ -5727,7 +5727,8 @@ gpr::Coord triatomicReference()
 }  // namespace
 
 void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
-    double hidden_curvature, bool verify_trust_anchor, double quartic)
+    double hidden_curvature, bool verify_trust_anchor, double quartic,
+    double cross_stencil_error)
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
@@ -5754,6 +5755,8 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
     const Eigen::Vector3d eigenvalues(-2.0, 1.0, hidden_curvature);
     const Eigen::MatrixXd H =
         modes * eigenvalues.asDiagonal() * modes.transpose();
+    const double cross_quartic =
+        cross_stencil_error / (dimer.dimer_sep * dimer.dimer_sep);
     std::size_t measured = 0;
     pot::PotentialWrapper oracle([&](long n, const double* positions,
                                      const int*, double* forces, double* energy,
@@ -5763,10 +5766,16 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
             Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
             reference.row(0).transpose();
         const double squared_distance = delta.squaredNorm();
+        const Eigen::Vector3d q = modes.transpose() * delta;
+        Eigen::Vector3d cross_gradient = Eigen::Vector3d::Zero();
+        cross_gradient(1) = 3.0 * cross_quartic * q(1) * q(1) * q(2);
+        cross_gradient(2) = cross_quartic * q(1) * q(1) * q(1);
         *energy = 0.5 * delta.dot(H * delta) +
-                  0.25 * quartic * squared_distance * squared_distance;
+                  0.25 * quartic * squared_distance * squared_distance +
+                  cross_quartic * q(1) * q(1) * q(1) * q(2);
         Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
-            -H * delta - quartic * squared_distance * delta;
+            -H * delta - quartic * squared_distance * delta -
+            modes * cross_gradient;
     });
     gpr::Observation midpoint;
     midpoint.R = reference;
@@ -5820,6 +5829,11 @@ TEST_F(AtomicDimerTest, PositiveRitzPairCannotHideNegativeComplement)
 TEST_F(AtomicDimerTest, UnresolvedComplementCannotRequestAnEscape)
 {
     verifyCompleteMeasuredTransverseSpace(0.0);
+}
+
+TEST_F(AtomicDimerTest, ResolvedNegativeRitzPairEscapesAnUnresolvedFullStencil)
+{
+    verifyCompleteMeasuredTransverseSpace(-0.01, false, 0.0, 0.05);
 }
 
 TEST_F(AtomicDimerTest, MeasuredIndexEscapeReanchorsItsTrustRegion)
