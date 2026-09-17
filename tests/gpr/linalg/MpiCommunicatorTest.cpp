@@ -245,6 +245,77 @@ TEST(MpiCommunicatorTest, ActivePairWorkersPreserveTheirFittingGroup)
     }
 }
 
+TEST(MpiCommunicatorTest, ActiveContractionsKeepSplitGroupsAndWorkersIndependent)
+{
+    initializeMpi();
+    using gpr::linalg::LocalExecutor;
+    struct RestoreThreads {
+        int original = LocalExecutor().concurrency();
+        ~RestoreThreads() { gpr::linalg::configureKernelThreads(original); }
+    } restore;
+    const auto world = gpr::linalg::MpiContext::world();
+    const int color = world.rank % 2;
+    MPI_Comm split = MPI_COMM_NULL;
+    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split), MPI_SUCCESS);
+    auto group = std::make_shared<gpr::linalg::MpiCommunicator>(split);
+    ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
+    auto self = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_SELF);
+    gpr::AtomsConfiguration conf;
+    conf.positions.resize(1, 6);
+    conf.positions << 0, 0, 0, 1, 0, 0;
+    conf.is_frozen.setZero(1, 2);
+    conf.id.resize(1, 2);
+    conf.id << 0, 1;
+    conf.atomicNrs.setConstant(1, 2, 1);
+    conf.type.setZero(1, 2);
+    conf.atoms_mov.resize(2);
+    conf.atoms_mov.type.setZero(1, 2);
+    conf.atoms_mov.positions = conf.positions;
+    conf.pairtype.setZero(1, 1);
+    conf.n_pt = 1;
+    const auto configure = [&](gpr::GaussianProcessRegression& model) {
+        gpr::InputParameters parameters;
+        parameters.report_level.value = 0;
+        model.initialize(parameters, conf);
+        model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 1, 0.7);
+        model.getSexpAtCovarianceFunction().setConfInfo(conf);
+    };
+    gpr::Coord positions = gpr::Coord::Zero(3 + color, 6);
+    for (Eigen::Index i = 0; i < positions.rows(); ++i)
+        positions(i, 3) = 0.9 + 0.1 * i;
+    gpr::EigenMatrix packed;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, packed, indices);
+    gpr::linalg::configureKernelThreads(1);
+    gpr::GaussianProcessRegression serial(self);
+    configure(serial);
+    gpr::TrainingKernelGeometry geometry;
+    ASSERT_TRUE(serial.prepareTrainingKernelGeometry(packed, indices, geometry));
+    Eigen::VectorXd theta(2);
+    theta << std::log(1.7), std::log(0.7);
+    gpr::EigenMatrix weight(packed.rows(), packed.rows());
+    for (Eigen::Index i = 0; i < weight.rows(); ++i)
+        for (Eigen::Index j = 0; j < weight.cols(); ++j)
+            weight(i, j) = std::sin(0.3 * i + 0.7 * j);
+    Eigen::VectorXd expected;
+    ASSERT_TRUE(serial.contractActiveCovarianceDerivatives(
+        geometry, indices, theta, {true}, weight, {1}, expected, true));
+    const int maximum = LocalExecutor::parallelAvailable() ? 4 : 1;
+    for (int workers = 1; workers <= maximum; ++workers) {
+        gpr::linalg::configureKernelThreads(workers);
+        gpr::GaussianProcessRegression model(group);
+        configure(model);
+        for (int trial = 0; trial < 2 + color; ++trial) {
+            Eigen::VectorXd actual;
+            ASSERT_TRUE(model.contractActiveCovarianceDerivatives(
+                geometry, indices, theta, {true}, weight, {1}, actual));
+            ASSERT_EQ(actual.size(), expected.size());
+            EXPECT_TRUE((actual.array() == expected.array()).all());
+        }
+    }
+}
+
 TEST(MpiCommunicatorTest, BlacsHandlePreservesNativeCommunicatorType)
 {
     initializeMpi();
