@@ -6611,6 +6611,90 @@ TEST_F(AtomicDimerTest, CurvatureContradictionOverridesConsistentForces)
     verifyRefitChecksCurrentPosterior(true);
 }
 
+void AtomicDimerTest::verifyTransverseCurvatureContradictionRefits(
+    bool before_phase)
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surrogate(reference, {-1e-4, -1e-4, -1e-4});
+    const PairSpringSurface measured_surface(reference, {1e-4, 1e-4, 1e-4});
+    auto* model = dimer.getGPRModel();
+    model->setHssvdBackend(true);
+    model->setDisableOutputNormalization(true);
+    model->setActivePosteriorRefits(true);
+    setObservedDataAndFitGPR(surrogate.stencilTraining(reference));
+    model->markHyperparametersFitted();
+    dimer.preserveSeedKernel();
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    dimer.profile_phase_timing_ = true;
+    dimer.stop_citeria_dimer.force = 0.0514221;
+    dimer.dimer_sep = 1e-3;
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+
+    gpr::Coord axis = gpr::Coord::Zero(1, reference.cols());
+    axis(0, 3) = 1.0;
+    axis(0, 6) = -1.0;
+    axis.normalize();
+    const auto [mode, curvature] =
+        estimateLowestModeAndCurvatureFromGP(reference, axis);
+    ASSERT_LT(curvature, 0.0);
+    ASSERT_GE(dimer.lastNegativeModeCount(), 2);
+    ASSERT_EQ(dimer.additional_mode_.size(), reference.cols());
+    ASSERT_LT(dimer.additional_gp_curvature_, 0.0);
+    const Eigen::VectorXd direction = dimer.additional_mode_.normalized();
+
+    // Each force lies within its marginal posterior uncertainty, while
+    // their directional difference has the opposite curvature sign.
+    gpr::Observation stencil;
+    for (double sign: {-1.0, 1.0}) {
+        gpr::Observation row;
+        row.R = reference + sign * dimer.dimer_sep * direction.transpose();
+        const auto [energy, gradient] =
+            measured_surface(row.R.row(0).transpose());
+        row.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+        row.G = gradient.transpose();
+        stencil.append(row);
+    }
+    using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    ASSERT_EQ(model->measuredRowsAgreeWithPosterior(
+                  stencil, dimer.convergence_force_norm),
+              Verdict::Consistent);
+    ASSERT_GT((stencil.G.row(1) - stencil.G.row(0)).dot(direction) /
+                  (2.0 * dimer.dimer_sep),
+              0.0);
+
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    std::size_t calls = 0;
+    auto oracle = measured_surface.oracle(calls);
+    const auto rebuilds = model->fullDataRebuildsForTesting();
+    if (before_phase) {
+        dimer.resolveSurrogateNegativeModesBeforePhase(midpoint, mode, oracle);
+    } else {
+        dimer.pending_flat_direction_ = direction;
+        dimer.pending_flat_curvature_ = dimer.additional_gp_curvature_;
+        dimer.resolveFlatResidualDirection(midpoint, mode, oracle);
+    }
+    EXPECT_GE(totalRecoveryCalls(calls), 2u);
+    EXPECT_GT(model->fullDataRebuildsForTesting(), rebuilds);
+    EXPECT_FALSE(model->hasActivePosterior());
+    EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData());
+    EXPECT_FALSE(dimer.curvature_requires_full_refit_);
+}
+
+TEST_F(AtomicDimerTest, FlatResidualCurvatureContradictionRefitsTheFullModel)
+{
+    verifyTransverseCurvatureContradictionRefits(false);
+}
+
+TEST_F(AtomicDimerTest, PhaseCurvatureContradictionRefitsTheFullModel)
+{
+    verifyTransverseCurvatureContradictionRefits(true);
+}
+
 TEST_F(AtomicDimerTest, SurrogateNegativeModesAreClampedToIndexOne)
 {
     verifySurrogateNegativeModesMeasuredBeforeTranslation();
