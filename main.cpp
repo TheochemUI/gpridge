@@ -1641,8 +1641,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         dimer.setEvaluateImage1EachPhase(gpr::defaultDimerImage1EachPhase(
             cli.use_hssvd, use_hssvd_analytic_curvature));
     dimer.setUseHssvdAnalyticCurvature(use_hssvd_analytic_curvature);
-    dimer.setRejectHigherIndexSurrogateConvergence(
-        use_hssvd_analytic_curvature);
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
     // UA-Dimer: rotate against the surrogate's force-variance metric.
     dimer.setKappaDimer(cli.dimer_kappa_beta);
     dimer.setUncertaintyAwareRotation(cli.uncertainty_aware_rotation);
