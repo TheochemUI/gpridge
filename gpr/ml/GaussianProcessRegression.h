@@ -1943,9 +1943,8 @@ public:
     makeActiveCovarianceOperator(const Eigen::VectorXd& theta,
                                  const std::vector<bool>& active_lengths) const;
 
-    /// Has optimize() been called at least once in this lifetime?
-    /// Some callers (tests, telemetry) gate on whether SCG has produced
-    /// a defensible MAP estimate.
+    /// Has a full or conditional hyperparameter fit been accepted?
+    /// Trust decisions require a fitted posterior with calibrated parameters.
     bool hasBeenOptimized() const
     {
         return has_been_optimized_;

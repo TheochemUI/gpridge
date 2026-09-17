@@ -812,6 +812,7 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     active_posterior_ = std::move(state);
     ++factor_epoch_;
     failedOptimizer = false;
+    has_been_optimized_ = true;
     if (report_level >= 1)
         log_man << "Active posterior fit: " << reduced.size() << " parameters, "
                 << activePosteriorObservationCount()
