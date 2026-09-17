@@ -1033,6 +1033,8 @@ private:
         optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
     }
 
+    void synchronizeObservedData();
+
     void reseedAttachedModelIfWarmStartInfeasible();
     /// True when training energies stay absolute (no cut by the midpoint
     /// energy): an attached model was fitted on absolute energies, and a
