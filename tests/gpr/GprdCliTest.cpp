@@ -872,8 +872,8 @@ TEST(GprdCliTest, DefaultCholeskyConditionsCloseAtomTrainingRows)
 
     gpr::Observation training;
     training.R.resize(2, 6);
-    training.R << 0.0, 0.0, 0.0, 2e-5, 2e-5, 0.0,
-        0.0, 0.0, 0.0, 2.1e-5, 2e-5, 0.0;
+    training.R << 0.0, 0.0, 0.0, 2e-5, 2e-5, 0.0, 0.0, 0.0, 0.0, 2.1e-5, 2e-5,
+        0.0;
     training.E = gpr::FieldMatrixd::Constant(2, 1, -1.0);
     training.G = gpr::FieldMatrixd::Zero(2, 6);
     training.G.row(0) << 1.0, 1.0, 0.0, -1.0, -1.0, 0.0;
