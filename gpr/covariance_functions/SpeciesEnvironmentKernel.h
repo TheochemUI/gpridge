@@ -48,6 +48,10 @@ public:
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
         Eigen::VectorXd& action) const override;
 
+    [[nodiscard]] MeanHessianFunction prepareMeanHessianVector(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
     SpeciesEnvironmentKernel(
         Descriptor descriptor, LengthScales length_scales,
         double magnitude_variance = 1.0, linalg::LocalExecutor execution = {},
@@ -192,7 +196,19 @@ public:
         const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device);
 
 private:
-    struct MeanBasis;
+    struct MeanBasis {
+        using FeatureRows = Eigen::Matrix<double, Eigen::Dynamic,
+                                          Eigen::Dynamic, Eigen::RowMajor>;
+        std::vector<int> species;
+        FeatureRows values;
+        FeatureRows force_weights;
+        Eigen::VectorXd energy_weights;
+    };
+    [[nodiscard]] std::shared_ptr<const MeanBasis> prepareMeanBasis(
+        const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const;
+    [[nodiscard]] bool applyMeanHessianBasis(
+        const MeanBasis& basis, const Eigen::VectorXd& position,
+        const Eigen::VectorXd& direction, Eigen::VectorXd& action) const;
     [[nodiscard]] Eigen::VectorXd applyMeanBasis(const Eigen::MatrixXd& query,
                                                  const MeanBasis& basis) const;
 
