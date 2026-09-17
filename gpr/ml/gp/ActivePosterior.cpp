@@ -1508,6 +1508,37 @@ void GaussianProcessRegression::calculateActivePosteriorCovariance(
     covariance = active_posterior_->posterior.predictCovariance(prior, cross);
 }
 
+double GaussianProcessRegression::calculateActivePosteriorFunctionalVariance(
+    const EigenMatrix& positions, const Eigen::VectorXd& weights)
+{
+    requireActivePosteriorBackground();
+    const auto& state = *active_posterior_;
+    if (positions.cols() != state.observations.R.cols())
+        throw std::invalid_argument("invalid active posterior query geometry");
+    if (detail::matrixExactlyEqual(positions, state.observations.R)) {
+        EigenMatrix covariance;
+        calculateActivePosteriorCovariance(positions, covariance);
+        return static_cast<double>(weights.cast<long double>().dot(
+            covariance.cast<long double>() * weights.cast<long double>()));
+    }
+    EigenMatrix prior(1, 1), cross;
+    prior(0, 0) =
+        calculateBackgroundObservationFunctionalVariance(positions, weights);
+    calculateBackgroundObservationPosteriorCrossCovariance(
+        state.observations.R, positions, cross, &weights);
+    if (state.kernel) {
+        const EigenMatrix residual_prior =
+            state.kernel->jointEnergyGradientCovariance(positions);
+        prior(0, 0) += static_cast<double>(weights.cast<long double>().dot(
+            residual_prior.cast<long double>() * weights.cast<long double>()));
+        cross.col(0) +=
+            (state.residual_cross(positions).transpose().cast<long double>() *
+             weights.cast<long double>())
+                .cast<double>();
+    }
+    return state.posterior.predictCovariance(prior, cross.transpose())(0, 0);
+}
+
 void GaussianProcessRegression::calculateActivePosteriorVariance(
     Observation& observation)
 {

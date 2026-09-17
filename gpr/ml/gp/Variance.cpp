@@ -597,6 +597,70 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
                                                       allow_hssvd_local);
 }
 
+double GaussianProcessRegression::calculateObservationFunctionalVariance(
+    const EigenMatrix& positions, const Eigen::VectorXd& weights)
+{
+    if (positions.cols() <= 0 || !positions.allFinite() ||
+        weights.size() != positions.rows() * (positions.cols() + 1) ||
+        !weights.allFinite())
+        throw std::invalid_argument("invalid posterior observation functional");
+    if (positions.rows() == 0) return 0.0;
+    if (active_posterior_)
+        return calculateActivePosteriorFunctionalVariance(positions, weights);
+    return calculateBackgroundObservationFunctionalVariance(positions, weights);
+}
+
+double GaussianProcessRegression::
+    calculateBackgroundObservationFunctionalVariance(
+        const EigenMatrix& positions, const Eigen::VectorXd& weights)
+{
+    ensurePosteriorFactorForPrediction();
+    const bool spectral = canUseHssvdVariance();
+    if (spectral &&
+        (hssvdTrainingChannelsForQueries(positions).array() >= 0).any()) {
+        // Coincident channels use the statistical-noise identity, whose
+        // entrywise corrections must precede the functional contraction.
+        EigenMatrix covariance;
+        calculateBackgroundObservationPosteriorCovariance(positions,
+                                                          covariance, false);
+        return static_cast<double>(weights.cast<long double>().dot(
+            covariance.cast<long double>() * weights.cast<long double>()));
+    }
+    EigenMatrix rows, prior, cross;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, rows, indices);
+    evaluateCovarianceMatrix(rows, rows, indices, indices, prior,
+                             /*serial_per_rank=*/true);
+    const long double prior_variance = weights.cast<long double>().dot(
+        prior.cast<long double>() * weights.cast<long double>());
+    long double projected_variance = 0.0L;
+    if (spectral || hasTrainingCholeskyFactor(R_matrix.rows())) {
+        if (!spectral ||
+            !assembleHssvdDualFullCrossCovariance(positions, cross, nullptr))
+            evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
+                                     /*serial_per_rank=*/true);
+        const Eigen::VectorXd rhs =
+            (cross.cast<long double>() * weights.cast<long double>())
+                .cast<double>();
+        if (spectral) {
+            const double noise = hssvd_basis_.conditionFlooredNoise(
+                lik_gaussian ? lik_gaussian->getSigma2() : 0.0);
+            const Eigen::VectorXd quadratic =
+                hssvd_basis_.noisySelfQuadratic(rhs, noise);
+            if (quadratic.size() != 1 || !quadratic.allFinite())
+                return std::numeric_limits<double>::quiet_NaN();
+            projected_variance = quadratic(0);
+        } else {
+            const Eigen::VectorXd solved =
+                backend().forward_solve(L, permuteTrainingVector(rhs));
+            projected_variance = solved.cast<long double>().squaredNorm();
+        }
+    }
+    return static_cast<double>((prior_variance - projected_variance) *
+                               outputVarianceScaleSquared());
+}
+
 void GaussianProcessRegression::
     calculateBackgroundObservationPosteriorCovariance(
         const EigenMatrix& positions, EigenMatrix& K_post,

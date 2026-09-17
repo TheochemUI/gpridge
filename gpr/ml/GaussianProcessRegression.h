@@ -1908,6 +1908,12 @@ public:
                                                  EigenMatrix& K_post,
                                                  bool allow_hssvd_local = true);
 
+    /// Latent variance of a linear energy-gradient observation in physical
+    /// units. Weights use the joint channel order above. Contraction precedes
+    /// the global posterior solve; reporting noise and calibration are absent.
+    [[nodiscard]] double calculateObservationFunctionalVariance(
+        const EigenMatrix& positions, const Eigen::VectorXd& weights);
+
     /// Condition the fitted full GP plus an independent active kernel on the
     /// appended rows of a cumulative observation history. The full-fit prefix
     /// must match exactly. Each call conditions on that suffix once, using the
@@ -2627,6 +2633,8 @@ private:
     void calculateBackgroundObservationPosteriorCovariance(
         const EigenMatrix& positions, EigenMatrix& covariance,
         bool allow_hssvd_local);
+    [[nodiscard]] double calculateBackgroundObservationFunctionalVariance(
+        const EigenMatrix& positions, const Eigen::VectorXd& weights);
     void calculateBackgroundObservationPosteriorCrossCovariance(
         const EigenMatrix& left, const EigenMatrix& right,
         EigenMatrix& covariance, const Eigen::VectorXd* mean_weights = nullptr);
@@ -2637,6 +2645,8 @@ private:
     void calculateActivePosteriorVariance(Observation& observation);
     void calculateActivePosteriorCovariance(const EigenMatrix& positions,
                                             EigenMatrix& covariance);
+    [[nodiscard]] double calculateActivePosteriorFunctionalVariance(
+        const EigenMatrix& positions, const Eigen::VectorXd& weights);
 
     /// Run the BMA grid against the current MAP-centred kernel state and
     /// the training data; populates pred_out with both mean and variance
