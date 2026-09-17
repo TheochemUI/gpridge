@@ -5922,7 +5922,7 @@ void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance()
         weights(2 * (d + 1)) = direction(d) / (2 * dimer.dimer_sep);
         weights(2 * (d + 1) + 1) = -weights(2 * (d + 1));
     }
-    gpr::FieldMatrixd covariance;
+    gpr::EigenMatrix covariance;
     model->calculateObservationPosteriorCovariance(stencil, covariance, false);
     const double expected = std::sqrt(
         std::max(0.0, weights.dot(covariance * weights) *
