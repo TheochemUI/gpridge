@@ -23,7 +23,8 @@ inline Eigen::RowVectorXd consistentGradientPrediction(
         !measured_reference.allFinite() || !predicted_reference.allFinite() ||
         !predicted_trial.allFinite()) {
         throw std::invalid_argument(
-            "consistent gradient prediction requires matching finite gradients");
+            "consistent gradient prediction requires matching finite "
+            "gradients");
     }
     // Subtract the predictions first so a zero step returns the measurement.
     const Eigen::RowVectorXd predicted_change =
