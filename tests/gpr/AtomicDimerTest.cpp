@@ -5009,6 +5009,27 @@ TEST(DimerRelaxationProgressCertificateTest,
 }
 
 TEST(DimerRelaxationProgressCertificateTest,
+     AccurateForceIncreasesDoNotCollapseModelTrust)
+{
+    for (const double scale: {1e-3, 1.0, 1e3}) {
+        Eigen::RowVectorXd reference(6), change(6);
+        reference << 0.08, 0.0, 0.0, -0.08, 0.0, 0.0;
+        change << 0.01, 0.02, 0.0, -0.01, -0.02, 0.0;
+        reference *= scale;
+        change *= scale;
+        EXPECT_GT((reference + change).norm(), reference.norm());
+        EXPECT_EQ(gpr::optim::gradientChangeAgreement(change, change), 1.0);
+        EXPECT_EQ(gpr::optim::gradientChangeAgreement(change, -change), -1.0);
+        EXPECT_NEAR(gpr::optim::gradientChangeAgreement(change, 0.5 * change),
+                    0.5, 1e-14);
+        const Eigen::RowVectorXd zero = Eigen::RowVectorXd::Zero(6);
+        EXPECT_EQ(gpr::optim::gradientChangeAgreement(zero, zero), 0.5);
+        EXPECT_EQ(gpr::optim::gradientChangeAgreement(change, zero), 0.0);
+        EXPECT_EQ(gpr::optim::gradientChangeAgreement(zero, change), 0.0);
+    }
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
      TrustMeritRejectsMismatchedOrNonfiniteGradients)
 {
     const Eigen::RowVectorXd valid = Eigen::RowVectorXd::Ones(6);
