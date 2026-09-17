@@ -417,6 +417,8 @@ struct GaussianProcessRegression::ActivePosteriorState {
     Eigen::VectorXd fitted_theta;
     Coord mean_positions;
     Eigen::VectorXd mean_weights;
+    KernelOperator::MeanFunction background_mean;
+    double background_mean_offset = 0.0;
     KernelOperator::MeanFunction residual_mean;
     KernelOperator::CrossCovarianceFunction residual_cross;
     KernelOperator::MeanHessianFunction residual_hessian;
@@ -1256,6 +1258,7 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
                                           state.posterior.weights())
             : KernelOperator::MeanHessianFunction{};
     state.mean_weights.resize(0);
+    state.background_mean = {};
     if (!sexpat_cov_func ||
         (use_hssvd_backend_ &&
          (!hssvd_dual_kernel_ || hssvd_local_active_set_size_ > 0)))
@@ -1288,6 +1291,15 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
         state.mean_weights.segment(channel * count + old_count, added_count) =
             added_weights.segment(channel * added_count, added_count);
     }
+    auto primitive = std::make_shared<SexpatCF>(*sexpat_cov_func);
+    primitive->clearDistanceCache();
+    state.background_mean = makeKernelMean(
+        std::make_shared<Sexpat>(std::move(primitive)), state.mean_positions,
+        state.mean_weights);
+    const double constant = const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+    state.background_mean_offset = static_cast<double>(
+        static_cast<long double>(y_mean_) +
+        constant * state.mean_weights.head(count).cast<long double>().sum());
 }
 
 bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
@@ -1444,8 +1456,31 @@ void GaussianProcessRegression::calculateActivePosteriorMean(
         observation.G.resize(0, observation.R.cols());
         return;
     }
-    calculateBackgroundPotentialDispatched(observation);
     const auto& state = *active_posterior_;
+    // Coincident background channels retain the statistical-noise identities
+    // used by the spectral covariance. Other queries contract the immutable
+    // mean expansion without rebuilding cross tensors or solving a factor.
+    bool coincident = false;
+    if (state.background_mean && canUseHssvdVariance()) {
+        for (Eigen::Index i = 0; i < observation.R.rows() && !coincident; ++i)
+            for (Eigen::Index j = 0; j < state.mean_positions.rows(); ++j)
+                if ((observation.R.row(i).array() ==
+                     state.mean_positions.row(j).array()).all()) {
+                    coincident = true;
+                    break;
+                }
+    }
+    if (state.background_mean && !coincident) {
+        Eigen::VectorXd mean = state.background_mean(observation.R);
+        mean.head(observation.R.rows()).array() += state.background_mean_offset;
+        if (state.kernel) mean += state.residual_mean(observation.R);
+        if (!mean.allFinite())
+            throw std::invalid_argument("nonfinite fitted conditional mean");
+        assignObservationChannels(mean, observation);
+        addPriorMeanToObservation(observation);
+        return;
+    }
+    calculateBackgroundPotentialDispatched(observation);
     const Eigen::VectorXd& weights = state.posterior.weights();
     EigenMatrix cross;
     calculateBackgroundObservationPosteriorCrossCovariance(
