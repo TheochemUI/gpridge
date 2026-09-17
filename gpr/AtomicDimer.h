@@ -1323,6 +1323,8 @@ private:
     /// direction and its measured curvature.
     std::vector<std::pair<Eigen::VectorXd, double>>
         measured_negative_directions_;
+    /// Curvature signs authorize a step only at their measured midpoint.
+    gpr::Coord measured_negative_reference_;
     /// The transverse negative surrogate mode the last projected step left
     /// out while it carried more of the residual than the modes the step
     /// acted on; empty when no such request stands.

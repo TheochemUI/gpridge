@@ -497,6 +497,7 @@ void AtomicDimer::clear()
 #endif
     surrogate_spectrum_ = SurrogateSpectrum{};
     measured_negative_directions_.clear();
+    measured_negative_reference_.resize(0, 0);
     pending_flat_direction_.resize(0);
     pending_flat_curvature_ = std::numeric_limits<double>::quiet_NaN();
     last_step_descends_measured_negative_ = false;
@@ -1521,6 +1522,10 @@ void AtomicDimer::resolveFlatResidualDirection(const gpr::Observation& midpoint,
     const double norm = direction.norm();
     if (!std::isfinite(norm) || !(norm > 0.0)) return;
     direction /= norm;
+    if (!dimerGeometriesCoincide(midpoint.R, measured_negative_reference_)) {
+        measured_negative_directions_.clear();
+        measured_negative_reference_ = midpoint.R;
+    }
     for (const auto& [measured, curvature]: measured_negative_directions_) {
         if (measured.size() != direction.size()) continue;
         const double overlap = measured.dot(direction);
@@ -1589,6 +1594,10 @@ bool AtomicDimer::projectedTrustRegionStep(const gpr::Coord& R,
     if (!(R.row(0) - spectrum.R.row(0)).isZero(0.0) &&
         !R.row(0).isApprox(spectrum.R.row(0), 1.0e-12))
         return false;
+    if (!dimerGeometriesCoincide(R, measured_negative_reference_)) {
+        measured_negative_directions_.clear();
+        measured_negative_reference_.resize(0, 0);
+    }
     const gpr::optim::SpectralTrustRegionStep solved =
         gpr::optim::spectralTrustRegionStep(
             spectrum.curvatures, spectrum.modes, spectrum.mode_index,

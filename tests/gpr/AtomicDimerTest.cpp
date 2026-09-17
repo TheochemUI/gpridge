@@ -6297,6 +6297,7 @@ void AtomicDimerTest::verifyProjectedStepContractsToTheSurrogateSaddle()
     ASSERT_EQ(dimer.pending_flat_direction_.size(), reference.cols());
     const Eigen::VectorXd requested = dimer.pending_flat_direction_;
     dimer.measured_negative_directions_.emplace_back(requested, -0.1);
+    dimer.measured_negative_reference_ = midpoint.R;
     dimer.estimateLowestModeAndCurvatureFromGP(midpoint.R, &axis);
     dimer.translateDimer(midpoint, across_mode, midpoint, across_curvature,
                          history, step);
