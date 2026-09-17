@@ -108,6 +108,10 @@ class Sum : public KernelOperator {
 public:
     explicit Sum(std::vector<std::shared_ptr<const KernelOperator>> summands);
 
+    [[nodiscard]] MeanHessianFunction prepareMeanHessianVector(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
     [[nodiscard]] MeanFunction prepareMean(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
