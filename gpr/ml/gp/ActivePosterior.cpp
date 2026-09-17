@@ -659,10 +659,10 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                 std::make_shared<Pullback>(state->cartesian_kernel));
         if (!retained_components.empty()) {
             ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
-            fixed_covariance = Sum(retained_components)
-                                   .jointEnergyGradientCovariance(
-                                       state->conditioning.positions(
-                                           state->observations.R));
+            fixed_covariance =
+                Sum(retained_components)
+                    .jointEnergyGradientCovariance(
+                        state->conditioning.positions(state->observations.R));
         }
     }
     ActiveFitObjective objective{*this,

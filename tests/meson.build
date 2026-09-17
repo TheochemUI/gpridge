@@ -16,7 +16,11 @@ public_dependency_consumer = executable(
     'gpr/linalg/PublicDependencyConsumer.cpp',
     dependencies: gpr_optim_dep,
 )
-test('test_public_dependency_consumer', public_dependency_consumer, env: test_env)
+test(
+    'test_public_dependency_consumer',
+    public_dependency_consumer,
+    env: test_env,
+)
 
 # Handle GTest dependencies gracefully
 gtest = dependency('gtest_main', required: false)

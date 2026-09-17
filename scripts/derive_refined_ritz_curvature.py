@@ -10,7 +10,7 @@ q = sp.Matrix(sp.symbols("q0:3", real=True))
 v = sp.Matrix(sp.symbols("v0:3", real=True))
 h = sp.symbols("h", positive=True)
 b = sp.symbols("b", real=True)
-energy = -q[0]**2 + q[1]**2 / 2 - q[2]**2 / 200 + b * q[1]**3 * q[2]
+energy = -(q[0] ** 2) + q[1] ** 2 / 2 - q[2] ** 2 / 200 + b * q[1] ** 3 * q[2]
 gradient = sp.Matrix([sp.diff(energy, coordinate) for coordinate in q])
 hessian = sp.hessian(energy, q).subs(dict.fromkeys(q, 0))
 assert hessian == sp.diag(-2, 1, -sp.Rational(1, 100))
@@ -29,7 +29,7 @@ measured = measured.subs(b, sp.Rational(1, 20) / h**2)
 skew = (measured - measured.T) / 2
 resolution_squared = sp.trace(skew.T * skew)
 assert resolution_squared == sp.Rational(1, 800)
-assert resolution_squared > hessian[2, 2]**2
+assert resolution_squared > hessian[2, 2] ** 2
 
 # A negative-definite compression witnesses at least two negative directions.
 # The fine stencil cancels the quartic energy's directional truncation for
@@ -37,16 +37,21 @@ assert resolution_squared > hessian[2, 2]**2
 basis = sp.Matrix([[1, 0], [0, -sp.Rational(1, 40)], [0, 1]])
 ritz = basis.T * hessian * basis
 assert ritz[0, 0] < 0 and ritz.det() > 0
-print(json.dumps({
-    "status": "proved",
-    "sympy_version": sp.__version__,
-    "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-    "full_stencil_resolution_squared": str(resolution_squared),
-    "refined_action_error": "zero for every direction",
-    "ritz_inertia": {"negative": 2, "positive": 0, "zero": 0},
-    "assumptions": [
-        "Exact arithmetic and the stated quartic energy.",
-        "General smooth potentials require a numerical truncation assessment.",
-        "Two negative Ritz values reject index one; two measured directions cannot certify index one.",
-    ],
-}, indent=2))
+print(
+    json.dumps(
+        {
+            "status": "proved",
+            "sympy_version": sp.__version__,
+            "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            "full_stencil_resolution_squared": str(resolution_squared),
+            "refined_action_error": "zero for every direction",
+            "ritz_inertia": {"negative": 2, "positive": 0, "zero": 0},
+            "assumptions": [
+                "Exact arithmetic and the stated quartic energy.",
+                "General smooth potentials require a numerical truncation assessment.",
+                "Two negative Ritz values reject index one; two measured directions cannot certify index one.",
+            ],
+        },
+        indent=2,
+    )
+)
