@@ -1,0 +1,27 @@
+prec = 256!;
+display = decimal!;
+/* Binary64 evaluation of the measured-reference gradient model and its
+   squared-force merit, with constant surrogate bias at three force scales.
+   These checks bound rounding for the regression inputs, not all inputs. */
+for scale in [|1e-3, 1, 1e3|] do {
+    measured = round(0.08 * scale, D, RN);
+    reference = round(0.16 * scale, D, RN);
+    trial = round(0.15 * scale, D, RN);
+    delta = round(trial - reference, D, RN);
+    corrected = round(measured + delta, D, RN);
+    exact = measured + trial - reference;
+    allowance = 4 * 2^(-52) * max(abs(measured), abs(reference), abs(trial));
+    measured_square = round(measured * measured, D, RN);
+    corrected_square = round(corrected * corrected, D, RN);
+    reduction = round(measured_square - corrected_square, D, RN);
+    exact_reduction = measured^2 - exact^2;
+    merit_allowance = 16 * 2^(-52) * max(measured^2, reference^2, trial^2);
+    print("SCALE", scale);
+    print("GRADIENT_ROUNDING", abs(corrected - exact));
+    print("MERIT_ROUNDING", abs(reduction - exact_reduction));
+    print("CHECK gradient_rounding", abs(corrected - exact) <= allowance);
+    print("CHECK merit_rounding", abs(reduction - exact_reduction) <= merit_allowance);
+    print("CHECK positive_merit", reduction > 0);
+    print("CHECK zero_step", round(measured + round(reference - reference, D, RN), D, RN) == measured);
+};
+quit;
