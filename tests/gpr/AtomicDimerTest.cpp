@@ -5924,9 +5924,9 @@ void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance()
     }
     gpr::FieldMatrixd covariance;
     model->calculateObservationPosteriorCovariance(stencil, covariance, false);
-    const double expected = std::sqrt(std::max(
-        0.0, weights.dot(covariance * weights) *
-                 model->reportedVarianceCalibrationFactor()));
+    const double expected = std::sqrt(
+        std::max(0.0, weights.dot(covariance * weights) *
+                          model->reportedVarianceCalibrationFactor()));
     ASSERT_GT(expected, 0.0);
     for (const auto convention:
          {gpr::GaussianProcessRegression::VarianceConvention::Latent,
