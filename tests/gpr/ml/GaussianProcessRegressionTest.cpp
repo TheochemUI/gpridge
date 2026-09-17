@@ -7611,6 +7611,28 @@ TEST(ActivePosteriorTest, FittedMeanRetainsComposedBackgroundKernel)
         old.G = full.G.topRows(1);
         model.updateModelWithFullData(old);
         dense.updateModelWithFullData(full);
+        const auto check_weights = [](GaussianProcessRegression& gp,
+                                       const Observation& data) {
+            const auto kernel = gp.getSexpAtCovarianceFunction().assembledOperator();
+            EigenMatrix covariance = kernel->jointEnergyGradientCovariance(data.R);
+            covariance.topLeftCorner(data.R.rows(), data.R.rows()).array() +=
+                gp.getConstantCovarianceFunction().getConstSigma2();
+            covariance.diagonal().array() += gp.getLikGaussian().getSigma2();
+            Observation normalized = data;
+            normalized.E.array() =
+                (normalized.E.array() - gp.outputMean()) / gp.outputScale();
+            normalized.G.array() /= gp.outputScale();
+            Eigen::VectorXd target;
+            aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(
+                normalized, target);
+            const Eigen::LLT<EigenMatrix> factor(covariance);
+            ASSERT_EQ(factor.info(), Eigen::Success);
+            const Eigen::VectorXd expected = factor.solve(target);
+            EXPECT_LT((gp.getAlpha() - gp.rowsInTrainingFactorLayout(expected)).norm(),
+                      1e-9 * std::max(1.0, expected.norm()));
+        };
+        check_weights(model, old);
+        check_weights(dense, full);
         ASSERT_TRUE(model.conditionActivePosterior(full));
         Observation query;
         query.R.resize(2, 6);
