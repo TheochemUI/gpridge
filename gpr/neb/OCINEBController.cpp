@@ -598,12 +598,12 @@ bool mmfPosteriorActionChanged(
         (rejected.trial_positions.size() > 0 &&
          !valid_geometry(rejected.trial_positions)))
         return false;
-    // Posterior force changes can alter the translation without rotating
-    // the mode or selecting a different globalization branch.
+    // Releasing a rejected action requires new geometry at the observation
+    // admission scale. Inner dimer stagnation uses floating-point resolution.
     if (valid_geometry(current.trial_positions) &&
         valid_geometry(rejected.trial_positions) &&
-        !atmd::dimerGeometriesCoincide(current.trial_positions,
-                                       rejected.trial_positions))
+        !positionsCoincide(current.trial_positions.row(0).transpose(),
+                            rejected.trial_positions.row(0).transpose()))
         return true;
 
     if (current.termination != rejected.termination ||
