@@ -82,6 +82,24 @@ KernelOperator::MeanFunction makeKernelMean(
     };
 }
 
+KernelOperator::MeanHessianFunction makeKernelMeanHessianVector(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights)
+{
+    if (!kernel || training.cols() <= 0 || !training.allFinite() ||
+        weights.size() != training.rows() * (training.cols() + 1) ||
+        !weights.allFinite())
+        throw std::invalid_argument("invalid fitted kernel derivative");
+    if (auto prepared = kernel->prepareMeanHessianVector(training, weights))
+        return prepared;
+    return [kernel = std::move(kernel), training, weights](
+               const Eigen::VectorXd& position,
+               const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+        return kernel->meanHessianVector(training, weights, position, direction,
+                                         action);
+    };
+}
+
 KernelOperator::MeanFunction Sum::prepareMean(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
