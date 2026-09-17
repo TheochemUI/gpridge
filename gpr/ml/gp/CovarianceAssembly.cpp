@@ -297,7 +297,8 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     }
     EigenMatrix block_products;
     if (contract_only)
-        block_products.setZero(geom.blocks.size(), 1 + derivative_indices->size());
+        block_products.setZero(geom.blocks.size(),
+                               1 + derivative_indices->size());
 #ifdef GPR_LINALG_SCALAPACK
     auto& mpi_st = workspace.distributed();
     mpi_st.initialize();
@@ -393,16 +394,21 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
                 const Eigen::Index col = block.block_m * rows;
                 const auto product = [&](const FieldMatrixd& values) {
                     const double direct =
-                        (contraction_weight->block(row, col, rows, rows).array() *
-                         values.array()).sum();
+                        (contraction_weight->block(row, col, rows, rows)
+                             .array() *
+                         values.array())
+                            .sum();
                     if (row == col) return direct;
                     return direct +
-                        (contraction_weight->block(col, row, rows, rows).array() *
-                         values.transpose().array()).sum();
+                           (contraction_weight->block(col, row, rows, rows)
+                                .array() *
+                            values.transpose().array())
+                               .sum();
                 };
                 block_products(index, 0) = product(block_out);
                 for (std::size_t i = 0; i < derivative_indices->size(); ++i)
-                    block_products(index, i + 1) = product(block_derivatives[i]);
+                    block_products(index, i + 1) =
+                        product(block_derivatives[i]);
             }
         }
     });
@@ -420,11 +426,12 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
         // One owner writes each block product. Collectives occur only after
         // host workers join, and the final sum uses the same block order.
         if (do_reduce && !serial_per_rank && mpi_np > 1)
-            workspace.disjoint_sum_bcast(block_products.data(),
-                                         static_cast<int>(block_products.size()));
+            workspace.disjoint_sum_bcast(
+                block_products.data(), static_cast<int>(block_products.size()));
 #endif
         contractions->resize(block_products.cols());
-        for (Eigen::Index parameter = 0; parameter < block_products.cols(); ++parameter) {
+        for (Eigen::Index parameter = 0; parameter < block_products.cols();
+             ++parameter) {
             linalg::CompensatedSum sum;
             for (Eigen::Index block = 0; block < block_products.rows(); ++block)
                 sum.add(block_products(block, parameter));
@@ -1544,8 +1551,8 @@ bool GaussianProcessRegression::contractActiveCovarianceDerivatives(
     contractions.resize(0);
     Eigen::VectorXd active_theta;
     if (!geom.valid || geom.n <= 0 || geom.n != x_ind.size() ||
-        !x_ind.allFinite() || weight.rows() != geom.n || weight.cols() != geom.n ||
-        !weight.allFinite() ||
+        !x_ind.allFinite() || weight.rows() != geom.n ||
+        weight.cols() != geom.n || !weight.allFinite() ||
         !activeLogParameters(sexpat_cov_func.get(), theta, active_lengths,
                              derivative_lengths, active_theta))
         return false;
