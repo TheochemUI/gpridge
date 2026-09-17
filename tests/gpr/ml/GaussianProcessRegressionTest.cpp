@@ -8268,11 +8268,11 @@ TEST(ActivePosteriorTest, TrustedRefitPreservesTheSelectedCartesianComponent)
     model.calculatePotentialDispatched(minus);
     EXPECT_GT(prediction.G(0, 4), 0.1);
     EXPECT_LT((prediction.G - measured.G).norm(), 5e-3);
-    EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / 2e-5,
-                prediction.G(0, 4), 2e-7);
+    EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / 2e-5, prediction.G(0, 4),
+                2e-7);
     Eigen::VectorXd action, direction = Eigen::VectorXd::Unit(6, 4);
-    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
-        prediction.R, direction, action));
+    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(prediction.R,
+                                                           direction, action));
     EXPECT_LT((action - (plus.G - minus.G).transpose() / 2e-5).norm(), 2e-6);
 }
 
@@ -8553,8 +8553,7 @@ TEST(ActivePosteriorTest,
     }
 }
 
-TEST(ActivePosteriorTest,
-     TrustedModeRefitRetainsThePairKernelFamily)
+TEST(ActivePosteriorTest, TrustedModeRefitRetainsThePairKernelFamily)
 {
     for (const bool environments: {false, true}) {
         SCOPED_TRACE(environments);
@@ -8589,10 +8588,10 @@ TEST(ActivePosteriorTest,
             EXPECT_EQ(model.activeKernelEvidence().front().kernel, "pair");
             EXPECT_EQ(model.activePosteriorObservationCount(), step);
             EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
-            EXPECT_EQ(
-                (theta - model.getSexpAtCovarianceFunction().combineParameters())
-                    .norm(),
-                0.0);
+            EXPECT_EQ((theta -
+                       model.getSexpAtCovarianceFunction().combineParameters())
+                          .norm(),
+                      0.0);
         }
     }
 }
