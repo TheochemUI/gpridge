@@ -47,6 +47,26 @@ for sign_value in (-1, 1):
 for sign_error in (-1, 1):
     assert ((sign_error + 1) * error).is_nonnegative
 
+# Retaining measured signs gives a second independent lower bound. For a
+# symmetric perturbation D with |D_ij| <= E_ij, Cauchy-Schwarz bounds
+# |v^T D v| by ||E||_F ||v||^2. A positive-semidefinite tail remainder
+# cannot decrease this lower bound. Taking the larger of two valid lower
+# bounds preserves each bound's useful cases.
+entries = sp.Matrix(sp.symbols("e0:9", nonnegative=True)).reshape(3, 3)
+vector = sp.Matrix(sp.symbols("z0:3", nonnegative=True))
+outer = vector * vector.T
+assert sp.expand(sum(entry**2 for entry in outer) - vector.dot(vector)**2) == 0
+
+# A positive triangle of off-diagonal entries cannot attain three negative
+# cross terms simultaneously. Its magnitude comparison loses that fact.
+signed = sp.eye(3) / 10 + sp.ones(3) * sp.Rational(9, 10)
+comparison = sp.eye(3) * sp.Rational(19, 10) - sp.ones(3) * sp.Rational(9, 10)
+assert min(signed.eigenvals()) == sp.Rational(1, 10)
+assert min(comparison.eigenvals()) == -sp.Rational(4, 5)
+envelope = sp.ones(3) / 100
+error_norm = sp.sqrt(sum(value**2 for value in envelope))
+assert min(signed.eigenvals()) - error_norm == sp.Rational(7, 100)
+
 # Normalized Cartesian displacements recover actions of a mass-weighted
 # mode by multiplying by the Cartesian mode norm and inverse square root mass.
 mass = sp.diag(*sp.symbols("m1 m2 m3", positive=True))
@@ -64,6 +84,10 @@ print(json.dumps({
     "congruence_errors": ["zero", "zero"],
     "comparison_quadratic_error": "zero",
     "entrywise_comparison_cases": edge_checks,
+    "signed_positive_triangle_minimum": "1/10",
+    "magnitude_comparison_minimum": "-4/5",
+    "signed_bound_with_entrywise_error_1_over_100": "7/100",
+    "outer_product_norm_identity_error": "zero",
     "mass_weighted_action_error": "zero",
     "assumptions": [
         "The measured basis spans the entire physical tangent space.",
