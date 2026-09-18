@@ -294,6 +294,7 @@ class GaussianProcess(_CALC_BASE):
         cfg.is_frozen = np.zeros((1, n_atoms), dtype=np.uint8)
         cfg.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, n_atoms)
         cfg.atomic_nrs = np.array(atom_types, dtype=np.int32).reshape(1, n_atoms)
+        cfg.atomic_masses = np.asarray(atoms.get_masses(), dtype=np.float64)
         initialize_atoms_config(
             cfg,
             mapped,
