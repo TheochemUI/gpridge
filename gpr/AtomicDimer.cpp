@@ -1320,7 +1320,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     complete, physical,
                     surrogate_spectrum_.valid ? surrogate_spectrum_.modes
                                               : Eigen::MatrixXd{},
-                    count, curvature_prior);
+                    count);
             if (directions.rows() != midpoint.R.cols() ||
                 directions.cols() != count)
                 return false;
