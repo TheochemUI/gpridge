@@ -2973,7 +2973,8 @@ void AtomicDimerTest::verifyMeasuredRotationFromPositiveCurvature()
     EXPECT_EQ(dimer.gpr_model->fullDataRebuildsForTesting(), rebuilds);
 }
 
-TEST_F(AtomicDimerTest, MeasuredRotationFindsNegativeModeFromPositiveRayleighValue)
+TEST_F(AtomicDimerTest,
+       MeasuredRotationFindsNegativeModeFromPositiveRayleighValue)
 {
     verifyMeasuredRotationFromPositiveCurvature();
 }
@@ -6101,7 +6102,8 @@ void AtomicDimerTest::verifyRefinedTransportedNegativePair()
                                      const int*, double* forces, double* energy,
                                      double*, const double*) {
         ++calls;
-        const Eigen::Vector3d q = modes.transpose() *
+        const Eigen::Vector3d q =
+            modes.transpose() *
             (Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
              reference.row(0).transpose());
         Eigen::Vector3d gradient = eigenvalues.cwiseProduct(q);
@@ -6162,7 +6164,8 @@ void AtomicDimerTest::verifyRefinedPositiveComplement()
                                      const int*, double* forces, double* energy,
                                      double*, const double*) {
         ++measured;
-        const Eigen::Vector3d q = modes.transpose() *
+        const Eigen::Vector3d q =
+            modes.transpose() *
             (Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
              reference.row(0).transpose());
         Eigen::Vector3d gradient = eigenvalues.cwiseProduct(q);
@@ -6300,8 +6303,8 @@ void AtomicDimerTest::verifyCenteredMeasuredSpectrum()
 }
 
 void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
-    bool negative_complement, bool coupled_complement, double cross_stencil_error,
-    int repeat_index_check)
+    bool negative_complement, bool coupled_complement,
+    double cross_stencil_error, int repeat_index_check)
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
@@ -6369,8 +6372,9 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
                                                   recovery),
               !negative_complement);
     const auto total_measured = totalRecoveryCalls(measured);
-    const unsigned expected =
-        cross_stencil_error != 0.0 ? 15u : negative_complement ? 7u : 12u;
+    const unsigned expected = cross_stencil_error != 0.0 ? 15u
+                              : negative_complement      ? 7u
+                                                         : 12u;
     EXPECT_EQ(total_measured, expected);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
     EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured);
@@ -6397,7 +6401,8 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
         if (repeat_index_check > 1) {
             reduced(2, 2) = 0.2;
             hessian = modes * reduced * modes.transpose();
-            const auto delta = (midpoint.R - reference).row(0).transpose().eval();
+            const auto delta =
+                (midpoint.R - reference).row(0).transpose().eval();
             midpoint.G = (hessian * delta).transpose();
             midpoint.E(0) = 0.5 * delta.dot(hessian * delta);
         }
@@ -6405,7 +6410,7 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
         const auto calls_before = totalRecoveryCalls(measured);
         const auto local_calls_before = measured;
         EXPECT_EQ(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
-                                                       oracle, recovery),
+                                                      oracle, recovery),
                   repeat_index_check > 1);
         const auto fresh_calls = totalRecoveryCalls(measured) - calls_before;
         if (repeat_index_check == 1) {
@@ -6421,7 +6426,8 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
             owners = total_owners;
 #endif
             EXPECT_EQ(owners, std::min(ranks, 4))
-                << "The four fresh index positions must occupy available ranks.";
+                << "The four fresh index positions must occupy available "
+                   "ranks.";
         } else {
             EXPECT_EQ(fresh_calls, 12u);
             EXPECT_EQ(recovery.R, midpoint.R);
@@ -6444,7 +6450,8 @@ TEST_F(AtomicDimerTest, MeasuredRitzResidualFindsCoupledNegativeComplement)
     verifyProgressiveMeasuredSpectrum(true, true);
 }
 
-TEST_F(AtomicDimerTest, MeasuredRitzPairRefinesBeforeAcquiringPositiveComplement)
+TEST_F(AtomicDimerTest,
+       MeasuredRitzPairRefinesBeforeAcquiringPositiveComplement)
 {
     verifyProgressiveMeasuredSpectrum(true, false, 0.05);
 }
@@ -6454,7 +6461,8 @@ TEST_F(AtomicDimerTest, UnstableDirectionsAreRemeasuredBeforeRepeatingAnEscape)
     verifyProgressiveMeasuredSpectrum(true, false, 0.0, 1);
 }
 
-TEST_F(AtomicDimerTest, TransportedDirectionsCannotCertifyTheUnmeasuredComplement)
+TEST_F(AtomicDimerTest,
+       TransportedDirectionsCannotCertifyTheUnmeasuredComplement)
 {
     verifyProgressiveMeasuredSpectrum(true, false, 0.0, 2);
 }
@@ -7301,7 +7309,8 @@ void AtomicDimerTest::verifyTrustedDimerOvershootBacktracks()
     initial.R = midpoint.R;
     dimer.calculateApproximatePotential(initial);
     ASSERT_GT(initial.G.norm(), 2.0 * dimer.stop_citeria_dimer.force);
-    const auto action = dimer.previewFirstSurrogateAction(midpoint, orientation);
+    const auto action =
+        dimer.previewFirstSurrogateAction(midpoint, orientation);
     ASSERT_TRUE(action.valid);
     ASSERT_LT(action.curvature, 0.0);
     ASSERT_EQ(action.proposal_action,
