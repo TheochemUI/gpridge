@@ -36,6 +36,7 @@ public:
         const Eigen::MatrixXd& conditional_weight) const;
     /// Consume this fitted projection as a rank-local prediction operator.
     /// Distributed factors transfer collectively once on their process group.
+    /// The kernel and anchors must define the joint matrix supplied to prepare.
     [[nodiscard]] std::shared_ptr<const KernelOperator> intoKernel(
         std::shared_ptr<const KernelOperator> kernel, Coord anchors) &&;
 
