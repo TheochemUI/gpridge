@@ -499,6 +499,7 @@ void AtomicDimer::clear()
     surrogate_spectrum_ = SurrogateSpectrum{};
     measured_negative_directions_.clear();
     measured_negative_reference_.resize(0, 0);
+    index_search_directions_.resize(0, 0);
     pending_flat_direction_.resize(0);
     pending_flat_curvature_ = std::numeric_limits<double>::quiet_NaN();
     last_step_descends_measured_negative_ = false;
@@ -1104,7 +1105,12 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         gpr::optim::physicalCurvatureBasis(midpoint.R, atoms_config);
     Eigen::VectorXd axis = orientation.row(0).transpose().normalized();
     Eigen::VectorXd transverse = additional_mode_;
-    if (atoms_config.atomic_masses.size() > 0) {
+    const Eigen::MatrixXd transported =
+        gpr::optim::transportPhysicalDirections(index_search_directions_, physical);
+    if (transported.cols() == 2) {
+        axis = transported.col(0);
+        transverse = transported.col(1);
+    } else if (atoms_config.atomic_masses.size() > 0) {
         axis = physical * (physical.transpose() * axis);
         const double axis_norm = axis.norm();
         if (!std::isfinite(axis_norm) ||
@@ -1271,7 +1277,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     // Two negative Ritz values suffice to reject an index-one candidate.
     // A positive upper Ritz value requires the remaining physical directions:
     // an invariant measured subspace can miss another negative mode.
-    Eigen::VectorXd escape = basis * spectrum.eigenvectors().col(1);
+    Eigen::MatrixXd unstable = basis * spectrum.eigenvectors();
+    Eigen::VectorXd escape = unstable.col(1);
     if (positive_transverse ||
         (!refined_transverse && spectrum.eigenvalues()(1) >= 0.0)) {
         const Eigen::Index dimension = physical.cols();
@@ -1343,6 +1350,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 const auto refined = refine_pair(complete.modes.leftCols(2));
                 if (!refined.valid) return false;
                 if (refined.negative_pair_upper_bound < 0.0) {
+                    unstable = refined.modes;
                     escape = refined.modes.col(1);
                     refined_negative_pair = true;
                     break;
@@ -1361,8 +1369,10 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 << 2 * (measured_dimension - 2) << ".\n";
         if (measured_dimension == dimension &&
             complete.curvatures(0) < -resolution &&
-            complete.curvatures(1) > resolution)
+            complete.curvatures(1) > resolution) {
+            index_search_directions_.resize(0, 0);
             return true;
+        }
         const auto refine_positive_complement = [&] {
             if (measured_dimension != dimension) return false;
             auto bounded = complete;
@@ -1380,11 +1390,14 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             return lower > 0.0;
         };
         if (!refined_negative_pair && complete.curvatures(1) >= 0.0 &&
-            refine_positive_complement())
+            refine_positive_complement()) {
+            index_search_directions_.resize(0, 0);
             return true;
+        }
         if (refined_negative_pair) {
             // The directly measured negative subspace supplies the escape.
         } else if (complete.curvatures(1) < -resolution) {
+            unstable = complete.modes.leftCols(2);
             escape = complete.modes.col(1);
         } else {
             // Errors in the positive complement can obscure a negative Ritz
@@ -1395,14 +1408,19 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             if (!refined.valid) return false;
             if (!(refined.negative_pair_upper_bound < 0.0)) {
                 if (complete.curvatures(1) < 0.0 &&
-                    refine_positive_complement())
+                    refine_positive_complement()) {
+                    index_search_directions_.resize(0, 0);
                     return true;
+                }
                 return false;
             }
+            unstable = refined.modes;
             escape = refined.modes.col(1);
         }
     }
 
+    index_search_directions_ = unstable;
+    if (midpoint.G.row(0).dot(escape) < 0.0) escape = -escape;
     const double step = std::isfinite(transition_param.max_step_length) &&
                                 transition_param.max_step_length > 0.0
                             ? transition_param.max_step_length

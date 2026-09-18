@@ -4,6 +4,8 @@
 #pragma once
 
 #include <Eigen/QR>
+#include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "../auxiliary/MinImage.h"
@@ -47,6 +49,24 @@ inline Eigen::MatrixXd physicalCurvatureBasis(
         basis = qr.householderQ() * basis;
     }
     return basis;
+}
+
+/// Reproject search directions at a new geometry. Curvature signs require
+/// fresh measurements in this span; projection alone carries no certificate.
+inline Eigen::MatrixXd transportPhysicalDirections(
+    const Eigen::MatrixXd& directions, const Eigen::MatrixXd& physical)
+{
+    if (directions.rows() != physical.rows() || directions.cols() == 0 ||
+        directions.cols() > physical.cols() || !directions.allFinite())
+        return Eigen::MatrixXd(physical.rows(), 0);
+    const Eigen::MatrixXd projected =
+        physical * (physical.transpose() * directions);
+    Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr(projected);
+    qr.setThreshold(std::sqrt(std::numeric_limits<double>::epsilon()));
+    if (qr.rank() != directions.cols())
+        return Eigen::MatrixXd(physical.rows(), 0);
+    return qr.householderQ() *
+           Eigen::MatrixXd::Identity(physical.rows(), directions.cols());
 }
 
 }  // namespace gpr::optim
