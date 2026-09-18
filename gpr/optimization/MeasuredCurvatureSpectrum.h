@@ -22,6 +22,24 @@ struct MeasuredCurvatureSpectrum {
     double negative_pair_upper_bound = std::numeric_limits<double>::infinity();
 };
 
+/// Richardson Hessian actions and their signed truncation estimates in the
+/// supplied orthonormal directions. These are measurements, not GP products.
+struct RefinedCurvatureActions {
+    Eigen::MatrixXd basis;
+    Eigen::MatrixXd action;
+    Eigen::MatrixXd error;
+};
+
+/// Lower bound on the positive codimension-one restriction, conditional on
+/// the complete stencil and refined weak directions' empirical error bounds.
+/// Nonpositive results do not certify the index.
+inline double refinedIndexOnePositiveLowerBound(
+    const MeasuredCurvatureSpectrum&, Eigen::Index,
+    const RefinedCurvatureActions&)
+{
+    return -std::numeric_limits<double>::infinity();
+}
+
 /// Symmetrize measured Hessian actions and retain their common empirical
 /// resolution. Asymmetry and roundoff do not bound symmetric truncation error.
 inline MeasuredCurvatureSpectrum analyzeMeasuredCurvature(
