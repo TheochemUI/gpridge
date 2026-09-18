@@ -547,11 +547,9 @@ void ProblemSetUp::calculateGeneralPotential(
     }
 #endif
 
-    // For fewer images than ranks, rank 0 evaluates the compact batch and
-    // broadcasts a packed [E, G...] payload. Image-wise partitioning only
-    // amortizes collectives when each rank owns work.
-    const bool partition_images =
-        nprocs > 1 && static_cast<int>(num_im) >= nprocs;
+    // Every independent image can occupy a rank, including central pairs
+    // smaller than the communicator. A single image needs only a broadcast.
+    const bool partition_images = nprocs > 1 && num_im > 1;
 
     if (!partition_images) {
         const Eigen::Index payload_cols = dim + 1;
@@ -614,7 +612,7 @@ void ProblemSetUp::calculateGeneralPotential(
         return;
     }
 
-    // num_im >= nprocs: image-wise partition is worth the collective overhead.
+    // Each image has one owner; ranks without an image contribute zero.
     gpr::Index_t local_new_calls = 0;
     for (Eigen::Index n = 0; n < num_im; ++n) {
         if (n % nprocs != rank) continue;
