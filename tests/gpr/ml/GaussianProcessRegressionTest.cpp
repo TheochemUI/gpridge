@@ -8401,6 +8401,8 @@ TEST(ActivePosteriorTest,
     model.updateModelWithFullData(old);
     Observation before;
     before.R = full.R;
+    before.E = FieldMatrixd::Zero(n + 1, 1);
+    before.G = Coord::Zero(n + 1, 6);
     model.calculatePotentialDispatched(before);
     ASSERT_TRUE(model.fitActivePosterior(full, {true}, false));
     EXPECT_EQ(model.activeFitAnchorCountForTesting(), 4);
@@ -8419,6 +8421,8 @@ TEST(ActivePosteriorTest,
         << "\n";
     Observation after;
     after.R = full.R;
+    after.E = FieldMatrixd::Zero(n + 1, 1);
+    after.G = Coord::Zero(n + 1, 6);
     model.calculatePotentialDispatched(after);
     for (Eigen::Index row = 0; row <= n; ++row)
         std::cerr << "[anchor-subset] row " << row << " before "
