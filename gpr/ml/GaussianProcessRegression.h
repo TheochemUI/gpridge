@@ -415,6 +415,13 @@ public:
     {
         return active_fit_start_for_testing_;
     }
+    /// Anchors the last active correction fit conditioned its candidate
+    /// objectives on (every anchor when the background has no more rows
+    /// than its own fit subset).
+    [[nodiscard]] Eigen::Index activeFitAnchorCountForTesting() const noexcept
+    {
+        return last_active_fit_anchor_count_;
+    }
     [[nodiscard]] bool hasPendingActivePosteriorRefit() const noexcept
     {
         return !active_refit_lengths_.empty();
@@ -2620,6 +2627,7 @@ private:
     std::vector<ActiveKernelEvidence> active_kernel_evidence_;
     double active_fit_start_for_testing_ =
         std::numeric_limits<double>::quiet_NaN();
+    Eigen::Index last_active_fit_anchor_count_ = 0;
     bool active_refit_setup_skipped_ = false;
     bool residual_model_refit_ = false;
     std::vector<bool> active_refit_lengths_;
@@ -2633,6 +2641,9 @@ private:
                          double force_error);
     [[nodiscard]] std::shared_ptr<ActivePosteriorState> prepareActivePosterior(
         const Observation& full_observation);
+    [[nodiscard]] std::vector<Eigen::Index> selectActiveFitAnchors(
+        const Coord& added, const Coord& anchors,
+        const std::vector<bool>& active_lengths) const;
     [[nodiscard]] bool fitActivePosteriorImpl(
         const Observation& full_observation,
         const std::vector<bool>& active_lengths,

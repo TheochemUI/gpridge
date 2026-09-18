@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 
@@ -75,26 +76,104 @@ struct ResidualFitConditioning {
     Eigen::VectorXd noise;
     linalg::LocalExecutor execution;
     std::shared_ptr<linalg::DistributedState> factor_execution;
+    // Anchors the candidate objectives condition on: the background rows
+    // closest to the added observations under the correction kernel, as
+    // many as the background's own hyperparameter fit uses. Every objective
+    // evaluation factorises this block, so its size is the fit's cost. Empty
+    // keeps every anchor. The selected correction is conditioned on every
+    // anchor once afterwards (prepareAll), so predictions keep vanishing at
+    // the rows the background already explains.
+    std::vector<Eigen::Index> fit_anchor_rows;
 
+    [[nodiscard]] bool subsetActive() const noexcept
+    {
+        return !fit_anchor_rows.empty() &&
+               static_cast<Eigen::Index>(fit_anchor_rows.size()) <
+                   anchors.rows();
+    }
+
+    [[nodiscard]] Eigen::Index fitAnchorCount() const noexcept
+    {
+        return subsetActive()
+                   ? static_cast<Eigen::Index>(fit_anchor_rows.size())
+                   : anchors.rows();
+    }
+
+    [[nodiscard]] Coord fitAnchors() const
+    {
+        if (!subsetActive()) return anchors;
+        Coord result(fitAnchorCount(), anchors.cols());
+        for (Eigen::Index i = 0; i < result.rows(); ++i)
+            result.row(i) =
+                anchors.row(fit_anchor_rows[static_cast<std::size_t>(i)]);
+        return result;
+    }
+
+    [[nodiscard]] Eigen::VectorXd fitNoise() const
+    {
+        if (!subsetActive()) return noise;
+        const Eigen::Index channels = anchors.cols() + 1;
+        const Eigen::Index count = fitAnchorCount();
+        Eigen::VectorXd result(count * channels);
+        for (Eigen::Index c = 0; c < channels; ++c)
+            for (Eigen::Index i = 0; i < count; ++i)
+                result(c * count + i) =
+                    noise(c * anchors.rows() +
+                          fit_anchor_rows[static_cast<std::size_t>(i)]);
+        return result;
+    }
+
+    /// Fit anchors followed by the added rows: the rows every candidate
+    /// objective assembles and conditions on.
     Coord positions(const Coord& added) const
     {
-        Coord result(anchors.rows() + added.rows(), added.cols());
-        result.topRows(anchors.rows()) = anchors;
-        result.bottomRows(added.rows()) = added;
-        return result;
+        return stack(fitAnchors(), added);
+    }
+
+    /// Every anchor followed by the added rows: the rows the selected
+    /// correction is finally conditioned on.
+    Coord allPositions(const Coord& added) const
+    {
+        return stack(anchors, added);
     }
 
     bool prepare(const EigenMatrix& joint,
                  ConditionalKernelProjection& projection,
                  EigenMatrix& covariance) const
     {
+        return prepareWith(fitAnchorCount(), fitNoise(), joint, projection,
+                           covariance);
+    }
+
+    bool prepareAll(const EigenMatrix& joint,
+                    ConditionalKernelProjection& projection,
+                    EigenMatrix& covariance) const
+    {
+        return prepareWith(anchors.rows(), noise, joint, projection,
+                           covariance);
+    }
+
+    static Coord stack(const Coord& top, const Coord& bottom)
+    {
+        Coord result(top.rows() + bottom.rows(), bottom.cols());
+        result.topRows(top.rows()) = top;
+        result.bottomRows(bottom.rows()) = bottom;
+        return result;
+    }
+
+    bool prepareWith(Eigen::Index anchor_count,
+                     const Eigen::VectorXd& anchor_noise,
+                     const EigenMatrix& joint,
+                     ConditionalKernelProjection& projection,
+                     EigenMatrix& covariance) const
+    {
         const Eigen::Index channels = anchors.cols() + 1;
         ScopedPhaseTimer timer(PhaseTimers::factorization_seconds);
         ++PhaseTimers::factorization_count;
-        PhaseTimers::factorization_rows += anchors.rows() * channels;
+        PhaseTimers::factorization_rows += anchor_count * channels;
         return projection.prepare(
-            joint, anchors.rows(), joint.rows() / channels - anchors.rows(),
-            anchors.cols(), noise, covariance, factor_execution);
+            joint, anchor_count, joint.rows() / channels - anchor_count,
+            anchors.cols(), anchor_noise, covariance, factor_execution);
     }
 
     bool condition(ConditionalPosterior& posterior,
@@ -585,6 +664,39 @@ bool GaussianProcessRegression::fitActivePosterior(
                                   compare_cartesian_residual, true);
 }
 
+std::vector<Eigen::Index> GaussianProcessRegression::selectActiveFitAnchors(
+    const Coord& added, const Coord& anchors,
+    const std::vector<bool>& active_lengths) const
+{
+    // The background fits its hyperparameters on fps_options.history rows;
+    // the correction fits on as many anchors, the ones the correction
+    // kernel couples most strongly to the added rows at the start of the
+    // fit. Fewer anchors than that keep every anchor, which leaves the
+    // small fixtures and the early outers exactly as before.
+    std::vector<Eigen::Index> selected;
+    const Eigen::Index limit = static_cast<Eigen::Index>(std::max(
+        1, std::min(fps_options.history, std::numeric_limits<int>::max() / 2)));
+    if (anchors.rows() <= limit || added.rows() <= 0 || !sexpat_cov_func)
+        return selected;
+    const auto kernel = makeActiveCovarianceOperator(
+        sexpat_cov_func->combineParameters(), active_lengths);
+    if (!kernel) return selected;
+    const Eigen::MatrixXd coupling =
+        kernel->covarianceBlock(added, anchors, -1, -1);
+    if (coupling.rows() != added.rows() || coupling.cols() != anchors.rows() ||
+        !coupling.allFinite())
+        return selected;
+    const Eigen::VectorXd score = coupling.cwiseAbs().colwise().maxCoeff();
+    std::vector<Eigen::Index> order(static_cast<std::size_t>(anchors.rows()));
+    std::iota(order.begin(), order.end(), Eigen::Index{0});
+    std::stable_sort(
+        order.begin(), order.end(),
+        [&](Eigen::Index a, Eigen::Index b) { return score(a) > score(b); });
+    selected.assign(order.begin(), order.begin() + limit);
+    std::sort(selected.begin(), selected.end());
+    return selected;
+}
+
 bool GaussianProcessRegression::fitActivePosteriorImpl(
     const Observation& full_observation,
     const std::vector<bool>& active_lengths, bool compare_cartesian_residual,
@@ -639,6 +751,10 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     state->conditioning.noise = likelihoodDiagonal(anchor_rows);
     state->conditioning.noise.array() += jitter_sigma2;
     state->conditioning.noise *= outputVarianceScaleSquared();
+    state->conditioning.fit_anchor_rows = selectActiveFitAnchors(
+        state->observations.R, state->conditioning.anchors, active_lengths);
+    last_active_fit_anchor_count_ = state->conditioning.fitAnchorCount();
+    const ConditionalPosterior unconditioned_background = state->posterior;
     EigenMatrix fit_rows;
     Eigen::VectorXd fit_indices;
     aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
@@ -809,9 +925,30 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                      active_kernel_evidence_.end(),
                      [](const auto& evidence) { return evidence.selected; }))
         return false;
+    if (state->conditioning.subsetActive()) {
+        // The candidates were compared on the fit anchors; the selected
+        // correction is conditioned on every anchor once, so it vanishes
+        // at all the rows the background explains.
+        ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
+        const EigenMatrix joint = state->kernel->jointEnergyGradientCovariance(
+            state->conditioning.allPositions(state->observations.R));
+        ConditionalKernelProjection projection;
+        EigenMatrix covariance;
+        if (!joint.allFinite() ||
+            !state->conditioning.prepareAll(joint, projection, covariance))
+            return false;
+        state->posterior = unconditioned_background;
+        if (!state->conditioning.condition(state->posterior, covariance) ||
+            !state->posterior.valid())
+            return false;
+        state->posterior.prepareLocalPrediction();
+        state->kernel_projection = std::move(projection);
+    }
     state->kernel = std::move(state->kernel_projection)
                         .intoKernel(state->kernel, state->conditioning.anchors);
     prepareActivePosteriorMeanExpansion(*state);
+    const Eigen::Index fit_anchor_count = state->conditioning.fitAnchorCount();
+    const Eigen::Index anchor_count = state->conditioning.anchors.rows();
     active_posterior_ = std::move(state);
     ++factor_epoch_;
     failedOptimizer = false;
@@ -819,7 +956,8 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     if (report_level >= 1)
         log_man << "Active posterior fit: " << reduced.size() << " parameters, "
                 << activePosteriorObservationCount()
-                << " new configurations, MAP " << initial_value << " -> "
+                << " new configurations, fit anchors " << fit_anchor_count
+                << " of " << anchor_count << ", MAP " << initial_value << " -> "
                 << value << ", gradient norm " << gradient.norm() << "\n";
     return true;
 #endif
