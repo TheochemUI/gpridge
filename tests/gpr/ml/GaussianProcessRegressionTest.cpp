@@ -8363,6 +8363,59 @@ TEST(ActivePosteriorTest, CartesianResidualFitsAllowedNormalForces)
     EXPECT_LT((action - (plus.G - minus.G).transpose() / 2e-5).norm(), 2e-6);
 }
 
+// On the boards every candidate objective evaluation factorised the whole
+// anchor set (100 configurations, 2500 rows: 43 s on one ethane outer).
+// The fit conditions on the background's own subset of anchors, and the
+// selected correction is then conditioned on every anchor once, so the
+// prediction still vanishes at the rows the background explains.
+TEST(ActivePosteriorTest,
+     CandidateFitUsesTheAnchorSubsetAndConditionsOnEveryAnchor)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.restoreOutputTransform(0.0, 2.5, true);
+    model.getLikGaussian().setSigma2(1e-6);
+    const Eigen::Index n = 12;
+    Observation old;
+    old.R.resize(n, 6);
+    old.E.resize(n, 1);
+    old.G = Coord::Zero(n, 6);
+    for (Eigen::Index row = 0; row < n; ++row) {
+        const double d = 0.8 + 0.05 * static_cast<double>(row);
+        old.R.row(row) = h2ZblPositions(d);
+        old.E(row, 0) = (d - 1.0) * (d - 1.0);
+        old.G(row, 0) = -2.0 * (d - 1.0);
+        old.G(row, 3) = 2.0 * (d - 1.0);
+    }
+    Observation full = old;
+    full.R.conservativeResize(n + 1, 6);
+    full.E.conservativeResize(n + 1, 1);
+    full.G.conservativeResize(n + 1, 6);
+    const double d_new = 1.6;
+    full.R.row(n) = h2ZblPositions(d_new);
+    full.E(n, 0) = (d_new - 1.0) * (d_new - 1.0) + 0.3;
+    full.G.row(n).setZero();
+    full.G(n, 0) = -2.0 * (d_new - 1.0);
+    full.G(n, 3) = 2.0 * (d_new - 1.0);
+    model.setOptimizationSubsetHistory(4);
+    model.updateModelWithFullData(old);
+    Observation before;
+    before.R = full.R;
+    model.calculatePotentialDispatched(before);
+    ASSERT_TRUE(model.fitActivePosterior(full, {true}, false));
+    EXPECT_EQ(model.activeFitAnchorCountForTesting(), 4);
+    Observation after;
+    after.R = full.R;
+    model.calculatePotentialDispatched(after);
+    // The correction explains the added row ...
+    EXPECT_GT(std::abs(before.E(n, 0) - full.E(n, 0)), 0.1);
+    EXPECT_LT(std::abs(after.E(n, 0) - full.E(n, 0)), 0.05);
+    // ... and vanishes at every anchor, the eight outside the fit subset
+    // included.
+    for (Eigen::Index row = 0; row < n; ++row)
+        EXPECT_LT(std::abs(after.E(row, 0) - before.E(row, 0)), 2e-2) << row;
+}
+
 TEST(ActivePosteriorTest, ComponentRefitRetainsAFeasibleFittedStart)
 {
     GaussianProcessRegression model;
