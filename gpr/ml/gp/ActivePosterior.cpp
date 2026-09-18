@@ -1150,6 +1150,16 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             optimizer.optimize(rows, indices, targets, theta,
                                &EnvironmentFitObjective::evaluate, objective,
                                strength, rho0, &config);
+            // A stalled limited-memory model can retain a feasible point
+            // without resolving stationarity. Full BFGS restarts the secant
+            // metric there with the same objective, box and tolerances.
+            if (optimizer.failedOptim &&
+                optimizer.getMethod() != rgmin::Method::Bfgs) {
+                optimizer.setMethod(RGMIN_BFGS);
+                optimizer.optimize(rows, indices, targets, theta,
+                                   &EnvironmentFitObjective::evaluate,
+                                   objective, strength, rho0, &config);
+            }
             optimized = !optimizer.failedOptim;
         }
         double value = 0.0;
