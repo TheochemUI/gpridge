@@ -17,6 +17,7 @@
 #include "../../../gpr/ParameterDefaults.h"
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/auxiliary/PairDistanceDomain.h"
+#include "../../../gpr/prior/ZBLPriorMean.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../../gpr/linalg/DistributedState.h"
 #endif
@@ -549,8 +550,7 @@ TEST(GPNEBTest, RepeatedCompressionRetainsTheEndpointDistanceFloor)
         positions = objective.stepPositions(positions, step);
         EXPECT_GE((positions.head<3>() - positions.tail<3>()).norm(), 0.4);
     }
-    EXPECT_NEAR((positions.head<3>() - positions.tail<3>()).norm(), 0.4,
-                1e-12);
+    EXPECT_NEAR((positions.head<3>() - positions.tail<3>()).norm(), 0.4, 1e-12);
     step << -0.1, 0, 0, 0.1, 0, 0;
     const Eigen::VectorXd separated = objective.stepPositions(positions, step);
     EXPECT_GT((separated.head<3>() - separated.tail<3>()).norm(), 0.4);
@@ -578,6 +578,73 @@ TEST(GPNEBTest, ContactFloorUsesPeriodicPairDistances)
         EXPECT_GE(pair_distance(positions), floor);
     }
     EXPECT_NEAR(pair_distance(positions), floor, 1e-12);
+}
+
+// H2CO, HCN+H2 and the formamide cation on UMA: the endpoint scalar floor
+// (0.4 x the shortest pair, an H-H at 0.74 A) left C-O free down to 0.3 A,
+// the band relaxed it to 0.54-0.67 A and the oracle answered 100 eV/A.
+// With atomic numbers each pair stops at the ZBL prior's repulsion onset,
+// 0.75 of the covalent sum, whatever the H-H pair allows.
+TEST(GPNEBTest, ContactFloorIsPerElementPair)
+{
+    // Atoms: H, H (0.74 A apart) and C, O (1.15 A apart), far from the H2.
+    Eigen::VectorXd seed(12), step(12);
+    seed << 0, 0, 0, 0.74, 0, 0, 10, 0, 0, 11.15, 0, 0;
+    step << 0, 0, 0, 0, 0, 0, 0.2, 0, 0, -0.2, 0, 0;
+    gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+    const auto co_distance = [](const Eigen::VectorXd& p) {
+        return (p.segment<3>(6) - p.segment<3>(9)).norm();
+    };
+    const double onset = gpr::priors::ZBLPriorMean::repulsionOnsetRadius(6, 8);
+    {
+        gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+        options.n_atoms = 4;
+        options.min_distance_ratio_limit = 0.4;
+        options.atomic_numbers = {1, 1, 6, 8};
+        gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+        Eigen::VectorXd positions = seed;
+        for (int i = 0; i < 20; ++i) {
+            positions = objective.stepPositions(positions, step);
+            EXPECT_GE(co_distance(positions), onset - 1e-12);
+        }
+        EXPECT_NEAR(co_distance(positions), onset, 1e-12);
+        // An opening step from the wall passes through unchanged.
+        const Eigen::VectorXd opened =
+            objective.stepPositions(positions, Eigen::VectorXd(-step));
+        EXPECT_NEAR(co_distance(opened), onset + 0.4, 1e-12);
+    }
+    {
+        // Without atomic numbers the endpoint scalar bound alone applies.
+        gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+        options.n_atoms = 4;
+        options.min_distance_ratio_limit = 0.4;
+        gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+        Eigen::VectorXd positions = seed;
+        for (int i = 0; i < 20; ++i)
+            positions = objective.stepPositions(positions, step);
+        EXPECT_NEAR(co_distance(positions), 0.4 * 0.74, 1e-12);
+    }
+}
+
+TEST(GPNEBTest, ElementPairContactFloorRatioAndCutoff)
+{
+    const gpr::geometry::ElementPairContactFloor floor(0.3, {1, 1, 6, 8});
+    EXPECT_TRUE(floor.active());
+    EXPECT_NEAR(floor.floor(0, 1), 0.75 * 0.62, 1e-12);
+    EXPECT_NEAR(floor.floor(2, 3), 0.75 * (0.76 + 0.66), 1e-12);
+    EXPECT_NEAR(floor.cutoff(), 0.75 * (0.76 + 0.66), 1e-12);
+    Eigen::VectorXd positions(12);
+    positions << 0, 0, 0, 0.74, 0, 0, 10, 0, 0, 11.15, 0, 0;
+    EXPECT_DOUBLE_EQ(floor.minimumRatio(positions, {}), 1.0);
+    EXPECT_FALSE(floor.violated(positions, {}));
+    positions(9) = 10.6;  // C-O at 0.6 A: below 1.065, above the scalar.
+    EXPECT_NEAR(floor.minimumRatio(positions, {}), 0.6 / (0.75 * (0.76 + 0.66)),
+                1e-12);
+    EXPECT_TRUE(floor.violated(positions, {}));
+    // The scalar floor alone (no numbers) accepts the same geometry.
+    const gpr::geometry::ElementPairContactFloor scalar_only(0.3, {});
+    EXPECT_FALSE(scalar_only.violated(positions, {}));
+    EXPECT_FALSE(gpr::geometry::ElementPairContactFloor().active());
 }
 
 TEST(GPNEBTest, ContactCutoffExcludesFrozenPairsAndIncludesMovingFrozenPairs)
