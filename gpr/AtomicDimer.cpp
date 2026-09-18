@@ -1266,37 +1266,19 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         if (dimension < basis.cols()) return false;
         Eigen::MatrixXd complete_basis(midpoint.R.cols(), dimension);
         complete_basis.leftCols(2) = basis;
-        Eigen::Index filled = 2;
-        const double independence =
-            std::sqrt(std::numeric_limits<double>::epsilon()) *
-            std::sqrt(static_cast<double>(midpoint.R.cols()));
-        const auto append_direction = [&](Eigen::VectorXd direction) {
-            if (filled == dimension || !direction.allFinite()) return;
-            for (int pass = 0; pass < 2; ++pass)
-                direction -=
-                    complete_basis.leftCols(filled) *
-                    (complete_basis.leftCols(filled).transpose() * direction)
-                        .eval();
-            const double norm = direction.norm();
-            if (norm > independence)
-                complete_basis.col(filled++) = direction / norm;
-        };
-        // The GP orders the measurements; only measured Ritz values reject
-        // the candidate. Physical basis columns complete any missing span.
-        if (surrogate_spectrum_.valid &&
-            surrogate_spectrum_.modes.rows() == midpoint.R.cols())
-            for (Eigen::Index j = 0;
-                 j < surrogate_spectrum_.modes.cols() && filled < dimension;
-                 ++j)
-                append_direction(surrogate_spectrum_.modes.col(j));
-        for (Eigen::Index j = 0; j < dimension && filled < dimension; ++j)
-            append_direction(physical.col(j));
-        if (filled != dimension) return false;
         Eigen::MatrixXd complete_action(midpoint.R.cols(), dimension);
         complete_action.leftCols(2) = action;
         Eigen::Index measured_dimension = 2;
         auto complete = gpr::optim::analyzeMeasuredCurvature(basis, action);
         for (Eigen::Index j = 2; j < dimension; ++j) {
+            const Eigen::VectorXd direction =
+                gpr::optim::nextMeasuredCurvatureDirection(
+                    complete_basis.leftCols(j), complete_action.leftCols(j),
+                    complete, physical,
+                    surrogate_spectrum_.valid ? surrogate_spectrum_.modes
+                                              : Eigen::MatrixXd{});
+            if (direction.size() != midpoint.R.cols()) return false;
+            complete_basis.col(j) = direction;
             gpr::Observation probes;
             probes.R.resize(2, midpoint.R.cols());
             const Eigen::RowVectorXd offset =
