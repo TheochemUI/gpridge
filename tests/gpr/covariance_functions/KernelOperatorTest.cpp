@@ -1537,3 +1537,52 @@ TEST(ConditionedKernelTest, HessianActionDifferentiatesConditionedMean)
         weights / 2e-5;
     EXPECT_LT((action - difference.tail(6)).norm(), 1e-6);
 }
+
+TEST(ConditionedKernelTest, ScopedSumHessianPreservesAnchorsAndParallelActions)
+{
+    gpr::Coord training = linearReferencePath();
+    training(1, 1) = 0.06;
+    Eigen::VectorXd position = training.row(2).transpose();
+    position(7) += 0.03;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(50, -0.7, 1.1);
+    gpr::SexpatCF first, second;
+    first.setConfInfo(makeTriatomicConfiguration());
+    second.setConfInfo(makeTriatomicConfiguration());
+    first.setMagnSigma2(1.3);
+    second.setMagnSigma2(0.2);
+    first.setLengthScale(0.5);
+    second.setLengthScale(0.15);
+    const auto sum = std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const gpr::KernelOperator>>{
+            std::make_shared<gpr::Sexpat>(first),
+            std::make_shared<gpr::Sexpat>(second)});
+    const gpr::ConditionedKernel kernel(
+        sum, training.topRows(2), Eigen::VectorXd::Constant(20, 1e-3));
+    const auto prepare = kernel.prepareMeanHessian(training, weights);
+    ASSERT_TRUE(prepare);
+    const auto apply = prepare(position);
+    ASSERT_TRUE(apply);
+    Eigen::MatrixXd actual(9, 9), expected(9, 9);
+    std::atomic<bool> valid{true};
+    gpr::linalg::LocalExecutor(4).forEach(9, [&](std::size_t d) {
+        Eigen::VectorXd column;
+        if (!apply(Eigen::VectorXd::Unit(9, d), column) || column.size() != 9) {
+            valid.store(false);
+            return;
+        }
+        actual.col(d) = column;
+    });
+    ASSERT_TRUE(valid.load());
+    for (Eigen::Index d = 0; d < 9; ++d) {
+        gpr::Coord plus = position.transpose(), minus = plus;
+        plus(0, d) += 1e-5;
+        minus(0, d) -= 1e-5;
+        const Eigen::VectorXd difference =
+            (kernel.jointEnergyGradientCrossCovariance(plus, training) -
+             kernel.jointEnergyGradientCrossCovariance(minus, training)) *
+            weights / 2e-5;
+        expected.col(d) = difference.tail(9);
+    }
+    EXPECT_LT((actual - expected).norm(), 1e-7 * expected.norm());
+    EXPECT_LT((actual - actual.transpose()).norm(), 1e-12 * actual.norm());
+}
