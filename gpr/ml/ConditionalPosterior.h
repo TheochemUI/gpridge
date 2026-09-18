@@ -8,9 +8,17 @@
 #include <Eigen/Core>
 #include <Eigen/QR>
 #include <cmath>
+#include <memory>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
+
+#include "../linalg/ScalapackPDPotrfInverse.h"
+
+namespace gpr::linalg {
+class DistributedState;
+}
 
 namespace gpr {
 
@@ -23,7 +31,8 @@ class ConditionalPosterior {
 public:
     ConditionalPosterior(Eigen::MatrixXd background_covariance,
                          Eigen::VectorXd residual,
-                         Eigen::VectorXd noise_variance)
+                         Eigen::VectorXd noise_variance,
+                         std::shared_ptr<linalg::DistributedState> execution = {})
         : background_covariance_(std::move(background_covariance)),
           residual_(std::move(residual)),
           noise_variance_(std::move(noise_variance))
@@ -38,6 +47,12 @@ public:
                                              1e-12)) {
             throw std::invalid_argument("invalid conditional GP background");
         }
+#ifdef GPR_LINALG_SCALAPACK
+        if (execution) distributed_factor_.emplace(std::move(execution));
+#else
+        if (execution)
+            throw std::invalid_argument("distributed conditioning is unavailable");
+#endif
     }
 
     /// Fit an additive active kernel; a zero matrix gives exact sequential
@@ -60,12 +75,21 @@ public:
         latent_covariance_ = background_covariance_ + active_covariance;
         Eigen::MatrixXd covariance = latent_covariance_;
         covariance.diagonal() += noise_variance_;
-        factor_.compute(covariance);
-        if (factor_.info() != Eigen::Success) return false;
-        alpha_ = factor_.solve(residual_);
+#ifdef GPR_LINALG_SCALAPACK
+        if (distributed_factor_) {
+            if (!distributed_factor_->factorise(covariance)) return false;
+            lower_ = distributed_factor_->lowerFactor();
+        } else
+#endif
+        {
+            const Eigen::LLT<Eigen::MatrixXd> factor(covariance);
+            if (factor.info() != Eigen::Success) return false;
+            lower_ = factor.matrixL();
+        }
+        alpha_ = solve(residual_);
         negative_log_likelihood_ =
             0.5 * residual_.dot(alpha_) +
-            factor_.matrixL().toDenseMatrix().diagonal().array().log().sum() +
+            lower_.diagonal().array().log().sum() +
             0.5 * static_cast<double>(n) * std::log(2.0 * std::acos(-1.0));
         valid_ = alpha_.allFinite() && std::isfinite(negative_log_likelihood_);
         return valid_;
@@ -111,17 +135,22 @@ public:
             throw std::invalid_argument(
                 "invalid conditional covariance derivative");
         if (channels() == 0) return 0.0;
-        return 0.5 * (factor_.solve(covariance_derivative).trace() -
+        return 0.5 * (solve(covariance_derivative).trace() -
                       alpha_.dot(covariance_derivative * alpha_));
     }
 
     /// One lexical precision contraction serves every selected parameter.
+    /// With a process group, conditioning and this contraction are collective;
+    /// prediction and geometry LOO consume the replicated lower factor locally.
     [[nodiscard]] Eigen::MatrixXd negativeLogLikelihoodWeight() const
     {
         requireValid();
         if (channels() == 0) return Eigen::MatrixXd(0, 0);
-        return factor_.solve(
-                   Eigen::MatrixXd::Identity(channels(), channels())) -
+#ifdef GPR_LINALG_SCALAPACK
+        if (distributed_factor_)
+            return distributed_factor_->precision() - alpha_ * alpha_.transpose();
+#endif
+        return solve(Eigen::MatrixXd::Identity(channels(), channels())) -
                alpha_ * alpha_.transpose();
     }
 
@@ -159,14 +188,15 @@ public:
             throw std::invalid_argument("LOO requires complete geometry rows");
         if (geometry_rows == 1) return negative_log_likelihood_;
         const Eigen::Index dimensions = channels() / geometry_rows;
-        const Eigen::VectorXd whitened = factor_.matrixL().solve(residual_);
+        const Eigen::VectorXd whitened =
+            lower_.triangularView<Eigen::Lower>().solve(residual_);
         Eigen::MatrixXd columns(channels(), dimensions);
         double score = 0.0;
         for (Eigen::Index row = 0; row < geometry_rows; ++row) {
             columns.setZero();
             for (Eigen::Index a = 0; a < dimensions; ++a)
                 columns(row + a * geometry_rows, a) = 1.0;
-            factor_.matrixL().solveInPlace(columns);
+            lower_.triangularView<Eigen::Lower>().solveInPlace(columns);
             if (!columns.allFinite())
                 throw std::runtime_error("LOO square root is not finite");
             // L^-1 E_g = Q_g R_g gives precision R_g^T R_g. The
@@ -219,17 +249,24 @@ public:
             // K(K+N)^-1 N. The product retains small posterior variances
             // without subtracting two terms at the signal scale.
             Eigen::MatrixXd posterior =
-                factor_.solve(latent_covariance_).transpose() *
+                solve(latent_covariance_).transpose() *
                 noise_variance_.asDiagonal();
             return 0.5 * (posterior + posterior.transpose()).eval();
         }
         const Eigen::MatrixXd solved =
-            factor_.matrixL().solve(cross_covariance.transpose());
+            lower_.triangularView<Eigen::Lower>().solve(cross_covariance.transpose());
         Eigen::MatrixXd posterior = query_prior - solved.transpose() * solved;
         return 0.5 * (posterior + posterior.transpose()).eval();
     }
 
 private:
+    [[nodiscard]] Eigen::MatrixXd solve(const Eigen::MatrixXd& rhs) const
+    {
+        Eigen::MatrixXd result = lower_.triangularView<Eigen::Lower>().solve(rhs);
+        lower_.transpose().triangularView<Eigen::Upper>().solveInPlace(result);
+        return result;
+    }
+
     void requireValid() const
     {
         if (!valid_)
@@ -249,7 +286,10 @@ private:
     Eigen::MatrixXd latent_covariance_;
     Eigen::VectorXd residual_;
     Eigen::VectorXd noise_variance_;
-    Eigen::LLT<Eigen::MatrixXd> factor_;
+    Eigen::MatrixXd lower_;
+#ifdef GPR_LINALG_SCALAPACK
+    std::optional<linalg::ScalapackPDPotrfInverse> distributed_factor_;
+#endif
     Eigen::VectorXd alpha_;
     double negative_log_likelihood_ = 0.0;
     bool valid_ = false;
