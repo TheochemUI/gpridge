@@ -5263,38 +5263,49 @@ TEST(GPNEBTest, OieExhaustedSurrogateAcquiresUnresolvedBandImage)
     std::vector<char> evaluated(20, 0), observed(20, 0), certified(20, 0);
     std::vector<double> variances(20, 0.01);
     variances[17] = 10.0;
-    const OieOracleTargetPlanner planner(
-        20, false, true, 6, evaluated, observed, certified, variances,
-        0.0, -1, false, true);
+    const OieOracleTargetPlanner planner(20, false, true, 6, evaluated,
+                                         observed, certified, variances, 0.0,
+                                         -1, false, true);
     const auto ordinary = planner.selectPriorityTarget({}, true, 17, 6);
     ASSERT_EQ(ordinary.image_index, 6);
     ASSERT_EQ(ordinary.arm, OieOracleSelectionArm::CurrentClimbingImage);
     OieBandPosteriorReadiness unresolved;
     unresolved.force_resolved = false;
     unresolved.acquisition_image = 17;
-    for (const char* exit : {"condition", "itercap", "stationary", "optimizer_stop"}) {
+    for (const char* exit:
+         {"condition", "itercap", "stationary", "optimizer_stop"}) {
         const auto repair = planner.selectSurrogateRepairTarget(
             ordinary, exit, unresolved, false);
         EXPECT_EQ(repair.image_index, 17) << exit;
-        EXPECT_EQ(repair.arm, OieOracleSelectionArm::CurrentChainPriority) << exit;
+        EXPECT_EQ(repair.arm, OieOracleSelectionArm::CurrentChainPriority)
+            << exit;
         EXPECT_TRUE(repair.requires_force_quality) << exit;
     }
-    for (const char* exit : {"converged", "trust_cert", "drift", "psbax_action",
-                             "refresh_fail", "handoff"}) {
+    for (const char* exit: {"converged", "trust_cert", "drift", "psbax_action",
+                            "refresh_fail", "handoff"}) {
         const auto unchanged = planner.selectSurrogateRepairTarget(
             ordinary, exit, unresolved, false);
         EXPECT_EQ(unchanged.image_index, 6) << exit;
         EXPECT_EQ(unchanged.arm, ordinary.arm) << exit;
     }
-    EXPECT_EQ(planner.selectSurrogateRepairTarget(
-                  ordinary, "condition", unresolved, true).image_index, 6);
+    EXPECT_EQ(planner
+                  .selectSurrogateRepairTarget(ordinary, "condition",
+                                               unresolved, true)
+                  .image_index,
+              6);
     observed[17] = 1;
-    EXPECT_EQ(planner.selectSurrogateRepairTarget(
-                  ordinary, "condition", unresolved, false).image_index, 6);
+    EXPECT_EQ(planner
+                  .selectSurrogateRepairTarget(ordinary, "condition",
+                                               unresolved, false)
+                  .image_index,
+              6);
     observed[17] = 0;
     unresolved.force_resolved = true;
-    EXPECT_EQ(planner.selectSurrogateRepairTarget(
-                  ordinary, "condition", unresolved, false).image_index, 6);
+    EXPECT_EQ(planner
+                  .selectSurrogateRepairTarget(ordinary, "condition",
+                                               unresolved, false)
+                  .image_index,
+              6);
 }
 
 TEST(GPNEBTest, OieSurrogateRepairPreservesOwnedMeasurements)
@@ -5305,10 +5316,10 @@ TEST(GPNEBTest, OieSurrogateRepairPreservesOwnedMeasurements)
     OieBandPosteriorReadiness unresolved;
     unresolved.force_resolved = false;
     unresolved.acquisition_image = 17;
-    const OieOracleTargetPlanner planner(
-        20, false, true, 6, evaluated, observed, certified, variances,
-        0.0, -1, false, true);
-    for (const auto arm : {OieOracleSelectionArm::ActivationPriority,
+    const OieOracleTargetPlanner planner(20, false, true, 6, evaluated,
+                                         observed, certified, variances, 0.0,
+                                         -1, false, true);
+    for (const auto arm: {OieOracleSelectionArm::ActivationPriority,
                           OieOracleSelectionArm::RejectedProposal,
                           OieOracleSelectionArm::PredictionKernelDrift,
                           OieOracleSelectionArm::CurrentChainPriority,
@@ -5322,19 +5333,24 @@ TEST(GPNEBTest, OieSurrogateRepairPreservesOwnedMeasurements)
     }
     const OieOracleTargetDecision ci{
         6, OieOracleSelectionArm::CurrentClimbingImage, true};
-    for (const bool frozen : {false, true}) {
-        const OieOracleTargetPlanner inactive(
-            20, frozen, !frozen, 6, evaluated, observed, certified, variances,
-            0.0, -1, false, frozen);
-        EXPECT_EQ(inactive.selectSurrogateRepairTarget(
-                      ci, "condition", unresolved, false).image_index, 6);
+    for (const bool frozen: {false, true}) {
+        const OieOracleTargetPlanner inactive(20, frozen, !frozen, 6, evaluated,
+                                              observed, certified, variances,
+                                              0.0, -1, false, frozen);
+        EXPECT_EQ(
+            inactive
+                .selectSurrogateRepairTarget(ci, "condition", unresolved, false)
+                .image_index,
+            6);
     }
     observed[8] = 1;
-    const OieOracleTargetPlanner recovery(
-        20, false, true, 6, evaluated, observed, certified, variances,
-        0.0, 8, false, true);
-    EXPECT_EQ(recovery.selectSurrogateRepairTarget(
-                  ci, "condition", unresolved, false).image_index, 6);
+    const OieOracleTargetPlanner recovery(20, false, true, 6, evaluated,
+                                          observed, certified, variances, 0.0,
+                                          8, false, true);
+    EXPECT_EQ(
+        recovery.selectSurrogateRepairTarget(ci, "condition", unresolved, false)
+            .image_index,
+        6);
 }
 
 TEST(GPNEBTest, OieCiOnlyMeasurementPreservesBlockingKernelProposal)
