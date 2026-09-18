@@ -147,3 +147,39 @@ TEST(MeasuredCurvatureSpectrum, RefinedPositiveCurvatureMustExceedItsOwnError)
     EXPECT_LE(gpr::optim::refinedIndexOnePositiveLowerBound(complete, 3, refined),
               0.0);
 }
+
+TEST(MeasuredCurvatureSpectrum, SignedWeakCouplingsPreservePositiveCurvature)
+{
+    Eigen::Matrix4d coarse = Eigen::Matrix4d::Zero();
+    coarse.diagonal() << -10.0, 0.01, 0.02, 0.03;
+    auto complete = gpr::optim::analyzeMeasuredCurvature(
+        Eigen::Matrix4d::Identity(), coarse);
+    complete.resolution = 3.0;
+    Eigen::Matrix4d exact = Eigen::Matrix4d::Zero();
+    exact(0, 0) = -10.0;
+    exact.bottomRightCorner<3, 3>().setConstant(0.9);
+    exact.diagonal().tail<3>().setOnes();
+    const Eigen::MatrixXd basis = complete.modes.rightCols(3);
+    for (const double error: {0.0, 0.01}) {
+        Eigen::MatrixXd truncation = Eigen::MatrixXd::Zero(4, 3);
+        truncation.bottomRows(3).setConstant(error);
+        const gpr::optim::RefinedCurvatureActions refined{
+            basis, exact * basis, truncation};
+        const double lower =
+            gpr::optim::refinedIndexOnePositiveLowerBound(complete, 4, refined);
+        EXPECT_GT(lower, 0.069);
+        for (unsigned vertex = 0; vertex < 64; ++vertex) {
+            Eigen::Matrix3d possible = exact.bottomRightCorner<3, 3>();
+            unsigned bit = 0;
+            for (Eigen::Index i = 0; i < 3; ++i)
+                for (Eigen::Index j = i; j < 3; ++j) {
+                    const double entry = (vertex & (1u << bit++)) ? error : -error;
+                    possible(i, j) += entry;
+                    if (j != i) possible(j, i) += entry;
+                }
+            const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> spectrum(possible);
+            ASSERT_EQ(spectrum.info(), Eigen::Success);
+            EXPECT_LE(lower, spectrum.eigenvalues()(0));
+        }
+    }
+}
