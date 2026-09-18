@@ -34,10 +34,77 @@ struct RefinedCurvatureActions {
 /// the complete stencil and refined weak directions' empirical error bounds.
 /// Nonpositive results do not certify the index.
 inline double refinedIndexOnePositiveLowerBound(
-    const MeasuredCurvatureSpectrum&, Eigen::Index,
-    const RefinedCurvatureActions&)
+    const MeasuredCurvatureSpectrum& complete, Eigen::Index dimension,
+    const RefinedCurvatureActions& refined)
 {
-    return -std::numeric_limits<double>::infinity();
+    const double refused = -std::numeric_limits<double>::infinity();
+    const Eigen::Index weak = refined.basis.cols();
+    if (!complete.valid || dimension < 2 || weak < 1 || weak >= dimension ||
+        complete.curvatures.size() != dimension ||
+        complete.modes.cols() != dimension ||
+        complete.modes.rows() < dimension ||
+        refined.basis.rows() != complete.modes.rows() ||
+        refined.action.rows() != refined.basis.rows() ||
+        refined.action.cols() != weak ||
+        refined.error.rows() != refined.basis.rows() ||
+        refined.error.cols() != weak || !complete.curvatures.allFinite() ||
+        !complete.modes.allFinite() || !refined.basis.allFinite() ||
+        !refined.action.allFinite() || !refined.error.allFinite() ||
+        !std::isfinite(complete.resolution) || complete.resolution < 0.0 ||
+        !(complete.curvatures(0) < -complete.resolution))
+        return refused;
+    // The refined columns are the weak modes of the complete measured
+    // spectrum. Any unresolved direction outside this block prevents a
+    // positive lower bound for the untouched complement.
+    if (!(refined.basis.array() == complete.modes.middleCols(1, weak).array())
+             .all())
+        return refused;
+    const Eigen::Index tail = dimension - weak - 1;
+    if (tail > 0 &&
+        !(complete.curvatures.tail(tail).array() > complete.resolution).all())
+        return refused;
+    const double orthogonality_error =
+        (complete.modes.transpose() * complete.modes -
+         Eigen::MatrixXd::Identity(dimension, dimension))
+            .norm();
+    if (orthogonality_error > std::sqrt(std::numeric_limits<double>::epsilon()))
+        return refused;
+
+    const Eigen::MatrixXd projected =
+        refined.basis.transpose() * refined.action;
+    const Eigen::MatrixXd symmetric = 0.5 * (projected + projected.transpose());
+    const Eigen::MatrixXd truncation =
+        refined.basis.transpose() * refined.error;
+    const Eigen::MatrixXd errors =
+        0.5 * (truncation.cwiseAbs() + truncation.transpose().cwiseAbs()) +
+        (0.5 * (projected - projected.transpose())).cwiseAbs();
+    Eigen::MatrixXd comparison =
+        Eigen::MatrixXd::Zero(dimension - 1, dimension - 1);
+    comparison.topLeftCorner(weak, weak) = -symmetric.cwiseAbs() - errors;
+    comparison.diagonal().head(weak) = symmetric.diagonal() - errors.diagonal();
+    if (tail > 0) {
+        const auto complement = complete.modes.rightCols(tail);
+        const Eigen::MatrixXd coupling =
+            (complement.transpose() * refined.action).cwiseAbs() +
+            (complement.transpose() * refined.error).cwiseAbs();
+        comparison.bottomLeftCorner(tail, weak) = -coupling;
+        comparison.topRightCorner(weak, tail) = -coupling.transpose();
+        comparison.diagonal().tail(tail) =
+            complete.curvatures.tail(tail).array() - complete.resolution;
+    }
+    // For any physical vector, this matrix bounds the positive restriction's
+    // quadratic form at its absolute coordinates. The tail bound is in the
+    // Loewner order; refined cross terms retain their componentwise errors.
+    if (!comparison.allFinite()) return refused;
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+        comparison, Eigen::EigenvaluesOnly);
+    if (spectrum.info() != Eigen::Success) return refused;
+    const double roundoff =
+        (orthogonality_error +
+         64.0 * std::numeric_limits<double>::epsilon() * dimension) *
+        (comparison.norm() + refined.action.norm() + refined.error.norm() +
+         complete.curvatures.norm());
+    return spectrum.eigenvalues()(0) - roundoff;
 }
 
 /// Symmetrize measured Hessian actions and retain their common empirical
@@ -142,8 +209,8 @@ inline MeasuredCurvatureSpectrum analyzeRefinedMeasuredCurvature(
             64.0 * std::numeric_limits<double>::epsilon() *
             (symmetric.cwiseAbs().sum() + errors.cwiseAbs().sum());
         const double upper =
-            high + (denominator > 0.0 ? coupling * (coupling / denominator)
-                                      : 0.0) +
+            high +
+            (denominator > 0.0 ? coupling * (coupling / denominator) : 0.0) +
             roundoff;
         if (std::isfinite(upper)) out.negative_pair_upper_bound = upper;
     }
@@ -156,8 +223,9 @@ inline MeasuredCurvatureSpectrum analyzeRefinedMeasuredCurvature(
 template <typename Evaluate>
 MeasuredCurvatureSpectrum refineMeasuredCurvature(
     const Eigen::VectorXd& center, const Eigen::MatrixXd& basis, double step,
-    Evaluate&& evaluate)
+    Evaluate&& evaluate, RefinedCurvatureActions* actions = nullptr)
 {
+    if (actions) *actions = {};
     if (center.size() == 0 || basis.rows() != center.size() ||
         basis.cols() == 0 || !center.allFinite() || !basis.allFinite() ||
         !(step > 0.0) || !std::isfinite(step))
@@ -184,7 +252,38 @@ MeasuredCurvatureSpectrum refineMeasuredCurvature(
             (gradients.row(4 * j + 2) - gradients.row(4 * j + 3)).transpose() /
             step;
     }
+    if (actions) {
+        actions->basis = basis;
+        actions->action = (4.0 * fine - coarse) / 3.0;
+        actions->error = (coarse - fine) / 3.0;
+    }
     return analyzeRefinedMeasuredCurvature(basis, fine, coarse);
+}
+
+/// Refine every unresolved positive mode while retaining the measured lower
+/// bound on the rest of the complete physical space. The evaluator owns
+/// every acquisition, including repeated positions and their multiplicities.
+template <typename Evaluate>
+double refinePositiveCurvatureComplement(
+    const MeasuredCurvatureSpectrum& complete, Eigen::Index dimension,
+    const Eigen::VectorXd& center, double step, Evaluate&& evaluate)
+{
+    const double refused = -std::numeric_limits<double>::infinity();
+    if (!complete.valid || dimension < 2 ||
+        complete.curvatures.size() != dimension ||
+        complete.modes.cols() != dimension ||
+        !(complete.curvatures(0) < -complete.resolution))
+        return refused;
+    Eigen::Index weak = 0;
+    while (weak + 1 < dimension &&
+           complete.curvatures(weak + 1) <= complete.resolution)
+        ++weak;
+    if (weak == 0) return complete.curvatures(1) - complete.resolution;
+    RefinedCurvatureActions refined;
+    const auto spectrum = refineMeasuredCurvature(
+        center, complete.modes.middleCols(1, weak), step, evaluate, &refined);
+    if (!spectrum.valid) return refused;
+    return refinedIndexOnePositiveLowerBound(complete, dimension, refined);
 }
 
 }  // namespace gpr::optim
