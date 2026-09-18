@@ -5882,7 +5882,7 @@ gpr::Coord triatomicReference()
 
 void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
     double hidden_curvature, bool verify_trust_anchor, double quartic,
-    double cross_stencil_error)
+    double cross_stencil_error, bool verify_measured_escape_length)
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
@@ -5958,6 +5958,12 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
             (recovery.R - reference).row(0).transpose();
         EXPECT_LT(displacement.dot(H * displacement), 0.0);
         EXPECT_LT(recovery.E(0), midpoint.E(0));
+        if (verify_measured_escape_length) {
+            EXPECT_GT(displacement.norm(),
+                      0.9 * dimer.transition_param.max_step_length)
+                << "Measured negative curvature and measured energy descent "
+                   "must permit an escape beyond the surrogate trust radius.";
+        }
         if (verify_trust_anchor) {
             gpr::Coord next = recovery.R + (recovery.R - reference);
             gpr::LBFGSInfo step_info;
@@ -5993,6 +5999,11 @@ TEST_F(AtomicDimerTest, ResolvedNegativeRitzPairEscapesAnUnresolvedFullStencil)
 TEST_F(AtomicDimerTest, MeasuredIndexEscapeReanchorsItsTrustRegion)
 {
     verifyCompleteMeasuredTransverseSpace(-0.1, true);
+}
+
+TEST_F(AtomicDimerTest, MeasuredNegativeModeEscapeUsesOracleAcceptance)
+{
+    verifyCompleteMeasuredTransverseSpace(-0.1, true, 0.0, 0.0, true);
 }
 
 void AtomicDimerTest::verifyRefinedPositiveComplement()
