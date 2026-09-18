@@ -260,10 +260,10 @@ struct CliArgs {
     double ci_activation_tol = 0.5;  // --ci-activation-tol (eOn ci_after = 0.5)
     double ci_activation_factor =
         0.8;  // --ci-activation-factor (eOn ci_after_rel = 0.8)
-    double converged_force = 0.05;      // --converged-force eV/A
-    int max_iterations = 200;           // --max-iterations
-    int linalg_threads = 1;             // --linalg-threads
-    int kernel_threads = 1;             // --kernel-threads
+    double converged_force = 0.05;  // --converged-force eV/A
+    int max_iterations = 200;       // --max-iterations
+    int linalg_threads = 1;         // --linalg-threads
+    int kernel_threads = 1;         // --kernel-threads
     std::string environment_gpu_library;
     double spring_constant = 5.0;       // --spring-constant (k_max). The
                                         // eOn energy-weighted taper varies
@@ -753,7 +753,8 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Runtime", "--linalg-threads <N>",
      "Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). Default 1."},
     {"Runtime", "--kernel-threads <N>",
-     "Independent kernel-block threads per MPI rank. Requires linalg-threads 1. Default 1."},
+     "Independent kernel-block threads per MPI rank. Requires linalg-threads "
+     "1. Default 1."},
     {"Runtime", "--environment-gpu-library <PATH>",
      "stdpar GPU library for environment GP fitting and prediction."},
     // -- L-BFGS inner relaxation --------------------------------------
@@ -2374,8 +2375,9 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result,
                 dump.dump(base + "/global_gp/n_images", &images, 1);
                 dump.dump(base + "/global_gp/dof", &dof, 1);
                 const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
-                                    Eigen::RowMajor> positions = mean.R,
-                                    gradients = mean.G;
+                                    Eigen::RowMajor>
+                    positions = mean.R,
+                    gradients = mean.G;
                 dump.dump(base + "/global_gp/positions", positions.data(),
                           positions.size());
                 dump.dump(base + "/global_gp/energies", mean.E.data(),
@@ -2384,11 +2386,11 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result,
                           gradients.size());
                 std::vector<double> energy_variance(mean.R.rows());
                 Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
-                              Eigen::RowMajor> gradient_variance(mean.R.rows(),
-                                                                  mean.R.cols());
+                              Eigen::RowMajor>
+                    gradient_variance(mean.R.rows(), mean.R.cols());
                 for (Eigen::Index i = 0; i < mean.R.rows(); ++i) {
-                    const auto joint = gpr::neb::detail::jointObservationVariance(
-                        variance, i);
+                    const auto joint =
+                        gpr::neb::detail::jointObservationVariance(variance, i);
                     energy_variance[i] = joint.energy;
                     gradient_variance.row(i) = joint.gradient.transpose();
                 }
@@ -2709,6 +2711,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         cli.trace_band_history && cli.trace_con_output != nullptr;
     config.seed = cli.seed;
     config.n_atoms = static_cast<int>(reactant.atomic_numbers.size());
+    config.atomic_numbers = reactant.atomic_numbers;
     if (reactant.has_cell && !cli.gp_nonperiodic) {
         config.cell = gpr::geometry::micLattice(reactant.box);
     } else {

@@ -1821,6 +1821,10 @@ private:
     bool abort_on_interatomic_collapse_ = false;
     bool converged_above_energy_ceiling_ = false;
     double seed_min_interatomic_ = std::numeric_limits<double>::quiet_NaN();
+    /// Atomic numbers in the contact limiter's coordinate order (moving,
+    /// then active frozen); empty when the frame does not resolve them.
+    [[nodiscard]] std::vector<int> contactDomainAtomicNumbers(
+        Eigen::Index moving_count, Eigen::Index frozen_active_count) const;
     double measured_energy_ceiling_ = std::numeric_limits<double>::quiet_NaN();
     bool preserve_initial_alignment_reference_ = false;
     bool leash_relax_when_close_ = false;

@@ -1293,7 +1293,7 @@ double measuredVarianceCalibration(double force_error,
 }
 
 double gradientFidelityTrustRadius(const GPNEBConfig& config, double radius,
-                                  double fidelity)
+                                   double fidelity)
 {
     if (!std::isfinite(fidelity)) return radius;
     const double cap = std::max(
@@ -3566,7 +3566,8 @@ bool applyOieMeasuredClimbingImageStep(
     NEBOracle& oracle, int& oracle_calls, bool project_rotations,
     double conv_tol, double max_radius, double& radius,
     bool surrogate_measured_non_descent, int outer, bool verbose,
-    const std::array<double, 9>& cell, double contact_floor)
+    const std::array<double, 9>& cell,
+    const geometry::ElementPairContactFloor& contact_floor)
 {
     if (image_idx <= 0 || image_idx >= path.numImages() - 1) return false;
     Image& image = path.image(image_idx);
@@ -3651,15 +3652,11 @@ bool applyOieMeasuredClimbingImageStep(
     // geometry by the drift bookkeeping and refused by three acquisition
     // gates in turn; measured here, the row enters the session and the
     // image carries its true force into the next convergence check.
-    const auto minimum_distance = [&](const Eigen::VectorXd& point) {
-        return geometry::minimumContactDistance(point, cell, contact_floor);
-    };
-    const Eigen::VectorXd stepped = geometry::limitPairDistanceStep(
-        image.positions, Eigen::VectorXd(image.positions + solved.step),
-        contact_floor, minimum_distance);
+    const Eigen::VectorXd stepped = contact_floor.limitStep(
+        image.positions, Eigen::VectorXd(image.positions + solved.step), cell);
     const double stepped_length = (stepped - image.positions).norm();
     if (stepped_length * stepped_length <= 1.0e-12 ||
-        (contact_floor > 0.0 && minimum_distance(stepped) < contact_floor)) {
+        contact_floor.violated(stepped, cell)) {
         radius = 0.0;
         return false;
     }
@@ -5818,13 +5815,18 @@ NEBBandObjective::NEBBandObjective(NEBPath& path, std::function<bool()> refresh,
 {
     if (geodesic_.n_atoms > 1 && geodesic_.min_distance_ratio_limit > 0.0 &&
         geodesic_.min_distance_ratio_limit < 1.0) {
-        contact_floor_ =
+        const double endpoint_floor =
             geodesic_.min_distance_ratio_limit *
             std::min(geometry::minimumPairDistance(path_.image(0).positions,
                                                    geodesic_.cell),
                      geometry::minimumPairDistance(
                          path_.image(path_.numImages() - 1).positions,
                          geodesic_.cell));
+        contact_floor_ = geometry::ElementPairContactFloor(
+            endpoint_floor, static_cast<int>(geodesic_.atomic_numbers.size()) ==
+                                    geodesic_.n_atoms
+                                ? geodesic_.atomic_numbers
+                                : std::vector<int>{});
     }
 }
 
@@ -6071,10 +6073,6 @@ Eigen::VectorXd internalTrustFromPathSpacing(
 Eigen::VectorXd NEBBandObjective::stepPositions(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& step) const
 {
-    const auto minimum_distance = [&](const Eigen::VectorXd& point) {
-        return geometry::minimumContactDistance(point, geodesic_.cell,
-                                                contact_floor_);
-    };
     const auto preserve_inactive_images = [&](Eigen::VectorXd trial) {
         const Eigen::Index per = imageDof();
         if (per > 0 && trial.size() == positions.size()) {
@@ -6082,12 +6080,10 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
                 const Eigen::Index offset =
                     static_cast<Eigen::Index>(i - 1) * per;
                 if (imageIsActive(i)) {
-                    if (contact_floor_ > 0.0)
-                        trial.segment(offset, per) =
-                            geometry::limitPairDistanceStep(
-                                positions.segment(offset, per),
-                                trial.segment(offset, per), contact_floor_,
-                                minimum_distance);
+                    if (contact_floor_.active())
+                        trial.segment(offset, per) = contact_floor_.limitStep(
+                            positions.segment(offset, per),
+                            trial.segment(offset, per), geodesic_.cell);
                     continue;
                 }
                 trial.segment(offset, per) = positions.segment(offset, per);
@@ -6902,6 +6898,7 @@ std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
             candidate, *geodesic.internal_coordinates);
     }
     geodesic.min_distance_ratio_limit = config.trust_ratio_at_limit;
+    geodesic.atomic_numbers = config.atomic_numbers;
     geodesic.cell = config.cell;
 
     std::vector<char> active_images;
@@ -8257,6 +8254,16 @@ GPNEBResult runGpOieNeb(
     gpr::AtomsConfiguration local_atoms_config;
     gpr::AtomsConfiguration& atoms_config =
         session ? session->atoms_config : local_atoms_config;
+    // Atomic numbers for the band's contact domain: the config's frame, or
+    // the session's atoms when a caller left the config without them.
+    std::vector<int> domain_atomic_numbers = config.atomic_numbers;
+    if (static_cast<int>(domain_atomic_numbers.size()) != config.n_atoms &&
+        atoms_config.atomicNrs.size() == config.n_atoms) {
+        domain_atomic_numbers.resize(static_cast<std::size_t>(config.n_atoms));
+        for (int a = 0; a < config.n_atoms; ++a)
+            domain_atomic_numbers[static_cast<std::size_t>(a)] =
+                static_cast<int>(atoms_config.atomicNrs(0, a));
+    }
 
     gpr::GaussianProcessRegression local_gp;
     gpr::GaussianProcessRegression& gp = session ? session->gp : local_gp;
@@ -8684,10 +8691,9 @@ GPNEBResult runGpOieNeb(
     for (int i = 0; i < path.numImages(); ++i) {
         if (!path.image(i).evaluated) continue;
         if (session) {
-            session->appendObservation(i, path.image(i).positions,
-                                       path.image(i).energy,
-                                       path.image(i).gradient,
-                                       ObservationRetention::AlreadyRecorded);
+            session->appendObservation(
+                i, path.image(i).positions, path.image(i).energy,
+                path.image(i).gradient, ObservationRetention::AlreadyRecorded);
         } else {
             appendObservation(training_obs, path.image(i).positions,
                               path.image(i).energy, path.image(i).gradient);
@@ -9932,6 +9938,7 @@ GPNEBResult runGpOieNeb(
                     path, *geodesic_options.internal_coordinates);
         }
         geodesic_options.min_distance_ratio_limit = config.trust_ratio_at_limit;
+        geodesic_options.atomic_numbers = domain_atomic_numbers;
         geodesic_options.cell = config.cell;
         const int adjacent_mep_live_ci_idx =
             detail::selectOieClimbingImageIndex(ci_active, path);
@@ -12742,16 +12749,19 @@ GPNEBResult runGpOieNeb(
         Observation refit_oracle_batch;
         std::vector<char> oracle_off_path_position;
         std::vector<NEBOracleEvaluationContext> oracle_context_batch;
-        const double acquisition_contact_floor =
+        const geometry::ElementPairContactFloor acquisition_contact_floor =
             config.n_atoms > 1 && config.trust_ratio_at_limit > 0.0 &&
                     config.trust_ratio_at_limit < 1.0
-                ? config.trust_ratio_at_limit *
-                      std::min(geometry::minimumPairDistance(
-                                   path.image(0).positions, config.cell),
-                               geometry::minimumPairDistance(
-                                   path.image(path.numImages() - 1).positions,
-                                   config.cell))
-                : 0.0;
+                ? geometry::ElementPairContactFloor(
+                      config.trust_ratio_at_limit *
+                          std::min(
+                              geometry::minimumPairDistance(
+                                  path.image(0).positions, config.cell),
+                              geometry::minimumPairDistance(
+                                  path.image(path.numImages() - 1).positions,
+                                  config.cell)),
+                      domain_atomic_numbers)
+                : geometry::ElementPairContactFloor();
         auto appendOracleTarget = [&](int image_idx,
                                       const Eigen::VectorXd& positions,
                                       bool off_path_position,
@@ -12762,10 +12772,7 @@ GPNEBResult runGpOieNeb(
             if (image_idx <= 0 || image_idx >= path.numImages() - 1) {
                 return;
             }
-            if (acquisition_contact_floor > 0.0 &&
-                geometry::minimumContactDistance(positions, config.cell,
-                                                 acquisition_contact_floor) <
-                    acquisition_contact_floor) {
+            if (acquisition_contact_floor.violated(positions, config.cell)) {
                 oracle_refused_geometries.push_back(positions);
                 if (log_rank == 0)
                     neb_log() << "[contact-domain] image=" << image_idx
@@ -13592,9 +13599,9 @@ GPNEBResult runGpOieNeb(
 
         if (config.record_band_trace) {
             auto capture = [&](gpr::GaussianProcessRegression& model) {
-                result.band_trace.push_back(captureOieBandTrace(
-                    path, model, outer, per_image_var,
-                    config.record_band_trace_geometry));
+                result.band_trace.push_back(
+                    captureOieBandTrace(path, model, outer, per_image_var,
+                                        config.record_band_trace_geometry));
             };
             if (session) {
                 auto model = session->acquireGlobalModel();
@@ -15904,9 +15911,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (session) {
                 session->appendObservation(0, path.image(0).positions,
                                            res[0].energy, res[0].gradient);
-                session->appendObservation(path.numImages() - 1,
-                                           path.image(path.numImages() - 1).positions,
-                                           res[1].energy, res[1].gradient);
+                session->appendObservation(
+                    path.numImages() - 1,
+                    path.image(path.numImages() - 1).positions, res[1].energy,
+                    res[1].gradient);
             }
 
             // Oracle calls are distributed; we increment by the number of
