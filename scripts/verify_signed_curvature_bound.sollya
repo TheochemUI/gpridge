@@ -1,0 +1,18 @@
+prec = 256!;
+display = decimal!;
+/* The symmetric triangle has least eigenvalue d-c. The entrywise error
+   envelope e*ones(3,3) has Frobenius norm 3*e. Audit cancellation in the
+   resulting bound at binary64 precision, independently of eigensolvers. */
+for sc_scale in [|1, 2^20, 2^(-20)|] do {
+    sc_d = round(sc_scale, D, RN);
+    sc_c = round(9*sc_scale/10, D, RN);
+    sc_e = round(sc_scale/100, D, RN);
+    sc_exact = sc_d - sc_c - 3*sc_e;
+    sc_square = round(sc_e*sc_e, D, RN);
+    sc_norm = round(sqrt(round(9*sc_square, D, RN)), D, RN);
+    sc_value = round(round(sc_d-sc_c, D, RN)-sc_norm, D, RN);
+    sc_allowance = 64*4*2^(-52)*(abs(sc_d)+3*abs(sc_c)+3*sc_e);
+    print("CHECK scalar_signed_bound_roundoff", abs(sc_value-sc_exact) <= sc_allowance);
+    print("CHECK scalar_signed_bound_is_positive", sc_value-sc_allowance > 0);
+};
+quit;
