@@ -205,12 +205,75 @@ def projector_rigid(atoms: Atoms) -> np.ndarray:
     return np.eye(3 * len(atoms)) - Q @ Q.T
 
 
+def refined_positive_complement(atoms, curvatures, modes, resolution, step, evaluate):
+    """Bound the complete positive restriction using measured weak-mode actions.
+
+    The bound is conditional on empirical finite-difference error envelopes.
+    Every unresolved mode is refined; the remaining complete measured block
+    retains its common Loewner lower bound. No surrogate action is used.
+    """
+    dimension = len(curvatures)
+    weak = int(np.count_nonzero(curvatures[1:] <= resolution))
+    if dimension < 2 or weak == 0 or not curvatures[0] < -resolution:
+        return None
+    root_mass = np.sqrt(np.repeat(atoms.get_masses(), 3))
+    positive_modes = modes[:, 1:weak + 1]
+    cartesian = positive_modes / root_mass[:, None]
+    norms = np.linalg.norm(cartesian, axis=0)
+    directions = cartesian / norms
+    center = atoms.positions.ravel()
+    offsets = step * directions.T[:, None, :] * np.array([1, -1, 0.5, -0.5])[None, :, None]
+    positions = center + offsets.reshape(-1, center.size)
+    gradients = np.asarray(evaluate(positions), dtype=float)
+    if gradients.shape != positions.shape or not np.isfinite(gradients).all():
+        raise ValueError("invalid measured gradients in index refinement")
+    coarse = ((gradients[::4] - gradients[1::4]) / (2 * step)).T
+    fine = ((gradients[2::4] - gradients[3::4]) / step).T
+    action = ((4 * fine - coarse) / 3) * norms / root_mass[:, None]
+    truncation = ((coarse - fine) / 3) * norms / root_mass[:, None]
+    projected = positive_modes.T @ action
+    symmetric = 0.5 * (projected + projected.T)
+    projected_error = positive_modes.T @ truncation
+    errors = (0.5 * (np.abs(projected_error) + np.abs(projected_error.T))
+              + np.abs(0.5 * (projected - projected.T)))
+    comparison = np.zeros((dimension - 1, dimension - 1))
+    comparison[:weak, :weak] = -np.abs(symmetric) - errors
+    comparison[np.arange(weak), np.arange(weak)] = np.diag(symmetric) - np.diag(errors)
+    tail_modes = modes[:, weak + 1:]
+    coupling = np.abs(tail_modes.T @ action) + np.abs(tail_modes.T @ truncation)
+    comparison[weak:, :weak] = -coupling
+    comparison[:weak, weak:] = -coupling.T
+    tail = np.arange(weak, dimension - 1)
+    comparison[tail, tail] = curvatures[weak + 1:] - resolution
+    orthogonality = np.linalg.norm(modes.T @ modes - np.eye(dimension))
+    allowance = (orthogonality + 64 * np.finfo(float).eps * dimension) * (
+        np.linalg.norm(comparison) + np.linalg.norm(action)
+        + np.linalg.norm(truncation) + np.linalg.norm(curvatures))
+    lower = float(np.linalg.eigvalsh(comparison)[0] - allowance)
+    return {
+        "physical_dimension": dimension,
+        "refined_directions": weak,
+        "measurements": len(positions),
+        "positive_lower_bound": lower,
+        "negative_upper_bound": float(curvatures[0] + resolution),
+        "roundoff_allowance": float(allowance),
+        "coarse_curvatures": curvatures.tolist(),
+        "coarse_resolution": float(resolution),
+        "directions_cartesian": directions.T.tolist(),
+        "refined_positive_block": symmetric.tolist(),
+        "refined_error_envelope": errors.tolist(),
+        "complement_coupling_envelope": coupling.tolist(),
+        "comparison_matrix": comparison.tolist(),
+    }
+
+
 def analyze_saddle(
     atoms: Atoms,
     displacement: float = 0.01,
     frequency_tolerance: float = 50.0,
     irc_step: float = 0.0,
     irc_force: float = 0.005,
+    refinement_evaluator=None,
 ) -> dict:
     """Evaluate force, projected Cartesian frequencies, and optional basin descents."""
     saddle_energy = float(atoms.get_potential_energy())
@@ -236,6 +299,14 @@ def analyze_saddle(
     unresolved = np.abs(eigvals) <= eigenvalue_tolerance
     n_imag = int(imag.sum())
     first_order = n_imag == 1 and not np.any(unresolved)
+    refinement = None
+    if not first_order and n_imag == 1 and refinement_evaluator is not None:
+        refinement = refined_positive_complement(
+            atoms, eigvals, basis @ eigvecs, eigenvalue_tolerance,
+            displacement, refinement_evaluator)
+        if refinement is not None and refinement["positive_lower_bound"] > 0:
+            first_order = True
+            unresolved[:] = False
     vibration_freqs = (
         np.sign(eigvals) * np.sqrt(np.abs(eigvals)) * EV_PER_ANG2_AMU_TO_INV_CM
     )
@@ -282,6 +353,8 @@ def analyze_saddle(
         "imaginary_frequencies_cm_inv": [float(x) for x in vibration_freqs[imag]],
         "imaginary_modes_cartesian": modes.T.reshape(n_imag, len(atoms), 3).tolist(),
     }
+    if refinement is not None:
+        report["index_refinement"] = refinement
 
     if irc_step > 0.0 and first_order:
         from ase.optimize import LBFGS
