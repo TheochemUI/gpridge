@@ -145,12 +145,15 @@ struct ResidualFitConditioning {
                            covariance);
     }
 
+    /// One projection on every anchor, factorised locally: it outlives the
+    /// fit, so it must not share the distributed workspace the posterior
+    /// re-factorises on every conditioning.
     bool prepareAll(const EigenMatrix& joint,
                     ConditionalKernelProjection& projection,
                     EigenMatrix& covariance) const
     {
-        return prepareWith(anchors.rows(), noise, joint, projection,
-                           covariance);
+        return prepareWith(anchors.rows(), noise, joint, projection, covariance,
+                           nullptr);
     }
 
     static Coord stack(const Coord& top, const Coord& bottom)
@@ -167,13 +170,23 @@ struct ResidualFitConditioning {
                      ConditionalKernelProjection& projection,
                      EigenMatrix& covariance) const
     {
+        return prepareWith(anchor_count, anchor_noise, joint, projection,
+                           covariance, factor_execution);
+    }
+
+    bool prepareWith(
+        Eigen::Index anchor_count, const Eigen::VectorXd& anchor_noise,
+        const EigenMatrix& joint, ConditionalKernelProjection& projection,
+        EigenMatrix& covariance,
+        const std::shared_ptr<linalg::DistributedState>& execution) const
+    {
         const Eigen::Index channels = anchors.cols() + 1;
         ScopedPhaseTimer timer(PhaseTimers::factorization_seconds);
         ++PhaseTimers::factorization_count;
         PhaseTimers::factorization_rows += anchor_count * channels;
         return projection.prepare(
             joint, anchor_count, joint.rows() / channels - anchor_count,
-            anchors.cols(), anchor_noise, covariance, factor_execution);
+            anchors.cols(), anchor_noise, covariance, execution);
     }
 
     bool condition(ConditionalPosterior& posterior,
@@ -754,7 +767,6 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     state->conditioning.fit_anchor_rows = selectActiveFitAnchors(
         state->observations.R, state->conditioning.anchors, active_lengths);
     last_active_fit_anchor_count_ = state->conditioning.fitAnchorCount();
-    const ConditionalPosterior unconditioned_background = state->posterior;
     EigenMatrix fit_rows;
     Eigen::VectorXd fit_indices;
     aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
@@ -937,7 +949,9 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
         if (!joint.allFinite() ||
             !state->conditioning.prepareAll(joint, projection, covariance))
             return false;
-        state->posterior = unconditioned_background;
+        // Conditioning is a function of the background, the residual and
+        // the active covariance alone, so the posterior re-conditions in
+        // place.
         if (!state->conditioning.condition(state->posterior, covariance) ||
             !state->posterior.valid())
             return false;
