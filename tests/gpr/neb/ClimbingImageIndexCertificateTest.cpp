@@ -342,6 +342,54 @@ TEST(ClimbingImageIndexCertificate, RefinedPositiveComplementResolvesAnisotropic
               prior_measurements + measured);
 }
 
+TEST(ClimbingImageIndexCertificate, FiniteForceIndexUsesTheInputMassMetric)
+{
+    Eigen::VectorXd center(9);
+    center << 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 3.0, 0.0;
+    const Eigen::Vector3d stiffness(-1.0, 0.001, 1.0);
+    const Eigen::Vector3d lengths(3.995, 3.02, 5.005);
+    const std::array<std::pair<int, int>, 3> pairs{{{0, 1}, {0, 2}, {1, 2}}};
+    const gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& x) {
+        double energy = 0.0;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(9);
+        for (int pair = 0; pair < 3; ++pair) {
+            const auto [left, right] = pairs[pair];
+            const Eigen::Vector3d delta = x.segment<3>(3 * left) - x.segment<3>(3 * right);
+            const double distance = delta.norm();
+            const double extension = distance - lengths(pair);
+            energy += 0.5 * stiffness(pair) * extension * extension;
+            const Eigen::Vector3d force = stiffness(pair) * extension * delta / distance;
+            gradient.segment<3>(3 * left) += force;
+            gradient.segment<3>(3 * right) -= force;
+        }
+        return std::make_pair(energy, gradient);
+    };
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [center](gpr::InputParameters& params,
+                                gpr::AtomsConfiguration& cfg) {
+        params = makeParams();
+        cfg = makeConfig(center);
+        cfg.atomic_masses = Eigen::Vector3d(1.0, 12.0, 16.0);
+    };
+    session.initialise();
+    for (Eigen::Index coordinate = 0; coordinate < 9; ++coordinate)
+        for (double step: {-0.01, 0.01}) {
+            Eigen::VectorXd position = center;
+            position(coordinate) += step;
+            const auto [energy, gradient] = oracle(position);
+            session.appendObservation(position, energy, gradient);
+        }
+    session.refitGP(true);
+    const auto [energy, gradient] = oracle(center);
+    ASSERT_LT(gradient.norm(), 0.05);
+    const auto certificate = gpr::neb::certifyClimbingImageIndex(
+        oracle, session, center, energy, gradient, 1e-3, 0.05, 0.05);
+    ASSERT_TRUE(certificate.verified) << certificate.reason;
+    EXPECT_FALSE(certificate.certified);
+    EXPECT_LT(certificate.oracle_curvature2, 0.0);
+    EXPECT_EQ(certificate.displaced_positions.size(), center.size());
+}
+
 namespace {
 void checkBandRidgeIndexMeasurement(bool dimer_ran)
 {
