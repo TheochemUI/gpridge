@@ -137,6 +137,7 @@ public:
         double quartic = 0.0, double cross_stencil_error = 0.0);
     void verifyCenteredMeasuredSpectrum();
     void verifyRefinedPositiveComplement();
+    void verifyFiniteForceMassMetric();
     void verifyProgressiveMeasuredSpectrum(bool negative_complement,
                                            bool coupled_complement = false,
                                            double cross_stencil_error = 0.0);
