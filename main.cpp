@@ -26,6 +26,8 @@
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/LocalExecutor.h"
+#include "gpr/neb/OCINEBController.h"
+#include "gpr/neb/OracleStencil.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/MpiLifetime.h"
 #include "managers/io/FileManager.h"
@@ -424,7 +426,9 @@ void setUpProblemFromCon(
 // ---------------------------------------------------------------------------
 
 struct CliArgs {
-    std::string pos_file;     // --pos pos.con
+    std::string pos_file;  // --pos pos.con
+    std::string oracle_stencil_output;
+    double oracle_stencil_step = 0.01;
     std::string config_file;  // --config params.bin
     std::string gp_environment_types;
     bool gp_active_posterior = false;
@@ -767,6 +771,25 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.gp_dimer_trace = std::string(value);
                    }));
+    parser.add(
+        Option("--oracle-stencil")
+            .argName("PATH")
+            .help("measure an independent Cartesian saddle stencil "
+                  "across MPI ranks and write raw energies and gradients")
+            .handler([&](std::string_view value) {
+                args.oracle_stencil_output = value;
+            }));
+    parser.add(
+        Option("--oracle-stencil-step")
+            .argName("ANGSTROM")
+            .help("finite positive Cartesian validation displacement")
+            .handler([&](std::string_view value) {
+                args.oracle_stencil_step = parseCliDouble(value);
+                if (!(args.oracle_stencil_step > 0.0) ||
+                    !std::isfinite(args.oracle_stencil_step))
+                    throw std::invalid_argument(
+                        "--oracle-stencil-step must be finite and positive");
+            }));
     parser.add(
         Option("--model")
             .argName("PATH")
@@ -1300,6 +1323,8 @@ CliArgs parseCli(int argc, char** argv)
 
     if (!args.gp_environment_types.empty() && args.pos_file.empty())
         throw std::invalid_argument("--gp-environment-types requires --pos");
+    if (!args.oracle_stencil_output.empty() && args.pos_file.empty())
+        throw std::invalid_argument("--oracle-stencil requires --pos");
     if (args.gp_seed_noise == "archive" && args.gp_seed_archive.empty())
         throw std::invalid_argument(
             "--gp-seed-noise archive requires --gp-seed-archive");
@@ -1830,6 +1855,51 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
                                                                            : 2;
 }
 
+bool measureDimerOracleStencil(const CliArgs& cli,
+                               const atmd::AtomicDimer& dimer,
+                               const std::array<double, 9>& cell,
+                               pot::PotentialWrapper& potential)
+{
+    const auto& atoms = dimer.atoms_config;
+    gpr::Coord positions;
+    aux::ProblemSetUp setup;
+    setup.updateConf(dimer.getFinalCoordOfMidPoint().transpose(), atoms,
+                     positions);
+    std::vector<int> numbers(atoms.atomicNrs.data(),
+                             atoms.atomicNrs.data() + atoms.atomicNrs.size());
+    int local_calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& point) {
+        double energy = 0.0;
+        Eigen::VectorXd forces(point.size());
+        ++local_calls;
+        potential.force(numbers.size(), point.data(), numbers.data(),
+                        forces.data(), &energy, nullptr, cell.data());
+        return std::pair<double, Eigen::VectorXd>{energy, -forces};
+    };
+    const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
+        positions.row(0).transpose(), cli.oracle_stencil_step, oracle);
+    const int calls = gpr::neb::reduceOracleProviderCalls(local_calls);
+    int written = 1;
+    if (shouldReportProcessStatus()) {
+        try {
+            gpr::neb::writeCartesianOracleStencil(
+                cli.oracle_stencil_output, stencil, numbers, cell, calls);
+        } catch (const std::exception& error) {
+            std::cerr << error.what() << '\n';
+            written = 0;
+        }
+        std::cout << "Cartesian validation stencil: calls=" << calls
+                  << " wall_s=" << std::setprecision(17) << stencil.wall_seconds
+                  << " complete=" << stencil.complete() << '\n';
+    }
+#ifdef GPR_HAVE_MPI
+    int mpi_active = 0;
+    MPI_Initialized(&mpi_active);
+    if (mpi_active) MPI_Bcast(&written, 1, MPI_INT, 0, MPI_COMM_WORLD);
+#endif
+    return written && stencil.complete();
+}
+
 // ---------------------------------------------------------------------------
 // main
 // ---------------------------------------------------------------------------
@@ -1858,6 +1928,14 @@ int main(int argc, char** argv)
     gpr::linalg::configureEnvironmentGpu(cli.environment_gpu_library);
     applyNwchemSafeGpDefaults(cli);
     atmd::AtomicDimer atomic_dimer;
+    std::array<double, 9> validation_cell{};
+    bool oracle_stencil_ok = cli.oracle_stencil_output.empty();
+    const auto execute_search = [&](pot::PotentialWrapper& potential) {
+        atomic_dimer.execute(potential);
+        if (!cli.oracle_stencil_output.empty() && atomic_dimer.getConverged())
+            oracle_stencil_ok = measureDimerOracleStencil(
+                cli, atomic_dimer, validation_cell, potential);
+    };
     std::unique_ptr<gpr::track::MlflowRun> tracking_run;
     if (shouldReportProcessStatus()) {
         gpr::track::MlflowRun::Options options;
@@ -1947,6 +2025,8 @@ int main(int argc, char** argv)
                             nullableCStr(cli.gp_seed_archive),
                             nullableCStr(cli.gp_environment_types),
                             cli.gp_fit_check_gradient, cli.gp_nonperiodic);
+        std::copy_n(parameters.cell_dimensions.value, validation_cell.size(),
+                    validation_cell.begin());
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
         const bool has_seed_kernel = applySeedKernel(
@@ -2002,12 +2082,12 @@ int main(int argc, char** argv)
         if (cli.potential == "lj") {
             rgpot::LJPot lj;
             auto potential = pot::PotentialWrapper::from_rgpot(lj);
-            atomic_dimer.execute(potential);
+            execute_search(potential);
         } else if (cli.potential == "cuh2") {
 #ifdef GPRD_HAS_RGPOT_CUH2
             rgpot::CuH2Pot cuh2;
             auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
-            atomic_dimer.execute(potential);
+            execute_search(potential);
 #else
             std::cerr << "Error: --potential cuh2 requires rgpot CuH2Pot.hpp\n";
             mpi_lifetime.finalize();
@@ -2017,13 +2097,13 @@ int main(int argc, char** argv)
         } else if (cli.potential == "xtb" || cli.potential == "gfn2") {
             rgpot::XTBPot xtb;
             auto potential = pot::PotentialWrapper::from_rgpot(xtb);
-            atomic_dimer.execute(potential);
+            execute_search(potential);
         } else if (cli.potential == "gfnff") {
             rgpot::XTBConfig cfg;
             cfg.method = rgpot::GFNMethod::GFNFF;
             rgpot::XTBPot xtb(cfg);
             auto potential = pot::PotentialWrapper::from_rgpot(xtb);
-            atomic_dimer.execute(potential);
+            execute_search(potential);
 #endif
 #ifdef RGPOT_HAS_METATOMIC
         } else if (cli.potential == "metatomic") {
@@ -2038,7 +2118,7 @@ int main(int argc, char** argv)
             mcfg.device = cli.device;
             rgpot::MetatomicPot mpot(mcfg);
             auto potential = pot::PotentialWrapper::from_rgpot(mpot);
-            atomic_dimer.execute(potential);
+            execute_search(potential);
 #endif
         } else if (cli.potential == "uma" || cli.potential == "omol") {
 #ifdef RGPOT_HAS_UMA
@@ -2061,7 +2141,7 @@ int main(int argc, char** argv)
             ucfg.spin = cli.uma_spin;
             rgpot::UmaPot upot(ucfg);
             auto potential = pot::PotentialWrapper::from_rgpot(upot);
-            atomic_dimer.execute(potential);
+            execute_search(potential);
 #else
             std::cerr << "Error: --potential uma/omol requires rgpot UmaPot "
                          "(-DRGPOT_HAS_UMA)\n";
@@ -2099,7 +2179,7 @@ int main(int argc, char** argv)
             }
             auto potential = pot::PotentialWrapper::from_rgpot(nwp);
             try {
-                atomic_dimer.execute(potential);
+                execute_search(potential);
             } catch (const std::exception& ex) {
                 std::cerr << "Error: NWChem potential evaluation failed: "
                           << ex.what() << '\n';
@@ -2124,7 +2204,7 @@ int main(int argc, char** argv)
                     return 1;
                 }
                 auto potential = pot::PotentialWrapper::from_rgpot(mpot);
-                atomic_dimer.execute(potential);
+                execute_search(potential);
             } catch (const std::exception& ex) {
                 std::cerr << "Error: MOPAC potential failed: " << ex.what()
                           << '\n';
@@ -2167,7 +2247,7 @@ int main(int argc, char** argv)
         rgpot::CuH2Pot cuh2;
         auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
         try {
-            atomic_dimer.execute(potential);
+            execute_search(potential);
         } catch (const std::exception& ex) {
             std::cerr << "Error: potential evaluation failed: " << ex.what()
                       << '\n';
@@ -2204,21 +2284,26 @@ int main(int argc, char** argv)
         }
         std::cout << "End of final midpoint coordinates\n";
     }
-    const int exit_code = atmd::convergenceExitCode(atomic_dimer);
+    const int search_exit_code = atmd::convergenceExitCode(atomic_dimer);
+    const int exit_code = search_exit_code == EXIT_SUCCESS && !oracle_stencil_ok
+                              ? 2
+                              : search_exit_code;
     if (tracking_run) {
         auto& t = *tracking_run;
         t.logMetric("search.oracle_total", atomic_dimer.getTotalForceCalls());
         t.logMetric("search.outer_iterations", atomic_dimer.getIterations());
-        t.logMetric("search.converged", exit_code == EXIT_SUCCESS ? 1.0 : 0.0);
+        t.logMetric("search.converged",
+                    search_exit_code == EXIT_SUCCESS ? 1.0 : 0.0);
         t.logMetric("search.final_energy_ev", atomic_dimer.getFinalEnergy());
         t.logMetric("search.final_force",
                     atomic_dimer.getFinalForceNormForConvergence());
         t.logMetric("search.final_curvature", atomic_dimer.getFinalCurvature());
-        t.setTag("search.converged", exit_code == EXIT_SUCCESS ? "yes" : "no");
+        t.setTag("search.converged",
+                 search_exit_code == EXIT_SUCCESS ? "yes" : "no");
         t.finish(gpr::track::MlflowRun::Status::Finished);
         gpr::track::setActiveRun(nullptr);
     }
-    if (exit_code != EXIT_SUCCESS && shouldReportProcessStatus()) {
+    if (search_exit_code != EXIT_SUCCESS && shouldReportProcessStatus()) {
         std::cerr << "Error: dimer search did not converge after "
                   << atomic_dimer.getIterations()
                   << " relaxation phases; final convergence force = "
