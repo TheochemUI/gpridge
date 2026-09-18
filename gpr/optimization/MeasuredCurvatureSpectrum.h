@@ -17,6 +17,9 @@ struct MeasuredCurvatureSpectrum {
     Eigen::VectorXd curvatures;
     Eigen::MatrixXd modes;
     double resolution = std::numeric_limits<double>::infinity();
+    /// Upper bound for the largest curvature of a refined two-mode pair,
+    /// conditional on its componentwise empirical stencil-error envelope.
+    double negative_pair_upper_bound = std::numeric_limits<double>::infinity();
 };
 
 /// Symmetrize measured Hessian actions and retain their common empirical
