@@ -7405,7 +7405,13 @@ std::vector<EvalResult> parallelEvaluate(
 
     const int D = static_cast<int>(points[0].size());
 
-    // 1. Local evaluations
+    // 1. Local evaluations. A refusal on one rank must reach every rank
+    // before the collectives below: on 12_h2co the AOTI oracle threw on
+    // one rank, that rank left this function through the exception and
+    // the other three waited in MPI_Allreduce until the cell's cap.
+    // Each rank records its own refusal and the ranks agree on it first.
+    int refused = 0;
+    std::string refusal;
     for (int i = 0; i < n_pts; ++i) {
         if (i % nprocs == rank) {
             const NEBOracleEvaluationContext context =
@@ -7414,14 +7420,36 @@ std::vector<EvalResult> parallelEvaluate(
                     : NEBOracleEvaluationContext{};
             const ScopedOracleEvaluationContext context_scope(context_hook,
                                                               context);
-            auto [e, g] = oracle(points[i]);
-            results[i].energy = e;
-            results[i].gradient = g;
+            try {
+                auto [e, g] = oracle(points[i]);
+                results[i].energy = e;
+                results[i].gradient = g;
+            } catch (const OracleSessionRestartRequested&) {
+                throw;
+            } catch (const std::exception& error) {
+                refused = 1;
+                if (refusal.empty()) refusal = error.what();
+                results[i].energy = 0.0;
+                results[i].gradient = Eigen::VectorXd::Zero(D);
+            }
         } else {
             results[i].energy = 0.0;
             results[i].gradient = Eigen::VectorXd::Zero(D);
         }
     }
+
+#ifdef GPR_HAVE_MPI
+    if (mpi_up && nprocs > 1) {
+        int any_refused = 0;
+        MPI_Allreduce(&refused, &any_refused, 1, MPI_INT, MPI_MAX,
+                      MPI_COMM_WORLD);
+        refused = any_refused;
+    }
+#endif
+    if (refused)
+        throw std::runtime_error(
+            refusal.empty() ? "oracle refused a geometry on another rank"
+                            : refusal);
 
 #ifdef GPR_HAVE_MPI
     if (mpi_up && nprocs > 1) {
