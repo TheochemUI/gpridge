@@ -1264,11 +1264,47 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             midpoint.R, midpoint.R.cols(), atoms_config);
         const Eigen::Index dimension = physical.cols();
         if (dimension < basis.cols()) return false;
+        const auto refine_pair = [&](const Eigen::MatrixXd& pair) {
+            gpr::Observation probes;
+            probes.R.resize(8, midpoint.R.cols());
+            for (Eigen::Index j = 0; j < 2; ++j) {
+                const Eigen::RowVectorXd offset =
+                    separation * pair.col(j).transpose();
+                probes.R.row(4 * j) = midpoint.R.row(0) + offset;
+                probes.R.row(4 * j + 1) = midpoint.R.row(0) - offset;
+                probes.R.row(4 * j + 2) = midpoint.R.row(0) + 0.5 * offset;
+                probes.R.row(4 * j + 3) = midpoint.R.row(0) - 0.5 * offset;
+            }
+            measure(probes);
+            if (probes.G.rows() != probes.R.rows() ||
+                probes.G.cols() != probes.R.cols() || !probes.G.allFinite())
+                return gpr::optim::MeasuredCurvatureSpectrum{};
+            Eigen::MatrixXd coarse(midpoint.R.cols(), 2),
+                fine(midpoint.R.cols(), 2);
+            for (Eigen::Index j = 0; j < 2; ++j) {
+                coarse.col(j) = (probes.G.row(4 * j) - probes.G.row(4 * j + 1))
+                                    .transpose() /
+                                (2.0 * separation);
+                fine.col(j) =
+                    (probes.G.row(4 * j + 2) - probes.G.row(4 * j + 3))
+                        .transpose() /
+                    separation;
+            }
+            const auto refined =
+                gpr::optim::analyzeRefinedMeasuredCurvature(pair, fine, coarse);
+            if (refined.valid)
+                log_man << "Refined measured dimer Ritz pair: curvatures "
+                        << refined.curvatures.transpose() << ", resolution "
+                        << refined.resolution << ", additional observations 8.\n";
+            return refined;
+        };
         Eigen::MatrixXd complete_basis(midpoint.R.cols(), dimension);
         complete_basis.leftCols(2) = basis;
         Eigen::MatrixXd complete_action(midpoint.R.cols(), dimension);
         complete_action.leftCols(2) = action;
         Eigen::Index measured_dimension = 2;
+        bool partial_refinement_attempted = false;
+        bool refined_negative_pair = false;
         auto complete = gpr::optim::analyzeMeasuredCurvature(basis, action);
         for (Eigen::Index j = 2; j < dimension; ++j) {
             const Eigen::VectorXd direction =
@@ -1303,6 +1339,20 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             if (complete.curvatures(1) <
                 -std::max(complete.resolution, transverse_resolution))
                 break;
+            // A negative Ritz pair can be resolved directly even when the
+            // accumulated stencil error obscures its sign. Refine the first
+            // ambiguous pair; an unresolved result continues space expansion.
+            if (!partial_refinement_attempted && measured_dimension < dimension &&
+                complete.curvatures(1) < 0.0) {
+                partial_refinement_attempted = true;
+                const auto refined = refine_pair(complete.modes.leftCols(2));
+                if (!refined.valid) return false;
+                if (refined.curvatures(1) < -refined.resolution) {
+                    escape = refined.modes.col(1);
+                    refined_negative_pair = true;
+                    break;
+                }
+            }
         }
         if (!complete.valid) return false;
         const double resolution =
@@ -1318,45 +1368,17 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             complete.curvatures(0) < -resolution &&
             complete.curvatures(1) > resolution)
             return true;
-        if (complete.curvatures(1) < -resolution) {
+        if (refined_negative_pair) {
+            // The directly measured negative subspace supplies the escape.
+        } else if (complete.curvatures(1) < -resolution) {
             escape = complete.modes.col(1);
         } else {
             // Errors in the positive complement can obscure a negative Ritz
             // pair. Measure that pair directly at two separations: two
             // resolved negative directions suffice for an escape, while
             // index-one acceptance still requires the complete spectrum.
-            const Eigen::MatrixXd pair = complete.modes.leftCols(2);
-            gpr::Observation probes;
-            probes.R.resize(8, midpoint.R.cols());
-            for (Eigen::Index j = 0; j < 2; ++j) {
-                const Eigen::RowVectorXd offset =
-                    separation * pair.col(j).transpose();
-                probes.R.row(4 * j) = midpoint.R.row(0) + offset;
-                probes.R.row(4 * j + 1) = midpoint.R.row(0) - offset;
-                probes.R.row(4 * j + 2) = midpoint.R.row(0) + 0.5 * offset;
-                probes.R.row(4 * j + 3) = midpoint.R.row(0) - 0.5 * offset;
-            }
-            measure(probes);
-            if (probes.G.rows() != probes.R.rows() ||
-                probes.G.cols() != probes.R.cols() || !probes.G.allFinite())
-                return false;
-            Eigen::MatrixXd coarse(midpoint.R.cols(), 2),
-                fine(midpoint.R.cols(), 2);
-            for (Eigen::Index j = 0; j < 2; ++j) {
-                coarse.col(j) = (probes.G.row(4 * j) - probes.G.row(4 * j + 1))
-                                    .transpose() /
-                                (2.0 * separation);
-                fine.col(j) =
-                    (probes.G.row(4 * j + 2) - probes.G.row(4 * j + 3))
-                        .transpose() /
-                    separation;
-            }
-            const auto refined =
-                gpr::optim::analyzeRefinedMeasuredCurvature(pair, fine, coarse);
+            const auto refined = refine_pair(complete.modes.leftCols(2));
             if (!refined.valid) return false;
-            log_man << "Refined measured dimer Ritz pair: curvatures "
-                    << refined.curvatures.transpose() << ", resolution "
-                    << refined.resolution << ", additional observations 8.\n";
             if (!(refined.curvatures(1) < -refined.resolution)) return false;
             escape = refined.modes.col(1);
         }
