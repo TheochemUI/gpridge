@@ -4793,6 +4793,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         gpr::PhaseTimers::reset();
 
         if (measured_rotation_pending) {
+            const double previous_measured_curvature = latest_mode_curvature_;
             bool certified = refineMeasuredMode(middle_point, orient, potential,
                                                 measured_rotation_history);
             curvature = latest_mode_curvature_;
@@ -4871,8 +4872,16 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 }
                 retain_measured_recovery(recovery);
             } else {
+                // A positive Rayleigh value can mix stable and unstable
+                // modes. Measured rotation remains informative while its
+                // curvature decreases and its angle is unresolved.
+                const bool positive_rotation_progress =
+                    std::isfinite(curvature) && curvature >= 0.0 &&
+                    curvature < previous_measured_curvature && !spanned &&
+                    std::isfinite(final_rotation_omega_) &&
+                    final_rotation_omega_ > stop_citeria_dimer.angle_rotation;
                 measured_rotation_pending =
-                    std::isfinite(curvature) && curvature < 0.0;
+                    negative_curvature || positive_rotation_progress;
                 if (measured_rotation_pending) continue;
             }
         }
@@ -5342,7 +5351,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 final_force_converged = false;
                 curvature_requires_full_refit_ = true;
                 measured_rotation_pending =
-                    std::isfinite(curvature) && curvature < 0.0;
+                    std::isfinite(curvature) &&
+                    (curvature < 0.0 ||
+                     (std::isfinite(final_rotation_omega_) &&
+                      final_rotation_omega_ > stop_citeria_dimer.angle_rotation));
                 measured_rotation_rounds_ = 0;
                 measured_rotation_stationary_ = false;
                 best_measured_rotation_residual_ = final_rotation_residual_;
