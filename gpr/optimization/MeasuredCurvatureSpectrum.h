@@ -195,15 +195,15 @@ inline Eigen::MatrixXd nextMeasuredCurvatureDirections(
         candidate = (physical * (physical.transpose() * candidate)).eval();
         for (int pass = 0; pass < 2; ++pass) {
             candidate -= basis * (basis.transpose() * candidate).eval();
-            candidate -= directions.leftCols(filled) *
-                         (directions.leftCols(filled).transpose() * candidate)
-                             .eval();
+            candidate -=
+                directions.leftCols(filled) *
+                (directions.leftCols(filled).transpose() * candidate).eval();
         }
         const double norm = candidate.norm();
         if (norm > independence) directions.col(filled++) = candidate / norm;
     };
-    for (Eigen::Index mode = 0;
-         mode < spectrum.modes.cols() && filled < count; ++mode) {
+    for (Eigen::Index mode = 0; mode < spectrum.modes.cols() && filled < count;
+         ++mode) {
         const Eigen::VectorXd residual =
             action * (basis.transpose() * spectrum.modes.col(mode));
         // Numerical remnants of an invariant Ritz vector must not outrank

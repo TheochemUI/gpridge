@@ -1325,8 +1325,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         for (Eigen::Index j = 2; j < dimension;) {
             // One residual probe preserves the cheapest negative-subspace
             // rejection. Further independent pairs share four oracle ranks.
-            const Eigen::Index count = std::min<Eigen::Index>(
-                j == 2 ? 1 : 2, dimension - j);
+            const Eigen::Index count =
+                std::min<Eigen::Index>(j == 2 ? 1 : 2, dimension - j);
             const Eigen::MatrixXd directions =
                 gpr::optim::nextMeasuredCurvatureDirections(
                     complete_basis.leftCols(j), complete_action.leftCols(j),
