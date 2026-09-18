@@ -82,6 +82,10 @@ test_array = [  #
         files('gpr/auxiliary/ReactiveAtomTypesTest.cpp'),
     ],
     ['test_problemsetup', 'gpr/auxiliary/ProblemSetUpTest.cpp'],
+    [
+        'test_measured_curvature',
+        files('gpr/optimization/MeasuredCurvatureSpectrumTest.cpp'),
+    ],
     ['test_sexpatcf', files('gpr/covariance_functions/SexpatCFTest.cpp')],
     [
         'test_constrained_chart_covariance',

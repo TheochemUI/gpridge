@@ -1,0 +1,20 @@
+prec = 256!;
+display = decimal!;
+/* The stable largest-eigenvalue expression avoids subtracting two nearly
+   equal numbers when one negative mode is much softer than the other. */
+for weak in [|1e-2, 2e-4, 1.6674378e-4, 5e-8|] do {
+    a = round(-3 + 1e-4, D, RN);
+    d = round(-weak + 5e-5, D, RN);
+    b = round(1e-3, D, RN);
+    gap = round(d-a, D, RN);
+    half_gap = round(gap/2, D, RN);
+    root_value = round(sqrt(half_gap^2+b^2), D, RN);
+    denominator = round(root_value + half_gap, D, RN);
+    correction = round(b * round(b / denominator, D, RN), D, RN);
+    bound = round(d + correction, D, RN);
+    exact = (a+d+sqrt((a-d)^2+4*b^2))/2;
+    allowance = 64 * 2^(-52) * (abs(a)+abs(d)+2*abs(b));
+    print("CHECK eigenvalue_roundoff", abs(bound-exact) <= allowance);
+    print("CHECK upper_bound", exact <= bound+allowance);
+};
+quit;
