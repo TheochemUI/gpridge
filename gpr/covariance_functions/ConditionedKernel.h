@@ -22,7 +22,8 @@ public:
     ConditionalKernelProjection();
     ~ConditionalKernelProjection();
     ConditionalKernelProjection(ConditionalKernelProjection&&) noexcept;
-    ConditionalKernelProjection& operator=(ConditionalKernelProjection&&) noexcept;
+    ConditionalKernelProjection& operator=(
+        ConditionalKernelProjection&&) noexcept;
     [[nodiscard]] bool prepare(
         const Eigen::MatrixXd& joint, Eigen::Index anchor_rows,
         Eigen::Index query_rows, Eigen::Index dimensions,
