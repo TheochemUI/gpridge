@@ -171,6 +171,59 @@ inline Eigen::VectorXd nextMeasuredCurvatureDirection(
     return {};
 }
 
+/// Expand by independent physical directions that can share an oracle batch.
+/// The leading column follows the second Ritz residual. Further residuals,
+/// preferred modes and physical basis vectors fill its orthogonal complement.
+inline Eigen::MatrixXd nextMeasuredCurvatureDirections(
+    const Eigen::MatrixXd& basis, const Eigen::MatrixXd& action,
+    const MeasuredCurvatureSpectrum& spectrum, const Eigen::MatrixXd& physical,
+    const Eigen::MatrixXd& preferred, Eigen::Index count)
+{
+    const Eigen::VectorXd first = nextMeasuredCurvatureDirection(
+        basis, action, spectrum, physical, preferred);
+    if (count <= 0 || first.size() != basis.rows()) return {};
+    count = std::min(count, physical.cols() - basis.cols());
+    Eigen::MatrixXd directions(basis.rows(), count);
+    directions.col(0) = first;
+    Eigen::Index filled = 1;
+    const double independence =
+        std::sqrt(std::numeric_limits<double>::epsilon() * basis.rows());
+    const auto append = [&](Eigen::VectorXd candidate) {
+        if (filled == count || candidate.size() != basis.rows() ||
+            !candidate.allFinite())
+            return;
+        candidate = (physical * (physical.transpose() * candidate)).eval();
+        for (int pass = 0; pass < 2; ++pass) {
+            candidate -= basis * (basis.transpose() * candidate).eval();
+            candidate -= directions.leftCols(filled) *
+                         (directions.leftCols(filled).transpose() * candidate)
+                             .eval();
+        }
+        const double norm = candidate.norm();
+        if (norm > independence) directions.col(filled++) = candidate / norm;
+    };
+    for (Eigen::Index mode = 0;
+         mode < spectrum.modes.cols() && filled < count; ++mode) {
+        const Eigen::VectorXd residual =
+            action * (basis.transpose() * spectrum.modes.col(mode));
+        // Numerical remnants of an invariant Ritz vector must not outrank
+        // an independent physical seed.
+        const double floor =
+            std::max(spectrum.resolution, independence * action.norm());
+        Eigen::VectorXd orthogonal =
+            physical * (physical.transpose() * residual);
+        orthogonal -= basis * (basis.transpose() * orthogonal).eval();
+        if (orthogonal.norm() > floor) append(residual);
+    }
+    for (const auto* candidates: {&preferred, &physical}) {
+        if (candidates->rows() != basis.rows()) continue;
+        for (Eigen::Index column = 0;
+             column < candidates->cols() && filled < count; ++column)
+            append(candidates->col(column));
+    }
+    return directions.leftCols(filled);
+}
+
 /// Refine a measured subspace using central stencils at h and 2h. The
 /// projected leading truncation correction supplies an empirical resolution;
 /// it is not a bound on arbitrary higher derivatives of the potential.
