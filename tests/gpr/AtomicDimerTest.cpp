@@ -6072,7 +6072,9 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
     dimer.setRejectHigherIndexSurrogateConvergence(true);
     dimer.transition_param.max_step_length = 0.05;
     // A periodic cell removes translations and retains orientational modes.
-    dimer.atoms_config.cell = 30.0 * Eigen::Matrix3d::Identity();
+    std::fill_n(dimer.atoms_config.cell, 9, 0.0);
+    for (int axis = 0; axis < 3; ++axis)
+        dimer.atoms_config.cell[4 * axis] = 30.0;
     gpr::Coord seed = gpr::Coord::Zero(1, reference.cols());
     seed(0, 3) = 1.0;
     seed(0, 6) = -1.0;
