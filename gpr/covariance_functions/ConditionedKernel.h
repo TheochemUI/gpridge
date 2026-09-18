@@ -19,6 +19,10 @@ class DistributedState;
 /// derivatives can be consumed in bounded batches using the same weights.
 class ConditionalKernelProjection {
 public:
+    ConditionalKernelProjection();
+    ~ConditionalKernelProjection();
+    ConditionalKernelProjection(ConditionalKernelProjection&&) noexcept;
+    ConditionalKernelProjection& operator=(ConditionalKernelProjection&&) noexcept;
     [[nodiscard]] bool prepare(
         const Eigen::MatrixXd& joint, Eigen::Index anchor_rows,
         Eigen::Index query_rows, Eigen::Index dimensions,
@@ -31,6 +35,7 @@ public:
     [[nodiscard]] Eigen::MatrixXd adjoint(
         const Eigen::MatrixXd& conditional_weight) const;
     /// Consume this fitted projection as a rank-local prediction operator.
+    /// Distributed factors transfer collectively once on their process group.
     [[nodiscard]] std::shared_ptr<const KernelOperator> intoKernel(
         std::shared_ptr<const KernelOperator> kernel, Coord anchors) &&;
 
@@ -39,7 +44,8 @@ private:
                 Eigen::MatrixXd& aq, Eigen::MatrixXd& qq) const;
     Eigen::Index anchor_rows_ = 0, query_rows_ = 0, dimensions_ = 0;
     Eigen::MatrixXd weights_;
-    Eigen::VectorXd anchor_noise_;
+    struct Factor;
+    std::unique_ptr<Factor> factor_;
     bool valid_ = false;
 };
 
@@ -84,9 +90,11 @@ public:
         Eigen::VectorXd& action) const override;
 
 private:
+    friend class ConditionalKernelProjection;
+    struct State;
+    explicit ConditionedKernel(std::unique_ptr<State> state);
     [[nodiscard]] std::pair<Coord, Eigen::VectorXd> meanExpansion(
         const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const;
-    struct State;
     std::unique_ptr<State> state_;
 };
 

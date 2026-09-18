@@ -161,6 +161,7 @@ struct ChartFitObjective {
     std::shared_ptr<const geometry::CoordinateChart> chart;
     double log_output_variance;
     std::size_t evaluations = 0;
+    ConditionalKernelProjection projection;
 
     void evaluate(const Eigen::VectorXd& theta, const EigenMatrix&,
                   const Eigen::VectorXd&, const Eigen::VectorXd&,
@@ -190,7 +191,6 @@ struct ChartFitObjective {
                 kernel.jointEnergyGradientCovariance(positions));
         }
         EigenMatrix covariance;
-        ConditionalKernelProjection projection;
         if (!conditioning.prepare(fixed_covariance + derivatives.front(),
                                   projection, covariance) ||
             !conditioning.condition(posterior, covariance))
@@ -213,6 +213,7 @@ struct ActiveFitObjective {
     double log_output_variance;
     std::vector<Eigen::Index> parameters;
     std::size_t evaluations = 0;
+    ConditionalKernelProjection projection;
 
     Eigen::VectorXd physicalParameters(const Eigen::VectorXd& reduced) const
     {
@@ -242,7 +243,6 @@ struct ActiveFitObjective {
         EigenMatrix covariance;
         if (!assemble(covariance)) return;
         if (fixed_covariance.size()) covariance += fixed_covariance;
-        ConditionalKernelProjection projection;
         EigenMatrix projected_covariance;
         if (!conditioning.prepare(covariance, projection,
                                   projected_covariance) ||
@@ -280,6 +280,7 @@ struct EnvironmentFitObjective {
     const linalg::LocalExecutor& execution;
     std::shared_ptr<const linalg::EnvironmentGpuExecutor> device;
     std::size_t evaluations = 0;
+    ConditionalKernelProjection projection;
 
     SpeciesEnvironmentKernel::LengthScales lengths(
         const Eigen::VectorXd& theta) const
@@ -318,7 +319,6 @@ struct EnvironmentFitObjective {
                 execution, device);
         }();
         EigenMatrix covariance;
-        ConditionalKernelProjection projection;
         if (!conditioning.prepare(fixed_pair_covariance + derivatives.front(),
                                   projection, covariance) ||
             !conditioning.condition(posterior, covariance))
@@ -398,6 +398,7 @@ struct GaussianProcessRegression::ActivePosteriorState {
     std::string kernel_name = "pair";
     ConditionalPosterior posterior;
     ResidualFitConditioning conditioning;
+    ConditionalKernelProjection kernel_projection;
     Eigen::VectorXd fitted_lengths;
     Eigen::VectorXd fitted_theta;
     Coord mean_positions;
@@ -775,6 +776,7 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     }
     if (!state->posterior.valid()) return false;
     state->posterior.prepareLocalPrediction();
+    state->kernel_projection = std::move(objective.projection);
     state->kernel = makeActiveCovarianceOperator(
         objective.physicalParameters(reduced), active_lengths);
     if (!retained_components.empty()) {
@@ -807,8 +809,8 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                      active_kernel_evidence_.end(),
                      [](const auto& evidence) { return evidence.selected; }))
         return false;
-    state->kernel = std::make_shared<ConditionedKernel>(
-        state->kernel, state->conditioning.anchors, state->conditioning.noise);
+    state->kernel = std::move(state->kernel_projection).intoKernel(
+        state->kernel, state->conditioning.anchors);
     prepareActivePosteriorMeanExpansion(*state);
     active_posterior_ = std::move(state);
     ++factor_epoch_;
@@ -993,6 +995,7 @@ void GaussianProcessRegression::selectCartesianResidual(
             for (auto& evidence: active_kernel_evidence_)
                 evidence.selected = false;
             state.posterior = std::move(posterior);
+            state.kernel_projection = std::move(objective.projection);
             state.environment_kernel =
                 include_pairs ? retained_environment : nullptr;
             state.includes_pair = include_pairs && retained_pair;
@@ -1216,6 +1219,7 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             for (auto& evidence: active_kernel_evidence_)
                 evidence.selected = false;
             state.posterior = std::move(posterior);
+            state.kernel_projection = std::move(objective.projection);
             state.includes_pair = include_pairs;
             state.kernel_name = include_pairs ? "pair+soap" : "soap";
             state.environment_kernel =
