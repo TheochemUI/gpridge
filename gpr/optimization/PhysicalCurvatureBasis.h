@@ -51,8 +51,8 @@ inline Eigen::MatrixXd physicalCurvatureBasis(
     return basis;
 }
 
-/// Reproject search directions at a new geometry. Curvature signs require
-/// fresh measurements in this span; projection alone carries no certificate.
+/// Reproject search directions in their supplied order. Curvature signs
+/// require fresh measurements; projection alone carries no certificate.
 inline Eigen::MatrixXd transportPhysicalDirections(
     const Eigen::MatrixXd& directions, const Eigen::MatrixXd& physical)
 {
@@ -65,7 +65,10 @@ inline Eigen::MatrixXd transportPhysicalDirections(
     qr.setThreshold(std::sqrt(std::numeric_limits<double>::epsilon()));
     if (qr.rank() != directions.cols())
         return Eigen::MatrixXd(physical.rows(), 0);
-    return qr.householderQ() *
+    // Pivoting establishes rank but cannot choose the returned column order:
+    // the leading direction carries the dimer axis and the second its escape.
+    const Eigen::HouseholderQR<Eigen::MatrixXd> ordered(projected);
+    return ordered.householderQ() *
            Eigen::MatrixXd::Identity(physical.rows(), directions.cols());
 }
 

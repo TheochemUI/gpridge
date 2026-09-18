@@ -1199,13 +1199,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             << spectrum.eigenvalues().transpose() << " (surrogate second "
             << additional_gp_curvature_ << ").\n";
 
-    // A transverse curvature below the stencil's own anharmonicity scale
-    // is not resolved at one separation (14_hydro: 0.012 measured, read
-    // as index one; the validation stencil at the same point read the
-    // mode negative). The separations h and 2h combine into the curvature
-    // exact through the quartic force term, with the truncation term of
-    // the first estimate as the resolution
-    // (gpr/optimization/RichardsonCurvature.h).
+    // The Ritz vectors can mix the measured axes. Refine both columns and
+    // carry their componentwise truncation and asymmetry into the matrix
+    // bound; a stiff direction's error is not the weak eigenvalue's error.
     const Eigen::VectorXd even_residual =
         (0.5 * (plus.G + minus.G) - midpoint.G).row(0).transpose();
     const double anharmonic_scale = transverse.dot(even_residual) / separation;
@@ -1217,75 +1213,50 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     if (!gpr::optim::curvatureResolvedByStencil(spectrum.eigenvalues()(1),
                                                 anharmonic_scale)) {
         refined_transverse = true;
-        gpr::Observation plus2, minus2;
-        plus2.R = midpoint.R + 2.0 * separation * transverse.transpose();
-        minus2.R = midpoint.R - 2.0 * separation * transverse.transpose();
-        measure(plus2);
-        measure(minus2);
-        if (!plus2.G.allFinite() || !minus2.G.allFinite()) return false;
-        const Eigen::VectorXd action_2h =
-            (plus2.G - minus2.G).transpose() / (4.0 * separation);
-        const Eigen::VectorXd original_at_h = action.col(1);
-        Eigen::MatrixXd refined = action;
-        refined.col(1) =
-            gpr::optim::richardsonExtrapolate(action.col(1), action_2h);
-        const double estimate = std::abs(transverse.dot(
-            gpr::optim::richardsonTruncation(action.col(1), action_2h)));
-        spectrum = ritzSpectrum(refined);
-        action = refined;
-        transverse_resolution = estimate;
-        if (spectrum.info() != Eigen::Success ||
-            !spectrum.eigenvalues().allFinite())
-            return false;
-        int sign = gpr::optim::certifiedCurvatureSign(spectrum.eigenvalues()(1),
-                                                      estimate);
-        log_man << "Second negative mode: Richardson curvature "
-                << spectrum.eigenvalues()(1) << " with truncation estimate "
-                << estimate << " ("
-                << (sign > 0   ? "positive"
-                    : sign < 0 ? "negative"
-                               : "unresolved at the separation")
-                << ").\n";
-        if (sign == 0) {
-            // The truncation term scales with the separation squared: the
-            // half separation with the full one resolves four times finer
-            // (14_hydro: -0.0047 inside an estimate of 0.0069 at the dimer
-            // separation, the validation stencil read the mode negative).
-            gpr::Observation plus_half, minus_half;
-            plus_half.R =
-                midpoint.R + 0.5 * separation * transverse.transpose();
-            minus_half.R =
-                midpoint.R - 0.5 * separation * transverse.transpose();
-            measure(plus_half);
-            measure(minus_half);
-            if (!plus_half.G.allFinite() || !minus_half.G.allFinite())
+        Eigen::MatrixXd coarse = action;
+        double fine_step = separation;
+        bool resolved = false;
+        for (int refinement = 0; refinement < 2 && !resolved; ++refinement) {
+            fine_step *= 0.5;
+            gpr::Observation fine_probes;
+            fine_probes.R.resize(4, midpoint.R.cols());
+            for (Eigen::Index column = 0; column < 2; ++column) {
+                const Eigen::RowVectorXd offset =
+                    fine_step * basis.col(column).transpose();
+                fine_probes.R.row(2 * column) = midpoint.R.row(0) + offset;
+                fine_probes.R.row(2 * column + 1) = midpoint.R.row(0) - offset;
+            }
+            measure(fine_probes);
+            if (fine_probes.G.rows() != 4 ||
+                fine_probes.G.cols() != midpoint.R.cols() ||
+                !fine_probes.G.allFinite())
                 return false;
-            const Eigen::VectorXd action_half =
-                (plus_half.G - minus_half.G).transpose() / separation;
-            Eigen::MatrixXd refined_half = action;
-            refined_half.col(1) =
-                gpr::optim::richardsonExtrapolate(action_half, original_at_h);
-            const double estimate_half = std::abs(transverse.dot(
-                gpr::optim::richardsonTruncation(action_half, original_at_h)));
-            spectrum = ritzSpectrum(refined_half);
-            action = refined_half;
-            transverse_resolution = estimate_half;
+            Eigen::MatrixXd fine(midpoint.R.cols(), 2);
+            for (Eigen::Index column = 0; column < 2; ++column)
+                fine.col(column) =
+                    (fine_probes.G.row(2 * column) -
+                     fine_probes.G.row(2 * column + 1)).transpose() /
+                    (2.0 * fine_step);
+            const auto refined =
+                gpr::optim::analyzeRefinedMeasuredCurvature(basis, fine, coarse);
+            if (!refined.valid) return false;
+            action = (4.0 * fine - coarse) / 3.0;
+            spectrum = ritzSpectrum(action);
             if (spectrum.info() != Eigen::Success ||
                 !spectrum.eigenvalues().allFinite())
                 return false;
-            sign = gpr::optim::certifiedCurvatureSign(spectrum.eigenvalues()(1),
-                                                      estimate_half);
-            log_man << "Second negative mode: Richardson curvature "
-                    << spectrum.eigenvalues()(1)
-                    << " at the half separation with truncation estimate "
-                    << estimate_half << " ("
-                    << (sign > 0   ? "positive"
-                        : sign < 0 ? "negative"
-                                   : "unresolved; the escape resolves it")
-                    << ").\n";
+            transverse_resolution = refined.resolution;
+            positive_transverse = refined.curvatures(1) > refined.resolution;
+            resolved = positive_transverse ||
+                       refined.negative_pair_upper_bound < 0.0;
+            log_man << "Second negative mode: refined Ritz curvatures "
+                    << refined.curvatures.transpose() << " at separation "
+                    << fine_step << ", resolution " << refined.resolution
+                    << ", negative-pair upper bound "
+                    << refined.negative_pair_upper_bound << ".\n";
+            coarse = std::move(fine);
         }
-        if (sign == 0) return false;
-        positive_transverse = sign > 0;
+        if (!resolved) return false;
     }
 
     // Two negative Ritz values suffice to reject an index-one candidate.
