@@ -1299,6 +1299,7 @@ TEST(GPNEBTest, MeasuredClimbingStepRetainsTheContactFloorBeforeTheOracle)
     path.image(1).evaluated = true;
     path.enableClimbingImage();
     constexpr double floor = 0.4;
+    const gpr::geometry::ElementPairContactFloor contact_floor(floor, {});
     int actual_calls = 0;
     gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& position) {
         ++actual_calls;
@@ -1309,7 +1310,7 @@ TEST(GPNEBTest, MeasuredClimbingStepRetainsTheContactFloorBeforeTheOracle)
     double radius = 1.0;
     EXPECT_TRUE(gpr::neb::detail::applyOieMeasuredClimbingImageStep(
         path, 1, session, oracle, accounted_calls, true, 0.01, 1.0, radius,
-        true, 0, false, {}, floor));
+        true, 0, false, {}, contact_floor));
     EXPECT_EQ(actual_calls, 1);
     EXPECT_EQ(accounted_calls, actual_calls);
     const double measured_distance =
@@ -1321,7 +1322,7 @@ TEST(GPNEBTest, MeasuredClimbingStepRetainsTheContactFloorBeforeTheOracle)
     const auto rows_at_boundary = session.training_obs.R.rows();
     EXPECT_FALSE(gpr::neb::detail::applyOieMeasuredClimbingImageStep(
         path, 1, session, oracle, accounted_calls, true, 0.01, 1.0, radius,
-        true, 1, false, {}, floor));
+        true, 1, false, {}, contact_floor));
     EXPECT_EQ(actual_calls, 1);
     EXPECT_EQ(accounted_calls, actual_calls);
     EXPECT_EQ(session.training_obs.R.rows(), rows_at_boundary);
