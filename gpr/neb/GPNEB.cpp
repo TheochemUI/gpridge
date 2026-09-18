@@ -5593,10 +5593,31 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectExpectedImprovementTarget(
 }
 
 OieOracleTargetDecision OieOracleTargetPlanner::selectSurrogateRepairTarget(
-    const OieOracleTargetDecision& fallback, const char*,
-    const OieBandPosteriorReadiness&, bool) const
+    const OieOracleTargetDecision& fallback, const char* inner_exit,
+    const OieBandPosteriorReadiness& readiness, bool measurement_owned) const
 {
-    return fallback;
+    const int target = readiness.acquisition_image;
+    if (measurement_owned || frozen_sweep_ || !ci_active_ ||
+        !climbing_image_converged_only_ || readiness.resolved() ||
+        fallback.arm != OieOracleSelectionArm::CurrentClimbingImage ||
+        fallback.image_index != ci_idx_ || !isInterior(target) ||
+        target == ci_idx_ || hasTrueCurrentOracleData(target) ||
+        inner_exit == nullptr ||
+        oieLocalRecoverySuppressesReplaceableWork(
+            oieLocalRecoveryOwnsReplaceableWork(
+                n_images_, local_recovery_image_, image_evaluated_,
+                image_observed_current_),
+            allow_replaceable_acquisition_)) {
+        return fallback;
+    }
+    const bool exhausted = std::strcmp(inner_exit, "condition") == 0 ||
+                           std::strcmp(inner_exit, "itercap") == 0 ||
+                           std::strcmp(inner_exit, "stationary") == 0 ||
+                           std::strcmp(inner_exit, "optimizer_stop") == 0;
+    if (!exhausted) return fallback;
+    // The joint force deficit already includes its likelihood floor. An
+    // energy-only noise gate cannot decide whether this row resolves force.
+    return decision(target, OieOracleSelectionArm::CurrentChainPriority);
 }
 
 OieOracleTargetDecision OieOracleTargetPlanner::selectRecoveryModelGrowthTarget(
@@ -12203,6 +12224,24 @@ GPNEBResult runGpOieNeb(
                 oracle_target_planner.selectRecoveryModelGrowthTarget(
                     local_oracle_decision,
                     recovery_model_growth_target.image_index);
+        }
+        if (classic_oie_relaxation) {
+            const bool measurement_owned =
+                ci_activation_needs_oracle || saddle_handoff_needs_ci_oracle ||
+                ci_candidate_handover_needs_oracle ||
+                ci_convergence_needs_oracle || measured_step_needs_ci_oracle ||
+                pending_band_action.active() || planner_rejected_target ||
+                local_recovery_image > 0 ||
+                recovery_stencil_measurement_image >= 0 ||
+                recovery_model_growth_target ||
+                detail::oieGpInnerForceConverged(
+                    ci_active && config.climbing_image_converged_only,
+                    relaxed_gp_force, max_inner, effective_inner_conv_tol,
+                    chain_inner_conv_tol);
+            local_oracle_decision =
+                oracle_target_planner.selectSurrogateRepairTarget(
+                    local_oracle_decision, inner_exit, joint_readiness,
+                    measurement_owned);
         }
         // True force residual on the live band (not GP variance): when the
         // picker is idle or thrashing rejected/off-path rows while
