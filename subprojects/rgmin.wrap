@@ -1,8 +1,8 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
-# Box constraints apply to every trial and the convergence certificate.
-revision = 15fec01ecd98121341f6a94c0cfbecc918f21886
+# Box-constrained zoom retains its feasible Armijo endpoint on exhaustion.
+revision = 3f7ecc462cc2f4c20efaa42e6ec40a6028fb80b0
 
 [provide]
 dependency_names = rgmin
