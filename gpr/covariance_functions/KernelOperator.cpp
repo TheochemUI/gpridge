@@ -114,6 +114,27 @@ KernelOperator::MeanHessianFunction makeKernelMeanHessianVector(
     };
 }
 
+KernelOperator::MeanHessianPreparation makeKernelMeanHessian(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights)
+{
+    if (!kernel || training.cols() <= 0 || !training.allFinite() ||
+        weights.size() != training.rows() * (training.cols() + 1) ||
+        !weights.allFinite())
+        throw std::invalid_argument("invalid fitted kernel Hessian");
+    if (auto prepare = kernel->prepareMeanHessian(training, weights))
+        return prepare;
+    const auto fitted = makeKernelMeanHessianVector(kernel, training, weights);
+    return [fitted, dof = training.cols()](const Eigen::VectorXd& position)
+               -> KernelOperator::HessianAction {
+        if (position.size() != dof || !position.allFinite()) return {};
+        return [fitted, position](const Eigen::VectorXd& direction,
+                                   Eigen::VectorXd& action) {
+            return fitted(position, direction, action);
+        };
+    };
+}
+
 KernelOperator::CrossCovarianceFunction Sum::prepareCrossCovariance(
     const Eigen::MatrixXd& training) const
 {
@@ -176,6 +197,38 @@ KernelOperator::MeanHessianFunction Sum::prepareMeanHessianVector(
         }
         action = result.cast<double>();
         return action.allFinite();
+    };
+}
+
+KernelOperator::MeanHessianPreparation Sum::prepareMeanHessian(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    std::vector<MeanHessianPreparation> terms;
+    terms.reserve(summands_.size());
+    for (const auto& kernel: summands_)
+        terms.push_back(makeKernelMeanHessian(kernel, training, weights));
+    return [terms = std::move(terms), dof = training.cols()](
+               const Eigen::VectorXd& position) -> HessianAction {
+        if (position.size() != dof || !position.allFinite()) return {};
+        std::vector<HessianAction> actions;
+        actions.reserve(terms.size());
+        for (const auto& prepare: terms) {
+            auto action = prepare(position);
+            if (!action) return {};
+            actions.push_back(std::move(action));
+        }
+        return [actions = std::move(actions), dof](
+                   const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+            if (direction.size() != dof || !direction.allFinite()) return false;
+            ExtendedVector result = ExtendedVector::Zero(dof);
+            for (const auto& apply: actions) {
+                Eigen::VectorXd term;
+                if (!apply(direction, term) || term.size() != dof) return false;
+                result += term.cast<long double>();
+            }
+            action = result.cast<double>();
+            return action.allFinite();
+        };
     };
 }
 
