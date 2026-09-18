@@ -12,6 +12,7 @@
 #include <Eigen/Core>
 #include <cmath>
 #include <concepts>
+#include <cstdio>
 #include <cstdint>
 #include <exception>
 #include <functional>
