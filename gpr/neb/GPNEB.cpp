@@ -12225,7 +12225,8 @@ GPNEBResult runGpOieNeb(
                     local_oracle_decision,
                     recovery_model_growth_target.image_index);
         }
-        if (classic_oie_relaxation) {
+        int surrogate_repair_image = -1;
+        {
             const bool measurement_owned =
                 ci_activation_needs_oracle || saddle_handoff_needs_ci_oracle ||
                 ci_candidate_handover_needs_oracle ||
@@ -12238,10 +12239,13 @@ GPNEBResult runGpOieNeb(
                     ci_active && config.climbing_image_converged_only,
                     relaxed_gp_force, max_inner, effective_inner_conv_tol,
                     chain_inner_conv_tol);
+            const auto before_repair = local_oracle_decision;
             local_oracle_decision =
                 oracle_target_planner.selectSurrogateRepairTarget(
                     local_oracle_decision, inner_exit, joint_readiness,
                     measurement_owned);
+            if (local_oracle_decision.image_index != before_repair.image_index)
+                surrogate_repair_image = local_oracle_decision.image_index;
         }
         // True force residual on the live band (not GP variance): when the
         // picker is idle or thrashing rejected/off-path rows while
@@ -12340,6 +12344,7 @@ GPNEBResult runGpOieNeb(
                 << " after_residual=" << local_oracle_decision.image_index
                 << "/"
                 << detail::oieOracleSelectionArmName(local_oracle_decision.arm)
+                << " surrogate_repair=" << surrogate_repair_image
                 << " rejected_target="
                 << rejected_proposal_acquisition.image_index
                 << " off_band=" << rejected_targets_off_band_position
