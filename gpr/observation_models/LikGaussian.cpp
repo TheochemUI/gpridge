@@ -26,19 +26,8 @@ void LikGaussian::evaluateLogPriorGradient(FieldMatrixd& lpg)
 
 Eigen::VectorXd LikGaussian::evaluateTrainingVariance(const Coord& x)
 {
-    FieldMatrixd covariance;
-    evaluateTrainingCovarianceMatrix(x, covariance);
-    return covariance.diagonal();
-}
-
-void LikGaussian::evaluateTrainingCovarianceMatrix(const Coord& x,
-                                                   FieldMatrixd& C)
-{
-    Eigen::Index n = x.rows();
-
-    C.resize(n, n);
-    C.setZero();
-    C.diagonal().setConstant(sigma2);
+    const Eigen::Index n = x.rows();
+    Eigen::VectorXd variance = Eigen::VectorXd::Constant(n, sigma2);
 
     // Heteroscedastic tag for virtual (conditioning-only) rows: any
     // assembly row whose coordinates bitwise-match a registered virtual
@@ -62,16 +51,16 @@ void LikGaussian::evaluateTrainingCovarianceMatrix(const Coord& x,
                 if ((x.row(i).head(dr).array() ==
                      robust_geometries_.row(v).array())
                         .all()) {
-                    C(i, i) += robust_extra_sigma2_(v);
+                    variance(i) += robust_extra_sigma2_(v);
                     break;
                 }
             }
         }
     }
     const Eigen::Index n_virtual = virtual_geometries_.rows();
-    if (n_virtual == 0 || !(virtual_noise_sigma2_ > 0.0)) return;
+    if (n_virtual == 0 || !(virtual_noise_sigma2_ > 0.0)) return variance;
     const Eigen::Index d = virtual_geometries_.cols();
-    if (x.cols() != d && x.cols() != d + 1) return;
+    if (x.cols() != d && x.cols() != d + 1) return variance;
     const bool has_block_column = x.cols() == d + 1;
     for (Eigen::Index i = 0; i < n; ++i) {
         for (Eigen::Index v = 0; v < n_virtual; ++v) {
@@ -84,12 +73,19 @@ void LikGaussian::evaluateTrainingCovarianceMatrix(const Coord& x,
                 // artificial wall); the derivative rows carry the soft
                 // pin noise.
                 const bool is_energy_row = has_block_column && x(i, d) == 0.0;
-                C(i, i) += is_energy_row ? kVirtualEnergyRowNoise
-                                         : virtual_noise_sigma2_;
+                variance(i) += is_energy_row ? kVirtualEnergyRowNoise
+                                             : virtual_noise_sigma2_;
                 break;
             }
         }
     }
+    return variance;
+}
+
+void LikGaussian::evaluateTrainingCovarianceMatrix(const Coord& x,
+                                                   FieldMatrixd& C)
+{
+    C = evaluateTrainingVariance(x).asDiagonal();
 }
 
 } /* namespace gpr */
