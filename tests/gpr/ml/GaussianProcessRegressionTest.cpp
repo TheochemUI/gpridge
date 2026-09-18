@@ -9129,6 +9129,59 @@ TEST(ActivePosteriorTest, ShortCartesianResidualHasSymmetricLinearHessian)
 }
 
 #ifdef GPR_LINALG_SCALAPACK
+TEST(ActivePosteriorTest, LikelihoodFitKeepsItsFactorOnTheOwningProcessGroup)
+{
+    linalg::DistributedState::instance().initialize();
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    const int color = rank % 2;
+    MPI_Comm subgroup;
+    MPI_Comm_split(MPI_COMM_WORLD, color, -rank, &subgroup);
+    auto communication = std::make_shared<linalg::MpiCommunicator>(subgroup);
+    MPI_Comm_free(&subgroup);
+    auto execution = std::make_shared<linalg::DistributedState>(communication);
+    execution->configure(16, 0);
+    constexpr Eigen::Index n = 96;
+    const Eigen::VectorXd v = Eigen::VectorXd::LinSpaced(n, -1.0, 2.0);
+    Eigen::MatrixXd covariance = v * v.transpose();
+    covariance.diagonal().array() += 1.0 + color;
+    const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(n, 0.01, 0.03);
+    const Eigen::VectorXd residual = v.array().sin();
+    ConditionalPosterior reference(covariance, residual, noise);
+    ConditionalPosterior fitted(covariance, residual, noise, execution);
+    const Eigen::MatrixXd cross = covariance.topRows(3);
+    const Eigen::MatrixXd prior = 100.0 * Eigen::Matrix3d::Identity();
+    for (int trial = 0; trial < 2 + color; ++trial) {
+        const Eigen::MatrixXd active = (0.25 + 0.1 * trial) * covariance;
+        ASSERT_TRUE(reference.condition(active));
+        ASSERT_TRUE(fitted.conditionForLikelihood(active));
+        EXPECT_FALSE(fitted.hasLocalPredictionFactor());
+        EXPECT_THROW((void)fitted.predictCovariance(prior, cross),
+                     std::logic_error);
+        EXPECT_THROW((void)fitted.negativeLogLeaveOneGeometryOut(12),
+                     std::logic_error);
+        EXPECT_NEAR(fitted.negativeLogLikelihood(),
+                    reference.negativeLogLikelihood(), 1e-10);
+        EXPECT_LT((fitted.weights() - reference.weights()).norm(), 1e-10);
+        EXPECT_LT((fitted.negativeLogLikelihoodWeight() -
+                   reference.negativeLogLikelihoodWeight()).norm(), 1e-10);
+        fitted.prepareLocalPrediction();
+        EXPECT_TRUE(fitted.hasLocalPredictionFactor());
+        // Only the subgroup root queries: prediction must not enter MPI.
+        if (communication->view().rank == 0) {
+            EXPECT_LT((fitted.predictCovariance(prior, cross) -
+                       reference.predictCovariance(prior, cross)).norm(),
+                      1e-10);
+            EXPECT_NEAR(fitted.negativeLogLeaveOneGeometryOut(12),
+                        reference.negativeLogLeaveOneGeometryOut(12), 1e-10);
+        }
+    }
+    EXPECT_FALSE(fitted.conditionForLikelihood(
+        -1000.0 * Eigen::MatrixXd::Identity(n, n)));
+    EXPECT_FALSE(fitted.hasLocalPredictionFactor());
+    EXPECT_THROW(fitted.prepareLocalPrediction(), std::logic_error);
+}
+
 TEST(ActivePosteriorTest, ConditionalFactorUsesItsProcessGroup)
 {
     linalg::DistributedState::instance().initialize();
