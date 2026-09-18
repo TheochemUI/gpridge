@@ -36,8 +36,18 @@ Eigen::MatrixXd conditionalCovariance(const Eigen::MatrixXd& query,
 struct ConditionedKernel::State {
     std::shared_ptr<const KernelOperator> kernel;
     Coord anchors;
-    Eigen::LLT<Eigen::MatrixXd> factor;
+    Eigen::MatrixXd lower;
     CrossCovarianceFunction anchor_covariance;
+
+    template <typename Derived>
+    typename Derived::PlainObject solve(
+        const Eigen::MatrixBase<Derived>& right) const
+    {
+        typename Derived::PlainObject result = right;
+        lower.triangularView<Eigen::Lower>().solveInPlace(result);
+        lower.transpose().triangularView<Eigen::Upper>().solveInPlace(result);
+        return result;
+    }
 };
 
 ConditionedKernel::ConditionedKernel(
@@ -52,13 +62,19 @@ ConditionedKernel::ConditionedKernel(
         throw std::invalid_argument("invalid conditioned kernel anchors");
     Eigen::MatrixXd covariance = kernel->jointEnergyGradientCovariance(anchors);
     covariance.diagonal() += noise;
-    state_->factor.compute(covariance);
-    if (state_->factor.info() != Eigen::Success)
+    const Eigen::LLT<Eigen::MatrixXd> factor(covariance);
+    if (factor.info() != Eigen::Success)
         throw std::invalid_argument("conditioned kernel anchors are singular");
+    state_->lower = factor.matrixL();
     state_->kernel = std::move(kernel);
     state_->anchors = std::move(anchors);
     state_->anchor_covariance =
         makeKernelCrossCovariance(state_->kernel, state_->anchors);
+}
+
+ConditionedKernel::ConditionedKernel(std::unique_ptr<State> state)
+    : state_(std::move(state))
+{
 }
 
 ConditionedKernel::~ConditionedKernel() = default;
@@ -68,7 +84,7 @@ ConditionedKernel::prepareCrossCovariance(const Eigen::MatrixXd& training) const
 {
     const auto& state = *state_;
     const Eigen::MatrixXd weights =
-        state.factor.solve(state.anchor_covariance(training).transpose());
+        state.solve(state.anchor_covariance(training).transpose());
     return [cross = makeKernelCrossCovariance(state.kernel, training),
             anchors = state.anchor_covariance,
             weights](const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
@@ -85,7 +101,7 @@ Eigen::MatrixXd ConditionedKernel::jointEnergyGradientCrossCovariance(
     const Eigen::MatrixXd la = state.anchor_covariance(left);
     const Eigen::MatrixXd ar = state.anchor_covariance(right).transpose();
     return state.kernel->jointEnergyGradientCrossCovariance(left, right) -
-           la * state.factor.solve(ar);
+           la * state.solve(ar);
 }
 
 Eigen::MatrixXd ConditionedKernel::jointEnergyGradientCovariance(
@@ -94,7 +110,7 @@ Eigen::MatrixXd ConditionedKernel::jointEnergyGradientCovariance(
     const auto& state = *state_;
     const Eigen::MatrixXd anchor_query =
         state.anchor_covariance(positions).transpose();
-    const Eigen::MatrixXd weights = state.factor.solve(anchor_query);
+    const Eigen::MatrixXd weights = state.solve(anchor_query);
     return conditionalCovariance(
         state.kernel->jointEnergyGradientCovariance(positions), anchor_query,
         weights);
@@ -111,7 +127,7 @@ Eigen::MatrixXd ConditionedKernel::covarianceBlock(
                                            right.rows(), right_channel);
     return state.kernel->covarianceBlock(left, right, left_channel,
                                          right_channel) -
-           la * state.factor.solve(ra.transpose());
+           la * state.solve(ra.transpose());
 }
 
 Eigen::VectorXd ConditionedKernel::applyJointCrossCovariance(
@@ -151,7 +167,7 @@ std::pair<Coord, Eigen::VectorXd> ConditionedKernel::meanExpansion(
         !training.allFinite() || !weights.allFinite())
         throw std::invalid_argument("invalid conditioned mean training data");
     const Eigen::VectorXd anchor_weights =
-        state.factor.solve(state.kernel->applyJointCrossCovariance(
+        state.solve(state.kernel->applyJointCrossCovariance(
             state.anchors, training, weights));
     const Eigen::Index rows = training.rows() + state.anchors.rows();
     Eigen::MatrixXd positions(rows, training.cols());
@@ -177,7 +193,7 @@ bool ConditionedKernel::meanHessianVector(const Coord& training,
 {
     const auto& state = *state_;
     const Eigen::VectorXd anchor_weights =
-        state.factor.solve(state.kernel->applyJointCrossCovariance(
+        state.solve(state.kernel->applyJointCrossCovariance(
             state.anchors, training, weights));
     Eigen::VectorXd correction;
     if (!state.kernel->meanHessianVector(training, weights, position, direction,
@@ -201,6 +217,20 @@ bool conditionKernelMatrix(
         covariance, conditional_derivatives, linalg::LocalExecutor{});
 }
 
+struct ConditionalKernelProjection::Factor {
+    Eigen::LLT<Eigen::MatrixXd> local;
+#ifdef GPR_LINALG_SCALAPACK
+    std::unique_ptr<linalg::ScalapackPDPotrfInverse> distributed;
+#endif
+};
+
+ConditionalKernelProjection::ConditionalKernelProjection() = default;
+ConditionalKernelProjection::~ConditionalKernelProjection() = default;
+ConditionalKernelProjection::ConditionalKernelProjection(
+    ConditionalKernelProjection&&) noexcept = default;
+ConditionalKernelProjection& ConditionalKernelProjection::operator=(
+    ConditionalKernelProjection&&) noexcept = default;
+
 bool ConditionalKernelProjection::prepare(
     const Eigen::MatrixXd& joint, Eigen::Index anchor_rows,
     Eigen::Index query_rows, Eigen::Index dimensions,
@@ -208,6 +238,7 @@ bool ConditionalKernelProjection::prepare(
     const std::shared_ptr<linalg::DistributedState>& execution)
 {
     valid_ = false;
+    factor_.reset();
     const Eigen::Index na = anchor_rows * (dimensions + 1);
     const Eigen::Index nq = query_rows * (dimensions + 1);
     if (anchor_rows <= 0 || query_rows <= 0 || dimensions <= 0 ||
@@ -218,15 +249,16 @@ bool ConditionalKernelProjection::prepare(
     anchor_rows_ = anchor_rows;
     query_rows_ = query_rows;
     dimensions_ = dimensions;
-    anchor_noise_ = anchor_noise;
+    factor_ = std::make_unique<Factor>();
     Eigen::MatrixXd aa, aq, qq;
     blocks(joint, aa, aq, qq);
     aa.diagonal() += anchor_noise;
 #ifdef GPR_LINALG_SCALAPACK
     if (execution) {
-        linalg::ScalapackPDPotrfInverse factor(execution);
-        if (!factor.factorise(aa)) return false;
-        weights_ = factor.solve_mat(aq);
+        factor_->distributed =
+            std::make_unique<linalg::ScalapackPDPotrfInverse>(execution);
+        if (!factor_->distributed->factorise(aa)) return false;
+        weights_ = factor_->distributed->solve_mat(aq);
     } else
 #else
     if (execution)
@@ -234,9 +266,9 @@ bool ConditionalKernelProjection::prepare(
             "distributed kernel conditioning is unavailable");
 #endif
     {
-        const Eigen::LLT<Eigen::MatrixXd> factor(aa);
-        if (factor.info() != Eigen::Success) return false;
-        weights_ = factor.solve(aq);
+        factor_->local.compute(aa);
+        if (factor_->local.info() != Eigen::Success) return false;
+        weights_ = factor_->local.solve(aq);
     }
     covariance = conditionalCovariance(qq, aq, weights_);
     valid_ = covariance.allFinite() && weights_.allFinite();
@@ -246,11 +278,24 @@ bool ConditionalKernelProjection::prepare(
 std::shared_ptr<const KernelOperator> ConditionalKernelProjection::intoKernel(
     std::shared_ptr<const KernelOperator> kernel, Coord anchors) &&
 {
-    if (!valid_ || anchors.rows() != anchor_rows_ ||
-        anchors.cols() != dimensions_)
+    if (!valid_ || !factor_ || !kernel || anchors.rows() != anchor_rows_ ||
+        anchors.cols() != dimensions_ || !anchors.allFinite())
         throw std::invalid_argument("invalid fitted kernel projection");
-    auto result = std::make_shared<ConditionedKernel>(
-        std::move(kernel), std::move(anchors), anchor_noise_);
+    auto state = std::make_unique<ConditionedKernel::State>();
+#ifdef GPR_LINALG_SCALAPACK
+    if (factor_->distributed)
+        state->lower = factor_->distributed->lowerFactor();
+    else
+#endif
+        state->lower = factor_->local.matrixL();
+    state->kernel = std::move(kernel);
+    state->anchors = std::move(anchors);
+    state->anchor_covariance =
+        makeKernelCrossCovariance(state->kernel, state->anchors);
+    auto result = std::shared_ptr<const KernelOperator>(
+        new ConditionedKernel(std::move(state)));
+    factor_.reset();
+    weights_.resize(0, 0);
     valid_ = false;
     return result;
 }
