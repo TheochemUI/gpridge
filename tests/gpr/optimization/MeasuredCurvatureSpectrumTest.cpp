@@ -7,6 +7,61 @@
 #include "../../../gpr/optimization/MeasuredCurvatureSpectrum.h"
 #include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
 
+TEST(MeasuredCurvatureSpectrum, CompletionPreservesMeasuredColumnsAndPriorComplement)
+{
+    Eigen::Matrix4d rotation = Eigen::Matrix4d::Identity();
+    rotation.block<2, 2>(1, 1) << 0.6, -0.8, 0.8, 0.6;
+    Eigen::Matrix4d reference;
+    reference << -4, 2, 3, 4, 2, 1, 5, 6, 3, 5, 7, 8, 4, 6, 8, 9;
+    Eigen::Matrix4d prior = reference;
+    prior.topLeftCorner<2, 2>() *= -3;
+    prior.topRightCorner<2, 2>().setZero();
+    prior.bottomLeftCorner<2, 2>().setZero();
+    const Eigen::MatrixXd basis = rotation.leftCols(2);
+    const Eigen::MatrixXd action = rotation * reference.leftCols(2);
+    const Eigen::MatrixXd rotated_prior = rotation * prior * rotation.transpose();
+    const Eigen::MatrixXd completed =
+        gpr::optim::completeMeasuredHessian(rotated_prior, basis, action);
+    ASSERT_EQ(completed.rows(), 4);
+    EXPECT_LT((completed - completed.transpose()).norm(), 1e-14);
+    EXPECT_LT((completed * basis - action).norm(), 1e-13);
+    EXPECT_LT((completed - rotation * reference * rotation.transpose()).norm(),
+              1e-13);
+    const Eigen::MatrixXd complement = rotation.rightCols(2);
+    EXPECT_LT((complement.transpose() * (completed - rotated_prior) * complement)
+                  .norm(), 1e-13);
+
+    Eigen::Matrix2d skew;
+    skew << 0, 0.1, -0.1, 0;
+    const Eigen::MatrixXd inconsistent =
+        gpr::optim::completeMeasuredHessian(rotated_prior, basis,
+                                            action + basis * skew);
+    EXPECT_LT((inconsistent - completed).norm(), 1e-13);
+    EXPECT_EQ(gpr::optim::completeMeasuredHessian(rotated_prior, 2 * basis,
+                                                  action).size(), 0);
+}
+
+TEST(MeasuredCurvatureSpectrum, InvalidPriorRetainsMeasuredResidualFallback)
+{
+    const Eigen::Matrix4d physical = Eigen::Matrix4d::Identity();
+    const Eigen::MatrixXd basis = physical.leftCols(2);
+    Eigen::Matrix4d hessian = Eigen::Matrix4d::Identity();
+    hessian(0, 0) = -4;
+    hessian(1, 2) = hessian(2, 1) = 2;
+    const Eigen::MatrixXd action = hessian * basis;
+    const auto measured = gpr::optim::analyzeMeasuredCurvature(basis, action);
+    const Eigen::VectorXd reference =
+        gpr::optim::nextMeasuredCurvatureDirection(basis, action, measured,
+                                                    physical, {});
+    Eigen::Matrix4d invalid = hessian;
+    invalid(3, 3) = std::numeric_limits<double>::quiet_NaN();
+    const Eigen::VectorXd fallback =
+        gpr::optim::nextMeasuredCurvatureDirection(basis, action, measured,
+                                                    physical, {}, invalid);
+    ASSERT_EQ(fallback.size(), 4);
+    EXPECT_EQ((fallback - reference).norm(), 0.0);
+}
+
 TEST(MeasuredCurvatureSpectrum, CompletedPriorFindsHiddenModeInOneProbe)
 {
     const Eigen::MatrixXd physical = Eigen::MatrixXd::Identity(6, 4);
