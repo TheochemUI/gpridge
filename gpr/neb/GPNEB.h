@@ -2340,6 +2340,14 @@ public:
         const OieOracleTargetDecision& fallback, int image_index,
         OieAcceptedDriftTarget blocking_drift = {}) const;
 
+    /// An exhausted surrogate solve can acquire its unresolved band posterior
+    /// before an ordinary CI row. Measured convergence and owned actions keep
+    /// priority; this does not impose whole-band convergence on the CI.
+    [[nodiscard]] OieOracleTargetDecision selectSurrogateRepairTarget(
+        const OieOracleTargetDecision& fallback, const char* inner_exit,
+        const OieBandPosteriorReadiness& readiness,
+        bool current_ci_certificate_required) const;
+
     [[nodiscard]] OieOracleTargetDecision selectRecoveryModelGrowthTarget(
         const OieOracleTargetDecision& fallback, int image_index) const;
 
