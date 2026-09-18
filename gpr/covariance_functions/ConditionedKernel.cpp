@@ -218,6 +218,7 @@ bool ConditionalKernelProjection::prepare(
     anchor_rows_ = anchor_rows;
     query_rows_ = query_rows;
     dimensions_ = dimensions;
+    anchor_noise_ = anchor_noise;
     Eigen::MatrixXd aa, aq, qq;
     blocks(joint, aa, aq, qq);
     aa.diagonal() += anchor_noise;
@@ -240,6 +241,18 @@ bool ConditionalKernelProjection::prepare(
     covariance = conditionalCovariance(qq, aq, weights_);
     valid_ = covariance.allFinite() && weights_.allFinite();
     return valid_;
+}
+
+std::shared_ptr<const KernelOperator> ConditionalKernelProjection::intoKernel(
+    std::shared_ptr<const KernelOperator> kernel, Coord anchors) &&
+{
+    if (!valid_ || anchors.rows() != anchor_rows_ ||
+        anchors.cols() != dimensions_)
+        throw std::invalid_argument("invalid fitted kernel projection");
+    auto result = std::make_shared<ConditionedKernel>(
+        std::move(kernel), std::move(anchors), anchor_noise_);
+    valid_ = false;
+    return result;
 }
 
 void ConditionalKernelProjection::blocks(const Eigen::MatrixXd& matrix,
