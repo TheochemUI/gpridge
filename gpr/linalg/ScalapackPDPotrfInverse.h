@@ -61,6 +61,8 @@ class ScalapackPDPotrfInverse final : public KernelInverse {
 public:
     ScalapackPDPotrfInverse() = default;
     explicit ScalapackPDPotrfInverse(std::shared_ptr<DistributedState> state);
+    /// Scatter a replicated covariance and factor it on this process group.
+    [[nodiscard]] bool factorise(const EigenMatrix& covariance);
     /// Factor K via pdpotrf on the BLACS grid.
     ///
     /// @param K_distributed  Per-rank local buffer of the tile-distributed
@@ -91,6 +93,13 @@ public:
     [[nodiscard]] EigenMatrix solve_mat(const EigenMatrix& B) const override;
     [[nodiscard]] double log_det() const override;
     [[nodiscard]] double trace_inv_times(const EigenMatrix& A) const override;
+
+    /// Collective materialization for local posterior prediction and LOO.
+    [[nodiscard]] EigenMatrix lowerFactor() const;
+
+    /// Collective inverse from a temporary copy of the owned factor. The
+    /// factor stays unchanged and no inverse is retained between calls.
+    [[nodiscard]] EigenMatrix precision() const;
 
 private:
     [[nodiscard]] DistributedState& state() const;
