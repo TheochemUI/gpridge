@@ -1,4 +1,5 @@
 """A positive directional curvature does not rule out a negative eigenmode."""
+
 import json
 import sympy as sp
 
@@ -19,7 +20,16 @@ angle = sp.symbols("angle", real=True)
 direction = sp.Matrix([sp.cos(angle), -sp.sin(angle)])
 rayleigh = (direction.T * witness * direction)[0]
 assert sp.diff(rayleigh, angle).subs(angle, 0) == -sp.Rational(8, 5)
-print(json.dumps({"sympy_version": sp.__version__, "initial_rayleigh": "1/5",
-                  "initial_downhill_rotation_derivative": "-8/5",
-                  "minimum_eigenvalue": str(minimum), "determinant": "-6/25",
-                  "conclusion": "A nonstationary positive Rayleigh value still admits measured descent toward a negative eigenmode."}, indent=2))
+print(
+    json.dumps(
+        {
+            "sympy_version": sp.__version__,
+            "initial_rayleigh": "1/5",
+            "initial_downhill_rotation_derivative": "-8/5",
+            "minimum_eigenvalue": str(minimum),
+            "determinant": "-6/25",
+            "conclusion": "A nonstationary positive Rayleigh value still admits measured descent toward a negative eigenmode.",
+        },
+        indent=2,
+    )
+)
