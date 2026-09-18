@@ -254,6 +254,32 @@ TEST(ReadConLoaderTest, CubicLatticeCellDimensionsCopyOntoAtomsConfig)
 }
 
 #ifdef USE_READCON
+TEST(ReadConLoaderTest, RetainsInputIsotopeMassesThroughConfigurationCopy)
+{
+    readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(
+        "bench_data/baker/endpoints/01_hcn/reactant.con");
+    ASSERT_NE(frame, nullptr);
+    readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frame);
+    ASSERT_NE(cf, nullptr);
+    Eigen::VectorXd expected(cf->num_atoms);
+    for (std::size_t atom = 0; atom < cf->num_atoms; ++atom) {
+        expected(atom) = cf->atoms[atom].mass + 0.125 * (atom + 1);
+        cf->atoms[atom].mass = expected(atom);
+    }
+    gpr::AtomsConfiguration config;
+    gpr::Coord position;
+    gpr::InputParameters parameters;
+    gpr::io::loadAtomsConfigurationFromFrame(*cf, config, position, parameters);
+    readcon::free_c_frame(cf);
+    readcon::free_rkr_frame(frame);
+    EXPECT_EQ(config.atomic_masses, expected);
+    gpr::AtomsConfiguration copied;
+    copied.copy(config);
+    config.clear();
+    EXPECT_EQ(config.atomic_masses.size(), 0);
+    EXPECT_EQ(copied.atomic_masses, expected);
+}
+
 TEST(ReadConLoaderTest, BakerVacuumBoxStaysOffMicCell)
 {
     readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(

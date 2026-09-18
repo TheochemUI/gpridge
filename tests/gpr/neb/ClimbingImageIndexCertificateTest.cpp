@@ -19,9 +19,64 @@
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/neb/SaddlePolish.h"
 #include "../../../gpr/neb/Session.h"
+#include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
 #include "../../../structures/Structures.h"
 
 namespace {
+
+TEST(PhysicalCurvatureBasis, PreservesMassOrthogonalityAndLinearModes)
+{
+    gpr::Coord positions(1, 9);
+    positions << 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 3.0, 0.0;
+    gpr::AtomsConfiguration config;
+    config.atomic_masses.resize(3);
+    config.atomic_masses << 1.0, 12.0, 16.0;
+    for (bool linear: {false, true}) {
+        if (linear) positions.row(0).tail<3>() << 7.0, 0.0, 0.0;
+        const Eigen::MatrixXd basis =
+            gpr::optim::physicalCurvatureBasis(positions, config);
+        ASSERT_EQ(basis.cols(), linear ? 4 : 3);
+        EXPECT_LT((basis.transpose() * basis -
+                   Eigen::MatrixXd::Identity(basis.cols(), basis.cols())).norm(),
+                  1e-13);
+        Eigen::MatrixXd rigid = dimer::rigid_motion_basis(positions);
+        for (Eigen::Index atom = 0; atom < 3; ++atom)
+            rigid.middleRows(3 * atom, 3) *= config.atomic_masses(atom);
+        EXPECT_LT((rigid.transpose() * basis).norm(), 1e-13);
+    }
+}
+
+TEST(PhysicalCurvatureBasis, KeepsPeriodicRotationsAndAnchoredCoordinates)
+{
+    gpr::Coord positions(1, 9);
+    positions << 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 3.0, 0.0;
+    gpr::AtomsConfiguration config;
+    config.atomic_masses.resize(3);
+    config.atomic_masses << 1.0, 12.0, 16.0;
+    config.cell[0] = config.cell[4] = config.cell[8] = 10.0;
+    const auto periodic = gpr::optim::physicalCurvatureBasis(positions, config);
+    ASSERT_EQ(periodic.cols(), 6);
+    config.is_frozen.resize(1, 3);
+    config.is_frozen << MOVING_ATOM, MOVING_ATOM, FROZEN_ATOM;
+    const auto anchored = gpr::optim::physicalCurvatureBasis(positions, config);
+    EXPECT_EQ(anchored, Eigen::MatrixXd::Identity(9, 9));
+}
+
+TEST(PhysicalCurvatureBasis, RejectsInvalidInputMasses)
+{
+    gpr::Coord positions(1, 9);
+    positions << 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 3.0, 0.0;
+    gpr::AtomsConfiguration config;
+    config.atomic_masses = Eigen::VectorXd::Ones(2);
+    EXPECT_THROW(gpr::optim::physicalCurvatureBasis(positions, config),
+                 std::invalid_argument);
+    config.atomic_masses = Eigen::VectorXd::Ones(3);
+    for (double bad: {0.0, -1.0, std::numeric_limits<double>::quiet_NaN()}) {
+        config.atomic_masses(1) = bad;
+        EXPECT_THROW(gpr::optim::physicalCurvatureBasis(positions, config),
+                     std::invalid_argument);
+    }
+}
 
 TEST(SaddlePolishTest, ForceAcceptanceUsesTheAtomicVectorNorm)
 {
