@@ -1,0 +1,19 @@
+prec = 256!;
+display = decimal!;
+/* Nonnegative squared column norms avoid subtractive cancellation. The
+   samples check binary64 products and accumulation against gamma_(2n). */
+for n in [|1120, 2240, 4480|] do {
+    reference = 0;
+    accumulated = 0;
+    for i from 0 to n-1 do {
+        value = round(exp(-i/100), D, RN);
+        reference = reference + value^2;
+        accumulated = round(accumulated + round(value^2, D, RN), D, RN);
+    };
+    unit_roundoff = 2^(-53);
+    allowance = (2*n*unit_roundoff)/(1-2*n*unit_roundoff) * reference;
+    print("ORDER", n);
+    print("CHECK positive_sum", accumulated > 0);
+    print("CHECK norm_accumulation_roundoff", abs(accumulated-reference) <= allowance);
+};
+quit;

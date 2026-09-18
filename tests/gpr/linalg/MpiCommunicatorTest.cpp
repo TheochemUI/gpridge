@@ -465,6 +465,37 @@ TEST(MpiCommunicatorTest, BackendOperationsStayOnTheirSelectedProcessGroup)
     EXPECT_LT((product - matrix * rhs).norm(), 1e-11);
 }
 
+TEST(MpiCommunicatorTest, CalibrationDiagonalPreservesFactorsWithEmptyRowPartitions)
+{
+    initializeMpi();
+    auto communication = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
+    gpr::linalg::DistributedState state(communication);
+    state.initialize(8, 1);
+    for (int order: {1, 3, 33}) {
+        const gpr::EigenMatrix covariance =
+            0.1 * gpr::EigenMatrix::Identity(order, order) +
+            gpr::EigenMatrix::Constant(order, order, 0.2);
+        gpr::EigenMatrix factor;
+        ASSERT_TRUE(gpr::linalg::cholesky(covariance, factor, state));
+        const std::size_t count =
+            static_cast<std::size_t>(state.local_rows(order)) * state.local_cols(order);
+        std::vector<double> retained(count);
+        if (count > 0) std::copy_n(state.cached_L(), count, retained.data());
+        const auto diagonal =
+            gpr::linalg::cholesky_inverse_diagonal_distributed(factor, order, state);
+        const auto reference = covariance.llt().solve(
+            gpr::EigenMatrix::Identity(order, order)).eval();
+        ASSERT_EQ(diagonal.size(), order);
+        EXPECT_LT((diagonal - reference.diagonal()).norm(), 1e-11);
+        if (count > 0)
+            EXPECT_TRUE(std::equal(retained.begin(), retained.end(), state.cached_L()));
+        const auto ones = Eigen::VectorXd::Ones(order).eval();
+        const auto solved = gpr::linalg::back_solve(
+            factor, gpr::linalg::forward_solve(factor, covariance * ones, state), state);
+        EXPECT_LT((solved - ones).norm(), 1e-11);
+    }
+}
+
 TEST(MpiCommunicatorTest, RffConditioningAndPredictionUseTheirSharedGroup)
 {
     initializeMpi();
