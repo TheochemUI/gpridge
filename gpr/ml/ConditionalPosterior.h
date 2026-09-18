@@ -101,6 +101,25 @@ public:
         return residual_.size();
     }
 
+    /// Collective likelihood evaluation without replicating the distributed
+    /// factor. Call prepareLocalPrediction before local covariance or LOO.
+    [[nodiscard]] bool conditionForLikelihood(
+        const Eigen::MatrixXd& active_covariance)
+    {
+        return condition(active_covariance);
+    }
+
+    /// Collective transfer of the fitted factor for rank-local predictions.
+    void prepareLocalPrediction()
+    {
+        requireValid();
+    }
+
+    [[nodiscard]] bool hasLocalPredictionFactor() const noexcept
+    {
+        return valid_ && lower_.rows() == channels();
+    }
+
     [[nodiscard]] const Eigen::VectorXd& residual() const noexcept
     {
         return residual_;
