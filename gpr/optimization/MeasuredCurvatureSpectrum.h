@@ -78,20 +78,26 @@ inline double refinedIndexOnePositiveLowerBound(
     const Eigen::MatrixXd errors =
         0.5 * (truncation.cwiseAbs() + truncation.transpose().cwiseAbs()) +
         (0.5 * (projected - projected.transpose())).cwiseAbs();
-    Eigen::MatrixXd comparison =
+    Eigen::MatrixXd nominal =
         Eigen::MatrixXd::Zero(dimension - 1, dimension - 1);
-    comparison.topLeftCorner(weak, weak) = -symmetric.cwiseAbs() - errors;
-    comparison.diagonal().head(weak) = symmetric.diagonal() - errors.diagonal();
+    Eigen::MatrixXd envelope = nominal;
+    nominal.topLeftCorner(weak, weak) = symmetric;
+    envelope.topLeftCorner(weak, weak) = errors;
     if (tail > 0) {
         const auto complement = complete.modes.rightCols(tail);
         const Eigen::MatrixXd coupling =
-            (complement.transpose() * refined.action).cwiseAbs() +
+            complement.transpose() * refined.action;
+        const Eigen::MatrixXd coupling_error =
             (complement.transpose() * refined.error).cwiseAbs();
-        comparison.bottomLeftCorner(tail, weak) = -coupling;
-        comparison.topRightCorner(weak, tail) = -coupling.transpose();
-        comparison.diagonal().tail(tail) =
+        nominal.bottomLeftCorner(tail, weak) = coupling;
+        nominal.topRightCorner(weak, tail) = coupling.transpose();
+        envelope.bottomLeftCorner(tail, weak) = coupling_error;
+        envelope.topRightCorner(weak, tail) = coupling_error.transpose();
+        nominal.diagonal().tail(tail) =
             complete.curvatures.tail(tail).array() - complete.resolution;
     }
+    Eigen::MatrixXd comparison = -nominal.cwiseAbs() - envelope;
+    comparison.diagonal() = nominal.diagonal() - envelope.diagonal();
     // For any physical vector, this matrix bounds the positive restriction's
     // quadratic form at its absolute coordinates. The tail bound is in the
     // Loewner order; refined cross terms retain their componentwise errors.
@@ -104,7 +110,20 @@ inline double refinedIndexOnePositiveLowerBound(
          64.0 * std::numeric_limits<double>::epsilon() * dimension) *
         (comparison.norm() + refined.action.norm() + refined.error.norm() +
          complete.curvatures.norm());
-    return spectrum.eigenvalues()(0) - roundoff;
+    const double comparison_lower = spectrum.eigenvalues()(0) - roundoff;
+    if (comparison_lower > 0.0) return comparison_lower;
+
+    // Sign cycles can make the magnitude comparison indefinite even when
+    // the measured restriction is positive. For |D| <= envelope, Frobenius
+    // Cauchy-Schwarz gives |v^T D v| <= ||envelope||_F ||v||^2. The untouched
+    // tail adds a positive-semidefinite remainder to nominal, so Weyl's
+    // bound retains the measured signs without weakening the error bounds.
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> signed_spectrum(
+        nominal, Eigen::EigenvaluesOnly);
+    if (signed_spectrum.info() != Eigen::Success) return comparison_lower;
+    const double signed_lower = signed_spectrum.eigenvalues()(0) -
+                                  envelope.norm() - roundoff;
+    return std::max(comparison_lower, signed_lower);
 }
 
 /// Symmetrize measured Hessian actions and retain their common empirical
