@@ -698,12 +698,8 @@ std::vector<Eigen::Index> GaussianProcessRegression::selectActiveFitAnchors(
     distance.dist_at(added, anchors, atoms_config,
                      sexpat_cov_func->getLengthScaleRef(), dist);
     if (dist.rows() != added.rows() || dist.cols() != anchors.rows() ||
-        !dist.allFinite()) {
-        if (report_level >= 1)
-            log_man << "Active fit anchors: every anchor (pair-distance "
-                       "ranking unavailable).\n";
+        !dist.allFinite())
         return selected;
-    }
     const Eigen::VectorXd score = dist.colwise().minCoeff();
     std::vector<Eigen::Index> order(static_cast<std::size_t>(anchors.rows()));
     std::iota(order.begin(), order.end(), Eigen::Index{0});
