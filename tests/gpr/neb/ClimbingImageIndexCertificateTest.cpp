@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <random>
 #include <vector>
 
@@ -282,6 +283,63 @@ TEST(ClimbingImageIndexCertificate, RefinedNegativePairEscapesNoisyFullStencil)
         basis.transpose() * (certificate.displaced_positions - x0);
     EXPECT_LT(escape.dot(spectrum.cwiseProduct(escape)), 0.0);
     EXPECT_LT(certificate.oracle_curvature2, -certificate.residual2 / separation);
+}
+
+TEST(ClimbingImageIndexCertificate, RefinedPositiveComplementResolvesAnisotropicError)
+{
+    using gpr::geometry::PrimitiveInternal;
+    const Eigen::VectorXd x0 = anchor();
+    const gpr::geometry::InternalCoordinateSet bonds(
+        3, std::vector<char>{},
+        {PrimitiveInternal::bond(0, 1), PrimitiveInternal::bond(1, 2),
+         PrimitiveInternal::bond(0, 2)});
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(bonds.jacobian(x0).transpose());
+    const Eigen::MatrixXd basis =
+        qr.householderQ() * Eigen::MatrixXd::Identity(9, 3);
+    const Eigen::Vector3d spectrum(-2.0, 1.0, 0.01);
+    constexpr double separation = 0.01;
+    constexpr double cross = 0.05 / (separation * separation);
+    const auto energy_gradient = [&](const Eigen::VectorXd& x) {
+        const Eigen::Vector3d q = basis.transpose() * (x - x0);
+        Eigen::Vector3d g = spectrum.cwiseProduct(q);
+        g(1) += 3.0 * cross * q(1) * q(1) * q(2);
+        g(2) += cross * q(1) * q(1) * q(1);
+        return std::make_pair(
+            0.5 * q.dot(spectrum.cwiseProduct(q)) +
+                cross * q(1) * q(1) * q(1) * q(2),
+            Eigen::VectorXd(basis * g));
+    };
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [x0](gpr::InputParameters& params,
+                            gpr::AtomsConfiguration& cfg) {
+        params = makeParams();
+        cfg = makeConfig(x0);
+    };
+    session.initialise();
+    for (double offset: {-0.02, 0.0, 0.02})
+        for (int mode = 0; mode < 3; ++mode) {
+            const Eigen::VectorXd x = x0 + offset * basis.col(mode);
+            const auto [e, g] = energy_gradient(x);
+            session.appendObservation(x, e, g);
+        }
+    session.refitGP(true);
+    const int prior_measurements = std::accumulate(
+        session.training_multiplicity.begin(), session.training_multiplicity.end(), 0);
+    int measured = 0;
+    const gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& x) {
+        ++measured;
+        return energy_gradient(x);
+    };
+    const auto certificate = gpr::neb::certifyClimbingImageIndex(
+        oracle, session, x0, 0.0, Eigen::VectorXd::Zero(9), separation, 0.05, 0.05);
+    ASSERT_TRUE(certificate.verified);
+    EXPECT_TRUE(certificate.certified) << certificate.reason;
+    EXPECT_EQ(certificate.displaced_positions.size(), 0);
+    EXPECT_GT(measured, 6);
+    EXPECT_EQ(certificate.oracle_calls, measured);
+    EXPECT_EQ(std::accumulate(session.training_multiplicity.begin(),
+                              session.training_multiplicity.end(), 0),
+              prior_measurements + measured);
 }
 
 namespace {

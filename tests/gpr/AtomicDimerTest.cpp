@@ -5995,6 +5995,66 @@ TEST_F(AtomicDimerTest, MeasuredIndexEscapeReanchorsItsTrustRegion)
     verifyCompleteMeasuredTransverseSpace(-0.1, true);
 }
 
+void AtomicDimerTest::verifyRefinedPositiveComplement()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    const gpr::Observation training = surface.stencilTraining(reference);
+    setObservedDataAndFitGPR(training);
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    gpr::Coord seed = gpr::Coord::Zero(1, reference.cols());
+    seed(0, 3) = 1.0;
+    seed(0, 6) = -1.0;
+    seed.normalize();
+    const gpr::Coord orientation = estimateLowestModeFromGP(reference, seed);
+    ASSERT_TRUE(dimer.surrogate_spectrum_.valid);
+    const Eigen::MatrixXd modes = dimer.surrogate_spectrum_.modes;
+    ASSERT_EQ(modes.cols(), 3);
+    const Eigen::Vector3d eigenvalues(-2.0, 1.0, 0.01);
+    const double cross = 0.05 / (dimer.dimer_sep * dimer.dimer_sep);
+    std::size_t measured = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++measured;
+        const Eigen::Vector3d q = modes.transpose() *
+            (Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
+             reference.row(0).transpose());
+        Eigen::Vector3d gradient = eigenvalues.cwiseProduct(q);
+        gradient(1) += 3.0 * cross * q(1) * q(1) * q(2);
+        gradient(2) += cross * q(1) * q(1) * q(1);
+        *energy = 0.5 * q.dot(eigenvalues.cwiseProduct(q)) +
+                  cross * q(1) * q(1) * q(1) * q(2);
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -modes * gradient;
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, reference.cols());
+    dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
+    dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
+    gpr::Observation recovery;
+    EXPECT_TRUE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                    oracle, recovery));
+    EXPECT_EQ(recovery.R, reference);
+    const auto total_measured = totalRecoveryCalls(measured);
+    EXPECT_GT(total_measured, 6u);
+    EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
+    EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured);
+}
+
+TEST_F(AtomicDimerTest, RefinedPositiveComplementResolvesAnisotropicError)
+{
+    verifyRefinedPositiveComplement();
+}
+
 TEST_F(AtomicDimerTest, HigherIndexEscapeBacktracksUntilMeasuredEnergyDecreases)
 {
     verifyCompleteMeasuredTransverseSpace(-0.1, false, 200.0);
