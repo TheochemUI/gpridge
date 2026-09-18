@@ -1174,6 +1174,32 @@ void GaussianProcessRegression::selectEnvironmentResidual(
                                  ? config.parameter_upper(i)
                                  : std::numeric_limits<double>::infinity());
         }
+        if (settings.common.check_derivative) {
+            const Eigen::VectorXd analytical = gradient;
+            const double center = value;
+            for (Eigen::Index i = 0; i < theta.size(); ++i) {
+                for (const double step: {1e-4, 1e-5, 1e-6}) {
+                    const bool central =
+                        theta(i) - step >= config.parameter_lower(i);
+                    Eigen::VectorXd point = theta, ignored;
+                    double first = 0.0, second = 0.0;
+                    point(i) += step;
+                    evaluate_map(point, first, ignored);
+                    point(i) = theta(i) + (central ? -step : 2.0 * step);
+                    evaluate_map(point, second, ignored);
+                    const double numerical =
+                        central ? (first - second) / (2.0 * step)
+                                : (-3.0 * center + 4.0 * first - second) /
+                                      (2.0 * step);
+                    std::fprintf(stderr,
+                                 "[environment-derivative] parameter=%lld "
+                                 "step=%.17g analytical=%.17g numerical=%.17g\n",
+                                 static_cast<long long>(i), step, analytical(i),
+                                 numerical);
+                }
+            }
+            evaluate_map(theta, value, gradient);
+        }
         const double nlml = feasible ? posterior.negativeLogLikelihood()
                                      : std::numeric_limits<double>::infinity();
         const double loo = feasible
