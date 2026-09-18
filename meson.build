@@ -1313,6 +1313,7 @@ if get_option('do_install')
             'AdditionalFunctionality.h',
             'AdditionalFunctionality.inl',
             'CutoffNeighbors.h',
+            'ElementPairContactFloor.h',
             'Distance.h',
             'Gradient.h',
             'InternalCoordinates.h',
