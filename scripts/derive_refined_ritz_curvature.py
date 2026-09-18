@@ -37,6 +37,10 @@ assert resolution_squared > hessian[2, 2] ** 2
 basis = sp.Matrix([[1, 0], [0, -sp.Rational(1, 40)], [0, 1]])
 ritz = basis.T * hessian * basis
 assert ritz[0, 0] < 0 and ritz.det() > 0
+# Extra positive directions do not affect the negative subspace witness.
+extended_hessian = sp.diag(hessian, 2, 3, 4)
+extended_basis = basis.col_join(sp.zeros(3, 2))
+assert extended_basis.T * extended_hessian * extended_basis == ritz
 print(
     json.dumps(
         {
