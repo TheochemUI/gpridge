@@ -299,12 +299,7 @@ Eigen::VectorXd GaussianProcessRegression::likelihoodDiagonal(
 {
     if (!lik_gaussian || rows.rows() == 0)
         return Eigen::VectorXd::Zero(rows.rows());
-    FieldMatrixd C;
-    lik_gaussian->evaluateTrainingCovarianceMatrix(rows, C);
-    if (C.rows() != rows.rows() || C.cols() != rows.rows()) {
-        return Eigen::VectorXd::Zero(rows.rows());
-    }
-    return C.diagonal();
+    return lik_gaussian->evaluateTrainingVariance(rows);
 }
 void GaussianProcessRegression::priorFromKernelDiagonal(
     const Coord& rows, Eigen::VectorXd& prior_diag) const

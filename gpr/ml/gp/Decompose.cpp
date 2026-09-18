@@ -1960,7 +1960,6 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             static_cast<size_t>(local_rows) * st.local_cols(n), 0.0);
         EigenMatrix tile_cov;
         EigenMatrix tile_temp;
-        FieldMatrixd C_lik;
 
         for (Index_t obs_i = 0; obs_i < n_obs; ++obs_i) {
             const int row_start = static_cast<int>(obs_i * obs_tile_size);
@@ -1988,9 +1987,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                     detail::addSeparatedConstantNugget(
                         const_cov_fun.get(), tile_ind,
                         kernelNuggetCoefficient(n), tile_cov);
-                    lik_gaussian->evaluateTrainingCovarianceMatrix(x_tile_i,
-                                                                   C_lik);
-                    tile_cov += C_lik;
+                    tile_cov.diagonal() +=
+                        lik_gaussian->evaluateTrainingVariance(x_tile_i);
                 }
 
                 for (Index_t local_j = 0; local_j < obs_tile_size; ++local_j) {
