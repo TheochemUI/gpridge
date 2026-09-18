@@ -74,6 +74,16 @@ assert complete(witness_prior, basis, witness * basis) == witness
 assert sorted(witness[:2, :2].eigenvals()) == [-4, 1]
 assert witness[1:, 1:].det() == -4
 
+# A positive absolute-spectrum preconditioner acts only in the unmeasured
+# space. Its correction preserves a nonzero residual's descent pairing.
+d1, d2 = sp.symbols("d1 d2", positive=True)
+r1, r2 = sp.symbols("r1 r2", real=True)
+unmeasured = rotation[:, k:]
+inverse = unmeasured * sp.diag(1/d1, 1/d2) * unmeasured.T
+residual = unmeasured * sp.Matrix([r1, r2])
+assert sp.simplify((rotation[:, :k].T * inverse)) == sp.zeros(k, n)
+assert sp.simplify((residual.T * inverse * residual)[0] - r1**2/d1-r2**2/d2) == 0
+
 print(json.dumps({
     "sympy_version": sp.__version__,
     "symmetric": True,
@@ -84,6 +94,7 @@ print(json.dumps({
     "orthogonal_equivariance": True,
     "witness_positive_initial_ritz_value": 1,
     "witness_transverse_determinant": -4,
+    "projected_preconditioner_residual_pairing": "r1**2/d1 + r2**2/d2",
     "assumptions": [
         "The prior is symmetric and the measured basis is orthonormal.",
         "Exact column interpolation requires a symmetric measured block.",
