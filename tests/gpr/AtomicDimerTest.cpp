@@ -6254,6 +6254,7 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
         }
         dimer.image1.clear();
         const auto calls_before = totalRecoveryCalls(measured);
+        const auto local_calls_before = measured;
         EXPECT_EQ(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
                                                        oracle, recovery),
                   repeat_index_check > 1);
@@ -6261,6 +6262,17 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
         if (repeat_index_check == 1) {
             EXPECT_EQ(fresh_calls, 5u);
             EXPECT_LT(recovery.E(0), midpoint.E(0));
+            int ranks = 1;
+            int owners = measured > local_calls_before ? 1 : 0;
+#ifdef GPR_HAVE_MPI
+            MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+            int total_owners = 0;
+            MPI_Allreduce(&owners, &total_owners, 1, MPI_INT, MPI_SUM,
+                          MPI_COMM_WORLD);
+            owners = total_owners;
+#endif
+            EXPECT_EQ(owners, std::min(ranks, 4))
+                << "The four fresh index positions must occupy available ranks.";
         } else {
             EXPECT_EQ(fresh_calls, 12u);
             EXPECT_EQ(recovery.R, midpoint.R);
