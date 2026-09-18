@@ -1233,12 +1233,12 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 return false;
             Eigen::MatrixXd fine(midpoint.R.cols(), 2);
             for (Eigen::Index column = 0; column < 2; ++column)
-                fine.col(column) =
-                    (fine_probes.G.row(2 * column) -
-                     fine_probes.G.row(2 * column + 1)).transpose() /
-                    (2.0 * fine_step);
-            const auto refined =
-                gpr::optim::analyzeRefinedMeasuredCurvature(basis, fine, coarse);
+                fine.col(column) = (fine_probes.G.row(2 * column) -
+                                    fine_probes.G.row(2 * column + 1))
+                                       .transpose() /
+                                   (2.0 * fine_step);
+            const auto refined = gpr::optim::analyzeRefinedMeasuredCurvature(
+                basis, fine, coarse);
             if (!refined.valid) return false;
             action = (4.0 * fine - coarse) / 3.0;
             spectrum = ritzSpectrum(action);
@@ -1247,8 +1247,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 return false;
             transverse_resolution = refined.resolution;
             positive_transverse = refined.curvatures(1) > refined.resolution;
-            resolved = positive_transverse ||
-                       refined.negative_pair_upper_bound < 0.0;
+            resolved =
+                positive_transverse || refined.negative_pair_upper_bound < 0.0;
             log_man << "Second negative mode: refined Ritz curvatures "
                     << refined.curvatures.transpose() << " at separation "
                     << fine_step << ", resolution " << refined.resolution
@@ -1300,7 +1300,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         if (auto* tracker = gpr::track::activeRun()) {
             gpr::track::JsonRecord record;
             record.add("oracle_calls", static_cast<long>(getNumEvaluations()))
-                .add("positions", Eigen::VectorXd(midpoint.R.row(0).transpose()))
+                .add("positions",
+                     Eigen::VectorXd(midpoint.R.row(0).transpose()))
                 .add("physical_basis", physical)
                 .add("measured_basis", basis)
                 .add("measured_action", action)
@@ -5354,7 +5355,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     std::isfinite(curvature) &&
                     (curvature < 0.0 ||
                      (std::isfinite(final_rotation_omega_) &&
-                      final_rotation_omega_ > stop_citeria_dimer.angle_rotation));
+                      final_rotation_omega_ >
+                          stop_citeria_dimer.angle_rotation));
                 measured_rotation_rounds_ = 0;
                 measured_rotation_stationary_ = false;
                 best_measured_rotation_residual_ = final_rotation_residual_;
