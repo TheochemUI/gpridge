@@ -9256,6 +9256,56 @@ TEST(ActivePosteriorTest, ConditionalFactorUsesItsProcessGroup)
 }
 #endif
 
+TEST(ActivePosteriorTest, AnchorFactorTransferSurvivesSharedProcessGroupFits)
+{
+    constexpr Eigen::Index dimensions = 2, anchor_rows = 32, query_rows = 5;
+    Coord positions(anchor_rows + query_rows, dimensions);
+    for (Eigen::Index i = 0; i < positions.rows(); ++i) {
+        positions(i, 0) = 0.13 * i;
+        positions(i, 1) = std::sin(0.37 * i);
+    }
+    auto chart = std::make_shared<geometry::AffineCoordinateChart>(
+        Eigen::VectorXd::Zero(dimensions), Eigen::MatrixXd(0, dimensions));
+    auto primitive = std::make_shared<Pullback>(chart, 1.7, 0.8);
+    const Eigen::MatrixXd joint =
+        primitive->jointEnergyGradientCovariance(positions);
+    const Eigen::VectorXd noise =
+        Eigen::VectorXd::Constant(anchor_rows * (dimensions + 1), 1e-4);
+    std::shared_ptr<linalg::DistributedState> execution;
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = linalg::DistributedState::instance();
+    runtime.initialize();
+    execution = std::make_shared<linalg::DistributedState>(
+        runtime.communication());
+    execution->configure(64, 0);
+#endif
+    ConditionalKernelProjection fitted, independent;
+    Eigen::MatrixXd expected, other;
+    ASSERT_TRUE(fitted.prepare(joint, anchor_rows, query_rows, dimensions,
+                              noise, expected, execution));
+    ASSERT_TRUE(independent.prepare(2.0 * joint, anchor_rows, query_rows,
+                                   dimensions, noise, other, execution));
+    const auto prediction = std::move(fitted).intoKernel(
+        primitive, positions.topRows(anchor_rows));
+    const Coord query = positions.bottomRows(query_rows);
+    const ConditionedKernel reference(primitive, positions.topRows(anchor_rows),
+                                      noise);
+    EXPECT_LT((prediction->jointEnergyGradientCovariance(query) - expected).norm(),
+              1e-10);
+    EXPECT_LT((prediction->jointEnergyGradientCovariance(query) -
+               reference.jointEnergyGradientCovariance(query)).norm(), 1e-10);
+    const Coord unseen = query.array() + 0.03;
+    EXPECT_LT((prediction->jointEnergyGradientCrossCovariance(unseen, query) -
+               reference.jointEnergyGradientCrossCovariance(unseen, query)).norm(),
+              1e-10);
+    const Eigen::VectorXd weights =
+        Eigen::VectorXd::LinSpaced(query_rows * (dimensions + 1), -0.5, 0.8);
+    EXPECT_LT((prediction->prepareMean(query, weights)(unseen) -
+               reference.prepareMean(query, weights)(unseen)).norm(), 1e-10);
+    EXPECT_THROW((void)std::move(fitted).intoKernel(primitive, positions.topRows(anchor_rows)),
+                 std::invalid_argument);
+}
+
 TEST(ConditionalPosteriorTest, FrozenBackgroundMatchesDenseJointConditioning)
 {
     Eigen::Matrix<double, 5, 5> features;
