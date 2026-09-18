@@ -30,12 +30,16 @@ public:
     /// it once to a likelihood weight avoids a projection per parameter.
     [[nodiscard]] Eigen::MatrixXd adjoint(
         const Eigen::MatrixXd& conditional_weight) const;
+    /// Consume this fitted projection as a rank-local prediction operator.
+    [[nodiscard]] std::shared_ptr<const KernelOperator> intoKernel(
+        std::shared_ptr<const KernelOperator> kernel, Coord anchors) &&;
 
 private:
     void blocks(const Eigen::MatrixXd& matrix, Eigen::MatrixXd& aa,
                 Eigen::MatrixXd& aq, Eigen::MatrixXd& qq) const;
     Eigen::Index anchor_rows_ = 0, query_rows_ = 0, dimensions_ = 0;
     Eigen::MatrixXd weights_;
+    Eigen::VectorXd anchor_noise_;
     bool valid_ = false;
 };
 

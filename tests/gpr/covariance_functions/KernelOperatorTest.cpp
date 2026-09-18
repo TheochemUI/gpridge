@@ -1228,6 +1228,34 @@ TEST(ConditionedKernelTest, FittedMeanOwnsTheComposedKernelAndAnchorSolve)
     EXPECT_EQ((fitted(query) - expected).norm(), 0.0);
 }
 
+TEST(ConditionedKernelTest, FittedProjectionDoesNotReassembleAnchorCovariance)
+{
+    const auto evaluations = std::make_shared<std::atomic<int>>(0);
+    auto primitive = std::make_shared<gpr::SpeciesEnvironmentKernel>(
+        [evaluations](const Eigen::VectorXd& position) {
+            ++*evaluations;
+            return affineEnvironments(position);
+        },
+        gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}}, 1.7);
+    const gpr::Coord positions = queryPositions();
+    const gpr::Coord anchors = positions.topRows(1);
+    const gpr::Coord query = positions.bottomRows(1);
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(10, 1e-4);
+    gpr::ConditionalKernelProjection projection;
+    Eigen::MatrixXd expected;
+    ASSERT_TRUE(projection.prepare(
+        primitive->jointEnergyGradientCovariance(positions), 1, 1, 9, noise,
+        expected));
+    evaluations->store(0);
+    const auto fitted = std::move(projection).intoKernel(primitive, anchors);
+    // Fixed anchor functionals are prepared once; no covariance is rebuilt.
+    EXPECT_EQ(evaluations->load(), anchors.rows());
+    EXPECT_LT((fitted->jointEnergyGradientCovariance(query) - expected).norm(),
+              1e-12);
+    EXPECT_THROW((void)std::move(projection).intoKernel(primitive, anchors),
+                 std::invalid_argument);
+}
+
 TEST(ConditionedKernelTest, FittedMeanEvaluatesEachQueryOnce)
 {
     const auto evaluations = std::make_shared<std::atomic<int>>(0);
