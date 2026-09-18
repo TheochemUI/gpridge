@@ -2158,16 +2158,10 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
                         transition_param, trans_info, R_new);
         return;
     }
-    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
-    const bool have_prepared =
-        gpr_model->prepareMeanHessianVectorHssvd(middle_point.R, prepared);
+    const auto hessian = gpr_model->prepareMeanHessian(middle_point.R);
     std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)> action =
         [&](const Eigen::VectorXd& v, Eigen::VectorXd& hv) {
-            const bool ok =
-                have_prepared
-                    ? gpr_model->applyMeanHessianVectorHssvd(prepared, v, hv)
-                    : gpr_model->calculateMeanHessianVectorDispatched(
-                          middle_point.R, v, hv);
+            const bool ok = hessian && hessian(v, hv);
             if (ok) applyIndexOneProjection(v, hv);
             return ok;
         };
@@ -3517,13 +3511,16 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
     gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared_hssvd;
     bool have_prepared_hssvd =
         gpr_model->prepareMeanHessianVectorHssvd(R, prepared_hssvd);
+    const auto scoped_hessian =
+        have_prepared_hssvd
+            ? gpr::GaussianProcessRegression::MeanHessianAction{}
+            : gpr_model->prepareMeanHessian(R);
     auto apply_hssvd_hessian = [&](const Eigen::VectorXd& q_cart,
                                    Eigen::VectorXd& hv_cart) -> bool {
         if (have_prepared_hssvd)
             return gpr_model->applyMeanHessianVectorHssvd(prepared_hssvd,
                                                           q_cart, hv_cart);
-        return gpr_model->calculateMeanHessianVectorDispatched(R, q_cart,
-                                                               hv_cart);
+        return scoped_hessian && scoped_hessian(q_cart, hv_cart);
     };
 
     auto projected_seed = [&](const gpr::Coord* seed) -> Eigen::VectorXd {
