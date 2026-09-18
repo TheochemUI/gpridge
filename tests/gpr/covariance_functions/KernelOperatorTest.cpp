@@ -365,7 +365,8 @@ TEST(KernelOperatorTest, ScopedSexpatHessianOwnsGeometryAndMatchesGradient)
         gpr::Coord minus = (point - h * direction).transpose();
         reference =
             (kernel.applyJointCrossCovariance(plus, training, weights).tail(9) -
-             kernel.applyJointCrossCovariance(minus, training, weights).tail(9)) /
+             kernel.applyJointCrossCovariance(minus, training, weights)
+                 .tail(9)) /
             (2 * h);
         point.setConstant(900.0);
         primitive.setMagnSigma2(200.0);
@@ -377,7 +378,8 @@ TEST(KernelOperatorTest, ScopedSexpatHessianOwnsGeometryAndMatchesGradient)
     ASSERT_TRUE(action(2 * direction, twice));
     EXPECT_LT((twice - 2 * actual).norm(), 1e-13 * actual.norm());
     Eigen::VectorXd translation = Eigen::VectorXd::Zero(9);
-    for (int i = 0; i < 3; ++i) translation(3 * i + 1) = 1.0;
+    for (int i = 0; i < 3; ++i)
+        translation(3 * i + 1) = 1.0;
     ASSERT_TRUE(action(translation, actual));
     EXPECT_EQ(actual.norm(), 0.0);
     EXPECT_FALSE(action(direction.head(6), actual));
@@ -1243,9 +1245,9 @@ TEST(ConditionedKernelTest, FittedProjectionDoesNotReassembleAnchorCovariance)
     const Eigen::VectorXd noise = Eigen::VectorXd::Constant(10, 1e-4);
     gpr::ConditionalKernelProjection projection;
     Eigen::MatrixXd expected;
-    ASSERT_TRUE(projection.prepare(
-        primitive->jointEnergyGradientCovariance(positions), 1, 1, 9, noise,
-        expected));
+    ASSERT_TRUE(
+        projection.prepare(primitive->jointEnergyGradientCovariance(positions),
+                           1, 1, 9, noise, expected));
     evaluations->store(0);
     const auto fitted = std::move(projection).intoKernel(primitive, anchors);
     // Fixed anchor functionals are prepared once; no covariance is rebuilt.
@@ -1584,8 +1586,8 @@ TEST(ConditionedKernelTest, ScopedSumHessianPreservesAnchorsAndParallelActions)
         std::vector<std::shared_ptr<const gpr::KernelOperator>>{
             std::make_shared<gpr::Sexpat>(first),
             std::make_shared<gpr::Sexpat>(second)});
-    const gpr::ConditionedKernel kernel(
-        sum, training.topRows(2), Eigen::VectorXd::Constant(20, 1e-3));
+    const gpr::ConditionedKernel kernel(sum, training.topRows(2),
+                                        Eigen::VectorXd::Constant(20, 1e-3));
     const auto prepare = kernel.prepareMeanHessian(training, weights);
     ASSERT_TRUE(prepare);
     const auto apply = prepare(position);

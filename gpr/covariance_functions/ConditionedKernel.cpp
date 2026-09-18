@@ -167,8 +167,8 @@ std::pair<Coord, Eigen::VectorXd> ConditionedKernel::meanExpansion(
         !training.allFinite() || !weights.allFinite())
         throw std::invalid_argument("invalid conditioned mean training data");
     const Eigen::VectorXd anchor_weights =
-        state.solve(state.kernel->applyJointCrossCovariance(
-            state.anchors, training, weights));
+        state.solve(state.kernel->applyJointCrossCovariance(state.anchors,
+                                                            training, weights));
     const Eigen::Index rows = training.rows() + state.anchors.rows();
     Eigen::MatrixXd positions(rows, training.cols());
     positions.topRows(training.rows()) = training;
@@ -193,8 +193,8 @@ bool ConditionedKernel::meanHessianVector(const Coord& training,
 {
     const auto& state = *state_;
     const Eigen::VectorXd anchor_weights =
-        state.solve(state.kernel->applyJointCrossCovariance(
-            state.anchors, training, weights));
+        state.solve(state.kernel->applyJointCrossCovariance(state.anchors,
+                                                            training, weights));
     Eigen::VectorXd correction;
     if (!state.kernel->meanHessianVector(training, weights, position, direction,
                                          action) ||
