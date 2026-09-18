@@ -34,6 +34,15 @@ else
 endif
 
 if host_machine.system() == 'linux'
+    likelihood_storage_test = executable(
+        'test_likelihood_storage',
+        'gpr/observation_models/LikelihoodStorageTest.cpp',
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test('test_likelihood_storage', likelihood_storage_test, env: test_env)
     environment_runtime_fixture = shared_library(
         'environment_runtime_fixture',
         'gpr/linalg/EnvironmentRuntimeFixture.cpp',
