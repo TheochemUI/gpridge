@@ -151,9 +151,39 @@ inline MeasuredCurvatureSpectrum analyzeMeasuredCurvature(
     return out;
 }
 
-/// Expand the measured space along the second Ritz residual. An invariant
-/// subspace needs an independent seed: preferred modes order that search,
-/// and the physical basis guarantees coverage of the remaining complement.
+/// Least-change symmetric completion of measured columns over a prior.
+/// An orthonormal basis fixes its measured block and cross terms; the
+/// unmeasured block keeps the prior. Incompatible columns are symmetrized
+/// within the measured block. This operator supplies proposals, not signs.
+inline Eigen::MatrixXd completeMeasuredHessian(
+    const Eigen::MatrixXd& prior, const Eigen::MatrixXd& basis,
+    const Eigen::MatrixXd& action)
+{
+    if (prior.rows() == 0 || prior.rows() != prior.cols() ||
+        basis.rows() != prior.rows() || action.rows() != basis.rows() ||
+        action.cols() != basis.cols() || !prior.allFinite() ||
+        !basis.allFinite() || !action.allFinite())
+        return {};
+    const double tolerance =
+        std::sqrt(std::numeric_limits<double>::epsilon() * prior.rows());
+    if ((basis.transpose() * basis -
+         Eigen::MatrixXd::Identity(basis.cols(), basis.cols())).norm() >
+        tolerance)
+        return {};
+    const Eigen::MatrixXd symmetric = 0.5 * (prior + prior.transpose());
+    const Eigen::MatrixXd residual = action - symmetric * basis;
+    const Eigen::MatrixXd measured = basis.transpose() * residual;
+    Eigen::MatrixXd completed =
+        symmetric + residual * basis.transpose() + basis * residual.transpose();
+    completed -= basis * (0.5 * (measured + measured.transpose())) *
+                 basis.transpose();
+    completed = (0.5 * (completed + completed.transpose())).eval();
+    return completed.allFinite() ? completed : Eigen::MatrixXd{};
+}
+
+/// Expand toward the second mode of a measured completion when a prior is
+/// available, then the second Ritz residual. An invariant subspace needs an
+/// independent seed; the physical basis guarantees complement coverage.
 inline Eigen::VectorXd nextMeasuredCurvatureDirection(
     const Eigen::MatrixXd& basis, const Eigen::MatrixXd& action,
     const MeasuredCurvatureSpectrum& spectrum, const Eigen::MatrixXd& physical,
@@ -174,7 +204,24 @@ inline Eigen::VectorXd nextMeasuredCurvatureDirection(
             direction -= basis * (basis.transpose() * direction).eval();
         return direction;
     };
-    (void)prior;
+    if (prior.rows() == basis.rows() && prior.cols() == basis.rows()) {
+        const Eigen::MatrixXd completed = completeMeasuredHessian(
+            physical.transpose() * prior * physical,
+            physical.transpose() * basis, physical.transpose() * action);
+        if (completed.rows() == physical.cols()) {
+            const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> proposed(
+                completed);
+            if (proposed.info() == Eigen::Success) {
+                for (Eigen::Index mode = 1; mode < proposed.eigenvectors().cols();
+                     ++mode) {
+                    const Eigen::VectorXd direction =
+                        orthogonal(physical * proposed.eigenvectors().col(mode));
+                    if (direction.size() && direction.norm() > independence)
+                        return direction.normalized();
+                }
+            }
+        }
+    }
     Eigen::VectorXd residual =
         orthogonal(action * (basis.transpose() * spectrum.modes.col(1)));
     const double residual_floor =
@@ -193,15 +240,16 @@ inline Eigen::VectorXd nextMeasuredCurvatureDirection(
 }
 
 /// Expand by independent physical directions that can share an oracle batch.
-/// The leading column follows the second Ritz residual. Further residuals,
-/// preferred modes and physical basis vectors fill its orthogonal complement.
+/// The leading column follows the completed prior or second Ritz residual.
+/// Further residuals and physical seeds fill its orthogonal complement.
 inline Eigen::MatrixXd nextMeasuredCurvatureDirections(
     const Eigen::MatrixXd& basis, const Eigen::MatrixXd& action,
     const MeasuredCurvatureSpectrum& spectrum, const Eigen::MatrixXd& physical,
-    const Eigen::MatrixXd& preferred, Eigen::Index count)
+    const Eigen::MatrixXd& preferred, Eigen::Index count,
+    const Eigen::MatrixXd& prior = Eigen::MatrixXd{})
 {
     const Eigen::VectorXd first = nextMeasuredCurvatureDirection(
-        basis, action, spectrum, physical, preferred);
+        basis, action, spectrum, physical, preferred, prior);
     if (count <= 0 || first.size() != basis.rows()) return {};
     count = std::min(count, physical.cols() - basis.cols());
     Eigen::MatrixXd directions(basis.rows(), count);
