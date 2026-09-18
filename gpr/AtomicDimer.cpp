@@ -2807,13 +2807,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // variance (17_claisen: 3-26 boundary steps per phase on a model
         // whose trials measured 0.08-0.10 eV/A of error against a reported
         // uncertainty of 0.03-0.05).
-        const double proposed_force_variance =
+        double proposed_force_variance =
             maxPredictiveForceVariance(variance_probe_scratch_.G,
                                        convergence_force_norm) *
             trial_variance_calibration_;
         const double reported_variance_calibration =
             gpr_model->reportedVarianceCalibrationFactor();
-        const double latent_force_variance =
+        double latent_force_variance =
             std::isfinite(reported_variance_calibration) &&
                     reported_variance_calibration > 1.0
                 ? proposed_force_variance / reported_variance_calibration
@@ -2825,22 +2825,21 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             selectDimerProposalGlobalizationAction(
                 curvature, current_residual, stop_citeria_dimer.force,
                 proposed_force_variance, posterior_action_force_scale);
+        const auto evaluate_residual = [&](const gpr::Coord& positions) {
+            gpr::Observation candidate;
+            candidate.R = positions;
+            calculateApproximatePotential(candidate);
+            if (candidate.G.rows() == 0 ||
+                candidate.G.cols() != middle_point.R.cols() ||
+                !candidate.G.row(0).allFinite())
+                return std::numeric_limits<double>::infinity();
+            return translated_force_residual(candidate.G.row(0));
+        };
         DimerRelaxationBacktrackResult backtrack;
         if (proposal_action ==
                 DimerProposalGlobalizationAction::SearchLocalResidualDescent &&
             shouldBacktrackDimerRelaxationForResidualDecrease(
                 curvature, current_residual)) {
-            const auto evaluate_residual = [&](const gpr::Coord& positions) {
-                gpr::Observation candidate;
-                candidate.R = positions;
-                calculateApproximatePotential(candidate);
-                if (candidate.G.rows() == 0 ||
-                    candidate.G.cols() != middle_point.R.cols() ||
-                    !candidate.G.row(0).allFinite()) {
-                    return std::numeric_limits<double>::infinity();
-                }
-                return translated_force_residual(candidate.G.row(0));
-            };
             backtrack = backtrackDimerRelaxationForResidualDecrease(
                 middle_point.R, R_new, current_residual, evaluate_residual);
         }
@@ -2848,13 +2847,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             selectDimerPosteriorResidualGlobalizationAction(
                 proposal_action, curvature, current_residual,
                 backtrack.accepted);
-        // A trusted global step is still a step of a saddle search: on the
-        // surrogate it must lower the translated-force residual. A proposal
-        // that raises it is the surrogate saying no saddle lies that way,
-        // and its measurement, one step from a measured point, is what
-        // corrects the surrogate; walking on to the trust boundary measured
-        // 0.5-3 eV/A forces 0.1 A out on every phase of 14_hydro without
-        // one accepted step.
+        // An excessive quasi-Newton step can increase the surrogate residual
+        // even along a descent direction. Contract that trusted segment
+        // before acquiring another true observation. A measured transverse
+        // negative mode instead follows energy descent away from higher index.
         double proposed_residual = std::numeric_limits<double>::infinity();
         if (residual_action == DimerResidualGlobalizationAction::AcceptTrial &&
             std::isfinite(curvature) && curvature < 0.0) {
@@ -2878,13 +2874,12 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                         << ", proposed=" << proposed_residual << ").\n";
             } else if (shouldTerminateDimerRelaxationForLostProgress(
                            curvature, current_residual, proposed_residual)) {
-                residual_action =
-                    DimerResidualGlobalizationAction::OracleTrustedTrial;
-                log_man << "Surrogate residual does not decrease along the "
-                           "trusted step (current="
-                        << current_residual
-                        << ", proposed=" << proposed_residual
-                        << "); measuring the proposal.\n";
+                backtrack = backtrackDimerRelaxationForResidualDecrease(
+                    middle_point.R,
+                    middle_point.R + 0.5 * (R_new - middle_point.R),
+                    current_residual, evaluate_residual);
+                residual_action = selectDimerResidualGlobalizationAction(
+                    curvature, current_residual, backtrack.accepted);
             }
         }
         if (residual_action ==
@@ -2893,6 +2888,25 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 !dimerGeometriesCoincide(R_new, backtrack.positions);
             R_new = std::move(backtrack.positions);
             if (shortened) {
+                // The GP variance need not be monotone on a proposal segment.
+                // Resolve the retained geometry against the same action scale.
+                variance_probe_scratch_.R = R_new;
+                calculateApproximateVariance(variance_probe_scratch_);
+                proposed_force_variance =
+                    maxPredictiveForceVariance(variance_probe_scratch_.G,
+                                               convergence_force_norm) *
+                    trial_variance_calibration_;
+                latent_force_variance =
+                    std::isfinite(reported_variance_calibration) &&
+                            reported_variance_calibration > 1.0
+                        ? proposed_force_variance / reported_variance_calibration
+                        : proposed_force_variance;
+                if (selectDimerProposalGlobalizationAction(
+                        curvature, current_residual, stop_citeria_dimer.force,
+                        proposed_force_variance, posterior_action_force_scale) ==
+                    DimerProposalGlobalizationAction::OracleTrustedTrial)
+                    residual_action =
+                        DimerResidualGlobalizationAction::OracleTrustedTrial;
                 resetTranslationHistory(trans_info);
                 trans_info.num_cg_iter = middle_point.R.cols();
                 trans_info.num_lbfgs_iter = middle_point.R.cols();
