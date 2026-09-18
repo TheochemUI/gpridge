@@ -34,6 +34,7 @@
 
 #include "../managers/io/FileManager.h"
 #include "auxiliary/Distance.h"
+#include "auxiliary/ElementPairContactFloor.h"
 #include "auxiliary/ForceNorm.h"
 #include "auxiliary/InternalCoordinates.h"
 #include "auxiliary/MinImage.h"
@@ -2284,6 +2285,33 @@ bool AtomicDimer::limitMeasuredTrial(const gpr::Coord& current,
     return true;
 }
 
+std::vector<int> AtomicDimer::contactDomainAtomicNumbers(
+    Eigen::Index moving_count, Eigen::Index frozen_active_count) const
+{
+    // Moving atoms first, then the active frozen atoms, matching the
+    // coordinate layout the contact limiter assembles. Frozen atoms get
+    // their numbers only when every frozen atom is active, so the order
+    // is the frame's; otherwise their pairs keep the scalar floor.
+    std::vector<int> numbers;
+    const Eigen::Index n_atoms = atoms_config.atomicNrs.size();
+    if (n_atoms <= 0 || atoms_config.is_frozen.size() != n_atoms)
+        return numbers;
+    std::vector<int> moving, frozen;
+    for (Eigen::Index a = 0; a < n_atoms; ++a) {
+        const int z = static_cast<int>(atoms_config.atomicNrs(0, a));
+        if (atoms_config.is_frozen(0, a) == MOVING_ATOM)
+            moving.push_back(z);
+        else
+            frozen.push_back(z);
+    }
+    if (static_cast<Eigen::Index>(moving.size()) != moving_count)
+        return numbers;
+    numbers = moving;
+    if (static_cast<Eigen::Index>(frozen.size()) == frozen_active_count)
+        numbers.insert(numbers.end(), frozen.begin(), frozen.end());
+    return numbers;
+}
+
 bool AtomicDimer::limitTranslation(const gpr::Coord& R,
                                    gpr::LBFGSInfo& trans_info,
                                    gpr::Coord& R_new)
@@ -2359,20 +2387,25 @@ bool AtomicDimer::limitTranslationGeometry(const gpr::Coord& R,
         std::isfinite(seed_min_interatomic_) && seed_min_interatomic_ > 0.0) {
         std::array<double, 9> cell{};
         std::copy_n(atoms_config.cell, cell.size(), cell.begin());
-        const double floor = ratio_at_limit * seed_min_interatomic_;
         const auto& frozen = atoms_config.atoms_froz_active.positions;
-        const auto minimum_distance = [&](const Eigen::VectorXd& point) {
+        const Eigen::Index moving_count = R.cols() / 3;
+        const gpr::geometry::ElementPairContactFloor floor(
+            ratio_at_limit * seed_min_interatomic_,
+            contactDomainAtomicNumbers(moving_count, frozen.size() / 3));
+        const auto assemble = [&](const Eigen::VectorXd& point) {
             Eigen::VectorXd all_positions(point.size() + frozen.size());
             all_positions.head(point.size()) = point;
             if (frozen.size() > 0)
                 all_positions.tail(frozen.size()) = frozen.row(0).transpose();
-            return gpr::geometry::minimumContactDistance(
-                all_positions, cell, floor, point.size() / 3);
+            return all_positions;
         };
         const Eigen::VectorXd constrained =
-            gpr::geometry::limitPairDistanceStep(R.row(0).transpose(),
-                                                 R_new.row(0).transpose(),
-                                                 floor, minimum_distance);
+            gpr::geometry::limitPairDistanceStep(
+                R.row(0).transpose(), R_new.row(0).transpose(), 1.0,
+                [&](const Eigen::VectorXd& point) {
+                    return floor.minimumRatio(assemble(point), cell,
+                                              moving_count);
+                });
         if ((constrained.array() != R_new.row(0).transpose().array()).any()) {
             R_new.row(0) = constrained.transpose();
             resetTranslationHistory(trans_info);
