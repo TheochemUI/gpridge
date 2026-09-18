@@ -5,6 +5,25 @@
 #include <gtest/gtest.h>
 
 #include "../../../gpr/optimization/MeasuredCurvatureSpectrum.h"
+#include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
+
+TEST(MeasuredCurvatureSpectrum, TransportPreservesDirectionOrder)
+{
+    const Eigen::MatrixXd physical = Eigen::MatrixXd::Identity(3, 2);
+    Eigen::MatrixXd directions(3, 2);
+    directions << 0.6, 0.0, 0.0, 1.0, 0.8, 0.0;
+    const Eigen::MatrixXd transported =
+        gpr::optim::transportPhysicalDirections(directions, physical);
+    ASSERT_EQ(transported.cols(), 2);
+    EXPECT_NEAR(std::abs(transported.col(0).dot(physical.col(0))), 1.0, 1e-14);
+    EXPECT_NEAR(std::abs(transported.col(1).dot(physical.col(1))), 1.0, 1e-14);
+    EXPECT_LT((transported.transpose() * transported -
+               Eigen::Matrix2d::Identity()).norm(), 1e-14);
+    EXPECT_LT((transported * transported.transpose() -
+               physical * physical.transpose()).norm(), 1e-14);
+    directions.col(1) = directions.col(0);
+    EXPECT_EQ(gpr::optim::transportPhysicalDirections(directions, physical).cols(), 0);
+}
 
 TEST(MeasuredCurvatureSpectrum, ResidualBlockPreservesThePhysicalQuadraticForm)
 {
