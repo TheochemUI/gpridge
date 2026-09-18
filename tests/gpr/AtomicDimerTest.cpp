@@ -6055,6 +6055,52 @@ TEST_F(AtomicDimerTest, RefinedPositiveComplementResolvesAnisotropicError)
     verifyRefinedPositiveComplement();
 }
 
+void AtomicDimerTest::verifyFiniteForceMassMetric()
+{
+    initializeRecoveryCommunicator();
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 3.0, 0.0;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.atoms_config.atomic_masses.resize(3);
+    dimer.atoms_config.atomic_masses << 1.0, 12.0, 16.0;
+    PairSpringSurface surface(reference, {-0.5, 0.0005, 0.5});
+    surface.lengths = {3.995, 3.02, 5.005};
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    const auto training = surface.stencilTraining(reference);
+    setObservedDataAndFitGPR(training);
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    gpr::Coord seed = gpr::Coord::Zero(1, 9);
+    seed(0, 3) = 1.0;
+    seed(0, 0) = -1.0;
+    seed.normalize();
+    const auto orientation = estimateLowestModeFromGP(reference, seed);
+    std::size_t measured = 0;
+    auto oracle = surface.oracle(measured);
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    const auto [energy, gradient] = surface(reference.row(0).transpose());
+    ASSERT_LT(gradient.norm(), 0.05);
+    midpoint.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+    midpoint.G = gradient.transpose();
+    dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
+    dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
+    gpr::Observation recovery;
+    EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                     oracle, recovery));
+    EXPECT_GT((recovery.R - reference).norm(), 0.0);
+    EXPECT_LT(recovery.E(0), midpoint.E(0));
+    EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(measured));
+}
+
+TEST_F(AtomicDimerTest, FiniteForceIndexUsesTheInputMassMetric)
+{
+    verifyFiniteForceMassMetric();
+}
+
 TEST_F(AtomicDimerTest, HigherIndexEscapeBacktracksUntilMeasuredEnergyDecreases)
 {
     verifyCompleteMeasuredTransverseSpace(-0.1, false, 200.0);
