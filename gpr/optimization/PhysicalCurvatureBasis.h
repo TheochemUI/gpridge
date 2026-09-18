@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+#pragma once
+
+#include <Eigen/QR>
+#include <stdexcept>
+
+#include "../auxiliary/MinImage.h"
+#include "../dimer/Dimer.h"
+#include "../../structures/Structures.h"
+
+namespace gpr::optim {
+
+/// Cartesian orthonormal basis for the physical vibrational subspace.
+/// If R spans rigid displacements and M contains atomic masses, the Cartesian
+/// image of the mass-weighted vibrational space is ker(R^T M). Congruence on
+/// this space preserves the index without changing Cartesian probe lengths.
+inline Eigen::MatrixXd physicalCurvatureBasis(
+    const gpr::Coord& positions, const gpr::AtomsConfiguration& config)
+{
+    const Eigen::Index dimension = positions.cols();
+    const bool anchored = config.atoms_froz_active.positions.size() > 0 ||
+                          config.atoms_froz_inactive.positions.size() > 0 ||
+                          (config.is_frozen.array() == FROZEN_ATOM).any();
+    if (anchored || positions.rows() != 1 || dimension % 3 != 0)
+        return Eigen::MatrixXd::Identity(dimension, dimension);
+
+    Eigen::MatrixXd excluded = dimer::rigid_motion_basis(
+        positions, !gpr::geometry::cellIsMicLattice(config.cell));
+    if (config.atomic_masses.size() > 0) {
+        if (config.atomic_masses.size() != dimension / 3 ||
+            !config.atomic_masses.allFinite() ||
+            (config.atomic_masses.array() <= 0.0).any())
+            throw std::invalid_argument(
+                "physical curvature requires one positive finite mass per atom");
+        for (Eigen::Index atom = 0; atom < config.atomic_masses.size(); ++atom)
+            excluded.middleRows(3 * atom, 3) *= config.atomic_masses(atom);
+    }
+
+    const Eigen::Index physical_dimension = dimension - excluded.cols();
+    Eigen::MatrixXd basis =
+        Eigen::MatrixXd::Zero(dimension, physical_dimension);
+    basis.bottomRows(physical_dimension).setIdentity();
+    if (excluded.cols() > 0) {
+        const Eigen::HouseholderQR<Eigen::MatrixXd> qr(excluded);
+        basis = qr.householderQ() * basis;
+    }
+    return basis;
+}
+
+}  // namespace gpr::optim

@@ -48,6 +48,7 @@
 #include "ml/TrustRadius.h"
 #include "optimization/ConsistentForceModel.h"
 #include "optimization/MeasuredCurvatureSpectrum.h"
+#include "optimization/PhysicalCurvatureBasis.h"
 #include "optimization/RichardsonCurvature.h"
 #include "optimization/SpectralTrustRegion.h"
 #include "potentials/PotentialWrapper.h"
@@ -1099,8 +1100,21 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     // with one physical degree of freedom has no transverse mode to test.
     if (additional_mode_.size() == 0) return true;
 
-    const Eigen::VectorXd axis = orientation.row(0).transpose().normalized();
+    const Eigen::MatrixXd physical =
+        gpr::optim::physicalCurvatureBasis(midpoint.R, atoms_config);
+    Eigen::VectorXd axis = orientation.row(0).transpose().normalized();
     Eigen::VectorXd transverse = additional_mode_;
+    if (atoms_config.atomic_masses.size() > 0) {
+        axis = physical * (physical.transpose() * axis);
+        const double axis_norm = axis.norm();
+        if (!std::isfinite(axis_norm) ||
+            axis_norm <= std::sqrt(std::numeric_limits<double>::epsilon())) {
+            curvature_requires_full_refit_ = true;
+            return false;
+        }
+        axis /= axis_norm;
+        transverse = physical * (physical.transpose() * transverse);
+    }
     transverse -= axis * axis.dot(transverse);
     const double transverse_norm = transverse.norm();
     curvature_requires_full_refit_ = true;
@@ -1260,8 +1274,6 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     Eigen::VectorXd escape = basis * spectrum.eigenvectors().col(1);
     if (positive_transverse ||
         (!refined_transverse && spectrum.eigenvalues()(1) >= 0.0)) {
-        const Eigen::MatrixXd physical = projectedCartesianBasis(
-            midpoint.R, midpoint.R.cols(), atoms_config);
         const Eigen::Index dimension = physical.cols();
         if (dimension < basis.cols()) return false;
         const auto refine_pair = [&](const Eigen::MatrixXd& pair) {

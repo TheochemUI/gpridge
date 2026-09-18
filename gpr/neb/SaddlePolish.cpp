@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../optimization/MeasuredCurvatureSpectrum.h"
+#include "../optimization/PhysicalCurvatureBasis.h"
 #include "../optimization/RichardsonCurvature.h"
 #include "NEBPath.h"
 
@@ -451,22 +452,13 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
         return out;
     }
     const Eigen::VectorXd x = detail::broadcastRootVector(x_ci);
-    const Eigen::MatrixXd B = rigidBodyBasis(x);
-    const Eigen::Index dimension = n - B.cols();
+    const gpr::Coord positions_row = x.transpose();
+    const Eigen::MatrixXd Q =
+        gpr::optim::physicalCurvatureBasis(positions_row, session.atoms_config);
+    const Eigen::Index dimension = Q.cols();
     if (dimension < 2) {
         out.reason = "fewer than two non-rigid modes";
         return out;
-    }
-
-    // Every direction in the Cartesian complement is required: an invariant
-    // Krylov subspace can leave a negative curvature in its complement.
-    // The trailing Householder columns span the orthogonal complement of B
-    // without normalising cancellation residue from projected coordinate axes.
-    Eigen::MatrixXd Q = Eigen::MatrixXd::Zero(n, dimension);
-    Q.bottomRows(dimension).setIdentity();
-    if (B.cols() > 0) {
-        const Eigen::HouseholderQR<Eigen::MatrixXd> qr(B);
-        Q = qr.householderQ() * Q;
     }
 
     const double h = hessian_fd_step;
