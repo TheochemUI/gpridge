@@ -6,6 +6,7 @@
 
 #include <Eigen/Dense>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -159,6 +160,8 @@ private:
     void connectRemote(const Options& options);
     void disableStreaming(const std::string& why);
     void uploadRecordStreams();
+    void appendLocal(const std::filesystem::path& file,
+                     const std::string& text);
     std::filesystem::path store_;
     std::filesystem::path run_dir_;
     std::string experiment_id_;
@@ -174,6 +177,8 @@ private:
     std::vector<std::pair<std::string, std::string>> pending_params_;
     std::vector<std::pair<std::string, std::string>> pending_tags_;
     std::vector<std::string> record_streams_;
+    // One writer owns each append stream for the lifetime of the run.
+    std::map<std::filesystem::path, std::ofstream> append_streams_;
 };
 
 /// The process-wide run the search components log to; nullptr when
