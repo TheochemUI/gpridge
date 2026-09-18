@@ -873,7 +873,14 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
     if (rows.R.rows() <= 0 || rows.G.rows() != rows.R.rows() ||
         rows.G.cols() != rows.R.cols())
         return MeasuredRowVerdict::Unmeasurable;
-    bool contradicted = false;
+    // A row contradicts the posterior when the evidence it can add
+    // exceeds one nat: under the posterior's own Gaussian a residual of
+    // e against a spread of sd is worth at most (e/sd)^2/2 - 1/2 in log
+    // likelihood over a model that reproduced it. Any row above one
+    // spread used to force a refit, so a 1.5-spread row at 3 meV/A
+    // against 2 meV/A (04_cope's dimer, 21 of 25 fits improving the
+    // objective by under 0.2 nats) bought a correction fit every phase.
+    double evidence = 0.0;
     for (Eigen::Index row = 0; row < rows.R.rows(); ++row) {
         Observation measured;
         measured.R = rows.R.middleRows(row, 1);
@@ -883,12 +890,19 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
             return MeasuredRowVerdict::Unmeasurable;
         worst_error = std::max(worst_error, row_error);
         worst_sd = std::max(worst_sd, row_sd);
-        contradicted = contradicted || row_error > row_sd;
+        if (row_error > row_sd) {
+            const double ratio = row_sd > 0.0
+                                     ? row_error / row_sd
+                                     : std::numeric_limits<double>::infinity();
+            evidence += std::isfinite(ratio)
+                            ? 0.5 * (ratio * ratio - 1.0)
+                            : std::numeric_limits<double>::infinity();
+        }
     }
     if (max_force_error) *max_force_error = worst_error;
     if (max_force_sd) *max_force_sd = worst_sd;
-    return contradicted ? MeasuredRowVerdict::Contradicted
-                        : MeasuredRowVerdict::Consistent;
+    return evidence >= 1.0 ? MeasuredRowVerdict::Contradicted
+                           : MeasuredRowVerdict::Consistent;
 }
 
 bool GaussianProcessRegression::configureMinimumModeRefit(
