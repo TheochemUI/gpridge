@@ -53,11 +53,15 @@ struct ClimbingImageIndexCertificate {
     double oracle_curvature1 = 0.0;
     double oracle_curvature2 = 0.0;
     /// Curvature-resolution estimates multiplied by the probe step, in force
-    /// units. Acceptance retains the full matrix's resolution. A directly
+    /// units. Direct spectral acceptance retains the full matrix's resolution. A
     /// refined negative pair supplies the upper error on its second curvature
     /// for rejection, retaining componentwise stencil information.
     double residual1 = 0.0;
     double residual2 = 0.0;
+    /// A positive bound certifies the full positive restriction through
+    /// refined weak directions and their couplings to the measured complement.
+    double positive_complement_lower_bound =
+        -std::numeric_limits<double>::infinity();
     int rounds = 0;         ///< Hessian-vector products taken
     bool verified = false;  ///< the complete non-rigid subspace was evaluated
     int oracle_calls = 0;
