@@ -892,10 +892,16 @@ private:
      */
     bool limitTranslation(const gpr::Coord& R, gpr::LBFGSInfo& trans_info,
                           gpr::Coord& R_new);
+    /// Enforce atom-wise displacement and contact bounds without a GP radius.
+    bool limitTranslationGeometry(const gpr::Coord& R,
+                                  gpr::LBFGSInfo& trans_info,
+                                  gpr::Coord& R_new);
     /// Sella MaxInternalStep + Gauss-Newton retraction onto the
     /// linearized internals of ~R~. Leaves ~R_new~ unchanged if the
     /// chart cannot be built.
     bool retractTranslation(const gpr::Coord& R, gpr::Coord& R_new);
+    /// Apply the internal-coordinate retraction without a GP radius.
+    bool retractTranslationGeometry(const gpr::Coord& R, gpr::Coord& R_new);
 
     struct InterAtomicTrustDistance {
         double distance = std::numeric_limits<double>::infinity();
