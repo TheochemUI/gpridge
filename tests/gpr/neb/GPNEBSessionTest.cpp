@@ -751,13 +751,15 @@ TEST(GPNEBTest, RefinedInitialDesignRetainsPurchasedRowsWithoutRepeatingCalls)
     config.gp_setup = session.gp_setup;
     config.use_hssvd_solver = true;
     config.disable_output_normalization = true;
-    Eigen::VectorXd initial = makeTwoAtomGPConfig().positions.row(0).transpose();
+    Eigen::VectorXd initial =
+        makeTwoAtomGPConfig().positions.row(0).transpose();
     Eigen::VectorXd final = initial;
     final(5) = 4.1;
     int calls = 0;
     const auto oracle = [&](const Eigen::VectorXd& position) {
         ++calls;
-        const Eigen::Vector3d displacement = position.tail<3>() - position.head<3>();
+        const Eigen::Vector3d displacement =
+            position.tail<3>() - position.head<3>();
         const double distance = displacement.norm();
         Eigen::VectorXd gradient(6);
         gradient.tail<3>() = (distance - 3.8) * displacement / distance;
@@ -767,15 +769,18 @@ TEST(GPNEBTest, RefinedInitialDesignRetainsPurchasedRowsWithoutRepeatingCalls)
     (void)gpr::neb::gpNEB(oracle, initial, final, 1, config, &session);
     ASSERT_EQ(calls, 3);
     ASSERT_EQ(session.training_obs.R.rows(), 3);
-    const auto refined = gpr::neb::gpNEB(oracle, initial, final, 3, config, &session);
+    const auto refined =
+        gpr::neb::gpNEB(oracle, initial, final, 3, config, &session);
     EXPECT_EQ(refined.oracle_calls, 2);
     EXPECT_EQ(calls, 5);
     ASSERT_NE(refined.path, nullptr);
     for (int image = 0; image < refined.path->numImages(); ++image)
         EXPECT_GE(gpr::neb::detail::findRestorableObservationRow(
-                      session.training_obs, refined.path->image(image)), 0);
+                      session.training_obs, refined.path->image(image)),
+                  0);
     EXPECT_EQ(session.training_obs.R.rows(), 5);
-    const auto repeated = gpr::neb::gpNEB(oracle, initial, final, 3, config, &session);
+    const auto repeated =
+        gpr::neb::gpNEB(oracle, initial, final, 3, config, &session);
     EXPECT_EQ(repeated.oracle_calls, 0);
     EXPECT_EQ(calls, 5);
 }
