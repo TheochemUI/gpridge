@@ -8875,6 +8875,43 @@ TEST(ActivePosteriorTest, ComposedHessianDifferentiatesTheDispatchedGradient)
     EXPECT_NEAR(hessian_vector(0) + hessian_vector(3), 0.0, 2e-8);
 }
 
+TEST(ActivePosteriorTest, ScopedHessianDifferentiatesPriorAndResidualTogether)
+{
+    for (const bool spectral: {false, true}) {
+        SCOPED_TRACE(spectral);
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setHssvdBackend(spectral);
+        model.setUseZBLPriorMean(true);
+        const auto full = activePosteriorTraining();
+        Observation old;
+        old.R = full.R.topRows(1);
+        old.E = full.E.topRows(1);
+        old.G = full.G.topRows(1);
+        model.updateModelWithFullData(old);
+        ASSERT_TRUE(model.conditionActivePosterior(
+            full, std::make_shared<Sexpat>(model.getSexpAtCovarianceFunction())));
+        const Coord position = h2ZblPositions(1.17);
+        const auto hessian = model.prepareMeanHessian(position);
+        ASSERT_TRUE(hessian);
+        Eigen::VectorXd direction(6), action, direct;
+        direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+        ASSERT_TRUE(hessian(direction, action));
+        ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
+            position, direction, direct));
+        EXPECT_LT((action - direct).norm(), 1e-11 * direct.norm());
+        Observation plus, minus;
+        plus.R = position + 1e-5 * direction.transpose();
+        minus.R = position - 1e-5 * direction.transpose();
+        model.calculatePotentialDispatched(plus);
+        model.calculatePotentialDispatched(minus);
+        const Eigen::VectorXd expected = (plus.G - minus.G).transpose() / 2e-5;
+        EXPECT_LT((action - expected).norm(), 2e-6);
+        ASSERT_TRUE(hessian(2 * direction, direct));
+        EXPECT_LT((direct - 2 * action).norm(), 1e-11 * action.norm());
+    }
+}
+
 TEST(ActivePosteriorTest, ComposedHessianIsContinuousNearPlanarGeometry)
 {
     for (const bool spectral: {false, true}) {
