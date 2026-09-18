@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -880,6 +881,11 @@ public:
     [[nodiscard]] bool calculateMeanHessianVectorDispatched(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector);
+    using MeanHessianAction =
+        std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
+    /// Linear action at one geometry for a rotation or contour solve. The
+    /// operator is consumed while this fitted model remains unchanged.
+    [[nodiscard]] MeanHessianAction prepareMeanHessian(const Coord& R);
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(
         const Coord& R, PreparedHssvdHessianVector& prepared) const;
     [[nodiscard]] bool applyMeanHessianVectorHssvd(
