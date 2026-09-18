@@ -69,8 +69,8 @@ public:
         return residual_.size();
     }
 
-    /// Collective likelihood evaluation without replicating the distributed
-    /// factor. Call prepareLocalPrediction before local covariance or LOO.
+    /// Collective likelihood evaluation and derivatives without replicating
+    /// the factor. Call prepareLocalPrediction before local covariance or LOO.
     [[nodiscard]] bool conditionForLikelihood(
         const Eigen::MatrixXd& active_covariance)
     {
@@ -128,6 +128,12 @@ public:
             throw std::invalid_argument(
                 "invalid conditional covariance derivative");
         if (channels() == 0) return 0.0;
+#ifdef GPR_LINALG_SCALAPACK
+        if (distributed_factor_ && !hasLocalPredictionFactor())
+            return 0.5 *
+                   (distributed_factor_->trace_inv_times(covariance_derivative) -
+                    alpha_.dot(covariance_derivative * alpha_));
+#endif
         return 0.5 * (solve(covariance_derivative).trace() -
                       alpha_.dot(covariance_derivative * alpha_));
     }
