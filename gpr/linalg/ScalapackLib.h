@@ -76,6 +76,8 @@ public:
                                const int*, const int*, int*);
     using pdpotri_t = void (*)(const char*, const int*, double*, const int*,
                                const int*, const int*, int*);
+    using pdtrtri_t = void (*)(const char*, const char*, const int*, double*,
+                               const int*, const int*, const int*, int*);
     using pdtrsm_t = void (*)(const char*, const char*, const char*,
                               const char*, const int*, const int*,
                               const double*, const double*, const int*,
@@ -114,6 +116,7 @@ public:
     pdsyevr_t pdsyevr = nullptr;
     pdpotrf_t pdpotrf = nullptr;
     pdpotri_t pdpotri = nullptr;
+    pdtrtri_t pdtrtri = nullptr;
     pdtrsm_t pdtrsm = nullptr;
     pdgemv_t pdgemv = nullptr;
     pdsyrk_t pdsyrk = nullptr;
@@ -177,6 +180,7 @@ private:
         bind(pdsyevr, "pdsyevr_");
         ok &= bind(pdpotrf, "pdpotrf_");
         ok &= bind(pdpotri, "pdpotri_");
+        ok &= bind(pdtrtri, "pdtrtri_");
         ok &= bind(pdtrsm, "pdtrsm_");
         ok &= bind(pdgemv, "pdgemv_");
         ok &= bind(pdsyrk, "pdsyrk_");

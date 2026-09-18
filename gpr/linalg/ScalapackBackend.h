@@ -752,8 +752,8 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
 }
 
 /// Diagonal of (L L^T)^-1 from distributed columns of L^-1.
-/// The identity right-hand side is assembled in its local block-cyclic
-/// layout; only the resulting diagonal is replicated across ranks.
+/// Triangular inversion avoids solving for the known zero upper triangle.
+/// The owned factor is immutable; only the resulting diagonal is replicated.
 inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
     const EigenMatrix& L, int order,
     DistributedState& st = DistributedState::instance())
@@ -766,6 +766,37 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
         std::vector<double> local_factor = st.scatter(L, order, order, desc);
         st.cache_L(std::move(local_factor), desc, order);
     }
+#ifndef GPR_LINALG_SLATE
+    const int* descriptor = st.cached_L_desc();
+    const int stride = descriptor[8];
+    const int rows = st.local_rows(order), columns = st.local_cols(order);
+    const std::size_t count = static_cast<std::size_t>(stride) * columns;
+    std::vector<double> work(st.cached_L(), st.cached_L() + count);
+    if (work.empty()) work.resize(1);
+    const int one = 1;
+    int info = 0;
+    ScalapackLib::instance().pdtrtri("L", "N", &order, work.data(), &one,
+                                    &one, descriptor, &info);
+    if (info != 0) return Eigen::VectorXd{};
+    Eigen::VectorXd diagonal = Eigen::VectorXd::Zero(order);
+    for (int column = 0; column < columns; ++column) {
+        const int global_column = st.global_index_for_local(
+            column, st.block_size(), st.mycol(), st.npcol());
+        if (global_column >= order) continue;
+        for (int row = 0; row < rows; ++row) {
+            const int global_row = st.global_index_for_local(
+                row, st.block_size(), st.myrow(), st.nprow());
+            if (global_row < global_column || global_row >= order) continue;
+            const double value =
+                work[row + static_cast<std::size_t>(column) * stride];
+            diagonal(global_column) += value * value;
+        }
+    }
+    if (st.nprocs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, diagonal.data(), order, MPI_DOUBLE,
+                      MPI_SUM, st.world_comm());
+    return diagonal;
+#else
     int desc_identity[9];
     std::vector<double> identity = st.alloc_local(order, order, desc_identity);
     if (identity.empty()) identity.resize(1, 0.0);
@@ -785,6 +816,7 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
     }
     return forward_solve_mat_colwise_squared_norm_distributed(
         L, std::move(identity), desc_identity, order, order, st);
+#endif
 }
 
 inline Eigen::VectorXd forward_solve(
