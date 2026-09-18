@@ -69,6 +69,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     using Ctx = RgminNlmlCtx<ClassName, FuncName>;
     Ctx ctx(x, x_ind, y, holder, func_to_min, map_cfg, false);
+    ctx.trace_evaluations = settings.common.report_level >= 3;
 
     std::vector<double> wbuf(static_cast<std::size_t>(w.size()));
     Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size()) = w;

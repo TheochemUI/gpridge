@@ -86,6 +86,7 @@ struct RgminNlmlCtx {
     Eigen::VectorXd cached_g;
     double cached_energy = 0.0;
     bool cache_ok = false;
+    bool trace_evaluations = false;
     RgminCallbackFailure failure;
 
     RgminNlmlCtx(const gpr::EigenMatrix& positions,
@@ -130,6 +131,18 @@ struct RgminNlmlCtx {
         gpr::EnergyAndGradient eg(cached_energy, cached_g);
         (holder.*func)(w, x, x_ind, y, eg);
         cache_ok = true;
+        if (trace_evaluations) {
+            double value = cached_energy;
+            Eigen::VectorXd gradient = cached_g;
+            applyMapPenalty(w, map_cfg, value, &gradient);
+            std::fprintf(stderr, "[map-evaluation] value=%.17g theta=", value);
+            for (Eigen::Index i = 0; i < w.size(); ++i)
+                std::fprintf(stderr, " %.17g", w(i));
+            std::fprintf(stderr, " gradient=");
+            for (Eigen::Index i = 0; i < gradient.size(); ++i)
+                std::fprintf(stderr, " %.17g", gradient(i));
+            std::fprintf(stderr, "\n");
+        }
     }
 };
 
