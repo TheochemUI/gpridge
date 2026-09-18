@@ -5592,6 +5592,13 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectExpectedImprovementTarget(
     return decision(image_index, OieOracleSelectionArm::ExpectedImprovement);
 }
 
+OieOracleTargetDecision OieOracleTargetPlanner::selectSurrogateRepairTarget(
+    const OieOracleTargetDecision& fallback, const char*,
+    const OieBandPosteriorReadiness&, bool) const
+{
+    return fallback;
+}
+
 OieOracleTargetDecision OieOracleTargetPlanner::selectRecoveryModelGrowthTarget(
     const OieOracleTargetDecision& fallback, int image_index) const
 {
