@@ -580,6 +580,50 @@ TEST(GprdCliTest, ParserOwnsStringOptionValues)
     EXPECT_STREQ(cli.uncertainty_mode.c_str(), "map");
 }
 
+TEST(GprdCliTest, AcceptsIndependentCartesianValidationMeasurements)
+{
+    EXPECT_EXIT(
+        {
+            std::array<char*, 7> argv = {
+                const_cast<char*>("gprd"),
+                const_cast<char*>("--pos"),
+                const_cast<char*>("pos.con"),
+                const_cast<char*>("--oracle-stencil"),
+                const_cast<char*>("measurements.json"),
+                const_cast<char*>("--oracle-stencil-step"),
+                const_cast<char*>("0.0125"),
+            };
+            parseCli(static_cast<int>(argv.size()), argv.data());
+            std::exit(0);
+        },
+        ::testing::ExitedWithCode(0), "");
+}
+
+TEST(GprdCliTest, RejectsInvalidCartesianValidationDisplacements)
+{
+    for (const char* step: {"0", "-0.01", "nan", "inf"}) {
+        SCOPED_TRACE(step);
+        EXPECT_EXIT(
+            {
+                std::array<char*, 5> argv = {
+                    const_cast<char*>("gprd"),
+                    const_cast<char*>("--oracle-stencil"),
+                    const_cast<char*>("measurements.json"),
+                    const_cast<char*>("--oracle-stencil-step"),
+                    const_cast<char*>(step),
+                };
+                try {
+                    parseCli(static_cast<int>(argv.size()), argv.data());
+                } catch (const std::invalid_argument& error) {
+                    std::cerr << error.what();
+                    std::exit(42);
+                }
+                std::exit(0);
+            },
+            ::testing::ExitedWithCode(42), "finite and positive");
+    }
+}
+
 TEST(GprdCliTest, PairCutoffOptionsReachTheDimerAndItsGp)
 {
     std::array<char*, 7> argv = {
