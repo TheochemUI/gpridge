@@ -127,6 +127,10 @@ public:
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
 
+[[nodiscard]] KernelOperator::MeanHessianPreparation makeKernelMeanHessian(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
+
 /// K = sum_i K_i on the same [E; G] layout.
 ///
 /// Nonnegative weights live on the summands, not on this operator and not
@@ -139,6 +143,10 @@ public:
         const Eigen::MatrixXd& training) const override;
 
     [[nodiscard]] MeanHessianFunction prepareMeanHessianVector(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
 
@@ -316,6 +324,10 @@ public:
         const Eigen::VectorXd& weights) const override;
 
     [[nodiscard]] MeanHessianFunction prepareMeanHessianVector(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
 
