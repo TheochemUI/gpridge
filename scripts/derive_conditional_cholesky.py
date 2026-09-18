@@ -23,6 +23,22 @@ def main():
     anchors, cross, query = kernel[:2, :2], kernel[:2, 2:], kernel[2:, 2:]
     conditional = query - cross.T * anchors.inv() * cross
     assert sp.simplify(conditional.inv()[0] - kernel.inv()[2, 2]) == 0
+
+    # A fitted anchor square root defines the same conditioning operator
+    # through two triangular solves; ownership does not change its covariance.
+    a, b = sp.symbols("a b", positive=True)
+    c, u, v = sp.symbols("c u v", real=True)
+    fitted_lower = sp.Matrix([[a, 0], [c, b]])
+    fitted_anchor = fitted_lower * fitted_lower.T
+    anchor_query = sp.Matrix([u, v])
+    transferred_weights = fitted_lower.T.inv() * fitted_lower.inv() * anchor_query
+    assert sp.simplify(transferred_weights - fitted_anchor.inv() * anchor_query) == sp.zeros(2, 1)
+    query_variance = sp.symbols("q", real=True)
+    from_factor = query_variance - (anchor_query.T * transferred_weights)[0]
+    from_covariance = query_variance - (anchor_query.T * fitted_anchor.inv() * anchor_query)[0]
+    assert sp.simplify(from_factor - from_covariance) == 0
+    for parameter in (a, b, c, u, v):
+        assert sp.simplify(sp.diff(from_factor - from_covariance, parameter)) == 0
     print("Exact Cholesky precision, likelihood gradient and Schur identities verified.")
 
 
