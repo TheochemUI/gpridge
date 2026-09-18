@@ -582,6 +582,7 @@ TEST(GprdCliTest, ParserOwnsStringOptionValues)
 
 TEST(GprdCliTest, AcceptsIndependentCartesianValidationMeasurements)
 {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
     EXPECT_EXIT(
         ([&] {
             std::array<char*, 7> argv = {
@@ -601,6 +602,7 @@ TEST(GprdCliTest, AcceptsIndependentCartesianValidationMeasurements)
 
 TEST(GprdCliTest, RejectsInvalidCartesianValidationDisplacements)
 {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
     for (const char* step: {"0", "-0.01", "nan", "inf"}) {
         SCOPED_TRACE(step);
         EXPECT_EXIT(
