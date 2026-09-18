@@ -1322,29 +1322,41 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         bool partial_refinement_attempted = false;
         bool refined_negative_pair = false;
         auto complete = gpr::optim::analyzeMeasuredCurvature(basis, action);
-        for (Eigen::Index j = 2; j < dimension; ++j) {
-            const Eigen::VectorXd direction =
-                gpr::optim::nextMeasuredCurvatureDirection(
+        for (Eigen::Index j = 2; j < dimension;) {
+            // One residual probe preserves the cheapest negative-subspace
+            // rejection. Further independent pairs share four oracle ranks.
+            const Eigen::Index count = std::min<Eigen::Index>(
+                j == 2 ? 1 : 2, dimension - j);
+            const Eigen::MatrixXd directions =
+                gpr::optim::nextMeasuredCurvatureDirections(
                     complete_basis.leftCols(j), complete_action.leftCols(j),
                     complete, physical,
                     surrogate_spectrum_.valid ? surrogate_spectrum_.modes
-                                              : Eigen::MatrixXd{});
-            if (direction.size() != midpoint.R.cols()) return false;
-            complete_basis.col(j) = direction;
+                                              : Eigen::MatrixXd{},
+                    count);
+            if (directions.rows() != midpoint.R.cols() ||
+                directions.cols() != count)
+                return false;
+            complete_basis.middleCols(j, count) = directions;
             gpr::Observation probes;
-            probes.R.resize(2, midpoint.R.cols());
-            const Eigen::RowVectorXd offset =
-                separation * complete_basis.col(j).transpose();
-            probes.R.row(0) = midpoint.R.row(0) + offset;
-            probes.R.row(1) = midpoint.R.row(0) - offset;
+            probes.R.resize(2 * count, midpoint.R.cols());
+            for (Eigen::Index column = 0; column < count; ++column) {
+                const Eigen::RowVectorXd offset =
+                    separation * directions.col(column).transpose();
+                probes.R.row(2 * column) = midpoint.R.row(0) + offset;
+                probes.R.row(2 * column + 1) = midpoint.R.row(0) - offset;
+            }
             measure(probes);
             if (probes.G.rows() != probes.R.rows() ||
                 probes.G.cols() != probes.R.cols() || !probes.G.allFinite())
                 return false;
-            complete_action.col(j) =
-                (probes.G.row(0) - probes.G.row(1)).transpose() /
-                (2.0 * separation);
-            measured_dimension = j + 1;
+            for (Eigen::Index column = 0; column < count; ++column)
+                complete_action.col(j + column) =
+                    (probes.G.row(2 * column) - probes.G.row(2 * column + 1))
+                        .transpose() /
+                    (2.0 * separation);
+            measured_dimension = j + count;
+            j = measured_dimension;
             complete = gpr::optim::analyzeMeasuredCurvature(
                 complete_basis.leftCols(measured_dimension),
                 complete_action.leftCols(measured_dimension));
