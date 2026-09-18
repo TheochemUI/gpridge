@@ -1105,8 +1105,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         gpr::optim::physicalCurvatureBasis(midpoint.R, atoms_config);
     Eigen::VectorXd axis = orientation.row(0).transpose().normalized();
     Eigen::VectorXd transverse = additional_mode_;
-    const Eigen::MatrixXd transported =
-        gpr::optim::transportPhysicalDirections(index_search_directions_, physical);
+    const Eigen::MatrixXd transported = gpr::optim::transportPhysicalDirections(
+        index_search_directions_, physical);
     if (transported.cols() == 2) {
         axis = transported.col(0);
         transverse = transported.col(1);
@@ -1140,29 +1140,43 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     gpr::Observation plus, minus;
     plus.R = midpoint.R + separation * transverse.transpose();
     minus.R = midpoint.R - separation * transverse.transpose();
-    measure(plus);
-    measure(minus);
-    if (!plus.G.allFinite() || !minus.G.allFinite() ||
-        !(std::isfinite(dimer_sep) && dimer_sep > 0.0))
-        return false;
-
     // Every column of the index stencil has second-order truncation. A
     // forward axis action would contaminate the matrix's asymmetry with
     // first-order error and obscure resolved positive transverse modes.
     gpr::Observation axis_plus, axis_minus;
     axis_plus.R = midpoint.R + separation * axis.transpose();
     axis_minus.R = midpoint.R - separation * axis.transpose();
-    if (image1.R.rows() == axis_plus.R.rows() &&
+    const bool owned_axis_plus =
+        image1.R.rows() == axis_plus.R.rows() &&
         image1.R.cols() == axis_plus.R.cols() &&
         (image1.R.array() == axis_plus.R.array()).all() &&
         image1.G.rows() == 1 && image1.G.cols() == midpoint.R.cols() &&
-        image1.G.allFinite()) {
+        image1.G.allFinite();
+    if (!(std::isfinite(dimer_sep) && dimer_sep > 0.0)) return false;
+    // Independent stencil positions share one oracle dispatch. An owned
+    // axis endpoint remains an exact-position observation, without a new call.
+    gpr::Observation probes;
+    probes.R.resize(owned_axis_plus ? 3 : 4, midpoint.R.cols());
+    probes.R.row(0) = plus.R;
+    probes.R.row(1) = minus.R;
+    if (!owned_axis_plus) probes.R.row(2) = axis_plus.R;
+    probes.R.bottomRows(1) = axis_minus.R;
+    measure(probes);
+    if (probes.G.rows() != probes.R.rows() ||
+        probes.G.cols() != probes.R.cols() || !probes.G.allFinite() ||
+        probes.E.rows() != probes.R.rows() || !probes.E.allFinite())
+        return false;
+    const auto copy_probe = [&](gpr::Observation& target, gpr::Index_t row) {
+        target.resizeToMatch(probes, 1);
+        target.copyRow(0, probes, row);
+    };
+    copy_probe(plus, 0);
+    copy_probe(minus, 1);
+    if (owned_axis_plus)
         axis_plus = image1;
-    } else {
-        measure(axis_plus);
-    }
-    measure(axis_minus);
-    if (!axis_plus.G.allFinite() || !axis_minus.G.allFinite()) return false;
+    else
+        copy_probe(axis_plus, 2);
+    copy_probe(axis_minus, probes.R.rows() - 1);
 
     Eigen::MatrixXd basis(midpoint.R.cols(), 2);
     basis.col(0) = axis;
@@ -1344,7 +1358,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             // A negative Ritz pair can be resolved directly even when the
             // accumulated stencil error obscures its sign. Refine the first
             // ambiguous pair; an unresolved result continues space expansion.
-            if (!partial_refinement_attempted && measured_dimension < dimension &&
+            if (!partial_refinement_attempted &&
+                measured_dimension < dimension &&
                 complete.curvatures(1) < 0.0) {
                 partial_refinement_attempted = true;
                 const auto refined = refine_pair(complete.modes.leftCols(2));
@@ -2958,11 +2973,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 latent_force_variance =
                     std::isfinite(reported_variance_calibration) &&
                             reported_variance_calibration > 1.0
-                        ? proposed_force_variance / reported_variance_calibration
+                        ? proposed_force_variance /
+                              reported_variance_calibration
                         : proposed_force_variance;
                 if (selectDimerProposalGlobalizationAction(
                         curvature, current_residual, stop_citeria_dimer.force,
-                        proposed_force_variance, posterior_action_force_scale) ==
+                        proposed_force_variance,
+                        posterior_action_force_scale) ==
                     DimerProposalGlobalizationAction::OracleTrustedTrial)
                     residual_action =
                         DimerResidualGlobalizationAction::OracleTrustedTrial;
