@@ -2346,7 +2346,7 @@ public:
     [[nodiscard]] OieOracleTargetDecision selectSurrogateRepairTarget(
         const OieOracleTargetDecision& fallback, const char* inner_exit,
         const OieBandPosteriorReadiness& readiness,
-        bool current_ci_certificate_required) const;
+        bool measurement_owned) const;
 
     [[nodiscard]] OieOracleTargetDecision selectRecoveryModelGrowthTarget(
         const OieOracleTargetDecision& fallback, int image_index) const;
