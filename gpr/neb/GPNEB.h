@@ -41,6 +41,7 @@
 #include "OuterIterCompositionTrace.h"
 #include "Session.h"    // gpr::neb::ActiveLearningSession
 #include "gpr/Enums.h"  // gpr::HyperparameterOptimizationMode
+#include "gpr/auxiliary/ElementPairContactFloor.h"
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/optimization/SketchedHessianH0.h"
 #include "structures/Structures.h"  // gpr::UncertaintyMode
@@ -340,6 +341,10 @@ struct GPNEBConfig {
     bool restricted_variance_acquisition = false;
 
     int n_atoms = 0;  // for IDPP
+    // Atomic numbers of the band's atoms (frame order). They key the
+    // per-element-pair contact floor of the band domain (the ZBL prior's
+    // repulsion onset); empty falls back to the endpoint scalar bound.
+    std::vector<int> atomic_numbers;
     bool use_idpp = true;
     bool use_sidpp = false;  // sequential IDPP for initial path
     double sidpp_alpha = 0.33;
@@ -1927,7 +1932,8 @@ bool applyOieMeasuredClimbingImageStep(
     NEBOracle& oracle, int& oracle_calls, bool project_rotations,
     double conv_tol, double max_radius, double& radius,
     bool surrogate_measured_non_descent, int outer, bool verbose,
-    const std::array<double, 9>& cell, double contact_floor);
+    const std::array<double, 9>& cell,
+    const gpr::geometry::ElementPairContactFloor& contact_floor);
 
 bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                const Eigen::VectorXd& previous_position,
@@ -2526,6 +2532,9 @@ struct NEBBandObjectiveGeodesicOptions {
     bool enabled = false;
     int n_atoms = 0;
     std::vector<char> moving_atoms;
+    // Atomic numbers (frame order) for the per-element-pair contact floor;
+    // empty keeps the scalar endpoint bound alone.
+    std::vector<int> atomic_numbers;
     std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
         internal_coordinates;
     // Minimum-interatomic-distance step limit (Goswami 2026 Eq. 5.3, r_limit
@@ -2627,7 +2636,7 @@ private:
     NEBPath& path_;
     std::function<bool()> refresh_;
     NEBBandObjectiveGeodesicOptions geodesic_;
-    double contact_floor_ = 0.0;
+    gpr::geometry::ElementPairContactFloor contact_floor_;
     int fixed_image_index_ = -1;
     std::vector<char> active_images_;
     bool clean_ = false;
