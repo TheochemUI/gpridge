@@ -8404,9 +8404,26 @@ TEST(ActivePosteriorTest,
     model.calculatePotentialDispatched(before);
     ASSERT_TRUE(model.fitActivePosterior(full, {true}, false));
     EXPECT_EQ(model.activeFitAnchorCountForTesting(), 4);
+    for (const auto& score: model.activeKernelEvidence())
+        std::cerr << "[anchor-subset] kernel=" << score.kernel
+                  << " optimized=" << score.optimized
+                  << " selected=" << score.selected
+                  << " default_initial=" << score.default_initial_map
+                  << " initial=" << score.initial_map
+                  << " final=" << score.final_map
+                  << " evaluations=" << score.objective_evaluations
+                  << " nlml=" << score.nlml << "\n";
+    std::cerr
+        << "[anchor-subset] fitted theta "
+        << model.getSexpAtCovarianceFunction().combineParameters().transpose()
+        << "\n";
     Observation after;
     after.R = full.R;
     model.calculatePotentialDispatched(after);
+    for (Eigen::Index row = 0; row <= n; ++row)
+        std::cerr << "[anchor-subset] row " << row << " before "
+                  << before.E(row, 0) << " after " << after.E(row, 0)
+                  << " target " << full.E(row, 0) << "\n";
     // The correction explains the added row ...
     EXPECT_GT(std::abs(before.E(n, 0) - full.E(n, 0)), 0.1);
     EXPECT_LT(std::abs(after.E(n, 0) - full.E(n, 0)), 0.05);
