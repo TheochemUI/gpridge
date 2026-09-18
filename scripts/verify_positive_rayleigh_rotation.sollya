@@ -1,0 +1,18 @@
+prec = 256!;
+display = decimal!;
+/* Binary64 signs of the mixed-curvature rotation witness. */
+p = round(1/5, D, RN);
+q = round(2, D, RN);
+b = round(4/5, D, RN);
+determinant = round(round(p*q, D, RN) - round(b*b, D, RN), D, RN);
+gap = round(p-q, D, RN);
+discriminant = round(round(gap*gap, D, RN) + round(4*round(b*b,D,RN),D,RN),D,RN);
+root = round(sqrt(discriminant), D, RN);
+lowest = round(round(round(p+q,D,RN)-root,D,RN)/2,D,RN);
+reference = 11/10-sqrt(145)/10;
+print("CHECK initial_positive", p > 0);
+print("CHECK negative_determinant", determinant < 0);
+print("CHECK negative_lowest_mode", lowest < 0);
+print("CHECK witness_roundoff", abs(lowest-reference) < 2^(-48));
+print("LOWEST_MODE_ERROR", abs(lowest-reference));
+quit;
