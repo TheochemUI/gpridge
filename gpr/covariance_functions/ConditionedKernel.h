@@ -55,6 +55,10 @@ public:
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
 
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
     [[nodiscard]] MeanFunction prepareMean(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
