@@ -943,6 +943,10 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
             return false;
         state->posterior.prepareLocalPrediction();
         state->kernel_projection = std::move(projection);
+        // The subset served the fit; the state conditions on every anchor
+        // from here on (mean expansion, refresh and prediction all read
+        // the conditioning's positions).
+        state->conditioning.fit_anchor_rows.clear();
     }
     state->kernel = std::move(state->kernel_projection)
                         .intoKernel(state->kernel, state->conditioning.anchors);
