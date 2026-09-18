@@ -1855,6 +1855,33 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
                                                                            : 2;
 }
 
+void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer)
+{
+    // Final saddle estimate in a parseable block so single-ended campaigns
+    // can align it against a reference geometry (IRA) without re-deriving
+    // it from the trajectory.
+    if (shouldReportProcessStatus()) {
+        const Eigen::VectorXd x_final = atomic_dimer.getFinalCoordOfMidPoint();
+        std::cout << "Oracle calls (dimer total): "
+                  << atomic_dimer.getTotalForceCalls() << "\n";
+        std::cout << "Final midpoint energy (eV): " << std::setprecision(12)
+                  << atomic_dimer.getFinalEnergy() << "\n";
+        std::cout << "Final midpoint force norm: "
+                  << atomic_dimer.getFinalForceNormForConvergence() << "\n";
+        std::cout
+            << "Final midpoint curvature: " << atomic_dimer.getFinalCurvature()
+            << "  (dimer lowest mode; negative at a first-order saddle)\n";
+        std::cout << "Final midpoint coordinates (" << x_final.size() / 3
+                  << " atoms):\n";
+        for (Eigen::Index a = 0; a + 2 < x_final.size(); a += 3) {
+            std::cout << "  " << std::setprecision(17) << x_final(a) << " "
+                      << x_final(a + 1) << " " << x_final(a + 2) << "\n";
+        }
+        std::cout << "End of final midpoint coordinates\n";
+    }
+    std::cout << std::flush;
+}
+
 bool measureDimerOracleStencil(const CliArgs& cli,
                                const atmd::AtomicDimer& dimer,
                                const std::array<double, 9>& cell,
@@ -1932,6 +1959,7 @@ int main(int argc, char** argv)
     bool oracle_stencil_ok = cli.oracle_stencil_output.empty();
     const auto execute_search = [&](pot::PotentialWrapper& potential) {
         atomic_dimer.execute(potential);
+        reportDimerSearch(atomic_dimer);
         if (!cli.oracle_stencil_output.empty() && atomic_dimer.getConverged())
             oracle_stencil_ok = measureDimerOracleStencil(
                 cli, atomic_dimer, validation_cell, potential);
@@ -2262,28 +2290,6 @@ int main(int argc, char** argv)
 #endif
     }
 
-    // Final saddle estimate in a parseable block so single-ended campaigns
-    // can align it against a reference geometry (IRA) without re-deriving
-    // it from the trajectory.
-    if (shouldReportProcessStatus()) {
-        const Eigen::VectorXd x_final = atomic_dimer.getFinalCoordOfMidPoint();
-        std::cout << "Oracle calls (dimer total): "
-                  << atomic_dimer.getTotalForceCalls() << "\n";
-        std::cout << "Final midpoint energy (eV): " << std::setprecision(12)
-                  << atomic_dimer.getFinalEnergy() << "\n";
-        std::cout << "Final midpoint force norm: "
-                  << atomic_dimer.getFinalForceNormForConvergence() << "\n";
-        std::cout
-            << "Final midpoint curvature: " << atomic_dimer.getFinalCurvature()
-            << "  (dimer lowest mode; negative at a first-order saddle)\n";
-        std::cout << "Final midpoint coordinates (" << x_final.size() / 3
-                  << " atoms):\n";
-        for (Eigen::Index a = 0; a + 2 < x_final.size(); a += 3) {
-            std::cout << "  " << std::setprecision(17) << x_final(a) << " "
-                      << x_final(a + 1) << " " << x_final(a + 2) << "\n";
-        }
-        std::cout << "End of final midpoint coordinates\n";
-    }
     const int search_exit_code = atmd::convergenceExitCode(atomic_dimer);
     const int exit_code = search_exit_code == EXIT_SUCCESS && !oracle_stencil_ok
                               ? 2
