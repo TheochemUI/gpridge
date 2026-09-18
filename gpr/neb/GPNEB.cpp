@@ -5462,6 +5462,18 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
         return decision(-1, OieOracleSelectionArm::None);
     }
 
+    // A geometric frontier blocks the surrogate solve independently of its
+    // variance. Ordinary CI samples cannot release a distant frontier;
+    // measurements owned by activation or convergence retain priority.
+    if (climbing_image_converged_only_ && ci_active_ &&
+        !current_chain_required &&
+        accepted_drift.kind == OieAcceptedDriftKind::GeometricTrustBoundary &&
+        isInterior(accepted_drift.image_index) &&
+        !hasTrueCurrentOracleData(accepted_drift.image_index)) {
+        return decision(accepted_drift.image_index,
+                        OieOracleSelectionArm::AcceptedDrift);
+    }
+
     // The convergence target needs its measured force before ordinary
     // uncertainty elsewhere can decide which data the supported band needs.
     // A current CI measurement releases this priority to the band certificate.
@@ -5560,6 +5572,13 @@ OieOracleTargetPlanner::selectRequiredCurrentChainMeasurementTarget(
     OieAcceptedDriftTarget blocking_drift) const
 {
     if (!isInterior(image_index)) return fallback;
+    if (climbing_image_converged_only_ && ci_active_ &&
+        blocking_drift.kind == OieAcceptedDriftKind::GeometricTrustBoundary &&
+        isInterior(blocking_drift.image_index) &&
+        fallback.image_index == blocking_drift.image_index &&
+        fallback.arm == OieOracleSelectionArm::AcceptedDrift) {
+        return fallback;
+    }
     if (blocking_drift.kind == OieAcceptedDriftKind::PredictionKernelBoundary &&
         isInterior(blocking_drift.image_index) &&
         fallback.image_index == blocking_drift.image_index &&
