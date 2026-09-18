@@ -298,6 +298,58 @@ TEST_F(ScalapackMPIConsistencyTest,
 }
 
 #ifdef GPR_LINALG_SCALAPACK
+TEST_F(ScalapackMPIConsistencyTest,
+       SmallOracleBatchesUseAvailableRanksWithoutDuplicateMeasurements)
+{
+    gpr::linalg::DistributedState::instance().initialize();
+    int ranks = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+    aux::ProblemSetUp setup;
+    auto atoms_config = makeConfig();
+    gpr::vector3_reg cell[3] = {Eigen::Vector3d(10.0, 0.0, 0.0),
+                                Eigen::Vector3d(0.0, 10.0, 0.0),
+                                Eigen::Vector3d(0.0, 0.0, 10.0)};
+    for (const int images: {1, 2, 3, 5}) {
+        SCOPED_TRACE(images);
+        gpr::Observation observation;
+        observation.R.resize(images, 6);
+        for (int row = 0; row < images; ++row)
+            for (int column = 0; column < 6; ++column)
+                observation.R(row, column) = row + (column + 1) / 8.0;
+        int local_calls = 0;
+        pot::PotentialWrapper potential(
+            [&local_calls](long atoms, const double* positions, const int*,
+                            double* forces, double* energy, double*,
+                            const double*) {
+                ++local_calls;
+                *energy = 0.0;
+                for (long i = 0; i < 3 * atoms; ++i) {
+                    *energy += 0.5 * positions[i] * positions[i];
+                    forces[i] = -positions[i];
+                }
+            });
+        gpr::Index_t calls = 7;
+        setup.calculateGeneralPotential(atoms_config, cell, observation,
+                                         potential, calls);
+        EXPECT_EQ(calls, 7u + images);
+        EXPECT_LE(local_calls, (images + ranks - 1) / ranks);
+        int measured_calls = 0;
+        MPI_Allreduce(&local_calls, &measured_calls, 1, MPI_INT, MPI_SUM,
+                      MPI_COMM_WORLD);
+        EXPECT_EQ(measured_calls, images);
+        ASSERT_EQ(observation.E.rows(), images);
+        ASSERT_EQ(observation.G.rows(), images);
+        ASSERT_EQ(observation.G.cols(), 6);
+        for (int row = 0; row < images; ++row) {
+            EXPECT_DOUBLE_EQ(observation.E(row, 0),
+                              0.5 * observation.R.row(row).squaredNorm());
+            for (int column = 0; column < 6; ++column)
+                EXPECT_DOUBLE_EQ(observation.G(row, column),
+                                  observation.R(row, column));
+        }
+    }
+}
+
 TEST_F(ScalapackMPIConsistencyTest, GpOieSingleImageOracleIsDistributed)
 {
     gpr::linalg::DistributedState::instance().initialize();
