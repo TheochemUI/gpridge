@@ -24,6 +24,13 @@ void LikGaussian::evaluateLogPriorGradient(FieldMatrixd& lpg)
     lpg.resize(0, 0);
 }
 
+Eigen::VectorXd LikGaussian::evaluateTrainingVariance(const Coord& x)
+{
+    FieldMatrixd covariance;
+    evaluateTrainingCovarianceMatrix(x, covariance);
+    return covariance.diagonal();
+}
+
 void LikGaussian::evaluateTrainingCovarianceMatrix(const Coord& x,
                                                    FieldMatrixd& C)
 {

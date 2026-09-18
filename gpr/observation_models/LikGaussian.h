@@ -57,6 +57,9 @@ public:
      */
     void evaluateTrainingCovarianceMatrix(const Coord& x, FieldMatrixd& C);
 
+    /// Noise on each assembly row, including virtual and robust geometry tags.
+    Eigen::VectorXd evaluateTrainingVariance(const Coord& x);
+
     /**
      * @brief Set sigma2 value.
      */
