@@ -1464,8 +1464,11 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             gpr::Observation trial;
             trial.R = midpoint.R + sign * length * escape.transpose();
             gpr::LBFGSInfo step_info;
-            (void)limitTranslation(midpoint.R, step_info, trial.R);
-            (void)retractTranslation(midpoint.R, trial.R);
+            // True curvature and a measured energy line search own this
+            // step. The GP radius controls surrogate proposals only.
+            (void)limitTranslationGeometry(midpoint.R, step_info, trial.R);
+            (void)retractTranslationGeometry(midpoint.R, trial.R);
+            (void)limitTranslationGeometry(midpoint.R, step_info, trial.R);
             if (!trial.R.allFinite() ||
                 dimerGeometriesCoincide(trial.R, midpoint.R))
                 continue;
@@ -1481,8 +1484,16 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         if (!distinct_trial) break;
     }
     if (measured_trial_trust_ &&
-        !dimerGeometriesCoincide(recovery.R, midpoint.R))
+        !dimerGeometriesCoincide(recovery.R, midpoint.R)) {
+        // The measured displacement supplies a local spread for the full
+        // refit at its new anchor. Subsequent GP proposals retain their
+        // force-agreement acceptance and radius contraction.
+        const double spread = (recovery.R - midpoint.R).norm();
+        if (measured_trial_trust_->tau() * spread >
+            measured_trial_trust_->radius())
+            measured_trial_trust_->initFromTrainingSpread(spread);
         setMeasuredTrialAnchor(recovery.R);
+    }
     log_man << "Second negative mode: retaining the measured escape at "
             << (recovery.R - midpoint.R).norm()
             << " displacement for a full GP refit.\n";
@@ -2289,6 +2300,18 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R,
                                    gpr::LBFGSInfo& trans_info,
                                    gpr::Coord& R_new)
 {
+    const bool limited = limitTranslationGeometry(R, trans_info, R_new);
+    if (limitMeasuredTrial(R, R_new)) {
+        resetTranslationHistory(trans_info);
+        return true;
+    }
+    return limited;
+}
+
+bool AtomicDimer::limitTranslationGeometry(const gpr::Coord& R,
+                                           gpr::LBFGSInfo& trans_info,
+                                           gpr::Coord& R_new)
+{
     aux::Distance distance;
     gpr::FieldMatrixd R_diff;
     gpr::FieldMatrixd dist;
@@ -2368,14 +2391,18 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R,
             step_length_is_larger_than_limit = true;
         }
     }
-    if (limitMeasuredTrial(R, R_new)) {
-        resetTranslationHistory(trans_info);
-        step_length_is_larger_than_limit = true;
-    }
     return step_length_is_larger_than_limit;
 }
 
 bool AtomicDimer::retractTranslation(const gpr::Coord& R, gpr::Coord& R_new)
+{
+    const bool retracted = retractTranslationGeometry(R, R_new);
+    if (retracted) (void)limitMeasuredTrial(R, R_new);
+    return retracted;
+}
+
+bool AtomicDimer::retractTranslationGeometry(const gpr::Coord& R,
+                                             gpr::Coord& R_new)
 {
     if (R.rows() != 1 || R_new.rows() != 1 || R.cols() != R_new.cols() ||
         R.cols() < 6 || R.cols() % 3 != 0 || !R.allFinite() ||
@@ -2409,7 +2436,6 @@ bool AtomicDimer::retractTranslation(const gpr::Coord& R, gpr::Coord& R_new)
             return false;
         if ((retracted.array() == positions.array()).all()) return false;
         R_new.row(0) = retracted.transpose();
-        (void)limitMeasuredTrial(R, R_new);
         return true;
     } catch (const std::invalid_argument&) {
         return false;
