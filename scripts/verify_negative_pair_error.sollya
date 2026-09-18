@@ -9,8 +9,8 @@ for weak in [|1e-2, 2e-4, 1.6674378e-4, 5e-8|] do {
     gap = round(d-a, D, RN);
     half_gap = round(gap/2, D, RN);
     root_value = round(sqrt(half_gap^2+b^2), D, RN);
-    denominator = round(root_value + half_gap, D, RN);
-    correction = round(b * round(b / denominator, D, RN), D, RN);
+    eigen_denominator = round(root_value + half_gap, D, RN);
+    correction = round(b * round(b / eigen_denominator, D, RN), D, RN);
     bound = round(d + correction, D, RN);
     exact = (a+d+sqrt((a-d)^2+4*b^2))/2;
     allowance = 64 * 2^(-52) * (abs(a)+abs(d)+2*abs(b));
