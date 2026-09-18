@@ -1270,8 +1270,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         const double independence =
             std::sqrt(std::numeric_limits<double>::epsilon()) *
             std::sqrt(static_cast<double>(midpoint.R.cols()));
-        for (Eigen::Index j = 0; j < dimension && filled < dimension; ++j) {
-            Eigen::VectorXd direction = physical.col(j);
+        const auto append_direction = [&](Eigen::VectorXd direction) {
+            if (filled == dimension || !direction.allFinite()) return;
             for (int pass = 0; pass < 2; ++pass)
                 direction -=
                     complete_basis.leftCols(filled) *
@@ -1280,41 +1280,60 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             const double norm = direction.norm();
             if (norm > independence)
                 complete_basis.col(filled++) = direction / norm;
-        }
+        };
+        // The GP orders the measurements; only measured Ritz values reject
+        // the candidate. Physical basis columns complete any missing span.
+        if (surrogate_spectrum_.valid &&
+            surrogate_spectrum_.modes.rows() == midpoint.R.cols())
+            for (Eigen::Index j = 0;
+                 j < surrogate_spectrum_.modes.cols() && filled < dimension;
+                 ++j)
+                append_direction(surrogate_spectrum_.modes.col(j));
+        for (Eigen::Index j = 0; j < dimension && filled < dimension; ++j)
+            append_direction(physical.col(j));
         if (filled != dimension) return false;
         Eigen::MatrixXd complete_action(midpoint.R.cols(), dimension);
         complete_action.leftCols(2) = action;
-        const Eigen::Index missing = dimension - 2;
-        if (missing > 0) {
+        Eigen::Index measured_dimension = 2;
+        auto complete = gpr::optim::analyzeMeasuredCurvature(basis, action);
+        for (Eigen::Index j = 2; j < dimension; ++j) {
             gpr::Observation probes;
-            probes.R.resize(2 * missing, midpoint.R.cols());
-            for (Eigen::Index j = 0; j < missing; ++j) {
-                const Eigen::RowVectorXd offset =
-                    separation * complete_basis.col(j + 2).transpose();
-                probes.R.row(2 * j) = midpoint.R.row(0) + offset;
-                probes.R.row(2 * j + 1) = midpoint.R.row(0) - offset;
-            }
+            probes.R.resize(2, midpoint.R.cols());
+            const Eigen::RowVectorXd offset =
+                separation * complete_basis.col(j).transpose();
+            probes.R.row(0) = midpoint.R.row(0) + offset;
+            probes.R.row(1) = midpoint.R.row(0) - offset;
             measure(probes);
             if (probes.G.rows() != probes.R.rows() ||
                 probes.G.cols() != probes.R.cols() || !probes.G.allFinite())
                 return false;
-            for (Eigen::Index j = 0; j < missing; ++j)
-                complete_action.col(j + 2) =
-                    (probes.G.row(2 * j) - probes.G.row(2 * j + 1))
-                        .transpose() /
-                    (2.0 * separation);
+            complete_action.col(j) =
+                (probes.G.row(0) - probes.G.row(1)).transpose() /
+                (2.0 * separation);
+            measured_dimension = j + 1;
+            complete = gpr::optim::analyzeMeasuredCurvature(
+                complete_basis.leftCols(measured_dimension),
+                complete_action.leftCols(measured_dimension));
+            if (!complete.valid) return false;
+            // Two resolved negative Ritz values supply a negative definite
+            // subspace of the physical Hessian, irrespective of its unmeasured
+            // complement. Positive acceptance requires the complete space.
+            if (complete.curvatures(1) <
+                -std::max(complete.resolution, transverse_resolution))
+                break;
         }
-        const auto complete = gpr::optim::analyzeMeasuredCurvature(
-            complete_basis, complete_action);
         if (!complete.valid) return false;
         const double resolution =
             std::max(complete.resolution, transverse_resolution);
-        log_man << "Measured complete dimer spectrum: dimension " << dimension
-                << ", lowest curvatures "
+        log_man << "Measured "
+                << (measured_dimension == dimension ? "complete" : "partial")
+                << " dimer spectrum: dimension " << measured_dimension << " of "
+                << dimension << ", lowest curvatures "
                 << complete.curvatures.head(2).transpose() << ", resolution "
-                << resolution << ", additional observations " << 2 * missing
-                << ".\n";
-        if (complete.curvatures(0) < -resolution &&
+                << resolution << ", additional observations "
+                << 2 * (measured_dimension - 2) << ".\n";
+        if (measured_dimension == dimension &&
+            complete.curvatures(0) < -resolution &&
             complete.curvatures(1) > resolution)
             return true;
         if (complete.curvatures(1) < -resolution) {
