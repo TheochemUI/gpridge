@@ -276,9 +276,14 @@ surrogate is built, trained, and trusted.
 | `--profile-energy-split <bool>` | bool | false | Time-split the energy prediction path. |
 | `--profile-gradient-split <bool>` | bool | false | Time-split the gradient prediction path. |
 
+Both `gprn` and `gprd` accept `--oracle-stencil` and `--oracle-stencil-step`.
 The Cartesian stencil contains `6*N + 1` independent oracle measurements for
-`N` atoms. Its calls contribute to `Oracle calls (with validation)` and are
-excluded from `Oracle calls (to convergence)`. The native index certificate
+`N` atoms. In `gprn`, its calls contribute to `Oracle calls (with validation)`
+and are excluded from `Oracle calls (to convergence)`. In `gprd`, the
+`Cartesian validation stencil` line reports validation calls and wall time
+separately from `Oracle calls (dimer total)`. Each driver uses the same
+potential instance and assigns each stencil position to one MPI rank.
+The native index certificate
 uses its own projected displacement stencil. The JSON retains unprojected
 gradients in eV/Angstrom so `scripts/validate_saddle.py::analyze_saddle` can
 apply its Cartesian finite differences, mass weighting, and rigid-mode
