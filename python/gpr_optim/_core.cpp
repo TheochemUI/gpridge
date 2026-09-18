@@ -563,6 +563,8 @@ NB_MODULE(_core, m) {
               "Atom IDs, shape (1, N_atoms), dtype uint32")
       .def_rw("atomic_nrs", &gpr::AtomsConfiguration::atomicNrs,
               "Atomic numbers, shape (1, N_atoms), dtype int32")
+      .def_rw("atomic_masses", &gpr::AtomsConfiguration::atomic_masses,
+              "Input isotope masses, shape (N_atoms,); empty selects unit masses")
       .def_rw("evict_frozen", &gpr::AtomsConfiguration::evict_frozen,
               "Active-frozen-set policy: when true, active frozen atoms that "
               "leave actdist_fro are returned to inactive (non-monotonic "

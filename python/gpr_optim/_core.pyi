@@ -231,6 +231,7 @@ class AtomsConfiguration:
     is_frozen: NDArray[np.uint8]
     id: NDArray[np.uint32]
     atomic_nrs: NDArray[np.int32]
+    atomic_masses: NDArray[np.float64]
     evict_frozen: bool
     nn_frozen: int
     nn_auto: bool
