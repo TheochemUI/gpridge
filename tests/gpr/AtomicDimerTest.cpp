@@ -6162,7 +6162,8 @@ void AtomicDimerTest::verifyCenteredMeasuredSpectrum()
 }
 
 void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
-    bool negative_complement, bool coupled_complement, double cross_stencil_error)
+    bool negative_complement, bool coupled_complement, double cross_stencil_error,
+    int repeat_index_check)
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
@@ -6198,7 +6199,7 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
         reduced(5, 5) = 1.0;
         reduced(1, 5) = reduced(5, 1) = 2.0;
     }
-    const Eigen::MatrixXd hessian = modes * reduced * modes.transpose();
+    Eigen::MatrixXd hessian = modes * reduced * modes.transpose();
     const double cross_quartic =
         cross_stencil_error / (dimer.dimer_sep * dimer.dimer_sep);
     std::size_t measured = 0;
@@ -6241,6 +6242,30 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
     } else {
         EXPECT_EQ(recovery.R, reference);
     }
+    if (repeat_index_check != 0) {
+        ASSERT_TRUE(negative_complement);
+        midpoint = recovery;
+        if (repeat_index_check > 1) {
+            reduced(2, 2) = 0.2;
+            hessian = modes * reduced * modes.transpose();
+            const auto delta = (midpoint.R - reference).row(0).transpose().eval();
+            midpoint.G = (hessian * delta).transpose();
+            midpoint.E(0) = 0.5 * delta.dot(hessian * delta);
+        }
+        dimer.image1.clear();
+        const auto calls_before = totalRecoveryCalls(measured);
+        EXPECT_EQ(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                       oracle, recovery),
+                  repeat_index_check > 1);
+        const auto fresh_calls = totalRecoveryCalls(measured) - calls_before;
+        if (repeat_index_check == 1) {
+            EXPECT_EQ(fresh_calls, 5u);
+            EXPECT_LT(recovery.E(0), midpoint.E(0));
+        } else {
+            EXPECT_EQ(fresh_calls, 12u);
+            EXPECT_EQ(recovery.R, midpoint.R);
+        }
+    }
 }
 
 TEST_F(AtomicDimerTest, MeasuredNegativeSubspaceStopsComplementAcquisition)
@@ -6261,6 +6286,16 @@ TEST_F(AtomicDimerTest, MeasuredRitzResidualFindsCoupledNegativeComplement)
 TEST_F(AtomicDimerTest, MeasuredRitzPairRefinesBeforeAcquiringPositiveComplement)
 {
     verifyProgressiveMeasuredSpectrum(true, false, 0.05);
+}
+
+TEST_F(AtomicDimerTest, UnstableDirectionsAreRemeasuredBeforeRepeatingAnEscape)
+{
+    verifyProgressiveMeasuredSpectrum(true, false, 0.0, 1);
+}
+
+TEST_F(AtomicDimerTest, TransportedDirectionsCannotCertifyTheUnmeasuredComplement)
+{
+    verifyProgressiveMeasuredSpectrum(true, false, 0.0, 2);
 }
 
 void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance()

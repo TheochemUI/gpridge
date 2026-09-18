@@ -140,7 +140,8 @@ public:
     void verifyFiniteForceMassMetric();
     void verifyProgressiveMeasuredSpectrum(bool negative_complement,
                                            bool coupled_complement = false,
-                                           double cross_stencil_error = 0.0);
+                                           double cross_stencil_error = 0.0,
+                                           int repeat_index_check = 0);
     void verifySurrogateNegativeModesMeasuredBeforeTranslation();
     void verifyFittedKernelRetainedUntilContradiction();
     void verifyRefitChecksCurrentPosterior(bool curvature_contradiction);
