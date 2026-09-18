@@ -682,29 +682,34 @@ std::vector<Eigen::Index> GaussianProcessRegression::selectActiveFitAnchors(
     const std::vector<bool>& active_lengths) const
 {
     // The background fits its hyperparameters on fps_options.history rows;
-    // the correction fits on as many anchors, the ones the correction
-    // kernel couples most strongly to the added rows at the start of the
-    // fit. Fewer anchors than that keep every anchor, which leaves the
-    // small fixtures and the early outers exactly as before.
+    // the correction fits on as many anchors, the ones nearest the added
+    // rows in the pair-distance metric of the current length scales (the
+    // metric the admission rules use). Fewer anchors than that keep every
+    // anchor, which leaves the small fixtures and the early outers exactly
+    // as before.
+    (void)active_lengths;
     std::vector<Eigen::Index> selected;
     const Eigen::Index limit = static_cast<Eigen::Index>(std::max(
         1, std::min(fps_options.history, std::numeric_limits<int>::max() / 2)));
     if (anchors.rows() <= limit || added.rows() <= 0 || !sexpat_cov_func)
         return selected;
-    const auto kernel = makeActiveCovarianceOperator(
-        sexpat_cov_func->combineParameters(), active_lengths);
-    if (!kernel) return selected;
-    const Eigen::MatrixXd coupling =
-        kernel->covarianceBlock(added, anchors, -1, -1);
-    if (coupling.rows() != added.rows() || coupling.cols() != anchors.rows() ||
-        !coupling.allFinite())
+    aux::Distance distance;
+    FieldMatrixd dist;
+    distance.dist_at(added, anchors, atoms_config,
+                     sexpat_cov_func->getLengthScaleRef(), dist);
+    if (dist.rows() != added.rows() || dist.cols() != anchors.rows() ||
+        !dist.allFinite()) {
+        if (report_level >= 1)
+            log_man << "Active fit anchors: every anchor (pair-distance "
+                       "ranking unavailable).\n";
         return selected;
-    const Eigen::VectorXd score = coupling.cwiseAbs().colwise().maxCoeff();
+    }
+    const Eigen::VectorXd score = dist.colwise().minCoeff();
     std::vector<Eigen::Index> order(static_cast<std::size_t>(anchors.rows()));
     std::iota(order.begin(), order.end(), Eigen::Index{0});
     std::stable_sort(
         order.begin(), order.end(),
-        [&](Eigen::Index a, Eigen::Index b) { return score(a) > score(b); });
+        [&](Eigen::Index a, Eigen::Index b) { return score(a) < score(b); });
     selected.assign(order.begin(), order.begin() + limit);
     std::sort(selected.begin(), selected.end());
     return selected;
