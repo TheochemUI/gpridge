@@ -584,6 +584,21 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
                     std::isfinite(resolution1) && std::isfinite(resolution2) &&
                     out.oracle_curvature1 < -resolution1 &&
                     out.oracle_curvature2 > resolution2;
+    const auto measure_refinement = [&](const Eigen::MatrixXd& trial_positions) {
+        const auto probed = detail::evaluateOwnedOraclePositions(
+            trial_positions.transpose(), oracle);
+        out.oracle_calls += static_cast<int>(trial_positions.rows());
+        bool valid = true;
+        for (Eigen::Index i = 0; i < trial_positions.rows(); ++i) {
+            if (probed.valid[i])
+                session.appendObservation(
+                    trial_positions.row(i).transpose(), probed.energy[i],
+                    probed.gradient.row(i).transpose());
+            else
+                valid = false;
+        }
+        return valid ? Eigen::MatrixXd(probed.gradient) : Eigen::MatrixXd{};
+    };
     // A negative definite measured compression rejects index one even when
     // errors elsewhere in the full stencil obscure this pair. Its direct
     // resolution supplies an escape only; positive acceptance retains the
@@ -595,22 +610,7 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
         pair.col(0) = out.mode1;
         pair.col(1) = out.mode2;
         const auto refined = gpr::optim::refineMeasuredCurvature(
-            x, pair, h, [&](const Eigen::MatrixXd& trial_positions) {
-                const auto probed = detail::evaluateOwnedOraclePositions(
-                    trial_positions.transpose(), oracle);
-                out.oracle_calls += static_cast<int>(trial_positions.rows());
-                bool valid = true;
-                for (Eigen::Index i = 0; i < trial_positions.rows(); ++i) {
-                    if (probed.valid[i])
-                        session.appendObservation(
-                            trial_positions.row(i).transpose(), probed.energy[i],
-                            probed.gradient.row(i).transpose());
-                    else
-                        valid = false;
-                }
-                return valid ? Eigen::MatrixXd(probed.gradient)
-                             : Eigen::MatrixXd{};
-            });
+            x, pair, h, measure_refinement);
         if (refined.valid && refined.negative_pair_upper_bound < 0.0) {
             out.oracle_curvature1 = refined.curvatures(0);
             out.oracle_curvature2 = refined.curvatures(1);
@@ -625,6 +625,17 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
                       << refined.resolution << ", upper bound "
                       << refined.negative_pair_upper_bound << ")" << std::endl;
         }
+    }
+    if (!out.certified && out.oracle_curvature2 >= -resolution2) {
+        out.positive_complement_lower_bound =
+            gpr::optim::refinePositiveCurvatureComplement(
+                measured, dimension, x, h, measure_refinement);
+        out.certified = out.positive_complement_lower_bound > 0.0;
+        if (out.certified)
+            out.reason = "resolved complete positive complement";
+        std::cout << "[ocineb] refined complete positive-complement lower bound "
+                  << out.positive_complement_lower_bound
+                  << ", physical dimension " << dimension << std::endl;
     }
     if (!out.certified && std::abs(out.oracle_curvature2) <= resolution2) {
         out.reason = "second physical curvature is unresolved";
