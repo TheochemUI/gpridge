@@ -35,6 +35,19 @@ public:
         std::function<Eigen::MatrixXd(const Eigen::MatrixXd&)>;
     using MeanHessianFunction = std::function<bool(
         const Eigen::VectorXd&, const Eigen::VectorXd&, Eigen::VectorXd&)>;
+    using HessianAction =
+        std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
+    using MeanHessianPreparation =
+        std::function<HessianAction(const Eigen::VectorXd&)>;
+
+    /// Own the fitted mean coefficients and construct a scoped linear
+    /// Hessian operator at each requested geometry. No query is retained by
+    /// the fitted model. An empty preparation requests the directional path.
+    [[nodiscard]] virtual MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd&, const Eigen::VectorXd&) const
+    {
+        return {};
+    }
 
     /// Immutable observation functionals for a fixed right operand. Query
     /// geometries are evaluated afresh; an empty function requests fallback.
