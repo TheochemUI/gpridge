@@ -1427,9 +1427,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
             detail::addSeparatedConstantNugget(const_cov_fun.get(), x_ind,
                                                kernelNuggetCoefficient(n),
                                                cov_matrix);
-        FieldMatrixd C_lik;
-        lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
-        cov_matrix += C_lik;
+        cov_matrix.diagonal() += lik_gaussian->evaluateTrainingVariance(x);
     } else {
         // Public dense assembly contract: every rank receives the same
         // covariance matrix. The direct Cholesky path uses
@@ -1461,9 +1459,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
             detail::addSeparatedConstantNugget(const_cov_fun.get(), x_ind,
                                                kernelNuggetCoefficient(n),
                                                cov_matrix);
-        FieldMatrixd C_lik;
-        lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
-        cov_matrix += C_lik;
+        cov_matrix.diagonal() += lik_gaussian->evaluateTrainingVariance(x);
     }
 #else
     (void)serial_per_rank;
@@ -1478,15 +1474,11 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         detail::addSeparatedConstantNugget(
             const_cov_fun.get(), x_ind, kernelNuggetCoefficient(n), cov_matrix);
 
-    FieldMatrixd C_lik;
-
 #ifndef NDEBUG
     gpr::assertMsg(lik_gaussian != nullptr,
                    "Object of Gausian likelihood is not allocated!");
 #endif
-    lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
-
-    cov_matrix += C_lik;
+    cov_matrix.diagonal() += lik_gaussian->evaluateTrainingVariance(x);
 #endif
 
     // log_man << "Training covariance matrix is " << cov_matrix.size() << "
@@ -1648,9 +1640,7 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     if (std::getenv("GPR_GEOM_DEBUG"))
         std::fprintf(stderr, "[geom]   after sexpat rss_mb=%.0f\n",
                      PhaseTimers::residentMegabytes());
-    FieldMatrixd C_lik;
-    lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
-    cov_matrix += C_lik;
+    cov_matrix.diagonal() += lik_gaussian->evaluateTrainingVariance(x);
     if (std::getenv("GPR_GEOM_DEBUG"))
         std::fprintf(stderr, "[geom]   after lik rss_mb=%.0f\n",
                      PhaseTimers::residentMegabytes());
@@ -1671,9 +1661,7 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     if (!include_constant)
         detail::addSeparatedConstantNugget(
             const_cov_fun.get(), x_ind, kernelNuggetCoefficient(n), cov_matrix);
-    FieldMatrixd C_lik;
-    lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
-    cov_matrix += C_lik;
+    cov_matrix.diagonal() += lik_gaussian->evaluateTrainingVariance(x);
 #endif
     is_training_cov_matrix_evaluated = true;
     ++training_geometry_apply_calls_for_testing_;
