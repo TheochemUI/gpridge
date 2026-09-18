@@ -6241,6 +6241,17 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
         EXPECT_LT(recovery.E(0), midpoint.E(0));
     } else {
         EXPECT_EQ(recovery.R, reference);
+        int ranks = 1;
+        int owners = measured > 0 ? 1 : 0;
+#ifdef GPR_HAVE_MPI
+        MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+        int total_owners = 0;
+        MPI_Allreduce(&owners, &total_owners, 1, MPI_INT, MPI_SUM,
+                      MPI_COMM_WORLD);
+        owners = total_owners;
+#endif
+        EXPECT_EQ(owners, std::min(ranks, 4))
+            << "Independent complement probes must occupy available ranks.";
     }
     if (repeat_index_check != 0) {
         ASSERT_TRUE(negative_complement);
