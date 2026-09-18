@@ -3,13 +3,12 @@
 
 #include "ConditionedKernel.h"
 
-#include "../linalg/ScalapackPDPotrfInverse.h"
-
 #include <Eigen/Cholesky>
 #include <stdexcept>
 #include <utility>
 
 #include "../auxiliary/MatrixComparison.h"
+#include "../linalg/ScalapackPDPotrfInverse.h"
 
 namespace gpr {
 namespace {
@@ -195,13 +194,11 @@ bool conditionKernelMatrix(
         covariance, conditional_derivatives, linalg::LocalExecutor{});
 }
 
-bool ConditionalKernelProjection::prepare(const Eigen::MatrixXd& joint,
-                                          Eigen::Index anchor_rows,
-                                          Eigen::Index query_rows,
-                                          Eigen::Index dimensions,
-                                          const Eigen::VectorXd& anchor_noise,
-                                          Eigen::MatrixXd& covariance,
-                                          const std::shared_ptr<linalg::DistributedState>& execution)
+bool ConditionalKernelProjection::prepare(
+    const Eigen::MatrixXd& joint, Eigen::Index anchor_rows,
+    Eigen::Index query_rows, Eigen::Index dimensions,
+    const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
+    const std::shared_ptr<linalg::DistributedState>& execution)
 {
     valid_ = false;
     const Eigen::Index na = anchor_rows * (dimensions + 1);
@@ -225,7 +222,8 @@ bool ConditionalKernelProjection::prepare(const Eigen::MatrixXd& joint,
     } else
 #else
     if (execution)
-        throw std::invalid_argument("distributed kernel conditioning is unavailable");
+        throw std::invalid_argument(
+            "distributed kernel conditioning is unavailable");
 #endif
     {
         const Eigen::LLT<Eigen::MatrixXd> factor(aa);

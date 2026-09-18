@@ -29,10 +29,10 @@ namespace gpr {
 /// Means, covariances and noise must use the same physical output units.
 class ConditionalPosterior {
 public:
-    ConditionalPosterior(Eigen::MatrixXd background_covariance,
-                         Eigen::VectorXd residual,
-                         Eigen::VectorXd noise_variance,
-                         std::shared_ptr<linalg::DistributedState> execution = {})
+    ConditionalPosterior(
+        Eigen::MatrixXd background_covariance, Eigen::VectorXd residual,
+        Eigen::VectorXd noise_variance,
+        std::shared_ptr<linalg::DistributedState> execution = {})
         : background_covariance_(std::move(background_covariance)),
           residual_(std::move(residual)),
           noise_variance_(std::move(noise_variance))
@@ -51,7 +51,8 @@ public:
         if (execution) distributed_factor_.emplace(std::move(execution));
 #else
         if (execution)
-            throw std::invalid_argument("distributed conditioning is unavailable");
+            throw std::invalid_argument(
+                "distributed conditioning is unavailable");
 #endif
     }
 
@@ -148,7 +149,8 @@ public:
         if (channels() == 0) return Eigen::MatrixXd(0, 0);
 #ifdef GPR_LINALG_SCALAPACK
         if (distributed_factor_)
-            return distributed_factor_->precision() - alpha_ * alpha_.transpose();
+            return distributed_factor_->precision() -
+                   alpha_ * alpha_.transpose();
 #endif
         return solve(Eigen::MatrixXd::Identity(channels(), channels())) -
                alpha_ * alpha_.transpose();
@@ -248,13 +250,13 @@ public:
             // On the conditioning channels, K - K(K+N)^-1 K equals
             // K(K+N)^-1 N. The product retains small posterior variances
             // without subtracting two terms at the signal scale.
-            Eigen::MatrixXd posterior =
-                solve(latent_covariance_).transpose() *
-                noise_variance_.asDiagonal();
+            Eigen::MatrixXd posterior = solve(latent_covariance_).transpose() *
+                                        noise_variance_.asDiagonal();
             return 0.5 * (posterior + posterior.transpose()).eval();
         }
         const Eigen::MatrixXd solved =
-            lower_.triangularView<Eigen::Lower>().solve(cross_covariance.transpose());
+            lower_.triangularView<Eigen::Lower>().solve(
+                cross_covariance.transpose());
         Eigen::MatrixXd posterior = query_prior - solved.transpose() * solved;
         return 0.5 * (posterior + posterior.transpose()).eval();
     }
@@ -262,7 +264,8 @@ public:
 private:
     [[nodiscard]] Eigen::MatrixXd solve(const Eigen::MatrixXd& rhs) const
     {
-        Eigen::MatrixXd result = lower_.triangularView<Eigen::Lower>().solve(rhs);
+        Eigen::MatrixXd result =
+            lower_.triangularView<Eigen::Lower>().solve(rhs);
         lower_.transpose().triangularView<Eigen::Upper>().solveInPlace(result);
         return result;
     }
