@@ -96,12 +96,39 @@ inline MeasuredCurvatureSpectrum analyzeRefinedMeasuredCurvature(
     if (at_h.rows() != at_2h.rows() || at_h.cols() != at_2h.cols() ||
         !at_h.allFinite() || !at_2h.allFinite())
         return {};
-    auto out = analyzeMeasuredCurvature(basis, (4.0 * at_h - at_2h) / 3.0);
+    const Eigen::MatrixXd refined_action = (4.0 * at_h - at_2h) / 3.0;
+    auto out = analyzeMeasuredCurvature(basis, refined_action);
     if (!out.valid) return out;
     const Eigen::MatrixXd truncation =
         basis.transpose() * ((at_2h - at_h) / 3.0);
     out.resolution = std::max(out.resolution, truncation.norm());
     out.valid = std::isfinite(out.resolution);
+    if (out.valid && basis.cols() == 2) {
+        const Eigen::Matrix2d projected = basis.transpose() * refined_action;
+        const Eigen::Matrix2d symmetric =
+            0.5 * (projected + projected.transpose());
+        const Eigen::Matrix2d errors =
+            0.5 * (truncation.cwiseAbs() + truncation.transpose().cwiseAbs()) +
+            (0.5 * (projected - projected.transpose())).cwiseAbs();
+        // For every symmetric entry error inside this envelope, its
+        // quadratic form at v is bounded above by the majorant at |v|.
+        // This retains large errors on stiff modes instead of assigning
+        // them to the weak mode through a common matrix norm.
+        const double first = symmetric(0, 0) + errors(0, 0);
+        const double second = symmetric(1, 1) + errors(1, 1);
+        const double high = std::max(first, second);
+        const double half_gap = 0.5 * high - 0.5 * std::min(first, second);
+        const double coupling = std::abs(symmetric(0, 1)) + errors(0, 1);
+        const double denominator = std::hypot(half_gap, coupling) + half_gap;
+        const double roundoff =
+            64.0 * std::numeric_limits<double>::epsilon() *
+            (symmetric.cwiseAbs().sum() + errors.cwiseAbs().sum());
+        const double upper =
+            high + (denominator > 0.0 ? coupling * (coupling / denominator)
+                                      : 0.0) +
+            roundoff;
+        if (std::isfinite(upper)) out.negative_pair_upper_bound = upper;
+    }
     return out;
 }
 

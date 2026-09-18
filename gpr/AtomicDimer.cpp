@@ -1276,7 +1276,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             if (refined.valid)
                 log_man << "Refined measured dimer Ritz pair: curvatures "
                         << refined.curvatures.transpose() << ", resolution "
-                        << refined.resolution << ", additional observations 8.\n";
+                        << refined.resolution << ", negative-pair upper bound "
+                        << refined.negative_pair_upper_bound
+                        << ", additional observations 8.\n";
             return refined;
         };
         Eigen::MatrixXd complete_basis(midpoint.R.cols(), dimension);
@@ -1328,7 +1330,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 partial_refinement_attempted = true;
                 const auto refined = refine_pair(complete.modes.leftCols(2));
                 if (!refined.valid) return false;
-                if (refined.curvatures(1) < -refined.resolution) {
+                if (refined.negative_pair_upper_bound < 0.0) {
                     escape = refined.modes.col(1);
                     refined_negative_pair = true;
                     break;
@@ -1360,7 +1362,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             // index-one acceptance still requires the complete spectrum.
             const auto refined = refine_pair(complete.modes.leftCols(2));
             if (!refined.valid) return false;
-            if (!(refined.curvatures(1) < -refined.resolution)) return false;
+            if (!(refined.negative_pair_upper_bound < 0.0)) return false;
             escape = refined.modes.col(1);
         }
     }
