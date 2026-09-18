@@ -7075,6 +7075,29 @@ void AtomicDimerTest::verifyRefitChecksCurrentPosterior(
     ASSERT_EQ(model->measuredRowsAgreeWithPosterior(
                   consistent, dimer.convergence_force_norm),
               Verdict::Consistent);
+    {
+        // A row contradicts the posterior only when the evidence it can
+        // add exceeds one nat, (e/sd)^2/2 - 1/2: 1.5 spreads is 0.625 nats
+        // and stays consistent, 2 spreads is 1.5 nats and contradicts.
+        double sd = 0.0, err = 0.0;
+        ASSERT_EQ(model->measuredRowsAgreeWithPosterior(
+                      consistent, dimer.convergence_force_norm, &err, &sd),
+                  Verdict::Consistent);
+        ASSERT_GT(sd, 0.0);
+        gpr::Observation predicted = consistent;
+        model->calculatePotentialDispatched(predicted);
+        const auto perturbed = [&](double spreads) {
+            gpr::Observation row = predicted;
+            row.G(0, 0) += spreads * sd;
+            return row;
+        };
+        EXPECT_EQ(model->measuredRowsAgreeWithPosterior(
+                      perturbed(1.5), dimer.convergence_force_norm),
+                  Verdict::Consistent);
+        EXPECT_EQ(model->measuredRowsAgreeWithPosterior(
+                      perturbed(2.0), dimer.convergence_force_norm),
+                  Verdict::Contradicted);
+    }
     dimer.all_obs.append(consistent);
     dimer.refit_oracle_batch_ = consistent;
     dimer.markObservedDataChanged();
