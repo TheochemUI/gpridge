@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Exact factor, precision and conditional likelihood-gradient identities."""
+
+import sympy as sp
+
+
+def main():
+    lower = sp.Matrix([[2, 0, 0], [sp.Rational(1, 3), 3, 0], [1, -2, 4]])
+    covariance = lower * lower.T
+    precision = lower.inv().T * lower.inv()
+    assert precision * covariance == sp.eye(3)
+    theta = sp.symbols("theta", positive=True)
+    direction = sp.Matrix([1, -2, 3])
+    derivative = direction * direction.T
+    kernel = covariance + theta * derivative
+    residual = sp.Matrix([2, 1, -1])
+    alpha = kernel.inv() * residual
+    objective = (sp.log(kernel.det()) + residual.dot(alpha)) / 2
+    weight = kernel.inv() - alpha * alpha.T
+    assert sp.simplify(
+        sp.diff(objective, theta) - sp.trace(weight * derivative) / 2
+    ) == 0
+    anchors, cross, query = kernel[:2, :2], kernel[:2, 2:], kernel[2:, 2:]
+    conditional = query - cross.T * anchors.inv() * cross
+    assert sp.simplify(conditional.inv()[0] - kernel.inv()[2, 2]) == 0
+    print("Exact Cholesky precision, likelihood gradient and Schur identities verified.")
+
+
+if __name__ == "__main__":
+    main()

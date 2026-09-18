@@ -347,6 +347,36 @@ TEST(ScalapackPDPotrfInverseTest, FactoriseSucceedsOnDistributedK)
     EXPECT_EQ(op.kind(), gpr::linalg::KernelInverse::Kind::Distributed);
 }
 
+TEST(ScalapackPDPotrfInverseTest, PrecisionPreservesTheOwnedFactor)
+{
+    const auto covariance = makeFixture(256);
+    gpr::linalg::ScalapackPDPotrfInverse factor;
+    ASSERT_TRUE(factor.factorise(covariance));
+    const auto lower = factor.lowerFactor();
+    EXPECT_LT((lower * lower.transpose() - covariance).norm() /
+                  covariance.norm(),
+              1e-12);
+    const gpr::EigenMatrix reference = covariance.llt().solve(
+        gpr::EigenMatrix::Identity(256, 256));
+    const auto precision = factor.precision();
+    EXPECT_LT((precision - reference).norm() / reference.norm(), kRelTol);
+    EXPECT_DOUBLE_EQ((factor.lowerFactor() - lower).norm(), 0.0);
+    const auto rhs = makeRhsVector(256, 18);
+    const auto solution = factor.solve(rhs);
+    EXPECT_LT((covariance * solution - rhs).norm() / rhs.norm(), kRelTol);
+
+    gpr::linalg::ScalapackPDPotrfInverse independent;
+    ASSERT_TRUE(independent.factorise(2.0 * covariance));
+    EXPECT_LT((independent.precision() - 0.5 * reference).norm() /
+                  reference.norm(),
+              kRelTol);
+    EXPECT_DOUBLE_EQ((factor.lowerFactor() - lower).norm(), 0.0);
+    EXPECT_LT((factor.precision() - reference).norm() / reference.norm(), kRelTol);
+    EXPECT_FALSE(factor.factorise(gpr::EigenMatrix::Zero(0, 0)));
+    EXPECT_THROW((void)factor.precision(), std::logic_error);
+    EXPECT_THROW((void)factor.lowerFactor(), std::logic_error);
+}
+
 TEST(ScalapackPDPotrfInverseTest, SolveMatchesDenseLLT)
 {
     const auto K = makeFixture(kFixtureN);

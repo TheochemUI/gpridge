@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "Backend.h"
@@ -57,6 +58,46 @@ void ScalapackPDPotrfInverse::require_factor() const
     if (!factored_ || grid_generation_ != state().grid_generation())
         throw std::logic_error(
             "distributed inverse requires a factor on its active grid");
+}
+
+bool ScalapackPDPotrfInverse::factorise(const EigenMatrix& covariance)
+{
+    if (covariance.rows() <= 0 || covariance.rows() != covariance.cols() ||
+        covariance.rows() > std::numeric_limits<int>::max() ||
+        !covariance.allFinite())
+        return factorise({}, nullptr, 0);
+    auto& st = state();
+    st.initialize();
+    const int order = static_cast<int>(covariance.rows());
+    int descriptor[9];
+    auto values = st.scatter(covariance, order, order, descriptor);
+    return factorise(std::move(values), descriptor, order);
+}
+
+EigenMatrix ScalapackPDPotrfInverse::lowerFactor() const
+{
+    require_factor();
+    EigenMatrix lower = state().gather(L_dist_.data(), L_desc_, n_, n_);
+    lower.triangularView<Eigen::StrictlyUpper>().setZero();
+    return lower;
+}
+
+EigenMatrix ScalapackPDPotrfInverse::precision() const
+{
+    require_factor();
+    auto work = L_dist_;
+#ifdef GPR_LINALG_SLATE
+    if (!slate_kernels::potri_lower(work.data(), L_desc_, n_, state()))
+        throw std::runtime_error("distributed Cholesky inverse failed");
+#else
+    int info = 0, one = 1;
+    pdpotri_("L", &n_, work.data(), &one, &one, L_desc_, &info);
+    if (info != 0)
+        throw std::runtime_error("distributed Cholesky inverse failed");
+#endif
+    EigenMatrix inverse = state().gather(work.data(), L_desc_, n_, n_);
+    inverse = inverse.selfadjointView<Eigen::Lower>();
+    return inverse;
 }
 
 bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
