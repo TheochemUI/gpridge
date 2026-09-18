@@ -8890,7 +8890,8 @@ TEST(ActivePosteriorTest, ScopedHessianDifferentiatesPriorAndResidualTogether)
         old.G = full.G.topRows(1);
         model.updateModelWithFullData(old);
         ASSERT_TRUE(model.conditionActivePosterior(
-            full, std::make_shared<Sexpat>(model.getSexpAtCovarianceFunction())));
+            full,
+            std::make_shared<Sexpat>(model.getSexpAtCovarianceFunction())));
         const Coord position = h2ZblPositions(1.17);
         const auto hessian = model.prepareMeanHessian(position);
         ASSERT_TRUE(hessian);
@@ -9164,7 +9165,9 @@ TEST(ActivePosteriorTest, LikelihoodFitKeepsItsFactorOnTheOwningProcessGroup)
                     reference.negativeLogLikelihood(), 1e-10);
         EXPECT_LT((fitted.weights() - reference.weights()).norm(), 1e-10);
         EXPECT_LT((fitted.negativeLogLikelihoodWeight() -
-                   reference.negativeLogLikelihoodWeight()).norm(), 1e-10);
+                   reference.negativeLogLikelihoodWeight())
+                      .norm(),
+                  1e-10);
         EXPECT_NEAR(fitted.negativeLogLikelihoodDerivative(active),
                     reference.negativeLogLikelihoodDerivative(active), 1e-10);
         fitted.prepareLocalPrediction();
@@ -9172,7 +9175,8 @@ TEST(ActivePosteriorTest, LikelihoodFitKeepsItsFactorOnTheOwningProcessGroup)
         // Only the subgroup root queries: prediction must not enter MPI.
         if (communication->view().rank == 0) {
             EXPECT_LT((fitted.predictCovariance(prior, cross) -
-                       reference.predictCovariance(prior, cross)).norm(),
+                       reference.predictCovariance(prior, cross))
+                          .norm(),
                       1e-10);
             EXPECT_NEAR(fitted.negativeLogLeaveOneGeometryOut(12),
                         reference.negativeLogLeaveOneGeometryOut(12), 1e-10);
@@ -9275,34 +9279,41 @@ TEST(ActivePosteriorTest, AnchorFactorTransferSurvivesSharedProcessGroupFits)
 #ifdef GPR_LINALG_SCALAPACK
     auto& runtime = linalg::DistributedState::instance();
     runtime.initialize();
-    execution = std::make_shared<linalg::DistributedState>(
-        runtime.communication());
+    execution =
+        std::make_shared<linalg::DistributedState>(runtime.communication());
     execution->configure(64, 0);
 #endif
     ConditionalKernelProjection fitted, independent;
     Eigen::MatrixXd expected, other;
     ASSERT_TRUE(fitted.prepare(joint, anchor_rows, query_rows, dimensions,
-                              noise, expected, execution));
+                               noise, expected, execution));
     ASSERT_TRUE(independent.prepare(2.0 * joint, anchor_rows, query_rows,
-                                   dimensions, noise, other, execution));
-    const auto prediction = std::move(fitted).intoKernel(
-        primitive, positions.topRows(anchor_rows));
+                                    dimensions, noise, other, execution));
+    const auto prediction =
+        std::move(fitted).intoKernel(primitive, positions.topRows(anchor_rows));
     const Coord query = positions.bottomRows(query_rows);
     const ConditionedKernel reference(primitive, positions.topRows(anchor_rows),
                                       noise);
-    EXPECT_LT((prediction->jointEnergyGradientCovariance(query) - expected).norm(),
-              1e-10);
+    EXPECT_LT(
+        (prediction->jointEnergyGradientCovariance(query) - expected).norm(),
+        1e-10);
     EXPECT_LT((prediction->jointEnergyGradientCovariance(query) -
-               reference.jointEnergyGradientCovariance(query)).norm(), 1e-10);
+               reference.jointEnergyGradientCovariance(query))
+                  .norm(),
+              1e-10);
     const Coord unseen = query.array() + 0.03;
     EXPECT_LT((prediction->jointEnergyGradientCrossCovariance(unseen, query) -
-               reference.jointEnergyGradientCrossCovariance(unseen, query)).norm(),
+               reference.jointEnergyGradientCrossCovariance(unseen, query))
+                  .norm(),
               1e-10);
     const Eigen::VectorXd weights =
         Eigen::VectorXd::LinSpaced(query_rows * (dimensions + 1), -0.5, 0.8);
     EXPECT_LT((prediction->prepareMean(query, weights)(unseen) -
-               reference.prepareMean(query, weights)(unseen)).norm(), 1e-10);
-    EXPECT_THROW((void)std::move(fitted).intoKernel(primitive, positions.topRows(anchor_rows)),
+               reference.prepareMean(query, weights)(unseen))
+                  .norm(),
+              1e-10);
+    EXPECT_THROW((void)std::move(fitted).intoKernel(
+                     primitive, positions.topRows(anchor_rows)),
                  std::invalid_argument);
 }
 
