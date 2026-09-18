@@ -22,14 +22,14 @@ for hh_scale in [|1, 2^20, 2^40|] do {
         hh_sum = round(hh_sum + hh_rank, DE, RN);
         hh_diagonal = round(hh_diagonal + round(hh_k * hh_s, DE, RN), DE, RN);
         hh_exact_s = hh_w - 2*hh_inverse*hh_delta*hh_c;
-        hh_exact_k = exp(-hh_inverse*hh_delta^2);
+        hh_exact_k = round(exp(-hh_inverse*hh_delta^2), 256, RN);
         hh_exact = hh_exact_k * (hh_exact_s*(4*hh_inverse^2*hh_delta^2 - 2*hh_inverse) + 8*hh_inverse^2*hh_delta*hh_c);
         hh_reference = hh_reference + hh_exact;
         hh_condition = hh_condition + abs(hh_exact_k) * (abs(hh_exact_s)*(4*hh_inverse^2*hh_delta^2 + 2*hh_inverse) + abs(8*hh_inverse^2*hh_delta*hh_c));
     };
     hh_actual = round(round(hh_sum - round(2*hh_inverse*hh_diagonal, DE, RN), DE, RN), D, RN);
     hh_bound = 256 * 2^(-63) * hh_condition + 2^(-52)*abs(hh_reference);
-    print("CASE coefficient_scale", hh_scale, "error", abs(hh_actual-hh_reference), "allowance", hh_bound);
+    print("CASE coefficient_scale", hh_scale, "error", round(abs(hh_actual-hh_reference), 128, RN), "allowance", round(hh_bound, 128, RN));
     print("CHECK contraction_roundoff", abs(hh_actual-hh_reference) <= hh_bound);
 };
 quit;
