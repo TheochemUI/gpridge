@@ -577,13 +577,53 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
         curvature = refined;
         residual = std::max(estimate, stencil_resolution) * h;
     }
-    const double resolution1 = out.residual1 / h;
-    const double resolution2 = out.residual2 / h;
+    double resolution1 = out.residual1 / h;
+    double resolution2 = out.residual2 / h;
     out.certified = out.verified && std::isfinite(out.oracle_curvature1) &&
                     std::isfinite(out.oracle_curvature2) &&
                     std::isfinite(resolution1) && std::isfinite(resolution2) &&
                     out.oracle_curvature1 < -resolution1 &&
                     out.oracle_curvature2 > resolution2;
+    // A negative definite measured compression rejects index one even when
+    // errors elsewhere in the full stencil obscure this pair. Its direct
+    // resolution supplies an escape only; positive acceptance retains the
+    // complete-space resolution above.
+    if (!out.certified && out.oracle_curvature1 < 0.0 &&
+        out.oracle_curvature2 < 0.0 &&
+        out.oracle_curvature2 >= -resolution2) {
+        Eigen::MatrixXd pair(n, 2);
+        pair.col(0) = out.mode1;
+        pair.col(1) = out.mode2;
+        const auto refined = gpr::optim::refineMeasuredCurvature(
+            x, pair, h, [&](const Eigen::MatrixXd& trial_positions) {
+                const auto probed = detail::evaluateOwnedOraclePositions(
+                    trial_positions.transpose(), oracle);
+                out.oracle_calls += static_cast<int>(trial_positions.rows());
+                bool valid = true;
+                for (Eigen::Index i = 0; i < trial_positions.rows(); ++i) {
+                    if (probed.valid[i])
+                        session.appendObservation(
+                            trial_positions.row(i).transpose(), probed.energy[i],
+                            probed.gradient.row(i).transpose());
+                    else
+                        valid = false;
+                }
+                return valid ? Eigen::MatrixXd(probed.gradient)
+                             : Eigen::MatrixXd{};
+            });
+        if (refined.valid && refined.curvatures(1) < -refined.resolution) {
+            out.oracle_curvature1 = refined.curvatures(0);
+            out.oracle_curvature2 = refined.curvatures(1);
+            out.mode1 = refined.modes.col(0);
+            out.mode2 = refined.modes.col(1);
+            resolution1 = resolution2 = refined.resolution;
+            out.residual1 = out.residual2 = h * refined.resolution;
+            out.reason = "resolved negative Ritz pair";
+            std::cout << "[ocineb] refined negative Ritz pair: "
+                      << refined.curvatures.transpose() << " (resolution "
+                      << refined.resolution << ")" << std::endl;
+        }
+    }
     if (!out.certified && std::abs(out.oracle_curvature2) <= resolution2) {
         out.reason = "second physical curvature is unresolved";
     }
