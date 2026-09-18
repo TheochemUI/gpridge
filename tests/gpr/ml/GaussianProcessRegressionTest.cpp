@@ -19,8 +19,8 @@
 #include <vector>
 
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
-#include "../../../gpr/covariance_functions/KernelOperator.h"
 #include "../../../gpr/covariance_functions/ConditionedKernel.h"
+#include "../../../gpr/covariance_functions/KernelOperator.h"
 #include "../../../gpr/ml/ConditionalPosterior.h"
 #include "../../../gpr/ml/MapObjective.h"
 #include "../../../gpr/ml/gp/Helpers.h"
@@ -9086,37 +9086,52 @@ TEST(ActivePosteriorTest, ConditionalFactorUsesItsProcessGroup)
     const Eigen::MatrixXd active = 0.25 * covariance;
     ASSERT_TRUE(serial.condition(active));
     ASSERT_TRUE(collective.condition(active));
-    EXPECT_NEAR(collective.negativeLogLikelihood(), serial.negativeLogLikelihood(), 1e-10);
+    EXPECT_NEAR(collective.negativeLogLikelihood(),
+                serial.negativeLogLikelihood(), 1e-10);
     EXPECT_LT((collective.weights() - serial.weights()).norm(), 1e-10);
     const Eigen::MatrixXd serial_weight = serial.negativeLogLikelihoodWeight();
-    EXPECT_LT((collective.negativeLogLikelihoodWeight() - serial_weight).norm(), 1e-10);
+    EXPECT_LT((collective.negativeLogLikelihoodWeight() - serial_weight).norm(),
+              1e-10);
     EXPECT_NEAR(collective.negativeLogLeaveOneGeometryOut(12),
                 serial.negativeLogLeaveOneGeometryOut(12), 1e-10);
 
     const Eigen::MatrixXd cross = covariance.topRows(3);
     const Eigen::MatrixXd prior = 100.0 * Eigen::Matrix3d::Identity();
     EXPECT_LT((collective.predictCovariance(prior, cross) -
-               serial.predictCovariance(prior, cross)).norm(), 1e-10);
-    ConditionalPosterior independent(2.0 * covariance, residual, noise, execution);
+               serial.predictCovariance(prior, cross))
+                  .norm(),
+              1e-10);
+    ConditionalPosterior independent(2.0 * covariance, residual, noise,
+                                     execution);
     ASSERT_TRUE(independent.condition(active));
-    EXPECT_LT((collective.negativeLogLikelihoodWeight() - serial_weight).norm(), 1e-10);
+    EXPECT_LT((collective.negativeLogLikelihoodWeight() - serial_weight).norm(),
+              1e-10);
     EXPECT_LT((collective.predictCovariance(prior, cross) -
-               serial.predictCovariance(prior, cross)).norm(), 1e-10);
+               serial.predictCovariance(prior, cross))
+                  .norm(),
+              1e-10);
     ConditionalKernelProjection serial_projection, collective_projection;
     Eigen::MatrixXd serial_covariance, collective_covariance;
     const Eigen::VectorXd anchor_noise = noise.head(48);
     ASSERT_TRUE(serial_projection.prepare(covariance, 16, 16, 2, anchor_noise,
                                           serial_covariance));
-    ASSERT_TRUE(collective_projection.prepare(covariance, 16, 16, 2, anchor_noise,
-                                              collective_covariance, execution));
+    ASSERT_TRUE(collective_projection.prepare(
+        covariance, 16, 16, 2, anchor_noise, collective_covariance, execution));
     EXPECT_LT((collective_covariance - serial_covariance).norm(), 1e-10);
     EXPECT_LT((collective_projection.derivative(active) -
-               serial_projection.derivative(active)).norm(), 1e-10);
+               serial_projection.derivative(active))
+                  .norm(),
+              1e-10);
     EXPECT_LT((collective_projection.adjoint(serial_covariance) -
-               serial_projection.adjoint(serial_covariance)).norm(), 1e-10);
-    EXPECT_LT((collective.negativeLogLikelihoodWeight() - serial_weight).norm(), 1e-10);
-    EXPECT_FALSE(collective.condition(-1000.0 * Eigen::MatrixXd::Identity(n, n)));
-    EXPECT_THROW((void)collective.negativeLogLikelihoodWeight(), std::logic_error);
+               serial_projection.adjoint(serial_covariance))
+                  .norm(),
+              1e-10);
+    EXPECT_LT((collective.negativeLogLikelihoodWeight() - serial_weight).norm(),
+              1e-10);
+    EXPECT_FALSE(
+        collective.condition(-1000.0 * Eigen::MatrixXd::Identity(n, n)));
+    EXPECT_THROW((void)collective.negativeLogLikelihoodWeight(),
+                 std::logic_error);
 }
 #endif
 

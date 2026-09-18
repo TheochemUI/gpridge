@@ -91,10 +91,9 @@ struct ResidualFitConditioning {
         ScopedPhaseTimer timer(PhaseTimers::factorization_seconds);
         ++PhaseTimers::factorization_count;
         PhaseTimers::factorization_rows += anchors.rows() * channels;
-        return projection.prepare(joint, anchors.rows(),
-                                  joint.rows() / channels - anchors.rows(),
-                                  anchors.cols(), noise, covariance,
-                                  factor_execution);
+        return projection.prepare(
+            joint, anchors.rows(), joint.rows() / channels - anchors.rows(),
+            anchors.cols(), noise, covariance, factor_execution);
     }
 
     bool condition(ConditionalPosterior& posterior,
