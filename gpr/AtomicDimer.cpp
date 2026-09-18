@@ -1351,6 +1351,25 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             complete.curvatures(0) < -resolution &&
             complete.curvatures(1) > resolution)
             return true;
+        const auto refine_positive_complement = [&] {
+            if (measured_dimension != dimension) return false;
+            auto bounded = complete;
+            bounded.resolution = resolution;
+            const double lower = gpr::optim::refinePositiveCurvatureComplement(
+                bounded, dimension, midpoint.R.row(0).transpose(), separation,
+                [&](const Eigen::MatrixXd& positions) {
+                    gpr::Observation probes;
+                    probes.R = positions;
+                    measure(probes);
+                    return probes.G;
+                });
+            log_man << "Refined complete dimer positive-complement lower bound "
+                    << lower << ", physical dimension " << dimension << ".\n";
+            return lower > 0.0;
+        };
+        if (!refined_negative_pair && complete.curvatures(1) >= 0.0 &&
+            refine_positive_complement())
+            return true;
         if (refined_negative_pair) {
             // The directly measured negative subspace supplies the escape.
         } else if (complete.curvatures(1) < -resolution) {
@@ -1362,7 +1381,12 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             // index-one acceptance still requires the complete spectrum.
             const auto refined = refine_pair(complete.modes.leftCols(2));
             if (!refined.valid) return false;
-            if (!(refined.negative_pair_upper_bound < 0.0)) return false;
+            if (!(refined.negative_pair_upper_bound < 0.0)) {
+                if (complete.curvatures(1) < 0.0 &&
+                    refine_positive_complement())
+                    return true;
+                return false;
+            }
             escape = refined.modes.col(1);
         }
     }
