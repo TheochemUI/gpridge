@@ -144,6 +144,7 @@ public:
     void verifyTransverseCurvatureContradictionRefits(bool before_phase);
     void verifyMeasuredCurvatureIsLocal(bool verify_step);
     void verifyTerminalCertificateKeepsConfiguredTranslation();
+    void verifyTrustedDimerOvershootBacktracks();
     void verifyMeasuredRotationStopsAtResolution();
     void verifyHyperparameterPoolFollowsTheFootprint();
     void verifyFixedThetaRefreshConditionsWithoutRebuild();

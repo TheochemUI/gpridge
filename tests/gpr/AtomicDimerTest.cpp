@@ -6953,6 +6953,56 @@ TEST_F(AtomicDimerTest, TerminalCertificateKeepsConfiguredTranslation)
     verifyTerminalCertificateKeepsConfiguredTranslation();
 }
 
+void AtomicDimerTest::verifyTrustedDimerOvershootBacktracks()
+{
+    initializeRecoveryCommunicator();
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, false, 1.0, 0);
+    dimer.setUseHssvdAnalyticCurvature(false);
+    dimer.setUseRgminTranslation(true);
+    const auto observation = [](double z) {
+        gpr::Observation row;
+        row.R = gpr::Coord::Zero(1, 6);
+        row.R(0, 5) = z;
+        const double dr = z - 3.0;
+        row.E = gpr::FieldMatrixd::Constant(1, 1, -250.0 * dr * dr);
+        row.G = gpr::Coord::Zero(1, 6);
+        row.G(0, 2) = 500.0 * dr;
+        row.G(0, 5) = -500.0 * dr;
+        return row;
+    };
+    gpr::Observation training;
+    for (const double z: {2.8, 2.9, 2.95, 3.0, 3.01, 3.05, 3.1, 3.2, 3.5})
+        training.append(observation(z));
+    setObservedDataAndFitGPR(training);
+    const gpr::Observation midpoint = observation(3.01);
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 2) = -1.0;
+    orientation(0, 5) = 1.0;
+    orientation.normalize();
+    gpr::Observation initial;
+    initial.R = midpoint.R;
+    dimer.calculateApproximatePotential(initial);
+    ASSERT_GT(initial.G.norm(), 2.0 * dimer.stop_citeria_dimer.force);
+    const auto action = dimer.previewFirstSurrogateAction(midpoint, orientation);
+    ASSERT_TRUE(action.valid);
+    ASSERT_LT(action.curvature, 0.0);
+    ASSERT_EQ(action.proposal_action,
+              atmd::DimerProposalGlobalizationAction::AcceptTrustedTrial);
+    gpr::Observation accepted;
+    accepted.R = action.trial_positions;
+    dimer.calculateApproximatePotential(accepted);
+    EXPECT_EQ(action.residual_action,
+              atmd::DimerResidualGlobalizationAction::AcceptBacktrackedTrial);
+    EXPECT_LT(accepted.G.norm(), initial.G.norm());
+    EXPECT_GT((accepted.R - midpoint.R).norm(), 0.0);
+    EXPECT_EQ(dimer.getTotalForceCalls(), 0u);
+}
+
+TEST_F(AtomicDimerTest, TrustedDimerOvershootBacktracksBeforeOracleAcquisition)
+{
+    verifyTrustedDimerOvershootBacktracks();
+}
+
 TEST_F(AtomicDimerTest, SurrogateNegativeModesAreClampedToIndexOne)
 {
     verifySurrogateNegativeModesMeasuredBeforeTranslation();
