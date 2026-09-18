@@ -13970,6 +13970,30 @@ GPNEBResult runGpOieNeb(
             }
         }
         if (!pending_band_action.active() && ci_active &&
+            config.climbing_image_converged_only && !ci_true_saddle_energy_ok &&
+            !oracle_performed && std::isfinite(ci_force_now) &&
+            ci_force_now < model_noise_tol) {
+            // A force-quiet climbing image that the true-PES energy
+            // certificate refutes, with nothing acquired this outer, leaves
+            // the loop refitting the same model forever (12_ethane: 128
+            // outers at 0.028 eV/A with arm none, the marker on a 2.98 eV
+            // shoulder while a measured image sat higher). The marker
+            // follows the highest measured interior image; the climb
+            // restarts there on the next outer.
+            const int marker_before = conv_ci_idx;
+            detail::refreshOieClimbingImageMarker(ci_active, path);
+            const int marker_after = detail::activeClimbingMarkerIndex(path);
+            if (marker_after != marker_before && marker_after > 0) {
+                clearLatestClimbRestartSnapshot();
+                if (log_rank == 0)
+                    neb_log()
+                        << "[ci-marker] outer=" << outer
+                        << " energy certificate refuted image " << marker_before
+                        << "; climbing marker moved to image " << marker_after
+                        << std::endl;
+            }
+        }
+        if (!pending_band_action.active() && ci_active &&
             config.climbing_image_converged_only && ci_true_saddle_energy_ok &&
             std::isfinite(ci_force_now) && ci_force_now < model_noise_tol) {
             // CI force under effective model-noise tol (mat26 HCN: CI
