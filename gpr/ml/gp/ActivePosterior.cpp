@@ -966,7 +966,7 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     state->kernel = std::move(state->kernel_projection)
                         .intoKernel(state->kernel, state->conditioning.anchors);
     prepareActivePosteriorMeanExpansion(*state);
-    const Eigen::Index fit_anchor_count = state->conditioning.fitAnchorCount();
+    const Eigen::Index fit_anchor_count = last_active_fit_anchor_count_;
     const Eigen::Index anchor_count = state->conditioning.anchors.rows();
     active_posterior_ = std::move(state);
     ++factor_epoch_;
