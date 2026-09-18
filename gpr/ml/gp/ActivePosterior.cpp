@@ -938,17 +938,55 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                      active_kernel_evidence_.end(),
                      [](const auto& evidence) { return evidence.selected; }))
         return false;
+    Coord final_anchors = state->conditioning.anchors;
     if (state->conditioning.subsetActive()) {
-        // The candidates were compared on the fit anchors; the selected
-        // correction is conditioned on every anchor once, so it vanishes
-        // at all the rows the background explains.
+        // The candidates were compared on the fit anchors. The selected
+        // correction is then conditioned once on every anchor inside its
+        // own support: the rows whose correlation with the added rows, at
+        // the fitted length scales, exceeds the noise-to-amplitude ratio.
+        // Beyond that distance the correction is below the observation
+        // noise wherever it is evaluated, so conditioning it to zero there
+        // changes nothing measurable; on a band handoff of 184
+        // configurations that is the difference between an 11k-row and a
+        // few-hundred-row factorisation per fit.
         ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
+        std::vector<Eigen::Index> support = state->conditioning.fit_anchor_rows;
+        {
+            const Coord& anchors = state->conditioning.anchors;
+            const Eigen::Index count = anchors.rows();
+            const double amplitude = std::exp(state->fitted_theta(0));
+            const double noise = state->conditioning.noise.head(count).mean();
+            const double ratio = amplitude > 0.0 ? noise / amplitude : 1.0;
+            if (std::isfinite(ratio) && ratio > 0.0 && ratio < 1.0) {
+                const double reach = std::sqrt(-2.0 * std::log(ratio));
+                FieldMatrixd lengths(1, state->fitted_lengths.size());
+                for (Eigen::Index k = 0; k < state->fitted_lengths.size(); ++k)
+                    lengths(0, k) = state->fitted_lengths(k);
+                aux::Distance distance;
+                FieldMatrixd dist;
+                distance.dist_at(state->observations.R, anchors, atoms_config,
+                                 lengths, dist);
+                if (dist.rows() == state->observations.R.rows() &&
+                    dist.cols() == count && dist.allFinite()) {
+                    const Eigen::VectorXd nearest = dist.colwise().minCoeff();
+                    for (Eigen::Index a = 0; a < count; ++a)
+                        if (nearest(a) <= reach) support.push_back(a);
+                    std::sort(support.begin(), support.end());
+                    support.erase(std::unique(support.begin(), support.end()),
+                                  support.end());
+                }
+            }
+        }
+        state->conditioning.fit_anchor_rows = std::move(support);
+        final_anchors = state->conditioning.fitAnchors();
         const EigenMatrix joint = state->kernel->jointEnergyGradientCovariance(
-            state->conditioning.allPositions(state->observations.R));
+            state->conditioning.positions(state->observations.R));
         ConditionalKernelProjection projection;
         EigenMatrix covariance;
-        if (!joint.allFinite() ||
-            !state->conditioning.prepareAll(joint, projection, covariance))
+        if (!joint.allFinite() || !state->conditioning.prepareWith(
+                                      state->conditioning.fitAnchorCount(),
+                                      state->conditioning.fitNoise(), joint,
+                                      projection, covariance, nullptr))
             return false;
         // Conditioning is a function of the background, the residual and
         // the active covariance alone, so the posterior re-conditions in
@@ -958,13 +996,14 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
             return false;
         state->posterior.prepareLocalPrediction();
         state->kernel_projection = std::move(projection);
-        // The subset served the fit; the state conditions on every anchor
-        // from here on (mean expansion, refresh and prediction all read
-        // the conditioning's positions).
+        last_active_fit_support_count_ = state->conditioning.fitAnchorCount();
+        // The subset served the fit; the state's positions answer with
+        // every anchor from here on (mean expansion, refresh and prediction
+        // all read the conditioning's positions).
         state->conditioning.fit_anchor_rows.clear();
     }
     state->kernel = std::move(state->kernel_projection)
-                        .intoKernel(state->kernel, state->conditioning.anchors);
+                        .intoKernel(state->kernel, final_anchors);
     prepareActivePosteriorMeanExpansion(*state);
     const Eigen::Index fit_anchor_count = last_active_fit_anchor_count_;
     const Eigen::Index anchor_count = state->conditioning.anchors.rows();
@@ -976,8 +1015,10 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
         log_man << "Active posterior fit: " << reduced.size() << " parameters, "
                 << activePosteriorObservationCount()
                 << " new configurations, fit anchors " << fit_anchor_count
-                << " of " << anchor_count << ", MAP " << initial_value << " -> "
-                << value << ", gradient norm " << gradient.norm() << "\n";
+                << " of " << anchor_count << ", support "
+                << last_active_fit_support_count_ << ", MAP " << initial_value
+                << " -> " << value << ", gradient norm " << gradient.norm()
+                << "\n";
     return true;
 #endif
 }

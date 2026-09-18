@@ -2628,6 +2628,7 @@ private:
     double active_fit_start_for_testing_ =
         std::numeric_limits<double>::quiet_NaN();
     Eigen::Index last_active_fit_anchor_count_ = 0;
+    Eigen::Index last_active_fit_support_count_ = 0;
     bool active_refit_setup_skipped_ = false;
     bool residual_model_refit_ = false;
     std::vector<bool> active_refit_lengths_;
