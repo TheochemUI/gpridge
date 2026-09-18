@@ -136,13 +136,6 @@ void writeText(const std::filesystem::path& file, const std::string& text)
     out << text;
 }
 
-void appendText(const std::filesystem::path& file, const std::string& text)
-{
-    std::ofstream out(file, std::ios::app);
-    if (!out) throw std::runtime_error("cannot append " + file.string());
-    out << text;
-}
-
 }  // namespace
 
 std::string sanitizeKey(std::string_view key)
@@ -631,13 +624,31 @@ void MlflowRun::logParam(std::string_view key, long value)
     logParam(key, std::to_string(value));
 }
 
+void MlflowRun::appendLocal(const std::filesystem::path& file,
+                            const std::string& text)
+{
+    auto [entry, inserted] = append_streams_.try_emplace(file);
+    if (inserted) {
+        std::filesystem::create_directories(file.parent_path());
+        entry->second.open(file, std::ios::app);
+    }
+    auto& stream = entry->second;
+    stream << text;
+    // Readers observe each complete record without reopening its writer.
+    stream.flush();
+    if (!stream) {
+        append_streams_.erase(entry);
+        throw std::runtime_error("cannot append " + file.string());
+    }
+}
+
 void MlflowRun::logMetric(std::string_view key, double value, long step)
 {
     if (!std::isfinite(value)) return;
     std::ostringstream line;
     line << nowMilliseconds() << ' ' << shortestDecimal(value) << ' ' << step
          << '\n';
-    appendText(run_dir_ / "metrics" / sanitizeKey(key), line.str());
+    appendLocal(run_dir_ / "metrics" / sanitizeKey(key), line.str());
     if (rest_) {
         pending_metrics_.push_back(
             {sanitizeKey(key), value, nowMilliseconds(), step});
@@ -670,8 +681,7 @@ void MlflowRun::appendRecord(std::string_view stream, const JsonRecord& record)
     const std::string name = sanitizeKey(stream);
     const std::filesystem::path file =
         run_dir_ / "artifacts" / (name + ".jsonl");
-    std::filesystem::create_directories(file.parent_path());
-    appendText(file, record.str() + "\n");
+    appendLocal(file, record.str() + "\n");
     if (std::find(record_streams_.begin(), record_streams_.end(), name) ==
         record_streams_.end())
         record_streams_.push_back(name);
@@ -680,6 +690,7 @@ void MlflowRun::appendRecord(std::string_view stream, const JsonRecord& record)
 void MlflowRun::finish(Status status)
 {
     if (finished_) return;
+    append_streams_.clear();
     const long end_time_ms = nowMilliseconds();
     writeMeta(status, end_time_ms);
     finished_ = true;
