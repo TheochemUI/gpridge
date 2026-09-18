@@ -1346,6 +1346,9 @@ private:
     // curvature uncertainty; left in the surrogate for the index stencil.
     Eigen::Index last_asserted_negative_modes_ = 0;
     Eigen::VectorXd additional_mode_;
+    /// Directions for a fresh measured index stencil at the next geometry.
+    /// No curvature sign or oracle value is carried between midpoints.
+    Eigen::MatrixXd index_search_directions_;
     double additional_gp_curvature_ = std::numeric_limits<double>::quiet_NaN();
     /// Empirical calibration of the posterior force variance by the last
     /// measured trial: (prediction error)^2 over the variance the walk
