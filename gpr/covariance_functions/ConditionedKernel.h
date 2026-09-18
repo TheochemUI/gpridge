@@ -11,6 +11,10 @@
 
 namespace gpr {
 
+namespace linalg {
+class DistributedState;
+}
+
 /// A Schur-complement projection at one hyperparameter point. Parameter
 /// derivatives can be consumed in bounded batches using the same weights.
 class ConditionalKernelProjection {
@@ -19,7 +23,9 @@ public:
                                Eigen::Index anchor_rows,
                                Eigen::Index query_rows, Eigen::Index dimensions,
                                const Eigen::VectorXd& anchor_noise,
-                               Eigen::MatrixXd& covariance);
+                               Eigen::MatrixXd& covariance,
+                               const std::shared_ptr<linalg::DistributedState>&
+                                   execution = {});
     [[nodiscard]] Eigen::MatrixXd derivative(
         const Eigen::MatrixXd& matrix) const;
     /// Frobenius adjoint on symmetric joint covariance perturbations. Applying

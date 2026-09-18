@@ -3,6 +3,8 @@
 
 #include "ConditionedKernel.h"
 
+#include "../linalg/ScalapackPDPotrfInverse.h"
+
 #include <Eigen/Cholesky>
 #include <stdexcept>
 #include <utility>
@@ -198,7 +200,8 @@ bool ConditionalKernelProjection::prepare(const Eigen::MatrixXd& joint,
                                           Eigen::Index query_rows,
                                           Eigen::Index dimensions,
                                           const Eigen::VectorXd& anchor_noise,
-                                          Eigen::MatrixXd& covariance)
+                                          Eigen::MatrixXd& covariance,
+                                          const std::shared_ptr<linalg::DistributedState>& execution)
 {
     valid_ = false;
     const Eigen::Index na = anchor_rows * (dimensions + 1);
@@ -214,9 +217,21 @@ bool ConditionalKernelProjection::prepare(const Eigen::MatrixXd& joint,
     Eigen::MatrixXd aa, aq, qq;
     blocks(joint, aa, aq, qq);
     aa.diagonal() += anchor_noise;
-    const Eigen::LLT<Eigen::MatrixXd> factor(aa);
-    if (factor.info() != Eigen::Success) return false;
-    weights_ = factor.solve(aq);
+#ifdef GPR_LINALG_SCALAPACK
+    if (execution) {
+        linalg::ScalapackPDPotrfInverse factor(execution);
+        if (!factor.factorise(aa)) return false;
+        weights_ = factor.solve_mat(aq);
+    } else
+#else
+    if (execution)
+        throw std::invalid_argument("distributed kernel conditioning is unavailable");
+#endif
+    {
+        const Eigen::LLT<Eigen::MatrixXd> factor(aa);
+        if (factor.info() != Eigen::Success) return false;
+        weights_ = factor.solve(aq);
+    }
     covariance = conditionalCovariance(qq, aq, weights_);
     valid_ = covariance.allFinite() && weights_.allFinite();
     return valid_;
