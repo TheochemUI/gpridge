@@ -234,6 +234,7 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
     atoms_config.is_frozen.resize(1, n_atoms);
     atoms_config.id.resize(1, n_atoms);
     atoms_config.atomicNrs.resize(1, n_atoms);
+    atoms_config.atomic_masses.resize(n_atoms);
     atoms_config.type.resize(1, n_atoms);
 
     std::map<uint64_t, gpr::Index_t> z_to_type;
@@ -267,6 +268,7 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
             static_cast<gpr::Index_t>(frame.atoms[i].atom_id);
         atoms_config.atomicNrs(0, i) =
             static_cast<gpr::Index_t>(frame.atoms[i].atomic_number);
+        atoms_config.atomic_masses(i) = frame.atoms[i].mass;
         atoms_config.type(0, i) = z_to_type.at(frame.atoms[i].atomic_number);
     }
     if (n_partially_fixed > 0)
