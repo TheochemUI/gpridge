@@ -129,6 +129,7 @@ public:
         bool verify_full_refit = false);
     void verifyMeasuredRotationRejectsConvergence(bool at_start);
     void verifyMeasuredRotationRefinesAtFixedMidpoint();
+    void verifyMeasuredRotationFromPositiveCurvature();
     void verifyForceQuietPhaseRefreshesMode();
     void verifyAnalyticHessianRotation();
     void verifyPositiveGpSecondModeIsMeasured();
