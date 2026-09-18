@@ -1292,6 +1292,11 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         Eigen::Index measured_dimension = 2;
         bool partial_refinement_attempted = false;
         bool refined_negative_pair = false;
+        Eigen::MatrixXd curvature_prior;
+        if (surrogate_spectrum_.valid)
+            curvature_prior = surrogate_spectrum_.modes *
+                              surrogate_spectrum_.curvatures.asDiagonal() *
+                              surrogate_spectrum_.modes.transpose();
         auto complete = gpr::optim::analyzeMeasuredCurvature(basis, action);
         for (Eigen::Index j = 2; j < dimension;) {
             // One residual probe preserves the cheapest negative-subspace
@@ -1304,7 +1309,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     complete, physical,
                     surrogate_spectrum_.valid ? surrogate_spectrum_.modes
                                               : Eigen::MatrixXd{},
-                    count);
+                    count, curvature_prior);
             if (directions.rows() != midpoint.R.cols() ||
                 directions.cols() != count)
                 return false;
