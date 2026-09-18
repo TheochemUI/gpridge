@@ -1,0 +1,35 @@
+prec = 256!;
+display = decimal!;
+/* Scalar feature audit of the Hermite Hessian rank contractions. Inputs
+   are binary64, each contraction operation is rounded to 64 significant
+   bits, and the returned Cartesian action is rounded to binary64. The
+   allowance is absolute and scales with cancellation, not the result. */
+for hh_scale in [|1, 2^20, 2^40|] do {
+    hh_sum = 0;
+    hh_diagonal = 0;
+    hh_reference = 0;
+    hh_condition = 0;
+    for hh_i from 0 to 127 do {
+        hh_delta = round(1/8 + hh_i / 4096, D, RN);
+        hh_c = round((-1)^hh_i * hh_scale * (1 + hh_i/256), D, RN);
+        hh_w = round((-1)^(hh_i+1) * hh_scale / 3, D, RN);
+        hh_inverse = round(1/(round(3/5, D, RN)^2), DE, RN);
+        hh_t = round(2 * hh_inverse * hh_delta, DE, RN);
+        hh_z = round(2 * hh_inverse * hh_c, DE, RN);
+        hh_s = round(hh_w - round(hh_t * hh_c, DE, RN), DE, RN);
+        hh_k = round(exp(-round(hh_inverse * round(hh_delta^2, DE, RN), DE, RN)), DE, RN);
+        hh_rank = round(hh_k * round(round(hh_s * round(hh_t^2, DE, RN), DE, RN) + round(2*round(hh_z*hh_t, DE, RN), DE, RN), DE, RN), DE, RN);
+        hh_sum = round(hh_sum + hh_rank, DE, RN);
+        hh_diagonal = round(hh_diagonal + round(hh_k * hh_s, DE, RN), DE, RN);
+        hh_exact_s = hh_w - 2*hh_inverse*hh_delta*hh_c;
+        hh_exact_k = exp(-hh_inverse*hh_delta^2);
+        hh_exact = hh_exact_k * (hh_exact_s*(4*hh_inverse^2*hh_delta^2 - 2*hh_inverse) + 8*hh_inverse^2*hh_delta*hh_c);
+        hh_reference = hh_reference + hh_exact;
+        hh_condition = hh_condition + abs(hh_exact_k) * (abs(hh_exact_s)*(4*hh_inverse^2*hh_delta^2 + 2*hh_inverse) + abs(8*hh_inverse^2*hh_delta*hh_c));
+    };
+    hh_actual = round(round(hh_sum - round(2*hh_inverse*hh_diagonal, DE, RN), DE, RN), D, RN);
+    hh_bound = 256 * 2^(-63) * hh_condition + 2^(-52)*abs(hh_reference);
+    print("CASE coefficient_scale", hh_scale, "error", abs(hh_actual-hh_reference), "allowance", hh_bound);
+    print("CHECK contraction_roundoff", abs(hh_actual-hh_reference) <= hh_bound);
+};
+quit;
