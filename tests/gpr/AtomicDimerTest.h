@@ -138,6 +138,7 @@ public:
         bool verify_measured_escape_length = false);
     void verifyCenteredMeasuredSpectrum();
     void verifyRefinedPositiveComplement();
+    void verifyRefinedTransportedNegativePair();
     void verifyFiniteForceMassMetric();
     void verifyProgressiveMeasuredSpectrum(bool negative_complement,
                                            bool coupled_complement = false,
