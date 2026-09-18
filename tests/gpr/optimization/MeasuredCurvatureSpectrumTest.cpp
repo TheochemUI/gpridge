@@ -7,6 +7,44 @@
 #include "../../../gpr/optimization/MeasuredCurvatureSpectrum.h"
 #include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
 
+TEST(MeasuredCurvatureSpectrum, CompletedPriorFindsHiddenModeInOneProbe)
+{
+    const Eigen::MatrixXd physical = Eigen::MatrixXd::Identity(6, 4);
+    const Eigen::MatrixXd basis = physical.leftCols(2);
+    Eigen::MatrixXd prior = Eigen::MatrixXd::Zero(6, 6);
+    prior.diagonal().head(4) << -4, 1, 10, 1;
+    Eigen::MatrixXd hessian = prior;
+    hessian(1, 2) = hessian(2, 1) = 2;
+    hessian(1, 3) = hessian(3, 1) = 1;
+    // Motion outside the physical space cannot rank a probe within it.
+    hessian(1, 5) = hessian(5, 1) = 100;
+    const Eigen::MatrixXd action = hessian * basis;
+    const auto measured = gpr::optim::analyzeMeasuredCurvature(basis, action);
+    ASSERT_GT(measured.curvatures(1), 0.0);
+    const Eigen::VectorXd direction =
+        gpr::optim::nextMeasuredCurvatureDirection(basis, action, measured,
+                                                    physical, {}, prior);
+    ASSERT_EQ(direction.size(), 6);
+    EXPECT_LT((basis.transpose() * direction).norm(), 1e-14);
+    EXPECT_LT((direction - physical * (physical.transpose() * direction)).norm(),
+              1e-14);
+    EXPECT_NEAR(direction.norm(), 1.0, 1e-14);
+    Eigen::MatrixXd expanded(6, 3);
+    expanded << basis, direction;
+    const auto resolved =
+        gpr::optim::analyzeMeasuredCurvature(expanded, hessian * expanded);
+    ASSERT_TRUE(resolved.valid);
+    EXPECT_LT(resolved.curvatures(1), -0.1);
+
+    // Prior curvature cannot replace an independent physical measurement.
+    Eigen::MatrixXd positive = hessian;
+    positive(1, 1) = 5;
+    const auto contradicted =
+        gpr::optim::analyzeMeasuredCurvature(expanded, positive * expanded);
+    ASSERT_TRUE(contradicted.valid);
+    EXPECT_GT(contradicted.curvatures(1), 0.0);
+}
+
 TEST(MeasuredCurvatureSpectrum, TransportPreservesDirectionOrder)
 {
     const Eigen::MatrixXd physical = Eigen::MatrixXd::Identity(3, 2);

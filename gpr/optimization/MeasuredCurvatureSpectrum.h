@@ -157,7 +157,8 @@ inline MeasuredCurvatureSpectrum analyzeMeasuredCurvature(
 inline Eigen::VectorXd nextMeasuredCurvatureDirection(
     const Eigen::MatrixXd& basis, const Eigen::MatrixXd& action,
     const MeasuredCurvatureSpectrum& spectrum, const Eigen::MatrixXd& physical,
-    const Eigen::MatrixXd& preferred)
+    const Eigen::MatrixXd& preferred,
+    const Eigen::MatrixXd& prior = Eigen::MatrixXd{})
 {
     if (!spectrum.valid || spectrum.modes.cols() < 2 ||
         basis.rows() != action.rows() || basis.cols() != action.cols() ||
@@ -173,6 +174,7 @@ inline Eigen::VectorXd nextMeasuredCurvatureDirection(
             direction -= basis * (basis.transpose() * direction).eval();
         return direction;
     };
+    (void)prior;
     Eigen::VectorXd residual =
         orthogonal(action * (basis.transpose() * spectrum.modes.col(1)));
     const double residual_floor =
