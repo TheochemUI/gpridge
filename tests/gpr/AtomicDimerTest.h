@@ -136,7 +136,8 @@ public:
         double hidden_curvature, bool verify_trust_anchor = false,
         double quartic = 0.0, double cross_stencil_error = 0.0);
     void verifyCenteredMeasuredSpectrum();
-    void verifyProgressiveMeasuredSpectrum(bool negative_complement);
+    void verifyProgressiveMeasuredSpectrum(bool negative_complement,
+                                           bool coupled_complement = false);
     void verifySurrogateNegativeModesMeasuredBeforeTranslation();
     void verifyFittedKernelRetainedUntilContradiction();
     void verifyRefitChecksCurrentPosterior(bool curvature_contradiction);

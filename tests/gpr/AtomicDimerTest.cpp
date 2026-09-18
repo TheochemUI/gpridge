@@ -6056,7 +6056,7 @@ void AtomicDimerTest::verifyCenteredMeasuredSpectrum()
 }
 
 void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
-    bool negative_complement)
+    bool negative_complement, bool coupled_complement)
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
@@ -6085,8 +6085,13 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
     ASSERT_EQ(modes.cols(), 6);
     Eigen::VectorXd eigenvalues(6);
     eigenvalues << -2.0, 1.0, negative_complement ? -0.2 : 0.2, 2.0, 3.0, 4.0;
-    const Eigen::MatrixXd hessian =
-        modes * eigenvalues.asDiagonal() * modes.transpose();
+    Eigen::MatrixXd reduced = eigenvalues.asDiagonal();
+    if (coupled_complement) {
+        reduced(2, 2) = 2.0;
+        reduced(5, 5) = 1.0;
+        reduced(1, 5) = reduced(5, 1) = 2.0;
+    }
+    const Eigen::MatrixXd hessian = modes * reduced * modes.transpose();
     std::size_t measured = 0;
     pot::PotentialWrapper oracle([&](long n, const double* positions,
                                      const int*, double* forces, double* energy,
@@ -6129,6 +6134,11 @@ TEST_F(AtomicDimerTest, MeasuredNegativeSubspaceStopsComplementAcquisition)
 TEST_F(AtomicDimerTest, MeasuredPositiveSubspaceStillAcquiresWholeComplement)
 {
     verifyProgressiveMeasuredSpectrum(false);
+}
+
+TEST_F(AtomicDimerTest, MeasuredRitzResidualFindsCoupledNegativeComplement)
+{
+    verifyProgressiveMeasuredSpectrum(true, true);
 }
 
 void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance()
