@@ -6031,7 +6031,7 @@ void AtomicDimerTest::verifyRefinedTransportedNegativePair()
     ASSERT_EQ(modes.cols(), 3);
     dimer.index_search_directions_.resize(reference.cols(), 2);
     dimer.index_search_directions_.col(0) = modes.col(1);
-    dimer.index_search_directions_.col(1) = modes.col(0);
+    dimer.index_search_directions_.col(1) = 0.5 * modes.col(0);
     const Eigen::Vector3d eigenvalues(-14.0, -0.001, 1.0);
     const double cubic = 1.0 / dimer.dimer_sep;
     const double quartic = 0.012 / (dimer.dimer_sep * dimer.dimer_sep);
