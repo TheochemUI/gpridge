@@ -8401,7 +8401,7 @@ TEST(ActivePosteriorTest,
     model.updateModelWithFullData(old);
     Observation before;
     before.R = full.R;
-    before.E = FieldMatrixd::Zero(n + 1, 1);
+    before.E = FieldMatrixd::Zero(1, n + 1);
     before.G = Coord::Zero(n + 1, 6);
     model.calculatePotentialDispatched(before);
     ASSERT_TRUE(model.fitActivePosterior(full, {true}, false));
@@ -8421,20 +8421,20 @@ TEST(ActivePosteriorTest,
         << "\n";
     Observation after;
     after.R = full.R;
-    after.E = FieldMatrixd::Zero(n + 1, 1);
+    after.E = FieldMatrixd::Zero(1, n + 1);
     after.G = Coord::Zero(n + 1, 6);
     model.calculatePotentialDispatched(after);
     for (Eigen::Index row = 0; row <= n; ++row)
         std::cerr << "[anchor-subset] row " << row << " before "
-                  << before.E(row, 0) << " after " << after.E(row, 0)
+                  << before.E(0, row) << " after " << after.E(0, row)
                   << " target " << full.E(row, 0) << "\n";
     // The correction explains the added row ...
-    EXPECT_GT(std::abs(before.E(n, 0) - full.E(n, 0)), 0.1);
-    EXPECT_LT(std::abs(after.E(n, 0) - full.E(n, 0)), 0.05);
+    EXPECT_GT(std::abs(before.E(0, n) - full.E(n, 0)), 0.1);
+    EXPECT_LT(std::abs(after.E(0, n) - full.E(n, 0)), 0.05);
     // ... and vanishes at every anchor, the eight outside the fit subset
     // included.
     for (Eigen::Index row = 0; row < n; ++row)
-        EXPECT_LT(std::abs(after.E(row, 0) - before.E(row, 0)), 2e-2) << row;
+        EXPECT_LT(std::abs(after.E(0, row) - before.E(0, row)), 2e-2) << row;
 }
 
 TEST(ActivePosteriorTest, ComponentRefitRetainsAFeasibleFittedStart)
