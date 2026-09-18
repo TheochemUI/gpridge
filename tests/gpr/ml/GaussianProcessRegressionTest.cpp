@@ -20,6 +20,7 @@
 
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/covariance_functions/KernelOperator.h"
+#include "../../../gpr/covariance_functions/ConditionedKernel.h"
 #include "../../../gpr/ml/ConditionalPosterior.h"
 #include "../../../gpr/ml/MapObjective.h"
 #include "../../../gpr/ml/gp/Helpers.h"
@@ -9101,6 +9102,19 @@ TEST(ActivePosteriorTest, ConditionalFactorUsesItsProcessGroup)
     EXPECT_LT((collective.negativeLogLikelihoodWeight() - serial_weight).norm(), 1e-10);
     EXPECT_LT((collective.predictCovariance(prior, cross) -
                serial.predictCovariance(prior, cross)).norm(), 1e-10);
+    ConditionalKernelProjection serial_projection, collective_projection;
+    Eigen::MatrixXd serial_covariance, collective_covariance;
+    const Eigen::VectorXd anchor_noise = noise.head(48);
+    ASSERT_TRUE(serial_projection.prepare(covariance, 16, 16, 2, anchor_noise,
+                                          serial_covariance));
+    ASSERT_TRUE(collective_projection.prepare(covariance, 16, 16, 2, anchor_noise,
+                                              collective_covariance, execution));
+    EXPECT_LT((collective_covariance - serial_covariance).norm(), 1e-10);
+    EXPECT_LT((collective_projection.derivative(active) -
+               serial_projection.derivative(active)).norm(), 1e-10);
+    EXPECT_LT((collective_projection.adjoint(serial_covariance) -
+               serial_projection.adjoint(serial_covariance)).norm(), 1e-10);
+    EXPECT_LT((collective.negativeLogLikelihoodWeight() - serial_weight).norm(), 1e-10);
     EXPECT_FALSE(collective.condition(-1000.0 * Eigen::MatrixXd::Identity(n, n)));
     EXPECT_THROW((void)collective.negativeLogLikelihoodWeight(), std::logic_error);
 }
