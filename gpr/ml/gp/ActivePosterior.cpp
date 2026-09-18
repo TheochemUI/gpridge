@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -1160,6 +1161,19 @@ void GaussianProcessRegression::selectEnvironmentResidual(
                     gradient.allFinite() && posterior.valid();
         const bool feasible = std::isfinite(value) && value <= initial &&
                               gradient.allFinite() && posterior.valid();
+        if (settings.common.report_level >= 2) {
+            for (Eigen::Index i = 0; i < theta.size(); ++i)
+                std::fprintf(stderr,
+                             "[environment-fit] parameter=%lld theta=%.17g "
+                             "gradient=%.17g lower=%.17g upper=%.17g\n",
+                             static_cast<long long>(i), theta(i), gradient(i),
+                             config.parameter_lower.size()
+                                 ? config.parameter_lower(i)
+                                 : -std::numeric_limits<double>::infinity(),
+                             config.parameter_upper.size()
+                                 ? config.parameter_upper(i)
+                                 : std::numeric_limits<double>::infinity());
+        }
         const double nlml = feasible ? posterior.negativeLogLikelihood()
                                      : std::numeric_limits<double>::infinity();
         const double loo = feasible
