@@ -611,17 +611,19 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
                 return valid ? Eigen::MatrixXd(probed.gradient)
                              : Eigen::MatrixXd{};
             });
-        if (refined.valid && refined.curvatures(1) < -refined.resolution) {
+        if (refined.valid && refined.negative_pair_upper_bound < 0.0) {
             out.oracle_curvature1 = refined.curvatures(0);
             out.oracle_curvature2 = refined.curvatures(1);
             out.mode1 = refined.modes.col(0);
             out.mode2 = refined.modes.col(1);
-            resolution1 = resolution2 = refined.resolution;
-            out.residual1 = out.residual2 = h * refined.resolution;
+            resolution2 = std::max(0.0, refined.negative_pair_upper_bound -
+                                           refined.curvatures(1));
+            out.residual2 = h * resolution2;
             out.reason = "resolved negative Ritz pair";
             std::cout << "[ocineb] refined negative Ritz pair: "
                       << refined.curvatures.transpose() << " (resolution "
-                      << refined.resolution << ")" << std::endl;
+                      << refined.resolution << ", upper bound "
+                      << refined.negative_pair_upper_bound << ")" << std::endl;
         }
     }
     if (!out.certified && std::abs(out.oracle_curvature2) <= resolution2) {

@@ -9,6 +9,9 @@ u, v = sp.symbols("u v", real=True)
 quadratic = -p * u**2 + 2 * r * u * v - q * v**2
 completed = -p * (u - r * v / p) ** 2 - (p * q - r**2) * v**2 / p
 assert sp.expand(quadratic - completed) == 0
+gap, coupling = sp.symbols("gap coupling", positive=True)
+root = sp.sqrt(gap**2 / 4 + coupling**2)
+assert sp.simplify(coupling**2 / (root + gap / 2) - (root - gap / 2)) == 0
 
 # Replacing off-diagonal entries by their absolute upper bounds majorizes
 # the quadratic form at the componentwise absolute value of each vector.
