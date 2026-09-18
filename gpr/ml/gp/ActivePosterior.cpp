@@ -73,6 +73,7 @@ struct ResidualFitConditioning {
     Coord anchors;
     Eigen::VectorXd noise;
     linalg::LocalExecutor execution;
+    std::shared_ptr<linalg::DistributedState> factor_execution;
 
     Coord positions(const Coord& added) const
     {
@@ -92,7 +93,8 @@ struct ResidualFitConditioning {
         PhaseTimers::factorization_rows += anchors.rows() * channels;
         return projection.prepare(joint, anchors.rows(),
                                   joint.rows() / channels - anchors.rows(),
-                                  anchors.cols(), noise, covariance);
+                                  anchors.cols(), noise, covariance,
+                                  factor_execution);
     }
 
     bool condition(ConditionalPosterior& posterior,
@@ -518,13 +520,23 @@ GaussianProcessRegression::prepareActivePosterior(
     Eigen::VectorXd physical_noise = likelihoodDiagonal(rows);
     physical_noise.array() += jitter_sigma2;
     physical_noise *= outputVarianceScaleSquared();
+    std::shared_ptr<linalg::DistributedState> factor_execution;
+#ifdef GPR_LINALG_SCALAPACK
+    auto& background_execution = backend().distributed();
+    factor_execution = std::make_shared<linalg::DistributedState>(
+        background_execution.communication());
+    factor_execution->configure(background_execution.block_size(),
+                                background_execution.nprow());
+#endif
     ConditionalPosterior posterior(
         std::move(background_covariance),
         observationChannels(added) - observationChannels(background_mean),
-        std::move(physical_noise));
-    return std::make_shared<ActivePosteriorState>(
+        std::move(physical_noise), factor_execution);
+    auto state = std::make_shared<ActivePosteriorState>(
         std::move(added), nullptr, std::move(posterior),
         currentLaplacePosteriorStamp(), y_mean_, y_scale_, use_hssvd_backend_);
+    state->conditioning.factor_execution = std::move(factor_execution);
+    return state;
 }
 
 bool GaussianProcessRegression::canConditionActivePosterior(
