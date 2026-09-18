@@ -6,6 +6,42 @@
 
 #include "../../../gpr/optimization/MeasuredCurvatureSpectrum.h"
 
+TEST(MeasuredCurvatureSpectrum, ResidualBlockPreservesThePhysicalQuadraticForm)
+{
+    const Eigen::MatrixXd physical = Eigen::MatrixXd::Identity(9, 6);
+    const Eigen::MatrixXd basis = physical.leftCols(3);
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Zero(9, 9);
+    hessian.diagonal().head(6) << -2, 1, 2, 3, 4, 5;
+    hessian(1, 4) = hessian(4, 1) = 2;
+    hessian(0, 5) = hessian(5, 0) = 3;
+    hessian(1, 8) = hessian(8, 1) = 100;
+    const Eigen::MatrixXd action = hessian * basis;
+    const auto spectrum = gpr::optim::analyzeMeasuredCurvature(basis, action);
+    const Eigen::MatrixXd block = gpr::optim::nextMeasuredCurvatureDirections(
+        basis, action, spectrum, physical, {}, 2);
+    ASSERT_EQ(block.rows(), 9);
+    ASSERT_EQ(block.cols(), 2);
+    EXPECT_LT((block.transpose() * block - Eigen::Matrix2d::Identity()).norm(),
+              1e-14);
+    EXPECT_LT((basis.transpose() * block).norm(), 1e-14);
+    EXPECT_LT((block - physical * (physical.transpose() * block)).norm(), 1e-14);
+    EXPECT_NEAR(std::abs(block(4, 0)), 1.0, 1e-14);
+    EXPECT_NEAR(std::abs(block(5, 1)), 1.0, 1e-14);
+    const Eigen::MatrixXd remainder =
+        gpr::optim::nextMeasuredCurvatureDirections(
+            basis, action, spectrum, physical, {}, 20);
+    ASSERT_EQ(remainder.cols(), 3);
+    Eigen::MatrixXd complete(9, 6);
+    complete << basis, remainder;
+    EXPECT_LT((complete.transpose() * complete - Eigen::MatrixXd::Identity(6, 6))
+                  .norm(), 1e-14);
+    const Eigen::VectorXd coefficients = Eigen::VectorXd::LinSpaced(6, -1, 2);
+    const Eigen::VectorXd displacement = complete * coefficients;
+    EXPECT_NEAR(coefficients.dot(complete.transpose() * hessian * complete *
+                                 coefficients),
+                displacement.dot(hessian * displacement), 1e-13);
+}
+
 TEST(MeasuredCurvatureSpectrum, ResolvesNegativePairWithAnisotropicStencilError)
 {
     const Eigen::Matrix2d basis = Eigen::Matrix2d::Identity();
