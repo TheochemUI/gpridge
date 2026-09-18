@@ -9053,6 +9053,35 @@ TEST(ActivePosteriorTest, CholeskyBackgroundHasPreparedSymmetricLinearHessian)
               1e-5 * hessian.norm());
 }
 
+TEST(ActivePosteriorTest, ScopedFullMeanHessianPreservesPhysicalPriorAndScale)
+{
+    for (const bool spectral: {false, true}) {
+        SCOPED_TRACE(spectral);
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setHssvdBackend(spectral);
+        model.setUseZBLPriorMean(true);
+        model.updateModelWithFullData(activePosteriorTraining());
+        Coord position = h2ZblPositions(1.17);
+        position(0, 4) = 0.05;
+        const auto apply = model.prepareMeanHessian(position);
+        ASSERT_TRUE(apply);
+        Eigen::VectorXd direction(6), action, expected;
+        direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+        ASSERT_TRUE(apply(direction, action));
+        ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
+            position, direction, expected));
+        EXPECT_LT((action - expected).norm(), 1e-10 * expected.norm());
+        Observation plus, minus;
+        plus.R = position + 1e-5 * direction.transpose();
+        minus.R = position - 1e-5 * direction.transpose();
+        model.calculatePotentialDispatched(plus);
+        model.calculatePotentialDispatched(minus);
+        expected = (plus.G - minus.G).transpose() / 2e-5;
+        EXPECT_LT((action - expected).norm(), 2e-6);
+    }
+}
+
 TEST(ActivePosteriorTest, ShortCartesianResidualHasSymmetricLinearHessian)
 {
     for (const bool spectral: {false, true}) {

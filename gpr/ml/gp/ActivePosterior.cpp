@@ -1348,6 +1348,7 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
 {
     if (R.rows() != 1 || R.cols() == 0 || !R.allFinite()) return {};
     MeanHessianAction prepared;
+    bool add_physical_prior = false;
     if (active_posterior_ && active_posterior_->mean_weights.size() > 0 &&
         active_posterior_->background_hessian) {
         requireActivePosteriorBackground();
@@ -1357,14 +1358,8 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                             ? state.residual_hessian(R.row(0).transpose())
                             : MeanHessianAction{};
         if (background && (!state.kernel || residual)) {
-            const auto prior_pairs =
-                ffPriorMeanActive()
-                    ? ff_prior_mean_->hessianPairs(R.row(0))
-                    : zblPriorMeanActive()
-                          ? zbl_prior_mean_->hessianPairs(R.row(0))
-                          : std::vector<priors::PriorHessianPair>{};
             prepared = [background = std::move(background),
-                        residual = std::move(residual), prior_pairs,
+                        residual = std::move(residual),
                         dof = R.cols()](const Eigen::VectorXd& direction,
                                         Eigen::VectorXd& action) {
                 if (direction.size() != dof || !direction.allFinite() ||
@@ -1376,13 +1371,48 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                         return false;
                     action += term;
                 }
-                if (!prior_pairs.empty())
-                    action += priors::applyPriorHessianPairs(prior_pairs,
-                                                              direction);
                 return action.allFinite();
             };
+            add_physical_prior = true;
         }
-    } else {
+    } else if (!active_posterior_ && sexpat_cov_func &&
+               is_decomposed_succesfully &&
+               uncertainty_mode_ == UncertaintyMode::MAP &&
+               (!use_hssvd_backend_ ||
+                (hssvd_dual_kernel_ && hssvd_local_active_set_size_ == 0))) {
+        const auto& positions = full_fit_observations_.R;
+        const Eigen::VectorXd weights =
+            y_scale_ * ((use_hssvd_backend_ || descriptor_predictor_ready_)
+                            ? hssvd_dual_predict_weights_
+                            : unpermuteTrainingVector(a));
+        if (positions.rows() > 0 && positions.cols() == R.cols() &&
+            weights.size() == positions.rows() * (R.cols() + 1)) {
+            auto primitive = std::make_shared<SexpatCF>(*sexpat_cov_func);
+            primitive->clearDistanceCache();
+            auto kernel = primitive->assembledOperator();
+            if (!kernel) kernel = std::make_shared<Sexpat>(std::move(primitive));
+            prepared = makeKernelMeanHessian(kernel, positions, weights)(
+                R.row(0).transpose());
+            add_physical_prior = static_cast<bool>(prepared);
+        }
+    }
+    if (prepared && add_physical_prior) {
+        const auto prior_pairs =
+            ffPriorMeanActive()
+                ? ff_prior_mean_->hessianPairs(R.row(0))
+                : zblPriorMeanActive()
+                      ? zbl_prior_mean_->hessianPairs(R.row(0))
+                      : std::vector<priors::PriorHessianPair>{};
+        if (!prior_pairs.empty())
+            prepared = [mean = std::move(prepared), prior_pairs](
+                           const Eigen::VectorXd& direction,
+                           Eigen::VectorXd& action) {
+                if (!mean(direction, action)) return false;
+                action += priors::applyPriorHessianPairs(prior_pairs, direction);
+                return action.allFinite();
+            };
+    }
+    if (!prepared) {
         auto hessian = std::make_shared<PreparedHssvdHessianVector>();
         if (prepareMeanHessianVectorHssvd(R, *hessian))
             prepared = [this, hessian = std::move(hessian)](
