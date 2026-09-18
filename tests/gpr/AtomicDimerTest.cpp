@@ -6006,6 +6006,72 @@ TEST_F(AtomicDimerTest, MeasuredNegativeModeEscapeUsesOracleAcceptance)
     verifyCompleteMeasuredTransverseSpace(-0.1, true, 0.0, 0.0, true);
 }
 
+void AtomicDimerTest::verifyRefinedTransportedNegativePair()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surrogate(reference, {-0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    const gpr::Observation training = surrogate.stencilTraining(reference);
+    setObservedDataAndFitGPR(training);
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    dimer.transition_param.max_step_length = 0.05;
+    gpr::Coord seed = gpr::Coord::Zero(1, reference.cols());
+    seed(0, 3) = 1.0;
+    seed(0, 6) = -1.0;
+    seed.normalize();
+    const gpr::Coord orientation = estimateLowestModeFromGP(reference, seed);
+    ASSERT_TRUE(dimer.surrogate_spectrum_.valid);
+    const Eigen::MatrixXd modes = dimer.surrogate_spectrum_.modes;
+    ASSERT_EQ(modes.cols(), 3);
+    dimer.index_search_directions_.resize(reference.cols(), 2);
+    dimer.index_search_directions_.col(0) = modes.col(1);
+    dimer.index_search_directions_.col(1) = modes.col(0);
+    const Eigen::Vector3d eigenvalues(-14.0, -0.001, 1.0);
+    const double cubic = 1.0 / dimer.dimer_sep;
+    const double quartic = 0.012 / (dimer.dimer_sep * dimer.dimer_sep);
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::Vector3d q = modes.transpose() *
+            (Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
+             reference.row(0).transpose());
+        Eigen::Vector3d gradient = eigenvalues.cwiseProduct(q);
+        gradient(0) += cubic * q(0) * q(0) + quartic * std::pow(q(0), 3);
+        *energy = 0.5 * q.dot(eigenvalues.cwiseProduct(q)) +
+                  cubic * std::pow(q(0), 3) / 3.0 +
+                  quartic * std::pow(q(0), 4) / 4.0;
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -modes * gradient;
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, reference.cols());
+    dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
+    dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
+    gpr::Observation recovery;
+    EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                     oracle, recovery));
+    EXPECT_GT((recovery.R - midpoint.R).norm(), 0.0);
+    EXPECT_LT(recovery.E(0), midpoint.E(0));
+    EXPECT_TRUE(dimer.curvature_requires_full_refit_);
+    const auto measured = totalRecoveryCalls(calls);
+    EXPECT_EQ(dimer.getTotalForceCalls(), measured);
+    EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + measured);
+}
+
+TEST_F(AtomicDimerTest, TransportedRitzPairKeepsItsComponentwiseError)
+{
+    verifyRefinedTransportedNegativePair();
+}
+
 void AtomicDimerTest::verifyRefinedPositiveComplement()
 {
     initializeRecoveryCommunicator();
