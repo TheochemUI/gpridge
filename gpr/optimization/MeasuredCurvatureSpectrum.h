@@ -44,6 +44,45 @@ inline MeasuredCurvatureSpectrum analyzeMeasuredCurvature(
     return out;
 }
 
+/// Expand the measured space along the second Ritz residual. An invariant
+/// subspace needs an independent seed: preferred modes order that search,
+/// and the physical basis guarantees coverage of the remaining complement.
+inline Eigen::VectorXd nextMeasuredCurvatureDirection(
+    const Eigen::MatrixXd& basis, const Eigen::MatrixXd& action,
+    const MeasuredCurvatureSpectrum& spectrum, const Eigen::MatrixXd& physical,
+    const Eigen::MatrixXd& preferred)
+{
+    if (!spectrum.valid || spectrum.modes.cols() < 2 ||
+        basis.rows() != action.rows() || basis.cols() != action.cols() ||
+        physical.rows() != basis.rows() || physical.cols() <= basis.cols())
+        return {};
+    const double independence =
+        std::sqrt(std::numeric_limits<double>::epsilon() * basis.rows());
+    const auto orthogonal = [&](Eigen::VectorXd direction) -> Eigen::VectorXd {
+        if (direction.size() != basis.rows() || !direction.allFinite())
+            return {};
+        direction = (physical * (physical.transpose() * direction)).eval();
+        for (int pass = 0; pass < 2; ++pass)
+            direction -= basis * (basis.transpose() * direction).eval();
+        return direction;
+    };
+    Eigen::VectorXd residual =
+        orthogonal(action * (basis.transpose() * spectrum.modes.col(1)));
+    const double residual_floor =
+        std::max(spectrum.resolution, independence * action.norm());
+    if (residual.size() && residual.norm() > residual_floor)
+        return residual.normalized();
+    for (const auto* candidates: {&preferred, &physical}) {
+        if (candidates->rows() != basis.rows()) continue;
+        for (Eigen::Index column = 0; column < candidates->cols(); ++column) {
+            Eigen::VectorXd direction = orthogonal(candidates->col(column));
+            if (direction.size() && direction.norm() > independence)
+                return direction.normalized();
+        }
+    }
+    return {};
+}
+
 /// Refine a measured subspace using central stencils at h and 2h. The
 /// projected leading truncation correction supplies an empirical resolution;
 /// it is not a bound on arbitrary higher derivatives of the potential.
