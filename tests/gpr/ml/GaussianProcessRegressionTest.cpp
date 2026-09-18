@@ -9165,6 +9165,8 @@ TEST(ActivePosteriorTest, LikelihoodFitKeepsItsFactorOnTheOwningProcessGroup)
         EXPECT_LT((fitted.weights() - reference.weights()).norm(), 1e-10);
         EXPECT_LT((fitted.negativeLogLikelihoodWeight() -
                    reference.negativeLogLikelihoodWeight()).norm(), 1e-10);
+        EXPECT_NEAR(fitted.negativeLogLikelihoodDerivative(active),
+                    reference.negativeLogLikelihoodDerivative(active), 1e-10);
         fitted.prepareLocalPrediction();
         EXPECT_TRUE(fitted.hasLocalPredictionFactor());
         // Only the subgroup root queries: prediction must not enter MPI.
