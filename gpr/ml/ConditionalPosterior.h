@@ -61,39 +61,7 @@ public:
     /// posterior and requires a feasible covariance before prediction.
     [[nodiscard]] bool condition(const Eigen::MatrixXd& active_covariance)
     {
-        valid_ = false;
-        const Eigen::Index n = channels();
-        if (active_covariance.rows() != n || active_covariance.cols() != n ||
-            !active_covariance.allFinite() ||
-            !active_covariance.isApprox(active_covariance.transpose(), 1e-12))
-            return false;
-        if (n == 0) {
-            alpha_.resize(0);
-            negative_log_likelihood_ = 0.0;
-            valid_ = true;
-            return true;
-        }
-        latent_covariance_ = background_covariance_ + active_covariance;
-        Eigen::MatrixXd covariance = latent_covariance_;
-        covariance.diagonal() += noise_variance_;
-#ifdef GPR_LINALG_SCALAPACK
-        if (distributed_factor_) {
-            if (!distributed_factor_->factorise(covariance)) return false;
-            lower_ = distributed_factor_->lowerFactor();
-        } else
-#endif
-        {
-            const Eigen::LLT<Eigen::MatrixXd> factor(covariance);
-            if (factor.info() != Eigen::Success) return false;
-            lower_ = factor.matrixL();
-        }
-        alpha_ = solve(residual_);
-        negative_log_likelihood_ =
-            0.5 * residual_.dot(alpha_) +
-            lower_.diagonal().array().log().sum() +
-            0.5 * static_cast<double>(n) * std::log(2.0 * std::acos(-1.0));
-        valid_ = alpha_.allFinite() && std::isfinite(negative_log_likelihood_);
-        return valid_;
+        return conditionImpl(active_covariance, true);
     }
 
     [[nodiscard]] Eigen::Index channels() const noexcept
@@ -106,13 +74,18 @@ public:
     [[nodiscard]] bool conditionForLikelihood(
         const Eigen::MatrixXd& active_covariance)
     {
-        return condition(active_covariance);
+        return conditionImpl(active_covariance, false);
     }
 
     /// Collective transfer of the fitted factor for rank-local predictions.
     void prepareLocalPrediction()
     {
         requireValid();
+#ifdef GPR_LINALG_SCALAPACK
+        if (!hasLocalPredictionFactor() && distributed_factor_)
+            lower_ = distributed_factor_->lowerFactor();
+#endif
+        requireLocalFactor();
     }
 
     [[nodiscard]] bool hasLocalPredictionFactor() const noexcept
@@ -207,6 +180,7 @@ public:
         if (channels() == 0 || geometry_rows <= 0 ||
             channels() % geometry_rows != 0)
             throw std::invalid_argument("LOO requires complete geometry rows");
+        requireLocalFactor();
         if (geometry_rows == 1) return negative_log_likelihood_;
         const Eigen::Index dimensions = channels() / geometry_rows;
         const Eigen::VectorXd whitened =
@@ -263,6 +237,7 @@ public:
             !query_prior.allFinite())
             throw std::invalid_argument("invalid conditional query covariance");
         if (channels() == 0) return query_prior;
+        requireLocalFactor();
         if (query_prior.rows() == channels() &&
             (query_prior.array() == latent_covariance_.array()).all() &&
             (cross_covariance.array() == latent_covariance_.array()).all()) {
@@ -281,12 +256,73 @@ public:
     }
 
 private:
+    [[nodiscard]] bool conditionImpl(const Eigen::MatrixXd& active_covariance,
+                                     bool replicate_factor)
+    {
+        valid_ = false;
+        lower_.resize(0, 0);
+        const Eigen::Index n = channels();
+#ifndef GPR_LINALG_SCALAPACK
+        (void)replicate_factor;
+#endif
+        if (active_covariance.rows() != n || active_covariance.cols() != n ||
+            !active_covariance.allFinite() ||
+            !active_covariance.isApprox(active_covariance.transpose(), 1e-12))
+            return false;
+        if (n == 0) {
+            alpha_.resize(0);
+            negative_log_likelihood_ = 0.0;
+            valid_ = true;
+            return true;
+        }
+        latent_covariance_ = background_covariance_ + active_covariance;
+        Eigen::MatrixXd covariance = latent_covariance_;
+        covariance.diagonal() += noise_variance_;
+#ifdef GPR_LINALG_SCALAPACK
+        if (distributed_factor_) {
+            if (!distributed_factor_->factorise(covariance)) return false;
+            if (!replicate_factor) {
+                alpha_ = distributed_factor_->solve(residual_);
+                negative_log_likelihood_ =
+                    0.5 * (residual_.dot(alpha_) +
+                           distributed_factor_->log_det() +
+                           static_cast<double>(n) *
+                               std::log(2.0 * std::acos(-1.0)));
+                valid_ = alpha_.allFinite() &&
+                         std::isfinite(negative_log_likelihood_);
+                return valid_;
+            }
+            lower_ = distributed_factor_->lowerFactor();
+        } else
+#endif
+        {
+            const Eigen::LLT<Eigen::MatrixXd> factor(covariance);
+            if (factor.info() != Eigen::Success) return false;
+            lower_ = factor.matrixL();
+        }
+        alpha_ = solve(residual_);
+        negative_log_likelihood_ =
+            0.5 * residual_.dot(alpha_) +
+            lower_.diagonal().array().log().sum() +
+            0.5 * static_cast<double>(n) * std::log(2.0 * std::acos(-1.0));
+        valid_ = alpha_.allFinite() && std::isfinite(negative_log_likelihood_);
+        return valid_;
+    }
+
     [[nodiscard]] Eigen::MatrixXd solve(const Eigen::MatrixXd& rhs) const
     {
+        requireLocalFactor();
         Eigen::MatrixXd result =
             lower_.triangularView<Eigen::Lower>().solve(rhs);
         lower_.transpose().triangularView<Eigen::Upper>().solveInPlace(result);
         return result;
+    }
+
+    void requireLocalFactor() const
+    {
+        if (lower_.rows() != channels())
+            throw std::logic_error(
+                "conditional GP requires explicit local prediction preparation");
     }
 
     void requireValid() const

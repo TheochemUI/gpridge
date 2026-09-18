@@ -103,7 +103,7 @@ struct ResidualFitConditioning {
         ScopedPhaseTimer timer(PhaseTimers::factorization_seconds);
         ++PhaseTimers::factorization_count;
         PhaseTimers::factorization_rows += covariance.rows();
-        return posterior.condition(covariance);
+        return posterior.conditionForLikelihood(covariance);
     }
 
     Eigen::VectorXd gradient(const ConditionalPosterior& posterior,
@@ -774,6 +774,7 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
         evaluate_map(reduced, value, gradient);
     }
     if (!state->posterior.valid()) return false;
+    state->posterior.prepareLocalPrediction();
     state->kernel = makeActiveCovarianceOperator(
         objective.physicalParameters(reduced), active_lengths);
     if (!retained_components.empty()) {
@@ -978,6 +979,7 @@ void GaussianProcessRegression::selectCartesianResidual(
                     gradient.allFinite() && posterior.valid();
         const bool feasible = std::isfinite(value) && value <= initial &&
                               gradient.allFinite() && posterior.valid();
+        if (feasible) posterior.prepareLocalPrediction();
         const double nlml = feasible ? posterior.negativeLogLikelihood()
                                      : std::numeric_limits<double>::infinity();
         const double loo = feasible
@@ -1200,6 +1202,7 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             }
             evaluate_map(theta, value, gradient);
         }
+        if (feasible) posterior.prepareLocalPrediction();
         const double nlml = feasible ? posterior.negativeLogLikelihood()
                                      : std::numeric_limits<double>::infinity();
         const double loo = feasible
