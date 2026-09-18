@@ -9061,6 +9061,51 @@ TEST(ActivePosteriorTest, ShortCartesianResidualHasSymmetricLinearHessian)
     }
 }
 
+#ifdef GPR_LINALG_SCALAPACK
+TEST(ActivePosteriorTest, ConditionalFactorUsesItsProcessGroup)
+{
+    linalg::DistributedState::instance().initialize();
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    const int color = rank % 2;
+    MPI_Comm subgroup;
+    MPI_Comm_split(MPI_COMM_WORLD, color, rank, &subgroup);
+    auto communication = std::make_shared<linalg::MpiCommunicator>(subgroup);
+    MPI_Comm_free(&subgroup);
+    auto execution = std::make_shared<linalg::DistributedState>(communication);
+    execution->configure(16, 0);
+    constexpr Eigen::Index n = 96;
+    const Eigen::VectorXd v = Eigen::VectorXd::LinSpaced(n, -1.0, 2.0);
+    Eigen::MatrixXd covariance = v * v.transpose();
+    covariance.diagonal().array() += 1.0 + color;
+    const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(n, 0.01, 0.03);
+    const Eigen::VectorXd residual = v.array().sin();
+    ConditionalPosterior serial(covariance, residual, noise);
+    ConditionalPosterior collective(covariance, residual, noise, execution);
+    const Eigen::MatrixXd active = 0.25 * covariance;
+    ASSERT_TRUE(serial.condition(active));
+    ASSERT_TRUE(collective.condition(active));
+    EXPECT_NEAR(collective.negativeLogLikelihood(), serial.negativeLogLikelihood(), 1e-10);
+    EXPECT_LT((collective.weights() - serial.weights()).norm(), 1e-10);
+    const Eigen::MatrixXd serial_weight = serial.negativeLogLikelihoodWeight();
+    EXPECT_LT((collective.negativeLogLikelihoodWeight() - serial_weight).norm(), 1e-10);
+    EXPECT_NEAR(collective.negativeLogLeaveOneGeometryOut(12),
+                serial.negativeLogLeaveOneGeometryOut(12), 1e-10);
+
+    const Eigen::MatrixXd cross = covariance.topRows(3);
+    const Eigen::MatrixXd prior = 100.0 * Eigen::Matrix3d::Identity();
+    EXPECT_LT((collective.predictCovariance(prior, cross) -
+               serial.predictCovariance(prior, cross)).norm(), 1e-10);
+    ConditionalPosterior independent(2.0 * covariance, residual, noise, execution);
+    ASSERT_TRUE(independent.condition(active));
+    EXPECT_LT((collective.negativeLogLikelihoodWeight() - serial_weight).norm(), 1e-10);
+    EXPECT_LT((collective.predictCovariance(prior, cross) -
+               serial.predictCovariance(prior, cross)).norm(), 1e-10);
+    EXPECT_FALSE(collective.condition(-1000.0 * Eigen::MatrixXd::Identity(n, n)));
+    EXPECT_THROW((void)collective.negativeLogLikelihoodWeight(), std::logic_error);
+}
+#endif
+
 TEST(ConditionalPosteriorTest, FrozenBackgroundMatchesDenseJointConditioning)
 {
     Eigen::Matrix<double, 5, 5> features;
