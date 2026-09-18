@@ -771,8 +771,9 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
     const int stride = descriptor[8];
     const int rows = st.local_rows(order), columns = st.local_cols(order);
     const std::size_t count = static_cast<std::size_t>(stride) * columns;
-    std::vector<double> work(st.cached_L(), st.cached_L() + count);
-    if (work.empty()) work.resize(1);
+    std::vector<double> work(std::max<std::size_t>(1, count), 0.0);
+    if (rows > 0 && columns > 0)
+        std::copy_n(st.cached_L(), count, work.data());
     const int one = 1;
     int info = 0;
     ScalapackLib::instance().pdtrtri("L", "N", &order, work.data(), &one,
