@@ -340,6 +340,49 @@ TEST(KernelOperatorTest, FittedSexpatHessianOwnsObservationFunctionals)
     EXPECT_FALSE(fitted(point.head(6), direction, again));
 }
 
+TEST(KernelOperatorTest, ScopedSexpatHessianOwnsGeometryAndMatchesGradient)
+{
+    gpr::Coord training = linearReferencePath();
+    training(1, 1) = 0.06;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(50, -0.7, 1.1);
+    Eigen::VectorXd point = training.row(2).transpose();
+    point(7) += 0.03;
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.4, 0.6);
+    gpr::KernelOperator::HessianAction action;
+    Eigen::VectorXd reference;
+    {
+        gpr::SexpatCF primitive;
+        primitive.setConfInfo(makeTriatomicConfiguration());
+        primitive.setMagnSigma2(1.3);
+        primitive.setLengthScale(0.5);
+        const gpr::Sexpat kernel(primitive);
+        const auto preparation = kernel.prepareMeanHessian(training, weights);
+        ASSERT_TRUE(preparation);
+        action = preparation(point);
+        ASSERT_TRUE(action);
+        constexpr double h = 1e-5;
+        gpr::Coord plus = (point + h * direction).transpose();
+        gpr::Coord minus = (point - h * direction).transpose();
+        reference =
+            (kernel.applyJointCrossCovariance(plus, training, weights).tail(9) -
+             kernel.applyJointCrossCovariance(minus, training, weights).tail(9)) /
+            (2 * h);
+        point.setConstant(900.0);
+        primitive.setMagnSigma2(200.0);
+        primitive.setLengthScale(0.01);
+    }
+    Eigen::VectorXd actual, twice;
+    ASSERT_TRUE(action(direction, actual));
+    EXPECT_LT((actual - reference).norm(), 1e-7 * reference.norm());
+    ASSERT_TRUE(action(2 * direction, twice));
+    EXPECT_LT((twice - 2 * actual).norm(), 1e-13 * actual.norm());
+    Eigen::VectorXd translation = Eigen::VectorXd::Zero(9);
+    for (int i = 0; i < 3; ++i) translation(3 * i + 1) = 1.0;
+    ASSERT_TRUE(action(translation, actual));
+    EXPECT_EQ(actual.norm(), 0.0);
+    EXPECT_FALSE(action(direction.head(6), actual));
+}
+
 TEST(KernelOperatorTest, SumOfSexpatAndGeodesicHeatIsAdditive)
 {
     const gpr::AtomsConfiguration configuration = makeTriatomicConfiguration();
