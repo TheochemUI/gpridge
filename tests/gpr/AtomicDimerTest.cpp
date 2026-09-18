@@ -6056,7 +6056,7 @@ void AtomicDimerTest::verifyCenteredMeasuredSpectrum()
 }
 
 void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
-    bool negative_complement, bool coupled_complement)
+    bool negative_complement, bool coupled_complement, double cross_stencil_error)
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
@@ -6085,6 +6085,7 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
     ASSERT_EQ(modes.cols(), 6);
     Eigen::VectorXd eigenvalues(6);
     eigenvalues << -2.0, 1.0, negative_complement ? -0.2 : 0.2, 2.0, 3.0, 4.0;
+    if (cross_stencil_error != 0.0) eigenvalues(2) = -0.01;
     Eigen::MatrixXd reduced = eigenvalues.asDiagonal();
     if (coupled_complement) {
         reduced(2, 2) = 2.0;
@@ -6092,6 +6093,8 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
         reduced(1, 5) = reduced(5, 1) = 2.0;
     }
     const Eigen::MatrixXd hessian = modes * reduced * modes.transpose();
+    const double cross_quartic =
+        cross_stencil_error / (dimer.dimer_sep * dimer.dimer_sep);
     std::size_t measured = 0;
     pot::PotentialWrapper oracle([&](long n, const double* positions,
                                      const int*, double* forces, double* energy,
@@ -6101,8 +6104,14 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
             Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
             reference.row(0).transpose();
         const Eigen::VectorXd gradient = hessian * delta;
-        *energy = 0.5 * delta.dot(gradient);
-        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -gradient;
+        const Eigen::VectorXd q = modes.transpose() * delta;
+        Eigen::VectorXd cross_gradient = Eigen::VectorXd::Zero(6);
+        cross_gradient(1) = 3.0 * cross_quartic * q(1) * q(1) * q(2);
+        cross_gradient(2) = cross_quartic * q(1) * q(1) * q(1);
+        *energy = 0.5 * delta.dot(gradient) +
+                  cross_quartic * q(1) * q(1) * q(1) * q(2);
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
+            -gradient - modes * cross_gradient;
     });
     gpr::Observation midpoint;
     midpoint.R = reference;
@@ -6115,7 +6124,9 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
                                                   recovery),
               !negative_complement);
     const auto total_measured = totalRecoveryCalls(measured);
-    EXPECT_EQ(total_measured, negative_complement ? 7u : 12u);
+    const unsigned expected =
+        cross_stencil_error != 0.0 ? 15u : negative_complement ? 7u : 12u;
+    EXPECT_EQ(total_measured, expected);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
     EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured);
     if (negative_complement) {
@@ -6139,6 +6150,11 @@ TEST_F(AtomicDimerTest, MeasuredPositiveSubspaceStillAcquiresWholeComplement)
 TEST_F(AtomicDimerTest, MeasuredRitzResidualFindsCoupledNegativeComplement)
 {
     verifyProgressiveMeasuredSpectrum(true, true);
+}
+
+TEST_F(AtomicDimerTest, MeasuredRitzPairRefinesBeforeAcquiringPositiveComplement)
+{
+    verifyProgressiveMeasuredSpectrum(true, false, 0.05);
 }
 
 void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance()
