@@ -102,4 +102,41 @@ inline MeasuredCurvatureSpectrum analyzeRefinedMeasuredCurvature(
     return out;
 }
 
+/// Measure central actions at h and h/2 in one owned batch. The evaluator
+/// accepts row-wise Cartesian positions, returns their energy gradients, and
+/// owns distribution and retention of every true observation.
+template <typename Evaluate>
+MeasuredCurvatureSpectrum refineMeasuredCurvature(
+    const Eigen::VectorXd& center, const Eigen::MatrixXd& basis, double step,
+    Evaluate&& evaluate)
+{
+    if (center.size() == 0 || basis.rows() != center.size() ||
+        basis.cols() == 0 || !center.allFinite() || !basis.allFinite() ||
+        !(step > 0.0) || !std::isfinite(step))
+        return {};
+    Eigen::MatrixXd positions(4 * basis.cols(), center.size());
+    for (Eigen::Index j = 0; j < basis.cols(); ++j) {
+        const Eigen::VectorXd offset = step * basis.col(j);
+        positions.row(4 * j) = (center + offset).transpose();
+        positions.row(4 * j + 1) = (center - offset).transpose();
+        positions.row(4 * j + 2) = (center + 0.5 * offset).transpose();
+        positions.row(4 * j + 3) = (center - 0.5 * offset).transpose();
+    }
+    const Eigen::MatrixXd gradients = evaluate(positions);
+    if (gradients.rows() != positions.rows() ||
+        gradients.cols() != positions.cols() || !gradients.allFinite())
+        return {};
+    Eigen::MatrixXd coarse(basis.rows(), basis.cols()),
+        fine(basis.rows(), basis.cols());
+    for (Eigen::Index j = 0; j < basis.cols(); ++j) {
+        coarse.col(j) =
+            (gradients.row(4 * j) - gradients.row(4 * j + 1)).transpose() /
+            (2.0 * step);
+        fine.col(j) =
+            (gradients.row(4 * j + 2) - gradients.row(4 * j + 3)).transpose() /
+            step;
+    }
+    return analyzeRefinedMeasuredCurvature(basis, fine, coarse);
+}
+
 }  // namespace gpr::optim

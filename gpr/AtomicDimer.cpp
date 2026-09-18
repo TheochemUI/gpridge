@@ -1265,33 +1265,14 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         const Eigen::Index dimension = physical.cols();
         if (dimension < basis.cols()) return false;
         const auto refine_pair = [&](const Eigen::MatrixXd& pair) {
-            gpr::Observation probes;
-            probes.R.resize(8, midpoint.R.cols());
-            for (Eigen::Index j = 0; j < 2; ++j) {
-                const Eigen::RowVectorXd offset =
-                    separation * pair.col(j).transpose();
-                probes.R.row(4 * j) = midpoint.R.row(0) + offset;
-                probes.R.row(4 * j + 1) = midpoint.R.row(0) - offset;
-                probes.R.row(4 * j + 2) = midpoint.R.row(0) + 0.5 * offset;
-                probes.R.row(4 * j + 3) = midpoint.R.row(0) - 0.5 * offset;
-            }
-            measure(probes);
-            if (probes.G.rows() != probes.R.rows() ||
-                probes.G.cols() != probes.R.cols() || !probes.G.allFinite())
-                return gpr::optim::MeasuredCurvatureSpectrum{};
-            Eigen::MatrixXd coarse(midpoint.R.cols(), 2),
-                fine(midpoint.R.cols(), 2);
-            for (Eigen::Index j = 0; j < 2; ++j) {
-                coarse.col(j) = (probes.G.row(4 * j) - probes.G.row(4 * j + 1))
-                                    .transpose() /
-                                (2.0 * separation);
-                fine.col(j) =
-                    (probes.G.row(4 * j + 2) - probes.G.row(4 * j + 3))
-                        .transpose() /
-                    separation;
-            }
-            const auto refined =
-                gpr::optim::analyzeRefinedMeasuredCurvature(pair, fine, coarse);
+            const auto refined = gpr::optim::refineMeasuredCurvature(
+                midpoint.R.row(0).transpose(), pair, separation,
+                [&](const Eigen::MatrixXd& positions) {
+                    gpr::Observation probes;
+                    probes.R = positions;
+                    measure(probes);
+                    return probes.G;
+                });
             if (refined.valid)
                 log_man << "Refined measured dimer Ritz pair: curvatures "
                         << refined.curvatures.transpose() << ", resolution "

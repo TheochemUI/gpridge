@@ -53,7 +53,8 @@ struct ClimbingImageIndexCertificate {
     double oracle_curvature1 = 0.0;
     double oracle_curvature2 = 0.0;
     /// Curvature-resolution estimates multiplied by the probe step, in force
-    /// units. Each retains the full matrix's asymmetry and roundoff floor.
+    /// units. Acceptance retains the full matrix's resolution. A directly
+    /// refined negative pair supplies its own resolution for rejection.
     double residual1 = 0.0;
     double residual2 = 0.0;
     int rounds = 0;         ///< Hessian-vector products taken
