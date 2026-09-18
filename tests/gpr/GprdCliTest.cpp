@@ -583,7 +583,7 @@ TEST(GprdCliTest, ParserOwnsStringOptionValues)
 TEST(GprdCliTest, AcceptsIndependentCartesianValidationMeasurements)
 {
     EXPECT_EXIT(
-        {
+        ([&] {
             std::array<char*, 7> argv = {
                 const_cast<char*>("gprd"),
                 const_cast<char*>("--pos"),
@@ -595,7 +595,7 @@ TEST(GprdCliTest, AcceptsIndependentCartesianValidationMeasurements)
             };
             parseCli(static_cast<int>(argv.size()), argv.data());
             std::exit(0);
-        },
+        }()),
         ::testing::ExitedWithCode(0), "");
 }
 
@@ -604,7 +604,7 @@ TEST(GprdCliTest, RejectsInvalidCartesianValidationDisplacements)
     for (const char* step: {"0", "-0.01", "nan", "inf"}) {
         SCOPED_TRACE(step);
         EXPECT_EXIT(
-            {
+            ([&] {
                 std::array<char*, 5> argv = {
                     const_cast<char*>("gprd"),
                     const_cast<char*>("--oracle-stencil"),
@@ -619,7 +619,7 @@ TEST(GprdCliTest, RejectsInvalidCartesianValidationDisplacements)
                     std::exit(42);
                 }
                 std::exit(0);
-            },
+            }()),
             ::testing::ExitedWithCode(42), "finite and positive");
     }
 }
