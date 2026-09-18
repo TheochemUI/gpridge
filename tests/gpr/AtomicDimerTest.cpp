@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../gpr/prior/ZBLPriorMean.h"
 #include "gpr/dimer/Dimer.h"
 #include "gpr/optimization/ConsistentForceModel.h"
 #include "gpr/optimization/RichardsonCurvature.h"
@@ -448,6 +449,49 @@ TEST_F(AtomicDimerTest, RepeatedCompressionRetainsTheSeedDistanceFloor)
     limitTranslationAtSeed(seed, current, proposed);
     EXPECT_GT((proposed.block<1, 3>(0, 0) - proposed.block<1, 3>(0, 3)).norm(),
               floor);
+}
+
+// The seed's shortest pair (H-H at 0.74 A) gives a scalar floor of 0.296 A;
+// the ZBL prior's repulsion onset for H-H is 0.465 A, and the translation
+// stops there instead.
+TEST_F(AtomicDimerTest, CompressionRetainsTheElementPairFloor)
+{
+    gpr::Observation middle;
+    middle.R = gpr::Coord::Zero(1, 6);
+    middle.R(0, 5) = 0.74;
+    middle.E = gpr::FieldMatrixd::Zero(1, 1);
+    middle.G = gpr::Coord::Zero(1, 6);
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 5) = 1.0;
+    initializeDimerForStartPathTest(dimer, 0, middle, orientation);
+    const gpr::Coord seed = middle.R;
+    const double onset = gpr::priors::ZBLPriorMean::repulsionOnsetRadius(1, 1);
+    ASSERT_GT(onset, 0.4 * 0.74);
+    gpr::Coord current = seed;
+    for (int i = 0; i < 20; ++i) {
+        gpr::Coord proposed = current;
+        proposed(0, 2) += 0.05;
+        proposed(0, 5) -= 0.05;
+        limitTranslationAtSeed(seed, current, proposed);
+        EXPECT_GE(
+            (proposed.block<1, 3>(0, 0) - proposed.block<1, 3>(0, 3)).norm(),
+            onset - 1e-12);
+        current = proposed;
+    }
+    EXPECT_NEAR((current.block<1, 3>(0, 0) - current.block<1, 3>(0, 3)).norm(),
+                onset, 1e-12);
+    // Unknown atomic numbers fall back to the seed scalar bound.
+    dimer.atoms_config.atomicNrs.setZero();
+    current = seed;
+    for (int i = 0; i < 20; ++i) {
+        gpr::Coord proposed = current;
+        proposed(0, 2) += 0.05;
+        proposed(0, 5) -= 0.05;
+        limitTranslationAtSeed(seed, current, proposed);
+        current = proposed;
+    }
+    EXPECT_NEAR((current.block<1, 3>(0, 0) - current.block<1, 3>(0, 3)).norm(),
+                0.4 * 0.74, 1e-12);
 }
 
 TEST_F(AtomicDimerTest, TranslationRetractsAClashOntoTheInternalChart)
