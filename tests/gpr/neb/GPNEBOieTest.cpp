@@ -5257,6 +5257,59 @@ TEST(GPNEBTest, OieCiOnlyMeasurementPrecedesUncertainTail)
     EXPECT_EQ(tail.arm, OieOracleSelectionArm::CertificateDeficit);
 }
 
+TEST(GPNEBTest, OieCiOnlyAcquiresTheBlockingGeometricFrontier)
+{
+    using namespace gpr::neb::detail;
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed = evaluated, certified(5, 0);
+    std::vector<double> variances = {0.0, 0.1, 0.1, 0.1, 0.0};
+    const OieAcceptedDriftTarget drift{
+        3, OieAcceptedDriftKind::GeometricTrustBoundary};
+    const OieOracleTargetPlanner planner(
+        5, false, true, 2, evaluated, observed, certified, variances,
+        /*acquisition_noise_floor=*/1.0, /*local_recovery_image=*/-1,
+        /*allow_replaceable_acquisition=*/false,
+        /*climbing_image_converged_only=*/true);
+
+    const auto frontier = planner.selectPriorityTarget(
+        {}, false, 1, -1, drift, /*current_chain_required=*/false);
+    EXPECT_EQ(frontier.image_index, 3);
+    EXPECT_EQ(frontier.arm, OieOracleSelectionArm::AcceptedDrift);
+    EXPECT_TRUE(frontier.requires_force_quality);
+    const auto measured = planner.selectRequiredCurrentChainMeasurementTarget(
+        frontier, /*image_index=*/1, drift);
+    EXPECT_EQ(measured.image_index, 3);
+    EXPECT_EQ(measured.arm, OieOracleSelectionArm::AcceptedDrift);
+
+    observed[3] = 1;
+    const auto ci = planner.selectPriorityTarget({}, false, 1, -1, drift, false);
+    EXPECT_EQ(ci.image_index, 2);
+    EXPECT_EQ(ci.arm, OieOracleSelectionArm::CurrentClimbingImage);
+}
+
+TEST(GPNEBTest, OieGeometricFrontierPreservesOwnedClimbingImageMeasurements)
+{
+    using namespace gpr::neb::detail;
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed = evaluated, certified(5, 0);
+    std::vector<double> variances = {0.0, 0.1, 0.1, 0.1, 0.0};
+    const OieAcceptedDriftTarget drift{
+        3, OieAcceptedDriftKind::GeometricTrustBoundary};
+    const OieOracleTargetPlanner planner(5, false, true, 2, evaluated,
+                                         observed, certified, variances, 0.0,
+                                         -1, false, true);
+    const auto required = planner.selectPriorityTarget(
+        {}, false, 1, 2, drift, /*current_chain_required=*/true);
+    EXPECT_EQ(required.image_index, 2);
+    EXPECT_EQ(required.arm, OieOracleSelectionArm::CurrentClimbingImage);
+    const OieOracleTargetDecision frontier{
+        3, OieOracleSelectionArm::AcceptedDrift, true};
+    const auto owned = planner.selectRequiredCurrentChainMeasurementTarget(
+        frontier, /*image_index=*/2);
+    EXPECT_EQ(owned.image_index, 2);
+    EXPECT_EQ(owned.arm, OieOracleSelectionArm::CurrentChainPriority);
+}
+
 TEST(GPNEBTest, OieExhaustedSurrogateAcquiresUnresolvedBandImage)
 {
     using namespace gpr::neb::detail;
