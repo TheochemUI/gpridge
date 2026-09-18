@@ -61,6 +61,26 @@ public:
         return active_;
     }
 
+    /// Cordero single-bond covalent radius (Angstrom) of atomic number Z.
+    [[nodiscard]] static double covalentRadius(int Z) noexcept
+    {
+        return (Z > 0 && Z < static_cast<int>(kCovalentRadius.size()))
+                   ? kCovalentRadius[static_cast<std::size_t>(Z)]
+                   : kDefaultCovalentRadius;
+    }
+
+    /// Pair distance below which the switched repulsion is nonzero: the
+    /// outer edge of the quintic switch, 0.75 of the covalent-radii sum.
+    /// Above it the prior mean is exactly inert, so the residual process
+    /// carries the whole surface; below it the delta-learning premise ends
+    /// and every measured row becomes a Pauli-wall target. The band and the
+    /// dimer use it as the per-element-pair contact floor of their domain.
+    [[nodiscard]] static double repulsionOnsetRadius(int Zi, int Zj) noexcept
+    {
+        if (Zi <= 0 || Zj <= 0) return 0.0;
+        return kSwitchOffFactor * (covalentRadius(Zi) + covalentRadius(Zj));
+    }
+
     template <typename Derived>
     [[nodiscard]] double energy(
         const Eigen::MatrixBase<Derived>& positions) const
@@ -69,7 +89,7 @@ public:
         double out = 0.0;
         visitPairs(
             positions, [&](double pair_energy) { out += pair_energy; },
-            [](Eigen::Index, double) {});
+            [](Eigen::Index, double) { });
         return out;
     }
 
@@ -96,7 +116,7 @@ public:
         std::vector<HessianPair> pairs;
         if (!dimensionMatches(positions.size())) return pairs;
         visitPairs(
-            positions, [](double) {}, [](Eigen::Index, double) {},
+            positions, [](double) { }, [](Eigen::Index, double) { },
             [&](Eigen::Index first, Eigen::Index second,
                 const Eigen::Matrix3d& block) {
                 pairs.push_back({first, second, block});
@@ -178,13 +198,6 @@ private:
         1.76, 1.70, 1.60, 1.53, 1.39, 1.39, 1.32, 1.26, 1.24, 1.32,
         1.22, 1.22, 1.20, 1.19, 1.20, 1.20, 1.16};
     static constexpr double kDefaultCovalentRadius = 1.50;
-
-    [[nodiscard]] static double covalentRadius(int Z) noexcept
-    {
-        return (Z > 0 && Z < static_cast<int>(kCovalentRadius.size()))
-                   ? kCovalentRadius[static_cast<std::size_t>(Z)]
-                   : kDefaultCovalentRadius;
-    }
 
     [[nodiscard]] bool hasActivePair() const noexcept
     {
