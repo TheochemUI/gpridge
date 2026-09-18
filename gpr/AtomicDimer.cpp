@@ -1297,6 +1297,17 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             curvature_prior = surrogate_spectrum_.modes *
                               surrogate_spectrum_.curvatures.asDiagonal() *
                               surrogate_spectrum_.modes.transpose();
+        if (auto* tracker = gpr::track::activeRun()) {
+            gpr::track::JsonRecord record;
+            record.add("oracle_calls", static_cast<long>(getNumEvaluations()))
+                .add("positions", Eigen::VectorXd(midpoint.R.row(0).transpose()))
+                .add("physical_basis", physical)
+                .add("measured_basis", basis)
+                .add("measured_action", action)
+                .add("curvature_prior", curvature_prior)
+                .add("separation", separation);
+            tracker->appendRecord("dimer/index_probe", record);
+        }
         auto complete = gpr::optim::analyzeMeasuredCurvature(basis, action);
         for (Eigen::Index j = 2; j < dimension;) {
             // One residual probe preserves the cheapest negative-subspace
