@@ -708,3 +708,4 @@ TEST(SmoothedCurvatureSpectrum, StationaryCurvatureFollowsTheCubicModel)
     ASSERT_TRUE(quiet.valid);
     EXPECT_LT(quiet.upper, 0.0);
     EXPECT_NEAR(quiet.upper, -std::sqrt(0.01 - 0.004), 5e-3);
+}
