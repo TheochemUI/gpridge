@@ -1211,10 +1211,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const bool ties_active =
         lengthScaleTiesActive(covariance_parameter_count - 1);
     // The mask before the ties: which length scales the data identify.
-    std::vector<bool> identifiable_mask = scg_opt_settings.active_parameters;
-    if (ties_active && identifiable_mask.empty())
-        identifiable_mask.assign(static_cast<std::size_t>(parameters_cf.size()),
-                                 true);
+    // An empty mask means every parameter is fitted; the mask is left as
+    // it is, since a non-empty mask also marks the active-subspace refit
+    // regime for the code after the fit.
+    const std::vector<bool> identifiable_mask = scg_opt_settings.active_parameters;
     // Tied members start at their leader's scale; the structure (mask,
     // bounds, priors) is applied once the MAP configuration exists.
     if (ties_active) tieLengthScaleParameters(parameters_cf);
@@ -1396,12 +1396,12 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     auto refresh_tie_structure = [&]() {
         if (!ties_active) return;
         const auto& ties = length_scale_ties_;
-        auto& mask = scg_opt_settings.active_parameters;
-        if (mask.empty())
-            mask.assign(static_cast<std::size_t>(parameters_cf.size()), true);
-        const bool masked =
-            mask.size() == static_cast<std::size_t>(parameters_cf.size()) &&
-            identifiable_mask.size() == mask.size();
+        // The mask is not touched: a member stays in it, since the
+        // objective zeroes the gradient of a masked parameter before the
+        // reduction sums a group; the member is held by its zero reduced
+        // gradient instead.
+        const bool masked = identifiable_mask.size() ==
+                            static_cast<std::size_t>(parameters_cf.size());
         map_objective_config.prior_weight =
             Eigen::VectorXd::Ones(parameters_cf.size());
         for (Index_t t = 0; t < ties.count(); ++t) {
@@ -1409,10 +1409,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             const auto index = static_cast<std::size_t>(i);
             const bool leader = ties.leader[static_cast<std::size_t>(t)] == t;
             const bool identified = !masked || identifiable_mask[index];
-            // A member stays in the mask: the objective zeroes the gradient
-            // of a masked parameter before the reduction sums a group, and
-            // the member is held by its zero reduced gradient instead.
-            if (masked) mask[index] = identified;
             map_objective_config.prior_weight(i) = leader ? 1.0 : 0.0;
             if (!leader || identified) {
                 parameter_lower(i) = general_lower(i);
@@ -1815,6 +1811,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         auto& ties = length_scale_ties_;
         if (ties.evidence.size() != ties.parent.size())
             ties.evidence.assign(ties.parent.size(), 0.0);
+        // The objective's energy carries the covariance function's own
+        // prior, whose terms change with the tie structure (a released
+        // type gains one); the evidence compares likelihoods, so that
+        // prior is added back at the evaluated point.
         const auto evaluate = [&](const Eigen::VectorXd& point, double& nlml,
                                   Eigen::VectorXd& gradient) {
             nlml = 0.0;
@@ -1822,6 +1822,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             EnergyAndGradient eg(nlml, gradient);
             (objective.*callback)(point, opt_R_matrix, opt_R_indices,
                                   opt_energy_and_gradient, eg);
+            if (sexpat_cov_func != nullptr && std::isfinite(nlml))
+                nlml += sexpat_cov_func->calculateLogPrior();
             double penalised = nlml;
             funcmin::applyMapPenalty(point, map_objective_config, penalised,
                                      &gradient);
