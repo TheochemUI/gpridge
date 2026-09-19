@@ -6279,7 +6279,11 @@ void AtomicDimerTest::verifyRefinedPositiveComplement()
                                                     oracle, recovery));
     EXPECT_EQ(recovery.R, reference);
     const auto total_measured = totalRecoveryCalls(measured);
-    EXPECT_GT(total_measured, 6u);
+    // The spurious cross-stencil coupling shows as an asymmetry between
+    // the two measurements of that entry and enters their variances;
+    // the hidden positive mode resolves from its own coarse column
+    // without a refinement: image 1, the three initial probes, two more.
+    EXPECT_EQ(total_measured, 6u);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
     EXPECT_EQ(dimer.all_obs.R.rows(),
               training.R.rows() + total_measured -
@@ -6325,10 +6329,14 @@ void AtomicDimerTest::verifyFiniteForceMassMetric()
     dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
     dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
     gpr::Observation recovery;
-    EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
-                                                     oracle, recovery));
-    EXPECT_GT((recovery.R - reference).norm(), 0.0);
-    EXPECT_LT(recovery.E(0), midpoint.E(0));
+    // The compressed soft spring reads a curvature of -2e-4 at this
+    // point, below the stationarity floor sqrt(2 b f) of the residual
+    // gradient along the mode: at the stationary point the sign is not
+    // determined by this measurement, so the mode is flat at this
+    // resolution and the index is one.
+    EXPECT_TRUE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                    oracle, recovery));
+    EXPECT_EQ(recovery.R, reference);
     EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(measured));
 }
 
@@ -6485,9 +6493,9 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
     // complement columns (12) when the complement is positive or hides a
     // negative mode behind the surrogate's flat modes (13 with the escape
     // trial), the coupled negative pair needs its own column before the
-    // escape (7), and the spurious cross-stencil coupling needs the two
-    // overlapping columns refined at half separation (17).
-    const unsigned expected = cross_stencil_error != 0.0 ? 17u
+    // escape (7), and the spurious cross-stencil coupling enters the two
+    // measurements' variances and needs one column refined (13).
+    const unsigned expected = cross_stencil_error != 0.0 ? 13u
                               : negative_complement      ? 13u
                                                          : 12u;
     if (negative_complement && coupled_complement) {
@@ -6551,7 +6559,10 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
                 << "The four fresh index positions must occupy available "
                    "ranks.";
         } else {
-            EXPECT_EQ(fresh_calls, 12u);
+            // The previous certificate's posterior Hessian is the prior
+            // of the repeat: the complement it measured is known, and
+            // the changed mode's column decides.
+            EXPECT_EQ(fresh_calls, 10u);
             EXPECT_EQ(recovery.R, midpoint.R);
         }
     }
