@@ -2154,6 +2154,7 @@ double GaussianProcessRegression::calculateActivePosteriorFunctionalVariance(
 void GaussianProcessRegression::calculateActivePosteriorVariance(
     Observation& observation)
 {
+    ScopedVarianceTimer variance_timer;
     EigenMatrix covariance;
     calculateActivePosteriorCovariance(observation.R, covariance);
     Eigen::VectorXd variance = covariance.diagonal();

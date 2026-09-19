@@ -5,6 +5,7 @@
 #define GPR_ML_GP_PAIRLOCALKERNEL_H_
 
 #include <Eigen/Dense>
+#include <optional>
 #include <vector>
 
 #include "../../../structures/Structures.h"
@@ -75,6 +76,10 @@ struct Weights {
 class TileEvaluator {
 public:
     TileEvaluator(const Geometry& geometry, const Weights& weights);
+    /// Cross tiles between the configurations of two geometries of the
+    /// same atoms: i indexes `left`, j indexes `right`.
+    TileEvaluator(const Geometry& left, const Geometry& right,
+                  const Weights& weights);
 
     [[nodiscard]] Eigen::Index tileSize() const noexcept
     {
@@ -111,7 +116,8 @@ public:
     void diagonals(Eigen::MatrixXd& out) const;
 
 private:
-    const Geometry& geometry_;
+    const Geometry& geometry_;  ///< the left (row) configurations
+    const Geometry& right_;     ///< the right (column) configurations
     const Weights& weights_;
     Eigen::Index length_count_ = 0;
     Eigen::Index i_ = -1;
@@ -125,6 +131,48 @@ private:
     {
         return weights_.scalar_length ? 0 : type;
     }
+};
+
+/// Covariance tiles between the observations of one or two tiled training
+/// layouts (every observation's energy and gradient channels contiguous,
+/// in the order the layout's tile index lists them).
+class TiledLayoutSource {
+public:
+    /// Prepares the tiles among the observations of `x_tiled`; false when
+    /// the tiles do not cover the configuration or the parameters.
+    bool prepare(const AtomsConfiguration& configuration,
+                 const Eigen::VectorXd& theta, const Eigen::MatrixXd& x_tiled,
+                 Eigen::Index tile_size, const Eigen::VectorXd& tile_ind);
+    /// Prepares the cross tiles between the observations of `left` (rows)
+    /// and `right` (columns).
+    bool prepare(const AtomsConfiguration& configuration,
+                 const Eigen::VectorXd& theta, const Eigen::MatrixXd& left,
+                 Eigen::Index left_tile, const Eigen::VectorXd& left_ind,
+                 const Eigen::MatrixXd& right, Eigen::Index right_tile,
+                 const Eigen::VectorXd& right_ind);
+    [[nodiscard]] bool ready() const noexcept
+    {
+        return evaluator_.has_value();
+    }
+    /// The covariance tile between left observation i and right
+    /// observation j in the layouts' channel orders.
+    void tile(Eigen::Index i, Eigen::Index j, Eigen::MatrixXd& out);
+
+private:
+    [[nodiscard]] static bool channelOrder(const Eigen::VectorXd& tile_ind,
+                                           Eigen::Index tile_size,
+                                           std::vector<Eigen::Index>& order);
+    [[nodiscard]] static bool positionsOf(const Eigen::MatrixXd& x_tiled,
+                                          Eigen::Index tile_size,
+                                          Eigen::Index dof,
+                                          Eigen::MatrixXd& positions);
+    Geometry left_;
+    Geometry right_;
+    Weights weights_;
+    std::optional<TileEvaluator> evaluator_;
+    std::vector<Eigen::Index> left_order_;
+    std::vector<Eigen::Index> right_order_;
+    Eigen::MatrixXd block_;
 };
 
 }  // namespace pairlocal

@@ -8,6 +8,7 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../GaussianProcessRegression.h"
+#include "../PhaseTimers.h"
 #include "Helpers.h"
 #include "LaplacePosteriorTypes.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -164,6 +165,7 @@ Eigen::VectorXd GaussianProcessRegression::conditionalBackgroundMeanWeights(
 
 void GaussianProcessRegression::calculateVariance(Observation& image1)
 {
+    ScopedVarianceTimer variance_timer;
     if (canUseHssvdVariance()) {
         calculateVarianceHssvd(image1);
         return;
@@ -332,6 +334,7 @@ void GaussianProcessRegression::removeKernelNuggetFromDiagonal(
 bool GaussianProcessRegression::tryGateEnergyVariance(
     const Observation& query, Eigen::RowVectorXd& energy_variance)
 {
+    ScopedVarianceTimer variance_timer;
     energy_variance.resize(0);
     const Index_t n = query.R.rows();
     const Index_t D = query.R.cols();

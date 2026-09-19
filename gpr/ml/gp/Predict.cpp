@@ -8,6 +8,7 @@
 // which feed the same path.
 
 #include "../GaussianProcessRegression.h"
+#include "../PhaseTimers.h"
 
 #ifdef GPR_PREDICT_VIA_PCG
 #include "../../linalg/IterativeSolver.h"

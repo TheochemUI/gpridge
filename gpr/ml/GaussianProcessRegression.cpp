@@ -11,6 +11,7 @@
  */
 
 #include "GaussianProcessRegression.h"
+#include "PhaseTimers.h"
 
 #include <cstdio>
 
@@ -1184,6 +1185,7 @@ GaussianProcessRegression::currentLaplacePosteriorSignature() const
 
 void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
 {
+    ScopedVarianceTimer variance_timer;
     if (active_posterior_) {
         calculateActivePosteriorVariance(image1);
         return;
