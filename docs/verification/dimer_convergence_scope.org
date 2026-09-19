@@ -1,0 +1,50 @@
+#+TITLE: Scope of variance fitting and dimer convergence claims
+
+* Three separate statements
+
+The inner curvature-error fit maximizes a fixed Gaussian likelihood with
+nonnegative variance components. Accepted coordinate updates strictly increase
+the computed likelihood. A full sweep without improvement terminates that
+ascent; this is neither a global-optimum certificate nor a theorem about the
+convergence of the variance parameters.
+
+For fixed observations with positive noise covariance N, the model covariance
+has C >= N. Hence log det C >= log det N and r^T C^-1 r >= 0. The log likelihood,
+with its constant term omitted, is bounded above by -log det N / 2. An increasing
+sequence of exact likelihood values therefore has a limit. Changing the data or
+the GP changes the objective, so this argument applies only within a fixed fit.
+
+A dimer follows a reflected force. For E(x,y)=(-a x^2+b y^2)/2, a,b>0, and the
+exact negative mode (1,0), its idealized velocity is (-a x,-b y). The energy
+derivative is a^2 x^2-b^2 y^2 and has both signs. The squared force decreases on
+this fixed quadratic, but that identity does not apply to an arbitrary rotated
+mode or changing surrogate. =scripts/derive_dimer_convergence_scope.py= checks
+these identities with exact SymPy arithmetic.
+
+The proof file =proofs/lean/GprOptim/DimerConvergence.lean= contains conditional
+gradient-error, scalar-exponential and barrier-error results. It does not model
+the implemented dimer iteration. =proofs/GprDimerConvergence.v= contains admitted
+mean-value steps and a vacuous location statement; it is not evidence for a
+dimer convergence or saddle-location theorem.
+
+* Scope of published convergence results
+
+[[https://doi.org/10.1090/mcom/3096][Gould, Ortner and Packwood (2016)]] prove local convergence for particular
+dimer variants under their stated assumptions. Their local merit function is
+updated between iterations, and they give a counterexample to global
+convergence. [[https://doi.org/10.1137/16M1087199][Levitt and Ortner (2017)]] analyze cycling and limitations of
+idealized walker dynamics. Neither result supplies a convergence theorem for
+the implemented GP refitting and acquisition loop.
+
+* Saddle displacement and acceptance
+
+Even on a quadratic, a gradient approximation error epsilon is amplified by
+the inverse Hessian norm, whose Euclidean scale is the reciprocal of the
+smallest absolute eigenvalue. Using only the most negative eigenvalue is
+incorrect. The SymPy check uses H=diag(-10,1/10) and a bias in the soft positive
+direction: the displacement is 10 epsilon, not epsilon/10.
+
+Benchmark acceptance requires measured forces and a resolved physical Hessian
+index. These are checks at the returned geometry; they do not prove that every
+initial condition reaches a saddle or any specified saddle. Runtime and oracle
+counts remain separate empirical results.
