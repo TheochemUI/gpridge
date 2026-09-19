@@ -9695,6 +9695,10 @@ GPNEBResult runGpOieNeb(
         int inner = 0;
         double max_inner = std::numeric_limits<double>::infinity();
         double relaxation_inner = std::numeric_limits<double>::infinity();
+        // Running minimum of the relaxation force within the current
+        // doubling window of the inner loop, and the minimum before it.
+        double window_best_force = std::numeric_limits<double>::infinity();
+        double window_best_force_before = std::numeric_limits<double>::infinity();
         const double effective_inner_conv_tol = detail::oieGpInnerTolerance(
             config, smallest_oracle_force, ci_active);
         // Whole-band relaxation uses the adaptive non-CI tolerance. A
@@ -9833,6 +9837,8 @@ GPNEBResult runGpOieNeb(
             relaxation_inner = detail::oieGpRelaxationForce(
                 config, ci_active, max_inner, force_measure.climbing_force,
                 ci_saddle_energy_certified);
+            if (std::isfinite(relaxation_inner))
+                window_best_force = std::min(window_best_force, relaxation_inner);
             return true;
         };
         auto refreshAllGpPath = [&]() {
@@ -10657,9 +10663,16 @@ GPNEBResult runGpOieNeb(
         // limit cycle of the non-conservative band force. A configured
         // inner limit remains an explicit user bound; zero is unbounded.
         const int effective_max_inner_iter = config.max_inner_iter_gp;
+        // The same doubling windows also bound a quasi-cycle that never
+        // returns to a point exactly: the relaxation force's running
+        // minimum must improve within each window, the doubling trick of
+        // online learning, so a stall is caught over a horizon that grows
+        // with the relaxation instead of a fixed count.
         Eigen::VectorXd cycle_anchor;
         int cycle_anchor_step = 0;
         int cycle_power = 1;
+        window_best_force = std::numeric_limits<double>::infinity();
+        window_best_force_before = std::numeric_limits<double>::infinity();
         const auto inner_phase_t0 = std::chrono::steady_clock::now();
         for (; detail::gpInnerIterationAllowed(inner, effective_max_inner_iter);
              ++inner) {
@@ -10687,6 +10700,17 @@ GPNEBResult runGpOieNeb(
                 break;
             }
             if (inner - cycle_anchor_step >= cycle_power) {
+                // Progress is judged only over windows at least as long as
+                // the stepper's memory: shorter than that the quasi-Newton
+                // model is still being built and a rise in the force is
+                // not a stall.
+                if (cycle_power >= config.lbfgs_memory &&
+                    !(window_best_force < window_best_force_before)) {
+                    inner_exit = "cycle";
+                    break;
+                }
+                window_best_force_before = window_best_force;
+                window_best_force = std::numeric_limits<double>::infinity();
                 cycle_anchor = accepted_positions;
                 cycle_anchor_step = inner;
                 cycle_power *= 2;
