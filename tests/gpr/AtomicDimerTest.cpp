@@ -5199,6 +5199,19 @@ TEST(DimerRelaxationProgressCertificateTest,
     }
 }
 
+TEST(ConsistentForceModel,
+     MeasuredTrialTrustAgreementShrinksOnlyOnContradiction)
+{
+    using gpr::optim::measuredTrialTrustAgreement;
+    // A contradicted model keeps the TREGO agreement.
+    EXPECT_EQ(measuredTrialTrustAgreement(0.1, false, 0.01, 0.05, 0.75), 0.1);
+    // A calibrated interior trial is not shrunk.
+    EXPECT_EQ(measuredTrialTrustAgreement(0.1, true, 0.01, 0.05, 0.75), 0.75);
+    EXPECT_EQ(measuredTrialTrustAgreement(0.9, true, 0.01, 0.05, 0.75), 0.9);
+    // A calibrated trial that used the radius grows it.
+    EXPECT_EQ(measuredTrialTrustAgreement(0.1, true, 0.05, 0.05, 0.75), 1.0);
+}
+
 TEST(DimerRelaxationProgressCertificateTest,
      ForceChangeAgreementIsStableAcrossFloatingPointScales)
 {

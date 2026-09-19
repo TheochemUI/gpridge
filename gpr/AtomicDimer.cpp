@@ -5173,6 +5173,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         << last_trial_force_variance_ << " gives "
                         << trial_variance_calibration_ << ".\n";
             }
+            const double trial_force_variance_snapshot =
+                last_trial_force_variance_;
             last_trial_force_variance_ =
                 std::numeric_limits<double>::quiet_NaN();
             if (!final_force_converged && trial_moved &&
@@ -5236,10 +5238,32 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     if (displacement < 0.9 * measured_trial_trust_->radius() &&
                         rho > measured_trial_trust_->config().rho_grow)
                         rho = measured_trial_trust_->config().rho_grow;
+                    // Whether the measured force lay inside the posterior's
+                    // reported spread at the trial: the stop variance of a
+                    // trusted trial, else the posterior variance there.
+                    double trial_force_variance = trial_force_variance_snapshot;
+                    if (!(std::isfinite(trial_force_variance) &&
+                          trial_force_variance > 0.0)) {
+                        variance_probe_scratch_.R = middle_point.R;
+                        calculateApproximateVariance(variance_probe_scratch_);
+                        trial_force_variance = maxPredictiveForceVariance(
+                            variance_probe_scratch_.G, convergence_force_norm);
+                    }
+                    const bool calibrated =
+                        std::isfinite(prediction_error) &&
+                        std::isfinite(trial_force_variance) &&
+                        trial_force_variance > 0.0 &&
+                        prediction_error * prediction_error <=
+                            trial_force_variance;
+                    rho = gpr::optim::measuredTrialTrustAgreement(
+                        rho, calibrated, displacement,
+                        measured_trial_trust_->radius(),
+                        measured_trial_trust_->config().rho_grow);
                     measured_trial_trust_->updateRadiusFromRhoValue(rho);
                     setMeasuredTrialAnchor(middle_point.R);
                     log_man << "Measured trial trust: accepted displacement "
                             << displacement << ", agreement " << rho
+                            << ", calibrated " << calibrated
                             << ", predicted reduction " << predicted_reduction
                             << ", actual reduction " << actual_reduction
                             << ", radius " << measured_trial_trust_->radius()

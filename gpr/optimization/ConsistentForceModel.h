@@ -57,6 +57,21 @@ inline double gradientChangeAgreement(
     return std::clamp(1.0 - error / magnitude, -1.0, 1.0);
 }
 
+/// The agreement a measured trial hands the trust radius. When the
+/// measurement contradicted the posterior (its error exceeded the reported
+/// force spread) the TREGO agreement of the force changes decides. When it
+/// did not, two force changes inside the reported spread cannot disagree:
+/// the radius is not shrunk, and grows when the trial used it (10_ene: the
+/// radius halved twelve times to 6e-5 A at 0.09 eV/A while every trial
+/// stayed inside the reported spread).
+inline double measuredTrialTrustAgreement(double rho, bool calibrated,
+                                          double displacement, double radius,
+                                          double rho_grow)
+{
+    if (!calibrated) return rho;
+    if (radius > 0.0 && displacement >= 0.9 * radius) return 1.0;
+    return std::max(rho, rho_grow);
+}
 }  // namespace gpr::optim
 
 #endif  // GPR_OPTIMIZATION_CONSISTENT_FORCE_MODEL_H_
