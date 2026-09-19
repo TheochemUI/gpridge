@@ -800,6 +800,7 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
     const EigenMatrix& L, int order,
     DistributedState& st = DistributedState::instance())
 {
+    ScopedSolveThreads solve_threads;
     if (order <= 0) return Eigen::VectorXd();
     if (!st.has_cached_L() || st.cached_n() != order) {
         requireRebuildableDenseL(L, order,
@@ -1071,6 +1072,7 @@ inline EigenMatrix cholesky_inverse(
 inline void cache_cholesky_inverse(
     const EigenMatrix& L, DistributedState& st = DistributedState::instance())
 {
+    ScopedSolveThreads solve_threads;
     const int n = (L.rows() > 0) ? static_cast<int>(L.rows()) : st.cached_n();
     if (st.has_cached_inv() && st.cached_inv_n() == n) return;
 
