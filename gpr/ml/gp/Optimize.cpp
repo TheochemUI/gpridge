@@ -303,6 +303,14 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                        "hyperparameters.\n";
     }
     active_posterior_.reset();
+    if (sexpat_cov_func &&
+        lengthScaleTiesActive(sexpat_cov_func->getLengthScaleRef().size())) {
+        // Subset selection and identifiability use the same constrained
+        // kernel as the objective, independently of tied members' inputs.
+        Eigen::VectorXd tied = sexpat_cov_func->combineParameters();
+        tieLengthScaleParameters(tied);
+        setParameters(tied);
+    }
     // The leave-one-out objectives use the pair-distance training geometry
     // that a composite chart kernel does not have; a charted Sexpat is
     // fitted on the marginal likelihood, whose gradient the chart kernel
