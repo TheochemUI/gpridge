@@ -10671,6 +10671,10 @@ GPNEBResult runGpOieNeb(
         Eigen::VectorXd cycle_anchor;
         int cycle_anchor_step = 0;
         int cycle_power = 1;
+        // The interior images outside the prediction kernel's support at
+        // the last inner step; none of them can be predicted, so all of
+        // them join this outer's oracle batch.
+        std::vector<char> unsupported_images;
         window_best_force = std::numeric_limits<double>::infinity();
         window_best_force_before = std::numeric_limits<double>::infinity();
         const auto inner_phase_t0 = std::chrono::steady_clock::now();
@@ -10887,6 +10891,7 @@ GPNEBResult runGpOieNeb(
                     }
                 }
             }
+            unsupported_images = kernel_blocked_images;
             // Blocking images stop the band outright only under the
             // band-wide rule, or when no interior image is left that could
             // relax. Decided here because the drift bookkeeping below
@@ -12997,6 +13002,24 @@ GPNEBResult runGpOieNeb(
             context.force_stencil = force_stencil;
             oracle_context_batch.push_back(context);
         };
+        // Every image outside the kernel's support is measured in this
+        // round: the surrogate has no prediction for it, an oracle call is
+        // cheap next to an outer round, and a band held there otherwise
+        // waits one round per image (grignard: 21 atoms, one acquisition
+        // per five-second round with the whole band unsupported).
+        if (oracle_performed) {
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                if (i == worst_idx) continue;
+                if (static_cast<std::size_t>(i) >= unsupported_images.size() ||
+                    !unsupported_images[static_cast<std::size_t>(i)])
+                    continue;
+                if (path.image(i).evaluated) continue;
+                appendOracleTarget(i, path.image(i).positions,
+                                   /*off_path_position=*/false,
+                                   /*force_quality=*/false,
+                                   /*posterior_acquisition=*/true);
+            }
+        }
         if (oracle_performed) {
             appendOracleTarget(
                 worst_idx, oracle_consensus.positions,
