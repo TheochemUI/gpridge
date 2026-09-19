@@ -671,7 +671,17 @@ void AtomicDimer::optimizeGPRModel()
         return;
     }
     const auto start = std::chrono::steady_clock::now();
-    gpr_model->setOptimizationRowPool(hyperparameterRowPool());
+    const std::vector<bool> pool = hyperparameterRowPool();
+    if (gpr_model->varianceSubsetFootprint()) {
+        // The posterior variances of this search condition on its
+        // footprint: the configurations it measured and the seeds within
+        // their radius. An empty pool is the full solve.
+        std::vector<int> ids;
+        for (std::size_t i = 0; i < pool.size(); ++i)
+            if (pool[i]) ids.push_back(static_cast<int>(i));
+        gpr_model->setVarianceSubsetConfigurationIds(std::move(ids));
+    }
+    gpr_model->setOptimizationRowPool(pool);
     gpr_model->optimize(all_obs);
     gpr_model->clearOptimizationRowPool();
     markGPRModelOptimizedForObservedData();
@@ -1513,18 +1523,21 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                                          .count();
             }
             if (!smoothed.valid) return false;
-            // Resolution of a mode: its posterior spread or its
-            // stationarity floor sqrt(2 max(b f, 0)), below which the
-            // residual gradient f along the mode and the stencil's cubic
-            // coefficient b leave the sign at the stationary point
-            // undetermined (14_hydro: a -0.07 mode at a floor of 0.27
-            // escaped 0.02 A and the search returned, at a hundred stencil
-            // calls a round). The irreducible part likewise.
+            // Resolution of a mode: the posterior spread of its eigenvalue
+            // of the Hessian at this point, the quantity the validation
+            // stencil measures and accepts on. The stationarity floor
+            // sqrt(2 max(b f, 0)), the curvature change the residual
+            // gradient f along the mode can hide between here and the
+            // stationary point, is reported with the verdict, not applied
+            // to it (12_ethane: a floor of 0.43 declared a mode of -0.021
+            // flat that the validation resolved as a second imaginary
+            // mode, and the search stopped 0.64 eV below the saddle). The
+            // irreducible resolution is the best precision a fully refined
+            // stencil reaches.
             Eigen::VectorXd resolution(dimension), irreducible(dimension);
             for (Eigen::Index k = 0; k < dimension; ++k) {
-                const double floor = stationarity_floor(k);
-                resolution(k) = std::max(smoothed.spreads(k), floor);
-                irreducible(k) = std::max(smoothed.floors(k), floor);
+                resolution(k) = smoothed.spreads(k);
+                irreducible(k) = smoothed.floors(k);
             }
             // Index one needs every mode but the lowest certified
             // positive: the decision rests on the mode with the smallest
@@ -1643,14 +1656,20 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 break;
             }
             if (improve(weakest)) continue;
-            // Within the irreducible resolution of zero the mode is flat
-            // as far as any affordable stencil can tell: index one at that
-            // resolution, as the transverse stencil reads a soft mode.
+            // Within the irreducible resolution of zero the mode's sign is
+            // beyond every affordable stencil: no certificate, as the
+            // validation stencil refuses an unresolved mode as well.
             log_man << "Smoothed dimer spectrum: mode " << weakest
                     << " curvature " << weak
                     << " within the irreducible resolution "
-                    << irreducible(weakest) << " of zero; flat at this stencil.\n";
-            verdict = IndexVerdict::IndexOne;
+                    << irreducible(weakest)
+                    << " of zero (stationarity floor "
+                    << stationarity_floor(weakest)
+                    << "); the index is undecidable at this stencil.\n";
+            if (smoothed.hessian.rows() == dimension)
+                last_certificate_hessian_ =
+                    physical * smoothed.hessian * physical.transpose();
+            return false;
         }
         if (smoothed.valid && smoothed.hessian.rows() == dimension)
             last_certificate_hessian_ =

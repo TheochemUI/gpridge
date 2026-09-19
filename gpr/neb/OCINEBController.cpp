@@ -5198,9 +5198,8 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                 break;
             const auto cert = certifyClimbingImageIndex(
                 oracle, session, image.positions, image.energy, image.gradient,
-                neb_config.lbfgs_sketch_h0_eps > 0.0
-                    ? neb_config.lbfgs_sketch_h0_eps
-                    : 1e-3,
+                neb_config.ci_stencil_step > 0.0 ? neb_config.ci_stencil_step
+                                                 : 0.01,
                 neb_config.lbfgs_max_move, neb_config.conv_tol);
             gpr::PhaseTimers::notePeak("after_certificate");
             certificate_calls += cert.oracle_calls;

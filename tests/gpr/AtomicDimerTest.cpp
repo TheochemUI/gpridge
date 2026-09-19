@@ -6089,11 +6089,12 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
     dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
     dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
     gpr::Observation recovery;
-    // A hidden mode of exactly zero curvature is flat at every stencil's
-    // resolution: index one at that resolution, no escape.
-    EXPECT_EQ(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
-                                                  oracle, recovery),
-              hidden_curvature == 0.0);
+    // A hidden mode of exactly zero curvature is unresolved at every
+    // stencil's resolution: no certificate, as the validation stencil
+    // refuses an unresolved mode, and no escape either; a negative hidden
+    // mode is resolved and escaped.
+    EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                     oracle, recovery));
     const auto total_measured = totalRecoveryCalls(measured);
     EXPECT_GT(total_measured, 3u);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
@@ -6139,7 +6140,7 @@ TEST_F(AtomicDimerTest, PositiveRitzPairCannotHideNegativeComplement)
     verifyCompleteMeasuredTransverseSpace(-0.1);
 }
 
-TEST_F(AtomicDimerTest, FlatComplementIsIndexOneAtItsResolution)
+TEST_F(AtomicDimerTest, FlatComplementIsUndecidableAtItsResolution)
 {
     verifyCompleteMeasuredTransverseSpace(0.0);
 }
@@ -6329,13 +6330,12 @@ void AtomicDimerTest::verifyFiniteForceMassMetric()
     dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
     dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
     gpr::Observation recovery;
-    // The compressed soft spring reads a curvature of -2e-4 at this
-    // point, below the stationarity floor sqrt(2 b f) of the residual
-    // gradient along the mode: at the stationary point the sign is not
-    // determined by this measurement, so the mode is flat at this
-    // resolution and the index is one.
-    EXPECT_TRUE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
-                                                    oracle, recovery));
+    // The compressed soft spring reads a curvature of -1e-4 at this
+    // point, inside the best precision the stencil reaches (the mass
+    // metric decides which mode that is): the sign is undecidable, so
+    // there is no certificate and no escape.
+    EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                     oracle, recovery));
     EXPECT_EQ(recovery.R, reference);
     EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(measured));
 }
