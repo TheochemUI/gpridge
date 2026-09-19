@@ -662,3 +662,26 @@ TEST(SmoothedCurvatureSpectrum, JointEvidenceFitIsInvariantUnderCurvatureUnits)
                     2.0 - noise, 1e-5);
     }
 }
+
+TEST(SmoothedCurvatureSpectrum, PreciseObservationPreservesUnmeasuredUncertainty)
+{
+    Eigen::Matrix<double, 3, 2> loading;
+    loading << 0.5, 0.5, 0.5, -0.5, 0.5, 0.5;
+    for (const double variance: {1e-8, 1e-16, 1e-24, 1e-32}) {
+        SCOPED_TRACE(variance);
+        const Eigen::Vector3d precision(1.0 / variance, 0.0, 0.0);
+        const auto conditioned = gpr::optim::detail::conditionEntryErrors(
+            loading, Eigen::Vector3d::Zero(), precision, precision);
+        ASSERT_TRUE(conditioned.valid);
+        Eigen::Matrix3d covariance = conditioned.correlated_factor *
+                                     conditioned.correlated_factor.transpose();
+        covariance.diagonal() +=
+            conditioned.independent_deviation.array().square().matrix();
+        // The off-diagonal entry is independent of the observed diagonal.
+        // Its variance remains one half at every observation precision.
+        EXPECT_NEAR(covariance(1, 1), 0.5, 1e-12);
+        EXPECT_NEAR(conditioned.mean(1), 0.0, 1e-12);
+        EXPECT_NEAR(covariance(0, 0) / variance,
+                    1.0 / (1.0 + 2.0 * variance), 1e-12);
+    }
+}
