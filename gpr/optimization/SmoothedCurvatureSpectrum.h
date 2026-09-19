@@ -34,7 +34,7 @@ struct MeasuredHessianColumn {
 /// around the surrogate Hessian whose error is an eigenvalue error in the
 /// surrogate's own eigenbasis (variance v_abs + v_rel lambda^2) plus a
 /// coupling matrix of independent entries (variance v_cpl), the three
-/// variances fitted from the measured entry marginals.
+/// variances fitted from the joint likelihood of the measured entries.
 /// Every measured column is a set of entry observations whose variances
 /// are the stencil's own estimates, plus half the squared asymmetry of
 /// the two measurements of every doubly measured entry on each of them. The
@@ -124,6 +124,46 @@ inline ConditionedEntryErrors conditionEntryErrors(
 /// inside the one-spread margins the decisions use.
 inline constexpr Eigen::Index kSpectrumSamples = 128;
 
+/// Joint evidence of measured symmetric entries. The latent eigenvalue
+/// errors have one coefficient per surrogate mode; independent coupling
+/// errors and stencil noise form the diagonal observation covariance.
+struct StructuredEntryMarginal {
+    Eigen::MatrixXd loading;
+    Eigen::VectorXd lambda_squared;
+    Eigen::VectorXd coupling;
+    Eigen::VectorXd noise;
+    Eigen::VectorXd residual;
+
+    double operator()(const std::vector<double>& variances) const
+    {
+        const double refused = -std::numeric_limits<double>::infinity();
+        const Eigen::VectorXd diagonal = noise + variances[2] * coupling;
+        if (!(diagonal.array() > 0.0).all() || !diagonal.allFinite())
+            return refused;
+        const Eigen::VectorXd deviation =
+            (variances[0] + variances[1] * lambda_squared.array()).sqrt();
+        const Eigen::VectorXd inverse_deviation =
+            diagonal.array().sqrt().inverse();
+        const Eigen::MatrixXd whitened = inverse_deviation.asDiagonal() *
+            loading * deviation.asDiagonal();
+        Eigen::MatrixXd precision =
+            Eigen::MatrixXd::Identity(loading.cols(), loading.cols());
+        precision.noalias() += whitened.transpose() * whitened;
+        const Eigen::LLT<Eigen::MatrixXd> factor(precision);
+        if (factor.info() != Eigen::Success) return refused;
+        const Eigen::VectorXd y = inverse_deviation.cwiseProduct(residual);
+        const Eigen::VectorXd mean = factor.solve(whitened.transpose() * y);
+        // The residual and latent prior norms equal r^T C^-1 r without
+        // subtracting two large quadratic forms for precise observations.
+        const double quadratic =
+            (y - whitened * mean).squaredNorm() + mean.squaredNorm();
+        const double logdet = diagonal.array().log().sum() +
+            2.0 * factor.matrixLLT().diagonal().array().log().sum();
+        const double value = -0.5 * (logdet + quadratic);
+        return std::isfinite(value) ? value : refused;
+    }
+};
+
 /// Maximize sum_k [-log(sum_p c_pk v_p + s_k) - r_k^2 / (sum_p c_pk v_p + s_k)]
 /// / 2 over the prior variances v_p >= 0. Each term rises in a coordinate only
 /// while r_k^2 exceeds the total variance, so each coordinate's maximizer lies
@@ -133,7 +173,8 @@ inline constexpr Eigen::Index kSpectrumSamples = 128;
 inline void maximizeEntryMarginal(
     const std::vector<std::vector<double>>& coefficients,
     const std::vector<double>& residual_sq, const std::vector<double>& noise,
-    std::vector<double>& variances, const std::vector<double>& warm_start = {})
+    std::vector<double>& variances, const std::vector<double>& warm_start = {},
+    const StructuredEntryMarginal* joint = nullptr)
 {
     const std::size_t parameters = coefficients.size();
     const std::size_t entries = residual_sq.size();
@@ -145,6 +186,7 @@ inline void maximizeEntryMarginal(
         return total;
     };
     const auto objective = [&]() {
+        if (joint != nullptr) return (*joint)(variances);
         double total = 0.0;
         for (std::size_t k = 0; k < entries; ++k) {
             const double variance = total_variance(k);
@@ -174,9 +216,22 @@ inline void maximizeEntryMarginal(
             variances[p] = x;
             return objective();
         };
+        if (joint != nullptr)
+            upper = std::max(upper, held);
         if (!(upper > 0.0)) {
             variances[p] = 0.0;
             return held != 0.0;
+        }
+        if (joint != nullptr) {
+            // The marginal bracket supplies a scale. Correlations change
+            // its bound, so extend it while the joint evidence rises.
+            double high_value = f(upper);
+            while (upper < std::numeric_limits<double>::max() / 2.0) {
+                const double expanded = f(2.0 * upper);
+                if (!(expanded > high_value)) break;
+                upper *= 2.0;
+                high_value = expanded;
+            }
         }
         double lo = std::log(upper * eps), hi = std::log(upper);
         double x1 = hi - golden * (hi - lo), x2 = lo + golden * (hi - lo);
@@ -199,7 +254,10 @@ inline void maximizeEntryMarginal(
         const double best = std::exp(0.5 * (lo + hi));
         const double at_best = f(best);
         const double at_zero = f(0.0);
-        variances[p] = at_best >= at_zero ? best : 0.0;
+        const double at_held = f(held);
+        variances[p] = at_held >= std::max(at_best, at_zero)
+                           ? held
+                           : (at_best >= at_zero ? best : 0.0);
         return std::abs(variances[p] - held) > std::sqrt(eps) * (1.0 + held);
     };
     // Coordinate ascent from each single-variance start, the best end
@@ -230,8 +288,14 @@ inline void maximizeEntryMarginal(
             }
         for (int sweep = 0; sweep < 64; ++sweep) {
             bool moved = false;
-            for (std::size_t p = 0; p < parameters; ++p)
+            for (std::size_t coordinate = 0; coordinate < parameters; ++coordinate) {
+                // Coupling errors admit measured rotations of the
+                // eigenbasis before eigenvalue errors adjust their scale.
+                const std::size_t p = joint != nullptr
+                                          ? (coordinate + parameters - 1) % parameters
+                                          : coordinate;
                 moved = line(p) || moved;
+            }
             if (!moved) break;
         }
         const double value = objective();
@@ -354,6 +418,14 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
     };
     std::vector<std::vector<double>> coefficients(3);
     std::vector<double> residual_sq, noise;
+    detail::StructuredEntryMarginal joint;
+    const Eigen::Index observed = m * d - m * (m - 1) / 2;
+    joint.loading.resize(observed, d);
+    joint.lambda_squared = lambda2;
+    joint.coupling.resize(observed);
+    joint.noise.resize(observed);
+    joint.residual.resize(observed);
+    Eigen::Index observation = 0;
     for (Eigen::Index a = 0; a < d; ++a) {
         for (Eigen::Index b = a; b < d; ++b) {
             if (!(sum_precision(a, b) > 0.0)) continue;
@@ -363,6 +435,12 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
                 coefficients[p].push_back(c[p]);
             residual_sq.push_back((mean - P(a, b)) * (mean - P(a, b)));
             noise.push_back(1.0 / sum_precision(a, b));
+            joint.loading.row(observation) =
+                W.row(a).array() * W.row(b).array();
+            joint.coupling(observation) = c[2];
+            joint.noise(observation) = noise.back();
+            joint.residual(observation) = mean - P(a, b);
+            ++observation;
         }
     }
     std::vector<double> fitted;
@@ -373,6 +451,11 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
                 previous->prior_coupling_variance};
     detail::maximizeEntryMarginal(coefficients, residual_sq, noise, fitted,
                                   warm);
+    // Entry marginals initialize the three scales. Only joint evidence
+    // tests whether the measured contrast lies in their covariance span.
+    const auto initial = fitted;
+    detail::maximizeEntryMarginal(coefficients, residual_sq, noise, fitted,
+                                  initial, &joint);
     out.prior_absolute_variance = fitted[0];
     out.prior_relative_variance = fitted[1];
     out.prior_coupling_variance = fitted[2];
