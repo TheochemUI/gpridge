@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <limits>
 #include <random>
@@ -1777,8 +1778,9 @@ TEST_F(GaussianProcessRegressionTest, AppendedFactorMatchesRefactorization)
     const PairLocalTrainingSet probes = makePairLocalTrainingSet(cfg, 3, 47, 0.3);
     for (Eigen::Index i = 0; i < probes.n_conf; ++i) {
         gpr::Observation query, reference;
-        query.R = probes.x.row(i);
-        reference.R = probes.x.row(i);
+        query.R.resize(1, 9);
+        query.R.row(0) = probes.x.row(i);
+        reference.R = query.R;
         this->calculatePotential(query);
         fresh.calculatePotential(reference);
         ASSERT_EQ(query.E.size(), reference.E.size());

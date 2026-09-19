@@ -3643,6 +3643,20 @@ protected:
                                    const Eigen::VectorXd& x_ind,
                                    const Eigen::VectorXd& y);
     bool monitorAndAdaptHyperparameters(const Eigen::VectorXd& new_parameters);
+    /// A replicated copy of the distributed training factor, gathered
+    /// once per factor epoch when memory allows: a variance query then
+    /// solves its cross covariance locally against it, with no
+    /// redistribution, instead of one distributed triangular solve per
+    /// query (14_hydro: 333 queries at 0.32 s each on 3k rows).
+    EigenMatrix replicated_training_factor_;
+    std::uint64_t replicated_training_factor_epoch_ = 0;
+    bool replicateTrainingFactor();
+    [[nodiscard]] bool hasReplicatedTrainingFactor(Eigen::Index rows) const noexcept
+    {
+        return replicated_training_factor_.rows() == rows &&
+               replicated_training_factor_.cols() == rows && rows > 0 &&
+               replicated_training_factor_epoch_ == factor_epoch_;
+    }
     /// Rebuilds that appended to the cached distributed factor. Declared
     /// last: a member added between the distributed factor signature and
     /// the likelihood scalars made AtomicDimerTest.InitialRotationsFit
