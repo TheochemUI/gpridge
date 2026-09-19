@@ -843,6 +843,12 @@ private:
         bool appended;
     };
 
+    /// A true-surface measurement that is not a training row: index
+    /// certificate stencils, which certify curvature and would otherwise
+    /// grow the covariance by every probe.
+    bool evaluateAccurateProbe(gpr::Observation& obs,
+                               pot::PotentialWrapper& general_potential);
+
     /// Measurement success is independent of training-set admission.
     AccurateObservationResult evaluateAccurateObservation(
         gpr::Observation& obs, pot::PotentialWrapper& general_potential,
@@ -1089,6 +1095,9 @@ private:
     /// Oracle calls the last second-mode escape spent following the
     /// measured descent beyond its first accepted displacement.
     std::size_t last_escape_descent_calls_ = 0;
+    /// Oracle calls of the last index certificate's stencils; these are
+    /// not training rows.
+    std::size_t last_certificate_probe_calls_ = 0;
     std::uint64_t all_obs_revision_ = 0;
     std::uint64_t optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
 #ifdef USE_READCON_DB
