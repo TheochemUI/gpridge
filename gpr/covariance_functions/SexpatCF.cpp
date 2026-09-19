@@ -262,8 +262,19 @@ double SexpatCF::calculateLogPrior()
         double lp = prior_sqrtt.calculateLogPrior(magn_sigma2) +
                     std::log(magnSigma2);
         FieldMatrixd one(1, 1);
+        const bool anchors_ready =
+            use_hierarchical_prior_ &&
+            hierarchical_mu_log_.size() == 1 + active_lengths.size();
         for (Eigen::Index n = 0; n < active_lengths.size(); ++n) {
             const double length = *(active_lengths.data() + n);
+            const double s2 = hierarchicalPriorVariance(n + 1);
+            if (anchors_ready && hierarchicalAnchored(n) && s2 > 0.0) {
+                // The population's log-Gaussian on this pair type.
+                const double d = std::log(length) - hierarchical_mu_log_(n + 1);
+                lp -= lengthPriorWeight(n) * 0.5 *
+                      (std::log(2.0 * M_PI) + std::log(s2) + d * d / s2);
+                continue;
+            }
             one(0, 0) = length;
             lp += lengthPriorWeight(n) *
                   (prior_gaussian.calculateLogPrior(one) + std::log(length));
@@ -284,25 +295,28 @@ double SexpatCF::calculateLogPrior()
         // (the SCG optimiser runs on these packed log-parameters), so
         // no linear-to-log Jacobian terms are added.
         const Eigen::Index expected = 1 + active_lengths.size();
-        if (hierarchical_mu_log_.size() != expected ||
-            hierarchical_s2_log_ <= 0.0) {
+        if (hierarchical_mu_log_.size() != expected) {
             return 0.0;  // shape mismatch: silently no-op the prior term
         }
-        const double s2 = hierarchical_s2_log_;
+        // Each packed parameter has its own variance (the shared one
+        // unless the population prior set a pair type's width); a
+        // parameter without a positive width carries no term.
         const double log_2_pi = std::log(2.0 * M_PI);
-        double sq = 0.0;
-        const double log_magnSigma2 = std::log(magnSigma2);
-        const double dm = log_magnSigma2 - hierarchical_mu_log_(0);
-        sq += dm * dm;
-        double terms = 1.0;
+        double lp = 0.0;
+        const double s2_m = hierarchicalPriorVariance(0);
+        if (s2_m > 0.0) {
+            const double dm = std::log(magnSigma2) - hierarchical_mu_log_(0);
+            lp -= 0.5 * (log_2_pi + std::log(s2_m)) + 0.5 * dm * dm / s2_m;
+        }
         for (Eigen::Index n = 0; n < active_lengths.size(); ++n) {
+            const double s2 = hierarchicalPriorVariance(n + 1);
+            if (!(s2 > 0.0)) continue;
             const double log_ls = std::log(*(active_lengths.data() + n));
             const double dl = log_ls - hierarchical_mu_log_(n + 1);
             const double weight = lengthPriorWeight(n);
-            sq += weight * dl * dl;
-            terms += weight;
+            lp -= 0.5 * weight * (log_2_pi + std::log(s2) + dl * dl / s2);
         }
-        return -0.5 * terms * (log_2_pi + std::log(s2)) - 0.5 * sq / s2;
+        return lp;
     }
 
     // Global GP: Penalized-Complexity length-scale prior, if set. In the packed
@@ -348,8 +362,18 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         lpg(0, 0) = magn_gradient(0, 0) * magnSigma2 + 1.0;
         const FieldMatrixd length_gradient =
             prior_gaussian.calculateLogPriorGradient(active_lengths);
+        const bool anchors_ready =
+            use_hierarchical_prior_ &&
+            hierarchical_mu_log_.size() == 1 + num_length_scales;
         for (Eigen::Index n = 0; n < num_length_scales; ++n) {
             const double length = *(active_lengths.data() + n);
+            const double s2 = hierarchicalPriorVariance(n + 1);
+            if (anchors_ready && hierarchicalAnchored(n) && s2 > 0.0) {
+                lpg(0, 1 + n) =
+                    -lengthPriorWeight(n) *
+                    (std::log(length) - hierarchical_mu_log_(n + 1)) / s2;
+                continue;
+            }
             lpg(0, 1 + n) = lengthPriorWeight(n) *
                             (*(length_gradient.data() + n) * length + 1.0);
         }
@@ -365,18 +389,17 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         // the SCG optimiser adds to the data NLML gradient.
         lpg.resize(1, 1 + num_length_scales);
         const Eigen::Index expected = 1 + num_length_scales;
-        if (hierarchical_mu_log_.size() != expected ||
-            hierarchical_s2_log_ <= 0.0) {
-            lpg.setZero();
-            return lpg;
-        }
-        const double inv_s2 = 1.0 / hierarchical_s2_log_;
-        const double log_magnSigma2 = std::log(magnSigma2);
-        lpg(0, 0) = -(log_magnSigma2 - hierarchical_mu_log_(0)) * inv_s2;
+        lpg.setZero();
+        if (hierarchical_mu_log_.size() != expected) return lpg;
+        const double s2_m = hierarchicalPriorVariance(0);
+        if (s2_m > 0.0)
+            lpg(0, 0) = -(std::log(magnSigma2) - hierarchical_mu_log_(0)) / s2_m;
         for (Eigen::Index n = 0; n < num_length_scales; ++n) {
+            const double s2 = hierarchicalPriorVariance(n + 1);
+            if (!(s2 > 0.0)) continue;
             const double log_ls = std::log(*(active_lengths.data() + n));
             lpg(0, 1 + n) = -lengthPriorWeight(n) *
-                            (log_ls - hierarchical_mu_log_(n + 1)) * inv_s2;
+                            (log_ls - hierarchical_mu_log_(n + 1)) / s2;
         }
         return lpg;
     }
@@ -2389,16 +2412,17 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
     if (!usesClassicJointEnergyForcePrior(model_profile_)) {
         if (use_hierarchical_prior_) {
             const Eigen::Index expected = 1 + active_lengths.size();
-            if (hierarchical_mu_log_.size() != expected ||
-                !(hierarchical_s2_log_ > 0.0)) {
-                return 0.0;
-            }
-            double squared_direction = dirs.sigma_dir * dirs.sigma_dir;
+            if (hierarchical_mu_log_.size() != expected) return 0.0;
+            double curvature = 0.0;
+            const double s2_m = hierarchicalPriorVariance(0);
+            if (s2_m > 0.0) curvature -= dirs.sigma_dir * dirs.sigma_dir / s2_m;
             for (Eigen::Index i = 0; i < active_lengths.size(); ++i) {
+                const double s2 = hierarchicalPriorVariance(i + 1);
+                if (!(s2 > 0.0)) continue;
                 const double d = expanded_length_direction(dirs.length_dir, i);
-                squared_direction += lengthPriorWeight(i) * d * d;
+                curvature -= lengthPriorWeight(i) * d * d / s2;
             }
-            return -squared_direction / hierarchical_s2_log_;
+            return curvature;
         }
         if (use_pc_lengthscale_prior_ &&
             pc_lambda_.size() == active_lengths.size()) {
@@ -2444,10 +2468,21 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
 
     const double gauss_s2 = prior_gaussian.getS2();
     const double gauss_mu = prior_gaussian.getMu();
-    if (gauss_s2 > 0.0) {
+    const bool anchors_ready =
+        use_hierarchical_prior_ &&
+        hierarchical_mu_log_.size() == 1 + active_lengths.size();
+    if (gauss_s2 > 0.0 || anchors_ready) {
         for (Eigen::Index i = 0; i < active_lengths.size(); ++i) {
             const double dir = expanded_length_direction(dirs.length_dir, i);
             const double value = *(active_lengths.data() + i);
+            const double s2_anchor = hierarchicalPriorVariance(i + 1);
+            if (anchors_ready && hierarchicalAnchored(i) && s2_anchor > 0.0) {
+                // Log-Gaussian in log space: the curvature along the
+                // direction is -d^2 / s2.
+                curvature -= lengthPriorWeight(i) * dir * dir / s2_anchor;
+                continue;
+            }
+            if (!(gauss_s2 > 0.0)) continue;
             Dual2 ell = direction_dual(value, dir);
             Dual2 centered = ell - constant_dual(gauss_mu);
             Dual2 log_prior =

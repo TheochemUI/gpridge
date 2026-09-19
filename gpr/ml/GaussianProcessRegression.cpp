@@ -852,6 +852,51 @@ bool GaussianProcessRegression::computePairtypeDescriptorScale(
     return InverseDistanceDescriptor::pairtypeMotionScales(R, conf_info, ls_k);
 }
 
+void GaussianProcessRegression::applyPopulationPrior(
+    const AtomsConfiguration& conf_info, const Eigen::VectorXd& ls_k,
+    double own_s2_log)
+{
+    if (population_prior_.empty() || sexpat_cov_func == nullptr ||
+        conf_info.n_pt <= 0)
+        return;
+    const auto entries = population_prior_.perPairtype(conf_info);
+    const Eigen::Index count = conf_info.n_pt + 1;
+    Eigen::VectorXd mu_log = sexpat_cov_func->hierarchicalPriorMu();
+    if (mu_log.size() != count) {
+        // No prior of the run's own: the population supplies the anchored
+        // types, the others carry no term (a zero width) and the
+        // amplitude keeps its own prior.
+        mu_log = Eigen::VectorXd::Zero(count);
+        const double magn = sexpat_cov_func->getMagnSigma2();
+        mu_log(0) = std::isfinite(magn) && magn > 0.0 ? std::log(magn) : 0.0;
+        for (Index_t k = 0; k < conf_info.n_pt; ++k) {
+            const double lk = k < ls_k.size() ? ls_k(k) : 0.0;
+            mu_log(k + 1) = std::isfinite(lk) && lk > 0.0 ? std::log(lk) : 0.0;
+        }
+    }
+    Eigen::VectorXd s2_log_per = Eigen::VectorXd::Constant(count, own_s2_log);
+    if (!(own_s2_log > 0.0)) s2_log_per(0) = 0.0;
+    std::vector<char> anchored(static_cast<std::size_t>(conf_info.n_pt), 0);
+    Index_t anchored_count = 0;
+    for (Index_t k = 0; k < conf_info.n_pt; ++k) {
+        const auto* entry = entries[static_cast<std::size_t>(k)];
+        if (entry == nullptr || !(entry->log_length_sigma > 0.0)) continue;
+        mu_log(k + 1) = entry->log_length_mu;
+        s2_log_per(k + 1) = entry->log_length_sigma * entry->log_length_sigma;
+        anchored[static_cast<std::size_t>(k)] = 1;
+        ++anchored_count;
+    }
+    if (anchored_count == 0) return;
+    sexpat_cov_func->setHierarchicalPrior(mu_log, own_s2_log, s2_log_per);
+    sexpat_cov_func->setHierarchicalAnchorMask(std::move(anchored));
+    if (!population_prior_reported_ && report_level >= 1) {
+        log_man << "Population prior: " << anchored_count << " of "
+                << conf_info.n_pt
+                << " pair types anchored at the campaign's length scales.\n";
+        population_prior_reported_ = true;
+    }
+}
+
 // calculation for R_all2 should be moved out
 void GaussianProcessRegression::setHyperparameters(
     const Observation& all_obs, const AtomsConfiguration& conf_info,
@@ -1185,6 +1230,14 @@ void GaussianProcessRegression::setHyperparameters(
             sexpat_cov_func->clearHierarchicalPrior();
             sexpat_cov_func->clearPcLengthScalePrior();
         }
+        // The population prior (the campaign's fits of the same element
+        // pair) anchors the pair types it has seen at its location with
+        // its width, the hierarchy's second level, whether or not the
+        // run's own hierarchical prior is in force: the anchored types
+        // carry a log-Gaussian in every prior branch of the kernel
+        // (setHierarchicalAnchorMask), the others keep what they had.
+        applyPopulationPrior(conf_info, ls_k, use_ls_prior ? ls_prior_s2_log
+                                                            : 0.0);
     }
 
     if (update_sqrt_prior && std::isfinite(target_variance) &&

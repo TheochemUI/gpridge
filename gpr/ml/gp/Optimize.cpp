@@ -1313,6 +1313,23 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         }
     }
 
+    // A pair type the population prior has seen is anchored at the
+    // campaign's location for its element pair (after the tie pooling: the
+    // members of a group share the element pair and so the anchor).
+    if (!population_prior_.empty() && atoms_config.n_pt > 0) {
+        const auto entries = population_prior_.perPairtype(atoms_config);
+        // Without a descriptor scale (too few rows per pair type) the
+        // population still anchors the types it has seen; the others fall
+        // back per index as before.
+        if (lengthscale_rho0.size() != atoms_config.n_pt)
+            lengthscale_rho0 = Eigen::VectorXd::Constant(
+                atoms_config.n_pt, std::numeric_limits<double>::quiet_NaN());
+        for (Eigen::Index k = 0; k < lengthscale_rho0.size(); ++k) {
+            const auto* entry = entries[static_cast<std::size_t>(k)];
+            if (entry != nullptr) lengthscale_rho0(k) = std::exp(entry->log_length_mu);
+        }
+    }
+
     // The coordinate box excludes collapsed length scales without adding a
     // reciprocal barrier to the MAP objective. The half-Student-t prior
     // supplies smooth regularisation inside the domain.

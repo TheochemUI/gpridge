@@ -241,6 +241,7 @@ void configureMetatomicTorchThreads()
 
 struct CliArgs {
     const char* gp_environment_types = nullptr;
+    const char* gp_population_prior = nullptr;  // --gp-population-prior <file>
     const char* reactant_file = nullptr;  // --reactant r.con
     const char* product_file = nullptr;   // --product p.con
     const char* oracle_stencil_output = nullptr;
@@ -1438,6 +1439,7 @@ CliArgs parseCli(int argc, char** argv)
 
     // -- NEB core --
     cstrOpt("--gp-environment-types", a.gp_environment_types);
+    cstrOpt("--gp-population-prior", a.gp_population_prior);
     cstrOpt("--reactant", a.reactant_file);
     cstrOpt("--product", a.product_file);
     cstrOpt("--config", a.config_file);
@@ -1751,6 +1753,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     };
 
     add("gp_environment_types", cstr(a.gp_environment_types));
+    add("gp_population_prior", cstr(a.gp_population_prior));
     add("gp_nonperiodic", bstr(a.gp_nonperiodic));
     add("gp_manifold_chart", bstr(a.gp_manifold_chart));
     add("reactant_file", cstr(a.reactant_file));
@@ -2904,6 +2907,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.scalefree_trust = cli.scalefree_trust;
     config.scalefree_tau = cli.scalefree_tau;
     config.use_ls_prior = cli.ls_prior;
+    if (cli.gp_population_prior != nullptr && *cli.gp_population_prior != 0)
+        config.gp_population_prior = cli.gp_population_prior;
     config.ls_seed_chemical_floor = cli.ls_seed_chemical_floor;
     if (cli.rgsaddle_library != nullptr)
         config.rgsaddle_library = cli.rgsaddle_library;

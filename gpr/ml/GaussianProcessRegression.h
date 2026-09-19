@@ -38,6 +38,7 @@
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
 #include "../prior/MorsePriorMean.h"
+#include "../prior/PopulationPrior.h"
 #include "../prior/ZBLPriorMean.h"
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "ModeRefitPolicy.h"
@@ -1296,6 +1297,25 @@ public:
     }
 
     // Two-sided log-Gaussian length-scale prior (was env GPR_LS_PRIOR).
+    /// The campaign's population prior on the log length scales per
+    /// element pair (gpr/prior/PopulationPrior.h): a pair type the
+    /// population has seen is anchored at its location with its width,
+    /// both in the kernel's hierarchical prior and in the MAP anchor.
+    void setPopulationPrior(priors::PopulationPrior prior)
+    {
+        population_prior_ = std::move(prior);
+        population_prior_reported_ = false;
+    }
+    [[nodiscard]] const priors::PopulationPrior& populationPrior() const noexcept
+    {
+        return population_prior_;
+    }
+    /// Anchor the pair types the population has seen in the kernel's
+    /// prior (log-Gaussian at the population's location and width);
+    /// ~ls_k~ is the run's own scale per pair type and ~own_s2_log~ the
+    /// run's own width (zero when it has none).
+    void applyPopulationPrior(const AtomsConfiguration& conf_info,
+                              const Eigen::VectorXd& ls_k, double own_s2_log);
     void setUseLsPrior(bool use) noexcept
     {
         use_ls_prior_ = use;
@@ -3099,6 +3119,8 @@ private:
     // Length-scale prior / principled-nugget conditioning knobs. Config-routed
     // (GPRSetup or applyConfigToGP), never env vars.
     bool use_ls_prior_ = false;
+    priors::PopulationPrior population_prior_;
+    bool population_prior_reported_ = false;
     bool ls_seed_chemical_floor_ = false;
     bool principled_nugget_ = false;
     bool use_pair_local_tiles_ = std::getenv("GPR_PAIR_LOCAL_TILES") == nullptr ||
