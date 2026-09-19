@@ -9,6 +9,9 @@ namespace linalg {
 /// zero when the build uses no OpenBLAS runtime.
 [[nodiscard]] int blasThreadCount() noexcept;
 
+/// CPUs in this process's scheduling affinity, or 0 when unknown.
+[[nodiscard]] int affinityCpuCount() noexcept;
+
 /// Configure Eigen and the library's own BLAS runtime before concurrent
 /// numerical work. Keeping the call inside the library reaches private
 /// static BLAS symbols without exposing them to an oracle's BLAS runtime.
