@@ -1546,6 +1546,60 @@ TEST_F(GaussianProcessRegressionTest, TiedLengthScalesAreFittedAsTheirBase)
         << refitted.transpose();
 }
 
+TEST_F(GaussianProcessRegressionTest, SubsetVarianceBoundsTheFullPosterior)
+{
+    // Conditioned on the nearest configurations only, the posterior
+    // covariance is that of a GP with fewer data: every channel variance
+    // is at least the full posterior's, and with every configuration
+    // selected the two coincide. The subset factor is reused across
+    // queries of one factor epoch.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 8, 31);
+    gpr::Observation observation;
+    observation.R.resize(set.n_conf, 9);
+    observation.E.resize(1, set.n_conf);
+    observation.G.resize(set.n_conf, 9);
+    for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i);
+        observation.E(0, i) = set.y(i);
+        for (Eigen::Index dim = 0; dim < 9; ++dim)
+            observation.G(i, dim) = set.y(set.n_conf + dim * set.n_conf + i);
+    }
+    configurePairLocalModel(*this, cfg, pairLocalTheta());
+    setUseZBLPriorMean(false);
+    setDisableOutputNormalization(false);
+    optimize(observation);
+    gpr::EigenMatrix query = observation.R.topRows(2);
+    query.array() += 0.03;
+    gpr::EigenMatrix full, subset, all;
+    calculateObservationPosteriorCovariance(query, full);
+    setVarianceSubsetConfigurations(3);
+    calculateObservationPosteriorCovariance(query, subset);
+    EXPECT_EQ(varianceSubsetQueriesForTesting(), 1u);
+    calculateObservationPosteriorCovariance(query, subset);
+    EXPECT_EQ(varianceSubsetQueriesForTesting(), 2u);
+    ASSERT_EQ(subset.rows(), full.rows());
+    for (Eigen::Index i = 0; i < full.rows(); ++i)
+        EXPECT_GE(subset(i, i), full(i, i) - 1e-10 * (1.0 + std::abs(full(i, i))))
+            << "channel " << i;
+    EXPECT_GT(subset.trace(), full.trace());
+    setVarianceSubsetConfigurations(static_cast<int>(set.n_conf));
+    calculateObservationPosteriorCovariance(query, all);
+    EXPECT_EQ(varianceSubsetQueriesForTesting(), 2u)
+        << "selecting every configuration is the full solve";
+    EXPECT_TRUE(all.isApprox(full, 1e-9));
+    // A caller-supplied footprint outranks the nearest-N rule and bounds
+    // the full posterior the same way.
+    setVarianceSubsetConfigurations(0);
+    setVarianceSubsetConfigurationIds({0, 1, 4});
+    gpr::EigenMatrix footprint;
+    calculateObservationPosteriorCovariance(query, footprint);
+    EXPECT_EQ(varianceSubsetQueriesForTesting(), 3u);
+    for (Eigen::Index i = 0; i < full.rows(); ++i)
+        EXPECT_GE(footprint(i, i),
+                  full(i, i) - 1e-10 * (1.0 + std::abs(full(i, i))));
+}
+
 #ifdef USE_ANNEAL
 TEST_F(GaussianProcessRegressionTest, AnnealStageSearchesTheBoxBeforeTheLocalFit)
 {
@@ -1577,7 +1631,7 @@ TEST_F(GaussianProcessRegressionTest, AnnealStageSearchesTheBoxBeforeTheLocalFit
         configurePairLocalModel(model, cfg, start);
         model.setUseZBLPriorMean(false);
         model.setDisableOutputNormalization(false);
-        model.setAnnealStage(120, 3, every, 7);
+        model.setAnnealStage(true, 120, 3, every, 7);
         model.optimize(observation);
         return model.lastAnnealStage();
     };
@@ -1592,6 +1646,8 @@ TEST_F(GaussianProcessRegressionTest, AnnealStageSearchesTheBoxBeforeTheLocalFit
     EXPECT_LE(stage.value, stage.start_value + 1e-12);
     EXPECT_EQ(stage.runs, stage.fits) << "every full fit ran the stage";
     EXPECT_GE(stage.fits, 1u);
+    EXPECT_EQ(stage.budget, 120u);
+    EXPECT_GT(stage.box_halfwidth, 0.0);
     const Eigen::VectorXd fitted =
         model.getSexpAtCovarianceFunction().combineParameters();
     EXPECT_TRUE(fitted.allFinite());
@@ -1624,6 +1680,32 @@ TEST_F(GaussianProcessRegressionTest, AnnealStageSearchesTheBoxBeforeTheLocalFit
             << "round " << round << " fits " << summary.fits;
     }
     EXPECT_GT(periodic.lastAnnealStage().fits, first.fits);
+
+    // The evidence policy: the first full fit runs the stage with the
+    // last local fit's evaluations as its budget; a fit without evidence
+    // against the surrogate runs none; a noted contradiction runs one.
+    gpr::GaussianProcessRegression evidence;
+    configurePairLocalModel(evidence, cfg, start);
+    evidence.setUseZBLPriorMean(false);
+    evidence.setDisableOutputNormalization(false);
+    evidence.setAnnealStage(true, 0, 3, 0, 7);
+    evidence.optimize(observation);
+    const auto opening = evidence.lastAnnealStage();
+    ASSERT_TRUE(opening.ran);
+    // The first full fit runs the stage; a local fit that does not
+    // converge is itself evidence, so a retried fit may run it again.
+    EXPECT_GE(opening.runs, 1u);
+    EXPECT_LE(opening.runs, opening.fits);
+    EXPECT_GE(opening.budget, static_cast<std::size_t>(start.size() + 1));
+    const std::size_t runs_before = opening.runs;
+    evidence.noteSurrogateContradiction();
+    Eigen::VectorXd quiet =
+        evidence.getSexpAtCovarianceFunction().combineParameters();
+    quiet.tail(quiet.size() - 1).array() -= 0.3;
+    evidence.getSexpAtCovarianceFunction().setParameters(quiet);
+    evidence.optimize(observation);
+    EXPECT_GT(evidence.lastAnnealStage().runs, runs_before)
+        << "a contradiction runs the stage on the next full fit";
 }
 #endif
 

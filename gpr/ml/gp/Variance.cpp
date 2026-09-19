@@ -7,6 +7,7 @@
 // the Laplace K-grid loop and the SVGD per-particle predict loop.
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../auxiliary/Distance.h"
 #include "../../linalg/CusolverEigh.h"
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
@@ -19,6 +20,7 @@
 #include "../../linalg/DistributedState.h"
 #endif
 
+#include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <algorithm>
 #include <cmath>
@@ -716,6 +718,9 @@ void GaussianProcessRegression::
         }
     } else if (!hasTrainingCholeskyFactor(R_matrix.rows())) {
         K_post = prior;
+    } else if (calculateObservationPosteriorCovarianceSubset(
+                   positions, query_rows, query_indices, prior, K_post)) {
+        // Conditioned on the nearest configurations only.
     } else {
 #ifdef GPR_LINALG_SCALAPACK
         bool solved_locally = false;
@@ -832,6 +837,107 @@ void GaussianProcessRegression::
         }
     }
     K_post *= outputVarianceScaleSquared();
+}
+
+bool GaussianProcessRegression::calculateObservationPosteriorCovarianceSubset(
+    const EigenMatrix& positions, const EigenMatrix& query_rows,
+    const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
+    EigenMatrix& K_post)
+{
+    const Eigen::Index dof = R_matrix.cols() - 1;
+    const Eigen::Index repeat = dof + 1;
+    const bool forced = !variance_subset_forced_ids_.empty();
+    if ((!forced && variance_subset_configurations_ <= 0) || dof <= 0 ||
+        R_matrix.rows() % repeat != 0 || R_indices.size() != R_matrix.rows() ||
+        positions.rows() <= 0 || positions.cols() != dof)
+        return false;
+    const Eigen::Index ntrain = R_matrix.rows() / repeat;
+    std::vector<int> selected;
+    if (forced) {
+        // The caller's configurations (the search footprint), those that
+        // exist; every configuration selected is the full solve.
+        for (const int id: variance_subset_forced_ids_)
+            if (id >= 0 && id < ntrain) selected.push_back(id);
+        if (selected.empty() || static_cast<Eigen::Index>(selected.size()) >= ntrain)
+            return false;
+    } else {
+        const int m = variance_subset_configurations_;
+        if (ntrain <= m) return false;
+        // The nearest configurations to any query row, in the
+        // pair-distance metric the admission rules use; a tie keeps the
+        // earlier row.
+        const Coord training = R_matrix.topRows(ntrain);
+        std::vector<double> distances(static_cast<std::size_t>(ntrain),
+                                      std::numeric_limits<double>::infinity());
+        aux::Distance distance;
+        for (Eigen::Index r = 0; r < positions.rows(); ++r) {
+            const Coord query = positions.row(r);
+            FieldMatrixd dist;
+            distance.dist_emd(query, training, atoms_config, dist);
+            if (dist.size() != ntrain || !dist.allFinite()) return false;
+            for (Eigen::Index i = 0; i < ntrain; ++i)
+                distances[static_cast<std::size_t>(i)] = std::min(
+                    distances[static_cast<std::size_t>(i)], dist.data()[i]);
+        }
+        selected.resize(static_cast<std::size_t>(ntrain));
+        std::iota(selected.begin(), selected.end(), 0);
+        std::partial_sort(
+            selected.begin(), selected.begin() + m, selected.end(),
+            [&](int a, int b) {
+                const double da = distances[static_cast<std::size_t>(a)];
+                const double db = distances[static_cast<std::size_t>(b)];
+                return da == db ? a < b : da < db;
+            });
+        selected.resize(static_cast<std::size_t>(m));
+        std::sort(selected.begin(), selected.end());
+    }
+    const int m = static_cast<int>(selected.size());
+    const bool cached = variance_subset_epoch_ == factor_epoch_ &&
+                        variance_subset_ids_ == selected &&
+                        variance_subset_llt_.info() == Eigen::Success &&
+                        variance_subset_rows_.rows() == m * repeat;
+    if (!cached) {
+        EigenMatrix local_x(m * repeat, R_matrix.cols());
+        Eigen::VectorXd local_ind(m * repeat);
+        for (Eigen::Index block = 0; block < repeat; ++block)
+            for (Eigen::Index j = 0; j < m; ++j) {
+                const Eigen::Index src =
+                    block * ntrain + selected[static_cast<std::size_t>(j)];
+                local_x.row(block * m + j) = R_matrix.row(src);
+                local_ind(block * m + j) = R_indices(src);
+            }
+        // The training covariance of the subset carries the likelihood
+        // noise and the nugget of the full model.
+        EigenMatrix local_kernel;
+        evaluateTrainingCovarianceMatrix(local_x, local_ind, local_kernel,
+                                         /*serial_per_rank=*/true);
+        if (local_kernel.rows() != m * repeat ||
+            local_kernel.cols() != m * repeat || !local_kernel.allFinite())
+            return false;
+        variance_subset_llt_.compute(local_kernel);
+        if (variance_subset_llt_.info() != Eigen::Success) {
+            variance_subset_ids_.clear();
+            return false;
+        }
+        variance_subset_rows_ = local_x;
+        variance_subset_indices_ = local_ind;
+        variance_subset_ids_ = selected;
+        variance_subset_epoch_ = factor_epoch_;
+        if (report_level >= 2)
+            log_man << "Posterior variance from the " << m << " nearest of "
+                    << ntrain << " configurations (" << m * repeat
+                    << " rows).\n";
+    }
+    EigenMatrix cross;
+    evaluateCovarianceMatrix(variance_subset_rows_, query_rows,
+                             variance_subset_indices_, query_indices, cross,
+                             /*serial_per_rank=*/true);
+    if (cross.rows() != m * repeat || cross.cols() != query_rows.rows())
+        return false;
+    variance_subset_llt_.matrixL().solveInPlace(cross);
+    K_post = prior - cross.transpose() * cross;
+    ++variance_subset_queries_;
+    return true;
 }
 
 bool GaussianProcessRegression::

@@ -13,6 +13,7 @@
 #ifndef GPR_ML_GAUSSIANPROCESSREGRESSION_H_
 #define GPR_ML_GAUSSIANPROCESSREGRESSION_H_
 
+#include <Eigen/Cholesky>
 #include <Eigen/Dense>
 #include <cmath>
 #include <cstddef>
@@ -1624,18 +1625,67 @@ public:
     /// of configuration does not matter.
     void setRgminMethod(rgmin_method_t m) noexcept;
 #endif
+    /// Posterior covariance conditioned on the training configurations
+    /// nearest the query only (all channels of the `m` nearest in the
+    /// pair-distance metric): the exact posterior of a GP that has seen a
+    /// subset of the data, an upper bound in the Loewner order on the
+    /// full posterior, at a cost in m rather than in the training size.
+    /// Zero keeps the full solve. The subset factor is cached across the
+    /// queries of one factor epoch that select the same configurations.
+    void setVarianceSubsetConfigurations(int configurations) noexcept
+    {
+        variance_subset_configurations_ = std::max(0, configurations);
+    }
+    /// The configurations the subset posterior conditions on, chosen by
+    /// the caller (the search footprint: every configuration the search
+    /// measured and the seeds within their radius); empty falls back to
+    /// the nearest-N rule above.
+    /// The dimer supplies its search footprint as the subset.
+    void setVarianceSubsetFootprint(bool enabled) noexcept
+    {
+        variance_subset_footprint_ = enabled;
+    }
+    [[nodiscard]] bool varianceSubsetFootprint() const noexcept
+    {
+        return variance_subset_footprint_;
+    }
+    void setVarianceSubsetConfigurationIds(std::vector<int> ids)
+    {
+        std::sort(ids.begin(), ids.end());
+        ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+        variance_subset_forced_ids_ = std::move(ids);
+    }
+    [[nodiscard]] std::size_t varianceSubsetQueriesForTesting() const noexcept
+    {
+        return variance_subset_queries_;
+    }
     /// The anneal stage before the local MAP fit (AnnealStage.h): a box
     /// ensemble of `replicas` chains with `budget` work units, run on the
     /// first fit and on every `every`-th fit after it. A zero budget
     /// disables the stage.
-    void setAnnealStage(std::size_t budget, std::size_t replicas,
+    /// `enabled` turns the stage on. A zero `budget` spends what the last
+    /// local fit spent (at least one evaluation per parameter plus one);
+    /// a zero `every` runs the stage on the first full fit and then only
+    /// on evidence against the surrogate (a measured force error at or
+    /// above the force tolerance, or a local fit that did not converge);
+    /// a positive `every` runs it on every such fit regardless. The box
+    /// half-width is the length-scale prior's scale.
+    void setAnnealStage(bool enabled, std::size_t budget, std::size_t replicas,
                         std::size_t every, std::uint64_t seed) noexcept
     {
+        anneal_enabled_ = enabled;
         anneal_budget_ = budget;
         anneal_replicas_ = replicas == 0 ? 1 : replicas;
-        anneal_every_ = every == 0 ? 1 : every;
+        anneal_every_ = every;
         anneal_seed_ = seed;
         anneal_fit_counter_ = 0;
+        surrogate_contradicted_ = false;
+    }
+    /// Evidence against the surrogate at a measured point, the trigger of
+    /// the next anneal stage under the evidence policy.
+    void noteSurrogateContradiction() noexcept
+    {
+        surrogate_contradicted_ = true;
     }
     struct AnnealStageSummary {
         bool ran = false;
@@ -1651,6 +1701,9 @@ public:
         /// the full set).
         std::size_t runs = 0;
         std::size_t fits = 0;
+        /// The budget and box half-width the last stage ran with.
+        std::size_t budget = 0;
+        double box_halfwidth = 0.0;
     };
     /// The last stage that ran, for diagnostics and tests.
     [[nodiscard]] const AnnealStageSummary& lastAnnealStage() const noexcept
@@ -2813,6 +2866,10 @@ private:
     void calculateBackgroundObservationPosteriorCovariance(
         const EigenMatrix& positions, EigenMatrix& covariance,
         bool allow_hssvd_local);
+    [[nodiscard]] bool calculateObservationPosteriorCovarianceSubset(
+        const EigenMatrix& positions, const EigenMatrix& query_rows,
+        const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
+        EigenMatrix& K_post);
     [[nodiscard]] double calculateBackgroundObservationFunctionalVariance(
         const EigenMatrix& positions, const Eigen::VectorXd& weights);
     void calculateBackgroundObservationPosteriorCrossCovariance(
@@ -3545,9 +3602,29 @@ private:
     rgmin_method_t rgmin_method_ = RGMIN_LBFGS;
     bool rgmin_method_set_ = false;
 #endif
+    int variance_subset_configurations_ = 0;
+    std::uint64_t variance_subset_epoch_ = 0;
+    std::vector<int> variance_subset_ids_;
+    EigenMatrix variance_subset_rows_;
+    Eigen::VectorXd variance_subset_indices_;
+    Eigen::LLT<EigenMatrix> variance_subset_llt_;
+    std::size_t variance_subset_queries_ = 0;
+    std::vector<int> variance_subset_forced_ids_;
+    bool variance_subset_footprint_ = false;
+    /// The tie-release screen's memory: the curvature of each tied type's
+    /// coordinate from its last probe (a probe is bought once per type),
+    /// and the quadratic model's total predicted gain at the last trial
+    /// release that released nothing; a new trial is due only when that
+    /// prediction has grown by one Occam cost, the model's own unit.
+    std::vector<double> tie_curvature_cache_;
+    double tie_last_refused_prediction_ =
+        -std::numeric_limits<double>::infinity();
+    bool anneal_enabled_ = false;
+    bool surrogate_contradicted_ = false;
+    std::size_t last_fit_evaluations_ = 0;
     std::size_t anneal_budget_ = 0;
     std::size_t anneal_replicas_ = 4;
-    std::size_t anneal_every_ = 1;
+    std::size_t anneal_every_ = 0;
     std::uint64_t anneal_seed_ = 0;
     std::size_t anneal_fit_counter_ = 0;
     AnnealStageSummary last_anneal_stage_;
