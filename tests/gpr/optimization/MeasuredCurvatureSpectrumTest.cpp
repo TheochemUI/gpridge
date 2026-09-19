@@ -438,3 +438,43 @@ TEST(SmoothedCurvatureSpectrum, RejectsNonOrthonormalOrMismatchedColumns)
                        Eigen::VectorXd::Ones(d), false});
     EXPECT_FALSE(gpr::optim::smoothMeasuredCurvature(prior, columns).valid);
 }
+
+TEST(SmoothedCurvatureSpectrum, EigenvalueErrorsConditionUnmeasuredEntries)
+{
+    Eigen::Matrix2d prior;
+    prior << 1.0, -3.0, -3.0, 1.0;
+    Eigen::Vector2d residual(0.25, 1.0);
+    std::vector<gpr::optim::MeasuredHessianColumn> columns{
+        {Eigen::Vector2d::UnitX(), prior.col(0) + residual,
+         Eigen::Vector2d::Constant(0.1), false}};
+    const auto posterior = gpr::optim::smoothMeasuredCurvature(prior, columns);
+    ASSERT_TRUE(posterior.valid);
+    ASSERT_GT(posterior.prior_absolute_variance +
+                  posterior.prior_relative_variance,
+              0.0);
+
+    // The unique entries (00, 01, 11) share the two eigenvalue errors.
+    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> eig(prior);
+    Eigen::Matrix<double, 3, 2> loading;
+    for (Eigen::Index k = 0; k < 2; ++k) {
+        const auto mode = eig.eigenvectors().col(k);
+        loading.col(k) << mode(0) * mode(0), mode(0) * mode(1),
+            mode(1) * mode(1);
+    }
+    const Eigen::Vector2d error_variance =
+        Eigen::Vector2d::Constant(posterior.prior_absolute_variance) +
+        posterior.prior_relative_variance *
+            eig.eigenvalues().array().square().matrix();
+    Eigen::Matrix3d covariance =
+        loading * error_variance.asDiagonal() * loading.transpose();
+    covariance.diagonal() += posterior.prior_coupling_variance *
+                             Eigen::Vector3d(1.0, 0.5, 1.0);
+    const Eigen::Matrix2d measured =
+        covariance.topLeftCorner<2, 2>() + 0.1 * Eigen::Matrix2d::Identity();
+    const Eigen::Vector3d expected =
+        covariance.leftCols<2>() * measured.ldlt().solve(residual);
+    EXPECT_GT(std::abs(expected(2)), 0.01);
+    EXPECT_NEAR(posterior.hessian(0, 0) - prior(0, 0), expected(0), 1e-12);
+    EXPECT_NEAR(posterior.hessian(0, 1) - prior(0, 1), expected(1), 1e-12);
+    EXPECT_NEAR(posterior.hessian(1, 1) - prior(1, 1), expected(2), 1e-12);
+}
