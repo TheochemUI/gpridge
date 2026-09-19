@@ -717,6 +717,22 @@ void GaussianProcessRegression::
         K_post = prior;
     } else {
 #ifdef GPR_LINALG_SCALAPACK
+        bool solved_locally = false;
+        if (hasReplicatedTrainingFactor(R_matrix.rows()) ||
+            replicateTrainingFactor()) {
+            // Local solve against the replicated factor: every rank
+            // computes the same cross covariance and the same result.
+            EigenMatrix cross_covariance;
+            evaluateCovarianceMatrix(R_matrix, query_rows, R_indices,
+                                     query_indices, cross_covariance,
+                                     /*serial_per_rank=*/true);
+            cross_covariance = permuteTrainingRows(cross_covariance);
+            replicated_training_factor_.triangularView<Eigen::Lower>()
+                .solveInPlace(cross_covariance);
+            K_post = prior - cross_covariance.transpose() * cross_covariance;
+            solved_locally = true;
+        }
+        if (!solved_locally) {
         const Eigen::Index n_channels = query_rows.rows();
         auto& distributed_state = backend().distributed();
         const Eigen::Index tile_size = distributed_state.block_size();
@@ -779,6 +795,7 @@ void GaussianProcessRegression::
             }
         }
         K_post = prior - projected_derivative_major;
+        }
 #else
         EigenMatrix cross_covariance;
         evaluateCovarianceMatrix(R_matrix, query_rows, R_indices, query_indices,
