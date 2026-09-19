@@ -552,13 +552,23 @@ void GaussianProcessRegression::evaluatePriorMeanTargets(
 void GaussianProcessRegression::residualEnergyStatistics(
     const Observation& observation, double& mean, double& variance) const
 {
+    double maximum = 0.0;
+    residualEnergyStatistics(observation, mean, variance, maximum);
+}
+
+void GaussianProcessRegression::residualEnergyStatistics(
+    const Observation& observation, double& mean, double& variance,
+    double& maximum) const
+{
     mean = 0.0;
     variance = 0.0;
+    maximum = 0.0;
     const Eigen::Index n = observation.E.size();
     if (n <= 0) return;
 
     double sum = 0.0;
     double sumsq = 0.0;
+    maximum = -std::numeric_limits<double>::infinity();
     const bool subtract_ff = ffPriorMeanActive() && observation.R.rows() == n;
     const bool subtract_zbl =
         !subtract_ff && zblPriorMeanActive() && observation.R.rows() == n;
@@ -570,6 +580,7 @@ void GaussianProcessRegression::residualEnergyStatistics(
             energy -= zbl_prior_mean_->energy(observation.R.row(i));
         sum += energy;
         sumsq += energy * energy;
+        maximum = std::max(maximum, energy);
     }
     mean = sum / static_cast<double>(n);
     if (n > 1) {
@@ -813,7 +824,11 @@ void GaussianProcessRegression::setHyperparameters(
     double target_variance = 0.0;
     double sigma_E = 0.0;
     if (needs_output_statistics && has_energy) {
-        residualEnergyStatistics(all_obs, mean_y, target_variance);
+        double max_y = 0.0;
+        residualEnergyStatistics(all_obs, mean_y, target_variance, max_y);
+        if (prior_mean_statistic_ == PriorMeanStatistic::Maximum &&
+            std::isfinite(max_y))
+            mean_y = max_y;
     }
     if (needs_output_statistics && has_energy && all_obs.E.size() > 1) {
         if (std::isfinite(target_variance) && target_variance > 0.0)

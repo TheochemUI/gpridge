@@ -408,6 +408,7 @@ struct CliArgs {
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
     bool gp_additive_pair_residuals = true;  // --gp-additive-pair-residuals
+    std::string gp_prior_mean_statistic = "mean";  // --gp-prior-mean-statistic
     double gp_pair_cutoff = 0.0;
     double gp_pair_cutoff_width = 0.0;
     double saddle_polish_force = 0.0;  // --saddle-polish-force
@@ -1189,6 +1190,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "Enable active corrections and compare pair, SOAP and pair+SOAP using "
      "conditional NLML and whole-geometry LOO. Requires featomic. Default "
      "false."},
+    {"GP model", "--gp-prior-mean-statistic <mean|max>",
+     "Statistic of the residual training energies the GP reverts to away "
+     "from its data. mean lets a surrogate relaxation find lower energy along "
+     "every coordinate the rows never varied; max makes such extrapolation "
+     "uphill so the band relaxes where the data supports it. Default mean."},
     {"GP model", "--gp-additive-pair-residuals <bool>",
      "Compare an additive two-body correction (one squared exponential per "
      "pair type on the inverse distance, summed over pairs) alone and on top "
@@ -1522,6 +1528,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-active-posterior", a.gp_active_posterior);
     boolOpt("--gp-environment-residuals", a.gp_environment_residuals);
     boolOpt("--gp-additive-pair-residuals", a.gp_additive_pair_residuals);
+    strOpt("--gp-prior-mean-statistic", a.gp_prior_mean_statistic);
     doubleOpt("--gp-pair-cutoff", a.gp_pair_cutoff);
     doubleOpt("--gp-pair-cutoff-width", a.gp_pair_cutoff_width);
     boolOpt("--gp-zbl-prior-mean", a.use_zbl_prior_mean);
@@ -1848,6 +1855,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("gp_active_posterior", bstr(a.gp_active_posterior));
     add("gp_environment_residuals", bstr(a.gp_environment_residuals));
     add("gp_additive_pair_residuals", bstr(a.gp_additive_pair_residuals));
+    add("gp_prior_mean_statistic", a.gp_prior_mean_statistic);
     add("gp_pair_cutoff", dstr(a.gp_pair_cutoff));
     add("gp_pair_cutoff_width", dstr(a.gp_pair_cutoff_width));
     add("scalapack_block_size", std::to_string(a.scalapack_block_size));
@@ -2802,6 +2810,12 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         cli.gp_active_posterior || cli.gp_environment_residuals;
     config.environment_residuals = cli.gp_environment_residuals;
     config.additive_pair_residuals = cli.gp_additive_pair_residuals;
+    if (cli.gp_prior_mean_statistic == "max") {
+        config.prior_mean_statistic = gpr::PriorMeanStatistic::Maximum;
+    } else if (cli.gp_prior_mean_statistic != "mean") {
+        throw std::invalid_argument(
+            "--gp-prior-mean-statistic expects mean or max");
+    }
     const gpr::PairCutoff validate_cutoff(cli.gp_pair_cutoff,
                                           cli.gp_pair_cutoff_width);
     config.pair_cutoff = cli.gp_pair_cutoff;
