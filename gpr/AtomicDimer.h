@@ -1086,6 +1086,9 @@ private:
     /// Measured curvature or rotation rejection requires a full posterior
     /// refit.
     bool curvature_requires_full_refit_ = false;
+    /// Oracle calls the last second-mode escape spent following the
+    /// measured descent beyond its first accepted displacement.
+    std::size_t last_escape_descent_calls_ = 0;
     std::uint64_t all_obs_revision_ = 0;
     std::uint64_t optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
 #ifdef USE_READCON_DB

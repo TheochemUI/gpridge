@@ -5925,7 +5925,7 @@ void AtomicDimerTest::verifyPositiveGpSecondModeIsMeasured()
     EXPECT_GT((recovery.R - reference).norm(), 0.0);
     EXPECT_TRUE(dimer.curvature_requires_full_refit_);
     const auto total_measured = totalRecoveryCalls(measured);
-    EXPECT_EQ(total_measured, 5u);
+    EXPECT_EQ(total_measured, 5u + dimer.last_escape_descent_calls_);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
     EXPECT_EQ(dimer.getMidPointCoordForAllObservationPointsRef().rows(),
               training.R.rows() + total_measured);
@@ -6468,7 +6468,7 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
     const unsigned expected = cross_stencil_error != 0.0 ? 15u
                               : negative_complement      ? 7u
                                                          : 12u;
-    EXPECT_EQ(total_measured, expected);
+    EXPECT_EQ(total_measured, expected + dimer.last_escape_descent_calls_);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
     EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured);
     if (negative_complement) {
@@ -6507,7 +6507,7 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
                   repeat_index_check > 1);
         const auto fresh_calls = totalRecoveryCalls(measured) - calls_before;
         if (repeat_index_check == 1) {
-            EXPECT_EQ(fresh_calls, 5u);
+            EXPECT_EQ(fresh_calls, 5u + dimer.last_escape_descent_calls_);
             EXPECT_LT(recovery.E(0), midpoint.E(0));
             int ranks = 1;
             int owners = measured > local_calls_before ? 1 : 0;
