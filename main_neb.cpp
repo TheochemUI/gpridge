@@ -3667,8 +3667,17 @@ int main(int argc, char** argv)
         double last_attempt_s = std::chrono::duration<double>(
                                     std::chrono::steady_clock::now() - t_start)
                                     .count();
-        while (
-            !(oci.dimer_ran ? oci.dimer_converged : oci.neb_result.converged)) {
+        // A band that converged onto a climbing image whose measured index
+        // certificate refuted it has not found the saddle: the measured
+        // curvature rows are in the session, so a restart relaxes with them.
+        const auto settled = [](const gpr::neb::OCINEBResult& r) {
+            const bool converged =
+                r.dimer_ran ? r.dimer_converged : r.neb_result.converged;
+            const bool refuted = r.ci_index_evaluated && r.ci_index_verified &&
+                                 !r.ci_index_certified;
+            return converged && !refuted;
+        };
+        while (!settled(oci)) {
             const double elapsed_now =
                 std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                               t_start)
