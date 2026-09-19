@@ -1344,6 +1344,11 @@ public:
         std::vector<Index_t> parent;  ///< fine pair type -> base pair type
         std::vector<Index_t> leader;  ///< fine pair type -> leading member
         std::vector<bool> released;   ///< carries its own length scale
+        /// Accumulated release evidence per fine type: Page's cumulative
+        /// sum of the realized likelihood gains of a trial release less
+        /// the Occam cost, floored at zero. A type is released when the
+        /// sum reaches one Occam cost.
+        std::vector<double> evidence;
         Index_t base_count = 0;
         bool valid = false;
         [[nodiscard]] Index_t count() const noexcept
