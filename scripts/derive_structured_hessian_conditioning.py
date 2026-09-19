@@ -90,6 +90,19 @@ def main():
     joint_nll = (sp.log(noisy.det()) + (r.T * noisy.inv() * r)[0]) / 2
     joint_slope = sp.diff(joint_nll, coupling).subs(at_boundary)
     assert sp.limit(joint_slope, stencil, 0, dir="+") == -sp.oo
+    zero_noise_joint = joint_nll.subs(stencil, 0)
+    joint_optimum = {absolute: 14, coupling: 2}
+    assert sp.diff(zero_noise_joint, absolute).subs(joint_optimum) == 0
+    assert sp.diff(zero_noise_joint, coupling).subs(joint_optimum) == 0
+    fitted_covariance = c.subs(joint_optimum)
+    eigenbasis_entries = sp.Matrix([[sp.Rational(1, 2), 1, sp.Rational(1, 2)],
+                                   [sp.Rational(1, 2), 0, -sp.Rational(1, 2)],
+                                   [sp.Rational(1, 2), -1, sp.Rational(1, 2)]])
+    transformed_residual = eigenbasis_entries * r
+    # Each independent entry variance equals its observed squared residual,
+    # the global optimum of the three scalar Gaussian variance likelihoods.
+    assert (eigenbasis_entries * fitted_covariance * eigenbasis_entries.T
+            == sp.diag(*[v ** 2 for v in transformed_residual]))
 
     # The joint likelihood's quadratic form is the residual at the latent
     # conditional mean plus its prior norm, avoiding subtractive cancellation.
