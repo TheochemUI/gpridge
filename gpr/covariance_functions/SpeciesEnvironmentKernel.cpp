@@ -3,7 +3,7 @@
 
 #include "SpeciesEnvironmentKernel.h"
 
-#include <Eigen/Cholesky>
+#include <Eigen/QR>
 #include <algorithm>
 #include <limits>
 #include <map>
@@ -692,25 +692,16 @@ SpeciesEnvironmentKernel::sparseJointWithLogLengthDerivatives(
 
     Eigen::MatrixXd gram =
         0.5 * (inner.front() + inner.front().transpose().eval());
-    const double scale = gram.diagonal().mean();
-    Eigen::LLT<Eigen::MatrixXd> factor(gram);
-    double jitter = scale > 0.0
-                        ? scale * std::numeric_limits<double>::epsilon() * 8.0
-                        : std::numeric_limits<double>::epsilon();
-    for (int attempt = 0; attempt < 12 && factor.info() != Eigen::Success;
-         ++attempt) {
-        Eigen::MatrixXd shifted = gram;
-        shifted.diagonal().array() += jitter;
-        factor.compute(shifted);
-        jitter *= 16.0;
-    }
-    if (factor.info() != Eigen::Success)
-        throw std::runtime_error(
-            "inducing environment covariance is not factorizable");
-
-    // A = K(P, Z) K(Z, Z)^-1; the projection is A K(Z, Z) A^T = A K(Z, P).
+    // Descriptor Jacobians give the inducing covariance exact null modes.
+    // Its minimum-norm solve projects onto the supported features without
+    // adding observation noise to the inducing configurations.
+    const Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> factor(gram);
+    // A = K(P, Z) K(Z, Z)^+; the projection is A K(Z, P).
     const Eigen::MatrixXd weights =
         factor.solve(cross.front().transpose()).transpose();
+    if (!weights.allFinite())
+        throw std::runtime_error(
+            "inducing environment covariance solve is not finite");
     std::vector<Eigen::MatrixXd> result(channel_count);
     for (std::size_t channel = 0; channel < channel_count; ++channel) {
         Eigen::MatrixXd& out = result[channel];
@@ -726,6 +717,20 @@ SpeciesEnvironmentKernel::sparseJointWithLogLengthDerivatives(
             narrow.noalias() -= 0.5 * (weights * inner[channel]);
             out.noalias() = narrow * weights.transpose();
             symmetrizeInPlace(out, 1.0);
+        }
+        // A block touching an inducing configuration is exactly its supplied
+        // cross covariance. Retain those entries and their derivatives
+        // directly so the projection solve cannot perturb conditioning data.
+        for (Eigen::Index p = 0; p < basis_count; ++p) {
+            const Eigen::Index j = rows[static_cast<std::size_t>(p)];
+            for (Eigen::Index i = 0; i < count; ++i)
+                for (Eigen::Index a = 0; a <= dimensions; ++a)
+                    for (Eigen::Index b = 0; b <= dimensions; ++b) {
+                        const double entry = cross[channel](
+                            a * count + i, b * basis_count + p);
+                        out(a * count + i, b * count + j) = entry;
+                        out(b * count + j, a * count + i) = entry;
+                    }
         }
         // The Nystrom gap is positive semidefinite, and block diagonal in the
         // configurations once each configuration's own block is restored, so
