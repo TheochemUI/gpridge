@@ -254,10 +254,6 @@ struct ScgOptimizationSettings {
     /// plus the parameter norm, the stationarity scale of the refit-skip
     /// test; set by the model when that test is in force.
     bool stationarity_step_stop = false;
-    /// A MAP step that lowers the objective by less than this many nats
-    /// ends the fit: the data cannot distinguish the hyperparameters it
-    /// moves between. Non-positive disables.
-    double objective_nat_stop = 1.0;
     std::vector<bool> active_parameters;
 
     ScgOptimizationSettings()
@@ -794,9 +790,8 @@ struct AtomsConfiguration {
     FieldMatrixU8 is_frozen;  //!< Indicates whether atom is frozen or not
     FieldMatrixIdx id;        //!< ID of each atom (we do not use it)
     FieldMatrixi atomicNrs;   //!< Atomic Number of each atom
-    Eigen::VectorXd
-        atomic_masses;    //!< Per-atom input masses; empty selects unit masses
-    FieldMatrixIdx type;  //!< Type of each atom
+    Eigen::VectorXd atomic_masses;  //!< Per-atom input masses; empty selects unit masses
+    FieldMatrixIdx type;      //!< Type of each atom
 
     AtomsPositionAndType atoms_froz_active;  //!< Info on active frozen atoms
     AtomsPositionAndType
