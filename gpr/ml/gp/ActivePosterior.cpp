@@ -246,6 +246,33 @@ bool improveMapStart(Eigen::VectorXd warm,
     return false;
 }
 
+/// The optimizer's first step under the Barzilai-Borwein scale of the
+/// secant between the fit's start and its warm point, against the
+/// optimizer's own solution tolerance: below it, the optimizer's stopping
+/// rule would end the fit after that step, so the warm point stands
+/// (scripts/derive_bb_stationarity.py).
+bool warmStartStationary(const Eigen::VectorXd& start,
+                         const Eigen::VectorXd& start_gradient,
+                         const Eigen::VectorXd& warm,
+                         const Eigen::VectorXd& warm_gradient,
+                         double tolerance_sol, double* step_out = nullptr)
+{
+    if (step_out) *step_out = std::numeric_limits<double>::infinity();
+    if (start.size() != warm.size() || start_gradient.size() != warm.size() ||
+        warm_gradient.size() != warm.size() || !start.allFinite() ||
+        !start_gradient.allFinite() || !warm.allFinite() ||
+        !warm_gradient.allFinite())
+        return false;
+    const Eigen::VectorXd s = warm - start;
+    const Eigen::VectorXd y = warm_gradient - start_gradient;
+    const double sy = s.dot(y);
+    if (!(sy > 0.0) || !std::isfinite(sy)) return false;
+    const double step = s.squaredNorm() / sy * warm_gradient.norm();
+    if (step_out) *step_out = step;
+    const double threshold = tolerance_sol * (1.0 + warm.norm());
+    return std::isfinite(step) && threshold > 0.0 && step < threshold;
+}
+
 struct ChartFitObjective {
     ConditionalPosterior& posterior;
     const ResidualFitConditioning& conditioning;
@@ -916,6 +943,8 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     evaluate_map(reduced, initial_value, gradient);
     if (!std::isfinite(initial_value) || !gradient.allFinite()) return false;
     const double default_initial_value = initial_value;
+    const Eigen::VectorXd background_start = reduced;
+    const Eigen::VectorXd background_gradient = gradient;
     bool warm_start_used = false;
 
     // The correction kernel is refitted on every outer against the same
@@ -949,17 +978,37 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
 
     active_fit_start_for_testing_ = initial_value;
 
+    // The two evaluations already made, at the background parameters and
+    // at the warm start, are a secant of this objective. Its
+    // Barzilai-Borwein scale gives the step the optimizer would take
+    // first; when that step is below the optimizer's own solution
+    // tolerance, its stopping rule would end the fit after that step, so
+    // the fit is skipped and the warm start is conditioned as it stands
+    // (scripts/derive_bb_stationarity.py).
+    double secant_step = std::numeric_limits<double>::infinity();
+    const bool stationary_warm_start =
+        warm_start_used &&
+        warmStartStationary(background_start, background_gradient, reduced,
+                            gradient, settings.common.tolerance_sol,
+                            &secant_step);
+    if (report_level >= 1 && stationary_warm_start)
+        log_man << "Active correction: warm start stationary (secant step "
+                << secant_step << "); conditioning without a fit.\n";
+
     funcmin::RgminOpt optimizer;
     optimizer.setAlgorithmSettings(settings);
     optimizer.setBox(lower, upper);
     optimizer.setMethod(rgmin_method_set_ ? rgmin_method_ : RGMIN_LBFGS);
     const Eigen::VectorXd initial_reduced = reduced;
-    optimizer.optimize(rows, indices, targets, reduced,
-                       &ActiveFitObjective::evaluate, objective, strength, rho0,
-                       &config);
-    bool pair_optimized = !optimizer.failedOptim;
-    double value = 0.0;
-    evaluate_map(reduced, value, gradient);
+    if (!stationary_warm_start)
+        optimizer.optimize(rows, indices, targets, reduced,
+                           &ActiveFitObjective::evaluate, objective, strength,
+                           rho0, &config);
+    bool pair_optimized = stationary_warm_start || !optimizer.failedOptim;
+    double value = initial_value;
+    // The posterior is conditioned at the last evaluated point: the warm
+    // start when the fit was skipped.
+    if (!stationary_warm_start) evaluate_map(reduced, value, gradient);
     if (!std::isfinite(value) || !gradient.allFinite() ||
         value > initial_value || !state->posterior.valid()) {
         pair_optimized = false;
@@ -1214,6 +1263,8 @@ void GaussianProcessRegression::selectCartesianResidual(
         };
         evaluate_map(theta, initial, gradient);
         const double default_initial = initial;
+        const Eigen::VectorXd fit_start = theta;
+        const Eigen::VectorXd fit_start_gradient = gradient;
         bool warm_start_used = false;
         if (active_posterior_ && active_posterior_->cartesian_kernel) {
             const auto& retained = *active_posterior_->cartesian_kernel;
@@ -1225,8 +1276,13 @@ void GaussianProcessRegression::selectCartesianResidual(
                 improveMapStart(std::move(warm), config, evaluate_map, theta,
                                 initial, gradient);
         }
+        // A stationary warm start keeps the retained candidate as it is.
+        const bool stationary_warm_start =
+            warm_start_used &&
+            warmStartStationary(fit_start, fit_start_gradient, theta, gradient,
+                                settings.common.tolerance_sol);
         bool optimized = std::isfinite(initial) && gradient.allFinite();
-        if (optimized) {
+        if (optimized && !stationary_warm_start) {
             funcmin::RgminOpt optimizer;
             optimizer.setAlgorithmSettings(settings);
             optimizer.setMethod(rgmin_method_set_ ? rgmin_method_
@@ -1236,10 +1292,12 @@ void GaussianProcessRegression::selectCartesianResidual(
                                strength, rho0, &config);
             optimized = !optimizer.failedOptim;
         }
-        double value = 0.0;
-        EnergyAndGradient final_result(value, gradient);
-        objective.evaluate(theta, rows, indices, targets, final_result);
-        funcmin::applyMapPenalty(theta, config, value, &gradient);
+        double value = initial;
+        if (!stationary_warm_start) {
+            EnergyAndGradient final_result(value, gradient);
+            objective.evaluate(theta, rows, indices, targets, final_result);
+            funcmin::applyMapPenalty(theta, config, value, &gradient);
+        }
         optimized = optimized && std::isfinite(value) && value <= initial &&
                     gradient.allFinite() && posterior.valid();
         const bool feasible = std::isfinite(value) && value <= initial &&
@@ -1395,6 +1453,8 @@ void GaussianProcessRegression::selectEnvironmentResidual(
         };
         evaluate_map(theta, initial, gradient);
         const double default_initial = initial;
+        const Eigen::VectorXd fit_start = theta;
+        const Eigen::VectorXd fit_start_gradient = gradient;
         bool warm_start_used = false;
         if (active_posterior_ && active_posterior_->environment_kernel) {
             const auto& retained = *active_posterior_->environment_kernel;
@@ -1410,8 +1470,13 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             warm_start_used = improveMapStart(warm, config, evaluate_map, theta,
                                               initial, gradient);
         }
+        // A stationary warm start keeps the retained candidate as it is.
+        const bool stationary_warm_start =
+            warm_start_used &&
+            warmStartStationary(fit_start, fit_start_gradient, theta, gradient,
+                                settings.common.tolerance_sol);
         bool optimized = std::isfinite(initial) && gradient.allFinite();
-        if (optimized) {
+        if (optimized && !stationary_warm_start) {
             funcmin::RgminOpt optimizer;
             optimizer.setAlgorithmSettings(settings);
             optimizer.setMethod(rgmin_method_set_ ? rgmin_method_
@@ -1421,10 +1486,12 @@ void GaussianProcessRegression::selectEnvironmentResidual(
                                strength, rho0, &config);
             optimized = !optimizer.failedOptim;
         }
-        double value = 0.0;
-        EnergyAndGradient final_result(value, gradient);
-        objective.evaluate(theta, rows, indices, targets, final_result);
-        funcmin::applyMapPenalty(theta, config, value, &gradient);
+        double value = initial;
+        if (!stationary_warm_start) {
+            EnergyAndGradient final_result(value, gradient);
+            objective.evaluate(theta, rows, indices, targets, final_result);
+            funcmin::applyMapPenalty(theta, config, value, &gradient);
+        }
         optimized = optimized && std::isfinite(value) && value <= initial &&
                     gradient.allFinite() && posterior.valid();
         const bool feasible = std::isfinite(value) && value <= initial &&
@@ -1650,6 +1717,8 @@ void GaussianProcessRegression::selectAdditivePairResidual(
         };
         evaluate_map(theta, initial, gradient);
         const double default_initial = initial;
+        const Eigen::VectorXd fit_start = theta;
+        const Eigen::VectorXd fit_start_gradient = gradient;
         bool warm_start_used = false;
         if (active_posterior_ && active_posterior_->additive_kernel) {
             const auto& retained = *active_posterior_->additive_kernel;
@@ -1663,8 +1732,13 @@ void GaussianProcessRegression::selectAdditivePairResidual(
             warm_start_used = improveMapStart(warm, config, evaluate_map, theta,
                                               initial, gradient);
         }
+        // A stationary warm start keeps the retained candidate as it is.
+        const bool stationary_warm_start =
+            warm_start_used &&
+            warmStartStationary(fit_start, fit_start_gradient, theta, gradient,
+                                settings.common.tolerance_sol);
         bool optimized = std::isfinite(initial) && gradient.allFinite();
-        if (optimized) {
+        if (optimized && !stationary_warm_start) {
             funcmin::RgminOpt optimizer;
             optimizer.setAlgorithmSettings(settings);
             optimizer.setMethod(rgmin_method_set_ ? rgmin_method_
@@ -1674,10 +1748,12 @@ void GaussianProcessRegression::selectAdditivePairResidual(
                                strength, rho0, &config);
             optimized = !optimizer.failedOptim;
         }
-        double value = 0.0;
-        EnergyAndGradient final_result(value, gradient);
-        objective.evaluate(theta, rows, indices, targets, final_result);
-        funcmin::applyMapPenalty(theta, config, value, &gradient);
+        double value = initial;
+        if (!stationary_warm_start) {
+            EnergyAndGradient final_result(value, gradient);
+            objective.evaluate(theta, rows, indices, targets, final_result);
+            funcmin::applyMapPenalty(theta, config, value, &gradient);
+        }
         optimized = optimized && std::isfinite(value) && value <= initial &&
                     gradient.allFinite() && posterior.valid();
         const bool feasible = std::isfinite(value) && value <= initial &&
