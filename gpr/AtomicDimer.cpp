@@ -1680,7 +1680,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                             << ", cubic " << b << ", force target "
                             << stationary.force_target << ".\n";
                     if (stationary.valid && !(stationary.upper < 0.0) &&
-                        std::isfinite(stationary.force_target) &&
+                        stationary.force_decidable &&
                         stationary.force_target < stop_citeria_dimer.force) {
                         log_man << "Smoothed dimer spectrum: converging the "
                                    "midpoint force to "
