@@ -604,6 +604,8 @@ struct GPNEBConfig {
     GPModelProfile model_profile = GPModelProfile::EXTENDED;
     bool active_posterior_refits = false;
     bool environment_residuals = false;
+    // Additive two-body correction candidate of the active refit.
+    bool additive_pair_residuals = true;
     // GP conditioning knobs forwarded onto the GP-OIE GaussianProcessRegression
     // via applyConfigToGP. Each replaces a former getenv toggle (no env vars).
     // use_ls_prior: two-sided chemistry-centred log-Gaussian length-scale prior

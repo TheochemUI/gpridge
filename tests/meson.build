@@ -105,6 +105,10 @@ test_array = [  #
         files('gpr/covariance_functions/KernelOperatorTest.cpp'),
     ],
     [
+        'test_additive_pair_kernel',
+        files('gpr/covariance_functions/AdditivePairKernelTest.cpp'),
+    ],
+    [
         'test_manifold_energy_force_kernel',
         files('gpr/covariance_functions/ManifoldEnergyForceKernelTest.cpp'),
     ],

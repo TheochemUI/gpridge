@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../covariance_functions/AdditivePairKernel.h"
 #include "../../covariance_functions/ConditionedKernel.h"
 #include "../../covariance_functions/KernelOperator.h"
 #include "../../covariance_functions/SpeciesEnvironmentKernel.h"
@@ -360,6 +361,64 @@ struct ActiveFitObjective {
     }
 };
 
+#ifdef USE_RGMIN
+/// Conditional MAP objective of the additive two-body correction: theta is
+/// the log amplitude relative to the output variance followed by the log
+/// length of every pair type that has pairs.
+struct AdditivePairFitObjective {
+    ConditionalPosterior& posterior;
+    const ResidualFitConditioning& conditioning;
+    const std::vector<AdditivePairKernel::PairFeatures>& features;
+    const std::vector<AdditivePairKernel::Pair>& pairs;
+    Eigen::Index dimensions;
+    Eigen::Index length_count;
+    const EigenMatrix& fixed_covariance;
+    std::vector<Eigen::Index> types;
+    double log_output_variance;
+    std::size_t evaluations = 0;
+    ConditionalKernelProjection projection;
+    Eigen::VectorXd lengths(const Eigen::VectorXd& theta) const
+    {
+        Eigen::VectorXd result = Eigen::VectorXd::Ones(length_count);
+        for (std::size_t index = 0; index < types.size(); ++index)
+            result(types[index]) =
+                std::exp(theta(static_cast<Eigen::Index>(index) + 1));
+        return result;
+    }
+    void evaluate(const Eigen::VectorXd& theta, const EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  EnergyAndGradient& result)
+    {
+        ActiveObjectiveTimer objective_timer(
+            static_cast<Eigen::Index>(features.size()) * (dimensions + 1),
+            posterior.channels());
+        ++evaluations;
+        result.energy = std::numeric_limits<double>::infinity();
+        result.gradient = Eigen::VectorXd::Constant(
+            theta.size(), std::numeric_limits<double>::quiet_NaN());
+        if (!theta.allFinite()) return;
+        const double magnitude = std::exp(theta(0) + log_output_variance);
+        const Eigen::VectorXd scales = lengths(theta);
+        if (!(magnitude > 0.0) || !std::isfinite(magnitude) ||
+            !scales.allFinite() || !(scales.array() > 0.0).all())
+            return;
+        const auto derivatives = [&] {
+            ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
+            return AdditivePairKernel::jointWithLogLengthDerivatives(
+                features, pairs, dimensions, scales, magnitude, types);
+        }();
+        EigenMatrix covariance;
+        if (!conditioning.prepare(fixed_covariance + derivatives.front(),
+                                  projection, covariance) ||
+            !conditioning.condition(posterior, covariance))
+            return;
+        result.energy = posterior.negativeLogLikelihood();
+        result.gradient =
+            conditioning.gradient(posterior, projection, derivatives);
+    }
+};
+#endif
+
 #ifdef GPR_USE_FEATOMIC
 struct EnvironmentFitObjective {
     ConditionalPosterior& posterior;
@@ -486,6 +545,7 @@ struct GaussianProcessRegression::ActivePosteriorState {
     std::shared_ptr<const KernelOperator> kernel;
     std::shared_ptr<const SpeciesEnvironmentKernel> environment_kernel;
     std::shared_ptr<const ManifoldEnergyForceKernel> cartesian_kernel;
+    std::shared_ptr<const AdditivePairKernel> additive_kernel;
     bool includes_pair = true;
     std::string kernel_name = "pair";
     ConditionalPosterior posterior;
@@ -781,12 +841,15 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     if (retain_components) {
         state->environment_kernel = active_posterior_->environment_kernel;
         state->cartesian_kernel = active_posterior_->cartesian_kernel;
+        state->additive_kernel = active_posterior_->additive_kernel;
         state->kernel_name = active_posterior_->kernel_name;
         if (state->environment_kernel)
             retained_components.push_back(state->environment_kernel);
         if (state->cartesian_kernel)
             retained_components.push_back(
                 std::make_shared<Pullback>(state->cartesian_kernel));
+        if (state->additive_kernel)
+            retained_components.push_back(state->additive_kernel);
         if (!retained_components.empty()) {
             ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
             fixed_covariance =
@@ -933,6 +996,8 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
             const auto selected_kernel = state->kernel;
             selectCartesianResidual(*state, selected_kernel);
         }
+        if (select_components && additive_pair_residuals_)
+            selectAdditivePairResidual(*state);
     }
     if (std::none_of(active_kernel_evidence_.begin(),
                      active_kernel_evidence_.end(),
@@ -1456,6 +1521,220 @@ void GaussianProcessRegression::selectEnvironmentResidual(
 #endif
 }
 
+void GaussianProcessRegression::selectAdditivePairResidual(
+    ActivePosteriorState& state)
+{
+#ifdef USE_RGMIN
+    const Eigen::Index length_count = atoms_config.n_pt;
+    if (length_count <= 0) return;
+    const AdditivePairKernel prototype(
+        atoms_config, Eigen::VectorXd::Ones(length_count), 1.0);
+    const auto& pairs = prototype.pairs();
+    if (pairs.empty()) return;
+    const auto retained_kernel = state.kernel;
+    const bool retained_pair = state.includes_pair;
+    std::string retained_name = "pair";
+    for (const auto& evidence: active_kernel_evidence_)
+        if (evidence.selected) retained_name = evidence.kernel;
+    const Eigen::Index count = state.observations.R.rows();
+    const double baseline_nlml = state.posterior.negativeLogLikelihood();
+    const double baseline_loo =
+        state.posterior.negativeLogLeaveOneGeometryOut(count);
+    const Coord fit_positions =
+        state.conditioning.positions(state.observations.R);
+    const auto features = prototype.rowFeatures(fit_positions);
+    const Eigen::Index dimensions = prototype.dimensions();
+    // Types with pairs, their inverse-distance spread over the fit rows
+    // (the initial length scale) and the smallest nonzero separation of two
+    // sampled inverse distances (the length-scale floor).
+    std::vector<Eigen::Index> types;
+    Eigen::VectorXd spread(length_count), spacing(length_count);
+    for (Eigen::Index type = 0; type < length_count; ++type) {
+        std::vector<double> values;
+        for (const auto& row: features)
+            for (std::size_t p = 0; p < pairs.size(); ++p)
+                if (pairs[p].type == type)
+                    values.push_back(row.u(static_cast<Eigen::Index>(p)));
+        if (values.empty()) continue;
+        double mean = 0.0;
+        for (const double v: values)
+            mean += v;
+        mean /= static_cast<double>(values.size());
+        double variance = 0.0;
+        for (const double v: values)
+            variance += (v - mean) * (v - mean);
+        variance /= static_cast<double>(values.size());
+        std::sort(values.begin(), values.end());
+        double separation = std::numeric_limits<double>::infinity();
+        for (std::size_t i = 1; i < values.size(); ++i) {
+            const double d = values[i] - values[i - 1];
+            if (d > 0.0) separation = std::min(separation, d);
+        }
+        types.push_back(type);
+        spread(type) = variance > 0.0 ? std::sqrt(2.0 * variance) : 1.0;
+        spacing(type) = std::isfinite(separation) ? separation : 0.0;
+    }
+    if (types.empty()) return;
+    const EigenMatrix pair_covariance =
+        retained_kernel->jointEnergyGradientCovariance(fit_positions);
+    EigenMatrix rows;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        state.observations.R, rows, indices);
+    const Eigen::VectorXd targets = state.posterior.residual() / y_scale_;
+    const double residual_amplitude_floor =
+        std::log(likelihoodDiagonal(rows).mean() + jitter_sigma2);
+    const ConditionalPosterior background = state.posterior;
+    double best_nlml = baseline_nlml;
+    ScgOptimizationSettings settings = scg_opt_settings;
+    settings.active_parameters.clear();
+    settings.common.max_iter = 0;
+    settings.use_tail_lower_barrier = false;
+    for (const bool include_pairs: {false, true}) {
+        ConditionalPosterior posterior = background;
+        const EigenMatrix fixed =
+            include_pairs ? pair_covariance
+                          : EigenMatrix::Zero(pair_covariance.rows(),
+                                              pair_covariance.cols());
+        AdditivePairFitObjective objective{
+            posterior,
+            state.conditioning,
+            features,
+            pairs,
+            dimensions,
+            length_count,
+            fixed,
+            types,
+            std::log(outputVarianceScaleSquared())};
+        const Eigen::Index parameters =
+            1 + static_cast<Eigen::Index>(types.size());
+        Eigen::VectorXd theta(parameters), rho0(parameters - 1);
+        // Every configuration sums one process per pair, so the residual
+        // variance of a configuration is the pair-process variance times
+        // the squared pair count.
+        theta(0) = sexpat_cov_func->combineParameters()(0) -
+                   2.0 * std::log(static_cast<double>(pairs.size()));
+        for (std::size_t index = 0; index < types.size(); ++index) {
+            const Eigen::Index i = static_cast<Eigen::Index>(index);
+            rho0(i) = spread(types[index]);
+            theta(i + 1) = std::log(rho0(i));
+        }
+        const double strength = 1e-4 + 1e-3 * count;
+        auto config = funcmin::makeMapObjectiveConfig(rows, targets, theta,
+                                                      strength, rho0, settings);
+        config.parameter_lower = Eigen::VectorXd::Constant(
+            theta.size(), -std::numeric_limits<double>::infinity());
+        config.parameter_lower.tail(rho0.size()) =
+            rho0.array().log() +
+            0.5 * std::log(std::numeric_limits<double>::epsilon());
+        for (std::size_t index = 0; index < types.size(); ++index) {
+            const Eigen::Index i = static_cast<Eigen::Index>(index);
+            const double floor = spacing(types[index]);
+            if (!(floor > 0.0)) continue;
+            const double log_floor = std::log(floor);
+            config.parameter_lower(i + 1) =
+                std::max(config.parameter_lower(i + 1), log_floor);
+            theta(i + 1) = std::max(theta(i + 1), log_floor);
+        }
+        config.parameter_lower(0) = residual_amplitude_floor;
+        theta(0) = std::max(theta(0), residual_amplitude_floor);
+        funcmin::restoreMapAmplitudeFeasibility(theta, config);
+        double initial = 0.0;
+        Eigen::VectorXd gradient;
+        const auto evaluate_map = [&](const Eigen::VectorXd& point,
+                                      double& value,
+                                      Eigen::VectorXd& derivative) {
+            EnergyAndGradient result(value, derivative);
+            objective.evaluate(point, rows, indices, targets, result);
+            funcmin::applyMapPenalty(point, config, value, &derivative);
+        };
+        evaluate_map(theta, initial, gradient);
+        const double default_initial = initial;
+        bool warm_start_used = false;
+        if (active_posterior_ && active_posterior_->additive_kernel) {
+            const auto& retained = *active_posterior_->additive_kernel;
+            Eigen::VectorXd warm = theta;
+            warm(0) = std::log(retained.magnitudeVariance()) -
+                      objective.log_output_variance;
+            if (retained.lengthScales().size() == length_count)
+                for (std::size_t index = 0; index < types.size(); ++index)
+                    warm(static_cast<Eigen::Index>(index) + 1) =
+                        std::log(retained.lengthScales()(types[index]));
+            warm_start_used = improveMapStart(warm, config, evaluate_map, theta,
+                                              initial, gradient);
+        }
+        bool optimized = std::isfinite(initial) && gradient.allFinite();
+        if (optimized) {
+            funcmin::RgminOpt optimizer;
+            optimizer.setAlgorithmSettings(settings);
+            optimizer.setMethod(rgmin_method_set_ ? rgmin_method_
+                                                  : RGMIN_LBFGS);
+            optimizer.optimize(rows, indices, targets, theta,
+                               &AdditivePairFitObjective::evaluate, objective,
+                               strength, rho0, &config);
+            optimized = !optimizer.failedOptim;
+        }
+        double value = 0.0;
+        EnergyAndGradient final_result(value, gradient);
+        objective.evaluate(theta, rows, indices, targets, final_result);
+        funcmin::applyMapPenalty(theta, config, value, &gradient);
+        optimized = optimized && std::isfinite(value) && value <= initial &&
+                    gradient.allFinite() && posterior.valid();
+        const bool feasible = std::isfinite(value) && value <= initial &&
+                              gradient.allFinite() && posterior.valid();
+        if (feasible) posterior.prepareLocalPrediction();
+        const double nlml = feasible ? posterior.negativeLogLikelihood()
+                                     : std::numeric_limits<double>::infinity();
+        const double loo = feasible
+                               ? posterior.negativeLogLeaveOneGeometryOut(count)
+                               : std::numeric_limits<double>::infinity();
+        const bool selected =
+            feasible && nlml < best_nlml && loo < baseline_loo;
+        const std::string name =
+            include_pairs ? retained_name + "+additive" : "additive";
+        if (selected) {
+            for (auto& evidence: active_kernel_evidence_)
+                evidence.selected = false;
+            state.posterior = std::move(posterior);
+            state.kernel_projection = std::move(objective.projection);
+            state.additive_kernel = std::make_shared<AdditivePairKernel>(
+                atoms_config, objective.lengths(theta),
+                std::exp(theta(0) + objective.log_output_variance));
+            if (!include_pairs) {
+                state.environment_kernel = nullptr;
+                state.cartesian_kernel = nullptr;
+            }
+            state.includes_pair = include_pairs && retained_pair;
+            state.kernel_name = name;
+            state.kernel =
+                include_pairs
+                    ? std::make_shared<Sum>(
+                          std::vector<std::shared_ptr<const KernelOperator>>{
+                              retained_kernel, state.additive_kernel})
+                    : std::shared_ptr<const KernelOperator>(
+                          state.additive_kernel);
+            best_nlml = nlml;
+        }
+        active_kernel_evidence_.push_back(
+            {name, nlml, loo, optimized, selected, default_initial, initial,
+             value, warm_start_used, objective.evaluations});
+    }
+    if (report_level >= 1)
+        for (const auto& evidence: active_kernel_evidence_)
+            log_man << "Active kernel evidence: " << evidence.kernel << " NLML "
+                    << evidence.nlml << " geometry_LOO "
+                    << evidence.geometry_loo << " optimized "
+                    << evidence.optimized << " selected " << evidence.selected
+                    << " initial_MAP " << evidence.initial_map
+                    << " default_initial_MAP " << evidence.default_initial_map
+                    << " final_MAP " << evidence.final_map << " warm_start "
+                    << evidence.warm_start_used << " evaluations "
+                    << evidence.objective_evaluations << "\n";
+#else
+    (void)state;
+#endif
+}
+
 bool GaussianProcessRegression::refreshActivePosterior(
     const Observation& full_observation)
 {
@@ -1472,6 +1751,7 @@ bool GaussianProcessRegression::refreshActivePosterior(
     state->kernel = retained->kernel;
     state->environment_kernel = retained->environment_kernel;
     state->cartesian_kernel = retained->cartesian_kernel;
+    state->additive_kernel = retained->additive_kernel;
     state->includes_pair = retained->includes_pair;
     state->kernel_name = retained->kernel_name;
     state->fitted_lengths = retained->fitted_lengths;
