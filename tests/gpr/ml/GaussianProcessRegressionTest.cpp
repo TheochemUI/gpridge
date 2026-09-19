@@ -8796,6 +8796,39 @@ void configureC3Model(GaussianProcessRegression& model)
 }
 }  // namespace
 
+TEST(HyperparameterIdentifiabilityTest, RowsInsideOneLengthScaleHoldTheLengths)
+{
+    // Three H2 rows 0.002 A apart identify only the amplitude-to-length
+    // ratio; the length scale stays where it started. Rows 1 A apart move it.
+    for (const double spacing: {0.002, 1.0}) {
+        SCOPED_TRACE(spacing);
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        Observation training;
+        training.R.resize(3, 6);
+        training.E.resize(3, 1);
+        training.G = Coord::Zero(3, 6);
+        for (Eigen::Index row = 0; row < 3; ++row) {
+            const double distance = 0.9 + spacing * static_cast<double>(row);
+            training.R.row(row) = h2ZblPositions(distance);
+            training.E(row, 0) = (distance - 1.0) * (distance - 1.0);
+            training.G(row, 0) = -2.0 * (distance - 1.0);
+            training.G(row, 3) = 2.0 * (distance - 1.0);
+        }
+        model.getSexpAtCovarianceFunction().setLengthScale(0.7);
+        const double before =
+            model.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0);
+        model.optimize(training);
+        ASSERT_TRUE(model.hasBeenOptimized());
+        const double after =
+            model.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0);
+        if (spacing < 0.01)
+            EXPECT_EQ(after, before);
+        else
+            EXPECT_NE(after, before);
+    }
+}
+
 TEST(PriorMeanStatisticTest, FarFromTheDataThePosteriorRevertsToTheStatistic)
 {
     // Residual energies 0.01, 0.01 and 0.09 (mean 0.0367, maximum 0.09).
