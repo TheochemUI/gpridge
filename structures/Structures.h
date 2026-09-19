@@ -803,6 +803,11 @@ struct AtomsConfiguration {
                    //!< Active pairtypes are indexed as 0,1,2,...,n_pt-1.
                    //!< Inactive pairtypes are given index -1.
     Index_t n_pt = 0;  //!< Number of active pairtypes
+    //!< Base pair type of every pair type when the pair types refine a
+    //!< coarser typing (environment sub-types of the element-and-role
+    //!< types); empty when every pair type stands on its own.
+    std::vector<Index_t> pair_type_parent;
+    Index_t n_base_pt = 0;  //!< Number of base pair types (0: none)
 
     //!< ASE-style 3x3 cell, row-major lattice vectors a, b, c. All
     //!< zeros is an isolated molecule: Sexpat pair vectors stay on

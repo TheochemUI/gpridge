@@ -493,6 +493,70 @@ void GaussianProcessRegression::configureZBLPriorMean(
     }
 }
 
+
+void GaussianProcessRegression::configureLengthScaleTies(
+    const AtomsConfiguration& configuration)
+{
+    length_scale_ties_ = LengthScaleTies{};
+    const auto& parent = configuration.pair_type_parent;
+    if (configuration.n_base_pt == 0 || parent.empty() ||
+        static_cast<Index_t>(parent.size()) != configuration.n_pt)
+        return;
+    for (const auto base: parent)
+        if (base >= configuration.n_base_pt) return;
+    length_scale_ties_.parent = parent;
+    length_scale_ties_.released.assign(parent.size(), false);
+    length_scale_ties_.base_count = configuration.n_base_pt;
+    length_scale_ties_.valid = true;
+    refreshLengthScaleLeaders();
+}
+
+void GaussianProcessRegression::refreshLengthScaleLeaders()
+{
+    auto& ties = length_scale_ties_;
+    if (!ties.valid) return;
+    // Index_t is unsigned: the count itself marks a base without a leader.
+    const Index_t none = ties.count();
+    ties.leader.assign(ties.parent.size(), none);
+    std::vector<Index_t> first(static_cast<std::size_t>(ties.base_count), none);
+    for (std::size_t t = 0; t < ties.parent.size(); ++t) {
+        if (ties.released[t]) {
+            ties.leader[t] = static_cast<Index_t>(t);
+            continue;
+        }
+        auto& lead = first[static_cast<std::size_t>(ties.parent[t])];
+        if (lead == none) lead = static_cast<Index_t>(t);
+        ties.leader[t] = lead;
+    }
+}
+
+void GaussianProcessRegression::tieLengthScaleParameters(
+    Eigen::VectorXd& theta) const
+{
+    const auto& ties = length_scale_ties_;
+    if (!ties.valid || theta.size() < 1 + ties.count()) return;
+    for (Index_t t = 0; t < ties.count(); ++t)
+        theta(1 + t) = theta(1 + ties.leader[static_cast<std::size_t>(t)]);
+}
+
+void GaussianProcessRegression::projectTiedLengthScaleGradient(
+    Eigen::VectorXd& gradient) const
+{
+    const auto& ties = length_scale_ties_;
+    if (!ties.valid || gradient.size() < 1 + ties.count()) return;
+    std::vector<double> sum(ties.parent.size(), 0.0);
+    std::vector<int> members(ties.parent.size(), 0);
+    for (Index_t t = 0; t < ties.count(); ++t) {
+        const auto lead = static_cast<std::size_t>(ties.leader[t]);
+        sum[lead] += gradient(1 + t);
+        ++members[lead];
+    }
+    for (Index_t t = 0; t < ties.count(); ++t) {
+        const auto lead = static_cast<std::size_t>(ties.leader[t]);
+        gradient(1 + t) = sum[lead] / static_cast<double>(members[lead]);
+    }
+}
+
 void GaussianProcessRegression::configureFFPriorMean(
     const AtomsConfiguration& conf_info)
 {
@@ -604,6 +668,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
     this->atoms_config = conf_info;
+    configureLengthScaleTies(conf_info);
     if (parameters.gp_nonperiodic.value) {
         std::fill(std::begin(this->atoms_config.cell),
                   std::end(this->atoms_config.cell), 0.0);

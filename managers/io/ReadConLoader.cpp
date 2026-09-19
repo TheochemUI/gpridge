@@ -31,7 +31,9 @@ void loadEnvironmentAtomTypes(std::istream& input,
             "environment types require a complete atomic configuration");
     }
     std::vector<long long> labels;
+    std::vector<long long> bases;
     std::map<long long, int> elements;
+    std::map<long long, long long> base_of_label;
     std::string line;
     while (std::getline(input, line)) {
         line.erase(line.find('#') == std::string::npos ? line.size()
@@ -40,21 +42,42 @@ void loadEnvironmentAtomTypes(std::istream& input,
         row >> std::ws;
         if (row.eof()) continue;
         long long atom, atomic_number, label;
+        long long base = -1;
         std::string extra;
-        if (!(row >> atom >> atomic_number >> label) || (row >> extra) ||
+        if (!(row >> atom >> atomic_number >> label) ||
             atom != static_cast<long long>(labels.size()) || atom >= n ||
             label < 0 || atomic_number != atoms_config.atomicNrs(0, atom)) {
             throw std::invalid_argument(
                 "environment types require one ordered index, atomic number, "
                 "and nonnegative type per atom");
         }
+        // An optional fourth column names the base type (element and
+        // reaction role) the environment type refines.
+        if (row >> base) {
+            if (base < 0 || (row >> extra))
+                throw std::invalid_argument(
+                    "environment types take one optional nonnegative base "
+                    "type per atom");
+        } else {
+            base = -1;
+        }
+        if (!bases.empty() && (bases.back() < 0) != (base < 0))
+            throw std::invalid_argument(
+                "environment types either all carry a base type or none");
         const auto [it, inserted] =
             elements.emplace(label, static_cast<int>(atomic_number));
         if (!inserted && it->second != atomic_number) {
             throw std::invalid_argument(
                 "an environment type cannot contain different elements");
         }
+        if (base >= 0) {
+            const auto [bit, binserted] = base_of_label.emplace(label, base);
+            if (!binserted && bit->second != base)
+                throw std::invalid_argument(
+                    "an environment type cannot refine two base types");
+        }
         labels.push_back(label);
+        bases.push_back(base);
     }
     if (input.bad() || static_cast<Eigen::Index>(labels.size()) != n) {
         throw std::invalid_argument(
@@ -78,6 +101,45 @@ void loadEnvironmentAtomTypes(std::istream& input,
             compact.at(labels[static_cast<std::size_t>(atom)]);
     typed.atoms_froz_active.clear();
     initializeAtomsConfiguration(typed.positions, parameters, names, typed);
+    typed.pair_type_parent.clear();
+    typed.n_base_pt = 0;
+    if (!bases.empty() && bases.front() >= 0) {
+        // Base pair types in order of first appearance over the pair types.
+        std::map<std::pair<long long, long long>, gpr::Index_t> base_pairs;
+        typed.pair_type_parent.assign(static_cast<std::size_t>(typed.n_pt),
+                                      static_cast<gpr::Index_t>(0));
+        std::vector<char> seen(static_cast<std::size_t>(typed.n_pt), 0);
+        std::vector<long long> base_of_type(compact.size(), -1);
+        for (const auto& [label, type]: compact)
+            base_of_type[static_cast<std::size_t>(type)] =
+                base_of_label.at(label);
+        for (gpr::Index_t a = 0; a < typed.pairtype.rows(); ++a) {
+            for (gpr::Index_t b = a; b < typed.pairtype.cols(); ++b) {
+                const auto k = typed.pairtype(a, b);
+                if (k == EMPTY || k < 0 || k >= typed.n_pt) continue;
+                const long long ba = base_of_type[static_cast<std::size_t>(a)];
+                const long long bb = base_of_type[static_cast<std::size_t>(b)];
+                const auto key = std::make_pair(std::min(ba, bb),
+                                                std::max(ba, bb));
+                const auto found = base_pairs.find(key);
+                const gpr::Index_t parent =
+                    found != base_pairs.end()
+                        ? found->second
+                        : base_pairs
+                              .emplace(key, static_cast<gpr::Index_t>(
+                                                base_pairs.size()))
+                              .first->second;
+                if (seen[static_cast<std::size_t>(k)] &&
+                    typed.pair_type_parent[static_cast<std::size_t>(k)] !=
+                        parent)
+                    throw std::invalid_argument(
+                        "a pair type cannot refine two base pair types");
+                typed.pair_type_parent[static_cast<std::size_t>(k)] = parent;
+                seen[static_cast<std::size_t>(k)] = 1;
+            }
+        }
+        typed.n_base_pt = static_cast<gpr::Index_t>(base_pairs.size());
+    }
     atoms_config.copy(typed);
 }
 
