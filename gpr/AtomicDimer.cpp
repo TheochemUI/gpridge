@@ -1071,7 +1071,7 @@ bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
         // to an oracle measurement at exactly that Cartesian position.
         if (measured_endpoint.R.rows() == image1.R.rows() &&
             measured_endpoint.R.cols() == image1.R.cols() &&
-            (measured_endpoint.R.array() == image1.R.array()).all()) {
+            dimerGeometriesCoincide(measured_endpoint.R, image1.R)) {
             image1 = measured_endpoint;
         } else {
             evaluate(image1);
@@ -1150,7 +1150,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     const bool owned_axis_plus =
         image1.R.rows() == axis_plus.R.rows() &&
         image1.R.cols() == axis_plus.R.cols() &&
-        (image1.R.array() == axis_plus.R.array()).all() &&
+        dimerGeometriesCoincide(image1.R, axis_plus.R) &&
         image1.G.rows() == 1 && image1.G.cols() == midpoint.R.cols() &&
         image1.G.allFinite();
     if (!(std::isfinite(dimer_sep) && dimer_sep > 0.0)) return false;
