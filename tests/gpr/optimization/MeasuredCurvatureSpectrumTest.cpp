@@ -353,8 +353,7 @@ TEST(SmoothedCurvatureSpectrum, ExactColumnsWithExactPriorReturnTheHessian)
     EXPECT_LT((smoothed.hessian - hessian).norm(), 1e-9);
 }
 
-TEST(SmoothedCurvatureSpectrum,
-     MeasuredColumnsOverrideAndConditionAWrongPrior)
+TEST(SmoothedCurvatureSpectrum, MeasuredColumnsOverrideAndConditionAWrongPrior)
 {
     const Eigen::Index d = 6;
     const Eigen::MatrixXd basis = rotationBasis(d, 11);
@@ -389,20 +388,17 @@ TEST(SmoothedCurvatureSpectrum,
     ASSERT_EQ(prior_modes.info(), Eigen::Success);
     Eigen::MatrixXd loading(entries, d);
     Eigen::VectorXd coupling(entries);
-    Eigen::MatrixXd observation =
-        Eigen::MatrixXd::Zero(observations, entries);
+    Eigen::MatrixXd observation = Eigen::MatrixXd::Zero(observations, entries);
     Eigen::Index entry = 0;
     for (Eigen::Index a = 0; a < d; ++a) {
         for (Eigen::Index b = a; b < d; ++b, ++entry) {
-            loading.row(entry) =
-                prior_modes.eigenvectors().row(a).array() *
-                prior_modes.eigenvectors().row(b).array();
-            coupling(entry) = smoothed.prior_coupling_variance *
-                              (a == b ? 1.0 : 0.5);
+            loading.row(entry) = prior_modes.eigenvectors().row(a).array() *
+                                 prior_modes.eigenvectors().row(b).array();
+            coupling(entry) =
+                smoothed.prior_coupling_variance * (a == b ? 1.0 : 0.5);
             for (Eigen::Index j = 0; j < measured.cols(); ++j) {
                 observation(j * d + a, entry) = measured(b, j);
-                if (a != b)
-                    observation(j * d + b, entry) = measured(a, j);
+                if (a != b) observation(j * d + b, entry) = measured(a, j);
             }
         }
     }
@@ -418,7 +414,7 @@ TEST(SmoothedCurvatureSpectrum,
     measured_covariance.diagonal().array() += 1e-6;
     const Eigen::MatrixXd difference = (hessian - prior) * measured;
     const Eigen::Map<const Eigen::VectorXd> residual(difference.data(),
-                                                   observations);
+                                                     observations);
     const Eigen::VectorXd correction =
         cross * measured_covariance.ldlt().solve(residual);
     Eigen::MatrixXd expected = prior;
@@ -426,8 +422,7 @@ TEST(SmoothedCurvatureSpectrum,
     for (Eigen::Index a = 0; a < d; ++a) {
         for (Eigen::Index b = a; b < d; ++b, ++entry) {
             expected(a, b) += correction(entry);
-            if (a != b)
-                expected(b, a) += correction(entry);
+            if (a != b) expected(b, a) += correction(entry);
         }
     }
     EXPECT_LT((smoothed.hessian - expected).norm(), 1e-9);
