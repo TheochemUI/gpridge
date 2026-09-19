@@ -1376,9 +1376,10 @@ public:
     /// statistic, so a tied model seeds and anchors exactly as the base
     /// model does. Released types keep their own scale.
     void poolDescriptorScaleByTies(Eigen::VectorXd& scales) const;
-    /// Replaces the gradient of every tied group by the group mean, the
-    /// projector whose stationary points are those of the tied problem.
-    void projectTiedLengthScaleGradient(Eigen::VectorXd& gradient) const;
+    /// J^T g: each leader's gradient entry becomes the sum over its group,
+    /// the derivative of the objective restricted to the tied subspace,
+    /// and the held members' entries become zero.
+    void reduceTiedLengthScaleGradient(Eigen::VectorXd& gradient) const;
     /// Recomputes the leaders from the released flags.
     void refreshLengthScaleLeaders();
 

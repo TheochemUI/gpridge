@@ -1460,21 +1460,19 @@ TEST_F(GaussianProcessRegressionTest, LengthScaleTiesFollowTheBasePairTypes)
         EXPECT_DOUBLE_EQ(theta(1 + t), pairLocalTheta()(1 + leaders[t]));
     EXPECT_DOUBLE_EQ(theta(0), pairLocalTheta()(0));
 
-    // The projected gradient is the group mean, so J^T P g = J^T g.
+    // The reduced gradient is J^T g: the leader carries the group sum and
+    // the held members carry nothing.
     Eigen::VectorXd gradient(7);
     gradient << 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0;
-    Eigen::VectorXd projected = gradient;
-    this->projectTiedLengthScaleGradient(projected);
-    EXPECT_DOUBLE_EQ(projected(0), 1.0);
-    EXPECT_DOUBLE_EQ(projected(1), 9.0);
-    EXPECT_DOUBLE_EQ(projected(4), 9.0);
-    EXPECT_DOUBLE_EQ(projected(2), 18.0);
-    EXPECT_DOUBLE_EQ(projected(5), 18.0);
-    EXPECT_DOUBLE_EQ(projected(3), 36.0);
-    EXPECT_DOUBLE_EQ(projected(6), 36.0);
-    for (gpr::Index_t base = 0; base < 3; ++base)
-        EXPECT_DOUBLE_EQ(projected(1 + base) + projected(4 + base),
-                         gradient(1 + base) + gradient(4 + base));
+    Eigen::VectorXd reduced = gradient;
+    this->reduceTiedLengthScaleGradient(reduced);
+    EXPECT_DOUBLE_EQ(reduced(0), 1.0);
+    EXPECT_DOUBLE_EQ(reduced(1), 18.0);
+    EXPECT_DOUBLE_EQ(reduced(2), 36.0);
+    EXPECT_DOUBLE_EQ(reduced(3), 72.0);
+    EXPECT_DOUBLE_EQ(reduced(4), 0.0);
+    EXPECT_DOUBLE_EQ(reduced(5), 0.0);
+    EXPECT_DOUBLE_EQ(reduced(6), 0.0);
 
     // A group's pooled motion scale is the scale of the union of its
     // pairs: the root of the summed squares of its members.
