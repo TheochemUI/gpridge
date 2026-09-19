@@ -106,8 +106,9 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const bool box_changed = session_has_box != has_box ||
                                  (has_box && (session_lower != lower ||
                                               session_upper != upper));
-        if (box_changed && has_box &&
-            session->set_box(lower.data(), upper.data(), dim) != 0) {
+        if (box_changed &&
+            session->set_box(has_box ? lower.data() : nullptr,
+                             has_box ? upper.data() : nullptr, dim) != 0) {
             session.reset();
             failedOptim = true;
             if (settings.common.report_level >= 1) {
