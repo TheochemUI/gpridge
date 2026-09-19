@@ -354,7 +354,7 @@ TEST(SmoothedCurvatureSpectrum, ExactColumnsWithExactPriorReturnTheHessian)
 }
 
 TEST(SmoothedCurvatureSpectrum,
-     MeasuredColumnsOverrideAWrongPriorAndTheRestStays)
+     MeasuredColumnsOverrideAndConditionAWrongPrior)
 {
     const Eigen::Index d = 6;
     const Eigen::MatrixXd basis = rotationBasis(d, 11);
@@ -380,11 +380,60 @@ TEST(SmoothedCurvatureSpectrum,
         0.0);
     // The measured columns are reproduced to stencil precision.
     EXPECT_LT((smoothed.hessian * measured - hessian * measured).norm(), 1e-2);
-    // The unmeasured block keeps the prior.
-    Eigen::MatrixXd complement =
+    // Condition the full entry covariance in physical coordinates against
+    // all measured actions. Eigenvalue errors correlate unmeasured entries
+    // with measured entries, so both blocks follow the Gaussian posterior.
+    const Eigen::Index entries = d * (d + 1) / 2;
+    const Eigen::Index observations = d * measured.cols();
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> prior_modes(prior);
+    ASSERT_EQ(prior_modes.info(), Eigen::Success);
+    Eigen::MatrixXd loading(entries, d);
+    Eigen::VectorXd coupling(entries);
+    Eigen::MatrixXd observation =
+        Eigen::MatrixXd::Zero(observations, entries);
+    Eigen::Index entry = 0;
+    for (Eigen::Index a = 0; a < d; ++a) {
+        for (Eigen::Index b = a; b < d; ++b, ++entry) {
+            loading.row(entry) =
+                prior_modes.eigenvectors().row(a).array() *
+                prior_modes.eigenvectors().row(b).array();
+            coupling(entry) = smoothed.prior_coupling_variance *
+                              (a == b ? 1.0 : 0.5);
+            for (Eigen::Index j = 0; j < measured.cols(); ++j) {
+                observation(j * d + a, entry) = measured(b, j);
+                if (a != b)
+                    observation(j * d + b, entry) = measured(a, j);
+            }
+        }
+    }
+    const Eigen::VectorXd eigenvalue_variance =
+        Eigen::VectorXd::Constant(d, smoothed.prior_absolute_variance) +
+        smoothed.prior_relative_variance *
+            prior_modes.eigenvalues().array().square().matrix();
+    Eigen::MatrixXd covariance =
+        loading * eigenvalue_variance.asDiagonal() * loading.transpose();
+    covariance.diagonal() += coupling;
+    const Eigen::MatrixXd cross = covariance * observation.transpose();
+    Eigen::MatrixXd measured_covariance = observation * cross;
+    measured_covariance.diagonal().array() += 1e-6;
+    const Eigen::MatrixXd difference = (hessian - prior) * measured;
+    const Eigen::Map<const Eigen::VectorXd> residual(difference.data(),
+                                                   observations);
+    const Eigen::VectorXd correction =
+        cross * measured_covariance.ldlt().solve(residual);
+    Eigen::MatrixXd expected = prior;
+    entry = 0;
+    for (Eigen::Index a = 0; a < d; ++a) {
+        for (Eigen::Index b = a; b < d; ++b, ++entry) {
+            expected(a, b) += correction(entry);
+            if (a != b)
+                expected(b, a) += correction(entry);
+        }
+    }
+    EXPECT_LT((smoothed.hessian - expected).norm(), 1e-9);
+    const Eigen::MatrixXd complement =
         Eigen::MatrixXd::Identity(d, d) - measured * measured.transpose();
-    EXPECT_LT((complement * (smoothed.hessian - prior) * complement).norm(),
-              1e-9);
+    EXPECT_GT((complement * (expected - prior) * complement).norm(), 1e-3);
     // The estimated prior variance is of the perturbation's scale, and the
     // spreads of the eigenvalues are bounded by it.
     const double entry_variance =
