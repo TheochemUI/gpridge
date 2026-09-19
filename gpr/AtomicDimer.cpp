@@ -1210,18 +1210,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             << anharmonic_scale << ".\n";
     bool refined_transverse = false;
     bool positive_transverse = false;
-    // Every downstream resolution carries the coarse stencil's own
-    // anharmonic scale: no refinement of it resolves a curvature below it.
-    double transverse_resolution =
-        gpr::optim::refinedCurvatureResolution(0.0, anharmonic_scale);
-    const auto refinedPairIsNegative =
-        [&](const gpr::optim::MeasuredCurvatureSpectrum& refined) {
-            return refined.negative_pair_upper_bound < 0.0 &&
-                   gpr::optim::refinedCurvatureSign(refined.curvatures(1),
-                                                    refined.resolution,
-                                                    anharmonic_scale) ==
-                       gpr::optim::RefinedCurvatureSign::Negative;
-        };
+    double transverse_resolution = 0.0;
     if (!gpr::optim::curvatureResolvedByStencil(spectrum.eigenvalues()(1),
                                                 anharmonic_scale)) {
         refined_transverse = true;
@@ -1390,7 +1379,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 partial_refinement_attempted = true;
                 const auto refined = refine_pair(complete.modes.leftCols(2));
                 if (!refined.valid) return false;
-                if (refinedPairIsNegative(refined)) {
+                if (refined.negative_pair_upper_bound < 0.0) {
                     unstable = refined.modes;
                     escape = refined.modes.col(1);
                     refined_negative_pair = true;
@@ -1447,7 +1436,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             // index-one acceptance still requires the complete spectrum.
             const auto refined = refine_pair(complete.modes.leftCols(2));
             if (!refined.valid) return false;
-            if (!refinedPairIsNegative(refined)) {
+            if (!(refined.negative_pair_upper_bound < 0.0)) {
                 if (complete.curvatures(1) < 0.0 &&
                     refine_positive_complement()) {
                     index_search_directions_.resize(0, 0);
