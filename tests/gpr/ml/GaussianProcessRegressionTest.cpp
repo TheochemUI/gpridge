@@ -1313,9 +1313,11 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(geom.pair_local.pairs.size(), 9U);
 
     gpr::EigenMatrix tiled;
+    this->pair_local_assemblies_for_testing_ = 0;
     ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
         geom, set.x, set.x_ind, tiled, /*serial_per_rank=*/true,
         /*include_constant=*/true));
+    EXPECT_EQ(this->pair_local_assemblies_for_testing_, 1U);
     gpr::TrainingKernelGeometry walked = geom;
     walked.pair_local = gpr::pairlocal::Geometry{};
     gpr::EigenMatrix blocks;
@@ -1362,6 +1364,7 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_TRUE(this->contractActiveCovarianceDerivatives(
         walked, set.x_ind, theta, active, weight, lengths, block_contractions,
         /*serial_per_rank=*/true));
+    EXPECT_EQ(this->pair_local_assemblies_for_testing_, 3U);
     ASSERT_EQ(tiled_contractions.size(), block_contractions.size());
     for (Eigen::Index k = 0; k < block_contractions.size(); ++k)
         EXPECT_NEAR(tiled_contractions(k), block_contractions(k),
