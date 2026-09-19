@@ -56,6 +56,12 @@ using cublasHandle_t = void*;
 using cublasStatus_t = int;
 using cublasCreate_t = cublasStatus_t (*)(cublasHandle_t*);
 using cublasDestroy_t = cublasStatus_t (*)(cublasHandle_t);
+using cublasDtrsm_t = cublasStatus_t (*)(cublasHandle_t, int /*side*/,
+                                         int /*uplo*/, int /*trans*/,
+                                         int /*diag*/, int /*m*/, int /*n*/,
+                                         const double* /*alpha*/,
+                                         const double* /*A*/, int /*lda*/,
+                                         double* /*B*/, int /*ldb*/);
 using cublasDgemm_t = cublasStatus_t (*)(cublasHandle_t, int /*transa*/,
                                          int /*transb*/, int /*m*/, int /*n*/,
                                          int /*k*/, const double* /*alpha*/,
@@ -119,6 +125,13 @@ struct CusolverEighLib::Impl {
     };
     Scratch eig_a, eig_w, eig_work, eig_info;
     Scratch gemm_a, gemm_b, gemm_c;
+    // The resident triangular factor of trsmLowerResident and the epoch
+    // and order it was uploaded for.
+    Scratch trsm_l, trsm_b;
+    std::uint64_t trsm_epoch = 0;
+    int trsm_n = 0;
+    bool trsm_resident = false;
+    cublasDtrsm_t cublasDtrsm = nullptr;
 
     /// Ensure @p s holds at least @p bytes of device memory. Returns
     /// false (leaving the pool consistent) when the allocation fails.
@@ -227,6 +240,8 @@ struct CusolverEighLib::Impl {
                 sym<cublasDestroy_t>(cublas_handle_lib, "cublasDestroy_v2");
             cublasDgemm =
                 sym<cublasDgemm_t>(cublas_handle_lib, "cublasDgemm_v2");
+            cublasDtrsm =
+                sym<cublasDtrsm_t>(cublas_handle_lib, "cublasDtrsm_v2");
             cublas_symbols_loaded = cublasCreate && cublasDestroy && cublasDgemm;
         }
 
@@ -556,6 +571,99 @@ bool CusolverEighLib::gemmNN(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B,
     }
 
     cleanup();
+    return ok;
+}
+
+
+bool CusolverEighLib::trsmLowerResident(std::uint64_t epoch,
+                                        const Eigen::MatrixXd& L,
+                                        Eigen::MatrixXd& B) const
+{
+    if (!available() || !impl_->cublas_symbols_loaded ||
+        impl_->cublasDtrsm == nullptr)
+        return false;
+    if (L.rows() != L.cols() || B.rows() != L.rows()) return false;
+    constexpr Eigen::Index kIntMax =
+        static_cast<Eigen::Index>(std::numeric_limits<int>::max());
+    if (L.rows() > kIntMax || B.cols() > kIntMax) return false;
+    // Below this order the solve is cheaper than the round trip.
+    constexpr Eigen::Index kMinGpuTrsmOrder = 512;
+    if (L.rows() < kMinGpuTrsmOrder || B.cols() == 0) return false;
+    const int n = static_cast<int>(L.rows());
+    const int m = static_cast<int>(B.cols());
+    Impl& d = *impl_;
+    const std::size_t bytes_l = static_cast<std::size_t>(n) *
+                                static_cast<std::size_t>(n) * sizeof(double);
+    const std::size_t bytes_b = static_cast<std::size_t>(n) *
+                                static_cast<std::size_t>(m) * sizeof(double);
+    bool ok = false;
+    const char* fail_step = nullptr;
+    int fail_rc = 0;
+    auto chk = [&](const char* step, int rc, int ok_code) -> bool {
+        if (rc == ok_code) return true;
+        fail_step = step;
+        fail_rc = rc;
+        return false;
+    };
+    do {
+        if (d.cudaSetDevice != nullptr &&
+            !chk("cudaSetDevice", d.cudaSetDevice(0), kCudaSuccess))
+            break;
+        if (d.cublas_ctx == nullptr) {
+            if (d.cublas_ctx_failed) break;
+            if (!chk("cublasCreate", d.cublasCreate(&d.cublas_ctx),
+                     kCublasStatusSuccess)) {
+                d.cublas_ctx = nullptr;
+                d.cublas_ctx_failed = true;
+                break;
+            }
+        }
+        if (!(d.trsm_resident && d.trsm_epoch == epoch && d.trsm_n == n)) {
+            d.trsm_resident = false;
+            if (!chk("reserve(L)", d.reserve(d.trsm_l, bytes_l) ? 0 : 1, 0))
+                break;
+            if (!chk("cudaMemcpy(L,HtoD)",
+                     d.cudaMemcpy(d.trsm_l.ptr, L.data(), bytes_l,
+                                  kCudaMemcpyHostToDevice),
+                     kCudaSuccess))
+                break;
+            d.trsm_epoch = epoch;
+            d.trsm_n = n;
+            d.trsm_resident = true;
+        }
+        if (!chk("reserve(B)", d.reserve(d.trsm_b, bytes_b) ? 0 : 1, 0)) break;
+        if (!chk("cudaMemcpy(B,HtoD)",
+                 d.cudaMemcpy(d.trsm_b.ptr, B.data(), bytes_b,
+                              kCudaMemcpyHostToDevice),
+                 kCudaSuccess))
+            break;
+        const double alpha = 1.0;
+        // cublasSideMode_t CUBLAS_SIDE_LEFT = 0, cublasFillMode_t
+        // CUBLAS_FILL_MODE_LOWER = 0, cublasOperation_t CUBLAS_OP_N = 0,
+        // cublasDiagType_t CUBLAS_DIAG_NON_UNIT = 0.
+        if (!chk("cublasDtrsm",
+                 d.cublasDtrsm(d.cublas_ctx, 0, 0, 0, 0, n, m, &alpha,
+                               d.trsm_l.ptr, n, d.trsm_b.ptr, n),
+                 kCublasStatusSuccess))
+            break;
+        if (!chk("cudaDeviceSynchronize", d.cudaDeviceSynchronize(),
+                 kCudaSuccess))
+            break;
+        if (!chk("cudaMemcpy(B,DtoH)",
+                 d.cudaMemcpy(B.data(), d.trsm_b.ptr, bytes_b,
+                              kCudaMemcpyDeviceToHost),
+                 kCudaSuccess))
+            break;
+        ok = true;
+    } while (false);
+    if (!ok) {
+        d.trsm_resident = false;
+        if (fail_step != nullptr)
+            std::fprintf(stderr,
+                         "[CusolverEigh] GPU dtrsm FAILED at %s rc=%d "
+                         "(n=%d m=%d) -> CPU fallback\n",
+                         fail_step, fail_rc, n, m);
+    }
     return ok;
 }
 
