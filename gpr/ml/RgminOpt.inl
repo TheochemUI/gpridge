@@ -92,12 +92,17 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     ctrl.maxmove = maxmove > 0.0 ? maxmove : (inertial ? std::log(2.0) : 0.0);
 
     const auto dim = static_cast<std::size_t>(w.size());
+    // Empty and all-true masks describe the same tangent space. Solver
+    // memory depends on that space, independently of how it is specified.
+    const std::vector<bool> active_parameters =
+        map_cfg.active_parameters.empty() ? std::vector<bool>(dim, true)
+                                          : map_cfg.active_parameters;
     const bool reuse = persistent_session && session != nullptr &&
                        session_dim == dim && session_method == method &&
                        session_memory == ctrl.memory &&
                        session_gtol == ctrl.gtol &&
                        session_maxmove == ctrl.maxmove &&
-                       session_active == map_cfg.active_parameters;
+                       session_active == active_parameters;
     if (reuse) {
         // The box bounds the next fit's rows, not the curvature the
         // memory holds: a changed box (the amplitude ceiling and the
@@ -155,7 +160,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         session_has_box = has_box;
         session_lower = lower;
         session_upper = upper;
-        session_active = map_cfg.active_parameters;
+        session_active = active_parameters;
     }
 
     rgmin::Report report{};
