@@ -13,13 +13,19 @@ closed form and whose hyperparameters follow from a marginal that needs
 no further integration.
 
 The dimer's index certificate is that model. The latent field is the
-Hessian H at the midpoint; its prior is the surrogate's Hessian H0 with
-independent Gaussian entries whose variance is f_ab (v_add + v_rel
-|H0_aa H0_bb|), f = 1 on the diagonal and 1/2 off it: the isotropic
-(rotation-invariant) part v_add and a part that scales with the
-surrogate's own diagonal, so a stiff mode may carry a large absolute
-error without lending it to a soft one. Both variances are fitted by
-the marginal of the measured columns.
+Hessian H at the midpoint; its prior is the surrogate's Hessian H0 = V
+diag(lambda) V^T with the error E = sum_k e_k v_k v_k^T + C: an error
+e_k on each surrogate eigenvalue, of variance v_abs + v_rel lambda_k^2,
+and a coupling matrix C of independent entries of variance v_cpl (half
+off the diagonal). Independent entry errors of one common variance
+were tried first and are wrong at this size: a block of twenty
+unmeasured stiff modes with entry errors of one eV/A^2 samples a
+lowest eigenvalue of minus fourteen (the random-matrix edge), so the
+loop measured twenty-six of thirty-three columns on c5ht. Surrogate
+Hessian errors are structured, mostly eigenvalue errors with small
+rotations; only the couplings build a bulk, at their own fitted scale.
+All three variances are fitted by the marginal of the measured
+columns (coordinate ascent, each coordinate bracketed as in item 4).
 The data are measured Hessian columns: a central difference along the
 unit direction u is the maximum likelihood estimate of H u, and the
 stencil's truncation estimate is its observed information tau. Smooth
@@ -103,6 +109,15 @@ def main() -> None:
     assert sp.simplify(derivative_v - (rr**2 - total)) == 0
     derivative_u = sp.simplify(sp.diff(term, uu) * 2 * total**2 / bb_rel)
     assert sp.simplify(derivative_u - (rr**2 - total)) == 0
+
+    # 4b. An eigenvalue error e_k on the surrogate mode v_k enters entry
+    # (a, b) of any orthonormal basis Q as e_k W_ak W_bk with W = Q^T V, so
+    # its variance coefficient there is W_ak^2 W_bk^2 (and lambda_k^2 times
+    # that for the relative part); the couplings keep their own variance.
+    e_k = sp.Symbol("e_k", real=True)
+    W = sp.Matrix(2, 2, sp.symbols("W00 W01 W10 W11", real=True))
+    perturbation = e_k * W[:, 0] * W[:, 0].T
+    assert sp.simplify(perturbation[0, 1] - e_k * W[0, 0] * W[1, 0]) == 0
 
     # 5. First-order eigenvalue perturbation under independent entries.
     names = {(i, j): sp.Symbol(f"e{i}{j}", real=True) for i in range(3) for j in range(i, 3)}

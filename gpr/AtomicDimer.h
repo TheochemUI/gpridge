@@ -1974,6 +1974,9 @@ private:
     gpr::Index_t file_counter = 0;
     gpr::EnergySurfaceOutputInfo debug_output_info;
     gpr::Index_t debug_level;
+    /// Posterior mean Hessian of the last index certificate, in Cartesian
+    /// coordinates: the prior of the next certificate.
+    Eigen::MatrixXd last_certificate_hessian_;
 };
 
 } /* namespace atmd */

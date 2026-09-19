@@ -794,8 +794,15 @@ void AtomicDimer::refreshGPRModelFixedTheta()
     // on it that the band's refits and Hessian shortcuts then have to
     // honour. The dimer's own model conditions incrementally.
     const bool own_model = !uses_external_gp_;
-    if (!gpr_model->refreshActivePosterior(all_obs) &&
-        !(own_model && gpr_model->conditionActivePosterior(all_obs, nullptr)))
+    // A live distributed factor that the new rows extend is appended to at
+    // O(n^2 k); the active correction is then empty and its next fit
+    // starts from the rows of one outer, which keeps the correction's
+    // objective from growing with the outer count.
+    if (own_model && gpr_model->trainingFactorAppendable(all_obs.R.rows())) {
+        gpr_model->updateModelWithFullData(all_obs);
+    } else if (!gpr_model->refreshActivePosterior(all_obs) &&
+               !(own_model &&
+                 gpr_model->conditionActivePosterior(all_obs, nullptr)))
         gpr_model->updateModelWithFullData(all_obs);
     ++fixed_theta_refresh_calls_;
     if (!profile_phase_timing_) return;
@@ -1307,14 +1314,24 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         // limits the decision, and only while a measurement can still
         // decide the second mode's sign. An escape follows a measured
         // direction.
+        // The prior is the last certificate's posterior Hessian when one
+        // exists (an escape and return moves the midpoint by a fraction
+        // of the stencil separation; its columns are not bought again),
+        // else the surrogate's spectrum at this midpoint.
         Eigen::MatrixXd curvature_prior;
-        if (surrogate_spectrum_.valid &&
-            surrogate_spectrum_.R.rows() == midpoint.R.rows() &&
-            surrogate_spectrum_.R.cols() == midpoint.R.cols() &&
-            dimerGeometriesCoincide(surrogate_spectrum_.R, midpoint.R))
+        if (last_certificate_hessian_.rows() == midpoint.R.cols() &&
+            last_certificate_hessian_.cols() == midpoint.R.cols() &&
+            last_certificate_hessian_.allFinite()) {
+            curvature_prior = last_certificate_hessian_;
+        } else if (surrogate_spectrum_.valid &&
+                   surrogate_spectrum_.R.rows() == midpoint.R.rows() &&
+                   surrogate_spectrum_.R.cols() == midpoint.R.cols() &&
+                   dimerGeometriesCoincide(surrogate_spectrum_.R,
+                                           midpoint.R)) {
             curvature_prior = surrogate_spectrum_.modes *
                               surrogate_spectrum_.curvatures.asDiagonal() *
                               surrogate_spectrum_.modes.transpose();
+        }
         Eigen::MatrixXd prior = Eigen::MatrixXd::Zero(dimension, dimension);
         if (curvature_prior.rows() == midpoint.R.cols())
             prior = physical.transpose() * curvature_prior * physical;
@@ -1436,6 +1453,22 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                                physical_variance(coarse_error(even, roundoff)),
                                false});
             stencils.push_back({cartesian, coarse, even});
+            {
+                // How the surrogate erred on this column: along the
+                // direction (an eigenvalue-type error) against the rest
+                // (a coupling-type error).
+                const Eigen::VectorXd residual =
+                    physical.transpose() * coarse - prior * direction;
+                const double along = residual.dot(direction);
+                log_man << "Smoothed dimer spectrum: column "
+                        << columns.size() - 1 << " surrogate curvature "
+                        << direction.dot(prior * direction) << " measured "
+                        << direction.dot(physical.transpose() * coarse)
+                        << ", residual along " << along << " across "
+                        << std::sqrt(std::max(
+                               residual.squaredNorm() - along * along, 0.0))
+                        << ".\n";
+            }
             cubic.push_back(2.0 * cartesian.dot(even) /
                             (separation * separation));
             return true;
@@ -1468,13 +1501,19 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         while (verdict == 0) {
             smoothed = gpr::optim::smoothMeasuredCurvature(prior, columns);
             if (!smoothed.valid) return false;
-            // Resolution of a mode: its posterior spread; the irreducible
-            // part is the spread once every entry is measured at the best
-            // precision reached. The stationarity floor sqrt(2 max(b f, 0))
-            // of the residual gradient along a mode is reported, not
-            // applied: the certificate speaks of the accepted geometry.
-            const Eigen::VectorXd resolution = smoothed.spreads;
-            const Eigen::VectorXd irreducible = smoothed.floors;
+            // Resolution of a mode: its posterior spread or its
+            // stationarity floor sqrt(2 max(b f, 0)), below which the
+            // residual gradient f along the mode and the stencil's cubic
+            // coefficient b leave the sign at the stationary point
+            // undetermined (14_hydro: a -0.07 mode at a floor of 0.27
+            // escaped 0.02 A and the search returned, at a hundred stencil
+            // calls a round). The irreducible part likewise.
+            Eigen::VectorXd resolution(dimension), irreducible(dimension);
+            for (Eigen::Index k = 0; k < dimension; ++k) {
+                const double floor = stationarity_floor(k);
+                resolution(k) = std::max(smoothed.spreads(k), floor);
+                irreducible(k) = std::max(smoothed.floors(k), floor);
+            }
             // Index one needs every mode but the lowest certified
             // positive: the decision rests on the mode with the smallest
             // lower bound, measured or not.
@@ -1493,9 +1532,10 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     << smoothed.spreads(weakest) << ", floor "
                     << irreducible(weakest) << ", stationarity floor "
                     << stationarity_floor(weakest) << "), prior variance "
-                    << smoothed.prior_additive_variance << " additive, "
-                    << smoothed.prior_relative_variance
-                    << " relative, stencil inflation "
+                    << smoothed.prior_absolute_variance << " absolute, "
+                    << smoothed.prior_relative_variance << " relative, "
+                    << smoothed.prior_coupling_variance
+                    << " coupling, stencil inflation "
                     << smoothed.stencil_inflation << ", certificate calls "
                     << last_certificate_probe_calls_ << ".\n";
             // A mode's sign is decided by measuring its unmeasured part
@@ -1559,6 +1599,18 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     if (!measure_column(softest)) return false;
                     continue;
                 }
+                // With the mode in the measured span, the Rayleigh
+                // quotient and residual are measured and Bauer-Fike
+                // places an eigenvalue below their sum: the escape is
+                // certified from measurements when that sum is negative,
+                // else it stands on the posterior.
+                const double bound = gpr::optim::measuredUpperBound(
+                    smoothed, columns, weakest);
+                log_man << "Smoothed dimer spectrum: escape along mode "
+                        << weakest << ", measured Bauer-Fike upper bound "
+                        << bound << (bound < 0.0 ? " (certified)"
+                                                 : " (posterior)")
+                        << ".\n";
                 escape_mode = weakest;
                 verdict = -1;
                 break;
@@ -1573,6 +1625,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     << irreducible(weakest) << " of zero; flat at this stencil.\n";
             verdict = 1;
         }
+        if (smoothed.valid && smoothed.hessian.rows() == dimension)
+            last_certificate_hessian_ =
+                physical * smoothed.hessian * physical.transpose();
         if (verdict > 0) {
             index_search_directions_.resize(0, 0);
             return true;
