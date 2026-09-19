@@ -2088,11 +2088,7 @@ public:
     /// Rebuilds that appended to the cached distributed factor.
     [[nodiscard]] std::size_t distributedFactorAppendsForTesting() const noexcept
     {
-#ifdef GPR_LINALG_SCALAPACK
         return distributed_factor_appends_for_testing_;
-#else
-        return 0;
-#endif
     }
 
     bool hasBeenOptimized() const
@@ -3432,10 +3428,10 @@ private:
         Eigen::VectorXd constant;
         Eigen::VectorXd noise;
         Eigen::VectorXd theta;
+        Eigen::Index observations = 0;
         double jitter = 0.0;
         bool valid = false;
     } distributed_factor_signature_;
-    std::size_t distributed_factor_appends_for_testing_ = 0;
 #endif
 
     // Physical output-noise variance. LikGaussian stores the corresponding
@@ -3647,6 +3643,12 @@ protected:
                                    const Eigen::VectorXd& x_ind,
                                    const Eigen::VectorXd& y);
     bool monitorAndAdaptHyperparameters(const Eigen::VectorXd& new_parameters);
+    /// Rebuilds that appended to the cached distributed factor. Declared
+    /// last: a member added between the distributed factor signature and
+    /// the likelihood scalars made AtomicDimerTest.InitialRotationsFit
+    /// TheMeasuredCartesianResidual free a wild pointer (layout-sensitive
+    /// corruption under investigation, see the ticket).
+    std::size_t distributed_factor_appends_for_testing_ = 0;
 };
 
 } /* namespace gpr */

@@ -6,6 +6,7 @@
 #include <Eigen/Eigenvalues>
 #include <Eigen/QR>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <random>
@@ -29,13 +30,13 @@ struct MeasuredHessianColumn {
 /// measured columns (Max-and-Smooth, Hrafnkelsson et al. 2021,
 /// doi:10.1214/20-BA1219; scripts/derive_smoothed_index_certificate.py).
 /// The prior is the rotation-invariant Gaussian on symmetric matrices
-/// around the surrogate Hessian with entry variances f_ab (v_add + v_rel
-/// |P_aa P_bb|), the two variances the maximizers of the measured columns'
-/// marginal.
+/// around the surrogate Hessian whose error is an eigenvalue error in the
+/// surrogate's own eigenbasis (variance v_abs + v_rel lambda^2) plus a
+/// coupling matrix of independent entries (variance v_cpl), the three
+/// variances the maximizers of the measured columns' marginal.
 /// Every measured column is a set of entry observations whose variances
-/// are the stencil's own estimates scaled by one inflation factor, the
-/// maximum likelihood scale of the asymmetries between the two
-/// measurements of every doubly measured entry, never below one. The
+/// are the stencil's own estimates, plus half the squared asymmetry of
+/// the two measurements of every doubly measured entry on each of them. The
 /// posterior of each entry is the precision-weighted combination. The
 /// spreads are the first-order posterior standard deviations of the
 /// eigenvalues; the floors are the spreads that would remain once every
@@ -59,13 +60,15 @@ struct SmoothedCurvatureSpectrum {
     Eigen::VectorXd floors;
     Eigen::MatrixXd hessian;
     Eigen::MatrixXd measured_span;
-    /// Fitted prior variances: an entry (a, b) of the surrogate's error has
-    /// variance f_ab (v_add + v_rel |P_aa P_bb|), f = 1 on the diagonal and
-    /// 1/2 off it, with P the surrogate in the working basis; the relative
-    /// part lets stiff modes carry large absolute errors without lending
-    /// them to soft ones.
-    double prior_additive_variance = std::numeric_limits<double>::quiet_NaN();
+    /// Fitted prior variances of the surrogate's error E = sum_k e_k v_k
+    /// v_k^T + C in the surrogate's eigenbasis (v_k, lambda_k): an
+    /// eigenvalue error e_k of variance v_abs + v_rel lambda_k^2 and a
+    /// coupling matrix C of independent entries with variance v_cpl (half
+    /// off the diagonal). Eigenvalue errors do not build a random-matrix
+    /// bulk; only the couplings do, at their own, separately fitted scale.
+    double prior_absolute_variance = std::numeric_limits<double>::quiet_NaN();
     double prior_relative_variance = std::numeric_limits<double>::quiet_NaN();
+    double prior_coupling_variance = std::numeric_limits<double>::quiet_NaN();
     double stencil_inflation = std::numeric_limits<double>::quiet_NaN();
 };
 
@@ -75,45 +78,60 @@ namespace detail {
 /// of a spread is 1/sqrt(2 N) of the spread itself.
 inline constexpr Eigen::Index kSpectrumSamples = 512;
 
-/// Maximize sum_k [-log(a_k v + b_k u + s_k) - r_k^2 / (a_k v + b_k u + s_k)] / 2
-/// over v, u >= 0 (additive and relative prior variances). Each term rises
-/// in a coordinate only while r_k^2 exceeds the total variance, so each
-/// coordinate's maximizer lies in [0, max_k (r_k^2 - s_k) / coefficient];
+/// Maximize sum_k [-log(sum_p c_pk v_p + s_k) - r_k^2 / (sum_p c_pk v_p + s_k)] / 2
+/// over the prior variances v_p >= 0. Each term rises in a coordinate
+/// only while r_k^2 exceeds the total variance, so each coordinate's
+/// maximizer lies in [0, max_k (r_k^2 - s_k - other terms) / c_pk];
 /// coordinate ascent by golden section in log scale, the origin compared
-/// separately, until a sweep moves neither coordinate.
-inline void maximizeEntryMarginal(const std::vector<double>& additive,
-                                  const std::vector<double>& relative,
-                                  const std::vector<double>& residual_sq,
-                                  const std::vector<double>& noise,
-                                  double& v, double& u)
+/// separately, until a sweep moves no coordinate.
+inline void maximizeEntryMarginal(
+    const std::vector<std::vector<double>>& coefficients,
+    const std::vector<double>& residual_sq, const std::vector<double>& noise,
+    std::vector<double>& variances)
 {
-    v = 0.0;
-    u = 0.0;
-    const auto objective = [&](double vv, double uu) {
+    const std::size_t parameters = coefficients.size();
+    const std::size_t entries = residual_sq.size();
+    variances.assign(parameters, 0.0);
+    const auto total_variance = [&](std::size_t k) {
+        double total = noise[k];
+        for (std::size_t p = 0; p < parameters; ++p)
+            total += coefficients[p][k] * variances[p];
+        return total;
+    };
+    const auto objective = [&]() {
         double total = 0.0;
-        for (std::size_t k = 0; k < additive.size(); ++k) {
-            const double variance =
-                additive[k] * vv + relative[k] * uu + noise[k];
+        for (std::size_t k = 0; k < entries; ++k) {
+            const double variance = total_variance(k);
             total -= 0.5 * (std::log(variance) + residual_sq[k] / variance);
         }
         return total;
     };
     const double eps = std::numeric_limits<double>::epsilon();
     const double golden = 0.5 * (std::sqrt(5.0) - 1.0);
-    // Maximize one coordinate with the other fixed.
-    const auto line = [&](const std::vector<double>& coefficient,
-                          double other_term, bool first) {
+    const auto line = [&](std::size_t p) {
         double upper = 0.0;
-        for (std::size_t k = 0; k < coefficient.size(); ++k)
-            if (coefficient[k] > 0.0)
-                upper = std::max(upper, (residual_sq[k] - noise[k] -
-                                         other_term * (first ? relative[k]
-                                                             : additive[k])) /
-                                            coefficient[k]);
+        const double held = variances[p];
+        variances[p] = 0.0;
+        // An entry this variance barely reaches (a coefficient at the
+        // roundoff of the largest) does not set the bracket: it would
+        // ask for an astronomical variance to explain its residual, which
+        // the entries the variance does reach then rule out.
+        double largest = 0.0;
+        for (std::size_t k = 0; k < entries; ++k)
+            largest = std::max(largest, coefficients[p][k]);
+        const double reach = std::sqrt(eps) * largest;
+        for (std::size_t k = 0; k < entries; ++k)
+            if (coefficients[p][k] > reach)
+                upper = std::max(upper, (residual_sq[k] - total_variance(k)) /
+                                            coefficients[p][k]);
         const auto f = [&](double x) {
-            return first ? objective(x, other_term) : objective(other_term, x);
+            variances[p] = x;
+            return objective();
         };
-        if (!(upper > 0.0)) return 0.0;
+        if (!(upper > 0.0)) {
+            variances[p] = 0.0;
+            return held != 0.0;
+        }
         double lo = std::log(upper * eps), hi = std::log(upper);
         double x1 = hi - golden * (hi - lo), x2 = lo + golden * (hi - lo);
         double f1 = f(std::exp(x1)), f2 = f(std::exp(x2));
@@ -133,20 +151,33 @@ inline void maximizeEntryMarginal(const std::vector<double>& additive,
             }
         }
         const double best = std::exp(0.5 * (lo + hi));
-        return f(best) >= f(0.0) ? best : 0.0;
+        const double at_best = f(best);
+        const double at_zero = f(0.0);
+        variances[p] = at_best >= at_zero ? best : 0.0;
+        return std::abs(variances[p] - held) > std::sqrt(eps) * (1.0 + held);
     };
-    const bool has_relative =
-        std::any_of(relative.begin(), relative.end(),
-                    [](double c) { return c > 0.0; });
-    for (int sweep = 0; sweep < 64; ++sweep) {
-        const double v_new = line(additive, u, true);
-        const double u_new = has_relative ? line(relative, v_new, false) : 0.0;
-        const bool moved = std::abs(v_new - v) > std::sqrt(eps) * (1.0 + v) ||
-                           std::abs(u_new - u) > std::sqrt(eps) * (1.0 + u);
-        v = v_new;
-        u = u_new;
-        if (!moved) break;
+    // Coordinate ascent from each single-variance start; the best end
+    // point is kept. Starting from one variance alone avoids the ridge
+    // where a variance that barely reaches an entry explains it at an
+    // enormous value before the variance that does reach it is tried.
+    std::vector<double> best;
+    double best_value = -std::numeric_limits<double>::infinity();
+    for (std::size_t start = 0; start < parameters; ++start) {
+        variances.assign(parameters, 0.0);
+        line(start);
+        for (int sweep = 0; sweep < 64; ++sweep) {
+            bool moved = false;
+            for (std::size_t p = 0; p < parameters; ++p)
+                moved = line(p) || moved;
+            if (!moved) break;
+        }
+        const double value = objective();
+        if (best.empty() || value > best_value) {
+            best = variances;
+            best_value = value;
+        }
     }
+    variances = best;
 }
 
 }  // namespace detail
@@ -206,31 +237,26 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
     const Eigen::MatrixXd Qsq = Q.array().square().matrix();
     const Eigen::MatrixXd V = Qsq.transpose() * variances;
 
-    // One inflation factor per column for the stencil's error model: the
-    // maximum likelihood scale of the asymmetries between that column and
-    // every other measured column at their shared entry, attributed to
-    // both columns of each pair, never below one.
-    Eigen::VectorXd inflation = Eigen::VectorXd::Ones(m);
-    if (m >= 2) {
-        Eigen::VectorXd ratio = Eigen::VectorXd::Zero(m);
-        Eigen::VectorXd pairs = Eigen::VectorXd::Zero(m);
-        for (Eigen::Index i = 0; i < m; ++i) {
-            for (Eigen::Index j = i + 1; j < m; ++j) {
-                const double asymmetry = Y(i, j) - Y(j, i);
-                const double expected = V(i, j) + V(j, i);
-                if (!(expected > 0.0)) continue;
-                const double term = asymmetry * asymmetry / expected;
-                ratio(i) += term;
-                ratio(j) += term;
-                pairs(i) += 1.0;
-                pairs(j) += 1.0;
-            }
+    // Two measurements of one entry, from the two columns that share it,
+    // disagree by their asymmetry; the stencil's own error estimates do
+    // not always see it (a quartic cross term leaves no even residual).
+    // Half the squared asymmetry is added to each of the two entries'
+    // variances: local evidence, applied where it was observed. The
+    // largest ratio of asymmetry to modelled error is reported.
+    Eigen::MatrixXd V_adjusted = V;
+    double inflation = 1.0;
+    for (Eigen::Index i = 0; i < m; ++i) {
+        for (Eigen::Index j = i + 1; j < m; ++j) {
+            const double asymmetry = Y(i, j) - Y(j, i);
+            const double expected = V(i, j) + V(j, i);
+            if (expected > 0.0)
+                inflation = std::max(inflation,
+                                     asymmetry * asymmetry / expected);
+            V_adjusted(i, j) += 0.5 * asymmetry * asymmetry;
+            V_adjusted(j, i) += 0.5 * asymmetry * asymmetry;
         }
-        for (Eigen::Index j = 0; j < m; ++j)
-            if (pairs(j) > 0.0)
-                inflation(j) = std::max(1.0, ratio(j) / pairs(j));
     }
-    out.stencil_inflation = inflation.maxCoeff();
+    out.stencil_inflation = inflation;
 
     // Marginal statistics of every entry (a <= b): precision-weighted mean
     // of its measurements and the summed precision.
@@ -239,40 +265,57 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
     double best_precision = 0.0;
     for (Eigen::Index j = 0; j < m; ++j) {
         for (Eigen::Index a = 0; a < d; ++a) {
-            const double precision = 1.0 / (inflation(j) * V(a, j));
+            const double precision = 1.0 / V_adjusted(a, j);
             const Eigen::Index row = std::min(a, j), col = std::max(a, j);
             sum_precision(row, col) += precision;
             sum_weighted(row, col) += precision * Y(a, j);
             best_precision = std::max(best_precision, precision);
         }
     }
-    std::vector<double> additive, relative, residual_sq, noise;
-    const auto prior_scale = [&](Eigen::Index a, Eigen::Index b) {
-        return std::abs(P(a, a) * P(b, b));
+    // The surrogate's eigenbasis in the working basis: W = Q^T V. An
+    // eigenvalue error e_k enters entry (a, b) as e_k W_ak W_bk; a coupling
+    // enters it directly.
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> surrogate(
+        symmetric_prior);
+    if (surrogate.info() != Eigen::Success) return out;
+    const Eigen::MatrixXd W = Q.transpose() * surrogate.eigenvectors();
+    const Eigen::MatrixXd W2 = W.array().square().matrix();
+    const Eigen::VectorXd lambda2 = surrogate.eigenvalues().array().square();
+    const auto prior_coefficients = [&](Eigen::Index a, Eigen::Index b) {
+        const Eigen::ArrayXd shared =
+            (W2.row(a).array() * W2.row(b).array()).transpose();
+        const double f = a == b ? 1.0 : 0.5;
+        return std::array<double, 3>{shared.sum(),
+                                     (shared * lambda2.array()).sum(), f};
     };
+    std::vector<std::vector<double>> coefficients(3);
+    std::vector<double> residual_sq, noise;
     for (Eigen::Index a = 0; a < d; ++a) {
         for (Eigen::Index b = a; b < d; ++b) {
             if (!(sum_precision(a, b) > 0.0)) continue;
             const double mean = sum_weighted(a, b) / sum_precision(a, b);
-            const double f = a == b ? 1.0 : 0.5;
-            additive.push_back(f);
-            relative.push_back(f * prior_scale(a, b));
+            const auto c = prior_coefficients(a, b);
+            for (std::size_t p = 0; p < 3; ++p) coefficients[p].push_back(c[p]);
             residual_sq.push_back((mean - P(a, b)) * (mean - P(a, b)));
             noise.push_back(1.0 / sum_precision(a, b));
         }
     }
-    double v = 0.0, u = 0.0;
-    detail::maximizeEntryMarginal(additive, relative, residual_sq, noise, v, u);
-    out.prior_additive_variance = v;
-    out.prior_relative_variance = u;
+    std::vector<double> fitted;
+    detail::maximizeEntryMarginal(coefficients, residual_sq, noise, fitted);
+    out.prior_absolute_variance = fitted[0];
+    out.prior_relative_variance = fitted[1];
+    out.prior_coupling_variance = fitted[2];
+    const auto prior_variance_of = [&](Eigen::Index a, Eigen::Index b) {
+        const auto c = prior_coefficients(a, b);
+        return c[0] * fitted[0] + c[1] * fitted[1] + c[2] * fitted[2];
+    };
 
     // Entrywise posterior, and the floor once both columns of every entry
     // have been measured at the best precision any entry has reached.
     Eigen::MatrixXd H = P, variance(d, d), floor_variance(d, d);
     for (Eigen::Index a = 0; a < d; ++a) {
         for (Eigen::Index b = a; b < d; ++b) {
-            const double prior_variance =
-                (a == b ? 1.0 : 0.5) * (v + u * prior_scale(a, b));
+            const double prior_variance = prior_variance_of(a, b);
             if (prior_variance > 0.0) {
                 const double prior_precision = 1.0 / prior_variance;
                 const double total = prior_precision + sum_precision(a, b);
@@ -380,6 +423,40 @@ inline Eigen::VectorXd nextSmoothedCurvatureDirection(
                            static_cast<double>(residual.size()))))
         return {};
     return residual / norm;
+}
+
+/// Bauer-Fike verdict on a mode: with u in the measured span, H u is a
+/// combination of measured columns, the Rayleigh quotient theta and the
+/// residual ||H u - theta u|| are measured, and some eigenvalue of H lies
+/// within the residual of theta (Bauer 1960, Parlett 1998 Thm 4.5.1). The
+/// upper bound theta + ||r|| below zero certifies a negative eigenvalue
+/// from measurements alone. Returns the bound; +infinity when the mode
+/// leaves the measured span beyond floating-point resolution.
+inline double measuredUpperBound(const SmoothedCurvatureSpectrum& spectrum,
+                                 const std::vector<MeasuredHessianColumn>& columns,
+                                 Eigen::Index k)
+{
+    const double infinity = std::numeric_limits<double>::infinity();
+    if (!spectrum.valid || k < 0 || k >= spectrum.modes.cols() ||
+        columns.empty())
+        return infinity;
+    const Eigen::VectorXd u = spectrum.modes.col(k);
+    const Eigen::Index m = static_cast<Eigen::Index>(columns.size());
+    Eigen::VectorXd weights(m);
+    Eigen::VectorXd in_span = Eigen::VectorXd::Zero(u.size());
+    Eigen::VectorXd action = Eigen::VectorXd::Zero(u.size());
+    for (Eigen::Index j = 0; j < m; ++j) {
+        weights(j) = columns[static_cast<std::size_t>(j)].direction.dot(u);
+        in_span += weights(j) * columns[static_cast<std::size_t>(j)].direction;
+        action += weights(j) * columns[static_cast<std::size_t>(j)].action;
+    }
+    const double outside = (u - in_span).norm();
+    if (!(outside <= std::sqrt(std::numeric_limits<double>::epsilon() *
+                               static_cast<double>(u.size()))))
+        return infinity;
+    const double theta = u.dot(action);
+    const double residual = (action - theta * u).norm();
+    return theta + residual;
 }
 
 /// The softest direction of the posterior mean restricted to the

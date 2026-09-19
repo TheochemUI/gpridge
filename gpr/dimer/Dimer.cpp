@@ -79,19 +79,29 @@ Eigen::MatrixXd rigid_motion_basis(const gpr::Coord& R, bool rotations)
         basis.push_back(r_z);
     }
 
-    // 3. Orthonormalize the basis using Gram-Schmidt
+    // 3. Orthonormalize the basis using Gram-Schmidt. The quotient of
+    // configuration space by rigid motions is singular on the linear
+    // stratum: rotation about the molecular axis fixes the geometry, its
+    // generator vanishes and the rigid subspace drops to rank five. The
+    // rank is read from the generators themselves: a generator below the
+    // roundoff of the cross products that built it (machine epsilon times
+    // the extent of the geometry about its centre) is the zero generator.
+    double extent = 0.0;
+    for (Index_t i = 0; i < num_atoms; ++i)
+        extent += (gpr::coord::at(R, 0, i) - com).squaredNorm();
+    const double resolution =
+        std::numeric_limits<double>::epsilon() *
+        static_cast<double>(dof) * std::max(std::sqrt(extent), 1.0);
     std::vector<Eigen::VectorXd> ortho_basis;
     ortho_basis.reserve(6);
 
     for (auto& v: basis) {
         Eigen::VectorXd u = v;
-        for (const auto& ou: ortho_basis) {
-            u -= v.dot(ou) * ou;
-        }
-
-        // This check correctly handles linear molecules, where one rotational
-        // basis vector will be linearly dependent on the others.
-        if (u.norm() > 1e-9) {
+        for (int pass = 0; pass < 2; ++pass)
+            for (const auto& ou: ortho_basis) {
+                u -= u.dot(ou) * ou;
+            }
+        if (u.norm() > resolution) {
             u.normalize();
             ortho_basis.push_back(u);
         }

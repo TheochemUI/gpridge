@@ -328,7 +328,7 @@ TEST(SmoothedCurvatureSpectrum, ExactColumnsWithExactPriorReturnTheHessian)
     ASSERT_TRUE(smoothed.valid);
     // Measurements agree with the prior to well within stencil noise: the
     // marginal puts the prior variance at zero and the spectrum is exact.
-    EXPECT_EQ(smoothed.prior_additive_variance, 0.0);
+    EXPECT_EQ(smoothed.prior_coupling_variance + smoothed.prior_absolute_variance, 0.0);
     EXPECT_LT((smoothed.curvatures - curvatures).norm(), 1e-9);
     EXPECT_LT(smoothed.spreads.maxCoeff(), 1e-9);
     EXPECT_LT((smoothed.hessian - hessian).norm(), 1e-9);
@@ -354,7 +354,7 @@ TEST(SmoothedCurvatureSpectrum, MeasuredColumnsOverrideAWrongPriorAndTheRestStay
         columns.push_back({measured.col(j), hessian * measured.col(j), variance, false});
     const auto smoothed = gpr::optim::smoothMeasuredCurvature(prior, columns);
     ASSERT_TRUE(smoothed.valid);
-    EXPECT_GT(smoothed.prior_additive_variance, 0.0);
+    EXPECT_GT(smoothed.prior_coupling_variance + smoothed.prior_absolute_variance, 0.0);
     // The measured columns are reproduced to stencil precision.
     EXPECT_LT((smoothed.hessian * measured - hessian * measured).norm(), 1e-2);
     // The unmeasured block keeps the prior.
@@ -366,11 +366,11 @@ TEST(SmoothedCurvatureSpectrum, MeasuredColumnsOverrideAWrongPriorAndTheRestStay
     // spreads of the eigenvalues are bounded by it.
     const double entry_variance =
         noise.array().square().sum() / static_cast<double>(d * d);
-    EXPECT_GT(smoothed.prior_additive_variance, 0.1 * entry_variance);
-    EXPECT_LT(smoothed.prior_additive_variance, 10.0 * entry_variance);
+    EXPECT_GT(smoothed.prior_coupling_variance + smoothed.prior_absolute_variance, 0.1 * entry_variance);
+    EXPECT_LT(smoothed.prior_coupling_variance + smoothed.prior_absolute_variance, 10.0 * entry_variance);
     for (Eigen::Index k = 0; k < d; ++k) {
         EXPECT_LE(smoothed.floors(k), smoothed.spreads(k) + 1e-12);
-        EXPECT_LE(smoothed.spreads(k), std::sqrt(smoothed.prior_additive_variance) + 1e-12);
+        EXPECT_LE(smoothed.spreads(k), std::sqrt(smoothed.prior_coupling_variance + smoothed.prior_absolute_variance) + 1e-12);
     }
     // Measuring along a posterior mode removes that mode's residual from
     // the span and takes the eigenvalue to stencil precision.

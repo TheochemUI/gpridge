@@ -2175,6 +2175,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         signature.rows = x_tiled;
         signature.constant = constant_update;
         signature.noise = training_noise(n);
+        signature.observations = n_obs;
         if (report_level >= 2) {
             log_man << "ScaLAPACK decompose: appended " << k
                     << " rows to the cached factor of order " << n_old
@@ -2229,6 +2230,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         signature.noise = lik_gaussian != nullptr ? training_noise(n)
                                                   : Eigen::VectorXd();
         signature.theta = sexpat_cov_func->combineParameters();
+        signature.observations = n_obs;
         signature.jitter = extra_jitter;
         signature.valid = !use_correction_ && lik_gaussian != nullptr;
     };
@@ -2276,9 +2278,7 @@ bool GaussianProcessRegression::trainingFactorAppendable(
     if (!signature.valid || sexpat_cov_func == nullptr ||
         signature.rows.rows() <= 0 || !training_cholesky_is_distributed_)
         return false;
-    const Eigen::Index design_rows =
-        observations * (1 + signature.rows.cols());
-    return design_rows > signature.rows.rows() &&
+    return observations > signature.observations &&
            signature.theta == sexpat_cov_func->combineParameters();
 #else
     (void)observations;
