@@ -121,6 +121,10 @@ def main():
                       - unit_scale ** 6 * noisy.det()) == 0
     assert sp.simplify((scaled_residual.T * scaled_covariance.inv()
                        * scaled_residual)[0] - (r.T * noisy.inv() * r)[0]) == 0
+    noise_covariance = sp.diag(stencil, stencil / 2, stencil)
+    scaled_noise = unit_scale ** 2 * noise_covariance
+    assert sp.simplify(scaled_covariance.det() / scaled_noise.det()
+                      - noisy.det() / noise_covariance.det()) == 0
 
     # The joint likelihood's quadratic form is the residual at the latent
     # conditional mean plus its prior norm, avoiding subtractive cancellation.

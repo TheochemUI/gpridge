@@ -630,6 +630,8 @@ TEST(SmoothedCurvatureSpectrum, JointEvidenceMatchesDenseGaussianLikelihood)
         -0.5 * (2.0 * factor.matrixLLT().diagonal().array().log().sum() +
                 evidence.residual.dot(factor.solve(evidence.residual)));
     EXPECT_NEAR(evidence(variances), expected, 1e-12);
+    EXPECT_NEAR(evidence.normalizedLogLikelihood(variances),
+                expected + 0.5 * evidence.noise.array().log().sum(), 1e-12);
 }
 
 TEST(SmoothedCurvatureSpectrum, JointEvidenceFitIsInvariantUnderCurvatureUnits)
