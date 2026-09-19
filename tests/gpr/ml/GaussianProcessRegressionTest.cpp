@@ -6,6 +6,7 @@
  *     Company: SURFSara
  */
 
+#include "gpr/ml/gp/TiedLengthScaleObjective.h"
 #include "GaussianProcessRegressionTest.h"
 
 #include <algorithm>
@@ -1250,10 +1251,11 @@ struct PairLocalTrainingSet {
 
 PairLocalTrainingSet makePairLocalTrainingSet(const gpr::AtomsConfiguration& cfg,
                                               Eigen::Index n_conf,
-                                              unsigned seed)
+                                              unsigned seed,
+                                              double spread = 0.12)
 {
     std::mt19937 rng(seed);
-    std::normal_distribution<double> noise(0.0, 0.12);
+    std::normal_distribution<double> noise(0.0, spread);
     gpr::EigenMatrix positions(n_conf, 9);
     for (Eigen::Index i = 0; i < n_conf; ++i)
         for (Eigen::Index c = 0; c < 9; ++c)
@@ -1269,9 +1271,13 @@ PairLocalTrainingSet makePairLocalTrainingSet(const gpr::AtomsConfiguration& cfg
 
 void configurePairLocalModel(gpr::GaussianProcessRegression& model,
                              const gpr::AtomsConfiguration& cfg,
-                             const Eigen::VectorXd& theta)
+                             const Eigen::VectorXd& theta,
+                             int report_level = 1)
 {
     gpr::InputParameters params;
+    params.report_level.value = report_level;
+    // A traced fit audits its MAP gradient against differences.
+    if (report_level >= 3) params.check_derivative.value = "true";
     model.initialize(params, cfg);
     model.setDisableOutputNormalization(true);
     model.setHssvdBackend(false);
@@ -1537,6 +1543,255 @@ TEST_F(GaussianProcessRegressionTest, TiedLengthScalesAreFittedAsTheirBase)
     EXPECT_LT((refitted - fitted).norm(), 1e-6 * (1.0 + fitted.norm()))
         << "fitted " << fitted.transpose() << "\nrefitted "
         << refitted.transpose();
+}
+
+namespace {
+/// The pair-local configuration with its first moving atom type split in
+/// two (atom 1 becomes type 3): ten fine pair types over four atom types,
+/// each tied to the base pair type of the merged atom types.
+gpr::AtomsConfiguration makeSplitPairLocalConfiguration()
+{
+    gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    cfg.atoms_mov.type << 0, 3, 1;
+    cfg.pairtype.resize(4, 4);
+    const gpr::AtomsConfiguration base = makePairLocalConfiguration();
+    const std::vector<gpr::Index_t> base_of = {0, 1, 2, 0};
+    cfg.pair_type_parent.clear();
+    gpr::Index_t next = 0;
+    for (gpr::Index_t a = 0; a < 4; ++a)
+        for (gpr::Index_t b = a; b < 4; ++b) {
+            cfg.pairtype(a, b) = cfg.pairtype(b, a) = next++;
+            cfg.pair_type_parent.push_back(
+                base.pairtype(base_of[a], base_of[b]));
+        }
+    cfg.n_pt = next;
+    cfg.n_base_pt = base.n_pt;
+    return cfg;
+}
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest, TiedObjectiveGradientAndCurvatureMatchDifferences)
+{
+    // The wrapped objective is a function of the leaders alone: its
+    // gradient entries at the leaders are the derivatives of the energy
+    // along a leader's coordinate (members following), the members' are
+    // zero, and its directional curvature is the derivative of that
+    // gradient along the direction.
+    const gpr::AtomsConfiguration fine = makeSplitPairLocalConfiguration();
+    Eigen::VectorXd theta(1 + fine.n_pt);
+    theta(0) = std::log(0.8);
+    for (gpr::Index_t t = 0; t < fine.n_pt; ++t)
+        theta(1 + t) = pairLocalTheta()(1 + fine.pair_type_parent[t]);
+    configurePairLocalModel(*this, fine, theta);
+    this->getLikGaussian().setSigma2(1.0e-4);
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(fine, 6, 31, 0.3);
+    ASSERT_TRUE(this->lengthScaleTiesActive(fine.n_pt));
+    gpr::detail::TiedLengthScaleObjective<gpr::GaussianProcessRegression> tied{
+        *this, *this};
+    const auto energy_at = [&](const Eigen::VectorXd& w) {
+        double e = 0.0;
+        Eigen::VectorXd g;
+        gpr::EnergyAndGradient eg(e, g);
+        tied.evaluateEnergyAndGradient(w, set.x, set.x_ind, set.y, eg);
+        return std::make_pair(e, g);
+    };
+    // The optimizer holds the members at their start while the leaders
+    // move, so the raw vector it evaluates has members away from their
+    // leaders; the wrapped objective must stay a function of the leaders.
+    const auto& ties = this->lengthScaleTies();
+    for (gpr::Index_t t = 0; t < fine.n_pt; ++t)
+        if (ties.leader[t] != t) theta(1 + t) += 0.3;
+    const auto [energy, gradient] = energy_at(theta);
+    ASSERT_TRUE(std::isfinite(energy));
+    ASSERT_EQ(gradient.size(), theta.size());
+    const double step = 1e-5;
+    for (Eigen::Index k = 0; k < theta.size(); ++k) {
+        if (k > 0 && ties.leader[k - 1] != static_cast<gpr::Index_t>(k - 1)) {
+            EXPECT_DOUBLE_EQ(gradient(k), 0.0) << "member " << k - 1;
+            continue;
+        }
+        Eigen::VectorXd plus = theta, minus = theta;
+        plus(k) += step;
+        minus(k) -= step;
+        const double numeric =
+            (energy_at(plus).first - energy_at(minus).first) / (2.0 * step);
+        // Central differences of the objective carry a few parts in 1e4.
+        EXPECT_NEAR(gradient(k), numeric, 1e-3 * std::max(1.0, std::abs(numeric)))
+            << "parameter " << k;
+    }
+    // The same through the fit's geometry objective.
+    struct GeometryInner {
+        gpr::GaussianProcessRegression& gp;
+        gpr::TrainingKernelGeometry& geometry;
+        void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                       const gpr::EigenMatrix& x,
+                                       const Eigen::VectorXd& x_ind,
+                                       const Eigen::VectorXd& y,
+                                       gpr::EnergyAndGradient& eg)
+        {
+            gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind, y,
+                                                     eg);
+        }
+    };
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(set.x, set.x_ind, geom));
+    GeometryInner geometry_inner{*this, geom};
+    gpr::detail::TiedLengthScaleObjective<GeometryInner> tied_geometry{
+        geometry_inner, *this};
+    const auto geometry_energy_at = [&](const Eigen::VectorXd& w) {
+        double e = 0.0;
+        Eigen::VectorXd g;
+        gpr::EnergyAndGradient eg(e, g);
+        tied_geometry.evaluateEnergyAndGradient(w, set.x, set.x_ind, set.y, eg);
+        return std::make_pair(e, g);
+    };
+    const auto [geometry_energy, geometry_gradient] = geometry_energy_at(theta);
+    EXPECT_NEAR(geometry_energy, energy, 1e-8 * std::max(1.0, std::abs(energy)));
+    for (Eigen::Index k = 0; k < theta.size(); ++k) {
+        Eigen::VectorXd plus = theta, minus = theta;
+        plus(k) += step;
+        minus(k) -= step;
+        const double numeric = (geometry_energy_at(plus).first -
+                                geometry_energy_at(minus).first) /
+                               (2.0 * step);
+        EXPECT_NEAR(geometry_gradient(k), numeric,
+                    1e-3 * std::max(1.0, std::abs(numeric)))
+            << "geometry parameter " << k;
+    }
+
+    // Curvature along a direction over the leaders.
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(theta.size());
+    direction(0) = 0.3;
+    for (Eigen::Index k = 1; k < theta.size(); ++k)
+        if (ties.leader[k - 1] == static_cast<gpr::Index_t>(k - 1))
+            direction(k) = 0.1 * static_cast<double>(k);
+    (void)energy_at(theta);  // the curvature reads the state of this point
+    double curvature = 0.0;
+    const bool exact = tied.evaluateDirectionalCurvature(set.x_ind, set.x, set.y,
+                                                         direction, curvature);
+    ASSERT_TRUE(exact) << "the pair-type model supplies exact curvature";
+    const Eigen::VectorXd g_plus = energy_at(theta + step * direction).second;
+    const Eigen::VectorXd g_minus = energy_at(theta - step * direction).second;
+    const double numeric = (g_plus - g_minus).dot(direction) / (2.0 * step);
+    EXPECT_NEAR(curvature, numeric, 1e-3 * std::max(1.0, std::abs(numeric)))
+        << "exact " << curvature << " numeric " << numeric;
+    // And along a single leader, against the base-typed model's own
+    // curvature of the same physical objective: the wrapped curvature
+    // along e_leader is that of the base parameter.
+    Eigen::VectorXd leader_direction = Eigen::VectorXd::Zero(theta.size());
+    leader_direction(1) = 1.0;
+    (void)energy_at(theta);
+    double leader_curvature = 0.0;
+    ASSERT_TRUE(tied.evaluateDirectionalCurvature(set.x_ind, set.x, set.y,
+                                                  leader_direction,
+                                                  leader_curvature));
+    const Eigen::VectorXd gl_plus = energy_at(theta + step * leader_direction).second;
+    const Eigen::VectorXd gl_minus = energy_at(theta - step * leader_direction).second;
+    const double leader_numeric =
+        (gl_plus - gl_minus).dot(leader_direction) / (2.0 * step);
+    EXPECT_NEAR(leader_curvature, leader_numeric,
+                1e-3 * std::max(1.0, std::abs(leader_numeric)))
+        << "exact " << leader_curvature << " numeric " << leader_numeric;
+}
+
+TEST_F(GaussianProcessRegressionTest, TiedFitReproducesTheBaseTypeFit)
+{
+    // A fit with every fine type tied is the base-type fit itself: the
+    // same training data, the same seed per group, the same fitted
+    // amplitude and length scales.
+    const gpr::AtomsConfiguration base = makePairLocalConfiguration();
+    const gpr::AtomsConfiguration fine = makeSplitPairLocalConfiguration();
+    ASSERT_EQ(fine.n_pt, 10U);
+    // Spread the configurations so the rows are identifiable, i.e. lie
+    // more than a length scale apart, and give them targets from a smooth
+    // pair potential so both fits have structure to converge on.
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(base, 8, 29, 0.4);
+    gpr::Observation observation;
+    observation.R.resize(set.n_conf, 9);
+    observation.E.resize(1, set.n_conf);
+    observation.G.resize(set.n_conf, 9);
+    const auto pair_energy = [](const Eigen::Vector3d& a,
+                                const Eigen::Vector3d& b, double r0,
+                                Eigen::Vector3d& force_on_a) {
+        const Eigen::Vector3d d = a - b;
+        const double r = d.norm();
+        const double stretch = r - r0;
+        force_on_a = 2.0 * stretch * d / r;  // gradient with respect to a
+        return stretch * stretch;
+    };
+    for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i);
+        double energy = 0.0;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(9);
+        std::vector<Eigen::Vector3d> atoms(5);
+        for (int a = 0; a < 3; ++a)
+            atoms[a] = set.x.row(i).segment<3>(3 * a);
+        for (int f = 0; f < 2; ++f)
+            atoms[3 + f] = base.atoms_froz_active.positions.row(0).segment<3>(3 * f);
+        for (int a = 0; a < 5; ++a)
+            for (int b = a + 1; b < 5; ++b) {
+                Eigen::Vector3d g;
+                energy += pair_energy(atoms[a], atoms[b], 1.3, g);
+                if (a < 3) gradient.segment<3>(3 * a) += g;
+                if (b < 3) gradient.segment<3>(3 * b) -= g;
+            }
+        observation.E(0, i) = energy;
+        observation.G.row(i) = gradient;
+    }
+    const Eigen::VectorXd base_theta = pairLocalTheta();
+    Eigen::VectorXd fine_theta(1 + fine.n_pt);
+    fine_theta(0) = base_theta(0);
+    for (gpr::Index_t t = 0; t < fine.n_pt; ++t)
+        fine_theta(1 + t) = base_theta(1 + fine.pair_type_parent[t]);
+    const auto fit = [&](gpr::GaussianProcessRegression& model,
+                         const gpr::AtomsConfiguration& cfg,
+                         const Eigen::VectorXd& start, int report_level = 1) {
+        configurePairLocalModel(model, cfg, start, report_level);
+        // The campaign's noise level; the fixture's 1e-6 leaves the
+        // covariance too ill-conditioned for either fit to converge.
+        model.getLikGaussian().setSigma2(1.0e-4);
+        model.setUseZBLPriorMean(false);
+        model.setDisableOutputNormalization(false);
+        // Every row: the two fits must see the same data.
+        model.setOptimizationSubsetHistory(0);
+        model.optimize(observation);
+        return model.getSexpAtCovarianceFunction().combineParameters();
+    };
+    gpr::GaussianProcessRegression base_model;
+    const Eigen::VectorXd base_fit = fit(base_model, base, base_theta);
+    ASSERT_FALSE(base_model.failedOptim())
+        << "the base fit itself must converge for the comparison";
+    const Eigen::VectorXd fine_fit = fit(*this, fine, fine_theta);
+    ASSERT_EQ(base_fit.size(), 1 + base.n_pt);
+    ASSERT_EQ(fine_fit.size(), 1 + fine.n_pt);
+    const auto& ties = this->lengthScaleTies();
+    ASSERT_TRUE(ties.valid);
+    for (gpr::Index_t t = 0; t < fine.n_pt; ++t)
+        ASSERT_FALSE(ties.released[t]) << "pair type " << t << " released";
+    // Both optimizers stop at the same tolerance on the same objective, so
+    // the fitted points agree to that tolerance, not to roundoff. A base
+    // type without any atom pair has no data and sits wherever its prior
+    // and the optimizer's stopping point left it; only informed types
+    // compare.
+    std::vector<bool> informed(base.n_pt, false);
+    for (Eigen::Index a = 0; a < 5; ++a)
+        for (Eigen::Index b = a + 1; b < 5; ++b) {
+            const auto ta = a < 3 ? base.atoms_mov.type(0, a)
+                                  : base.atoms_froz_active.type(0, a - 3);
+            const auto tb = b < 3 ? base.atoms_mov.type(0, b)
+                                  : base.atoms_froz_active.type(0, b - 3);
+            if (a >= 3 && b >= 3) continue;  // frozen-frozen pairs are constant
+            informed[base.pairtype(ta, tb)] = true;
+        }
+    const double tolerance = 1e-2;
+    EXPECT_NEAR(fine_fit(0), base_fit(0), tolerance * (1.0 + std::abs(base_fit(0))));
+    for (gpr::Index_t t = 0; t < fine.n_pt; ++t) {
+        const auto parent = fine.pair_type_parent[t];
+        if (!informed[parent]) continue;
+        EXPECT_NEAR(fine_fit(1 + t), base_fit(1 + parent),
+                    tolerance * (1.0 + std::abs(base_fit(1 + parent))))
+            << "pair type " << t;
+    }
 }
 
 TEST_F(GaussianProcessRegressionTest, DefaultsUseHssvdStableObjective)

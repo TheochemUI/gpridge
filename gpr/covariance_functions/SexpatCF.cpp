@@ -259,12 +259,16 @@ double SexpatCF::calculateLogPrior()
         prior_gaussian.setParameters(prior_parameters_gaussian);
         prior_sqrtt.setParameters(prior_parameters_sqrtt);
 
-        double log_jacobian = std::log(magnSigma2);
+        double lp = prior_sqrtt.calculateLogPrior(magn_sigma2) +
+                    std::log(magnSigma2);
+        FieldMatrixd one(1, 1);
         for (Eigen::Index n = 0; n < active_lengths.size(); ++n) {
-            log_jacobian += std::log(*(active_lengths.data() + n));
+            const double length = *(active_lengths.data() + n);
+            one(0, 0) = length;
+            lp += lengthPriorWeight(n) *
+                  (prior_gaussian.calculateLogPrior(one) + std::log(length));
         }
-        return prior_sqrtt.calculateLogPrior(magn_sigma2) +
-               prior_gaussian.calculateLogPrior(active_lengths) + log_jacobian;
+        return lp;
     }
 
     // Non-hierarchical global GPs use the SCG objective priors as the
@@ -290,14 +294,15 @@ double SexpatCF::calculateLogPrior()
         const double log_magnSigma2 = std::log(magnSigma2);
         const double dm = log_magnSigma2 - hierarchical_mu_log_(0);
         sq += dm * dm;
+        double terms = 1.0;
         for (Eigen::Index n = 0; n < active_lengths.size(); ++n) {
             const double log_ls = std::log(*(active_lengths.data() + n));
             const double dl = log_ls - hierarchical_mu_log_(n + 1);
-            sq += dl * dl;
+            const double weight = lengthPriorWeight(n);
+            sq += weight * dl * dl;
+            terms += weight;
         }
-        return -0.5 * static_cast<double>(expected) *
-                   (log_2_pi + std::log(s2)) -
-               0.5 * sq / s2;
+        return -0.5 * terms * (log_2_pi + std::log(s2)) - 0.5 * sq / s2;
     }
 
     // Global GP: Penalized-Complexity length-scale prior, if set. In the packed
@@ -314,7 +319,8 @@ double SexpatCF::calculateLogPrior()
             const double rho = *(active_lengths.data() + n);
             const double lam = pc_lambda_(n);
             if (lam > 0.0 && rho > 0.0)
-                lp += std::log(lam) - std::log(rho) - lam / rho;
+                lp += lengthPriorWeight(n) *
+                      (std::log(lam) - std::log(rho) - lam / rho);
         }
         return lp;
     }
@@ -344,7 +350,8 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
             prior_gaussian.calculateLogPriorGradient(active_lengths);
         for (Eigen::Index n = 0; n < num_length_scales; ++n) {
             const double length = *(active_lengths.data() + n);
-            lpg(0, 1 + n) = *(length_gradient.data() + n) * length + 1.0;
+            lpg(0, 1 + n) = lengthPriorWeight(n) *
+                            (*(length_gradient.data() + n) * length + 1.0);
         }
         return lpg;
     }
@@ -368,7 +375,8 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         lpg(0, 0) = -(log_magnSigma2 - hierarchical_mu_log_(0)) * inv_s2;
         for (Eigen::Index n = 0; n < num_length_scales; ++n) {
             const double log_ls = std::log(*(active_lengths.data() + n));
-            lpg(0, 1 + n) = -(log_ls - hierarchical_mu_log_(n + 1)) * inv_s2;
+            lpg(0, 1 + n) = -lengthPriorWeight(n) *
+                            (log_ls - hierarchical_mu_log_(n + 1)) * inv_s2;
         }
         return lpg;
     }
@@ -383,7 +391,8 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         for (Eigen::Index n = 0; n < num_length_scales; ++n) {
             const double rho = *(active_lengths.data() + n);
             const double lam = pc_lambda_(n);
-            if (lam > 0.0 && rho > 0.0) lpg(0, 1 + n) = -1.0 + lam / rho;
+            if (lam > 0.0 && rho > 0.0)
+                lpg(0, 1 + n) = lengthPriorWeight(n) * (-1.0 + lam / rho);
         }
     }
     return lpg;
@@ -2387,7 +2396,7 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
             double squared_direction = dirs.sigma_dir * dirs.sigma_dir;
             for (Eigen::Index i = 0; i < active_lengths.size(); ++i) {
                 const double d = expanded_length_direction(dirs.length_dir, i);
-                squared_direction += d * d;
+                squared_direction += lengthPriorWeight(i) * d * d;
             }
             return -squared_direction / hierarchical_s2_log_;
         }
@@ -2399,7 +2408,7 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
                 const double lambda = pc_lambda_(i);
                 const double d = expanded_length_direction(dirs.length_dir, i);
                 if (rho > 0.0 && lambda > 0.0) {
-                    curvature -= lambda * d * d / rho;
+                    curvature -= lengthPriorWeight(i) * lambda * d * d / rho;
                 }
             }
             return curvature;
@@ -2446,7 +2455,7 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
                               (std::log(2.0 * M_PI) + std::log(gauss_s2))) -
                 0.5 * centered * centered / constant_dual(gauss_s2) +
                 log_dual(ell);
-            curvature += log_prior.second;
+            curvature += lengthPriorWeight(i) * log_prior.second;
         }
     }
 
