@@ -60,14 +60,18 @@ Checked here:
      misses this; the code therefore samples the joint matrix posterior and
      reads the mean and spread of every sorted eigenvalue from the
      samples;
-  7. the stationarity floor (reported, not applied; the certificate
-     speaks of the accepted geometry): with the gradient along a mode modelled as
-     f + lambda s + b s^2 / 2 (f the residual gradient component, b the
-     cubic force coefficient the stencil's even residual measures), a
-     stationary point exists on the model only when lambda^2 >= 2 b f,
-     and the nearest one then has curvature of the sign of lambda; a
-     curvature below sqrt(2 max(b f, 0)) cannot be certified at this
-     residual force.
+  7. the curvature at the stationary point: with the gradient along a
+     mode modelled as f + lambda s + b s^2 / 2 (f the residual gradient
+     component, b the cubic force coefficient the stencil's even residual
+     measures), a stationary point exists on the model only when
+     lambda^2 >= 2 b f, and the nearest one has curvature
+     sign(lambda) sqrt(lambda^2 - 2 b f). Acceptance judges the Hessian at
+     the accepted point (the validation stencil's rule); an escape along a
+     negative mode is worth its calls only when this posterior, sampled
+     over the stencil errors of lambda, f and b, is resolved negative,
+     and otherwise the search converges the force along the mode to the
+     target |f| = (lambda^2 - s^2) / (2 |b|), where the sign becomes
+     decidable at one spread s.
 """
 
 import sympy as sp
@@ -168,9 +172,15 @@ def main() -> None:
     assert sp.simplify(sp.diff(gradient, sv).subs(sv, near) - sp.sqrt(discriminant)) == 0
     # Existence: D >= 0 iff lambda^2 >= 2 b f; with b f <= 0 it always holds.
     assert sp.simplify(discriminant.subs(f, 0) - lam**2) == 0
+    # The force target of the certificate: the |f| at which the discriminant
+    # equals the stencil spread s squared, so the stationary curvature's
+    # magnitude is exactly the spread and its sign decidable at one spread.
+    s_sym = sp.Symbol("s", positive=True)
+    target = sp.solve(sp.Eq(discriminant, s_sym**2), f)[0]
+    assert sp.simplify(target - (lam**2 - s_sym**2) / (2 * b)) == 0
     print("smoothed index certificate: prior invariance, posterior, marginal "
-          "bracket, eigenvalue spread, level repulsion and stationarity floor "
-          "verified")
+          "bracket, eigenvalue spread, level repulsion, stationary curvature "
+          "and force target verified")
 
 
 if __name__ == "__main__":
