@@ -135,11 +135,13 @@ struct TrainingGeometryObjective {
     }
 };
 
-/// Tied length scales: the optimizer moves every member of a tie group by
-/// the same amount. The wrapped objective is evaluated at the tied point
-/// and returns the group-averaged gradient, whose stationary points are
-/// those of the objective restricted to the tied subspace
-/// (scripts/derive_tied_length_scales.py).
+/// Tied length scales: a tie group is one parameter, its leader. The
+/// members are held inactive by the fit's mask, the wrapped objective is
+/// evaluated at the tied point (members copied from their leader) and the
+/// leader's gradient entry is the group sum, the derivative of the
+/// objective restricted to the tied subspace; the members' entries are
+/// zero. The optimizer therefore solves the base-type problem in the fine
+/// parameter storage (scripts/derive_tied_length_scales.py).
 template <class Inner>
 struct TiedLengthScaleObjective {
     Inner& inner;
@@ -160,7 +162,7 @@ struct TiedLengthScaleObjective {
     {
         inner.evaluateEnergyAndGradient(tied(w), x, x_ind, y,
                                         energy_and_gradient);
-        gp.projectTiedLengthScaleGradient(energy_and_gradient.gradient);
+        gp.reduceTiedLengthScaleGradient(energy_and_gradient.gradient);
     }
 
     double evaluateEnergy(const Eigen::VectorXd& w, const EigenMatrix& x,
@@ -194,7 +196,7 @@ struct TiedLengthScaleObjective {
             const bool ok = inner.evaluateGradientAfterEnergy(tied(w), x,
                                                               x_ind, y,
                                                               gradient);
-            if (ok) gp.projectTiedLengthScaleGradient(gradient);
+            if (ok) gp.reduceTiedLengthScaleGradient(gradient);
             return ok;
         } else {
             return false;
@@ -211,10 +213,9 @@ struct TiedLengthScaleObjective {
                           o.evaluateDirectionalCurvature(x_ind, x, y,
                                                          direction, curvature);
                       }) {
-            Eigen::VectorXd tied_direction = direction;
-            gp.projectTiedLengthScaleGradient(tied_direction);
+            // A step of the leader moves every member with it.
             return inner.evaluateDirectionalCurvature(x_ind, x, y,
-                                                      tied_direction,
+                                                      tied(direction),
                                                       curvature);
         } else {
             return false;
@@ -1295,16 +1296,21 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     }
     const bool ties_active =
         lengthScaleTiesActive(covariance_parameter_count - 1);
+    // The mask before the ties: which length scales the data identify.
+    const std::vector<bool> identifiable_mask = scg_opt_settings.active_parameters;
     if (ties_active) {
-        // Tied members start at their leader's scale and share its mask.
+        // Tied members start at their leader's scale and are held there;
+        // the leader is the group's one parameter.
         tieLengthScaleParameters(parameters_cf);
         auto& mask = scg_opt_settings.active_parameters;
         if (mask.size() == static_cast<std::size_t>(parameters_cf.size())) {
             const auto& ties = length_scale_ties_;
-            for (Index_t t = 0; t < ties.count(); ++t)
+            for (Index_t t = 0; t < ties.count(); ++t) {
+                const auto leader = ties.leader[static_cast<std::size_t>(t)];
                 mask[static_cast<std::size_t>(1 + t)] =
-                    mask[static_cast<std::size_t>(
-                        1 + ties.leader[static_cast<std::size_t>(t)])];
+                    leader == t &&
+                    mask[static_cast<std::size_t>(1 + leader)];
+            }
         }
     }
     project_lengthscales_to_domain(parameters_cf);
@@ -1319,6 +1325,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 std::nextafter(log_lengthscale_lower,
                                std::numeric_limits<double>::infinity()));
     }
+    // The bounds before any parameter is pinned: a released tie member
+    // returns to these.
+    const Eigen::VectorXd general_lower = parameter_lower;
+    const Eigen::VectorXd general_upper = parameter_upper;
     if (scg_opt_settings.active_parameters.size() ==
         static_cast<std::size_t>(parameters_cf.size())) {
         for (Eigen::Index i = 0; i < parameters_cf.size(); ++i) {
@@ -1471,28 +1481,38 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     }
     map_objective_config.parameter_lower = parameter_lower;
     map_objective_config.parameter_upper = parameter_upper;
-    // The tie structure sets one prior per group, shared equally by its
-    // members, and gives every member its leader's mask. Reapplied when
-    // the review changes the structure.
+    // The tie structure: the leader of each group is its one parameter,
+    // active when the data identify it, with the group's single prior and
+    // the general bounds; the members are inactive, pinned at the tied
+    // value with no prior of their own. Reapplied when the review changes
+    // the structure.
     auto refresh_tie_structure = [&]() {
         if (!ties_active) return;
         const auto& ties = length_scale_ties_;
-        std::vector<int> members(ties.parent.size(), 0);
-        for (Index_t t = 0; t < ties.count(); ++t)
-            ++members[static_cast<std::size_t>(
-                ties.leader[static_cast<std::size_t>(t)])];
+        auto& mask = scg_opt_settings.active_parameters;
+        const bool masked =
+            mask.size() == static_cast<std::size_t>(parameters_cf.size()) &&
+            identifiable_mask.size() == mask.size();
         map_objective_config.prior_weight =
             Eigen::VectorXd::Ones(parameters_cf.size());
-        for (Index_t t = 0; t < ties.count(); ++t)
-            map_objective_config.prior_weight(1 + t) =
-                1.0 / static_cast<double>(members[static_cast<std::size_t>(
-                          ties.leader[static_cast<std::size_t>(t)])]);
-        auto& mask = scg_opt_settings.active_parameters;
-        if (mask.size() == static_cast<std::size_t>(parameters_cf.size()))
-            for (Index_t t = 0; t < ties.count(); ++t)
-                mask[static_cast<std::size_t>(1 + t)] =
-                    mask[static_cast<std::size_t>(
-                        1 + ties.leader[static_cast<std::size_t>(t)])];
+        for (Index_t t = 0; t < ties.count(); ++t) {
+            const Eigen::Index i = 1 + t;
+            const auto index = static_cast<std::size_t>(i);
+            const bool leader = ties.leader[static_cast<std::size_t>(t)] == t;
+            const bool active =
+                leader && (!masked || identifiable_mask[index]);
+            if (masked) mask[index] = active;
+            map_objective_config.prior_weight(i) = leader ? 1.0 : 0.0;
+            if (active) {
+                parameter_lower(i) = general_lower(i);
+                parameter_upper(i) = general_upper(i);
+            } else {
+                parameter_lower(i) = parameters_cf(i);
+                parameter_upper(i) = parameters_cf(i);
+            }
+        }
+        map_objective_config.parameter_lower = parameter_lower;
+        map_objective_config.parameter_upper = parameter_upper;
     };
     refresh_tie_structure();
     funcmin::restoreMapAmplitudeFeasibility(parameters_cf,
@@ -1945,6 +1965,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             const Eigen::VectorXd prior_weight_before =
                 map_objective_config.prior_weight;
             const auto mask_before = scg_opt_settings.active_parameters;
+            const Eigen::VectorXd lower_before = parameter_lower;
+            const Eigen::VectorXd upper_before = parameter_upper;
             for (const Index_t t: set)
                 ties.released[static_cast<std::size_t>(t)] = releasing;
             refreshLengthScaleLeaders();
@@ -1985,6 +2007,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             parameters_cf = parameters_before;
             map_objective_config.prior_weight = prior_weight_before;
             scg_opt_settings.active_parameters = mask_before;
+            parameter_lower = lower_before;
+            parameter_upper = upper_before;
+            map_objective_config.parameter_lower = parameter_lower;
+            map_objective_config.parameter_upper = parameter_upper;
             failedOptimizer = false;
         };
         double nlml_current = nlml0;
