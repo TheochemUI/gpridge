@@ -51,6 +51,18 @@ def main():
     assert equal_diagonals * posterior * equal_diagonals.T == sp.zeros(1)
     assert (equal_diagonals * diagonal_posterior * equal_diagonals.T)[0] == sp.Rational(7, 12)
 
+    # Observing a diagonal entry cannot reduce the orthogonal off-diagonal
+    # uncertainty, however precise that observation becomes. Forming normal
+    # equations can lose this nullspace in finite precision.
+    fine_noise = sp.Symbol("fine_noise", positive=True)
+    one_entry = sp.Matrix([[1, 0, 0]])
+    one_mean, one_posterior = condition(
+        covariance, one_entry, sp.Matrix([[fine_noise]]), sp.Matrix([1]))
+    assert one_mean[1] == 0
+    assert one_posterior[1, 1] == sp.Rational(1, 2)
+    assert sp.simplify(one_posterior[0, 0]
+                      - fine_noise / (1 + 2 * fine_noise)) == 0
+
     # A latent Gaussian solve retains both eigenvalue and coupling errors.
     eigenvalue_covariance = sp.diag(sp.Rational(3, 2), sp.Rational(5, 3))
     coupling_covariance = sp.diag(sp.Rational(2, 5), sp.Rational(1, 5), sp.Rational(2, 5))
