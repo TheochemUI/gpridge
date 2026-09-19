@@ -1218,6 +1218,213 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_GE(compared, 9);
 }
 
+namespace {
+// Three moving atoms of two types with two frozen atoms of a third: pair
+// types A-A, A-B, A-C and B-C are all present, so every tile carries
+// moving-moving and moving-frozen pairs of several length scales.
+gpr::AtomsConfiguration makePairLocalConfiguration()
+{
+    gpr::AtomsConfiguration cfg;
+    cfg.atoms_mov.positions.resize(1, 9);
+    cfg.atoms_mov.positions << 0.0, 0.0, 0.0, 1.1, 0.2, 0.0, 0.3, 1.4, 0.5;
+    cfg.atoms_mov.type.resize(1, 3);
+    cfg.atoms_mov.type << 0, 0, 1;
+    cfg.atomicNrs.resize(1, 3);
+    cfg.atomicNrs.setConstant(1);
+    cfg.atoms_froz_active.positions.resize(1, 6);
+    cfg.atoms_froz_active.positions << 2.4, -0.3, 0.9, -1.2, 1.0, 1.6;
+    cfg.atoms_froz_active.type.resize(1, 2);
+    cfg.atoms_froz_active.type << 2, 2;
+    cfg.pairtype.resize(3, 3);
+    cfg.pairtype << 0, 1, 2, 1, 3, 4, 2, 4, 5;
+    cfg.n_pt = 6;
+    return cfg;
+}
+
+struct PairLocalTrainingSet {
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    Eigen::Index n_conf = 0;
+};
+
+PairLocalTrainingSet makePairLocalTrainingSet(const gpr::AtomsConfiguration& cfg,
+                                              Eigen::Index n_conf,
+                                              unsigned seed)
+{
+    std::mt19937 rng(seed);
+    std::normal_distribution<double> noise(0.0, 0.12);
+    gpr::EigenMatrix positions(n_conf, 9);
+    for (Eigen::Index i = 0; i < n_conf; ++i)
+        for (Eigen::Index c = 0; c < 9; ++c)
+            positions(i, c) = cfg.atoms_mov.positions(0, c) + noise(rng);
+    PairLocalTrainingSet set;
+    set.n_conf = n_conf;
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(positions, set.x, set.x_ind);
+    set.y.resize(set.x.rows());
+    for (Eigen::Index r = 0; r < set.y.size(); ++r) set.y(r) = noise(rng);
+    return set;
+}
+
+void configurePairLocalModel(gpr::tests::GaussianProcessRegressionTest& model,
+                             const gpr::AtomsConfiguration& cfg,
+                             const Eigen::VectorXd& theta)
+{
+    gpr::InputParameters params;
+    model.initialize(params, cfg);
+    model.setDisableOutputNormalization(true);
+    model.setHssvdBackend(false);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    model.setParameters(gpr_parameters);
+    model.getLikGaussian().setSigma2(1.0e-6);
+    model.getConstantCovarianceFunction().setConstSigma2(1.0);
+    auto& sexpat = model.getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, cfg.n_pt);
+    for (Eigen::Index t = 0; t < cfg.n_pt; ++t)
+        sexpat.getLengthScaleRef()(0, t) = std::exp(theta(1 + t));
+    sexpat.setMagnSigma2(std::exp(theta(0)));
+    sexpat.setConfInfo(cfg);
+}
+
+Eigen::VectorXd pairLocalTheta()
+{
+    Eigen::VectorXd theta(7);
+    theta << std::log(0.8), std::log(0.35), std::log(0.5), std::log(0.7),
+        std::log(0.45), std::log(0.6), std::log(0.9);
+    return theta;
+}
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest,
+       PairLocalTilesAssembleTheBlockGeometryCovariance)
+{
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const Eigen::VectorXd theta = pairLocalTheta();
+    configurePairLocalModel(*this, cfg, theta);
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 4, 11);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(set.x, set.x_ind, geom));
+    ASSERT_TRUE(geom.pair_local.valid);
+    EXPECT_EQ(geom.pair_local.n_conf, set.n_conf);
+    EXPECT_EQ(geom.pair_local.dof, 9);
+    EXPECT_EQ(geom.pair_local.pairs.size(), 9U);
+
+    gpr::EigenMatrix tiled;
+    ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
+        geom, set.x, set.x_ind, tiled, /*serial_per_rank=*/true,
+        /*include_constant=*/true));
+    gpr::TrainingKernelGeometry walked = geom;
+    walked.pair_local = gpr::pairlocal::Geometry{};
+    gpr::EigenMatrix blocks;
+    ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
+        walked, set.x, set.x_ind, blocks, /*serial_per_rank=*/true,
+        /*include_constant=*/true));
+    ASSERT_EQ(tiled.rows(), blocks.rows());
+    EXPECT_LE((tiled - blocks).cwiseAbs().maxCoeff(),
+              1e-10 * blocks.cwiseAbs().maxCoeff())
+        << "tiled\n"
+        << tiled.topLeftCorner(6, 6) << "\nblocks\n"
+        << blocks.topLeftCorner(6, 6);
+
+    // The active-covariance derivatives, and their contraction with a
+    // weight, from both assemblies.
+    const std::vector<bool> active(static_cast<std::size_t>(cfg.n_pt), true);
+    std::vector<gpr::EigenMatrix> tiled_derivatives, block_derivatives;
+    gpr::EigenMatrix tiled_cov, block_cov;
+    ASSERT_TRUE(this->evaluateActiveCovarianceFromGeometry(
+        geom, set.x_ind, theta, active, tiled_cov, /*serial_per_rank=*/true,
+        &tiled_derivatives));
+    ASSERT_TRUE(this->evaluateActiveCovarianceFromGeometry(
+        walked, set.x_ind, theta, active, block_cov, /*serial_per_rank=*/true,
+        &block_derivatives));
+    ASSERT_EQ(tiled_derivatives.size(), block_derivatives.size());
+    for (std::size_t k = 0; k < block_derivatives.size(); ++k) {
+        EXPECT_LE((tiled_derivatives[k] - block_derivatives[k])
+                      .cwiseAbs()
+                      .maxCoeff(),
+                  1e-10 * std::max(1.0, block_derivatives[k].cwiseAbs().maxCoeff()))
+            << "derivative " << k;
+    }
+    std::mt19937 rng(5);
+    std::normal_distribution<double> noise(0.0, 1.0);
+    gpr::EigenMatrix weight(set.x.rows(), set.x.rows());
+    for (Eigen::Index r = 0; r < weight.rows(); ++r)
+        for (Eigen::Index c = 0; c < weight.cols(); ++c) weight(r, c) = noise(rng);
+    std::vector<Eigen::Index> lengths;
+    for (Eigen::Index t = 0; t < cfg.n_pt; ++t) lengths.push_back(t + 1);
+    Eigen::VectorXd tiled_contractions, block_contractions;
+    ASSERT_TRUE(this->contractActiveCovarianceDerivatives(
+        geom, set.x_ind, theta, active, weight, lengths, tiled_contractions,
+        /*serial_per_rank=*/true));
+    ASSERT_TRUE(this->contractActiveCovarianceDerivatives(
+        walked, set.x_ind, theta, active, weight, lengths, block_contractions,
+        /*serial_per_rank=*/true));
+    ASSERT_EQ(tiled_contractions.size(), block_contractions.size());
+    for (Eigen::Index k = 0; k < block_contractions.size(); ++k)
+        EXPECT_NEAR(tiled_contractions(k), block_contractions(k),
+                    1e-9 * std::max(1.0, std::abs(block_contractions(k))))
+            << "contraction " << k;
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       PairLocalTilesReproduceTheHyperparameterGradient)
+{
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const Eigen::VectorXd theta = pairLocalTheta();
+    configurePairLocalModel(*this, cfg, theta);
+    this->setPrincipledNugget(true);
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 5, 23);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(set.x, set.x_ind, geom));
+    ASSERT_TRUE(geom.pair_local.valid);
+    double tiled_energy = 0.0;
+    Eigen::VectorXd tiled_gradient;
+    gpr::EnergyAndGradient tiled(tiled_energy, tiled_gradient);
+    this->evaluateEnergyAndGradientFromGeometry(theta, geom, set.x, set.x_ind,
+                                                set.y, tiled);
+
+    gpr::TrainingKernelGeometry walked = geom;
+    walked.pair_local = gpr::pairlocal::Geometry{};
+    double block_energy = 0.0;
+    Eigen::VectorXd block_gradient;
+    gpr::EnergyAndGradient blocks(block_energy, block_gradient);
+    this->evaluateEnergyAndGradientFromGeometry(theta, walked, set.x, set.x_ind,
+                                                set.y, blocks);
+    ASSERT_TRUE(std::isfinite(block_energy));
+    EXPECT_NEAR(tiled_energy, block_energy,
+                1e-9 * std::max(1.0, std::abs(block_energy)));
+    ASSERT_EQ(tiled_gradient.size(), block_gradient.size());
+    EXPECT_LE((tiled_gradient - block_gradient).cwiseAbs().maxCoeff(),
+              1e-8 * std::max(1.0, block_gradient.cwiseAbs().maxCoeff()))
+        << "tiled " << tiled_gradient.transpose() << "\nblocks "
+        << block_gradient.transpose();
+
+    // And against central differences of the objective itself.
+    for (Eigen::Index k = 0; k < 1 + cfg.n_pt; ++k) {
+        const double step = 1e-5;
+        Eigen::VectorXd plus = theta, minus = theta;
+        plus(k) += step;
+        minus(k) -= step;
+        double e_plus = 0.0, e_minus = 0.0;
+        Eigen::VectorXd g_plus, g_minus;
+        gpr::EnergyAndGradient eg_plus(e_plus, g_plus), eg_minus(e_minus, g_minus);
+        this->evaluateEnergyAndGradientFromGeometry(plus, geom, set.x, set.x_ind,
+                                                    set.y, eg_plus);
+        this->evaluateEnergyAndGradientFromGeometry(minus, geom, set.x,
+                                                    set.x_ind, set.y, eg_minus);
+        const double numeric = (e_plus - e_minus) / (2.0 * step);
+        // The objective is steep here (gradients in the thousands), so the
+        // central difference carries a few parts in 1e5 of its own error.
+        EXPECT_NEAR(tiled_gradient(k), numeric,
+                    2e-4 * std::max(1.0, std::abs(numeric)))
+            << "parameter " << k;
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest, DefaultsUseHssvdStableObjective)
 {
     EXPECT_TRUE(this->getHssvdBackend());
@@ -2727,6 +2934,8 @@ TEST_F(GaussianProcessRegressionTest,
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
     (void)inputs;
+    // The block geometry under test is the route without the tiles.
+    this->setPairLocalTiles(false);
 
     gpr::TrainingKernelGeometry geom;
     ASSERT_TRUE(
@@ -2751,6 +2960,7 @@ TEST_F(GaussianProcessRegressionTest,
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
     (void)inputs;
+    this->setPairLocalTiles(false);
 
     gpr::TrainingKernelGeometry geom;
     ASSERT_TRUE(
@@ -3152,6 +3362,7 @@ TEST_F(GaussianProcessRegressionTest,
         }
     } restore;
     configureTrainingGeometryModel(*this, conf_info);
+    this->setPairLocalTiles(false);
     TrainingKernelGeometry stored;
     ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, stored, true));
     ASSERT_FALSE(stored.streamed);
@@ -4361,6 +4572,7 @@ TEST_F(GaussianProcessRegressionTest,
     gpr::InputParameters parameters;
     model.initialize(parameters, conf_info);
     const auto inputs = configureTrainingGeometryModel(model, conf_info);
+    model.setPairLocalTiles(false);
     EigenMatrix packed;
     Eigen::VectorXd indices;
     aux::AuxiliaryFunctionality auxiliary;
@@ -4424,6 +4636,7 @@ TEST_F(GaussianProcessRegressionTest, FitGeometryIsBuiltOnceAndStoredForReuse)
     gpr::InputParameters parameters;
     model.initialize(parameters, conf_info);
     (void)configureTrainingGeometryModel(model, conf_info);
+    model.setPairLocalTiles(false);
     EigenMatrix packed;
     Eigen::VectorXd indices;
     aux::AuxiliaryFunctionality auxiliary;

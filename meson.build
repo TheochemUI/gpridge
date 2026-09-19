@@ -442,6 +442,7 @@ gpr_optim_sources = files(
     'gpr/ml/gp/EnergyGradient.cpp',
     'gpr/ml/gp/Hessian.cpp',
     'gpr/ml/gp/INLA.cpp',
+    'gpr/ml/gp/PairLocalKernel.cpp',
     'gpr/ml/gp/LaplacePosterior.cpp',
     'gpr/ml/gp/LaplaceSlice.cpp',
     'gpr/ml/gp/Optimize.cpp',
@@ -1397,6 +1398,7 @@ if get_option('do_install')
             'RgminScg.inl',
         ],
         'gpr/ml/gp': [
+            'PairLocalKernel.h',
             'StableBasis.h',
         ],
         'gpr/ml/laplace': [
