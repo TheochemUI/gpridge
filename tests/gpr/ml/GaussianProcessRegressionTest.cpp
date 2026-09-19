@@ -1618,6 +1618,76 @@ TEST_F(GaussianProcessRegressionTest, SubsetVarianceBoundsTheFullPosterior)
 }
 
 #ifdef USE_ANNEAL
+#ifdef USE_RGMIN
+TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
+{
+    // A sequence of fits on growing data: the second fit starts from the
+    // first fit's optimum with its quasi-Newton memory (the session is
+    // rebased, not rebuilt), and costs no more evaluations than a cold fit
+    // from the same start on the same data. Both reach the same optimum.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const auto observe = [&](Eigen::Index n_conf) {
+        const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, n_conf, 29);
+        gpr::Observation observation;
+        observation.R.resize(set.n_conf, 9);
+        observation.E.resize(1, set.n_conf);
+        observation.G.resize(set.n_conf, 9);
+        for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+            observation.R.row(i) = set.x.row(i);
+            observation.E(0, i) = set.y(i);
+            for (Eigen::Index dim = 0; dim < 9; ++dim)
+                observation.G(i, dim) =
+                    set.y(set.n_conf + dim * set.n_conf + i);
+        }
+        return observation;
+    };
+    const gpr::Observation first = observe(6);
+    const gpr::Observation second = observe(8);
+    Eigen::VectorXd start = pairLocalTheta();
+    start.tail(start.size() - 1).array() -= 1.0;
+    const auto configure = [&](gpr::GaussianProcessRegression& model,
+                               const Eigen::VectorXd& theta) {
+        configurePairLocalModel(model, cfg, theta);
+        model.setUseZBLPriorMean(false);
+        model.setDisableOutputNormalization(false);
+        model.setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+        model.setRgminMethod(RGMIN_LBFGS);
+    };
+    gpr::GaussianProcessRegression sequential;
+    configure(sequential, start);
+    sequential.optimize(first);
+    EXPECT_EQ(sequential.rgminWarmStartsForTesting(), 0u);
+    const Eigen::VectorXd after_first =
+        sequential.getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_TRUE(after_first.allFinite());
+    sequential.optimize(second);
+    EXPECT_GE(sequential.rgminWarmStartsForTesting(), 1u);
+    const std::size_t warm = sequential.lastFitEvaluationsForTesting();
+    const Eigen::VectorXd warm_theta =
+        sequential.getSexpAtCovarianceFunction().combineParameters();
+
+    gpr::GaussianProcessRegression cold_model;
+    configure(cold_model, after_first);
+    cold_model.optimize(second);
+    EXPECT_EQ(cold_model.rgminWarmStartsForTesting(), 0u);
+    const std::size_t cold = cold_model.lastFitEvaluationsForTesting();
+    const Eigen::VectorXd cold_theta =
+        cold_model.getSexpAtCovarianceFunction().combineParameters();
+    EXPECT_GT(cold, 0u);
+    EXPECT_LE(warm, cold) << "warm " << warm << " cold " << cold;
+    EXPECT_TRUE(warm_theta.isApprox(cold_theta, 1e-3))
+        << "warm " << warm_theta.transpose() << "\ncold "
+        << cold_theta.transpose();
+
+    // A forgotten session starts cold again.
+    sequential.forgetRgminSessions();
+    const std::size_t before = sequential.rgminWarmStartsForTesting();
+    sequential.optimize(second);
+    EXPECT_EQ(sequential.rgminWarmStartsForTesting(), before);
+}
+#endif
+
 TEST_F(GaussianProcessRegressionTest, AnnealStageSearchesTheBoxBeforeTheLocalFit)
 {
     // From a start whose length scales are a factor exp(1) too short (a

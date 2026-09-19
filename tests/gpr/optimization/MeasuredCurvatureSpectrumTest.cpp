@@ -693,7 +693,7 @@ TEST(SmoothedCurvatureSpectrum, StationaryCurvatureFollowsTheCubicModel)
     // measured one; a tilted cubic with a residual gradient has no
     // stationary point along the mode and leaves the sign undetermined;
     // a small gradient resolves it, and the force target is where the
-    // discriminant equals the spread squared.
+    // discriminant exceeds zero by its own one-spread error.
     const auto flat = gpr::optim::stationaryCurvaturePosterior(-0.1, 1e-6, 0.05, 1e-9, 0.0, 1e-9);
     ASSERT_TRUE(flat.valid);
     EXPECT_NEAR(flat.lower, -0.1, 1e-4);
@@ -703,7 +703,11 @@ TEST(SmoothedCurvatureSpectrum, StationaryCurvatureFollowsTheCubicModel)
     ASSERT_TRUE(tilted.valid);
     EXPECT_GT(tilted.undetermined, 0.9);
     EXPECT_FALSE(tilted.upper < 0.0);
-    EXPECT_NEAR(tilted.force_target, (0.01 - 1e-6) / 4.0, 1e-9);
+    // The discriminant's one-spread error: 2 c s_c = 2e-4, 2 b s_f = 4e-4,
+    // 2 f s_b = 1e-4, summed in quadrature.
+    const double discriminant_spread =
+        std::sqrt(4e-8 + 1.6e-7 + 1e-8);
+    EXPECT_NEAR(tilted.force_target, (0.01 - discriminant_spread) / 4.0, 1e-9);
     const auto quiet = gpr::optim::stationaryCurvaturePosterior(-0.1, 1e-3, 0.001, 1e-5, 2.0, 1e-3);
     ASSERT_TRUE(quiet.valid);
     EXPECT_LT(quiet.upper, 0.0);
