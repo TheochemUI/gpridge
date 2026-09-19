@@ -712,6 +712,16 @@ public:
     /// MAP and a shared ~s2_log = tau^2~ regulariser that pulls per-image
     /// ~theta_i~ back toward the global MAP when the per-image data set is
     /// small.
+    /// Per-length-scale weights of the prior terms; empty restores one
+    /// prior per length scale.
+    void setLengthScalePriorWeights(const Eigen::VectorXd& weights)
+    {
+        length_prior_weight_ = weights;
+    }
+    [[nodiscard]] const Eigen::VectorXd& lengthScalePriorWeights() const noexcept
+    {
+        return length_prior_weight_;
+    }
     inline void setHierarchicalPrior(const Eigen::VectorXd& mu_log,
                                      double s2_log);
 
@@ -803,6 +813,15 @@ private:
     // use_hierarchical_prior_ is true; otherwise the global-GP prior
     // contribution is zero.
     bool use_hierarchical_prior_ = false;
+    /// Weight of each length scale's own prior term (empty: all one). A
+    /// tie group of length scales carries its prior once, on its leader.
+    Eigen::VectorXd length_prior_weight_;
+    [[nodiscard]] double lengthPriorWeight(Eigen::Index n) const noexcept
+    {
+        return n >= 0 && n < length_prior_weight_.size()
+                   ? length_prior_weight_(n)
+                   : 1.0;
+    }
     Eigen::VectorXd hierarchical_mu_log_;
     double hierarchical_s2_log_ = 0.0;
 

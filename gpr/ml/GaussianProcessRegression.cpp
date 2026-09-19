@@ -498,6 +498,8 @@ void GaussianProcessRegression::configureLengthScaleTies(
     const AtomsConfiguration& configuration)
 {
     length_scale_ties_ = LengthScaleTies{};
+    if (sexpat_cov_func != nullptr)
+        sexpat_cov_func->setLengthScalePriorWeights(Eigen::VectorXd());
     const auto& parent = configuration.pair_type_parent;
     if (configuration.n_base_pt == 0 || parent.empty() ||
         static_cast<Index_t>(parent.size()) != configuration.n_pt)
@@ -527,6 +529,13 @@ void GaussianProcessRegression::refreshLengthScaleLeaders()
         auto& lead = first[static_cast<std::size_t>(ties.parent[t])];
         if (lead == none) lead = static_cast<Index_t>(t);
         ties.leader[t] = lead;
+    }
+    // The covariance function's own prior counts each group once.
+    if (sexpat_cov_func != nullptr) {
+        Eigen::VectorXd weight(ties.count());
+        for (Index_t t = 0; t < ties.count(); ++t)
+            weight(t) = ties.leader[t] == t ? 1.0 : 0.0;
+        sexpat_cov_func->setLengthScalePriorWeights(weight);
     }
 }
 
@@ -1056,7 +1065,22 @@ void GaussianProcessRegression::setHyperparameters(
                 ls_k(k) = std::max(ls_k(k), chemical_scales(k));
             sexpat_cov_func->getLengthScaleRef()(0, k) = ls_k(k);
         }
-        if (conf_info.n_pt > 0) seed_length_scale_ = ls_k.mean();
+        if (conf_info.n_pt > 0) {
+            // One scale per fitted parameter: each tie group counts once.
+            const auto& ties = length_scale_ties_;
+            if (ties.valid && ties.count() == conf_info.n_pt) {
+                double sum = 0.0;
+                int groups = 0;
+                for (Index_t k = 0; k < conf_info.n_pt; ++k) {
+                    if (ties.leader[k] != k) continue;
+                    sum += ls_k(k);
+                    ++groups;
+                }
+                seed_length_scale_ = sum / static_cast<double>(groups);
+            } else {
+                seed_length_scale_ = ls_k.mean();
+            }
+        }
 
         // use_ls_prior_: TWO-SIDED log-Gaussian length-scale prior centred on
         // the chemistry scale rho0_k (per-pairtype descriptor std) with width
