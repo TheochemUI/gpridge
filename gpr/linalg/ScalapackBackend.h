@@ -159,10 +159,56 @@ inline bool distributed_gemm_nn(
 // Small products keep the local BLAS path to avoid collective latency.
 inline constexpr Eigen::Index kMinDistributedGemmOrder = 512;
 
+/// Raises the BLAS thread count to the kernel-block worker count for the
+/// scope of a large dense solve and restores it afterwards.
+class ScopedSolveThreads {
+public:
+    ScopedSolveThreads() noexcept
+        : previous_(blasThreadCount()), target_(solveThreadTarget()),
+          raised_(previous_ > 0 && target_ > previous_)
+    {
+        if (raised_) configureLinalgThreads(target_);
+        if (std::getenv("GPR_GEOM_DEBUG") != nullptr) {
+            static bool reported = false;
+            if (!reported) {
+                reported = true;
+                std::fprintf(stderr,
+                             "[solve-threads] previous=%d target=%d raised=%d "
+                             "now=%d\n",
+                             previous_, target_, raised_ ? 1 : 0,
+                             blasThreadCount());
+            }
+        }
+    }
+    /// The CPUs this rank may run on: the kernel-block workers or, when
+    /// the process is pinned, its affinity set.
+    [[nodiscard]] static int solveThreadTarget() noexcept
+    {
+        const int affinity = affinityCpuCount();
+        const int workers = LocalExecutor().concurrency();
+        return affinity > 0 ? affinity : workers;
+    }
+    ~ScopedSolveThreads()
+    {
+        if (raised_) configureLinalgThreads(previous_);
+    }
+    ScopedSolveThreads(const ScopedSolveThreads&) = delete;
+    ScopedSolveThreads& operator=(const ScopedSolveThreads&) = delete;
+
+private:
+    int previous_ = 0;
+    int target_ = 0;
+    bool raised_ = false;
+};
+
 inline void cached_trsm_left_lower(
     int m, int ncols, double* b_buf, const int* desc_b, bool transpose,
     const char* fn, DistributedState& st = DistributedState::instance())
 {
+    // One tall triangular solve against every training row: the kernel-block
+    // workers are idle here, so the rank's cores drive the BLAS for the
+    // duration of the solve.
+    ScopedSolveThreads solve_threads;
 #ifdef GPR_LINALG_SLATE
     if (slate_kernels::trsm_left_lower(st.cached_L(), st.cached_L_desc(), m,
                                        b_buf, desc_b, ncols, transpose, st)) {
@@ -707,39 +753,6 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
     return Y.transpose() * Y;
 }
 
-/// Raises the BLAS thread count to the kernel-block worker count for the
-/// scope of a large dense solve and restores it afterwards.
-class ScopedSolveThreads {
-public:
-    ScopedSolveThreads() noexcept
-        : previous_(blasThreadCount()),
-          raised_(previous_ > 0 &&
-                  LocalExecutor().concurrency() > previous_)
-    {
-        if (raised_) configureLinalgThreads(LocalExecutor().concurrency());
-        if (std::getenv("GPR_GEOM_DEBUG") != nullptr) {
-            static bool reported = false;
-            if (!reported) {
-                reported = true;
-                std::fprintf(stderr,
-                             "[solve-threads] previous=%d workers=%d raised=%d "
-                             "now=%d\n",
-                             previous_, LocalExecutor().concurrency(),
-                             raised_ ? 1 : 0, blasThreadCount());
-            }
-        }
-    }
-    ~ScopedSolveThreads()
-    {
-        if (raised_) configureLinalgThreads(previous_);
-    }
-    ScopedSolveThreads(const ScopedSolveThreads&) = delete;
-    ScopedSolveThreads& operator=(const ScopedSolveThreads&) = delete;
-
-private:
-    int previous_ = 0;
-    bool raised_ = false;
-};
 
 inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
     const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b, int m,
@@ -755,16 +768,10 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
 
     int local_desc_b[9];
     std::copy_n(desc_b, 9, local_desc_b);
-    {
-        // One tall triangular solve against every training row: the
-        // kernel-block workers are idle here, so their cores drive the BLAS
-        // for the duration of the solve.
-        ScopedSolveThreads solve_threads;
-        cached_trsm_left_lower(
-            m, ncols, b_buf.data(), local_desc_b,
-            /*transpose=*/false,
-            "forward_solve_mat_colwise_squared_norm_distributed", st);
-    }
+    cached_trsm_left_lower(m, ncols, b_buf.data(), local_desc_b,
+                           /*transpose=*/false,
+                           "forward_solve_mat_colwise_squared_norm_distributed",
+                           st);
 
     const int local_rows = st.local_rows(m);
     const int local_cols = st.local_cols(ncols);
