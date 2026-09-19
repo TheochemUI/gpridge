@@ -480,7 +480,7 @@ AdditivePairKernel::prepareCrossCovariance(
 {
     return [kernel = *this, right = rowFeatures(training)](
                const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
-        return kernel.assemble(kernel.features(query), right);
+        return kernel.assemble(kernel.rowFeatures(query), right);
     };
 }
 

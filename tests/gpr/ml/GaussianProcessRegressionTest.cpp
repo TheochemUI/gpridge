@@ -8736,6 +8736,138 @@ TEST(ActivePosteriorTest, ContradictionRetainsTheEvidenceSelectedPairResidual)
     model.calculatePotentialDispatched(corrected);
     EXPECT_LT((corrected.G - measured.G).norm(), tolerance);
 }
+namespace {
+// Three moving atoms of one type: atom 1 on the x axis at d1 from atom 0,
+// atom 2 on the y axis at d2. Pair types collapse to one.
+gpr::AtomsConfiguration makeC3Config()
+{
+    gpr::AtomsConfiguration cfg;
+    cfg.atoms_mov.type.resize(1, 3);
+    cfg.atoms_mov.type.setZero();
+    cfg.atomicNrs.resize(1, 3);
+    cfg.atomicNrs.setConstant(6);
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype(0, 0) = 0;
+    cfg.n_pt = 1;
+    return cfg;
+}
+Eigen::RowVectorXd c3Positions(double d1, double d2)
+{
+    Eigen::RowVectorXd x(9);
+    x << 0.0, 0.0, 0.0, d1, 0.0, 0.0, 0.0, d2, 0.0;
+    return x;
+}
+// A two-body residual phi(u) = A (u - u0)^2 above u0 = 1 / 1.5 on the
+// inverse distance of each bond: the same wall on every pair of the type.
+void c3TwoBodyRow(Observation& obs, Eigen::Index row, double d1, double d2)
+{
+    constexpr double A = 2.0, u0 = 1.0 / 1.5;
+    obs.R.row(row) = c3Positions(d1, d2);
+    double energy = 0.0;
+    obs.G.row(row).setZero();
+    const double u1 = 1.0 / d1, u2 = 1.0 / d2;
+    if (u1 > u0) {
+        energy += A * (u1 - u0) * (u1 - u0);
+        const double g = 2.0 * A * (u1 - u0) / (d1 * d1);
+        obs.G(row, 3) -= g;
+        obs.G(row, 0) += g;
+    }
+    if (u2 > u0) {
+        energy += A * (u2 - u0) * (u2 - u0);
+        const double g = 2.0 * A * (u2 - u0) / (d2 * d2);
+        obs.G(row, 7) -= g;
+        obs.G(row, 1) += g;
+    }
+    obs.E(row, 0) = energy;
+}
+void configureC3Model(GaussianProcessRegression& model)
+{
+    GPRSetup settings;
+    settings.jitter_sigma2 = 0.0;
+    model.setParameters(settings);
+    model.updateConfiguration(makeC3Config());
+    model.setHssvdBackend(false);
+    model.setUncertaintyMode(UncertaintyMode::MAP);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(1.2);
+    model.getSexpAtCovarianceFunction().setLengthScale(0.7);
+    model.getConstantCovarianceFunction().setConstSigma2(0.3);
+    model.getLikGaussian().setSigma2(1e-6);
+    model.restoreOutputTransform(0.0, 1.0, true);
+}
+}  // namespace
+
+TEST(ActivePosteriorTest, AdditivePairRefitChecksAllUncertainAcquiredRows)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setAdditivePairResiduals(true);
+    Observation training = activePosteriorTraining();
+    model.optimize(training);
+    ASSERT_TRUE(model.hasBeenOptimized());
+    Observation contradicted, variance;
+    contradicted.R = h2ZblPositions(1.23);
+    model.calculatePotentialDispatched(contradicted);
+    variance.R = contradicted.R;
+    model.calculateVarianceDispatched(variance);
+    const double sd = variance.G.row(0).cwiseMax(0.0).cwiseSqrt().norm();
+    ASSERT_GT(sd, 0.0);
+    contradicted.G(0, 0) += 2.0 * sd;
+    contradicted.G(0, 3) -= 2.0 * sd;
+    EXPECT_FALSE(model.configureMinimumModeRefit(contradicted, 0.5 * sd));
+    EXPECT_FALSE(model.hasPendingActivePosteriorRefit());
+    EXPECT_TRUE(model.hasPendingResidualModelRefit());
+}
+
+TEST(ActivePosteriorTest, AdditivePairResidualTransfersOneBondWallToTheOther)
+{
+    GaussianProcessRegression model;
+    configureC3Model(model);
+    model.setAdditivePairResiduals(true);
+    // Background: the relaxed geometry and a slight stretch, residual zero.
+    Observation full;
+    full.R.resize(5, 9);
+    full.E.resize(5, 1);
+    full.G = Coord::Zero(5, 9);
+    c3TwoBodyRow(full, 0, 1.5, 1.5);
+    c3TwoBodyRow(full, 1, 1.6, 1.6);
+    // Acquired: bond 0-1 compressed twice, bond 0-2 compressed once.
+    c3TwoBodyRow(full, 2, 1.1, 1.5);
+    c3TwoBodyRow(full, 3, 1.2, 1.5);
+    c3TwoBodyRow(full, 4, 1.5, 1.1);
+    Observation old;
+    old.R = full.R.topRows(2);
+    old.E = full.E.topRows(2);
+    old.G = full.G.topRows(2);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.fitActivePosterior(full, {true}, false));
+    const auto& evidence = model.activeKernelEvidence();
+    ASSERT_EQ(evidence.size(), 3u);
+    EXPECT_EQ(evidence[0].kernel, "pair");
+    EXPECT_EQ(evidence[1].kernel, "additive");
+    EXPECT_EQ(evidence[2].kernel, "pair+additive");
+    // Leaving out the row that compresses the other bond, only a shared
+    // two-body process predicts it from the first bond's rows.
+    double best_additive_loo = std::numeric_limits<double>::infinity();
+    bool selected_additive = false;
+    for (std::size_t i = 1; i < evidence.size(); ++i) {
+        EXPECT_TRUE(std::isfinite(evidence[i].nlml)) << evidence[i].kernel;
+        best_additive_loo =
+            std::min(best_additive_loo, evidence[i].geometry_loo);
+        selected_additive = selected_additive || evidence[i].selected;
+    }
+    EXPECT_LT(best_additive_loo, evidence[0].geometry_loo);
+    EXPECT_TRUE(selected_additive);
+    // The wall learnt on bond 0-1 predicts bond 0-2 at a new compression.
+    Observation query, reference;
+    query.R = c3Positions(1.5, 1.15);
+    reference.R.resize(1, 9);
+    reference.E.resize(1, 1);
+    reference.G = Coord::Zero(1, 9);
+    c3TwoBodyRow(reference, 0, 1.5, 1.15);
+    model.calculatePotentialDispatched(query);
+    EXPECT_NEAR(query.E(0, 0), reference.E(0, 0), 0.25 * reference.E(0, 0));
+}
+
 #ifdef GPR_USE_FEATOMIC
 TEST(ActivePosteriorTest, EnvironmentRefitChecksAllUncertainAcquiredRows)
 {
