@@ -254,12 +254,14 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
 [[nodiscard]] bool pairLocalCoversGeometry(const TrainingKernelGeometry& geom)
 {
     const auto& local = geom.pair_local;
+    // uDdim lists the gradient channels 1..D; the energy channel 0 is
+    // implicit.
     if (!local.valid || local.n_conf != geom.num_repetitive_indices ||
         geom.n != local.n_conf * (local.dof + 1) ||
-        geom.uDdim.size() != local.dof + 1)
+        geom.uDdim.size() != local.dof)
         return false;
     for (Eigen::Index k = 0; k < geom.uDdim.size(); ++k)
-        if (static_cast<Eigen::Index>(geom.uDdim(k)) != k) return false;
+        if (static_cast<Eigen::Index>(geom.uDdim(k)) != k + 1) return false;
     return true;
 }
 
@@ -397,11 +399,30 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
             theta_local, geom.pair_local.n_pt);
         if (weights.valid) {
             if (replicated != nullptr) *replicated = true;
+            ++gpr.pair_local_assemblies_for_testing_;
             return assemblePairLocalCovariance(
                 workspace, geom.pair_local, weights, Ktemp,
                 covariance_derivatives, derivative_indices, contraction_weight,
                 contractions);
         }
+        if (std::getenv("GPR_GEOM_DEBUG"))
+            std::fprintf(stderr,
+                         "[geom] pair-local weights rejected: theta=%lld "
+                         "n_pt=%lld\n",
+                         static_cast<long long>(theta_local.size()),
+                         static_cast<long long>(geom.pair_local.n_pt));
+    } else if (std::getenv("GPR_GEOM_DEBUG")) {
+        std::fprintf(stderr,
+                     "[geom] pair-local skipped: valid=%d n=%lld rep=%lld "
+                     "udim=%lld n_conf=%lld dof=%lld n_pt=%lld chart=%d\n",
+                     geom.pair_local.valid ? 1 : 0,
+                     static_cast<long long>(geom.n),
+                     static_cast<long long>(geom.num_repetitive_indices),
+                     static_cast<long long>(geom.uDdim.size()),
+                     static_cast<long long>(geom.pair_local.n_conf),
+                     static_cast<long long>(geom.pair_local.dof),
+                     static_cast<long long>(geom.pair_local.n_pt),
+                     sexpat_cf.usesManifoldChart() ? 1 : 0);
     }
     if (contract_only) {
         if (contraction_weight == nullptr || derivative_indices == nullptr ||

@@ -2899,6 +2899,12 @@ private:
     bool ls_seed_chemical_floor_ = false;
     bool principled_nugget_ = false;
     bool use_pair_local_tiles_ = true;
+
+public:
+    /// Training covariance assemblies that took the pair-local tiles.
+    mutable std::size_t pair_local_assemblies_for_testing_ = 0;
+
+private:
     double robust_nu_ = 0.0;
     Eigen::VectorXd robust_z2_;
     Eigen::VectorXd robust_extra_;
