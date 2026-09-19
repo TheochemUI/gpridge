@@ -104,6 +104,17 @@ def main():
     assert (eigenbasis_entries * fitted_covariance * eigenbasis_entries.T
             == sp.diag(*[v ** 2 for v in transformed_residual]))
 
+    # Changing curvature units scales absolute, coupling and stencil
+    # variances by s^2; relative variance is dimensionless. The objective
+    # changes only by the constant 3 log(s), so its fitted model is invariant.
+    unit_scale = sp.Symbol("unit_scale", positive=True)
+    scaled_covariance = unit_scale ** 2 * noisy
+    scaled_residual = unit_scale * r
+    assert sp.simplify(scaled_covariance.det()
+                      - unit_scale ** 6 * noisy.det()) == 0
+    assert sp.simplify((scaled_residual.T * scaled_covariance.inv()
+                       * scaled_residual)[0] - (r.T * noisy.inv() * r)[0]) == 0
+
     # The joint likelihood's quadratic form is the residual at the latent
     # conditional mean plus its prior norm, avoiding subtractive cancellation.
     z_cov = (eigenvalue_covariance.inv()
@@ -123,6 +134,7 @@ def main():
     print("Latent conditioning agrees exactly with the full Gaussian posterior.")
     print("Joint likelihood rejects zero coupling for a noncommuting measured Hessian.")
     print("Residual-form likelihood quadratic and latent determinant verified exactly.")
+    print("Joint variance fitting is invariant under a change of curvature units.")
 
 
 if __name__ == "__main__":
