@@ -103,6 +103,11 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     if (reuse) {
         session->rebase();
         ++warm_starts;
+        if (settings.common.report_level >= 1) {
+            std::fprintf(stderr,
+                         "rgmin MAP optimizer: warm start from the previous "
+                         "fit's memory.\n");
+        }
     } else {
         session = std::make_unique<rgmin::Solver>(method, ctrl.to_control(),
                                                   dim);
