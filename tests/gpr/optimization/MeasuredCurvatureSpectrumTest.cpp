@@ -7,7 +7,8 @@
 #include "../../../gpr/optimization/MeasuredCurvatureSpectrum.h"
 #include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
 
-TEST(MeasuredCurvatureSpectrum, CompletionPreservesMeasuredColumnsAndPriorComplement)
+TEST(MeasuredCurvatureSpectrum,
+     CompletionPreservesMeasuredColumnsAndPriorComplement)
 {
     Eigen::Matrix4d rotation = Eigen::Matrix4d::Identity();
     rotation.block<2, 2>(1, 1) << 0.6, -0.8, 0.8, 0.6;
@@ -19,7 +20,8 @@ TEST(MeasuredCurvatureSpectrum, CompletionPreservesMeasuredColumnsAndPriorComple
     prior.bottomLeftCorner<2, 2>().setZero();
     const Eigen::MatrixXd basis = rotation.leftCols(2);
     const Eigen::MatrixXd action = rotation * reference.leftCols(2);
-    const Eigen::MatrixXd rotated_prior = rotation * prior * rotation.transpose();
+    const Eigen::MatrixXd rotated_prior =
+        rotation * prior * rotation.transpose();
     const Eigen::MatrixXd completed =
         gpr::optim::completeMeasuredHessian(rotated_prior, basis, action);
     ASSERT_EQ(completed.rows(), 4);
@@ -28,17 +30,20 @@ TEST(MeasuredCurvatureSpectrum, CompletionPreservesMeasuredColumnsAndPriorComple
     EXPECT_LT((completed - rotation * reference * rotation.transpose()).norm(),
               1e-13);
     const Eigen::MatrixXd complement = rotation.rightCols(2);
-    EXPECT_LT((complement.transpose() * (completed - rotated_prior) * complement)
-                  .norm(), 1e-13);
+    EXPECT_LT(
+        (complement.transpose() * (completed - rotated_prior) * complement)
+            .norm(),
+        1e-13);
 
     Eigen::Matrix2d skew;
     skew << 0, 0.1, -0.1, 0;
-    const Eigen::MatrixXd inconsistent =
-        gpr::optim::completeMeasuredHessian(rotated_prior, basis,
-                                            action + basis * skew);
+    const Eigen::MatrixXd inconsistent = gpr::optim::completeMeasuredHessian(
+        rotated_prior, basis, action + basis * skew);
     EXPECT_LT((inconsistent - completed).norm(), 1e-13);
-    EXPECT_EQ(gpr::optim::completeMeasuredHessian(rotated_prior, 2 * basis,
-                                                  action).size(), 0);
+    EXPECT_EQ(
+        gpr::optim::completeMeasuredHessian(rotated_prior, 2 * basis, action)
+            .size(),
+        0);
 }
 
 TEST(MeasuredCurvatureSpectrum, InvalidPriorRetainsMeasuredResidualFallback)
@@ -52,12 +57,11 @@ TEST(MeasuredCurvatureSpectrum, InvalidPriorRetainsMeasuredResidualFallback)
     const auto measured = gpr::optim::analyzeMeasuredCurvature(basis, action);
     const Eigen::VectorXd reference =
         gpr::optim::nextMeasuredCurvatureDirection(basis, action, measured,
-                                                    physical, {});
+                                                   physical, {});
     Eigen::Matrix4d invalid = hessian;
     invalid(3, 3) = std::numeric_limits<double>::quiet_NaN();
-    const Eigen::VectorXd fallback =
-        gpr::optim::nextMeasuredCurvatureDirection(basis, action, measured,
-                                                    physical, {}, invalid);
+    const Eigen::VectorXd fallback = gpr::optim::nextMeasuredCurvatureDirection(
+        basis, action, measured, physical, {}, invalid);
     ASSERT_EQ(fallback.size(), 4);
     EXPECT_EQ((fallback - reference).norm(), 0.0);
 }
@@ -78,11 +82,12 @@ TEST(MeasuredCurvatureSpectrum, CompletedPriorFindsHiddenModeInOneProbe)
     ASSERT_GT(measured.curvatures(1), 0.0);
     const Eigen::VectorXd direction =
         gpr::optim::nextMeasuredCurvatureDirection(basis, action, measured,
-                                                    physical, {}, prior);
+                                                   physical, {}, prior);
     ASSERT_EQ(direction.size(), 6);
     EXPECT_LT((basis.transpose() * direction).norm(), 1e-14);
-    EXPECT_LT((direction - physical * (physical.transpose() * direction)).norm(),
-              1e-14);
+    EXPECT_LT(
+        (direction - physical * (physical.transpose() * direction)).norm(),
+        1e-14);
     EXPECT_NEAR(direction.norm(), 1.0, 1e-14);
     Eigen::MatrixXd expanded(6, 3);
     expanded << basis, direction;
@@ -110,12 +115,18 @@ TEST(MeasuredCurvatureSpectrum, TransportPreservesDirectionOrder)
     ASSERT_EQ(transported.cols(), 2);
     EXPECT_NEAR(std::abs(transported.col(0).dot(physical.col(0))), 1.0, 1e-14);
     EXPECT_NEAR(std::abs(transported.col(1).dot(physical.col(1))), 1.0, 1e-14);
-    EXPECT_LT((transported.transpose() * transported -
-               Eigen::Matrix2d::Identity()).norm(), 1e-14);
+    EXPECT_LT(
+        (transported.transpose() * transported - Eigen::Matrix2d::Identity())
+            .norm(),
+        1e-14);
     EXPECT_LT((transported * transported.transpose() -
-               physical * physical.transpose()).norm(), 1e-14);
+               physical * physical.transpose())
+                  .norm(),
+              1e-14);
     directions.col(1) = directions.col(0);
-    EXPECT_EQ(gpr::optim::transportPhysicalDirections(directions, physical).cols(), 0);
+    EXPECT_EQ(
+        gpr::optim::transportPhysicalDirections(directions, physical).cols(),
+        0);
 }
 
 TEST(MeasuredCurvatureSpectrum, ResidualBlockPreservesThePhysicalQuadraticForm)
@@ -173,8 +184,8 @@ TEST(MeasuredCurvatureSpectrum, ResolvesNegativePairWithAnisotropicStencilError)
         for (const double second: {-1.0, 1.0})
             for (const double off: {-1.0, 1.0}) {
                 Eigen::Matrix2d possible;
-                possible << -3.0 + first * 1e-4, off * 1e-3,
-                    off * 1e-3, -2e-4 + second * 5e-5;
+                possible << -3.0 + first * 1e-4, off * 1e-3, off * 1e-3,
+                    -2e-4 + second * 5e-5;
                 const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> exact(
                     possible);
                 ASSERT_EQ(exact.info(), Eigen::Success);
@@ -196,7 +207,8 @@ TEST(MeasuredCurvatureSpectrum, CouplingErrorCanObscureNegativeDiagonalSigns)
     EXPECT_GE(measured.negative_pair_upper_bound, 0.0);
 }
 
-TEST(MeasuredCurvatureSpectrum, RefinedWeakSpaceCertifiesTheCompletePositiveComplement)
+TEST(MeasuredCurvatureSpectrum,
+     RefinedWeakSpaceCertifiesTheCompletePositiveComplement)
 {
     Eigen::Matrix4d exact = Eigen::Matrix4d::Zero();
     exact.diagonal() << -2.0, 0.01, 0.02, 1.0;
@@ -216,17 +228,19 @@ TEST(MeasuredCurvatureSpectrum, RefinedWeakSpaceCertifiesTheCompletePositiveComp
     EXPECT_GT(lower, 0.0);
     EXPECT_LE(lower, 0.01);
 
-    EXPECT_LE(gpr::optim::refinedIndexOnePositiveLowerBound(complete, 5, refined),
-              0.0);
+    EXPECT_LE(
+        gpr::optim::refinedIndexOnePositiveLowerBound(complete, 5, refined),
+        0.0);
     const gpr::optim::RefinedCurvatureActions incomplete{
         refined.basis.leftCols(1), refined.action.leftCols(1),
         refined.error.leftCols(1)};
-    EXPECT_LE(gpr::optim::refinedIndexOnePositiveLowerBound(complete, 4,
-                                                           incomplete),
-              0.0);
+    EXPECT_LE(
+        gpr::optim::refinedIndexOnePositiveLowerBound(complete, 4, incomplete),
+        0.0);
 }
 
-TEST(MeasuredCurvatureSpectrum, PositiveRefinedDiagonalsCannotHideNegativeCoupling)
+TEST(MeasuredCurvatureSpectrum,
+     PositiveRefinedDiagonalsCannotHideNegativeCoupling)
 {
     Eigen::Matrix4d coarse = Eigen::Matrix4d::Zero();
     coarse.diagonal() << -2.0, 0.01, 0.02, 1.0;
@@ -240,10 +254,10 @@ TEST(MeasuredCurvatureSpectrum, PositiveRefinedDiagonalsCannotHideNegativeCoupli
     ASSERT_LT(reference.eigenvalues()(1), 0.0);
     const gpr::optim::RefinedCurvatureActions refined{
         complete.modes.middleCols(1, 2),
-        exact * complete.modes.middleCols(1, 2),
-        Eigen::MatrixXd::Zero(4, 2)};
-    EXPECT_LE(gpr::optim::refinedIndexOnePositiveLowerBound(complete, 4, refined),
-              0.0);
+        exact * complete.modes.middleCols(1, 2), Eigen::MatrixXd::Zero(4, 2)};
+    EXPECT_LE(
+        gpr::optim::refinedIndexOnePositiveLowerBound(complete, 4, refined),
+        0.0);
 }
 
 TEST(MeasuredCurvatureSpectrum, RefinedPositiveCurvatureMustExceedItsOwnError)
@@ -256,8 +270,9 @@ TEST(MeasuredCurvatureSpectrum, RefinedPositiveCurvatureMustExceedItsOwnError)
         complete.modes.middleCols(1, 1),
         action * complete.modes.middleCols(1, 1),
         0.02 * complete.modes.middleCols(1, 1)};
-    EXPECT_LE(gpr::optim::refinedIndexOnePositiveLowerBound(complete, 3, refined),
-              0.0);
+    EXPECT_LE(
+        gpr::optim::refinedIndexOnePositiveLowerBound(complete, 3, refined),
+        0.0);
 }
 
 TEST(MeasuredCurvatureSpectrum, SignedWeakCouplingsPreservePositiveCurvature)
@@ -275,8 +290,8 @@ TEST(MeasuredCurvatureSpectrum, SignedWeakCouplingsPreservePositiveCurvature)
     for (const double error: {0.0, 0.01}) {
         Eigen::MatrixXd truncation = Eigen::MatrixXd::Zero(4, 3);
         truncation.bottomRows(3).setConstant(error);
-        const gpr::optim::RefinedCurvatureActions refined{
-            basis, exact * basis, truncation};
+        const gpr::optim::RefinedCurvatureActions refined{basis, exact * basis,
+                                                          truncation};
         const double lower =
             gpr::optim::refinedIndexOnePositiveLowerBound(complete, 4, refined);
         EXPECT_GT(lower, 0.069);
@@ -285,11 +300,13 @@ TEST(MeasuredCurvatureSpectrum, SignedWeakCouplingsPreservePositiveCurvature)
             unsigned bit = 0;
             for (Eigen::Index i = 0; i < 3; ++i)
                 for (Eigen::Index j = i; j < 3; ++j) {
-                    const double entry = (vertex & (1u << bit++)) ? error : -error;
+                    const double entry =
+                        (vertex & (1u << bit++)) ? error : -error;
                     possible(i, j) += entry;
                     if (j != i) possible(j, i) += entry;
                 }
-            const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> spectrum(possible);
+            const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> spectrum(
+                possible);
             ASSERT_EQ(spectrum.info(), Eigen::Success);
             EXPECT_LE(lower, spectrum.eigenvalues()(0));
         }
@@ -328,13 +345,16 @@ TEST(SmoothedCurvatureSpectrum, ExactColumnsWithExactPriorReturnTheHessian)
     ASSERT_TRUE(smoothed.valid);
     // Measurements agree with the prior to well within stencil noise: the
     // marginal puts the prior variance at zero and the spectrum is exact.
-    EXPECT_EQ(smoothed.prior_coupling_variance + smoothed.prior_absolute_variance, 0.0);
+    EXPECT_EQ(
+        smoothed.prior_coupling_variance + smoothed.prior_absolute_variance,
+        0.0);
     EXPECT_LT((smoothed.curvatures - curvatures).norm(), 1e-9);
     EXPECT_LT(smoothed.spreads.maxCoeff(), 1e-9);
     EXPECT_LT((smoothed.hessian - hessian).norm(), 1e-9);
 }
 
-TEST(SmoothedCurvatureSpectrum, MeasuredColumnsOverrideAWrongPriorAndTheRestStays)
+TEST(SmoothedCurvatureSpectrum,
+     MeasuredColumnsOverrideAWrongPriorAndTheRestStays)
 {
     const Eigen::Index d = 6;
     const Eigen::MatrixXd basis = rotationBasis(d, 11);
@@ -351,26 +371,36 @@ TEST(SmoothedCurvatureSpectrum, MeasuredColumnsOverrideAWrongPriorAndTheRestStay
     std::vector<gpr::optim::MeasuredHessianColumn> columns;
     const Eigen::MatrixXd measured = rotationBasis(d, 7).leftCols(3);
     for (Eigen::Index j = 0; j < 3; ++j)
-        columns.push_back({measured.col(j), hessian * measured.col(j), variance, false});
+        columns.push_back(
+            {measured.col(j), hessian * measured.col(j), variance, false});
     const auto smoothed = gpr::optim::smoothMeasuredCurvature(prior, columns);
     ASSERT_TRUE(smoothed.valid);
-    EXPECT_GT(smoothed.prior_coupling_variance + smoothed.prior_absolute_variance, 0.0);
+    EXPECT_GT(
+        smoothed.prior_coupling_variance + smoothed.prior_absolute_variance,
+        0.0);
     // The measured columns are reproduced to stencil precision.
     EXPECT_LT((smoothed.hessian * measured - hessian * measured).norm(), 1e-2);
     // The unmeasured block keeps the prior.
-    Eigen::MatrixXd complement = Eigen::MatrixXd::Identity(d, d) -
-                                 measured * measured.transpose();
+    Eigen::MatrixXd complement =
+        Eigen::MatrixXd::Identity(d, d) - measured * measured.transpose();
     EXPECT_LT((complement * (smoothed.hessian - prior) * complement).norm(),
               1e-9);
     // The estimated prior variance is of the perturbation's scale, and the
     // spreads of the eigenvalues are bounded by it.
     const double entry_variance =
         noise.array().square().sum() / static_cast<double>(d * d);
-    EXPECT_GT(smoothed.prior_coupling_variance + smoothed.prior_absolute_variance, 0.1 * entry_variance);
-    EXPECT_LT(smoothed.prior_coupling_variance + smoothed.prior_absolute_variance, 10.0 * entry_variance);
+    EXPECT_GT(
+        smoothed.prior_coupling_variance + smoothed.prior_absolute_variance,
+        0.1 * entry_variance);
+    EXPECT_LT(
+        smoothed.prior_coupling_variance + smoothed.prior_absolute_variance,
+        10.0 * entry_variance);
     for (Eigen::Index k = 0; k < d; ++k) {
         EXPECT_LE(smoothed.floors(k), smoothed.spreads(k) + 1e-12);
-        EXPECT_LE(smoothed.spreads(k), std::sqrt(smoothed.prior_coupling_variance + smoothed.prior_absolute_variance) + 1e-12);
+        EXPECT_LE(smoothed.spreads(k),
+                  std::sqrt(smoothed.prior_coupling_variance +
+                            smoothed.prior_absolute_variance) +
+                      1e-12);
     }
     // Measuring along a posterior mode removes that mode's residual from
     // the span and takes the eigenvalue to stencil precision.
@@ -385,7 +415,8 @@ TEST(SmoothedCurvatureSpectrum, MeasuredColumnsOverrideAWrongPriorAndTheRestStay
     EXPECT_LT(refined.spreads(1), smoothed.spreads(1));
     const Eigen::VectorXd again =
         gpr::optim::nextSmoothedCurvatureDirection(refined, 1);
-    if (again.size() == d) EXPECT_LT((refined.measured_span.transpose() * again).norm(), 1e-10);
+    if (again.size() == d)
+        EXPECT_LT((refined.measured_span.transpose() * again).norm(), 1e-10);
 }
 
 TEST(SmoothedCurvatureSpectrum, ZeroPriorLeavesTheUnmeasuredBlockUncertain)
@@ -395,9 +426,12 @@ TEST(SmoothedCurvatureSpectrum, ZeroPriorLeavesTheUnmeasuredBlockUncertain)
     hessian.diagonal() << -3.0, 1.0, 2.0, 5.0;
     hessian(2, 3) = hessian(3, 2) = 0.5;
     std::vector<gpr::optim::MeasuredHessianColumn> columns;
-    Eigen::VectorXd e0 = Eigen::VectorXd::Unit(d, 0), e1 = Eigen::VectorXd::Unit(d, 1);
-    columns.push_back({e0, hessian * e0, Eigen::VectorXd::Constant(d, 1e-6), false});
-    columns.push_back({e1, hessian * e1, Eigen::VectorXd::Constant(d, 1e-6), false});
+    Eigen::VectorXd e0 = Eigen::VectorXd::Unit(d, 0),
+                    e1 = Eigen::VectorXd::Unit(d, 1);
+    columns.push_back(
+        {e0, hessian * e0, Eigen::VectorXd::Constant(d, 1e-6), false});
+    columns.push_back(
+        {e1, hessian * e1, Eigen::VectorXd::Constant(d, 1e-6), false});
     const auto smoothed = gpr::optim::smoothMeasuredCurvature(
         Eigen::MatrixXd::Zero(d, d), columns);
     ASSERT_TRUE(smoothed.valid);
@@ -412,13 +446,15 @@ TEST(SmoothedCurvatureSpectrum, ZeroPriorLeavesTheUnmeasuredBlockUncertain)
     // The complete measured span reproduces the Hessian exactly.
     for (Eigen::Index j = 2; j < d; ++j) {
         const Eigen::VectorXd e = Eigen::VectorXd::Unit(d, j);
-        columns.push_back({e, hessian * e, Eigen::VectorXd::Constant(d, 1e-6), false});
+        columns.push_back(
+            {e, hessian * e, Eigen::VectorXd::Constant(d, 1e-6), false});
     }
     const auto complete = gpr::optim::smoothMeasuredCurvature(
         Eigen::MatrixXd::Zero(d, d), columns);
     ASSERT_TRUE(complete.valid);
     EXPECT_LT((complete.hessian - hessian).norm(), 1e-4);
-    EXPECT_EQ(gpr::optim::nextSmoothedCurvatureDirection(complete, 1).size(), 0);
+    EXPECT_EQ(gpr::optim::nextSmoothedCurvatureDirection(complete, 1).size(),
+              0);
 }
 
 TEST(SmoothedCurvatureSpectrum, RejectsNonOrthonormalOrMismatchedColumns)
@@ -426,8 +462,9 @@ TEST(SmoothedCurvatureSpectrum, RejectsNonOrthonormalOrMismatchedColumns)
     const Eigen::Index d = 3;
     const Eigen::MatrixXd prior = Eigen::MatrixXd::Identity(d, d);
     std::vector<gpr::optim::MeasuredHessianColumn> columns;
-    columns.push_back({2.0 * Eigen::VectorXd::Unit(d, 0), Eigen::VectorXd::Unit(d, 0),
-                       Eigen::VectorXd::Ones(d), false});
+    columns.push_back({2.0 * Eigen::VectorXd::Unit(d, 0),
+                       Eigen::VectorXd::Unit(d, 0), Eigen::VectorXd::Ones(d),
+                       false});
     EXPECT_FALSE(gpr::optim::smoothMeasuredCurvature(prior, columns).valid);
     columns.clear();
     columns.push_back({Eigen::VectorXd::Unit(d, 0), Eigen::VectorXd::Unit(d, 0),
@@ -449,9 +486,9 @@ TEST(SmoothedCurvatureSpectrum, EigenvalueErrorsConditionUnmeasuredEntries)
          Eigen::Vector2d::Constant(0.1), false}};
     const auto posterior = gpr::optim::smoothMeasuredCurvature(prior, columns);
     ASSERT_TRUE(posterior.valid);
-    ASSERT_GT(posterior.prior_absolute_variance +
-                  posterior.prior_relative_variance,
-              0.0);
+    ASSERT_GT(
+        posterior.prior_absolute_variance + posterior.prior_relative_variance,
+        0.0);
 
     // The unique entries (00, 01, 11) share the two eigenvalue errors.
     const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> eig(prior);
@@ -467,8 +504,8 @@ TEST(SmoothedCurvatureSpectrum, EigenvalueErrorsConditionUnmeasuredEntries)
             eig.eigenvalues().array().square().matrix();
     Eigen::Matrix3d covariance =
         loading * error_variance.asDiagonal() * loading.transpose();
-    covariance.diagonal() += posterior.prior_coupling_variance *
-                             Eigen::Vector3d(1.0, 0.5, 1.0);
+    covariance.diagonal() +=
+        posterior.prior_coupling_variance * Eigen::Vector3d(1.0, 0.5, 1.0);
     const Eigen::Matrix2d measured =
         covariance.topLeftCorner<2, 2>() + 0.1 * Eigen::Matrix2d::Identity();
     const Eigen::Vector3d expected =
@@ -497,9 +534,10 @@ TEST(SmoothedCurvatureSpectrum, ErrorFactorsMatchTheJointConditionalCovariance)
     const Eigen::Matrix<double, 3, 2> gain =
         observed.ldlt().solve(prior.topRows<2>()).transpose();
     const Eigen::Matrix3d expected = prior - gain * prior.topRows<2>();
-    Eigen::Matrix3d actual =
-        conditioned.correlated_factor * conditioned.correlated_factor.transpose();
-    actual.diagonal() += conditioned.independent_deviation.array().square().matrix();
+    Eigen::Matrix3d actual = conditioned.correlated_factor *
+                             conditioned.correlated_factor.transpose();
+    actual.diagonal() +=
+        conditioned.independent_deviation.array().square().matrix();
     EXPECT_LT((conditioned.mean - gain.col(0)).norm(), 1e-12);
     EXPECT_LT((actual - expected).norm(), 1e-12);
     EXPECT_GT(actual(0, 2), 0.0);
