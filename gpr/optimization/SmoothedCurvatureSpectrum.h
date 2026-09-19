@@ -144,8 +144,8 @@ struct StructuredEntryMarginal {
             (variances[0] + variances[1] * lambda_squared.array()).sqrt();
         const Eigen::VectorXd inverse_deviation =
             diagonal.array().sqrt().inverse();
-        const Eigen::MatrixXd whitened = inverse_deviation.asDiagonal() *
-            loading * deviation.asDiagonal();
+        const Eigen::MatrixXd whitened =
+            inverse_deviation.asDiagonal() * loading * deviation.asDiagonal();
         Eigen::MatrixXd precision =
             Eigen::MatrixXd::Identity(loading.cols(), loading.cols());
         precision.noalias() += whitened.transpose() * whitened;
@@ -157,7 +157,8 @@ struct StructuredEntryMarginal {
         // subtracting two large quadratic forms for precise observations.
         const double quadratic =
             (y - whitened * mean).squaredNorm() + mean.squaredNorm();
-        const double logdet = diagonal.array().log().sum() +
+        const double logdet =
+            diagonal.array().log().sum() +
             2.0 * factor.matrixLLT().diagonal().array().log().sum();
         const double value = -0.5 * (logdet + quadratic);
         return std::isfinite(value) ? value : refused;
@@ -216,8 +217,7 @@ inline void maximizeEntryMarginal(
             variances[p] = x;
             return objective();
         };
-        if (joint != nullptr)
-            upper = std::max(upper, held);
+        if (joint != nullptr) upper = std::max(upper, held);
         if (!(upper > 0.0)) {
             variances[p] = 0.0;
             return held != 0.0;
@@ -288,12 +288,14 @@ inline void maximizeEntryMarginal(
             }
         for (int sweep = 0; sweep < 64; ++sweep) {
             bool moved = false;
-            for (std::size_t coordinate = 0; coordinate < parameters; ++coordinate) {
+            for (std::size_t coordinate = 0; coordinate < parameters;
+                 ++coordinate) {
                 // Coupling errors admit measured rotations of the
                 // eigenbasis before eigenvalue errors adjust their scale.
-                const std::size_t p = joint != nullptr
-                                          ? (coordinate + parameters - 1) % parameters
-                                          : coordinate;
+                const std::size_t p =
+                    joint != nullptr
+                        ? (coordinate + parameters - 1) % parameters
+                        : coordinate;
                 moved = line(p) || moved;
             }
             if (!moved) break;
