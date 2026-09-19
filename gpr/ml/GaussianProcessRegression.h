@@ -400,6 +400,8 @@ public:
     void setAdditivePairResiduals(bool enabled) noexcept
     {
         additive_pair_residuals_ = enabled;
+        // The correction lives in the active refit, as for SOAP.
+        if (enabled) active_posterior_refits_ = true;
     }
     [[nodiscard]] bool additivePairResidualsEnabled() const noexcept
     {
