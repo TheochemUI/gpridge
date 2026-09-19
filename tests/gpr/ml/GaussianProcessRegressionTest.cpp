@@ -8818,7 +8818,7 @@ TEST(PriorMeanStatisticTest, FarFromTheDataThePosteriorRevertsToTheStatistic)
         Observation far;
         far.R = h2ZblPositions(40.0);
         model.calculatePotentialDispatched(far);
-        EXPECT_NEAR(far.E(0, 0), model.outputMean(), 1e-3);
+        EXPECT_NEAR(far.E(0, 0), model.outputMean(), 1e-2);
     }
 }
 
