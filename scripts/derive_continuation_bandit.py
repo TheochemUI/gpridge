@@ -19,7 +19,11 @@ power of two accepted steps; an iterate that returns to the anchor closes
 a cycle. With tail length mu and cycle length lam the cycle is found
 within the first power of two at or above max(mu, lam) plus lam steps,
 so a limit cycle of the non-conservative band force ends the inner loop
-with no iteration budget.
+with no iteration budget. A quasi-cycle that never returns exactly is
+caught by the same doubling windows through progress: the relaxation
+force's running minimum must improve within each window, judged only once
+a window is at least the stepper's L-BFGS memory, the horizon over which
+its quasi-Newton model is built.
 """
 
 import sympy as sp
