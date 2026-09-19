@@ -618,14 +618,16 @@ TEST(SmoothedCurvatureSpectrum, JointEvidenceMatchesDenseGaussianLikelihood)
     evidence.residual = Eigen::Vector3d(1.0, 4.0, -1.0);
     const std::vector<double> variances{0.5, 0.25, 0.4};
     const Eigen::Vector2d eigenvalue_variance =
-        (variances[0] + variances[1] * evidence.lambda_squared.array()).matrix();
+        (variances[0] + variances[1] * evidence.lambda_squared.array())
+            .matrix();
     Eigen::Matrix3d covariance = evidence.loading *
-        eigenvalue_variance.asDiagonal() * evidence.loading.transpose();
+                                 eigenvalue_variance.asDiagonal() *
+                                 evidence.loading.transpose();
     covariance.diagonal() += evidence.noise + variances[2] * evidence.coupling;
     const Eigen::LLT<Eigen::Matrix3d> factor(covariance);
     ASSERT_EQ(factor.info(), Eigen::Success);
-    const double expected = -0.5 *
-        (2.0 * factor.matrixLLT().diagonal().array().log().sum() +
-         evidence.residual.dot(factor.solve(evidence.residual)));
+    const double expected =
+        -0.5 * (2.0 * factor.matrixLLT().diagonal().array().log().sum() +
+                evidence.residual.dot(factor.solve(evidence.residual)));
     EXPECT_NEAR(evidence(variances), expected, 1e-12);
 }
