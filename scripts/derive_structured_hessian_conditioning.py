@@ -74,9 +74,42 @@ def main():
     assert factored_covariance == exact_covariance
     assert exact_covariance == exact_covariance.T
     assert all(exact_covariance[:n, :n].det() > 0 for n in range(1, 4))
+
+    # Opposite diagonal residuals lie outside the eigenvalue-error span.
+    # Independent marginals nevertheless prefer zero coupling variance.
+    absolute, coupling = sp.symbols("absolute coupling", positive=True)
+    r = sp.Matrix([1, 4, -1])
+    c = absolute * covariance + sp.diag(coupling, coupling / 2, coupling)
+    marginal_nll = sum((sp.log(c[j, j]) + r[j] ** 2 / c[j, j]) / 2
+                       for j in range(3))
+    at_boundary = {absolute: 12, coupling: 0}
+    assert sp.diff(marginal_nll, absolute).subs(at_boundary) == 0
+    assert sp.diff(marginal_nll, coupling).subs(at_boundary) == sp.Rational(5, 72)
+    stencil = sp.Symbol("stencil", positive=True)
+    noisy = c + sp.diag(stencil, stencil / 2, stencil)
+    joint_nll = (sp.log(noisy.det()) + (r.T * noisy.inv() * r)[0]) / 2
+    joint_slope = sp.diff(joint_nll, coupling).subs(at_boundary)
+    assert sp.limit(joint_slope, stencil, 0, dir="+") == -sp.oo
+
+    # The joint likelihood's quadratic form is the residual at the latent
+    # conditional mean plus its prior norm, avoiding subtractive cancellation.
+    z_cov = (eigenvalue_covariance.inv()
+             + measured_loading.T * effective_noise.inv() * measured_loading).inv()
+    z = z_cov * measured_loading.T * effective_noise.inv() * residual
+    innovation = residual - measured_loading * z
+    stable_quadratic = ((innovation.T * effective_noise.inv() * innovation)[0]
+                        + (z.T * eigenvalue_covariance.inv() * z)[0])
+    measured_covariance = observation * full * observation.T + noise
+    assert sp.simplify(stable_quadratic - (residual.T * measured_covariance.inv() * residual)[0]) == 0
+    latent_precision = z_cov.inv()
+    assert sp.simplify(measured_covariance.det()
+                      - effective_noise.det() * eigenvalue_covariance.det()
+                      * latent_precision.det()) == 0
     print("Correlated eigenvalue-error conditioning verified exactly.")
     print("Unmeasured E_11: exact mean 5/6 and variance 1/12; independent-entry mean 0 and variance 1/2.")
     print("Latent conditioning agrees exactly with the full Gaussian posterior.")
+    print("Joint likelihood rejects zero coupling for a noncommuting measured Hessian.")
+    print("Residual-form likelihood quadratic and latent determinant verified exactly.")
 
 
 if __name__ == "__main__":
