@@ -625,15 +625,14 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
         const double f = gradient_physical.dot(smoothed.modes.col(k));
         return std::sqrt(2.0 * std::max(b * f, 0.0));
     };
-    const auto resolution = [&](Eigen::Index k) {
-        return std::max(smoothed.spreads(k), stationarity_floor(k));
-    };
-    // The resolution no stencil improves: the best precision of a fully
-    // refined stencil or the stationarity floor. A sign inside it is
-    // undecidable, and no column is refined for it (the dimer's rule).
-    const auto irreducible = [&](Eigen::Index k) {
-        return std::max(smoothed.floors(k), stationarity_floor(k));
-    };
+    // The resolution of an eigenvalue of the Hessian at this point is its
+    // posterior spread: what the validation stencil measures and accepts
+    // on. The stationarity floor is reported, not applied (see the
+    // dimer's certificate). The irreducible resolution is the best
+    // precision a fully refined stencil reaches; a sign inside it is
+    // undecidable and no column is refined for it.
+    const auto resolution = [&](Eigen::Index k) { return smoothed.spreads(k); };
+    const auto irreducible = [&](Eigen::Index k) { return smoothed.floors(k); };
     const auto decidable = [&](Eigen::Index k) {
         const double curvature = smoothed.mean_curvatures(k);
         return curvature * curvature > irreducible(k) * irreducible(k);
@@ -709,13 +708,12 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
                 ? gpr::optim::coarseColumnToRefine(smoothed, columns, 1)
                 : -1;
         if (coarse >= 0 && refine_column(coarse)) continue;
-        // Within the irreducible resolution of zero the second curvature
-        // is flat as far as any affordable stencil can tell: index one at
-        // that resolution, the verdict the dimer's certificate gives the
-        // same measurement.
-        out.reason = "second curvature within the irreducible resolution " +
+        // Within the irreducible resolution of zero the second curvature's
+        // sign is beyond every affordable stencil: no certificate and no
+        // escape, as the validation stencil refuses an unresolved mode.
+        out.reason = "second curvature unresolved within " +
                      std::to_string(resolution2) + " of zero";
-        verdict = IndexVerdict::IndexOne;
+        verdict = IndexVerdict::Unresolved;
     }
     out.certified = verdict == IndexVerdict::IndexOne;
     if (out.certified) {
