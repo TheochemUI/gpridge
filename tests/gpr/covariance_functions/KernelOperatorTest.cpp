@@ -4,8 +4,10 @@
 
 #include <gtest/gtest.h>
 
+#include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
 #include <atomic>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -1169,6 +1171,264 @@ TEST(SpeciesEnvironmentKernelTest, EnvironmentOrderingDoesNotChangeCovariance)
 }
 
 #include "../../../gpr/covariance_functions/ConditionedKernel.h"
+
+namespace {
+
+/// A spread of water-like configurations, distinct enough that the
+/// environment covariance between them is neither one nor zero.
+Eigen::MatrixXd environmentSpread(Eigen::Index count)
+{
+    Eigen::MatrixXd positions(count, 9);
+    for (Eigen::Index row = 0; row < count; ++row) {
+        positions.row(row) = waterAnchor().transpose();
+        for (Eigen::Index column = 0; column < 9; ++column)
+            positions(row, column) +=
+                0.05 * std::sin(0.7 * (row + 1) + 0.31 * column);
+    }
+    return positions;
+}
+
+std::vector<gpr::AtomicEnvironments> spreadEnvironments(
+    const Eigen::MatrixXd& positions)
+{
+    std::vector<gpr::AtomicEnvironments> environments;
+    environments.reserve(positions.rows());
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        environments.push_back(
+            affineEnvironments(positions.row(row).transpose()));
+    return environments;
+}
+
+const gpr::SpeciesEnvironmentKernel::LengthScales& spreadLengths()
+{
+    static const gpr::SpeciesEnvironmentKernel::LengthScales lengths{{1, 0.7},
+                                                                     {8, 1.1}};
+    return lengths;
+}
+
+/// Posterior of a residual conditioned to vanish at the leading anchors,
+/// evaluated on the trailing query configurations.
+struct ResidualPosterior {
+    Eigen::MatrixXd covariance;
+    Eigen::VectorXd mean;
+};
+
+ResidualPosterior conditionResidual(const Eigen::MatrixXd& joint,
+                                    Eigen::Index anchors, Eigen::Index queries,
+                                    Eigen::Index dimensions,
+                                    const Eigen::VectorXd& anchor_values,
+                                    double noise)
+{
+    const Eigen::Index channels = dimensions + 1;
+    const Eigen::Index na = anchors * channels, nq = queries * channels;
+    const Eigen::Index rows = anchors + queries;
+    Eigen::MatrixXd aa(na, na), aq(na, nq);
+    for (Eigen::Index a = 0; a <= dimensions; ++a)
+        for (Eigen::Index b = 0; b <= dimensions; ++b) {
+            aa.block(a * anchors, b * anchors, anchors, anchors) =
+                joint.block(a * rows, b * rows, anchors, anchors);
+            aq.block(a * anchors, b * queries, anchors, queries) =
+                joint.block(a * rows, b * rows + anchors, anchors, queries);
+        }
+    Eigen::MatrixXd qq(nq, nq);
+    for (Eigen::Index a = 0; a <= dimensions; ++a)
+        for (Eigen::Index b = 0; b <= dimensions; ++b)
+            qq.block(a * queries, b * queries, queries, queries) =
+                joint.block(a * rows + anchors, b * rows + anchors, queries,
+                            queries);
+    aa.diagonal().array() += noise;
+    const Eigen::LLT<Eigen::MatrixXd> factor(aa);
+    EXPECT_EQ(factor.info(), Eigen::Success);
+    const Eigen::MatrixXd weights = factor.solve(aq);
+    return {qq - aq.transpose() * weights, weights.transpose() * anchor_values};
+}
+
+}  // namespace
+
+TEST(SparseSpeciesEnvironmentKernelTest,
+     EveryConfigurationInducingIsTheExactTensor)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    const auto environments = spreadEnvironments(environmentSpread(5));
+    std::vector<Eigen::Index> inducing{0, 1, 2, 3, 4};
+    const auto exact = Kernel::jointWithLogLengthDerivatives(
+        environments, spreadLengths(), 3.0, {1, 8});
+    const auto sparse = Kernel::sparseJointWithLogLengthDerivatives(
+        environments, inducing, spreadLengths(), 3.0, {1, 8},
+        gpr::linalg::MpiContext::local(), gpr::linalg::LocalExecutor{},
+        gpr::linalg::configuredEnvironmentGpu());
+    ASSERT_EQ(sparse.size(), exact.size());
+    for (std::size_t channel = 0; channel < exact.size(); ++channel)
+        EXPECT_EQ((sparse[channel] - exact[channel]).cwiseAbs().maxCoeff(),
+                  0.0)
+            << "channel " << channel;
+}
+
+TEST(SparseSpeciesEnvironmentKernelTest,
+     InducingConfigurationsThatSpanTheDataReproduceTheExactTensor)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    Eigen::MatrixXd positions = environmentSpread(5);
+    // The last configuration repeats the second, so the four distinct ones
+    // span every row of the exact covariance.
+    positions.row(4) = positions.row(1);
+    const auto environments = spreadEnvironments(positions);
+    const std::vector<Eigen::Index> inducing{0, 1, 2, 3};
+    const auto exact = Kernel::jointWithLogLengthDerivatives(
+        environments, spreadLengths(), 3.0, {1, 8});
+    const auto sparse = Kernel::sparseJointWithLogLengthDerivatives(
+        environments, inducing, spreadLengths(), 3.0, {1, 8},
+        gpr::linalg::MpiContext::local(), gpr::linalg::LocalExecutor{},
+        gpr::linalg::configuredEnvironmentGpu());
+    ASSERT_EQ(sparse.size(), exact.size());
+    for (std::size_t channel = 0; channel < exact.size(); ++channel) {
+        const double scale = exact[channel].cwiseAbs().maxCoeff();
+        EXPECT_LT((sparse[channel] - exact[channel]).cwiseAbs().maxCoeff(),
+                  1e-8 * std::max(scale, 1.0))
+            << "channel " << channel;
+    }
+}
+
+TEST(SparseSpeciesEnvironmentKernelTest,
+     EachConfigurationKeepsItsOwnExactBlock)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    const Eigen::Index count = 6, dimensions = 9;
+    const auto environments = spreadEnvironments(environmentSpread(count));
+    const std::vector<Eigen::Index> inducing{0, 2};
+    const auto exact = Kernel::jointWithLogLengthDerivatives(
+        environments, spreadLengths(), 3.0, {1, 8});
+    const auto sparse = Kernel::sparseJointWithLogLengthDerivatives(
+        environments, inducing, spreadLengths(), 3.0, {1, 8},
+        gpr::linalg::MpiContext::local(), gpr::linalg::LocalExecutor{},
+        gpr::linalg::configuredEnvironmentGpu());
+    double own_block_error = 0.0, cross_configuration_gap = 0.0;
+    for (std::size_t channel = 0; channel < exact.size(); ++channel)
+        for (Eigen::Index a = 0; a <= dimensions; ++a)
+            for (Eigen::Index b = 0; b <= dimensions; ++b)
+                for (Eigen::Index i = 0; i < count; ++i)
+                    for (Eigen::Index j = 0; j < count; ++j) {
+                        const double difference =
+                            std::abs(sparse[channel](a * count + i,
+                                                     b * count + j) -
+                                     exact[channel](a * count + i,
+                                                    b * count + j));
+                        if (i == j)
+                            own_block_error =
+                                std::max(own_block_error, difference);
+                        else
+                            cross_configuration_gap =
+                                std::max(cross_configuration_gap, difference);
+                    }
+    EXPECT_EQ(own_block_error, 0.0);
+    EXPECT_GT(cross_configuration_gap, 0.0);
+}
+
+TEST(SparseSpeciesEnvironmentKernelTest,
+     ProjectedPriorNeverExceedsTheExactPrior)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    const Eigen::Index count = 6;
+    const auto environments = spreadEnvironments(environmentSpread(count));
+    const std::vector<Eigen::Index> inducing{0, 2};
+    const auto exact = Kernel::jointWithLogLengthDerivatives(
+                           environments, spreadLengths(), 3.0, {1, 8})
+                           .front();
+    // Without the restored blocks the projection is the Nystrom lower bound;
+    // the restored blocks add a block-diagonal positive semidefinite term, so
+    // the prior stays a covariance.
+    const auto sparse =
+        Kernel::sparseJointWithLogLengthDerivatives(
+            environments, inducing, spreadLengths(), 3.0, {1, 8},
+            gpr::linalg::MpiContext::local(), gpr::linalg::LocalExecutor{},
+            gpr::linalg::configuredEnvironmentGpu())
+            .front();
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(sparse);
+    ASSERT_EQ(solver.info(), Eigen::Success);
+    EXPECT_GT(solver.eigenvalues().minCoeff(),
+              -1e-8 * sparse.cwiseAbs().maxCoeff());
+    EXPECT_LT((sparse - sparse.transpose()).cwiseAbs().maxCoeff(),
+              1e-10 * sparse.cwiseAbs().maxCoeff());
+    EXPECT_EQ((sparse.diagonal() - exact.diagonal()).cwiseAbs().maxCoeff(),
+              0.0);
+}
+
+TEST(SparseSpeciesEnvironmentKernelTest,
+     FewerInducingConfigurationsDoNotLowerTheResidualVariance)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    const Eigen::Index count = 7, anchors = 3, dimensions = 9;
+    const Eigen::Index queries = count - anchors;
+    const auto environments = spreadEnvironments(environmentSpread(count));
+    // Every anchor is inducing, so the conditioning solve is the exact one.
+    const std::vector<Eigen::Index> inducing{0, 1, 2, 4};
+    const auto exact = Kernel::jointWithLogLengthDerivatives(
+                           environments, spreadLengths(), 3.0, {1, 8})
+                           .front();
+    const auto sparse =
+        Kernel::sparseJointWithLogLengthDerivatives(
+            environments, inducing, spreadLengths(), 3.0, {1, 8},
+            gpr::linalg::MpiContext::local(), gpr::linalg::LocalExecutor{},
+            gpr::linalg::configuredEnvironmentGpu())
+            .front();
+    Eigen::VectorXd anchor_values(anchors * (dimensions + 1));
+    for (Eigen::Index row = 0; row < anchor_values.size(); ++row)
+        anchor_values(row) = 0.01 * std::sin(0.53 * row);
+    const auto exact_posterior = conditionResidual(
+        exact, anchors, queries, dimensions, anchor_values, 1e-4);
+    const auto sparse_posterior = conditionResidual(
+        sparse, anchors, queries, dimensions, anchor_values, 1e-4);
+    const double scale = exact_posterior.covariance.diagonal().maxCoeff();
+    ASSERT_GT(scale, 0.0);
+    // Reported variances are the sparse posterior's. They are never below the
+    // exact ones: the conditioning is exact because the anchors are inducing,
+    // and each configuration keeps its own exact block.
+    for (Eigen::Index row = 0; row < sparse_posterior.covariance.rows(); ++row)
+        EXPECT_GE(sparse_posterior.covariance(row, row),
+                  exact_posterior.covariance(row, row) - 1e-10 * scale)
+            << "row " << row;
+    EXPECT_LT((sparse_posterior.mean - exact_posterior.mean)
+                  .cwiseAbs()
+                  .maxCoeff(),
+              1e-10 * std::max(exact_posterior.mean.cwiseAbs().maxCoeff(),
+                               1.0));
+    // The approximation is real: correlations between distinct
+    // configurations are not the exact ones.
+    EXPECT_GT((sparse_posterior.covariance - exact_posterior.covariance)
+                  .cwiseAbs()
+                  .maxCoeff(),
+              0.0);
+}
+
+TEST(SparseSpeciesEnvironmentKernelTest,
+     LogLengthDerivativesDifferentiateTheProjectedCovariance)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    const auto environments = spreadEnvironments(environmentSpread(6));
+    const std::vector<Eigen::Index> inducing{0, 3};
+    const auto tensors = Kernel::sparseJointWithLogLengthDerivatives(
+        environments, inducing, spreadLengths(), 3.0, {1, 8},
+        gpr::linalg::MpiContext::local(), gpr::linalg::LocalExecutor{},
+        gpr::linalg::configuredEnvironmentGpu());
+    const double step = 1e-5;
+    for (std::size_t index = 0; index < 2; ++index) {
+        const int species = index == 0 ? 1 : 8;
+        auto forward = spreadLengths(), backward = spreadLengths();
+        forward[species] *= std::exp(step);
+        backward[species] *= std::exp(-step);
+        const auto high = Kernel::sparseJointFromEnvironments(
+            environments, inducing, forward, 3.0);
+        const auto low = Kernel::sparseJointFromEnvironments(
+            environments, inducing, backward, 3.0);
+        const Eigen::MatrixXd numerical = (high - low) / (2.0 * step);
+        const Eigen::MatrixXd& analytical = tensors[index + 1];
+        const double scale = numerical.cwiseAbs().maxCoeff();
+        ASSERT_GT(scale, 0.0);
+        EXPECT_LT((numerical - analytical).cwiseAbs().maxCoeff(),
+                  1e-5 * scale)
+            << "species " << species;
+    }
+}
 
 TEST(ConditionedKernelTest, MeanProductComposesWithTheFullKernelPrior)
 {
