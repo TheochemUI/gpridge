@@ -756,7 +756,10 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
         const EigenMatrix x_tile_i = x_tiled.middleRows(row_start, tile_size);
         for (Index_t obs_j = 0; obs_j < n_tiles; ++obs_j) {
             const int col_start = static_cast<int>(obs_j * tile_size);
-            if (!owns_any_entry(row_start, tile_size, col_start, tile_size))
+            if (st.block_size() == tile_size
+                    ? !st.owns_global_entry(row_start, col_start)
+                    : !owns_any_entry(row_start, tile_size, col_start,
+                                      tile_size))
                 continue;
 
             const EigenMatrix x_tile_j =
@@ -780,6 +783,21 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
                 tile_cov.noalias() += tile_temp;
             }
 
+            if (st.block_size() == tile_size) {
+                // A tile is one block of the block-cyclic layout: one owner,
+                // contiguous local rows and columns.
+                const int dist_i = st.local_index_for_global(
+                    row_start, st.block_size(), st.myrow(), st.nprow());
+                const int dist_j = st.local_index_for_global(
+                    col_start, st.block_size(), st.mycol(), st.npcol());
+                Eigen::Map<EigenMatrix, 0, Eigen::OuterStride<>> target(
+                    kernel_dist.data() + static_cast<std::size_t>(dist_i) +
+                        static_cast<std::size_t>(dist_j) *
+                            static_cast<std::size_t>(local_rows),
+                    tile_size, tile_size, Eigen::OuterStride<>(local_rows));
+                target = tile_cov;
+                continue;
+            }
             for (int local_j = 0; local_j < tile_size; ++local_j) {
                 const int global_j = col_start + local_j;
                 for (int local_i = 0; local_i < tile_size; ++local_i) {
@@ -2047,8 +2065,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 
             for (Index_t obs_j = 0; obs_j <= obs_i; ++obs_j) {
                 const int col_start = static_cast<int>(obs_j * obs_tile_size);
-                if (!owns_any_entry(row_start, obs_tile_size, col_start,
-                                    obs_tile_size))
+                if (st.block_size() == obs_tile_size
+                        ? !st.owns_global_entry(row_start, col_start)
+                        : !owns_any_entry(row_start, obs_tile_size, col_start,
+                                          obs_tile_size))
                     continue;
 
                 const EigenMatrix x_tile_j =
@@ -2074,6 +2094,19 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                         lik_gaussian->evaluateTrainingVariance(x_tile_i);
                 }
 
+                if (st.block_size() == obs_tile_size) {
+                    const int dist_i = st.local_index_for_global(
+                        row_start, st.block_size(), st.myrow(), st.nprow());
+                    const int dist_j = st.local_index_for_global(
+                        col_start, st.block_size(), st.mycol(), st.npcol());
+                    Eigen::Map<EigenMatrix, 0, Eigen::OuterStride<>> target(
+                        cov_dist.data() + static_cast<size_t>(dist_i) +
+                            static_cast<size_t>(dist_j) * local_rows,
+                        obs_tile_size, obs_tile_size,
+                        Eigen::OuterStride<>(local_rows));
+                    target = tile_cov;
+                    continue;
+                }
                 for (Index_t local_j = 0; local_j < obs_tile_size; ++local_j) {
                     const int global_j = col_start + static_cast<int>(local_j);
                     for (Index_t local_i = 0; local_i < obs_tile_size;
