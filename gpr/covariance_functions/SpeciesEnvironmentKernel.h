@@ -198,6 +198,33 @@ public:
         const linalg::LocalExecutor& execution,
         const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device);
 
+    /// Inducing-point form of the same tensors. The configurations named by
+    /// `inducing` carry the residual process; every other configuration sees
+    /// the Nystrom projection K_PZ K_ZZ^-1 K_ZP of the exact covariance, and
+    /// its own diagonal block is restored exactly (FITC), so each single
+    /// geometry keeps the exact prior energy/force covariance while only
+    /// cross-configuration correlations are approximated. Assembly costs one
+    /// configuration pair per (configuration, inducing) pair instead of one
+    /// per configuration pair. An inducing set naming every configuration
+    /// returns jointWithLogLengthDerivatives itself, entry for entry.
+    [[nodiscard]] static std::vector<Eigen::MatrixXd>
+    sparseJointWithLogLengthDerivatives(
+        const std::vector<AtomicEnvironments>& environments,
+        const std::vector<Eigen::Index>& inducing,
+        const LengthScales& length_scales, double magnitude_variance,
+        const std::vector<int>& species, const linalg::MpiContext& context,
+        const linalg::LocalExecutor& execution,
+        const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device);
+
+    /// Nystrom projection of the covariance alone, without derivatives.
+    [[nodiscard]] static Eigen::MatrixXd sparseJointFromEnvironments(
+        const std::vector<AtomicEnvironments>& environments,
+        const std::vector<Eigen::Index>& inducing,
+        const LengthScales& length_scales, double magnitude_variance,
+        const linalg::LocalExecutor& execution = {},
+        const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device =
+            linalg::configuredEnvironmentGpu());
+
 private:
     struct MeanBasis {
         using FeatureRows = Eigen::Matrix<double, Eigen::Dynamic,
