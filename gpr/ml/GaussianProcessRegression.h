@@ -393,6 +393,18 @@ public:
     {
         return environment_residuals_;
     }
+    /// Compare an additive two-body correction, one squared-exponential per
+    /// pair type on the inverse distance summed over the pairs, alone and on
+    /// top of the pair correction. Selected only if NLML and geometry LOO
+    /// improve. One measured row then moves every pair of its type.
+    void setAdditivePairResiduals(bool enabled) noexcept
+    {
+        additive_pair_residuals_ = enabled;
+    }
+    [[nodiscard]] bool additivePairResidualsEnabled() const noexcept
+    {
+        return additive_pair_residuals_;
+    }
     struct ActiveKernelEvidence {
         std::string kernel;
         double nlml;
@@ -2624,6 +2636,7 @@ private:
     Observation full_fit_observations_;
     bool active_posterior_refits_ = false;
     bool environment_residuals_ = false;
+    bool additive_pair_residuals_ = false;
     std::vector<ActiveKernelEvidence> active_kernel_evidence_;
     double active_fit_start_for_testing_ =
         std::numeric_limits<double>::quiet_NaN();
@@ -2653,6 +2666,7 @@ private:
     [[nodiscard]] Eigen::VectorXd conditionalBackgroundMeanWeights(
         const EigenMatrix& positions, const Eigen::VectorXd& weights);
     void selectEnvironmentResidual(ActivePosteriorState& state);
+    void selectAdditivePairResidual(ActivePosteriorState& state);
     void selectCartesianResidual(
         ActivePosteriorState& state,
         const std::shared_ptr<const KernelOperator>& pair_kernel);
