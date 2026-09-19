@@ -2022,8 +2022,24 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     double energy_buf = 0.0;
     Eigen::VectorXd grad_buf = Eigen::VectorXd::Zero(theta_reference.size());
     EnergyAndGradient eg(energy_buf, grad_buf);
-    evaluateHyperparameterObjectiveEnergyAndGradient(
-        theta_reference, opt_R_matrix, opt_R_indices, opt_y, eg);
+    // The marginal likelihood at the reference goes through the fit's
+    // cached training geometry, the same route as the optimizer's own
+    // evaluations; the live block walk it replaced cost 11_grignard a
+    // sixth of its band wall at one evaluation per outer.
+    const TrainingKernelGeometry* reference_geometry =
+        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::NLML &&
+                canUseTrainingGeometryObjective() &&
+                use_training_geometry_handle_
+            ? fitGeometryFor(opt_R_matrix, opt_R_indices)
+            : nullptr;
+    if (reference_geometry != nullptr) {
+        evaluateEnergyAndGradientFromGeometry(theta_reference,
+                                              *reference_geometry, opt_R_matrix,
+                                              opt_R_indices, opt_y, eg);
+    } else {
+        evaluateHyperparameterObjectiveEnergyAndGradient(
+            theta_reference, opt_R_matrix, opt_R_indices, opt_y, eg);
+    }
     const Eigen::Index hdim =
         L_posterior != nullptr
             ? L_posterior->rows()
