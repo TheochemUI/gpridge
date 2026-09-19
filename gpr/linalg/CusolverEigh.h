@@ -31,6 +31,7 @@
 #define GPR_LINALG_CUSOLVER_EIGH_H_
 
 #include <Eigen/Dense>
+#include <cstdint>
 
 namespace gpr {
 namespace linalg {
@@ -65,6 +66,16 @@ public:
     [[nodiscard]] bool gemmNN(const Eigen::MatrixXd& A,
                               const Eigen::MatrixXd& B,
                               Eigen::MatrixXd& C) const;
+
+    /// Solve L X = B in place for a lower-triangular L that stays on the
+    /// device between calls: the factor is uploaded when `epoch` or its
+    /// order changes and reused otherwise, so a run of posterior variance
+    /// queries against one training factor pays the upload once. Returns
+    /// false below the dispatch floor or on any device error (the caller
+    /// falls back to the Eigen triangular solve; B is then untouched).
+    [[nodiscard]] bool trsmLowerResident(std::uint64_t epoch,
+                                         const Eigen::MatrixXd& L,
+                                         Eigen::MatrixXd& B) const;
 
 private:
     CusolverEighLib();

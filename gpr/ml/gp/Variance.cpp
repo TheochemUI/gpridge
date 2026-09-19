@@ -7,6 +7,7 @@
 // the Laplace K-grid loop and the SVGD per-particle predict loop.
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../linalg/CusolverEigh.h"
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
 #include "Helpers.h"
@@ -727,8 +728,17 @@ void GaussianProcessRegression::
                                      query_indices, cross_covariance,
                                      /*serial_per_rank=*/true);
             cross_covariance = permuteTrainingRows(cross_covariance);
-            replicated_training_factor_.triangularView<Eigen::Lower>()
-                .solveInPlace(cross_covariance);
+            // The solve against the replicated factor is the cost of a
+            // variance query (0.09 s at 2806 rows on 14_hydro, 395 queries
+            // along one dimer walk); a device keeps the factor resident
+            // across the queries of one factor epoch.
+            auto& gpu = linalg::CusolverEighLib::instance();
+            if (!gpu.trsmLowerResident(replicated_training_factor_epoch_,
+                                       replicated_training_factor_,
+                                       cross_covariance)) {
+                replicated_training_factor_.triangularView<Eigen::Lower>()
+                    .solveInPlace(cross_covariance);
+            }
             K_post = prior - cross_covariance.transpose() * cross_covariance;
             solved_locally = true;
         }
