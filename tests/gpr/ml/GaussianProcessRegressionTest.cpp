@@ -1694,6 +1694,113 @@ TEST_F(GaussianProcessRegressionTest, TiedObjectiveGradientAndCurvatureMatchDiff
         << "exact " << leader_curvature << " numeric " << leader_numeric;
 }
 
+namespace {
+/// Energies and gradients of a smooth pair potential over every atom pair
+/// of the pair-local configuration, for each training configuration.
+gpr::Observation makePairPotentialObservation(
+    const gpr::AtomsConfiguration& cfg, const PairLocalTrainingSet& set)
+{
+    gpr::Observation observation;
+    observation.R.resize(set.n_conf, 9);
+    observation.E.resize(1, set.n_conf);
+    observation.G.resize(set.n_conf, 9);
+    for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i);
+        double energy = 0.0;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(9);
+        std::vector<Eigen::Vector3d> atoms(5);
+        for (int a = 0; a < 3; ++a)
+            atoms[a] = set.x.row(i).segment<3>(3 * a);
+        for (int f = 0; f < 2; ++f)
+            atoms[3 + f] =
+                cfg.atoms_froz_active.positions.row(0).segment<3>(3 * f);
+        for (int a = 0; a < 5; ++a)
+            for (int b = a + 1; b < 5; ++b) {
+                const Eigen::Vector3d d = atoms[a] - atoms[b];
+                const double r = d.norm();
+                const double stretch = r - 1.3;
+                const Eigen::Vector3d g = 2.0 * stretch * d / r;
+                energy += stretch * stretch;
+                if (a < 3) gradient.segment<3>(3 * a) += g;
+                if (b < 3) gradient.segment<3>(3 * b) -= g;
+            }
+        observation.E(0, i) = energy;
+        observation.G.row(i) = gradient;
+    }
+    return observation;
+}
+
+gpr::Observation headObservation(const gpr::Observation& all, Eigen::Index n)
+{
+    gpr::Observation head;
+    head.R = all.R.topRows(n);
+    head.E = all.E.leftCols(n);
+    head.G = all.G.topRows(n);
+    return head;
+}
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest, AppendedFactorMatchesRefactorization)
+{
+#ifndef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "the appended factor is the distributed backend's";
+#else
+    // A rebuild whose design extends the factorized rows under the same
+    // parameters appends to the cached factor; the posterior it yields is
+    // the refactorized one to roundoff.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 9, 31, 0.4);
+    const gpr::Observation all = makePairPotentialObservation(cfg, set);
+    const Eigen::VectorXd theta = pairLocalTheta();
+    const auto prepare = [&](gpr::GaussianProcessRegression& model) {
+        configurePairLocalModel(model, cfg, theta);
+        model.getLikGaussian().setSigma2(1.0e-4);
+        model.setUseZBLPriorMean(false);
+        model.setDisableOutputNormalization(true);
+    };
+    prepare(*this);
+    this->updateModelWithFullData(headObservation(all, 6));
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    EXPECT_TRUE(this->trainingFactorAppendable(9));
+    EXPECT_FALSE(this->trainingFactorAppendable(6));
+    const std::size_t appends = this->distributedFactorAppendsForTesting();
+    this->updateModelWithFullData(all);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    EXPECT_EQ(this->distributedFactorAppendsForTesting(), appends + 1);
+
+    gpr::GaussianProcessRegression fresh;
+    prepare(fresh);
+    fresh.updateModelWithFullData(all);
+    ASSERT_TRUE(fresh.isDecomposedSuccessfully());
+    EXPECT_EQ(fresh.distributedFactorAppendsForTesting(), 0U);
+
+    const PairLocalTrainingSet probes = makePairLocalTrainingSet(cfg, 3, 47, 0.3);
+    for (Eigen::Index i = 0; i < probes.n_conf; ++i) {
+        gpr::Observation query, reference;
+        query.R = probes.x.row(i);
+        reference.R = probes.x.row(i);
+        this->calculatePotential(query);
+        fresh.calculatePotential(reference);
+        ASSERT_EQ(query.E.size(), reference.E.size());
+        EXPECT_NEAR(query.E(0), reference.E(0),
+                    1e-9 * (1.0 + std::abs(reference.E(0))));
+        EXPECT_LE((query.G - reference.G).norm(),
+                  1e-9 * (1.0 + reference.G.norm()));
+        this->calculateVariance(query);
+        fresh.calculateVariance(reference);
+        EXPECT_LE((query.E - reference.E).norm(),
+                  1e-9 * (1.0 + reference.E.norm()));
+        EXPECT_LE((query.G - reference.G).norm(),
+                  1e-9 * (1.0 + reference.G.norm()));
+    }
+
+    // A parameter change ends the appendable state.
+    auto& sexpat = this->getSexpAtCovarianceFunction();
+    sexpat.setMagnSigma2(2.0 * sexpat.getMagnSigma2());
+    EXPECT_FALSE(this->trainingFactorAppendable(12));
+#endif
+}
+
 TEST_F(GaussianProcessRegressionTest, TiedFitReproducesTheBaseTypeFit)
 {
     // A fit with every fine type tied is the base-type fit itself: the

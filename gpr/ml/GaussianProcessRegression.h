@@ -2080,6 +2080,21 @@ public:
 
     /// Has a full or conditional hyperparameter fit been accepted?
     /// Trust decisions require a fitted posterior with calibrated parameters.
+    /// True when a full-data rebuild on ~observations~ configurations
+    /// would append to the cached distributed factor instead of
+    /// refactorizing: the factor is live, the design grows, and the
+    /// kernel parameters are those it was built with.
+    bool trainingFactorAppendable(Eigen::Index observations) const;
+    /// Rebuilds that appended to the cached distributed factor.
+    [[nodiscard]] std::size_t distributedFactorAppendsForTesting() const noexcept
+    {
+#ifdef GPR_LINALG_SCALAPACK
+        return distributed_factor_appends_for_testing_;
+#else
+        return 0;
+#endif
+    }
+
     bool hasBeenOptimized() const
     {
         return has_been_optimized_;
@@ -3407,6 +3422,20 @@ private:
     // Cholesky factor instead of an Eigen dense factor.
     bool training_cholesky_is_distributed_ = false;
     linalg::DistributedState::CholeskyFactorSnapshot parked_training_cholesky_;
+    /// What the cached distributed factor represents: the tiled design
+    /// rows, the constant-kernel update vector, the per-row likelihood
+    /// variance and the kernel parameters. A rebuild whose design extends
+    /// these rows under the same parameters appends to the factor
+    /// (O(n^2 k) for k new rows) instead of refactorizing (O(n^3)).
+    struct DistributedFactorSignature {
+        EigenMatrix rows;
+        Eigen::VectorXd constant;
+        Eigen::VectorXd noise;
+        Eigen::VectorXd theta;
+        double jitter = 0.0;
+        bool valid = false;
+    } distributed_factor_signature_;
+    std::size_t distributed_factor_appends_for_testing_ = 0;
 #endif
 
     // Physical output-noise variance. LikGaussian stores the corresponding
