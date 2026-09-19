@@ -1653,6 +1653,10 @@ TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
         model.setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::RGMIN_OPT);
         model.setRgminMethod(RGMIN_LBFGS);
+        // One fit per optimize call: no subset fit with a full-data retry,
+        // so the warm-start count is the count of optimize calls after
+        // the first.
+        model.setOptimizationSubsetHistory(0);
     };
     gpr::GaussianProcessRegression sequential;
     configure(sequential, start);
@@ -1662,7 +1666,7 @@ TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
         sequential.getSexpAtCovarianceFunction().combineParameters();
     ASSERT_TRUE(after_first.allFinite());
     sequential.optimize(second);
-    EXPECT_GE(sequential.rgminWarmStartsForTesting(), 1u);
+    EXPECT_EQ(sequential.rgminWarmStartsForTesting(), 1u);
     const std::size_t warm = sequential.lastFitEvaluationsForTesting();
     const Eigen::VectorXd warm_theta =
         sequential.getSexpAtCovarianceFunction().combineParameters();
