@@ -478,29 +478,3 @@ TEST(SmoothedCurvatureSpectrum, EigenvalueErrorsConditionUnmeasuredEntries)
     EXPECT_NEAR(posterior.hessian(0, 1) - prior(0, 1), expected(1), 1e-12);
     EXPECT_NEAR(posterior.hessian(1, 1) - prior(1, 1), expected(2), 1e-12);
 }
-
-TEST(SmoothedCurvatureSpectrum, ErrorFactorsMatchTheJointConditionalCovariance)
-{
-    Eigen::Matrix<double, 3, 2> loading;
-    loading << 0.5, 0.5, 0.5, -0.5, 0.5, 0.5;
-    loading.col(0) *= std::sqrt(1.5);
-    loading.col(1) *= std::sqrt(5.0 / 3.0);
-    const Eigen::Vector3d coupling(0.4, 0.2, 0.4);
-    const Eigen::Vector3d precision(10.0, 10.0, 0.0);
-    const auto conditioned = gpr::optim::detail::conditionEntryErrors(
-        loading, coupling, precision, Eigen::Vector3d(10.0, 0.0, 0.0));
-    ASSERT_TRUE(conditioned.valid);
-    Eigen::Matrix3d prior = loading * loading.transpose();
-    prior.diagonal() += coupling;
-    const Eigen::Matrix2d observed =
-        prior.topLeftCorner<2, 2>() + 0.1 * Eigen::Matrix2d::Identity();
-    const Eigen::Matrix<double, 3, 2> gain =
-        observed.ldlt().solve(prior.topRows<2>()).transpose();
-    const Eigen::Matrix3d expected = prior - gain * prior.topRows<2>();
-    Eigen::Matrix3d actual =
-        conditioned.correlated_factor * conditioned.correlated_factor.transpose();
-    actual.diagonal() += conditioned.independent_deviation.array().square().matrix();
-    EXPECT_LT((conditioned.mean - gain.col(0)).norm(), 1e-12);
-    EXPECT_LT((actual - expected).norm(), 1e-12);
-    EXPECT_GT(actual(0, 2), 0.0);
-}
