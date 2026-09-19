@@ -71,7 +71,8 @@ Checked here:
      over the stencil errors of lambda, f and b, is resolved negative,
      and otherwise the search converges the force along the mode to the
      target |f| = (lambda^2 - s^2) / (2 |b|), where the sign becomes
-     decidable at one spread s.
+     decidable at one spread s. A target below the stencil's force error
+     h s is beyond the search: the point's index then stands.
 """
 
 import sympy as sp
@@ -175,6 +176,9 @@ def main() -> None:
     # The force target of the certificate: the |f| at which the discriminant
     # equals the stencil spread s squared, so the stationary curvature's
     # magnitude is exactly the spread and its sign decidable at one spread.
+    # A target below the stencil's force error h s (the force at the
+    # stencil points is known no better) is not decidable by any search
+    # the stencil judges; the point's index then stands.
     s_sym = sp.Symbol("s", positive=True)
     target = sp.solve(sp.Eq(discriminant, s_sym**2), f)[0]
     assert sp.simplify(target - (lam**2 - s_sym**2) / (2 * b)) == 0

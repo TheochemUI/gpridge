@@ -726,7 +726,7 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
                       << ", force target " << stationary.force_target
                       << std::endl;
             if (stationary.valid && !(stationary.upper < 0.0) &&
-                std::isfinite(stationary.force_target) &&
+                stationary.force_decidable &&
                 stationary.force_target < force_tol) {
                 out.polish_force_target = stationary.force_target;
                 out.reason = "second curvature negative at the point, "
