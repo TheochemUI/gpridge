@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <sstream>
 #include <random>
 #include <string>
 #include <unordered_map>
@@ -1618,6 +1619,109 @@ TEST_F(GaussianProcessRegressionTest, SubsetVarianceBoundsTheFullPosterior)
 }
 
 #ifdef USE_ANNEAL
+TEST_F(GaussianProcessRegressionTest, PopulationPriorAnchorsTheLengthScalePrior)
+{
+    // The population table gives an element pair a log length-scale
+    // location and width; every pair type of that element pair in a run is
+    // anchored there in the kernel's hierarchical prior with that width,
+    // while a pair the population has not seen keeps the run's own scale.
+    std::istringstream table(
+        "# population prior v1\n"
+        "1 1 12 -1.2 0.5\n"
+        "6 6 30 -1.65 0.4\n");
+    gpr::priors::PopulationPrior population;
+    ASSERT_TRUE(population.read(table));
+    EXPECT_EQ(population.size(), 2u);
+    ASSERT_NE(population.find(1, 1), nullptr);
+    EXPECT_EQ(population.find(1, 1)->cells, 12);
+    EXPECT_EQ(population.find(6, 6), population.find(6, 6));
+    EXPECT_EQ(population.find(8, 8), nullptr);
+    std::istringstream bad("1 1 12 -1.2 -0.5\n");
+    gpr::priors::PopulationPrior refused;
+    EXPECT_FALSE(refused.read(bad));
+
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const auto entries = population.perPairtype(cfg);
+    ASSERT_EQ(entries.size(), static_cast<std::size_t>(cfg.n_pt));
+    // The fixture's moving atoms are hydrogen (types 0 and 1); its frozen
+    // active atoms (type 2) carry no atomic number, so a pair type with a
+    // frozen atom has no element pair and stays with the run's own scale.
+    std::vector<bool> seen(static_cast<std::size_t>(cfg.n_pt), false);
+    for (Eigen::Index ti = 0; ti < 2; ++ti)
+        for (Eigen::Index tj = ti; tj < 2; ++tj) {
+            const auto k = static_cast<Eigen::Index>(cfg.pairtype(ti, tj));
+            if (k >= 0 && k < cfg.n_pt) seen[static_cast<std::size_t>(k)] = true;
+        }
+    ASSERT_TRUE(std::any_of(seen.begin(), seen.end(), [](bool b) { return b; }));
+    for (Eigen::Index k = 0; k < cfg.n_pt; ++k) {
+        const auto* entry = entries[static_cast<std::size_t>(k)];
+        if (seen[static_cast<std::size_t>(k)]) {
+            ASSERT_NE(entry, nullptr) << "pair type " << k;
+            EXPECT_EQ(entry->element_a, 1);
+        } else {
+            EXPECT_EQ(entry, nullptr) << "pair type " << k;
+        }
+    }
+
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 6, 29);
+    gpr::Observation observation;
+    observation.R.resize(set.n_conf, 9);
+    observation.E.resize(1, set.n_conf);
+    observation.G.resize(set.n_conf, 9);
+    for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i);
+        observation.E(0, i) = set.y(i);
+        for (Eigen::Index dim = 0; dim < 9; ++dim)
+            observation.G(i, dim) = set.y(set.n_conf + dim * set.n_conf + i);
+    }
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, pairLocalTheta());
+    model.setPopulationPrior(population);
+    model.setHyperparameters(observation, cfg, true, true, true);
+    auto& kernel = model.getSexpAtCovarianceFunction();
+    ASSERT_TRUE(kernel.hasHierarchicalPrior());
+    const Eigen::VectorXd mu = kernel.hierarchicalPriorMu();
+    ASSERT_EQ(mu.size(), cfg.n_pt + 1);
+    for (Eigen::Index k = 0; k < cfg.n_pt; ++k) {
+        if (seen[static_cast<std::size_t>(k)]) {
+            EXPECT_TRUE(kernel.hierarchicalAnchored(k)) << "pair type " << k;
+            EXPECT_DOUBLE_EQ(mu(k + 1), -1.2);
+            EXPECT_DOUBLE_EQ(kernel.hierarchicalPriorVariance(k + 1), 0.25);
+        } else {
+            EXPECT_FALSE(kernel.hierarchicalAnchored(k)) << "pair type " << k;
+        }
+    }
+    // The log prior's gradient on an anchored type is the log-Gaussian's,
+    // in both prior branches of the kernel: the classic joint prior of the
+    // gprd profiles and the hierarchical branch of the extended profile.
+    // The profile is chosen before the fit, as a run does (choosing a
+    // classic profile resets the kernel's priors).
+    const auto check_anchored_gradient = [&](gpr::SexpatCF& sexpat) {
+        const Eigen::VectorXd theta = sexpat.combineParameters();
+        const auto lpg = sexpat.calculateLogPriorGradient();
+        ASSERT_EQ(lpg.cols(), theta.size());
+        for (Eigen::Index k = 0; k < cfg.n_pt; ++k) {
+            if (!seen[static_cast<std::size_t>(k)]) continue;
+            EXPECT_NEAR(lpg(0, k + 1), -(theta(k + 1) + 1.2) / 0.25, 1e-9)
+                << "pair type " << k;
+        }
+    };
+    check_anchored_gradient(kernel);
+    for (const auto profile: {gpr::GPModelProfile::GPRD_ZBL,
+                              gpr::GPModelProfile::EXTENDED}) {
+        gpr::GaussianProcessRegression profiled;
+        configurePairLocalModel(profiled, cfg, pairLocalTheta());
+        profiled.setModelProfile(profile);
+        profiled.setPopulationPrior(population);
+        profiled.setHyperparameters(observation, cfg, true, true, true);
+        auto& sexpat = profiled.getSexpAtCovarianceFunction();
+        ASSERT_TRUE(sexpat.hasHierarchicalPrior());
+        check_anchored_gradient(sexpat);
+        if (profile == gpr::GPModelProfile::EXTENDED)
+            EXPECT_TRUE(std::isfinite(sexpat.calculateLogPrior()));
+    }
+}
+
 #ifdef USE_RGMIN
 TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
 {

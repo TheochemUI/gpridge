@@ -626,6 +626,8 @@ struct GPNEBConfig {
     /// the true surface. Needs rgsaddle_library.
     bool rgsaddle_refine = false;
     bool use_ls_prior = true;
+    /// Population prior table (gpr/prior/PopulationPrior.h); empty is none.
+    std::string gp_population_prior;
     // Floor the per-pair length-scale seed and MAP anchor at the covalent
     // descriptor scale (see
     // GaussianProcessRegression::setLengthScaleSeedChemicalFloor).

@@ -445,6 +445,7 @@ struct CliArgs {
     // corpus directory from the --pos file's directory.
     std::string gp_observation_archive = "auto";
     std::string gp_seed_archive;                // --gp-seed-archive <dir>
+    std::string gp_population_prior;            // --gp-population-prior <file>
     std::string gp_seed_noise = "destination";  // --gp-seed-noise
     std::string gp_fit_only;
     bool gp_fit_warm_start = false;
@@ -775,6 +776,13 @@ CliArgs parseCli(int argc, char** argv)
                          "accurate observation (auto = <pos dir>/obs-archive)")
                    .handler([&](std::string_view value) {
                        args.gp_observation_archive = std::string(value);
+                   }));
+    parser.add(Option("--gp-population-prior")
+                   .argName("FILE")
+                   .help("population prior table of log length scales per "
+                         "element pair (gpr/prior/PopulationPrior.h)")
+                   .handler([&](std::string_view value) {
+                       args.gp_population_prior = std::string(value);
                    }));
     parser.add(Option("--gp-seed-archive")
                    .argName("DIR")
@@ -1630,6 +1638,16 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setUseZBLPriorMean(cli.use_zbl_prior_mean);
     gp->setUseFFPriorMean(cli.use_ff_prior_mean);
     gp->setUseLsPrior(cli.ls_prior);
+    if (!cli.gp_population_prior.empty()) {
+        std::ifstream table(cli.gp_population_prior);
+        gpr::priors::PopulationPrior population;
+        if (!table || !population.read(table)) {
+            std::cerr << "Error: population prior table unreadable: "
+                      << cli.gp_population_prior << "\n";
+            std::exit(2);
+        }
+        gp->setPopulationPrior(std::move(population));
+    }
     if (cli.theta_shift_skip_tol > 0.0) {
         gp->setObjectiveStationaritySkipThreshold(cli.theta_shift_skip_tol);
     }
