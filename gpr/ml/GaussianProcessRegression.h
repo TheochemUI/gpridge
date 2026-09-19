@@ -1724,6 +1724,18 @@ public:
     {
         return last_anneal_stage_;
     }
+    /// Objective evaluations of the last hyperparameter fit.
+    [[nodiscard]] std::size_t lastFitEvaluationsForTesting() const noexcept
+    {
+        return last_fit_evaluations_;
+    }
+#ifdef USE_RGMIN
+    /// Fits the rgmin sessions started from the previous fit's memory.
+    [[nodiscard]] std::size_t rgminWarmStartsForTesting() const noexcept;
+    /// Drop the rgmin sessions' memory: the next fit starts cold. Called
+    /// when the parameters move to another basin (an anneal stage).
+    void forgetRgminSessions() noexcept;
+#endif
     [[nodiscard]] HyperparameterOptimizationMode
     getHyperparameterOptimizationMode() const noexcept
     {

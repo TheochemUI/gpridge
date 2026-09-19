@@ -1,8 +1,8 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
-# Box-constrained zoom retains its feasible Armijo endpoint on exhaustion.
-revision = 3f7ecc462cc2f4c20efaa42e6ec40a6028fb80b0
+# Solver::rebase keeps the quasi-Newton memory across a sequence of fits.
+revision = 19a28bc87e08f3a21d7a8489bafc7a51187b79e9
 
 [provide]
 dependency_names = rgmin

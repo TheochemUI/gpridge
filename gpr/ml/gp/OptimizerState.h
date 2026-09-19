@@ -14,6 +14,11 @@ namespace gpr {
 /// without instantiating solver variants or their objective templates.
 struct GaussianProcessRegression::OptimizerState {
     funcmin::ParamOptimizer optimizer;
+#ifdef USE_RGMIN
+    /// The L-BFGS fit that takes over from a stalled SCG; kept across
+    /// fits so its session memory warm-starts the next.
+    funcmin::RgminOpt scg_alternative;
+#endif
 };
 
 }  // namespace gpr
