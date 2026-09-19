@@ -1518,7 +1518,55 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         IndexVerdict verdict = IndexVerdict::Undecided;
         Eigen::Index escape_mode = 1;
         double smoothing_seconds = 0.0;
+        bool negative_ritz_refined = false;
+        Eigen::MatrixXd measured_negative_pair;
         while (verdict == IndexVerdict::Undecided) {
+            // Two negative Ritz values suffice to reject index one. When
+            // refining that pair costs less than measuring the complement,
+            // test its sign directly before expanding the posterior. The
+            // coarse and fine actions use the same two directions: mixing
+            // coarse columns does not preserve their truncation terms.
+            const Eigen::Index measured_count =
+                static_cast<Eigen::Index>(columns.size());
+            constexpr Eigen::Index pair_refinement_calls = 4 * 2;
+            if (!negative_ritz_refined &&
+                pair_refinement_calls < 2 * (dimension - measured_count)) {
+                Eigen::MatrixXd measured_basis(dimension, measured_count);
+                Eigen::MatrixXd measured_action(dimension, measured_count);
+                for (Eigen::Index j = 0; j < measured_count; ++j) {
+                    measured_basis.col(j) = columns[j].direction;
+                    measured_action.col(j) = columns[j].action;
+                }
+                const auto measured = gpr::optim::analyzeMeasuredCurvature(
+                    measured_basis, measured_action);
+                if (measured.valid && measured.curvatures(1) < 0.0) {
+                    negative_ritz_refined = true;
+                    const Eigen::MatrixXd pair =
+                        physical * measured.modes.leftCols(2);
+                    const auto refined = gpr::optim::refineMeasuredCurvature(
+                        midpoint.R.row(0).transpose(), pair, separation,
+                        [&](const Eigen::MatrixXd& positions) {
+                            gpr::Observation probes;
+                            probes.R.resize(positions.rows(), positions.cols());
+                            probes.R = positions;
+                            measure(probes);
+                            return Eigen::MatrixXd(probes.G);
+                        });
+                    if (!refined.valid) return false;
+                    log_man << "Second negative mode: refined measured Ritz "
+                               "pair from "
+                            << measured_count << " of " << dimension
+                            << " directions, curvatures "
+                            << refined.curvatures.transpose()
+                            << ", negative-pair upper bound "
+                            << refined.negative_pair_upper_bound << ".\n";
+                    if (refined.negative_pair_upper_bound < 0.0) {
+                        measured_negative_pair = refined.modes;
+                        verdict = IndexVerdict::Escape;
+                        break;
+                    }
+                }
+            }
             {
                 const auto smoothing_start = std::chrono::steady_clock::now();
                 smoothed = gpr::optim::smoothMeasuredCurvature(
@@ -1748,9 +1796,13 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             index_search_directions_.resize(0, 0);
             return true;
         }
-        unstable.resize(midpoint.R.cols(), 2);
-        unstable.col(0) = physical * smoothed.modes.col(0);
-        unstable.col(1) = physical * smoothed.modes.col(escape_mode);
+        if (measured_negative_pair.cols() == 2) {
+            unstable = std::move(measured_negative_pair);
+        } else {
+            unstable.resize(midpoint.R.cols(), 2);
+            unstable.col(0) = physical * smoothed.modes.col(0);
+            unstable.col(1) = physical * smoothed.modes.col(escape_mode);
+        }
         escape = unstable.col(1);
     }
 
