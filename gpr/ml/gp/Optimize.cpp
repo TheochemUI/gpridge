@@ -303,6 +303,13 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                        "hyperparameters.\n";
     }
     active_posterior_.reset();
+    if (has_been_optimized_ && scg_opt_settings.active_parameters.empty()) {
+        // A full refit releases the seed's identifiability mask. Active
+        // refits carry an explicit mask or an anchor-conditioned residual;
+        // a changed target must not remain confined to the seed's amplitude.
+        scg_opt_settings.active_parameters =
+            fullRefitMask(sexpat_cov_func.get(), lik_gaussian.get());
+    }
     if (sexpat_cov_func &&
         lengthScaleTiesActive(sexpat_cov_func->getLengthScaleRef().size())) {
         // Subset selection and identifiability use the same constrained
