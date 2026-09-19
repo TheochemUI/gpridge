@@ -407,7 +407,7 @@ struct CliArgs {
     bool gp_nonperiodic = false;
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
-    bool gp_additive_pair_residuals = true;  // --gp-additive-pair-residuals
+    bool gp_additive_pair_residuals = false;  // --gp-additive-pair-residuals
     std::string gp_prior_mean_statistic = "mean";  // --gp-prior-mean-statistic
     double gp_pair_cutoff = 0.0;
     double gp_pair_cutoff_width = 0.0;
@@ -1199,7 +1199,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "Compare an additive two-body correction (one squared exponential per "
      "pair type on the inverse distance, summed over pairs) alone and on top "
      "of the pair correction in every active refit. One measured row then "
-     "moves every pair of its type. Default true."},
+     "moves every pair of its type. Default false."},
     {"Oracle / potential", "--nwchem-basis <name>",
      "NWChem Gaussian basis (default sto-3g). Needs -Duse_rgpot_nwchem=true "
      "and NWCHEMC_LIBRARY / RGPOT_NWCHEMC_ENGINE at runtime."},

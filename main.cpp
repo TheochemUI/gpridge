@@ -433,7 +433,7 @@ struct CliArgs {
     std::string gp_environment_types;
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
-    bool gp_additive_pair_residuals = true;
+    bool gp_additive_pair_residuals = false;
     std::string gp_prior_mean_statistic = "mean";
     double gp_pair_cutoff = 0.0;
     double gp_pair_cutoff_width = 0.0;
@@ -731,7 +731,7 @@ CliArgs parseCli(int argc, char** argv)
             .help("compare an additive two-body correction, one squared "
                   "exponential per pair type on the inverse distance summed "
                   "over pairs, alone and on top of the pair correction "
-                  "(default true)")
+                  "(default false)")
             .handler([&](std::string_view value) {
                 if (value != "true" && value != "false")
                     throw std::invalid_argument(
