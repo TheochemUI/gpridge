@@ -24,18 +24,22 @@ lowest eigenvalue of minus fourteen (the random-matrix edge), so the
 loop measured twenty-six of thirty-three columns on c5ht. Surrogate
 Hessian errors are structured, mostly eigenvalue errors with small
 rotations; only the couplings build a bulk, at their own fitted scale.
-All three variances are fitted by the marginal of the measured
-columns (coordinate ascent, each coordinate bracketed as in item 4).
+All three variances are fitted by a product of measured entry marginals
+(coordinate ascent, each coordinate bracketed as in item 4). This
+composite likelihood does not include cross-entry covariance in the fit.
 The data are measured Hessian columns: a central difference along the
 unit direction u is the maximum likelihood estimate of H u, and the
-stencil's truncation estimate is its observed information tau. Smooth
-conditions the prior on those columns entry by entry; kappa is the
-maximizer of the marginal of the measured columns.
+stencil's truncation estimate supplies the observation variance, whose
+inverse is its information tau. Smooth conditions the joint prior on the
+columns, retaining the correlations induced by shared eigenvalue errors.
+The exact joint conditioning and its latent reduction are checked in
+derive_structured_hessian_conditioning.py. The scalar checks here apply
+to the coupling component and the marginal terms, not the full posterior.
 
 Checked here:
-  1. the prior is rotation invariant: Var(w^T H w) = 1/kappa for every
-     unit w, so any orthonormal basis may hold the measured directions;
-  2. the entrywise posterior: precisions add, the mean is precision
+  1. the isotropic coupling component is rotation invariant:
+     Var(w^T C w) = 1/kappa for every unit w;
+  2. a scalar Gaussian posterior: precisions add, the mean is precision
      weighted;
   3. an entry measured twice (from two measured columns, by symmetry)
      enters the marginal through its precision-weighted mean with the
@@ -51,7 +55,7 @@ Checked here:
      uncertain coupling x to a higher level at gap g is a - x^2 / g +
      O(x^4), so an unmeasured coupling of variance V lowers the expected
      low eigenvalue by V / g. The first-order spread of an eigenvalue
-     misses this; the code therefore samples the entrywise posterior and
+     misses this; the code therefore samples the joint matrix posterior and
      reads the mean and spread of every sorted eigenvalue from the
      samples;
   7. the stationarity floor (reported, not applied; the certificate
