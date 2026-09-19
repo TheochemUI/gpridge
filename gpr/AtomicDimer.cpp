@@ -1481,6 +1481,35 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 trial.G.allFinite() && trial.E(0, 0) < midpoint.E(0, 0)) {
                 recovery = trial;
                 escaped = true;
+                // Follow the measured descent along the mode while the
+                // energy keeps falling, doubling the displacement. A
+                // weak negative mode (10_ene: -0.0024 eV/A^2) descends by
+                // 3e-6 eV over the first 0.05 A; a refit cannot represent
+                // that curvature and the dimer climbs back to the same
+                // point, spending ninety oracle calls per cycle. Walking
+                // the mode on the true surface until the energy rises
+                // lands where its curvature has turned, and the retained
+                // rows span the mode.
+                for (double next = 2.0 * length;; next *= 2.0) {
+                    gpr::Observation further;
+                    further.R = midpoint.R + sign * next * escape.transpose();
+                    gpr::LBFGSInfo further_info;
+                    (void)limitTranslationGeometry(midpoint.R, further_info,
+                                                   further.R);
+                    (void)retractTranslationGeometry(midpoint.R, further.R);
+                    (void)limitTranslationGeometry(midpoint.R, further_info,
+                                                   further.R);
+                    if (!further.R.allFinite() ||
+                        dimerGeometriesCoincide(further.R, recovery.R))
+                        break;
+                    measure(further);
+                    if (!(further.E.size() > 0 &&
+                          std::isfinite(further.E(0, 0)) &&
+                          further.G.allFinite() &&
+                          further.E(0, 0) < recovery.E(0, 0)))
+                        break;
+                    recovery = further;
+                }
                 break;
             }
         }
