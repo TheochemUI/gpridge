@@ -1461,6 +1461,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     // determines its admissible length on the nonlinear surface. The first
     // downhill trial suffices. Halving ends at coordinate resolution.
     bool escaped = false;
+    last_escape_descent_calls_ = 0;
     for (double length = step; !escaped; length *= 0.5) {
         bool distinct_trial = false;
         for (double sign: {-1.0, 1.0}) {
@@ -1503,6 +1504,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         dimerGeometriesCoincide(further.R, recovery.R))
                         break;
                     measure(further);
+                    ++last_escape_descent_calls_;
                     if (!(further.E.size() > 0 &&
                           std::isfinite(further.E(0, 0)) &&
                           further.G.allFinite() &&
