@@ -166,11 +166,13 @@ struct StructuredEntryMarginal {
 };
 
 /// Maximize sum_k [-log(sum_p c_pk v_p + s_k) - r_k^2 / (sum_p c_pk v_p + s_k)]
-/// / 2 over the prior variances v_p >= 0. Each term rises in a coordinate only
+/// / 2 over the prior variances v_p >= 0, or the supplied joint evidence.
+/// Each marginal term rises in a coordinate only
 /// while r_k^2 exceeds the total variance, so each coordinate's maximizer lies
 /// in [0, max_k (r_k^2 - s_k - other terms) / c_pk]; coordinate ascent by
 /// golden section in log scale, the origin compared separately, until a sweep
-/// moves no coordinate.
+/// moves no coordinate. Joint fitting uses these scales to initialize an
+/// expanding bracket and retains each coordinate's feasible improvement.
 inline void maximizeEntryMarginal(
     const std::vector<std::vector<double>>& coefficients,
     const std::vector<double>& residual_sq, const std::vector<double>& noise,
