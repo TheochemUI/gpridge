@@ -1246,15 +1246,29 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             if (spectrum.info() != Eigen::Success ||
                 !spectrum.eigenvalues().allFinite())
                 return false;
-            transverse_resolution = refined.resolution;
-            positive_transverse = refined.curvatures(1) > refined.resolution;
-            resolved =
-                positive_transverse || refined.negative_pair_upper_bound < 0.0;
+            transverse_resolution = gpr::optim::refinedCurvatureResolution(
+                refined.resolution, anharmonic_scale);
+            const auto sign = gpr::optim::refinedCurvatureSign(
+                refined.curvatures(1), refined.resolution, anharmonic_scale);
+            // Within the stencil's resolution of zero the mode is flat as far
+            // as any affordable stencil can tell: index one at that
+            // resolution, as the validation stencil reads a soft mode.
+            positive_transverse =
+                sign != gpr::optim::RefinedCurvatureSign::Negative;
+            const bool negative_transverse =
+                sign == gpr::optim::RefinedCurvatureSign::Negative &&
+                refined.negative_pair_upper_bound < 0.0;
+            resolved = positive_transverse || negative_transverse;
             log_man << "Second negative mode: refined Ritz curvatures "
                     << refined.curvatures.transpose() << " at separation "
                     << fine_step << ", resolution " << refined.resolution
+                    << " (stencil " << transverse_resolution << ")"
                     << ", negative-pair upper bound "
-                    << refined.negative_pair_upper_bound << ".\n";
+                    << refined.negative_pair_upper_bound
+                    << (sign == gpr::optim::RefinedCurvatureSign::Unresolved
+                            ? ", unresolved: flat at this stencil"
+                            : "")
+                    << ".\n";
             coarse = std::move(fine);
         }
         if (!resolved) return false;

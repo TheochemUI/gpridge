@@ -5,6 +5,7 @@
 #define GPR_OPTIMIZATION_RICHARDSON_CURVATURE_H_
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <cmath>
 
 namespace gpr {
@@ -29,6 +30,40 @@ inline Eigen::VectorXd richardsonTruncation(const Eigen::VectorXd& at_h,
                                             const Eigen::VectorXd& at_2h)
 {
     return (at_2h - at_h) / 3.0;
+}
+
+/// What a refined (Richardson) curvature says about the sign of a mode.
+/// The refinement's own truncation estimate is not the only resolution
+/// scale: the coarse stencil that spawned it measured an anharmonicity
+/// scale, and a Taylor series that changed sign between h and 2h is not
+/// resolved below it. A curvature within the larger of the two scales of
+/// zero is unresolved: no stencil the run can afford separates it from a
+/// flat mode, and repeating the same measurement cannot either (10_ene:
+/// -0.0024 then -0.0007 eV/A^2 against an anharmonic scale of 0.002, each
+/// escape returning to the same point at 90 oracle calls; 17_oxycope:
+/// -6e-5 against 5e-4).
+enum class RefinedCurvatureSign { Positive, Negative, Unresolved };
+
+inline double refinedCurvatureResolution(double refined_resolution,
+                                         double anharmonic_scale) noexcept
+{
+    double resolution =
+        std::isfinite(refined_resolution) ? std::abs(refined_resolution) : 0.0;
+    if (std::isfinite(anharmonic_scale))
+        resolution = std::max(resolution, std::abs(anharmonic_scale));
+    return resolution;
+}
+
+inline RefinedCurvatureSign refinedCurvatureSign(
+    double curvature, double refined_resolution,
+    double anharmonic_scale) noexcept
+{
+    const double resolution =
+        refinedCurvatureResolution(refined_resolution, anharmonic_scale);
+    if (!std::isfinite(curvature)) return RefinedCurvatureSign::Unresolved;
+    if (curvature > resolution) return RefinedCurvatureSign::Positive;
+    if (curvature < -resolution) return RefinedCurvatureSign::Negative;
+    return RefinedCurvatureSign::Unresolved;
 }
 
 /// A single-separation curvature stands on its own when its magnitude
