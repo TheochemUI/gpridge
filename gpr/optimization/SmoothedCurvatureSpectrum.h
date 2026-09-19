@@ -75,6 +75,18 @@ struct SmoothedCurvatureSpectrum {
 
 namespace detail {
 
+/// Factor the Gaussian latent precision through its augmented square root.
+/// The identity rows preserve prior uncertainty orthogonal to observations
+/// without adding it to a normal matrix at the observation's precision scale.
+inline Eigen::HouseholderQR<Eigen::MatrixXd> latentGaussianFactor(
+    const Eigen::MatrixXd& design)
+{
+    Eigen::MatrixXd augmented(design.rows() + design.cols(), design.cols());
+    augmented.topRows(design.rows()) = design;
+    augmented.bottomRows(design.cols()).setIdentity();
+    return Eigen::HouseholderQR<Eigen::MatrixXd>(augmented);
+}
+
 /// Conditional error in the unique symmetric entries. The independent
 /// coupling residual and the latent eigenvalue errors form separate
 /// Gaussian factors; their covariance is diagonal + factor * factor^T.
@@ -100,20 +112,25 @@ inline ConditionedEntryErrors conditionEntryErrors(
         coupling_variance.array() * attenuation;
     const Eigen::MatrixXd attenuated =
         attenuation.matrix().asDiagonal() * loading;
-    const Eigen::MatrixXd weighted = precision.asDiagonal() * attenuated;
-    Eigen::MatrixXd latent_precision =
-        Eigen::MatrixXd::Identity(loading.cols(), loading.cols());
-    latent_precision.noalias() += loading.transpose() * weighted;
-    const Eigen::LLT<Eigen::MatrixXd> factor(latent_precision);
-    if (factor.info() != Eigen::Success) return out;
-    const Eigen::VectorXd rhs =
-        loading.transpose() *
-        (attenuation * weighted_residual.array()).matrix();
+    const Eigen::VectorXd observation_scale =
+        (precision.array() * attenuation).sqrt();
+    const auto factor =
+        latentGaussianFactor(observation_scale.asDiagonal() * loading);
+    Eigen::VectorXd rhs =
+        Eigen::VectorXd::Zero(loading.rows() + loading.cols());
+    for (Eigen::Index i = 0; i < loading.rows(); ++i)
+        if (precision(i) > 0.0)
+            rhs(i) = observation_scale(i) *
+                     (weighted_residual(i) / precision(i));
     out.mean = independent_variance.cwiseProduct(weighted_residual);
     out.mean.noalias() += attenuated * factor.solve(rhs);
     out.independent_deviation = independent_variance.array().sqrt();
-    out.correlated_factor =
-        factor.matrixL().solve(attenuated.transpose()).transpose();
+    const Eigen::MatrixXd upper =
+        factor.matrixQR().topRows(loading.cols()).triangularView<Eigen::Upper>();
+    out.correlated_factor = upper.transpose()
+                                .triangularView<Eigen::Lower>()
+                                .solve(attenuated.transpose())
+                                .transpose();
     out.valid = out.mean.allFinite() && out.independent_deviation.allFinite() &&
                 out.correlated_factor.allFinite();
     return out;
@@ -148,19 +165,22 @@ struct StructuredEntryMarginal {
             diagonal.array().sqrt().inverse();
         const Eigen::MatrixXd whitened =
             inverse_deviation.asDiagonal() * loading * deviation.asDiagonal();
-        Eigen::MatrixXd precision =
-            Eigen::MatrixXd::Identity(loading.cols(), loading.cols());
-        precision.noalias() += whitened.transpose() * whitened;
-        const Eigen::LLT<Eigen::MatrixXd> factor(precision);
-        if (factor.info() != Eigen::Success) return refused;
+        const auto factor = latentGaussianFactor(whitened);
+        const Eigen::VectorXd diagonal_factor =
+            factor.matrixQR().topRows(loading.cols()).diagonal().cwiseAbs();
+        if (!(diagonal_factor.array() > 0.0).all() ||
+            !diagonal_factor.allFinite())
+            return refused;
         const Eigen::VectorXd y = inverse_deviation.cwiseProduct(residual);
-        const Eigen::VectorXd mean = factor.solve(whitened.transpose() * y);
+        Eigen::VectorXd rhs =
+            Eigen::VectorXd::Zero(loading.rows() + loading.cols());
+        rhs.head(loading.rows()) = y;
+        const Eigen::VectorXd mean = factor.solve(rhs);
         // The residual and latent prior norms equal r^T C^-1 r without
         // subtracting two large quadratic forms for precise observations.
         const double quadratic =
             (y - whitened * mean).squaredNorm() + mean.squaredNorm();
-        double logdet =
-            2.0 * factor.matrixLLT().diagonal().array().log().sum();
+        double logdet = 2.0 * diagonal_factor.array().log().sum();
         for (Eigen::Index i = 0; i < diagonal.size(); ++i) {
             const double ratio = variances[2] * coupling(i) / noise(i);
             logdet += std::isfinite(ratio)
