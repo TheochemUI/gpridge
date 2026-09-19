@@ -1653,16 +1653,23 @@ TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
         model.setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::RGMIN_OPT);
         model.setRgminMethod(RGMIN_LBFGS);
+        // A fit that does not converge starts the next one cold: the
+        // fixture's fits converge at this gradient tolerance, so the memory
+        // carries over.
+        model.setFitTolerancesForTesting(1e-2, 1e-2);
     };
+    // An optimize call may hold more than one fit (a subset fit retried on
+    // every row): warm starts are counted per call as the difference.
     gpr::GaussianProcessRegression sequential;
     configure(sequential, start);
     sequential.optimize(first);
-    EXPECT_EQ(sequential.rgminWarmStartsForTesting(), 0u);
+    const std::size_t after_first_call = sequential.rgminWarmStartsForTesting();
     const Eigen::VectorXd after_first =
         sequential.getSexpAtCovarianceFunction().combineParameters();
     ASSERT_TRUE(after_first.allFinite());
     sequential.optimize(second);
-    EXPECT_GE(sequential.rgminWarmStartsForTesting(), 1u);
+    // The second call's first fit starts from the first call's memory.
+    EXPECT_GT(sequential.rgminWarmStartsForTesting(), after_first_call);
     const std::size_t warm = sequential.lastFitEvaluationsForTesting();
     const Eigen::VectorXd warm_theta =
         sequential.getSexpAtCovarianceFunction().combineParameters();
@@ -1670,7 +1677,6 @@ TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
     gpr::GaussianProcessRegression cold_model;
     configure(cold_model, after_first);
     cold_model.optimize(second);
-    EXPECT_EQ(cold_model.rgminWarmStartsForTesting(), 0u);
     const std::size_t cold = cold_model.lastFitEvaluationsForTesting();
     const Eigen::VectorXd cold_theta =
         cold_model.getSexpAtCovarianceFunction().combineParameters();
@@ -1684,11 +1690,14 @@ TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
     EXPECT_TRUE(cold_theta.allFinite());
     EXPECT_NEAR(warm_theta(0), cold_theta(0), 1e-2);
 
-    // A forgotten session starts cold again.
+    // A forgotten session starts cold: the call warm-starts at most the
+    // fits after its first, one fewer than the same call with memory.
+    const std::size_t with_memory =
+        sequential.rgminWarmStartsForTesting() - after_first_call;
     sequential.forgetRgminSessions();
     const std::size_t before = sequential.rgminWarmStartsForTesting();
     sequential.optimize(second);
-    EXPECT_EQ(sequential.rgminWarmStartsForTesting(), before);
+    EXPECT_LT(sequential.rgminWarmStartsForTesting() - before, with_memory);
 }
 #endif
 
