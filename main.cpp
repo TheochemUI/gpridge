@@ -434,6 +434,7 @@ struct CliArgs {
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
     bool gp_additive_pair_residuals = false;
+    bool gp_ls_seed_chemical_floor = true;
     std::string gp_prior_mean_statistic = "mean";
     double gp_pair_cutoff = 0.0;
     double gp_pair_cutoff_width = 0.0;
@@ -737,6 +738,19 @@ CliArgs parseCli(int argc, char** argv)
                     throw std::invalid_argument(
                         "--gp-additive-pair-residuals expects true or false");
                 args.gp_additive_pair_residuals = value == "true";
+            }));
+    parser.add(
+        Option("--gp-ls-seed-chemical-floor")
+            .argName("BOOL")
+            .help("seed each pair-type length scale no shorter than the "
+                  "descriptor scale of its covalent radii; a supplied-seed "
+                  "cluster of rows spans far less than one length scale and "
+                  "its spread seeds a collapsed kernel (default true)")
+            .handler([&](std::string_view value) {
+                if (value != "true" && value != "false")
+                    throw std::invalid_argument(
+                        "--gp-ls-seed-chemical-floor expects true or false");
+                args.gp_ls_seed_chemical_floor = value == "true";
             }));
     parser.add(Option("--gp-prior-mean-statistic")
                    .argName("mean|max")
@@ -1592,6 +1606,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setActivePosteriorRefits(cli.gp_active_posterior);
     gp->setEnvironmentResiduals(cli.gp_environment_residuals);
     gp->setAdditivePairResiduals(cli.gp_additive_pair_residuals);
+    gp->setLengthScaleSeedChemicalFloor(cli.gp_ls_seed_chemical_floor);
     gp->setPriorMeanStatistic(cli.gp_prior_mean_statistic == "max"
                                   ? gpr::PriorMeanStatistic::Maximum
                                   : gpr::PriorMeanStatistic::Mean);
