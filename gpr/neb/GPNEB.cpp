@@ -1742,6 +1742,7 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
     return std::strcmp(inner_exit, "trust_cert") == 0 ||
            std::strcmp(inner_exit, "drift") == 0 ||
            std::strcmp(inner_exit, "itercap") == 0 ||
+           std::strcmp(inner_exit, "cycle") == 0 ||
            std::strcmp(inner_exit, "ei") == 0;
 }
 
@@ -3149,7 +3150,8 @@ bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
     const bool surrogate_chaos =
         inner_exit != nullptr &&
         (std::strcmp(inner_exit, "drift") == 0 ||
-         std::strcmp(inner_exit, "itercap") == 0) &&
+         std::strcmp(inner_exit, "itercap") == 0 ||
+         std::strcmp(inner_exit, "cycle") == 0) &&
         std::isfinite(max_gp_force) && std::isfinite(oracle_force) &&
         has_force_tolerance && oracle_force <= conv_tol &&
         max_gp_force > conv_tol;
@@ -5634,6 +5636,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectSurrogateRepairTarget(
     }
     const bool exhausted = std::strcmp(inner_exit, "condition") == 0 ||
                            std::strcmp(inner_exit, "itercap") == 0 ||
+                           std::strcmp(inner_exit, "cycle") == 0 ||
                            std::strcmp(inner_exit, "stationary") == 0 ||
                            std::strcmp(inner_exit, "optimizer_stop") == 0;
     if (!exhausted) return fallback;
@@ -9014,6 +9017,78 @@ GPNEBResult runGpOieNeb(
     // band can return to that measured point within an outer.
     double best_climb_ci_energy = std::numeric_limits<double>::quiet_NaN();
     Eigen::VectorXd best_climb_ci_gradient;
+    // Whether to restore the retained climb or continue from the relaxed
+    // band is a two-armed bandit with unbounded real rewards (Gagliolo and
+    // Schmidhuber, doi:10.1007/s10472-011-9228-z): each time the barrier
+    // rule proposes a restore, one arm is pulled and its reward is the
+    // relative decrease of the run's merit, the measured climbing force,
+    // at the next outer. The arms are chosen by Thompson sampling
+    // (Thompson 1933) from the Student-t posterior of each arm's mean
+    // reward under the Jeffreys prior, so a restore that only reproduces
+    // the previous rejection earns nothing and stops being chosen, while a
+    // restore that lowers the force keeps being chosen.
+    struct ContinuationArm {
+        int pulls = 0;
+        double reward_sum = 0.0;
+        double reward_sum_sq = 0.0;
+    };
+    ContinuationArm continue_arm, restore_arm;
+    int continuation_arm_pulled = -1;
+    double continuation_merit_at_pull = std::numeric_limits<double>::quiet_NaN();
+    std::mt19937_64 continuation_rng(
+        static_cast<std::uint64_t>(config.acquisition_seed_offset) + 1U);
+    const auto continuationMerit = [&](double ci_force, double band_force) {
+        return ci_active && config.climbing_image_converged_only ? ci_force
+                                                                 : band_force;
+    };
+    auto rewardContinuationArm = [&](double merit_now) {
+        if (continuation_arm_pulled < 0) return;
+        if (std::isfinite(continuation_merit_at_pull) &&
+            continuation_merit_at_pull > 0.0 && std::isfinite(merit_now)) {
+            const double reward =
+                (continuation_merit_at_pull - merit_now) /
+                continuation_merit_at_pull;
+            auto& arm = continuation_arm_pulled == 1 ? restore_arm : continue_arm;
+            ++arm.pulls;
+            arm.reward_sum += reward;
+            arm.reward_sum_sq += reward * reward;
+        }
+        continuation_arm_pulled = -1;
+        continuation_merit_at_pull = std::numeric_limits<double>::quiet_NaN();
+    };
+    auto decideRestoreByThompson =
+        [&](detail::OieLowerBarrierAction action, double merit_now) {
+            if (action != detail::OieLowerBarrierAction::RestoreCertifiedBest)
+                return action;
+            const auto posterior_draw = [&](const ContinuationArm& arm) {
+                const double n = static_cast<double>(arm.pulls);
+                const double mean = arm.reward_sum / n;
+                const double variance =
+                    std::max(0.0, arm.reward_sum_sq / n - mean * mean) * n /
+                    (n - 1.0);
+                if (!(variance > 0.0)) return mean;
+                std::student_t_distribution<double> student(n - 1.0);
+                return mean + std::sqrt(variance / n) * student(continuation_rng);
+            };
+            bool restore;
+            if (continue_arm.pulls < 2 || restore_arm.pulls < 2) {
+                // A posterior needs two rewards; the arm with fewer is pulled.
+                restore = restore_arm.pulls <= continue_arm.pulls;
+            } else {
+                restore = posterior_draw(restore_arm) > posterior_draw(continue_arm);
+            }
+            continuation_arm_pulled = restore ? 1 : 0;
+            continuation_merit_at_pull = merit_now;
+            if (config.verbose)
+                neb_log() << "[gp_oie] continuation: "
+                          << (restore ? "restore" : "continue")
+                          << " (restore pulls=" << restore_arm.pulls
+                          << " mean=" << (restore_arm.pulls ? restore_arm.reward_sum / restore_arm.pulls : 0.0)
+                          << ", continue pulls=" << continue_arm.pulls
+                          << " mean=" << (continue_arm.pulls ? continue_arm.reward_sum / continue_arm.pulls : 0.0)
+                          << ")\n";
+            return restore ? action : detail::OieLowerBarrierAction::KeepCurrent;
+        };
     auto climbRestartBarrier = [&](int climb_idx) {
         if (!(ci_active && climb_idx > 0 && climb_idx < path.numImages() - 1)) {
             return std::numeric_limits<double>::infinity();
@@ -10574,10 +10649,17 @@ GPNEBResult runGpOieNeb(
         // wall. A backstop that the mechanism it backs up can switch
         // off is not a backstop; when the budget does stop the loop
         // first this bound never binds, so keeping it costs nothing.
-        constexpr int kNoBudgetInnerCap = 512;
-        const int effective_max_inner_iter = config.max_inner_iter_gp > 0
-                                                 ? config.max_inner_iter_gp
-                                                 : kNoBudgetInnerCap;
+        // Liveness comes from Brent's cycle detection (doi:10.1007/bf01933190)
+        // on the accepted band iterates instead of an iteration count: the
+        // anchor is moved to the current iterate at every power of two
+        // accepted steps, and an iterate that coincides with the anchor,
+        // at the resolution the acquisition uses for one point, closes a
+        // limit cycle of the non-conservative band force. A configured
+        // inner limit remains an explicit user bound; zero is unbounded.
+        const int effective_max_inner_iter = config.max_inner_iter_gp;
+        Eigen::VectorXd cycle_anchor;
+        int cycle_anchor_step = 0;
+        int cycle_power = 1;
         const auto inner_phase_t0 = std::chrono::steady_clock::now();
         for (; detail::gpInnerIterationAllowed(inner, effective_max_inner_iter);
              ++inner) {
@@ -10598,6 +10680,17 @@ GPNEBResult runGpOieNeb(
             }
             const Eigen::VectorXd accepted_positions =
                 band_objective.positions();
+            if (cycle_anchor.size() == accepted_positions.size() &&
+                inner > cycle_anchor_step &&
+                detail::positionsCoincide(accepted_positions, cycle_anchor)) {
+                inner_exit = "cycle";
+                break;
+            }
+            if (inner - cycle_anchor_step >= cycle_power) {
+                cycle_anchor = accepted_positions;
+                cycle_anchor_step = inner;
+                cycle_power *= 2;
+            }
             auto measured_inverse_curvature =
                 adjacent_mep_recovery.takeMeasuredInverseCurvature();
             if (!band_stepper.step(band_objective, band_max_step,
@@ -13726,6 +13819,7 @@ GPNEBResult runGpOieNeb(
                                path.nebForce(conv_ci_idx).size() > 0)
                                   ? path.saddleForce(conv_ci_idx)
                                   : std::numeric_limits<double>::infinity();
+        rewardContinuationArm(continuationMerit(ci_force_now, max_oracle_force));
         // CI-image GP fixed-point trap: the climbing image's own GP
         // NEB force has fallen below inner_conv_tol while its true
         // oracle force stays above conv_tol -- the surrogate is
@@ -13895,10 +13989,12 @@ GPNEBResult runGpOieNeb(
             detail::OieLowerBarrierEvidence current_evidence;
             current_evidence.true_pes_local_max = ci_true_saddle_energy_ok;
             lower_barrier_checked = true;
-            lower_barrier_action = detail::selectOieLowerBarrierAction(
-                have_best_climb_positions, best_climb_ci_idx,
-                best_climb_barrier, best_climb_oracle_force, cur_bar_now,
-                current_evidence, band_spread);
+            lower_barrier_action = decideRestoreByThompson(
+                detail::selectOieLowerBarrierAction(
+                    have_best_climb_positions, best_climb_ci_idx,
+                    best_climb_barrier, best_climb_oracle_force, cur_bar_now,
+                    current_evidence, band_spread),
+                continuationMerit(ci_force_now, max_oracle_force));
             if (lower_barrier_action ==
                     detail::OieLowerBarrierAction::RestoreCertifiedBest &&
                 detail::restoreOiePathPositions(
@@ -14168,10 +14264,12 @@ GPNEBResult runGpOieNeb(
             current_evidence.adjacent_mep_checked = true;
             current_evidence.adjacent_mep = adj_perp_ok;
             lower_barrier_checked = true;
-            lower_barrier_action = detail::selectOieLowerBarrierAction(
-                have_best_climb_positions, best_climb_ci_idx,
-                best_climb_barrier, best_climb_oracle_force,
-                current_accept_barrier, current_evidence);
+            lower_barrier_action = decideRestoreByThompson(
+                detail::selectOieLowerBarrierAction(
+                    have_best_climb_positions, best_climb_ci_idx,
+                    best_climb_barrier, best_climb_oracle_force,
+                    current_accept_barrier, current_evidence),
+                continuationMerit(ci_force_now, max_oracle_force));
             if (adj_perp_ok &&
                 lower_barrier_action ==
                     detail::OieLowerBarrierAction::RestoreCertifiedBest &&
