@@ -2122,6 +2122,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             !(noise_now.array() == signature.noise.array()).all())
             return false;
         auto snapshot = st.take_cached_L(this);
+        // Every derived copy of the old factor (the redistributed solve
+        // layout, the inverse) is stale at the new order; the full path
+        // clears them before factorizing and so must the append.
+        st.invalidate_L();
         st.invalidate_inv();
         if (!snapshot.valid()) return false;
         const int k = n - n_old;
@@ -2269,6 +2273,52 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     return false;
 }
 #endif
+
+bool GaussianProcessRegression::replicateTrainingFactor()
+{
+#ifdef GPR_LINALG_SCALAPACK
+    auto& st = backend().distributed();
+    if (!training_cholesky_is_distributed_ || !st.cached_L_owned_by(this) ||
+        st.cached_n() <= 0)
+        return false;
+    const Eigen::Index n = st.cached_n();
+    if (replicated_training_factor_epoch_ == factor_epoch_ &&
+        replicated_training_factor_.rows() == n)
+        return true;
+    // Memory: the replica is n^2 doubles on every rank. It is kept only
+    // when that fits within what every rank's share of the machine's
+    // available memory can hold, read from the kernel at the time.
+    const double bytes = 8.0 * static_cast<double>(n) * static_cast<double>(n);
+    double available = std::numeric_limits<double>::infinity();
+    if (std::FILE* meminfo = std::fopen("/proc/meminfo", "r")) {
+        char line[256];
+        while (std::fgets(line, sizeof line, meminfo)) {
+            long kib = 0;
+            if (std::sscanf(line, "MemAvailable: %ld kB", &kib) == 1) {
+                available = 1024.0 * static_cast<double>(kib);
+                break;
+            }
+        }
+        std::fclose(meminfo);
+    }
+    const double ranks = static_cast<double>(std::max(1, st.nprocs()));
+    if (!(bytes * ranks < 0.5 * available)) {
+        replicated_training_factor_.resize(0, 0);
+        return false;
+    }
+    replicated_training_factor_ =
+        st.gather(st.cached_L(), st.cached_L_desc(), static_cast<int>(n),
+                  static_cast<int>(n));
+    if (replicated_training_factor_.rows() != n) {
+        replicated_training_factor_.resize(0, 0);
+        return false;
+    }
+    replicated_training_factor_epoch_ = factor_epoch_;
+    return true;
+#else
+    return false;
+#endif
+}
 
 bool GaussianProcessRegression::trainingFactorAppendable(
     Eigen::Index observations) const
