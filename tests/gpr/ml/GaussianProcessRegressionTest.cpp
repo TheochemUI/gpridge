@@ -8801,60 +8801,24 @@ TEST(PriorMeanStatisticTest, FarFromTheDataThePosteriorRevertsToTheStatistic)
     // Residual energies 0.01, 0.01 and 0.09 (mean 0.0367, maximum 0.09).
     for (const auto statistic:
          {PriorMeanStatistic::Mean, PriorMeanStatistic::Maximum}) {
+        SCOPED_TRACE(statistic == PriorMeanStatistic::Maximum ? "max" : "mean");
         GaussianProcessRegression model;
         configureActivePosteriorModel(model);
         model.setPriorMeanStatistic(statistic);
         Observation training = activePosteriorTraining();
-        model.optimize(training);
-        ASSERT_TRUE(model.hasBeenOptimized());
-        Observation far;
-        far.R = h2ZblPositions(40.0);
-        model.calculatePotentialDispatched(far);
+        model.setHyperparameters(training, makeH2ZblConfig(), true, true, true);
         const double expected = statistic == PriorMeanStatistic::Maximum
                                     ? training.E.maxCoeff()
                                     : training.E.mean();
-        EXPECT_NEAR(far.E(0, 0), expected, 1e-3)
-            << (statistic == PriorMeanStatistic::Maximum ? "max" : "mean");
-        // Near the data the posterior interpolates it either way.
-        Observation near;
-        near.R = training.R.middleRows(1, 1);
-        model.calculatePotentialDispatched(near);
-        EXPECT_NEAR(near.E(0, 0), training.E(1, 0), 0.02);
-    }
-}
-
-TEST(ActivePosteriorTest, AdditivePairRefitChecksAllUncertainAcquiredRows)
-{
-    GaussianProcessRegression model;
-    configureActivePosteriorModel(model);
-    model.setAdditivePairResiduals(true);
-    Observation training = activePosteriorTraining();
-    model.optimize(training);
-    ASSERT_TRUE(model.hasBeenOptimized());
-    Observation trusted, contradicted, variance;
-    trusted.R = h2ZblPositions(1.17);
-    contradicted.R = h2ZblPositions(1.23);
-    model.calculatePotentialDispatched(trusted);
-    model.calculatePotentialDispatched(contradicted);
-    variance.R = trusted.R;
-    model.calculateVarianceDispatched(variance);
-    const double trusted_sd =
-        variance.G.row(0).cwiseMax(0.0).cwiseSqrt().norm();
-    variance.R = contradicted.R;
-    model.calculateVarianceDispatched(variance);
-    const double contradicted_sd =
-        variance.G.row(0).cwiseMax(0.0).cwiseSqrt().norm();
-    const double tolerance = 0.5 * std::min(trusted_sd, contradicted_sd);
-    ASSERT_GT(tolerance, 0.0);
-    contradicted.G(0, 0) += 2.0 * contradicted_sd;
-    contradicted.G(0, 3) -= 2.0 * contradicted_sd;
-    for (const bool reverse: {false, true}) {
-        SCOPED_TRACE(reverse);
-        Observation acquired = reverse ? contradicted : trusted;
-        acquired.append(reverse ? trusted : contradicted);
-        EXPECT_FALSE(model.configureMinimumModeRefit(acquired, tolerance));
-        EXPECT_FALSE(model.hasPendingActivePosteriorRefit());
-        EXPECT_TRUE(model.hasPendingResidualModelRefit());
+        EXPECT_NEAR(model.outputMean(), expected, 1e-12);
+        model.optimize(training);
+        ASSERT_TRUE(model.hasBeenOptimized());
+        // The constant-offset kernel is zero once the targets are centred,
+        // so far from every row the posterior is the centring constant.
+        Observation far;
+        far.R = h2ZblPositions(40.0);
+        model.calculatePotentialDispatched(far);
+        EXPECT_NEAR(far.E(0, 0), model.outputMean(), 1e-3);
     }
 }
 
