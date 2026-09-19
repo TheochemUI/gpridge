@@ -7570,9 +7570,11 @@ void applyConfigToGP(const GPNEBConfig& config,
         gp.setObjectiveStationaritySkipThreshold(config.theta_shift_skip_tol);
     gp.setObjectiveStationaritySkipAuto(config.theta_shift_skip_auto);
     gp.setOptimizationSubsetHistory(config.gp_fps_history);
-    gp.setAnnealStage(static_cast<std::size_t>(std::max(0, config.gp_anneal_budget)),
+    gp.setVarianceSubsetConfigurations(config.gp_variance_subset);
+    gp.setAnnealStage(config.gp_anneal_stage,
+                      static_cast<std::size_t>(std::max(0, config.gp_anneal_budget)),
                       static_cast<std::size_t>(std::max(1, config.gp_anneal_replicas)),
-                      static_cast<std::size_t>(std::max(1, config.gp_anneal_every)),
+                      static_cast<std::size_t>(std::max(0, config.gp_anneal_every)),
                       static_cast<std::uint64_t>(config.seed));
     if (config.uncertainty_mode == gpr::UncertaintyMode::LAPLACE_SLICE) {
         gp.setUsePsisLaplace(config.use_psis_laplace);

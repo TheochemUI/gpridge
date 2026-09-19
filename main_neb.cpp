@@ -500,9 +500,12 @@ struct CliArgs {
     double theta_shift_skip_tol = 0.0;    // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;   // --theta-shift-skip-auto
     int gp_fps_history = 10;              // --gp-fps-history (0 = all rows)
-    int gp_anneal_budget = 0;             // --gp-anneal-budget (0 = off)
+    bool gp_anneal_stage = false;         // --gp-anneal-stage
+    int gp_anneal_budget = 0;             // --gp-anneal-budget (0 = last fit's)
     int gp_anneal_replicas = 4;           // --gp-anneal-replicas
-    int gp_anneal_every = 1;              // --gp-anneal-every
+    int gp_anneal_every = 0;              // --gp-anneal-every (0 = on evidence)
+    int gp_variance_subset = 0;           // --gp-variance-subset (0 = full)
+    double ci_stencil_step = 0.01;        // --ci-stencil-step
     double gp_opt_tol = 1e-3;             // --gp-opt-tol (SCG func+sol)
     int gp_report_level = 0;              // --gp-report-level (0 quiet,
                                           // 1 warnings, 2 fit summaries,
@@ -1022,12 +1025,20 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 3."},
     {"GP model", "--neb-per-image-knn N",
      "Neighbor count for per-image local GP conditioning. Default 10."},
+    {"GP model", "--gp-anneal-stage <bool>",
+     "Anneal box-ensemble stage before the local hyperparameter fit"},
     {"GP model", "--gp-anneal-budget N",
-     "Anneal box-ensemble work units before the local hyperparameter fit "
-     "(0 = off)"},
+     "Work units of the stage (0 = what the last local fit spent)"},
     {"GP model", "--gp-anneal-replicas N", "Chains of the anneal stage (4)"},
     {"GP model", "--gp-anneal-every N",
-     "Run the anneal stage on every N-th fit after the first (1)"},
+     "Run the stage on every N-th full fit (0 = on the first and on "
+     "evidence against the surrogate)"},
+    {"Certificates", "--ci-stencil-step ANGSTROM",
+     "Central-difference step of the climbing-image index certificate "
+     "(0.01, the validation stencil's)"},
+    {"GP model", "--gp-variance-subset N",
+     "Posterior variances conditioned on the nearest N training "
+     "configurations only (0 = the full solve)"},
     {"GP model", "--gp-fps-history N",
      "Rows the hyperparameter optimizer fits on: the farthest-point subset "
      "of N rows plus the latest points when the training set is larger. "
@@ -1573,9 +1584,12 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--neb-per-image-min-train", a.per_image_min_train);
     intOpt("--neb-per-image-knn", a.per_image_knn);
     intOpt("--gp-fps-history", a.gp_fps_history);
+    boolOpt("--gp-anneal-stage", a.gp_anneal_stage);
     intOpt("--gp-anneal-budget", a.gp_anneal_budget);
     intOpt("--gp-anneal-replicas", a.gp_anneal_replicas);
     intOpt("--gp-anneal-every", a.gp_anneal_every);
+    intOpt("--gp-variance-subset", a.gp_variance_subset);
+    doubleOpt("--ci-stencil-step", a.ci_stencil_step);
     doubleOpt("--gp-opt-tol", a.gp_opt_tol);
     doubleOpt("--theta-shift-skip-tol", a.theta_shift_skip_tol);
     boolOpt("--theta-shift-skip-auto", a.theta_shift_skip_auto);
@@ -1879,9 +1893,11 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("theta_shift_skip_tol", dstr(a.theta_shift_skip_tol));
     add("theta_shift_skip_auto", bstr(a.theta_shift_skip_auto));
     add("gp_fps_history", std::to_string(a.gp_fps_history));
+    add("gp_anneal_stage", bstr(a.gp_anneal_stage));
     add("gp_anneal_budget", std::to_string(a.gp_anneal_budget));
     add("gp_anneal_replicas", std::to_string(a.gp_anneal_replicas));
     add("gp_anneal_every", std::to_string(a.gp_anneal_every));
+    add("gp_variance_subset", std::to_string(a.gp_variance_subset));
     add("gp_opt_tol", dstr(a.gp_opt_tol));
     add("gp_report_level", std::to_string(a.gp_report_level));
     add("trust_metric", a.trust_metric);
@@ -2843,9 +2859,12 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.theta_shift_skip_tol = cli.theta_shift_skip_tol;
     config.theta_shift_skip_auto = cli.theta_shift_skip_auto;
     config.gp_fps_history = cli.gp_fps_history;
+    config.gp_anneal_stage = cli.gp_anneal_stage;
     config.gp_anneal_budget = cli.gp_anneal_budget;
     config.gp_anneal_replicas = cli.gp_anneal_replicas;
     config.gp_anneal_every = cli.gp_anneal_every;
+    config.gp_variance_subset = cli.gp_variance_subset;
+    config.ci_stencil_step = cli.ci_stencil_step;
     // Classic profiles default to SCG while retaining an explicit solver
     // choice for their joint NLML objective.
     config.hyperparameter_mode =

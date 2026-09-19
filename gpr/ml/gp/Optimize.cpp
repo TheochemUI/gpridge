@@ -949,6 +949,9 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
             environment_contradiction ||
             (environment_residuals_ && row_error > row_sd);
         overconfident = overconfident || row_error >= force_tolerance;
+        // A measured force error at the tolerance is evidence against the
+        // surrogate's hyperparameters: the next full fit's anneal stage.
+        if (row_error >= force_tolerance) surrogate_contradicted_ = true;
         force_sd = std::max(force_sd, row_sd);
         force_error = std::max(force_error, row_error);
         const double trust = std::max(row_sd, row_error);
@@ -1434,7 +1437,13 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         }
 #endif
         const Eigen::VectorXd initial_parameters = parameters_cf;
+        const int objective_count_before = PhaseTimers::objective_count;
         const auto retain_feasible_improvement = [&](bool failed) {
+            // What this fit cost and whether it converged: the next anneal
+            // stage's budget and one of its triggers.
+            last_fit_evaluations_ = static_cast<std::size_t>(std::max(
+                0, PhaseTimers::objective_count - objective_count_before));
+            if (failed) surrogate_contradicted_ = true;
             if (scg_opt_settings.common.check_derivative &&
                 parameters_cf.allFinite()) {
                 const Eigen::VectorXd theta = parameters_cf;
@@ -1673,12 +1682,36 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             std::all_of(scg_opt_settings.active_parameters.begin(),
                         scg_opt_settings.active_parameters.end(),
                         [](bool active) { return active; });
-        if (anneal_budget_ > 0 && full_fit) last_anneal_stage_.fits = ++anneal_fit_counter_;
-        if (anneal_budget_ > 0 && full_fit &&
-            (anneal_fit_counter_ - 1) % anneal_every_ == 0) {
+        if (anneal_enabled_ && full_fit) last_anneal_stage_.fits = ++anneal_fit_counter_;
+        const bool stage_due =
+            anneal_enabled_ && full_fit &&
+            (anneal_every_ > 0
+                 ? (anneal_fit_counter_ - 1) % anneal_every_ == 0
+                 : anneal_fit_counter_ == 1 || surrogate_contradicted_);
+        if (stage_due) {
+            surrogate_contradicted_ = false;
             funcmin::AnnealStageSettings stage;
-            stage.budget = anneal_budget_;
+            // The budget of the last local fit, at least one evaluation
+            // per parameter plus one, unless the caller set one.
+            stage.budget = anneal_budget_ > 0
+                               ? anneal_budget_
+                               : std::max(last_fit_evaluations_,
+                                          static_cast<std::size_t>(
+                                              parameters_cf.size() + 1));
             stage.replicas = anneal_replicas_;
+            // The box: the length-scale prior's scale either way from the
+            // warm start; a factor e when no prior scale is configured.
+            const double prior_s2 =
+                scg_opt_settings.map_use_configured_lengthscale_prior
+                    ? scg_opt_settings.map_lengthscale_prior_s2
+                    : (sexpat_cov_func != nullptr
+                           ? sexpat_cov_func->getPriorParametersGaussian().getS2()
+                           : 0.0);
+            stage.box_halfwidth =
+                std::isfinite(prior_s2) && prior_s2 > 0.0 ? std::sqrt(prior_s2)
+                                                          : 1.0;
+            last_anneal_stage_.budget = stage.budget;
+            last_anneal_stage_.box_halfwidth = stage.box_halfwidth;
             // The counter was advanced above: the first stage runs
             // with seed + 1, each later one with its own fit number.
             stage.seed = anneal_seed_ + anneal_fit_counter_;
@@ -1902,6 +1935,32 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             return curvature > 0.0 ? g * g / (2.0 * curvature)
                                    : std::numeric_limits<double>::infinity();
         };
+        // The screen's memory: a type's coordinate curvature is probed
+        // once and kept; the fresh gradient is free. Candidates with a
+        // cached curvature are screened on it without a probe (16_oxirane:
+        // 76 probes and a trial fit every outer released none of 214 tied
+        // scales).
+        if (tie_curvature_cache_.size() != ties.parent.size())
+            tie_curvature_cache_.assign(
+                ties.parent.size(), std::numeric_limits<double>::quiet_NaN());
+        std::vector<Index_t> screened_from_cache;
+        std::size_t cached_skipped = 0;
+        {
+            std::vector<Index_t> worth_probing;
+            for (const Index_t t: candidates) {
+                const double cached =
+                    tie_curvature_cache_[static_cast<std::size_t>(t)];
+                if (std::isfinite(cached) && cached > 0.0) {
+                    if (gain_at(t, cached) > occam)
+                        screened_from_cache.push_back(t);
+                    else
+                        ++cached_skipped;
+                    continue;
+                }
+                worth_probing.push_back(t);
+            }
+            candidates.swap(worth_probing);
+        }
         // Hutchinson diagonal over the candidate coordinates.
         const std::size_t count = candidates.size();
         std::vector<double> sum(count, 0.0), sum_sq(count, 0.0);
@@ -1983,12 +2042,39 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                              ? 1
                              : -1;
         }
+        for (std::size_t c = 0; c < count; ++c)
+            if (settled[c] != 0 && curvature[c] > 0.0)
+                tie_curvature_cache_[static_cast<std::size_t>(candidates[c])] =
+                    curvature[c];
         std::vector<Index_t> screened;
         std::vector<double> predicted;
         for (std::size_t c = 0; c < count; ++c) {
             if (settled[c] != 1) continue;
             screened.push_back(candidates[c]);
             predicted.push_back(gain_at(candidates[c], curvature[c]));
+        }
+        for (const Index_t t: screened_from_cache) {
+            screened.push_back(t);
+            predicted.push_back(
+                gain_at(t, tie_curvature_cache_[static_cast<std::size_t>(t)]));
+        }
+        // A trial release is a fit. After a trial that released nothing,
+        // the next is due when the quadratic model's total claim has grown
+        // by one Occam cost since: the same unit the release itself must
+        // clear, so no new constant enters.
+        {
+            double claim = 0.0;
+            for (const double g: predicted) claim += g;
+            if (!screened.empty() &&
+                claim <= tie_last_refused_prediction_ + occam) {
+                if (report_level >= 1)
+                    log_man << "Length-scale ties: " << screened.size()
+                            << " screened, predicted gain " << claim
+                            << " against " << tie_last_refused_prediction_
+                            << " at the last refused trial; no trial.\n";
+                screened.clear();
+                predicted.clear();
+            }
         }
         int released_now = 0;
         if (!screened.empty()) {
@@ -2040,6 +2126,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                         << " against " << occam << " per parameter: "
                         << keep.size() << " released.\n";
             }
+            if (ok && keep.empty()) tie_last_refused_prediction_ = predicted_total;
+            if (!keep.empty())
+                tie_last_refused_prediction_ =
+                    -std::numeric_limits<double>::infinity();
             if (keep.size() == screened.size() && ok) {
                 released_now = static_cast<int>(keep.size());
             } else {
@@ -2066,7 +2156,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             }
         }
         if (report_level >= 1 && (probes > 0 || released_now > 0)) {
-            log_man << "Length-scale ties: " << probes << " probes ("
+            log_man << "Length-scale ties: " << cached_skipped
+                    << " skipped on cached curvatures, " << probes
+                    << " probes ("
                     << (stochastic ? "stochastic" : "exact") << "), "
                     << screened.size() << " screened, " << released_now
                     << " released, "
