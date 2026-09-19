@@ -1313,10 +1313,17 @@ enum class OieLowerBarrierAction {
 /// Resolve a lower current barrier against a retained true-PES climb. A local
 /// maximum receives its adjacent MEP check before restoration; a completed MEP
 /// or second-order saddle certificate makes the lower branch authoritative.
+/// posterior_spread is the posterior standard deviation of the band's
+/// energies. A current barrier above the best measured climb by more than
+/// sqrt(2) spreads carries more than one nat of evidence against the band
+/// the surrogate relaxed into (07_dacp2: 6.4 eV against a measured 0.9 eV
+/// climb at a spread of 1.3 eV after a 512-step surrogate relaxation);
+/// that band is restored to the best measured one. NaN disables the test.
 [[nodiscard]] OieLowerBarrierAction selectOieLowerBarrierAction(
     bool have_best_climb_positions, int best_climb_ci_idx,
     double best_climb_barrier, double best_climb_force, double current_barrier,
-    const OieLowerBarrierEvidence& current_evidence);
+    const OieLowerBarrierEvidence& current_evidence,
+    double posterior_spread = std::numeric_limits<double>::quiet_NaN());
 
 /// CI-only acceptance requires a measured saddle and its physical force.
 /// Neighbour-force and retained-path merits do not enter this phase's stop.

@@ -1817,7 +1817,7 @@ bool shouldBypassOieInnerForHandoff(const OieInnerHandoffPrecheck& state,
 OieLowerBarrierAction selectOieLowerBarrierAction(
     bool have_best_climb_positions, int best_climb_ci_idx,
     double best_climb_barrier, double best_climb_force, double current_barrier,
-    const OieLowerBarrierEvidence& current_evidence)
+    const OieLowerBarrierEvidence& current_evidence, double posterior_spread)
 {
     const auto keep_current = OieLowerBarrierAction::KeepCurrent;
     if (!have_best_climb_positions || best_climb_ci_idx <= 0) {
@@ -1825,6 +1825,11 @@ OieLowerBarrierAction selectOieLowerBarrierAction(
     }
     if (!std::isfinite(best_climb_barrier) || !std::isfinite(current_barrier)) {
         return keep_current;
+    }
+    if (std::isfinite(posterior_spread) && posterior_spread >= 0.0 &&
+        current_barrier - best_climb_barrier >
+            std::sqrt(2.0) * posterior_spread) {
+        return OieLowerBarrierAction::RestoreCertifiedBest;
     }
     if (!(best_climb_barrier > current_barrier)) {
         return keep_current;
@@ -13835,9 +13840,20 @@ GPNEBResult runGpOieNeb(
             !ci_true_saddle_energy_ok &&
             !detail::posteriorVarianceConverged(max_chain_var,
                                                 uncertainty_threshold);
+        // The surrogate relaxation carried the band above the best measured
+        // climb by more than the posterior can explain.
+        const double band_spread =
+            std::isfinite(max_chain_var) && max_chain_var > 0.0
+                ? std::sqrt(max_chain_var)
+                : std::numeric_limits<double>::quiet_NaN();
+        const bool band_excursion =
+            have_best_climb_positions && std::isfinite(band_spread) &&
+            std::isfinite(best_climb_barrier) &&
+            climbRestartBarrier(conv_ci_idx) - best_climb_barrier >
+                std::sqrt(2.0) * band_spread;
         if (ci_active && config.climbing_image_converged_only &&
             have_best_climb_positions &&
-            (ci_force_quiet || band_collapse_unconfident)) {
+            (ci_force_quiet || band_collapse_unconfident || band_excursion)) {
             const double cur_bar_now = climbRestartBarrier(conv_ci_idx);
             detail::OieLowerBarrierEvidence current_evidence;
             current_evidence.true_pes_local_max = ci_true_saddle_energy_ok;
@@ -13845,7 +13861,7 @@ GPNEBResult runGpOieNeb(
             lower_barrier_action = detail::selectOieLowerBarrierAction(
                 have_best_climb_positions, best_climb_ci_idx,
                 best_climb_barrier, best_climb_oracle_force, cur_bar_now,
-                current_evidence);
+                current_evidence, band_spread);
             if (lower_barrier_action ==
                     detail::OieLowerBarrierAction::RestoreCertifiedBest &&
                 detail::restoreOiePathPositions(
