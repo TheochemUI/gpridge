@@ -282,7 +282,13 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
     // of its measurements and the summed precision.
     Eigen::MatrixXd sum_precision = Eigen::MatrixXd::Zero(d, d);
     Eigen::MatrixXd sum_weighted = Eigen::MatrixXd::Zero(d, d);
+    // The precision a refinement reaches: the best any refined column's
+    // entry has, or, before any column is refined, the best any entry
+    // has. An entry both of whose columns are refined has nothing left
+    // to gain (17_claisen: floors of 6e-6 under spreads of 0.02 that no
+    // refinement moved bought 27 refinements before the wall).
     double best_precision = 0.0;
+    double best_refined_precision = 0.0;
     for (Eigen::Index j = 0; j < m; ++j) {
         for (Eigen::Index a = 0; a < d; ++a) {
             const double precision = 1.0 / V_adjusted(a, j);
@@ -290,8 +296,17 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
             sum_precision(row, col) += precision;
             sum_weighted(row, col) += precision * Y(a, j);
             best_precision = std::max(best_precision, precision);
+            if (columns[static_cast<std::size_t>(j)].refined)
+                best_refined_precision =
+                    std::max(best_refined_precision, precision);
         }
     }
+    if (best_refined_precision > 0.0) best_precision = best_refined_precision;
+    const auto entry_refined = [&](Eigen::Index a, Eigen::Index b) {
+        const bool a_done = a >= m || columns[static_cast<std::size_t>(a)].refined;
+        const bool b_done = b >= m || columns[static_cast<std::size_t>(b)].refined;
+        return (a < m || b < m) && a_done && b_done;
+    };
     // The surrogate's eigenbasis in the working basis: W = Q^T V. An
     // eigenvalue error e_k enters entry (a, b) as e_k W_ak W_bk; a coupling
     // enters it directly.
@@ -351,8 +366,11 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
                 // A diagonal entry is measured once, by its own column; an
                 // off-diagonal entry by both of its columns.
                 const double full = a == b ? 1.0 : 2.0;
+                // A fully refined entry keeps the precision it has.
                 floor_variance(a, b) =
-                    1.0 / (prior_precision + full * best_precision);
+                    entry_refined(a, b)
+                        ? variance(a, b)
+                        : 1.0 / (prior_precision + full * best_precision);
             } else {
                 // The marginal puts the surrogate within stencil precision
                 // of every measured entry: the prior is the posterior.

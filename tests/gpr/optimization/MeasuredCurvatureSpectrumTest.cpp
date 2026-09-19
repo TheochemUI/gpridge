@@ -297,6 +297,7 @@ TEST(MeasuredCurvatureSpectrum, SignedWeakCouplingsPreservePositiveCurvature)
 }
 
 #include "../../../gpr/optimization/SmoothedCurvatureSpectrum.h"
+#include "../../../gpr/optimization/StationaryCurvature.h"
 
 namespace {
 
@@ -437,4 +438,27 @@ TEST(SmoothedCurvatureSpectrum, RejectsNonOrthonormalOrMismatchedColumns)
     columns.push_back({Eigen::VectorXd::Unit(d, 0), Eigen::VectorXd::Unit(2, 0),
                        Eigen::VectorXd::Ones(d), false});
     EXPECT_FALSE(gpr::optim::smoothMeasuredCurvature(prior, columns).valid);
+}
+
+TEST(SmoothedCurvatureSpectrum, StationaryCurvatureFollowsTheCubicModel)
+{
+    // Exact quadratic: the curvature at the stationary point is the
+    // measured one; a tilted cubic with a residual gradient has no
+    // stationary point along the mode and leaves the sign undetermined;
+    // a small gradient resolves it, and the force target is where the
+    // discriminant equals the spread squared.
+    const auto flat = gpr::optim::stationaryCurvaturePosterior(-0.1, 1e-6, 0.05, 1e-9, 0.0, 1e-9);
+    ASSERT_TRUE(flat.valid);
+    EXPECT_NEAR(flat.lower, -0.1, 1e-4);
+    EXPECT_NEAR(flat.upper, -0.1, 1e-4);
+    EXPECT_EQ(flat.undetermined, 0.0);
+    const auto tilted = gpr::optim::stationaryCurvaturePosterior(-0.1, 1e-3, 0.05, 1e-4, 2.0, 1e-3);
+    ASSERT_TRUE(tilted.valid);
+    EXPECT_GT(tilted.undetermined, 0.9);
+    EXPECT_FALSE(tilted.upper < 0.0);
+    EXPECT_NEAR(tilted.force_target, (0.01 - 1e-6) / 4.0, 1e-9);
+    const auto quiet = gpr::optim::stationaryCurvaturePosterior(-0.1, 1e-3, 0.001, 1e-5, 2.0, 1e-3);
+    ASSERT_TRUE(quiet.valid);
+    EXPECT_LT(quiet.upper, 0.0);
+    EXPECT_NEAR(quiet.upper, -std::sqrt(0.01 - 0.004), 5e-3);
 }

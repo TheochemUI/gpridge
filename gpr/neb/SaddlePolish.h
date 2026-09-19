@@ -70,6 +70,10 @@ struct ClimbingImageIndexCertificate {
     Eigen::VectorXd mode1;
     Eigen::VectorXd mode2;
     Eigen::VectorXd displaced_positions;  ///< non-empty for a resolved escape
+    /// The force to converge the image to before the second curvature's
+    /// sign at the stationary point is decidable (the cubic model along
+    /// the mode); infinity when no polish is asked for.
+    double polish_force_target = std::numeric_limits<double>::infinity();
 
     /// A downhill recovery bound applies only to a verified higher-index
     /// point. Escape from a minimum requires an uphill search.
