@@ -39,6 +39,8 @@ struct PhaseTimers {
     static inline double cholesky_seconds = 0.0;   // dense/ScaLAPACK factor
     static inline double predict_seconds = 0.0;    // surrogate predictions
     static inline int predict_count = 0;
+    static inline double variance_seconds = 0.0;  // posterior variances
+    static inline int variance_count = 0;
     static inline double oracle_seconds = 0.0;  // oracle evaluations
     /// Peak resident size seen at the end of any timed phase since the last
     /// reset (MB), and the phase that set it: where an outer iteration's
@@ -86,6 +88,8 @@ struct PhaseTimers {
         predict_seconds = 0.0;
         predict_count = 0;
         oracle_seconds = 0.0;
+        variance_seconds = 0.0;
+        variance_count = 0;
         rss_peak_mb = 0.0;
         rss_peak_phase = "";
     }
@@ -117,6 +121,35 @@ public:
 
 private:
     double& accumulator_;
+    std::chrono::steady_clock::time_point start_;
+};
+
+
+/// Times the outermost posterior-variance evaluation on the stack: the
+/// dispatch, the marginal, the gate and the active posterior nest, and
+/// only the outermost frame accumulates.
+class ScopedVarianceTimer {
+public:
+    ScopedVarianceTimer() noexcept
+        : outermost_(depth_++ == 0), start_(std::chrono::steady_clock::now())
+    {
+        if (outermost_) ++PhaseTimers::variance_count;
+    }
+    ~ScopedVarianceTimer()
+    {
+        --depth_;
+        if (outermost_)
+            PhaseTimers::variance_seconds +=
+                std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                              start_)
+                    .count();
+    }
+    ScopedVarianceTimer(const ScopedVarianceTimer&) = delete;
+    ScopedVarianceTimer& operator=(const ScopedVarianceTimer&) = delete;
+
+private:
+    static inline int depth_ = 0;
+    bool outermost_ = false;
     std::chrono::steady_clock::time_point start_;
 };
 

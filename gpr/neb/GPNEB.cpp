@@ -30,6 +30,7 @@
 #endif
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -9787,10 +9788,42 @@ GPNEBResult runGpOieNeb(
             std::pair<double, int> max_gradient_trace{0.0, 1};
             double max_reported_variance_calibration = 1.0;
         };
+        // A probe is a function of the band geometry, the training set and
+        // the fitted posterior. Consecutive callers within one inner step
+        // ask for the same geometry under the same model (the restricted
+        // variance target and the proposal readiness), and each answer
+        // costs a solve against every training row; the last answer is
+        // returned again while its inputs stand.
+        struct ChainVarianceMemo {
+            bool force_global_only = false;
+            Eigen::VectorXd positions;
+            Eigen::Index training_rows = -1;
+            std::uint64_t training_revision = 0;
+            std::uint64_t factor_epoch = 0;
+            ChainObservationVarianceProbe probe;
+        };
+        std::optional<ChainVarianceMemo> chain_variance_memo;
         auto probeChainObservationVariance = [&](bool force_global_only =
                                                      false) {
             const int n_im = path.numImages();
             const int dof = static_cast<int>(path.image(0).positions.size());
+            Eigen::VectorXd memo_positions(static_cast<Eigen::Index>(n_im) *
+                                           dof);
+            for (int i = 0; i < n_im; ++i)
+                memo_positions.segment(static_cast<Eigen::Index>(i) * dof,
+                                       dof) = path.image(i).positions;
+            const std::uint64_t memo_revision =
+                session ? session->trainingRevision() : 0;
+            if (chain_variance_memo &&
+                chain_variance_memo->force_global_only == force_global_only &&
+                chain_variance_memo->training_rows == training_obs.R.rows() &&
+                chain_variance_memo->training_revision == memo_revision &&
+                chain_variance_memo->factor_epoch == gp.factorEpoch() &&
+                chain_variance_memo->positions.size() ==
+                    memo_positions.size() &&
+                chain_variance_memo->positions == memo_positions) {
+                return chain_variance_memo->probe;
+            }
             ChainObservationVarianceProbe result;
             result.per_image.assign(n_im, ObservationVariance{});
             result.force_certification_per_image.assign(n_im,
@@ -9906,7 +9939,11 @@ GPNEBResult runGpOieNeb(
                     result.max_gradient_trace = {gradient_trace, i};
                 }
             }
-            return std::move(result);
+            chain_variance_memo = ChainVarianceMemo{
+                force_global_only, std::move(memo_positions),
+                training_obs.R.rows(), memo_revision, gp.factorEpoch(),
+                result};
+            return result;
         };
         auto currentBandObservationMask = [&]() {
             std::vector<char> observed(path.numImages(), 0);
@@ -15303,6 +15340,8 @@ GPNEBResult runGpOieNeb(
                       << " pt_cert=" << phase_cert_seconds
                       << " pt_drift=" << phase_drift_seconds
                       << " npred=" << phase_predict_count
+                      << " pt_var=" << gpr::PhaseTimers::variance_seconds
+                      << " nvar=" << gpr::PhaseTimers::variance_count
                       << " pt_asm=" << gpr::PhaseTimers::assembly_seconds
                       << " pt_fac=" << gpr::PhaseTimers::factorization_seconds
                       << " nobj=" << gpr::PhaseTimers::objective_count

@@ -116,15 +116,21 @@ Weights weightsFromLogParameters(const Eigen::VectorXd& theta,
 }
 
 TileEvaluator::TileEvaluator(const Geometry& geometry, const Weights& weights)
-    : geometry_(geometry), weights_(weights)
+    : TileEvaluator(geometry, geometry, weights)
 {
-    length_count_ = weights.scalar_length ? 1 : geometry.n_pt;
-    s_t_.setZero(geometry.n_pt);
-    coef_.setZero(static_cast<Eigen::Index>(geometry.pairs.size()));
-    g_.setZero(geometry.dof);
-    h_.setZero(geometry.dof);
-    gt_.setZero(geometry.n_pt, geometry.dof);
-    ht_.setZero(geometry.n_pt, geometry.dof);
+}
+
+TileEvaluator::TileEvaluator(const Geometry& left, const Geometry& right,
+                             const Weights& weights)
+    : geometry_(left), right_(right), weights_(weights)
+{
+    length_count_ = weights.scalar_length ? 1 : left.n_pt;
+    s_t_.setZero(left.n_pt);
+    coef_.setZero(static_cast<Eigen::Index>(left.pairs.size()));
+    g_.setZero(left.dof);
+    h_.setZero(left.dof);
+    gt_.setZero(left.n_pt, left.dof);
+    ht_.setZero(left.n_pt, left.dof);
 }
 
 void TileEvaluator::prepare(Eigen::Index i, Eigen::Index j)
@@ -138,13 +144,13 @@ void TileEvaluator::prepare(Eigen::Index i, Eigen::Index j)
     for (Eigen::Index f = 0; f < n_pairs; ++f) {
         const Pair& pair = geometry_.pairs[static_cast<std::size_t>(f)];
         const double w = weights_.inverse_square(pair.type);
-        const double d = geometry_.q(i, f) - geometry_.q(j, f);
+        const double d = geometry_.q(i, f) - right_.q(j, f);
         s_t_(pair.type) += w * d * d;
         const double coef = 2.0 * w * d;
         coef_(f) = coef;
         if (coef == 0.0) continue;
         const auto gi = geometry_.grad.block(i, 3 * f, 1, 3);
-        const auto gj = geometry_.grad.block(j, 3 * f, 1, 3);
+        const auto gj = right_.grad.block(j, 3 * f, 1, 3);
         gt_.block(pair.type, 3 * pair.first, 1, 3) += coef * gi;
         ht_.block(pair.type, 3 * pair.first, 1, 3) += coef * gj;
         if (pair.second >= 0) {
@@ -180,7 +186,7 @@ void TileEvaluator::tile(Eigen::Index parameter, Eigen::MatrixXd& out) const
             const Eigen::Matrix3d product =
                 (scale * w) *
                 geometry_.grad.block(i_, 3 * f, 1, 3).transpose() *
-                geometry_.grad.block(j_, 3 * f, 1, 3);
+                right_.grad.block(j_, 3 * f, 1, 3);
             const Eigen::Index a = 1 + 3 * pair.first;
             target.block<3, 3>(a, a) += product;
             if (pair.second >= 0) {
@@ -234,7 +240,7 @@ void TileEvaluator::contract(const double* W, Eigen::Index row_stride,
         const Eigen::Vector3d gi =
             geometry_.grad.block(i_, 3 * f, 1, 3).transpose();
         const Eigen::Vector3d gj =
-            geometry_.grad.block(j_, 3 * f, 1, 3).transpose();
+            right_.grad.block(j_, 3 * f, 1, 3).transpose();
         const Eigen::Index a = 1 + 3 * pair.first;
         const Eigen::Index b = pair.second >= 0 ? 1 + 3 * pair.second : -1;
         double sigma = 0.0;
@@ -304,7 +310,7 @@ void TileEvaluator::quadratic(const double* alpha_i, const double* alpha_j,
         const Eigen::Vector3d gi =
             geometry_.grad.block(i_, 3 * f, 1, 3).transpose();
         const Eigen::Vector3d gj =
-            geometry_.grad.block(j_, 3 * f, 1, 3).transpose();
+            right_.grad.block(j_, 3 * f, 1, 3).transpose();
         Eigen::Vector3d ri = ai.segment<3>(3 * pair.first);
         Eigen::Vector3d rj = aj.segment<3>(3 * pair.first);
         if (pair.second >= 0) {
@@ -340,7 +346,7 @@ void TileEvaluator::diagonals(Eigen::MatrixXd& out) const
         if (w == 0.0) continue;
         const Eigen::Array3d product =
             w * geometry_.grad.block(i_, 3 * f, 1, 3).transpose().array() *
-            geometry_.grad.block(j_, 3 * f, 1, 3).transpose().array();
+            right_.grad.block(j_, 3 * f, 1, 3).transpose().array();
         pair_diag.block(pair.type, 3 * pair.first, 1, 3) +=
             product.matrix().transpose();
         if (pair.second >= 0)
@@ -359,6 +365,93 @@ void TileEvaluator::diagonals(Eigen::MatrixXd& out) const
                                         2.0 * g_(n) * ht_(t, n) -
                                         4.0 * pair_diag(t, n));
     }
+}
+
+bool TiledLayoutSource::channelOrder(const Eigen::VectorXd& tile_ind,
+                                     Eigen::Index tile_size,
+                                     std::vector<Eigen::Index>& order)
+{
+    if (tile_ind.size() < tile_size) return false;
+    order.assign(static_cast<std::size_t>(tile_size), -1);
+    std::vector<bool> seen(static_cast<std::size_t>(tile_size), false);
+    for (Eigen::Index k = 0; k < tile_size; ++k) {
+        const auto channel = static_cast<Eigen::Index>(tile_ind(k));
+        if (channel < 0 || channel >= tile_size ||
+            seen[static_cast<std::size_t>(channel)])
+            return false;
+        seen[static_cast<std::size_t>(channel)] = true;
+        order[static_cast<std::size_t>(k)] = channel;
+    }
+    return true;
+}
+
+bool TiledLayoutSource::positionsOf(const Eigen::MatrixXd& x_tiled,
+                                    Eigen::Index tile_size, Eigen::Index dof,
+                                    Eigen::MatrixXd& positions)
+{
+    if (tile_size <= 0 || x_tiled.cols() < dof ||
+        x_tiled.rows() % tile_size != 0)
+        return false;
+    const Eigen::Index n_obs = x_tiled.rows() / tile_size;
+    positions.resize(n_obs, dof);
+    for (Eigen::Index i = 0; i < n_obs; ++i)
+        positions.row(i) = x_tiled.row(i * tile_size).head(dof);
+    return true;
+}
+
+bool TiledLayoutSource::prepare(const AtomsConfiguration& configuration,
+                                const Eigen::VectorXd& theta,
+                                const Eigen::MatrixXd& x_tiled,
+                                Eigen::Index tile_size,
+                                const Eigen::VectorXd& tile_ind)
+{
+    return prepare(configuration, theta, x_tiled, tile_size, tile_ind, x_tiled,
+                   tile_size, tile_ind);
+}
+
+bool TiledLayoutSource::prepare(const AtomsConfiguration& configuration,
+                                const Eigen::VectorXd& theta,
+                                const Eigen::MatrixXd& left,
+                                Eigen::Index left_tile,
+                                const Eigen::VectorXd& left_ind,
+                                const Eigen::MatrixXd& right,
+                                Eigen::Index right_tile,
+                                const Eigen::VectorXd& right_ind)
+{
+    evaluator_.reset();
+    const Eigen::Index dof = 3 * configuration.atoms_mov.type.size();
+    if (dof <= 0 || left_tile != dof + 1 || right_tile != dof + 1) return false;
+    if (!channelOrder(left_ind, left_tile, left_order_) ||
+        !channelOrder(right_ind, right_tile, right_order_))
+        return false;
+    Eigen::MatrixXd left_positions, right_positions;
+    if (!positionsOf(left, left_tile, dof, left_positions) ||
+        !positionsOf(right, right_tile, dof, right_positions))
+        return false;
+    if (!buildGeometry(configuration, left_positions, left_)) return false;
+    if (&left == &right && left_tile == right_tile) {
+        right_ = left_;
+    } else if (!buildGeometry(configuration, right_positions, right_)) {
+        return false;
+    }
+    weights_ = weightsFromLogParameters(theta, left_.n_pt);
+    if (!weights_.valid) return false;
+    evaluator_.emplace(left_, right_, weights_);
+    return true;
+}
+
+void TiledLayoutSource::tile(Eigen::Index i, Eigen::Index j,
+                             Eigen::MatrixXd& out)
+{
+    evaluator_->prepare(i, j);
+    evaluator_->tile(0, block_);
+    const Eigen::Index rows = static_cast<Eigen::Index>(left_order_.size());
+    const Eigen::Index cols = static_cast<Eigen::Index>(right_order_.size());
+    out.resize(rows, cols);
+    for (Eigen::Index l = 0; l < cols; ++l)
+        for (Eigen::Index k = 0; k < rows; ++k)
+            out(k, l) = block_(left_order_[static_cast<std::size_t>(k)],
+                               right_order_[static_cast<std::size_t>(l)]);
 }
 
 }  // namespace pairlocal
