@@ -508,6 +508,7 @@ void GaussianProcessRegression::configureLengthScaleTies(
         if (base >= configuration.n_base_pt) return;
     length_scale_ties_.parent = parent;
     length_scale_ties_.released.assign(parent.size(), false);
+    length_scale_ties_.evidence.assign(parent.size(), 0.0);
     length_scale_ties_.base_count = configuration.n_base_pt;
     length_scale_ties_.valid = true;
     refreshLengthScaleLeaders();
@@ -554,14 +555,19 @@ void GaussianProcessRegression::poolDescriptorScaleByTies(
     const auto& ties = length_scale_ties_;
     if (!ties.valid || scales.size() != ties.count()) return;
     std::vector<double> variance(ties.parent.size(), 0.0);
+    std::vector<int> members(ties.parent.size(), 0);
     for (Index_t t = 0; t < ties.count(); ++t) {
+        const auto lead = static_cast<std::size_t>(ties.leader[t]);
+        ++members[lead];
         const double scale = scales(t);
-        if (std::isfinite(scale) && scale > 0.0)
-            variance[static_cast<std::size_t>(ties.leader[t])] +=
-                scale * scale;
+        if (std::isfinite(scale) && scale > 0.0) variance[lead] += scale * scale;
     }
-    for (Index_t t = 0; t < ties.count(); ++t)
-        scales(t) = std::sqrt(variance[static_cast<std::size_t>(ties.leader[t])]);
+    for (Index_t t = 0; t < ties.count(); ++t) {
+        const auto lead = static_cast<std::size_t>(ties.leader[t]);
+        // A group of one keeps its scale bit for bit.
+        if (members[lead] == 1) continue;
+        scales(t) = std::sqrt(variance[lead]);
+    }
 }
 
 void GaussianProcessRegression::reduceTiedLengthScaleGradient(
