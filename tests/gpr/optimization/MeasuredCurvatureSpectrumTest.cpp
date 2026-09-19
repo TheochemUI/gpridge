@@ -207,6 +207,52 @@ TEST(MeasuredCurvatureSpectrum, CouplingErrorCanObscureNegativeDiagonalSigns)
     EXPECT_GE(measured.negative_pair_upper_bound, 0.0);
 }
 
+TEST(MeasuredCurvatureSpectrum, RefinedRitzPairRejectsIndexOneInALargerSpace)
+{
+    const Eigen::VectorXd center = Eigen::VectorXd::Zero(12);
+    Eigen::MatrixXd measured_basis = Eigen::MatrixXd::Identity(12, 6);
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Identity(12, 12);
+    hessian(0, 0) = -12.0;
+    hessian(5, 5) = -0.01;
+    const auto measured = gpr::optim::analyzeMeasuredCurvature(
+        measured_basis, hessian * measured_basis);
+    ASSERT_TRUE(measured.valid);
+    ASSERT_LT(measured.curvatures(1), 0.0);
+    std::size_t calls = 0;
+    const auto evaluate = [&](const Eigen::MatrixXd& positions) {
+        calls += static_cast<std::size_t>(positions.rows());
+        Eigen::MatrixXd gradients = positions * hessian;
+        gradients.col(5).array() += 100.0 * positions.col(5).array().cube();
+        return gradients;
+    };
+    const auto refined = gpr::optim::refineMeasuredCurvature(
+        center, measured.modes.leftCols(2), 0.01, evaluate);
+    ASSERT_TRUE(refined.valid);
+    EXPECT_EQ(calls, 8u);
+    EXPECT_NEAR(refined.curvatures(1), -0.01, 1e-12);
+    EXPECT_LT(refined.negative_pair_upper_bound, 0.0);
+    EXPECT_GE(refined.negative_pair_upper_bound, -0.01);
+}
+
+TEST(MeasuredCurvatureSpectrum, DirectRitzRefinementRejectsASpuriousNegativePair)
+{
+    const Eigen::VectorXd center = Eigen::VectorXd::Zero(12);
+    const Eigen::MatrixXd pair = Eigen::MatrixXd::Identity(12, 2);
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Identity(12, 12);
+    hessian(0, 0) = -12.0;
+    hessian(1, 1) = 0.01;
+    const auto evaluate = [&](const Eigen::MatrixXd& positions) {
+        Eigen::MatrixXd gradients = positions * hessian;
+        gradients.col(1).array() -= 200.0 * positions.col(1).array().cube();
+        return gradients;
+    };
+    const auto refined = gpr::optim::refineMeasuredCurvature(
+        center, pair, 0.01, evaluate);
+    ASSERT_TRUE(refined.valid);
+    EXPECT_NEAR(refined.curvatures(1), 0.01, 1e-12);
+    EXPECT_GT(refined.negative_pair_upper_bound, 0.0);
+}
+
 TEST(MeasuredCurvatureSpectrum,
      RefinedWeakSpaceCertifiesTheCompletePositiveComplement)
 {
