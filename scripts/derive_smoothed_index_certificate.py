@@ -70,9 +70,11 @@ Checked here:
      negative mode is worth its calls only when this posterior, sampled
      over the stencil errors of lambda, f and b, is resolved negative,
      and otherwise the search converges the force along the mode to the
-     target |f| = (lambda^2 - s^2) / (2 |b|), where the sign becomes
-     decidable at one spread s. A target below the stencil's force error
-     h s is beyond the search: the point's index then stands.
+     target |f| = (lambda^2 - D_s) / (2 |b|), D_s the one-spread error
+     of the discriminant under the stencil errors of lambda, f and b,
+     where the sign becomes decidable at one spread. A target below the
+     stencil's force error h s is beyond the search: the point's index
+     then stands.
 """
 
 import sympy as sp
@@ -174,14 +176,24 @@ def main() -> None:
     # Existence: D >= 0 iff lambda^2 >= 2 b f; with b f <= 0 it always holds.
     assert sp.simplify(discriminant.subs(f, 0) - lam**2) == 0
     # The force target of the certificate: the |f| at which the discriminant
-    # equals the stencil spread s squared, so the stationary curvature's
-    # magnitude is exactly the spread and its sign decidable at one spread.
-    # A target below the stencil's force error h s (the force at the
-    # stencil points is known no better) is not decidable by any search
+    # exceeds zero by its own one-spread error. With independent Gaussian
+    # errors s_c, s_f, s_b on lambda, f and b, the discriminant's first-order
+    # variance is (2 lambda s_c)^2 + (2 b s_f)^2 + (2 f s_b)^2 (the linear
+    # propagation checked below), and at the target the stationary
+    # curvature's magnitude is sqrt of that spread, its sign decidable at
+    # one spread. A target below the stencil's force error h s (the force at
+    # the stencil points is known no better) is not decidable by any search
     # the stencil judges; the point's index then stands.
-    s_sym = sp.Symbol("s", positive=True)
-    target = sp.solve(sp.Eq(discriminant, s_sym**2), f)[0]
-    assert sp.simplify(target - (lam**2 - s_sym**2) / (2 * b)) == 0
+    s_c, s_f, s_b = sp.symbols("s_c s_f s_b", positive=True)
+    variance = sum(
+        (sp.diff(discriminant, v) * sv) ** 2 for v, sv in ((lam, s_c), (f, s_f), (b, s_b))
+    )
+    assert sp.simplify(
+        variance - ((2 * lam * s_c) ** 2 + (2 * b * s_f) ** 2 + (2 * f * s_b) ** 2)
+    ) == 0
+    spread = sp.Symbol("D_s", positive=True)
+    target = sp.solve(sp.Eq(discriminant, spread), f)[0]
+    assert sp.simplify(target - (lam**2 - spread) / (2 * b)) == 0
     print("smoothed index certificate: prior invariance, posterior, marginal "
           "bracket, eigenvalue spread, level repulsion, stationary curvature "
           "and force target verified")
