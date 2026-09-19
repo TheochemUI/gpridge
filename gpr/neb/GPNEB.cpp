@@ -7559,6 +7559,14 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
     gp.setUseFFPriorMean(config.use_ff_prior_mean);
     gp.setUseLsPrior(config.use_ls_prior);
+    if (!config.gp_population_prior.empty()) {
+        std::ifstream table(config.gp_population_prior);
+        gpr::priors::PopulationPrior population;
+        if (!table || !population.read(table))
+            throw std::runtime_error("population prior table unreadable: " +
+                                     config.gp_population_prior);
+        gp.setPopulationPrior(std::move(population));
+    }
     gp.setLengthScaleSeedChemicalFloor(config.ls_seed_chemical_floor);
     gp.setPrincipledNugget(config.principled_nugget);
     gp.setKappaMax(config.kappa_max);

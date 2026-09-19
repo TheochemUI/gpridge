@@ -103,7 +103,22 @@ inline void SexpatCF::setHierarchicalPrior(const Eigen::VectorXd& mu_log,
 {
     hierarchical_mu_log_ = mu_log;
     hierarchical_s2_log_ = s2_log;
+    hierarchical_s2_log_per_.resize(0);
     use_hierarchical_prior_ = (mu_log.size() > 0 && s2_log > 0.0);
+}
+
+inline void SexpatCF::setHierarchicalPrior(const Eigen::VectorXd& mu_log,
+                                           double s2_log,
+                                           const Eigen::VectorXd& s2_log_per)
+{
+    setHierarchicalPrior(mu_log, s2_log);
+    hierarchical_s2_log_per_ =
+        s2_log_per.size() == mu_log.size() ? s2_log_per : Eigen::VectorXd();
+    // A prior with no shared width still applies to the parameters that
+    // carry their own.
+    use_hierarchical_prior_ =
+        mu_log.size() > 0 &&
+        (s2_log > 0.0 || (hierarchical_s2_log_per_.array() > 0.0).any());
 }
 
 inline void SexpatCF::clearHierarchicalPrior()
@@ -111,6 +126,8 @@ inline void SexpatCF::clearHierarchicalPrior()
     use_hierarchical_prior_ = false;
     hierarchical_mu_log_.resize(0);
     hierarchical_s2_log_ = 0.0;
+    hierarchical_s2_log_per_.resize(0);
+    hierarchical_anchor_.clear();
 }
 
 inline void SexpatCF::setPcLengthScalePrior(const Eigen::VectorXd& lambda)

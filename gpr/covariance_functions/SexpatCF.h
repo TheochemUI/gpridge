@@ -724,6 +724,38 @@ public:
     }
     inline void setHierarchicalPrior(const Eigen::VectorXd& mu_log,
                                      double s2_log);
+    /// The same prior with a variance per packed parameter (the shared
+    /// ~s2_log~ where an entry is not positive): the population prior of a
+    /// pair type sets its own width.
+    inline void setHierarchicalPrior(const Eigen::VectorXd& mu_log,
+                                     double s2_log,
+                                     const Eigen::VectorXd& s2_log_per);
+    [[nodiscard]] const Eigen::VectorXd& hierarchicalPriorMu() const noexcept
+    {
+        return hierarchical_mu_log_;
+    }
+    /// Length scales (index into the length-scale block) the population
+    /// prior anchors: under the classic joint energy/force prior of the
+    /// gprd profiles these take the per-type log-Gaussian in place of the
+    /// classic term; the others keep the classic term.
+    void setHierarchicalAnchorMask(std::vector<char> mask)
+    {
+        hierarchical_anchor_ = std::move(mask);
+    }
+    [[nodiscard]] bool hierarchicalAnchored(Eigen::Index n) const noexcept
+    {
+        return n >= 0 &&
+               n < static_cast<Eigen::Index>(hierarchical_anchor_.size()) &&
+               hierarchical_anchor_[static_cast<std::size_t>(n)] != 0;
+    }
+    /// Variance of packed parameter ~n~ under the hierarchical prior.
+    [[nodiscard]] double hierarchicalPriorVariance(Eigen::Index n) const noexcept
+    {
+        if (n >= 0 && n < hierarchical_s2_log_per_.size() &&
+            hierarchical_s2_log_per_(n) > 0.0)
+            return hierarchical_s2_log_per_(n);
+        return hierarchical_s2_log_;
+    }
 
     /// Disable the hierarchical prior set via ~setHierarchicalPrior~.
     /// Restores the global-GP zero-prior branch.
@@ -824,6 +856,8 @@ private:
     }
     Eigen::VectorXd hierarchical_mu_log_;
     double hierarchical_s2_log_ = 0.0;
+    Eigen::VectorXd hierarchical_s2_log_per_;
+    std::vector<char> hierarchical_anchor_;
 
     // Penalized-Complexity (PC) prior on each per-pairtype length scale
     // (Simpson et al. 2017; Fuglstad et al. 2019, JASA). For the range rho:
