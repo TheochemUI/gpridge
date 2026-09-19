@@ -24,18 +24,24 @@ lowest eigenvalue of minus fourteen (the random-matrix edge), so the
 loop measured twenty-six of thirty-three columns on c5ht. Surrogate
 Hessian errors are structured, mostly eigenvalue errors with small
 rotations; only the couplings build a bulk, at their own fitted scale.
-All three variances are fitted by the marginal of the measured
-columns (coordinate ascent, each coordinate bracketed as in item 4).
+The product of measured entry marginals supplies initial variance scales
+(coordinate ascent, each coordinate bracketed as in item 4). The fit
+then maximizes the joint measured-entry likelihood, which includes the
+cross-entry covariance of the eigenvalue errors. A marginal fit alone
+can assign zero coupling variance to an incompatible measured contrast.
 The data are measured Hessian columns: a central difference along the
 unit direction u is the maximum likelihood estimate of H u, and the
-stencil's truncation estimate is its observed information tau. Smooth
-conditions the prior on those columns entry by entry; kappa is the
-maximizer of the marginal of the measured columns.
+stencil's truncation estimate supplies the observation variance, whose
+inverse is its information tau. Smooth conditions the joint prior on the
+columns, retaining the correlations induced by shared eigenvalue errors.
+The exact joint conditioning and its latent reduction are checked in
+derive_structured_hessian_conditioning.py. The scalar checks here apply
+to the coupling component and the marginal terms, not the full posterior.
 
 Checked here:
-  1. the prior is rotation invariant: Var(w^T H w) = 1/kappa for every
-     unit w, so any orthonormal basis may hold the measured directions;
-  2. the entrywise posterior: precisions add, the mean is precision
+  1. the isotropic coupling component is rotation invariant:
+     Var(w^T C w) = 1/kappa for every unit w;
+  2. a scalar Gaussian posterior: precisions add, the mean is precision
      weighted;
   3. an entry measured twice (from two measured columns, by symmetry)
      enters the marginal through its precision-weighted mean with the
@@ -51,17 +57,21 @@ Checked here:
      uncertain coupling x to a higher level at gap g is a - x^2 / g +
      O(x^4), so an unmeasured coupling of variance V lowers the expected
      low eigenvalue by V / g. The first-order spread of an eigenvalue
-     misses this; the code therefore samples the entrywise posterior and
+     misses this; the code therefore samples the joint matrix posterior and
      reads the mean and spread of every sorted eigenvalue from the
      samples;
-  7. the stationarity floor (reported, not applied; the certificate
-     speaks of the accepted geometry): with the gradient along a mode modelled as
-     f + lambda s + b s^2 / 2 (f the residual gradient component, b the
-     cubic force coefficient the stencil's even residual measures), a
-     stationary point exists on the model only when lambda^2 >= 2 b f,
-     and the nearest one then has curvature of the sign of lambda; a
-     curvature below sqrt(2 max(b f, 0)) cannot be certified at this
-     residual force.
+  7. the curvature at the stationary point: with the gradient along a
+     mode modelled as f + lambda s + b s^2 / 2 (f the residual gradient
+     component, b the cubic force coefficient the stencil's even residual
+     measures), a stationary point exists on the model only when
+     lambda^2 >= 2 b f, and the nearest one has curvature
+     sign(lambda) sqrt(lambda^2 - 2 b f). Acceptance judges the Hessian at
+     the accepted point (the validation stencil's rule); an escape along a
+     negative mode is worth its calls only when this posterior, sampled
+     over the stencil errors of lambda, f and b, is resolved negative,
+     and otherwise the search converges the force along the mode to the
+     target |f| = (lambda^2 - s^2) / (2 |b|), where the sign becomes
+     decidable at one spread s.
 """
 
 import sympy as sp
@@ -162,9 +172,15 @@ def main() -> None:
     assert sp.simplify(sp.diff(gradient, sv).subs(sv, near) - sp.sqrt(discriminant)) == 0
     # Existence: D >= 0 iff lambda^2 >= 2 b f; with b f <= 0 it always holds.
     assert sp.simplify(discriminant.subs(f, 0) - lam**2) == 0
+    # The force target of the certificate: the |f| at which the discriminant
+    # equals the stencil spread s squared, so the stationary curvature's
+    # magnitude is exactly the spread and its sign decidable at one spread.
+    s_sym = sp.Symbol("s", positive=True)
+    target = sp.solve(sp.Eq(discriminant, s_sym**2), f)[0]
+    assert sp.simplify(target - (lam**2 - s_sym**2) / (2 * b)) == 0
     print("smoothed index certificate: prior invariance, posterior, marginal "
-          "bracket, eigenvalue spread, level repulsion and stationarity floor "
-          "verified")
+          "bracket, eigenvalue spread, level repulsion, stationary curvature "
+          "and force target verified")
 
 
 if __name__ == "__main__":

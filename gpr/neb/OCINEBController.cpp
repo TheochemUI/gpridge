@@ -5261,8 +5261,33 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                                    cert.verified ? 1.0 : 0.0, step);
                 tracker->flush();
             }
-            if (!cert.evaluated || !cert.verified || cert.certified ||
-                cert.displaced_positions.size() != image.positions.size())
+            if (!cert.evaluated || !cert.verified || cert.certified) break;
+            if (std::isfinite(cert.polish_force_target)) {
+                // The point's index is two but the stationary point's is
+                // undetermined: converge the image to the certificate's
+                // force target on the surrogate and certify again.
+                const auto polished = polishSaddleOnSurrogate(
+                    oracle, session, image.positions, image.energy,
+                    image.gradient, cert.polish_force_target,
+                    std::max(1, neb_config.n_atoms), neb_config.lbfgs_max_move,
+                    neb_config.ci_stencil_step > 0.0 ? neb_config.ci_stencil_step
+                                                     : 0.01);
+                certificate_calls += polished.oracle_calls;
+                std::cout << "[ocineb] index certificate polish: force "
+                          << polished.initial_max_atom_force << " -> "
+                          << polished.final_max_atom_force << " (target "
+                          << cert.polish_force_target << ") in "
+                          << polished.steps << " steps, "
+                          << polished.oracle_calls << " calls" << std::endl;
+                if (polished.steps == 0) break;
+                image.positions = polished.positions;
+                image.energy = polished.energy;
+                image.gradient = polished.gradient;
+                image.evaluated = true;
+                path.computeNEBForces();
+                continue;
+            }
+            if (cert.displaced_positions.size() != image.positions.size())
                 break;
             // A higher-index point can descend along another unstable mode;
             // a minimum requires an uphill escape. The dimer uses the shared
