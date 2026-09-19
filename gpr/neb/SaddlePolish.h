@@ -101,6 +101,9 @@ struct BandMidpointCertificate {
     int measurements = 0;  ///< oracle rows bought by the measured variant
     bool true_ridge =
         false;  ///< refused after a measured midpoint above the CI
+    /// The measured midpoint that lay above the climbing image, when one
+    /// did: a true-surface point the band's discretisation missed.
+    Eigen::VectorXd measured_position;
     /// Per segment: relaxed excess, raw chord excess, relaxed position and
     /// its posterior variance (NaN / empty where the segment was skipped).
     std::vector<double> segment_excess;

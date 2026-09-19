@@ -338,6 +338,7 @@ BandMidpointCertificate certifyBandMidpointsMeasured(
         return false;
     };
     bool any_measured_above = false;
+    Eigen::VectorXd measured_above_position;
     while (mid.evaluated && !mid.holds && measured < max_measurements &&
            mid.worst_segment >= 0 && mid.worst_position.size() > 0 &&
            mid.worst_position.allFinite() &&
@@ -357,11 +358,20 @@ BandMidpointCertificate certifyBandMidpointsMeasured(
                   << " e_true-e_ci=" << (e_true - e_ci)
                   << " surrogate_excess=" << mid.excess
                   << " variance=" << mid.worst_variance << std::endl;
-        if (e_true > e_ci) any_measured_above = true;
+        if (e_true > e_ci) {
+            // A true-surface point above the climbing image is conclusive:
+            // the band missed the pass in this segment. Relaxing and
+            // measuring the midpoint again only spends the budget (dacp2:
+            // the certificate's own loop ran out the cell).
+            any_measured_above = true;
+            measured_above_position = mid.worst_position;
+            break;
+        }
         mid = certifyBandMidpoints(session, path, force_tol);
     }
     if (mid.evaluated && !mid.holds) {
         mid.true_ridge = any_measured_above;
+        mid.measured_position = measured_above_position;
         mid.measurements = measured;
         return mid;
     }
