@@ -52,6 +52,7 @@
 #include "optimization/PhysicalCurvatureBasis.h"
 #include "optimization/RichardsonCurvature.h"
 #include "optimization/SmoothedCurvatureSpectrum.h"
+#include "optimization/StationaryCurvature.h"
 #include "optimization/SpectralTrustRegion.h"
 #include "potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
@@ -538,6 +539,11 @@ void AtomicDimer::clear()
     num_bigiter_initparam = 0;
     num_bigiter_initloc = 0;
 
+    // The force criterion a certificate tightened last search is the
+    // configured one again.
+    if (std::isfinite(last_certificate_force_target_))
+        stop_citeria_dimer.force = configured_force_criterion_;
+    last_certificate_force_target_ = std::numeric_limits<double>::infinity();
     curvature_final = 0.;
     latest_mode_curvature_ = 0.;
     final_converged_ = false;
@@ -1638,6 +1644,59 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     softest.size() == dimension) {
                     if (!measure_column(softest)) return false;
                     continue;
+                }
+                // The point's Hessian has index two along this mode. An
+                // escape is worth its calls only when the stationary
+                // point the search converges to has index two as well:
+                // the cubic model along the mode, with the measured
+                // gradient component and cubic coefficient and their
+                // stencil errors, gives the posterior of the curvature
+                // there. When that posterior is not resolved negative, the
+                // search converges the force along the mode to the target
+                // at which it becomes decidable, and decides afterwards
+                // (14_hydro: six escapes along a -0.03 to -0.15 mode, each
+                // returning to the same point).
+                {
+                    const Eigen::VectorXd mode =
+                        physical * smoothed.modes.col(weakest);
+                    double b = 0.0;
+                    for (std::size_t j = 0; j < columns.size(); ++j) {
+                        const double overlap =
+                            smoothed.modes.col(weakest).dot(columns[j].direction);
+                        b += overlap * overlap * cubic[j];
+                    }
+                    const double f = gradient.dot(mode);
+                    const double sigma_f =
+                        separation * smoothed.measured_spreads(weakest);
+                    const double sigma_b =
+                        2.0 * sigma_f / (separation * separation);
+                    const auto stationary = gpr::optim::stationaryCurvaturePosterior(
+                        weak, resolution(weakest), f, sigma_f, b, sigma_b);
+                    log_man << "Smoothed dimer spectrum: mode " << weakest
+                            << " at the stationary point: curvature in ["
+                            << stationary.lower << ", " << stationary.upper
+                            << "], undetermined fraction "
+                            << stationary.undetermined << ", gradient " << f
+                            << ", cubic " << b << ", force target "
+                            << stationary.force_target << ".\n";
+                    if (stationary.valid && !(stationary.upper < 0.0) &&
+                        std::isfinite(stationary.force_target) &&
+                        stationary.force_target < stop_citeria_dimer.force) {
+                        log_man << "Smoothed dimer spectrum: converging the "
+                                   "midpoint force to "
+                                << stationary.force_target << " (from "
+                                << stop_citeria_dimer.force
+                                << ") before deciding mode " << weakest
+                                << ".\n";
+                        if (!std::isfinite(last_certificate_force_target_))
+                            configured_force_criterion_ = stop_citeria_dimer.force;
+                        stop_citeria_dimer.force = stationary.force_target;
+                        last_certificate_force_target_ = stationary.force_target;
+                        if (smoothed.hessian.rows() == dimension)
+                            last_certificate_hessian_ =
+                                physical * smoothed.hessian * physical.transpose();
+                        return false;
+                    }
                 }
                 // With the mode in the measured span, the Rayleigh
                 // quotient and residual are measured and Bauer-Fike
@@ -5892,6 +5951,11 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
             << "Error! The structure of atoms configuration is incorrect!\n";
         return;
     }
+    // The force criterion a certificate tightened last search is the
+    // configured one again.
+    if (std::isfinite(last_certificate_force_target_))
+        stop_citeria_dimer.force = configured_force_criterion_;
+    last_certificate_force_target_ = std::numeric_limits<double>::infinity();
     final_converged_ = false;
     final_rotation_omega_ = std::numeric_limits<double>::quiet_NaN();
     final_rotation_residual_ = std::numeric_limits<double>::infinity();

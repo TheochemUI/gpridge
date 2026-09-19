@@ -17,6 +17,7 @@
 #include "../optimization/PhysicalCurvatureBasis.h"
 #include "../optimization/RichardsonCurvature.h"
 #include "../optimization/SmoothedCurvatureSpectrum.h"
+#include "../optimization/StationaryCurvature.h"
 #include "NEBPath.h"
 
 namespace gpr {
@@ -640,7 +641,14 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     // The verdict on the point: index one; a resolved minimum or a
     // resolved higher-index point, each with the mode to leave along; or
     // a lowest curvature no stencil resolves.
-    enum class IndexVerdict { Undecided, IndexOne, Minimum, HigherIndex, Unresolved };
+    enum class IndexVerdict {
+        Undecided,
+        IndexOne,
+        Minimum,
+        HigherIndex,
+        Unresolved,
+        Polish
+    };
     IndexVerdict verdict = IndexVerdict::Undecided;
     double resolution1 = std::numeric_limits<double>::infinity();
     double resolution2 = std::numeric_limits<double>::infinity();
@@ -697,6 +705,35 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
             break;
         }
         if (out.oracle_curvature2 + resolution2 < 0.0) {
+            // Index two at the point; the escape is worth its calls only
+            // when the stationary point has index two as well (the
+            // cubic model along the mode, see the dimer's certificate).
+            double b = 0.0;
+            for (std::size_t j = 0; j < columns.size(); ++j) {
+                const double overlap =
+                    smoothed.modes.col(1).dot(columns[j].direction);
+                b += overlap * overlap * cubic[j];
+            }
+            const double f = gradient_physical.dot(smoothed.modes.col(1));
+            const double sigma_f = h * smoothed.measured_spreads(1);
+            const double sigma_b = 2.0 * sigma_f / (h * h);
+            const auto stationary = gpr::optim::stationaryCurvaturePosterior(
+                out.oracle_curvature2, resolution2, f, sigma_f, b, sigma_b);
+            std::cout << "[ocineb] index certificate: second curvature at the "
+                         "stationary point in ["
+                      << stationary.lower << ", " << stationary.upper
+                      << "], undetermined fraction " << stationary.undetermined
+                      << ", force target " << stationary.force_target
+                      << std::endl;
+            if (stationary.valid && !(stationary.upper < 0.0) &&
+                std::isfinite(stationary.force_target) &&
+                stationary.force_target < force_tol) {
+                out.polish_force_target = stationary.force_target;
+                out.reason = "second curvature negative at the point, "
+                             "undetermined at the stationary point";
+                verdict = IndexVerdict::Polish;
+                break;
+            }
             out.reason = "resolved negative second curvature";
             verdict = IndexVerdict::HigherIndex;
             break;
