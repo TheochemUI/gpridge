@@ -119,9 +119,9 @@ inline ConditionedEntryErrors conditionEntryErrors(
     return out;
 }
 
-/// Samples of the entrywise posterior per spectrum; the Monte Carlo error
-/// of a spread is 1/sqrt(2 N) of the spread itself (six percent), well
-/// inside the one-spread margins the decisions use.
+/// Sampling resolution of the posterior spectrum, not a confidence level.
+/// The sampling error of a spread depends on the eigenvalue distribution;
+/// the Gaussian 1/sqrt(2 N) approximation is not a bound for sorted spectra.
 inline constexpr Eigen::Index kSpectrumSamples = 128;
 
 /// Joint evidence of measured symmetric entries. The latent eigenvalue
@@ -535,8 +535,8 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
     out.hessian = Q * H * Q.transpose();
     out.measured_span = directions;
     // Posterior of the sorted eigenvalues from correlated Gaussian matrix
-    // samples around the posterior mean. The sample count fixes the
-    // Monte Carlo error of a spread at 1/sqrt(2 N) of itself.
+    // samples around the posterior mean. The spreads describe posterior
+    // uncertainty; their Monte Carlo estimation error is separate.
     const Eigen::Index samples = detail::kSpectrumSamples;
     std::mt19937_64 rng(0x5eedu);
     std::normal_distribution<double> normal;
