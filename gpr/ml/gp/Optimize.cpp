@@ -2421,8 +2421,11 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
 {
     if (shift_norm_out != nullptr)
         *shift_norm_out = std::numeric_limits<double>::infinity();
-    if (hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit() ||
-        active_posterior_)
+    // A retained active correction does not block the test: the full
+    // fit the test stands in for rebuilds every row at the held or
+    // stepped parameters and replaces the correction either way. Only a
+    // pending correction or residual-model fit is a different objective.
+    if (hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit())
         return false;
     last_stationarity_model_ = -1;
     if (!objectiveStationaritySkipMayBeActive() || sexpat_cov_func == nullptr) {
