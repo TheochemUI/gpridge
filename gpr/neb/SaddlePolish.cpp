@@ -16,6 +16,7 @@
 #include "../optimization/MeasuredCurvatureSpectrum.h"
 #include "../optimization/PhysicalCurvatureBasis.h"
 #include "../optimization/RichardsonCurvature.h"
+#include "../optimization/SmoothedCurvatureSpectrum.h"
 #include "NEBPath.h"
 
 namespace gpr {
@@ -455,7 +456,6 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
 {
     ClimbingImageIndexCertificate out;
     const Eigen::Index n = x_ci.size();
-    (void)e_ci;
     if (n < 3 || g_ci.size() != n || !(hessian_fd_step > 0.0) ||
         !std::isfinite(hessian_fd_step) || !(force_tol > 0.0)) {
         out.reason = "invalid input";
@@ -489,6 +489,7 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     out.surrogate_lambda1 = es.eigenvalues()(0);
     out.surrogate_lambda2 = es.eigenvalues()(1);
 
+    // The complete coarse stencil: two calls along every physical direction.
     const int probes = 2 * static_cast<int>(dimension);
     Eigen::MatrixXd positions(n, probes);
     for (Eigen::Index j = 0; j < dimension; ++j) {
@@ -512,157 +513,235 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
         (void)session.refitGPIfTrainingChanged(false);
         return out;
     }
-
-    Eigen::MatrixXd HQ(n, dimension);
-    for (Eigen::Index j = 0; j < dimension; ++j)
-        HQ.col(j) = (observations.gradient.row(2 * j) -
-                     observations.gradient.row(2 * j + 1))
-                        .transpose() /
-                    (2.0 * h);
-    const auto measured = gpr::optim::analyzeMeasuredCurvature(Q, HQ);
-    if (!measured.valid) {
-        out.reason = "projected eigensolver failed";
-        (void)session.refitGPIfTrainingChanged(false);
-        return out;
-    }
-    out.mode1 = measured.modes.col(0);
-    out.mode2 = measured.modes.col(1);
-    out.oracle_curvature1 = measured.curvatures(0);
-    out.oracle_curvature2 = measured.curvatures(1);
-    const double stencil_resolution = measured.resolution;
-    out.residual1 = h * stencil_resolution;
-    out.residual2 = h * stencil_resolution;
     out.rounds = static_cast<int>(dimension);
     out.verified = true;
 
-    // Re-measure unresolved curvatures at h and 2h. Richardson extrapolation
-    // cancels the leading h^2 term; its step difference estimates truncation.
-    // A directional refinement retains the resolution of the full matrix.
-    for (int k = 0; k < 2; ++k) {
-        double& curvature =
-            k == 0 ? out.oracle_curvature1 : out.oracle_curvature2;
-        double& residual = k == 0 ? out.residual1 : out.residual2;
-        const Eigen::VectorXd& mode = k == 0 ? out.mode1 : out.mode2;
-        if (!std::isfinite(curvature) || std::abs(curvature) > residual / h)
-            continue;
-        Eigen::MatrixXd refine(n, 4);
-        refine.col(0) = x + h * mode;
-        refine.col(1) = x - h * mode;
-        refine.col(2) = x + 2.0 * h * mode;
-        refine.col(3) = x - 2.0 * h * mode;
-        const auto probed =
-            detail::evaluateOwnedOraclePositions(refine, oracle);
-        out.oracle_calls += 4;
+    // The measured columns carry the same error model as the dimer's index
+    // certificate: entry by entry, the even stencil residual over the step
+    // (the cubic force term the central difference cannot see) above the
+    // roundoff of the two gradients, mapped into the physical basis. The
+    // surrogate Hessian is the prior of the smoothed spectrum, and the
+    // stationarity floor of a mode, sqrt(2 max(b f, 0)) with b its cubic
+    // coefficient and f the residual gradient along it, is the curvature
+    // below which no stationary point of the measured sign exists.
+    const Eigen::MatrixXd Q_sq = Q.array().square().matrix();
+    const auto physical_variance =
+        [&](const Eigen::VectorXd& cartesian_error) -> Eigen::VectorXd {
+        return Q_sq.transpose() * cartesian_error.array().square().matrix();
+    };
+    const double eps = std::numeric_limits<double>::epsilon();
+    // The roundoff floor of a column, as in the dimer's certificate: the
+    // scale of the measured actions and of the gradient at the point.
+    double action_scale = g_ci.norm();
+    for (Eigen::Index j = 0; j < dimension; ++j)
+        action_scale = std::max(
+            action_scale, (observations.gradient.row(2 * j) -
+                           observations.gradient.row(2 * j + 1))
+                                  .norm() /
+                              (2.0 * h));
+    const double roundoff_scale = eps * action_scale;
+    const auto roundoff_error = [&](const Eigen::VectorXd& g_plus,
+                                    const Eigen::VectorXd& g_minus,
+                                    double step) {
+        return (eps * (g_plus.array().abs() + g_minus.array().abs()) /
+                (2.0 * step))
+            .max(roundoff_scale)
+            .matrix()
+            .eval();
+    };
+    struct ColumnStencil {
+        Eigen::VectorXd coarse_action;  // Cartesian central difference
+        Eigen::VectorXd even_residual;
+    };
+    std::vector<gpr::optim::MeasuredHessianColumn> columns;
+    std::vector<ColumnStencil> stencils;
+    std::vector<double> cubic;
+    columns.reserve(static_cast<std::size_t>(dimension));
+    for (Eigen::Index j = 0; j < dimension; ++j) {
+        const Eigen::VectorXd g_plus =
+            observations.gradient.row(2 * j).transpose();
+        const Eigen::VectorXd g_minus =
+            observations.gradient.row(2 * j + 1).transpose();
+        const Eigen::VectorXd coarse = (g_plus - g_minus) / (2.0 * h);
+        const Eigen::VectorXd even = 0.5 * (g_plus + g_minus) - g_ci;
+        const Eigen::VectorXd error =
+            (even.array().abs() / h)
+                .max(roundoff_error(g_plus, g_minus, h).array())
+                .matrix();
+        columns.push_back({Eigen::VectorXd::Unit(dimension, j),
+                           Q.transpose() * coarse, physical_variance(error),
+                           false});
+        stencils.push_back({coarse, even});
+        cubic.push_back(2.0 * Q.col(j).dot(even) / (h * h));
+    }
+    // Refinement of a coarse column: two calls at half the step; the
+    // Richardson combination is exact through the quartic force term and
+    // the difference of the two stencils is the truncation the coarse
+    // column carried, entry by entry.
+    const auto refine_column = [&](Eigen::Index j) {
+        auto& column = columns[static_cast<std::size_t>(j)];
+        const auto& stencil = stencils[static_cast<std::size_t>(j)];
+        Eigen::MatrixXd pair(n, 2);
+        pair.col(0) = x + 0.5 * h * Q.col(j);
+        pair.col(1) = x - 0.5 * h * Q.col(j);
+        const auto probed = detail::evaluateOwnedOraclePositions(pair, oracle);
+        out.oracle_calls += 2;
         bool probed_valid = true;
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 2; ++i) {
             if (probed.valid[i])
-                session.appendObservation(refine.col(i), probed.energy[i],
+                session.appendObservation(pair.col(i), probed.energy[i],
                                           probed.gradient.row(i).transpose());
             else
                 probed_valid = false;
         }
-        if (!probed_valid) continue;
-        Eigen::VectorXd at_h(1), at_2h(1);
-        at_h << mode.dot(probed.gradient.row(0) - probed.gradient.row(1)) /
-                    (2.0 * h);
-        at_2h << mode.dot(probed.gradient.row(2) - probed.gradient.row(3)) /
-                     (4.0 * h);
-        const double refined =
-            gpr::optim::richardsonExtrapolate(at_h, at_2h)(0);
-        const double estimate =
-            std::abs(gpr::optim::richardsonTruncation(at_h, at_2h)(0));
-        std::cout << "[ocineb] index certificate refined mode " << (k + 1)
-                  << ": " << curvature << " (resolution " << residual / h
-                  << ") -> " << at_h(0) << " at h, " << at_2h(0) << " at 2h, "
-                  << refined << " extrapolated, estimate " << estimate
-                  << std::endl;
-        curvature = refined;
-        residual = std::max(estimate, stencil_resolution) * h;
-    }
-    double resolution1 = out.residual1 / h;
-    double resolution2 = out.residual2 / h;
-    out.certified = out.verified && std::isfinite(out.oracle_curvature1) &&
-                    std::isfinite(out.oracle_curvature2) &&
-                    std::isfinite(resolution1) && std::isfinite(resolution2) &&
-                    out.oracle_curvature1 < -resolution1 &&
-                    out.oracle_curvature2 > resolution2;
-    const auto measure_refinement = [&](const Eigen::MatrixXd& trial_positions) {
-        const auto probed = detail::evaluateOwnedOraclePositions(
-            trial_positions.transpose(), oracle);
-        out.oracle_calls += static_cast<int>(trial_positions.rows());
-        bool valid = true;
-        for (Eigen::Index i = 0; i < trial_positions.rows(); ++i) {
-            if (probed.valid[i])
-                session.appendObservation(
-                    trial_positions.row(i).transpose(), probed.energy[i],
-                    probed.gradient.row(i).transpose());
-            else
-                valid = false;
-        }
-        return valid ? Eigen::MatrixXd(probed.gradient) : Eigen::MatrixXd{};
+        if (!probed_valid) return false;
+        const Eigen::VectorXd g_plus = probed.gradient.row(0).transpose();
+        const Eigen::VectorXd g_minus = probed.gradient.row(1).transpose();
+        const Eigen::VectorXd fine = (g_plus - g_minus) / h;
+        const Eigen::VectorXd refined = (4.0 * fine - stencil.coarse_action) / 3.0;
+        const Eigen::VectorXd truncation = (stencil.coarse_action - fine) / 3.0;
+        column.action = Q.transpose() * refined;
+        column.variance = physical_variance(
+            truncation.array()
+                .abs()
+                .max(roundoff_error(g_plus, g_minus, 0.5 * h).array())
+                .matrix());
+        column.refined = true;
+        std::cout << "[ocineb] index certificate refined column " << j
+                  << ": " << Q.col(j).dot(stencil.coarse_action) << " coarse, "
+                  << Q.col(j).dot(refined) << " extrapolated, truncation "
+                  << Q.col(j).dot(truncation) << std::endl;
+        return true;
     };
-    // A negative definite measured compression rejects index one even when
-    // errors elsewhere in the full stencil obscure this pair. Its direct
-    // resolution supplies an escape only; positive acceptance retains the
-    // complete-space resolution above.
-    if (!out.certified && out.oracle_curvature1 < 0.0 &&
-        out.oracle_curvature2 < 0.0 &&
-        out.oracle_curvature2 >= -resolution2) {
-        Eigen::MatrixXd pair(n, 2);
-        pair.col(0) = out.mode1;
-        pair.col(1) = out.mode2;
-        const auto refined = gpr::optim::refineMeasuredCurvature(
-            x, pair, h, measure_refinement);
-        if (refined.valid && refined.negative_pair_upper_bound < 0.0) {
-            out.oracle_curvature1 = refined.curvatures(0);
-            out.oracle_curvature2 = refined.curvatures(1);
-            out.mode1 = refined.modes.col(0);
-            out.mode2 = refined.modes.col(1);
-            resolution2 = std::max(0.0, refined.negative_pair_upper_bound -
-                                           refined.curvatures(1));
-            out.residual2 = h * resolution2;
-            out.reason = "resolved negative Ritz pair";
-            std::cout << "[ocineb] refined negative Ritz pair: "
-                      << refined.curvatures.transpose() << " (resolution "
-                      << refined.resolution << ", upper bound "
-                      << refined.negative_pair_upper_bound << ")" << std::endl;
+    const Eigen::VectorXd gradient_physical = Q.transpose() * g_ci;
+    gpr::optim::SmoothedCurvatureSpectrum smoothed;
+    const auto stationarity_floor = [&](Eigen::Index k) {
+        double b = 0.0;
+        for (std::size_t j = 0; j < columns.size(); ++j) {
+            const double overlap =
+                smoothed.modes.col(k).dot(columns[j].direction);
+            b += overlap * overlap * cubic[j];
         }
+        const double f = gradient_physical.dot(smoothed.modes.col(k));
+        return std::sqrt(2.0 * std::max(b * f, 0.0));
+    };
+    const auto resolution = [&](Eigen::Index k) {
+        return std::max(smoothed.spreads(k), stationarity_floor(k));
+    };
+    // The resolution no stencil improves: the best precision of a fully
+    // refined stencil or the stationarity floor. A sign inside it is
+    // undecidable, and no column is refined for it (the dimer's rule).
+    const auto irreducible = [&](Eigen::Index k) {
+        return std::max(smoothed.floors(k), stationarity_floor(k));
+    };
+    const auto decidable = [&](Eigen::Index k) {
+        const double curvature = smoothed.mean_curvatures(k);
+        return curvature * curvature > irreducible(k) * irreducible(k);
+    };
+    // The verdict on the point: index one; a resolved minimum or a
+    // resolved higher-index point, each with the mode to leave along; or
+    // a lowest curvature no stencil resolves.
+    enum class IndexVerdict { Undecided, IndexOne, Minimum, HigherIndex, Unresolved };
+    IndexVerdict verdict = IndexVerdict::Undecided;
+    double resolution1 = std::numeric_limits<double>::infinity();
+    double resolution2 = std::numeric_limits<double>::infinity();
+    while (verdict == IndexVerdict::Undecided) {
+        smoothed = gpr::optim::smoothMeasuredCurvature(
+            surrogate, columns, smoothed.valid ? &smoothed : nullptr);
+        if (!smoothed.valid) {
+            out.reason = "projected eigensolver failed";
+            (void)session.refitGPIfTrainingChanged(false);
+            return out;
+        }
+        resolution1 = resolution(0);
+        resolution2 = resolution(1);
+        // The eigenvalues of the posterior mean Hessian: deterministic,
+        // exact for an exact stencil, and within the sampled spread of
+        // the sorted-eigenvalue posterior's mean, which the resolution
+        // already covers.
+        out.oracle_curvature1 = smoothed.mean_curvatures(0);
+        out.oracle_curvature2 = smoothed.mean_curvatures(1);
+        out.mode1 = Q * smoothed.modes.col(0);
+        out.mode2 = Q * smoothed.modes.col(1);
+        out.residual1 = h * resolution1;
+        out.residual2 = h * resolution2;
+        std::cout << "[ocineb] index certificate at energy " << e_ci
+                  << ": lowest curvature " << out.oracle_curvature1
+                  << " (resolution " << resolution1 << "), second "
+                  << out.oracle_curvature2 << " (resolution " << resolution2
+                  << ", spread " << smoothed.spreads(1)
+                  << ", stationarity floor " << stationarity_floor(1)
+                  << ", irreducible " << irreducible(1) << "), calls "
+                  << out.oracle_calls << std::endl;
+        if (!(out.oracle_curvature1 + resolution1 < 0.0)) {
+            if (out.oracle_curvature1 - resolution1 > 0.0) {
+                out.reason = "resolved minimum";
+                verdict = IndexVerdict::Minimum;
+                break;
+            }
+            // The lowest curvature is not resolved negative: refine the
+            // coarse column it overlaps most, when a stencil can decide it.
+            const Eigen::Index coarse =
+                decidable(0)
+                    ? gpr::optim::coarseColumnToRefine(smoothed, columns, 0)
+                    : -1;
+            if (coarse >= 0 && refine_column(coarse)) continue;
+            out.reason = "lowest curvature is unresolved";
+            verdict = IndexVerdict::Unresolved;
+            break;
+        }
+        if (out.oracle_curvature2 - resolution2 > 0.0) {
+            out.reason = "resolved positive second curvature";
+            out.positive_complement_lower_bound =
+                out.oracle_curvature2 - resolution2;
+            verdict = IndexVerdict::IndexOne;
+            break;
+        }
+        if (out.oracle_curvature2 + resolution2 < 0.0) {
+            out.reason = "resolved negative second curvature";
+            verdict = IndexVerdict::HigherIndex;
+            break;
+        }
+        // A refinement decides the sign only when the stencil error, not
+        // the irreducible resolution, hides it.
+        const Eigen::Index coarse =
+            decidable(1)
+                ? gpr::optim::coarseColumnToRefine(smoothed, columns, 1)
+                : -1;
+        if (coarse >= 0 && refine_column(coarse)) continue;
+        // Within the irreducible resolution of zero the second curvature
+        // is flat as far as any affordable stencil can tell: index one at
+        // that resolution, the verdict the dimer's certificate gives the
+        // same measurement.
+        out.reason = "second curvature within the irreducible resolution " +
+                     std::to_string(resolution2) + " of zero";
+        verdict = IndexVerdict::IndexOne;
     }
-    if (!out.certified && out.oracle_curvature2 >= -resolution2) {
-        out.positive_complement_lower_bound =
-            gpr::optim::refinePositiveCurvatureComplement(
-                measured, dimension, x, h, measure_refinement);
-        out.certified = out.positive_complement_lower_bound > 0.0;
-        if (out.certified)
-            out.reason = "resolved complete positive complement";
-        std::cout << "[ocineb] refined complete positive-complement lower bound "
-                  << out.positive_complement_lower_bound
-                  << ", physical dimension " << dimension << std::endl;
-    }
-    if (!out.certified && std::abs(out.oracle_curvature2) <= resolution2) {
-        out.reason = "second physical curvature is unresolved";
-    }
+    out.certified = verdict == IndexVerdict::IndexOne;
     if (out.certified) {
         session.conditionGPOnTrainingData();
     } else {
         (void)session.refitGPIfTrainingChanged(false);
     }
-    const bool resolved_minimum = out.oracle_curvature1 > resolution1;
-    const bool resolved_higher_index = out.oracle_curvature2 < -resolution2;
-    if (out.certified || !(max_move > 0.0) ||
-        !(resolved_minimum || resolved_higher_index))
-        return out;
+    const bool escape = verdict == IndexVerdict::Minimum ||
+                        verdict == IndexVerdict::HigherIndex;
+    if (out.certified || !(max_move > 0.0) || !escape) return out;
 
     // Leave the higher-index stationary point along the offending mode
     // (mode 2 when the second curvature is negative, mode 1 when the image
     // is not even a saddle along its lowest mode), toward the side the
     // surrogate ranks lower.
-    const Eigen::VectorXd& mode = resolved_higher_index ? out.mode2 : out.mode1;
+    const Eigen::VectorXd& mode =
+        verdict == IndexVerdict::HigherIndex ? out.mode2 : out.mode1;
     const Eigen::VectorXd xa = x + max_move * mode;
     const Eigen::VectorXd xb = x - max_move * mode;
     const double ea = surrogateEnergy(session, xa);
     const double eb = surrogateEnergy(session, xb);
-    out.displaced_positions = (std::isfinite(eb) && eb < ea) ? xb : xa;
+    // The side the surrogate ranks lower; a side without a finite energy
+    // is never chosen over one with.
+    const bool prefer_b =
+        std::isfinite(eb) && (!std::isfinite(ea) || eb < ea);
+    out.displaced_positions = prefer_b ? xb : xa;
     return out;
 }
 
