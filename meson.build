@@ -402,6 +402,7 @@ gpr_optim_sources = files(
     'gpr/covariance_functions/ConditionedKernel.cpp',
     'gpr/covariance_functions/ManifoldEnergyForceKernel.cpp',
     'gpr/covariance_functions/SpeciesEnvironmentKernel.cpp',
+    'gpr/covariance_functions/AdditivePairKernel.cpp',
     'gpr/covariance_functions/SexpatCF.cpp',
     'gpr/covariance_functions/SexpatOperator.cpp',
     'gpr/dimer/Dimer.cpp',
@@ -1328,6 +1329,7 @@ if get_option('do_install')
             'gpr_optim_c.h',
         ],
         'gpr/covariance_functions': [
+            'AdditivePairKernel.h',
             'ConstantCF.h',
             'ConstantCF.inl',
             'ConstrainedChartCovariance.h',

@@ -433,6 +433,7 @@ struct CliArgs {
     std::string gp_environment_types;
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
+    bool gp_additive_pair_residuals = true;
     double gp_pair_cutoff = 0.0;
     double gp_pair_cutoff_width = 0.0;
     std::string orient_file;  // --orient direction.dat
@@ -722,6 +723,19 @@ CliArgs parseCli(int argc, char** argv)
                     throw std::invalid_argument(
                         "--gp-environment-residuals expects true or false");
                 args.gp_environment_residuals = value == "true";
+            }));
+    parser.add(
+        Option("--gp-additive-pair-residuals")
+            .argName("BOOL")
+            .help("compare an additive two-body correction, one squared "
+                  "exponential per pair type on the inverse distance summed "
+                  "over pairs, alone and on top of the pair correction "
+                  "(default true)")
+            .handler([&](std::string_view value) {
+                if (value != "true" && value != "false")
+                    throw std::invalid_argument(
+                        "--gp-additive-pair-residuals expects true or false");
+                args.gp_additive_pair_residuals = value == "true";
             }));
     parser.add(Option("--gp-observation-archive")
                    .argName("MODE")
@@ -1566,6 +1580,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
                                       objective_requires_hssvd);
     gp->setActivePosteriorRefits(cli.gp_active_posterior);
     gp->setEnvironmentResiduals(cli.gp_environment_residuals);
+    gp->setAdditivePairResiduals(cli.gp_additive_pair_residuals);
     // Keyed on the effective objective after the profile: the
     // trailing-noise gradient lives in the NLML paths only.
     gp->getLikGaussian().setOptimizeSigma2(
