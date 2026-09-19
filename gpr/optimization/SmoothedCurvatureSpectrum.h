@@ -91,8 +91,7 @@ struct ConditionedEntryErrors {
 /// correlations with measured entries.
 inline ConditionedEntryErrors conditionEntryErrors(
     const Eigen::MatrixXd& loading, const Eigen::VectorXd& coupling_variance,
-    const Eigen::VectorXd& precision,
-    const Eigen::VectorXd& weighted_residual)
+    const Eigen::VectorXd& precision, const Eigen::VectorXd& weighted_residual)
 {
     ConditionedEntryErrors out;
     const Eigen::ArrayXd attenuation =
@@ -107,15 +106,15 @@ inline ConditionedEntryErrors conditionEntryErrors(
     latent_precision.noalias() += loading.transpose() * weighted;
     const Eigen::LLT<Eigen::MatrixXd> factor(latent_precision);
     if (factor.info() != Eigen::Success) return out;
-    const Eigen::VectorXd rhs = loading.transpose() *
+    const Eigen::VectorXd rhs =
+        loading.transpose() *
         (attenuation * weighted_residual.array()).matrix();
     out.mean = independent_variance.cwiseProduct(weighted_residual);
     out.mean.noalias() += attenuated * factor.solve(rhs);
     out.independent_deviation = independent_variance.array().sqrt();
     out.correlated_factor =
         factor.matrixL().solve(attenuated.transpose()).transpose();
-    out.valid = out.mean.allFinite() &&
-                out.independent_deviation.allFinite() &&
+    out.valid = out.mean.allFinite() && out.independent_deviation.allFinite() &&
                 out.correlated_factor.allFinite();
     return out;
 }
@@ -125,17 +124,16 @@ inline ConditionedEntryErrors conditionEntryErrors(
 /// inside the one-spread margins the decisions use.
 inline constexpr Eigen::Index kSpectrumSamples = 128;
 
-/// Maximize sum_k [-log(sum_p c_pk v_p + s_k) - r_k^2 / (sum_p c_pk v_p + s_k)] / 2
-/// over the prior variances v_p >= 0. Each term rises in a coordinate
-/// only while r_k^2 exceeds the total variance, so each coordinate's
-/// maximizer lies in [0, max_k (r_k^2 - s_k - other terms) / c_pk];
-/// coordinate ascent by golden section in log scale, the origin compared
-/// separately, until a sweep moves no coordinate.
+/// Maximize sum_k [-log(sum_p c_pk v_p + s_k) - r_k^2 / (sum_p c_pk v_p + s_k)]
+/// / 2 over the prior variances v_p >= 0. Each term rises in a coordinate only
+/// while r_k^2 exceeds the total variance, so each coordinate's maximizer lies
+/// in [0, max_k (r_k^2 - s_k - other terms) / c_pk]; coordinate ascent by
+/// golden section in log scale, the origin compared separately, until a sweep
+/// moves no coordinate.
 inline void maximizeEntryMarginal(
     const std::vector<std::vector<double>>& coefficients,
     const std::vector<double>& residual_sq, const std::vector<double>& noise,
-    std::vector<double>& variances,
-    const std::vector<double>& warm_start = {})
+    std::vector<double>& variances, const std::vector<double>& warm_start = {})
 {
     const std::size_t parameters = coefficients.size();
     const std::size_t entries = residual_sq.size();
@@ -276,8 +274,7 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
     }
     const double tolerance = std::sqrt(std::numeric_limits<double>::epsilon() *
                                        static_cast<double>(d));
-    if ((directions.transpose() * directions -
-         Eigen::MatrixXd::Identity(m, m))
+    if ((directions.transpose() * directions - Eigen::MatrixXd::Identity(m, m))
             .norm() > tolerance)
         return out;
     // Orthonormal basis with the measured directions leading.
@@ -289,7 +286,8 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
         // Re-orthogonalize the complement against the measured columns.
         for (Eigen::Index j = m; j < d; ++j) {
             for (int pass = 0; pass < 2; ++pass)
-                Q.col(j) -= Q.leftCols(j) * (Q.leftCols(j).transpose() * Q.col(j)).eval();
+                Q.col(j) -= Q.leftCols(j) *
+                            (Q.leftCols(j).transpose() * Q.col(j)).eval();
             const double norm = Q.col(j).norm();
             if (!(norm > tolerance)) return out;
             Q.col(j) /= norm;
@@ -316,8 +314,8 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
             const double asymmetry = Y(i, j) - Y(j, i);
             const double expected = V(i, j) + V(j, i);
             if (expected > 0.0)
-                inflation = std::max(inflation,
-                                     asymmetry * asymmetry / expected);
+                inflation =
+                    std::max(inflation, asymmetry * asymmetry / expected);
             V_adjusted(i, j) += 0.5 * asymmetry * asymmetry;
             V_adjusted(j, i) += 0.5 * asymmetry * asymmetry;
         }
@@ -361,7 +359,8 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
             if (!(sum_precision(a, b) > 0.0)) continue;
             const double mean = sum_weighted(a, b) / sum_precision(a, b);
             const auto c = prior_coefficients(a, b);
-            for (std::size_t p = 0; p < 3; ++p) coefficients[p].push_back(c[p]);
+            for (std::size_t p = 0; p < 3; ++p)
+                coefficients[p].push_back(c[p]);
             residual_sq.push_back((mean - P(a, b)) * (mean - P(a, b)));
             noise.push_back(1.0 / sum_precision(a, b));
         }
@@ -431,8 +430,10 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
     Eigen::MatrixXd perturbed(d, d);
     for (Eigen::Index n = 0; n < samples; ++n) {
         Eigen::VectorXd entry_noise(entries), latent_noise(d);
-        for (Eigen::Index j = 0; j < entries; ++j) entry_noise(j) = normal(rng);
-        for (Eigen::Index k = 0; k < d; ++k) latent_noise(k) = normal(rng);
+        for (Eigen::Index j = 0; j < entries; ++j)
+            entry_noise(j) = normal(rng);
+        for (Eigen::Index k = 0; k < d; ++k)
+            latent_noise(k) = normal(rng);
         const Eigen::VectorXd draw =
             posterior.independent_deviation.cwiseProduct(entry_noise) +
             posterior.correlated_factor * latent_noise;
@@ -455,7 +456,9 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
             if (sampled.info() != Eigen::Success ||
                 !sampled.eigenvalues().allFinite())
                 return out;
-            (pass == 0 ? drawn : pass == 1 ? drawn_floor : drawn_measured)
+            (pass == 0   ? drawn
+             : pass == 1 ? drawn_floor
+                         : drawn_measured)
                 .row(n) = sampled.eigenvalues().transpose();
         }
     }
@@ -474,7 +477,8 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
     for (Eigen::Index k = 0; k < d; ++k) {
         out.spreads(k) = deviation(drawn, k, out.curvatures(k));
         out.floors(k) = deviation(drawn_floor, k, floor_mean(k));
-        out.measured_spreads(k) = deviation(drawn_measured, k, measured_mean(k));
+        out.measured_spreads(k) =
+            deviation(drawn_measured, k, measured_mean(k));
     }
     out.valid = out.modes.allFinite() && out.spreads.allFinite() &&
                 out.floors.allFinite() && out.measured_spreads.allFinite();
@@ -507,9 +511,9 @@ inline Eigen::VectorXd nextSmoothedCurvatureDirection(
 /// upper bound theta + ||r|| below zero certifies a negative eigenvalue
 /// from measurements alone. Returns the bound; +infinity when the mode
 /// leaves the measured span beyond floating-point resolution.
-inline double measuredUpperBound(const SmoothedCurvatureSpectrum& spectrum,
-                                 const std::vector<MeasuredHessianColumn>& columns,
-                                 Eigen::Index k)
+inline double measuredUpperBound(
+    const SmoothedCurvatureSpectrum& spectrum,
+    const std::vector<MeasuredHessianColumn>& columns, Eigen::Index k)
 {
     const double infinity = std::numeric_limits<double>::infinity();
     if (!spectrum.valid || k < 0 || k >= spectrum.modes.cols() ||
@@ -572,9 +576,9 @@ inline Eigen::Index coarseColumnToRefine(
     const std::vector<MeasuredHessianColumn>& columns, Eigen::Index k)
 {
     if (!spectrum.valid || k < 0 || k >= spectrum.modes.cols()) return -1;
-    const double independence = std::sqrt(
-        std::numeric_limits<double>::epsilon() *
-        static_cast<double>(spectrum.modes.rows()));
+    const double independence =
+        std::sqrt(std::numeric_limits<double>::epsilon() *
+                  static_cast<double>(spectrum.modes.rows()));
     Eigen::Index best = -1;
     double best_overlap = independence;
     for (std::size_t j = 0; j < columns.size(); ++j) {
