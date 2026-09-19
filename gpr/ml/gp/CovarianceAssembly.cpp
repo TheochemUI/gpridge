@@ -26,6 +26,7 @@
 
 #include <Eigen/Core>
 #include <algorithm>
+#include <cmath>
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
@@ -247,6 +248,134 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     return true;
 }
 
+/// The pair-local tiles cover the training layout when every configuration
+/// carries its energy and all D gradient channels, in the order
+/// assembleMatrixOfRepetitiveCoordinates lays them out.
+[[nodiscard]] bool pairLocalCoversGeometry(const TrainingKernelGeometry& geom)
+{
+    const auto& local = geom.pair_local;
+    if (!local.valid || local.n_conf != geom.num_repetitive_indices ||
+        geom.n != local.n_conf * (local.dof + 1) ||
+        geom.uDdim.size() != local.dof + 1)
+        return false;
+    for (Eigen::Index k = 0; k < geom.uDdim.size(); ++k)
+        if (static_cast<Eigen::Index>(geom.uDdim(k)) != k) return false;
+    return true;
+}
+
+/// Assembles the training covariance (and, on request, its derivative
+/// matrices or their contractions with a weight) from the pair-local
+/// tiles. Every rank produces the whole matrix.
+[[nodiscard]] bool assemblePairLocalCovariance(
+    linalg::BackendContext& workspace, const pairlocal::Geometry& local,
+    const pairlocal::Weights& weights, EigenMatrix& Ktemp,
+    std::vector<EigenMatrix>* covariance_derivatives,
+    const std::vector<Eigen::Index>* derivative_indices,
+    const EigenMatrix* contraction_weight, Eigen::VectorXd* contractions)
+{
+    const Index_t n_conf = static_cast<Index_t>(local.n_conf);
+    const Index_t tile = static_cast<Index_t>(local.dof) + 1;
+    const Index_t n = n_conf * tile;
+    const std::size_t n_tiles =
+        static_cast<std::size_t>(n_conf) * static_cast<std::size_t>(n_conf + 1) / 2;
+    const auto tile_pair = [&](std::size_t index, Index_t& i, Index_t& j) {
+        // Lower triangle numbered row by row: (0,0), (1,0), (1,1), ...
+        Index_t row = static_cast<Index_t>(
+            (std::sqrt(8.0 * static_cast<double>(index) + 1.0) - 1.0) / 2.0);
+        while (static_cast<std::size_t>(row) * (row + 1) / 2 > index) --row;
+        while (static_cast<std::size_t>(row + 1) * (row + 2) / 2 <= index)
+            ++row;
+        i = row;
+        j = static_cast<Index_t>(index - static_cast<std::size_t>(row) *
+                                             (row + 1) / 2);
+    };
+    if (contractions != nullptr) {
+        if (contraction_weight == nullptr || derivative_indices == nullptr ||
+            contraction_weight->rows() != n || contraction_weight->cols() != n)
+            return false;
+        Ktemp.resize(0, 0);
+        pairlocal::TileEvaluator evaluator(local, weights);
+        std::vector<linalg::CompensatedSum> sums(
+            static_cast<std::size_t>(evaluator.parameterCount()));
+        Eigen::VectorXd part;
+        const double* weight = contraction_weight->data();
+        const Index_t row_stride = n_conf;
+        const Index_t col_stride = n_conf * n;
+        for (std::size_t index = 0; index < n_tiles; ++index) {
+            Index_t i = 0, j = 0;
+            tile_pair(index, i, j);
+            evaluator.prepare(i, j);
+            evaluator.contract(weight + i + j * n, row_stride, col_stride,
+                               /*lower_only=*/false, part);
+            for (Eigen::Index p = 0; p < part.size(); ++p)
+                sums[static_cast<std::size_t>(p)].add(part(p));
+            if (i == j) continue;
+            // <W_ji, dK_ij^T> through the transposed strides.
+            evaluator.contract(weight + j + i * n, col_stride, row_stride,
+                               /*lower_only=*/false, part);
+            for (Eigen::Index p = 0; p < part.size(); ++p)
+                sums[static_cast<std::size_t>(p)].add(part(p));
+        }
+        contractions->resize(1 + static_cast<Eigen::Index>(derivative_indices->size()));
+        (*contractions)(0) = sums[0].value();
+        for (std::size_t k = 0; k < derivative_indices->size(); ++k) {
+            const Eigen::Index parameter = (*derivative_indices)[k];
+            if (parameter <= 0 || parameter >= evaluator.parameterCount())
+                return false;
+            (*contractions)(static_cast<Eigen::Index>(k) + 1) =
+                sums[static_cast<std::size_t>(parameter)].value();
+        }
+        return contractions->allFinite();
+    }
+    Ktemp.setZero(n, n);
+    std::vector<Eigen::Index> derivative_parameters;
+    if (covariance_derivatives != nullptr) {
+        if (derivative_indices == nullptr) return false;
+        derivative_parameters = *derivative_indices;
+        covariance_derivatives->assign(1 + derivative_parameters.size(),
+                                       EigenMatrix::Zero(n, n));
+    }
+    const std::size_t workers = std::min(
+        n_tiles, static_cast<std::size_t>(workspace.local().concurrency()));
+    std::vector<uint8_t> valid_workers(workers, 1);
+    workspace.local().forEach(workers, [&](std::size_t worker) {
+        pairlocal::TileEvaluator evaluator(local, weights);
+        Eigen::MatrixXd block;
+        const auto scatter = [&](const Eigen::MatrixXd& values,
+                                 EigenMatrix& destination, Index_t i,
+                                 Index_t j) {
+            for (Index_t c = 0; c < tile; ++c) {
+                for (Index_t cc = 0; cc < tile; ++cc) {
+                    destination(c * n_conf + i, cc * n_conf + j) = values(c, cc);
+                    destination(cc * n_conf + j, c * n_conf + i) = values(c, cc);
+                }
+            }
+        };
+        for (std::size_t index = worker; index < n_tiles; index += workers) {
+            Index_t i = 0, j = 0;
+            tile_pair(index, i, j);
+            evaluator.prepare(i, j);
+            evaluator.tile(0, block);
+            scatter(block, Ktemp, i, j);
+            for (std::size_t k = 0; k < derivative_parameters.size(); ++k) {
+                const Eigen::Index parameter = derivative_parameters[k];
+                if (parameter <= 0 || parameter >= evaluator.parameterCount()) {
+                    valid_workers[worker] = 0;
+                    return;
+                }
+                evaluator.tile(parameter, block);
+                scatter(block, (*covariance_derivatives)[k + 1], i, j);
+            }
+        }
+    });
+    if (std::find(valid_workers.begin(), valid_workers.end(), 0) !=
+        valid_workers.end())
+        return false;
+    if (covariance_derivatives != nullptr)
+        covariance_derivatives->front() = Ktemp;
+    return true;
+}
+
 [[nodiscard]] bool assembleSexpatCovFromGeometry(
     GaussianProcessRegression& gpr, linalg::BackendContext& workspace,
     const TrainingKernelGeometry& geom, SexpatCF& sexpat_cf,
@@ -255,10 +384,25 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     std::vector<EigenMatrix>* covariance_derivatives = nullptr,
     const std::vector<Eigen::Index>* derivative_indices = nullptr,
     const EigenMatrix* contraction_weight = nullptr,
-    Eigen::VectorXd* contractions = nullptr)
+    Eigen::VectorXd* contractions = nullptr, bool* replicated = nullptr)
 {
     const Index_t n = static_cast<Index_t>(geom.n);
     const bool contract_only = contractions != nullptr;
+    if (replicated != nullptr) *replicated = false;
+    if (pairLocalCoversGeometry(geom) && !sexpat_cf.usesManifoldChart()) {
+        const Eigen::VectorXd theta_local = supplied_theta != nullptr
+                                                ? *supplied_theta
+                                                : sexpat_cf.combineParameters();
+        const pairlocal::Weights weights = pairlocal::weightsFromLogParameters(
+            theta_local, geom.pair_local.n_pt);
+        if (weights.valid) {
+            if (replicated != nullptr) *replicated = true;
+            return assemblePairLocalCovariance(
+                workspace, geom.pair_local, weights, Ktemp,
+                covariance_derivatives, derivative_indices, contraction_weight,
+                contractions);
+        }
+    }
     if (contract_only) {
         if (contraction_weight == nullptr || derivative_indices == nullptr ||
             covariance_derivatives != nullptr)
@@ -849,6 +993,13 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         return false;
     }
 
+    // The pair-local tiles serve every assembly and gradient that can use
+    // them; the block geometry below remains for the others.
+    if (use_pair_local_tiles_)
+        (void)pairlocal::buildGeometry(sexpat_cov_func->getConfInfo(),
+                                       Eigen::MatrixXd(x_loc_0),
+                                       out.pair_local);
+
     // Kff: (0, 0), derivative_options = 0. Distance field left empty;
     // shared tensor populated above.
     {
@@ -914,7 +1065,10 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         const std::size_t budget = geometryCacheBudgetBytes();
         const double n_joint = static_cast<double>(x.rows());
         const double working_set = 4.0 * n_joint * n_joint * sizeof(double);
-        out.streamed = (!reused && bytes > working_set) ||
+        // With the pair-local tiles no consumer reads the cached block
+        // tensors on the fit path; the streamed factors serve the rest.
+        out.streamed = out.pair_local.valid ||
+                       (!reused && bytes > working_set) ||
                        (budget > 0 && bytes > static_cast<double>(budget)) ||
                        std::getenv("GPR_GEOM_FORCE_STREAM") != nullptr;
         if (out.streamed) {
@@ -1524,7 +1678,7 @@ bool GaussianProcessRegression::evaluateActiveCovarianceFromGeometry(
     if (!assembleSexpatCovFromGeometry(
             *this, backend(), geom, *sexpat_cov_func, x_ind, covariance,
             /*do_reduce=*/true, serial_per_rank, &active_theta,
-            covariance_derivatives, &derivative_lengths) ||
+            covariance_derivatives, &derivative_lengths, nullptr, nullptr) ||
         !covariance.allFinite())
         return fail();
     if (covariance_derivatives != nullptr)
@@ -1613,9 +1767,12 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     if (std::getenv("GPR_GEOM_DEBUG"))
         std::fprintf(stderr, "[geom]   after st.init rss_mb=%.0f\n",
                      PhaseTimers::residentMegabytes());
+    bool replicated = false;
     if (!assembleSexpatCovFromGeometry(*this, backend(), geom, *sexpat_cov_func,
                                        x_ind, Ktemp, /*do_reduce=*/false,
-                                       serial_per_rank)) {
+                                       serial_per_rank, nullptr, nullptr,
+                                       nullptr, nullptr, nullptr,
+                                       &replicated)) {
         if (std::getenv("GPR_GEOM_DEBUG"))
             std::fprintf(stderr, "[geom] fallback at apply line %d\n",
                          __LINE__);
@@ -1625,7 +1782,8 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     // constant block and noise diagonal: disjoint support keeps the
     // Allreduce exact, and the rank-local const + lik adds reproduce
     // the single-rank assembly order bit-for-bit at every rank count.
-    if (!serial_per_rank && _st.nprocs() > 1) {
+    // The pair-local tiles are whole on every rank and need no sum.
+    if (!replicated && !serial_per_rank && _st.nprocs() > 1) {
         backend().disjoint_sum_bcast(Ktemp.data(),
                                      static_cast<int>(Ktemp.size()));
         ++distributed_training_covariance_assemblies_for_testing_;

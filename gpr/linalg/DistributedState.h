@@ -871,6 +871,24 @@ public:
         return owner_row == myrow_ && owner_col == mycol_;
     }
 
+    /// Local storage of the cached inverse at a global entry this rank
+    /// owns, with the leading dimension of the local buffer; entries of the
+    /// same block-cyclic block follow at unit row and leading-dimension
+    /// column offsets.
+    const double* cached_inv_block(int global_row, int global_col,
+                                   int& leading_dimension) const
+    {
+        assert(has_inv_);
+        assert(owns_global_entry(global_row, global_col));
+        const int local_i =
+            local_index_for_global(global_row, mb_, myrow_, nprow_);
+        const int local_j =
+            local_index_for_global(global_col, mb_, mycol_, npcol_);
+        leading_dimension = Inv_desc_[8];
+        return Inv_cache_.data() + static_cast<size_t>(local_i) +
+               static_cast<size_t>(local_j) * leading_dimension;
+    }
+
     double cached_inv_local_entry(int global_row, int global_col) const
     {
         assert(has_inv_);

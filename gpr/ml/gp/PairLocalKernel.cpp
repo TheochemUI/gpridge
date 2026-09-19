@@ -1,0 +1,365 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+#include "PairLocalKernel.h"
+
+#include <cmath>
+#include <limits>
+
+#include "../../../backend/Macros.h"
+#include "../../auxiliary/MinImage.h"
+
+namespace gpr {
+namespace pairlocal {
+
+namespace {
+bool activePairtype(const AtomsConfiguration& configuration, Index_t pt)
+{
+    if (pt == static_cast<Index_t>(EMPTY)) return false;
+    return pt < configuration.n_pt;
+}
+}  // namespace
+
+bool buildGeometry(const AtomsConfiguration& configuration,
+                   const Eigen::MatrixXd& positions, Geometry& geometry)
+{
+    geometry = Geometry{};
+    if (configuration.pair_cutoff > 0.0) return false;
+    const Eigen::Index n_mov = configuration.atoms_mov.type.size();
+    const Eigen::Index n_fro = configuration.atoms_froz_active.type.size();
+    const Eigen::Index n_conf = positions.rows();
+    const Eigen::Index dof = 3 * n_mov;
+    if (n_conf <= 0 || n_mov <= 0 || positions.cols() < dof ||
+        configuration.n_pt <= 0)
+        return false;
+    std::vector<Pair> pairs;
+    pairs.reserve(static_cast<std::size_t>(n_mov * (n_mov - 1) / 2 +
+                                           n_mov * n_fro));
+    for (Eigen::Index j = 0; j + 1 < n_mov; ++j) {
+        for (Eigen::Index i = j + 1; i < n_mov; ++i) {
+            const Index_t pt = configuration.pairtype(
+                configuration.atoms_mov.type(0, i),
+                configuration.atoms_mov.type(0, j));
+            if (!activePairtype(configuration, pt)) continue;
+            pairs.push_back(Pair{i, j, static_cast<Eigen::Index>(pt)});
+        }
+    }
+    for (Eigen::Index j = 0; j < n_mov; ++j) {
+        for (Eigen::Index i = 0; i < n_fro; ++i) {
+            const Index_t pt = configuration.pairtype(
+                configuration.atoms_froz_active.type(0, i),
+                configuration.atoms_mov.type(0, j));
+            if (!activePairtype(configuration, pt)) continue;
+            // The frozen partner is encoded below the moving range.
+            pairs.push_back(Pair{j, -1 - i, static_cast<Eigen::Index>(pt)});
+        }
+    }
+    const Eigen::Index n_pairs = static_cast<Eigen::Index>(pairs.size());
+    if (n_pairs == 0) return false;
+
+    const geometry::PairBox box(configuration.cell);
+    geometry.q.resize(n_conf, n_pairs);
+    geometry.grad.resize(n_conf, 3 * n_pairs);
+    const auto& frozen = configuration.atoms_froz_active.positions;
+    for (Eigen::Index c = 0; c < n_conf; ++c) {
+        for (Eigen::Index f = 0; f < n_pairs; ++f) {
+            const Pair& pair = pairs[static_cast<std::size_t>(f)];
+            const Eigen::Vector3d xa =
+                positions.block(c, 3 * pair.first, 1, 3).transpose();
+            Eigen::Vector3d xb;
+            if (pair.second >= 0) {
+                xb = positions.block(c, 3 * pair.second, 1, 3).transpose();
+            } else {
+                const Eigen::Index frozen_index = -1 - pair.second;
+                xb = Eigen::Vector3d(frozen.data() + 3 * frozen_index);
+            }
+            // Displacement from the partner to the first atom, so the
+            // gradient of 1 / r with respect to the first atom is
+            // -delta / r^3.
+            const Eigen::Vector3d delta = box.displacement(xb, xa);
+            const double r = delta.norm();
+            if (!(r > 0.0) || !std::isfinite(r)) return false;
+            const double inv_r = 1.0 / r;
+            geometry.q(c, f) = inv_r;
+            geometry.grad.block(c, 3 * f, 1, 3) =
+                (-delta * (inv_r * inv_r * inv_r)).transpose();
+        }
+    }
+    geometry.n_conf = n_conf;
+    geometry.dof = dof;
+    geometry.n_pt = configuration.n_pt;
+    geometry.pairs = std::move(pairs);
+    geometry.valid = true;
+    return true;
+}
+
+Weights weightsFromLogParameters(const Eigen::VectorXd& theta,
+                                 Eigen::Index n_pt)
+{
+    Weights weights;
+    if (theta.size() < 2 || n_pt <= 0) return weights;
+    if (!std::isfinite(theta(0))) return weights;
+    weights.scalar_length = theta.size() == 2 && n_pt > 1;
+    if (!weights.scalar_length && theta.size() != 1 + n_pt) return weights;
+    weights.magnitude = std::exp(theta(0));
+    weights.inverse_square.resize(n_pt);
+    for (Eigen::Index t = 0; t < n_pt; ++t) {
+        const double log_length =
+            weights.scalar_length ? theta(1) : theta(1 + t);
+        if (std::isnan(log_length)) return weights;
+        const double w = std::exp(-2.0 * log_length);
+        if (!std::isfinite(w)) return weights;
+        weights.inverse_square(t) = w;
+    }
+    weights.valid = true;
+    return weights;
+}
+
+TileEvaluator::TileEvaluator(const Geometry& geometry, const Weights& weights)
+    : geometry_(geometry), weights_(weights)
+{
+    length_count_ = weights.scalar_length ? 1 : geometry.n_pt;
+    s_t_.setZero(geometry.n_pt);
+    coef_.setZero(static_cast<Eigen::Index>(geometry.pairs.size()));
+    g_.setZero(geometry.dof);
+    h_.setZero(geometry.dof);
+    gt_.setZero(geometry.n_pt, geometry.dof);
+    ht_.setZero(geometry.n_pt, geometry.dof);
+}
+
+void TileEvaluator::prepare(Eigen::Index i, Eigen::Index j)
+{
+    i_ = i;
+    j_ = j;
+    s_t_.setZero();
+    gt_.setZero();
+    ht_.setZero();
+    const Eigen::Index n_pairs = static_cast<Eigen::Index>(geometry_.pairs.size());
+    for (Eigen::Index f = 0; f < n_pairs; ++f) {
+        const Pair& pair = geometry_.pairs[static_cast<std::size_t>(f)];
+        const double w = weights_.inverse_square(pair.type);
+        const double d = geometry_.q(i, f) - geometry_.q(j, f);
+        s_t_(pair.type) += w * d * d;
+        const double coef = 2.0 * w * d;
+        coef_(f) = coef;
+        if (coef == 0.0) continue;
+        const auto gi = geometry_.grad.block(i, 3 * f, 1, 3);
+        const auto gj = geometry_.grad.block(j, 3 * f, 1, 3);
+        gt_.block(pair.type, 3 * pair.first, 1, 3) += coef * gi;
+        ht_.block(pair.type, 3 * pair.first, 1, 3) += coef * gj;
+        if (pair.second >= 0) {
+            gt_.block(pair.type, 3 * pair.second, 1, 3) -= coef * gi;
+            ht_.block(pair.type, 3 * pair.second, 1, 3) -= coef * gj;
+        }
+    }
+    g_ = gt_.colwise().sum().transpose();
+    h_ = ht_.colwise().sum().transpose();
+    kernel_ = weights_.magnitude * std::exp(-s_t_.sum());
+}
+
+void TileEvaluator::tile(Eigen::Index parameter, Eigen::MatrixXd& out) const
+{
+    const Eigen::Index dof = geometry_.dof;
+    const Eigen::Index size = dof + 1;
+    out.setZero(size, size);
+    const Eigen::Index n_pairs = static_cast<Eigen::Index>(geometry_.pairs.size());
+    // The covariance tile.
+    Eigen::MatrixXd value(size, size);
+    value(0, 0) = kernel_;
+    value.block(0, 1, 1, dof) = kernel_ * h_.transpose();
+    value.block(1, 0, dof, 1) = -kernel_ * g_;
+    value.block(1, 1, dof, dof).noalias() = (-kernel_) * g_ * h_.transpose();
+    const auto add_pair_products = [&](Eigen::MatrixXd& target,
+                                       const double scale,
+                                       const Eigen::Index only_type) {
+        for (Eigen::Index f = 0; f < n_pairs; ++f) {
+            const Pair& pair = geometry_.pairs[static_cast<std::size_t>(f)];
+            if (only_type >= 0 && pair.type != only_type) continue;
+            const double w = weights_.inverse_square(pair.type);
+            if (w == 0.0) continue;
+            const Eigen::Matrix3d product =
+                (scale * w) *
+                geometry_.grad.block(i_, 3 * f, 1, 3).transpose() *
+                geometry_.grad.block(j_, 3 * f, 1, 3);
+            const Eigen::Index a = 1 + 3 * pair.first;
+            target.block<3, 3>(a, a) += product;
+            if (pair.second >= 0) {
+                const Eigen::Index b = 1 + 3 * pair.second;
+                target.block<3, 3>(a, b) -= product;
+                target.block<3, 3>(b, a) -= product;
+                target.block<3, 3>(b, b) += product;
+            }
+        }
+    };
+    add_pair_products(value, 2.0 * kernel_, -1);
+    if (parameter == 0) {
+        out = value;
+        return;
+    }
+    const auto add_length = [&](const Eigen::Index t) {
+        out += (2.0 * s_t_(t)) * value;
+        out.block(0, 1, 1, dof) += (-2.0 * kernel_) * ht_.row(t);
+        out.block(1, 0, dof, 1) += (2.0 * kernel_) * gt_.row(t).transpose();
+        out.block(1, 1, dof, dof).noalias() +=
+            (2.0 * kernel_) * gt_.row(t).transpose() * h_.transpose();
+        out.block(1, 1, dof, dof).noalias() +=
+            (2.0 * kernel_) * g_ * ht_.row(t);
+        add_pair_products(out, -4.0 * kernel_, t);
+    };
+    if (weights_.scalar_length) {
+        for (Eigen::Index t = 0; t < geometry_.n_pt; ++t) add_length(t);
+    } else {
+        add_length(parameter - 1);
+    }
+}
+
+void TileEvaluator::contract(const double* W, Eigen::Index row_stride,
+                             Eigen::Index col_stride, bool lower_only,
+                             Eigen::VectorXd& out) const
+{
+    const Eigen::Index dof = geometry_.dof;
+    const Eigen::Index n_pt = geometry_.n_pt;
+    const Eigen::Index n_pairs = static_cast<Eigen::Index>(geometry_.pairs.size());
+    out.setZero(parameterCount());
+    const auto entry = [&](Eigen::Index c, Eigen::Index cc) {
+        if (lower_only && c < cc) std::swap(c, cc);
+        return W[c * row_stride + cc * col_stride];
+    };
+    // sigma_f = J_if^T W_grad J_jf, bucketed by type.
+    Eigen::VectorXd sigma_t = Eigen::VectorXd::Zero(n_pt);
+    for (Eigen::Index f = 0; f < n_pairs; ++f) {
+        const Pair& pair = geometry_.pairs[static_cast<std::size_t>(f)];
+        const double w = weights_.inverse_square(pair.type);
+        if (w == 0.0) continue;
+        const Eigen::Vector3d gi =
+            geometry_.grad.block(i_, 3 * f, 1, 3).transpose();
+        const Eigen::Vector3d gj =
+            geometry_.grad.block(j_, 3 * f, 1, 3).transpose();
+        const Eigen::Index a = 1 + 3 * pair.first;
+        const Eigen::Index b = pair.second >= 0 ? 1 + 3 * pair.second : -1;
+        double sigma = 0.0;
+        for (Eigen::Index d = 0; d < 3; ++d) {
+            for (Eigen::Index e = 0; e < 3; ++e) {
+                double weight = entry(a + d, a + e);
+                if (b >= 0)
+                    weight += entry(b + d, b + e) - entry(a + d, b + e) -
+                              entry(b + d, a + e);
+                sigma += weight * gi(d) * gj(e);
+            }
+        }
+        sigma_t(pair.type) += w * sigma;
+    }
+    const double sigma_sum = sigma_t.sum();
+    if (lower_only) {
+        // The diagonal tile: d_f = 0, so g = h = 0 and every S_t = 0.
+        out(0) = kernel_ * (entry(0, 0) + 2.0 * sigma_sum);
+        for (Eigen::Index t = 0; t < n_pt; ++t)
+            out(1 + lengthIndex(t)) += kernel_ * (-4.0 * sigma_t(t));
+        return;
+    }
+    using Strided = Eigen::Map<const Eigen::MatrixXd, 0,
+                               Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>>;
+    const Strided grad_weight(
+        W + row_stride + col_stride, dof, dof,
+        Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(col_stride, row_stride));
+    const Strided energy_row(
+        W + col_stride, 1, dof,
+        Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(col_stride, row_stride));
+    const Strided energy_col(
+        W + row_stride, dof, 1,
+        Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(col_stride, row_stride));
+    const Eigen::VectorXd p = grad_weight * h_;
+    const Eigen::VectorXd q = grad_weight.transpose() * g_;
+    const double row_h = (energy_row * h_)(0, 0);
+    const double col_g = (energy_col.transpose() * g_)(0, 0);
+    const double value =
+        kernel_ *
+        (entry(0, 0) + row_h - col_g - g_.dot(p) + 2.0 * sigma_sum);
+    out(0) = value;
+    for (Eigen::Index t = 0; t < n_pt; ++t) {
+        const double row_ht = (energy_row * ht_.row(t).transpose())(0, 0);
+        const double col_gt = (energy_col.transpose() * gt_.row(t).transpose())(0, 0);
+        const double derivative =
+            2.0 * s_t_(t) * value +
+            kernel_ * (-2.0 * row_ht + 2.0 * col_gt + 2.0 * gt_.row(t).dot(p) +
+                       2.0 * q.dot(ht_.row(t)) - 4.0 * sigma_t(t));
+        out(1 + lengthIndex(t)) += derivative;
+    }
+}
+
+void TileEvaluator::quadratic(const double* alpha_i, const double* alpha_j,
+                              Eigen::VectorXd& out) const
+{
+    const Eigen::Index dof = geometry_.dof;
+    const Eigen::Index n_pt = geometry_.n_pt;
+    const Eigen::Index n_pairs = static_cast<Eigen::Index>(geometry_.pairs.size());
+    out.setZero(parameterCount());
+    const Eigen::Map<const Eigen::VectorXd> ai(alpha_i + 1, dof);
+    const Eigen::Map<const Eigen::VectorXd> aj(alpha_j + 1, dof);
+    Eigen::VectorXd mixed_t = Eigen::VectorXd::Zero(n_pt);
+    for (Eigen::Index f = 0; f < n_pairs; ++f) {
+        const Pair& pair = geometry_.pairs[static_cast<std::size_t>(f)];
+        const double w = weights_.inverse_square(pair.type);
+        if (w == 0.0) continue;
+        const Eigen::Vector3d gi =
+            geometry_.grad.block(i_, 3 * f, 1, 3).transpose();
+        const Eigen::Vector3d gj =
+            geometry_.grad.block(j_, 3 * f, 1, 3).transpose();
+        Eigen::Vector3d ri = ai.segment<3>(3 * pair.first);
+        Eigen::Vector3d rj = aj.segment<3>(3 * pair.first);
+        if (pair.second >= 0) {
+            ri -= ai.segment<3>(3 * pair.second);
+            rj -= aj.segment<3>(3 * pair.second);
+        }
+        mixed_t(pair.type) += w * gi.dot(ri) * gj.dot(rj);
+    }
+    const double left = alpha_i[0] - g_.dot(ai);
+    const double right = alpha_j[0] + h_.dot(aj);
+    const double value = kernel_ * (left * right + 2.0 * mixed_t.sum());
+    out(0) = value;
+    for (Eigen::Index t = 0; t < n_pt; ++t) {
+        const double derivative =
+            2.0 * s_t_(t) * value +
+            kernel_ * (2.0 * gt_.row(t).dot(ai) * right -
+                       2.0 * left * ht_.row(t).dot(aj) - 4.0 * mixed_t(t));
+        out(1 + lengthIndex(t)) += derivative;
+    }
+}
+
+void TileEvaluator::diagonals(Eigen::MatrixXd& out) const
+{
+    const Eigen::Index dof = geometry_.dof;
+    const Eigen::Index n_pt = geometry_.n_pt;
+    const Eigen::Index n_pairs = static_cast<Eigen::Index>(geometry_.pairs.size());
+    out.setZero(parameterCount(), dof + 1);
+    // Per channel and type: sum_{f in t} w_f J_if,n J_jf,n.
+    Eigen::MatrixXd pair_diag = Eigen::MatrixXd::Zero(n_pt, dof);
+    for (Eigen::Index f = 0; f < n_pairs; ++f) {
+        const Pair& pair = geometry_.pairs[static_cast<std::size_t>(f)];
+        const double w = weights_.inverse_square(pair.type);
+        if (w == 0.0) continue;
+        const Eigen::Array3d product =
+            w * geometry_.grad.block(i_, 3 * f, 1, 3).transpose().array() *
+            geometry_.grad.block(j_, 3 * f, 1, 3).transpose().array();
+        pair_diag.block(pair.type, 3 * pair.first, 1, 3) +=
+            product.matrix().transpose();
+        if (pair.second >= 0)
+            pair_diag.block(pair.type, 3 * pair.second, 1, 3) +=
+                product.matrix().transpose();
+    }
+    const Eigen::RowVectorXd pair_diag_sum = pair_diag.colwise().sum();
+    out(0, 0) = kernel_;
+    for (Eigen::Index n = 0; n < dof; ++n)
+        out(0, 1 + n) = kernel_ * (-g_(n) * h_(n) + 2.0 * pair_diag_sum(n));
+    for (Eigen::Index t = 0; t < n_pt; ++t) {
+        const Eigen::Index p = 1 + lengthIndex(t);
+        out.row(p) += (2.0 * s_t_(t)) * out.row(0);
+        for (Eigen::Index n = 0; n < dof; ++n)
+            out(p, 1 + n) += kernel_ * (2.0 * gt_(t, n) * h_(n) +
+                                        2.0 * g_(n) * ht_(t, n) -
+                                        4.0 * pair_diag(t, n));
+    }
+}
+
+}  // namespace pairlocal
+}  // namespace gpr
