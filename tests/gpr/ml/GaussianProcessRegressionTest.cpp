@@ -8796,6 +8796,33 @@ void configureC3Model(GaussianProcessRegression& model)
 }
 }  // namespace
 
+TEST(PriorMeanStatisticTest, FarFromTheDataThePosteriorRevertsToTheStatistic)
+{
+    // Residual energies 0.01, 0.01 and 0.09 (mean 0.0367, maximum 0.09).
+    for (const auto statistic:
+         {PriorMeanStatistic::Mean, PriorMeanStatistic::Maximum}) {
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setPriorMeanStatistic(statistic);
+        Observation training = activePosteriorTraining();
+        model.optimize(training);
+        ASSERT_TRUE(model.hasBeenOptimized());
+        Observation far;
+        far.R = h2ZblPositions(40.0);
+        model.calculatePotentialDispatched(far);
+        const double expected = statistic == PriorMeanStatistic::Maximum
+                                    ? training.E.maxCoeff()
+                                    : training.E.mean();
+        EXPECT_NEAR(far.E(0, 0), expected, 1e-3)
+            << (statistic == PriorMeanStatistic::Maximum ? "max" : "mean");
+        // Near the data the posterior interpolates it either way.
+        Observation near;
+        near.R = training.R.middleRows(1, 1);
+        model.calculatePotentialDispatched(near);
+        EXPECT_NEAR(near.E(0, 0), training.E(1, 0), 0.02);
+    }
+}
+
 TEST(ActivePosteriorTest, AdditivePairRefitChecksAllUncertainAcquiredRows)
 {
     GaussianProcessRegression model;
