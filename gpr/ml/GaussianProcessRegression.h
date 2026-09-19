@@ -39,6 +39,7 @@
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "ModeRefitPolicy.h"
 #include "RFFModel.h"  // RFFModel for the layered RFF predict path
+#include "gp/PairLocalKernel.h"
 #include "gpr/Enums.h"
 #include "gpr/linalg/BackendContext.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -190,11 +191,16 @@ struct TrainingKernelGeometry {
     bool streamed = false;
     std::vector<FieldMatrixd> x_loc_by_dim;  ///< indexed by dimension value
     FactoredTrainingGeometry factors;        ///< streamed blocks come from here
+    /// Pair-local tiles: the joint covariance and its hyperparameter
+    /// contractions per configuration pair, the assembly and gradient of
+    /// choice whenever it is valid.
+    pairlocal::Geometry pair_local;
     void clear()
     {
         streamed = false;
         x_loc_by_dim.clear();
         factors = FactoredTrainingGeometry{};
+        pair_local = pairlocal::Geometry{};
         blocks.clear();
         shared_distance_neg_per_pt.clear();
         uDdim.resize(0);
@@ -1325,6 +1331,17 @@ public:
         const noexcept
     {
         return robust_extra_;
+    }
+    /// The pair-local tiles assemble the training covariance and contract
+    /// its hyperparameter derivatives per configuration pair; off, the
+    /// per-channel block geometry does both.
+    void setPairLocalTiles(bool enabled) noexcept
+    {
+        use_pair_local_tiles_ = enabled;
+    }
+    [[nodiscard]] bool pairLocalTilesEnabled() const noexcept
+    {
+        return use_pair_local_tiles_;
     }
     void setPrincipledNugget(bool use) noexcept
     {
@@ -2881,6 +2898,7 @@ private:
     bool use_ls_prior_ = false;
     bool ls_seed_chemical_floor_ = false;
     bool principled_nugget_ = false;
+    bool use_pair_local_tiles_ = true;
     double robust_nu_ = 0.0;
     Eigen::VectorXd robust_z2_;
     Eigen::VectorXd robust_extra_;

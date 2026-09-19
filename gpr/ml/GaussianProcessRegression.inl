@@ -1133,7 +1133,79 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                 };
 
-            if (!owned_obs_rows.empty() && !owned_obs_cols.empty()) {
+            // Pair-local tiles: each owned (i >= j) tile of the cached
+            // inverse contracts with the covariance tile and its
+            // hyperparameter derivatives directly; nothing is walked per
+            // channel pair.
+            bool pair_local_trace_done = false;
+            if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
+                if (grad_geom_active && use_cached_inverse_trace &&
+                    hutch_trace_W_ == nullptr &&
+                    grad_geom_handle->pair_local.valid &&
+                    grad_geom_handle->pair_local.n_conf == num_rep &&
+                    grad_geom_handle->pair_local.dof + 1 == tile_size &&
+                    !alpha_k_quadratic.empty() && !owned_obs_rows.empty() &&
+                    !owned_obs_cols.empty()) {
+                    const pairlocal::Weights weights =
+                        pairlocal::weightsFromLogParameters(
+                            grad_geom_theta, grad_geom_handle->pair_local.n_pt);
+                    if (weights.valid) {
+                        pairlocal::TileEvaluator evaluator(
+                            grad_geom_handle->pair_local, weights);
+                        const auto parameter_of = [&](Index_t elt) {
+                            return parameter_indices != nullptr
+                                       ? (*parameter_indices)[static_cast<
+                                             std::size_t>(elt)]
+                                       : static_cast<Eigen::Index>(elt);
+                        };
+                        Eigen::VectorXd part;
+                        EigenMatrix diag;
+                        for (const Index_t obs_i: owned_obs_rows) {
+                            for (const Index_t obs_j: owned_obs_cols) {
+                                if (obs_j > obs_i) continue;
+                                const int global_row =
+                                    static_cast<int>(obs_i * tile_size);
+                                const int global_col =
+                                    static_cast<int>(obs_j * tile_size);
+                                if (!_mpi_st.owns_global_entry(global_row,
+                                                               global_col))
+                                    continue;
+                                int lld = 0;
+                                const double* W = _mpi_st.cached_inv_block(
+                                    global_row, global_col, lld);
+                                evaluator.prepare(obs_i, obs_j);
+                                evaluator.contract(W, 1, lld,
+                                                   /*lower_only=*/obs_i == obs_j,
+                                                   part);
+                                const double weight = obs_i == obs_j ? 1.0 : 2.0;
+                                for (Index_t elt = 0; elt < n_hp; ++elt)
+                                    cached_inverse_trace[elt].addProduct(
+                                        weight, part(parameter_of(elt)));
+                                if (obs_i == obs_j && diagonal_nugget > 0.0) {
+                                    evaluator.diagonals(diag);
+                                    for (Index_t elt = 0; elt < n_hp; ++elt) {
+                                        const Eigen::Index p = parameter_of(elt);
+                                        for (Index_t c = 0; c < tile_size; ++c) {
+                                            const double value =
+                                                diagonal_nugget * diag(p, c);
+                                            cached_inverse_trace[elt].addProduct(
+                                                W[c + c * lld], value);
+                                            if (!alpha_k_quadratic.empty()) {
+                                                const double bc =
+                                                    b(global_row + c);
+                                                Bdl[elt] += bc * value * bc;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        pair_local_trace_done = true;
+                    }
+                }
+            }
+            if (!pair_local_trace_done && !owned_obs_rows.empty() &&
+                !owned_obs_cols.empty()) {
                 FieldMatrixd ff_rows, ff_cols;
                 FieldMatrixd df_rows, df_cols;
                 FieldMatrixd dg_rows, dg_cols;
@@ -1650,6 +1722,101 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #endif
         {
             const bool accumulate_quad_blocks = alpha_k_quadratic.empty();
+            bool dense_pair_local_done = false;
+            if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
+                // Pair-local tiles against the dense inverse in the
+                // repetitive layout: entry (c, i; c', j) of the inverse
+                // sits at row c * N + i, column c' * N + j.
+                if (grad_geom_active && hutch_trace_W_ == nullptr &&
+                    hssvd_trace_basis_ == nullptr &&
+                    grad_geom_handle->pair_local.valid &&
+                    grad_geom_handle->pair_local.n_conf == num_rep &&
+                    (grad_geom_handle->pair_local.dof + 1) * num_rep ==
+                        Ddim_rows &&
+                    invC.rows() == Ddim_rows && invC.cols() == Ddim_rows &&
+                    (!accumulate_quad_blocks || b.size() == Ddim_rows)) {
+                    const pairlocal::Weights weights =
+                        pairlocal::weightsFromLogParameters(
+                            grad_geom_theta, grad_geom_handle->pair_local.n_pt);
+                    if (weights.valid) {
+                        pairlocal::TileEvaluator evaluator(
+                            grad_geom_handle->pair_local, weights);
+                        const Index_t tile = evaluator.tileSize();
+                        const auto parameter_of = [&](Index_t elt) {
+                            return parameter_indices != nullptr
+                                       ? (*parameter_indices)[static_cast<
+                                             std::size_t>(elt)]
+                                       : static_cast<Eigen::Index>(elt);
+                        };
+                        std::vector<linalg::CompensatedSum> trace(
+                            static_cast<std::size_t>(n_hp));
+                        std::vector<linalg::CompensatedSum> quad(
+                            static_cast<std::size_t>(n_hp));
+                        Eigen::VectorXd part, quad_part;
+                        Eigen::VectorXd alpha_i, alpha_j;
+                        EigenMatrix diag;
+                        const double* W = invC.data();
+                        const Index_t row_stride = num_rep;
+                        const Index_t col_stride = num_rep * Ddim_rows;
+                        for (Index_t obs_i = 0; obs_i < num_rep; ++obs_i) {
+                            for (Index_t obs_j = 0; obs_j <= obs_i; ++obs_j) {
+                                evaluator.prepare(obs_i, obs_j);
+                                evaluator.contract(
+                                    W + obs_i + obs_j * Ddim_rows, row_stride,
+                                    col_stride, /*lower_only=*/false, part);
+                                const double weight =
+                                    obs_i == obs_j ? 1.0 : 2.0;
+                                for (Index_t elt = 0; elt < n_hp; ++elt)
+                                    trace[static_cast<std::size_t>(elt)]
+                                        .addProduct(weight,
+                                                    part(parameter_of(elt)));
+                                if (accumulate_quad_blocks) {
+                                    alpha_i.resize(tile);
+                                    alpha_j.resize(tile);
+                                    for (Index_t c = 0; c < tile; ++c) {
+                                        alpha_i(c) = b(c * num_rep + obs_i);
+                                        alpha_j(c) = b(c * num_rep + obs_j);
+                                    }
+                                    evaluator.quadratic(alpha_i.data(),
+                                                        alpha_j.data(),
+                                                        quad_part);
+                                    for (Index_t elt = 0; elt < n_hp; ++elt)
+                                        quad[static_cast<std::size_t>(elt)]
+                                            .addProduct(
+                                                weight,
+                                                quad_part(parameter_of(elt)));
+                                }
+                                if (obs_i == obs_j && diagonal_nugget > 0.0) {
+                                    evaluator.diagonals(diag);
+                                    for (Index_t elt = 0; elt < n_hp; ++elt) {
+                                        const Eigen::Index p = parameter_of(elt);
+                                        for (Index_t c = 0; c < tile; ++c) {
+                                            const Index_t row = c * num_rep + obs_i;
+                                            const double value =
+                                                diagonal_nugget * diag(p, c);
+                                            trace[static_cast<std::size_t>(elt)]
+                                                .addProduct(invC(row, row),
+                                                            value);
+                                            if (accumulate_quad_blocks ||
+                                                !alpha_k_quadratic.empty())
+                                                quad[static_cast<std::size_t>(
+                                                         elt)]
+                                                    .addProduct(b(row) * value,
+                                                                b(row));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        for (Index_t elt = 0; elt < n_hp; ++elt) {
+                            Cdl[elt] += trace[static_cast<std::size_t>(elt)].value();
+                            Bdl[elt] += quad[static_cast<std::size_t>(elt)].value();
+                        }
+                        dense_pair_local_done = true;
+                    }
+                }
+            }
+            if (!dense_pair_local_done)
             // Diagonal n=0 contribution: single-shot, no useful parallelism.
             for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                 accumulateBlockContribution(
@@ -1669,6 +1836,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             // if-clause collapses the parallel region back to single-thread
             // when serial_per_rank=false so the macro stays correct in the
             // distributed (non-local-oracle) builds.
+            if (!dense_pair_local_done) {
 #if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
 #pragma omp parallel if (serial_per_rank)                                   \
     firstprivate(x_loc_1, x_loc_2, dims1, dims2)                            \
@@ -1816,6 +1984,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         Bdl[elt] += Bdl_thread[elt];
                     }
                 }
+            }
             }
         }
 
