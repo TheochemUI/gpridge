@@ -500,45 +500,15 @@ void GaussianProcessRegression::optimize(const Observation& observation)
  * force_threshold gate is +inf and does not drop points.
  *
  * @param full_observation The complete set of observations.
- * @return An Observation object containing the selected subset.
+ * @return The kept rows of full_observation, in ascending order.
  */
-Observation GaussianProcessRegression::selectOptimizationSubset(
+std::vector<int> GaussianProcessRegression::selectOptimizationSubsetRows(
     const Observation& full_observation) const
 {
     ScopedPhaseTimer subset_timer(PhaseTimers::subset_seconds);
-    Observation optimization_observation;
     const int num_optimization_points = fps_options.history;
     const int num_latest_points = fps_options.latest_points;
     const int num_total_points = full_observation.R.rows();
-    const bool energy_is_row_vector =
-        full_observation.E.rows() == 1 &&
-        full_observation.E.cols() == num_total_points;
-    auto resize_subset = [&](const int num_rows) {
-        optimization_observation.R.resize(num_rows, full_observation.R.cols());
-        optimization_observation.R.setZero();
-        if (energy_is_row_vector) {
-            optimization_observation.E.resize(1, num_rows);
-        } else {
-            optimization_observation.E.resize(num_rows,
-                                              full_observation.E.cols());
-        }
-        optimization_observation.E.setZero();
-        optimization_observation.G.resize(num_rows, full_observation.G.cols());
-        optimization_observation.G.setZero();
-    };
-    auto copy_subset_row = [&](const int dest_row_idx, const int src_row_idx) {
-        optimization_observation.R.row(dest_row_idx) =
-            full_observation.R.row(src_row_idx);
-        if (energy_is_row_vector) {
-            optimization_observation.E(0, dest_row_idx) =
-                full_observation.E(0, src_row_idx);
-        } else {
-            optimization_observation.E.row(dest_row_idx) =
-                full_observation.E.row(src_row_idx);
-        }
-        optimization_observation.G.row(dest_row_idx) =
-            full_observation.G.row(src_row_idx);
-    };
     // TODO(rg): Make this a configurable parameter
     const double force_threshold = std::numeric_limits<double>::infinity();
     std::vector<int> valid_indices;
@@ -560,16 +530,7 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
 
     const int num_valid_points = valid_indices.size();
 
-    if (num_valid_points <= num_optimization_points) {
-        // Take all valid points
-        resize_subset(num_valid_points);
-
-        for (int i = 0; i < num_valid_points; ++i) {
-            int idx = valid_indices[i];
-            copy_subset_row(i, idx);
-        }
-        return optimization_observation;
-    }
+    if (num_valid_points <= num_optimization_points) return valid_indices;
 
     // --- Combined Latest + Farthest Point Sampling (FPS) on VALID points ---
     aux::Distance distance_calculator;
@@ -665,16 +626,55 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
         }
     }
 
-    // 3. Build the final optimization_observation from the selected indices
     std::sort(selected_indices.begin(), selected_indices.end());
-    int num_final = selected_indices.size();
-    resize_subset(num_final);
+    return selected_indices;
+}
 
-    for (int i = 0; i < num_final; ++i) {
-        int idx = selected_indices[i];
-        copy_subset_row(i, idx);
+/**
+ * @brief Select a hyperparameter-optimization subset via FPS-EMD.
+ *
+ * FPS-EMD (Goswami & Jonsson, ChemPhysChem 27 (2025),
+ * doi:10.1002/cphc.202500730) is a hyperparameter subset: full X stays
+ * for prediction. Keep fps_options.latest_points (default 2) most
+ * recent observations, then greedy-maximin the remainder of
+ * fps_options.history on fps_options.metric (default EMD). The
+ * force_threshold gate is +inf and does not drop points.
+ *
+ * @param full_observation The complete set of observations.
+ * @return An Observation object containing the selected subset.
+ */
+Observation GaussianProcessRegression::selectOptimizationSubset(
+    const Observation& full_observation) const
+{
+    Observation optimization_observation;
+    const int num_total_points = full_observation.R.rows();
+    const bool energy_is_row_vector =
+        full_observation.E.rows() == 1 &&
+        full_observation.E.cols() == num_total_points;
+    const std::vector<int> selected_indices =
+        selectOptimizationSubsetRows(full_observation);
+    const int num_final = selected_indices.size();
+    optimization_observation.R.resize(num_final, full_observation.R.cols());
+    optimization_observation.R.setZero();
+    if (energy_is_row_vector) {
+        optimization_observation.E.resize(1, num_final);
+    } else {
+        optimization_observation.E.resize(num_final,
+                                          full_observation.E.cols());
     }
-
+    optimization_observation.E.setZero();
+    optimization_observation.G.resize(num_final, full_observation.G.cols());
+    optimization_observation.G.setZero();
+    for (int i = 0; i < num_final; ++i) {
+        const int idx = selected_indices[i];
+        optimization_observation.R.row(i) = full_observation.R.row(idx);
+        if (energy_is_row_vector) {
+            optimization_observation.E(0, i) = full_observation.E(0, idx);
+        } else {
+            optimization_observation.E.row(i) = full_observation.E.row(idx);
+        }
+        optimization_observation.G.row(i) = full_observation.G.row(idx);
+    }
     return optimization_observation;
 }
 
@@ -981,7 +981,12 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
         if (report_level >= 1)
             log_man << "Residual model refit: " << oracle.R.rows()
                     << " measured rows, force uncertainty " << force_sd
-                    << ", measured force error " << force_error << "\n";
+                    << ", measured force error " << force_error
+                    << ", residual variance from the sparse posterior ("
+                    << last_residual_inducing_count_ << " inducing of "
+                    << last_residual_configuration_count_
+                    << " configurations in the last fit, exact per "
+                       "configuration)\n";
         mode_refit_policy_.reset();
         return false;
     }
