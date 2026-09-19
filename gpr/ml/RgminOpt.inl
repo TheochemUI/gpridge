@@ -91,22 +91,45 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // in covariance amplitude and length scales between one half and two.
     ctrl.maxmove = maxmove > 0.0 ? maxmove : (inertial ? std::log(2.0) : 0.0);
 
-    rgmin::Solver session(method, ctrl.to_control(),
-                          static_cast<std::size_t>(w.size()));
-    const int highs_status = session.set_highs(true);
-    if (maxmove > 0.0) session.set_maxmove(maxmove);
-    if (has_box) {
-        const int box_status = session.set_box(
-            lower.data(), upper.data(), static_cast<std::size_t>(w.size()));
-        if (highs_status != 0 || box_status != 0) {
-            failedOptim = true;
-            if (settings.common.report_level >= 1) {
-                std::fprintf(
-                    stderr,
-                    "rgmin MAP optimizer cannot enforce its coordinate box.\n");
+    const auto dim = static_cast<std::size_t>(w.size());
+    const bool reuse = persistent_session && session != nullptr &&
+                       session_dim == dim && session_method == method &&
+                       session_memory == ctrl.memory &&
+                       session_gtol == ctrl.gtol &&
+                       session_maxmove == ctrl.maxmove &&
+                       session_has_box == has_box &&
+                       (!has_box || (session_lower == lower &&
+                                     session_upper == upper));
+    if (reuse) {
+        session->rebase();
+        ++warm_starts;
+    } else {
+        session = std::make_unique<rgmin::Solver>(method, ctrl.to_control(),
+                                                  dim);
+        const int highs_status = session->set_highs(true);
+        if (maxmove > 0.0) session->set_maxmove(maxmove);
+        if (has_box) {
+            const int box_status =
+                session->set_box(lower.data(), upper.data(), dim);
+            if (highs_status != 0 || box_status != 0) {
+                session.reset();
+                failedOptim = true;
+                if (settings.common.report_level >= 1) {
+                    std::fprintf(stderr,
+                                 "rgmin MAP optimizer cannot enforce its "
+                                 "coordinate box.\n");
+                }
+                return;
             }
-            return;
         }
+        session_dim = dim;
+        session_method = method;
+        session_memory = ctrl.memory;
+        session_gtol = ctrl.gtol;
+        session_maxmove = ctrl.maxmove;
+        session_has_box = has_box;
+        session_lower = lower;
+        session_upper = upper;
     }
 
     rgmin::Report report{};
@@ -116,8 +139,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
              ctrl.max_iterations == 0 || iteration < ctrl.max_iterations;
              ++iteration) {
             const std::vector<double> previous = wbuf;
-            report =
-                session.step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt.get());
+            report = session->step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx,
+                                   xt.get());
             if (ctx.failure.failed()) break;
             if (settings.common.report_level >= 2) {
                 std::fprintf(stderr,
@@ -162,14 +185,17 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 std::fprintf(stderr, "rgmin MAP optimizer failed: %s\n",
                              error.what());
         }
+        session.reset();
         failedOptim = true;
         return;
     }
     if (ctx.failure.failed()) {
         if (settings.common.report_level >= 1) ctx.failure.report();
+        session.reset();
         failedOptim = true;
         return;
     }
+    if (!persistent_session) session.reset();
     w = Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size());
 
     const bool converged = std::isfinite(report.value) &&
