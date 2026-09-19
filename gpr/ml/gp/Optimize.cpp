@@ -135,6 +135,93 @@ struct TrainingGeometryObjective {
     }
 };
 
+/// Tied length scales: the optimizer moves every member of a tie group by
+/// the same amount. The wrapped objective is evaluated at the tied point
+/// and returns the group-averaged gradient, whose stationary points are
+/// those of the objective restricted to the tied subspace
+/// (scripts/derive_tied_length_scales.py).
+template <class Inner>
+struct TiedLengthScaleObjective {
+    Inner& inner;
+    GaussianProcessRegression& gp;
+
+    [[nodiscard]] Eigen::VectorXd tied(const Eigen::VectorXd& w) const
+    {
+        Eigen::VectorXd point = w;
+        gp.tieLengthScaleParameters(point);
+        return point;
+    }
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const EigenMatrix& x,
+                                   const Eigen::VectorXd& x_ind,
+                                   const Eigen::VectorXd& y,
+                                   EnergyAndGradient& energy_and_gradient)
+    {
+        inner.evaluateEnergyAndGradient(tied(w), x, x_ind, y,
+                                        energy_and_gradient);
+        gp.projectTiedLengthScaleGradient(energy_and_gradient.gradient);
+    }
+
+    double evaluateEnergy(const Eigen::VectorXd& w, const EigenMatrix& x,
+                          const Eigen::VectorXd& x_ind,
+                          const Eigen::VectorXd& y)
+    {
+        if constexpr (requires(Inner& o) {
+                          o.evaluateEnergy(w, x, x_ind, y);
+                      }) {
+            return inner.evaluateEnergy(tied(w), x, x_ind, y);
+        } else {
+            double energy = 0.0;
+            Eigen::VectorXd gradient;
+            EnergyAndGradient energy_and_gradient(energy, gradient);
+            inner.evaluateEnergyAndGradient(tied(w), x, x_ind, y,
+                                            energy_and_gradient);
+            return energy;
+        }
+    }
+
+    bool evaluateGradientAfterEnergy(const Eigen::VectorXd& w,
+                                     const EigenMatrix& x,
+                                     const Eigen::VectorXd& x_ind,
+                                     const Eigen::VectorXd& y,
+                                     Eigen::VectorXd& gradient)
+    {
+        if constexpr (requires(Inner& o) {
+                          o.evaluateGradientAfterEnergy(w, x, x_ind, y,
+                                                        gradient);
+                      }) {
+            const bool ok = inner.evaluateGradientAfterEnergy(tied(w), x,
+                                                              x_ind, y,
+                                                              gradient);
+            if (ok) gp.projectTiedLengthScaleGradient(gradient);
+            return ok;
+        } else {
+            return false;
+        }
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd& x_ind,
+                                      const EigenMatrix& x,
+                                      const Eigen::VectorXd& y,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature)
+    {
+        if constexpr (requires(Inner& o) {
+                          o.evaluateDirectionalCurvature(x_ind, x, y,
+                                                         direction, curvature);
+                      }) {
+            Eigen::VectorXd tied_direction = direction;
+            gp.projectTiedLengthScaleGradient(tied_direction);
+            return inner.evaluateDirectionalCurvature(x_ind, x, y,
+                                                      tied_direction,
+                                                      curvature);
+        } else {
+            return false;
+        }
+    }
+};
+
 #ifdef GPR_LINALG_SCALAPACK
 struct CanonicalDistributedMapObjective {
     GaussianProcessRegression& gp;
@@ -1206,6 +1293,20 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             }
         }
     }
+    const bool ties_active =
+        lengthScaleTiesActive(covariance_parameter_count - 1);
+    if (ties_active) {
+        // Tied members start at their leader's scale and share its mask.
+        tieLengthScaleParameters(parameters_cf);
+        auto& mask = scg_opt_settings.active_parameters;
+        if (mask.size() == static_cast<std::size_t>(parameters_cf.size())) {
+            const auto& ties = length_scale_ties_;
+            for (Index_t t = 0; t < ties.count(); ++t)
+                mask[static_cast<std::size_t>(1 + t)] =
+                    mask[static_cast<std::size_t>(
+                        1 + ties.leader[static_cast<std::size_t>(t)])];
+        }
+    }
     project_lengthscales_to_domain(parameters_cf);
     Eigen::VectorXd old_parameters_cf = parameters_cf;
     Eigen::VectorXd parameter_lower = Eigen::VectorXd::Constant(
@@ -1369,6 +1470,20 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     }
     map_objective_config.parameter_lower = parameter_lower;
     map_objective_config.parameter_upper = parameter_upper;
+    if (ties_active) {
+        // One prior per tie group, shared equally by its members.
+        const auto& ties = length_scale_ties_;
+        std::vector<int> members(ties.parent.size(), 0);
+        for (Index_t t = 0; t < ties.count(); ++t)
+            ++members[static_cast<std::size_t>(
+                ties.leader[static_cast<std::size_t>(t)])];
+        map_objective_config.prior_weight =
+            Eigen::VectorXd::Ones(parameters_cf.size());
+        for (Index_t t = 0; t < ties.count(); ++t)
+            map_objective_config.prior_weight(1 + t) =
+                1.0 / static_cast<double>(members[static_cast<std::size_t>(
+                          ties.leader[static_cast<std::size_t>(t)])]);
+    }
     funcmin::restoreMapAmplitudeFeasibility(parameters_cf,
                                             map_objective_config);
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,
@@ -1729,21 +1844,134 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 << hyperparameterOptimizationModeName()
                 << " backend=" << getHyperparameterOptimizerBackend() << "\n";
     }
+    // Release or refreeze tied length scales on the evidence at the fitted
+    // point: a member whose own scale would lower the objective by more
+    // than the Occam cost of one parameter, half the log of the row count,
+    // is released; a released scale whose deviation from its group buys
+    // less than that is refrozen. Curvatures come from one gradient probe
+    // per candidate along its own coordinate.
+    auto review_length_scale_ties = [&](auto& objective, auto callback) {
+        if (!ties_active || failedOptimizer) return;
+        const auto t0 = std::chrono::steady_clock::now();
+        auto& ties = length_scale_ties_;
+        const auto map_gradient = [&](const Eigen::VectorXd& point) {
+            double value = 0.0;
+            Eigen::VectorXd gradient = Eigen::VectorXd::Zero(point.size());
+            EnergyAndGradient eg(value, gradient);
+            (objective.*callback)(point, opt_R_matrix, opt_R_indices,
+                                  opt_energy_and_gradient, eg);
+            funcmin::applyMapPenalty(point, map_objective_config, value,
+                                     &gradient);
+            return gradient;
+        };
+        const double occam =
+            0.5 * std::log(static_cast<double>(opt_energy_and_gradient.size()));
+        const Eigen::VectorXd base = map_gradient(parameters_cf);
+        if (base.size() != parameters_cf.size() || !base.allFinite()) return;
+        const double step =
+            std::cbrt(std::numeric_limits<double>::epsilon());
+        int released_now = 0, refrozen_now = 0, probed = 0;
+        std::vector<bool> released = ties.released;
+        for (Index_t t = 0; t < ties.count(); ++t) {
+            const auto index = static_cast<std::size_t>(t);
+            const bool own = ties.released[index];
+            const bool tied_member = !own && ties.leader[index] != t;
+            if (!own && !tied_member) continue;  // a group's leader
+            const Index_t p = 1 + t;
+            if (scg_opt_settings.active_parameters.size() ==
+                    static_cast<std::size_t>(parameters_cf.size()) &&
+                !scg_opt_settings.active_parameters[static_cast<std::size_t>(p)])
+                continue;
+            Eigen::VectorXd probe = parameters_cf;
+            probe(p) += step;
+            const Eigen::VectorXd shifted = map_gradient(probe);
+            ++probed;
+            if (shifted.size() != base.size() || !shifted.allFinite()) continue;
+            const double curvature = (shifted(p) - base(p)) / step;
+            if (!(curvature > 0.0) || !std::isfinite(curvature)) continue;
+            if (tied_member) {
+                const double gain =
+                    base(p) * base(p) / (2.0 * curvature);
+                if (gain > occam) {
+                    released[index] = true;
+                    ++released_now;
+                    if (report_level >= 1)
+                        log_man << "Length-scale ties: released pair type "
+                                << t << " of base type " << ties.parent[index]
+                                << " (gain " << gain << " against " << occam
+                                << ").\n";
+                }
+            } else {
+                // The deviation from the parent group's scale.
+                const Index_t parent_leader = [&]() {
+                    for (Index_t u = 0; u < ties.count(); ++u) {
+                        const auto j = static_cast<std::size_t>(u);
+                        if (!ties.released[j] &&
+                            ties.parent[j] == ties.parent[index] &&
+                            ties.leader[j] == u)
+                            return u;
+                    }
+                    return ties.count();  // the group has no tied member
+                }();
+                if (parent_leader == ties.count()) continue;
+                const double deviation =
+                    parameters_cf(p) - parameters_cf(1 + parent_leader);
+                const double worth = 0.5 * curvature * deviation * deviation;
+                if (worth < occam) {
+                    released[index] = false;
+                    ++refrozen_now;
+                    if (report_level >= 1)
+                        log_man << "Length-scale ties: refroze pair type "
+                                << t << " to base type " << ties.parent[index]
+                                << " (worth " << worth << " against " << occam
+                                << ").\n";
+                }
+            }
+        }
+        if (released_now + refrozen_now > 0) {
+            ties.released = released;
+            refreshLengthScaleLeaders();
+        }
+        if (report_level >= 2) {
+            log_man << "Length-scale ties: " << probed << " probes, "
+                    << std::count(ties.released.begin(), ties.released.end(),
+                                  true)
+                    << "/" << ties.count() << " released, "
+                    << std::chrono::duration<double>(
+                           std::chrono::steady_clock::now() - t0)
+                           .count()
+                    << " s.\n";
+        }
+    };
+    auto optimize_with_ties = [&](auto& objective) {
+        using Objective = std::decay_t<decltype(objective)>;
+        if (ties_active) {
+            TiedLengthScaleObjective<Objective> tied{objective, *this};
+            optimize_objective(tied);
+            // The optimizer's iterate is the tied point up to the per-index
+            // domain clamps; restate the ties before reading it.
+            tieLengthScaleParameters(parameters_cf);
+            review_length_scale_ties(objective,
+                                     &Objective::evaluateEnergyAndGradient);
+        } else {
+            optimize_objective(objective);
+        }
+    };
     if (training_geom_ready) {
 #ifdef GPR_LINALG_SCALAPACK
         auto& st = backend().distributed();
         st.initialize();
         if (st.nprocs() > 1) {
             CanonicalDistributedMapObjective objective{*this, training_geom};
-            optimize_objective(objective);
+            optimize_with_ties(objective);
         } else
 #endif
         {
             TrainingGeometryObjective objective{*this, training_geom};
-            optimize_objective(objective);
+            optimize_with_ties(objective);
         }
     } else {
-        optimize_objective(*this);
+        optimize_with_ties(*this);
     }
 
     last_scg_exhausted_iteration_budget_ = false;

@@ -1334,6 +1334,48 @@ public:
     {
         return robust_extra_;
     }
+    /// Tied length scales. Pair types that refine a base type (environment
+    /// sub-types of the element-and-role types) share the base type's
+    /// length scale until the marginal likelihood releases them: a fine
+    /// type is released when the quadratic gain of its own scale exceeds
+    /// the Occam cost of one parameter, half the log of the row count, and
+    /// refrozen when its deviation no longer pays that cost.
+    struct LengthScaleTies {
+        std::vector<Index_t> parent;  ///< fine pair type -> base pair type
+        std::vector<Index_t> leader;  ///< fine pair type -> leading member
+        std::vector<bool> released;   ///< carries its own length scale
+        Index_t base_count = 0;
+        bool valid = false;
+        [[nodiscard]] Index_t count() const noexcept
+        {
+            return static_cast<Index_t>(parent.size());
+        }
+    };
+    void configureLengthScaleTies(const AtomsConfiguration& configuration);
+    [[nodiscard]] const LengthScaleTies& lengthScaleTies() const noexcept
+    {
+        return length_scale_ties_;
+    }
+    void setLengthScaleTies(bool enabled) noexcept
+    {
+        use_length_scale_ties_ = enabled;
+    }
+    /// Whether the packed parameter vector of `length_count` log lengths is
+    /// governed by ties.
+    [[nodiscard]] bool lengthScaleTiesActive(Eigen::Index length_count) const
+        noexcept
+    {
+        return use_length_scale_ties_ && length_scale_ties_.valid &&
+               length_scale_ties_.count() == length_count;
+    }
+    /// Sets every tied member to its leader's log length (theta(1 + t)).
+    void tieLengthScaleParameters(Eigen::VectorXd& theta) const;
+    /// Replaces the gradient of every tied group by the group mean, the
+    /// projector whose stationary points are those of the tied problem.
+    void projectTiedLengthScaleGradient(Eigen::VectorXd& gradient) const;
+    /// Recomputes the leaders from the released flags.
+    void refreshLengthScaleLeaders();
+
     /// The pair-local tiles assemble the training covariance and contract
     /// its hyperparameter derivatives per configuration pair; off, the
     /// per-channel block geometry does both.
@@ -2902,6 +2944,8 @@ private:
     bool principled_nugget_ = false;
     bool use_pair_local_tiles_ = std::getenv("GPR_PAIR_LOCAL_TILES") == nullptr ||
                                  std::strcmp(std::getenv("GPR_PAIR_LOCAL_TILES"), "0") != 0;
+    LengthScaleTies length_scale_ties_;
+    bool use_length_scale_ties_ = true;
 
 public:
     /// Training covariance assemblies that took the pair-local tiles.

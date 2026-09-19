@@ -176,13 +176,41 @@ def complete_linkage_classes(distances, threshold):
     return labels
 
 
+def largest_gap_threshold(distances):
+    """Complete-linkage radius from the largest gap in the sorted pairwise distances.
+
+    Within one element and reaction role the atoms whose environments differ
+    (a transferring hydrogen against the spectators) stand apart from the
+    rest by a distance far larger than the spread among the rest, so the
+    sorted pairwise distances fall into a lower population, the within-class
+    distances, and an upper one, the between-class distances, separated by a
+    gap wider than the lower population's own range. A gap narrower than
+    that range is the ordinary spacing of one population and splits nothing.
+    The radius is the largest distance below the widest such gap; without
+    one it is the largest distance, one class.
+    """
+    distances = np.asarray(distances, dtype=float)
+    values = np.unique(distances[np.triu_indices(len(distances), k=1)])
+    if len(values) < 2:
+        return float(values.max()) if len(values) else 0.0
+    gaps = np.diff(values)
+    lower_range = values[:-1] - values[0]
+    separating = gaps > lower_range
+    if not separating.any():
+        return float(values[-1])
+    cut = int(np.argmax(np.where(separating, gaps, -np.inf)))
+    return float(values[cut])
+
+
 def environment_types(frames, descriptor="knn+soap", cutoff=4.0, neighbors=4,
-                      threshold=0.1):
+                      threshold=None):
     """Group matching elements and reaction roles using endpoint descriptor distance.
 
-    The threshold is a maximum Euclidean distance in normalized descriptor
-    space. It controls a modeling choice; a type count alone does not establish
-    that its associated length scales are identifiable from the observations.
+    Without a threshold each element-and-role group splits at the largest gap
+    of its pairwise descriptor distances (largest_gap_threshold), the rule
+    the paper states; a threshold is a fixed maximum Euclidean distance in
+    normalized descriptor space. A type count alone does not establish that
+    its associated length scales are identifiable from the observations.
     """
     values = describe_environments(frames, descriptor, cutoff, neighbors)
     features = values.transpose(1, 0, 2).reshape(len(frames[0]), -1) / np.sqrt(len(frames))
@@ -196,7 +224,8 @@ def environment_types(frames, descriptor="knn+soap", cutoff=4.0, neighbors=4,
         atoms = np.array([atom for atom, item in enumerate(roles) if item == role])
         x = features[atoms]
         distances = np.linalg.norm(x[:, None] - x[None, :], axis=-1)
-        grouped = complete_linkage_classes(distances, threshold)
+        radius = largest_gap_threshold(distances) if threshold is None else threshold
+        grouped = complete_linkage_classes(distances, radius)
         for group in sorted(set(grouped)):
             members = atoms[grouped == group]
             label = len(classes)
@@ -207,14 +236,31 @@ def environment_types(frames, descriptor="knn+soap", cutoff=4.0, neighbors=4,
                             "maximum_distance": float(sub.max())})
     pairs = sorted({tuple(sorted((int(labels[a]), int(labels[b]))))
                     for a in range(len(labels)) for b in range(a + 1, len(labels))})
+    # The base type is the element-and-role class an environment type
+    # refines, the split of the bond-graph rule alone; a GP ties each
+    # environment length scale to its base until the evidence releases it.
+    base_index = {role: index for index, role in enumerate(sorted(set(roles)))}
     report = {"descriptor": descriptor, "cutoff_angstrom": cutoff,
               "neighbors_per_species": neighbors, "threshold": threshold,
               "atomic_numbers": numbers.tolist(), "types": labels.tolist(),
+              "base_types": [base_index[role] for role in roles],
+              "base_roles": [{"type": index, "atomic_number": role[0],
+                              "reactive": role[1]}
+                             for role, index in base_index.items()],
               "reactive_atoms": changed, "environments": classes,
               "pair_types": [list(pair) for pair in pairs],
               "frames": [{"cell": frame.cell.tolist(), "pbc": frame.pbc.tolist()}
                          for frame in frames]}
     return labels, report
+
+
+def write_types_file(path, report):
+    """Write one atom per line: index, atomic number, environment type, base type."""
+    rows = [f"{atom} {z} {label} {base}\n" for atom, (z, label, base) in
+            enumerate(zip(report["atomic_numbers"], report["types"],
+                          report["base_types"]))]
+    Path(path).write_text(
+        "# atom_index atomic_number environment_type base_type\n" + "".join(rows))
 
 
 def main():
@@ -225,7 +271,9 @@ def main():
                         default="knn+soap")
     parser.add_argument("--cutoff", type=float, default=4.0)
     parser.add_argument("--neighbors", type=int, default=4)
-    parser.add_argument("--threshold", type=float, default=0.1)
+    parser.add_argument("--threshold", type=float, default=None,
+                        help="fixed complete-linkage radius; the default splits "
+                             "each element and role at the largest distance gap")
     parser.add_argument("--types-output", type=Path,
                         help="write index, atomic number, and fixed type per atom")
     args = parser.parse_args()
@@ -233,9 +281,7 @@ def main():
     labels, report = environment_types(frames, args.descriptor, args.cutoff,
                                       args.neighbors, args.threshold)
     if args.types_output:
-        rows = [f"{atom} {int(z)} {int(label)}\n"
-                for atom, (z, label) in enumerate(zip(frames[0].numbers, labels))]
-        args.types_output.write_text("# atom_index atomic_number environment_type\n" + "".join(rows))
+        write_types_file(args.types_output, report)
     print(json.dumps(report, indent=2))
 
 
