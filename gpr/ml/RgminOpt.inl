@@ -11,7 +11,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <limits>
 
 #include "RgminObjective.h"
 
@@ -112,7 +111,6 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     rgmin::Report report{};
     bool step_converged = false;
-    double previous_value = std::numeric_limits<double>::quiet_NaN();
     try {
         for (std::size_t iteration = 0;
              ctrl.max_iterations == 0 || iteration < ctrl.max_iterations;
@@ -121,26 +119,6 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             report =
                 session.step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt.get());
             if (ctx.failure.failed()) break;
-            // The MAP objective is a log evidence: a step that lowers it by
-            // less than one nat moves to hyperparameters the data cannot
-            // distinguish from the current ones, the same unit the measured
-            // row verdict uses. A band refit spent ten or more steps for one
-            // to three nats after its first two (07_dacp2: 110.5 -> 108.6 in
-            // two steps, then 107.3 in eight), forty to sixty percent of
-            // every outer iteration.
-            const double decrease = previous_value - report.value;
-            if (iteration > 0 && std::isfinite(decrease) && decrease >= 0.0 &&
-                decrease < settings.objective_nat_stop &&
-                std::isfinite(report.grad_norm)) {
-                step_converged = true;
-                if (settings.common.report_level >= 2)
-                    std::fprintf(stderr,
-                                 "[map-rgmin] stop: step %zu lowered the "
-                                 "objective by %.3g nat\n",
-                                 report.steps, decrease);
-                break;
-            }
-            previous_value = report.value;
             if (settings.common.report_level >= 2) {
                 std::fprintf(stderr,
                              "[map-rgmin] step=%zu value=%.17g "
