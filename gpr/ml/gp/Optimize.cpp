@@ -65,6 +65,16 @@ inline constexpr bool kIsScgLike = std::is_same_v<T, funcmin::SCG>
 namespace gpr {
 namespace {
 
+std::vector<bool> fullRefitMask(const SexpatCF* kernel,
+                               const LikGaussian* likelihood)
+{
+    if (kernel == nullptr) return {};
+    return std::vector<bool>(
+        1 + kernel->getLengthScaleRef().size() +
+            (likelihood != nullptr && likelihood->getOptimizeSigma2()),
+        true);
+}
+
 struct TrainingGeometryObjective {
     GaussianProcessRegression& gp;
     const TrainingKernelGeometry& geometry;
@@ -369,7 +379,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                 optimization_observation.E.size() < observation.E.size()) {
                 retry_full_observation = true;
                 last_warm_start_infeasible_ = false;
-                scg_opt_settings.active_parameters.clear();
+                scg_opt_settings.active_parameters =
+                    fullRefitMask(sexpat_cov_func.get(), lik_gaussian.get());
                 mode_refit_policy_.reset();
                 if (report_level >= 1) {
                     log_man << "Retrying the failed subset fit with all "
@@ -808,6 +819,10 @@ bool GaussianProcessRegression::configureModeRefit(
     ConvergenceNormType force_norm)
 {
     clearModeRefitHint();
+    // A rejected active fit releases every parameter. An empty mask lets
+    // the automatic identifiability policy hold length scales instead.
+    scg_opt_settings.active_parameters =
+        fullRefitMask(sexpat_cov_func.get(), lik_gaussian.get());
     double force_error = 0.0, force_sd = 0.0;
     if (mode.rows() != 1 || mode.cols() != oracle.R.cols() ||
         !measureModeRefitTrust(oracle, force_sd, force_error, force_norm)) {
@@ -913,6 +928,8 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
     ConvergenceNormType force_norm)
 {
     clearModeRefitHint();
+    scg_opt_settings.active_parameters =
+        fullRefitMask(sexpat_cov_func.get(), lik_gaussian.get());
     double force_sd = 0.0, force_error = 0.0;
     if (!active_posterior_refits_ || !(force_tolerance > 0.0) ||
         !std::isfinite(force_tolerance) || oracle.R.rows() <= 0 ||
