@@ -2705,6 +2705,27 @@ TEST(GPNEBTest, LowerBarrierActionRequiresPathEvidence)
     EXPECT_EQ(complete, OieLowerBarrierAction::CompleteCurrentCertificate);
 }
 
+TEST(GPNEBTest, BandExcursionAbovePosteriorSpreadRestoresTheBestClimb)
+{
+    using gpr::neb::detail::OieLowerBarrierAction;
+    using gpr::neb::detail::OieLowerBarrierEvidence;
+    using gpr::neb::detail::selectOieLowerBarrierAction;
+    OieLowerBarrierEvidence evidence;
+    evidence.true_pes_local_max = true;
+    // 07_dacp2: the surrogate relaxed the band to a 6.4 eV barrier against a
+    // measured 0.9 eV climb with a posterior spread of 1.3 eV.
+    EXPECT_EQ(
+        selectOieLowerBarrierAction(true, 11, 0.9, 0.4, 6.4, evidence, 1.3),
+        OieLowerBarrierAction::RestoreCertifiedBest);
+    // A rise inside sqrt(2) spreads is what the posterior allows.
+    EXPECT_EQ(
+        selectOieLowerBarrierAction(true, 11, 0.9, 0.4, 2.0, evidence, 1.3),
+        OieLowerBarrierAction::KeepCurrent);
+    // Without a spread the upward test is off.
+    EXPECT_EQ(selectOieLowerBarrierAction(true, 11, 0.9, 0.4, 6.4, evidence),
+              OieLowerBarrierAction::KeepCurrent);
+}
+
 TEST(GPNEBTest, CiOnlyAcceptRequiresMeasuredSaddleForce)
 {
     using gpr::neb::detail::shouldAcceptOieCiOnlyConvergence;
@@ -5282,7 +5303,8 @@ TEST(GPNEBTest, OieCiOnlyAcquiresTheBlockingGeometricFrontier)
     EXPECT_EQ(measured.arm, OieOracleSelectionArm::AcceptedDrift);
 
     observed[3] = 1;
-    const auto ci = planner.selectPriorityTarget({}, false, 1, -1, drift, false);
+    const auto ci =
+        planner.selectPriorityTarget({}, false, 1, -1, drift, false);
     EXPECT_EQ(ci.image_index, 2);
     EXPECT_EQ(ci.arm, OieOracleSelectionArm::CurrentClimbingImage);
 }
@@ -5295,9 +5317,9 @@ TEST(GPNEBTest, OieGeometricFrontierPreservesOwnedClimbingImageMeasurements)
     std::vector<double> variances = {0.0, 0.1, 0.1, 0.1, 0.0};
     const OieAcceptedDriftTarget drift{
         3, OieAcceptedDriftKind::GeometricTrustBoundary};
-    const OieOracleTargetPlanner planner(5, false, true, 2, evaluated,
-                                         observed, certified, variances, 0.0,
-                                         -1, false, true);
+    const OieOracleTargetPlanner planner(5, false, true, 2, evaluated, observed,
+                                         certified, variances, 0.0, -1, false,
+                                         true);
     const auto required = planner.selectPriorityTarget(
         {}, false, 1, 2, drift, /*current_chain_required=*/true);
     EXPECT_EQ(required.image_index, 2);
