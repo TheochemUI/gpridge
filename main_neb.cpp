@@ -3682,7 +3682,12 @@ int main(int argc, char** argv)
                 std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                               t_start)
                     .count();
-            if (elapsed_now + last_attempt_s > cli.max_wall_seconds) break;
+            // Every attempt is bounded by attempt_wall_seconds below, so it
+            // yields honestly when the budget runs out; requiring room for
+            // a repeat of the last attempt left 17_claisen with 57 s of its
+            // cell unused after a 63 s attempt.
+            (void)last_attempt_s;
+            if (elapsed_now >= cli.max_wall_seconds) break;
             ++restart_attempt;
             std::cout << "[gprn] restart " << restart_attempt
                       << ": unconverged with wall remaining (elapsed="
