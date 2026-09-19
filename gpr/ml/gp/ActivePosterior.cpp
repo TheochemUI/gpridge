@@ -886,6 +886,8 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     settings.active_parameters.clear();
     settings.common.max_iter = 0;
     settings.use_tail_lower_barrier = false;
+    // Candidate fits are small and compared at evidence precision.
+    settings.objective_nat_stop = 0.0;
     const double strength = 1e-4 + 1e-3 * state->observations.R.rows();
     auto config = funcmin::makeMapObjectiveConfig(rows, targets, reduced,
                                                   strength, rho0, settings);
@@ -1172,6 +1174,8 @@ void GaussianProcessRegression::selectCartesianResidual(
     settings.active_parameters.clear();
     settings.common.max_iter = 0;
     settings.use_tail_lower_barrier = false;
+    // Candidate fits are small and compared at evidence precision.
+    settings.objective_nat_stop = 0.0;
     const double log_output_variance = std::log(outputVarianceScaleSquared());
     for (const bool include_pairs: {false, true}) {
         ConditionalPosterior posterior = background;
@@ -1334,6 +1338,8 @@ void GaussianProcessRegression::selectEnvironmentResidual(
     settings.active_parameters.clear();
     settings.common.max_iter = 0;
     settings.use_tail_lower_barrier = false;
+    // Candidate fits are small and compared at evidence precision.
+    settings.objective_nat_stop = 0.0;
     for (const bool include_pairs: {false, true}) {
         ConditionalPosterior posterior = background;
         const EigenMatrix fixed =
@@ -1590,6 +1596,8 @@ void GaussianProcessRegression::selectAdditivePairResidual(
     settings.active_parameters.clear();
     settings.common.max_iter = 0;
     settings.use_tail_lower_barrier = false;
+    // Candidate fits are small and compared at evidence precision.
+    settings.objective_nat_stop = 0.0;
     for (const bool include_pairs: {false, true}) {
         ConditionalPosterior posterior = background;
         const EigenMatrix fixed =
