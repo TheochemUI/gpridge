@@ -30,10 +30,78 @@
 #include <cstdio>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <utility>
 #include <vector>
 
 namespace gpr {
+
+namespace {
+/// Sexpat covariance tiles between the observations of a tiled training
+/// layout, from the pair-local geometry of the configurations. Each tile is
+/// returned in the channel order of the layout's tiles.
+class PairLocalTileSource {
+public:
+    bool prepare(SexpatCF& kernel, const EigenMatrix& x_tiled,
+                 Index_t tile_size, const Eigen::VectorXd& tile_ind,
+                 bool enabled)
+    {
+        evaluator_.reset();
+        if (!enabled || tile_size <= 0 || kernel.usesManifoldChart() ||
+            kernel.usesGeodesicHeatKernel())
+            return false;
+        const auto& configuration = kernel.getConfInfo();
+        const Eigen::Index dof = 3 * configuration.atoms_mov.type.size();
+        if (tile_size != dof + 1 || x_tiled.cols() < dof ||
+            x_tiled.rows() % tile_size != 0 || tile_ind.size() < tile_size)
+            return false;
+        channels_.assign(static_cast<std::size_t>(tile_size), -1);
+        std::vector<bool> seen(static_cast<std::size_t>(tile_size), false);
+        for (Index_t k = 0; k < tile_size; ++k) {
+            const auto channel = static_cast<Eigen::Index>(tile_ind(k));
+            if (channel < 0 || channel >= tile_size ||
+                seen[static_cast<std::size_t>(channel)])
+                return false;
+            seen[static_cast<std::size_t>(channel)] = true;
+            channels_[static_cast<std::size_t>(k)] = channel;
+        }
+        const Eigen::Index n_obs = x_tiled.rows() / tile_size;
+        Eigen::MatrixXd positions(n_obs, dof);
+        for (Eigen::Index i = 0; i < n_obs; ++i)
+            positions.row(i) = x_tiled.row(i * tile_size).head(dof);
+        if (!pairlocal::buildGeometry(configuration, positions, geometry_))
+            return false;
+        weights_ = pairlocal::weightsFromLogParameters(
+            kernel.combineParameters(), geometry_.n_pt);
+        if (!weights_.valid) return false;
+        evaluator_.emplace(geometry_, weights_);
+        tile_size_ = tile_size;
+        return true;
+    }
+    [[nodiscard]] bool ready() const noexcept
+    {
+        return evaluator_.has_value();
+    }
+    void tile(Eigen::Index obs_i, Eigen::Index obs_j, EigenMatrix& out)
+    {
+        evaluator_->prepare(obs_i, obs_j);
+        evaluator_->tile(0, block_);
+        out.resize(tile_size_, tile_size_);
+        for (Index_t l = 0; l < tile_size_; ++l)
+            for (Index_t k = 0; k < tile_size_; ++k)
+                out(k, l) = block_(channels_[static_cast<std::size_t>(k)],
+                                   channels_[static_cast<std::size_t>(l)]);
+    }
+
+private:
+    pairlocal::Geometry geometry_;
+    pairlocal::Weights weights_;
+    std::optional<pairlocal::TileEvaluator> evaluator_;
+    std::vector<Eigen::Index> channels_;
+    Eigen::MatrixXd block_;
+    Index_t tile_size_ = 0;
+};
+}  // namespace
 
 namespace {
 using HessianAccumMatrix =
@@ -680,6 +748,9 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
     const Index_t n_tiles = static_cast<Index_t>(nobs / tile_size);
     EigenMatrix tile_cov;
     EigenMatrix tile_temp;
+    PairLocalTileSource tiles;
+    (void)tiles.prepare(*sexpat_cov_func, x_tiled, tile_size, tile_ind,
+                        use_pair_local_tiles_);
     for (Index_t obs_i = 0; obs_i < n_tiles; ++obs_i) {
         const int row_start = static_cast<int>(obs_i * tile_size);
         const EigenMatrix x_tile_i = x_tiled.middleRows(row_start, tile_size);
@@ -693,9 +764,14 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
             tile_cov.resize(tile_size, tile_size);
             tile_cov.setZero();
 
-            applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
-                                         tile_uDdim, tile_ind, tile_uDdim,
-                                         *sexpat_cov_func, tile_temp, false);
+            if (tiles.ready()) {
+                tiles.tile(obs_i, obs_j, tile_temp);
+            } else {
+                applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
+                                             tile_uDdim, tile_ind, tile_uDdim,
+                                             *sexpat_cov_func, tile_temp,
+                                             false);
+            }
             tile_cov.noalias() += tile_temp;
             if (const_cov_fun != nullptr) {
                 applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
@@ -1960,6 +2036,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             static_cast<size_t>(local_rows) * st.local_cols(n), 0.0);
         EigenMatrix tile_cov;
         EigenMatrix tile_temp;
+        PairLocalTileSource tiles;
+        (void)tiles.prepare(*sexpat_cov_func, x_tiled, obs_tile_size,
+                            tile_ind, use_pair_local_tiles_);
 
         for (Index_t obs_i = 0; obs_i < n_obs; ++obs_i) {
             const int row_start = static_cast<int>(obs_i * obs_tile_size);
@@ -1977,9 +2056,13 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                 tile_cov.resize(obs_tile_size, obs_tile_size);
                 tile_cov.setZero();
 
-                applyCrossCovarianceFunction(
-                    x_tile_i, x_tile_j, tile_ind, tile_uDdim, tile_ind,
-                    tile_uDdim, *sexpat_cov_func, tile_temp, false);
+                if (tiles.ready()) {
+                    tiles.tile(obs_i, obs_j, tile_temp);
+                } else {
+                    applyCrossCovarianceFunction(
+                        x_tile_i, x_tile_j, tile_ind, tile_uDdim, tile_ind,
+                        tile_uDdim, *sexpat_cov_func, tile_temp, false);
+                }
                 tile_cov.noalias() += tile_temp;
 
                 if (obs_i == obs_j) {
