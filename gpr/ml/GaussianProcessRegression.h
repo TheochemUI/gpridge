@@ -1784,6 +1784,13 @@ public:
     {
         scg_opt_settings.lambda_limit = limit;
     }
+    /// The fit's objective and step tolerances (the rgmin gradient
+    /// tolerance is their minimum).
+    void setFitTolerancesForTesting(double objective, double step) noexcept
+    {
+        scg_opt_settings.common.tolerance_func = objective;
+        scg_opt_settings.common.tolerance_sol = step;
+    }
     [[nodiscard]] bool lastScgFallbackUsedForTesting() const noexcept
     {
         return last_scg_fallback_used_;
