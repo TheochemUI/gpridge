@@ -18,9 +18,10 @@
 
 namespace gpr::io {
 
-/// Load fixed environment classes from rows: atom index, atomic number, type.
-/// Validate every row before replacing types and rebuilding moving/frozen
-/// pairs.
+/// Load fixed environment classes from rows: atom index, atomic number, type,
+/// and optionally the base type (element and reaction role) the class
+/// refines, which fills pair_type_parent for tied length scales. Validate
+/// every row before replacing types and rebuilding moving/frozen pairs.
 void loadEnvironmentAtomTypes(std::istream& input,
                               gpr::AtomsConfiguration& atoms_config,
                               const gpr::InputParameters& parameters);

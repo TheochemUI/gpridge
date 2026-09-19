@@ -1267,7 +1267,7 @@ PairLocalTrainingSet makePairLocalTrainingSet(const gpr::AtomsConfiguration& cfg
     return set;
 }
 
-void configurePairLocalModel(gpr::tests::GaussianProcessRegressionTest& model,
+void configurePairLocalModel(gpr::GaussianProcessRegression& model,
                              const gpr::AtomsConfiguration& cfg,
                              const Eigen::VectorXd& theta)
 {
@@ -1426,6 +1426,107 @@ TEST_F(GaussianProcessRegressionTest,
                     2e-4 * std::max(1.0, std::abs(numeric)))
             << "parameter " << k;
     }
+}
+
+namespace {
+/// The pair-local configuration with its six pair types refined from three
+/// base types: types 0 and 3 (A-A, B-B) share base 0, types 1 and 4 (A-B,
+/// B-C) share base 1, types 2 and 5 (A-C, C-C) share base 2.
+gpr::AtomsConfiguration makeTiedPairLocalConfiguration()
+{
+    gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    cfg.pair_type_parent = {0, 1, 2, 0, 1, 2};
+    cfg.n_base_pt = 3;
+    return cfg;
+}
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest, LengthScaleTiesFollowTheBasePairTypes)
+{
+    const gpr::AtomsConfiguration cfg = makeTiedPairLocalConfiguration();
+    configurePairLocalModel(*this, cfg, pairLocalTheta());
+    const auto& ties = this->lengthScaleTies();
+    ASSERT_TRUE(ties.valid);
+    ASSERT_EQ(ties.count(), 6U);
+    EXPECT_TRUE(this->lengthScaleTiesActive(6));
+    EXPECT_FALSE(this->lengthScaleTiesActive(5));
+    const std::vector<gpr::Index_t> leaders = {0, 1, 2, 0, 1, 2};
+    EXPECT_EQ(ties.leader, leaders);
+
+    // Tying copies the leader's log length into each member.
+    Eigen::VectorXd theta = pairLocalTheta();
+    this->tieLengthScaleParameters(theta);
+    for (gpr::Index_t t = 0; t < 6; ++t)
+        EXPECT_DOUBLE_EQ(theta(1 + t), pairLocalTheta()(1 + leaders[t]));
+    EXPECT_DOUBLE_EQ(theta(0), pairLocalTheta()(0));
+
+    // The projected gradient is the group mean, so J^T P g = J^T g.
+    Eigen::VectorXd gradient(7);
+    gradient << 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0;
+    Eigen::VectorXd projected = gradient;
+    this->projectTiedLengthScaleGradient(projected);
+    EXPECT_DOUBLE_EQ(projected(0), 1.0);
+    EXPECT_DOUBLE_EQ(projected(1), 9.0);
+    EXPECT_DOUBLE_EQ(projected(4), 9.0);
+    EXPECT_DOUBLE_EQ(projected(2), 18.0);
+    EXPECT_DOUBLE_EQ(projected(5), 18.0);
+    EXPECT_DOUBLE_EQ(projected(3), 36.0);
+    EXPECT_DOUBLE_EQ(projected(6), 36.0);
+    for (gpr::Index_t base = 0; base < 3; ++base)
+        EXPECT_DOUBLE_EQ(projected(1 + base) + projected(4 + base),
+                         gradient(1 + base) + gradient(4 + base));
+
+    // A configuration without base types carries no ties.
+    configurePairLocalModel(*this, makePairLocalConfiguration(),
+                            pairLocalTheta());
+    EXPECT_FALSE(this->lengthScaleTies().valid);
+    EXPECT_FALSE(this->lengthScaleTiesActive(6));
+}
+
+TEST_F(GaussianProcessRegressionTest, TiedLengthScalesAreFittedAsTheirBase)
+{
+    // Six fine types tied to three base types: after the fit every member
+    // that the evidence did not release equals its leader, and a fit that
+    // starts from unequal members reaches the same tied point.
+    const gpr::AtomsConfiguration cfg = makeTiedPairLocalConfiguration();
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 6, 29);
+    gpr::Observation observation;
+    observation.R.resize(set.n_conf, 9);
+    observation.E.resize(1, set.n_conf);
+    observation.G.resize(set.n_conf, 9);
+    for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i);
+        observation.E(0, i) = set.y(i);
+        for (Eigen::Index dim = 0; dim < 9; ++dim)
+            observation.G(i, dim) = set.y(set.n_conf + dim * set.n_conf + i);
+    }
+    const auto fit = [&](gpr::GaussianProcessRegression& model,
+                         const Eigen::VectorXd& start) {
+        configurePairLocalModel(model, cfg, start);
+        model.setUseZBLPriorMean(false);
+        model.setDisableOutputNormalization(false);
+        model.optimize(observation);
+        return model.getSexpAtCovarianceFunction().combineParameters();
+    };
+    const Eigen::VectorXd fitted = fit(*this, pairLocalTheta());
+    ASSERT_EQ(fitted.size(), 7);
+    const auto& ties = this->lengthScaleTies();
+    ASSERT_TRUE(ties.valid);
+    for (gpr::Index_t t = 0; t < 6; ++t)
+        EXPECT_DOUBLE_EQ(fitted(1 + t), fitted(1 + ties.leader[t]))
+            << "pair type " << t;
+
+    Eigen::VectorXd start = pairLocalTheta();
+    start(4) += 0.7;
+    start(5) -= 0.4;
+    gpr::GaussianProcessRegression again;
+    const Eigen::VectorXd refitted = fit(again, start);
+    ASSERT_EQ(refitted.size(), 7);
+    const auto& again_ties = again.lengthScaleTies();
+    ASSERT_EQ(again_ties.released, ties.released);
+    EXPECT_LT((refitted - fitted).norm(), 1e-6 * (1.0 + fitted.norm()))
+        << "fitted " << fitted.transpose() << "\nrefitted "
+        << refitted.transpose();
 }
 
 TEST_F(GaussianProcessRegressionTest, DefaultsUseHssvdStableObjective)

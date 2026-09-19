@@ -1,0 +1,91 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["sympy>=1.13,<2"]
+# ///
+"""Tied pair-type length scales and the evidence rule that releases one.
+
+The base pair types (element and reaction role, the bond-graph split) carry
+one length scale each. A SOAP sub-type c of base type p starts tied to its
+parent: log l_c = log l_p. The optimizer works on the group parameters
+theta (one per group), the kernel on the fine log lengths w = J theta with
+J the membership matrix, so for any objective F(w)
+
+    dF/dtheta = J^T dF/dw,
+
+the gradient of a group is the sum of its members' fine gradients, and a
+stationary point of the tied problem is exactly J^T grad F = 0 (checked
+below on a three-type instance).
+
+Releasing a child from its group adds one parameter. With g the fine
+gradient of the negative log marginal likelihood at the tied value and h
+its curvature there, the released optimum lies at delta = -g / h and lowers
+the objective by g^2 / (2 h) (the quadratic model). Laplace's approximation
+of the marginal likelihood with a flat prior of width tau on delta charges
+an Occam factor of 0.5 log(h tau^2 / (2 pi)) for the parameter, whose
+n-dependence is the 0.5 log n of the Bayesian information criterion once
+h grows with the row count; the rule applied is the BIC form,
+
+    release c  iff  g_c^2 / (2 h_c) > 0.5 log n,
+
+and refreeze c iff the quadratic gain of its current deviation, 0.5 h_c
+delta_c^2, falls below the same 0.5 log n. Both sides are checked here on
+a quadratic objective where the Laplace integral is exact.
+"""
+
+import sympy as sp
+
+
+def main() -> None:
+    # Three fine types, two groups: {0, 1} tied to theta0 and {2} to theta1.
+    # A general quadratic objective stands in for the marginal likelihood.
+    w0, w1, w2 = sp.symbols("w0 w1 w2", real=True)
+    t0, t1 = sp.symbols("theta0 theta1", real=True)
+    J = sp.Matrix([[1, 0], [1, 0], [0, 1]])
+    A = sp.Matrix(3, 3, sp.symbols("a0:9", real=True))
+    A = (A + A.T) / 2
+    b = sp.Matrix(sp.symbols("b0:3", real=True))
+    w = sp.Matrix([w0, w1, w2])
+    theta = sp.Matrix([t0, t1])
+    F = (sp.Rational(1, 2) * (w.T * A * w) + b.T * w)[0, 0]
+    tied = dict(zip(w, J * theta))
+    F_theta = F.subs(tied)
+    grad_w = sp.Matrix([sp.diff(F, v) for v in w])
+    for k, tk in enumerate(theta):
+        lhs = sp.diff(F_theta, tk)
+        rhs = (J.T * grad_w)[k].subs(tied)
+        assert sp.expand(lhs - rhs) == 0
+    # The averaging projector P = J (J^T J)^-1 J^T has the same stationary
+    # points: P grad = 0 iff J^T grad = 0, since J^T P = J^T.
+    P = J * (J.T * J).inv() * J.T
+    assert sp.simplify(J.T * P - J.T) == sp.zeros(2, 3)
+
+    # Quadratic objective in one released parameter: exact release gain.
+    g, h, n, tau = sp.symbols("g h n tau", positive=True)
+    delta = sp.symbols("delta", real=True)
+    quadratic = g * delta + sp.Rational(1, 2) * h * delta**2
+    optimum = sp.solve(sp.diff(quadratic, delta), delta)[0]
+    assert sp.simplify(optimum + g / h) == 0
+    gain = -quadratic.subs(delta, optimum)
+    assert sp.simplify(gain - g**2 / (2 * h)) == 0
+
+    # Laplace: the evidence of the released model against the tied one
+    # under a flat prior of width tau on delta is exp(gain) * sqrt(2 pi / h) / tau,
+    # so its log is gain - 0.5 log(h tau^2 / (2 pi)).
+    x = sp.symbols("x", real=True)
+    integral = sp.integrate(sp.exp(-(g * x + sp.Rational(1, 2) * h * x**2)), (x, -sp.oo, sp.oo))
+    log_evidence = sp.simplify(sp.log(integral / tau))
+    assert sp.simplify(log_evidence - (gain - sp.Rational(1, 2) * sp.log(h * tau**2 / (2 * sp.pi)))) == 0
+    # With h proportional to the row count the Occam term is 0.5 log n plus a constant in n.
+    c = sp.symbols("c", positive=True)
+    occam = sp.Rational(1, 2) * sp.log((c * n) * tau**2 / (2 * sp.pi))
+    assert sp.simplify(sp.diff(occam, n) - 1 / (2 * n)) == 0
+
+    # Refreeze: at deviation delta the tied value costs 0.5 h delta^2 against the
+    # released optimum, the mirror of the release gain.
+    fitted = -sp.Rational(1, 2) * h * delta**2
+    assert sp.simplify(quadratic.subs(g, -h * delta).subs(delta, 0) - quadratic.subs(g, -h * delta) - (-fitted)) == 0
+    print("tied length-scale gradient and evidence rule verified")
+
+
+if __name__ == "__main__":
+    main()

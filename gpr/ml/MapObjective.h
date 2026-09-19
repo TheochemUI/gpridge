@@ -54,6 +54,10 @@ struct MapObjectiveConfig {
     /// entry is missing, non-finite, or non-positive (degenerate descriptor
     /// spread for that pairtype only).
     Eigen::VectorXd lengthscale_rho0;
+    /// Weight of each parameter's prior term (empty: every weight one). A
+    /// group of tied length scales shares one prior, weighted 1/k over its
+    /// k members so that the penalty gradient stays equal within the group.
+    Eigen::VectorXd prior_weight;
     std::vector<bool> active_parameters;
     /// Closed parameter domain, independent of the smooth prior penalties.
     /// Empty vectors impose no bounds.
@@ -293,6 +297,14 @@ inline bool mapMagnPriorActive(const MapObjectiveConfig& cfg) noexcept
            cfg.magn_prior.getS2() > 0.0;
 }
 
+inline double mapPriorWeight(const MapObjectiveConfig& cfg, Eigen::Index i,
+                             Eigen::Index count) noexcept
+{
+    if (cfg.prior_weight.size() != count) return 1.0;
+    const double weight = cfg.prior_weight(i);
+    return std::isfinite(weight) && weight >= 0.0 ? weight : 1.0;
+}
+
 inline bool mapLengthscalePriorActive(const MapObjectiveConfig& cfg) noexcept
 {
     return cfg.use_configured_lengthscale_prior &&
@@ -421,16 +433,18 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
         for (Eigen::Index i = 1; i < w.size(); ++i) {
             const double ell = std::exp(w(i));
             if (!(ell > 0.0) || !std::isfinite(ell)) continue;
+            const double weight =
+                bayes_prior_weight * mapPriorWeight(cfg, i, w.size());
             gpr::FieldMatrixd x(1, 1);
             x(0, 0) = ell;
             const double lp = use_t ? prior_t.calculateLogPrior(x)
                                     : prior_g.calculateLogPrior(x);
-            energy += bayes_prior_weight * (-lp - w(i));
+            energy += weight * (-lp - w(i));
             if (gradient != nullptr) {
                 const gpr::FieldMatrixd lpg =
                     use_t ? prior_t.calculateLogPriorGradient(x)
                           : prior_g.calculateLogPriorGradient(x);
-                (*gradient)(i) += bayes_prior_weight * (-lpg(0, 0) * ell - 1.0);
+                (*gradient)(i) += weight * (-lpg(0, 0) * ell - 1.0);
             }
         }
     } else {
@@ -452,15 +466,17 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
             const double rho0 = mapLengthscaleRho0(cfg, i);
             const double r_sq = std::exp(2.0 * w(i)) / (rho0 * rho0);
             const double denom_ls = kMapStudentTNu * kMapStudentTSigmaSq + r_sq;
+            const double weight =
+                bayes_prior_weight * mapPriorWeight(cfg, i, w.size());
             if (denom_ls > 0.0) {
-                energy += bayes_prior_weight *
+                energy += weight *
                           (kMapStudentTNorm *
                                std::log1p(r_sq / (kMapStudentTNu *
                                                   kMapStudentTSigmaSq)) -
                            w(i) + std::log(rho0));
                 if (gradient != nullptr) {
                     (*gradient)(i) +=
-                        bayes_prior_weight *
+                        weight *
                         ((2.0 * kMapStudentTNorm) * r_sq / denom_ls - 1.0);
                 }
             }
@@ -539,7 +555,9 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
             const gpr::FieldMatrixd lpg =
                 use_t ? prior_t.calculateLogPriorGradient(x)
                       : prior_g.calculateLogPriorGradient(x);
-            gradient(i) += bayes_prior_weight * (-lpg(0, 0) * ell - 1.0);
+            gradient(i) += bayes_prior_weight *
+                           mapPriorWeight(cfg, i, w.size()) *
+                           (-lpg(0, 0) * ell - 1.0);
         }
     } else {
         // Mirrors the applyMapPenalty default branch: r = ell/rho0, the
@@ -551,7 +569,7 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
             const double denom_ls = kMapStudentTNu * kMapStudentTSigmaSq + r_sq;
             if (denom_ls > 0.0) {
                 gradient(i) +=
-                    bayes_prior_weight *
+                    bayes_prior_weight * mapPriorWeight(cfg, i, w.size()) *
                     ((2.0 * kMapStudentTNorm) * r_sq / denom_ls - 1.0);
             }
         }
