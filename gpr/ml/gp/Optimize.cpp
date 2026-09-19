@@ -2144,12 +2144,31 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
     // with the dense kernel rebuild that took both cells to the OOM killer).
     if (!std::isfinite(shift_norm) &&
         hyperparameter_objective_mode_ == HyperparameterObjectiveMode::NLML) {
+        // The probes evaluate the same NLML the fit minimizes; through the
+        // training geometry they apply theta to the cached per-block
+        // geometry instead of rebuilding every pair derivative live (a
+        // 22-atom band spent a seventh of its wall in these two probes).
+        TrainingKernelGeometry probe_geometry;
+        const bool probe_geometry_ready =
+            canUseTrainingGeometryObjective() &&
+            use_training_geometry_handle_ &&
+            prepareTrainingKernelGeometry(opt_R_matrix, opt_R_indices,
+                                          probe_geometry, /*reused=*/true);
+        const auto probe = [&](const Eigen::VectorXd& theta,
+                               EnergyAndGradient& eg) {
+            if (probe_geometry_ready)
+                evaluateEnergyAndGradientFromGeometry(theta, probe_geometry,
+                                                      opt_R_matrix,
+                                                      opt_R_indices, opt_y, eg);
+            else
+                evaluateEnergyAndGradient(theta, opt_R_matrix, opt_R_indices,
+                                          opt_y, eg);
+        };
         if (gradient_reference.size() == 0) {
             double energy_here = std::numeric_limits<double>::quiet_NaN();
             gradient_reference = Eigen::VectorXd::Zero(theta_reference.size());
             EnergyAndGradient eg_here(energy_here, gradient_reference);
-            evaluateEnergyAndGradient(theta_reference, opt_R_matrix,
-                                      opt_R_indices, opt_y, eg_here);
+            probe(theta_reference, eg_here);
             energy_reference = energy_here;
         }
         const double g_norm = gradient_reference.allFinite()
@@ -2167,8 +2186,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
             Eigen::VectorXd gradient_probe =
                 Eigen::VectorXd::Zero(theta_reference.size());
             EnergyAndGradient eg_probe(energy_probe, gradient_probe);
-            evaluateEnergyAndGradient(theta_probe, opt_R_matrix, opt_R_indices,
-                                      opt_y, eg_probe);
+            probe(theta_probe, eg_probe);
             if (gradient_probe.allFinite()) {
                 const Eigen::VectorXd y_probe =
                     gradient_probe - gradient_reference;
