@@ -57,6 +57,7 @@
 #include "gpr/neb/DestRgsaddleClient.h"
 #include "gpr/neb/DestSellaMin.h"
 #include "gpr/neb/DestSellaSaddle.h"
+#include "gpr/ml/PhaseTimers.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/LazyPotentialOracle.h"
 #include "gpr/neb/NEBPath.h"
@@ -499,6 +500,9 @@ struct CliArgs {
     double theta_shift_skip_tol = 0.0;    // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;   // --theta-shift-skip-auto
     int gp_fps_history = 10;              // --gp-fps-history (0 = all rows)
+    int gp_anneal_budget = 0;             // --gp-anneal-budget (0 = off)
+    int gp_anneal_replicas = 4;           // --gp-anneal-replicas
+    int gp_anneal_every = 1;              // --gp-anneal-every
     double gp_opt_tol = 1e-3;             // --gp-opt-tol (SCG func+sol)
     int gp_report_level = 0;              // --gp-report-level (0 quiet,
                                           // 1 warnings, 2 fit summaries,
@@ -1018,6 +1022,12 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 3."},
     {"GP model", "--neb-per-image-knn N",
      "Neighbor count for per-image local GP conditioning. Default 10."},
+    {"GP model", "--gp-anneal-budget N",
+     "Anneal box-ensemble work units before the local hyperparameter fit "
+     "(0 = off)"},
+    {"GP model", "--gp-anneal-replicas N", "Chains of the anneal stage (4)"},
+    {"GP model", "--gp-anneal-every N",
+     "Run the anneal stage on every N-th fit after the first (1)"},
     {"GP model", "--gp-fps-history N",
      "Rows the hyperparameter optimizer fits on: the farthest-point subset "
      "of N rows plus the latest points when the training set is larger. "
@@ -1563,6 +1573,9 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--neb-per-image-min-train", a.per_image_min_train);
     intOpt("--neb-per-image-knn", a.per_image_knn);
     intOpt("--gp-fps-history", a.gp_fps_history);
+    intOpt("--gp-anneal-budget", a.gp_anneal_budget);
+    intOpt("--gp-anneal-replicas", a.gp_anneal_replicas);
+    intOpt("--gp-anneal-every", a.gp_anneal_every);
     doubleOpt("--gp-opt-tol", a.gp_opt_tol);
     doubleOpt("--theta-shift-skip-tol", a.theta_shift_skip_tol);
     boolOpt("--theta-shift-skip-auto", a.theta_shift_skip_auto);
@@ -1866,6 +1879,9 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("theta_shift_skip_tol", dstr(a.theta_shift_skip_tol));
     add("theta_shift_skip_auto", bstr(a.theta_shift_skip_auto));
     add("gp_fps_history", std::to_string(a.gp_fps_history));
+    add("gp_anneal_budget", std::to_string(a.gp_anneal_budget));
+    add("gp_anneal_replicas", std::to_string(a.gp_anneal_replicas));
+    add("gp_anneal_every", std::to_string(a.gp_anneal_every));
     add("gp_opt_tol", dstr(a.gp_opt_tol));
     add("gp_report_level", std::to_string(a.gp_report_level));
     add("trust_metric", a.trust_metric);
@@ -2827,6 +2843,9 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.theta_shift_skip_tol = cli.theta_shift_skip_tol;
     config.theta_shift_skip_auto = cli.theta_shift_skip_auto;
     config.gp_fps_history = cli.gp_fps_history;
+    config.gp_anneal_budget = cli.gp_anneal_budget;
+    config.gp_anneal_replicas = cli.gp_anneal_replicas;
+    config.gp_anneal_every = cli.gp_anneal_every;
     // Classic profiles default to SCG while retaining an explicit solver
     // choice for their joint NLML objective.
     config.hyperparameter_mode =
@@ -3882,6 +3901,25 @@ int main(int argc, char** argv)
                   << "% of wall, " << oracle_to_conv
                   << " calls); GP/host time: "
                   << (elapsed_s - search_oracle_seconds) << "s\n";
+        // Where the host time went, from the model's phase timers: the
+        // hyperparameter objective (one covariance assembly and factor
+        // per evaluation), the factorizations of the conditioned model,
+        // the mean and variance predictions, and the residual model.
+        std::cout << "GP phase times: objective " << gpr::PhaseTimers::objective_seconds
+                  << "s across " << gpr::PhaseTimers::objective_count
+                  << " evaluations (assembly " << gpr::PhaseTimers::assembly_seconds
+                  << "s, gradient " << gpr::PhaseTimers::gradient_seconds
+                  << "s); factorization " << gpr::PhaseTimers::factorization_seconds
+                  << "s across " << gpr::PhaseTimers::factorization_count
+                  << " (cholesky " << gpr::PhaseTimers::cholesky_seconds
+                  << "s); predict " << gpr::PhaseTimers::predict_seconds
+                  << "s across " << gpr::PhaseTimers::predict_count
+                  << " (variance " << gpr::PhaseTimers::variance_seconds
+                  << "s across " << gpr::PhaseTimers::variance_count
+                  << "); residual " << gpr::PhaseTimers::residual_seconds
+                  << "s, correction " << gpr::PhaseTimers::correction_seconds
+                  << "s, conditioning " << gpr::PhaseTimers::condition_seconds
+                  << "s, subset " << gpr::PhaseTimers::subset_seconds << "s\n";
         std::cout << "Conditioning: max cond(K)=" << gpr::g_max_cond_k
                   << ", max|alpha|=" << gpr::g_max_abs_alpha << "\n";
         std::cout << "Outer relaxation iterations: "

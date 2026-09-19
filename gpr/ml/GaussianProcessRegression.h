@@ -1624,6 +1624,39 @@ public:
     /// of configuration does not matter.
     void setRgminMethod(rgmin_method_t m) noexcept;
 #endif
+    /// The anneal stage before the local MAP fit (AnnealStage.h): a box
+    /// ensemble of `replicas` chains with `budget` work units, run on the
+    /// first fit and on every `every`-th fit after it. A zero budget
+    /// disables the stage.
+    void setAnnealStage(std::size_t budget, std::size_t replicas,
+                        std::size_t every, std::uint64_t seed) noexcept
+    {
+        anneal_budget_ = budget;
+        anneal_replicas_ = replicas == 0 ? 1 : replicas;
+        anneal_every_ = every == 0 ? 1 : every;
+        anneal_seed_ = seed;
+        anneal_fit_counter_ = 0;
+    }
+    struct AnnealStageSummary {
+        bool ran = false;
+        bool failed = false;
+        bool improved = false;
+        double start_value = std::numeric_limits<double>::quiet_NaN();
+        double value = std::numeric_limits<double>::quiet_NaN();
+        std::size_t evaluations = 0;
+        std::size_t gradients = 0;
+        std::size_t hops = 0;
+        /// Stages run by this model so far, and full fits seen (a fit
+        /// call may hold more than one: a failed subset fit is retried on
+        /// the full set).
+        std::size_t runs = 0;
+        std::size_t fits = 0;
+    };
+    /// The last stage that ran, for diagnostics and tests.
+    [[nodiscard]] const AnnealStageSummary& lastAnnealStage() const noexcept
+    {
+        return last_anneal_stage_;
+    }
     [[nodiscard]] HyperparameterOptimizationMode
     getHyperparameterOptimizationMode() const noexcept
     {
@@ -3512,6 +3545,12 @@ private:
     rgmin_method_t rgmin_method_ = RGMIN_LBFGS;
     bool rgmin_method_set_ = false;
 #endif
+    std::size_t anneal_budget_ = 0;
+    std::size_t anneal_replicas_ = 4;
+    std::size_t anneal_every_ = 1;
+    std::uint64_t anneal_seed_ = 0;
+    std::size_t anneal_fit_counter_ = 0;
+    AnnealStageSummary last_anneal_stage_;
     ScgOptimizationSettings scg_opt_settings;
     ModeRefitPolicy mode_refit_policy_;
     CeresOptimizationSettings ceres_opt_settings;

@@ -1546,6 +1546,87 @@ TEST_F(GaussianProcessRegressionTest, TiedLengthScalesAreFittedAsTheirBase)
         << refitted.transpose();
 }
 
+#ifdef USE_ANNEAL
+TEST_F(GaussianProcessRegressionTest, AnnealStageSearchesTheBoxBeforeTheLocalFit)
+{
+    // From a start whose length scales are a factor exp(1) too short (a
+    // start too long would leave the rows within a fraction of a length
+    // scale of each other, and the identifiability rule would then hold
+    // the length scales and fit the amplitude alone, a restricted fit the
+    // stage does not enter), the stage runs the box ensemble on the fit
+    // objective, reports its work,
+    // never hands the local optimizer a point above the start, and is
+    // deterministic for a seed. The fit period keeps it off the fits in
+    // between.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 6, 29);
+    gpr::Observation observation;
+    observation.R.resize(set.n_conf, 9);
+    observation.E.resize(1, set.n_conf);
+    observation.G.resize(set.n_conf, 9);
+    for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i);
+        observation.E(0, i) = set.y(i);
+        for (Eigen::Index dim = 0; dim < 9; ++dim)
+            observation.G(i, dim) = set.y(set.n_conf + dim * set.n_conf + i);
+    }
+    Eigen::VectorXd start = pairLocalTheta();
+    start.tail(start.size() - 1).array() -= 1.0;
+    const auto fit = [&](gpr::GaussianProcessRegression& model,
+                         std::size_t every) {
+        configurePairLocalModel(model, cfg, start);
+        model.setUseZBLPriorMean(false);
+        model.setDisableOutputNormalization(false);
+        model.setAnnealStage(120, 3, every, 7);
+        model.optimize(observation);
+        return model.lastAnnealStage();
+    };
+    gpr::GaussianProcessRegression model;
+    const auto stage = fit(model, 1);
+    ASSERT_TRUE(stage.ran);
+    EXPECT_FALSE(stage.failed);
+    EXPECT_GT(stage.evaluations, 0u);
+    EXPECT_GT(stage.gradients, 0u);
+    EXPECT_TRUE(std::isfinite(stage.start_value));
+    EXPECT_TRUE(std::isfinite(stage.value));
+    EXPECT_LE(stage.value, stage.start_value + 1e-12);
+    EXPECT_EQ(stage.runs, stage.fits) << "every full fit ran the stage";
+    EXPECT_GE(stage.fits, 1u);
+    const Eigen::VectorXd fitted =
+        model.getSexpAtCovarianceFunction().combineParameters();
+    EXPECT_TRUE(fitted.allFinite());
+
+    gpr::GaussianProcessRegression again;
+    const auto repeated = fit(again, 1);
+    ASSERT_TRUE(repeated.ran);
+    EXPECT_NEAR(repeated.value, stage.value,
+                1e-9 * (1.0 + std::abs(stage.value)));
+    EXPECT_EQ(repeated.evaluations, stage.evaluations);
+    EXPECT_TRUE(again.getSexpAtCovarianceFunction()
+                    .combineParameters()
+                    .isApprox(fitted, 1e-9));
+
+    // With a period of two the stage runs on the first full fit and on
+    // every second one after it, whatever number of full fits each
+    // optimize call holds.
+    gpr::GaussianProcessRegression periodic;
+    const auto first = fit(periodic, 2);
+    ASSERT_TRUE(first.ran);
+    EXPECT_EQ(first.runs, (first.fits + 1) / 2);
+    for (int round = 0; round < 3; ++round) {
+        Eigen::VectorXd shifted =
+            periodic.getSexpAtCovarianceFunction().combineParameters();
+        shifted.tail(shifted.size() - 1).array() -= 0.5;
+        periodic.getSexpAtCovarianceFunction().setParameters(shifted);
+        periodic.optimize(observation);
+        const auto summary = periodic.lastAnnealStage();
+        EXPECT_EQ(summary.runs, (summary.fits + 1) / 2)
+            << "round " << round << " fits " << summary.fits;
+    }
+    EXPECT_GT(periodic.lastAnnealStage().fits, first.fits);
+}
+#endif
+
 namespace {
 /// The pair-local configuration with its first moving atom type split in
 /// two (atom 1 becomes type 3): ten fine pair types over four atom types,

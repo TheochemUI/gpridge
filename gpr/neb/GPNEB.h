@@ -684,6 +684,11 @@ struct GPNEBConfig {
     // Rows the hyperparameter optimizer fits on (farthest-point subset);
     // 0 = every row. Canonical gprd: 10.
     int gp_fps_history = 10;
+    // The anneal stage before the local hyperparameter fit: box-ensemble
+    // work units (0 = off), chains, and the fit period.
+    int gp_anneal_budget = 0;
+    int gp_anneal_replicas = 4;
+    int gp_anneal_every = 1;
     // 0 disables the capped step.
     int max_inner_iter_gp = 0;  // GP-OIE inner relaxation budget. Nonpositive
                                 // selects condition-driven stopping; positive

@@ -814,6 +814,22 @@ if not rgmin_opt.disabled()
     endif
 endif
 
+# The global stage before the local MAP fit: anneal's box ensemble over
+# the hyperparameter box, driven through the rgmin callbacks.
+anneal_opt = get_option('use_anneal')
+if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
+    anneal_dep = dependency(
+        'anneal-core',
+        required: anneal_opt.enabled(),
+        default_options: ['with_tests=false', 'with_examples=false', 'with_cpp=false'],
+    )
+    if anneal_dep.found()
+        gpr_optim_args += ['-DUSE_ANNEAL']
+        gpr_optim_deps += anneal_dep
+    endif
+elif anneal_opt.enabled()
+    error('use_anneal=enabled needs use_rgmin')
+endif
 _rgpot_opts = [
     'pure_lib=true',
     'with_eigen=true',

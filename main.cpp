@@ -529,6 +529,9 @@ struct CliArgs {
         -1.0;                                 // --variance-accept-tau-relative
     double theta_shift_skip_tol = 0.0;        // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;       // --theta-shift-skip-auto
+    int gp_anneal_budget = 0;                 // --gp-anneal-budget (0 = off)
+    int gp_anneal_replicas = 4;               // --gp-anneal-replicas
+    int gp_anneal_every = 1;                  // --gp-anneal-every
     int report_level = 2;                     // --report-level <N>
     double dimer_imspe_soft_threshold = 0.0;  // --dimer-imspe-soft-threshold
     int dimer_imspe_history_size =
@@ -1040,6 +1043,26 @@ CliArgs parseCli(int argc, char** argv)
                            if (s == "false" || s == "0")
                                args.theta_shift_skip_auto = false;
                        }
+                   }));
+    parser.add(Option("--gp-anneal-budget")
+                   .argName("N")
+                   .help("anneal box-ensemble work units before the local "
+                         "hyperparameter fit (0 = off)")
+                   .handler([&](std::string_view value) {
+                       args.gp_anneal_budget = parseCliInt(value);
+                   }));
+    parser.add(Option("--gp-anneal-replicas")
+                   .argName("N")
+                   .help("chains of the anneal stage (4)")
+                   .handler([&](std::string_view value) {
+                       args.gp_anneal_replicas = parseCliInt(value);
+                   }));
+    parser.add(Option("--gp-anneal-every")
+                   .argName("N")
+                   .help("run the anneal stage on every N-th fit after the "
+                         "first (1)")
+                   .handler([&](std::string_view value) {
+                       args.gp_anneal_every = parseCliInt(value);
                    }));
     parser.add(Option("--report-level")
                    .argName("N")
@@ -1588,6 +1611,10 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         gp->setObjectiveStationaritySkipThreshold(cli.theta_shift_skip_tol);
     }
     gp->setObjectiveStationaritySkipAuto(cli.theta_shift_skip_auto);
+    gp->setAnnealStage(static_cast<std::size_t>(std::max(0, cli.gp_anneal_budget)),
+                       static_cast<std::size_t>(std::max(1, cli.gp_anneal_replicas)),
+                       static_cast<std::size_t>(std::max(1, cli.gp_anneal_every)),
+                       0u);  // gprd has no seed flag: one deterministic stage
     if (cli.profile_energy_split) gp->setProfileEnergySplit(true);
     if (cli.profile_gradient_split) gp->setProfileGradientSplit(true);
 

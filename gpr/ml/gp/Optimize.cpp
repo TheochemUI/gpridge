@@ -33,6 +33,7 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/DistributedState.h"
 #endif
+#include "../AnnealStage.h"
 #include "../FactorizedLikelihood.h"
 #include "../GaussianProcessRegression.h"
 #include "../JointObservation.h"
@@ -1660,6 +1661,52 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             }
             return failed;
         };
+#ifdef USE_ANNEAL
+        // The global stage: on the first fit and every anneal_every_-th
+        // fit after it, anneal's box ensemble searches the box around the
+        // warm start and hands its best point to the local optimizer.
+        // A restricted fit (an amplitude-only or active-subspace refit)
+        // is not a search over the box: only a fit of every parameter
+        // counts and runs the stage.
+        const bool full_fit =
+            scg_opt_settings.active_parameters.empty() ||
+            std::all_of(scg_opt_settings.active_parameters.begin(),
+                        scg_opt_settings.active_parameters.end(),
+                        [](bool active) { return active; });
+        if (anneal_budget_ > 0 && full_fit) last_anneal_stage_.fits = ++anneal_fit_counter_;
+        if (anneal_budget_ > 0 && full_fit &&
+            (anneal_fit_counter_ - 1) % anneal_every_ == 0) {
+            funcmin::AnnealStageSettings stage;
+            stage.budget = anneal_budget_;
+            stage.replicas = anneal_replicas_;
+            // The counter was advanced above: the first stage runs
+            // with seed + 1, each later one with its own fit number.
+            stage.seed = anneal_seed_ + anneal_fit_counter_;
+            const auto report = funcmin::annealMapStage(
+                opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
+                parameters_cf, objective, callback, map_objective_config,
+                parameter_lower, parameter_upper, stage, report_level);
+            last_anneal_stage_.ran = report.ran;
+            last_anneal_stage_.failed = report.failed;
+            last_anneal_stage_.improved = report.improved;
+            last_anneal_stage_.start_value = report.start_value;
+            last_anneal_stage_.value = report.value;
+            last_anneal_stage_.evaluations = report.evaluations;
+            last_anneal_stage_.gradients = report.gradients;
+            last_anneal_stage_.hops = report.hops;
+            if (report.ran) ++last_anneal_stage_.runs;
+            if (report_level >= 1 && report.ran) {
+                log_man << "Anneal stage: objective " << report.start_value
+                        << " -> " << report.value << " in "
+                        << report.evaluations << " evaluations, "
+                        << report.gradients << " gradients, " << report.hops
+                        << " hops"
+                        << (report.improved ? "; the local fit starts there"
+                                            : "; the warm start stands")
+                        << ".\n";
+            }
+        }
+#endif
 #ifdef USE_RGMIN
         // The MAP fit is judged by its gradient. SCG stops on its own step
         // and objective-change test with that gradient orders of magnitude
