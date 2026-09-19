@@ -1622,6 +1622,17 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 return false;
             }
             if (weak - resolution(weakest) > 0.0) {
+                // A positive posterior complement does not measure its
+                // inertia. A spectral error model can determine its latent
+                // coefficients from fewer columns than the Hessian has;
+                // the remaining physical directions still need probes.
+                if (smoothed.measured_span.cols() < dimension) {
+                    const Eigen::VectorXd next =
+                        gpr::optim::softestUnmeasuredDirection(smoothed);
+                    if (next.size() == dimension && measure_column(next))
+                        continue;
+                    return false;
+                }
                 verdict = IndexVerdict::IndexOne;
                 break;
             }
