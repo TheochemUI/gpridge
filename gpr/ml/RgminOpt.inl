@@ -97,11 +97,29 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                        session_memory == ctrl.memory &&
                        session_gtol == ctrl.gtol &&
                        session_maxmove == ctrl.maxmove &&
-                       session_has_box == has_box &&
-                       (!has_box || (session_lower == lower &&
-                                     session_upper == upper)) &&
                        session_active == map_cfg.active_parameters;
     if (reuse) {
+        // The box bounds the next fit's rows, not the curvature the
+        // memory holds: a changed box (the amplitude ceiling and the
+        // length-scale floors follow the data) is re-applied to the kept
+        // session.
+        const bool box_changed = session_has_box != has_box ||
+                                 (has_box && (session_lower != lower ||
+                                              session_upper != upper));
+        if (box_changed && has_box &&
+            session->set_box(lower.data(), upper.data(), dim) != 0) {
+            session.reset();
+            failedOptim = true;
+            if (settings.common.report_level >= 1) {
+                std::fprintf(stderr,
+                             "rgmin MAP optimizer cannot enforce its "
+                             "coordinate box.\n");
+            }
+            return;
+        }
+        session_has_box = has_box;
+        session_lower = lower;
+        session_upper = upper;
         session->rebase();
         ++warm_starts;
         if (settings.common.report_level >= 1) {
