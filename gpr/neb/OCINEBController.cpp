@@ -4973,6 +4973,7 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
         double midpoint_excess = 0.0;
         double midpoint_raw_excess = 0.0;
         int midpoint_segment = -1;
+        Eigen::VectorXd midpoint_worst_position;
         if (neb_config.band_midpoint_certificate && result.neb_result.path) {
             int midpoint_calls = 0;
             const auto mid = certifyBandMidpointsMeasured(
@@ -4984,6 +4985,9 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
             midpoint_excess = mid.excess;
             midpoint_raw_excess = mid.raw_excess;
             midpoint_segment = mid.worst_segment;
+            midpoint_worst_position = mid.measured_position.size() > 0
+                                          ? mid.measured_position
+                                          : mid.worst_position;
         }
         const bool refine_for_discretization =
             !discretization_holds &&
@@ -5017,7 +5021,40 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
         // interpolation that must be relaxed again over a training set of
         // hundreds of rows (elbBKH 03_hcn: 45 calls coarse, then 700 rows
         // and the hour on the re-interpolated refinement).
-        if (result.neb_result.path &&
+        // A measured midpoint above the climbing image is a true-surface
+        // point the band's discretisation missed: by the mountain-pass
+        // argument the pass lies in that segment. The point becomes an
+        // image of the restarted band, which then climbs from it, instead
+        // of a resample by rest lengths that spreads the images along the
+        // same chord and can miss the segment again (dacp2: the same
+        // midpoint measured 0.9 eV above the climbing image four times).
+        if (!midpoint_holds && midpoint_segment >= 0 &&
+            result.neb_result.path &&
+            result.neb_result.path->numImages() >= 3 &&
+            midpoint_worst_position.size() ==
+                result.neb_result.path->image(0).positions.size()) {
+            const NEBPath& coarse = *result.neb_result.path;
+            const int n = coarse.numImages();
+            const Eigen::Index dof = midpoint_worst_position.size();
+            EigenMatrix refined(n + 1, dof);
+            int row = 0;
+            for (int k = 0; k < n; ++k) {
+                refined.row(row++) = coarse.image(k).positions.transpose();
+                if (k == midpoint_segment)
+                    refined.row(row++) = midpoint_worst_position.transpose();
+            }
+            if (row == n + 1) {
+                neb_config.initial_path = refined;
+                neb_config.has_initial_path = true;
+                neb_config.initial_rest_lengths.clear();
+                active_n_images = n - 1;
+                local_refined = true;
+                std::cout << "[ocineb] midpoint of segment " << midpoint_segment
+                          << " inserted as an image; the band restarts from "
+                          << n + 1 << " images" << std::endl;
+            }
+        }
+        if (!local_refined && result.neb_result.path &&
             result.neb_result.path->numImages() >= 3) {
             const NEBPath& coarse = *result.neb_result.path;
             // Where the band needs images is where the chord leak is
