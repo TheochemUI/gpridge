@@ -586,3 +586,23 @@ TEST(SmoothedCurvatureSpectrum, ErrorFactorsMatchTheJointConditionalCovariance)
     EXPECT_LT((actual - expected).norm(), 1e-12);
     EXPECT_GT(actual(0, 2), 0.0);
 }
+
+TEST(SmoothedCurvatureSpectrum, CompleteMeasurementsRetainNoncommutingCurvature)
+{
+    Eigen::Matrix2d prior;
+    prior << 1.0, -3.0, -3.0, 1.0;
+    Eigen::Matrix2d hessian;
+    hessian << 2.0, 1.0, 1.0, 0.0;
+    std::vector<gpr::optim::MeasuredHessianColumn> columns;
+    for (Eigen::Index j = 0; j < 2; ++j)
+        columns.push_back({Eigen::Vector2d::Unit(j), hessian.col(j),
+                           Eigen::Vector2d::Constant(1e-16), false});
+    const auto posterior = gpr::optim::smoothMeasuredCurvature(prior, columns);
+    ASSERT_TRUE(posterior.valid);
+    // Eigenvalue errors cannot change the difference of the two diagonal
+    // entries. The measured contrast requires coupling variance.
+    EXPECT_GT(posterior.prior_coupling_variance, 0.0);
+    EXPECT_LT((posterior.hessian - hessian).norm(), 1e-10);
+    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> exact(hessian);
+    EXPECT_LT((posterior.mean_curvatures - exact.eigenvalues()).norm(), 1e-10);
+}
