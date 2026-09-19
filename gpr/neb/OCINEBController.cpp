@@ -5180,6 +5180,7 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
     if (neb_config.ci_index_certificate && neb_config.climbing_image) {
         const int max_attempts = std::max(1, 3 * neb_config.n_atoms);
         int certificate_calls = 0;
+        Eigen::VectorXd previous_escape;
         for (int attempt = 0; attempt < max_attempts; ++attempt) {
             // A Hessian index is local to the stationary image. Band
             // resolution cannot withhold the measurements that identify an
@@ -5300,6 +5301,20 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                 esc.positions.size() == image.positions.size() &&
                 esc.gradient.size() == image.positions.size() &&
                 std::isfinite(esc.energy)) {
+                // An escape that converges where the previous one did has
+                // no other saddle to offer: the refused point is where the
+                // dimer's own certificate stands, and another attempt buys
+                // the same stencil again (12_ethane: eleven rounds at one
+                // point until the wall).
+                if (previous_escape.size() == esc.positions.size() &&
+                    (esc.positions - previous_escape).norm() <=
+                        1e-8 * (1.0 + previous_escape.norm())) {
+                    std::cout << "[ocineb] index escape returned to its "
+                                 "previous point; no further attempt."
+                              << std::endl;
+                    break;
+                }
+                previous_escape = esc.positions;
                 image.positions = esc.positions;
                 image.energy = esc.energy;
                 image.gradient = esc.gradient;

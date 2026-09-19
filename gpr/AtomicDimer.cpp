@@ -1496,10 +1496,13 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             column.refined = true;
             return true;
         };
-        int verdict = 0;
+        // The verdict on the midpoint: index one, or an escape along a
+        // resolved negative mode above the lowest.
+        enum class IndexVerdict { Undecided, IndexOne, Escape };
+        IndexVerdict verdict = IndexVerdict::Undecided;
         Eigen::Index escape_mode = 1;
         double smoothing_seconds = 0.0;
-        while (verdict == 0) {
+        while (verdict == IndexVerdict::Undecided) {
             {
                 const auto smoothing_start = std::chrono::steady_clock::now();
                 smoothed = gpr::optim::smoothMeasuredCurvature(
@@ -1558,6 +1561,11 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 const double curvature = smoothed.curvatures(k);
                 const bool decidable =
                     curvature * curvature > irreducible(k) * irreducible(k);
+                // A sign the irreducible resolution hides is beyond every
+                // stencil: neither a column nor a refinement decides it
+                // (14_hydro refined 29 columns, 58 calls, under a
+                // stationarity floor of 0.33 on a mode of 0.036).
+                if (!decidable) return false;
                 // The measured entries' own errors already hide the sign:
                 // no column can help, a refinement can.
                 const double measured = smoothed.measured_spreads(k);
@@ -1569,11 +1577,10 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 }
                 const Eigen::VectorXd next =
                     gpr::optim::nextSmoothedCurvatureDirection(smoothed, k);
-                if (decidable && next.size() == dimension)
-                    return measure_column(next);
+                if (next.size() == dimension) return measure_column(next);
                 const Eigen::VectorXd softest =
                     gpr::optim::softestUnmeasuredDirection(smoothed);
-                if (decidable && softest.size() == dimension)
+                if (softest.size() == dimension)
                     return measure_column(softest);
                 const Eigen::Index coarse =
                     gpr::optim::coarseColumnToRefine(smoothed, columns, k);
@@ -1596,7 +1603,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 return false;
             }
             if (weak - resolution(weakest) > 0.0) {
-                verdict = 1;
+                verdict = IndexVerdict::IndexOne;
                 break;
             }
             if (weak + resolution(weakest) < 0.0) {
@@ -1632,7 +1639,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                                                  : " (posterior)")
                         << ".\n";
                 escape_mode = weakest;
-                verdict = -1;
+                verdict = IndexVerdict::Escape;
                 break;
             }
             if (improve(weakest)) continue;
@@ -1643,12 +1650,12 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     << " curvature " << weak
                     << " within the irreducible resolution "
                     << irreducible(weakest) << " of zero; flat at this stencil.\n";
-            verdict = 1;
+            verdict = IndexVerdict::IndexOne;
         }
         if (smoothed.valid && smoothed.hessian.rows() == dimension)
             last_certificate_hessian_ =
                 physical * smoothed.hessian * physical.transpose();
-        if (verdict > 0) {
+        if (verdict == IndexVerdict::IndexOne) {
             index_search_directions_.resize(0, 0);
             return true;
         }
