@@ -3,7 +3,6 @@
 // See LICENSE for details.
 #pragma once
 
-#include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
 #include <Eigen/QR>
 #include <algorithm>
@@ -30,16 +29,16 @@ struct MeasuredHessianColumn {
 /// Posterior of the Hessian spectrum from the surrogate prior and the
 /// measured columns (Max-and-Smooth, Hrafnkelsson et al. 2021,
 /// doi:10.1214/20-BA1219; scripts/derive_smoothed_index_certificate.py).
-/// The prior is a Gaussian on symmetric matrices
+/// The prior is the rotation-invariant Gaussian on symmetric matrices
 /// around the surrogate Hessian whose error is an eigenvalue error in the
 /// surrogate's own eigenbasis (variance v_abs + v_rel lambda^2) plus a
 /// coupling matrix of independent entries (variance v_cpl), the three
-/// variances fitted from the measured entry marginals.
+/// variances the maximizers of the measured columns' marginal.
 /// Every measured column is a set of entry observations whose variances
 /// are the stencil's own estimates, plus half the squared asymmetry of
 /// the two measurements of every doubly measured entry on each of them. The
-/// posterior retains the cross-entry covariance of the eigenvalue errors.
-/// The spreads are sampled posterior standard deviations of the
+/// posterior of each entry is the precision-weighted combination. The
+/// spreads are the first-order posterior standard deviations of the
 /// eigenvalues; the floors are the spreads that would remain once every
 /// entry has been measured from both of its columns at the best precision
 /// any entry has reached, the part no further column can remove. The
@@ -74,51 +73,6 @@ struct SmoothedCurvatureSpectrum {
 };
 
 namespace detail {
-
-/// Conditional error in the unique symmetric entries. The independent
-/// coupling residual and the latent eigenvalue errors form separate
-/// Gaussian factors; their covariance is diagonal + factor * factor^T.
-struct ConditionedEntryErrors {
-    bool valid = false;
-    Eigen::VectorXd mean;
-    Eigen::VectorXd independent_deviation;
-    Eigen::MatrixXd correlated_factor;
-};
-
-/// Condition D + B B^T on diagonal observation precisions. The factorized
-/// system has one row per latent eigenvalue error. Entries with zero
-/// observation precision retain their prior uncertainty and their
-/// correlations with measured entries.
-inline ConditionedEntryErrors conditionEntryErrors(
-    const Eigen::MatrixXd& loading, const Eigen::VectorXd& coupling_variance,
-    const Eigen::VectorXd& precision,
-    const Eigen::VectorXd& weighted_residual)
-{
-    ConditionedEntryErrors out;
-    const Eigen::ArrayXd attenuation =
-        (1.0 + coupling_variance.array() * precision.array()).inverse();
-    const Eigen::VectorXd independent_variance =
-        coupling_variance.array() * attenuation;
-    const Eigen::MatrixXd attenuated =
-        attenuation.matrix().asDiagonal() * loading;
-    const Eigen::MatrixXd weighted = precision.asDiagonal() * attenuated;
-    Eigen::MatrixXd latent_precision =
-        Eigen::MatrixXd::Identity(loading.cols(), loading.cols());
-    latent_precision.noalias() += loading.transpose() * weighted;
-    const Eigen::LLT<Eigen::MatrixXd> factor(latent_precision);
-    if (factor.info() != Eigen::Success) return out;
-    const Eigen::VectorXd rhs = loading.transpose() *
-        (attenuation * weighted_residual.array()).matrix();
-    out.mean = independent_variance.cwiseProduct(weighted_residual);
-    out.mean.noalias() += attenuated * factor.solve(rhs);
-    out.independent_deviation = independent_variance.array().sqrt();
-    out.correlated_factor =
-        factor.matrixL().solve(attenuated.transpose()).transpose();
-    out.valid = out.mean.allFinite() &&
-                out.independent_deviation.allFinite() &&
-                out.correlated_factor.allFinite();
-    return out;
-}
 
 /// Samples of the entrywise posterior per spectrum; the Monte Carlo error
 /// of a spread is 1/sqrt(2 N) of the spread itself (six percent), well
@@ -377,41 +331,40 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
     out.prior_absolute_variance = fitted[0];
     out.prior_relative_variance = fitted[1];
     out.prior_coupling_variance = fitted[2];
-    // Eigenvalue errors share a latent coefficient across every matrix
-    // entry. Marginal variances alone do not preserve this covariance.
-    const Eigen::Index entries = d * (d + 1) / 2;
-    const Eigen::VectorXd eigenvalue_deviation =
-        (fitted[0] + fitted[1] * lambda2.array()).sqrt();
-    Eigen::MatrixXd loading(entries, d);
-    Eigen::VectorXd coupling_variance(entries), precision(entries),
-        weighted_residual(entries), floor_precision(entries);
-    Eigen::Index entry = 0;
+    const auto prior_variance_of = [&](Eigen::Index a, Eigen::Index b) {
+        const auto c = prior_coefficients(a, b);
+        return c[0] * fitted[0] + c[1] * fitted[1] + c[2] * fitted[2];
+    };
+
+    // Entrywise posterior, and the floor once both columns of every entry
+    // have been measured at the best precision any entry has reached.
+    Eigen::MatrixXd H = P, variance(d, d), floor_variance(d, d);
     for (Eigen::Index a = 0; a < d; ++a) {
         for (Eigen::Index b = a; b < d; ++b) {
-            loading.row(entry) = W.row(a).array() * W.row(b).array() *
-                                 eigenvalue_deviation.transpose().array();
-            coupling_variance(entry) = fitted[2] * (a == b ? 1.0 : 0.5);
-            precision(entry) = sum_precision(a, b);
-            weighted_residual(entry) =
-                sum_weighted(a, b) - precision(entry) * P(a, b);
-            // Symmetry supplies two observations of an off-diagonal entry.
-            floor_precision(entry) = (a == b ? 1.0 : 2.0) * best_precision;
-            ++entry;
+            const double prior_variance = prior_variance_of(a, b);
+            if (prior_variance > 0.0) {
+                const double prior_precision = 1.0 / prior_variance;
+                const double total = prior_precision + sum_precision(a, b);
+                H(a, b) = (prior_precision * P(a, b) + sum_weighted(a, b)) /
+                          total;
+                variance(a, b) = 1.0 / total;
+                // A diagonal entry is measured once, by its own column; an
+                // off-diagonal entry by both of its columns.
+                const double full = a == b ? 1.0 : 2.0;
+                floor_variance(a, b) =
+                    1.0 / (prior_precision + full * best_precision);
+            } else {
+                // The marginal puts the surrogate within stencil precision
+                // of every measured entry: the prior is the posterior.
+                H(a, b) = P(a, b);
+                variance(a, b) = 0.0;
+                floor_variance(a, b) = 0.0;
+            }
+            H(b, a) = H(a, b);
+            variance(b, a) = variance(a, b);
+            floor_variance(b, a) = floor_variance(a, b);
         }
     }
-    const auto posterior = detail::conditionEntryErrors(
-        loading, coupling_variance, precision, weighted_residual);
-    const auto floor_posterior = detail::conditionEntryErrors(
-        loading, coupling_variance, floor_precision,
-        Eigen::VectorXd::Zero(entries));
-    if (!posterior.valid || !floor_posterior.valid) return out;
-    Eigen::MatrixXd H = P;
-    entry = 0;
-    for (Eigen::Index a = 0; a < d; ++a)
-        for (Eigen::Index b = a; b < d; ++b) {
-            H(a, b) += posterior.mean(entry++);
-            H(b, a) = H(a, b);
-        }
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(H);
     if (spectrum.info() != Eigen::Success ||
         !spectrum.eigenvalues().allFinite())
@@ -420,36 +373,34 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
     out.modes = Q * spectrum.eigenvectors();
     out.hessian = Q * H * Q.transpose();
     out.measured_span = directions;
-    // Posterior of the sorted eigenvalues from correlated Gaussian matrix
-    // samples around the posterior mean. The sample count fixes the
+    // Posterior of the sorted eigenvalues by sampling the entrywise
+    // posterior: independent Gaussian entries around the posterior mean
+    // with the posterior (or floor) variances. The sample count fixes the
     // Monte Carlo error of a spread at 1/sqrt(2 N) of itself.
     const Eigen::Index samples = detail::kSpectrumSamples;
     std::mt19937_64 rng(0x5eedu);
     std::normal_distribution<double> normal;
     Eigen::MatrixXd drawn(samples, d), drawn_floor(samples, d),
         drawn_measured(samples, d);
+    Eigen::MatrixXd measured_variance = variance;
+    for (Eigen::Index a = 0; a < d; ++a)
+        for (Eigen::Index b = 0; b < d; ++b)
+            if (!(sum_precision(std::min(a, b), std::max(a, b)) > 0.0))
+                measured_variance(a, b) = 0.0;
     Eigen::MatrixXd perturbed(d, d);
     for (Eigen::Index n = 0; n < samples; ++n) {
-        Eigen::VectorXd entry_noise(entries), latent_noise(d);
-        for (Eigen::Index j = 0; j < entries; ++j) entry_noise(j) = normal(rng);
-        for (Eigen::Index k = 0; k < d; ++k) latent_noise(k) = normal(rng);
-        const Eigen::VectorXd draw =
-            posterior.independent_deviation.cwiseProduct(entry_noise) +
-            posterior.correlated_factor * latent_noise;
-        const Eigen::VectorXd floor_draw =
-            floor_posterior.independent_deviation.cwiseProduct(entry_noise) +
-            floor_posterior.correlated_factor * latent_noise;
+        Eigen::MatrixXd noise(d, d);
+        for (Eigen::Index a = 0; a < d; ++a) {
+            for (Eigen::Index b = a; b < d; ++b) {
+                noise(a, b) = normal(rng);
+                noise(b, a) = noise(a, b);
+            }
+        }
         for (int pass = 0; pass < 3; ++pass) {
-            const Eigen::VectorXd& delta = pass == 1 ? floor_draw : draw;
-            perturbed = H;
-            entry = 0;
-            for (Eigen::Index a = 0; a < d; ++a)
-                for (Eigen::Index b = a; b < d; ++b) {
-                    if (pass != 2 || precision(entry) > 0.0)
-                        perturbed(a, b) += delta(entry);
-                    perturbed(b, a) = perturbed(a, b);
-                    ++entry;
-                }
+            const Eigen::MatrixXd& sigma = pass == 0   ? variance
+                                           : pass == 1 ? floor_variance
+                                                       : measured_variance;
+            perturbed = H + sigma.cwiseSqrt().cwiseProduct(noise);
             const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> sampled(
                 perturbed, Eigen::EigenvaluesOnly);
             if (sampled.info() != Eigen::Success ||
