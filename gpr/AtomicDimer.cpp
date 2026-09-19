@@ -1498,8 +1498,17 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         };
         int verdict = 0;
         Eigen::Index escape_mode = 1;
+        double smoothing_seconds = 0.0;
         while (verdict == 0) {
-            smoothed = gpr::optim::smoothMeasuredCurvature(prior, columns);
+            {
+                const auto smoothing_start = std::chrono::steady_clock::now();
+                smoothed = gpr::optim::smoothMeasuredCurvature(
+                    prior, columns, smoothed.valid ? &smoothed : nullptr);
+                smoothing_seconds += std::chrono::duration<double>(
+                                         std::chrono::steady_clock::now() -
+                                         smoothing_start)
+                                         .count();
+            }
             if (!smoothed.valid) return false;
             // Resolution of a mode: its posterior spread or its
             // stationarity floor sqrt(2 max(b f, 0)), below which the
@@ -1537,7 +1546,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     << smoothed.prior_coupling_variance
                     << " coupling, stencil inflation "
                     << smoothed.stencil_inflation << ", certificate calls "
-                    << last_certificate_probe_calls_ << ".\n";
+                    << last_certificate_probe_calls_ << ", smoothing "
+                    << smoothing_seconds << " s.\n";
             // A mode's sign is decided by measuring its unmeasured part
             // while that can decide, then by refining the coarse column
             // it overlaps most, then by measuring the softest unmeasured
@@ -1571,8 +1581,18 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 return false;
             };
             if (!(lowest + resolution(0) < 0.0)) {
-                // The lowest mode is not certified negative.
-                if (improve(0)) continue;
+                // The lowest mode is not certified negative. A lower mode
+                // the prior places outside the measured span is measured;
+                // a lowest mode inside it is flat at this resolution and
+                // no refinement makes a saddle of it (12_ethane's escape
+                // dimer re-bought all eighteen columns and their
+                // refinements every round at -0.02).
+                const Eigen::VectorXd next =
+                    gpr::optim::nextSmoothedCurvatureDirection(smoothed, 0);
+                if (next.size() == dimension && measure_column(next)) continue;
+                log_man << "Smoothed dimer spectrum: lowest curvature "
+                        << lowest << " not certified negative at resolution "
+                        << resolution(0) << "; no saddle here.\n";
                 return false;
             }
             if (weak - resolution(weakest) > 0.0) {

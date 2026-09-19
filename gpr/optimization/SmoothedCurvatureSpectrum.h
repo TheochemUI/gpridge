@@ -75,8 +75,9 @@ struct SmoothedCurvatureSpectrum {
 namespace detail {
 
 /// Samples of the entrywise posterior per spectrum; the Monte Carlo error
-/// of a spread is 1/sqrt(2 N) of the spread itself.
-inline constexpr Eigen::Index kSpectrumSamples = 512;
+/// of a spread is 1/sqrt(2 N) of the spread itself (six percent), well
+/// inside the one-spread margins the decisions use.
+inline constexpr Eigen::Index kSpectrumSamples = 128;
 
 /// Maximize sum_k [-log(sum_p c_pk v_p + s_k) - r_k^2 / (sum_p c_pk v_p + s_k)] / 2
 /// over the prior variances v_p >= 0. Each term rises in a coordinate
@@ -87,7 +88,8 @@ inline constexpr Eigen::Index kSpectrumSamples = 512;
 inline void maximizeEntryMarginal(
     const std::vector<std::vector<double>>& coefficients,
     const std::vector<double>& residual_sq, const std::vector<double>& noise,
-    std::vector<double>& variances)
+    std::vector<double>& variances,
+    const std::vector<double>& warm_start = {})
 {
     const std::size_t parameters = coefficients.size();
     const std::size_t entries = residual_sq.size();
@@ -156,15 +158,32 @@ inline void maximizeEntryMarginal(
         variances[p] = at_best >= at_zero ? best : 0.0;
         return std::abs(variances[p] - held) > std::sqrt(eps) * (1.0 + held);
     };
-    // Coordinate ascent from each single-variance start; the best end
-    // point is kept. Starting from one variance alone avoids the ridge
-    // where a variance that barely reaches an entry explains it at an
-    // enormous value before the variance that does reach it is tried.
+    // Coordinate ascent from each single-variance start, the best end
+    // point kept: starting from one variance alone avoids the ridge where
+    // a variance that barely reaches an entry explains it at an enormous
+    // value before the variance that does reach it is tried. A warm start
+    // (the previous fit of a growing column set) replaces the starts.
     std::vector<double> best;
     double best_value = -std::numeric_limits<double>::infinity();
-    for (std::size_t start = 0; start < parameters; ++start) {
-        variances.assign(parameters, 0.0);
-        line(start);
+    std::vector<std::vector<double>> starts;
+    if (warm_start.size() == parameters &&
+        std::all_of(warm_start.begin(), warm_start.end(),
+                    [](double v) { return std::isfinite(v) && v >= 0.0; })) {
+        starts.push_back(warm_start);
+    } else {
+        for (std::size_t start = 0; start < parameters; ++start) {
+            std::vector<double> one(parameters, 0.0);
+            one[start] = -1.0;  // marker: the line search sets it
+            starts.push_back(one);
+        }
+    }
+    for (const auto& start: starts) {
+        variances = start;
+        for (std::size_t p = 0; p < parameters; ++p)
+            if (variances[p] < 0.0) {
+                variances[p] = 0.0;
+                line(p);
+            }
         for (int sweep = 0; sweep < 64; ++sweep) {
             bool moved = false;
             for (std::size_t p = 0; p < parameters; ++p)
@@ -188,7 +207,8 @@ inline void maximizeEntryMarginal(
 /// coordinates (a zero matrix when no surrogate is available).
 inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
     const Eigen::MatrixXd& prior,
-    const std::vector<MeasuredHessianColumn>& columns)
+    const std::vector<MeasuredHessianColumn>& columns,
+    const SmoothedCurvatureSpectrum* previous = nullptr)
 {
     SmoothedCurvatureSpectrum out;
     const Eigen::Index d = prior.rows();
@@ -301,7 +321,13 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
         }
     }
     std::vector<double> fitted;
-    detail::maximizeEntryMarginal(coefficients, residual_sq, noise, fitted);
+    std::vector<double> warm;
+    if (previous != nullptr && previous->valid)
+        warm = {previous->prior_absolute_variance,
+                previous->prior_relative_variance,
+                previous->prior_coupling_variance};
+    detail::maximizeEntryMarginal(coefficients, residual_sq, noise, fitted,
+                                  warm);
     out.prior_absolute_variance = fitted[0];
     out.prior_relative_variance = fitted[1];
     out.prior_coupling_variance = fitted[2];

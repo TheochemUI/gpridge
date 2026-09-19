@@ -6561,8 +6561,11 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
         } else {
             // The previous certificate's posterior Hessian is the prior
             // of the repeat: the complement it measured is known, and
-            // the changed mode's column decides.
-            EXPECT_EQ(fresh_calls, 10u);
+            // the changed mode's column decides. Its coarse stencil and
+            // Richardson refinement are the four calls; the lowest mode
+            // is then not certified negative and the check ends without
+            // an escape.
+            EXPECT_EQ(fresh_calls, 4u);
             EXPECT_EQ(recovery.R, midpoint.R);
         }
     }
