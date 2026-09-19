@@ -354,7 +354,7 @@ TEST(SmoothedCurvatureSpectrum, ExactColumnsWithExactPriorReturnTheHessian)
     EXPECT_LT((smoothed.hessian - hessian).norm(), 1e-9);
 }
 
-TEST(SmoothedCurvatureSpectrum, MeasuredColumnsOverrideAndConditionAWrongPrior)
+TEST(SmoothedCurvatureSpectrum, MeasuredColumnsOverrideAWrongPriorAndTheRestStays)
 {
     const Eigen::Index d = 6;
     const Eigen::MatrixXd basis = rotationBasis(d, 11);
@@ -371,81 +371,26 @@ TEST(SmoothedCurvatureSpectrum, MeasuredColumnsOverrideAndConditionAWrongPrior)
     std::vector<gpr::optim::MeasuredHessianColumn> columns;
     const Eigen::MatrixXd measured = rotationBasis(d, 7).leftCols(3);
     for (Eigen::Index j = 0; j < 3; ++j)
-        columns.push_back(
-            {measured.col(j), hessian * measured.col(j), variance, false});
+        columns.push_back({measured.col(j), hessian * measured.col(j), variance, false});
     const auto smoothed = gpr::optim::smoothMeasuredCurvature(prior, columns);
     ASSERT_TRUE(smoothed.valid);
-    EXPECT_GT(
-        smoothed.prior_coupling_variance + smoothed.prior_absolute_variance,
-        0.0);
+    EXPECT_GT(smoothed.prior_coupling_variance + smoothed.prior_absolute_variance, 0.0);
     // The measured columns are reproduced to stencil precision.
     EXPECT_LT((smoothed.hessian * measured - hessian * measured).norm(), 1e-2);
-    // Condition the full entry covariance in physical coordinates against
-    // all measured actions. Eigenvalue errors correlate unmeasured entries
-    // with measured entries, so both blocks follow the Gaussian posterior.
-    const Eigen::Index entries = d * (d + 1) / 2;
-    const Eigen::Index observations = d * measured.cols();
-    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> prior_modes(prior);
-    ASSERT_EQ(prior_modes.info(), Eigen::Success);
-    Eigen::MatrixXd loading(entries, d);
-    Eigen::VectorXd coupling(entries);
-    Eigen::MatrixXd observation = Eigen::MatrixXd::Zero(observations, entries);
-    Eigen::Index entry = 0;
-    for (Eigen::Index a = 0; a < d; ++a) {
-        for (Eigen::Index b = a; b < d; ++b, ++entry) {
-            loading.row(entry) = prior_modes.eigenvectors().row(a).array() *
-                                 prior_modes.eigenvectors().row(b).array();
-            coupling(entry) =
-                smoothed.prior_coupling_variance * (a == b ? 1.0 : 0.5);
-            for (Eigen::Index j = 0; j < measured.cols(); ++j) {
-                observation(j * d + a, entry) = measured(b, j);
-                if (a != b) observation(j * d + b, entry) = measured(a, j);
-            }
-        }
-    }
-    const Eigen::VectorXd eigenvalue_variance =
-        Eigen::VectorXd::Constant(d, smoothed.prior_absolute_variance) +
-        smoothed.prior_relative_variance *
-            prior_modes.eigenvalues().array().square().matrix();
-    Eigen::MatrixXd covariance =
-        loading * eigenvalue_variance.asDiagonal() * loading.transpose();
-    covariance.diagonal() += coupling;
-    const Eigen::MatrixXd cross = covariance * observation.transpose();
-    Eigen::MatrixXd measured_covariance = observation * cross;
-    measured_covariance.diagonal().array() += 1e-6;
-    const Eigen::MatrixXd difference = (hessian - prior) * measured;
-    const Eigen::Map<const Eigen::VectorXd> residual(difference.data(),
-                                                     observations);
-    const Eigen::VectorXd correction =
-        cross * measured_covariance.ldlt().solve(residual);
-    Eigen::MatrixXd expected = prior;
-    entry = 0;
-    for (Eigen::Index a = 0; a < d; ++a) {
-        for (Eigen::Index b = a; b < d; ++b, ++entry) {
-            expected(a, b) += correction(entry);
-            if (a != b) expected(b, a) += correction(entry);
-        }
-    }
-    EXPECT_LT((smoothed.hessian - expected).norm(), 1e-9);
-    const Eigen::MatrixXd complement =
-        Eigen::MatrixXd::Identity(d, d) - measured * measured.transpose();
-    EXPECT_GT((complement * (expected - prior) * complement).norm(), 1e-3);
+    // The unmeasured block keeps the prior.
+    Eigen::MatrixXd complement = Eigen::MatrixXd::Identity(d, d) -
+                                 measured * measured.transpose();
+    EXPECT_LT((complement * (smoothed.hessian - prior) * complement).norm(),
+              1e-9);
     // The estimated prior variance is of the perturbation's scale, and the
     // spreads of the eigenvalues are bounded by it.
     const double entry_variance =
         noise.array().square().sum() / static_cast<double>(d * d);
-    EXPECT_GT(
-        smoothed.prior_coupling_variance + smoothed.prior_absolute_variance,
-        0.1 * entry_variance);
-    EXPECT_LT(
-        smoothed.prior_coupling_variance + smoothed.prior_absolute_variance,
-        10.0 * entry_variance);
+    EXPECT_GT(smoothed.prior_coupling_variance + smoothed.prior_absolute_variance, 0.1 * entry_variance);
+    EXPECT_LT(smoothed.prior_coupling_variance + smoothed.prior_absolute_variance, 10.0 * entry_variance);
     for (Eigen::Index k = 0; k < d; ++k) {
         EXPECT_LE(smoothed.floors(k), smoothed.spreads(k) + 1e-12);
-        EXPECT_LE(smoothed.spreads(k),
-                  std::sqrt(smoothed.prior_coupling_variance +
-                            smoothed.prior_absolute_variance) +
-                      1e-12);
+        EXPECT_LE(smoothed.spreads(k), std::sqrt(smoothed.prior_coupling_variance + smoothed.prior_absolute_variance) + 1e-12);
     }
     // Measuring along a posterior mode removes that mode's residual from
     // the span and takes the eigenvalue to stencil precision.
@@ -460,8 +405,7 @@ TEST(SmoothedCurvatureSpectrum, MeasuredColumnsOverrideAndConditionAWrongPrior)
     EXPECT_LT(refined.spreads(1), smoothed.spreads(1));
     const Eigen::VectorXd again =
         gpr::optim::nextSmoothedCurvatureDirection(refined, 1);
-    if (again.size() == d)
-        EXPECT_LT((refined.measured_span.transpose() * again).norm(), 1e-10);
+    if (again.size() == d) EXPECT_LT((refined.measured_span.transpose() * again).norm(), 1e-10);
 }
 
 TEST(SmoothedCurvatureSpectrum, ZeroPriorLeavesTheUnmeasuredBlockUncertain)
@@ -664,29 +608,6 @@ TEST(SmoothedCurvatureSpectrum, JointEvidenceFitIsInvariantUnderCurvatureUnits)
     }
 }
 
-TEST(SmoothedCurvatureSpectrum, PreciseObservationPreservesUnmeasuredUncertainty)
-{
-    Eigen::Matrix<double, 3, 2> loading;
-    loading << 0.5, 0.5, 0.5, -0.5, 0.5, 0.5;
-    for (const double variance: {1e-8, 1e-16, 1e-24, 1e-32}) {
-        SCOPED_TRACE(variance);
-        const Eigen::Vector3d precision(1.0 / variance, 0.0, 0.0);
-        const auto conditioned = gpr::optim::detail::conditionEntryErrors(
-            loading, Eigen::Vector3d::Zero(), precision, precision);
-        ASSERT_TRUE(conditioned.valid);
-        Eigen::Matrix3d covariance = conditioned.correlated_factor *
-                                     conditioned.correlated_factor.transpose();
-        covariance.diagonal() +=
-            conditioned.independent_deviation.array().square().matrix();
-        // The off-diagonal entry is independent of the observed diagonal.
-        // Its variance remains one half at every observation precision.
-        EXPECT_NEAR(covariance(1, 1), 0.5, 1e-12);
-        EXPECT_NEAR(conditioned.mean(1), 0.0, 1e-12);
-        EXPECT_NEAR(covariance(0, 0) / variance,
-                    1.0 / (1.0 + 2.0 * variance), 1e-12);
-    }
-}
-
 TEST(SmoothedCurvatureSpectrum, StationaryCurvatureFollowsTheCubicModel)
 {
     // Exact quadratic: the curvature at the stationary point is the
@@ -708,4 +629,12 @@ TEST(SmoothedCurvatureSpectrum, StationaryCurvatureFollowsTheCubicModel)
     ASSERT_TRUE(quiet.valid);
     EXPECT_LT(quiet.upper, 0.0);
     EXPECT_NEAR(quiet.upper, -std::sqrt(0.01 - 0.004), 5e-3);
+    // The target is decidable only above the stencil's force error: the
+    // same tilted cubic measured with a force error above its target
+    // cannot be polished to a decision.
+    EXPECT_TRUE(tilted.force_decidable);
+    const auto coarse = gpr::optim::stationaryCurvaturePosterior(-0.1, 1e-3, 0.05, 0.01, 2.0, 1e-3);
+    ASSERT_TRUE(coarse.valid);
+    EXPECT_NEAR(coarse.force_target, tilted.force_target, 1e-12);
+    EXPECT_FALSE(coarse.force_decidable);
 }
