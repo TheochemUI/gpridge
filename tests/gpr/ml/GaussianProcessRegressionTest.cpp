@@ -1476,6 +1476,18 @@ TEST_F(GaussianProcessRegressionTest, LengthScaleTiesFollowTheBasePairTypes)
         EXPECT_DOUBLE_EQ(projected(1 + base) + projected(4 + base),
                          gradient(1 + base) + gradient(4 + base));
 
+    // A group's pooled motion scale is the scale of the union of its
+    // pairs: the root of the summed squares of its members.
+    Eigen::VectorXd scales(6);
+    scales << 3.0, 1.0, 2.0, 4.0, 0.0, 5.0;
+    this->poolDescriptorScaleByTies(scales);
+    EXPECT_DOUBLE_EQ(scales(0), 5.0);
+    EXPECT_DOUBLE_EQ(scales(3), 5.0);
+    EXPECT_DOUBLE_EQ(scales(1), 1.0);
+    EXPECT_DOUBLE_EQ(scales(4), 1.0);
+    EXPECT_DOUBLE_EQ(scales(2), std::sqrt(29.0));
+    EXPECT_DOUBLE_EQ(scales(5), std::sqrt(29.0));
+
     // A configuration without base types carries no ties.
     configurePairLocalModel(*this, makePairLocalConfiguration(),
                             pairLocalTheta());

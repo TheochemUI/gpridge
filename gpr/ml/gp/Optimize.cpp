@@ -1341,6 +1341,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     Eigen::VectorXd lengthscale_rho0;
     computePairtypeDescriptorScale(opt_observation.R, atoms_config,
                                    lengthscale_rho0);
+    poolDescriptorScaleByTies(lengthscale_rho0);
     if (ls_seed_chemical_floor_ && lengthscale_rho0.size() > 0 &&
         lengthscale_rho0.size() == atoms_config.n_pt) {
         // The MAP prior anchors each length scale at rho0_k; floor it the
@@ -1470,8 +1471,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     }
     map_objective_config.parameter_lower = parameter_lower;
     map_objective_config.parameter_upper = parameter_upper;
-    if (ties_active) {
-        // One prior per tie group, shared equally by its members.
+    // The tie structure sets one prior per group, shared equally by its
+    // members, and gives every member its leader's mask. Reapplied when
+    // the review changes the structure.
+    auto refresh_tie_structure = [&]() {
+        if (!ties_active) return;
         const auto& ties = length_scale_ties_;
         std::vector<int> members(ties.parent.size(), 0);
         for (Index_t t = 0; t < ties.count(); ++t)
@@ -1483,7 +1487,14 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             map_objective_config.prior_weight(1 + t) =
                 1.0 / static_cast<double>(members[static_cast<std::size_t>(
                           ties.leader[static_cast<std::size_t>(t)])]);
-    }
+        auto& mask = scg_opt_settings.active_parameters;
+        if (mask.size() == static_cast<std::size_t>(parameters_cf.size()))
+            for (Index_t t = 0; t < ties.count(); ++t)
+                mask[static_cast<std::size_t>(1 + t)] =
+                    mask[static_cast<std::size_t>(
+                        1 + ties.leader[static_cast<std::size_t>(t)])];
+    };
+    refresh_tie_structure();
     funcmin::restoreMapAmplitudeFeasibility(parameters_cf,
                                             map_objective_config);
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,
@@ -1845,33 +1856,42 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 << " backend=" << getHyperparameterOptimizerBackend() << "\n";
     }
     // Release or refreeze tied length scales on the evidence at the fitted
-    // point: a member whose own scale would lower the objective by more
-    // than the Occam cost of one parameter, half the log of the row count,
-    // is released; a released scale whose deviation from its group buys
-    // less than that is refrozen. Curvatures come from one gradient probe
-    // per candidate along its own coordinate.
+    // point. The quadratic model along a candidate's own coordinate, with
+    // curvature from one gradient probe, screens the candidates: a tied
+    // member is a release candidate when its own scale would lower the
+    // objective by more than the Occam cost of one parameter, half the log
+    // of the row count, and a released scale is a refreeze candidate when
+    // its deviation from its group is worth less than that. Each accepted
+    // set is then refitted, and the decision stands on the realized change
+    // of the negative log marginal likelihood against the same cost: the
+    // Bayesian information criterion on maximized likelihoods, with the
+    // quadratic model as a filter only.
     auto review_length_scale_ties = [&](auto& objective, auto callback) {
         if (!ties_active || failedOptimizer) return;
         const auto t0 = std::chrono::steady_clock::now();
         auto& ties = length_scale_ties_;
-        const auto map_gradient = [&](const Eigen::VectorXd& point) {
-            double value = 0.0;
-            Eigen::VectorXd gradient = Eigen::VectorXd::Zero(point.size());
-            EnergyAndGradient eg(value, gradient);
+        const auto evaluate = [&](const Eigen::VectorXd& point, double& nlml,
+                                  Eigen::VectorXd& gradient) {
+            nlml = 0.0;
+            gradient = Eigen::VectorXd::Zero(point.size());
+            EnergyAndGradient eg(nlml, gradient);
             (objective.*callback)(point, opt_R_matrix, opt_R_indices,
                                   opt_energy_and_gradient, eg);
-            funcmin::applyMapPenalty(point, map_objective_config, value,
+            double penalised = nlml;
+            funcmin::applyMapPenalty(point, map_objective_config, penalised,
                                      &gradient);
-            return gradient;
+            return std::isfinite(nlml) && gradient.size() == point.size() &&
+                   gradient.allFinite();
         };
         const double occam =
             0.5 * std::log(static_cast<double>(opt_energy_and_gradient.size()));
-        const Eigen::VectorXd base = map_gradient(parameters_cf);
-        if (base.size() != parameters_cf.size() || !base.allFinite()) return;
+        double nlml0 = 0.0;
+        Eigen::VectorXd base;
+        if (!evaluate(parameters_cf, nlml0, base)) return;
         const double step =
             std::cbrt(std::numeric_limits<double>::epsilon());
-        int released_now = 0, refrozen_now = 0, probed = 0;
-        std::vector<bool> released = ties.released;
+        int probed = 0;
+        std::vector<Index_t> release, refreeze;
         for (Index_t t = 0; t < ties.count(); ++t) {
             const auto index = static_cast<std::size_t>(t);
             const bool own = ties.released[index];
@@ -1882,61 +1902,102 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     static_cast<std::size_t>(parameters_cf.size()) &&
                 !scg_opt_settings.active_parameters[static_cast<std::size_t>(p)])
                 continue;
+            Index_t parent_leader = ties.count();
+            if (own) {
+                // The deviation is measured from the parent group's scale.
+                for (Index_t u = 0; u < ties.count(); ++u) {
+                    const auto j = static_cast<std::size_t>(u);
+                    if (!ties.released[j] &&
+                        ties.parent[j] == ties.parent[index] &&
+                        ties.leader[j] == u) {
+                        parent_leader = u;
+                        break;
+                    }
+                }
+                if (parent_leader == ties.count()) continue;
+            }
             Eigen::VectorXd probe = parameters_cf;
             probe(p) += step;
-            const Eigen::VectorXd shifted = map_gradient(probe);
+            double nlml_probe = 0.0;
+            Eigen::VectorXd shifted;
             ++probed;
-            if (shifted.size() != base.size() || !shifted.allFinite()) continue;
+            if (!evaluate(probe, nlml_probe, shifted)) continue;
             const double curvature = (shifted(p) - base(p)) / step;
             if (!(curvature > 0.0) || !std::isfinite(curvature)) continue;
             if (tied_member) {
-                const double gain =
-                    base(p) * base(p) / (2.0 * curvature);
-                if (gain > occam) {
-                    released[index] = true;
-                    ++released_now;
-                    if (report_level >= 1)
-                        log_man << "Length-scale ties: released pair type "
-                                << t << " of base type " << ties.parent[index]
-                                << " (gain " << gain << " against " << occam
-                                << ").\n";
-                }
+                if (base(p) * base(p) / (2.0 * curvature) > occam)
+                    release.push_back(t);
             } else {
-                // The deviation from the parent group's scale.
-                const Index_t parent_leader = [&]() {
-                    for (Index_t u = 0; u < ties.count(); ++u) {
-                        const auto j = static_cast<std::size_t>(u);
-                        if (!ties.released[j] &&
-                            ties.parent[j] == ties.parent[index] &&
-                            ties.leader[j] == u)
-                            return u;
-                    }
-                    return ties.count();  // the group has no tied member
-                }();
-                if (parent_leader == ties.count()) continue;
                 const double deviation =
                     parameters_cf(p) - parameters_cf(1 + parent_leader);
-                const double worth = 0.5 * curvature * deviation * deviation;
-                if (worth < occam) {
-                    released[index] = false;
-                    ++refrozen_now;
-                    if (report_level >= 1)
-                        log_man << "Length-scale ties: refroze pair type "
-                                << t << " to base type " << ties.parent[index]
-                                << " (worth " << worth << " against " << occam
-                                << ").\n";
-                }
+                if (0.5 * curvature * deviation * deviation < occam)
+                    refreeze.push_back(t);
             }
         }
-        if (released_now + refrozen_now > 0) {
-            ties.released = released;
+        // Try one structural change: refit and keep it when the realized
+        // likelihood change pays the Occam cost of the parameters moved.
+        int released_now = 0, refrozen_now = 0;
+        const auto attempt = [&](const std::vector<Index_t>& set,
+                                 bool releasing, double& nlml_current) {
+            if (set.empty()) return;
+            const std::vector<bool> released_before = ties.released;
+            const Eigen::VectorXd parameters_before = parameters_cf;
+            const Eigen::VectorXd prior_weight_before =
+                map_objective_config.prior_weight;
+            const auto mask_before = scg_opt_settings.active_parameters;
+            for (const Index_t t: set)
+                ties.released[static_cast<std::size_t>(t)] = releasing;
             refreshLengthScaleLeaders();
-        }
-        if (report_level >= 2) {
+            refresh_tie_structure();
+            tieLengthScaleParameters(parameters_cf);
+            TiedLengthScaleObjective<std::decay_t<decltype(objective)>> tied{
+                objective, *this};
+            optimize_objective(tied);
+            tieLengthScaleParameters(parameters_cf);
+            double nlml_after = 0.0;
+            Eigen::VectorXd gradient_after;
+            const bool ok = !failedOptimizer &&
+                            evaluate(parameters_cf, nlml_after, gradient_after);
+            const double cost = occam * static_cast<double>(set.size());
+            const double change = nlml_current - nlml_after;  // > 0: better
+            const bool keep = ok && (releasing ? change > cost
+                                               : -change < cost);
+            if (report_level >= 1) {
+                log_man << "Length-scale ties: "
+                        << (releasing ? "releasing " : "refreezing ")
+                        << set.size() << " pair type(s)";
+                for (const Index_t t: set)
+                    log_man << " " << t << "/"
+                            << ties.parent[static_cast<std::size_t>(t)];
+                log_man << (ok ? " changed the objective by " : " failed; ")
+                        << (ok ? std::to_string(change) : std::string())
+                        << " against " << cost << ": "
+                        << (keep ? "kept" : "reverted") << ".\n";
+            }
+            if (keep) {
+                nlml_current = nlml_after;
+                (releasing ? released_now : refrozen_now) +=
+                    static_cast<int>(set.size());
+                return;
+            }
+            ties.released = released_before;
+            refreshLengthScaleLeaders();
+            parameters_cf = parameters_before;
+            map_objective_config.prior_weight = prior_weight_before;
+            scg_opt_settings.active_parameters = mask_before;
+            failedOptimizer = false;
+        };
+        double nlml_current = nlml0;
+        attempt(release, true, nlml_current);
+        attempt(refreeze, false, nlml_current);
+        if (report_level >= 1 && (probed > 0 || released_now + refrozen_now > 0)) {
             log_man << "Length-scale ties: " << probed << " probes, "
+                    << released_now << " released, " << refrozen_now
+                    << " refrozen, "
                     << std::count(ties.released.begin(), ties.released.end(),
                                   true)
-                    << "/" << ties.count() << " released, "
+                    << "/" << ties.count() << " own scales, occam " << occam
+                    << ", "
                     << std::chrono::duration<double>(
                            std::chrono::steady_clock::now() - t0)
                            .count()

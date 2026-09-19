@@ -539,6 +539,22 @@ void GaussianProcessRegression::tieLengthScaleParameters(
         theta(1 + t) = theta(1 + ties.leader[static_cast<std::size_t>(t)]);
 }
 
+void GaussianProcessRegression::poolDescriptorScaleByTies(
+    Eigen::VectorXd& scales) const
+{
+    const auto& ties = length_scale_ties_;
+    if (!ties.valid || scales.size() != ties.count()) return;
+    std::vector<double> variance(ties.parent.size(), 0.0);
+    for (Index_t t = 0; t < ties.count(); ++t) {
+        const double scale = scales(t);
+        if (std::isfinite(scale) && scale > 0.0)
+            variance[static_cast<std::size_t>(ties.leader[t])] +=
+                scale * scale;
+    }
+    for (Index_t t = 0; t < ties.count(); ++t)
+        scales(t) = std::sqrt(variance[static_cast<std::size_t>(ties.leader[t])]);
+}
+
 void GaussianProcessRegression::projectTiedLengthScaleGradient(
     Eigen::VectorXd& gradient) const
 {
@@ -985,6 +1001,7 @@ void GaussianProcessRegression::setHyperparameters(
         Eigen::VectorXd ls_k;
         bool have_descriptor_scale =
             computePairtypeDescriptorScale(all_obs.R, conf_info, ls_k);
+        if (have_descriptor_scale) poolDescriptorScaleByTies(ls_k);
         // Data-derived width of the two-sided length-scale prior
         // (use_ls_prior_): the mean squared coefficient of variation of the
         // descriptors, i.e. the data's own relative log-scale spread. No magic
