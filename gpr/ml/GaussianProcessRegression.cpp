@@ -555,22 +555,20 @@ void GaussianProcessRegression::poolDescriptorScaleByTies(
         scales(t) = std::sqrt(variance[static_cast<std::size_t>(ties.leader[t])]);
 }
 
-void GaussianProcessRegression::projectTiedLengthScaleGradient(
+void GaussianProcessRegression::reduceTiedLengthScaleGradient(
     Eigen::VectorXd& gradient) const
 {
+    // J^T g: each leader's entry becomes the sum over its group, the
+    // derivative of the objective restricted to the tied subspace; the
+    // members, held by the fit, carry none.
     const auto& ties = length_scale_ties_;
     if (!ties.valid || gradient.size() < 1 + ties.count()) return;
     std::vector<double> sum(ties.parent.size(), 0.0);
-    std::vector<int> members(ties.parent.size(), 0);
-    for (Index_t t = 0; t < ties.count(); ++t) {
-        const auto lead = static_cast<std::size_t>(ties.leader[t]);
-        sum[lead] += gradient(1 + t);
-        ++members[lead];
-    }
-    for (Index_t t = 0; t < ties.count(); ++t) {
-        const auto lead = static_cast<std::size_t>(ties.leader[t]);
-        gradient(1 + t) = sum[lead] / static_cast<double>(members[lead]);
-    }
+    for (Index_t t = 0; t < ties.count(); ++t)
+        sum[static_cast<std::size_t>(ties.leader[t])] += gradient(1 + t);
+    for (Index_t t = 0; t < ties.count(); ++t)
+        gradient(1 + t) =
+            ties.leader[t] == t ? sum[static_cast<std::size_t>(t)] : 0.0;
 }
 
 void GaussianProcessRegression::configureFFPriorMean(

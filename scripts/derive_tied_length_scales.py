@@ -14,7 +14,11 @@ J the membership matrix, so for any objective F(w)
 
 the gradient of a group is the sum of its members' fine gradients, and a
 stationary point of the tied problem is exactly J^T grad F = 0 (checked
-below on a three-type instance).
+below on a three-type instance). The code keeps the fine storage: each
+group's leader is the optimizer's parameter and carries J^T grad F, the
+members are held at the leader's value, so the optimizer solves the base
+problem itself; the averaging projector P (also checked) has the same
+stationary points but scales the gradient by the group size.
 
 The seed and the prior anchor of a group are the base type's own
 statistic: with s_t^2 = sum_{f in t} var(q_f) the motion scale of fine
