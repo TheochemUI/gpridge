@@ -1439,6 +1439,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         using Optimizer = std::decay_t<decltype(optimizer)>;
         if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>) {
             optimizer.setBox(parameter_lower, parameter_upper);
+            optimizer.setPersistentSession(true);
         }
 #endif
         const Eigen::VectorXd initial_parameters = parameters_cf;
@@ -1727,6 +1728,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             last_anneal_stage_.ran = report.ran;
             last_anneal_stage_.failed = report.failed;
             last_anneal_stage_.improved = report.improved;
+            // The stage's point is another basin: the previous fit's
+            // quasi-Newton memory does not describe it.
+            if (report.improved) forgetRgminSessions();
             last_anneal_stage_.start_value = report.start_value;
             last_anneal_stage_.value = report.value;
             last_anneal_stage_.evaluations = report.evaluations;
@@ -1756,7 +1760,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         // against 13.2 s per outer on 17_oxycope).
         auto run_alternative = [&](double gradient_tolerance) {
             last_scg_fallback_used_ = true;
-            funcmin::RgminOpt alternative;
+            funcmin::RgminOpt& alternative = optimizer_state_->scg_alternative;
+            alternative.setPersistentSession(true);
             auto alternative_settings = scg_opt_settings;
             alternative_settings.common.max_iter = 0;
             alternative.setAlgorithmSettings(alternative_settings);
@@ -2386,6 +2391,35 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
  *
  * @param full_observation The complete set of observations.
  */
+#ifdef USE_RGMIN
+std::size_t GaussianProcessRegression::rgminWarmStartsForTesting() const noexcept
+{
+    if (optimizer_state_ == nullptr) return 0;
+    std::size_t warm = optimizer_state_->scg_alternative.warmStarts();
+    std::visit(
+        [&](const auto& optimizer) {
+            using Optimizer = std::decay_t<decltype(optimizer)>;
+            if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>)
+                warm += optimizer.warmStarts();
+        },
+        optimizer_state_->optimizer);
+    return warm;
+}
+
+void GaussianProcessRegression::forgetRgminSessions() noexcept
+{
+    if (optimizer_state_ == nullptr) return;
+    optimizer_state_->scg_alternative.forgetSession();
+    std::visit(
+        [&](auto& optimizer) {
+            using Optimizer = std::decay_t<decltype(optimizer)>;
+            if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>)
+                optimizer.forgetSession();
+        },
+        optimizer_state_->optimizer);
+}
+#endif
+
 double GaussianProcessRegression::objectiveStationaritySkipThreshold(
     const Eigen::VectorXd& theta_reference) const noexcept
 {

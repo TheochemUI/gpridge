@@ -16,6 +16,7 @@
 
 #include <Eigen/Dense>
 #include <cstddef>
+#include <memory>
 #include <rgmin/optimize.hpp>
 #include <string_view>
 #include <vector>
@@ -122,6 +123,28 @@ public:
         box_lo = std::move(lower);
         box_hi = std::move(upper);
     }
+    /// Keep the solver session between fits. A sequence of marginal
+    /// likelihood fits, one per acquisition, minimises objectives that
+    /// differ by the rows added since the last: the quasi-Newton memory of
+    /// the previous fit still describes the curvature at its optimum, so
+    /// the next fit starts preconditioned by it (rgmin_solver_rebase drops
+    /// the previous point and step state, keeps the pairs). A changed
+    /// dimension, method, tolerance, step cap or box starts cold.
+    void setPersistentSession(bool keep) noexcept
+    {
+        persistent_session = keep;
+        if (!keep) session.reset();
+    }
+    /// Drop the retained memory: the next fit starts cold.
+    void forgetSession() noexcept
+    {
+        session.reset();
+    }
+    /// Fits that started from the previous fit's memory.
+    [[nodiscard]] std::size_t warmStarts() const noexcept
+    {
+        return warm_starts;
+    }
 
     template <typename ClassName, typename FuncName>
     void optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
@@ -138,6 +161,17 @@ private:
     double gtol = 0.0;
     Eigen::VectorXd box_lo;
     Eigen::VectorXd box_hi;
+    bool persistent_session = false;
+    std::unique_ptr<rgmin::Solver> session;
+    std::size_t session_dim = 0;
+    rgmin::Method session_method = rgmin::Method::Lbfgs;
+    std::size_t session_memory = 0;
+    double session_gtol = 0.0;
+    double session_maxmove = 0.0;
+    bool session_has_box = false;
+    Eigen::VectorXd session_lower;
+    Eigen::VectorXd session_upper;
+    std::size_t warm_starts = 0;
 };
 
 }  // namespace funcmin
