@@ -452,6 +452,11 @@ struct EnvironmentFitObjective {
     const ResidualFitConditioning& conditioning;
     const std::vector<AtomicEnvironments>& environments;
     const EigenMatrix& fixed_pair_covariance;
+    /// Configurations that carry the residual process. Empty, or naming every
+    /// configuration, fits the exact residual kernel; otherwise the prior is
+    /// the Nystrom projection onto these configurations with each
+    /// configuration's own energy/force block restored exactly.
+    const std::vector<Eigen::Index>& inducing;
     std::vector<int> species;
     double log_output_variance;
     linalg::MpiContext communication;
@@ -492,9 +497,10 @@ struct EnvironmentFitObjective {
                 return;
         const auto derivatives = [&] {
             ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
-            return SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
-                environments, scales, magnitude, species, communication,
-                execution, device);
+            return SpeciesEnvironmentKernel::
+                sparseJointWithLogLengthDerivatives(
+                    environments, inducing, scales, magnitude, species,
+                    communication, execution, device);
         }();
         EigenMatrix covariance;
         if (!conditioning.prepare(fixed_pair_covariance + derivatives.front(),
@@ -1387,6 +1393,31 @@ void GaussianProcessRegression::selectEnvironmentResidual(
     const double residual_amplitude_floor =
         std::log(likelihoodDiagonal(rows).mean() + jitter_sigma2);
     const ConditionalPosterior background = state.posterior;
+    // Configurations that carry the residual process. Every conditioning
+    // anchor is one of them, so the residual still vanishes exactly at the
+    // background's own rows and the anchor solve is the exact one; the added
+    // rows contribute the same farthest-point subset the background's
+    // hyperparameter fit uses, so no new size enters the model. Assembly
+    // then costs one configuration pair per (configuration, inducing
+    // configuration) rather than one per configuration pair.
+    const Eigen::Index anchor_count = state.conditioning.fitAnchorCount();
+    std::vector<Eigen::Index> inducing;
+    inducing.reserve(static_cast<std::size_t>(anchor_count) +
+                     static_cast<std::size_t>(count));
+    for (Eigen::Index row = 0; row < anchor_count; ++row)
+        inducing.push_back(row);
+    for (const int row: selectOptimizationSubsetRows(state.observations))
+        inducing.push_back(anchor_count + row);
+    last_residual_inducing_count_ =
+        static_cast<Eigen::Index>(inducing.size()) >= fit_positions.rows()
+            ? fit_positions.rows()
+            : static_cast<Eigen::Index>(inducing.size());
+    last_residual_configuration_count_ = fit_positions.rows();
+    if (report_level >= 1)
+        log_man << "Environment residual: " << last_residual_inducing_count_
+                << " inducing of " << last_residual_configuration_count_
+                << " configurations; reported residual variance is the "
+                   "sparse posterior's, exact per configuration.\n";
     double best_nlml = baseline_nlml;
     ScgOptimizationSettings settings = scg_opt_settings;
     settings.active_parameters.clear();
@@ -1403,6 +1434,7 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             state.conditioning,
             environments,
             fixed,
+            inducing,
             {},
             std::log(outputVarianceScaleSquared()),
             backend().mpi(),
