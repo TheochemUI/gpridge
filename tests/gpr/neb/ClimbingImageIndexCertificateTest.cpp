@@ -444,14 +444,13 @@ TEST(ClimbingImageIndexCertificate, FiniteForceIndexUsesTheInputMassMetric)
     const auto certificate = gpr::neb::certifyClimbingImageIndex(
         oracle, session, center, energy, gradient, 1e-3, 0.05, 0.05);
     ASSERT_TRUE(certificate.verified) << certificate.reason;
-    // The second curvature in the mass metric is the small geometric term
-    // of the strained pairs; with a residual force at the point it lies
-    // within the stationarity floor, so the point is index one at that
-    // resolution and no escape is displaced.
-    EXPECT_TRUE(certificate.certified) << certificate.reason;
-    EXPECT_LE(std::abs(certificate.oracle_curvature2),
-              certificate.residual2 / 1e-3);
-    EXPECT_EQ(certificate.displaced_positions.size(), 0);
+    // The second curvature in the mass metric is the small negative
+    // geometric term of the strained pairs, resolved by the stencil: the
+    // Hessian at this point has index two, as the validation stencil
+    // would report, and the image leaves along that mode.
+    EXPECT_FALSE(certificate.certified) << certificate.reason;
+    EXPECT_LT(certificate.oracle_curvature2, 0.0);
+    EXPECT_EQ(certificate.displaced_positions.size(), center.size());
 }
 
 namespace {
@@ -604,20 +603,18 @@ TEST(ClimbingImageIndexCertificate, IndexOneSaddleIsCertified)
 
 class UnresolvedSecondCurvature : public ::testing::TestWithParam<double> {};
 
-TEST_P(UnresolvedSecondCurvature, IsIndexOneAtTheIrreducibleResolution)
+TEST_P(UnresolvedSecondCurvature, DoesNotCertifyIndexOne)
 {
     // A flat second curvature stays within the resolution of every
-    // affordable stencil: the point is index one at that resolution, the
-    // verdict the dimer's certificate gives the same measurement, and the
-    // resolution is reported with it.
+    // affordable stencil: neither sign is certified, as the validation
+    // stencil refuses an unresolved mode, and the reason says so.
     const auto cert = runCertificate(Eigen::Vector3d(-4.0, GetParam(), 3.0));
     ASSERT_TRUE(cert.evaluated) << cert.reason;
     ASSERT_TRUE(cert.verified) << cert.reason;
     ASSERT_LT(cert.oracle_curvature1, -cert.residual1 / 1e-3);
     ASSERT_LE(std::abs(cert.oracle_curvature2), cert.residual2 / 1e-3);
-    EXPECT_TRUE(cert.certified);
-    EXPECT_NE(cert.reason.find("irreducible resolution"), std::string::npos)
-        << cert.reason;
+    EXPECT_FALSE(cert.certified);
+    EXPECT_NE(cert.reason.find("unresolved"), std::string::npos) << cert.reason;
 }
 
 TEST_P(UnresolvedSecondCurvature, DoesNotDisplaceWithoutAResolvedEscapeMode)
