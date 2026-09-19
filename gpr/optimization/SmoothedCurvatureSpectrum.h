@@ -171,8 +171,10 @@ struct StructuredEntryMarginal {
 /// while r_k^2 exceeds the total variance, so each coordinate's maximizer lies
 /// in [0, max_k (r_k^2 - s_k - other terms) / c_pk]; coordinate ascent by
 /// golden section in log scale, the origin compared separately, until a sweep
-/// moves no coordinate. Joint fitting uses these scales to initialize an
-/// expanding bracket and retains each coordinate's feasible improvement.
+/// yields no representable likelihood improvement. Joint fitting uses these
+/// scales to initialize an expanding bracket and retains each coordinate's
+/// feasible improvement. This is an inner variance fit, not a Lyapunov
+/// function or a convergence guarantee for the saddle search.
 inline void maximizeEntryMarginal(
     const std::vector<std::vector<double>>& coefficients,
     const std::vector<double>& residual_sq, const std::vector<double>& noise,
@@ -202,6 +204,7 @@ inline void maximizeEntryMarginal(
     const auto line = [&](std::size_t p) {
         double upper = 0.0;
         const double held = variances[p];
+        const double at_held = objective();
         variances[p] = 0.0;
         // An entry this variance barely reaches (a coefficient at the
         // roundoff of the largest) does not set the bracket: it would
@@ -221,8 +224,9 @@ inline void maximizeEntryMarginal(
         };
         if (joint != nullptr) upper = std::max(upper, held);
         if (!(upper > 0.0)) {
-            variances[p] = 0.0;
-            return held != 0.0;
+            const double at_zero = objective();
+            variances[p] = at_zero > at_held ? 0.0 : held;
+            return at_zero > at_held;
         }
         if (joint != nullptr) {
             // The marginal bracket supplies a scale. Correlations change
@@ -256,11 +260,10 @@ inline void maximizeEntryMarginal(
         const double best = std::exp(0.5 * (lo + hi));
         const double at_best = f(best);
         const double at_zero = f(0.0);
-        const double at_held = f(held);
         variances[p] = at_held >= std::max(at_best, at_zero)
                            ? held
                            : (at_best >= at_zero ? best : 0.0);
-        return std::abs(variances[p] - held) > std::sqrt(eps) * (1.0 + held);
+        return std::max(at_best, at_zero) > at_held;
     };
     // Coordinate ascent from each single-variance start, the best end
     // point kept: starting from one variance alone avoids the ridge where
@@ -288,7 +291,11 @@ inline void maximizeEntryMarginal(
                 variances[p] = 0.0;
                 line(p);
             }
-        for (int sweep = 0; sweep < 64; ++sweep) {
+        // A variance has units of curvature squared. Stopping on its
+        // absolute change makes the fit depend on the chosen units.
+        // Every accepted coordinate strictly improves the same objective;
+        // a sweep without such an improvement exhausts this ascent.
+        for (;;) {
             bool moved = false;
             for (std::size_t coordinate = 0; coordinate < parameters;
                  ++coordinate) {
