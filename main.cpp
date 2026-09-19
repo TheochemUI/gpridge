@@ -529,9 +529,11 @@ struct CliArgs {
         -1.0;                                 // --variance-accept-tau-relative
     double theta_shift_skip_tol = 0.0;        // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;       // --theta-shift-skip-auto
-    int gp_anneal_budget = 0;                 // --gp-anneal-budget (0 = off)
+    bool gp_anneal_stage = false;             // --gp-anneal-stage
+    int gp_anneal_budget = 0;                 // --gp-anneal-budget (0 = last fit's)
     int gp_anneal_replicas = 4;               // --gp-anneal-replicas
-    int gp_anneal_every = 1;                  // --gp-anneal-every
+    int gp_anneal_every = 0;                  // --gp-anneal-every (0 = on evidence)
+    int gp_variance_subset = 0;               // --gp-variance-subset (-1 = footprint)
     int report_level = 2;                     // --report-level <N>
     double dimer_imspe_soft_threshold = 0.0;  // --dimer-imspe-soft-threshold
     int dimer_imspe_history_size =
@@ -1044,10 +1046,22 @@ CliArgs parseCli(int argc, char** argv)
                                args.theta_shift_skip_auto = false;
                        }
                    }));
+    parser.add(Option("--gp-anneal-stage")
+                   .argName("[BOOL]")
+                   .help("anneal box-ensemble stage before the local "
+                         "hyperparameter fit [true|false] (bare=true)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.gp_anneal_stage = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0")
+                               args.gp_anneal_stage = false;
+                       }
+                   }));
     parser.add(Option("--gp-anneal-budget")
                    .argName("N")
-                   .help("anneal box-ensemble work units before the local "
-                         "hyperparameter fit (0 = off)")
+                   .help("work units of the anneal stage (0 = what the last "
+                         "local fit spent)")
                    .handler([&](std::string_view value) {
                        args.gp_anneal_budget = parseCliInt(value);
                    }));
@@ -1059,10 +1073,19 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     parser.add(Option("--gp-anneal-every")
                    .argName("N")
-                   .help("run the anneal stage on every N-th fit after the "
-                         "first (1)")
+                   .help("run the stage on every N-th full fit (0 = on the "
+                         "first and on evidence against the surrogate)")
                    .handler([&](std::string_view value) {
                        args.gp_anneal_every = parseCliInt(value);
+                   }));
+    parser.add(Option("--gp-variance-subset")
+                   .argName("N|auto")
+                   .help("posterior variances conditioned on the nearest N "
+                         "training configurations only, or on the search "
+                         "footprint (auto); 0 = the full solve")
+                   .handler([&](std::string_view value) {
+                       args.gp_variance_subset =
+                           value == "auto" ? -1 : parseCliInt(value);
                    }));
     parser.add(Option("--report-level")
                    .argName("N")
@@ -1611,9 +1634,12 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         gp->setObjectiveStationaritySkipThreshold(cli.theta_shift_skip_tol);
     }
     gp->setObjectiveStationaritySkipAuto(cli.theta_shift_skip_auto);
-    gp->setAnnealStage(static_cast<std::size_t>(std::max(0, cli.gp_anneal_budget)),
+    gp->setVarianceSubsetConfigurations(std::max(0, cli.gp_variance_subset));
+    gp->setVarianceSubsetFootprint(cli.gp_variance_subset < 0);
+    gp->setAnnealStage(cli.gp_anneal_stage,
+                       static_cast<std::size_t>(std::max(0, cli.gp_anneal_budget)),
                        static_cast<std::size_t>(std::max(1, cli.gp_anneal_replicas)),
-                       static_cast<std::size_t>(std::max(1, cli.gp_anneal_every)),
+                       static_cast<std::size_t>(std::max(0, cli.gp_anneal_every)),
                        0u);  // gprd has no seed flag: one deterministic stage
     if (cli.profile_energy_split) gp->setProfileEnergySplit(true);
     if (cli.profile_gradient_split) gp->setProfileGradientSplit(true);

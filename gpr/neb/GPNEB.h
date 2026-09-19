@@ -686,9 +686,13 @@ struct GPNEBConfig {
     int gp_fps_history = 10;
     // The anneal stage before the local hyperparameter fit: box-ensemble
     // work units (0 = off), chains, and the fit period.
+    bool gp_anneal_stage = false;
     int gp_anneal_budget = 0;
     int gp_anneal_replicas = 4;
-    int gp_anneal_every = 1;
+    int gp_anneal_every = 0;
+    // Posterior variances conditioned on the nearest N training
+    // configurations only (0 = the full solve).
+    int gp_variance_subset = 0;
     // 0 disables the capped step.
     int max_inner_iter_gp = 0;  // GP-OIE inner relaxation budget. Nonpositive
                                 // selects condition-driven stopping; positive
@@ -708,6 +712,11 @@ struct GPNEBConfig {
     /// c1 < 0 <= c2; otherwise the image is displaced along the offending
     /// mode and the band is warm-started again (bounded by 3N attempts).
     bool ci_index_certificate = false;
+    /// Step of the climbing-image index certificate's central-difference
+    /// stencil, the validation stencil's step (0.01 A): a stencil on a
+    /// learned potential needs a step that keeps the gradient's own noise
+    /// below the curvature it resolves.
+    double ci_stencil_step = 0.01;
     /// Require the relaxed segment midpoints to lie below the climbing image.
     /// This additional path-resolution check can purchase oracle observations.
     bool band_midpoint_certificate = false;
