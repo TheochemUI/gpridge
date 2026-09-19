@@ -1930,28 +1930,58 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
 
     EigenMatrix tile_cov;
     EigenMatrix tile_temp;
+    pairlocal::TiledLayoutSource tiles;
+    if (use_pair_local_tiles_ && !sexpat_cov_func->usesManifoldChart() &&
+        !sexpat_cov_func->usesGeodesicHeatKernel())
+        (void)tiles.prepare(sexpat_cov_func->getConfInfo(),
+                            sexpat_cov_func->combineParameters(), x1,
+                            obs_tile_size1, tile_ind1, x2, obs_tile_size2,
+                            tile_ind2);
+    // With both tiles equal to the block size every tile has one owner and
+    // contiguous local storage.
+    const bool whole_tiles = st.block_size() == obs_tile_size1 &&
+                             obs_tile_size1 == obs_tile_size2;
     for (Index_t obs_i = 0; obs_i < n_obs1; ++obs_i) {
         const int row_start = static_cast<int>(obs_i * obs_tile_size1);
         const EigenMatrix x_tile_i = x1.middleRows(row_start, obs_tile_size1);
 
         for (Index_t obs_j = 0; obs_j < n_obs2; ++obs_j) {
             const int col_start = static_cast<int>(obs_j * obs_tile_size2);
-            if (!owns_any_entry(row_start, obs_tile_size1, col_start,
-                                obs_tile_size2))
+            if (whole_tiles ? !st.owns_global_entry(row_start, col_start)
+                            : !owns_any_entry(row_start, obs_tile_size1,
+                                              col_start, obs_tile_size2))
                 continue;
 
-            const EigenMatrix x_tile_j =
-                x2.middleRows(col_start, obs_tile_size2);
             tile_cov.resize(obs_tile_size1, obs_tile_size2);
             tile_cov.setZero();
 
-            applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind1,
-                                         tile_uDdim1, tile_ind2, tile_uDdim2,
-                                         *sexpat_cov_func, tile_temp, false);
+            if (tiles.ready()) {
+                tiles.tile(obs_i, obs_j, tile_temp);
+            } else {
+                const EigenMatrix x_tile_j =
+                    x2.middleRows(col_start, obs_tile_size2);
+                applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind1,
+                                             tile_uDdim1, tile_ind2,
+                                             tile_uDdim2, *sexpat_cov_func,
+                                             tile_temp, false);
+            }
             tile_cov.noalias() += tile_temp;
             addConstantCovarianceBlock(const_cov_fun.get(), tile_ind1,
                                        tile_ind2, tile_cov);
 
+            if (whole_tiles) {
+                const int dist_i = st.local_index_for_global(
+                    row_start, st.block_size(), st.myrow(), st.nprow());
+                const int dist_j = st.local_index_for_global(
+                    col_start, st.block_size(), st.mycol(), st.npcol());
+                Eigen::Map<EigenMatrix, 0, Eigen::OuterStride<>> target(
+                    cov_dist.data() + static_cast<size_t>(dist_i) +
+                        static_cast<size_t>(dist_j) * local_rows,
+                    obs_tile_size1, obs_tile_size2,
+                    Eigen::OuterStride<>(local_rows));
+                target = tile_cov;
+                continue;
+            }
             for (Index_t local_j = 0; local_j < obs_tile_size2; ++local_j) {
                 const int global_j = col_start + static_cast<int>(local_j);
                 for (Index_t local_i = 0; local_i < obs_tile_size1; ++local_i) {
