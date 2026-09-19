@@ -7579,6 +7579,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setActivePosteriorRefits(config.active_posterior_refits);
     gp.setEnvironmentResiduals(config.environment_residuals);
     gp.setAdditivePairResiduals(config.additive_pair_residuals);
+    gp.setPriorMeanStatistic(config.prior_mean_statistic);
     // The classic profiles reset the objective to NLML. An objective named
     // on the command line is a decision, not a default: re-apply it after
     // the profile so `--hyperparameter-objective loo` fits LOO under

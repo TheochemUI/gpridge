@@ -434,6 +434,7 @@ struct CliArgs {
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
     bool gp_additive_pair_residuals = true;
+    std::string gp_prior_mean_statistic = "mean";
     double gp_pair_cutoff = 0.0;
     double gp_pair_cutoff_width = 0.0;
     std::string orient_file;  // --orient direction.dat
@@ -737,6 +738,16 @@ CliArgs parseCli(int argc, char** argv)
                         "--gp-additive-pair-residuals expects true or false");
                 args.gp_additive_pair_residuals = value == "true";
             }));
+    parser.add(Option("--gp-prior-mean-statistic")
+                   .argName("mean|max")
+                   .help("statistic of the residual training energies the "
+                         "GP reverts to away from its data (default mean)")
+                   .handler([&](std::string_view value) {
+                       if (value != "mean" && value != "max")
+                           throw std::invalid_argument(
+                               "--gp-prior-mean-statistic expects mean or max");
+                       args.gp_prior_mean_statistic = std::string(value);
+                   }));
     parser.add(Option("--gp-observation-archive")
                    .argName("MODE")
                    .help("off|auto|<dir>: readcon-db archive of every "
@@ -1581,6 +1592,9 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setActivePosteriorRefits(cli.gp_active_posterior);
     gp->setEnvironmentResiduals(cli.gp_environment_residuals);
     gp->setAdditivePairResiduals(cli.gp_additive_pair_residuals);
+    gp->setPriorMeanStatistic(cli.gp_prior_mean_statistic == "max"
+                                  ? gpr::PriorMeanStatistic::Maximum
+                                  : gpr::PriorMeanStatistic::Mean);
     // Keyed on the effective objective after the profile: the
     // trailing-noise gradient lives in the NLML paths only.
     gp->getLikGaussian().setOptimizeSigma2(
