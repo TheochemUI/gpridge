@@ -5199,6 +5199,28 @@ TEST(DimerRelaxationProgressCertificateTest,
     }
 }
 
+TEST(RichardsonCurvature, RefinedSignIsUnresolvedInsideTheStencilScales)
+{
+    using gpr::optim::RefinedCurvatureSign;
+    using gpr::optim::refinedCurvatureSign;
+    // 10_ene: -0.0024 and -0.0007 eV/A^2 at a refined resolution of 5e-4
+    // against an anharmonic scale of 0.002.
+    EXPECT_EQ(refinedCurvatureSign(-0.0024, 5e-4, 0.002),
+              RefinedCurvatureSign::Negative);
+    EXPECT_EQ(refinedCurvatureSign(-0.0007, 5e-4, 0.002),
+              RefinedCurvatureSign::Unresolved);
+    // 17_oxycope: -6e-5 against 5e-4.
+    EXPECT_EQ(refinedCurvatureSign(-6e-5, 2e-5, 5e-4),
+              RefinedCurvatureSign::Unresolved);
+    EXPECT_EQ(refinedCurvatureSign(0.02, 2e-5, 5e-4),
+              RefinedCurvatureSign::Positive);
+    // Without an anharmonic scale the refinement's own resolution decides.
+    EXPECT_EQ(refinedCurvatureSign(-6e-5, 2e-5,
+                                   std::numeric_limits<double>::quiet_NaN()),
+              RefinedCurvatureSign::Negative);
+    EXPECT_EQ(gpr::optim::refinedCurvatureResolution(5e-4, -0.002), 0.002);
+}
+
 TEST(ConsistentForceModel,
      MeasuredTrialTrustAgreementShrinksOnlyOnContradiction)
 {
