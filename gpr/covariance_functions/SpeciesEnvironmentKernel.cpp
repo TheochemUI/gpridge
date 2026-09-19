@@ -3,8 +3,11 @@
 
 #include "SpeciesEnvironmentKernel.h"
 
+#include <Eigen/Cholesky>
+#include <algorithm>
 #include <limits>
 #include <map>
+#include <utility>
 
 #include "../linalg/CompensatedSum.h"
 #include "../linalg/MpiCollectives.h"
@@ -330,6 +333,59 @@ void assemblePairs(
         }
     });
 }
+
+/// Assemble on this rank, then agree on failure and on the tensors. Ranks
+/// own disjoint configuration pairs, so the exchange is a sum.
+template <class Body>
+void assembleCollectively(const linalg::MpiContext& context,
+                          std::vector<Eigen::MatrixXd>& result,
+                          const Body& body)
+{
+    std::exception_ptr failure;
+    try {
+        body();
+    } catch (...) {
+        failure = std::current_exception();
+    }
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    if (context.is_distributed()) {
+        int failed = failure ? 1 : 0;
+        if (MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX,
+                          context.comm) != MPI_SUCCESS)
+            throw std::runtime_error(
+                "could not share environment assembly status");
+        if (failed && !failure)
+            throw std::runtime_error(
+                "environment assembly failed on another rank");
+    }
+#endif
+    if (failure) std::rethrow_exception(failure);
+    if (!context.is_distributed()) return;
+    constexpr Eigen::Index maximum = std::numeric_limits<int>::max();
+    for (auto& matrix: result)
+        for (Eigen::Index offset = 0; offset < matrix.size();) {
+            const int entries =
+                static_cast<int>(std::min(maximum, matrix.size() - offset));
+            linalg::disjoint_sum_bcast(matrix.data() + offset, entries,
+                                       context);
+            offset += entries;
+        }
+}
+
+/// Configuration pairs this rank owns out of a rectangular index product.
+std::vector<std::pair<Eigen::Index, Eigen::Index>> ownedPairs(
+    Eigen::Index rows, Eigen::Index columns, bool lower_triangle,
+    const linalg::MpiContext& context)
+{
+    std::vector<std::pair<Eigen::Index, Eigen::Index>> pairs;
+    Eigen::Index pair = 0;
+    for (Eigen::Index i = 0; i < rows; ++i)
+        for (Eigen::Index j = 0; j < (lower_triangle ? i + 1 : columns); ++j) {
+            if (pair++ % context.nprocs != context.rank) continue;
+            pairs.emplace_back(i, j);
+        }
+    return pairs;
+}
 }  // namespace
 
 Eigen::MatrixXd SpeciesEnvironmentKernel::energyGradientBlock(
@@ -512,6 +568,193 @@ SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
     channels.insert(channels.end(), species.begin(), species.end());
     return jointChannels(environments, length_scales, magnitude_variance,
                          channels, context, execution, device);
+}
+
+namespace {
+/// M <- scale (M + M^T), in place: the projected tensors are symmetric by
+/// construction and a square temporary of their size is not affordable.
+void symmetrizeInPlace(Eigen::MatrixXd& matrix, double scale)
+{
+    for (Eigen::Index row = 0; row < matrix.rows(); ++row)
+        for (Eigen::Index column = 0; column <= row; ++column) {
+            const double value =
+                scale * (matrix(row, column) + matrix(column, row));
+            matrix(row, column) = value;
+            matrix(column, row) = value;
+        }
+}
+
+/// Distinct, in-range inducing configurations in ascending order.
+std::vector<Eigen::Index> inducingRows(const std::vector<Eigen::Index>& rows,
+                                       Eigen::Index count)
+{
+    std::vector<Eigen::Index> result = rows;
+    std::sort(result.begin(), result.end());
+    result.erase(std::unique(result.begin(), result.end()), result.end());
+    for (const auto row: result)
+        if (row < 0 || row >= count)
+            throw std::invalid_argument(
+                "inducing configuration index is out of range");
+    return result;
+}
+}  // namespace
+
+std::vector<Eigen::MatrixXd>
+SpeciesEnvironmentKernel::sparseJointWithLogLengthDerivatives(
+    const std::vector<AtomicEnvironments>& environments,
+    const std::vector<Eigen::Index>& inducing, const LengthScales& length_scales,
+    double magnitude_variance, const std::vector<int>& species,
+    const linalg::MpiContext& context, const linalg::LocalExecutor& execution,
+    const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device)
+{
+    if (std::any_of(species.begin(), species.end(),
+                    [](int value) { return value <= 0; }))
+        throw std::invalid_argument(
+            "log-length derivatives require positive species");
+    const Eigen::Index count = static_cast<Eigen::Index>(environments.size());
+    const auto rows = inducingRows(inducing, count);
+    const Eigen::Index basis_count = static_cast<Eigen::Index>(rows.size());
+    // Every configuration inducing is the exact model; take the exact path so
+    // that small fixtures and early iterations keep their present tensors.
+    if (basis_count >= count || basis_count == 0)
+        return jointWithLogLengthDerivatives(environments, length_scales,
+                                             magnitude_variance, species,
+                                             context, execution, device);
+    if (context.nprocs <= 0 || context.rank < 0 ||
+        context.rank >= context.nprocs ||
+        (context.is_distributed() && context.comm == linalg::kMpiCommNull))
+        throw std::invalid_argument(
+            "invalid environment fitting process group");
+    validateParameters(length_scales, magnitude_variance);
+    const Eigen::Index dimensions = validateEnvironments(environments.front());
+    const Eigen::Index features = environments.front().values.cols();
+    for (const auto& environment: environments)
+        if (validateEnvironments(environment) != dimensions ||
+            environment.values.cols() != features)
+            throw std::invalid_argument(
+                "environment rows have incompatible dimensions");
+    std::vector<int> channels{0};
+    channels.insert(channels.end(), species.begin(), species.end());
+    const std::size_t channel_count = channels.size();
+    const Eigen::Index blocks = dimensions + 1;
+
+    std::vector<AtomicEnvironments> basis;
+    basis.reserve(rows.size());
+    for (const auto row: rows) basis.push_back(environments[row]);
+
+    // K(P, Z) and its log-length derivatives: one configuration pair per
+    // (configuration, inducing configuration) instead of one per pair.
+    std::vector<Eigen::MatrixXd> cross(
+        channel_count,
+        Eigen::MatrixXd::Zero(count * blocks, basis_count * blocks));
+    assembleCollectively(context, cross, [&] {
+        assemblePairs(
+            environments, basis,
+            ownedPairs(count, basis_count, false, context), length_scales,
+            magnitude_variance, channels, execution, device,
+            [&](Eigen::Index i, Eigen::Index j, std::size_t channel,
+                const auto& block) {
+                for (Eigen::Index a = 0; a <= dimensions; ++a)
+                    for (Eigen::Index b = 0; b <= dimensions; ++b)
+                        cross[channel](a * count + i, b * basis_count + j) =
+                            block(a, b);
+            });
+    });
+
+    // Each configuration's own block, which the projection reproduces only
+    // for the inducing configurations.
+    std::vector<Eigen::MatrixXd> self(
+        channel_count, Eigen::MatrixXd::Zero(count * blocks, blocks));
+    assembleCollectively(context, self, [&] {
+        std::vector<std::pair<Eigen::Index, Eigen::Index>> pairs;
+        for (Eigen::Index i = 0; i < count; ++i)
+            if (i % context.nprocs == context.rank) pairs.emplace_back(i, i);
+        assemblePairs(environments, environments, pairs, length_scales,
+                      magnitude_variance, channels, execution, device,
+                      [&](Eigen::Index i, Eigen::Index, std::size_t channel,
+                          const auto& block) {
+                          for (Eigen::Index a = 0; a <= dimensions; ++a)
+                              for (Eigen::Index b = 0; b <= dimensions; ++b)
+                                  self[channel](a * count + i, b) =
+                                      block(a, b);
+                      });
+    });
+
+    // K(Z, Z) and its derivatives are the inducing rows of the cross tensors.
+    std::vector<Eigen::MatrixXd> inner(channel_count);
+    for (std::size_t channel = 0; channel < channel_count; ++channel) {
+        inner[channel].resize(basis_count * blocks, basis_count * blocks);
+        for (Eigen::Index a = 0; a <= dimensions; ++a)
+            for (Eigen::Index p = 0; p < basis_count; ++p)
+                inner[channel].row(a * basis_count + p) = cross[channel].row(
+                    a * count + rows[static_cast<std::size_t>(p)]);
+    }
+
+    Eigen::MatrixXd gram =
+        0.5 * (inner.front() + inner.front().transpose().eval());
+    const double scale = gram.diagonal().mean();
+    Eigen::LLT<Eigen::MatrixXd> factor(gram);
+    double jitter = scale > 0.0
+                        ? scale * std::numeric_limits<double>::epsilon() * 8.0
+                        : std::numeric_limits<double>::epsilon();
+    for (int attempt = 0; attempt < 12 && factor.info() != Eigen::Success;
+         ++attempt) {
+        Eigen::MatrixXd shifted = gram;
+        shifted.diagonal().array() += jitter;
+        factor.compute(shifted);
+        jitter *= 16.0;
+    }
+    if (factor.info() != Eigen::Success)
+        throw std::runtime_error(
+            "inducing environment covariance is not factorizable");
+
+    // A = K(P, Z) K(Z, Z)^-1; the projection is A K(Z, Z) A^T = A K(Z, P).
+    const Eigen::MatrixXd weights =
+        factor.solve(cross.front().transpose()).transpose();
+    std::vector<Eigen::MatrixXd> result(channel_count);
+    for (std::size_t channel = 0; channel < channel_count; ++channel) {
+        Eigen::MatrixXd& out = result[channel];
+        if (channel == 0) {
+            out.noalias() = weights * cross.front().transpose();
+            symmetrizeInPlace(out, 0.5);
+        } else {
+            // dQ = dK_PZ A^T + A dK_ZP - A dK_ZZ A^T, which is C A^T + A C^T
+            // for C = dK_PZ - A dK_ZZ / 2: one product against the wide
+            // factor per parameter rather than three, and no square
+            // temporary.
+            Eigen::MatrixXd narrow = cross[channel];
+            narrow.noalias() -= 0.5 * (weights * inner[channel]);
+            out.noalias() = narrow * weights.transpose();
+            symmetrizeInPlace(out, 1.0);
+        }
+        // The Nystrom gap is positive semidefinite, and block diagonal in the
+        // configurations once each configuration's own block is restored, so
+        // the prior stays a covariance and every single-geometry variance is
+        // the exact one.
+        // The write order mirrors the exact assembly's, so an inducing
+        // configuration's own block is the exact one entry for entry.
+        for (Eigen::Index i = 0; i < count; ++i)
+            for (Eigen::Index a = 0; a <= dimensions; ++a)
+                for (Eigen::Index b = 0; b <= dimensions; ++b) {
+                    const double entry = self[channel](a * count + i, b);
+                    out(a * count + i, b * count + i) = entry;
+                    out(b * count + i, a * count + i) = entry;
+                }
+    }
+    return result;
+}
+
+Eigen::MatrixXd SpeciesEnvironmentKernel::sparseJointFromEnvironments(
+    const std::vector<AtomicEnvironments>& environments,
+    const std::vector<Eigen::Index>& inducing,
+    const LengthScales& length_scales, double magnitude_variance,
+    const linalg::LocalExecutor& execution,
+    const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device)
+{
+    auto result = sparseJointWithLogLengthDerivatives(
+        environments, inducing, length_scales, magnitude_variance, {},
+        linalg::MpiContext::local(), execution, device);
+    return std::move(result.front());
 }
 
 Eigen::MatrixXd SpeciesEnvironmentKernel::assemble(

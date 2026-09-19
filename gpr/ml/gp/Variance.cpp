@@ -557,6 +557,19 @@ void GaussianProcessRegression::
         } else {
             covariance = prior;
         }
+    } else if (hasTrainingCholeskyFactor(R_matrix.rows()) &&
+               prepareVarianceSubset(left)) {
+        // Conditioned on the subset chosen for the left query (the active
+        // posterior asks for the cross covariance between a query and
+        // every active row; the full solve was 1.9 s per band outer on
+        // oxirane).
+        EigenMatrix left_solved, right_solved;
+        if (!varianceSubsetSolve(left_rows, left_indices, left_solved) ||
+            !varianceSubsetSolve(right_rows, right_indices, right_solved))
+            throw std::runtime_error("variance subset solve failed");
+        ++variance_subset_queries_;
+        if (contract) right_solved = (right_solved * *mean_weights).eval();
+        covariance.noalias() -= left_solved.transpose() * right_solved;
     } else if (hasTrainingCholeskyFactor(R_matrix.rows())) {
         EigenMatrix left_cross, right_cross;
         training_cross(left, left_rows, left_indices, left_cross, false);
@@ -839,10 +852,7 @@ void GaussianProcessRegression::
     K_post *= outputVarianceScaleSquared();
 }
 
-bool GaussianProcessRegression::calculateObservationPosteriorCovarianceSubset(
-    const EigenMatrix& positions, const EigenMatrix& query_rows,
-    const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
-    EigenMatrix& K_post)
+bool GaussianProcessRegression::prepareVarianceSubset(const EigenMatrix& positions)
 {
     const Eigen::Index dof = R_matrix.cols() - 1;
     const Eigen::Index repeat = dof + 1;
@@ -896,45 +906,60 @@ bool GaussianProcessRegression::calculateObservationPosteriorCovarianceSubset(
                         variance_subset_ids_ == selected &&
                         variance_subset_llt_.info() == Eigen::Success &&
                         variance_subset_rows_.rows() == m * repeat;
-    if (!cached) {
-        EigenMatrix local_x(m * repeat, R_matrix.cols());
-        Eigen::VectorXd local_ind(m * repeat);
-        for (Eigen::Index block = 0; block < repeat; ++block)
-            for (Eigen::Index j = 0; j < m; ++j) {
-                const Eigen::Index src =
-                    block * ntrain + selected[static_cast<std::size_t>(j)];
-                local_x.row(block * m + j) = R_matrix.row(src);
-                local_ind(block * m + j) = R_indices(src);
-            }
-        // The training covariance of the subset carries the likelihood
-        // noise and the nugget of the full model.
-        EigenMatrix local_kernel;
-        evaluateTrainingCovarianceMatrix(local_x, local_ind, local_kernel,
-                                         /*serial_per_rank=*/true);
-        if (local_kernel.rows() != m * repeat ||
-            local_kernel.cols() != m * repeat || !local_kernel.allFinite())
-            return false;
-        variance_subset_llt_.compute(local_kernel);
-        if (variance_subset_llt_.info() != Eigen::Success) {
-            variance_subset_ids_.clear();
-            return false;
+    if (cached) return true;
+    EigenMatrix local_x(m * repeat, R_matrix.cols());
+    Eigen::VectorXd local_ind(m * repeat);
+    for (Eigen::Index block = 0; block < repeat; ++block)
+        for (Eigen::Index j = 0; j < m; ++j) {
+            const Eigen::Index src =
+                block * ntrain + selected[static_cast<std::size_t>(j)];
+            local_x.row(block * m + j) = R_matrix.row(src);
+            local_ind(block * m + j) = R_indices(src);
         }
-        variance_subset_rows_ = local_x;
-        variance_subset_indices_ = local_ind;
-        variance_subset_ids_ = selected;
-        variance_subset_epoch_ = factor_epoch_;
-        if (report_level >= 2)
-            log_man << "Posterior variance from the " << m << " nearest of "
-                    << ntrain << " configurations (" << m * repeat
-                    << " rows).\n";
-    }
-    EigenMatrix cross;
-    evaluateCovarianceMatrix(variance_subset_rows_, query_rows,
-                             variance_subset_indices_, query_indices, cross,
-                             /*serial_per_rank=*/true);
-    if (cross.rows() != m * repeat || cross.cols() != query_rows.rows())
+    // The training covariance of the subset carries the likelihood
+    // noise and the nugget of the full model.
+    EigenMatrix local_kernel;
+    evaluateTrainingCovarianceMatrix(local_x, local_ind, local_kernel,
+                                     /*serial_per_rank=*/true);
+    if (local_kernel.rows() != m * repeat || local_kernel.cols() != m * repeat ||
+        !local_kernel.allFinite())
         return false;
-    variance_subset_llt_.matrixL().solveInPlace(cross);
+    variance_subset_llt_.compute(local_kernel);
+    if (variance_subset_llt_.info() != Eigen::Success) {
+        variance_subset_ids_.clear();
+        return false;
+    }
+    variance_subset_rows_ = local_x;
+    variance_subset_indices_ = local_ind;
+    variance_subset_ids_ = selected;
+    variance_subset_epoch_ = factor_epoch_;
+    if (report_level >= 2)
+        log_man << "Posterior variance from " << m << " of " << ntrain
+                << " configurations (" << m * repeat << " rows).\n";
+    return true;
+}
+
+bool GaussianProcessRegression::varianceSubsetSolve(
+    const EigenMatrix& rows, const Eigen::VectorXd& indices, EigenMatrix& solved)
+{
+    evaluateCovarianceMatrix(variance_subset_rows_, rows,
+                             variance_subset_indices_, indices, solved,
+                             /*serial_per_rank=*/true);
+    if (solved.rows() != variance_subset_rows_.rows() ||
+        solved.cols() != rows.rows())
+        return false;
+    variance_subset_llt_.matrixL().solveInPlace(solved);
+    return true;
+}
+
+bool GaussianProcessRegression::calculateObservationPosteriorCovarianceSubset(
+    const EigenMatrix& positions, const EigenMatrix& query_rows,
+    const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
+    EigenMatrix& K_post)
+{
+    if (!prepareVarianceSubset(positions)) return false;
+    EigenMatrix cross;
+    if (!varianceSubsetSolve(query_rows, query_indices, cross)) return false;
     K_post = prior - cross.transpose() * cross;
     ++variance_subset_queries_;
     return true;

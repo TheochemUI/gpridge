@@ -449,6 +449,20 @@ public:
     {
         return last_active_fit_anchor_count_;
     }
+    /// Configurations carrying the environment residual process in the last
+    /// residual fit, and how many configurations that fit covered. Equal
+    /// counts mean the fit was the exact model; a smaller inducing count
+    /// means the residual prior was the Nystrom projection onto those
+    /// configurations with each configuration's own block restored, so
+    /// single-geometry variances stayed exact.
+    [[nodiscard]] Eigen::Index residualInducingCount() const noexcept
+    {
+        return last_residual_inducing_count_;
+    }
+    [[nodiscard]] Eigen::Index residualConfigurationCount() const noexcept
+    {
+        return last_residual_configuration_count_;
+    }
     [[nodiscard]] bool hasPendingActivePosteriorRefit() const noexcept
     {
         return !active_refit_lengths_.empty();
@@ -2122,6 +2136,12 @@ public:
     void calculateObservationPosteriorCovariance(const EigenMatrix& positions,
                                                  EigenMatrix& K_post,
                                                  bool allow_hssvd_local = true);
+    /// Posterior cross covariance of the joint channels of `left` against
+    /// `right`, or its contraction with `mean_weights`; public for the tests
+    /// of the subset-conditioned posterior.
+    void calculateBackgroundObservationPosteriorCrossCovariance(
+        const EigenMatrix& left, const EigenMatrix& right,
+        EigenMatrix& covariance, const Eigen::VectorXd* mean_weights = nullptr);
 
     /// Latent variance of a linear energy-gradient observation in physical
     /// units. Weights use the joint channel order above. Contraction precedes
@@ -2833,6 +2853,8 @@ private:
         std::numeric_limits<double>::quiet_NaN();
     Eigen::Index last_active_fit_anchor_count_ = 0;
     Eigen::Index last_active_fit_support_count_ = 0;
+    Eigen::Index last_residual_inducing_count_ = 0;
+    Eigen::Index last_residual_configuration_count_ = 0;
     bool active_refit_setup_skipped_ = false;
     bool residual_model_refit_ = false;
     std::vector<bool> active_refit_lengths_;
@@ -2870,11 +2892,16 @@ private:
         const EigenMatrix& positions, const EigenMatrix& query_rows,
         const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
         EigenMatrix& K_post);
+    /// Select the subset for `positions` and cache its factor; false when
+    /// the subset is off or would be the whole training set.
+    [[nodiscard]] bool prepareVarianceSubset(const EigenMatrix& positions);
+    /// L_S^{-1} k_S(rows): the subset factor applied to the cross
+    /// covariance between the subset rows and `rows`.
+    [[nodiscard]] bool varianceSubsetSolve(const EigenMatrix& rows,
+                                           const Eigen::VectorXd& indices,
+                                           EigenMatrix& solved);
     [[nodiscard]] double calculateBackgroundObservationFunctionalVariance(
         const EigenMatrix& positions, const Eigen::VectorXd& weights);
-    void calculateBackgroundObservationPosteriorCrossCovariance(
-        const EigenMatrix& left, const EigenMatrix& right,
-        EigenMatrix& covariance, const Eigen::VectorXd* mean_weights = nullptr);
     void activePosteriorCovarianceBlocks(const EigenMatrix& positions,
                                          EigenMatrix& prior,
                                          EigenMatrix& cross);
@@ -3713,6 +3740,10 @@ protected:
     const int max_history_ = 30;
     std::vector<bool> optimization_row_pool_;
     Observation selectOptimizationSubset(
+        const Observation& full_observation) const;
+    /// Rows selectOptimizationSubset would keep, in ascending order: the
+    /// same latest-points-plus-FPS choice, without copying the observation.
+    std::vector<int> selectOptimizationSubsetRows(
         const Observation& full_observation) const;
     struct OptimizationObjectiveFrame {
         double target_scale = 1.0;

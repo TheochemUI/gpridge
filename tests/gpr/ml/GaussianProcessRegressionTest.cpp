@@ -1598,6 +1598,23 @@ TEST_F(GaussianProcessRegressionTest, SubsetVarianceBoundsTheFullPosterior)
     for (Eigen::Index i = 0; i < full.rows(); ++i)
         EXPECT_GE(footprint(i, i),
                   full(i, i) - 1e-10 * (1.0 + std::abs(full(i, i))));
+    // The posterior cross covariance under the same forced subset is the
+    // off-diagonal block of the joint posterior of the stacked queries.
+    const gpr::EigenMatrix left = query.topRows(1);
+    const gpr::EigenMatrix right = query.bottomRows(1);
+    gpr::EigenMatrix cross;
+    calculateBackgroundObservationPosteriorCrossCovariance(left, right, cross,
+                                                           nullptr);
+    const Eigen::Index channels = query.cols() + 1;
+    ASSERT_EQ(cross.rows(), channels);
+    ASSERT_EQ(cross.cols(), channels);
+    // Joint channel order: energies of every query, then each gradient
+    // column for every query; the (left, right) block gathers those.
+    gpr::EigenMatrix block(channels, channels);
+    for (Eigen::Index a = 0; a < channels; ++a)
+        for (Eigen::Index b = 0; b < channels; ++b)
+            block(a, b) = footprint(a * 2 + 0, b * 2 + 1);
+    EXPECT_TRUE(cross.isApprox(block, 1e-9)) << cross << "\n" << block;
 }
 
 #ifdef USE_ANNEAL
