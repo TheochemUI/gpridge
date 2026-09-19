@@ -134,7 +134,9 @@ struct StructuredEntryMarginal {
     Eigen::VectorXd noise;
     Eigen::VectorXd residual;
 
-    double operator()(const std::vector<double>& variances) const
+    /// Log likelihood with the fixed noise log determinant omitted.
+    /// Its value is invariant under a change of curvature units.
+    double normalizedLogLikelihood(const std::vector<double>& variances) const
     {
         const double refused = -std::numeric_limits<double>::infinity();
         const Eigen::VectorXd diagonal = noise + variances[2] * coupling;
@@ -157,11 +159,22 @@ struct StructuredEntryMarginal {
         // subtracting two large quadratic forms for precise observations.
         const double quadratic =
             (y - whitened * mean).squaredNorm() + mean.squaredNorm();
-        const double logdet =
-            diagonal.array().log().sum() +
+        double logdet =
             2.0 * factor.matrixLLT().diagonal().array().log().sum();
+        for (Eigen::Index i = 0; i < diagonal.size(); ++i) {
+            const double ratio = variances[2] * coupling(i) / noise(i);
+            logdet += std::isfinite(ratio)
+                          ? std::log1p(ratio)
+                          : std::log(diagonal(i)) - std::log(noise(i));
+        }
         const double value = -0.5 * (logdet + quadratic);
         return std::isfinite(value) ? value : refused;
+    }
+
+    double operator()(const std::vector<double>& variances) const
+    {
+        return normalizedLogLikelihood(variances) -
+               0.5 * noise.array().log().sum();
     }
 };
 
@@ -191,11 +204,16 @@ inline void maximizeEntryMarginal(
         return total;
     };
     const auto objective = [&]() {
-        if (joint != nullptr) return (*joint)(variances);
+        if (joint != nullptr)
+            return joint->normalizedLogLikelihood(variances);
         double total = 0.0;
         for (std::size_t k = 0; k < entries; ++k) {
             const double variance = total_variance(k);
-            total -= 0.5 * (std::log(variance) + residual_sq[k] / variance);
+            const double ratio = variance / noise[k];
+            const double log_ratio =
+                std::isfinite(ratio) ? std::log(ratio)
+                                     : std::log(variance) - std::log(noise[k]);
+            total -= 0.5 * (log_ratio + residual_sq[k] / variance);
         }
         return total;
     };
@@ -239,25 +257,28 @@ inline void maximizeEntryMarginal(
                 high_value = expanded;
             }
         }
-        double lo = std::log(upper * eps), hi = std::log(upper);
+        // Search a dimensionless fraction of the bracket. Adding log(upper)
+        // to every coordinate would carry the curvature units into rounding.
+        double lo = std::log(eps), hi = 0.0;
         double x1 = hi - golden * (hi - lo), x2 = lo + golden * (hi - lo);
-        double f1 = f(std::exp(x1)), f2 = f(std::exp(x2));
+        double f1 = f(upper * std::exp(x1)),
+               f2 = f(upper * std::exp(x2));
         while (hi - lo > std::sqrt(eps)) {
             if (f1 < f2) {
                 lo = x1;
                 x1 = x2;
                 f1 = f2;
                 x2 = lo + golden * (hi - lo);
-                f2 = f(std::exp(x2));
+                f2 = f(upper * std::exp(x2));
             } else {
                 hi = x2;
                 x2 = x1;
                 f2 = f1;
                 x1 = hi - golden * (hi - lo);
-                f1 = f(std::exp(x1));
+                f1 = f(upper * std::exp(x1));
             }
         }
-        const double best = std::exp(0.5 * (lo + hi));
+        const double best = upper * std::exp(0.5 * (lo + hi));
         const double at_best = f(best);
         const double at_zero = f(0.0);
         variances[p] = at_held >= std::max(at_best, at_zero)
