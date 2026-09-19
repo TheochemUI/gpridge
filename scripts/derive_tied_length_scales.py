@@ -16,6 +16,12 @@ the gradient of a group is the sum of its members' fine gradients, and a
 stationary point of the tied problem is exactly J^T grad F = 0 (checked
 below on a three-type instance).
 
+The seed and the prior anchor of a group are the base type's own
+statistic: with s_t^2 = sum_{f in t} var(q_f) the motion scale of fine
+type t, the pooled scale of a group G is sqrt(sum_{t in G} s_t^2) =
+sqrt(sum_{f in G} var(q_f)), the scale of the union of its pairs, so a
+model with every type tied seeds and anchors exactly as the base model.
+
 Releasing a child from its group adds one parameter. With g the fine
 gradient of the negative log marginal likelihood at the tied value and h
 its curvature there, the released optimum lies at delta = -g / h and lowers
@@ -84,6 +90,12 @@ def main() -> None:
     # released optimum, the mirror of the release gain.
     fitted = -sp.Rational(1, 2) * h * delta**2
     assert sp.simplify(quadratic.subs(g, -h * delta).subs(delta, 0) - quadratic.subs(g, -h * delta) - (-fitted)) == 0
+    # Pooled motion scale: the group's sqrt of summed squares equals the
+    # scale of the union of features.
+    v = sp.symbols("v0:5", positive=True)
+    s_a = sp.sqrt(v[0] + v[1])
+    s_b = sp.sqrt(v[2] + v[3] + v[4])
+    assert sp.simplify(sp.sqrt(s_a**2 + s_b**2) - sp.sqrt(sum(v))) == 0
     print("tied length-scale gradient and evidence rule verified")
 
 

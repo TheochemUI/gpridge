@@ -2218,7 +2218,9 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
         if (environment_types_path) {
             gpr::io::loadEnvironmentAtomTypes(environment_types_path, atoms,
                                               params);
-            std::cout << "GP environment pair types: " << atoms.n_pt << "\n";
+            std::cout << "GP environment pair types: " << atoms.n_pt
+                      << " tied to " << atoms.n_base_pt
+                      << " base pair types\n";
         }
 
         gpr::CanonicalDimerDefaultOptions dimer_defaults;

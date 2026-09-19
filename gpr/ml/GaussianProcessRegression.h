@@ -1370,6 +1370,12 @@ public:
     }
     /// Sets every tied member to its leader's log length (theta(1 + t)).
     void tieLengthScaleParameters(Eigen::VectorXd& theta) const;
+    /// Pools a per-pair-type motion scale, sqrt of the summed feature
+    /// variances of the type, over each tie group: every tied member takes
+    /// the scale of the union of its group's pairs, the base type's own
+    /// statistic, so a tied model seeds and anchors exactly as the base
+    /// model does. Released types keep their own scale.
+    void poolDescriptorScaleByTies(Eigen::VectorXd& scales) const;
     /// Replaces the gradient of every tied group by the group mean, the
     /// projector whose stationary points are those of the tied problem.
     void projectTiedLengthScaleGradient(Eigen::VectorXd& gradient) const;
