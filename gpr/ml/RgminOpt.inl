@@ -99,10 +99,16 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                        session_maxmove == ctrl.maxmove &&
                        session_has_box == has_box &&
                        (!has_box || (session_lower == lower &&
-                                     session_upper == upper));
+                                     session_upper == upper)) &&
+                       session_active == map_cfg.active_parameters;
     if (reuse) {
         session->rebase();
         ++warm_starts;
+        if (settings.common.report_level >= 1) {
+            std::fprintf(stderr,
+                         "rgmin MAP optimizer: warm start from the previous "
+                         "fit's memory.\n");
+        }
     } else {
         session = std::make_unique<rgmin::Solver>(method, ctrl.to_control(),
                                                   dim);
@@ -130,6 +136,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         session_has_box = has_box;
         session_lower = lower;
         session_upper = upper;
+        session_active = map_cfg.active_parameters;
     }
 
     rgmin::Report report{};
@@ -204,6 +211,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     failedOptim = !converged;
     exhaustedIterationBudget = !converged && ctrl.max_iterations > 0 &&
                                report.steps >= ctrl.max_iterations;
+    // A fit that did not converge leaves no memory the next fit trusts.
+    if (failedOptim) session.reset();
     if (failedOptim && settings.common.report_level >= 1) {
         std::fprintf(stderr,
                      "rgmin MAP optimizer did not converge: value=%.17g "
