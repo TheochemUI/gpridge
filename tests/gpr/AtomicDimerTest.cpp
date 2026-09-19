@@ -5928,7 +5928,8 @@ void AtomicDimerTest::verifyPositiveGpSecondModeIsMeasured()
     EXPECT_EQ(total_measured, 5u + dimer.last_escape_descent_calls_);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
     EXPECT_EQ(dimer.getMidPointCoordForAllObservationPointsRef().rows(),
-              training.R.rows() + total_measured);
+              training.R.rows() + total_measured -
+                  dimer.last_certificate_probe_calls_);
 }
 
 TEST_F(AtomicDimerTest, PositiveGpSecondModeDoesNotSkipMeasuredCurvature)
@@ -6088,12 +6089,17 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
     dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
     dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
     gpr::Observation recovery;
-    EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
-                                                     oracle, recovery));
+    // A hidden mode of exactly zero curvature is flat at every stencil's
+    // resolution: index one at that resolution, no escape.
+    EXPECT_EQ(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                  oracle, recovery),
+              hidden_curvature == 0.0);
     const auto total_measured = totalRecoveryCalls(measured);
     EXPECT_GT(total_measured, 3u);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
-    EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured);
+    EXPECT_EQ(dimer.all_obs.R.rows(),
+              training.R.rows() + total_measured -
+                  dimer.last_certificate_probe_calls_);
     if (hidden_curvature < 0.0) {
         EXPECT_GT((recovery.R - reference).norm(), 0.0);
         const Eigen::VectorXd displacement =
@@ -6133,7 +6139,7 @@ TEST_F(AtomicDimerTest, PositiveRitzPairCannotHideNegativeComplement)
     verifyCompleteMeasuredTransverseSpace(-0.1);
 }
 
-TEST_F(AtomicDimerTest, UnresolvedComplementCannotRequestAnEscape)
+TEST_F(AtomicDimerTest, FlatComplementIsIndexOneAtItsResolution)
 {
     verifyCompleteMeasuredTransverseSpace(0.0);
 }
@@ -6212,7 +6218,9 @@ void AtomicDimerTest::verifyRefinedTransportedNegativePair()
     EXPECT_TRUE(dimer.curvature_requires_full_refit_);
     const auto measured = totalRecoveryCalls(calls);
     EXPECT_EQ(dimer.getTotalForceCalls(), measured);
-    EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + measured);
+    EXPECT_EQ(dimer.all_obs.R.rows(),
+              training.R.rows() + measured -
+                  dimer.last_certificate_probe_calls_);
 }
 
 TEST_F(AtomicDimerTest, TransportedRitzPairKeepsItsComponentwiseError)
@@ -6273,7 +6281,9 @@ void AtomicDimerTest::verifyRefinedPositiveComplement()
     const auto total_measured = totalRecoveryCalls(measured);
     EXPECT_GT(total_measured, 6u);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
-    EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured);
+    EXPECT_EQ(dimer.all_obs.R.rows(),
+              training.R.rows() + total_measured -
+                  dimer.last_certificate_probe_calls_);
 }
 
 TEST_F(AtomicDimerTest, RefinedPositiveComplementResolvesAnisotropicError)
@@ -6392,7 +6402,9 @@ void AtomicDimerTest::verifyCenteredMeasuredSpectrum()
     EXPECT_EQ(recovery.R, reference);
     const auto total_measured = totalRecoveryCalls(measured);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
-    EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured);
+    EXPECT_EQ(dimer.all_obs.R.rows(),
+              training.R.rows() + total_measured -
+                  dimer.last_certificate_probe_calls_);
 }
 
 void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
@@ -6468,12 +6480,26 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
                                                   recovery),
               !negative_complement);
     const auto total_measured = totalRecoveryCalls(measured);
-    const unsigned expected = cross_stencil_error != 0.0 ? 15u
-                              : negative_complement      ? 7u
+    // One image-1 companion, the three-probe initial stencil, then two
+    // calls per coarse column on the posterior's weakest mode: the four
+    // complement columns (12) when the complement is positive or hides a
+    // negative mode behind the surrogate's flat modes (13 with the escape
+    // trial), the coupled negative pair needs its own column before the
+    // escape (7), and the spurious cross-stencil coupling needs the two
+    // overlapping columns refined at half separation (17).
+    const unsigned expected = cross_stencil_error != 0.0 ? 17u
+                              : negative_complement      ? 13u
                                                          : 12u;
+    if (negative_complement && coupled_complement) {
+        const unsigned coupled_expected = 7u;
+        EXPECT_EQ(total_measured,
+                  coupled_expected + dimer.last_escape_descent_calls_);
+    } else
     EXPECT_EQ(total_measured, expected + dimer.last_escape_descent_calls_);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
-    EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured);
+    EXPECT_EQ(dimer.all_obs.R.rows(),
+              training.R.rows() + total_measured -
+                  dimer.last_certificate_probe_calls_);
     if (negative_complement) {
         EXPECT_GT((recovery.R - reference).norm(), 0.0);
         EXPECT_LT(recovery.E(0), midpoint.E(0));

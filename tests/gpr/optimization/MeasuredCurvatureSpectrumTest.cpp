@@ -295,3 +295,146 @@ TEST(MeasuredCurvatureSpectrum, SignedWeakCouplingsPreservePositiveCurvature)
         }
     }
 }
+
+#include "../../../gpr/optimization/SmoothedCurvatureSpectrum.h"
+
+namespace {
+
+Eigen::MatrixXd rotationBasis(Eigen::Index d, unsigned seed)
+{
+    std::srand(seed);
+    const Eigen::MatrixXd random = Eigen::MatrixXd::Random(d, d);
+    return Eigen::HouseholderQR<Eigen::MatrixXd>(random).householderQ();
+}
+
+}  // namespace
+
+TEST(SmoothedCurvatureSpectrum, ExactColumnsWithExactPriorReturnTheHessian)
+{
+    const Eigen::Index d = 5;
+    const Eigen::MatrixXd basis = rotationBasis(d, 3);
+    Eigen::VectorXd curvatures(d);
+    curvatures << -6.0, 0.4, 1.5, 3.0, 8.0;
+    const Eigen::MatrixXd hessian =
+        basis * curvatures.asDiagonal() * basis.transpose();
+    std::vector<gpr::optim::MeasuredHessianColumn> columns;
+    for (Eigen::Index j = 0; j < 2; ++j) {
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(d);
+        direction(j) = 1.0;
+        columns.push_back({direction, hessian * direction,
+                           Eigen::VectorXd::Constant(d, 1.0e-8), false});
+    }
+    const auto smoothed = gpr::optim::smoothMeasuredCurvature(hessian, columns);
+    ASSERT_TRUE(smoothed.valid);
+    // Measurements agree with the prior to well within stencil noise: the
+    // marginal puts the prior variance at zero and the spectrum is exact.
+    EXPECT_EQ(smoothed.prior_additive_variance, 0.0);
+    EXPECT_LT((smoothed.curvatures - curvatures).norm(), 1e-9);
+    EXPECT_LT(smoothed.spreads.maxCoeff(), 1e-9);
+    EXPECT_LT((smoothed.hessian - hessian).norm(), 1e-9);
+}
+
+TEST(SmoothedCurvatureSpectrum, MeasuredColumnsOverrideAWrongPriorAndTheRestStays)
+{
+    const Eigen::Index d = 6;
+    const Eigen::MatrixXd basis = rotationBasis(d, 11);
+    Eigen::VectorXd curvatures(d);
+    curvatures << -5.0, 0.8, 2.0, 2.5, 4.0, 9.0;
+    const Eigen::MatrixXd hessian =
+        basis * curvatures.asDiagonal() * basis.transpose();
+    // The prior is the truth plus a symmetric perturbation of scale 0.3.
+    std::srand(5);
+    Eigen::MatrixXd noise = 0.3 * Eigen::MatrixXd::Random(d, d);
+    noise = (0.5 * (noise + noise.transpose())).eval();
+    const Eigen::MatrixXd prior = hessian + noise;
+    const Eigen::VectorXd variance = Eigen::VectorXd::Constant(d, 1e-6);
+    std::vector<gpr::optim::MeasuredHessianColumn> columns;
+    const Eigen::MatrixXd measured = rotationBasis(d, 7).leftCols(3);
+    for (Eigen::Index j = 0; j < 3; ++j)
+        columns.push_back({measured.col(j), hessian * measured.col(j), variance, false});
+    const auto smoothed = gpr::optim::smoothMeasuredCurvature(prior, columns);
+    ASSERT_TRUE(smoothed.valid);
+    EXPECT_GT(smoothed.prior_additive_variance, 0.0);
+    // The measured columns are reproduced to stencil precision.
+    EXPECT_LT((smoothed.hessian * measured - hessian * measured).norm(), 1e-2);
+    // The unmeasured block keeps the prior.
+    Eigen::MatrixXd complement = Eigen::MatrixXd::Identity(d, d) -
+                                 measured * measured.transpose();
+    EXPECT_LT((complement * (smoothed.hessian - prior) * complement).norm(),
+              1e-9);
+    // The estimated prior variance is of the perturbation's scale, and the
+    // spreads of the eigenvalues are bounded by it.
+    const double entry_variance =
+        noise.array().square().sum() / static_cast<double>(d * d);
+    EXPECT_GT(smoothed.prior_additive_variance, 0.1 * entry_variance);
+    EXPECT_LT(smoothed.prior_additive_variance, 10.0 * entry_variance);
+    for (Eigen::Index k = 0; k < d; ++k) {
+        EXPECT_LE(smoothed.floors(k), smoothed.spreads(k) + 1e-12);
+        EXPECT_LE(smoothed.spreads(k), std::sqrt(smoothed.prior_additive_variance) + 1e-12);
+    }
+    // Measuring along a posterior mode removes that mode's residual from
+    // the span and takes the eigenvalue to stencil precision.
+    const Eigen::VectorXd next =
+        gpr::optim::nextSmoothedCurvatureDirection(smoothed, 1);
+    ASSERT_EQ(next.size(), d);
+    EXPECT_NEAR(next.norm(), 1.0, 1e-12);
+    EXPECT_LT((measured.transpose() * next).norm(), 1e-10);
+    columns.push_back({next, hessian * next, variance, false});
+    const auto refined = gpr::optim::smoothMeasuredCurvature(prior, columns);
+    ASSERT_TRUE(refined.valid);
+    EXPECT_LT(refined.spreads(1), smoothed.spreads(1));
+    const Eigen::VectorXd again =
+        gpr::optim::nextSmoothedCurvatureDirection(refined, 1);
+    if (again.size() == d) EXPECT_LT((refined.measured_span.transpose() * again).norm(), 1e-10);
+}
+
+TEST(SmoothedCurvatureSpectrum, ZeroPriorLeavesTheUnmeasuredBlockUncertain)
+{
+    const Eigen::Index d = 4;
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Zero(d, d);
+    hessian.diagonal() << -3.0, 1.0, 2.0, 5.0;
+    hessian(2, 3) = hessian(3, 2) = 0.5;
+    std::vector<gpr::optim::MeasuredHessianColumn> columns;
+    Eigen::VectorXd e0 = Eigen::VectorXd::Unit(d, 0), e1 = Eigen::VectorXd::Unit(d, 1);
+    columns.push_back({e0, hessian * e0, Eigen::VectorXd::Constant(d, 1e-6), false});
+    columns.push_back({e1, hessian * e1, Eigen::VectorXd::Constant(d, 1e-6), false});
+    const auto smoothed = gpr::optim::smoothMeasuredCurvature(
+        Eigen::MatrixXd::Zero(d, d), columns);
+    ASSERT_TRUE(smoothed.valid);
+    // The measured mode is sharp in the mean matrix; the unmeasured block
+    // sits at zero with a spread of the measured entries' scale, and its
+    // samples reach below the measured lowest eigenvalue, so the sorted
+    // lowest eigenvalue carries a spread of its own.
+    EXPECT_NEAR(smoothed.mean_curvatures(0), -3.0, 1e-3);
+    EXPECT_NEAR(smoothed.curvatures(0), -3.0, 3.0 * smoothed.spreads(0) + 1e-3);
+    EXPECT_GT(smoothed.spreads(2), 0.5);
+    EXPECT_EQ(gpr::optim::softestUnmeasuredDirection(smoothed).size(), d);
+    // The complete measured span reproduces the Hessian exactly.
+    for (Eigen::Index j = 2; j < d; ++j) {
+        const Eigen::VectorXd e = Eigen::VectorXd::Unit(d, j);
+        columns.push_back({e, hessian * e, Eigen::VectorXd::Constant(d, 1e-6), false});
+    }
+    const auto complete = gpr::optim::smoothMeasuredCurvature(
+        Eigen::MatrixXd::Zero(d, d), columns);
+    ASSERT_TRUE(complete.valid);
+    EXPECT_LT((complete.hessian - hessian).norm(), 1e-4);
+    EXPECT_EQ(gpr::optim::nextSmoothedCurvatureDirection(complete, 1).size(), 0);
+}
+
+TEST(SmoothedCurvatureSpectrum, RejectsNonOrthonormalOrMismatchedColumns)
+{
+    const Eigen::Index d = 3;
+    const Eigen::MatrixXd prior = Eigen::MatrixXd::Identity(d, d);
+    std::vector<gpr::optim::MeasuredHessianColumn> columns;
+    columns.push_back({2.0 * Eigen::VectorXd::Unit(d, 0), Eigen::VectorXd::Unit(d, 0),
+                       Eigen::VectorXd::Ones(d), false});
+    EXPECT_FALSE(gpr::optim::smoothMeasuredCurvature(prior, columns).valid);
+    columns.clear();
+    columns.push_back({Eigen::VectorXd::Unit(d, 0), Eigen::VectorXd::Unit(d, 0),
+                       Eigen::VectorXd::Zero(d), false});
+    EXPECT_FALSE(gpr::optim::smoothMeasuredCurvature(prior, columns).valid);
+    columns.clear();
+    columns.push_back({Eigen::VectorXd::Unit(d, 0), Eigen::VectorXd::Unit(2, 0),
+                       Eigen::VectorXd::Ones(d), false});
+    EXPECT_FALSE(gpr::optim::smoothMeasuredCurvature(prior, columns).valid);
+}
