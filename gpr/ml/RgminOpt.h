@@ -129,7 +129,8 @@ public:
     /// the previous fit still describes the curvature at its optimum, so
     /// the next fit starts preconditioned by it (rgmin_solver_rebase drops
     /// the previous point and step state, keeps the pairs). A changed
-    /// dimension, method, tolerance, step cap or box starts cold.
+    /// dimension, method, tolerance, step cap, box or active subspace
+    /// starts cold, and so does the fit after one that did not converge.
     void setPersistentSession(bool keep) noexcept
     {
         persistent_session = keep;
@@ -171,6 +172,7 @@ private:
     bool session_has_box = false;
     Eigen::VectorXd session_lower;
     Eigen::VectorXd session_upper;
+    std::vector<bool> session_active;
     std::size_t warm_starts = 0;
 };
 
