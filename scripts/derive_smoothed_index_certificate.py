@@ -24,9 +24,11 @@ lowest eigenvalue of minus fourteen (the random-matrix edge), so the
 loop measured twenty-six of thirty-three columns on c5ht. Surrogate
 Hessian errors are structured, mostly eigenvalue errors with small
 rotations; only the couplings build a bulk, at their own fitted scale.
-All three variances are fitted by a product of measured entry marginals
-(coordinate ascent, each coordinate bracketed as in item 4). This
-composite likelihood does not include cross-entry covariance in the fit.
+The product of measured entry marginals supplies initial variance scales
+(coordinate ascent, each coordinate bracketed as in item 4). The fit
+then maximizes the joint measured-entry likelihood, which includes the
+cross-entry covariance of the eigenvalue errors. A marginal fit alone
+can assign zero coupling variance to an incompatible measured contrast.
 The data are measured Hessian columns: a central difference along the
 unit direction u is the maximum likelihood estimate of H u, and the
 stencil's truncation estimate supplies the observation variance, whose
