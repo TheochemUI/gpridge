@@ -606,3 +606,26 @@ TEST(SmoothedCurvatureSpectrum, CompleteMeasurementsRetainNoncommutingCurvature)
     const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> exact(hessian);
     EXPECT_LT((posterior.mean_curvatures - exact.eigenvalues()).norm(), 1e-10);
 }
+
+TEST(SmoothedCurvatureSpectrum, JointEvidenceMatchesDenseGaussianLikelihood)
+{
+    gpr::optim::detail::StructuredEntryMarginal evidence;
+    evidence.loading.resize(3, 2);
+    evidence.loading << 0.5, 0.5, 0.5, -0.5, 0.5, 0.5;
+    evidence.lambda_squared = Eigen::Vector2d(4.0, 16.0);
+    evidence.coupling = Eigen::Vector3d(1.0, 0.5, 1.0);
+    evidence.noise = Eigen::Vector3d(0.1, 0.05, 0.1);
+    evidence.residual = Eigen::Vector3d(1.0, 4.0, -1.0);
+    const std::vector<double> variances{0.5, 0.25, 0.4};
+    const Eigen::Vector2d eigenvalue_variance =
+        (variances[0] + variances[1] * evidence.lambda_squared.array()).matrix();
+    Eigen::Matrix3d covariance = evidence.loading *
+        eigenvalue_variance.asDiagonal() * evidence.loading.transpose();
+    covariance.diagonal() += evidence.noise + variances[2] * evidence.coupling;
+    const Eigen::LLT<Eigen::Matrix3d> factor(covariance);
+    ASSERT_EQ(factor.info(), Eigen::Success);
+    const double expected = -0.5 *
+        (2.0 * factor.matrixLLT().diagonal().array().log().sum() +
+         evidence.residual.dot(factor.solve(evidence.residual)));
+    EXPECT_NEAR(evidence(variances), expected, 1e-12);
+}
