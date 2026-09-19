@@ -30,13 +30,17 @@ namespace gpr::optim {
 /// mode) leaves the sign undetermined and widens both bounds. The bounds
 /// are the one-spread quantiles the certificate uses everywhere. The force
 /// target is the |f| at which the discriminant equals the stencil spread
-/// squared, where the sign becomes decidable at that margin.
+/// squared, where the sign becomes decidable at that margin. A target
+/// below the stencil's own force error cannot be resolved by any search
+/// this stencil judges: the target is then not decidable and the sign
+/// of the curvature at the point stands.
 struct StationaryCurvaturePosterior {
     bool valid = false;
     double lower = -std::numeric_limits<double>::infinity();
     double upper = std::numeric_limits<double>::infinity();
     double undetermined = 1.0;  ///< fraction of samples without a model root
     double force_target = std::numeric_limits<double>::infinity();
+    bool force_decidable = false;  ///< force_target resolvable at f_spread
 };
 
 inline StationaryCurvaturePosterior stationaryCurvaturePosterior(
@@ -89,6 +93,8 @@ inline StationaryCurvaturePosterior stationaryCurvaturePosterior(
     out.force_target = std::abs(b) > 0.0 && margin > 0.0
                            ? margin / (2.0 * std::abs(b))
                            : (margin > 0.0 ? std::numeric_limits<double>::infinity() : 0.0);
+    out.force_decidable =
+        std::isfinite(out.force_target) && out.force_target >= f_spread;
     out.valid = true;
     return out;
 }
