@@ -2488,6 +2488,78 @@ TEST_F(SCGTest, RgminMapStepRequiresObjectiveDecrease)
     EXPECT_LT(5.0 * theta.squaredNorm(), initial_value);
 }
 
+namespace {
+struct PersistentFitBowl {
+    void evaluate(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  gpr::EnergyAndGradient& eg)
+    {
+        Eigen::Matrix3d hessian;
+        hessian << 4.0, 1.0, 0.0, 1.0, 3.0, 1.0, 0.0, 1.0, 2.0;
+        eg.gradient = hessian * w;
+        eg.energy = 0.5 * w.dot(eg.gradient);
+    }
+};
+}  // namespace
+
+TEST_F(SCGTest, RgminFailedFitDoesNotSeedPersistentSession)
+{
+    PersistentFitBowl objective;
+    funcmin::RgminOpt optimizer;
+    optimizer.setPersistentSession(true);
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 1;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-10;
+    settings.common.tolerance_sol = 1e-10;
+    optimizer.setAlgorithmSettings(settings);
+    funcmin::MapObjectiveConfig cfg;
+    Eigen::VectorXd theta = Eigen::Vector3d(2.0, -4.0, 5.0);
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd index(0), y(0);
+    optimizer.optimize(x, index, y, theta, &PersistentFitBowl::evaluate,
+                       objective, 0.0, Eigen::VectorXd(), &cfg);
+    ASSERT_TRUE(optimizer.failedOptim);
+    ASSERT_TRUE(optimizer.exhaustedIterationBudget);
+    ASSERT_EQ(optimizer.warmStarts(), 0u);
+    settings.common.max_iter = 200;
+    optimizer.setAlgorithmSettings(settings);
+    optimizer.optimize(x, index, y, theta, &PersistentFitBowl::evaluate,
+                       objective, 0.0, Eigen::VectorXd(), &cfg);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_EQ(optimizer.warmStarts(), 0u);
+    EXPECT_LT(theta.norm(), 1e-9);
+}
+
+TEST_F(SCGTest, RgminPersistentSessionRespectsAChangedActiveSubspace)
+{
+    PersistentFitBowl objective;
+    funcmin::RgminOpt optimizer;
+    optimizer.setPersistentSession(true);
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 200;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-10;
+    settings.common.tolerance_sol = 1e-10;
+    optimizer.setAlgorithmSettings(settings);
+    funcmin::MapObjectiveConfig cfg;
+    Eigen::VectorXd theta = Eigen::Vector3d(2.0, -4.0, 5.0);
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd index(0), y(0);
+    optimizer.optimize(x, index, y, theta, &PersistentFitBowl::evaluate,
+                       objective, 0.0, Eigen::VectorXd(), &cfg);
+    ASSERT_FALSE(optimizer.failedOptim);
+    theta = Eigen::Vector3d(2.0, -4.0, 5.0);
+    cfg.active_parameters = {true, false, true};
+    optimizer.optimize(x, index, y, theta, &PersistentFitBowl::evaluate,
+                       objective, 0.0, Eigen::VectorXd(), &cfg);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_EQ(optimizer.warmStarts(), 0u);
+    EXPECT_EQ(theta(1), -4.0);
+    EXPECT_NEAR(theta(0), 1.0, 1e-9);
+    EXPECT_NEAR(theta(2), 2.0, 1e-9);
+}
+
 TEST_F(SCGTest, RgminBoxFitConvergesWithAnInactiveLengthscale)
 {
     LengthscaleSubspaceBowl objective;
