@@ -6446,6 +6446,9 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
             reference.row(0).transpose();
         const Eigen::VectorXd gradient = hessian * delta;
         const Eigen::VectorXd q = modes.transpose() * delta;
+        if (std::getenv("GPR_DIMER_TRACE"))
+            std::fprintf(stderr, "[oracle-call] %zu |delta|=%.6g q=%.4g %.4g %.4g %.4g %.4g %.4g\n",
+                         measured, delta.norm(), q(0), q(1), q(2), q(3), q(4), q(5));
         Eigen::VectorXd cross_gradient = Eigen::VectorXd::Zero(6);
         cross_gradient(1) = 3.0 * cross_quartic * q(1) * q(1) * q(2);
         cross_gradient(2) = cross_quartic * q(1) * q(1) * q(1);

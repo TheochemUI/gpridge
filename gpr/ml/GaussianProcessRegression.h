@@ -17,6 +17,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <functional>
 #include <limits>
@@ -2898,7 +2900,8 @@ private:
     bool use_ls_prior_ = false;
     bool ls_seed_chemical_floor_ = false;
     bool principled_nugget_ = false;
-    bool use_pair_local_tiles_ = true;
+    bool use_pair_local_tiles_ = std::getenv("GPR_PAIR_LOCAL_TILES") == nullptr ||
+                                 std::strcmp(std::getenv("GPR_PAIR_LOCAL_TILES"), "0") != 0;
 
 public:
     /// Training covariance assemblies that took the pair-local tiles.
