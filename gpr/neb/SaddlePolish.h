@@ -40,10 +40,14 @@ struct SaddlePolishResult {
 /// shares the observations with every training set. The reduced symmetric
 /// Hessian spans all non-rigid directions, including complements of invariant
 /// Krylov subspaces. Its spectrum includes the finite-difference error.
-/// Numerical acceptance requires one resolved negative curvature and a
-/// resolved positive second curvature. Stencil error is assessed separately.
-/// A resolved incorrect index supplies an escape mode. An unresolved
-/// curvature preserves the geometry for further measurement or refinement.
+/// The measured columns and the surrogate Hessian form the smoothed
+/// spectrum of the dimer's index certificate (SmoothedCurvatureSpectrum.h):
+/// the lowest curvature must be resolved negative and the second resolved
+/// positive, each at the larger of its posterior spread and its
+/// stationarity floor. A coarse column whose refinement can decide a sign
+/// is refined (two calls at half the step); a second curvature that stays
+/// within that irreducible resolution of zero is index one at that
+/// resolution. A resolved incorrect index supplies an escape mode.
 struct ClimbingImageIndexCertificate {
     bool evaluated = false;  ///< the surrogate Hessian was available
     std::string reason;      ///< why evaluation or sign resolution failed
@@ -52,14 +56,12 @@ struct ClimbingImageIndexCertificate {
     double surrogate_lambda2 = 0.0;
     double oracle_curvature1 = 0.0;
     double oracle_curvature2 = 0.0;
-    /// Curvature-resolution estimates multiplied by the probe step, in force
-    /// units. Direct spectral acceptance retains the full matrix's resolution. A
-    /// refined negative pair supplies the upper error on its second curvature
-    /// for rejection, retaining componentwise stencil information.
+    /// The resolution of each curvature (posterior spread or stationarity
+    /// floor, whichever is larger) multiplied by the probe step, in force
+    /// units; residual / step is the resolution in curvature units.
     double residual1 = 0.0;
     double residual2 = 0.0;
-    /// A positive bound certifies the full positive restriction through
-    /// refined weak directions and their couplings to the measured complement.
+    /// The second curvature less its resolution when it is resolved positive.
     double positive_complement_lower_bound =
         -std::numeric_limits<double>::infinity();
     int rounds = 0;         ///< Hessian-vector products taken
