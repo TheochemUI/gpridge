@@ -6023,7 +6023,8 @@ gpr::Coord triatomicReference()
 
 void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
     double hidden_curvature, bool verify_trust_anchor, double quartic,
-    double cross_stencil_error, bool verify_measured_escape_length)
+    double cross_stencil_error, bool verify_measured_escape_length,
+    double min_escape_length)
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
@@ -6104,6 +6105,11 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
                       0.9 * dimer.transition_param.max_step_length)
                 << "Measured negative curvature and measured energy descent "
                    "must permit an escape beyond the surrogate trust radius.";
+        }
+        if (min_escape_length > 0.0) {
+            EXPECT_GE(displacement.norm(), min_escape_length)
+                << "A measured descent along the mode must be followed while "
+                   "the energy keeps falling.";
         }
         if (verify_trust_anchor) {
             gpr::Coord next = recovery.R + (recovery.R - reference);
@@ -6324,6 +6330,14 @@ TEST_F(AtomicDimerTest, FiniteForceIndexUsesTheInputMassMetric)
 TEST_F(AtomicDimerTest, HigherIndexEscapeBacktracksUntilMeasuredEnergyDecreases)
 {
     verifyCompleteMeasuredTransverseSpace(-0.1, false, 200.0);
+}
+
+TEST_F(AtomicDimerTest, HigherIndexEscapeFollowsTheMeasuredDescent)
+{
+    // -0.05 q^2 + 0.5 q^4 along the hidden mode bottoms out at q = 0.22,
+    // four max steps from the refused center: the escape keeps doubling
+    // while the measured energy falls.
+    verifyCompleteMeasuredTransverseSpace(-0.1, false, 2.0, 0.0, true, 0.1);
 }
 
 void AtomicDimerTest::verifyCenteredMeasuredSpectrum()
