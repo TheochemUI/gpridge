@@ -129,8 +129,9 @@ public:
     /// the previous fit still describes the curvature at its optimum, so
     /// the next fit starts preconditioned by it (rgmin_solver_rebase drops
     /// the previous point and step state, keeps the pairs). A changed
-    /// dimension, method, tolerance, step cap, box or active subspace
-    /// starts cold, and so does the fit after one that did not converge.
+    /// dimension, method, tolerance, step cap or active subspace starts
+    /// cold, and so does the fit after one that did not converge; a changed
+    /// box is re-applied to the kept session.
     void setPersistentSession(bool keep) noexcept
     {
         persistent_session = keep;
