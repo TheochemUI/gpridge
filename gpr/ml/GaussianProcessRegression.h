@@ -256,6 +256,10 @@ struct TrainingKernelGeometry {
 /**
  * @brief Gaussian Process Regression algorithm.
  */
+/// Which statistic of the residual training energies is the constant prior
+/// mean the posterior reverts to away from the data.
+enum class PriorMeanStatistic { Mean, Maximum };
+
 class GaussianProcessRegression {
 public:
     struct ProfileSplitTotals {
@@ -1225,6 +1229,21 @@ public:
     void setDisableOutputNormalization(bool d) noexcept
     {
         disable_output_normalization_ = d;
+    }
+    /// The constant the GP reverts to away from its data. The mean of the
+    /// residual energies lets a surrogate relaxation find lower energy in
+    /// every direction the training rows never varied (a spectator bond
+    /// compressed inside one length scale reverts toward a mean that sits
+    /// below the images near the barrier); the maximum makes every such
+    /// extrapolation uphill, so the band relaxes where the data supports it
+    /// and the acquisition measures the boundary.
+    void setPriorMeanStatistic(PriorMeanStatistic statistic) noexcept
+    {
+        prior_mean_statistic_ = statistic;
+    }
+    [[nodiscard]] PriorMeanStatistic priorMeanStatistic() const noexcept
+    {
+        return prior_mean_statistic_;
     }
     [[nodiscard]] bool getDisableOutputNormalization() const noexcept
     {
@@ -3076,6 +3095,7 @@ private:
 
     // When true, setHyperparameters leaves y_scale_=1, y_mean_=0 (raw targets).
     bool disable_output_normalization_ = false;
+    PriorMeanStatistic prior_mean_statistic_ = PriorMeanStatistic::Mean;
     bool use_zbl_prior_mean_ = false;
     std::unique_ptr<priors::ZBLPriorMean> zbl_prior_mean_;
     bool use_ff_prior_mean_ = false;
@@ -3100,6 +3120,10 @@ private:
                                       Eigen::Index energy_count,
                                       Eigen::VectorXd& targets) const;
     void addPriorMeanToObservation(Observation& observation) const;
+    /// Mean, unbiased variance and maximum of the residual energies (after
+    /// the prior mean) of an observation set.
+    void residualEnergyStatistics(const Observation& observation, double& mean,
+                                  double& variance, double& maximum) const;
     void residualEnergyStatistics(const Observation& observation, double& mean,
                                   double& variance) const;
     StableBasisND hssvd_basis_;

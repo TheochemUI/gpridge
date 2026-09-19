@@ -606,6 +606,8 @@ struct GPNEBConfig {
     bool environment_residuals = false;
     // Additive two-body correction candidate of the active refit.
     bool additive_pair_residuals = true;
+    // Statistic of the residual energies the GP reverts to off its data.
+    PriorMeanStatistic prior_mean_statistic = PriorMeanStatistic::Mean;
     // GP conditioning knobs forwarded onto the GP-OIE GaussianProcessRegression
     // via applyConfigToGP. Each replaces a former getenv toggle (no env vars).
     // use_ls_prior: two-sided chemistry-centred log-Gaussian length-scale prior
