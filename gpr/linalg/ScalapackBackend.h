@@ -17,6 +17,8 @@
 #include <vector>
 
 #include "DistributedState.h"
+#include "LinalgThreads.h"
+#include "LocalExecutor.h"
 #include "MpiCollectives.h"
 #ifdef GPR_LINALG_SLATE
 #include "SlateKernels.h"
@@ -705,6 +707,40 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
     return Y.transpose() * Y;
 }
 
+/// Raises the BLAS thread count to the kernel-block worker count for the
+/// scope of a large dense solve and restores it afterwards.
+class ScopedSolveThreads {
+public:
+    ScopedSolveThreads() noexcept
+        : previous_(blasThreadCount()),
+          raised_(previous_ > 0 &&
+                  LocalExecutor().concurrency() > previous_)
+    {
+        if (raised_) configureLinalgThreads(LocalExecutor().concurrency());
+        if (std::getenv("GPR_GEOM_DEBUG") != nullptr) {
+            static bool reported = false;
+            if (!reported) {
+                reported = true;
+                std::fprintf(stderr,
+                             "[solve-threads] previous=%d workers=%d raised=%d "
+                             "now=%d\n",
+                             previous_, LocalExecutor().concurrency(),
+                             raised_ ? 1 : 0, blasThreadCount());
+            }
+        }
+    }
+    ~ScopedSolveThreads()
+    {
+        if (raised_) configureLinalgThreads(previous_);
+    }
+    ScopedSolveThreads(const ScopedSolveThreads&) = delete;
+    ScopedSolveThreads& operator=(const ScopedSolveThreads&) = delete;
+
+private:
+    int previous_ = 0;
+    bool raised_ = false;
+};
+
 inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
     const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b, int m,
     int ncols, DistributedState& st = DistributedState::instance())
@@ -719,10 +755,16 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
 
     int local_desc_b[9];
     std::copy_n(desc_b, 9, local_desc_b);
-    cached_trsm_left_lower(m, ncols, b_buf.data(), local_desc_b,
-                           /*transpose=*/false,
-                           "forward_solve_mat_colwise_squared_norm_distributed",
-                           st);
+    {
+        // One tall triangular solve against every training row: the
+        // kernel-block workers are idle here, so their cores drive the BLAS
+        // for the duration of the solve.
+        ScopedSolveThreads solve_threads;
+        cached_trsm_left_lower(
+            m, ncols, b_buf.data(), local_desc_b,
+            /*transpose=*/false,
+            "forward_solve_mat_colwise_squared_norm_distributed", st);
+    }
 
     const int local_rows = st.local_rows(m);
     const int local_cols = st.local_cols(ncols);
