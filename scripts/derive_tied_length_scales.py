@@ -37,9 +37,16 @@ h grows with the row count; the rule applied is the BIC form,
 
     release c  iff  g_c^2 / (2 h_c) > 0.5 log n,
 
-and refreeze c iff the quadratic gain of its current deviation, 0.5 h_c
-delta_c^2, falls below the same 0.5 log n. Both sides are checked here on
-a quadratic objective where the Laplace integral is exact.
+checked here on a quadratic objective where the Laplace integral is exact.
+
+In the code the rule screens a trial release and the decision stands on
+the realized change of the fitted objective: each fit's realized gain
+less 0.5 log n feeds Page's cumulative sum per type, floored at zero, and
+the type is released when the sum reaches 0.5 log n (Page 1954). The
+curvatures h_c of the screen are Hutchinson estimates of the Hessian
+diagonal from gradient differences along random sign vectors (Bekas,
+Kokiopoulou and Saad 2007), refined by exact probes of the coordinates
+still ambiguous to one standard error.
 """
 
 import sympy as sp
@@ -90,10 +97,14 @@ def main() -> None:
     occam = sp.Rational(1, 2) * sp.log((c * n) * tau**2 / (2 * sp.pi))
     assert sp.simplify(sp.diff(occam, n) - 1 / (2 * n)) == 0
 
-    # Refreeze: at deviation delta the tied value costs 0.5 h delta^2 against the
-    # released optimum, the mirror of the release gain.
-    fitted = -sp.Rational(1, 2) * h * delta**2
-    assert sp.simplify(quadratic.subs(g, -h * delta).subs(delta, 0) - quadratic.subs(g, -h * delta) - (-fitted)) == 0
+    # Hutchinson: for Rademacher z the expectation of z_i (H z)_i is H_ii.
+    H = sp.Matrix(2, 2, sp.symbols("H00 H01 H01 H11", real=True))
+    diag_estimate = 0
+    for z0 in (1, -1):
+        for z1 in (1, -1):
+            z = sp.Matrix([z0, z1])
+            diag_estimate += sp.Rational(1, 4) * z[0] * (H * z)[0]
+    assert sp.simplify(diag_estimate - H[0, 0]) == 0
     # Pooled motion scale: the group's sqrt of summed squares equals the
     # scale of the union of features.
     v = sp.symbols("v0:5", positive=True)

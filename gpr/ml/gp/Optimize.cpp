@@ -21,6 +21,7 @@
 #include <iomanip>
 #include <limits>
 #include <optional>
+#include <random>
 #include <type_traits>
 #include <typeinfo>
 #include <unordered_set>
@@ -1791,21 +1792,29 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                            length_scale_ties_.released.end(), true);
         log_man << "\n";
     }
-    // Release or refreeze tied length scales on the evidence at the fitted
-    // point. The quadratic model along a candidate's own coordinate, with
-    // curvature from one gradient probe, screens the candidates: a tied
-    // member is a release candidate when its own scale would lower the
-    // objective by more than the Occam cost of one parameter, half the log
-    // of the row count, and a released scale is a refreeze candidate when
-    // its deviation from its group is worth less than that. Each accepted
-    // set is then refitted, and the decision stands on the realized change
-    // of the negative log marginal likelihood against the same cost: the
-    // Bayesian information criterion on maximized likelihoods, with the
-    // quadratic model as a filter only.
+    // Release tied length scales on accumulated evidence. Releases are
+    // monotone: a released scale stays its own. Each fit screens the tied
+    // members by the quadratic model along their own coordinate, g^2/(2h)
+    // against the Occam cost of one parameter, half the log of the row
+    // count. The curvatures h come from Hutchinson's diagonal estimator
+    // (Bekas, Kokiopoulou and Saad 2007): gradient differences along
+    // random sign vectors over the candidate coordinates, taken one at a
+    // time until every candidate is settled to one standard error or the
+    // candidates still ambiguous number no more than the probes spent, at
+    // which point those are probed exactly. The screened set is released
+    // in a trial refit, the realized change of the negative log marginal
+    // likelihood is attributed to the candidates in proportion to their
+    // predicted gains, and each candidate's share less the Occam cost
+    // feeds its cumulative sum (Page 1954), floored at zero; a candidate
+    // whose sum reaches the Occam cost is released, the others return to
+    // their groups. Evidence from one subset fit that falls short is thus
+    // kept, and a marginal scale is released only once several fits agree.
     auto review_length_scale_ties = [&](auto& objective, auto callback) {
         if (!ties_active || failedOptimizer) return;
         const auto t0 = std::chrono::steady_clock::now();
         auto& ties = length_scale_ties_;
+        if (ties.evidence.size() != ties.parent.size())
+            ties.evidence.assign(ties.parent.size(), 0.0);
         const auto evaluate = [&](const Eigen::VectorXd& point, double& nlml,
                                   Eigen::VectorXd& gradient) {
             nlml = 0.0;
@@ -1826,56 +1835,115 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         if (!evaluate(parameters_cf, nlml0, base)) return;
         const double step =
             std::cbrt(std::numeric_limits<double>::epsilon());
-        int probed = 0;
-        std::vector<Index_t> release, refreeze;
+        // Candidates: tied members the data identify.
+        std::vector<Index_t> candidates;
         for (Index_t t = 0; t < ties.count(); ++t) {
             const auto index = static_cast<std::size_t>(t);
-            const bool own = ties.released[index];
-            const bool tied_member = !own && ties.leader[index] != t;
-            if (!own && !tied_member) continue;  // a group's leader
-            const Index_t p = 1 + t;
+            if (ties.released[index] || ties.leader[index] == t) continue;
+            const auto p = static_cast<std::size_t>(1 + t);
             if (scg_opt_settings.active_parameters.size() ==
                     static_cast<std::size_t>(parameters_cf.size()) &&
-                !scg_opt_settings.active_parameters[static_cast<std::size_t>(p)])
+                !scg_opt_settings.active_parameters[p])
                 continue;
-            Index_t parent_leader = ties.count();
-            if (own) {
-                // The deviation is measured from the parent group's scale.
-                for (Index_t u = 0; u < ties.count(); ++u) {
-                    const auto j = static_cast<std::size_t>(u);
-                    if (!ties.released[j] &&
-                        ties.parent[j] == ties.parent[index] &&
-                        ties.leader[j] == u) {
-                        parent_leader = u;
-                        break;
-                    }
-                }
-                if (parent_leader == ties.count()) continue;
-            }
-            Eigen::VectorXd probe = parameters_cf;
-            probe(p) += step;
+            candidates.push_back(t);
+        }
+        if (candidates.empty()) return;
+        const auto gain_at = [&](Index_t t, double curvature) {
+            const double g = base(1 + t);
+            return curvature > 0.0 ? g * g / (2.0 * curvature)
+                                   : std::numeric_limits<double>::infinity();
+        };
+        // Hutchinson diagonal over the candidate coordinates.
+        const std::size_t count = candidates.size();
+        std::vector<double> sum(count, 0.0), sum_sq(count, 0.0);
+        std::vector<int> settled(count, 0);  // 1 pass, -1 fail, 0 ambiguous
+        std::vector<double> curvature(count, 0.0);
+        int probes = 0;
+        std::mt19937_64 signs(static_cast<std::uint64_t>(
+            opt_energy_and_gradient.size() + ties.count()));
+        const auto probe_along = [&](const Eigen::VectorXd& direction,
+                                     Eigen::VectorXd& hv) {
+            Eigen::VectorXd point = parameters_cf + step * direction;
             double nlml_probe = 0.0;
             Eigen::VectorXd shifted;
-            ++probed;
-            if (!evaluate(probe, nlml_probe, shifted)) continue;
-            const double curvature = (shifted(p) - base(p)) / step;
-            if (!(curvature > 0.0) || !std::isfinite(curvature)) continue;
-            if (tied_member) {
-                if (base(p) * base(p) / (2.0 * curvature) > occam)
-                    release.push_back(t);
-            } else {
-                const double deviation =
-                    parameters_cf(p) - parameters_cf(1 + parent_leader);
-                if (0.5 * curvature * deviation * deviation < occam)
-                    refreeze.push_back(t);
+            ++probes;
+            if (!evaluate(point, nlml_probe, shifted)) return false;
+            hv = (shifted - base) / step;
+            return true;
+        };
+        bool stochastic = count > 2;
+        if (stochastic) {
+            std::vector<int> z(count, 1);
+            for (std::size_t i = 1; i <= count; ++i) {
+                for (std::size_t c = 0; c < count; ++c)
+                    z[c] = (signs() & 1U) ? 1 : -1;
+                Eigen::VectorXd direction =
+                    Eigen::VectorXd::Zero(parameters_cf.size());
+                for (std::size_t c = 0; c < count; ++c)
+                    direction(1 + candidates[c]) = z[c];
+                Eigen::VectorXd hv;
+                if (!probe_along(direction, hv)) {
+                    stochastic = false;
+                    break;
+                }
+                for (std::size_t c = 0; c < count; ++c) {
+                    const double d = z[c] * hv(1 + candidates[c]);
+                    sum[c] += d;
+                    sum_sq[c] += d * d;
+                }
+                if (i < 2) continue;
+                std::size_t ambiguous = 0;
+                for (std::size_t c = 0; c < count; ++c) {
+                    const double mean = sum[c] / static_cast<double>(i);
+                    const double variance =
+                        std::max(0.0, sum_sq[c] / static_cast<double>(i) -
+                                          mean * mean);
+                    const double error =
+                        std::sqrt(variance / static_cast<double>(i - 1));
+                    const double low = mean - error, high = mean + error;
+                    if (low > 0.0 && gain_at(candidates[c], low) > occam) {
+                        settled[c] = 1;
+                        curvature[c] = mean;
+                    } else if (high > 0.0 &&
+                               gain_at(candidates[c], high) < occam) {
+                        settled[c] = -1;
+                        curvature[c] = mean;
+                    } else {
+                        settled[c] = 0;
+                        ++ambiguous;
+                    }
+                }
+                if (ambiguous == 0 || ambiguous <= i) break;
             }
         }
-        // Try one structural change: refit and keep it when the realized
-        // likelihood change pays the Occam cost of the parameters moved.
-        int released_now = 0, refrozen_now = 0;
-        const auto attempt = [&](const std::vector<Index_t>& set,
-                                 bool releasing, double& nlml_current) {
-            if (set.empty()) return;
+        // Exact probes for the ambiguous candidates, or for all of them
+        // when the stochastic screen was not used.
+        for (std::size_t c = 0; c < count; ++c) {
+            if (stochastic && settled[c] != 0) continue;
+            Eigen::VectorXd direction =
+                Eigen::VectorXd::Zero(parameters_cf.size());
+            direction(1 + candidates[c]) = 1.0;
+            Eigen::VectorXd hv;
+            if (!probe_along(direction, hv)) {
+                settled[c] = -1;
+                continue;
+            }
+            curvature[c] = hv(1 + candidates[c]);
+            settled[c] = curvature[c] > 0.0 &&
+                                 gain_at(candidates[c], curvature[c]) > occam
+                             ? 1
+                             : -1;
+        }
+        std::vector<Index_t> screened;
+        std::vector<double> predicted;
+        for (std::size_t c = 0; c < count; ++c) {
+            if (settled[c] != 1) continue;
+            screened.push_back(candidates[c]);
+            predicted.push_back(gain_at(candidates[c], curvature[c]));
+        }
+        int released_now = 0;
+        if (!screened.empty()) {
+            // Trial release of the screened set.
             const std::vector<bool> released_before = ties.released;
             const Eigen::VectorXd parameters_before = parameters_cf;
             const Eigen::VectorXd prior_weight_before =
@@ -1883,11 +1951,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             const auto mask_before = scg_opt_settings.active_parameters;
             const Eigen::VectorXd lower_before = parameter_lower;
             const Eigen::VectorXd upper_before = parameter_upper;
-            for (const Index_t t: set)
-                ties.released[static_cast<std::size_t>(t)] = releasing;
+            for (const Index_t t: screened)
+                ties.released[static_cast<std::size_t>(t)] = true;
             refreshLengthScaleLeaders();
             refresh_tie_structure();
-            tieLengthScaleParameters(parameters_cf);
             detail::TiedLengthScaleObjective<std::decay_t<decltype(objective)>>
                 tied{objective, *this};
             optimize_objective(tied);
@@ -1896,46 +1963,64 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             Eigen::VectorXd gradient_after;
             const bool ok = !failedOptimizer &&
                             evaluate(parameters_cf, nlml_after, gradient_after);
-            const double cost = occam * static_cast<double>(set.size());
-            const double change = nlml_current - nlml_after;  // > 0: better
-            const bool keep = ok && (releasing ? change > cost
-                                               : -change < cost);
+            const double change = ok ? nlml0 - nlml_after : 0.0;
+            double predicted_total = 0.0;
+            for (const double g: predicted) predicted_total += g;
+            std::vector<Index_t> keep;
+            for (std::size_t k = 0; k < screened.size(); ++k) {
+                const auto index = static_cast<std::size_t>(screened[k]);
+                const double share =
+                    predicted_total > 0.0 ? change * predicted[k] / predicted_total
+                                          : change / static_cast<double>(screened.size());
+                double& evidence = ties.evidence[index];
+                evidence = ok ? std::max(0.0, evidence + share - occam) : evidence;
+                if (ok && evidence >= occam) keep.push_back(screened[k]);
+            }
             if (report_level >= 1) {
-                log_man << "Length-scale ties: "
-                        << (releasing ? "releasing " : "refreezing ")
-                        << set.size() << " pair type(s)";
-                for (const Index_t t: set)
-                    log_man << " " << t << "/"
-                            << ties.parent[static_cast<std::size_t>(t)];
-                log_man << (ok ? " changed the objective by " : " failed; ")
+                log_man << "Length-scale ties: trial release of "
+                        << screened.size() << " pair type(s)";
+                for (std::size_t k = 0; k < screened.size(); ++k)
+                    log_man << " " << screened[k] << "/"
+                            << ties.parent[static_cast<std::size_t>(screened[k])]
+                            << "(" << ties.evidence[static_cast<std::size_t>(
+                                          screened[k])]
+                            << ")";
+                log_man << (ok ? " changed the objective by "
+                               : " failed; ")
                         << (ok ? std::to_string(change) : std::string())
-                        << " against " << cost << ": "
-                        << (keep ? "kept" : "reverted") << ".\n";
+                        << " against " << occam << " per parameter: "
+                        << keep.size() << " released.\n";
             }
-            if (keep) {
-                nlml_current = nlml_after;
-                (releasing ? released_now : refrozen_now) +=
-                    static_cast<int>(set.size());
-                return;
+            if (keep.size() == screened.size() && ok) {
+                released_now = static_cast<int>(keep.size());
+            } else {
+                // Return the others to their groups; a kept release keeps
+                // its fitted scale, the next fit refines the rest.
+                ties.released = released_before;
+                for (const Index_t t: keep)
+                    ties.released[static_cast<std::size_t>(t)] = true;
+                refreshLengthScaleLeaders();
+                if (keep.empty()) {
+                    parameters_cf = parameters_before;
+                    map_objective_config.prior_weight = prior_weight_before;
+                    scg_opt_settings.active_parameters = mask_before;
+                    parameter_lower = lower_before;
+                    parameter_upper = upper_before;
+                    map_objective_config.parameter_lower = parameter_lower;
+                    map_objective_config.parameter_upper = parameter_upper;
+                } else {
+                    refresh_tie_structure();
+                    tieLengthScaleParameters(parameters_cf);
+                }
+                released_now = static_cast<int>(keep.size());
+                failedOptimizer = false;
             }
-            ties.released = released_before;
-            refreshLengthScaleLeaders();
-            parameters_cf = parameters_before;
-            map_objective_config.prior_weight = prior_weight_before;
-            scg_opt_settings.active_parameters = mask_before;
-            parameter_lower = lower_before;
-            parameter_upper = upper_before;
-            map_objective_config.parameter_lower = parameter_lower;
-            map_objective_config.parameter_upper = parameter_upper;
-            failedOptimizer = false;
-        };
-        double nlml_current = nlml0;
-        attempt(release, true, nlml_current);
-        attempt(refreeze, false, nlml_current);
-        if (report_level >= 1 && (probed > 0 || released_now + refrozen_now > 0)) {
-            log_man << "Length-scale ties: " << probed << " probes, "
-                    << released_now << " released, " << refrozen_now
-                    << " refrozen, "
+        }
+        if (report_level >= 1 && (probes > 0 || released_now > 0)) {
+            log_man << "Length-scale ties: " << probes << " probes ("
+                    << (stochastic ? "stochastic" : "exact") << "), "
+                    << screened.size() << " screened, " << released_now
+                    << " released, "
                     << std::count(ties.released.begin(), ties.released.end(),
                                   true)
                     << "/" << ties.count() << " own scales, occam " << occam
