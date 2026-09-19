@@ -1098,6 +1098,15 @@ private:
     /// Oracle calls of the last index certificate's stencils; these are
     /// not training rows.
     std::size_t last_certificate_probe_calls_ = 0;
+    /// The force criterion the run was configured with, restored at every
+    /// search start; a certificate may tighten stop_citeria_dimer.force
+    /// for the rest of one search (see resolveAdditionalNegativeMode).
+    double configured_force_criterion_ =
+        std::numeric_limits<double>::quiet_NaN();
+    /// The force the last certificate asked the search to converge to
+    /// before deciding a mode's sign; infinity when none.
+    double last_certificate_force_target_ =
+        std::numeric_limits<double>::infinity();
     std::uint64_t all_obs_revision_ = 0;
     std::uint64_t optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
 #ifdef USE_READCON_DB
