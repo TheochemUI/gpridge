@@ -103,6 +103,13 @@ def main():
     # the global optimum of the three scalar Gaussian variance likelihoods.
     assert (eigenbasis_entries * fitted_covariance * eigenbasis_entries.T
             == sp.diag(*[v ** 2 for v in transformed_residual]))
+    # Isotropic column noise contributes the same diagonal/half-off-diagonal
+    # pattern as coupling error. For noise below 2 the optimum subtracts
+    # exactly that noise variance from the coupling component.
+    noisy_optimum = {absolute: 14, coupling: 2 - stencil}
+    assert sp.simplify(sp.diff(joint_nll, absolute).subs(noisy_optimum)) == 0
+    assert sp.simplify(sp.diff(joint_nll, coupling).subs(noisy_optimum)) == 0
+    assert sp.simplify(noisy.subs(noisy_optimum) - fitted_covariance) == sp.zeros(3)
 
     # Changing curvature units scales absolute, coupling and stencil
     # variances by s^2; relative variance is dimensionless. The objective

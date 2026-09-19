@@ -631,3 +631,32 @@ TEST(SmoothedCurvatureSpectrum, JointEvidenceMatchesDenseGaussianLikelihood)
                 evidence.residual.dot(factor.solve(evidence.residual)));
     EXPECT_NEAR(evidence(variances), expected, 1e-12);
 }
+
+TEST(SmoothedCurvatureSpectrum, JointEvidenceFitIsInvariantUnderCurvatureUnits)
+{
+    Eigen::Matrix2d prior;
+    prior << 1.0, -3.0, -3.0, 1.0;
+    Eigen::Matrix2d hessian;
+    hessian << 2.0, 1.0, 1.0, 0.0;
+    // In the prior eigenbasis the independent residuals are (4, 1, -4).
+    // Matching their squared values gives v_abs=14, v_rel=0 and
+    // v_cpl=2-noise; derive_structured_hessian_conditioning.py verifies it.
+    const double noise = 0.1;
+    for (const double scale: {1.0, 1e-6, 1e6}) {
+        SCOPED_TRACE(scale);
+        const double variance_scale = scale * scale;
+        std::vector<gpr::optim::MeasuredHessianColumn> columns;
+        for (Eigen::Index j = 0; j < 2; ++j)
+            columns.push_back(
+                {Eigen::Vector2d::Unit(j), scale * hessian.col(j),
+                 Eigen::Vector2d::Constant(variance_scale * noise), false});
+        const auto posterior =
+            gpr::optim::smoothMeasuredCurvature(scale * prior, columns);
+        ASSERT_TRUE(posterior.valid);
+        EXPECT_NEAR(posterior.prior_absolute_variance / variance_scale, 14.0,
+                    1e-5);
+        EXPECT_NEAR(posterior.prior_relative_variance, 0.0, 1e-5);
+        EXPECT_NEAR(posterior.prior_coupling_variance / variance_scale,
+                    2.0 - noise, 1e-5);
+    }
+}
