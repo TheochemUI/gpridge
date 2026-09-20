@@ -1574,14 +1574,29 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             if (measured_count < dimension && measured.valid &&
                 measured.curvatures(0) < -measured.resolution &&
                 measured.curvatures(1) > measured.resolution) {
-                const Eigen::VectorXd next =
-                    gpr::optim::nextMeasuredCurvatureDirection(
-                        measured_basis, measured_action, measured,
-                        Eigen::MatrixXd::Identity(dimension, dimension), {},
-                        prior);
-                if (next.size() != dimension || !measure_column(next))
-                    return false;
-                continue;
+                const Eigen::MatrixXd completed =
+                    gpr::optim::completeMeasuredHessian(
+                        prior, measured_basis, measured_action);
+                const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> proposed(
+                    completed, Eigen::EigenvaluesOnly);
+                double measured_variance = 0.0;
+                for (const auto& column: columns)
+                    measured_variance += column.variance.sum();
+                // A proposed soft sign within the measured stencil error
+                // needs the uncertainty model to choose between a new
+                // direction and a refinement of the measured columns.
+                if (proposed.info() == Eigen::Success &&
+                    proposed.eigenvalues().head(2).cwiseAbs().minCoeff() >
+                        std::sqrt(measured_variance)) {
+                    const Eigen::VectorXd next =
+                        gpr::optim::nextMeasuredCurvatureDirection(
+                            measured_basis, measured_action, measured,
+                            Eigen::MatrixXd::Identity(dimension, dimension),
+                            {}, prior);
+                    if (next.size() != dimension || !measure_column(next))
+                        return false;
+                    continue;
+                }
             }
             {
                 const auto smoothing_start = std::chrono::steady_clock::now();
