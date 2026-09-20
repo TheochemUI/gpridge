@@ -3901,6 +3901,56 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       DirectionalGeometryFailureIsCollectiveAndRecoverable)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    int rank = 0;
+#ifdef GPR_LINALG_SCALAPACK
+    this->backend().distributed().initialize(static_cast<int>(x1.rows()));
+    int world_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &world_size);
+    ASSERT_EQ(this->backend().distributed().nprocs(), world_size);
+    rank = this->backend().distributed().myrank();
+#endif
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(x1, x1_ind, geom));
+    ASSERT_FALSE(geom.blocks.empty());
+    ASSERT_EQ(geom.blocks.front().derivative_options, 0);
+    Eigen::VectorXd dimensions;
+    this->extractUniqueIndices(x1_ind, dimensions);
+    const Eigen::VectorXd direction =
+        Eigen::VectorXd::LinSpaced(inputs.w.size(), -0.5, 0.375);
+    EigenMatrix expected_first, expected_second;
+    ASSERT_TRUE(this->assembleDirectionalCovarianceDerivativesFromGeometry(
+        geom, x1, x1_ind, dimensions, direction, expected_first,
+        expected_second, /*serial_per_rank=*/true));
+
+    const auto expect_rejection_then_recovery = [&]() {
+        EigenMatrix first, second;
+        EXPECT_FALSE(this->assembleDirectionalCovarianceDerivativesFromGeometry(
+            geom, x1, x1_ind, dimensions, direction, first, second,
+            /*serial_per_rank=*/false));
+        EXPECT_EQ(first.size(), 0);
+        EXPECT_EQ(second.size(), 0);
+        geom.valid = true;
+        geom.blocks.front().geometry.valid = true;
+        ASSERT_TRUE(this->assembleDirectionalCovarianceDerivativesFromGeometry(
+            geom, x1, x1_ind, dimensions, direction, first, second,
+            /*serial_per_rank=*/false));
+        EXPECT_TRUE(first.isApprox(expected_first, 1e-12));
+        EXPECT_TRUE(second.isApprox(expected_second, 1e-12));
+    };
+
+    // Block zero belongs to rank zero; every other rank has valid geometry.
+    if (rank == 0) geom.blocks.front().geometry.valid = false;
+    expect_rejection_then_recovery();
+    // Descriptor validation also participates in the failure agreement.
+    if (rank == 0) geom.valid = false;
+    expect_rejection_then_recovery();
+}
+
+TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryDirectionalDerivativesMatchLivePath)
 {
     const TrainingGeometryInputs inputs =
