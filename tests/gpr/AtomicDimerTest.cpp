@@ -4140,79 +4140,6 @@ TEST_F(AtomicDimerTest, AnalyticHssvdPureStepUsesModeDespiteAlignedStencil)
     EXPECT_GT(hvp_calls, 0u);
 }
 
-void AtomicDimerTest::verifyAnalyticSpectrumWithAlignedStencil(
-    bool active_residual)
-{
-    initializeRecoveryCommunicator();
-    const gpr::Coord reference = triatomicReference();
-    initializeTriatomicDimerForHssvdTest(dimer, reference);
-    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
-    auto* model = dimer.getGPRModel();
-    model->setHssvdBackend(active_residual);
-    model->setDisableOutputNormalization(true);
-    setObservedDataAndFitGPR(surface.stencilTraining(reference));
-    if (active_residual) {
-        gpr::Observation row;
-        row.R = reference;
-        row.R(0, 5) += 0.03;
-        const auto [energy, gradient] = surface(row.R.row(0).transpose());
-        row.E = gpr::FieldMatrixd::Constant(1, 1, energy);
-        row.G = gradient.transpose();
-        dimer.all_obs.append(row);
-        ASSERT_TRUE(model->conditionActivePosterior(
-            dimer.all_obs, std::make_shared<gpr::Sexpat>(
-                               model->getSexpAtCovarianceFunction())));
-        ASSERT_TRUE(model->hasActivePosterior());
-    }
-    ASSERT_FALSE(model->hasReusableHssvdPosterior());
-    dimer.setUseHssvdAnalyticCurvature(true);
-    ASSERT_EQ(dimer.max_iter_relax_rot.inner, 0);
-
-    gpr::Observation midpoint;
-    midpoint.R = reference;
-    midpoint.R(0, 3) += 0.02;
-    gpr::Coord orient = gpr::Coord::Zero(1, reference.cols());
-    orient(0, 3) = 1.0;
-    orient(0, 6) = -1.0;
-    orient.normalize();
-    gpr::Observation approximate;
-    approximate.R = midpoint.R;
-    gpr::Coord image;
-    dimer.updateLocation(orient, midpoint.R, image);
-    gpr::field::appendRows(approximate.R, image);
-    dimer.calculateApproximatePotential(approximate);
-    // An aligned finite stencil certifies its axis, not the complete
-    // analytic spectrum required by the requested translation model.
-    approximate.G.row(1) = approximate.G.row(0) + orient.row(0);
-    ASSERT_TRUE(dimer.isApproximateRotationalConvergenceReached(
-        orient, approximate, dimer.stop_citeria_gpr.angle_rotation));
-    dimer.surrogate_spectrum_.valid = false;
-    gpr::LBFGSInfo rotation;
-    const double curvature =
-        dimer.performSurrogateRotation(midpoint, approximate, orient, rotation);
-
-    const auto& spectrum = dimer.surrogate_spectrum_;
-    ASSERT_TRUE(spectrum.valid);
-    ASSERT_EQ(spectrum.curvatures.size(), 3);
-    ASSERT_GE(spectrum.mode_index, 0);
-    EXPECT_TRUE(spectrum.R.isApprox(midpoint.R));
-    EXPECT_LT(curvature, 0.0);
-    EXPECT_NEAR(curvature, spectrum.curvatures(spectrum.mode_index), 1.0e-10);
-    EXPECT_NEAR(std::abs(orient.row(0).dot(
-                    spectrum.modes.col(spectrum.mode_index))),
-                1.0, 1.0e-10);
-}
-
-TEST_F(AtomicDimerTest, AnalyticCholeskySpectrumSurvivesAlignedStencil)
-{
-    verifyAnalyticSpectrumWithAlignedStencil(false);
-}
-
-TEST_F(AtomicDimerTest, AnalyticActiveSpectrumSurvivesAlignedStencil)
-{
-    verifyAnalyticSpectrumWithAlignedStencil(true);
-}
-
 TEST_F(AtomicDimerTest, AnalyticHssvdAlignmentTracksCertifiedModeAfterSeed)
 {
     gpr::Coord reference(1, 9);
@@ -6933,6 +6860,79 @@ void AtomicDimerTest::verifyFailedContourPreviewRetainsModel()
 // displaced along and across the mode it lands near the surrogate saddle
 // in one step, where a constant-scaled steepest-descent step moves a
 // fraction of a percent of the way.
+void AtomicDimerTest::verifyAnalyticSpectrumWithAlignedStencil(
+    bool active_residual)
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    auto* model = dimer.getGPRModel();
+    model->setHssvdBackend(active_residual);
+    model->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    if (active_residual) {
+        gpr::Observation row;
+        row.R = reference;
+        row.R(0, 5) += 0.03;
+        const auto [energy, gradient] = surface(row.R.row(0).transpose());
+        row.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+        row.G = gradient.transpose();
+        dimer.all_obs.append(row);
+        ASSERT_TRUE(model->conditionActivePosterior(
+            dimer.all_obs, std::make_shared<gpr::Sexpat>(
+                               model->getSexpAtCovarianceFunction())));
+        ASSERT_TRUE(model->hasActivePosterior());
+    }
+    ASSERT_FALSE(model->hasReusableHssvdPosterior());
+    dimer.setUseHssvdAnalyticCurvature(true);
+    ASSERT_EQ(dimer.max_iter_relax_rot.inner, 0);
+
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.R(0, 3) += 0.02;
+    gpr::Coord orient = gpr::Coord::Zero(1, reference.cols());
+    orient(0, 3) = 1.0;
+    orient(0, 6) = -1.0;
+    orient.normalize();
+    gpr::Observation approximate;
+    approximate.R = midpoint.R;
+    gpr::Coord image;
+    dimer.updateLocation(orient, midpoint.R, image);
+    gpr::field::appendRows(approximate.R, image);
+    dimer.calculateApproximatePotential(approximate);
+    // An aligned finite stencil certifies its axis, not the complete
+    // analytic spectrum required by the requested translation model.
+    approximate.G.row(1) = approximate.G.row(0) + orient.row(0);
+    ASSERT_TRUE(dimer.isApproximateRotationalConvergenceReached(
+        orient, approximate, dimer.stop_citeria_gpr.angle_rotation));
+    dimer.surrogate_spectrum_.valid = false;
+    gpr::LBFGSInfo rotation;
+    const double curvature =
+        dimer.performSurrogateRotation(midpoint, approximate, orient, rotation);
+
+    const auto& spectrum = dimer.surrogate_spectrum_;
+    ASSERT_TRUE(spectrum.valid);
+    ASSERT_EQ(spectrum.curvatures.size(), 3);
+    ASSERT_GE(spectrum.mode_index, 0);
+    EXPECT_TRUE(spectrum.R.isApprox(midpoint.R));
+    EXPECT_LT(curvature, 0.0);
+    EXPECT_NEAR(curvature, spectrum.curvatures(spectrum.mode_index), 1.0e-10);
+    EXPECT_NEAR(std::abs(orient.row(0).dot(
+                    spectrum.modes.col(spectrum.mode_index))),
+                1.0, 1.0e-10);
+}
+
+TEST_F(AtomicDimerTest, AnalyticCholeskySpectrumSurvivesAlignedStencil)
+{
+    verifyAnalyticSpectrumWithAlignedStencil(false);
+}
+
+TEST_F(AtomicDimerTest, AnalyticActiveSpectrumSurvivesAlignedStencil)
+{
+    verifyAnalyticSpectrumWithAlignedStencil(true);
+}
+
 void AtomicDimerTest::verifyProjectedStepContractsToTheSurrogateSaddle()
 {
     initializeRecoveryCommunicator();
