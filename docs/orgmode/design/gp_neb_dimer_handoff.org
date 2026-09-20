@@ -73,6 +73,16 @@ even when the fitted theta remains unchanged. A lost local factor follows the
 same shared-measure conditioning path. Failed conditioning does not trigger
 an independent local estimate of the hyperparameter weights.
 
+Global conditioning records the training revision separately from factor
+ownership and the last parameter fit. A factor can belong to the correct GP
+and still represent an older observation set. Model acquisition conditions
+such a factor on the canonical rows without forcing a hyperparameter search.
+Refactorizing unchanged measured rows retains a compatible existing parameter
+measure and rebuilds its conditional factors. A global dimer lease retains
+the entry measure only when no canonical observation changes during the burst.
+The source and recipients use the same geometry assembly for their conditional
+factors, including the spectral backend's statistical-noise convention.
+
 This localization does not equal conditioning on all global observations.
 Different image subsets can produce different means and covariances at the
 same geometry; shared hyperparameters alone do not ensure continuity across
