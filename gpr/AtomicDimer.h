@@ -224,6 +224,7 @@ enum class DimerSurrogateActionTermination : std::uint8_t {
     GeometryCycle,
     InteratomicTrustBoundary,
     IterationBudget,
+    MeasuredTrustBoundary,
 };
 
 struct DimerSurrogateActionCertificate {
@@ -897,7 +898,8 @@ private:
      * 99% of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance.
      */
     bool limitTranslation(const gpr::Coord& R, gpr::LBFGSInfo& trans_info,
-                          gpr::Coord& R_new);
+                          gpr::Coord& R_new,
+                          bool* measured_boundary = nullptr);
     /// Enforce atom-wise displacement and contact bounds without a GP radius.
     bool limitTranslationGeometry(const gpr::Coord& R,
                                   gpr::LBFGSInfo& trans_info,
@@ -905,7 +907,8 @@ private:
     /// Sella MaxInternalStep + Gauss-Newton retraction onto the
     /// linearized internals of ~R~. Leaves ~R_new~ unchanged if the
     /// chart cannot be built.
-    bool retractTranslation(const gpr::Coord& R, gpr::Coord& R_new);
+    bool retractTranslation(const gpr::Coord& R, gpr::Coord& R_new,
+                            bool* measured_boundary = nullptr);
     /// Apply the internal-coordinate retraction without a GP radius.
     bool retractTranslationGeometry(const gpr::Coord& R, gpr::Coord& R_new);
 
