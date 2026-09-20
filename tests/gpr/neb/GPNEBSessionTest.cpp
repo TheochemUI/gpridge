@@ -2444,9 +2444,10 @@ TEST(GPNEBTest, ModelLeaseRestoresLengthScaleGroups)
         EXPECT_EQ(restored.leader, groups.leader);
         EXPECT_EQ(restored.released, groups.released);
         EXPECT_EQ(restored.evidence, groups.evidence);
-        EXPECT_TRUE(gp.getSexpAtCovarianceFunction()
-                        .lengthScalePriorWeights()
-                        .isApprox(prior_weights, 0.0));
+        const auto& restored_weights =
+            gp.getSexpAtCovarianceFunction().lengthScalePriorWeights();
+        EXPECT_TRUE(restored_weights.size() == prior_weights.size() &&
+                    restored_weights.isApprox(prior_weights, 0.0));
     }
 }
 
