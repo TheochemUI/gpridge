@@ -122,6 +122,7 @@ public:
     void verifyInitialRotationResidualFit();
     void verifyMeasuredForceRescueIsObserved();
     void verifyOracleKeepsSurrogateEndpoint();
+    void verifyMeasuredTrustBoundaryRequestsOracle();
     void verifyRejectedTrialIsRefittedBeforeRescue(
         bool verify_contraction = false);
     void verifyFinalCurvatureUsesMeasuredForces(
