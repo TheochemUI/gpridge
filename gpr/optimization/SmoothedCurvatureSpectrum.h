@@ -114,8 +114,8 @@ inline ConditionedEntryErrors conditionEntryErrors(
         attenuation.matrix().asDiagonal() * loading;
     const Eigen::VectorXd observation_scale =
         (precision.array() * attenuation).sqrt();
-    const auto factor =
-        latentGaussianFactor(observation_scale.asDiagonal() * loading);
+    const Eigen::MatrixXd design = observation_scale.asDiagonal() * loading;
+    const auto factor = latentGaussianFactor(design);
     Eigen::VectorXd rhs =
         Eigen::VectorXd::Zero(loading.rows() + loading.cols());
     for (Eigen::Index i = 0; i < loading.rows(); ++i)
@@ -131,6 +131,20 @@ inline ConditionedEntryErrors conditionEntryErrors(
                                 .triangularView<Eigen::Lower>()
                                 .solve(attenuated.transpose())
                                 .transpose();
+    // For A = [S B; I] = Q R, the observed rows obey B_i R^-1 = Q_i / S_i.
+    // Strong observations use this identity to avoid cancellation in the
+    // triangular solve at nearly exact precision. Weak observations retain
+    // the solve so division by a small observation scale cannot amplify
+    // the absolute rounding error in Q.
+    if ((design.rowwise().squaredNorm().array() >= 1.0).any()) {
+        const Eigen::MatrixXd orthogonal = factor.householderQ() *
+            Eigen::MatrixXd::Identity(design.rows() + design.cols(),
+                                      design.cols());
+        for (Eigen::Index i = 0; i < loading.rows(); ++i)
+            if (design.row(i).squaredNorm() >= 1.0)
+                out.correlated_factor.row(i) =
+                    (attenuation(i) / observation_scale(i)) * orthogonal.row(i);
+    }
     out.valid = out.mean.allFinite() && out.independent_deviation.allFinite() &&
                 out.correlated_factor.allFinite();
     return out;
