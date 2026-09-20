@@ -4,6 +4,7 @@
 
 #include "SteinVariational.h"
 
+#include <Eigen/QR>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -74,13 +75,23 @@ void SteinVariational::initFromCCD(const Eigen::VectorXd& theta_star,
         throw std::invalid_argument(
             "SteinVariational::initFromCCD: empty theta_star");
     }
-    if (L.rows() != p || L.cols() != p) {
+    const int q = static_cast<int>(L.cols());
+    if (L.rows() != p || q <= 0 || q > p || !L.allFinite()) {
         throw std::invalid_argument(
             "SteinVariational::initFromCCD: L dimension mismatch");
     }
-    if (f0 <= 0.0) f0 = ruesDefaultF0(p);
+    if (q < p) {
+        const Eigen::ColPivHouseholderQR<Eigen::MatrixXd> factor(L);
+        if (factor.rank() != q) {
+            throw std::invalid_argument(
+                "SteinVariational::initFromCCD: dependent parameter directions");
+        }
+        parameter_basis_ =
+            factor.householderQ() * Eigen::MatrixXd::Identity(p, q);
+    }
+    if (f0 <= 0.0) f0 = ruesDefaultF0(q);
 
-    const auto z_pts = ccdSet(p, f0);
+    const auto z_pts = ccdSet(q, f0);
     particles_.clear();
     particles_.reserve(z_pts.size());
     for (const auto& z: z_pts) {
@@ -185,6 +196,10 @@ int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
             if (grads[k].size() != p || !grads[k].allFinite()) {
                 any_nan = true;
                 break;
+            }
+            if (parameter_basis_.cols() > 0) {
+                grads[k] = parameter_basis_ *
+                           (parameter_basis_.transpose() * grads[k]).eval();
             }
         }
 #ifdef GPR_LINALG_SCALAPACK
