@@ -10,10 +10,12 @@
 #include <vector>
 
 #include "../auxiliary/InternalCoordinates.h"
-#include "../linalg/LocalExecutor.h"
-#include "../linalg/MpiCollectives.h"
 
 namespace gpr {
+namespace linalg {
+class LocalExecutor;
+struct MpiContext;
+}  // namespace linalg
 
 /// Squared-exponential scalar energy kernel pulled back through a fixed
 /// differentiable Cartesian or molecular internal-coordinate chart.
@@ -119,8 +121,8 @@ private:
     [[nodiscard]] Eigen::MatrixXd assembleJointEnergyGradientCovariance(
         const std::vector<ChartPoint>& left,
         const std::vector<ChartPoint>& right, Eigen::Index dimensions,
-        const linalg::MpiContext& context = linalg::MpiContext::local(),
-        const linalg::LocalExecutor& execution = linalg::LocalExecutor(1)) const;
+        const linalg::MpiContext& context,
+        const linalg::LocalExecutor& execution) const;
     void validateChannel(Eigen::Index channel, Eigen::Index dimensions) const;
 
     std::shared_ptr<const geometry::CoordinateChart> chart_;

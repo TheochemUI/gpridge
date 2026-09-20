@@ -4,14 +4,16 @@
 
 #include "ManifoldEnergyForceKernel.h"
 
-#include <cmath>
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
-#include "../ml/PhaseTimers.h"
 #include "../linalg/CollectiveAssembly.h"
+#include "../linalg/LocalExecutor.h"
+#include "../ml/PhaseTimers.h"
 
 namespace gpr {
 
@@ -178,7 +180,9 @@ Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCovariance(
 {
     const Eigen::Index dimensions = chart_->anchor().size();
     const auto points = evaluatePoints(positions);
-    return assembleJointEnergyGradientCovariance(points, points, dimensions);
+    return assembleJointEnergyGradientCovariance(
+        points, points, dimensions, linalg::MpiContext::local(),
+        linalg::LocalExecutor(1));
 }
 
 Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCrossCovariance(
@@ -188,7 +192,9 @@ Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCrossCovariance(
     const Eigen::Index dimensions = chart_->anchor().size();
     const auto left = evaluatePoints(left_positions);
     const auto right = evaluatePoints(right_positions);
-    return assembleJointEnergyGradientCovariance(left, right, dimensions);
+    return assembleJointEnergyGradientCovariance(
+        left, right, dimensions, linalg::MpiContext::local(),
+        linalg::LocalExecutor(1));
 }
 
 Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCovariance(
