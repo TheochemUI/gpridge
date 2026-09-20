@@ -2218,6 +2218,21 @@ public:
     [[nodiscard]] bool refreshActivePosterior(
         const Observation& full_observation);
 
+    /// Retain an immutable active correction and its full-fit observation
+    /// prefix while this model is borrowed by another search phase.
+    class ActivePosteriorRestorePoint {
+        friend class GaussianProcessRegression;
+        struct State;
+        std::shared_ptr<const State> state_;
+    };
+    [[nodiscard]] ActivePosteriorRestorePoint retainActivePosterior() const;
+    /// Recondition the retained correction after restoring its background
+    /// parameters and output coordinates. False denotes an empty restore
+    /// point; incompatible ownership, coordinates, or observations throw.
+    [[nodiscard]] bool restoreActivePosterior(
+        const ActivePosteriorRestorePoint& point,
+        const Observation& full_observation);
+
     /// Own a fixed pair-kernel snapshot with zero metric weights for inactive
     /// lengths. Theta contains log signal variance in physical output units,
     /// followed by log descriptor lengths in the full pair-type order.
@@ -2910,6 +2925,9 @@ private:
                          double force_error);
     [[nodiscard]] std::shared_ptr<ActivePosteriorState> prepareActivePosterior(
         const Observation& full_observation);
+    [[nodiscard]] bool reconditionActivePosterior(
+        const Observation& full_observation,
+        const ActivePosteriorState& retained);
     [[nodiscard]] std::vector<Eigen::Index> selectActiveFitAnchors(
         const Coord& added, const Coord& anchors,
         const std::vector<bool>& active_lengths) const;

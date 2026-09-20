@@ -720,6 +720,45 @@ struct GaussianProcessRegression::ActivePosteriorState {
     }
 };
 
+struct GaussianProcessRegression::ActivePosteriorRestorePoint::State {
+    const GaussianProcessRegression* owner;
+    Observation background;
+    std::shared_ptr<const ActivePosteriorState> posterior;
+};
+
+GaussianProcessRegression::ActivePosteriorRestorePoint
+GaussianProcessRegression::retainActivePosterior() const
+{
+    ActivePosteriorRestorePoint point;
+    if (active_posterior_) {
+        point.state_ = std::make_shared<ActivePosteriorRestorePoint::State>(
+            ActivePosteriorRestorePoint::State{this, full_fit_observations_,
+                                               active_posterior_});
+    }
+    return point;
+}
+
+bool GaussianProcessRegression::restoreActivePosterior(
+    const ActivePosteriorRestorePoint& point,
+    const Observation& full_observation)
+{
+    if (!point.state_) return false;
+    const auto& saved = *point.state_;
+    if (saved.owner != this || saved.posterior->output_mean != y_mean_ ||
+        saved.posterior->output_scale != y_scale_ ||
+        saved.posterior->hssvd != use_hssvd_backend_ ||
+        !hasFullFitPrefix(full_observation, saved.background)) {
+        throw std::invalid_argument(
+            "active posterior restoration requires its owning model, output "
+            "coordinates, and full-fit prefix");
+    }
+    updateModelWithFullData(saved.background);
+    if (!reconditionActivePosterior(full_observation, *saved.posterior)) {
+        throw std::runtime_error("retained active posterior could not be conditioned");
+    }
+    return true;
+}
+
 void GaussianProcessRegression::setEnvironmentResiduals(bool enabled)
 {
 #if !defined(GPR_USE_FEATOMIC) || !defined(USE_RGMIN)
@@ -2027,22 +2066,29 @@ bool GaussianProcessRegression::refreshActivePosterior(
 {
     if (!active_posterior_) return false;
     const auto retained = active_posterior_;
+    return reconditionActivePosterior(full_observation, *retained);
+}
+
+bool GaussianProcessRegression::reconditionActivePosterior(
+    const Observation& full_observation,
+    const ActivePosteriorState& retained)
+{
     auto state = prepareActivePosterior(full_observation);
     if (!state) return false;
     EigenMatrix covariance = EigenMatrix::Zero(state->posterior.channels(),
                                                state->posterior.channels());
-    if (retained->kernel)
-        covariance = retained->kernel->jointEnergyGradientCovariance(
+    if (retained.kernel)
+        covariance = retained.kernel->jointEnergyGradientCovariance(
             state->observations.R);
     if (!state->posterior.condition(covariance)) return false;
-    state->kernel = retained->kernel;
-    state->environment_kernel = retained->environment_kernel;
-    state->cartesian_kernel = retained->cartesian_kernel;
-    state->additive_kernel = retained->additive_kernel;
-    state->includes_pair = retained->includes_pair;
-    state->kernel_name = retained->kernel_name;
-    state->fitted_lengths = retained->fitted_lengths;
-    state->fitted_theta = retained->fitted_theta;
+    state->kernel = retained.kernel;
+    state->environment_kernel = retained.environment_kernel;
+    state->cartesian_kernel = retained.cartesian_kernel;
+    state->additive_kernel = retained.additive_kernel;
+    state->includes_pair = retained.includes_pair;
+    state->kernel_name = retained.kernel_name;
+    state->fitted_lengths = retained.fitted_lengths;
+    state->fitted_theta = retained.fitted_theta;
     prepareActivePosteriorMeanExpansion(*state);
     active_posterior_ = std::move(state);
     ++factor_epoch_;
