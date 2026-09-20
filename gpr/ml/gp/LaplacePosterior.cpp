@@ -997,7 +997,7 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
 void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
 {
     if (!ensureLaplacePosterior()) {
-        calculateVariance(image1);
+        calculateMapVarianceInTrainingUnits(image1);
         return;
     }
 
@@ -1005,7 +1005,7 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
     Observation variance_out = image1;
     if (!calculateLaplacePosteriorMoments(*laplace_posterior_, image1, mean_out,
                                           &variance_out)) {
-        calculateVariance(image1);
+        calculateMapVarianceInTrainingUnits(image1);
         return;
     }
     image1.E = variance_out.E;
