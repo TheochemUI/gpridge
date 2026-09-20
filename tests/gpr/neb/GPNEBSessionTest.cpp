@@ -2471,8 +2471,12 @@ TEST(GPNEBTest, ImageLeaseInheritsLengthScalePolicyWithoutThetaChange)
         ASSERT_TRUE(model.gp().lengthScaleTiesActive(1));
     }
     const Eigen::VectorXd theta = session.gp.packInlaHyperparameters();
+    const auto image_revision = session.imageModelSurrogateRevision(1);
+    const auto global_revision = session.globalModelSurrogateRevision();
     session.gp.setLengthScaleTies(false);
     ASSERT_TRUE(session.gp.packInlaHyperparameters().isApprox(theta, 0.0));
+    EXPECT_GT(session.imageModelSurrogateRevision(1), image_revision);
+    EXPECT_GT(session.globalModelSurrogateRevision(), global_revision);
     auto model = session.acquireImageModel(1);
     ASSERT_EQ(model.owner(), 1);
     EXPECT_FALSE(model.gp().lengthScaleTiesActive(1));

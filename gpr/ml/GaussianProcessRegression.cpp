@@ -622,7 +622,9 @@ void GaussianProcessRegression::reduceTiedLengthScaleGradient(
     // derivative of the objective restricted to the tied subspace; the
     // members, held by the fit, carry none.
     const auto& ties = length_scale_ties_;
-    if (!ties.valid || gradient.size() < 1 + ties.count()) return;
+    if (!use_length_scale_ties_ || !ties.valid ||
+        gradient.size() < 1 + ties.count())
+        return;
     std::vector<double> sum(ties.parent.size(), 0.0);
     for (Index_t t = 0; t < ties.count(); ++t)
         sum[static_cast<std::size_t>(ties.leader[t])] += gradient(1 + t);
