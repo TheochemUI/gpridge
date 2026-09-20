@@ -110,6 +110,52 @@ TEST_F(LaplaceINLATest, GridWeightsSumToOneAndMatchRueMoments)
                 1e-10);
 }
 
+TEST_F(LaplaceINLATest, AxialGridPreservesTheGaussianCovariance)
+{
+    for (const int dimension: {1, 2, 4, 16}) {
+        SCOPED_TRACE(dimension);
+        const Eigen::VectorXd center = Eigen::VectorXd::LinSpaced(
+            dimension, -0.4, 0.6);
+        Eigen::MatrixXd precision = Eigen::MatrixXd::Identity(dimension,
+                                                              dimension);
+        for (int i = 0; i < dimension; ++i) precision(i, i) = i + 1.0;
+        if (dimension > 1)
+            precision(0, dimension - 1) = precision(dimension - 1, 0) = 0.25;
+        LaplaceINLA posterior;
+        posterior.setTheta0(center);
+        posterior.setHessian(precision);
+        posterior.buildGrid(-1.0, false);
+        ASSERT_EQ(posterior.nGridPoints(), 1 + 2 * dimension);
+        Eigen::VectorXd mean = Eigen::VectorXd::Zero(dimension);
+        Eigen::MatrixXd covariance = Eigen::MatrixXd::Zero(dimension,
+                                                          dimension);
+        for (int k = 0; k < posterior.nGridPoints(); ++k) {
+            const Eigen::VectorXd delta = posterior.gridPoints()[k] - center;
+            mean.noalias() += posterior.gridWeights()(k) * delta;
+            covariance.noalias() +=
+                posterior.gridWeights()(k) * delta * delta.transpose();
+        }
+        EXPECT_NEAR(posterior.gridWeights().sum(), 1.0, 1e-12);
+        EXPECT_NEAR(mean.norm(), 0.0, 1e-12);
+        EXPECT_NEAR((covariance - posterior.hessianInverse()).norm(), 0.0,
+                    1e-10);
+    }
+}
+
+TEST_F(LaplaceINLATest, OneParameterGridPreservesVarianceWithoutCornerDuplicates)
+{
+    LaplaceINLA posterior;
+    posterior.setTheta0(Eigen::VectorXd::Constant(1, 0.0));
+    posterior.setHessian(Eigen::MatrixXd::Identity(1, 1));
+    posterior.buildGrid();
+    ASSERT_EQ(posterior.nGridPoints(), 3);
+    double second_moment = 0.0;
+    for (int k = 0; k < posterior.nGridPoints(); ++k)
+        second_moment += posterior.gridWeights()(k) *
+                         posterior.gridPoints()[k].squaredNorm();
+    EXPECT_NEAR(second_moment, 1.0, 1e-12);
+}
+
 TEST_F(LaplaceINLATest, FinalWeightsSumToOneAfterFit)
 {
     gpr::LaplaceINLA inla;

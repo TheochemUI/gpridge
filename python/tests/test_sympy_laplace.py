@@ -133,6 +133,17 @@ def test_polarisation_identity_recovers_off_diagonal():
 # every axis. Weight Delta on every non-center point forces
 # Sum w_k z_k z_k^T = I when the sum is over the standardized Gaussian.
 # ----------------------------------------------------------------------
+def test_ccd_weight_matches_the_selected_corner_count():
+    p, radius, corners, weight = sp.symbols("p r c w", positive=True)
+    second_moment = weight * radius**2 * (2 + corners / p)
+    solution = sp.solve(sp.Eq(second_moment, 1), weight)[0]
+    assert sp.simplify(second_moment.subs(weight, solution)) == 1
+    assert sp.simplify(solution.subs(corners, 0) - 1 / (2 * radius**2)) == 0
+    center = 1 - (2 * p + corners) * solution
+    assert sp.simplify(center + (2 * p + corners) * solution) == 1
+    assert sp.simplify(center.subs(corners, 0).subs(radius, sp.sqrt(p + 2))) == 2 / (p + 2)
+
+
 def test_ccd_grid_moments_p2():
     p = 2
     f0 = 2.0
