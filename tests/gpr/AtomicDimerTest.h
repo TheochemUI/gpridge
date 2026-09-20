@@ -145,7 +145,8 @@ public:
     void verifyProgressiveMeasuredSpectrum(bool negative_complement,
                                            bool coupled_complement = false,
                                            double cross_stencil_error = 0.0,
-                                           int repeat_index_check = 0);
+                                           int repeat_index_check = 0,
+                                           bool stiff_column_error = false);
     void verifySurrogateNegativeModesMeasuredBeforeTranslation();
     void verifyFittedKernelRetainedUntilContradiction();
     void verifyRefitChecksCurrentPosterior(bool curvature_contradiction);
