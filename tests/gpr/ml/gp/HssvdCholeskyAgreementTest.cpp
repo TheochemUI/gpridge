@@ -101,8 +101,8 @@ void configure(gpr::GaussianProcessRegression& gp,
     gp.getConstantCovarianceFunction().setConstSigma2(1.0);
     // Explicit hyperparameters, so both paths see the same kernel and the
     // only difference between them is the factorisation.
-    gp.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 1);
-    gp.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    gp.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, cfg.n_pt);
+    gp.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.0);
     gp.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
     gp.getSexpAtCovarianceFunction().setConfInfo(cfg);
     gp.updateModelWithFullData(const_cast<gpr::Observation&>(obs));
@@ -221,6 +221,34 @@ TEST(HssvdCholeskyAgreement, IntegratedVarianceUsesTheSelectedPosterior)
             ASSERT_TRUE(gp.tryGateEnergyVariance(dispatched, energy_variance));
             ASSERT_EQ(energy_variance.size(), 1);
             EXPECT_NEAR(energy_variance(0), integrated.E(0, 0), 1e-10);
+        }
+    }
+}
+
+TEST(HssvdCholeskyAgreement, TiedPosteriorMatchesItsBaseParameterization)
+{
+    for (const bool hssvd: {false, true}) {
+        for (const auto mode: {gpr::UncertaintyMode::MAP,
+                              gpr::UncertaintyMode::EB,
+                              gpr::UncertaintyMode::LAPLACE}) {
+            SCOPED_TRACE(hssvd);
+            SCOPED_TRACE(static_cast<int>(mode));
+            auto base_config = twoAtomConfig();
+            base_config.n_base_pt = 1;
+            base_config.pair_type_parent = {0};
+            auto fine_config = base_config;
+            fine_config.n_pt = 3;
+            fine_config.pair_type_parent = {0, 0, 0};
+            gpr::GaussianProcessRegression base, fine;
+            configure(base, trainingSet(), base_config, hssvd);
+            configure(fine, trainingSet(), fine_config, hssvd);
+            ASSERT_TRUE(fine.lengthScaleTiesActive(3));
+            base.setUncertaintyMode(mode);
+            fine.setUncertaintyMode(mode);
+            const auto expected = answerAt(base, 1.3);
+            const auto actual = answerAt(fine, 1.3);
+            EXPECT_NEAR(actual.mean, expected.mean, 1e-10);
+            EXPECT_NEAR(actual.variance, expected.variance, 1e-10);
         }
     }
 }
