@@ -58,13 +58,18 @@ bool GaussianProcessRegression::ensureLaplacePosterior()
     }
 
     if (!pending_hyperparameter_posterior_.empty()) {
-        const auto retained = std::exchange(pending_hyperparameter_posterior_, {});
         LaplacePosteriorState candidate;
-        if (buildHyperparameterPosterior(retained, signature, candidate)) {
+        if (buildHyperparameterPosterior(pending_hyperparameter_posterior_,
+                                         signature, candidate)) {
             laplace_posterior_ =
                 std::make_unique<LaplacePosteriorState>(std::move(candidate));
+            pending_hyperparameter_posterior_ = {};
             return true;
         }
+        // Failed local conditioning cannot redefine the source measure by
+        // estimating hyperparameter weights from this recipient's rows.
+        laplace_posterior_.reset();
+        return false;
     }
 
     LaplaceINLA local_laplace;
