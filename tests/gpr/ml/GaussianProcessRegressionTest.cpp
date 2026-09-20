@@ -3852,6 +3852,12 @@ TEST_F(GaussianProcessRegressionTest,
     conf_info.atoms_mov.positions = x1.topRows(1);
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
+#ifdef GPR_LINALG_SCALAPACK
+    this->backend().distributed().initialize(static_cast<int>(x1.rows()));
+    int world_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &world_size);
+    ASSERT_EQ(this->backend().distributed().nprocs(), world_size);
+#endif
     gpr::TrainingKernelGeometry geom;
     ASSERT_TRUE(this->prepareTrainingKernelGeometry(x1, x1_ind, geom));
     geom.streamed = true;
