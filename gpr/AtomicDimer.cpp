@@ -1071,9 +1071,8 @@ bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
 {
     dimer::Dimer rotation(dimer_sep, is_subsystem(atoms_config));
     if (std::isfinite(transition_param.rotrem_thresh))
-        rotation.setRotationBasis(
-            gpr::optim::physicalCurvatureBasis(midpoint.R, atoms_config,
-                                                project_measured_rotations_));
+        rotation.setRotationBasis(gpr::optim::physicalCurvatureBasis(
+            midpoint.R, atoms_config, project_measured_rotations_));
     rotation.setRotationObservation(&image1);
     gpr::Coord gradients = midpoint.G;
     gpr::field::appendRows(gradients, image1.G);
