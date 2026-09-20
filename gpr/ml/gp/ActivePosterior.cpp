@@ -332,14 +332,35 @@ struct ActiveFitObjective {
     Eigen::VectorXd background_theta;
     double log_output_variance;
     std::vector<Eigen::Index> parameters;
+    std::vector<std::vector<Eigen::Index>> parameter_groups;
     std::size_t evaluations = 0;
     ConditionalKernelProjection projection;
+
+    void selectParameters()
+    {
+        parameters = {0};
+        parameter_groups = {{0}};
+        std::vector<Eigen::Index> groups(active.size(), -1);
+        const bool tied = model.lengthScaleTiesActive(active.size());
+        for (std::size_t i = 0; i < active.size(); ++i) {
+            if (!active[i]) continue;
+            const auto leader = tied ? model.lengthScaleTies().leader[i] : i;
+            auto& group = groups[leader];
+            if (group < 0) {
+                group = static_cast<Eigen::Index>(parameters.size());
+                parameters.push_back(static_cast<Eigen::Index>(i + 1));
+                parameter_groups.emplace_back();
+            }
+            parameter_groups[group].push_back(static_cast<Eigen::Index>(i + 1));
+        }
+    }
 
     Eigen::VectorXd physicalParameters(const Eigen::VectorXd& reduced) const
     {
         Eigen::VectorXd theta = background_theta;
-        for (std::size_t i = 0; i < parameters.size(); ++i)
-            theta(parameters[i]) = reduced(static_cast<Eigen::Index>(i));
+        for (std::size_t i = 0; i < parameter_groups.size(); ++i)
+            for (const auto parameter: parameter_groups[i])
+                theta(parameter) = reduced(static_cast<Eigen::Index>(i));
         theta(0) += log_output_variance;
         return theta;
     }
@@ -373,8 +394,10 @@ struct ActiveFitObjective {
         const EigenMatrix weight = projection.adjoint(
             posterior.negativeLogLikelihoodWeight().transpose());
         covariance.resize(0, 0);
-        const std::vector<Eigen::Index> selected(parameters.begin() + 1,
-                                                 parameters.end());
+        std::vector<Eigen::Index> selected;
+        for (std::size_t i = 1; i < parameter_groups.size(); ++i)
+            selected.insert(selected.end(), parameter_groups[i].begin(),
+                            parameter_groups[i].end());
         Eigen::VectorXd products;
         {
             ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
@@ -383,7 +406,15 @@ struct ActiveFitObjective {
                     products))
                 return;
         }
-        result.gradient = 0.5 * products;
+        // Each independent log length moves every active member of its
+        // chemical tie group. The chain rule sums their fine derivatives;
+        // the MAP prior is applied once per independent parameter.
+        result.gradient.setZero(reduced.size());
+        Eigen::Index product = 0;
+        for (std::size_t i = 0; i < parameter_groups.size(); ++i)
+            for (std::size_t j = 0; j < parameter_groups[i].size(); ++j)
+                result.gradient(static_cast<Eigen::Index>(i)) +=
+                    0.5 * products(product++);
         result.energy = posterior.negativeLogLikelihood();
     }
 };
@@ -899,11 +930,8 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                                  fixed_covariance,
                                  active_lengths,
                                  sexpat_cov_func->combineParameters(),
-                                 std::log(outputVarianceScaleSquared()),
-                                 {0}};
-    for (std::size_t i = 0; i < active_lengths.size(); ++i)
-        if (active_lengths[i])
-            objective.parameters.push_back(static_cast<Eigen::Index>(i + 1));
+                                 std::log(outputVarianceScaleSquared())};
+    objective.selectParameters();
     Eigen::VectorXd reduced(objective.parameters.size());
     for (Eigen::Index i = 0; i < reduced.size(); ++i)
         reduced(i) = objective.background_theta(
