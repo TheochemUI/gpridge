@@ -10092,6 +10092,50 @@ TEST(ActivePosteriorTest, AdditivePairResidualTransfersOneBondWallToTheOther)
     EXPECT_NEAR(query.E(0, 0), reference.E(0, 0), 0.25 * reference.E(0, 0));
 }
 
+TEST(ActivePosteriorTest,
+     AdditiveRefitRespondsToContradictionsAboveTheForceTolerance)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setActivePosteriorRefits(true);
+    model.setAdditivePairResiduals(true);
+    ASSERT_FALSE(model.environmentResidualsEnabled());
+    Observation training = activePosteriorTraining();
+    model.optimize(training);
+    ASSERT_TRUE(model.hasBeenOptimized());
+    Observation measured, variance;
+    measured.R = h2ZblPositions(1.17);
+    model.calculatePotentialDispatched(measured);
+    variance.R = measured.R;
+    model.calculateVarianceDispatched(variance);
+    const double uncertainty = variance.G.cwiseMax(0.0).cwiseSqrt().norm();
+    ASSERT_GT(uncertainty, 0.0);
+    const double tolerance = 0.5 * uncertainty;
+    const Observation trusted = measured;
+    measured.G(0, 0) += 2.0 * uncertainty;
+    measured.G(0, 3) -= 2.0 * uncertainty;
+    Coord mode = Coord::Zero(1, 6);
+    mode(0, 0) = -std::sqrt(0.5);
+    mode(0, 3) = std::sqrt(0.5);
+    const auto background =
+        model.getSexpAtCovarianceFunction().combineParameters();
+    for (const bool automatic_mode: {false, true}) {
+        SCOPED_TRACE(automatic_mode);
+        const auto configure = [&](const Observation& observation) {
+            return automatic_mode
+                       ? model.configureMinimumModeRefit(observation, tolerance)
+                       : model.configureModeRefit(observation, mode, tolerance);
+        };
+        EXPECT_FALSE(configure(trusted));
+        EXPECT_FALSE(model.hasPendingResidualModelRefit());
+        EXPECT_FALSE(configure(measured));
+        EXPECT_FALSE(model.hasPendingActivePosteriorRefit());
+        EXPECT_TRUE(model.hasPendingResidualModelRefit());
+        EXPECT_EQ((model.getSexpAtCovarianceFunction().combineParameters() -
+                   background).norm(), 0.0);
+    }
+}
+
 #ifdef GPR_USE_FEATOMIC
 TEST(ActivePosteriorTest, EnvironmentRefitChecksAllUncertainAcquiredRows)
 {
