@@ -25,6 +25,7 @@
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -1092,6 +1093,15 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     // calculateMeanPrediction(y)` guard fires correctly when b is stale.
     const Eigen::MatrixXd directions =
         hyperparameterDirections(theta_star.size());
+    if (report_level >= 1) {
+        const Eigen::Index free_count = directions.cols();
+        log_man << "[laplace-curvature] rows=" << energy_and_gradient.size()
+                << " parameters=" << theta_star.size()
+                << " free=" << free_count
+                << " probes=" << free_count * (free_count + 1) / 2
+                << "\n";
+    }
+    const auto curvature_start = std::chrono::steady_clock::now();
     Eigen::VectorXd y_for_curv;
     if (energy_and_gradient.size() > 0)
         y_for_curv = energy_and_gradient;
@@ -1101,6 +1111,13 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     const bool hessian_ok =
         assembleHessianInDirections(R_indices, R_matrix, y_for_curv,
                                     directions, H);
+    if (report_level >= 1) {
+        log_man << "[laplace-curvature] seconds="
+                << std::chrono::duration<double>(
+                       std::chrono::steady_clock::now() - curvature_start)
+                       .count()
+                << " valid=" << hessian_ok << "\n";
+    }
     if (!hessian_ok) return false;
     if (!symmetrizeObservedInformation(H)) return false;
 
