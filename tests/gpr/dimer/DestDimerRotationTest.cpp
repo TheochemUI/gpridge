@@ -376,6 +376,49 @@ TEST(DestDimerRotationTest, AfterDestInTreeGoldenStillHolds)
     EXPECT_NEAR(std::abs(in_tree(0, 0) * dest(0, 0)), 1.0, 1e-12);
 }
 
+TEST(DestDimerRotationTest, SphereRotationHonorsThePhysicalSubspace)
+{
+    dimer::Dimer dimer(kSep, true);
+    const Eigen::MatrixXd basis = Eigen::Matrix3d::Identity().rightCols(2);
+    dimer.setRotationBasis(basis);
+    const gpr::Coord center = gpr::Coord::Zero(1, 3);
+    gpr::Coord orientation(1, 3);
+    orientation << 0.0, 0.6, 0.8;
+    const Eigen::Vector3d diagonal(-2.0, 0.5, 3.0);
+    const Eigen::Vector3d linear(5.0, -2.0, 1.0);
+    auto history = emptyRotInfo();
+    double curvature = 0.0;
+    const auto evaluate = [&](gpr::Observation& image) {
+        EXPECT_NEAR(image.R(0, 0), 0.0, 1e-14);
+        EXPECT_NEAR((image.R - center).norm(), kSep, 1e-14);
+        image.G = linear.transpose() +
+                  diagonal.cwiseProduct(image.R.row(0).transpose()).transpose();
+        image.E.resize(1, 1);
+        image.E(0, 0) = linear.dot(image.R.row(0)) +
+                        0.5 * image.R.row(0).dot(image.G.row(0) - linear.transpose());
+        return true;
+    };
+    for (int step = 0; step < 8; ++step) {
+        gpr::Observation seed;
+        seed.R = center + kSep * orientation;
+        ASSERT_TRUE(evaluate(seed));
+        gpr::Coord gradients(2, 3);
+        gradients.row(0) = linear;
+        gradients.row(1) = seed.G;
+        dimer.setRotationObservation(&seed);
+        gpr::Coord rotated;
+        gpr::Observation endpoint;
+        ASSERT_EQ(dimer.rotateWithImage1Evaluator(
+                      center, orientation, gradients, 0.0, true, evaluate,
+                      history, rotated, curvature, endpoint),
+                  dimer::Dimer::RotationStepResult::Updated);
+        orientation = rotated;
+    }
+    EXPECT_NEAR(orientation(0, 0), 0.0, 1e-14);
+    EXPECT_NEAR(std::abs(orientation(0, 1)), 1.0, 1e-6);
+    EXPECT_NEAR(curvature, 0.5, 1e-6);
+}
+
 #else
 
 TEST(DestDimerRotationTest, DestRequiresRgmin)
