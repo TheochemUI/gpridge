@@ -1307,7 +1307,8 @@ public:
         population_prior_ = std::move(prior);
         population_prior_reported_ = false;
     }
-    [[nodiscard]] const priors::PopulationPrior& populationPrior() const noexcept
+    [[nodiscard]] const priors::PopulationPrior& populationPrior()
+        const noexcept
     {
         return population_prior_;
     }
@@ -1403,8 +1404,8 @@ public:
     }
     /// Whether the packed parameter vector of `length_count` log lengths is
     /// governed by ties.
-    [[nodiscard]] bool lengthScaleTiesActive(Eigen::Index length_count) const
-        noexcept
+    [[nodiscard]] bool lengthScaleTiesActive(
+        Eigen::Index length_count) const noexcept
     {
         return use_length_scale_ties_ && length_scale_ties_.valid &&
                length_scale_ties_.count() == length_count;
@@ -2232,7 +2233,8 @@ public:
     /// kernel parameters are those it was built with.
     bool trainingFactorAppendable(Eigen::Index observations) const;
     /// Rebuilds that appended to the cached distributed factor.
-    [[nodiscard]] std::size_t distributedFactorAppendsForTesting() const noexcept
+    [[nodiscard]] std::size_t distributedFactorAppendsForTesting()
+        const noexcept
     {
         return distributed_factor_appends_for_testing_;
     }
@@ -3125,8 +3127,9 @@ private:
     bool population_prior_reported_ = false;
     bool ls_seed_chemical_floor_ = false;
     bool principled_nugget_ = false;
-    bool use_pair_local_tiles_ = std::getenv("GPR_PAIR_LOCAL_TILES") == nullptr ||
-                                 std::strcmp(std::getenv("GPR_PAIR_LOCAL_TILES"), "0") != 0;
+    bool use_pair_local_tiles_ =
+        std::getenv("GPR_PAIR_LOCAL_TILES") == nullptr ||
+        std::strcmp(std::getenv("GPR_PAIR_LOCAL_TILES"), "0") != 0;
     LengthScaleTies length_scale_ties_;
     bool use_length_scale_ties_ = true;
 
@@ -3833,7 +3836,8 @@ protected:
     EigenMatrix replicated_training_factor_;
     std::uint64_t replicated_training_factor_epoch_ = 0;
     bool replicateTrainingFactor();
-    [[nodiscard]] bool hasReplicatedTrainingFactor(Eigen::Index rows) const noexcept
+    [[nodiscard]] bool hasReplicatedTrainingFactor(
+        Eigen::Index rows) const noexcept
     {
         return replicated_training_factor_.rows() == rows &&
                replicated_training_factor_.cols() == rows && rows > 0 &&
