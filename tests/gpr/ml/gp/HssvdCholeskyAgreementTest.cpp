@@ -190,4 +190,77 @@ TEST(HssvdCholeskyAgreement, MeanAndVarianceAgreeAcrossDistances)
     }
 }
 
+TEST(HssvdCholeskyAgreement, IntegratedVarianceUsesTheSelectedPosterior)
+{
+    for (const bool hssvd: {false, true}) {
+        for (const auto mode: {gpr::UncertaintyMode::EB,
+                              gpr::UncertaintyMode::LAPLACE}) {
+            SCOPED_TRACE(hssvd);
+            SCOPED_TRACE(static_cast<int>(mode));
+            auto cfg = twoAtomConfig();
+            gpr::GaussianProcessRegression gp;
+            configure(gp, trainingSet(), cfg, hssvd);
+            gp.setUncertaintyMode(mode);
+            gp.resetLaplacePosteriorSignatureBuildsForTesting();
+            gpr::Observation dispatched;
+            dispatched.R = queryAt(2.5);
+            gp.calculateVarianceDispatched(dispatched);
+            EXPECT_GT(gp.laplacePosteriorSignatureBuildsForTesting(), 0U);
+
+            gpr::Observation integrated;
+            integrated.R = dispatched.R;
+            gp.calculateVarianceLaplace(integrated);
+            const double scale2 = gp.outputScale() * gp.outputScale();
+            integrated.E *= scale2;
+            integrated.G *= scale2;
+            EXPECT_TRUE(dispatched.E.isApprox(integrated.E, 1e-10));
+            EXPECT_TRUE(dispatched.G.isApprox(integrated.G, 1e-10));
+
+            Eigen::VectorXd energy_variance;
+            ASSERT_TRUE(gp.tryGateEnergyVariance(dispatched, energy_variance));
+            ASSERT_EQ(energy_variance.size(), 1);
+            EXPECT_NEAR(energy_variance(0), integrated.E(0, 0), 1e-10);
+        }
+    }
+}
+
+TEST(HssvdCholeskyAgreement, DimerCurvatureDifferentiatesTheMixtureMean)
+{
+    for (const bool hssvd: {false, true}) {
+        SCOPED_TRACE(hssvd);
+        auto cfg = twoAtomConfig();
+        gpr::GaussianProcessRegression gp;
+        configure(gp, trainingSet(), cfg, hssvd);
+        gp.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        const auto query = queryAt(2.5);
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(6);
+        direction(3) = 1.0;
+
+        gpr::Observation stencil;
+        constexpr double step = 1e-4;
+        stencil.R.resize(4, 6);
+        constexpr double shifts[] = {-2.0, -1.0, 1.0, 2.0};
+        for (int i = 0; i < 4; ++i)
+            stencil.R.row(i) = query.row(0) +
+                               shifts[i] * step * direction.transpose();
+        gp.calculatePotentialDispatched(stencil);
+        ASSERT_GT(gp.laplacePosteriorSignatureBuildsForTesting(), 0U);
+        const Eigen::VectorXd finite_difference =
+            (8.0 * (stencil.G.row(2) - stencil.G.row(1)) -
+             (stencil.G.row(3) - stencil.G.row(0))).transpose() / (12.0 * step);
+        auto hessian = gp.prepareMeanHessian(query);
+        Eigen::VectorXd action;
+        ASSERT_TRUE(hessian(direction, action));
+        EXPECT_LE((action - finite_difference).norm(),
+                  1e-6 * std::max(1.0, finite_difference.norm()));
+
+        gp.setUncertaintyMode(gpr::UncertaintyMode::MAP);
+        Eigen::VectorXd map_action;
+        ASSERT_TRUE(gp.calculateMeanHessianVectorDispatched(
+            query, direction, map_action));
+        EXPECT_GT((map_action - finite_difference).norm(), 1e-5)
+            << "the fixture must distinguish the MAP and mixture curvature";
+    }
+}
+
 }  // namespace
