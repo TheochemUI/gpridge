@@ -4191,7 +4191,8 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
     };
 
     const Eigen::Index sub_dim = Q.cols();
-    if (want_second_negative_mode_ && resolve_full_spectrum) {
+    if ((want_second_negative_mode_ || use_hssvd_analytic_curvature_) &&
+        resolve_full_spectrum) {
         if (!have_prepared_hssvd) {
             have_prepared_hssvd =
                 gpr_model->prepareMeanHessianVectorHssvd(R, prepared_hssvd);
