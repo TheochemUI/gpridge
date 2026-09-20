@@ -251,9 +251,8 @@ public:
         return use_rgmin_translation_;
     }
 
-    /// Take the dest Jónsson/Heyden in-plane Rayleigh-Ritz instead of
-    /// the in-tree Fourier angle. On by default when dest is compiled.
-    /// Tests that lock the Fourier golden set this false.
+    /// Use rgmin's measured Rayleigh-Ritz initialization and persistent
+    /// sphere L-BFGS refinement. False selects the in-tree Fourier angle.
     void setUseRgminRotation(bool on) noexcept
     {
         use_rgmin_rotation_ = on;
