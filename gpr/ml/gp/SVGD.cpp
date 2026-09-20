@@ -173,7 +173,7 @@ void GaussianProcessRegression::calculateVarianceSVGD(Observation& image1)
             image1.G = variance_out.G;
             return;
         }
-        calculateVariance(image1);
+        calculateMapVarianceInTrainingUnits(image1);
         return;
     }
     laplace::SteinVariational local_svgd;
@@ -187,7 +187,7 @@ void GaussianProcessRegression::calculateVarianceSVGD(Observation& image1)
             image1.G = variance_out.G;
             return;
         }
-        calculateVariance(image1);
+        calculateMapVarianceInTrainingUnits(image1);
         return;
     }
     const auto& particles = local_svgd.particles();
@@ -202,7 +202,7 @@ void GaussianProcessRegression::calculateVarianceSVGD(Observation& image1)
             image1.G = variance_out.G;
             return;
         }
-        calculateVariance(image1);
+        calculateMapVarianceInTrainingUnits(image1);
         return;
     }
     const LaplacePosteriorSignature signature =
@@ -218,7 +218,7 @@ void GaussianProcessRegression::calculateVarianceSVGD(Observation& image1)
             image1.G = variance_out.G;
             return;
         }
-        calculateVariance(image1);
+        calculateMapVarianceInTrainingUnits(image1);
         return;
     }
     Observation mean_out = image1;
@@ -232,7 +232,7 @@ void GaussianProcessRegression::calculateVarianceSVGD(Observation& image1)
             image1.G = variance_out.G;
             return;
         }
-        calculateVariance(image1);
+        calculateMapVarianceInTrainingUnits(image1);
         return;
     }
     image1.E = variance_out.E;

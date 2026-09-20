@@ -124,7 +124,7 @@ void GaussianProcessRegression::calculateVarianceBMA(Observation& image1)
 {
     BMAPrediction pred;
     if (!runBMAGrid(image1, pred)) {
-        calculateVariance(image1);
+        calculateMapVarianceInTrainingUnits(image1);
         return;
     }
     const Index_t N_im = static_cast<Index_t>(image1.R.rows());

@@ -3485,6 +3485,8 @@ private:
     void calculateVarianceHssvdDual(Observation& image1);
     [[nodiscard]] bool hasMaterializedHssvdBackground() const noexcept;
     [[nodiscard]] bool canUseHssvdVariance() const noexcept;
+    /// Conditional variance in the units used by integrated posterior arms.
+    void calculateMapVarianceInTrainingUnits(Observation& image);
     bool refreshFullDataPosteriorHssvd();
     bool calculateMeanHessianVectorHssvdDual(
         const Coord& R, const Eigen::VectorXd& direction,
