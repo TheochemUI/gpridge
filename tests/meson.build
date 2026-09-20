@@ -552,7 +552,13 @@ endforeach
 
 # Tests that run full GP/TP optimization (slow in debug, need extended timeout)
 foreach slow_test : [
-    ['test_gpr', files('gpr/ml/GaussianProcessRegressionTest.cpp')],
+    [
+        'test_gpr',
+        files(
+            'gpr/ml/GaussianProcessRegressionTest.cpp',
+            'gpr/ml/QuadraticEvidenceTest.cpp',
+        ),
+    ],
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
     ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
     [
