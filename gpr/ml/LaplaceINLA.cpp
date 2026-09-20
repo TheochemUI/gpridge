@@ -162,7 +162,7 @@ void LaplaceINLA::buildGrid(double f0, bool include_corners)
     // Skip when p == 1 because corner and axial points coincide (both at
     // z = +/- f0) -- adding them would inflate the grid with duplicates.
     // Skipped when include_corners == false to bound the per-call BMA /
-    // LAPLACE-CCD wall to the K = 1 + 2p axial subset. The
+    // LAPLACE-CCD wall to the K = 1 + 2p axial subset.
     // Both rules preserve the Gaussian mean and covariance; the corner
     // points change the higher mixed moments of the quadrature.
     if (include_corners && p >= 2) {

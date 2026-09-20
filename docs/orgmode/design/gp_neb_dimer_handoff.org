@@ -49,6 +49,20 @@ posterior representations are rebuilt against the restored training state.
 Tests compare energies, gradients, and variances across temporary refits for
 both global and per-image leases, including four-rank execution.
 
+The dimer Hessian differentiates the selected predictive mean. The analytic
+descriptor contraction serves MAP means, including the EB mean; a Laplace
+mixture mean follows the common Hessian dispatcher. Energy-only acquisition
+queries use the same predictive uncertainty mode as joint energy and gradient
+queries.
+
+For EB and Laplace integration, joint covariance includes both the conditional
+covariance at each hyperparameter point and the covariance of the conditional
+means. Linear force observations, such as a dimer curvature stencil, contract
+that same covariance. The contraction precedes the triangular solve and the
+rank-owned contributions use the model's communicator. Latent covariance
+excludes reporting noise. Predictive variance adds that noise and applies the
+output scale once, including when integration falls back to MAP.
+
 * Persistent handoff
 
 =gprn --gp-observation-archive= selects the readcon-db archive. The archive
