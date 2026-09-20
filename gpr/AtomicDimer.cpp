@@ -1570,7 +1570,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             {
                 const auto smoothing_start = std::chrono::steady_clock::now();
                 smoothed = gpr::optim::smoothMeasuredCurvature(
-                    prior, columns, smoothed.valid ? &smoothed : nullptr);
+                    prior, columns, smoothed.valid ? &smoothed : nullptr,
+                    gpr_model->mpiContext());
                 smoothing_seconds += std::chrono::duration<double>(
                                          std::chrono::steady_clock::now() -
                                          smoothing_start)
