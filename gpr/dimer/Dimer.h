@@ -220,6 +220,18 @@ public:
         project_rotations_ = enabled;
     }
 
+    /// Orthonormal columns span the allowed Cartesian rotation directions.
+    void setRotationBasis(Eigen::MatrixXd basis)
+    {
+        rotation_basis_ = std::move(basis);
+    }
+
+    /// The observed endpoint supplies the sphere objective's energy origin.
+    void setRotationObservation(const gpr::Observation* endpoint) noexcept
+    {
+        rotation_observation_ = endpoint;
+    }
+
     /// Use rgmin for translation when linked. The owner supplies a session
     /// that outlives each Dimer call so accepted L-BFGS pairs persist.
     void setUseRgminTranslation(bool on) noexcept
@@ -259,6 +271,8 @@ private:
     bool use_rgmin_translation_ = false;
 #endif
     bool use_rgmin_rotation_ = true;
+    Eigen::MatrixXd rotation_basis_;
+    const gpr::Observation* rotation_observation_ = nullptr;
 #ifdef USE_RGMIN
     gpr::optim::RgminStep* rgmin_trans_ = nullptr;
 #endif
