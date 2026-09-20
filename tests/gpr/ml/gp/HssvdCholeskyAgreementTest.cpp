@@ -379,6 +379,8 @@ TEST(HssvdCholeskyAgreement, SharedHyperparametersRequireTheSamePriorComponents)
         EXPECT_FALSE(local.conditionOnHyperparameterPosterior(posterior));
         EXPECT_TRUE(local.currentHyperparameterPosterior().empty());
     }
+    source.setUseZBLPriorMean(!source.getUseZBLPriorMean());
+    EXPECT_TRUE(source.currentHyperparameterPosterior().empty());
 }
 
 TEST(HssvdCholeskyAgreement, DimerCurvatureDifferentiatesTheMixtureMean)
