@@ -63,7 +63,8 @@ GaussianProcessRegression::currentHyperparameterPosterior() const
         hyperparameterPosteriorCompatible(pending_hyperparameter_posterior_))
         return pending_hyperparameter_posterior_;
     if (!laplace_posterior_ || !laplace_posterior_->valid ||
-        !laplace_posterior_->signature.stamp.matches(currentLaplacePosteriorStamp()))
+        !laplace_posterior_->signature.stamp.matches(
+            currentLaplacePosteriorStamp()))
         return result;
     auto state = std::make_shared<HyperparameterPosterior::State>();
     state->source = this;

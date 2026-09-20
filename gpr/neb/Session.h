@@ -1991,7 +1991,8 @@ struct ActiveLearningSession {
                   output_mean_(lease.gp().outputMean()),
                   output_scale_(lease.gp().outputScale()),
                   output_mean_frozen_(lease.gp().outputMeanFrozen()),
-                  hyperparameter_posterior_(lease.gp().retainHyperparameterPosterior()),
+                  hyperparameter_posterior_(
+                      lease.gp().retainHyperparameterPosterior()),
                   active_posterior_(lease.gp().retainActivePosterior())
             {
                 if (theta_.size() > 0) {
