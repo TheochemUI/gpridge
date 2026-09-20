@@ -393,15 +393,19 @@ struct ActiveLearningSession {
 
         std::uint64_t synchronizeSurrogateRevision(
             const Eigen::VectorXd& theta_global,
-            double likelihood_noise_floor_sigma2) const
+            double likelihood_noise_floor_sigma2,
+            const gpr::GaussianProcessRegression::LengthScaleFitState&
+                fit_state = {}) const
         {
             if (!surrogate_inputs_initialized_ ||
+                surrogate_fit_state_ != fit_state ||
                 !surrogateInputsMatch(
                     surrogate_theta_, surrogate_noise_floor_sigma2_,
                     theta_global, likelihood_noise_floor_sigma2)) {
                 ++surrogate_revision_;
                 surrogate_theta_ = theta_global;
                 surrogate_noise_floor_sigma2_ = likelihood_noise_floor_sigma2;
+                surrogate_fit_state_ = fit_state;
                 surrogate_inputs_initialized_ = true;
             }
             return surrogate_revision_;
@@ -617,9 +621,12 @@ struct ActiveLearningSession {
 
         [[nodiscard]] bool materializedFor(
             const Eigen::VectorXd& theta_global,
-            double likelihood_noise_floor_sigma2) const
+            double likelihood_noise_floor_sigma2,
+            const gpr::GaussianProcessRegression::LengthScaleFitState&
+                fit_state = {}) const
         {
             if (materialized_revision_ != observation_revision_) return false;
+            if (materialized_fit_state_ != fit_state) return false;
             if (materialized_geometry_prior_revision_ !=
                 geometry_prior_revision_) {
                 return false;
@@ -630,16 +637,20 @@ struct ActiveLearningSession {
         }
 
         void recordMaterialized(const Eigen::VectorXd& theta_global,
-                                double likelihood_noise_floor_sigma2)
+                                double likelihood_noise_floor_sigma2,
+                                const gpr::GaussianProcessRegression::
+                                    LengthScaleFitState& fit_state = {})
         {
             const double effective_noise_sigma2 =
                 gp_ ? gp_->getSigma2() : likelihood_noise_floor_sigma2;
             (void)synchronizeSurrogateRevision(theta_global,
-                                               effective_noise_sigma2);
+                                               effective_noise_sigma2,
+                                               fit_state);
             materialized_revision_ = observation_revision_;
             materialized_geometry_prior_revision_ = geometry_prior_revision_;
             materialized_theta_ = theta_global;
             materialized_noise_floor_sigma2_ = likelihood_noise_floor_sigma2;
+            materialized_fit_state_ = fit_state;
         }
 
     private:
@@ -695,6 +706,8 @@ struct ActiveLearningSession {
         std::uint64_t geometry_prior_revision_ = 0;
         mutable bool surrogate_inputs_initialized_ = false;
         mutable Eigen::VectorXd surrogate_theta_;
+        mutable gpr::GaussianProcessRegression::LengthScaleFitState
+            surrogate_fit_state_;
         mutable double surrogate_noise_floor_sigma2_ =
             std::numeric_limits<double>::quiet_NaN();
         std::uint64_t materialized_revision_ =
@@ -702,6 +715,8 @@ struct ActiveLearningSession {
         std::uint64_t materialized_geometry_prior_revision_ =
             std::numeric_limits<std::uint64_t>::max();
         Eigen::VectorXd materialized_theta_;
+        gpr::GaussianProcessRegression::LengthScaleFitState
+            materialized_fit_state_;
         double materialized_noise_floor_sigma2_ =
             std::numeric_limits<double>::quiet_NaN();
     };
@@ -720,7 +735,8 @@ struct ActiveLearningSession {
         const double effective_noise_sigma2 = effectiveModelNoiseVariance(
             image_models[image_idx].gp(), likelihoodNoiseFloorSigma2());
         return image_models[image_idx].synchronizeSurrogateRevision(
-            gp.packInlaHyperparameters(), effective_noise_sigma2);
+            gp.packInlaHyperparameters(), effective_noise_sigma2,
+            gp.lengthScaleFitState());
     }
 
     [[nodiscard]] std::uint64_t trainingRevision() const noexcept
@@ -731,10 +747,12 @@ struct ActiveLearningSession {
     [[nodiscard]] std::uint64_t globalModelSurrogateRevision() const
     {
         const Eigen::VectorXd theta = gp.packInlaHyperparameters();
+        const auto fit_state = gp.lengthScaleFitState();
         const double effective_noise_sigma2 =
             effectiveModelNoiseVariance(&gp, likelihoodNoiseFloorSigma2());
         if (!global_surrogate_inputs_initialized_ ||
             global_surrogate_training_revision_ != training_revision_ ||
+            global_surrogate_fit_state_ != fit_state ||
             !surrogateInputsMatch(global_surrogate_theta_,
                                   global_surrogate_noise_sigma2_, theta,
                                   effective_noise_sigma2)) {
@@ -742,6 +760,7 @@ struct ActiveLearningSession {
             global_surrogate_training_revision_ = training_revision_;
             global_surrogate_theta_ = theta;
             global_surrogate_noise_sigma2_ = effective_noise_sigma2;
+            global_surrogate_fit_state_ = fit_state;
             global_surrogate_inputs_initialized_ = true;
         }
         return global_surrogate_revision_;
@@ -1722,8 +1741,10 @@ struct ActiveLearningSession {
         // keeps the local and global predictions consistent at the
         // neighbourhood boundary.
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
+        const auto fit_state = gp.lengthScaleFitState();
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         parkActiveModelBeforeSwitch(i);
+        local_gp->restoreLengthScaleFitState(fit_state);
         local_gp->setHyperparameters(local_obs, atoms_config, true, true, true);
         local_gp->synchronizeOutputTransformFrom(gp);
         auto& local_covariance = local_gp->getSexpAtCovarianceFunction();
@@ -1762,7 +1783,7 @@ struct ActiveLearningSession {
         }
         local_gp->claimActiveTrainingCholeskyFactor();
         if (!local_gp->activateMaterializedPosterior()) return false;
-        model.recordMaterialized(theta_global, noise_floor_sigma2);
+        model.recordMaterialized(theta_global, noise_floor_sigma2, fit_state);
         markActiveModel(i);
         return true;
     }
@@ -1810,7 +1831,8 @@ struct ActiveLearningSession {
         if (local_obs.R.rows() == 0) return false;
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
-        if (model.materializedFor(theta_global, noise_floor_sigma2)) {
+        if (model.materializedFor(theta_global, noise_floor_sigma2,
+                                  gp.lengthScaleFitState())) {
             if (activeModelIs(i)) {
                 if (!local_gp->activateMaterializedPosterior()) {
                     local_gp->updateModelWithFullData(local_obs);
@@ -1836,7 +1858,9 @@ struct ActiveLearningSession {
         return refitImageGP(i);
     }
 
-    void markModelMaterialized(int owner, const Eigen::VectorXd& theta)
+    void markModelMaterialized(
+        int owner, const Eigen::VectorXd& theta,
+        const gpr::GaussianProcessRegression::LengthScaleFitState& fit_state)
     {
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         if (owner >= 0 && owner < static_cast<int>(image_models.size())) {
@@ -1845,7 +1869,7 @@ struct ActiveLearningSession {
                 (void)model.gp()->applyLikelihoodNoiseVarianceFloor(
                     noise_floor_sigma2, model.observations());
             }
-            model.recordMaterialized(theta, noise_floor_sigma2);
+            model.recordMaterialized(theta, noise_floor_sigma2, fit_state);
         } else if (owner < 0 && training_obs.R.rows() > 0) {
             (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                        training_obs);
@@ -1904,6 +1928,8 @@ struct ActiveLearningSession {
             explicit ScopedParameterRestore(ModelLease& lease)
                 : lease_(&lease), theta_(lease.gp().packInlaHyperparameters()),
                   global_theta_(lease.session_->gp.packInlaHyperparameters()),
+                  fit_state_(lease.gp().lengthScaleFitState()),
+                  global_fit_state_(lease.session_->gp.lengthScaleFitState()),
                   output_mean_(lease.gp().outputMean()),
                   output_scale_(lease.gp().outputScale()),
                   output_mean_frozen_(lease.gp().outputMeanFrozen()),
@@ -1946,6 +1972,7 @@ struct ActiveLearningSession {
                     // components are absent from the optimized theta vector.
                     if (theta_.size() > 0) {
                         auto& gp = lease_->gp();
+                        gp.restoreLengthScaleFitState(fit_state_);
                         gp.restoreOutputTransform(output_mean_, output_scale_,
                                                    output_mean_frozen_);
                         gp.setParameters(theta_);
@@ -1963,7 +1990,8 @@ struct ActiveLearningSession {
                     // A local model restores the parameter domain it entered
                     // with. A global refit makes that local model stale.
                     lease_->session_->markModelMaterialized(lease_->owner_,
-                                                            global_theta_);
+                                                            global_theta_,
+                                                            global_fit_state_);
                 }
                 lease_ = nullptr;
             }
@@ -1972,6 +2000,8 @@ struct ActiveLearningSession {
             ModelLease* lease_;
             Eigen::VectorXd theta_;
             Eigen::VectorXd global_theta_;
+            gpr::GaussianProcessRegression::LengthScaleFitState fit_state_;
+            gpr::GaussianProcessRegression::LengthScaleFitState global_fit_state_;
             double output_mean_;
             double output_scale_;
             bool output_mean_frozen_;
@@ -2490,6 +2520,8 @@ private:
         std::numeric_limits<std::uint64_t>::max();
     mutable bool global_surrogate_inputs_initialized_ = false;
     mutable Eigen::VectorXd global_surrogate_theta_;
+    mutable gpr::GaussianProcessRegression::LengthScaleFitState
+        global_surrogate_fit_state_;
     mutable double global_surrogate_noise_sigma2_ =
         std::numeric_limits<double>::quiet_NaN();
     gpr::Coord global_geodesic_reference_path_;
