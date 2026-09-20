@@ -27,6 +27,28 @@ import pytest
 import sympy as sp
 
 
+def test_tied_parameter_curvature_and_embedded_precision():
+    """A tied posterior integrates only its free coordinates."""
+    a, b, c = sp.symbols("a b c", positive=True)
+    J = sp.Matrix([[1, 0], [0, 1], [0, 1], [0, 1]])
+    H = sp.diag(a, b, c, a + b)
+    u, v = sp.symbols("u v", real=True)
+    beta = sp.Matrix([u, v])
+    theta = J * beta
+    objective = (theta.T * H * theta)[0] / 2
+    reduced = J.T * H * J
+    assert sp.hessian(objective, (u, v)) == reduced
+    covariance = J * reduced.inv() * J.T
+    left_inverse = (J.T * J).inv() * J.T
+    precision = left_inverse.T * reduced * left_inverse
+    assert sp.simplify((theta.T * precision * theta)[0] - 2 * objective) == 0
+    constraint = sp.Matrix([[0, 1, -1, 0], [0, 0, 1, -1]])
+    assert constraint * covariance == sp.zeros(2, 4)
+    projector = J * left_inverse
+    assert sp.simplify(precision * covariance - projector) == sp.zeros(4)
+    assert sp.simplify(covariance * precision - projector) == sp.zeros(4)
+
+
 def test_mixture_covariance_commutes_with_linear_observations():
     p, q, a, b, c, d, u, v, s, t = sp.symbols("p q a b c d u v s t", real=True)
     weights = (p, 1 - p)
