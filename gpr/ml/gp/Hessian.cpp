@@ -447,21 +447,32 @@ bool GaussianProcessRegression::assembleHessianInDirections(
     }
     Eigen::VectorXd uDdim;
     if (!use_hssvd_curvature) extractUniqueIndices(x_ind, uDdim);
+    TrainingKernelGeometry training_geometry;
+    const bool geometry_ready =
+        prepareTrainingKernelGeometry(x, x_ind, training_geometry);
 
     auto probe = [&](const Eigen::VectorXd& direction) -> double {
         PhaseTimers::notePeak("curvature_probe");
         if (use_hssvd_curvature) {
             double curvature = std::numeric_limits<double>::quiet_NaN();
             return evaluateDirectionalCurvature(x_ind, x, y, direction,
-                                                curvature)
+                                                curvature,
+                                                geometry_ready
+                                                    ? &training_geometry
+                                                    : nullptr)
                        ? curvature
                        : std::numeric_limits<double>::quiet_NaN();
         }
 
         EigenMatrix first, second;
-        assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
-                                                 first, second,
-                                                 /*serial_per_rank=*/false);
+        if (!geometry_ready ||
+            !assembleDirectionalCovarianceDerivativesFromGeometry(
+                training_geometry, x, x_ind, uDdim, direction, first, second,
+                /*serial_per_rank=*/false)) {
+            assembleDirectionalCovarianceDerivatives(
+                x, x_ind, uDdim, direction, first, second,
+                /*serial_per_rank=*/false);
+        }
         if (first.size() == 0 || second.size() == 0) {
             return std::numeric_limits<double>::quiet_NaN();
         }
@@ -621,12 +632,20 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
 
     Eigen::VectorXd uDdim;
     extractUniqueIndices(x_ind, uDdim);
+    TrainingKernelGeometry training_geometry;
+    const bool geometry_ready =
+        prepareTrainingKernelGeometry(x, x_ind, training_geometry);
 
     auto probe = [&](const Eigen::VectorXd& direction) -> double {
         EigenMatrix first, second;
-        assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
-                                                 first, second,
-                                                 /*serial_per_rank=*/true);
+        if (!geometry_ready ||
+            !assembleDirectionalCovarianceDerivativesFromGeometry(
+                training_geometry, x, x_ind, uDdim, direction, first, second,
+                /*serial_per_rank=*/true)) {
+            assembleDirectionalCovarianceDerivatives(
+                x, x_ind, uDdim, direction, first, second,
+                /*serial_per_rank=*/true);
+        }
         if (first.size() == 0 || second.size() == 0) {
             return std::numeric_limits<double>::quiet_NaN();
         }
