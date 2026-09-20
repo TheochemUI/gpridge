@@ -3847,6 +3847,52 @@ TEST_F(GaussianProcessRegressionTest, StreamedHssvdGradientUsesFactoredGeometry)
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       StreamedDirectionalGeometryBuildsOnlyOwnedBlocks)
+{
+    conf_info.atoms_mov.positions = x1.topRows(1);
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(x1, x1_ind, geom));
+    geom.streamed = true;
+    geom.x_loc_by_dim.resize(static_cast<std::size_t>(x1.cols()) + 1);
+    for (Eigen::Index dim = 0; dim <= x1.cols(); ++dim) {
+        extractCoordinatesByIndex(x1, x1_ind, dim, geom.x_loc_by_dim[dim]);
+    }
+    ASSERT_TRUE(gpr::buildFactoredTrainingGeometry(
+        conf_info, geom.x_loc_by_dim[0], geom.factors));
+    for (auto& block: geom.blocks)
+        if (block.derivative_options != 0) block.geometry = {};
+    Eigen::VectorXd dimensions;
+    this->extractUniqueIndices(x1_ind, dimensions);
+    const Eigen::VectorXd direction =
+        Eigen::VectorXd::LinSpaced(inputs.w.size(), -0.5, 0.375);
+    EigenMatrix serial_first, serial_second;
+    ASSERT_TRUE(this->assembleDirectionalCovarianceDerivativesFromGeometry(
+        geom, x1, x1_ind, dimensions, direction, serial_first, serial_second,
+        /*serial_per_rank=*/true));
+    EXPECT_EQ(geom.directional_geometry_blocks_for_testing, geom.blocks.size());
+    geom.directional_geometry_blocks_for_testing = 0;
+    EigenMatrix distributed_first, distributed_second;
+    ASSERT_TRUE(this->assembleDirectionalCovarianceDerivativesFromGeometry(
+        geom, x1, x1_ind, dimensions, direction, distributed_first,
+        distributed_second, /*serial_per_rank=*/false));
+    int rank = 0, ranks = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    rank = this->backend().distributed().myrank();
+    ranks = this->backend().distributed().nprocs();
+#endif
+    std::size_t owned = 0;
+    for (std::size_t block = 0; block < geom.blocks.size(); ++block)
+        if (block % static_cast<std::size_t>(ranks) ==
+            static_cast<std::size_t>(rank))
+            ++owned;
+    EXPECT_EQ(geom.directional_geometry_blocks_for_testing, owned);
+    EXPECT_TRUE(distributed_first.isApprox(serial_first, 1e-12));
+    EXPECT_TRUE(distributed_second.isApprox(serial_second, 1e-12));
+}
+
+TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryDirectionalDerivativesMatchLivePath)
 {
     const TrainingGeometryInputs inputs =
