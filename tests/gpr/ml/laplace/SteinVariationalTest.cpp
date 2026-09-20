@@ -41,6 +41,22 @@ TEST_F(SteinVariationalTest, DefaultConstructed_NotFittedNoParticles)
     EXPECT_EQ(sv.particles().size(), 0u);
 }
 
+TEST_F(SteinVariationalTest, RectangularInitializationPreservesTiedCoordinates)
+{
+    laplace::SteinVariational posterior;
+    Eigen::Matrix<double, 3, 2> directions;
+    directions << 1.0, 0.0, 0.0, 1.0, 0.0, 1.0;
+    ASSERT_NO_THROW(posterior.initFromCCD(Eigen::Vector3d::Zero(), directions));
+    ASSERT_EQ(posterior.numParticles(), 9U);
+    const auto gradient = [](const Eigen::VectorXd& theta) -> Eigen::VectorXd {
+        return -theta + Eigen::Vector3d(0.0, 2.0, -2.0);
+    };
+    EXPECT_EQ(posterior.fit(gradient, 5, 0.01, 0.0), 5);
+    for (const auto& theta: posterior.particles()) {
+        EXPECT_NEAR(theta(1), theta(2), 1e-12);
+    }
+}
+
 TEST_F(SteinVariationalTest, InitFromCCD_ProducesRueCountForP2)
 {
     laplace::SteinVariational sv;
