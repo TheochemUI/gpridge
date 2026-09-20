@@ -440,9 +440,11 @@ TEST(DestDimerRotationTest, RigidZeroModesPreserveTheMinimumWithEitherSpace)
     const Eigen::MatrixXd hessian =
         physical * spectrum.asDiagonal() * physical.transpose();
     EXPECT_LT((hessian * rotations).norm(), 1e-12);
+    configuration.atomic_masses = Eigen::Vector3d(1.0, 12.0, 16.0);
     for (bool exclude_rotations: {false, true}) {
         const Eigen::MatrixXd space = gpr::optim::physicalCurvatureBasis(
-            center, configuration, exclude_rotations);
+            center, configuration, exclude_rotations,
+            gpr::optim::RigidMotionMetric::Cartesian);
         ASSERT_EQ(space.cols(), exclude_rotations ? 3 : 6);
         EXPECT_LT((translations.transpose() * space).norm(), 1e-12);
         dimer::Dimer dimer(kSep, true);

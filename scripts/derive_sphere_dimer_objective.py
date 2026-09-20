@@ -24,7 +24,19 @@ def main():
     assert (jacobian - projector / norm).applyfunc(sp.simplify) == sp.zeros(2)
     g = sp.Matrix(sp.symbols("g0:2", real=True))
     assert (jacobian.T * g - projector * g / norm).applyfunc(sp.simplify) == sp.zeros(2, 1)
+
+    # A mass-weighted complement preserves inertia under congruence, but
+    # does not solve the Cartesian unit-sphere eigenproblem.
+    m1, m2 = sp.symbols("m1 m2", positive=True)
+    hessian = sp.Matrix([[-1, 1], [1, -1]])
+    weighted = sp.Matrix([m2, -m1]) / sp.sqrt(m1**2 + m2**2)
+    curvature = weighted.dot(hessian * weighted)
+    assert sp.simplify(curvature + (m1 + m2)**2 / (m1**2 + m2**2)) == 0
+    assert curvature.subs({m1: 1, m2: 12}) == -sp.Rational(169, 145)
+    cartesian = sp.Matrix([1, -1]) / sp.sqrt(2)
+    assert hessian * cartesian == -2 * cartesian
     print("measured sphere gradient and normalized pullback Jacobian: exact")
+    print("Cartesian mode and mass-weighted congruence differ: exact")
 
 
 if __name__ == "__main__":
