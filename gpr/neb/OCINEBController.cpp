@@ -2706,6 +2706,20 @@ void OCINEBController::updateThresholdBackoff(double convForce)
     // the exact model lease MMF would consume.
 }
 
+std::vector<StagedDimerObservation> detail::stageDimerObservationUpdates(
+    const gpr::Observation& initial, const gpr::Coord& positions,
+    const gpr::FieldMatrixd& energies, const gpr::Coord& gradients,
+    double energy_origin)
+{
+    std::vector<StagedDimerObservation> staged;
+    for (Eigen::Index row = initial.R.rows(); row < positions.rows(); ++row) {
+        staged.push_back({positions.row(row).transpose(),
+                          energies(row, 0) + energy_origin,
+                          gradients.row(row).transpose()});
+    }
+    return staged;
+}
+
 void OCINEBController::runBurstUnderSessionModelLease(
     int ci_image_idx, NEBOracle& oracle, const GPNEBConfig& neb_config,
     ActiveLearningSession& session, const Eigen::VectorXd& initialMode,
@@ -2722,8 +2736,6 @@ void OCINEBController::runBurstUnderSessionModelLease(
     auto restore_model = model.scopedParameterRestore();
 
     gpr::Observation init_observations = model.observations();
-    const gpr::Index_t pre_burst_count =
-        static_cast<gpr::Index_t>(init_observations.E.rows());
     gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
 
     gpr::AtomsConfiguration tmp;
@@ -2797,18 +2809,8 @@ void OCINEBController::runBurstUnderSessionModelLease(
         gpr::Coord& dimer_G = dimer.getGradientForAllObservationPointsRef();
         const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
         const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
-        const gpr::Index_t n_total = static_cast<gpr::Index_t>(dimer_E.rows());
-        for (gpr::Index_t k = pre_burst_count; k < n_total; ++k) {
-            StagedDimerObservation staged;
-            staged.positions.resize(dimer_R.cols());
-            for (Eigen::Index j = 0; j < dimer_R.cols(); ++j)
-                staged.positions(j) = dimer_R(k, j);
-            staged.gradient.resize(dimer_G.cols());
-            for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
-                staged.gradient(j) = dimer_G(k, j);
-            staged.energy = dimer_E(k, 0) + e0;
-            staged_dimer_observations.push_back(std::move(staged));
-        }
+        staged_dimer_observations = detail::stageDimerObservationUpdates(
+            init_observations, dimer_R, dimer_E, dimer_G, e0);
     }
 
     restore_model.restore();
@@ -2912,18 +2914,8 @@ void OCINEBController::runBurstOnTruePotential(
         gpr::Coord& dimer_G = dimer.getGradientForAllObservationPointsRef();
         const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
         const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
-        const gpr::Index_t n_total = static_cast<gpr::Index_t>(dimer_E.rows());
-        for (gpr::Index_t k = 0; k < n_total; ++k) {
-            StagedDimerObservation staged;
-            staged.positions.resize(dimer_R.cols());
-            for (Eigen::Index j = 0; j < dimer_R.cols(); ++j)
-                staged.positions(j) = dimer_R(k, j);
-            staged.gradient.resize(dimer_G.cols());
-            for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
-                staged.gradient(j) = dimer_G(k, j);
-            staged.energy = dimer_E(k, 0) + e0;
-            staged_dimer_observations.push_back(std::move(staged));
-        }
+        staged_dimer_observations = detail::stageDimerObservationUpdates(
+            empty_obs, dimer_R, dimer_E, dimer_G, e0);
     }
 }
 
@@ -4829,8 +4821,6 @@ IndexEscapeResult runIndexEscapeGpDimer(
     }
 
     gpr::Observation init_observations = model.observations();
-    const gpr::Index_t pre_count =
-        static_cast<gpr::Index_t>(init_observations.E.rows());
     gpr::Observation middle_point;
     middle_point.R = flatToCoord1xD(x_seed);
     middle_point.E.resize(1, 1);
@@ -4896,15 +4886,10 @@ IndexEscapeResult runIndexEscapeGpDimer(
         gpr::FieldMatrixd& dimer_E =
             dimer.getEnergyForAllObservationPointsRef();
         gpr::Coord& dimer_G = dimer.getGradientForAllObservationPointsRef();
-        const gpr::Index_t n_total = static_cast<gpr::Index_t>(dimer_E.rows());
-        for (gpr::Index_t k = pre_count; k < n_total; ++k) {
-            Eigen::VectorXd pos(dimer_R.cols());
-            for (Eigen::Index j = 0; j < dimer_R.cols(); ++j)
-                pos(j) = dimer_R(k, j);
-            Eigen::VectorXd grad(dimer_G.cols());
-            for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
-                grad(j) = dimer_G(k, j);
-            session.appendObservation(pos, dimer_E(k, 0) + e0, grad,
+        for (const auto& staged: detail::stageDimerObservationUpdates(
+                 init_observations, dimer_R, dimer_E, dimer_G, e0)) {
+            session.appendObservation(staged.positions, staged.energy,
+                                      staged.gradient,
                                       ObservationRetention::AlreadyRecorded);
         }
     }
