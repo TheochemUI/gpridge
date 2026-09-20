@@ -301,6 +301,62 @@ TEST(DestDimerRotationTest, DestGoldenGapped3dEigenpair)
     EXPECT_NEAR(curv, -2.0, 1e-6);
 }
 
+TEST(DestDimerRotationTest, RetainedHistoryResolvesStiffModesWithFewerQueries)
+{
+    const Eigen::VectorXd diagonal =
+        (Eigen::VectorXd(6) << -0.02, 0.03, 0.4, 3.0, 30.0, 100.0).finished();
+    struct Result {
+        int queries = 0;
+        double residual = std::numeric_limits<double>::infinity();
+        double curvature = std::numeric_limits<double>::quiet_NaN();
+    };
+    const auto solve = [&](bool retain_history) {
+        Result result;
+        dimer::Dimer dimer(kSep, true);
+        dimer.setUseRgminRotation(true);
+        const gpr::Coord center = gpr::Coord::Zero(1, diagonal.size());
+        gpr::Coord orientation = gpr::Coord::Ones(1, diagonal.size());
+        orientation /= orientation.norm();
+        auto history = emptyRotInfo();
+        history.num_lbfgs_iter = diagonal.size();
+        const auto evaluate = [&](gpr::Observation& image) {
+            ++result.queries;
+            image.G = image.R.array().rowwise() * diagonal.transpose().array();
+            image.E.resize(1, 1);
+            image.E(0, 0) = 0.5 * image.R.row(0).dot(image.G.row(0));
+            return true;
+        };
+        for (Eigen::Index iteration = 0;
+             iteration < diagonal.size() * diagonal.size(); ++iteration) {
+            if (!retain_history) history.clear();
+            gpr::Coord gradients = gpr::Coord::Zero(2, diagonal.size());
+            gradients.row(1) =
+                kSep * diagonal.cwiseProduct(orientation.row(0).transpose());
+            gpr::Coord rotated;
+            gpr::Observation endpoint;
+            const auto status = dimer.rotateWithImage1Evaluator(
+                center, orientation, gradients, 0.0, true, evaluate, history,
+                rotated, result.curvature, endpoint);
+            EXPECT_NE(status, dimer::Dimer::RotationStepResult::EvaluationFailed);
+            if (status == dimer::Dimer::RotationStepResult::EvaluationFailed)
+                break;
+            orientation = rotated;
+            const Eigen::VectorXd axis = orientation.row(0).transpose();
+            const Eigen::VectorXd action = diagonal.cwiseProduct(axis);
+            result.curvature = axis.dot(action);
+            result.residual = (action - result.curvature * axis).norm();
+            if (result.residual < 1e-6) break;
+        }
+        return result;
+    };
+    const auto warm = solve(true);
+    const auto cold = solve(false);
+    EXPECT_LT(warm.residual, 1e-6);
+    EXPECT_NEAR(warm.curvature, diagonal.minCoeff(), 1e-8);
+    EXPECT_LT(warm.queries, cold.queries)
+        << "warm " << warm.queries << " cold " << cold.queries;
+}
+
 TEST(DestDimerRotationTest, AfterDestInTreeGoldenStillHolds)
 {
     dimer::Dimer dimer(kSep, true);
