@@ -467,6 +467,30 @@ struct ActiveLearningSession {
             recordObservationMutation();
         }
 
+        /// A selected global row retains its identity when repeated oracle
+        /// draws update its targets. Invalidate this image's posterior only
+        /// when the selected observation changes.
+        void refreshSelectedObservation(int global_row,
+                                         const gpr::Observation& global)
+        {
+            const auto found = std::find(selected_indices_.begin(),
+                                         selected_indices_.end(), global_row);
+            if (found == selected_indices_.end()) return;
+            const auto row = static_cast<Eigen::Index>(
+                std::distance(selected_indices_.begin(), found));
+            const bool unchanged =
+                (observations_.R.row(row).array() ==
+                 global.R.row(global_row).array()).all() &&
+                observations_.E(row, 0) == global.E(global_row, 0) &&
+                (observations_.G.row(row).array() ==
+                 global.G.row(global_row).array()).all();
+            if (unchanged) return;
+            observations_.R.row(row) = global.R.row(global_row);
+            observations_.E.row(row) = global.E.row(global_row);
+            observations_.G.row(row) = global.G.row(global_row);
+            recordObservationMutation();
+        }
+
         /// A global training row was removed: drop references to it and
         /// shift every index above it down by one, in the same order the
         /// removals happened. Removing a selected row changes the local
@@ -1050,23 +1074,7 @@ struct ActiveLearningSession {
 #endif
         const int existing = detail::findPositionRow(training_obs, positions);
         if (existing >= 0) {
-            // A re-oracled configuration is a repeated observation of
-            // one point. Folding it in as a count-weighted running
-            // mean keeps the covariance full rank while using every
-            // draw: a deterministic oracle leaves the targets
-            // unchanged, a stochastic one contracts their noise as
-            // 1/n. The multiplicity rides alongside for consumers
-            // that scale per-row likelihood noise.
-            syncTrainingMultiplicity();
-            const double m = static_cast<double>(
-                training_multiplicity[static_cast<size_t>(existing)]);
-            training_obs.E(existing, 0) =
-                (m * training_obs.E(existing, 0) + energy) / (m + 1.0);
-            training_obs.G.row(existing) =
-                (m * training_obs.G.row(existing) + gradient.transpose()) /
-                (m + 1.0);
-            training_multiplicity[static_cast<size_t>(existing)] += 1;
-            recordTrainingMutation();
+            mergeRepeatedObservation(existing, energy, gradient);
             return;
         }
         // Admission at the model's own resolution. Without this the only
@@ -1246,11 +1254,16 @@ struct ActiveLearningSession {
                                          gradient);
             retireVirtualObservationsNear(positions);
             recordTrainingMutation();
+        } else {
+            mergeRepeatedObservation(global_row_index, energy, gradient);
         }
         if (image_idx >= 0 &&
             image_idx < static_cast<int>(image_models.size())) {
             image_models[image_idx].appendObservation(
-                positions, energy, gradient, global_row_index);
+                training_obs.R.row(global_row_index).transpose(),
+                training_obs.E(global_row_index, 0),
+                training_obs.G.row(global_row_index).transpose(),
+                global_row_index);
         }
     }
 
@@ -2430,6 +2443,25 @@ struct ActiveLearningSession {
     }
 
 private:
+    void mergeRepeatedObservation(int row, double energy,
+                                   const Eigen::VectorXd& gradient)
+    {
+        // One covariance row represents all repeated draws at its geometry.
+        // Every image selecting that row uses the same count-weighted target.
+        syncTrainingMultiplicity();
+        auto& count = training_multiplicity[static_cast<std::size_t>(row)];
+        const double weight = static_cast<double>(count);
+        training_obs.E(row, 0) =
+            (weight * training_obs.E(row, 0) + energy) / (weight + 1.0);
+        training_obs.G.row(row) =
+            (weight * training_obs.G.row(row) + gradient.transpose()) /
+            (weight + 1.0);
+        ++count;
+        recordTrainingMutation();
+        for (auto& model: image_models)
+            model.refreshSelectedObservation(row, training_obs);
+    }
+
     // SCG frequency cap: full refits are considered only every this
     // many training-set appends, regardless of model profile.
     std::uint64_t refit_training_revisions_ = 5;
