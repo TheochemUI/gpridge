@@ -49,20 +49,27 @@ public:
         rgmin_solver_set_accept(solver_.get(), RGMIN_ACCEPT_ENERGY);
         if (previous && valid(*previous)) {
             const Eigen::VectorXd old_axis =
-                (physical_.transpose() * (previous->R - center_).row(0).transpose()).normalized();
+                (physical_.transpose() *
+                 (previous->R - center_).row(0).transpose())
+                    .normalized();
             const Eigen::VectorXd axis =
-                (physical_.transpose() * (endpoint.R - center_).row(0).transpose()).normalized();
-            Eigen::VectorXd old_gradient = physical_.transpose() *
+                (physical_.transpose() *
+                 (endpoint.R - center_).row(0).transpose())
+                    .normalized();
+            Eigen::VectorXd old_gradient =
+                physical_.transpose() *
                 (previous->G.row(0).transpose() - gradient_) / separation_;
-            Eigen::VectorXd new_gradient = physical_.transpose() *
+            Eigen::VectorXd new_gradient =
+                physical_.transpose() *
                 (endpoint.G.row(0).transpose() - gradient_) / separation_;
             old_gradient -= old_axis.dot(old_gradient) * old_axis;
             new_gradient -= axis.dot(new_gradient) * axis;
             Eigen::VectorXd displacement = axis - old_axis;
             displacement -= axis.dot(displacement) * axis;
-            const Eigen::VectorXd change = new_gradient - old_gradient +
-                axis.dot(old_gradient) * axis;
-            rgmin_solver_push_pair(solver_.get(), displacement.data(), change.data(), axis.size());
+            const Eigen::VectorXd change =
+                new_gradient - old_gradient + axis.dot(old_gradient) * axis;
+            rgmin_solver_push_pair(solver_.get(), displacement.data(),
+                                   change.data(), axis.size());
         }
         return true;
     }

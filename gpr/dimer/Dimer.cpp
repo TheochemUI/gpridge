@@ -418,9 +418,9 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
                     if (seed_endpoint.R.size() == 0) seed_endpoint = endpoint;
                     return true;
                 };
-                const auto result = rotateWithRgminDimer(
-                    R, orient, G01, estim_Curv, initialize, orient_new,
-                    Curv, image1);
+                const auto result =
+                    rotateWithRgminDimer(R, orient, G01, estim_Curv, initialize,
+                                         orient_new, Curv, image1);
                 if (result == RotationStepResult::EvaluationFailed)
                     return result;
                 rotinfo.sphere_rotation = std::make_shared<SphereRotation>();
