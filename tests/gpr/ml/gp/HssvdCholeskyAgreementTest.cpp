@@ -253,6 +253,68 @@ TEST(HssvdCholeskyAgreement, TiedPosteriorMatchesItsBaseParameterization)
     }
 }
 
+TEST(HssvdCholeskyAgreement, SharedHyperparametersPreserveConditionalMixture)
+{
+    for (const bool hssvd: {false, true}) {
+        SCOPED_TRACE(hssvd);
+        auto cfg = twoAtomConfig();
+        auto all = trainingSet();
+        gpr::GaussianProcessRegression source;
+        configure(source, all, cfg, hssvd);
+        source.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        const auto posterior = source.retainHyperparameterPosterior();
+        ASSERT_FALSE(posterior.empty());
+        ASSERT_EQ(posterior.points().size(), posterior.weights().size());
+        ASSERT_GT(posterior.points().size(), 1U);
+
+        gpr::Observation rows;
+        rows.R = all.R.bottomRows(2);
+        rows.E = all.E.bottomRows(2);
+        rows.G = all.G.bottomRows(2);
+        gpr::GaussianProcessRegression local;
+        configure(local, rows, cfg, hssvd);
+        local.synchronizeOutputTransformFrom(source);
+        local.updateModelWithFullData(rows);
+        local.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        ASSERT_TRUE(local.conditionOnHyperparameterPosterior(posterior));
+        gpr::Observation actual;
+        actual.R = queryAt(1.6);
+        local.calculatePotentialDispatched(actual);
+        gpr::EigenMatrix covariance;
+        local.calculateObservationPosteriorCovariance(actual.R, covariance);
+
+        Eigen::VectorXd mean = Eigen::VectorXd::Zero(7);
+        Eigen::MatrixXd second = Eigen::MatrixXd::Zero(7, 7);
+        double mass = 0.0;
+        local.setUncertaintyMode(gpr::UncertaintyMode::MAP);
+        for (std::size_t k = 0; k < posterior.points().size(); ++k) {
+            local.setParameters(posterior.points()[k]);
+            local.updateModelWithFullData(rows);
+            gpr::Observation conditional;
+            conditional.R = actual.R;
+            local.calculatePotentialDispatched(conditional);
+            Eigen::VectorXd value(7);
+            value << conditional.E(0, 0), conditional.G.row(0).transpose();
+            gpr::EigenMatrix conditional_covariance;
+            local.calculateObservationPosteriorCovariance(
+                actual.R, conditional_covariance);
+            const double weight = posterior.weights()[k];
+            mass += weight;
+            mean += weight * value;
+            second += weight *
+                      (conditional_covariance + value * value.transpose());
+        }
+        EXPECT_NEAR(mass, 1.0, 1e-12);
+        Eigen::VectorXd actual_mean(7);
+        actual_mean << actual.E(0, 0), actual.G.row(0).transpose();
+        EXPECT_TRUE(actual_mean.isApprox(mean, 1e-10));
+        EXPECT_TRUE(covariance.isApprox(second - mean * mean.transpose(), 1e-10));
+        local.restoreOutputTransform(source.outputMean(),
+                                     2.0 * source.outputScale(), true);
+        EXPECT_FALSE(local.conditionOnHyperparameterPosterior(posterior));
+    }
+}
+
 TEST(HssvdCholeskyAgreement, DimerCurvatureDifferentiatesTheMixtureMean)
 {
     for (const bool hssvd: {false, true}) {
