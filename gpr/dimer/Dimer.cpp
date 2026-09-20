@@ -11,7 +11,6 @@
  */
 
 #include "Dimer.h"
-#include "SphereRotation.h"
 
 #include <cmath>
 #include <cstdint>
@@ -23,6 +22,7 @@
 #include "../../managers/io/LogManager.h"
 #include "../ml/PhaseTimers.h"
 #include "../optimization/LBFGS.h"
+#include "SphereRotation.h"
 #include "gpr/ml/UncertaintyAwareSaddle.h"
 
 namespace dimer {
@@ -392,17 +392,18 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
         if (R.cols() > 2) {
             if (R.rows() != 1 || orient.rows() != 1 ||
                 orient.cols() != R.cols() || G01.rows() < 2 ||
-                G01.cols() != R.cols() || !R.allFinite() ||
-                !G01.allFinite() || !(dimer_sep > 0.0) ||
-                !std::isfinite(dimer_sep))
+                G01.cols() != R.cols() || !R.allFinite() || !G01.allFinite() ||
+                !(dimer_sep > 0.0) || !std::isfinite(dimer_sep))
                 return RotationStepResult::EvaluationFailed;
             Eigen::MatrixXd physical = rotation_basis_;
             if (physical.size() == 0) {
                 physical = Eigen::MatrixXd::Identity(R.cols(), R.cols());
                 if (!is_subsystem && R.cols() % 3 == 0) {
-                    const Eigen::MatrixXd rigid = rigid_motion_basis(R, project_rotations_);
+                    const Eigen::MatrixXd rigid =
+                        rigid_motion_basis(R, project_rotations_);
                     if (rigid.cols() > 0) {
-                        const Eigen::MatrixXd full = rigid.householderQr().householderQ() * physical;
+                        const Eigen::MatrixXd full =
+                            rigid.householderQr().householderQ() * physical;
                         physical = full.rightCols(R.cols() - rigid.cols());
                     }
                 }
@@ -412,9 +413,13 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
             if (!rotinfo.sphere_rotation->step(
                     R, orient, G01.row(0).transpose(), dimer_sep, physical,
                     std::max<gpr::Index_t>(rotinfo.num_lbfgs_iter, 1),
-                    image1_evaluator, rotation_observation_, orient_new, image1))
+                    image1_evaluator, rotation_observation_, orient_new,
+                    image1))
                 return RotationStepResult::EvaluationFailed;
-            Curv = estim_Curv ? (image1.G.row(0) - G01.row(0)).dot(orient_new.row(0)) / dimer_sep : 0.0;
+            Curv = estim_Curv
+                       ? (image1.G.row(0) - G01.row(0)).dot(orient_new.row(0)) /
+                             dimer_sep
+                       : 0.0;
             return RotationStepResult::Updated;
         }
         // A two-coordinate problem has only one tangent direction.

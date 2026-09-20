@@ -29,20 +29,20 @@ public:
               const Eigen::VectorXd& gradient, double separation,
               const Eigen::MatrixXd& physical, std::size_t memory,
               const Evaluator& evaluate,
-              const gpr::Observation* initial_endpoint,
-              gpr::Coord& rotated, gpr::Observation& endpoint)
+              const gpr::Observation* initial_endpoint, gpr::Coord& rotated,
+              gpr::Observation& endpoint)
     {
         if (physical.rows() != center.cols() || physical.cols() == 0 ||
             !physical.allFinite())
             return false;
-        Eigen::VectorXd axis = physical.transpose() * orientation.row(0).transpose();
+        Eigen::VectorXd axis =
+            physical.transpose() * orientation.row(0).transpose();
         const double norm = axis.norm();
         if (!(norm > 0.0) || !std::isfinite(norm)) return false;
         axis /= norm;
-        const bool same_problem = solver_ && separation_ == separation &&
-                                  equal(center_, center) &&
-                                  equal(gradient_, gradient) &&
-                                  equal(physical_, physical);
+        const bool same_problem =
+            solver_ && separation_ == separation && equal(center_, center) &&
+            equal(gradient_, gradient) && equal(physical_, physical);
         if (!same_problem) {
             center_ = center;
             gradient_ = gradient;
@@ -63,7 +63,8 @@ public:
             control.gtol = 0.0;
             control.istep = 1.0;
             control.memory = memory;
-            solver_.reset(rgmin_solver_create(RGMIN_LBFGS, &control, axis.size()));
+            solver_.reset(
+                rgmin_solver_create(RGMIN_LBFGS, &control, axis.size()));
             if (!solver_) return false;
             rgmin_solver_set_manifold(solver_.get(), RGMIN_MANIFOLD_SPHERE);
             rgmin_solver_set_accept(solver_.get(), RGMIN_ACCEPT_ENERGY);
@@ -76,15 +77,19 @@ public:
             bool failed = false;
         } context{*this, evaluate, accepted_};
         const auto callback = [](void* user, const DLManagedTensorVersioned* x,
-                                 double* value, DLManagedTensorVersioned* g) noexcept {
+                                 double* value,
+                                 DLManagedTensorVersioned* g) noexcept {
             auto& ctx = *static_cast<Context*>(user);
             auto& state = ctx.rotation;
             try {
                 const auto* xp = reinterpret_cast<const double*>(
-                    static_cast<const uint8_t*>(x->dl_tensor.data) + x->dl_tensor.byte_offset);
+                    static_cast<const uint8_t*>(x->dl_tensor.data) +
+                    x->dl_tensor.byte_offset);
                 auto* gp = reinterpret_cast<double*>(
-                    static_cast<uint8_t*>(g->dl_tensor.data) + g->dl_tensor.byte_offset);
-                const Eigen::Map<const Eigen::VectorXd> u(xp, state.physical_.cols());
+                    static_cast<uint8_t*>(g->dl_tensor.data) +
+                    g->dl_tensor.byte_offset);
+                const Eigen::Map<const Eigen::VectorXd> u(
+                    xp, state.physical_.cols());
                 gpr::Observation image;
                 image.R = state.geometry(u);
                 if (equal(image.R, state.accepted_.R)) {
@@ -97,13 +102,14 @@ public:
                     ctx.failed = true;
                     return RGMIN_INTERNAL_ERROR;
                 }
-                const double linear = state.gradient_.dot(
-                    (image.R - state.reference_.R).row(0));
+                const double linear =
+                    state.gradient_.dot((image.R - state.reference_.R).row(0));
                 *value = (image.E(0, 0) - state.reference_.E(0, 0) - linear) /
                          (state.separation_ * state.separation_);
                 Eigen::Map<Eigen::VectorXd> output(gp, state.physical_.cols());
                 output = state.physical_.transpose() *
-                         (image.G.row(0).transpose() - state.gradient_) / state.separation_;
+                         (image.G.row(0).transpose() - state.gradient_) /
+                         state.separation_;
                 ctx.last = std::move(image);
                 return RGMIN_SUCCESS;
             } catch (...) {
@@ -111,11 +117,14 @@ public:
                 return RGMIN_INTERNAL_ERROR;
             }
         };
-        using Tensor = std::unique_ptr<DLManagedTensorVersioned, decltype(&rgmin_tensor_free)>;
-        Tensor tensor(rgmin_tensor_borrow_cpu_f64(axis.data(), axis.size()), rgmin_tensor_free);
+        using Tensor = std::unique_ptr<DLManagedTensorVersioned,
+                                       decltype(&rgmin_tensor_free)>;
+        Tensor tensor(rgmin_tensor_borrow_cpu_f64(axis.data(), axis.size()),
+                      rgmin_tensor_free);
         rgmin_report_t report{};
-        if (!tensor || rgmin_solver_step_fg(solver_.get(), callback, &context,
-                                            tensor.get(), &report) != RGMIN_SUCCESS ||
+        if (!tensor ||
+            rgmin_solver_step_fg(solver_.get(), callback, &context,
+                                 tensor.get(), &report) != RGMIN_SUCCESS ||
             context.failed || !axis.allFinite())
             return false;
         const gpr::Coord position = geometry(axis);
@@ -148,11 +157,12 @@ private:
     bool valid(const gpr::Observation& image) const
     {
         return image.G.rows() == 1 && image.G.cols() == center_.cols() &&
-               image.G.allFinite() && image.E.rows() == 1 && image.E.cols() == 1 &&
-               image.E.allFinite();
+               image.G.allFinite() && image.E.rows() == 1 &&
+               image.E.cols() == 1 && image.E.allFinite();
     }
 
-    std::unique_ptr<rgmin_solver_t, decltype(&rgmin_solver_free)> solver_{nullptr, rgmin_solver_free};
+    std::unique_ptr<rgmin_solver_t, decltype(&rgmin_solver_free)> solver_{
+        nullptr, rgmin_solver_free};
     gpr::Coord center_;
     Eigen::VectorXd gradient_;
     Eigen::MatrixXd physical_;
