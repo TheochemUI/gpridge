@@ -78,6 +78,7 @@ endif
 test_array = [  #
     ['test_field', files('data_types/FieldTest.cpp')],
     ['test_observation', files('data_types/ObservationTest.cpp')],
+    ['test_seed_kernel_domain', files('managers/io/SeedKernelDomainTest.cpp')],
     ['test_distance', files('gpr/auxiliary/DistanceTest.cpp')],
     ['test_mlflow_store', files('gpr/auxiliary/MlflowFileStoreTest.cpp')],
     ['test_pair_cutoff', files('gpr/auxiliary/PairCutoffTest.cpp')],
