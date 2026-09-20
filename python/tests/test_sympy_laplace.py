@@ -27,6 +27,26 @@ import pytest
 import sympy as sp
 
 
+def test_mixture_covariance_commutes_with_linear_observations():
+    p, q, a, b, c, d, u, v, s, t = sp.symbols("p q a b c d u v s t", real=True)
+    weights = (p, 1 - p)
+    means = (sp.Matrix([a, b]), sp.Matrix([c, d]))
+    covariances = (sp.Matrix([[u, q], [q, v]]), sp.Matrix([[s, q], [q, t]]))
+    mean = sum((w * m for w, m in zip(weights, means)), sp.zeros(2, 1))
+    covariance = sum(
+        (w * (cov + (m - mean) * (m - mean).T)
+         for w, m, cov in zip(weights, means, covariances)),
+        sp.zeros(2),
+    )
+    direction = sp.Matrix(sp.symbols("w1 w2", real=True))
+    contracted = sum(
+        w * ((direction.T * cov * direction)[0] +
+             (direction.dot(m) - direction.dot(mean))**2)
+        for w, m, cov in zip(weights, means, covariances)
+    )
+    assert sp.simplify((direction.T * covariance * direction)[0] - contracted) == 0
+
+
 # ----------------------------------------------------------------------
 # Symbolic 2x2 GP problem. Two inputs at x=0 and x=1, RBF-like kernel with
 # a length-scale `ls` and observation noise `sn`. Two hyperparameters so
