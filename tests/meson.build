@@ -533,6 +533,19 @@ foreach test : test_array
             timeout: 60,
         )
     endif
+    if test.get(0) == 'test_hssvd_cholesky_agreement' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        test(
+            'test_hssvd_posterior_np4',
+            mpiexec,
+            args: ['-np', '4', '--oversubscribe', test_executable],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 60,
+        )
+    endif
     if test.get(0) == 'test_atomic_dimer' and linalg_backend in [
         'scalapack',
         'slate',
