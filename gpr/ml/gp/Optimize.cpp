@@ -297,6 +297,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         }
         active_posterior_.reset();
         mode_refit_policy_.reset();
+        surrogate_contradicted_ = true;
         if (skipped_setup)
             setHyperparameters(observation, atoms_config, false, false, false);
         if (report_level >= 1)
@@ -304,10 +305,9 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                        "hyperparameters.\n";
     }
     active_posterior_.reset();
-    if (has_been_optimized_ && scg_opt_settings.active_parameters.empty()) {
-        // A full refit releases the seed's identifiability mask. Active
-        // refits carry an explicit mask or an anchor-conditioned residual;
-        // a changed target must not remain confined to the seed's amplitude.
+    if (surrogate_contradicted_ && scg_opt_settings.active_parameters.empty()) {
+        // Evidence against the model releases its automatic length-scale
+        // holds. A warm optimizer alone does not change the fit's domain.
         scg_opt_settings.active_parameters =
             fullRefitMask(sexpat_cov_func.get(), lik_gaussian.get());
     }
