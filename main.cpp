@@ -452,6 +452,7 @@ struct CliArgs {
     bool gp_fit_full_data = false;
     bool gp_fit_check_gradient = false;
     bool gp_nonperiodic = false;
+    bool dimer_project_rotations = true;
     // --gp-dimer-trace off|auto|<dir>. auto = <pos dir>/dimer-trace.
     // Distinct from the training observation archive.
     std::string gp_dimer_trace = "off";
@@ -712,6 +713,16 @@ CliArgs parseCli(int argc, char** argv)
                            throw std::invalid_argument(
                                "--gp-nonperiodic expects true or false");
                        args.gp_nonperiodic = value == "true";
+                   }));
+    parser.add(Option("--dimer-project-rotations")
+                   .argName("BOOL")
+                   .help("exclude molecular rigid rotations from measured "
+                         "dimer orientation searches; default true")
+                   .handler([&](std::string_view value) {
+                       if (value != "true" && value != "false")
+                           throw std::invalid_argument(
+                               "--dimer-project-rotations expects true or false");
+                       args.dimer_project_rotations = value == "true";
                    }));
     parser.add(Option("--gp-active-posterior")
                    .argName("BOOL")
@@ -1791,6 +1802,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setKappaDimer(cli.dimer_kappa_beta);
     dimer.setUncertaintyAwareRotation(cli.uncertainty_aware_rotation);
     dimer.setUseRgminTranslation(cli.dimer_rgmin_translation);
+    dimer.setProjectMeasuredRotations(cli.dimer_project_rotations);
     if (cli.profile_dimer_times) dimer.setProfileDimerTimes(true);
 }
 

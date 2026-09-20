@@ -1789,6 +1789,14 @@ public:
         uncertainty_aware_rotation_ = enabled;
     }
 
+    /// Exclude molecular rigid rotations from measured orientation searches.
+    /// Translations, frozen coordinates and index certification keep their
+    /// physical constraints independently of this search-space choice.
+    void setProjectMeasuredRotations(bool enabled) noexcept
+    {
+        project_measured_rotations_ = enabled;
+    }
+
     /// Xiao contour force at nonnegative dimer curvature; the ordinary
     /// dimer force once the curvature along the dimer is negative.
     void setKappaDimer(double beta);
@@ -1828,6 +1836,7 @@ public:
 
 private:
     bool hdf5_trace_enabled_ = false;
+    bool project_measured_rotations_ = true;
     std::string hdf5_trace_path_ = "gpr_optim_out.h5";
     VarianceGateConfig variance_gate_{};
     std::vector<DimerPhaseRecord> phase_history_;
