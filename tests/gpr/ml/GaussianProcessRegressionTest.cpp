@@ -10092,6 +10092,59 @@ TEST(ActivePosteriorTest, AdditivePairResidualTransfersOneBondWallToTheOther)
     EXPECT_NEAR(query.E(0, 0), reference.E(0, 0), 0.25 * reference.E(0, 0));
 }
 
+TEST(ActivePosteriorTest, AdditiveCorrectionSharesChemicalParentsOfRefinedTypes)
+{
+    Observation full;
+    full.R.resize(5, 9);
+    full.E.resize(5, 1);
+    full.G = Coord::Zero(5, 9);
+    c3TwoBodyRow(full, 0, 1.5, 1.5);
+    c3TwoBodyRow(full, 1, 1.6, 1.6);
+    c3TwoBodyRow(full, 2, 1.1, 1.5);
+    c3TwoBodyRow(full, 3, 1.2, 1.5);
+    c3TwoBodyRow(full, 4, 1.5, 1.1);
+    Observation old;
+    old.R = full.R.topRows(2);
+    old.E = full.E.topRows(2);
+    old.G = full.G.topRows(2);
+    std::vector<GaussianProcessRegression::ActiveKernelEvidence> reference;
+    for (const bool refined: {false, true}) {
+        GaussianProcessRegression model;
+        configureC3Model(model);
+        auto configuration = makeC3Config();
+        if (refined) {
+            configuration.atoms_mov.type << 0, 1, 2;
+            configuration.pairtype.resize(3, 3);
+            configuration.pairtype << 0, 1, 2, 1, 3, 4, 2, 4, 5;
+            configuration.n_pt = 6;
+            configuration.n_base_pt = 1;
+            configuration.pair_type_parent.assign(6, 0);
+            model.updateConfiguration(configuration);
+            model.getSexpAtCovarianceFunction().setLengthScale(
+                FieldMatrixd::Constant(1, 6, 0.7));
+        }
+        model.setAdditivePairResiduals(true);
+        model.updateModelWithFullData(old);
+        ASSERT_TRUE(model.fitActivePosterior(
+            full, std::vector<bool>(configuration.n_pt, true), false));
+        const auto& evidence = model.activeKernelEvidence();
+        ASSERT_EQ(evidence.size(), 3u);
+        if (!refined) {
+            reference = evidence;
+            continue;
+        }
+        // Refining labels in the background does not split the shared
+        // chemical pair process of its independent additive correction.
+        for (std::size_t i = 1; i < evidence.size(); ++i) {
+            SCOPED_TRACE(evidence[i].kernel);
+            EXPECT_NEAR(evidence[i].nlml, reference[i].nlml,
+                        1e-6 * (1.0 + std::abs(reference[i].nlml)));
+            EXPECT_NEAR(evidence[i].geometry_loo, reference[i].geometry_loo,
+                        1e-6 * (1.0 + std::abs(reference[i].geometry_loo)));
+        }
+    }
+}
+
 TEST(ActivePosteriorTest,
      AdditiveRefitRespondsToContradictionsAboveTheForceTolerance)
 {
