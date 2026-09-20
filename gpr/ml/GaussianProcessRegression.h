@@ -1018,7 +1018,8 @@ public:
     /// hyperparameters by a likelihood already represented by the source.
     /// Requires the same parameter point, output units, noise and pair types.
     /// A charted kernel can restore its own quadrature but cannot transfer it
-    /// to another model. False leaves the current posterior unchanged.
+    /// to another model. Factors are built on the first integrated prediction.
+    /// False leaves the current posterior unchanged.
     [[nodiscard]] bool conditionOnHyperparameterPosterior(
         const HyperparameterPosterior& posterior);
 
@@ -3074,6 +3075,11 @@ private:
     [[nodiscard]] LaplacePosteriorSignature currentLaplacePosteriorSignature()
         const;
     [[nodiscard]] bool ensureLaplacePosterior();
+    [[nodiscard]] bool hyperparameterPosteriorCompatible(
+        const HyperparameterPosterior& posterior) const;
+    [[nodiscard]] bool buildHyperparameterPosterior(
+        const HyperparameterPosterior& posterior,
+        const LaplacePosteriorSignature& signature, LaplacePosteriorState& state);
     [[nodiscard]] bool buildLaplacePosteriorState(
         const LaplaceINLA& laplace, const LaplacePosteriorSignature& signature,
         LaplacePosteriorState& state);
@@ -3211,6 +3217,7 @@ private:
     bool last_warm_start_infeasible_ = false;
 
     std::unique_ptr<LaplacePosteriorState> laplace_posterior_;
+    HyperparameterPosterior pending_hyperparameter_posterior_;
 
     // Slice-sampling Laplace cache. Populated by ensureSliceLaplacePosterior
     // on the first calculatePotentialLaplaceSlice / calculateVarianceLaplace-
