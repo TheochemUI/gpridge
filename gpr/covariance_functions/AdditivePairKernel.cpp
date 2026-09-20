@@ -9,6 +9,8 @@
 #include <string>
 #include <utility>
 
+#include "../ml/PhaseTimers.h"
+
 namespace gpr {
 
 namespace {
@@ -264,7 +266,8 @@ Eigen::MatrixXd AdditivePairKernel::assemble(
 std::vector<Eigen::MatrixXd> AdditivePairKernel::jointWithLogLengthDerivatives(
     const std::vector<PairFeatures>& features, const std::vector<Pair>& pairs,
     Eigen::Index dimensions, const Eigen::VectorXd& length_scales,
-    double magnitude_variance, const std::vector<Eigen::Index>& types)
+    double magnitude_variance, const std::vector<Eigen::Index>& types,
+    const linalg::MpiContext&, const linalg::LocalExecutor&)
 {
     const Eigen::Index n = static_cast<Eigen::Index>(features.size());
     const std::size_t channels = 1 + types.size();
@@ -299,7 +302,8 @@ Eigen::VectorXd AdditivePairKernel::contractJointLogLengthDerivatives(
     const std::vector<PairFeatures>& features, const std::vector<Pair>& pairs,
     Eigen::Index dimensions, const Eigen::VectorXd& length_scales,
     double magnitude_variance, const std::vector<Eigen::Index>& types,
-    const Eigen::MatrixXd& weight)
+    const Eigen::MatrixXd& weight, const linalg::MpiContext&,
+    const linalg::LocalExecutor&)
 {
     const Eigen::Index n = static_cast<Eigen::Index>(features.size());
     if (weight.rows() != n * (1 + dimensions) ||
@@ -313,6 +317,8 @@ Eigen::VectorXd AdditivePairKernel::contractJointLogLengthDerivatives(
         selected.at(type) = true;
     Eigen::VectorXd products = Eigen::VectorXd::Zero(1 + length_scales.size());
     Eigen::MatrixXd block(1 + dimensions, 1 + dimensions);
+    PhaseTimers::pair_contraction_tiles.fetch_add(
+        static_cast<std::size_t>(n * (n + 1) / 2), std::memory_order_relaxed);
     for (Eigen::Index i = 0; i < n; ++i)
         for (Eigen::Index j = i; j < n; ++j) {
             const auto& left = features[i];
