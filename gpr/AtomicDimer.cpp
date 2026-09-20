@@ -3843,11 +3843,12 @@ double AtomicDimer::performSurrogateRotation(gpr::Observation& middle_point,
     gpr::LBFGSInfo hssvd_rot_info;
     double hssvd_ritz_curvature = std::numeric_limits<double>::quiet_NaN();
 
-    const bool hssvd_analytic_mode_required =
-        use_hssvd_analytic_curvature_ && gpr_model != nullptr &&
-        gpr_model->hasReusableHssvdPosterior();
+    // The requested translation model needs the complete analytic spectrum.
+    // Its Hessian action supports every covariance backend and active residuals.
+    const bool analytic_mode_required =
+        use_hssvd_analytic_curvature_ && gpr_model != nullptr;
     const bool finite_stencil_rotated =
-        !hssvd_analytic_mode_required && max_iter_relax_rot.inner <= 0 &&
+        !analytic_mode_required && max_iter_relax_rot.inner <= 0 &&
         isApproximateRotationalConvergenceReached(
             orient, approx_obs, stop_citeria_gpr.angle_rotation);
 
