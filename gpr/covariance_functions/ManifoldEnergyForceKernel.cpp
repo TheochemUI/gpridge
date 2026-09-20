@@ -198,6 +198,20 @@ ManifoldEnergyForceKernel::assembleJointEnergyGradientCovariance(
                            n_right * (dimensions + 1));
     const double a = 1.0 / (length_scale_ * length_scale_);
     Eigen::VectorXd left_delta(dimensions), right_delta(dimensions);
+    // An affine chart has the same Jacobian at every geometry. Its metric
+    // therefore needs one contraction per channel pair, independently of
+    // the number of observation pairs. Keep the scalar contraction order
+    // shared with covarianceBlock for every hyperparameter derivative.
+    Eigen::MatrixXd affine_metric;
+    if (dynamic_cast<const geometry::AffineCoordinateChart*>(chart_.get()) &&
+        n_left > 0 && n_right > 0) {
+        affine_metric.resize(dimensions, dimensions);
+        for (Eigen::Index b = 0; b < dimensions; ++b)
+            for (Eigen::Index c = 0; c < dimensions; ++c)
+                affine_metric(c, b) =
+                    left.front().jacobian.col(c).dot(
+                        right.front().jacobian.col(b));
+    }
     for (Eigen::Index j = 0; j < n_right; ++j) {
         const auto& right_point = right[static_cast<std::size_t>(j)];
         for (Eigen::Index i = 0; i < n_left; ++i) {
@@ -227,8 +241,10 @@ ManifoldEnergyForceKernel::assembleJointEnergyGradientCovariance(
                     result((c + 1) * n_left + i, (b + 1) * n_right + j) =
                         covarianceEntry(kernel, a, s, left_delta(c),
                                         right_delta(b),
-                                        left_point.jacobian.col(c).dot(
-                                            right_point.jacobian.col(b)),
+                                        affine_metric.size() > 0
+                                            ? affine_metric(c, b)
+                                            : left_point.jacobian.col(c).dot(
+                                                  right_point.jacobian.col(b)),
                                         c, b);
         }
     }
