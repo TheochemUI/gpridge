@@ -1311,6 +1311,9 @@ GaussianProcessRegression::currentLaplacePosteriorStamp() const
     LaplacePosteriorStamp stamp;
     stamp.model_revision = laplace_model_revision_;
     stamp.theta_includes_likelihood_noise = theta_includes_likelihood_noise_;
+    stamp.model_profile = model_profile_;
+    stamp.zbl_mean = use_zbl_prior_mean_;
+    stamp.ff_mean = use_ff_prior_mean_;
     stamp.sigma2_value = sigma2;
     stamp.likelihood_sigma2 = lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
     stamp.jitter_sigma2_value = jitter_sigma2;
@@ -1320,6 +1323,8 @@ GaussianProcessRegression::currentLaplacePosteriorStamp() const
     stamp.lik_parameters =
         lik_gaussian ? lik_gaussian->combineParameters() : Eigen::VectorXd{};
     if (sexpat_cov_func) {
+        stamp.chart = sexpat_cov_func->manifoldChart();
+        stamp.heat = sexpat_cov_func->geodesicHeatKernel();
         stamp.sexpat_gaussian_prior = priorParametersVector(
             sexpat_cov_func->getPriorParametersGaussian());
         stamp.sexpat_sqrtt_prior =
