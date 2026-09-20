@@ -10,6 +10,8 @@
 #include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
 #include "../auxiliary/MinImage.h"
+#include "../linalg/LocalExecutor.h"
+#include "../linalg/MpiContext.h"
 #include "KernelOperator.h"
 
 namespace gpr {
@@ -88,7 +90,11 @@ public:
                                   Eigen::Index dimensions,
                                   const Eigen::VectorXd& length_scales,
                                   double magnitude_variance,
-                                  const std::vector<Eigen::Index>& types);
+                                  const std::vector<Eigen::Index>& types,
+                                  const linalg::MpiContext& communication =
+                                      linalg::MpiContext::local(),
+                                  const linalg::LocalExecutor& execution =
+                                      linalg::LocalExecutor{});
 
     /// Frobenius products with the log-amplitude and requested log-length
     /// derivatives, without allocating a covariance matrix per parameter.
@@ -97,7 +103,9 @@ public:
         const std::vector<Pair>& pairs, Eigen::Index dimensions,
         const Eigen::VectorXd& length_scales, double magnitude_variance,
         const std::vector<Eigen::Index>& types,
-        const Eigen::MatrixXd& weight);
+        const Eigen::MatrixXd& weight,
+        const linalg::MpiContext& communication = linalg::MpiContext::local(),
+        const linalg::LocalExecutor& execution = linalg::LocalExecutor{});
 
     /// The largest inverse Cartesian length the fitted pair processes induce
     /// along a direction: max over pairs of |d u_p / d x . direction| / l_t.
