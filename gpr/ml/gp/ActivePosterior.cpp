@@ -81,9 +81,8 @@ struct ResidualFitConditioning {
     // closest to the added observations under the correction kernel, as
     // many as the background's own hyperparameter fit uses. Every objective
     // evaluation factorises this block, so its size is the fit's cost. Empty
-    // keeps every anchor. The selected correction is conditioned on every
-    // anchor once afterwards (prepareAll), so predictions keep vanishing at
-    // the rows the background already explains.
+    // keeps every anchor. Final conditioning expands this set using the
+    // selected covariance and checks the correction at omitted anchors.
     std::vector<Eigen::Index> fit_anchor_rows;
 
     [[nodiscard]] bool subsetActive() const noexcept
@@ -122,6 +121,48 @@ struct ResidualFitConditioning {
                     noise(c * anchors.rows() +
                           fit_anchor_rows[static_cast<std::size_t>(i)]);
         return result;
+    }
+
+    void includeCovarianceSupport(const KernelOperator& kernel,
+                                  const Coord& added)
+    {
+        if (!subsetActive()) return;
+        const EigenMatrix cross =
+            kernel.covarianceBlock(added, anchors, -1, -1);
+        if (cross.rows() != added.rows() || cross.cols() != anchors.rows() ||
+            !cross.allFinite())
+            throw std::invalid_argument("invalid residual support covariance");
+        for (Eigen::Index row = 0; row < anchors.rows(); ++row)
+            if (cross.col(row).cwiseAbs().maxCoeff() > noise(row))
+                fit_anchor_rows.push_back(row);
+        std::sort(fit_anchor_rows.begin(), fit_anchor_rows.end());
+        fit_anchor_rows.erase(
+            std::unique(fit_anchor_rows.begin(), fit_anchor_rows.end()),
+            fit_anchor_rows.end());
+    }
+
+    bool includeChangedAnchors(const Eigen::VectorXd& correction)
+    {
+        if (correction.size() != noise.size() || !correction.allFinite())
+            throw std::invalid_argument("invalid residual anchor correction");
+        if (!subsetActive()) return false;
+        const auto previous_size = fit_anchor_rows.size();
+        for (Eigen::Index row = 0; row < anchors.rows(); ++row) {
+            if (std::binary_search(fit_anchor_rows.begin(),
+                                   fit_anchor_rows.begin() + previous_size,
+                                   row))
+                continue;
+            for (Eigen::Index channel = 0; channel <= anchors.cols();
+                 ++channel) {
+                const auto index = channel * anchors.rows() + row;
+                if (std::abs(correction(index)) > std::sqrt(noise(index))) {
+                    fit_anchor_rows.push_back(row);
+                    break;
+                }
+            }
+        }
+        std::sort(fit_anchor_rows.begin(), fit_anchor_rows.end());
+        return fit_anchor_rows.size() != previous_size;
     }
 
     /// Fit anchors followed by the added rows: the rows every candidate
@@ -1099,72 +1140,50 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                      active_kernel_evidence_.end(),
                      [](const auto& evidence) { return evidence.selected; }))
         return false;
-    Coord final_anchors = state->conditioning.anchors;
     if (state->conditioning.subsetActive()) {
-        // The candidates were compared on the fit anchors. The selected
-        // correction is then conditioned once on every anchor inside its
-        // own support: the rows whose correlation with the added rows, at
-        // the fitted length scales, exceeds the noise-to-amplitude ratio.
-        // Beyond that distance the correction is below the observation
-        // noise wherever it is evaluated, so conditioning it to zero there
-        // changes nothing measurable; on a band handoff of 184
-        // configurations that is the difference between an 11k-row and a
-        // few-hundred-row factorisation per fit.
+        // Energy covariance gives a cheap initial support set for the
+        // selected kernel, including all its components. Derivative means
+        // also depend on the fitted coefficients, so they require their own
+        // check against the observation noise at every omitted anchor.
         ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
-        std::vector<Eigen::Index> support = state->conditioning.fit_anchor_rows;
-        {
-            const Coord& anchors = state->conditioning.anchors;
-            const Eigen::Index count = anchors.rows();
-            const double amplitude = std::exp(state->fitted_theta(0));
-            const double noise = state->conditioning.noise.head(count).mean();
-            const double ratio = amplitude > 0.0 ? noise / amplitude : 1.0;
-            if (std::isfinite(ratio) && ratio > 0.0 && ratio < 1.0) {
-                const double reach = std::sqrt(-2.0 * std::log(ratio));
-                FieldMatrixd lengths(1, state->fitted_lengths.size());
-                for (Eigen::Index k = 0; k < state->fitted_lengths.size(); ++k)
-                    lengths(0, k) = state->fitted_lengths(k);
-                aux::Distance distance;
-                FieldMatrixd dist;
-                distance.dist_at(state->observations.R, anchors, atoms_config,
-                                 lengths, dist);
-                if (dist.rows() == state->observations.R.rows() &&
-                    dist.cols() == count && dist.allFinite()) {
-                    const Eigen::VectorXd nearest = dist.colwise().minCoeff();
-                    for (Eigen::Index a = 0; a < count; ++a)
-                        if (nearest(a) <= reach) support.push_back(a);
-                    std::sort(support.begin(), support.end());
-                    support.erase(std::unique(support.begin(), support.end()),
-                                  support.end());
-                }
+        state->conditioning.includeCovarianceSupport(*state->kernel,
+                                                     state->observations.R);
+        const auto unconditioned = state->kernel;
+        bool expand = true;
+        while (expand) {
+            const Coord final_anchors = state->conditioning.fitAnchors();
+            const EigenMatrix joint =
+                unconditioned->jointEnergyGradientCovariance(
+                    state->conditioning.positions(state->observations.R));
+            ConditionalKernelProjection projection;
+            EigenMatrix covariance;
+            if (!joint.allFinite() || !state->conditioning.prepareWith(
+                                          final_anchors.rows(),
+                                          state->conditioning.fitNoise(), joint,
+                                          projection, covariance, nullptr))
+                return false;
+            if (!state->conditioning.condition(state->posterior, covariance) ||
+                !state->posterior.valid())
+                return false;
+            state->posterior.prepareLocalPrediction();
+            state->kernel = std::move(projection).intoKernel(unconditioned,
+                                                           final_anchors);
+            expand = false;
+            if (state->conditioning.subsetActive()) {
+                const auto correction = makeKernelMean(
+                    state->kernel, state->observations.R,
+                    state->posterior.weights());
+                expand = state->conditioning.includeChangedAnchors(
+                    correction(state->conditioning.anchors));
             }
         }
-        state->conditioning.fit_anchor_rows = std::move(support);
-        final_anchors = state->conditioning.fitAnchors();
-        const EigenMatrix joint = state->kernel->jointEnergyGradientCovariance(
-            state->conditioning.positions(state->observations.R));
-        ConditionalKernelProjection projection;
-        EigenMatrix covariance;
-        if (!joint.allFinite() || !state->conditioning.prepareWith(
-                                      state->conditioning.fitAnchorCount(),
-                                      state->conditioning.fitNoise(), joint,
-                                      projection, covariance, nullptr))
-            return false;
-        // Conditioning is a function of the background, the residual and
-        // the active covariance alone, so the posterior re-conditions in
-        // place.
-        if (!state->conditioning.condition(state->posterior, covariance) ||
-            !state->posterior.valid())
-            return false;
-        state->posterior.prepareLocalPrediction();
-        state->kernel_projection = std::move(projection);
-        last_active_fit_support_count_ = state->conditioning.fitAnchorCount();
-        // The subset served the fit; the state's positions answer with
-        // every anchor from here on (mean expansion, refresh and prediction
-        // all read the conditioning's positions).
-        state->conditioning.fit_anchor_rows.clear();
+    } else {
+        state->kernel = std::move(state->kernel_projection)
+                            .intoKernel(state->kernel,
+                                        state->conditioning.anchors);
     }
-    state->kernel = std::move(state->kernel_projection)
-                        .intoKernel(state->kernel, final_anchors);
+    last_active_fit_support_count_ = state->conditioning.fitAnchorCount();
+    state->conditioning.fit_anchor_rows.clear();
     prepareActivePosteriorMeanExpansion(*state);
     const Eigen::Index fit_anchor_count = last_active_fit_anchor_count_;
     const Eigen::Index anchor_count = state->conditioning.anchors.rows();
