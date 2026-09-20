@@ -342,25 +342,46 @@ struct ChartFitObjective {
             !std::isfinite(magnitude) || !(length > 0.0) ||
             !std::isfinite(length) || !std::isfinite(1.0 / (length * length)))
             return;
-        std::vector<EigenMatrix> derivatives;
+        ManifoldEnergyForceKernel kernel(chart, magnitude, length);
+        EigenMatrix derivative;
         {
             ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
-            ManifoldEnergyForceKernel kernel(chart, magnitude, length);
-            derivatives.push_back(kernel.jointEnergyGradientCovariance(
-                positions, communication, execution));
-            kernel.setDerivative(
-                ManifoldEnergyForceKernel::Derivative::LogLengthScale);
-            derivatives.push_back(kernel.jointEnergyGradientCovariance(
-                positions, communication, execution));
+            derivative = kernel.jointEnergyGradientCovariance(
+                positions, communication, execution);
         }
         EigenMatrix covariance;
-        if (!conditioning.prepare(fixed_covariance + derivatives.front(),
-                                  projection, covariance) ||
-            !conditioning.condition(posterior, covariance))
-            return;
+        {
+            EigenMatrix joint = derivative;
+            if (fixed_covariance.size()) joint += fixed_covariance;
+            if (!conditioning.prepare(joint, projection, covariance) ||
+                !conditioning.condition(posterior, covariance))
+                return;
+        }
         result.energy = posterior.negativeLogLikelihood();
-        result.gradient =
-            conditioning.gradient(posterior, projection, derivatives);
+        // The fixed covariance is borrowed. Only the amplitude derivative
+        // accompanies conditioning; the length derivative follows contraction.
+        EigenMatrix weight;
+        {
+            ScopedPhaseTimer timer(PhaseTimers::gradient_seconds);
+            ++PhaseTimers::gradient_count;
+            weight = projection.adjoint(
+                posterior.negativeLogLikelihoodWeight().transpose());
+        }
+        const auto contract = [&](Eigen::Index parameter) {
+            ScopedPhaseTimer timer(PhaseTimers::gradient_seconds);
+            result.gradient(parameter) =
+                0.5 * (weight.array() * derivative.array()).sum();
+        };
+        contract(0);
+        derivative.resize(0, 0);
+        kernel.setDerivative(
+            ManifoldEnergyForceKernel::Derivative::LogLengthScale);
+        {
+            ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
+            derivative = kernel.jointEnergyGradientCovariance(
+                positions, communication, execution);
+        }
+        contract(1);
     }
 };
 
@@ -1152,7 +1173,7 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
         bool expand = true;
         while (expand) {
             const Coord final_anchors = state->conditioning.fitAnchors();
-            const EigenMatrix joint =
+            EigenMatrix joint =
                 unconditioned->jointEnergyGradientCovariance(
                     state->conditioning.positions(state->observations.R));
             ConditionalKernelProjection projection;
@@ -1165,6 +1186,7 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
             if (!state->conditioning.condition(state->posterior, covariance) ||
                 !state->posterior.valid())
                 return false;
+            joint.resize(0, 0);
             state->posterior.prepareLocalPrediction();
             state->kernel_projection = std::move(projection);
             state->kernel = unconditioned;
@@ -1276,10 +1298,9 @@ void GaussianProcessRegression::selectCartesianResidual(
             : -std::numeric_limits<double>::infinity();
     const Coord fit_positions =
         state.conditioning.positions(state.observations.R);
-    const Eigen::Index fit_channels = fit_positions.rows() * (dimension + 1);
     const EigenMatrix pair_covariance =
         pair_kernel ? pair_kernel->jointEnergyGradientCovariance(fit_positions)
-                    : EigenMatrix::Zero(fit_channels, fit_channels);
+                    : EigenMatrix();
     const auto background = state.posterior;
     const double baseline_loo =
         selected_component_only
@@ -1319,14 +1340,13 @@ void GaussianProcessRegression::selectCartesianResidual(
     settings.use_tail_lower_barrier = false;
     const double log_output_variance = std::log(outputVarianceScaleSquared());
     Eigen::VectorXd standalone_start;
+    const EigenMatrix no_fixed_covariance;
     for (const bool include_pairs: {false, true}) {
         if (selected_component_only && include_pairs != bool(pair_kernel))
             continue;
         ConditionalPosterior posterior = background;
-        const EigenMatrix fixed =
-            include_pairs ? pair_covariance
-                          : EigenMatrix::Zero(pair_covariance.rows(),
-                                              pair_covariance.cols());
+        const EigenMatrix& fixed =
+            include_pairs ? pair_covariance : no_fixed_covariance;
         ChartFitObjective objective{
             posterior, state.conditioning,  fit_positions,   fixed,
             chart,     log_output_variance, backend().mpi(), backend().local()};
