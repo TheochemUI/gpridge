@@ -1519,6 +1519,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         Eigen::Index escape_mode = 1;
         double smoothing_seconds = 0.0;
         bool negative_ritz_refined = false;
+        bool complement_is_mandatory = false;
         Eigen::MatrixXd measured_negative_pair;
         while (verdict == IndexVerdict::Undecided) {
             // Two negative Ritz values suffice to reject index one. When
@@ -1574,22 +1575,30 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             if (measured_count < dimension && measured.valid &&
                 measured.curvatures(0) < -measured.resolution &&
                 measured.curvatures(1) > measured.resolution) {
-                const Eigen::MatrixXd completed =
-                    gpr::optim::completeMeasuredHessian(
-                        prior, measured_basis, measured_action);
-                Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> proposed;
-                if (completed.rows() == dimension)
-                    proposed.compute(completed, Eigen::EigenvaluesOnly);
-                double measured_variance = 0.0;
-                for (const auto& column: columns)
-                    measured_variance += column.variance.sum();
-                // A proposed soft sign within the measured stencil error
-                // needs the uncertainty model to choose between a new
-                // direction and a refinement of the measured columns.
-                if (completed.rows() == dimension &&
-                    proposed.info() == Eigen::Success &&
-                    proposed.eigenvalues().head(2).cwiseAbs().minCoeff() >
-                        std::sqrt(measured_variance)) {
+                bool acquire_next = complement_is_mandatory;
+                if (!acquire_next) {
+                    const Eigen::MatrixXd completed =
+                        gpr::optim::completeMeasuredHessian(
+                            prior, measured_basis, measured_action);
+                    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> proposed;
+                    if (completed.rows() == dimension)
+                        proposed.compute(completed, Eigen::EigenvaluesOnly);
+                    double measured_variance = 0.0;
+                    for (const auto& column: columns)
+                        measured_variance += column.variance.sum();
+                    // A proposed soft sign within the measured stencil
+                    // error needs the uncertainty model to choose a new
+                    // direction or a refinement. A resolved posterior
+                    // already requires the full span; repeat its fit only
+                    // after those measurements, unless their Ritz signs
+                    // contradict it.
+                    acquire_next =
+                        completed.rows() == dimension &&
+                        proposed.info() == Eigen::Success &&
+                        proposed.eigenvalues().head(2).cwiseAbs().minCoeff() >
+                            std::sqrt(measured_variance);
+                }
+                if (acquire_next) {
                     const Eigen::VectorXd next =
                         gpr::optim::nextMeasuredCurvatureDirection(
                             measured_basis, measured_action, measured,
@@ -1709,6 +1718,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 // coefficients from fewer columns than the Hessian has;
                 // the remaining physical directions still need probes.
                 if (smoothed.measured_span.cols() < dimension) {
+                    complement_is_mandatory = true;
                     const Eigen::VectorXd next =
                         gpr::optim::softestUnmeasuredDirection(smoothed);
                     if (next.size() == dimension && measure_column(next))
