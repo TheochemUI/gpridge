@@ -626,7 +626,7 @@ foreach slow_test : [
             mpiexec,
             args: [
                 '-np', '4', '--oversubscribe', slow_executable,
-                '--gtest_filter=GaussianProcessRegressionTest.StreamedDirectionalGeometryBuildsOnlyOwnedBlocks',
+                '--gtest_filter=GaussianProcessRegressionTest.StreamedDirectionalGeometryBuildsOnlyOwnedBlocks:GaussianProcessRegressionTest.DirectionalGeometryFailureIsCollectiveAndRecoverable',
             ],
             workdir: meson.project_source_root(),
             env: test_env,
