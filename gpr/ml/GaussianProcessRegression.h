@@ -1387,16 +1387,26 @@ public:
         {
             return static_cast<Index_t>(parent.size());
         }
+        bool operator==(const LengthScaleTies&) const = default;
     };
+    /// Value snapshot of the learned parameter groups and their fit policy.
+    /// It belongs to a chemical pair-type layout, independently of theta.
+    struct LengthScaleFitState {
+        bool operator==(const LengthScaleFitState&) const = default;
+
+    private:
+        friend class GaussianProcessRegression;
+        LengthScaleTies ties;
+        bool enabled = true;
+    };
+    [[nodiscard]] LengthScaleFitState lengthScaleFitState() const;
+    void restoreLengthScaleFitState(const LengthScaleFitState& state);
     void configureLengthScaleTies(const AtomsConfiguration& configuration);
     [[nodiscard]] const LengthScaleTies& lengthScaleTies() const noexcept
     {
         return length_scale_ties_;
     }
-    void setLengthScaleTies(bool enabled) noexcept
-    {
-        use_length_scale_ties_ = enabled;
-    }
+    void setLengthScaleTies(bool enabled);
     /// Whether the packed parameter vector of `length_count` log lengths is
     /// governed by ties.
     [[nodiscard]] bool lengthScaleTiesActive(
