@@ -94,6 +94,52 @@ inline Eigen::HouseholderQR<Eigen::MatrixXd> latentGaussianFactor(
     return Eigen::HouseholderQR<Eigen::MatrixXd>(augmented);
 }
 
+struct LatentGaussianEvidence {
+    Eigen::VectorXd mean;
+    double log_determinant = std::numeric_limits<double>::quiet_NaN();
+    bool gram_factor = false;
+};
+
+/// Evidence needs the latent mean and determinant, not a covariance factor.
+/// The precision is I + A^T A, so its least eigenvalue is at least one.
+/// Use its Gram factor only when the dimension-scaled rounding estimate is
+/// below sqrt(epsilon); precise observations retain the augmented QR solve.
+inline LatentGaussianEvidence latentGaussianEvidence(
+    const Eigen::MatrixXd& design, const Eigen::VectorXd& observation)
+{
+    LatentGaussianEvidence out;
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double operations =
+        static_cast<double>(design.rows() + design.cols() + 1);
+    const double rounding = operations * eps;
+    const double gram_error =
+        rounding / (1.0 - rounding) * (1.0 + design.squaredNorm());
+    if (rounding < 1.0 && gram_error <= std::sqrt(eps)) {
+        Eigen::MatrixXd precision =
+            Eigen::MatrixXd::Identity(design.cols(), design.cols());
+        precision.selfadjointView<Eigen::Lower>().rankUpdate(design.transpose());
+        const Eigen::LLT<Eigen::MatrixXd> factor(precision);
+        if (factor.info() == Eigen::Success) {
+            out.mean = factor.solve(design.transpose() * observation);
+            out.log_determinant =
+                2.0 * factor.matrixLLT().diagonal().array().log().sum();
+            if (out.mean.allFinite() && std::isfinite(out.log_determinant)) {
+                out.gram_factor = true;
+                return out;
+            }
+        }
+    }
+    const auto factor = latentGaussianFactor(design);
+    Eigen::VectorXd rhs =
+        Eigen::VectorXd::Zero(design.rows() + design.cols());
+    rhs.head(design.rows()) = observation;
+    out.mean = factor.solve(rhs);
+    out.log_determinant =
+        2.0 * factor.matrixQR().topRows(design.cols())
+                  .diagonal().cwiseAbs().array().log().sum();
+    return out;
+}
+
 /// Conditional error in the unique symmetric entries. The independent
 /// coupling residual and the latent eigenvalue errors form separate
 /// Gaussian factors; their covariance is diagonal + factor * factor^T.
@@ -223,22 +269,16 @@ struct StructuredEntryMarginal {
             diagonal.array().sqrt().inverse();
         const Eigen::MatrixXd whitened =
             inverse_deviation.asDiagonal() * loading * deviation.asDiagonal();
-        const auto factor = latentGaussianFactor(whitened);
-        const Eigen::VectorXd diagonal_factor =
-            factor.matrixQR().topRows(loading.cols()).diagonal().cwiseAbs();
-        if (!(diagonal_factor.array() > 0.0).all() ||
-            !diagonal_factor.allFinite())
-            return refused;
         const Eigen::VectorXd y = inverse_deviation.cwiseProduct(residual);
-        Eigen::VectorXd rhs =
-            Eigen::VectorXd::Zero(loading.rows() + loading.cols());
-        rhs.head(loading.rows()) = y;
-        const Eigen::VectorXd mean = factor.solve(rhs);
+        const auto latent = latentGaussianEvidence(whitened, y);
+        if (!latent.mean.allFinite() || !std::isfinite(latent.log_determinant))
+            return refused;
         // The residual and latent prior norms equal r^T C^-1 r without
         // subtracting two large quadratic forms for precise observations.
         const double quadratic =
-            (y - whitened * mean).squaredNorm() + mean.squaredNorm();
-        double logdet = 2.0 * diagonal_factor.array().log().sum();
+            (y - whitened * latent.mean).squaredNorm() +
+            latent.mean.squaredNorm();
+        double logdet = latent.log_determinant;
         for (Eigen::Index i = 0; i < diagonal.size(); ++i) {
             const double ratio = variances[2] * coupling(i) / noise(i);
             logdet += std::isfinite(ratio)

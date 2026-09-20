@@ -87,6 +87,19 @@ def main():
     assert exact_covariance == exact_covariance.T
     assert all(exact_covariance[:n, :n].det() > 0 for n in range(1, 4))
 
+    # The evidence can use the small latent precision without subtracting
+    # nearly equal quadratic forms in the observed covariance's inverse.
+    design = sp.Matrix([[1, 2], [3, -1], [2, 1]]) / 7
+    observed = sp.Matrix([1, 4, -1])
+    latent_precision = sp.eye(2) + design.T * design
+    observed_covariance = sp.eye(3) + design * design.T
+    latent_mean = latent_precision.inv() * design.T * observed
+    residual = observed - design * latent_mean
+    assert latent_precision.det() == observed_covariance.det()
+    assert (residual.T * residual + latent_mean.T * latent_mean)[0] == (
+        observed.T * observed_covariance.inv() * observed
+    )[0]
+
     # Opposite diagonal residuals lie outside the eigenvalue-error span.
     # Independent marginals nevertheless prefer zero coupling variance.
     absolute, coupling = sp.symbols("absolute coupling", positive=True)
