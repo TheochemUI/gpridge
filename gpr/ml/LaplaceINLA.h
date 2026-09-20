@@ -101,6 +101,11 @@ public:
     /// setHessian().
     void setHessian(const Eigen::MatrixXd& H);
 
+    /// Observed information in q free coordinates, with a full-column-rank
+    /// p x q map from free increments to the ambient theta coordinates.
+    void setHessian(const Eigen::MatrixXd& H,
+                    const Eigen::MatrixXd& parameter_directions);
+
     void setLikelihood(Likelihood lik)
     {
         lik_ = lik;
@@ -223,7 +228,8 @@ public:
         return L_scale_;
     }
 
-    /// p x p inverse of the effective posterior precision at theta*.
+    /// Ambient covariance of the posterior at theta*. Tied directions
+    /// have zero variance normal to their parameter subspace.
     /// Assembled as L_scale * L_scale^T from the cached eigendecomposition;
     /// cheaper than calling inverse() and numerically stable because
     /// setHessian() stores a strictly positive spectrum.
@@ -248,7 +254,7 @@ private:
 
     Eigen::VectorXd theta_star_;
     Eigen::MatrixXd H_;
-    Eigen::MatrixXd U_;        ///< eigenvectors of H
+    Eigen::MatrixXd U_;        ///< dual directions of the precision factor
     Eigen::VectorXd lambda_;   ///< eigenvalues of H
     Eigen::MatrixXd L_scale_;  ///< U * Lambda^{-1/2} for z -> theta
     double f0_ = -1.0;

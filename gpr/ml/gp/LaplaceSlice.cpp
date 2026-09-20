@@ -1045,6 +1045,34 @@ void GaussianProcessRegression::calculateVarianceLaplaceDelta(
     }
 }
 
+Eigen::MatrixXd GaussianProcessRegression::hyperparameterDirections(
+    Eigen::Index parameter_count) const
+{
+    const Eigen::Index length_count =
+        sexpat_cov_func->getLengthScaleRef().size();
+    if (!lengthScaleTiesActive(length_count)) {
+        return Eigen::MatrixXd::Identity(parameter_count, parameter_count);
+    }
+    if (parameter_count < 1 + length_count) return {};
+    const auto& leaders = length_scale_ties_.leader;
+    std::vector<Eigen::Index> columns(static_cast<std::size_t>(length_count));
+    Eigen::Index free_count = 1;
+    for (Eigen::Index t = 0; t < length_count; ++t) {
+        if (leaders[t] == t) columns[t] = free_count++;
+    }
+    const Eigen::Index trailing = parameter_count - 1 - length_count;
+    Eigen::MatrixXd directions =
+        Eigen::MatrixXd::Zero(parameter_count, free_count + trailing);
+    directions(0, 0) = 1.0;
+    for (Eigen::Index t = 0; t < length_count; ++t) {
+        directions(1 + t, columns[leaders[t]]) = 1.0;
+    }
+    for (Eigen::Index t = 0; t < trailing; ++t) {
+        directions(1 + length_count + t, free_count + t) = 1.0;
+    }
+    return directions;
+}
+
 bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
 {
     // Extract theta_star from the current kernel state. The Laplace
@@ -1062,7 +1090,7 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     // Pass the actual training targets (energy_and_gradient) so the
     // directional oracle's `if (b.rows() != y.rows())
     // calculateMeanPrediction(y)` guard fires correctly when b is stale.
-    const int p = static_cast<int>(theta_star.size());
+    const Eigen::MatrixXd directions = hyperparameterDirections(theta_star.size());
     Eigen::VectorXd y_for_curv;
     if (energy_and_gradient.size() > 0)
         y_for_curv = energy_and_gradient;
@@ -1070,13 +1098,13 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
         y_for_curv = b;  // solved target fallback
     Eigen::MatrixXd H;
     const bool hessian_ok =
-        assembleExactHessian(R_indices, R_matrix, y_for_curv, p, H);
+        assembleHessianInDirections(R_indices, R_matrix, y_for_curv, directions, H);
     if (!hessian_ok) return false;
     if (!symmetrizeObservedInformation(H)) return false;
 
     try {
         out.setTheta0(theta_star);
-        out.setHessian(H);
+        out.setHessian(H, directions);
         // Axial-only CCD grid (1 + 2p points = 9 at p = 4) instead of
         // the full 1 + 2p + 2^p (= 25) grid. Drops 16 of the 25
         // per-call Cholesky factorisations of the full-grid
