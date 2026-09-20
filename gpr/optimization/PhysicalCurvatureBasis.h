@@ -19,7 +19,8 @@ namespace gpr::optim {
 /// image of the mass-weighted vibrational space is ker(R^T M). Congruence on
 /// this space preserves the index without changing Cartesian probe lengths.
 inline Eigen::MatrixXd physicalCurvatureBasis(
-    const gpr::Coord& positions, const gpr::AtomsConfiguration& config)
+    const gpr::Coord& positions, const gpr::AtomsConfiguration& config,
+    bool exclude_rotations = true)
 {
     const Eigen::Index dimension = positions.cols();
     const bool anchored = config.atoms_froz_active.positions.size() > 0 ||
@@ -29,7 +30,7 @@ inline Eigen::MatrixXd physicalCurvatureBasis(
         return Eigen::MatrixXd::Identity(dimension, dimension);
 
     Eigen::MatrixXd excluded = dimer::rigid_motion_basis(
-        positions, !gpr::geometry::cellIsMicLattice(config.cell));
+        positions, exclude_rotations && !gpr::geometry::cellIsMicLattice(config.cell));
     if (config.atomic_masses.size() > 0) {
         if (config.atomic_masses.size() != dimension / 3 ||
             !config.atomic_masses.allFinite() ||
