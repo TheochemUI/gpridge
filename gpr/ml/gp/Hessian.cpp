@@ -560,6 +560,14 @@ bool GaussianProcessRegression::assembleHessianInDirections(
     const linalg::ProbeExecutor probe_exec;
     const Eigen::VectorXd probe_values =
         probe_exec.run(n_probes, probe_by_index, probe_kind, probe_ctx);
+    if (report_level >= 1) {
+        log_man << "[laplace-curvature-work] streamed="
+                << training_geometry.streamed
+                << " geometry_blocks="
+                << training_geometry.directional_geometry_blocks_for_testing
+                << " available_blocks=" << training_geometry.blocks.size()
+                << " probes=" << n_probes << "\n";
+    }
     if (probe_values.size() != n_probes || !probe_values.allFinite()) {
         return false;
     }
