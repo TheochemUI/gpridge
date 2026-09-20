@@ -9,6 +9,8 @@
 #include <string>
 #include <utility>
 
+#include "../ml/PhaseTimers.h"
+
 namespace gpr {
 
 namespace {
@@ -187,6 +189,13 @@ Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCrossCovariance(
     return assembleJointEnergyGradientCovariance(left, right, dimensions);
 }
 
+Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCovariance(
+    const Eigen::MatrixXd& positions, const linalg::MpiContext&,
+    const linalg::LocalExecutor&) const
+{
+    return jointEnergyGradientCovariance(positions);
+}
+
 Eigen::MatrixXd
 ManifoldEnergyForceKernel::assembleJointEnergyGradientCovariance(
     const std::vector<ChartPoint>& left, const std::vector<ChartPoint>& right,
@@ -215,6 +224,8 @@ ManifoldEnergyForceKernel::assembleJointEnergyGradientCovariance(
     for (Eigen::Index j = 0; j < n_right; ++j) {
         const auto& right_point = right[static_cast<std::size_t>(j)];
         for (Eigen::Index i = 0; i < n_left; ++i) {
+            PhaseTimers::chart_assembly_tiles.fetch_add(
+                1, std::memory_order_relaxed);
             const auto& left_point = left[static_cast<std::size_t>(i)];
             const Eigen::VectorXd delta =
                 left_point.coordinates - right_point.coordinates;

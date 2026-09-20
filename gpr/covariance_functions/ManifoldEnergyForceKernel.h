@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "../auxiliary/InternalCoordinates.h"
+#include "../linalg/LocalExecutor.h"
+#include "../linalg/MpiCollectives.h"
 
 namespace gpr {
 
@@ -61,6 +63,12 @@ public:
     /// Joint covariance in Observation order [E; G_col0; ...; G_colD-1].
     [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCovariance(
         const Eigen::MatrixXd& positions) const;
+
+    /// Assemble each geometry pair once within the supplied process group.
+    /// Local workers own disjoint entries and join before MPI communication.
+    [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCovariance(
+        const Eigen::MatrixXd& positions, const linalg::MpiContext& context,
+        const linalg::LocalExecutor& execution) const;
 
     /// Joint covariance in physical order [E; F_col0; ...; F_colD-1].
     [[nodiscard]] Eigen::MatrixXd jointEnergyForceCovariance(
