@@ -2573,6 +2573,86 @@ TEST(GPNEBTest, ImageLeaseInheritsLengthScalePolicyWithoutThetaChange)
     EXPECT_FALSE(model.gp().lengthScaleTiesActive(1));
 }
 
+TEST(GPNEBTest, ImageLeaseSharesHyperparameterWeightsAcrossDimerHandback)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        atoms = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+    session.gp.setHssvdBackend(false);
+    for (auto& image: session.image_models) {
+        image.gp()->setHssvdBackend(false);
+        image.gp()->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+    }
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    const auto append = [&](int owner, double displacement) {
+        Eigen::VectorXd positions = base;
+        positions(5) += displacement;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        gradient(5) = 2.0 * displacement;
+        gradient(2) = -gradient(5);
+        session.appendObservation(owner, positions,
+                                  -100.0 + displacement * displacement,
+                                  gradient);
+    };
+    for (const double displacement: {-0.15, -0.05, 0.05})
+        append(1, displacement);
+    for (const double displacement: {0.2, 0.3, 0.4})
+        append(2, displacement);
+    session.refitGP(true);
+    session.gp.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+    session.ensureSingletonForGlobal();
+    auto shared = session.gp.retainHyperparameterPosterior();
+    ASSERT_FALSE(shared.empty());
+    const auto predict = [](gpr::GaussianProcessRegression& gp,
+                            const gpr::EigenMatrix& positions) {
+        gpr::Observation prediction;
+        prediction.R = positions;
+        gp.calculatePotentialDispatched(prediction);
+        return prediction;
+    };
+    gpr::EigenMatrix query = base.transpose();
+    query(0, 5) += 0.12;
+    auto image = session.acquireImageModel(1);
+    ASSERT_EQ(image.owner(), 1);
+    ASSERT_LT(image.observations().R.rows(), session.training_obs.R.rows());
+    const auto actual = predict(image.gp(), query);
+    ASSERT_TRUE(image.gp().conditionOnHyperparameterPosterior(shared));
+    const auto expected = predict(image.gp(), query);
+    EXPECT_TRUE(actual.E.isApprox(expected.E, 1e-12));
+    EXPECT_TRUE(actual.G.isApprox(expected.G, 1e-10));
+    {
+        auto restore = image.scopedParameterRestore();
+        auto theta = image.gp().packInlaHyperparameters();
+        theta(0) += std::log(2.0);
+        image.gp().setParameters(theta);
+        image.gp().updateModelWithFullData(image.observations());
+        (void)predict(image.gp(), query);
+    }
+    const auto restored = predict(image.gp(), query);
+    EXPECT_TRUE(restored.E.isApprox(expected.E, 1e-12));
+    EXPECT_TRUE(restored.G.isApprox(expected.G, 1e-10));
+
+    const auto revision = session.imageModelSurrogateRevision(1);
+    const auto local_rows = image.observations().R.rows();
+    append(2, 0.6);
+    ASSERT_EQ(image.observations().R.rows(), local_rows);
+    EXPECT_GT(session.imageModelSurrogateRevision(1), revision);
+    session.ensureSingletonForGlobal();
+    session.gp.updateModelWithFullData(session.training_obs);
+    shared = session.gp.retainHyperparameterPosterior();
+    auto updated = session.acquireImageModel(1);
+    ASSERT_EQ(updated.owner(), 1);
+    const auto updated_actual = predict(updated.gp(), query);
+    ASSERT_TRUE(updated.gp().conditionOnHyperparameterPosterior(shared));
+    const auto updated_expected = predict(updated.gp(), query);
+    EXPECT_TRUE(updated_actual.E.isApprox(updated_expected.E, 1e-12));
+    EXPECT_TRUE(updated_actual.G.isApprox(updated_expected.G, 1e-10));
+}
+
 TEST(GPNEBTest, ModelLeaseRebuildsHyperparameterPosteriorAfterBurstRefit)
 {
     for (const int owner: {-1, 1}) {
