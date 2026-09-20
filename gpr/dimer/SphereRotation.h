@@ -25,6 +25,29 @@ class SphereRotation {
 public:
     using Evaluator = std::function<bool(gpr::Observation&)>;
 
+    bool start(const gpr::Coord& center, const Eigen::VectorXd& gradient,
+               double separation, const Eigen::MatrixXd& physical,
+               std::size_t memory, const gpr::Observation& endpoint)
+    {
+        center_ = center;
+        gradient_ = gradient;
+        physical_ = physical;
+        separation_ = separation;
+        if (!valid(endpoint) || physical.cols() == 0) return false;
+        reference_ = endpoint;
+        accepted_ = endpoint;
+        rgmin_control_t control{};
+        control.maxiter = 1;
+        control.gtol = 0.0;
+        control.istep = 1.0;
+        control.memory = memory;
+        solver_.reset(rgmin_solver_create(RGMIN_LBFGS, &control, physical.cols()));
+        if (!solver_) return false;
+        rgmin_solver_set_manifold(solver_.get(), RGMIN_MANIFOLD_SPHERE);
+        rgmin_solver_set_accept(solver_.get(), RGMIN_ACCEPT_ENERGY);
+        return true;
+    }
+
     bool step(const gpr::Coord& center, const gpr::Coord& orientation,
               const Eigen::VectorXd& gradient, double separation,
               const Eigen::MatrixXd& physical, std::size_t memory,
@@ -55,19 +78,8 @@ public:
             } else if (!evaluate(seed)) {
                 return false;
             }
-            if (!valid(seed)) return false;
-            reference_ = seed;
-            accepted_ = seed;
-            rgmin_control_t control{};
-            control.maxiter = 1;
-            control.gtol = 0.0;
-            control.istep = 1.0;
-            control.memory = memory;
-            solver_.reset(
-                rgmin_solver_create(RGMIN_LBFGS, &control, axis.size()));
-            if (!solver_) return false;
-            rgmin_solver_set_manifold(solver_.get(), RGMIN_MANIFOLD_SPHERE);
-            rgmin_solver_set_accept(solver_.get(), RGMIN_ACCEPT_ENERGY);
+            if (!start(center, gradient, separation, physical, memory, seed))
+                return false;
         }
 
         struct Context {
