@@ -82,6 +82,40 @@ TEST_F(LaplaceINLATest, GridSizeMatchesCCDFormulaForP2)
     EXPECT_EQ(inla.p(), 2);
 }
 
+TEST_F(LaplaceINLATest, ReducedGridPreservesConstraintsAndGaussianMoments)
+{
+    Eigen::Matrix<double, 4, 2> directions;
+    directions << 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0;
+    Eigen::Matrix2d precision;
+    precision << 3.0, 0.5, 0.5, 2.0;
+    const Eigen::Vector4d anchor = directions * Eigen::Vector2d(0.2, -0.4);
+    gpr::LaplaceINLA posterior;
+    posterior.setTheta0(anchor);
+    posterior.setHessian(precision, directions);
+    posterior.buildGrid(-1.0, false);
+    ASSERT_EQ(posterior.nGridPoints(), 5);
+    ASSERT_EQ(posterior.lScale().rows(), 4);
+    ASSERT_EQ(posterior.lScale().cols(), 2);
+    Eigen::Vector4d mean = Eigen::Vector4d::Zero();
+    Eigen::Matrix4d covariance = Eigen::Matrix4d::Zero();
+    for (int k = 0; k < posterior.nGridPoints(); ++k) {
+        const auto& theta = posterior.gridPoints()[k];
+        EXPECT_DOUBLE_EQ(theta(1), theta(2));
+        EXPECT_DOUBLE_EQ(theta(2), theta(3));
+        mean += posterior.gridWeights()(k) * theta;
+        const Eigen::Vector4d delta = theta - anchor;
+        covariance += posterior.gridWeights()(k) * delta * delta.transpose();
+        const Eigen::Vector2d reduced(delta(0), delta(1));
+        EXPECT_NEAR(delta.dot(posterior.precisionMatrix() * delta),
+                    reduced.dot(precision * reduced), 1e-12);
+    }
+    EXPECT_TRUE(mean.isApprox(anchor, 1e-12));
+    const Eigen::Matrix4d expected =
+        directions * precision.inverse() * directions.transpose();
+    EXPECT_TRUE(covariance.isApprox(expected, 1e-12));
+    EXPECT_TRUE(posterior.hessianInverse().isApprox(expected, 1e-12));
+}
+
 TEST_F(LaplaceINLATest, GridWeightsSumToOneAndMatchRueMoments)
 {
     // test_ccd_grid_moments_p2 in python/tests/test_sympy_laplace.py
