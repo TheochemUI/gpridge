@@ -780,6 +780,8 @@ MMFRunResult continueImmediateOciRecovery(MMFRunResult burst,
 
 [[nodiscard]] bool shouldUseHssvdAnalyticDimerCurvature(
     const GPNEBConfig& neb_config);
+[[nodiscard]] bool shouldUseHssvdAnalyticDimerCurvature(
+    const GPNEBConfig& neb_config, bool has_spectral_posterior);
 
 [[nodiscard]] double resolveOciForceTolerance(const OCINEBConfig& oci_config);
 

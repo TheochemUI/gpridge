@@ -5204,6 +5204,8 @@ TEST(OCINEBControllerTest, AnalyticDimerCurvatureOverridesCovarianceSolver)
     neb_cfg.dimer_analytic_curvature = true;
     EXPECT_TRUE(
         gpr::neb::detail::shouldUseHssvdAnalyticDimerCurvature(neb_cfg));
+    EXPECT_TRUE(gpr::neb::detail::shouldUseHssvdAnalyticDimerCurvature(
+        neb_cfg, /*has_spectral_posterior=*/false));
     gpr::neb::OCINEBConfig cfg;
     cfg.dimer_max_rot_iter = 11;
     gpr::AtomsConfiguration atoms;
@@ -5215,6 +5217,8 @@ TEST(OCINEBControllerTest, AnalyticDimerCurvatureOverridesCovarianceSolver)
     neb_cfg.dimer_analytic_curvature = false;
     EXPECT_FALSE(
         gpr::neb::detail::shouldUseHssvdAnalyticDimerCurvature(neb_cfg));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseHssvdAnalyticDimerCurvature(
+        neb_cfg, /*has_spectral_posterior=*/true));
     const auto finite =
         gpr::neb::detail::buildDimerParameters(neb_cfg, cfg, atoms);
     EXPECT_EQ(finite.num_iter_rot_gp.value, cfg.dimer_max_rot_iter);
