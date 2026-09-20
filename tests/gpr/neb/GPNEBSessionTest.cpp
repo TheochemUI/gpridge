@@ -2394,6 +2394,78 @@ TEST(GPNEBTest, ModelLeaseRestoresPhysicalPosteriorAfterBurstRefit)
     }
 }
 
+TEST(GPNEBTest, ModelLeaseRebuildsHyperparameterPosteriorAfterBurstRefit)
+{
+    for (const int owner: {-1, 1}) {
+        for (const auto mode: {gpr::UncertaintyMode::EB,
+                              gpr::UncertaintyMode::LAPLACE}) {
+            SCOPED_TRACE(owner);
+            SCOPED_TRACE(static_cast<int>(mode));
+            gpr::neb::ActiveLearningSession session;
+            session.gp_setup = [](gpr::InputParameters& params,
+                                  gpr::AtomsConfiguration& atoms_config) {
+                params = makeTwoAtomGPParams();
+                atoms_config = makeTwoAtomGPConfig();
+            };
+            session.initializePerImage(3);
+            session.gp.setHssvdBackend(false);
+            session.image_models[1].gp()->setHssvdBackend(false);
+            const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+            for (int row = 0; row < 3; ++row) {
+                Eigen::VectorXd positions = base;
+                positions(5) += 0.1 * static_cast<double>(row - 1);
+                const double displacement = positions(5) - 3.55;
+                Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+                gradient(5) = 2.0 * displacement;
+                gradient(2) = -gradient(5);
+                session.appendObservation(1, positions,
+                                          -100.0 + displacement * displacement,
+                                          gradient);
+            }
+            session.refitGP(true);
+            auto model = owner < 0 ? session.acquireGlobalModel()
+                                   : session.acquireImageModel(owner);
+            ASSERT_EQ(model.owner(), owner);
+            auto& gp = model.gp();
+            gp.setUncertaintyMode(mode);
+            gpr::Observation prediction;
+            prediction.R = base.transpose();
+            prediction.R(0, 5) += 0.24;
+            gp.resetLaplacePosteriorSignatureBuildsForTesting();
+            gp.calculatePotentialDispatched(prediction);
+            gpr::Observation variance;
+            variance.R = prediction.R;
+            gp.calculateVarianceDispatched(variance);
+            ASSERT_GT(gp.laplacePosteriorSignatureBuildsForTesting(), 0U);
+            {
+                auto restore = model.scopedParameterRestore();
+                gpr::Observation burst = model.observations();
+                burst.E.array() += 12.0;
+                burst.E(0, 0) += 4.0;
+                gp.setHyperparameters(burst, session.atoms_config, false,
+                                      false, false);
+                gp.updateModelWithFullData(burst);
+                gpr::Observation burst_prediction;
+                burst_prediction.R = prediction.R;
+                gp.calculatePotentialDispatched(burst_prediction);
+                EXPECT_FALSE(burst_prediction.E.isApprox(prediction.E, 1e-10));
+                gp.calculateVarianceDispatched(burst_prediction);
+            }
+            gp.resetLaplacePosteriorSignatureBuildsForTesting();
+            gpr::Observation restored;
+            restored.R = prediction.R;
+            gp.calculatePotentialDispatched(restored);
+            EXPECT_TRUE(restored.E.isApprox(prediction.E, 1e-10));
+            EXPECT_TRUE(restored.G.isApprox(prediction.G, 1e-10));
+            gp.calculateVarianceDispatched(restored);
+            EXPECT_TRUE(restored.E.isApprox(variance.E, 1e-10));
+            EXPECT_TRUE(restored.G.isApprox(variance.G, 1e-10));
+            EXPECT_GT(gp.laplacePosteriorSignatureBuildsForTesting(), 0U);
+            EXPECT_EQ(gp.getUncertaintyMode(), mode);
+        }
+    }
+}
+
 TEST(GPNEBTest, ImageLeaseResynchronizesGlobalParametersChangedDuringBurst)
 {
     gpr::neb::ActiveLearningSession session;
