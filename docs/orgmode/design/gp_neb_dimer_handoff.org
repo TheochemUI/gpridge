@@ -38,6 +38,16 @@ policy change makes an image model stale, so its next acquisition synchronizes
 it with the global fit. Group policy participates in the model revision even
 when the numerical parameter vector is unchanged.
 
+The shared parameter identity also includes the output mean and scale, the
+frozen-mean policy, fixed likelihood variance, and constant covariance.
+These quantities determine physical predictions independently of the fitted
+theta vector. Changing any of them invalidates an image model's materialized
+posterior and advances its surrogate revision. If the global model changes
+during a local lease, handback records the entry state; the subsequent image
+acquisition therefore rebuilds with the global state. Regression tests hold
+theta and observations fixed and compare energies, Cartesian gradients, and
+predictive variances after each independent frame change.
+
 Measurements return separately from temporary parameter changes. Harvesting
 includes corrected seed rows as well as appended geometries. A repeated
 measurement updates the canonical energy and gradient in every selected
