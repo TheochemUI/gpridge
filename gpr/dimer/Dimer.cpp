@@ -276,6 +276,11 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
     }
     const Eigen::Index n = R.cols();
     Eigen::VectorXd seed = orient.row(0).transpose();
+    if (rotation_basis_.rows() > 0) {
+        if (rotation_basis_.rows() != n || !rotation_basis_.allFinite())
+            return RotationStepResult::EvaluationFailed;
+        seed = rotation_basis_ * (rotation_basis_.transpose() * seed);
+    }
     const double seed_norm = seed.norm();
     if (!(seed_norm > 0.0) || !std::isfinite(seed_norm)) {
         return RotationStepResult::EvaluationFailed;
@@ -289,9 +294,10 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
         const Eigen::VectorXd& gradient;
         const Image1Evaluator& evaluate;
         const HessianVectorEvaluator& hessian;
+        const Eigen::MatrixXd& physical;
         double separation;
         bool failed = false;
-    } context{R, g0, image1_evaluator, hessian_evaluator, dimer_sep};
+    } context{R, g0, image1_evaluator, hessian_evaluator, rotation_basis_, dimer_sep};
     const auto action = [](void* user, const DLManagedTensorVersioned*,
                            const DLManagedTensorVersioned* direction,
                            DLManagedTensorVersioned* output) noexcept {
@@ -327,6 +333,8 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
                 hv = (trial.G.row(0).transpose() - ctx.gradient) /
                      ctx.separation;
             }
+            if (ctx.physical.rows() > 0)
+                hv = (ctx.physical * (ctx.physical.transpose() * hv)).eval();
             if (!hv.allFinite()) {
                 ctx.failed = true;
                 return RGMIN_INTERNAL_ERROR;
@@ -396,20 +404,23 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
                 !(dimer_sep > 0.0) || !std::isfinite(dimer_sep))
                 return RotationStepResult::EvaluationFailed;
             Eigen::MatrixXd physical = rotation_basis_;
-            if (physical.size() == 0) {
+            if (physical.rows() == 0)
                 physical = Eigen::MatrixXd::Identity(R.cols(), R.cols());
-                if (!is_subsystem && R.cols() % 3 == 0) {
-                    const Eigen::MatrixXd rigid =
-                        rigid_motion_basis(R, project_rotations_);
-                    if (rigid.cols() > 0) {
-                        const Eigen::MatrixXd full =
-                            rigid.householderQr().householderQ() * physical;
-                        physical = full.rightCols(R.cols() - rigid.cols());
-                    }
-                }
-            }
-            if (!rotinfo.sphere_rotation || !rotinfo.sphere_rotation.unique())
+            if (!rotinfo.sphere_rotation || !rotinfo.sphere_rotation.unique()) {
+                // The measured Rayleigh-Ritz initializer resolves a two-mode
+                // quadratic directly. The sphere session retains curvature
+                // across all subsequent tangent directions.
+                const auto result = rotateWithRgminDimer(
+                    R, orient, G01, estim_Curv, image1_evaluator, orient_new,
+                    Curv, image1);
+                if (result == RotationStepResult::EvaluationFailed) return result;
                 rotinfo.sphere_rotation = std::make_shared<SphereRotation>();
+                if (!rotinfo.sphere_rotation->start(
+                        R, G01.row(0).transpose(), dimer_sep, physical,
+                        std::max<gpr::Index_t>(rotinfo.num_lbfgs_iter, 1), image1))
+                    return RotationStepResult::EvaluationFailed;
+                return result;
+            }
             if (!rotinfo.sphere_rotation->step(
                     R, orient, G01.row(0).transpose(), dimer_sep, physical,
                     std::max<gpr::Index_t>(rotinfo.num_lbfgs_iter, 1),
