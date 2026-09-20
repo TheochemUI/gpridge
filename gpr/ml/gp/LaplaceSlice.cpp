@@ -1080,8 +1080,8 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
         // Axial-only CCD grid (1 + 2p points = 9 at p = 4) instead of
         // the full 1 + 2p + 2^p (= 25) grid. Drops 16 of the 25
         // per-call Cholesky factorisations of the full-grid
-        // LAPLACE-mixture predict path, at the cost of the off-diagonal
-        // covariance information the corner points carry.
+        // LAPLACE-mixture predict path. Its weights preserve the Gaussian
+        // mean and covariance; higher mixed moments depend on the rule.
         out.buildGrid(/*f0=*/-1.0, /*include_corners=*/false);
         // fit() needs a KernelBuilder + y; the predict-site does that
         // step so the closure captures the right training data at call
