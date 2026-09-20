@@ -1121,11 +1121,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const Observation& opt_observation)
 {
     if (const char* path = std::getenv("GPR_TRAINING_AUDIT")) {
-        bool writer = true;
-#ifdef GPR_LINALG_SCALAPACK
-        writer = backend().distributed().is_root();
-#endif
-        if (writer) {
+        // Audit ownership follows the model's communicator, including
+        // fits that have not configured a distributed factorization grid.
+        if (backend().mpi().rank == 0) {
             std::ofstream audit(path, std::ios::app);
             if (!audit)
                 throw std::runtime_error("cannot open GP training audit");
