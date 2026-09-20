@@ -161,6 +161,52 @@ TEST(AdditivePairKernel, LogLengthDerivativesMatchFiniteDifferences)
     }
 }
 
+TEST(AdditivePairKernel, ContractedDerivativesMatchDenseBlocksAndDifferences)
+{
+    const auto cfg = makeConfiguration();
+    const auto scales = lengths();
+    const gpr::AdditivePairKernel kernel(cfg, scales, 0.8);
+    const auto positions = samplePositions();
+    const auto features = kernel.rowFeatures(positions);
+    const Eigen::Index size = positions.rows() * (1 + positions.cols());
+    Eigen::MatrixXd weight(size, size);
+    for (Eigen::Index i = 0; i < size; ++i)
+        for (Eigen::Index j = 0; j < size; ++j)
+            weight(i, j) = std::sin(0.3 * i + 0.7 * j);
+    for (const std::vector<Eigen::Index> types:
+         {std::vector<Eigen::Index>{2, 0, 1},
+          std::vector<Eigen::Index>{1}, std::vector<Eigen::Index>{}}) {
+        const auto dense = gpr::AdditivePairKernel::jointWithLogLengthDerivatives(
+            features, kernel.pairs(), positions.cols(), scales, 0.8, types);
+        const auto products =
+            gpr::AdditivePairKernel::contractJointLogLengthDerivatives(
+                features, kernel.pairs(), positions.cols(), scales, 0.8,
+                types, weight);
+        ASSERT_EQ(products.size(), static_cast<Eigen::Index>(dense.size()));
+        for (Eigen::Index i = 0; i < products.size(); ++i) {
+            const double expected = (weight.array() * dense[i].array()).sum();
+            EXPECT_NEAR(products(i), expected, 1e-11 * (1.0 + std::abs(expected)));
+        }
+        for (std::size_t i = 0; i < types.size(); ++i) {
+            Eigen::VectorXd plus = scales, minus = scales;
+            const double step = 1e-6;
+            plus(types[i]) *= std::exp(step);
+            minus(types[i]) *= std::exp(-step);
+            const Eigen::MatrixXd difference =
+                (gpr::AdditivePairKernel(cfg, plus, 0.8)
+                     .jointEnergyGradientCovariance(positions) -
+                 gpr::AdditivePairKernel(cfg, minus, 0.8)
+                     .jointEnergyGradientCovariance(positions)) /
+                (2.0 * step);
+            const double finite_difference =
+                (weight.array() * difference.array()).sum();
+            EXPECT_NEAR(products(static_cast<Eigen::Index>(i) + 1),
+                        finite_difference,
+                        1e-6 * (1.0 + std::abs(finite_difference)));
+        }
+    }
+}
+
 TEST(AdditivePairKernel, FittedMeanMatchesTheCrossCovarianceProduct)
 {
     const gpr::AdditivePairKernel kernel(makeConfiguration(), lengths(), 0.8);
