@@ -5234,6 +5234,46 @@ TEST(ConsistentForceModel,
     EXPECT_EQ(measuredTrialTrustAgreement(0.1, true, 0.05, 0.05, 0.75), 1.0);
 }
 
+TEST(ConsistentForceModel, GradientDifferenceRetainsCorrelationAndNoise)
+{
+    Eigen::MatrixXd covariance = Eigen::MatrixXd::Zero(8, 8);
+    covariance.topLeftCorner(2, 2).setConstant(1000.0);
+    for (Eigen::Index k = 0; k < 3; ++k) {
+        covariance.block<2, 2>(2 + 2 * k, 2 + 2 * k) <<
+            1e-6, 0.9e-6, 0.9e-6, 1e-6;
+    }
+    const auto latent =
+        gpr::optim::gradientChangeVariance(covariance, 3, 0.0);
+    EXPECT_LT((latent.array() - 2e-7).matrix().norm(), 1e-20);
+    const auto predictive =
+        gpr::optim::gradientChangeVariance(covariance, 3, 1e-6);
+    EXPECT_LT((predictive.array() - 2.2e-6).matrix().norm(), 1e-20);
+
+    // A constant gradient bias cancels from a change prediction. Its size
+    // cannot decide whether the measured change contradicts that model.
+    const Eigen::RowVector3d reference(0.1, 0.0, 0.0);
+    const Eigen::RowVector3d trial(0.11, 0.0, 0.0);
+    const Eigen::RowVector3d bias(0.5, 0.0, 0.0);
+    const Eigen::RowVectorXd prediction =
+        gpr::optim::consistentGradientPrediction(reference, reference + bias,
+                                                 trial + bias);
+    const double change_error2 = (trial - prediction).squaredNorm();
+    EXPECT_GT(bias.squaredNorm(), covariance(2, 2));
+    EXPECT_LT(change_error2, predictive.sum());
+    EXPECT_EQ(gpr::optim::measuredTrialTrustAgreement(
+                  0.0, change_error2 <= predictive.sum(), 0.01, 0.01, 0.75),
+              1.0);
+
+    const auto noisy = gpr::optim::gradientChangeVariance(
+        Eigen::MatrixXd::Zero(8, 8), 3, 1e-6);
+    EXPECT_LT(Eigen::RowVector3d(1e-4, 0.0, 0.0).squaredNorm(), noisy.sum());
+    covariance(2, 3) = covariance(3, 2) = 2e-6;
+    EXPECT_THROW(gpr::optim::gradientChangeVariance(covariance, 3, 1e-6),
+                 std::domain_error);
+    EXPECT_THROW(gpr::optim::gradientChangeVariance(covariance, 2, 1e-6),
+                 std::invalid_argument);
+}
+
 TEST(DimerRelaxationProgressCertificateTest,
      ForceChangeAgreementIsStableAcrossFloatingPointScales)
 {
