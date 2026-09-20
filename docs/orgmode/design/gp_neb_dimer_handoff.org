@@ -76,6 +76,18 @@ rank-owned contributions use the model's communicator. Latent covariance
 excludes reporting noise. Predictive variance adds that noise and applies the
 output scale once, including when integration falls back to MAP.
 
+The EB and Laplace posterior uses the fitted length-scale groups as parameter
+constraints. If =J= maps free increments into the complete parameter vector,
+curvature probes assemble =J^T H J= directly. The integration grid lives in
+those free coordinates and lifts through =J=. Its covariance is
+=J (J^T H J)^{-1} J^T=, with precision regularization applied in the free
+coordinates. Ambient precision uses the transpose of the left inverse of
+=J=, so its quadratic form agrees with the free-coordinate density. The
+particle posterior projects its score updates into the same parameter space.
+Group changes invalidate the posterior representation through the model
+revision; a dimer lease therefore preserves both the numerical parameters
+and the constraints that define their uncertainty.
+
 * Persistent handoff
 
 =gprn --gp-observation-archive= selects the readcon-db archive. The archive
