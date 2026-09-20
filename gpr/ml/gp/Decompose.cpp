@@ -169,9 +169,21 @@ bool GaussianProcessRegression::parkTrainingCholeskyFactor()
 #endif
 }
 
+bool GaussianProcessRegression::hasMaterializedHssvdBackground() const noexcept
+{
+    return use_hssvd_backend_ && hssvd_basis_valid_ && hssvd_basis_.rank() > 0 &&
+           hssvd_basis_.numObs() == energy_and_gradient.size() &&
+           hssvd_p_.size() == hssvd_basis_.rank() &&
+           (!hssvd_dual_kernel_ ||
+            hssvd_dual_predict_weights_.size() == hssvd_basis_.numObs());
+}
+
 bool GaussianProcessRegression::activateMaterializedPosterior()
 {
-    if (hasReusableHssvdPosterior() || rff_replaces_exact_) return true;
+    // The spectral background owns its factors even when an active correction
+    // contributes to prediction. Background-only curvature shortcuts still
+    // require hasReusableHssvdPosterior().
+    if (hasMaterializedHssvdBackground() || rff_replaces_exact_) return true;
     if (!is_decomposed_succesfully || a.size() != R_matrix.rows()) {
         return false;
     }
