@@ -6,6 +6,8 @@
 
 #include <Eigen/Core>
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace gpr::optim {
@@ -55,6 +57,37 @@ inline double gradientChangeAgreement(
     const double error = (measured - predicted).norm();
     const double magnitude = std::max(measured.norm(), predicted.norm());
     return std::clamp(1.0 - error / magnitude, -1.0, 1.0);
+}
+
+/// Marginal variances of a noisy gradient difference at two query points.
+/// Joint channels contain two energies followed by two values per gradient
+/// coordinate. Correlated latent errors cancel through the cross covariance;
+/// independent likelihood errors contribute twice their physical variance.
+inline Eigen::RowVectorXd gradientChangeVariance(
+    const Eigen::MatrixXd& covariance, Eigen::Index dimension,
+    double likelihood_variance)
+{
+    if (dimension <= 0 || covariance.rows() != 2 * (dimension + 1) ||
+        covariance.cols() != covariance.rows() || !covariance.allFinite() ||
+        !std::isfinite(likelihood_variance) || likelihood_variance < 0.0)
+        throw std::invalid_argument("invalid gradient-change covariance");
+    Eigen::RowVectorXd variance(dimension);
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double gamma3 = 3.0 * eps / (1.0 - 3.0 * eps);
+    for (Eigen::Index k = 0; k < dimension; ++k) {
+        const Eigen::Index a = 2 + 2 * k, b = a + 1;
+        const double diagonal = covariance(a, a) + covariance(b, b);
+        const double cross = covariance(a, b) + covariance(b, a);
+        const double latent = diagonal - cross;
+        const double magnitude = std::abs(covariance(a, a)) +
+                                 std::abs(covariance(b, b)) +
+                                 std::abs(covariance(a, b)) +
+                                 std::abs(covariance(b, a));
+        if (latent < -gamma3 * magnitude)
+            throw std::domain_error("negative gradient-change variance");
+        variance(k) = std::max(0.0, latent) + 2.0 * likelihood_variance;
+    }
+    return variance;
 }
 
 /// The agreement a measured trial hands the trust radius. When the

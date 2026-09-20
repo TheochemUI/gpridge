@@ -5643,8 +5643,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         << last_trial_force_variance_ << " gives "
                         << trial_variance_calibration_ << ".\n";
             }
-            const double trial_force_variance_snapshot =
-                last_trial_force_variance_;
             last_trial_force_variance_ =
                 std::numeric_limits<double>::quiet_NaN();
             if (!final_force_converged && trial_moved &&
@@ -5708,23 +5706,63 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     if (displacement < 0.9 * measured_trial_trust_->radius() &&
                         rho > measured_trial_trust_->config().rho_grow)
                         rho = measured_trial_trust_->config().rho_grow;
-                    // Whether the measured force lay inside the posterior's
-                    // reported spread at the trial: the stop variance of a
-                    // trusted trial, else the posterior variance there.
-                    double trial_force_variance = trial_force_variance_snapshot;
-                    if (!(std::isfinite(trial_force_variance) &&
-                          trial_force_variance > 0.0)) {
-                        variance_probe_scratch_.R = middle_point.R;
-                        calculateApproximateVariance(variance_probe_scratch_);
-                        trial_force_variance = maxPredictiveForceVariance(
-                            variance_probe_scratch_.G, convergence_force_norm);
+                    const Eigen::RowVectorXd change_error =
+                        measured_force_change - predicted_force_change;
+                    const double change_error_norm = forceNormForConvergence(
+                        middle_point.R.row(0), change_error);
+                    const double noise = gpr_model->getSigma2();
+                    gpr::Coord change_variance = gpr::Coord::Constant(
+                        1, middle_point.R.cols(), 2.0 * noise);
+                    double change_force_variance = maxPredictiveForceVariance(
+                        change_variance, convergence_force_norm);
+                    // The likelihood floor alone can resolve agreement for
+                    // tiny changes, without assembling a joint covariance.
+                    // Larger discrepancies use the variance of the same
+                    // difference whose mean supplies the radius agreement.
+                    if (std::isfinite(noise) && noise >= 0.0 &&
+                        change_error_norm * change_error_norm >
+                            change_force_variance) {
+                        gpr::Coord queries(2, middle_point.R.cols());
+                        queries.row(0) = accepted_oracle_midpoint.R.row(0);
+                        queries.row(1) = middle_point.R.row(0);
+                        const auto variance_start =
+                            std::chrono::steady_clock::now();
+                        try {
+                            gpr::ScopedVarianceTimer variance_timer;
+                            gpr::ScopedPhaseTimer predict_timer(
+                                gpr::PhaseTimers::predict_seconds);
+                            ++gpr::PhaseTimers::predict_count;
+                            gpr::EigenMatrix covariance;
+                            gpr_model->calculateObservationPosteriorCovariance(
+                                queries, covariance, false);
+                            covariance *=
+                                gpr_model->reportedVarianceCalibrationFactor();
+                            change_variance.row(0) =
+                                gpr::optim::gradientChangeVariance(
+                                    covariance, queries.cols(), noise);
+                            change_force_variance = maxPredictiveForceVariance(
+                                change_variance, convergence_force_norm);
+                        } catch (const std::exception& error) {
+                            change_force_variance =
+                                std::numeric_limits<double>::quiet_NaN();
+                            log_man << "Force-change uncertainty unavailable: "
+                                    << error.what() << ".\n";
+                        }
+                        const double variance_seconds =
+                            std::chrono::duration<double>(
+                                std::chrono::steady_clock::now() - variance_start)
+                                .count();
+                        gp_predict_seconds_ += variance_seconds;
+                        gp_predict_variance_seconds_ += variance_seconds;
+                        ++gp_predict_calls_;
+                        ++gp_predict_variance_calls_;
                     }
                     const bool calibrated =
-                        std::isfinite(prediction_error) &&
-                        std::isfinite(trial_force_variance) &&
-                        trial_force_variance > 0.0 &&
-                        prediction_error * prediction_error <=
-                            trial_force_variance;
+                        std::isfinite(noise) && noise >= 0.0 &&
+                        std::isfinite(change_error_norm) &&
+                        std::isfinite(change_force_variance) &&
+                        change_error_norm * change_error_norm <=
+                            change_force_variance;
                     rho = gpr::optim::measuredTrialTrustAgreement(
                         rho, calibrated, displacement,
                         measured_trial_trust_->radius(),
@@ -5734,6 +5772,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     log_man << "Measured trial trust: accepted displacement "
                             << displacement << ", agreement " << rho
                             << ", calibrated " << calibrated
+                            << ", change error " << change_error_norm
+                            << ", change variance " << change_force_variance
                             << ", predicted reduction " << predicted_reduction
                             << ", actual reduction " << actual_reduction
                             << ", radius " << measured_trial_trust_->radius()

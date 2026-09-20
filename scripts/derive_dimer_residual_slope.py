@@ -38,7 +38,19 @@ def main():
     assert sp.diff(change, a).subs(a, 0) == -sp.Rational(51, 50)
     assert change.subs(a, 4) > 0
     assert change.subs(a, 1) < 0
+
+    # The anchored model compares force changes. Common latent error cancels;
+    # two independent likelihood errors contribute twice their variance.
+    v0, v1, cross, noise = sp.symbols("v0 v1 cross noise", real=True)
+    covariance = sp.Matrix([[v0 + noise, cross], [cross, v1 + noise]])
+    contrast = sp.Matrix([-1, 1])
+    assert sp.expand((contrast.T * covariance * contrast)[0]) == (
+        v0 + v1 - 2 * cross + 2 * noise
+    )
+    g0, g1, bias = sp.symbols("g0 g1 bias", real=True)
+    assert sp.expand((g1 + bias) - (g0 + bias)) == g1 - g0
     print("Dimer residual slope and global non-descent counterexample: exact")
+    print("Force-change covariance and cancellation of common bias: exact")
 
 
 if __name__ == "__main__":
