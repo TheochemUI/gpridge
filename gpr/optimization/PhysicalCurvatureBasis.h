@@ -14,13 +14,16 @@
 
 namespace gpr::optim {
 
+enum class RigidMotionMetric { Cartesian, MassWeighted };
+
 /// Cartesian orthonormal basis for the physical vibrational subspace.
 /// If R spans rigid displacements and M contains atomic masses, the Cartesian
 /// image of the mass-weighted vibrational space is ker(R^T M). Congruence on
 /// this space preserves the index without changing Cartesian probe lengths.
 inline Eigen::MatrixXd physicalCurvatureBasis(
     const gpr::Coord& positions, const gpr::AtomsConfiguration& config,
-    bool exclude_rotations = true)
+    bool exclude_rotations = true,
+    RigidMotionMetric metric = RigidMotionMetric::MassWeighted)
 {
     const Eigen::Index dimension = positions.cols();
     const bool anchored = config.atoms_froz_active.positions.size() > 0 ||
@@ -32,7 +35,8 @@ inline Eigen::MatrixXd physicalCurvatureBasis(
     Eigen::MatrixXd excluded = dimer::rigid_motion_basis(
         positions,
         exclude_rotations && !gpr::geometry::cellIsMicLattice(config.cell));
-    if (config.atomic_masses.size() > 0) {
+    if (metric == RigidMotionMetric::MassWeighted &&
+        config.atomic_masses.size() > 0) {
         if (config.atomic_masses.size() != dimension / 3 ||
             !config.atomic_masses.allFinite() ||
             (config.atomic_masses.array() <= 0.0).any())
