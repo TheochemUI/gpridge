@@ -2312,6 +2312,46 @@ TEST_F(GaussianProcessRegressionTest, TiedFitReproducesTheBaseTypeFit)
     }
 }
 
+#if defined(USE_ANNEAL) && defined(USE_RGMIN)
+TEST_F(GaussianProcessRegressionTest, AnnealBudgetCountsIndependentTiedParameters)
+{
+    const auto fine = makeSplitPairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(fine, 6, 29);
+    gpr::Observation observation;
+    observation.R = set.x.topRows(set.n_conf);
+    observation.E = set.y.head(set.n_conf).transpose();
+    observation.G.resize(set.n_conf, 9);
+    for (Eigen::Index dim = 0; dim < 9; ++dim)
+        observation.G.col(dim) = set.y.segment((dim + 1) * set.n_conf, set.n_conf);
+    Eigen::VectorXd base = pairLocalTheta();
+    base.tail(base.size() - 1).array() -= 1.0;
+    Eigen::VectorXd start(1 + fine.n_pt);
+    start(0) = base(0);
+    for (gpr::Index_t t = 0; t < fine.n_pt; ++t)
+        start(1 + t) = base(1 + fine.pair_type_parent[t]);
+    configurePairLocalModel(*this, fine, start);
+    setUseZBLPriorMean(false);
+    setDisableOutputNormalization(false);
+    setHyperparameterOptimizationMode(gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+    setRgminMethod(RGMIN_LBFGS);
+    const auto& ties = lengthScaleTies();
+    ASSERT_TRUE(ties.valid);
+    // One opening evaluation, the amplitude, and one length per leader.
+    std::size_t expected_budget = 2;
+    for (gpr::Index_t t = 0; t < fine.n_pt; ++t)
+        expected_budget += ties.leader[t] == t;
+    ASSERT_LT(expected_budget, static_cast<std::size_t>(start.size() + 1));
+    setAnnealStage(true, 0, 3, std::numeric_limits<std::size_t>::max(), 7);
+    optimize(observation);
+    const auto report = lastAnnealStage();
+    ASSERT_TRUE(report.ran);
+    EXPECT_FALSE(report.failed);
+    EXPECT_EQ(report.runs, 1u);
+    EXPECT_EQ(report.budget, expected_budget);
+    EXPECT_LE(report.value, report.start_value);
+}
+#endif
+
 TEST_F(GaussianProcessRegressionTest, DefaultsUseHssvdStableObjective)
 {
     EXPECT_TRUE(this->getHssvdBackend());
