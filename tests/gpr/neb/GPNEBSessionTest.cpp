@@ -840,6 +840,54 @@ TEST(GPNEBTest, ActiveLearningSessionReusesGlobalDuplicateForImageRows)
     EXPECT_EQ(session.image_models[2].selectedIndices()[0], 0);
 }
 
+TEST(GPNEBTest, RepeatedImageMeasurementUpdatesEverySelectedPosterior)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.image_models.resize(4);
+    const Eigen::VectorXd position = Eigen::Vector2d(0.25, -0.5);
+    const Eigen::VectorXd gradient = Eigen::Vector2d(1.5, -2.0);
+    session.appendObservation(1, position, 3.0, gradient);
+    session.setImageNeighborhood(2, {0});
+    const auto revision = session.trainingRevision();
+    const auto local_revision = session.image_models[2].observationRevision();
+    const Eigen::VectorXd theta = Eigen::VectorXd::Zero(1);
+    session.image_models[2].recordMaterialized(theta, 1e-8);
+
+    session.appendObservation(1, position, 5.0, 3.0 * gradient);
+
+    ASSERT_EQ(session.training_obs.R.rows(), 1);
+    EXPECT_DOUBLE_EQ(session.training_obs.E(0, 0), 4.0);
+    EXPECT_TRUE(session.training_obs.G.row(0).isApprox(2.0 * gradient.transpose()));
+    ASSERT_EQ(session.training_multiplicity.size(), 1u);
+    EXPECT_EQ(session.training_multiplicity[0], 2);
+    EXPECT_GT(session.trainingRevision(), revision);
+    for (const int owner: {1, 2}) {
+        SCOPED_TRACE(owner);
+        const auto& model = session.image_models[owner];
+        ASSERT_EQ(model.observations().R.rows(), 1);
+        EXPECT_DOUBLE_EQ(model.observations().E(0, 0), 4.0);
+        EXPECT_TRUE(model.observations().G.row(0).isApprox(
+            session.training_obs.G.row(0)));
+    }
+    EXPECT_EQ(session.image_models[1].directObservationCount(), 1);
+    EXPECT_GT(session.image_models[2].observationRevision(), local_revision);
+    EXPECT_FALSE(session.image_models[2].materializedFor(theta, 1e-8));
+}
+
+TEST(GPNEBTest, RepeatedGlobalMeasurementUpdatesSelectedImageTargets)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.image_models.resize(3);
+    const Eigen::VectorXd position = Eigen::Vector2d(0.25, -0.5);
+    const Eigen::VectorXd gradient = Eigen::Vector2d(1.5, -2.0);
+    session.appendObservation(1, position, 3.0, gradient);
+    session.appendObservation(position, 5.0, 3.0 * gradient);
+    ASSERT_EQ(session.training_obs.R.rows(), 1);
+    EXPECT_DOUBLE_EQ(session.image_models[1].observations().E(0, 0), 4.0);
+    EXPECT_TRUE(session.image_models[1].observations().G.row(0).isApprox(
+        session.training_obs.G.row(0)));
+}
+
 TEST(GPNEBTest, ActiveLearningSessionAppendsImageLocalRows)
 {
     gpr::neb::ActiveLearningSession session;
