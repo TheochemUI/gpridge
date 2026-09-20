@@ -1501,6 +1501,7 @@ void GaussianProcessRegression::restoreOutputTransform(double mean,
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 {
     if (w.rows() == 0) return;
+    pending_hyperparameter_posterior_ = {};
 
 #ifndef NDEBUG
     gpr::assertMsg(sexpat_cov_func != nullptr,

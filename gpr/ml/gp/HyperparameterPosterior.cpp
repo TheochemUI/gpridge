@@ -77,8 +77,8 @@ GaussianProcessRegression::retainHyperparameterPosterior()
     return result;
 }
 
-bool GaussianProcessRegression::conditionOnHyperparameterPosterior(
-    const HyperparameterPosterior& posterior)
+bool GaussianProcessRegression::hyperparameterPosteriorCompatible(
+    const HyperparameterPosterior& posterior) const
 {
     using detail::matrixExactlyEqual;
     if (!posterior.state_ || !sexpat_cov_func || !const_cov_fun)
@@ -96,9 +96,27 @@ bool GaussianProcessRegression::conditionOnHyperparameterPosterior(
         source.constant_variance != const_cov_fun->getConstSigma2() ||
         source.jitter_variance != jitter_sigma2)
         return false;
-    const auto signature = currentLaplacePosteriorSignature();
-    if (!signature.stamp.validForPosterior()) return false;
-    LaplacePosteriorState candidate;
+    return true;
+}
+
+bool GaussianProcessRegression::conditionOnHyperparameterPosterior(
+    const HyperparameterPosterior& posterior)
+{
+    if (!hyperparameterPosteriorCompatible(posterior)) return false;
+    pending_hyperparameter_posterior_ = posterior;
+    laplace_posterior_.reset();
+    ++laplace_model_revision_;
+    return true;
+}
+
+bool GaussianProcessRegression::buildHyperparameterPosterior(
+    const HyperparameterPosterior& posterior,
+    const LaplacePosteriorSignature& signature, LaplacePosteriorState& candidate)
+{
+    if (!hyperparameterPosteriorCompatible(posterior) ||
+        !signature.stamp.validForPosterior())
+        return false;
+    const auto& source = *posterior.state_;
     if (!buildUniformParticlePosteriorState(source.points, signature, candidate))
         return false;
     for (std::size_t k = 0; k < candidate.factors.size(); ++k) {
@@ -106,8 +124,6 @@ bool GaussianProcessRegression::conditionOnHyperparameterPosterior(
         candidate.factors[k].weight = source.weights(static_cast<Eigen::Index>(k));
     }
     candidate.laplace = source.laplace;
-    laplace_posterior_ =
-        std::make_unique<LaplacePosteriorState>(std::move(candidate));
     return true;
 }
 

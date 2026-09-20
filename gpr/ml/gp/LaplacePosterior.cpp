@@ -57,6 +57,16 @@ bool GaussianProcessRegression::ensureLaplacePosterior()
         return false;
     }
 
+    if (!pending_hyperparameter_posterior_.empty()) {
+        const auto retained = std::exchange(pending_hyperparameter_posterior_, {});
+        LaplacePosteriorState candidate;
+        if (buildHyperparameterPosterior(retained, signature, candidate)) {
+            laplace_posterior_ =
+                std::make_unique<LaplacePosteriorState>(std::move(candidate));
+            return true;
+        }
+    }
+
     LaplaceINLA local_laplace;
     const bool saved_theta_includes_noise = theta_includes_likelihood_noise_;
     laplace::ScopedKernelState fit_guard(*sexpat_cov_func, sigma2,
