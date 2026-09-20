@@ -44,9 +44,19 @@ def main():
     transported = tangent - tangent.dot(destination) * (origin + destination) / (1 + origin.dot(destination))
     assert sp.simplify(destination.dot(transported)) == 0
     assert sp.simplify(transported.dot(transported) - tangent.dot(tangent)) == 0
+    angle = sp.symbols("angle", real=True)
+    direction = sp.Matrix([0, 1, 0])
+    point = sp.cos(angle) * origin + sp.sin(angle) * direction
+    velocity = -sp.sin(angle) * origin + sp.cos(angle) * direction
+    moved = tangent + tangent.dot(direction) * (velocity - direction)
+    assert sp.simplify(point.dot(moved)) == 0
+    assert sp.simplify(moved.dot(moved) - tangent.dot(tangent)) == 0
+    assert sp.simplify(point.diff(angle) - velocity) == sp.zeros(3, 1)
+    assert direction + direction.dot(direction) * (velocity - direction) == velocity
     print("measured sphere gradient and normalized pullback Jacobian: exact")
     print("Cartesian mode and mass-weighted congruence differ: exact")
     print("sphere parallel transport preserves tangency and norm: exact")
+    print("great-circle velocity and parallel transport satisfy locking: exact")
 
 
 if __name__ == "__main__":
