@@ -2163,7 +2163,7 @@ TEST_F(GaussianProcessRegressionTest, ActiveCorrectionPreservesChemicalTies)
     const auto fine = makeSplitPairLocalConfiguration();
     const auto set = makePairLocalTrainingSet(base, 5, 29, 0.15);
     gpr::Observation full;
-    full.R = set.x;
+    full.R = set.x.topRows(set.n_conf);
     full.E = set.y.head(set.n_conf).transpose();
     full.G.resize(set.n_conf, full.R.cols());
     for (Eigen::Index dim = 0; dim < full.R.cols(); ++dim)
@@ -2201,7 +2201,7 @@ TEST_F(GaussianProcessRegressionTest, ActiveCorrectionPreservesChemicalTies)
         EXPECT_NEAR(base_model.activeFitStartForTesting(),
                     fine_model.activeFitStartForTesting(), 1e-9);
         gpr::Observation expected, actual;
-        expected.R = makePairLocalTrainingSet(base, 2, 91, 0.1).x;
+        expected.R = makePairLocalTrainingSet(base, 2, 91, 0.1).x.topRows(2);
         actual.R = expected.R;
         base_model.calculatePotentialDispatched(expected);
         fine_model.calculatePotentialDispatched(actual);
