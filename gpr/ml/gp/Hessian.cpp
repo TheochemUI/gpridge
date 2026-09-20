@@ -423,9 +423,9 @@ bool GaussianProcessRegression::assembleHessianInDirections(
 
 #ifdef GPR_LINALG_SCALAPACK
     const int mpi_nprocs = backend().distributed().nprocs();
-    const bool use_solve_based_trace = mpi_nprocs > 1;
+    const bool distributed_probes = mpi_nprocs > 1;
 #else
-    constexpr bool use_solve_based_trace = false;
+    constexpr bool distributed_probes = false;
 #endif
 
     Eigen::VectorXd alpha;
@@ -441,9 +441,13 @@ bool GaussianProcessRegression::assembleHessianInDirections(
             calculateMeanPrediction(y);
         }
         alpha = backend().back_solve(L, b);
-        if (!use_solve_based_trace) {
-            invC = backend().cholesky_inverse(L);
-        }
+        // The trace tr(C^-1 C_dd) is linear in the second derivative.
+        // One inverse of the common training factor serves every direction;
+        // solving against each C_dd repeats cubic work for the same operator.
+        invC = backend().cholesky_inverse(L);
+        if (invC.rows() != y.size() || invC.cols() != y.size() ||
+            !invC.allFinite())
+            return false;
     }
     Eigen::VectorXd uDdim;
     if (!use_hssvd_curvature) extractUniqueIndices(x_ind, uDdim);
@@ -492,14 +496,7 @@ bool GaussianProcessRegression::assembleHessianInDirections(
         const Eigen::VectorXd z =
             backend().back_solve(L, backend().forward_solve(L, v));
 
-        double trace_ae = 0.0;
-        if (use_solve_based_trace) {
-#ifdef GPR_LINALG_SCALAPACK
-            trace_ae = backend().trace_cholesky_solve_scalapack(L, second);
-#endif
-        } else {
-            trace_ae = backend().trace_product(invC, second);
-        }
+        const double trace_ae = backend().trace_product(invC, second);
 
         const double quad = v.dot(z);
         const double alpha_e_alpha = alpha.dot(second * alpha);
@@ -554,7 +551,7 @@ bool GaussianProcessRegression::assembleHessianInDirections(
     MPI_Initialized(&mpi_up);
     if (mpi_up) {
         probe_ctx = mpiContext();
-        if (use_solve_based_trace) {
+        if (distributed_probes) {
             probe_kind = linalg::KernelInverse::Kind::Distributed;
         }
     }
