@@ -2451,6 +2451,95 @@ TEST(GPNEBTest, ModelLeaseRestoresLengthScaleGroups)
     }
 }
 
+TEST(GPNEBTest, ImageLeaseInheritsPhysicalFrameWithoutThetaChange)
+{
+    for (const bool during_burst: {false, true}) {
+        for (const int component: {0, 1, 2}) {
+            SCOPED_TRACE(during_burst);
+            SCOPED_TRACE(component);
+            gpr::neb::ActiveLearningSession session;
+            session.gp_setup = [](gpr::InputParameters& params,
+                                  gpr::AtomsConfiguration& atoms) {
+                params = makeTwoAtomGPParams();
+                atoms = makeTwoAtomGPConfig();
+            };
+            session.initializePerImage(3);
+            session.gp.setHssvdBackend(false);
+            session.image_models[1].gp()->setHssvdBackend(false);
+            const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+            for (int row = 0; row < 3; ++row) {
+                Eigen::VectorXd positions = base;
+                const double displacement = 0.1 * row;
+                positions(5) += displacement;
+                Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+                gradient(5) = 2.0 * displacement;
+                gradient(2) = -gradient(5);
+                session.appendObservation(1, positions,
+                    -100.0 + displacement * displacement, gradient);
+            }
+            session.refitGP(true);
+            auto initial_model = session.acquireImageModel(1);
+            ASSERT_EQ(initial_model.owner(), 1);
+            const auto image_revision = session.imageModelSurrogateRevision(1);
+            const auto global_revision = session.globalModelSurrogateRevision();
+            const Eigen::VectorXd theta = session.gp.packInlaHyperparameters();
+            const auto change_global_frame = [&]() {
+                auto& global = session.gp;
+                if (component == 0) {
+                    global.restoreOutputTransform(global.outputMean() + 3.0,
+                        2.0 * global.outputScale(), true);
+                } else if (component == 1) {
+                    const double physical_noise = global.outputScale() *
+                        global.outputScale() * global.likelihoodNoiseVariance();
+                    EXPECT_TRUE(global.setLikelihoodNoiseVariance(
+                        9.0 * physical_noise));
+                } else {
+                    auto& constant = global.getConstantCovarianceFunction();
+                    constant.setConstSigma2(constant.getConstSigma2() + 0.7);
+                }
+                global.updateModelWithFullData(session.training_obs);
+            };
+            if (during_burst) {
+                auto restore = initial_model.scopedParameterRestore();
+                change_global_frame();
+            } else {
+                change_global_frame();
+            }
+            ASSERT_TRUE(session.gp.packInlaHyperparameters().isApprox(theta, 0.0));
+            EXPECT_GT(session.imageModelSurrogateRevision(1), image_revision);
+            EXPECT_GT(session.globalModelSurrogateRevision(), global_revision);
+            session.ensureSingletonForGlobal();
+            gpr::Observation expected;
+            expected.R = base.transpose();
+            expected.R(0, 5) += 0.04;
+            session.gp.calculatePotentialDispatched(expected);
+            gpr::Observation expected_variance;
+            expected_variance.R = expected.R;
+            session.gp.calculateVarianceDispatched(expected_variance);
+
+            auto model = session.acquireImageModel(1);
+            ASSERT_EQ(model.owner(), 1);
+            const auto& global = session.gp;
+            EXPECT_DOUBLE_EQ(model.gp().outputMean(), global.outputMean());
+            EXPECT_DOUBLE_EQ(model.gp().outputScale(), global.outputScale());
+            EXPECT_EQ(model.gp().outputMeanFrozen(), global.outputMeanFrozen());
+            EXPECT_DOUBLE_EQ(model.gp().likelihoodNoiseVariance(),
+                             global.likelihoodNoiseVariance());
+            EXPECT_DOUBLE_EQ(
+                model.gp().getConstantCovarianceFunction().getConstSigma2(),
+                global.getConstantCovarianceFunction().getConstSigma2());
+            gpr::Observation actual;
+            actual.R = expected.R;
+            model.gp().calculatePotentialDispatched(actual);
+            EXPECT_TRUE(actual.E.isApprox(expected.E, 1e-12));
+            EXPECT_TRUE(actual.G.isApprox(expected.G, 1e-10));
+            model.gp().calculateVarianceDispatched(actual);
+            EXPECT_TRUE(actual.E.isApprox(expected_variance.E, 1e-10));
+            EXPECT_TRUE(actual.G.isApprox(expected_variance.G, 1e-10));
+        }
+    }
+}
+
 TEST(GPNEBTest, ImageLeaseInheritsLengthScalePolicyWithoutThetaChange)
 {
     gpr::neb::ActiveLearningSession session;
