@@ -9836,6 +9836,53 @@ TEST(ActivePosteriorTest, ContradictionRetainsTheEvidenceSelectedPairResidual)
     model.calculatePotentialDispatched(corrected);
     EXPECT_LT((corrected.G - measured.G).norm(), tolerance);
 }
+
+TEST(ActivePosteriorTest, ContradictedCombinedPosteriorRefitsTheBackground)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setActivePosteriorRefits(true);
+    Observation history = activePosteriorTraining();
+    model.optimize(history);
+    ASSERT_TRUE(model.hasBeenOptimized());
+    Observation trusted;
+    trusted.R = h2ZblPositions(1.17);
+    model.calculatePotentialDispatched(trusted);
+    history.append(trusted);
+    ASSERT_TRUE(model.fitActivePosterior(history, {true}));
+    ASSERT_TRUE(model.hasActivePosterior());
+
+    Observation measured, variance;
+    measured.R = h2ZblPositions(1.25);
+    model.calculatePotentialDispatched(measured);
+    variance.R = measured.R;
+    model.calculateVarianceDispatched(variance);
+    const double uncertainty = variance.G.cwiseMax(0.0).cwiseSqrt().norm();
+    ASSERT_GT(uncertainty, 0.0);
+    const double tolerance = 2.0 * uncertainty;
+    measured.G(0, 0) += 4.0 * tolerance;
+    measured.G(0, 3) -= 4.0 * tolerance;
+    Coord mode = Coord::Zero(1, 6);
+    mode(0, 0) = -std::sqrt(0.5);
+    mode(0, 3) = std::sqrt(0.5);
+    const auto rebuilds = model.fullDataRebuildsForTesting();
+    for (const bool automatic_mode: {false, true}) {
+        SCOPED_TRACE(automatic_mode);
+        EXPECT_FALSE(automatic_mode
+                         ? model.configureMinimumModeRefit(measured, tolerance)
+                         : model.configureModeRefit(measured, mode, tolerance));
+        EXPECT_FALSE(model.hasPendingActivePosteriorRefit());
+        EXPECT_FALSE(model.hasPendingResidualModelRefit());
+    }
+    history.append(measured);
+    model.optimize(history);
+    EXPECT_FALSE(model.hasActivePosterior());
+    EXPECT_GT(model.fullDataRebuildsForTesting(), rebuilds);
+    Observation corrected;
+    corrected.R = measured.R;
+    model.calculatePotentialDispatched(corrected);
+    EXPECT_LT((corrected.G - measured.G).norm(), tolerance);
+}
 namespace {
 // Three moving atoms of one type: atom 1 on the x axis at d1 from atom 0,
 // atom 2 on the y axis at d2. Pair types collapse to one.
