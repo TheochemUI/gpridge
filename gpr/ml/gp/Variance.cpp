@@ -621,6 +621,7 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
         calculateActivePosteriorCovariance(positions, K_post);
         return;
     }
+    if (calculateLaplaceObservationCovariance(positions, K_post)) return;
     calculateBackgroundObservationPosteriorCovariance(positions, K_post,
                                                       allow_hssvd_local);
 }
@@ -635,6 +636,9 @@ double GaussianProcessRegression::calculateObservationFunctionalVariance(
     if (positions.rows() == 0) return 0.0;
     if (active_posterior_)
         return calculateActivePosteriorFunctionalVariance(positions, weights);
+    EigenMatrix integrated;
+    if (calculateLaplaceObservationCovariance(positions, integrated, &weights))
+        return integrated(0, 0);
     return calculateBackgroundObservationFunctionalVariance(positions, weights);
 }
 
@@ -1088,7 +1092,7 @@ void GaussianProcessRegression::calculateVarianceLocal(
                                      /*serial_per_rank=*/true);
 
     Eigen::VectorXd V = cov_matrix.diagonal();
-    removeKernelNuggetFromDiagonal(R_mod, V);
+    priorFromTrainingDiagonal(R_mod, V);
     const EigenMatrix W = L_local.triangularView<Eigen::Lower>().solve(KK);
     const Eigen::VectorXd VarEG_R = V - W.colwise().squaredNorm().transpose();
 

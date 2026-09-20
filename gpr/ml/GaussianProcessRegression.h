@@ -3052,6 +3052,9 @@ private:
         const LaplacePosteriorState& state, const Observation& query,
         Observation& mean_out,
         std::vector<Eigen::VectorXd>* owned_factor_mean_vectors);
+    [[nodiscard]] bool calculateLaplaceObservationCovariance(
+        const EigenMatrix& positions, EigenMatrix& covariance,
+        const Eigen::VectorXd* weights = nullptr);
     [[nodiscard]] bool usesRankOwnedMixturePosterior() const noexcept;
     void refreshPosteriorWeights(const Eigen::VectorXd& y);
 
