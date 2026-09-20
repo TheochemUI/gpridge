@@ -17,6 +17,7 @@
 
 #include "../../../gpr/ParameterDefaults.h"
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
+#include "../../../gpr/covariance_functions/KernelOperator.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../../gpr/linalg/DistributedState.h"
 #endif
@@ -2270,6 +2271,70 @@ TEST(GPNEBTest, ModelLeaseRestoresPhysicalPosteriorAfterBurstRefit)
             EXPECT_TRUE(restored.E.isApprox(variance.E, 1e-10));
             EXPECT_TRUE(restored.G.isApprox(variance.G, 1e-10));
         }
+    }
+}
+
+TEST(GPNEBTest, ModelLeaseRestoresActiveCorrectionAfterBurstRefit)
+{
+    for (const int owner: {-1, 1}) {
+        SCOPED_TRACE(owner);
+        gpr::neb::ActiveLearningSession session;
+        session.gp_setup = [](gpr::InputParameters& params,
+                              gpr::AtomsConfiguration& atoms_config) {
+            params = makeTwoAtomGPParams();
+            atoms_config = makeTwoAtomGPConfig();
+        };
+        session.initializePerImage(3);
+        session.gp.setHssvdBackend(false);
+        session.image_models[1].gp()->setHssvdBackend(false);
+        const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+        for (int row = 0; row < 3; ++row) {
+            Eigen::VectorXd positions = base;
+            positions(5) += 0.1 * static_cast<double>(row - 1);
+            const double displacement = positions(5) - 3.55;
+            Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+            gradient(5) = 2.0 * displacement;
+            gradient(2) = -gradient(5);
+            session.appendObservation(1, positions,
+                                      -100.0 + displacement * displacement,
+                                      gradient);
+        }
+        session.refitGP(true);
+        auto model = owner < 0 ? session.acquireGlobalModel()
+                               : session.acquireImageModel(owner);
+        ASSERT_EQ(model.owner(), owner);
+        auto& gp = model.gp();
+        const gpr::Observation full = model.observations();
+        gpr::Observation background;
+        background.R = full.R.topRows(2);
+        background.E = full.E.topRows(2);
+        background.G = full.G.topRows(2);
+        gp.updateModelWithFullData(background);
+        ASSERT_TRUE(gp.conditionActivePosterior(
+            full, std::make_shared<gpr::Sexpat>(
+                      gp.getSexpAtCovarianceFunction())));
+        gpr::Observation prediction;
+        prediction.R = base.transpose();
+        prediction.R(0, 5) += 0.04;
+        gp.calculatePotentialDispatched(prediction);
+        gpr::Observation variance;
+        variance.R = prediction.R;
+        gp.calculateVarianceDispatched(variance);
+        {
+            auto restore = model.scopedParameterRestore();
+            gp.updateModelWithFullData(full);
+            ASSERT_FALSE(gp.hasActivePosterior());
+        }
+        ASSERT_TRUE(gp.hasActivePosterior());
+        EXPECT_EQ(gp.activePosteriorObservationCount(), 1);
+        gpr::Observation restored;
+        restored.R = prediction.R;
+        gp.calculatePotentialDispatched(restored);
+        EXPECT_TRUE(restored.E.isApprox(prediction.E, 1e-12));
+        EXPECT_TRUE(restored.G.isApprox(prediction.G, 1e-10));
+        gp.calculateVarianceDispatched(restored);
+        EXPECT_TRUE(restored.E.isApprox(variance.E, 1e-10));
+        EXPECT_TRUE(restored.G.isApprox(variance.G, 1e-10));
     }
 }
 
