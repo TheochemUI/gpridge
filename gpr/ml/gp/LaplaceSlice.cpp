@@ -761,7 +761,7 @@ void GaussianProcessRegression::calculateVarianceLaplaceSlice(
     Observation& image1)
 {
     if (!runSliceLaplacePredict(image1, /*want_variance=*/true)) {
-        calculateVariance(image1);
+        calculateMapVarianceInTrainingUnits(image1);
         return;
     }
 }
@@ -933,7 +933,7 @@ void GaussianProcessRegression::calculateVarianceLaplaceDelta(
     // variance into image1.E and image1.G). This is the sigma^2 at
     // theta_MAP, accounting for the GP's epistemic uncertainty given
     // a fixed theta.
-    calculateVariance(image1);
+    calculateMapVarianceInTrainingUnits(image1);
 
     // Step 2: add the delta-method between-sample variance from the
     // INLA Gaussian quadrature. Cheap analytical formula -- per-query

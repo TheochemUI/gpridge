@@ -166,6 +166,20 @@ Eigen::VectorXd GaussianProcessRegression::conditionalBackgroundMeanWeights(
         L, backend().forward_solve(L, permuteTrainingVector(rhs))));
 }
 
+void GaussianProcessRegression::calculateMapVarianceInTrainingUnits(
+    Observation& image)
+{
+    const bool physical_units = canUseHssvdVariance();
+    calculateVariance(image);
+    // Stable-basis variance includes the output transform. The mixture
+    // dispatcher applies that transform to its final moments exactly once.
+    if (physical_units && y_scale_ != 1.0) {
+        const double scale2 = y_scale_ * y_scale_;
+        image.E /= scale2;
+        image.G /= scale2;
+    }
+}
+
 void GaussianProcessRegression::calculateVariance(Observation& image1)
 {
     ScopedVarianceTimer variance_timer;
