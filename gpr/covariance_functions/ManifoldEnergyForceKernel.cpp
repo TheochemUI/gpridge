@@ -180,9 +180,9 @@ Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCovariance(
 {
     const Eigen::Index dimensions = chart_->anchor().size();
     const auto points = evaluatePoints(positions);
-    return assembleJointEnergyGradientCovariance(
-        points, points, dimensions, linalg::MpiContext::local(),
-        linalg::LocalExecutor(1));
+    return assembleJointEnergyGradientCovariance(points, points, dimensions,
+                                                 linalg::MpiContext::local(),
+                                                 linalg::LocalExecutor(1));
 }
 
 Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCrossCovariance(
@@ -192,9 +192,9 @@ Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCrossCovariance(
     const Eigen::Index dimensions = chart_->anchor().size();
     const auto left = evaluatePoints(left_positions);
     const auto right = evaluatePoints(right_positions);
-    return assembleJointEnergyGradientCovariance(
-        left, right, dimensions, linalg::MpiContext::local(),
-        linalg::LocalExecutor(1));
+    return assembleJointEnergyGradientCovariance(left, right, dimensions,
+                                                 linalg::MpiContext::local(),
+                                                 linalg::LocalExecutor(1));
 }
 
 Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCovariance(
@@ -218,8 +218,8 @@ ManifoldEnergyForceKernel::assembleJointEnergyGradientCovariance(
 {
     const Eigen::Index n_left = static_cast<Eigen::Index>(left.size());
     const Eigen::Index n_right = static_cast<Eigen::Index>(right.size());
-    Eigen::MatrixXd result = Eigen::MatrixXd::Zero(
-        n_left * (dimensions + 1), n_right * (dimensions + 1));
+    Eigen::MatrixXd result = Eigen::MatrixXd::Zero(n_left * (dimensions + 1),
+                                                   n_right * (dimensions + 1));
     const double a = 1.0 / (length_scale_ * length_scale_);
     // An affine chart has the same Jacobian at every geometry. Its metric
     // therefore needs one contraction per channel pair, independently of
@@ -231,23 +231,25 @@ ManifoldEnergyForceKernel::assembleJointEnergyGradientCovariance(
         affine_metric.resize(dimensions, dimensions);
         for (Eigen::Index b = 0; b < dimensions; ++b)
             for (Eigen::Index c = 0; c < dimensions; ++c)
-                affine_metric(c, b) =
-                    left.front().jacobian.col(c).dot(
-                        right.front().jacobian.col(b));
+                affine_metric(c, b) = left.front().jacobian.col(c).dot(
+                    right.front().jacobian.col(b));
     }
     const std::size_t pairs = left.size() * right.size();
     const auto rank = static_cast<std::size_t>(context.rank);
     const auto ranks = static_cast<std::size_t>(context.nprocs);
     const std::size_t owned = rank < pairs ? 1 + (pairs - 1 - rank) / ranks : 0;
-    const auto workers = std::min(
-        owned, static_cast<std::size_t>(execution.concurrency()));
-    PhaseTimers::chart_assembly_tiles.fetch_add(owned, std::memory_order_relaxed);
+    const auto workers =
+        std::min(owned, static_cast<std::size_t>(execution.concurrency()));
+    PhaseTimers::chart_assembly_tiles.fetch_add(owned,
+                                                std::memory_order_relaxed);
     execution.forEach(workers, [&](std::size_t worker) {
         Eigen::VectorXd left_delta(dimensions), right_delta(dimensions);
         for (std::size_t local = worker; local < owned; local += workers) {
             const std::size_t pair = rank + local * ranks;
-            const Eigen::Index i = static_cast<Eigen::Index>(pair % left.size());
-            const Eigen::Index j = static_cast<Eigen::Index>(pair / left.size());
+            const Eigen::Index i =
+                static_cast<Eigen::Index>(pair % left.size());
+            const Eigen::Index j =
+                static_cast<Eigen::Index>(pair / left.size());
             const auto& right_point = right[static_cast<std::size_t>(j)];
             const auto& left_point = left[static_cast<std::size_t>(i)];
             const Eigen::VectorXd delta =
