@@ -41,7 +41,8 @@ public:
         control.gtol = 0.0;
         control.istep = 1.0;
         control.memory = memory;
-        solver_.reset(rgmin_solver_create(RGMIN_LBFGS, &control, physical.cols()));
+        solver_.reset(
+            rgmin_solver_create(RGMIN_LBFGS, &control, physical.cols()));
         if (!solver_) return false;
         rgmin_solver_set_manifold(solver_.get(), RGMIN_MANIFOLD_SPHERE);
         rgmin_solver_set_accept(solver_.get(), RGMIN_ACCEPT_ENERGY);

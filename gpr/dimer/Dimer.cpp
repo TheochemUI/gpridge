@@ -297,7 +297,8 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
         const Eigen::MatrixXd& physical;
         double separation;
         bool failed = false;
-    } context{R, g0, image1_evaluator, hessian_evaluator, rotation_basis_, dimer_sep};
+    } context{
+        R, g0, image1_evaluator, hessian_evaluator, rotation_basis_, dimer_sep};
     const auto action = [](void* user, const DLManagedTensorVersioned*,
                            const DLManagedTensorVersioned* direction,
                            DLManagedTensorVersioned* output) noexcept {
@@ -413,11 +414,13 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
                 const auto result = rotateWithRgminDimer(
                     R, orient, G01, estim_Curv, image1_evaluator, orient_new,
                     Curv, image1);
-                if (result == RotationStepResult::EvaluationFailed) return result;
+                if (result == RotationStepResult::EvaluationFailed)
+                    return result;
                 rotinfo.sphere_rotation = std::make_shared<SphereRotation>();
                 if (!rotinfo.sphere_rotation->start(
                         R, G01.row(0).transpose(), dimer_sep, physical,
-                        std::max<gpr::Index_t>(rotinfo.num_lbfgs_iter, 1), image1))
+                        std::max<gpr::Index_t>(rotinfo.num_lbfgs_iter, 1),
+                        image1))
                     return RotationStepResult::EvaluationFailed;
                 return result;
             }
