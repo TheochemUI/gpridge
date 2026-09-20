@@ -144,12 +144,11 @@ public:
      *           (default true). When false, only the 1 + 2p axial
      *           subset is built; the corner Cholesky factorisations
      *           that dominate per-call BMA / LAPLACE-CCD wall are
-     *           skipped. Trade-off: corners contribute ~25-40% of
-     *           the total grid weight at p = 4 with f0 = sqrt(6),
-     *           so axial-only loses some calibrated-uncertainty
-     *           accuracy but cuts per-call cost from K = 25 to K = 9.
-     *           Use true for paper-quality
-     *           variance, false for the production-fast variance gate.
+     *           skipped. Both rules preserve the Gaussian first and
+     *           second moments; the corner points change higher mixed
+     *           moments. At p = 4 the axial rule uses K = 9 points
+     *           instead of K = 25, with weights normalized for those
+     *           nine points.
      */
     void buildGrid(double f0 = -1.0, bool include_corners = true);
 

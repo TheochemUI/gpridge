@@ -27,18 +27,14 @@ double ruesDefaultF0(int p)
     return std::sqrt(static_cast<double>(p) + 2.0);
 }
 
-// CCD weight for non-center points, derived by enforcing Sum w_k z_k z_k^T
-// = I_p against N(0, I). Axial contribution per diagonal element is
-// 2 * Delta * f0^2; factorial-corner contribution per diagonal element is
-// 2^p * Delta * f0^2 / p. Their sum = 1 gives
-//   Delta = 1 / (2 f0^2 * (1 + 2^(p-1) / p)).
-// For p = 2: 4 corners, Delta = 1 / (2 f0^2 (1 + 2/2)) = 1/(2 f0^2 * 2) = 1/16
-// when f0 = 2. Matches the SymPy V4 test numerically.
-double ruesDelta(int p, double f0)
+// The selected grid integrates z z^T to I. Each diagonal receives
+// 2 * Delta * f0^2 from the axes and n_corners * Delta * f0^2 / p
+// from the corners. An axial grid, including the one-dimensional rule
+// without duplicate corners, therefore has Delta = 1 / (2 * f0^2).
+double ruesDelta(int p, double f0, int n_corners)
 {
-    const double corner_factor =
-        std::pow(2.0, static_cast<double>(p - 1)) / static_cast<double>(p);
-    return 1.0 / (2.0 * f0 * f0 * (1.0 + corner_factor));
+    return 1.0 / (f0 * f0 *
+                  (2.0 + static_cast<double>(n_corners) / p));
 }
 
 }  // namespace
@@ -167,9 +163,8 @@ void LaplaceINLA::buildGrid(double f0, bool include_corners)
     // z = +/- f0) -- adding them would inflate the grid with duplicates.
     // Skipped when include_corners == false to bound the per-call BMA /
     // LAPLACE-CCD wall to the K = 1 + 2p axial subset. The
-    // axial subset preserves the eigendecomposition geometry (one
-    // sample on each principal axis) but loses the off-diagonal
-    // covariance information the corners carry.
+    // Both rules preserve the Gaussian mean and covariance; the corner
+    // points change the higher mixed moments of the quadrature.
     if (include_corners && p >= 2) {
         const int n_corner = 1 << p;
         const double corner_axis = f0 / std::sqrt(static_cast<double>(p));
@@ -191,7 +186,8 @@ void LaplaceINLA::buildGrid(double f0, bool include_corners)
 
     // Grid quadrature weights: Delta on every non-center, w_0 on center.
     const int n = static_cast<int>(z_k_.size());
-    const double delta = ruesDelta(p, f0);
+    const int n_corners = n - 1 - 2 * p;
+    const double delta = ruesDelta(p, f0, n_corners);
     w_grid_ = Eigen::VectorXd::Constant(n, delta);
     w_grid_(0) = 1.0 - static_cast<double>(n - 1) * delta;
 
