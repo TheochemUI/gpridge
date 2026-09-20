@@ -20,6 +20,35 @@ A standalone =gprd= process uses the observation archive and the seed
 kernel file written by =gprn=. The two processes do not share a factorization;
 the destination conditions its restored kernel on the retained observations.
 
+* Global and per-image models
+
+An in-process refinement acquires an =ActiveLearningSession::ModelLease=.
+The lease selects either the global GP or an eligible climbing-image GP;
+an ineligible image falls back to the global model. Borrowing the selected
+object preserves its communicator and observation ownership.
+
+The image models condition on their selected observations with the global
+model's fitted pair parameters. A dimer burst may refit the borrowed model
+against its local observations. The lease's scoped restore then reinstates
+the band parameter frame: output mean and scale, fixed likelihood variance,
+constant covariance, heat component, and retained active posterior. A global
+parameter change makes an image model stale, so its next acquisition
+synchronizes it with the global fit.
+
+Measurements return separately from temporary parameter changes. Harvesting
+includes corrected seed rows as well as appended geometries. A repeated
+measurement updates the canonical energy and gradient in every selected
+image model that contains that geometry. Training revisions identify these
+updates even when the number of rows is unchanged.
+
+Predictive uncertainty belongs to the borrowed GP. An OCINEB dimer therefore
+uses the selected band model's uncertainty mode. The hyperparameter minimizer
+is a separate choice: fitting an INLA mode does not itself select integrated
+predictive uncertainty. With Cholesky conditioning, the EB and Laplace
+posterior representations are rebuilt against the restored training state.
+Tests compare energies, gradients, and variances across temporary refits for
+both global and per-image leases, including four-rank execution.
+
 * Persistent handoff
 
 =gprn --gp-observation-archive= selects the readcon-db archive. The archive
