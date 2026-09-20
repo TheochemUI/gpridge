@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "../linalg/CompensatedSum.h"
+#include "../linalg/CollectiveAssembly.h"
 #include "../linalg/MpiCollectives.h"
 #include "EnvironmentGpuApi.h"
 #include "GaussianEnvironmentWeights.h"
@@ -334,43 +335,7 @@ void assemblePairs(
     });
 }
 
-/// Assemble on this rank, then agree on failure and on the tensors. Ranks
-/// own disjoint configuration pairs, so the exchange is a sum.
-template <class Body>
-void assembleCollectively(const linalg::MpiContext& context,
-                          std::vector<Eigen::MatrixXd>& result,
-                          const Body& body)
-{
-    std::exception_ptr failure;
-    try {
-        body();
-    } catch (...) {
-        failure = std::current_exception();
-    }
-#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
-    if (context.is_distributed()) {
-        int failed = failure ? 1 : 0;
-        if (MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX,
-                          context.comm) != MPI_SUCCESS)
-            throw std::runtime_error(
-                "could not share environment assembly status");
-        if (failed && !failure)
-            throw std::runtime_error(
-                "environment assembly failed on another rank");
-    }
-#endif
-    if (failure) std::rethrow_exception(failure);
-    if (!context.is_distributed()) return;
-    constexpr Eigen::Index maximum = std::numeric_limits<int>::max();
-    for (auto& matrix: result)
-        for (Eigen::Index offset = 0; offset < matrix.size();) {
-            const int entries =
-                static_cast<int>(std::min(maximum, matrix.size() - offset));
-            linalg::disjoint_sum_bcast(matrix.data() + offset, entries,
-                                       context);
-            offset += entries;
-        }
-}
+using linalg::assembleCollectively;
 
 /// Configuration pairs this rank owns out of a rectangular index product.
 std::vector<std::pair<Eigen::Index, Eigen::Index>> ownedPairs(
