@@ -90,13 +90,10 @@ inline Eigen::RowVectorXd gradientChangeVariance(
     return variance;
 }
 
-/// The agreement a measured trial hands the trust radius. When the
-/// measurement contradicted the posterior (its error exceeded the reported
-/// force spread) the TREGO agreement of the force changes decides. When it
-/// did not, two force changes inside the reported spread cannot disagree:
-/// the radius is not shrunk, and grows when the trial used it (10_ene: the
-/// radius halved twelve times to 6e-5 A at 0.09 eV/A while every trial
-/// stayed inside the reported spread).
+/// Radius agreement for a measured gradient-change model. A discrepancy
+/// resolved beyond its predictive spread uses rho. An unresolved discrepancy
+/// does not justify contraction; a trial at the boundary enlarges the domain
+/// in which the search can resolve a change. Final force acceptance is separate.
 inline double measuredTrialTrustAgreement(double rho, bool calibrated,
                                           double displacement, double radius,
                                           double rho_grow)
