@@ -308,7 +308,11 @@ TEST(HssvdCholeskyAgreement, SharedHyperparametersPreserveConditionalMixture)
         Eigen::VectorXd actual_mean(7);
         actual_mean << actual.E(0, 0), actual.G.row(0).transpose();
         EXPECT_TRUE(actual_mean.isApprox(mean, 1e-10));
-        EXPECT_TRUE(covariance.isApprox(second - mean * mean.transpose(), 1e-10));
+        EXPECT_TRUE(covariance.isApprox(second - mean * mean.transpose(), 1e-10))
+            << "maximum covariance error="
+            << (covariance - second + mean * mean.transpose()).cwiseAbs().maxCoeff()
+            << " covariance norm=" << covariance.norm()
+            << " expected norm=" << (second - mean * mean.transpose()).norm();
         local.restoreOutputTransform(source.outputMean(),
                                      2.0 * source.outputScale(), true);
         EXPECT_FALSE(local.conditionOnHyperparameterPosterior(posterior));
