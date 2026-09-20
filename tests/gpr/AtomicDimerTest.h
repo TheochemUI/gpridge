@@ -77,6 +77,7 @@ public:
     void verifyFailedContourPreviewRetainsModel();
     void verifyProjectedStepContractsToTheSurrogateSaddle();
     void verifyAnalyticSpectrumWithAlignedStencil(bool active_residual);
+    void verifyAnalyticRefinementOmitsContourVariance(bool active_residual);
     std::size_t performPureWithInitialApproxPredictDeltaForTest(
         const gpr::Coord& R, gpr::Coord& orient);
     std::size_t performPureWithApproxOrientPredictDeltaForTest(
