@@ -612,10 +612,16 @@ void ProblemSetUp::calculateGeneralPotential(
         return;
     }
 
+    // Continue ownership across batches so adaptive central pairs use all
+    // available ranks. The global call count agrees on every participant.
+    const Eigen::Index first_owner = num_of_calls % nprocs;
+    const auto owns_image = [&](Eigen::Index image) {
+        return (first_owner + image % nprocs) % nprocs == rank;
+    };
     // Each image has one owner; ranks without an image contribute zero.
     gpr::Index_t local_new_calls = 0;
     for (Eigen::Index n = 0; n < num_im; ++n) {
-        if (n % nprocs != rank) continue;
+        if (!owns_image(n)) continue;
 
         general_potential.force(num_atoms, coord_atom_new.row(n).data(),
                                 atoms_config.atomicNrs.data(),
@@ -646,7 +652,7 @@ void ProblemSetUp::calculateGeneralPotential(
         gpr::Coord G_all = middle_point.G;
 
         for (Eigen::Index n = 0; n < num_im; ++n) {
-            if (n % nprocs != rank) {
+            if (!owns_image(n)) {
                 E_all(n, 0) = 0.0;
                 G_all.row(n).setZero();
             }
