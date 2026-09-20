@@ -1542,10 +1542,7 @@ TEST_F(GaussianProcessRegressionTest, TiedLengthScalesAreFittedAsTheirBase)
     ASSERT_EQ(refitted.size(), 7);
     const auto& again_ties = again.lengthScaleTies();
     ASSERT_EQ(again_ties.released, ties.released);
-    // A refit from the fitted point warm-starts on the previous fit's
-    // memory and stops where the gradient meets the fit tolerance (1e-4):
-    // the two optima agree to that scale, not to roundoff.
-    EXPECT_LT((refitted - fitted).norm(), 1e-3 * (1.0 + fitted.norm()))
+    EXPECT_LT((refitted - fitted).norm(), 1e-6 * (1.0 + fitted.norm()))
         << "fitted " << fitted.transpose() << "\nrefitted "
         << refitted.transpose();
 }
@@ -1760,23 +1757,16 @@ TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
         model.setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::RGMIN_OPT);
         model.setRgminMethod(RGMIN_LBFGS);
-        // A fit that does not converge starts the next one cold: the
-        // fixture's fits converge at this gradient tolerance, so the memory
-        // carries over.
-        model.setFitTolerancesForTesting(1e-2, 1e-2);
     };
-    // An optimize call may hold more than one fit (a subset fit retried on
-    // every row): warm starts are counted per call as the difference.
     gpr::GaussianProcessRegression sequential;
     configure(sequential, start);
     sequential.optimize(first);
-    const std::size_t after_first_call = sequential.rgminWarmStartsForTesting();
+    EXPECT_EQ(sequential.rgminWarmStartsForTesting(), 0u);
     const Eigen::VectorXd after_first =
         sequential.getSexpAtCovarianceFunction().combineParameters();
     ASSERT_TRUE(after_first.allFinite());
     sequential.optimize(second);
-    // The second call's first fit starts from the first call's memory.
-    EXPECT_GT(sequential.rgminWarmStartsForTesting(), after_first_call);
+    EXPECT_GE(sequential.rgminWarmStartsForTesting(), 1u);
     const std::size_t warm = sequential.lastFitEvaluationsForTesting();
     const Eigen::VectorXd warm_theta =
         sequential.getSexpAtCovarianceFunction().combineParameters();
@@ -1784,27 +1774,21 @@ TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
     gpr::GaussianProcessRegression cold_model;
     configure(cold_model, after_first);
     cold_model.optimize(second);
+    EXPECT_EQ(cold_model.rgminWarmStartsForTesting(), 0u);
     const std::size_t cold = cold_model.lastFitEvaluationsForTesting();
     const Eigen::VectorXd cold_theta =
         cold_model.getSexpAtCovarianceFunction().combineParameters();
     EXPECT_GT(cold, 0u);
     EXPECT_LE(warm, cold) << "warm " << warm << " cold " << cold;
-    // Both fits converge at the same tolerance; the objective is flat
-    // along the weakly determined length scales, so the two optima agree
-    // in the well-determined coordinates (amplitude, noise, the first
-    // length scales) and may differ where the objective does not decide.
-    EXPECT_TRUE(warm_theta.allFinite());
-    EXPECT_TRUE(cold_theta.allFinite());
-    EXPECT_NEAR(warm_theta(0), cold_theta(0), 1e-2);
+    EXPECT_TRUE(warm_theta.isApprox(cold_theta, 1e-3))
+        << "warm " << warm_theta.transpose() << "\ncold "
+        << cold_theta.transpose();
 
-    // A forgotten session starts cold: the call warm-starts at most the
-    // fits after its first, one fewer than the same call with memory.
-    const std::size_t with_memory =
-        sequential.rgminWarmStartsForTesting() - after_first_call;
+    // A forgotten session starts cold again.
     sequential.forgetRgminSessions();
     const std::size_t before = sequential.rgminWarmStartsForTesting();
     sequential.optimize(second);
-    EXPECT_LT(sequential.rgminWarmStartsForTesting() - before, with_memory);
+    EXPECT_EQ(sequential.rgminWarmStartsForTesting(), before);
 }
 #endif
 
