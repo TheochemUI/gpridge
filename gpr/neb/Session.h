@@ -170,8 +170,8 @@ struct SharedParameterState {
 ///   - ~image_models[i]~ :: per-image *local* GP slot. Each image i
 ///     owns the subset of oracle calls evaluated while it was the
 ///     worst image (NEB picker) or while it was the CI image (OCINEB
-///     burst). Local GPs warm-start from the global theta and carry a
-///     hierarchical prior centered on it. The per-image GP for image i
+///     burst). Local GPs inherit global theta; compatible EB and Laplace
+///     models also share its hyperparameter distribution. The image GP
 ///     answers ~predictAtImage~ when the slot has at least
 ///     ~min_per_image_n_train~ direct oracle rows; otherwise the call
 ///     falls back to the global GP.
@@ -1753,11 +1753,10 @@ struct ActiveLearningSession {
     }
 
     /// Refit image ~i~'s local GP on its current training data, with
-    /// theta inherited from the global ~gp~ (no per-image SCG: the
-    /// local data is too sparse to give a meaningful hyperparameter
-    /// fit, and the shared theta makes the local + global predictions
-    /// consistent at the per-image data boundary). Returns false when no
-    /// valid local posterior can be materialized.
+    /// theta inherited from the global ~gp~. Compatible EB and Laplace
+    /// models share its parameter measure and condition on local rows.
+    /// Distinct conditioning sets can give different boundary predictions.
+    /// Returns false when no valid local posterior can be materialized.
     bool refitImageGP(int i)
     {
         if (i < 0 || i >= static_cast<int>(image_models.size())) return false;
@@ -1779,10 +1778,9 @@ struct ActiveLearningSession {
         // that ill-conditioned covariance drives theta_i to extremes
         // and the per-image variance blows up -- the chain barrier
         // then runs away. The local GP instead inherits the global
-        // MAP theta and only conditions on its local rows: the
-        // localisation lives in the data subset, and the shared theta
-        // keeps the local and global predictions consistent at the
-        // neighbourhood boundary.
+        // MAP theta and only conditions on its local rows. Integrated
+        // uncertainty uses the global weights without counting this
+        // subset's likelihood a second time.
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
         const auto shared_state = sharedParameterState();
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
