@@ -1014,6 +1014,8 @@ public:
     /// Materialize and retain the EB/Laplace hyperparameter distribution.
     /// Other uncertainty modes return an empty quadrature.
     [[nodiscard]] HyperparameterPosterior retainHyperparameterPosterior();
+    /// Retain an existing, current quadrature without estimating a new one.
+    [[nodiscard]] HyperparameterPosterior currentHyperparameterPosterior() const;
     /// Condition the quadrature on this model's rows without reweighting its
     /// hyperparameters by a likelihood already represented by the source.
     /// Requires the same parameter point, output units, noise and pair types.
