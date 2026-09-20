@@ -289,4 +289,60 @@ TEST(HssvdCholeskyAgreement, IntegratedVarianceFallbackKeepsOutputUnits)
     EXPECT_TRUE(fallback.G.isApprox(map.G, 1e-10));
 }
 
+TEST(HssvdCholeskyAgreement, IntegratedJointCovarianceMatchesItsMarginals)
+{
+    for (const bool hssvd: {false, true}) {
+        for (const auto mode: {gpr::UncertaintyMode::EB,
+                              gpr::UncertaintyMode::LAPLACE}) {
+            SCOPED_TRACE(hssvd);
+            SCOPED_TRACE(static_cast<int>(mode));
+            auto cfg = twoAtomConfig();
+            gpr::GaussianProcessRegression gp;
+            configure(gp, trainingSet(), cfg, hssvd);
+            gp.setUncertaintyMode(mode);
+            gp.setVarianceConvention(gpr::VarianceConvention::Latent);
+            gpr::Observation latent;
+            latent.R.resize(2, 6);
+            latent.R.row(0) = queryAt(2.5);
+            latent.R.row(1) = queryAt(1.6);
+            gp.calculateVarianceDispatched(latent);
+
+            Eigen::MatrixXd covariance;
+            gp.calculateObservationPosteriorCovariance(latent.R, covariance);
+            ASSERT_EQ(covariance.rows(), 14);
+            ASSERT_EQ(covariance.cols(), 14);
+            for (int i = 0; i < 2; ++i) {
+                EXPECT_NEAR(covariance(i, i), latent.E(0, i), 1e-11);
+                for (int d = 0; d < 6; ++d)
+                    EXPECT_NEAR(covariance(2 + 2 * d + i, 2 + 2 * d + i),
+                                latent.G(i, d), 1e-11);
+            }
+            EXPECT_TRUE(covariance.isApprox(covariance.transpose(), 1e-12));
+            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(covariance);
+            ASSERT_EQ(spectrum.info(), Eigen::Success);
+            EXPECT_GE(spectrum.eigenvalues().minCoeff(), -1e-11);
+
+            Eigen::VectorXd weights = Eigen::VectorXd::Zero(14);
+            weights(0) = 0.3;
+            weights(1) = -0.3;
+            weights(8) = 1.0;
+            weights(9) = -1.0;
+            EXPECT_NEAR(gp.calculateObservationFunctionalVariance(latent.R,
+                                                                  weights),
+                        weights.dot(covariance * weights), 1e-11);
+
+            gp.setVarianceConvention(gpr::VarianceConvention::Predictive);
+            gpr::Observation predictive;
+            predictive.R = latent.R;
+            gp.calculateVarianceDispatched(predictive);
+            const double noise = gp.outputScale() * gp.outputScale() *
+                                 gp.likelihoodNoiseVariance();
+            EXPECT_TRUE((predictive.E - latent.E).isApprox(
+                gpr::FieldMatrixd::Constant(1, 2, noise), 1e-8));
+            EXPECT_TRUE((predictive.G - latent.G).isApprox(
+                gpr::FieldMatrixd::Constant(2, 6, noise), 1e-8));
+        }
+    }
+}
+
 }  // namespace
