@@ -25,6 +25,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 
 #include "gpr/ml/GaussianProcessRegression.h"
@@ -216,7 +217,7 @@ TEST(HssvdCholeskyAgreement, IntegratedVarianceUsesTheSelectedPosterior)
             EXPECT_TRUE(dispatched.E.isApprox(integrated.E, 1e-10));
             EXPECT_TRUE(dispatched.G.isApprox(integrated.G, 1e-10));
 
-            Eigen::VectorXd energy_variance;
+            Eigen::RowVectorXd energy_variance;
             ASSERT_TRUE(gp.tryGateEnergyVariance(dispatched, energy_variance));
             ASSERT_EQ(energy_variance.size(), 1);
             EXPECT_NEAR(energy_variance(0), integrated.E(0, 0), 1e-10);
