@@ -514,6 +514,25 @@ foreach test : test_array
         env: test_env,
         depends: test.get(0) == 'test_gpr_params_oracle' ? [libgpr_engine] : [],
     )
+    if test.get(0) == 'test_gpneb' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        test(
+            'test_gpneb_model_lease_np4',
+            mpiexec,
+            args: [
+                '-np',
+                '4',
+                '--oversubscribe',
+                test_executable,
+                '--gtest_filter=GPNEBTest.ModelLeaseRestoresPhysicalPosteriorAfterBurstRefit:GPNEBTest.ModelLeaseRestoresActiveCorrectionAfterBurstRefit',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 60,
+        )
+    endif
     if test.get(0) == 'test_atomic_dimer' and linalg_backend in [
         'scalapack',
         'slate',
