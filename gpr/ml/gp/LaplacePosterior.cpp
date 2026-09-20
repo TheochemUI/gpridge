@@ -1053,8 +1053,10 @@ bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
     }
     // The shared communicator assembles the rank-owned terms. Invalid local
     // moments propagate to every rank before the caller selects its fallback.
+#ifdef GPR_LINALG_SCALAPACK
     backend().ordered_sum_bcast(covariance.data(),
                                 static_cast<int>(covariance.size()));
+#endif
     covariance *= y_scale_ * y_scale_;
     covariance = (0.5 * (covariance + covariance.transpose())).eval();
     return covariance.allFinite();
