@@ -2194,6 +2194,78 @@ TEST(GPNEBTest, HssvdImageLeaseSkipsMaterializedLocalRebuild)
     EXPECT_EQ(image2_gp->hssvdFullFactorizationsForTesting(), 0U);
 }
 
+TEST(GPNEBTest, HssvdImageLeaseRetainsActivePosteriorAcrossOwnerSwitches)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(4);
+    session.gp.setHssvdBackend(true);
+    for (auto& model: session.image_models) {
+        model.gp()->setHssvdBackend(true);
+    }
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int image: {1, 2}) {
+        for (int row = 0; row < 3; ++row) {
+            Eigen::VectorXd positions = base;
+            const double displacement = 0.1 * (3 * image + row);
+            positions(5) += displacement;
+            Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+            gradient(5) = 2.0 * displacement;
+            gradient(2) = -gradient(5);
+            session.appendObservation(image, positions,
+                                      -100.0 + displacement * displacement,
+                                      gradient);
+        }
+    }
+    session.refitGP(true);
+    gpr::Observation prediction;
+    gpr::Observation variance;
+    {
+        auto model = session.acquireImageModel(1);
+        ASSERT_EQ(model.owner(), 1);
+        auto& gp = model.gp();
+        const gpr::Observation full = model.observations();
+        gpr::Observation background;
+        background.R = full.R.topRows(2);
+        background.E = full.E.topRows(2);
+        background.G = full.G.topRows(2);
+        gp.updateModelWithFullData(background);
+        ASSERT_GT(gp.hssvdBasisObservationCountForTesting(), 0);
+        ASSERT_TRUE(gp.conditionActivePosterior(
+            full, std::make_shared<gpr::Sexpat>(
+                      gp.getSexpAtCovarianceFunction())));
+        prediction.R = base.transpose();
+        prediction.R(0, 5) += 0.42;
+        gp.calculatePotentialDispatched(prediction);
+        variance.R = prediction.R;
+        gp.calculateVarianceDispatched(variance);
+        gp.resetFullDataRebuildCountersForTesting();
+    }
+    {
+        auto other = session.acquireImageModel(2);
+        ASSERT_EQ(other.owner(), 2);
+    }
+    {
+        auto model = session.acquireImageModel(1);
+        ASSERT_EQ(model.owner(), 1);
+        auto& gp = model.gp();
+        ASSERT_TRUE(gp.hasActivePosterior());
+        EXPECT_EQ(gp.fullDataRebuildsForTesting(), 0U);
+        gpr::Observation restored;
+        restored.R = prediction.R;
+        gp.calculatePotentialDispatched(restored);
+        EXPECT_TRUE(restored.E.isApprox(prediction.E, 1e-12));
+        EXPECT_TRUE(restored.G.isApprox(prediction.G, 1e-10));
+        gp.calculateVarianceDispatched(restored);
+        EXPECT_TRUE(restored.E.isApprox(variance.E, 1e-10));
+        EXPECT_TRUE(restored.G.isApprox(variance.G, 1e-10));
+    }
+}
+
 TEST(GPNEBTest, ModelLeaseRestoresPhysicalPosteriorAfterBurstRefit)
 {
     for (const int owner: {-1, 1}) {
