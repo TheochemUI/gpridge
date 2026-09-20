@@ -5,6 +5,7 @@
 
 #include <memory>
 
+#include "../../../gpr/covariance_functions/AdditivePairKernel.h"
 #include "../../../gpr/covariance_functions/SpeciesEnvironmentKernel.h"
 #include "../../../gpr/linalg/MpiCommunicator.h"
 #include "../../../gpr/linalg/ProbeExecutor.h"
@@ -154,6 +155,77 @@ TEST(MpiCommunicatorTest, EnvironmentDerivativesUseOnlyTheirFittingGroup)
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK
+TEST(MpiCommunicatorTest, AdditivePairFitsShareTheirGroupAndContractEachPairOnce)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    const int color = world.rank % 2;
+    MPI_Comm split = MPI_COMM_NULL;
+    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split),
+              MPI_SUCCESS);
+    gpr::linalg::MpiCommunicator group(split);
+    ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.type.resize(1, 3);
+    conf.atoms_mov.type << 0, 0, 1;
+    conf.atomicNrs.resize(1, 4);
+    conf.atomicNrs << 6, 6, 1, 1;
+    conf.atoms_froz_active.type.resize(1, 1);
+    conf.atoms_froz_active.type << 1;
+    conf.atoms_froz_active.positions.resize(1, 3);
+    conf.atoms_froz_active.positions << 2.0, 1.5, -0.3;
+    conf.pairtype.resize(2, 2);
+    conf.pairtype << 0, 1, 1, 2;
+    conf.n_pt = 3;
+    Eigen::VectorXd lengths(3);
+    lengths << 0.3, 0.45, 0.6;
+    using Kernel = gpr::AdditivePairKernel;
+    const Kernel kernel(conf, lengths, 0.8);
+    const std::vector<Eigen::Index> types{2, 0};
+    const int maximum = gpr::linalg::LocalExecutor::parallelAvailable() ? 4 : 1;
+    for (int trial = 0; trial < 2 + color; ++trial) {
+        Eigen::MatrixXd positions(1 + color + trial, 9);
+        for (Eigen::Index row = 0; row < positions.rows(); ++row) {
+            positions.row(row) << 0, 0, 0, 1.1, 0.2, 0, 0.3, 1.4, 0.5;
+            for (Eigen::Index column = 0; column < positions.cols(); ++column)
+                positions(row, column) +=
+                    0.1 * std::sin(0.3 * (row + 1) * (column + 1));
+        }
+        const auto features = kernel.rowFeatures(positions);
+        const auto expected = Kernel::jointWithLogLengthDerivatives(
+            features, kernel.pairs(), 9, lengths, 0.8, types);
+        Eigen::MatrixXd weight(expected.front().rows(), expected.front().cols());
+        for (Eigen::Index i = 0; i < weight.rows(); ++i)
+            for (Eigen::Index j = 0; j < weight.cols(); ++j)
+                weight(i, j) = std::sin(0.3 * i + 0.7 * j);
+        const auto expected_products = Kernel::contractJointLogLengthDerivatives(
+            features, kernel.pairs(), 9, lengths, 0.8, types, weight);
+        for (int workers = 1; workers <= maximum; ++workers) {
+            const gpr::linalg::LocalExecutor execution(workers);
+            const auto actual = Kernel::jointWithLogLengthDerivatives(
+                features, kernel.pairs(), 9, lengths, 0.8, types,
+                group.view(), execution);
+            ASSERT_EQ(actual.size(), expected.size());
+            for (std::size_t channel = 0; channel < actual.size(); ++channel)
+                EXPECT_TRUE((actual[channel].array() ==
+                             expected[channel].array()).all());
+            const auto before = gpr::PhaseTimers::pair_contraction_tiles.load();
+            const auto products = Kernel::contractJointLogLengthDerivatives(
+                features, kernel.pairs(), 9, lengths, 0.8, types, weight,
+                group.view(), execution);
+            EXPECT_TRUE((products.array() == expected_products.array()).all());
+            const unsigned long long local_tiles =
+                gpr::PhaseTimers::pair_contraction_tiles.load() - before;
+            unsigned long long total_tiles = 0;
+            ASSERT_EQ(MPI_Allreduce(&local_tiles, &total_tiles, 1,
+                                    MPI_UNSIGNED_LONG_LONG, MPI_SUM,
+                                    group.view().comm), MPI_SUCCESS);
+            EXPECT_EQ(total_tiles,
+                      positions.rows() * (positions.rows() + 1) / 2);
+        }
+    }
+}
+
 TEST(MpiCommunicatorTest, ActivePairWorkersPreserveTheirFittingGroup)
 {
     initializeMpi();
