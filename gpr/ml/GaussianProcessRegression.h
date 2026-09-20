@@ -26,6 +26,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -997,6 +998,29 @@ public:
     {
         return uncertainty_mode_;
     }
+
+    /// Immutable quadrature of the shared hyperparameter distribution.
+    /// Conditional GP factors belong to each recipient's observations.
+    class HyperparameterPosterior {
+        friend class GaussianProcessRegression;
+        struct State;
+        std::shared_ptr<const State> state_;
+
+    public:
+        [[nodiscard]] bool empty() const noexcept { return !state_; }
+        [[nodiscard]] std::span<const Eigen::VectorXd> points() const noexcept;
+        [[nodiscard]] std::span<const double> weights() const noexcept;
+    };
+    /// Materialize and retain the EB/Laplace hyperparameter distribution.
+    /// Other uncertainty modes return an empty quadrature.
+    [[nodiscard]] HyperparameterPosterior retainHyperparameterPosterior();
+    /// Condition the quadrature on this model's rows without reweighting its
+    /// hyperparameters by a likelihood already represented by the source.
+    /// Requires the same parameter point, output units, noise and pair types.
+    /// A charted kernel can restore its own quadrature but cannot transfer it
+    /// to another model. False leaves the current posterior unchanged.
+    [[nodiscard]] bool conditionOnHyperparameterPosterior(
+        const HyperparameterPosterior& posterior);
 
     /// Enable the alpha-K contraction for MAP mean prediction.
     void setUseAlphaKPredictMean(bool use) noexcept
