@@ -152,7 +152,24 @@ def main():
     assert sp.simplify(measured_covariance.det()
                       - effective_noise.det() * eigenvalue_covariance.det()
                       * latent_precision.det()) == 0
-    print("Correlated eigenvalue-error conditioning verified exactly.")
+    # With coupling fixed, QR of the whitened loading isolates the part
+    # of the observations that depends on eigenvalue-error variances.
+    q = sp.Matrix([[1, 2, 2], [2, 1, -2], [-2, 2, -1]]) / 3
+    assert q.T * q == sp.eye(3)
+    triangular = sp.Matrix([[2, 1], [0, 3]])
+    loading_span = q[:, :2] * triangular
+    va, vr = sp.symbols("va vr", nonnegative=True)
+    latent = sp.diag(va + vr, va + 4 * vr)
+    whitened_covariance = sp.eye(3) + loading_span * latent * loading_span.T
+    reduced_covariance = sp.eye(2) + triangular * latent * triangular.T
+    y = sp.Matrix([1, -3, 2])
+    rotated = q.T * y
+    assert sp.simplify(whitened_covariance.det() - reduced_covariance.det()) == 0
+    assert sp.simplify(
+        (y.T * whitened_covariance.inv() * y)[0]
+        - (rotated[:2, :].T * reduced_covariance.inv() * rotated[:2, :])[0]
+        - rotated[2] ** 2) == 0
+    print("Correlated conditioning and reduced joint evidence verified exactly.")
     print("Unmeasured E_11: exact mean 5/6 and variance 1/12; independent-entry mean 0 and variance 1/2.")
     print("Latent conditioning agrees exactly with the full Gaussian posterior.")
     print("Joint likelihood rejects zero coupling for a noncommuting measured Hessian.")

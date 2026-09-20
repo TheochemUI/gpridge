@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <random>
 #include <vector>
 
@@ -164,6 +165,43 @@ struct StructuredEntryMarginal {
     Eigen::VectorXd coupling;
     Eigen::VectorXd noise;
     Eigen::VectorXd residual;
+    double log_likelihood_offset = 0.0;
+    double reference_noise_logdet_offset = 0.0;
+
+    /// With coupling held fixed, whitening followed by QR separates the
+    /// observed residual into the loading's span and its orthogonal part.
+    /// Only the span depends on the two eigenvalue-error variances. Its
+    /// square root has at most d rows, independently of the measured entry
+    /// count; the discarded residual norm and noise determinant are retained.
+    StructuredEntryMarginal atFixedCoupling(double variance) const
+    {
+        const Eigen::VectorXd diagonal = noise + variance * coupling;
+        const Eigen::VectorXd scale = diagonal.array().sqrt().inverse();
+        const Eigen::MatrixXd whitened = scale.asDiagonal() * loading;
+        const Eigen::HouseholderQR<Eigen::MatrixXd> qr(whitened);
+        const Eigen::VectorXd rotated =
+            qr.householderQ().adjoint() * scale.cwiseProduct(residual);
+        const Eigen::Index width = std::min(loading.rows(), loading.cols());
+        StructuredEntryMarginal reduced;
+        reduced.loading =
+            qr.matrixQR().topRows(width).triangularView<Eigen::Upper>();
+        reduced.lambda_squared = lambda_squared;
+        reduced.coupling = Eigen::VectorXd::Zero(width);
+        reduced.noise = Eigen::VectorXd::Ones(width);
+        reduced.residual = rotated.head(width);
+        double logdet = 0.0;
+        for (Eigen::Index i = 0; i < diagonal.size(); ++i) {
+            const double ratio = variance * coupling(i) / noise(i);
+            logdet += std::isfinite(ratio)
+                          ? std::log1p(ratio)
+                          : std::log(diagonal(i)) - std::log(noise(i));
+        }
+        reduced.log_likelihood_offset = log_likelihood_offset -
+            0.5 * (logdet + rotated.tail(rotated.size() - width).squaredNorm());
+        reduced.reference_noise_logdet_offset =
+            reference_noise_logdet_offset + noise.array().log().sum();
+        return reduced;
+    }
 
     /// Log likelihood with the fixed noise log determinant omitted.
     /// Its value is invariant under a change of curvature units.
@@ -201,14 +239,14 @@ struct StructuredEntryMarginal {
                           ? std::log1p(ratio)
                           : std::log(diagonal(i)) - std::log(noise(i));
         }
-        const double value = -0.5 * (logdet + quadratic);
+        const double value = log_likelihood_offset - 0.5 * (logdet + quadratic);
         return std::isfinite(value) ? value : refused;
     }
 
     double operator()(const std::vector<double>& variances) const
     {
         return normalizedLogLikelihood(variances) -
-               0.5 * noise.array().log().sum();
+               0.5 * (noise.array().log().sum() + reference_noise_logdet_offset);
     }
 };
 
@@ -237,7 +275,9 @@ inline void maximizeEntryMarginal(
             total += coefficients[p][k] * variances[p];
         return total;
     };
-    const auto objective = [&]() {
+    const auto objective = [&](const StructuredEntryMarginal* reduced = nullptr) {
+        if (reduced != nullptr)
+            return reduced->normalizedLogLikelihood(variances);
         if (joint != nullptr)
             return joint->normalizedLogLikelihood(variances);
         double total = 0.0;
@@ -254,9 +294,18 @@ inline void maximizeEntryMarginal(
     const double eps = std::numeric_limits<double>::epsilon();
     const double golden = 0.5 * (std::sqrt(5.0) - 1.0);
     const auto line = [&](std::size_t p) {
+        // The coupling fixes the whitening throughout either eigenvalue
+        // variance line search. Factor that tall matrix once for this line.
+        std::optional<StructuredEntryMarginal> reduced;
+        if (joint != nullptr && p < 2 &&
+            joint->loading.rows() > joint->loading.cols())
+            reduced = joint->atFixedCoupling(variances[2]);
+        const auto line_objective = [&]() {
+            return objective(reduced ? &*reduced : nullptr);
+        };
         double upper = 0.0;
         const double held = variances[p];
-        const double at_held = objective();
+        const double at_held = line_objective();
         variances[p] = 0.0;
         // An entry this variance barely reaches (a coefficient at the
         // roundoff of the largest) does not set the bracket: it would
@@ -272,11 +321,11 @@ inline void maximizeEntryMarginal(
                                             coefficients[p][k]);
         const auto f = [&](double x) {
             variances[p] = x;
-            return objective();
+            return line_objective();
         };
         if (joint != nullptr) upper = std::max(upper, held);
         if (!(upper > 0.0)) {
-            const double at_zero = objective();
+            const double at_zero = line_objective();
             variances[p] = at_zero > at_held ? 0.0 : held;
             return at_zero > at_held;
         }
