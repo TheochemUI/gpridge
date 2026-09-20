@@ -47,12 +47,39 @@ void LaplaceINLA::setTheta0(const Eigen::VectorXd& theta_star)
 
 void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
 {
-    if (H.rows() != H.cols()) {
+    setHessian(H, Eigen::MatrixXd{});
+}
+
+void LaplaceINLA::setHessian(const Eigen::MatrixXd& H,
+                           const Eigen::MatrixXd& parameter_directions)
+{
+    if (H.rows() <= 0 || H.rows() != H.cols()) {
         throw std::invalid_argument("LaplaceINLA::setHessian: H not square");
     }
-    if (theta_star_.size() != 0 && H.rows() != theta_star_.size()) {
+    const bool constrained = parameter_directions.size() > 0;
+    const Eigen::Index ambient_dimension =
+        constrained ? parameter_directions.rows() : H.rows();
+    if (theta_star_.size() != 0 && ambient_dimension != theta_star_.size()) {
         throw std::invalid_argument(
             "LaplaceINLA::setHessian: H dimension does not match theta*");
+    }
+    Eigen::MatrixXd dual_directions;
+    if (constrained) {
+        if (parameter_directions.cols() != H.rows() ||
+            parameter_directions.rows() < parameter_directions.cols() ||
+            !parameter_directions.allFinite()) {
+            throw std::invalid_argument(
+                "LaplaceINLA::setHessian: invalid parameter directions");
+        }
+        const Eigen::MatrixXd gram =
+            parameter_directions.transpose() * parameter_directions;
+        Eigen::LLT<Eigen::MatrixXd> factor(gram);
+        if (factor.info() != Eigen::Success) {
+            throw std::invalid_argument(
+                "LaplaceINLA::setHessian: dependent parameter directions");
+        }
+        dual_directions =
+            factor.solve(parameter_directions.transpose()).transpose();
     }
     if (!H.allFinite()) {
         throw std::runtime_error("LaplaceINLA::setHessian: H is not finite");
@@ -126,6 +153,12 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
     for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
         L_scale_.col(i) *= 1.0 / std::sqrt(lambda_(i));
     }
+    if (constrained) {
+        L_scale_ = (parameter_directions * L_scale_).eval();
+        // Covariance lifts with J; its ambient precision lifts with the
+        // transpose of J's left inverse, so quadratic forms agree on J beta.
+        U_ = (dual_directions * U_).eval();
+    }
 
     fitted_ = false;
 }
@@ -138,7 +171,7 @@ void LaplaceINLA::buildGrid(double f0, bool include_corners)
     if (H_.size() == 0) {
         throw std::runtime_error("LaplaceINLA::buildGrid: setHessian first");
     }
-    const int p = static_cast<int>(theta_star_.size());
+    const int p = static_cast<int>(L_scale_.cols());
     if (f0 <= 0.0) f0 = ruesDefaultF0(p);
     f0_ = f0;
 
