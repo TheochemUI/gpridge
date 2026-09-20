@@ -37,6 +37,8 @@ public:
         if (!valid(endpoint) || physical.cols() == 0) return false;
         reference_ = endpoint;
         accepted_ = endpoint;
+        accepted_axis_.resize(0);
+        accepted_orientation_.resize(0, 0);
         rgmin_control_t control{};
         control.maxiter = 1;
         control.gtol = 0.0;
@@ -84,14 +86,20 @@ public:
         if (physical.rows() != center.cols() || physical.cols() == 0 ||
             !physical.allFinite())
             return false;
-        Eigen::VectorXd axis =
-            physical.transpose() * orientation.row(0).transpose();
-        const double norm = axis.norm();
-        if (!(norm > 0.0) || !std::isfinite(norm)) return false;
-        axis /= norm;
         const bool same_problem =
             solver_ && separation_ == separation && equal(center_, center) &&
             equal(gradient_, gradient) && equal(physical_, physical);
+        Eigen::VectorXd axis;
+        if (same_problem && equal(orientation, accepted_orientation_)) {
+            // The accepted reduced coordinate belongs to the solver state.
+            // A Cartesian round trip must not introduce an external secant.
+            axis = accepted_axis_;
+        } else {
+            axis = physical.transpose() * orientation.row(0).transpose();
+            const double norm = axis.norm();
+            if (!(norm > 0.0) || !std::isfinite(norm)) return false;
+            axis /= norm;
+        }
         if (!same_problem) {
             center_ = center;
             gradient_ = gradient;
@@ -175,6 +183,8 @@ public:
             if (!evaluate(endpoint) || !valid(endpoint)) return false;
         }
         rotated = (physical_ * axis).transpose();
+        accepted_axis_ = axis;
+        accepted_orientation_ = rotated;
         accepted_ = endpoint;
         return true;
     }
@@ -207,6 +217,8 @@ private:
     double separation_ = 0.0;
     gpr::Observation reference_;
     gpr::Observation accepted_;
+    Eigen::VectorXd accepted_axis_;
+    gpr::Coord accepted_orientation_;
 };
 
 }  // namespace dimer
