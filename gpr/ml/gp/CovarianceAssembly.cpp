@@ -193,6 +193,7 @@ const SexpatCF::CrossBlockGeometry* resolveTrainingBlockGeometry(
     const TrainingKernelGeometryBlock& block,
     SexpatCF::CrossBlockGeometry& scratch)
 {
+    if (!block.geometry.valid) return nullptr;
     if (!geom.streamed || block.derivative_options == 0) {
         return &block.geometry;
     }
@@ -430,6 +431,15 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     const Index_t n = static_cast<Index_t>(geom.n);
     const bool contract_only = contractions != nullptr;
     if (replicated != nullptr) *replicated = false;
+    // Validity belongs to the training geometry, independent of the
+    // representation used to assemble it. Every participating rank rejects
+    // a block invalidated by any member of the fitting communicator.
+    double invalid_geometry = std::any_of(
+        geom.blocks.begin(), geom.blocks.end(),
+        [](const auto& block) { return !block.geometry.valid; });
+    if (do_reduce && !serial_per_rank)
+        linalg::ordered_sum_bcast(&invalid_geometry, 1, workspace.mpi());
+    if (invalid_geometry != 0.0) return false;
     if (pairLocalCoversGeometry(geom) && !sexpat_cf.usesManifoldChart()) {
         const Eigen::VectorXd theta_local = supplied_theta != nullptr
                                                 ? *supplied_theta
@@ -1157,6 +1167,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             // Descriptor only; the consumer rebuilds the tensors per block.
             geometry = SexpatCF::CrossBlockGeometry{};
             geometry.derivative_options = derivative_options;
+            geometry.valid = true;
             return true;
         }
         if (derivative_options != 0) {
