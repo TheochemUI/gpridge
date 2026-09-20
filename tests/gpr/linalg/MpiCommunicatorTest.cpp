@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <memory>
 
 #include "../../../gpr/covariance_functions/AdditivePairKernel.h"
@@ -369,6 +370,12 @@ TEST(MpiCommunicatorTest, ChartCandidatesShareAssemblyAcrossTheirFittingGroup)
             }
         }
     }
+    Eigen::MatrixXd invalid = anchor.transpose();
+    if (group.view().rank == group.view().nprocs - 1)
+        invalid(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW((void)kernel.jointEnergyGradientCovariance(
+                     invalid, group.view(), LocalExecutor(maximum)),
+                 std::exception);
 }
 
 TEST(MpiCommunicatorTest,
