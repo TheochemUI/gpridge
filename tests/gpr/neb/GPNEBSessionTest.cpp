@@ -2394,6 +2394,89 @@ TEST(GPNEBTest, ModelLeaseRestoresPhysicalPosteriorAfterBurstRefit)
     }
 }
 
+TEST(GPNEBTest, ModelLeaseRestoresLengthScaleGroups)
+{
+    for (const int owner: {-1, 1}) {
+        SCOPED_TRACE(owner);
+        gpr::neb::ActiveLearningSession session;
+        session.gp_setup = [](gpr::InputParameters& params,
+                              gpr::AtomsConfiguration& atoms) {
+            params = makeTwoAtomGPParams();
+            atoms = makeTwoAtomGPConfig();
+            atoms.type << 0, 1;
+            atoms.atoms_mov.type << 0, 1;
+            atoms.pairtype.resize(2, 2);
+            atoms.pairtype << 0, 1, 1, 2;
+            atoms.n_pt = 3;
+            atoms.n_base_pt = 1;
+            atoms.pair_type_parent = {0, 0, 0};
+        };
+        session.initializePerImage(3);
+        const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+        for (int row = 0; row < 3; ++row) {
+            Eigen::VectorXd positions = base;
+            positions(5) += 0.1 * static_cast<double>(row);
+            session.appendObservation(1, positions, 0.0,
+                                      Eigen::VectorXd::Zero(6));
+        }
+        session.refitGP(true);
+        auto model = owner < 0 ? session.acquireGlobalModel()
+                               : session.acquireImageModel(owner);
+        ASSERT_EQ(model.owner(), owner);
+        auto& gp = model.gp();
+        const auto groups = gp.lengthScaleTies();
+        ASSERT_TRUE(groups.valid);
+        const Eigen::VectorXd prior_weights =
+            gp.getSexpAtCovarianceFunction().lengthScalePriorWeights();
+        {
+            auto restore = model.scopedParameterRestore();
+            auto untied = session.atoms_config;
+            untied.n_base_pt = 0;
+            untied.pair_type_parent.clear();
+            gp.configureLengthScaleTies(untied);
+            ASSERT_FALSE(gp.lengthScaleTies().valid);
+            gp.updateModelWithFullData(model.observations());
+        }
+        const auto& restored = gp.lengthScaleTies();
+        EXPECT_EQ(restored.valid, groups.valid);
+        EXPECT_EQ(restored.base_count, groups.base_count);
+        EXPECT_EQ(restored.parent, groups.parent);
+        EXPECT_EQ(restored.leader, groups.leader);
+        EXPECT_EQ(restored.released, groups.released);
+        EXPECT_EQ(restored.evidence, groups.evidence);
+        EXPECT_TRUE(gp.getSexpAtCovarianceFunction()
+                        .lengthScalePriorWeights()
+                        .isApprox(prior_weights, 0.0));
+    }
+}
+
+TEST(GPNEBTest, ImageLeaseInheritsLengthScalePolicyWithoutThetaChange)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        atoms = makeTwoAtomGPConfig();
+        atoms.n_base_pt = 1;
+        atoms.pair_type_parent = {0};
+    };
+    session.initializePerImage(3);
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    session.appendObservation(1, base, 0.0, Eigen::VectorXd::Zero(6));
+    session.refitGP(true);
+    {
+        auto model = session.acquireImageModel(1);
+        ASSERT_EQ(model.owner(), 1);
+        ASSERT_TRUE(model.gp().lengthScaleTiesActive(1));
+    }
+    const Eigen::VectorXd theta = session.gp.packInlaHyperparameters();
+    session.gp.setLengthScaleTies(false);
+    ASSERT_TRUE(session.gp.packInlaHyperparameters().isApprox(theta, 0.0));
+    auto model = session.acquireImageModel(1);
+    ASSERT_EQ(model.owner(), 1);
+    EXPECT_FALSE(model.gp().lengthScaleTiesActive(1));
+}
+
 TEST(GPNEBTest, ModelLeaseRebuildsHyperparameterPosteriorAfterBurstRefit)
 {
     for (const int owner: {-1, 1}) {
