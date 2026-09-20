@@ -48,6 +48,37 @@ acquisition therefore rebuilds with the global state. Regression tests hold
 theta and observations fixed and compare energies, Cartesian gradients, and
 predictive variances after each independent frame change.
 
+Compatible EB and Laplace image models inherit the global hyperparameter
+quadrature, including its normalized weights. With global measurements =D=
+and the image subset =D_i=, the local predictive approximation is
+
+\[
+q_i(f_*) = \sum_k w_k\,p(f_*\mid D_i,\theta_k),
+\qquad w_k \simeq p(\theta_k\mid D).
+\]
+
+Only the conditional factors depend on the local rows. Multiplying these
+weights by the local likelihood again would count observations twice.
+The immutable =HyperparameterPosterior= holds the parameter points and weights;
+it transfers neither training factors nor ownership of the source GP.
+Recipients validate the parameter domain, length-scale groups, atom and pair
+identity, output coordinates, likelihood and constant variance, and numerical
+jitter. A charted model can restore its own quadrature but cannot import one
+from another model with a different chart.
+
+The image lease retains this measure across a dimer refit. Handback restores
+the entry parameter frame and schedules local conditioning at the retained
+points. A global observation change invalidates the image's shared measure,
+even when the fitted theta remains unchanged. A lost local factor follows the
+same shared-measure conditioning path. Failed conditioning does not trigger
+an independent local estimate of the hyperparameter weights.
+
+This localization does not equal conditioning on all global observations.
+Different image subsets can produce different means and covariances at the
+same geometry; shared hyperparameters alone do not ensure continuity across
+image-model boundaries. Acquisition and trust decisions therefore retain the
+model identity and revision, and saddle acceptance requires measured forces.
+
 Measurements return separately from temporary parameter changes. Harvesting
 includes corrected seed rows as well as appended geometries. A repeated
 measurement updates the canonical energy and gradient in every selected
