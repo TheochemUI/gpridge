@@ -1889,8 +1889,21 @@ struct ActiveLearningSession {
         class ScopedParameterRestore {
         public:
             explicit ScopedParameterRestore(ModelLease& lease)
-                : lease_(&lease), theta_(lease.gp().packInlaHyperparameters())
+                : lease_(&lease), theta_(lease.gp().packInlaHyperparameters()),
+                  output_mean_(lease.gp().outputMean()),
+                  output_scale_(lease.gp().outputScale()),
+                  output_mean_frozen_(lease.gp().outputMeanFrozen())
             {
+                if (theta_.size() > 0) {
+                    physical_noise_ = output_scale_ * output_scale_ *
+                                      lease.gp().likelihoodNoiseVariance();
+                    constant_variance_ = lease.gp()
+                                             .getConstantCovarianceFunction()
+                                             .getConstSigma2();
+                    heat_kernel_ = lease.gp()
+                                       .getSexpAtCovarianceFunction()
+                                       .geodesicHeatKernel();
+                }
             }
 
             ScopedParameterRestore(const ScopedParameterRestore&) = delete;
@@ -1913,11 +1926,25 @@ struct ActiveLearningSession {
             {
                 if (!lease_) return;
                 if (lease_->observations().R.rows() > 0) {
-                    if (theta_.size() > 0) lease_->gp().setParameters(theta_);
+                    // Kernel amplitudes and likelihood noise share the
+                    // output coordinates of the fitted model. Fixed kernel
+                    // components are absent from the optimized theta vector.
+                    if (theta_.size() > 0) {
+                        auto& gp = lease_->gp();
+                        gp.restoreOutputTransform(output_mean_, output_scale_,
+                                                   output_mean_frozen_);
+                        gp.setParameters(theta_);
+                        (void)gp.setLikelihoodNoiseVariance(physical_noise_);
+                        gp.getConstantCovarianceFunction().setConstSigma2(
+                            constant_variance_);
+                        gp.getSexpAtCovarianceFunction().setGeodesicHeatKernel(
+                            heat_kernel_);
+                    }
                     lease_->gp().updateModelWithFullData(
                         lease_->observations());
-                    lease_->session_->markModelMaterialized(lease_->owner_,
-                                                            theta_);
+                    lease_->session_->markModelMaterialized(
+                        lease_->owner_,
+                        lease_->session_->gp.packInlaHyperparameters());
                 }
                 lease_ = nullptr;
             }
@@ -1925,6 +1952,12 @@ struct ActiveLearningSession {
         private:
             ModelLease* lease_;
             Eigen::VectorXd theta_;
+            double output_mean_;
+            double output_scale_;
+            bool output_mean_frozen_;
+            double physical_noise_ = 0.0;
+            double constant_variance_ = 0.0;
+            std::shared_ptr<const gpr::GeodesicHeatEnergyForceKernel> heat_kernel_;
         };
 
         [[nodiscard]] ScopedParameterRestore scopedParameterRestore() &
