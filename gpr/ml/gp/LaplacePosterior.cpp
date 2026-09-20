@@ -22,6 +22,7 @@
 
 #include <Eigen/Core>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -69,7 +70,20 @@ bool GaussianProcessRegression::ensureLaplacePosterior()
     }
 
     LaplacePosteriorState candidate;
-    if (!buildLaplacePosteriorState(local_laplace, signature, candidate)) {
+    const auto factor_start = std::chrono::steady_clock::now();
+    const bool factors_ok =
+        buildLaplacePosteriorState(local_laplace, signature, candidate);
+    if (report_level >= 1) {
+        log_man << "[laplace-factors] points="
+                << local_laplace.gridPoints().size()
+                << " rows=" << signature.y_train.size()
+                << " seconds="
+                << std::chrono::duration<double>(
+                       std::chrono::steady_clock::now() - factor_start)
+                       .count()
+                << " valid=" << factors_ok << "\n";
+    }
+    if (!factors_ok) {
         laplace_posterior_.reset();
         return false;
     }
