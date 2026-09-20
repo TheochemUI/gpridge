@@ -9616,55 +9616,6 @@ TEST(ActivePosteriorTest, ComponentRefitRetainsAFeasibleFittedStart)
     EXPECT_LT((prediction.G - full.G).norm(), 5e-3);
 }
 
-TEST(ActivePosteriorTest, CompositeCandidateUsesTheFittedStandaloneStart)
-{
-    for (const bool additive: {false, true}) {
-        SCOPED_TRACE(additive ? "additive" : "cartesian");
-        GaussianProcessRegression model;
-        Observation full;
-        Eigen::Index anchors = 1;
-        if (additive) {
-            configureC3Model(model);
-            model.setAdditivePairResiduals(true);
-            full.R.resize(5, 9);
-            full.E.resize(5, 1);
-            full.G = Coord::Zero(5, 9);
-            c3TwoBodyRow(full, 0, 1.5, 1.5);
-            c3TwoBodyRow(full, 1, 1.6, 1.6);
-            c3TwoBodyRow(full, 2, 1.1, 1.5);
-            c3TwoBodyRow(full, 3, 1.2, 1.5);
-            c3TwoBodyRow(full, 4, 1.5, 1.1);
-            anchors = 2;
-        } else {
-            configureActivePosteriorModel(model);
-            model.restoreOutputTransform(0.0, 2.5, true);
-            model.getLikGaussian().setSigma2(1e-6);
-            full = activePosteriorTraining();
-            full.E.setZero();
-            full.G.setZero();
-            for (Eigen::Index row = 0; row < full.R.rows(); ++row) {
-                const double normal = full.R(row, 3) - full.R(row, 0) - 0.9;
-                full.G(row, 1) = -normal;
-                full.G(row, 4) = normal;
-            }
-        }
-        Observation old;
-        old.R = full.R.topRows(anchors);
-        old.E = full.E.topRows(anchors);
-        old.G = full.G.topRows(anchors);
-        model.updateModelWithFullData(old);
-        ASSERT_TRUE(model.fitActivePosterior(full, {true}, !additive));
-        const auto& evidence = model.activeKernelEvidence();
-        ASSERT_EQ(evidence.size(), 3u);
-        EXPECT_EQ(evidence[2].kernel,
-                  additive ? "pair+additive" : "pair+cartesian");
-        EXPECT_TRUE(evidence[2].warm_start_used);
-        EXPECT_LT(evidence[2].initial_map, evidence[2].default_initial_map);
-        EXPECT_LE(evidence[2].final_map, evidence[2].initial_map);
-        EXPECT_TRUE(std::isfinite(evidence[2].geometry_loo));
-    }
-}
-
 TEST(ActivePosteriorTest, TrustedRefitPreservesTheSelectedCartesianComponent)
 {
     GaussianProcessRegression model;
@@ -10088,6 +10039,55 @@ TEST(PriorMeanStatisticTest, FarFromTheDataThePosteriorRevertsToTheStatistic)
         far.R = h2ZblPositions(40.0);
         model.calculatePotentialDispatched(far);
         EXPECT_NEAR(far.E(0, 0), model.outputMean(), 1e-2);
+    }
+}
+
+TEST(ActivePosteriorTest, CompositeCandidateUsesTheFittedStandaloneStart)
+{
+    for (const bool additive: {false, true}) {
+        SCOPED_TRACE(additive ? "additive" : "cartesian");
+        GaussianProcessRegression model;
+        Observation full;
+        Eigen::Index anchors = 1;
+        if (additive) {
+            configureC3Model(model);
+            model.setAdditivePairResiduals(true);
+            full.R.resize(5, 9);
+            full.E.resize(5, 1);
+            full.G = Coord::Zero(5, 9);
+            c3TwoBodyRow(full, 0, 1.5, 1.5);
+            c3TwoBodyRow(full, 1, 1.6, 1.6);
+            c3TwoBodyRow(full, 2, 1.1, 1.5);
+            c3TwoBodyRow(full, 3, 1.2, 1.5);
+            c3TwoBodyRow(full, 4, 1.5, 1.1);
+            anchors = 2;
+        } else {
+            configureActivePosteriorModel(model);
+            model.restoreOutputTransform(0.0, 2.5, true);
+            model.getLikGaussian().setSigma2(1e-6);
+            full = activePosteriorTraining();
+            full.E.setZero();
+            full.G.setZero();
+            for (Eigen::Index row = 0; row < full.R.rows(); ++row) {
+                const double normal = full.R(row, 3) - full.R(row, 0) - 0.9;
+                full.G(row, 1) = -normal;
+                full.G(row, 4) = normal;
+            }
+        }
+        Observation old;
+        old.R = full.R.topRows(anchors);
+        old.E = full.E.topRows(anchors);
+        old.G = full.G.topRows(anchors);
+        model.updateModelWithFullData(old);
+        ASSERT_TRUE(model.fitActivePosterior(full, {true}, !additive));
+        const auto& evidence = model.activeKernelEvidence();
+        ASSERT_EQ(evidence.size(), 3u);
+        EXPECT_EQ(evidence[2].kernel,
+                  additive ? "pair+additive" : "pair+cartesian");
+        EXPECT_TRUE(evidence[2].warm_start_used);
+        EXPECT_LT(evidence[2].initial_map, evidence[2].default_initial_map);
+        EXPECT_LE(evidence[2].final_map, evidence[2].initial_map);
+        EXPECT_TRUE(std::isfinite(evidence[2].geometry_loo));
     }
 }
 
