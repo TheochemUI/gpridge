@@ -681,6 +681,51 @@ TEST(SmoothedCurvatureSpectrum, JointEvidenceMatchesDenseGaussianLikelihood)
                 expected + 0.5 * evidence.noise.array().log().sum(), 1e-12);
 }
 
+TEST(SmoothedCurvatureSpectrum, LatentEvidenceMatchesAugmentedSquareRoot)
+{
+    Eigen::MatrixXd base(6, 3);
+    base << 1.0, 0.2, 0.3, 0.4, 1.0, -0.2,
+            0.1, -0.5, 1.0, 0.7, 0.6, -0.3,
+            -0.2, 0.8, 0.5, 0.3, -0.4, 0.9;
+    Eigen::VectorXd observation(6);
+    observation << 1.0, 4.0, -1.0, 0.5, -2.0, 3.0;
+    for (const double scale: {1e-6, 1.0, 1e6}) {
+        SCOPED_TRACE(scale);
+        const Eigen::MatrixXd design = scale * base;
+        const auto latent =
+            gpr::optim::detail::latentGaussianEvidence(design, observation);
+        const auto reference = gpr::optim::detail::latentGaussianFactor(design);
+        Eigen::VectorXd rhs = Eigen::VectorXd::Zero(9);
+        rhs.head(6) = observation;
+        const Eigen::VectorXd mean = reference.solve(rhs);
+        const double logdet = 2.0 * reference.matrixQR().topRows(3)
+                                        .diagonal().cwiseAbs().array().log().sum();
+        EXPECT_EQ(latent.gram_factor, scale < 1e6);
+        EXPECT_LT((latent.mean - mean).norm(), 1e-12 * (1.0 + mean.norm()));
+        EXPECT_NEAR(latent.log_determinant, logdet,
+                    1e-12 * (1.0 + std::abs(logdet)));
+        EXPECT_NEAR((observation - design * latent.mean).squaredNorm() +
+                        latent.mean.squaredNorm(),
+                    (observation - design * mean).squaredNorm() + mean.squaredNorm(),
+                    1e-12 * (1.0 + observation.squaredNorm()));
+    }
+}
+
+TEST(SmoothedCurvatureSpectrum, PreciseRankDeficientEvidenceRetainsSquareRoot)
+{
+    Eigen::MatrixXd design(3, 2);
+    design << 1e8, 1e8, 0.0, 0.0, 1e8, 1e8;
+    const Eigen::Vector3d observation(1.0, 4.0, -1.0);
+    const auto latent =
+        gpr::optim::detail::latentGaussianEvidence(design, observation);
+    EXPECT_FALSE(latent.gram_factor);
+    ASSERT_TRUE(latent.mean.allFinite());
+    EXPECT_NEAR(latent.log_determinant, std::log1p(4e16), 1e-12);
+    EXPECT_NEAR((observation - design * latent.mean).squaredNorm() +
+                    latent.mean.squaredNorm(),
+                observation.squaredNorm(), 1e-12);
+}
+
 TEST(SmoothedCurvatureSpectrum, CouplingCompressionPreservesJointEvidence)
 {
     for (const double scale: {1e-6, 1.0, 1e6}) {
