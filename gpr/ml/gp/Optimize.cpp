@@ -1500,6 +1500,16 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     refresh_tie_structure();
     funcmin::restoreMapAmplitudeFeasibility(parameters_cf,
                                             map_objective_config);
+    // Log-parameter proposals use the configured prior's width. Unit width
+    // is the factor-e scale of a log parameter without a configured prior.
+    const double prior_s2 =
+        scg_opt_settings.map_use_configured_lengthscale_prior
+            ? scg_opt_settings.map_lengthscale_prior_s2
+            : (sexpat_cov_func != nullptr
+                   ? sexpat_cov_func->getPriorParametersGaussian().getS2()
+                   : 0.0);
+    const double parameter_search_halfwidth =
+        std::isfinite(prior_s2) && prior_s2 > 0.0 ? std::sqrt(prior_s2) : 1.0;
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,
                                  auto callback) {
 #ifdef USE_RGMIN
@@ -1787,15 +1797,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             stage.replicas = anneal_replicas_;
             // The box: the length-scale prior's scale either way from the
             // warm start; a factor e when no prior scale is configured.
-            const double prior_s2 =
-                scg_opt_settings.map_use_configured_lengthscale_prior
-                    ? scg_opt_settings.map_lengthscale_prior_s2
-                    : (sexpat_cov_func != nullptr
-                           ? sexpat_cov_func->getPriorParametersGaussian().getS2()
-                           : 0.0);
-            stage.box_halfwidth =
-                std::isfinite(prior_s2) && prior_s2 > 0.0 ? std::sqrt(prior_s2)
-                                                          : 1.0;
+            stage.box_halfwidth = parameter_search_halfwidth;
             last_anneal_stage_.budget = stage.budget;
             last_anneal_stage_.box_halfwidth = stage.box_halfwidth;
             // The counter was advanced above: the first stage runs
@@ -2020,11 +2022,20 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             candidates.push_back(t);
         }
         if (candidates.empty()) return;
+        // The quadratic is local to the same prior-width neighborhood used
+        // for hyperparameter exploration, intersected with the fit domain.
+        const auto lower_step = [&](Index_t p) {
+            return std::max(parameter_lower(p) - parameters_cf(p),
+                            -parameter_search_halfwidth);
+        };
+        const auto upper_step = [&](Index_t p) {
+            return std::min(parameter_upper(p) - parameters_cf(p),
+                            parameter_search_halfwidth);
+        };
         const auto gain_at = [&](Index_t t, double curvature) {
             const auto p = 1 + t;
             return detail::quadraticEvidenceGain(
-                base(p), curvature, parameter_lower(p) - parameters_cf(p),
-                parameter_upper(p) - parameters_cf(p));
+                base(p), curvature, lower_step(p), upper_step(p));
         };
         // Curvature and gain belong to this likelihood at this parameter
         // vector. Changed training rows require their own screening probes.
@@ -2079,8 +2090,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     const auto p = 1 + candidates[c];
                     settled[c] = static_cast<int>(detail::screenQuadraticEvidence(
                         base(p), low, high, occam,
-                        parameter_lower(p) - parameters_cf(p),
-                        parameter_upper(p) - parameters_cf(p)));
+                        lower_step(p), upper_step(p)));
                     curvature[c] = mean;
                     if (settled[c] == 0) ++ambiguous;
                 }
@@ -2100,8 +2110,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 continue;
             }
             curvature[c] = hv(1 + candidates[c]);
-            settled[c] = curvature[c] > 0.0 &&
-                                 gain_at(candidates[c], curvature[c]) > occam
+            settled[c] = gain_at(candidates[c], curvature[c]) > occam
                              ? 1
                              : -1;
         }
