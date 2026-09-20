@@ -2021,9 +2021,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         }
         if (candidates.empty()) return;
         const auto gain_at = [&](Index_t t, double curvature) {
-            const double g = base(1 + t);
-            return curvature > 0.0 ? g * g / (2.0 * curvature)
-                                   : std::numeric_limits<double>::infinity();
+            const auto p = 1 + t;
+            return detail::quadraticEvidenceGain(
+                base(p), curvature, parameter_lower(p) - parameters_cf(p),
+                parameter_upper(p) - parameters_cf(p));
         };
         // Curvature and gain belong to this likelihood at this parameter
         // vector. Changed training rows require their own screening probes.
@@ -2075,8 +2076,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     const double error =
                         std::sqrt(variance / static_cast<double>(i - 1));
                     const double low = mean - error, high = mean + error;
+                    const auto p = 1 + candidates[c];
                     settled[c] = static_cast<int>(detail::screenQuadraticEvidence(
-                        base(1 + candidates[c]), low, high, occam));
+                        base(p), low, high, occam,
+                        parameter_lower(p) - parameters_cf(p),
+                        parameter_upper(p) - parameters_cf(p)));
                     curvature[c] = mean;
                     if (settled[c] == 0) ++ambiguous;
                 }
