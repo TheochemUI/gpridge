@@ -11,6 +11,7 @@
 
 #include "../../../gpr/linalg/DistributedState.h"
 #include "../../../gpr/neb/SaddlePolish.h"
+#include "../../../gpr/optimization/SmoothedCurvatureSpectrum.h"
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
@@ -213,5 +214,69 @@ TEST_F(DistributedIndexCertificate, ConditionsCertifiedRowsAtFittedParameters)
     ASSERT_EQ(query.G.cols(), 9);
     EXPECT_LT((query.G - session.training_obs.G.bottomRows(1)).norm(), 0.01);
 }
+
+void verifySpectrumSampling(const gpr::linalg::MpiContext& context,
+                              Eigen::Index dimension)
+{
+    Eigen::MatrixXd prior = Eigen::MatrixXd::Identity(dimension, dimension);
+    prior(0, 0) = -2.0;
+    prior(0, 1) = prior(1, 0) = 0.3;
+    Eigen::MatrixXd measured = prior;
+    measured(0, 0) -= 0.7;
+    measured(1, 1) += 0.4;
+    measured(0, 2) = measured(2, 0) = 0.2;
+    std::vector<gpr::optim::MeasuredHessianColumn> columns;
+    for (Eigen::Index k = 0; k < 3; ++k)
+        columns.push_back({Eigen::VectorXd::Unit(dimension, k), measured.col(k),
+                           Eigen::VectorXd::Constant(dimension, 1e-4), false});
+    const auto serial = gpr::optim::smoothMeasuredCurvature(prior, columns);
+    const auto distributed =
+        gpr::optim::smoothMeasuredCurvature(prior, columns, nullptr, context);
+    ASSERT_TRUE(serial.valid);
+    ASSERT_TRUE(distributed.valid);
+    EXPECT_EQ(serial.local_samples, gpr::optim::detail::kSpectrumSamples);
+    EXPECT_EQ(distributed.local_samples,
+              (gpr::optim::detail::kSpectrumSamples + context.nprocs - 1 -
+               context.rank) / context.nprocs);
+    EXPECT_EQ((serial.curvatures - distributed.curvatures).norm(), 0.0);
+    EXPECT_EQ((serial.spreads - distributed.spreads).norm(), 0.0);
+    EXPECT_EQ((serial.floors - distributed.floors).norm(), 0.0);
+    EXPECT_EQ((serial.measured_spreads - distributed.measured_spreads).norm(),
+              0.0);
+    EXPECT_EQ((serial.hessian - distributed.hessian).norm(), 0.0);
+
+    // An invalid local preparation must end on every participating rank
+    // before any rank starts the spectrum-sample collectives.
+    if (context.rank == context.nprocs - 1)
+        prior(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    const auto invalid =
+        gpr::optim::smoothMeasuredCurvature(prior, columns, nullptr, context);
+    EXPECT_FALSE(invalid.valid);
+}
+
+TEST(DistributedCurvatureSpectrum, PreservesSerialSamplesAndPartitionsWork)
+{
+    auto context = gpr::linalg::MpiContext::local();
+#ifdef GPR_HAVE_MPI
+    gpr::linalg::DistributedState::instance().initialize();
+    context = gpr::linalg::MpiContext::world();
+#endif
+    verifySpectrumSampling(context, 7);
+}
+
+#ifdef GPR_HAVE_MPI
+TEST(DistributedCurvatureSpectrum, UsesOnlyTheSuppliedProcessGroup)
+{
+    gpr::linalg::DistributedState::instance().initialize();
+    const auto world = gpr::linalg::MpiContext::world();
+    const int color = world.rank % 2;
+    MPI_Comm group = MPI_COMM_NULL;
+    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &group),
+              MPI_SUCCESS);
+    verifySpectrumSampling(gpr::linalg::MpiContext::fromCommunicator(group),
+                            7 + color);
+    EXPECT_EQ(MPI_Comm_free(&group), MPI_SUCCESS);
+}
+#endif
 
 }  // namespace
