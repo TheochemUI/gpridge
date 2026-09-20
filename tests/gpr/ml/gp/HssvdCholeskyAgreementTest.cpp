@@ -300,14 +300,15 @@ TEST(HssvdCholeskyAgreement, IntegratedJointCovarianceMatchesItsMarginals)
             gpr::GaussianProcessRegression gp;
             configure(gp, trainingSet(), cfg, hssvd);
             gp.setUncertaintyMode(mode);
-            gp.setVarianceConvention(gpr::VarianceConvention::Latent);
+            gp.setVarianceConvention(
+                gpr::GaussianProcessRegression::VarianceConvention::Latent);
             gpr::Observation latent;
             latent.R.resize(2, 6);
             latent.R.row(0) = queryAt(2.5);
             latent.R.row(1) = queryAt(1.6);
             gp.calculateVarianceDispatched(latent);
 
-            Eigen::MatrixXd covariance;
+            gpr::EigenMatrix covariance;
             gp.calculateObservationPosteriorCovariance(latent.R, covariance);
             ASSERT_EQ(covariance.rows(), 14);
             ASSERT_EQ(covariance.cols(), 14);
@@ -331,7 +332,8 @@ TEST(HssvdCholeskyAgreement, IntegratedJointCovarianceMatchesItsMarginals)
                                                                   weights),
                         weights.dot(covariance * weights), 1e-11);
 
-            gp.setVarianceConvention(gpr::VarianceConvention::Predictive);
+            gp.setVarianceConvention(
+                gpr::GaussianProcessRegression::VarianceConvention::Predictive);
             gpr::Observation predictive;
             predictive.R = latent.R;
             gp.calculateVarianceDispatched(predictive);
