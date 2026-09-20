@@ -2712,7 +2712,16 @@ std::vector<StagedDimerObservation> detail::stageDimerObservationUpdates(
     double energy_origin)
 {
     std::vector<StagedDimerObservation> staged;
-    for (Eigen::Index row = initial.R.rows(); row < positions.rows(); ++row) {
+    for (Eigen::Index row = 0; row < positions.rows(); ++row) {
+        // Coalescing a measured neighbour replaces a retained row in place.
+        // Compare in the dimer's energy coordinates to avoid introducing a
+        // round trip through the absolute energy origin for unchanged rows.
+        const bool unchanged =
+            row < initial.R.rows() &&
+            (initial.R.row(row).array() == positions.row(row).array()).all() &&
+            initial.E(row, 0) - energy_origin == energies(row, 0) &&
+            (initial.G.row(row).array() == gradients.row(row).array()).all();
+        if (unchanged) continue;
         staged.push_back({positions.row(row).transpose(),
                           energies(row, 0) + energy_origin,
                           gradients.row(row).transpose()});
@@ -2792,15 +2801,10 @@ void OCINEBController::runBurstUnderSessionModelLease(
     result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
     mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
 
-    // Stage the dimer's new accurate observations.
-    //
-    // The dimer's ~all_obs~ began as a copy of the leased
-    // observation set (rows ~[0, pre_burst_count)~), then grew by
-    // the seed row plus every dimer-driven oracle evaluation.
-    // Rejected bursts do not become part of the NEB active set, so
-    // rows are committed after the controller accepts the handback.
-    // Energies in ~all_obs.E~ are relative to ~E_zero_level~; add
-    // it back to recover absolute PES energies.
+    // Stage appended measurements and replacements of retained rows.
+    // The controller's acceptance and locality rules select which rows
+    // condition the band; the observation archive retains every acquisition.
+    // Restoring the energy origin preserves absolute oracle energies.
     {
         gpr::Coord& dimer_R =
             dimer.getMidPointCoordForAllObservationPointsRef();
@@ -3899,7 +3903,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         }
     }
 
-    const Eigen::Index observation_count_before = session.training_obs.R.rows();
+    const auto training_revision_before = session.trainingRevision();
     // Accurate dimer rows remain useful even when their geometry is rejected.
     // Helped commits its trajectory, trusted recovery certifies the accepted
     // chain row, and restore-reject commits only rows inside the local-spacing
@@ -3909,7 +3913,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         for (std::size_t si = 0; si < staged_dimer_observations.size(); ++si) {
             const StagedDimerObservation& staged =
                 staged_dimer_observations[si];
-            const bool is_final = si + 1 == staged_dimer_observations.size();
+            const bool is_final =
+                staged.positions.size() == dimer_final_pos.size() &&
+                (staged.positions.array() == dimer_final_pos.array()).all();
             if (!is_final && !detail::shouldCommitMmfObservation(
                                  staged.positions, savedPositions,
                                  session.atoms_config, burst_disp_cap)) {
@@ -3937,7 +3943,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                                       ObservationRetention::AlreadyRecorded);
         }
     }
-    if (session.training_obs.R.rows() > observation_count_before) {
+    if (session.trainingRevision() != training_revision_before) {
         (void)session.refitGPIfTrainingChanged(/*reinit_seeds=*/false);
         recordMmfPosteriorUpdate();
     }
