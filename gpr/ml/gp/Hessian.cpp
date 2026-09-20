@@ -270,7 +270,7 @@ bool GaussianProcessRegression::assembleHessianInDirections(
     // p(p-1)/2 for the off-diagonal recovered via
     //   H_ij = ( (e_i+e_j)^T H (e_i+e_j) - H_ii - H_jj ) / 2.
     //
-    // alpha = K^{-1} y and (in the Eigen backend) invC = K^{-1} are
+    // alpha = K^{-1} y and invC = K^{-1} are
     // loop-invariants of the Cholesky polarisation path: they depend on
     // the training-set factor, not on the probe direction. Structured
     // HS-SVD objectives instead reuse evaluateDirectionalCurvature so the
