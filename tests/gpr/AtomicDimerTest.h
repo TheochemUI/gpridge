@@ -153,6 +153,7 @@ public:
     void verifyMeasuredCurvatureIsLocal(bool verify_step);
     void verifyTerminalCertificateKeepsConfiguredTranslation();
     void verifyTrustedDimerOvershootBacktracks();
+    void verifyTrustedGlobalDimerStepCanIncreaseResidual();
     void verifyMeasuredRotationStopsAtResolution();
     void verifyHyperparameterPoolFollowsTheFootprint();
     void verifyFixedThetaRefreshConditionsWithoutRebuild();
