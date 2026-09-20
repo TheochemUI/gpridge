@@ -1,8 +1,8 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
-# Solver::rebase keeps the quasi-Newton memory across a sequence of fits.
-revision = 19a28bc87e08f3a21d7a8489bafc7a51187b79e9
+# Sphere minimization differentiates retractions and transports retained pairs.
+revision = fa38944f418d19f381fd7dda20f437d03afeb589
 
 [provide]
 dependency_names = rgmin
