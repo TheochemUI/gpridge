@@ -1670,6 +1670,7 @@ struct ActiveLearningSession {
         if (training_obs.R.rows() > 0) {
             materializeWithNoiseFloor(gp, training_obs,
                                       likelihoodNoiseFloorSigma2());
+            conditioned_training_revision_ = training_revision_;
         }
         ++global_surrogate_revision_;
         markActiveModel(-1);
@@ -1840,6 +1841,14 @@ struct ActiveLearningSession {
     void ensureSingletonForGlobal()
     {
         if (training_obs.R.rows() == 0) return;
+        // Factor ownership does not identify the observations it conditions.
+        // Appended or corrected canonical rows change the shared posterior
+        // even while theta and the process-wide factor owner remain fixed.
+        if (gp_model_ready_ &&
+            conditioned_training_revision_ != training_revision_) {
+            conditionGPOnTrainingData();
+            return;
+        }
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         if (activeModelIs(-1)) {
             (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
@@ -1920,6 +1929,7 @@ struct ActiveLearningSession {
         } else if (owner < 0 && training_obs.R.rows() > 0) {
             (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                        training_obs);
+            conditioned_training_revision_ = training_revision_;
         }
         markActiveModel(owner);
     }
@@ -2337,6 +2347,7 @@ struct ActiveLearningSession {
                 materializeWithNoiseFloor(gp, training_obs,
                                           likelihoodNoiseFloorSigma2());
             }
+            conditioned_training_revision_ = training_revision_;
             markActiveModel(-1);
         }
         return pruned;
@@ -2421,6 +2432,7 @@ struct ActiveLearningSession {
         }
         gp_model_ready_ = true;
         fitted_training_revision_ = training_revision_;
+        conditioned_training_revision_ = training_revision_;
         kernel_requires_refit_ = false;
         markActiveModel(-1);
     }
@@ -2529,6 +2541,7 @@ struct ActiveLearningSession {
                                       likelihoodNoiseFloorSigma2());
         }
         gp_model_ready_ = true;
+        conditioned_training_revision_ = training_revision_;
         markActiveModel(-1);
     }
 
@@ -2573,6 +2586,8 @@ private:
     // A changed coordinate map needs its own fit even at unchanged data.
     bool kernel_requires_refit_ = false;
     std::uint64_t training_revision_ = 0;
+    std::uint64_t conditioned_training_revision_ =
+        std::numeric_limits<std::uint64_t>::max();
     std::uint64_t fitted_training_revision_ =
         std::numeric_limits<std::uint64_t>::max();
     mutable std::uint64_t global_surrogate_revision_ = 0;
