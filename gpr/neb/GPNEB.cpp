@@ -6538,7 +6538,7 @@ std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
 makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                        const GPNEBConfig& config)
 {
-    if (!config.sidpp_geodesic) return {};
+    if (!config.sidpp_geodesic || !config.geodesic_retraction) return {};
     return makeMolecularInternalCoordinatesForPath(path, config);
 }
 
@@ -6897,7 +6897,7 @@ std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
     options.distance_reset = config.lbfgs_distance_reset;
 
     NEBBandObjectiveGeodesicOptions geodesic;
-    geodesic.enabled = config.sidpp_geodesic;
+    geodesic.enabled = config.sidpp_geodesic && config.geodesic_retraction;
     geodesic.n_atoms = config.n_atoms;
     geodesic.moving_atoms = config.moving_atoms;
     geodesic.internal_coordinates =
@@ -10094,7 +10094,8 @@ GPNEBResult runGpOieNeb(
                 config, std::optional<double>{
                             gp.getSexpAtCovarianceFunction().getMagnSigma2()});
         detail::NEBBandObjectiveGeodesicOptions geodesic_options;
-        geodesic_options.enabled = config.sidpp_geodesic;
+        geodesic_options.enabled =
+            config.sidpp_geodesic && config.geodesic_retraction;
         geodesic_options.n_atoms = config.n_atoms;
         geodesic_options.moving_atoms = config.moving_atoms;
         geodesic_options.internal_coordinates =
