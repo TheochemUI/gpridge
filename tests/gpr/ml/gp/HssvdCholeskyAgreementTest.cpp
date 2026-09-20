@@ -319,6 +319,68 @@ TEST(HssvdCholeskyAgreement, SharedHyperparametersPreserveConditionalMixture)
     }
 }
 
+TEST(HssvdCholeskyAgreement, SharedHyperparametersRequireTheDescriptorDomain)
+{
+    auto cfg = twoAtomConfig();
+    const auto rows = trainingSet();
+    gpr::GaussianProcessRegression source;
+    configure(source, rows, cfg, false);
+    source.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+    const auto posterior = source.retainHyperparameterPosterior();
+    ASSERT_FALSE(posterior.empty());
+
+    for (const bool change_cell: {false, true}) {
+        SCOPED_TRACE(change_cell);
+        auto destination = cfg;
+        if (change_cell) {
+            destination.cell[0] = 4.0;
+            destination.cell[4] = 4.0;
+            destination.cell[8] = 4.0;
+        } else {
+            destination.pair_cutoff = 1.4;
+            destination.pair_cutoff_width = 0.7;
+        }
+        gpr::GaussianProcessRegression local;
+        configure(local, rows, destination, false);
+        local.synchronizeOutputTransformFrom(source);
+        local.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        ASSERT_TRUE(local.packInlaHyperparameters().isApprox(
+            source.packInlaHyperparameters(), 0.0));
+        EXPECT_FALSE(local.conditionOnHyperparameterPosterior(posterior));
+    }
+}
+
+TEST(HssvdCholeskyAgreement, SharedHyperparametersRequireTheSamePriorComponents)
+{
+    auto cfg = twoAtomConfig();
+    const auto rows = trainingSet();
+    gpr::GaussianProcessRegression source;
+    configure(source, rows, cfg, false);
+    source.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+    const auto posterior = source.retainHyperparameterPosterior();
+    ASSERT_FALSE(posterior.empty());
+
+    for (const bool change_mean: {false, true}) {
+        SCOPED_TRACE(change_mean);
+        gpr::GaussianProcessRegression local;
+        configure(local, rows, cfg, false);
+        local.synchronizeOutputTransformFrom(source);
+        local.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        ASSERT_TRUE(local.conditionOnHyperparameterPosterior(posterior));
+        if (change_mean) {
+            local.setUseZBLPriorMean(!source.getUseZBLPriorMean());
+        } else {
+            local.setGeodesicHeatPrior(
+                std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
+                    rows.R, cfg,
+                    local.getSexpAtCovarianceFunction().getAtomisticLengthScale(),
+                    0.2));
+        }
+        EXPECT_FALSE(local.conditionOnHyperparameterPosterior(posterior));
+        EXPECT_TRUE(local.currentHyperparameterPosterior().empty());
+    }
+}
+
 TEST(HssvdCholeskyAgreement, DimerCurvatureDifferentiatesTheMixtureMean)
 {
     for (const bool hssvd: {false, true}) {
