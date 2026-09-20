@@ -10120,8 +10120,7 @@ TEST(ActivePosteriorTest, AdditiveCorrectionSharesChemicalParentsOfRefinedTypes)
             configuration.n_base_pt = 1;
             configuration.pair_type_parent.assign(6, 0);
             model.updateConfiguration(configuration);
-            model.getSexpAtCovarianceFunction().setLengthScale(
-                FieldMatrixd::Constant(1, 6, 0.7));
+            model.getSexpAtCovarianceFunction().setLengthScale(0.7);
         }
         model.setAdditivePairResiduals(true);
         model.updateModelWithFullData(old);
