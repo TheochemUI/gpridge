@@ -365,6 +365,7 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
         return RotationStepResult::EvaluationFailed;
     }
     mode.normalize();
+    if (mode.dot(seed) < 0.0) mode *= -1.0;
 
     // Finite dimer differences are not a linear operator on a nonquadratic
     // surface. Endpoint measurements must come from the endpoint query.
@@ -411,8 +412,14 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
                 // The measured Rayleigh-Ritz initializer resolves a two-mode
                 // quadratic directly. The sphere session retains curvature
                 // across all subsequent tangent directions.
+                gpr::Observation seed_endpoint;
+                const auto initialize = [&](gpr::Observation& endpoint) {
+                    if (!image1_evaluator(endpoint)) return false;
+                    if (seed_endpoint.R.size() == 0) seed_endpoint = endpoint;
+                    return true;
+                };
                 const auto result = rotateWithRgminDimer(
-                    R, orient, G01, estim_Curv, image1_evaluator, orient_new,
+                    R, orient, G01, estim_Curv, initialize, orient_new,
                     Curv, image1);
                 if (result == RotationStepResult::EvaluationFailed)
                     return result;
@@ -420,7 +427,7 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
                 if (!rotinfo.sphere_rotation->start(
                         R, G01.row(0).transpose(), dimer_sep, physical,
                         std::max<gpr::Index_t>(rotinfo.num_lbfgs_iter, 1),
-                        image1))
+                        image1, &seed_endpoint))
                     return RotationStepResult::EvaluationFailed;
                 return result;
             }
