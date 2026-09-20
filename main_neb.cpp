@@ -352,6 +352,7 @@ struct CliArgs {
     bool use_idpp = false;              // --idpp
     bool use_sidpp = true;        // --sidpp (sequential IDPP; eOn default)
     double sidpp_alpha = 0.33;    // --sidpp-alpha
+    bool geodesic_retraction = true;  // --geodesic-retraction <bool>
     bool sidpp_geodesic = false;  // --sidpp-geodesic (inverse-
                                   // distance interp, Zhu-
                                   // Thompson-Martinez 2019)
@@ -744,6 +745,10 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Path initialization", "--sidpp-geodesic <bool>",
      "Use inverse-distance geodesic interpolation for SIDPP instead of "
      "Cartesian. Default false."},
+    {"Path initialization", "--geodesic-retraction <bool>",
+     "With a geodesic path, retract every band step in the image's "
+     "internal coordinates (true) or take the Cartesian step (false). "
+     "Default true."},
     {"Path initialization", "--relative-neighborhood-graph <bool>",
      "Build the shared internal-coordinate set from Toussaint RNG "
      "graphs instead of Gabriel graphs. Default false."},
@@ -1477,6 +1482,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--sidpp", a.use_sidpp);
     doubleOpt("--sidpp-alpha", a.sidpp_alpha);
     boolOpt("--sidpp-geodesic", a.sidpp_geodesic);
+    boolOpt("--geodesic-retraction", a.geodesic_retraction);
     boolOpt("--relative-neighborhood-graph", a.use_relative_neighborhood_graph);
     boolOpt("--gp-geodesic-image-prior", a.use_geodesic_image_prior);
     boolOpt("--endpoint-assign", a.endpoint_assign);
@@ -1812,6 +1818,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("use_sidpp", bstr(a.use_sidpp));
     add("sidpp_alpha", dstr(a.sidpp_alpha));
     add("sidpp_geodesic", bstr(a.sidpp_geodesic));
+    add("geodesic_retraction", bstr(a.geodesic_retraction));
     add("use_relative_neighborhood_graph",
         bstr(a.use_relative_neighborhood_graph));
     add("use_geodesic_image_prior", bstr(a.use_geodesic_image_prior));
@@ -2749,6 +2756,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_sidpp = cli.use_sidpp;
     config.sidpp_alpha = cli.sidpp_alpha;
     config.sidpp_geodesic = cli.sidpp_geodesic;
+    config.geodesic_retraction = cli.geodesic_retraction;
     config.use_relative_neighborhood_graph =
         cli.use_relative_neighborhood_graph;
     config.use_geodesic_image_prior = cli.use_geodesic_image_prior;

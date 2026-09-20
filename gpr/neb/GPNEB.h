@@ -356,6 +356,13 @@ struct GPNEBConfig {
     // forming reactions where the linear-distance interpolation
     // overshoots to non-bonded geometries mid-chain.
     bool sidpp_geodesic = false;
+    // The band engine's step retraction when the path is geodesic: the
+    // per-image internal-coordinate retraction with its Jacobians every
+    // inner iteration (true), or the Cartesian step (false). The path
+    // construction and its per-outer geodesic reparametrization follow
+    // sidpp_geodesic either way; the retraction is what each inner
+    // iteration pays for (16_oxirane: 12 s per outer at 18 images).
+    bool geodesic_retraction = true;
     // Path-union topology. Gabriel is the default open
     // diametric-ball graph. Relative neighborhood (Toussaint 1980) is
     // a strict Gabriel subgraph for A/B; no distance cutoff.
