@@ -8744,9 +8744,16 @@ GPNEBResult runGpOieNeb(
     for (int i = 0; i < path.numImages(); ++i) {
         if (!path.image(i).evaluated) continue;
         if (session) {
-            session->appendObservation(
-                i, path.image(i).positions, path.image(i).energy,
-                path.image(i).gradient, ObservationRetention::AlreadyRecorded);
+            const int row = detail::findPositionIndex(
+                session->training_obs, path.image(i).positions);
+            if (row >= 0) {
+                (void)session->attachImageObservation(i, row);
+            } else {
+                session->appendObservation(
+                    i, path.image(i).positions, path.image(i).energy,
+                    path.image(i).gradient,
+                    ObservationRetention::AlreadyRecorded);
+            }
         } else {
             appendObservation(training_obs, path.image(i).positions,
                               path.image(i).energy, path.image(i).gradient);

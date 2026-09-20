@@ -1313,14 +1313,23 @@ struct ActiveLearningSession {
         } else {
             mergeRepeatedObservation(global_row_index, energy, gradient);
         }
-        if (image_idx >= 0 &&
-            image_idx < static_cast<int>(image_models.size())) {
-            image_models[image_idx].appendObservation(
-                training_obs.R.row(global_row_index).transpose(),
-                training_obs.E(global_row_index, 0),
-                training_obs.G.row(global_row_index).transpose(),
-                global_row_index);
-        }
+        (void)attachImageObservation(image_idx, global_row_index);
+    }
+
+    /// Bind an acquired canonical row to an image without treating its reuse
+    /// as another draw from the oracle. Image targets use the canonical mean.
+    [[nodiscard]] bool attachImageObservation(int image_idx,
+                                               int global_row_index)
+    {
+        if (image_idx < 0 ||
+            image_idx >= static_cast<int>(image_models.size()) ||
+            global_row_index < 0 || global_row_index >= training_obs.R.rows())
+            return false;
+        image_models[image_idx].appendObservation(
+            training_obs.R.row(global_row_index).transpose(),
+            training_obs.E(global_row_index, 0),
+            training_obs.G.row(global_row_index).transpose(), global_row_index);
+        return true;
     }
 
     /// Append a force-quality observation at the live chain geometry and bind
