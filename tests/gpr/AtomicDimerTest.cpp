@@ -2614,6 +2614,39 @@ TEST_F(AtomicDimerTest, OracleMeasuresTheCompletedSurrogateProposal)
     verifyOracleKeepsSurrogateEndpoint();
 }
 
+void AtomicDimerTest::verifyMeasuredTrustBoundaryRequestsOracle()
+{
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, false, 1.0, 0);
+    gpr::Observation training;
+    for (const double distance: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
+        appendHarmonicBondObservation(training, distance);
+    setObservedDataAndFitGPR(training);
+    gpr::Observation midpoint;
+    appendHarmonicBondObservation(midpoint, 3.5);
+    gpr::ScaleFreeTrustConfig trust;
+    trust.tau = 1.0;
+    dimer.measured_trial_trust_.emplace(trust);
+    dimer.measured_trial_trust_->initFromTrainingSpread(0.005);
+    dimer.setMeasuredTrialAnchor(midpoint.R);
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 2) = -1.0 / std::sqrt(2.0);
+    orientation(0, 5) = 1.0 / std::sqrt(2.0);
+    const auto action = dimer.previewFirstSurrogateAction(midpoint, orientation);
+    ASSERT_TRUE(action.valid);
+    const double displacement = (action.trial_positions - midpoint.R).norm();
+    EXPECT_GT(displacement, 0.0);
+    EXPECT_LE(displacement, dimer.measured_trial_trust_->radius() + 1e-12);
+    EXPECT_EQ(action.proposal_action,
+              atmd::DimerProposalGlobalizationAction::OracleTrustedTrial);
+    EXPECT_EQ(action.residual_action,
+              atmd::DimerResidualGlobalizationAction::OracleTrustedTrial);
+}
+
+TEST_F(AtomicDimerTest, MeasuredTrustBoundaryRequestsOracle)
+{
+    verifyMeasuredTrustBoundaryRequestsOracle();
+}
+
 void AtomicDimerTest::verifyMeasuredForceRescueIsObserved()
 {
     initializeDimerForFirstStepTrustTest(dimer);
