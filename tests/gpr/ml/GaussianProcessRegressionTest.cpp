@@ -9577,6 +9577,53 @@ TEST(ActivePosteriorTest,
         EXPECT_LT(std::abs(after.E(0, row) - before.E(0, row)), 2e-2) << row;
 }
 
+TEST(ActivePosteriorTest, CartesianResidualPreservesAnchorsOutsideTheFitSubset)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.restoreOutputTransform(0.0, 1.0, true);
+    model.getLikGaussian().setSigma2(1e-6);
+    model.getSexpAtCovarianceFunction().setLengthScale(0.01);
+    model.setOptimizationSubsetHistory(2);
+    constexpr Eigen::Index anchors = 8;
+    Observation full;
+    full.R.resize(anchors + 3, 6);
+    full.E = EigenMatrix::Zero(anchors + 3, 1);
+    full.G = Coord::Zero(anchors + 3, 6);
+    for (Eigen::Index row = 0; row < anchors; ++row)
+        full.R.row(row) = h2ZblPositions(0.9 + 0.1 * row);
+    for (Eigen::Index row = anchors; row < full.R.rows(); ++row) {
+        const double normal = 0.2 * (row - anchors + 1);
+        full.R.row(row) = h2ZblPositions(1.6 + normal);
+        full.G(row, 1) = -normal;
+        full.G(row, 4) = normal;
+    }
+    Observation old;
+    old.R = full.R.topRows(anchors);
+    old.E = full.E.topRows(anchors);
+    old.G = full.G.topRows(anchors);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.fitActivePosterior(full, {true}, true));
+    ASSERT_EQ(model.activeFitAnchorCountForTesting(), 2);
+    bool selected_cartesian = false;
+    for (const auto& candidate: model.activeKernelEvidence())
+        selected_cartesian = selected_cartesian ||
+                             (candidate.selected &&
+                              candidate.kernel.find("cartesian") !=
+                                  std::string::npos);
+    ASSERT_TRUE(selected_cartesian);
+    Observation predicted;
+    predicted.R = full.R;
+    model.calculatePotentialDispatched(predicted);
+    // A correction's support follows its fitted kernel. Pair distances
+    // cannot exclude anchors from a Cartesian correction with broader reach.
+    for (Eigen::Index row = 0; row < anchors; ++row)
+        EXPECT_LT(predicted.G.row(row).norm(),
+                  std::sqrt(model.getLikGaussian().getSigma2()))
+            << "anchor " << row;
+    EXPECT_LT((predicted.G.bottomRows(3) - full.G.bottomRows(3)).norm(), 5e-3);
+}
+
 TEST(ActivePosteriorTest, ComponentRefitRetainsAFeasibleFittedStart)
 {
     GaussianProcessRegression model;
