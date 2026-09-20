@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -453,7 +454,8 @@ TEST(DestDimerRotationTest, RigidZeroModesPreserveTheMinimumWithEitherSpace)
         history.num_lbfgs_iter = space.cols();
         double curvature = 0.0;
         const auto evaluate = [&](gpr::Observation& image) {
-            const Eigen::VectorXd displacement = (image.R - center).row(0);
+            const Eigen::VectorXd displacement =
+                (image.R - center).row(0).transpose();
             image.G = (hessian * displacement).transpose();
             image.E = gpr::FieldMatrixd::Constant(
                 1, 1, 0.5 * displacement.dot(hessian * displacement));
