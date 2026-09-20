@@ -980,6 +980,86 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
     return true;
 }
 
+bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
+    const EigenMatrix& positions, EigenMatrix& covariance,
+    const Eigen::VectorXd* weights)
+{
+    if ((uncertainty_mode_ != UncertaintyMode::EB &&
+         uncertainty_mode_ != UncertaintyMode::LAPLACE) ||
+        positions.rows() == 0 || !ensureLaplacePosterior())
+        return false;
+    const auto& state = *laplace_posterior_;
+    Observation query;
+    query.R = positions;
+    Observation mean;
+    std::vector<Eigen::VectorXd> factor_means;
+    if (!calculateLaplacePosteriorMean(state, query, mean, &factor_means))
+        return false;
+
+    aux::AuxiliaryFunctionality layout;
+    EigenMatrix query_rows;
+    Eigen::VectorXd query_indices, mean_vector;
+    layout.assembleMatrixOfRepetitiveCoordinates(positions, query_rows,
+                                                 query_indices);
+    layout.assembleVectorFromEnergyAndGradient(mean, mean_vector);
+    if (weights && (weights->size() != query_rows.rows() ||
+                     !weights->allFinite()))
+        return false;
+    const Eigen::Index order = weights ? 1 : query_rows.rows();
+    if (order > 0 && order > std::numeric_limits<int>::max() / order)
+        return false;
+    covariance = EigenMatrix::Zero(order, order);
+
+    // Cov(Y | data) = E[Cov(Y | theta,data)] + Cov(E[Y | theta,data]).
+    // Each rank owns complete conditional factors. A linear observation is
+    // contracted before the triangular solve; no joint covariance is stored
+    // per quadrature point.
+    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2,
+                                     lik_gaussian.get());
+    for (std::size_t k = 0; k < state.factors.size(); ++k) {
+        const auto& factor = state.factors[k];
+        if (!factor.owned || !factor.valid || !(factor.weight > 0.0)) continue;
+        guard.applyTheta(factor.theta);
+        EigenMatrix prior, cross;
+        evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
+                                 query_indices, prior, /*serial_per_rank=*/true);
+        evaluateCovarianceMatrix(R_matrix, query_rows, R_indices, query_indices,
+                                 cross, /*serial_per_rank=*/true);
+        const double prefactor = localVariancePrefactorFromQuadratic(
+            state.signature.y_train, factor.y_dot_alpha);
+        if (!std::isfinite(prefactor) || !(prefactor > 0.0) ||
+            cross.rows() != factor.L.rows() ||
+            factor_means[k].size() != mean_vector.size()) {
+            covariance.setConstant(std::numeric_limits<double>::quiet_NaN());
+            continue;
+        }
+        const Eigen::VectorXd delta = factor_means[k] - mean_vector;
+        if (weights) {
+            const Eigen::VectorXd projected =
+                factor.L.triangularView<Eigen::Lower>().solve(cross * *weights);
+            const double conditional =
+                weights->dot(prior * *weights) - projected.squaredNorm();
+            const double mean_shift = weights->dot(delta);
+            covariance(0, 0) += factor.weight *
+                                (prefactor * conditional +
+                                 mean_shift * mean_shift);
+        } else {
+            const EigenMatrix projected =
+                factor.L.triangularView<Eigen::Lower>().solve(cross);
+            covariance.noalias() += factor.weight *
+                (prefactor * (prior - projected.transpose() * projected) +
+                 delta * delta.transpose());
+        }
+    }
+    // The shared communicator assembles the rank-owned terms. Invalid local
+    // moments propagate to every rank before the caller selects its fallback.
+    backend().ordered_sum_bcast(covariance.data(),
+                                static_cast<int>(covariance.size()));
+    covariance *= y_scale_ * y_scale_;
+    covariance = (0.5 * (covariance + covariance.transpose())).eval();
+    return covariance.allFinite();
+}
+
 bool GaussianProcessRegression::calculateLaplaceGridMoments(
     const LaplaceINLA& local_laplace, const Observation& query,
     Observation& mean_out, Observation* variance_out)
