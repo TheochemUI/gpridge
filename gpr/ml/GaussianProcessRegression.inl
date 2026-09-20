@@ -2256,14 +2256,14 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
     FieldMatrixd block_first, block_second;
     SexpatCF::CrossBlockGeometry streamed_scratch;
     for (const auto& block: geom.blocks) {
+        const bool own =
+            ownsBlock(mpi_blk++, mpi_rank, mpi_np, serial_per_rank);
+        if (!own) continue;
         const SexpatCF::CrossBlockGeometry* block_geometry =
             resolveTrainingBlockGeometry(*sexpat_cov_func, geom, block,
                                          streamed_scratch);
         if (block_geometry == nullptr) return false;
         ++geom.directional_geometry_blocks_for_testing;
-        const bool own =
-            ownsBlock(mpi_blk++, mpi_rank, mpi_np, serial_per_rank);
-        if (!own) continue;
 
         bool ok = false;
         if (block.derivative_options == 0) {
