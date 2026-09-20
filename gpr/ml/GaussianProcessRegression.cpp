@@ -494,6 +494,48 @@ void GaussianProcessRegression::configureZBLPriorMean(
 }
 
 
+GaussianProcessRegression::LengthScaleFitState
+GaussianProcessRegression::lengthScaleFitState() const
+{
+    LengthScaleFitState state;
+    state.ties = length_scale_ties_;
+    state.enabled = use_length_scale_ties_;
+    return state;
+}
+
+void GaussianProcessRegression::restoreLengthScaleFitState(
+    const LengthScaleFitState& state)
+{
+    if (length_scale_ties_ == state.ties &&
+        use_length_scale_ties_ == state.enabled)
+        return;
+    if (state.ties.valid &&
+        (state.ties.parent != atoms_config.pair_type_parent ||
+         state.ties.base_count != atoms_config.n_base_pt)) {
+        throw std::invalid_argument(
+            "length-scale fit state requires the same chemical pair types");
+    }
+    length_scale_ties_ = state.ties;
+    use_length_scale_ties_ = state.enabled;
+    if (sexpat_cov_func)
+        sexpat_cov_func->setLengthScalePriorWeights(Eigen::VectorXd());
+    refreshLengthScaleLeaders();
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
+#ifdef USE_RGMIN
+    // Curvature pairs are expressed in the parameter groups of their fit.
+    forgetRgminSessions();
+#endif
+}
+
+void GaussianProcessRegression::setLengthScaleTies(bool enabled)
+{
+    if (enabled == use_length_scale_ties_) return;
+    auto state = lengthScaleFitState();
+    state.enabled = enabled;
+    restoreLengthScaleFitState(state);
+}
+
 void GaussianProcessRegression::configureLengthScaleTies(
     const AtomsConfiguration& configuration)
 {
@@ -532,7 +574,7 @@ void GaussianProcessRegression::refreshLengthScaleLeaders()
         ties.leader[t] = lead;
     }
     // The covariance function's own prior counts each group once.
-    if (sexpat_cov_func != nullptr) {
+    if (sexpat_cov_func != nullptr && use_length_scale_ties_) {
         Eigen::VectorXd weight(ties.count());
         for (Index_t t = 0; t < ties.count(); ++t)
             weight(t) = ties.leader[t] == t ? 1.0 : 0.0;
@@ -544,7 +586,9 @@ void GaussianProcessRegression::tieLengthScaleParameters(
     Eigen::VectorXd& theta) const
 {
     const auto& ties = length_scale_ties_;
-    if (!ties.valid || theta.size() < 1 + ties.count()) return;
+    if (!use_length_scale_ties_ || !ties.valid ||
+        theta.size() < 1 + ties.count())
+        return;
     for (Index_t t = 0; t < ties.count(); ++t)
         theta(1 + t) = theta(1 + ties.leader[static_cast<std::size_t>(t)]);
 }
@@ -553,7 +597,8 @@ void GaussianProcessRegression::poolDescriptorScaleByTies(
     Eigen::VectorXd& scales) const
 {
     const auto& ties = length_scale_ties_;
-    if (!ties.valid || scales.size() != ties.count()) return;
+    if (!use_length_scale_ties_ || !ties.valid || scales.size() != ties.count())
+        return;
     std::vector<double> variance(ties.parent.size(), 0.0);
     std::vector<int> members(ties.parent.size(), 0);
     for (Index_t t = 0; t < ties.count(); ++t) {
