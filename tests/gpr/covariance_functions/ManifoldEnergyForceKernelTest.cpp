@@ -572,4 +572,37 @@ TEST(ManifoldEnergyForceKernelTest,
     }
 }
 
+TEST(ManifoldEnergyForceKernelTest,
+     AffineJointDerivativesPreserveEveryScalarChannel)
+{
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    const Eigen::MatrixXd left = queryPositions();
+    Eigen::MatrixXd right = left.topRows(1);
+    right(0, 4) += 0.07;
+    Eigen::MatrixXd constraints = Eigen::MatrixXd::Zero(3, left.cols());
+    for (Eigen::Index atom = 0; atom < left.cols() / 3; ++atom)
+        constraints.middleCols(3 * atom, 3).setIdentity();
+    auto chart = std::make_shared<gpr::geometry::AffineCoordinateChart>(
+        left.row(0).transpose(), constraints);
+    Kernel kernel(chart, 1.3, 0.8);
+    for (const auto mode:
+         {Kernel::Derivative::Value, Kernel::Derivative::LogMagnitudeVariance,
+          Kernel::Derivative::LogLengthScale,
+          Kernel::Derivative::LogLengthScale2}) {
+        kernel.setDerivative(mode);
+        const auto joint =
+            kernel.jointEnergyGradientCrossCovariance(left, right);
+        for (Eigen::Index a = -1; a < left.cols(); ++a)
+            for (Eigen::Index b = -1; b < right.cols(); ++b) {
+                const auto expected = kernel.covarianceBlock(left, right, a, b);
+                EXPECT_TRUE(
+                    (joint
+                         .block((a + 1) * left.rows(), (b + 1) * right.rows(),
+                                left.rows(), right.rows())
+                         .array() == expected.array())
+                        .all());
+            }
+    }
+}
+
 }  // namespace
