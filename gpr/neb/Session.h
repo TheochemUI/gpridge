@@ -1892,7 +1892,8 @@ struct ActiveLearningSession {
                 : lease_(&lease), theta_(lease.gp().packInlaHyperparameters()),
                   output_mean_(lease.gp().outputMean()),
                   output_scale_(lease.gp().outputScale()),
-                  output_mean_frozen_(lease.gp().outputMeanFrozen())
+                  output_mean_frozen_(lease.gp().outputMeanFrozen()),
+                  active_posterior_(lease.gp().retainActivePosterior())
             {
                 if (theta_.size() > 0) {
                     physical_noise_ = output_scale_ * output_scale_ *
@@ -1940,8 +1941,11 @@ struct ActiveLearningSession {
                         gp.getSexpAtCovarianceFunction().setGeodesicHeatKernel(
                             heat_kernel_);
                     }
-                    lease_->gp().updateModelWithFullData(
-                        lease_->observations());
+                    if (!lease_->gp().restoreActivePosterior(
+                            active_posterior_, lease_->observations())) {
+                        lease_->gp().updateModelWithFullData(
+                            lease_->observations());
+                    }
                     lease_->session_->markModelMaterialized(
                         lease_->owner_,
                         lease_->session_->gp.packInlaHyperparameters());
@@ -1958,6 +1962,8 @@ struct ActiveLearningSession {
             double physical_noise_ = 0.0;
             double constant_variance_ = 0.0;
             std::shared_ptr<const gpr::GeodesicHeatEnergyForceKernel> heat_kernel_;
+            gpr::GaussianProcessRegression::ActivePosteriorRestorePoint
+                active_posterior_;
         };
 
         [[nodiscard]] ScopedParameterRestore scopedParameterRestore() &
