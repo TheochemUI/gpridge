@@ -2653,6 +2653,66 @@ TEST(GPNEBTest, ImageLeaseSharesHyperparameterWeightsAcrossDimerHandback)
     EXPECT_TRUE(updated_actual.G.isApprox(updated_expected.G, 1e-10));
 }
 
+TEST(GPNEBTest, IntegratedLeaseConditionsCanonicalGlobalRows)
+{
+    for (const int owner: {-1, 1}) {
+        SCOPED_TRACE(owner);
+        gpr::neb::ActiveLearningSession session;
+        session.gp_setup = [](gpr::InputParameters& params,
+                              gpr::AtomsConfiguration& atoms) {
+            params = makeTwoAtomGPParams();
+            atoms = makeTwoAtomGPConfig();
+        };
+        session.initializePerImage(3);
+        session.gp.setHssvdBackend(false);
+        session.gp.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        for (auto& image: session.image_models) {
+            image.gp()->setHssvdBackend(false);
+            image.gp()->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        }
+        const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+        const auto append = [&](int image, double displacement, double shift) {
+            Eigen::VectorXd positions = base;
+            positions(5) += displacement;
+            Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+            gradient(5) = 2.0 * displacement;
+            gradient(2) = -gradient(5);
+            session.appendObservation(image, positions,
+                                      -100.0 + displacement * displacement + shift,
+                                      gradient);
+        };
+        for (const double displacement: {-0.15, -0.05, 0.05})
+            append(1, displacement, 0.0);
+        for (const double displacement: {0.2, 0.3, 0.4})
+            append(2, displacement, 0.0);
+        session.refitGP(true);
+        const auto theta = session.gp.packInlaHyperparameters();
+        append(2, 0.6, 0.1);
+
+        auto lease = owner < 0 ? session.acquireGlobalModel()
+                               : session.acquireImageModel(owner);
+        ASSERT_EQ(lease.owner(), owner);
+        gpr::Observation actual;
+        actual.R = base.transpose();
+        actual.R(0, 5) += 0.12;
+        lease.gp().calculatePotentialDispatched(actual);
+
+        session.conditionGPOnTrainingData();
+        const auto shared = session.gp.retainHyperparameterPosterior();
+        ASSERT_FALSE(shared.empty());
+        auto reference = owner < 0 ? session.acquireGlobalModel()
+                                   : session.acquireImageModel(owner);
+        ASSERT_EQ(reference.owner(), owner);
+        ASSERT_TRUE(reference.gp().conditionOnHyperparameterPosterior(shared));
+        gpr::Observation expected;
+        expected.R = actual.R;
+        reference.gp().calculatePotentialDispatched(expected);
+        EXPECT_TRUE(actual.E.isApprox(expected.E, 1e-12));
+        EXPECT_TRUE(actual.G.isApprox(expected.G, 1e-10));
+        EXPECT_TRUE(session.gp.packInlaHyperparameters().isApprox(theta, 0.0));
+    }
+}
+
 TEST(GPNEBTest, ModelLeaseRebuildsHyperparameterPosteriorAfterBurstRefit)
 {
     for (const int owner: {-1, 1}) {
