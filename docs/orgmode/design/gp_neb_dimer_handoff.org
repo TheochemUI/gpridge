@@ -31,9 +31,12 @@ The image models condition on their selected observations with the global
 model's fitted pair parameters. A dimer burst may refit the borrowed model
 against its local observations. The lease's scoped restore then reinstates
 the band parameter frame: output mean and scale, fixed likelihood variance,
-constant covariance, heat component, and retained active posterior. A global
-parameter change makes an image model stale, so its next acquisition
-synchronizes it with the global fit.
+constant covariance, heat component, retained active posterior, and learned
+length-scale groups with their release evidence. Optimizer curvature memory
+is discarded when those parameter groups change. A global parameter or group
+policy change makes an image model stale, so its next acquisition synchronizes
+it with the global fit. Group policy participates in the model revision even
+when the numerical parameter vector is unchanged.
 
 Measurements return separately from temporary parameter changes. Harvesting
 includes corrected seed rows as well as appended geometries. A repeated
