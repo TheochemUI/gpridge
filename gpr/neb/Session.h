@@ -150,6 +150,8 @@ struct SharedParameterState {
     double likelihood_variance = 0.0;
     double constant_variance = 0.0;
     bool output_mean_frozen = false;
+    gpr::UncertaintyMode uncertainty_mode = gpr::UncertaintyMode::MAP;
+    std::uint64_t hyperparameter_observation_revision = 0;
 
     [[nodiscard]] bool operator==(const SharedParameterState&) const = default;
 };
@@ -741,7 +743,24 @@ struct ActiveLearningSession {
         return {gp.lengthScaleFitState(), gp.outputMean(), gp.outputScale(),
                 gp.likelihoodNoiseVariance(),
                 gp.getConstantCovarianceFunction().getConstSigma2(),
-                gp.outputMeanFrozen()};
+                gp.outputMeanFrozen(), gp.getUncertaintyMode(),
+                integratesHyperparameters(gp) ? training_revision_ : 0};
+    }
+
+    [[nodiscard]] static bool integratesHyperparameters(
+        const gpr::GaussianProcessRegression& model)
+    {
+        const auto mode = model.getUncertaintyMode();
+        return mode == gpr::UncertaintyMode::EB ||
+               mode == gpr::UncertaintyMode::LAPLACE;
+    }
+
+    [[nodiscard]] bool sharesGlobalHyperparameters(
+        const gpr::GaussianProcessRegression& model) const
+    {
+        return integratesHyperparameters(gp) && integratesHyperparameters(model) &&
+               !gp.getSexpAtCovarianceFunction().usesManifoldChart() &&
+               !model.getSexpAtCovarianceFunction().usesManifoldChart();
     }
 
     [[nodiscard]] std::uint64_t imageModelSurrogateRevision(int image_idx) const
@@ -1747,6 +1766,12 @@ struct ActiveLearningSession {
         if (!local_gp) return false;
         const gpr::Observation& local_obs = model.observations();
         if (local_obs.R.rows() == 0) return false;
+        gpr::GaussianProcessRegression::HyperparameterPosterior shared_posterior;
+        if (sharesGlobalHyperparameters(*local_gp)) {
+            ensureSingletonForGlobal();
+            shared_posterior = gp.retainHyperparameterPosterior();
+            if (shared_posterior.empty()) return false;
+        }
         // No per-image SCG. The local set is a geometric
         // neighbourhood of an image that may have been oracled many
         // times at nearly the same geometry, so it carries
@@ -1801,6 +1826,9 @@ struct ActiveLearningSession {
         }
         local_gp->claimActiveTrainingCholeskyFactor();
         if (!local_gp->activateMaterializedPosterior()) return false;
+        if (!shared_posterior.empty() &&
+            !local_gp->conditionOnHyperparameterPosterior(shared_posterior))
+            return false;
         model.recordMaterialized(theta_global, noise_floor_sigma2, shared_state);
         markActiveModel(i);
         return true;
@@ -1853,6 +1881,8 @@ struct ActiveLearningSession {
                                   sharedParameterState())) {
             if (activeModelIs(i)) {
                 if (!local_gp->activateMaterializedPosterior()) {
+                    if (sharesGlobalHyperparameters(*local_gp))
+                        return refitImageGP(i);
                     local_gp->updateModelWithFullData(local_obs);
                     local_gp->claimActiveTrainingCholeskyFactor();
                     if (!local_gp->activateMaterializedPosterior()) {
@@ -1867,6 +1897,7 @@ struct ActiveLearningSession {
                 markActiveModel(i);
                 return true;
             }
+            if (sharesGlobalHyperparameters(*local_gp)) return refitImageGP(i);
             local_gp->updateModelWithFullData(local_obs);
             local_gp->claimActiveTrainingCholeskyFactor();
             if (!local_gp->activateMaterializedPosterior()) return false;
@@ -1951,6 +1982,11 @@ struct ActiveLearningSession {
                   output_mean_(lease.gp().outputMean()),
                   output_scale_(lease.gp().outputScale()),
                   output_mean_frozen_(lease.gp().outputMeanFrozen()),
+                  hyperparameter_posterior_(
+                      lease.owner_ >= 0
+                          ? lease.gp().retainHyperparameterPosterior()
+                          : gpr::GaussianProcessRegression::
+                                HyperparameterPosterior{}),
                   active_posterior_(lease.gp().retainActivePosterior())
             {
                 if (theta_.size() > 0) {
@@ -2010,6 +2046,12 @@ struct ActiveLearningSession {
                     lease_->session_->markModelMaterialized(lease_->owner_,
                                                             global_theta_,
                                                             global_shared_state_);
+                    if (!hyperparameter_posterior_.empty() &&
+                        !lease_->gp().conditionOnHyperparameterPosterior(
+                            hyperparameter_posterior_)) {
+                        throw std::logic_error(
+                            "Image handback changes the shared parameter domain");
+                    }
                 }
                 lease_ = nullptr;
             }
@@ -2026,6 +2068,8 @@ struct ActiveLearningSession {
             double physical_noise_ = 0.0;
             double constant_variance_ = 0.0;
             std::shared_ptr<const gpr::GeodesicHeatEnergyForceKernel> heat_kernel_;
+            gpr::GaussianProcessRegression::HyperparameterPosterior
+                hyperparameter_posterior_;
             gpr::GaussianProcessRegression::ActivePosteriorRestorePoint
                 active_posterior_;
         };
