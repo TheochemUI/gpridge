@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../../gpr/auxiliary/PairCutoff.h"
 #include "../../gpr/ml/GaussianProcessRegression.h"
 #include "ReadConLoader.h"
 
@@ -266,6 +267,8 @@ void writeSeedKernel(std::ostream& out, const GaussianProcessRegression& gp,
         << "constSigma2 " << gp.getConstantCovarianceFunction().getConstSigma2()
         << '\n'
         << "sigma2 " << gp.getLikGaussian().getSigma2() << '\n'
+        << "pairCutoff " << covariance.getConfInfo().pair_cutoff << ' '
+        << covariance.getConfInfo().pair_cutoff_width << '\n'
         << "lengthScale " << lengths.size();
     for (Eigen::Index i = 0; i < lengths.size(); ++i)
         out << ' ' << lengths.data()[i];
@@ -302,6 +305,7 @@ bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
 {
     double magnitude = -1.0, constant = -1.0;
     double source_noise = -1.0;
+    double pair_cutoff = 0.0, pair_cutoff_width = 0.0;
     double mean = gp.outputMean(), scale = gp.outputScale();
     int frozen_mean = gp.outputMeanFrozen();
     std::vector<double> lengths, atomistic_lengths;
@@ -360,6 +364,13 @@ bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
             row >> source_noise;
             if (!std::isfinite(source_noise) || source_noise < 0.0)
                 return false;
+        } else if (key == "pairCutoff") {
+            row >> pair_cutoff >> pair_cutoff_width;
+            try {
+                (void)PairCutoff(pair_cutoff, pair_cutoff_width);
+            } catch (const std::invalid_argument&) {
+                return false;
+            }
         } else {
             return false;
         }
@@ -367,6 +378,14 @@ bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
         std::string extra;
         if (row >> extra) return false;
     }
+    // An absent cutoff record denotes the unbounded descriptor. A seed
+    // changes fitted parameters, not the destination's descriptor domain.
+    const auto& descriptor = gp.getSexpAtCovarianceFunction().getConfInfo();
+    if (pair_cutoff != atoms.pair_cutoff ||
+        pair_cutoff_width != atoms.pair_cutoff_width ||
+        pair_cutoff != descriptor.pair_cutoff ||
+        pair_cutoff_width != descriptor.pair_cutoff_width)
+        return false;
     const bool components = seen.count("components") != 0;
     if (static_cast<bool>(chart) != (chart_present != 0) ||
         static_cast<bool>(heat) != (heat_present != 0) ||
