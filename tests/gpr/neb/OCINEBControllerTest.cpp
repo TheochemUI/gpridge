@@ -5365,6 +5365,51 @@ TEST(OCINEBControllerTest, HssvdDimerVarianceGateIsExplicit)
         gpr::neb::detail::resolveDimerVarianceTauRelative(neb_cfg, cfg), 0.0);
 }
 
+TEST(OCINEBControllerTest, MmfHarvestIncludesReplacedSeedRows)
+{
+    const auto initial = makeRows(2, 6);
+    auto measured = makeRows(3, 6);
+    measured.R(0, 2) = 0.125;
+    measured.E(0, 0) = -0.75;
+    measured.G(0, 1) = 7.0;
+    const auto staged = gpr::neb::detail::stageDimerObservationUpdates(
+        initial, measured.R, measured.E, measured.G, 0.0);
+    ASSERT_EQ(staged.size(), 2u);
+    EXPECT_TRUE(staged[0].positions.isApprox(measured.R.row(0).transpose()));
+    EXPECT_DOUBLE_EQ(staged[0].energy, -0.75);
+    EXPECT_TRUE(staged[0].gradient.isApprox(measured.G.row(0).transpose()));
+    EXPECT_TRUE(staged[1].positions.isApprox(measured.R.row(2).transpose()));
+}
+
+TEST(OCINEBControllerTest, MmfHarvestIncludesCorrectedForceAtRetainedGeometry)
+{
+    const auto initial = makeRows(2, 6);
+    auto measured = initial;
+    measured.G(1, 2) = -4.0;
+    const auto staged = gpr::neb::detail::stageDimerObservationUpdates(
+        initial, measured.R, measured.E, measured.G, 0.0);
+    ASSERT_EQ(staged.size(), 1u);
+    EXPECT_TRUE(staged[0].positions.isApprox(initial.R.row(1).transpose()));
+    EXPECT_TRUE(staged[0].gradient.isApprox(measured.G.row(1).transpose()));
+}
+
+TEST(OCINEBControllerTest, MmfHarvestPreservesAbsoluteEnergies)
+{
+    const auto initial = makeRows(2, 6);
+    auto measured = makeRows(3, 6);
+    measured.E.array() -= 5.0;
+    const auto staged = gpr::neb::detail::stageDimerObservationUpdates(
+        initial, measured.R, measured.E, measured.G, 5.0);
+    ASSERT_EQ(staged.size(), 1u);
+    EXPECT_TRUE(staged[0].positions.isApprox(measured.R.row(2).transpose()));
+    EXPECT_DOUBLE_EQ(staged[0].energy, 2.0);
+    EXPECT_TRUE(staged[0].gradient.isApprox(measured.G.row(2).transpose()));
+    EXPECT_TRUE(gpr::neb::detail::stageDimerObservationUpdates(
+                    initial, measured.R.topRows(2), measured.E.topRows(2),
+                    measured.G.topRows(2), 5.0)
+                    .empty());
+}
+
 TEST(OCINEBControllerTest, RetainsRejectedMmfObservationsInsideBurstCap)
 {
     const gpr::AtomsConfiguration atoms_config = makeTwoAtomGPConfig();

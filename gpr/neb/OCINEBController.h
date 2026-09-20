@@ -968,6 +968,13 @@ struct StagedDimerObservation {
     Eigen::VectorXd gradient;
 };
 
+namespace detail {
+[[nodiscard]] std::vector<StagedDimerObservation> stageDimerObservationUpdates(
+    const gpr::Observation& initial, const gpr::Coord& positions,
+    const gpr::FieldMatrixd& energies, const gpr::Coord& gradients,
+    double energy_origin);
+}  // namespace detail
+
 class OCINEBController {
 public:
     explicit OCINEBController(OCINEBConfig cfg);
