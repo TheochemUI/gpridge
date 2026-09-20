@@ -3098,7 +3098,14 @@ void GaussianProcessRegression::updateModelWithFullData(
 void GaussianProcessRegression::updateConfiguration(
     const AtomsConfiguration& conf_info)
 {
+    const bool changed_pair_hierarchy =
+        atoms_config.n_pt != conf_info.n_pt ||
+        atoms_config.n_base_pt != conf_info.n_base_pt ||
+        atoms_config.pair_type_parent != conf_info.pair_type_parent;
     this->atoms_config = conf_info;
+    // Geometry updates retain learned releases. A changed chemical typing
+    // requires the hierarchy that belongs to those pair indices.
+    if (changed_pair_hierarchy) configureLengthScaleTies(conf_info);
     configureZBLPriorMean(conf_info);
     configureFFPriorMean(conf_info);
 
