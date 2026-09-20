@@ -93,10 +93,11 @@ def main():
     observed = sp.Matrix([1, 4, -1])
     latent_precision = sp.eye(2) + design.T * design
     observed_covariance = sp.eye(3) + design * design.T
-    latent_mean = latent_precision.inv() * design.T * observed
-    residual = observed - design * latent_mean
+    evidence_mean = latent_precision.inv() * design.T * observed
+    evidence_residual = observed - design * evidence_mean
     assert latent_precision.det() == observed_covariance.det()
-    assert (residual.T * residual + latent_mean.T * latent_mean)[0] == (
+    assert (evidence_residual.T * evidence_residual
+            + evidence_mean.T * evidence_mean)[0] == (
         observed.T * observed_covariance.inv() * observed
     )[0]
 
