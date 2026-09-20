@@ -76,3 +76,33 @@ def test_refinement_rejects_nonfinite_measured_gradients():
     atoms.calc = QuarticModeCalculator(atoms, 0.01)
     with pytest.raises(ValueError, match="refinement"):
         analyze_saddle(atoms, refinement_evaluator=lambda rows: np.full_like(rows, np.nan))
+
+
+@pytest.mark.parametrize("lowest", [-0.01, 0.0, 0.01])
+def test_refinement_resolves_the_lowest_mode_without_accepting_a_minimum(lowest):
+    atoms = Atoms("HCO", positions=[[0, 0, 0], [1, 0, 0], [0.2, 0.9, 0]])
+    calculator = QuarticModeCalculator(atoms, 1.0)
+    calculator.curvatures = np.array([lowest, 1.0, 2.0])
+    atoms.calc = calculator
+    coarse = analyze_saddle(atoms)
+    assert coarse["n_imaginary"] == 0
+    assert coarse["n_unresolved_vibrational_modes"] > 0
+    retained = []
+
+    def measure(positions):
+        retained.extend(point.copy() for point in positions)
+        return np.array([calculator.energy_gradient(point)[1] for point in positions])
+
+    report = analyze_saddle(atoms, refinement_evaluator=measure)
+    assert len(retained) == 4
+    assert report["index_refinement"]["measurements"] == 4
+    assert report["is_first_order_saddle"] == (lowest < 0)
+    assert report["index_refinement"]["positive_lower_bound"] > 0
+    if lowest < 0:
+        assert report["index_refinement"]["negative_upper_bound"] < 0
+        assert report["n_imaginary"] == 1
+        assert report["n_unresolved_vibrational_modes"] == 0
+    else:
+        assert report["index_refinement"]["negative_upper_bound"] >= 0
+        assert report["n_imaginary"] == 0
+    np.testing.assert_array_equal(atoms.positions.ravel(), calculator.center)
