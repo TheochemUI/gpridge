@@ -6621,6 +6621,23 @@ TEST_F(AtomicDimerTest, MeasuredPositiveSubspaceStillAcquiresWholeComplement)
     verifyProgressiveMeasuredSpectrum(false);
 }
 
+TEST_F(AtomicDimerTest, MandatoryComplementPrecedesCurvatureEvidenceFit)
+{
+    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
+    verifyProgressiveMeasuredSpectrum(false);
+    const std::string output =
+        recoveryRootLog(testing::internal::GetCapturedStdout() +
+                        testing::internal::GetCapturedStderr());
+    const std::string marker = " measured columns of ";
+    const auto first = output.find(marker);
+    ASSERT_NE(first, std::string::npos) << output;
+    EXPECT_EQ(output.find(marker, first + marker.size()), std::string::npos)
+        << output;
+    EXPECT_NE(output.find("6 measured columns of 6"), std::string::npos)
+        << output;
+}
+
 TEST_F(AtomicDimerTest, MeasuredRitzResidualFindsCoupledNegativeComplement)
 {
     verifyProgressiveMeasuredSpectrum(true, true);
