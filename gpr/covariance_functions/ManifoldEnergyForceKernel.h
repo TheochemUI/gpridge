@@ -118,7 +118,9 @@ private:
         Eigen::Index left_channel, Eigen::Index right_channel) const;
     [[nodiscard]] Eigen::MatrixXd assembleJointEnergyGradientCovariance(
         const std::vector<ChartPoint>& left,
-        const std::vector<ChartPoint>& right, Eigen::Index dimensions) const;
+        const std::vector<ChartPoint>& right, Eigen::Index dimensions,
+        const linalg::MpiContext& context = linalg::MpiContext::local(),
+        const linalg::LocalExecutor& execution = linalg::LocalExecutor(1)) const;
     void validateChannel(Eigen::Index channel, Eigen::Index dimensions) const;
 
     std::shared_ptr<const geometry::CoordinateChart> chart_;

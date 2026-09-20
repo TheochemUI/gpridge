@@ -5,11 +5,13 @@
 #include "ManifoldEnergyForceKernel.h"
 
 #include <cmath>
+#include <array>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "../ml/PhaseTimers.h"
+#include "../linalg/CollectiveAssembly.h"
 
 namespace gpr {
 
@@ -190,23 +192,29 @@ Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCrossCovariance(
 }
 
 Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCovariance(
-    const Eigen::MatrixXd& positions, const linalg::MpiContext&,
-    const linalg::LocalExecutor&) const
+    const Eigen::MatrixXd& positions, const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution) const
 {
-    return jointEnergyGradientCovariance(positions);
+    std::array<Eigen::MatrixXd, 1> result;
+    linalg::assembleCollectively(context, result, [&] {
+        const auto points = evaluatePoints(positions);
+        result.front() = assembleJointEnergyGradientCovariance(
+            points, points, chart_->anchor().size(), context, execution);
+    });
+    return std::move(result.front());
 }
 
 Eigen::MatrixXd
 ManifoldEnergyForceKernel::assembleJointEnergyGradientCovariance(
     const std::vector<ChartPoint>& left, const std::vector<ChartPoint>& right,
-    Eigen::Index dimensions) const
+    Eigen::Index dimensions, const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution) const
 {
     const Eigen::Index n_left = static_cast<Eigen::Index>(left.size());
     const Eigen::Index n_right = static_cast<Eigen::Index>(right.size());
-    Eigen::MatrixXd result(n_left * (dimensions + 1),
-                           n_right * (dimensions + 1));
+    Eigen::MatrixXd result = Eigen::MatrixXd::Zero(
+        n_left * (dimensions + 1), n_right * (dimensions + 1));
     const double a = 1.0 / (length_scale_ * length_scale_);
-    Eigen::VectorXd left_delta(dimensions), right_delta(dimensions);
     // An affine chart has the same Jacobian at every geometry. Its metric
     // therefore needs one contraction per channel pair, independently of
     // the number of observation pairs. Keep the scalar contraction order
@@ -221,11 +229,20 @@ ManifoldEnergyForceKernel::assembleJointEnergyGradientCovariance(
                     left.front().jacobian.col(c).dot(
                         right.front().jacobian.col(b));
     }
-    for (Eigen::Index j = 0; j < n_right; ++j) {
-        const auto& right_point = right[static_cast<std::size_t>(j)];
-        for (Eigen::Index i = 0; i < n_left; ++i) {
-            PhaseTimers::chart_assembly_tiles.fetch_add(
-                1, std::memory_order_relaxed);
+    const std::size_t pairs = left.size() * right.size();
+    const auto rank = static_cast<std::size_t>(context.rank);
+    const auto ranks = static_cast<std::size_t>(context.nprocs);
+    const std::size_t owned = rank < pairs ? 1 + (pairs - 1 - rank) / ranks : 0;
+    const auto workers = std::min(
+        owned, static_cast<std::size_t>(execution.concurrency()));
+    PhaseTimers::chart_assembly_tiles.fetch_add(owned, std::memory_order_relaxed);
+    execution.forEach(workers, [&](std::size_t worker) {
+        Eigen::VectorXd left_delta(dimensions), right_delta(dimensions);
+        for (std::size_t local = worker; local < owned; local += workers) {
+            const std::size_t pair = rank + local * ranks;
+            const Eigen::Index i = static_cast<Eigen::Index>(pair % left.size());
+            const Eigen::Index j = static_cast<Eigen::Index>(pair / left.size());
+            const auto& right_point = right[static_cast<std::size_t>(j)];
             const auto& left_point = left[static_cast<std::size_t>(i)];
             const Eigen::VectorXd delta =
                 left_point.coordinates - right_point.coordinates;
@@ -258,7 +275,7 @@ ManifoldEnergyForceKernel::assembleJointEnergyGradientCovariance(
                                                   right_point.jacobian.col(b)),
                                         c, b);
         }
-    }
+    });
     return result;
 }
 
