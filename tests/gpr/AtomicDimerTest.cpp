@@ -7489,6 +7489,65 @@ TEST_F(AtomicDimerTest, TrustedDimerOvershootBacktracksBeforeOracleAcquisition)
     verifyTrustedDimerOvershootBacktracks();
 }
 
+void AtomicDimerTest::verifyTrustedGlobalDimerStepCanIncreaseResidual()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-2.0, -1.0, 4.0});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.setUseHssvdAnalyticCurvature(false);
+    dimer.setUseRgminTranslation(true);
+    dimer.early_params._threshold = 1.0;
+    dimer.stop_citeria_dimer.force = 1e-3;
+    dimer.transition_param.max_step_length = 0.01;
+
+    const auto hessian = dimer.getGPRModel()->prepareMeanHessian(reference);
+    ASSERT_TRUE(hessian);
+    Eigen::MatrixXd matrix(reference.cols(), reference.cols());
+    for (Eigen::Index k = 0; k < reference.cols(); ++k) {
+        Eigen::VectorXd action;
+        ASSERT_TRUE(hessian(Eigen::VectorXd::Unit(reference.cols(), k), action));
+        matrix.col(k) = action;
+    }
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+        0.5 * (matrix + matrix.transpose()));
+    ASSERT_EQ(spectrum.info(), Eigen::Success);
+    ASSERT_LT(spectrum.eigenvalues()(1), 0.0);
+    // A displacement along the second unstable mode gives the transverse
+    // dimer force a positive force-norm slope while it descends in energy.
+    gpr::Observation midpoint;
+    midpoint.R = reference + 0.02 * spectrum.eigenvectors().col(1).transpose();
+    dimer.calculateApproximatePotential(midpoint);
+    ASSERT_GT(midpoint.G.norm(), 2.0 * dimer.stop_citeria_dimer.force);
+    const auto action = dimer.previewFirstSurrogateAction(
+        midpoint, spectrum.eigenvectors().col(0).transpose());
+    ASSERT_TRUE(action.valid);
+    ASSERT_LT(action.curvature, 0.0);
+    ASSERT_EQ(action.proposal_action,
+              atmd::DimerProposalGlobalizationAction::AcceptTrustedTrial);
+    Eigen::VectorXd hstep;
+    ASSERT_TRUE(dimer.getGPRModel()->calculateMeanHessianVectorDispatched(
+        midpoint.R, (action.trial_positions - midpoint.R).row(0).transpose(),
+        hstep));
+    ASSERT_GT(midpoint.G.row(0).dot(hstep), 0.0);
+    gpr::Observation accepted;
+    accepted.R = action.trial_positions;
+    dimer.calculateApproximatePotential(accepted);
+    EXPECT_GT(accepted.G.norm(), midpoint.G.norm());
+    EXPECT_EQ(action.residual_action,
+              atmd::DimerResidualGlobalizationAction::AcceptTrial);
+    EXPECT_EQ(dimer.getTotalForceCalls(), 0u);
+}
+
+TEST_F(AtomicDimerTest, TrustedGlobalDimerStepCanIncreaseResidual)
+{
+    verifyTrustedGlobalDimerStepCanIncreaseResidual();
+}
+
 TEST_F(AtomicDimerTest, SurrogateNegativeModesAreClampedToIndexOne)
 {
     verifySurrogateNegativeModesMeasuredBeforeTranslation();
