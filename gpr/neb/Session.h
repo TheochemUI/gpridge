@@ -1987,14 +1987,11 @@ struct ActiveLearningSession {
                   global_theta_(lease.session_->gp.packInlaHyperparameters()),
                   fit_state_(lease.gp().lengthScaleFitState()),
                   global_shared_state_(lease.session_->sharedParameterState()),
+                  global_training_revision_(lease.session_->trainingRevision()),
                   output_mean_(lease.gp().outputMean()),
                   output_scale_(lease.gp().outputScale()),
                   output_mean_frozen_(lease.gp().outputMeanFrozen()),
-                  hyperparameter_posterior_(
-                      lease.owner_ >= 0
-                          ? lease.gp().retainHyperparameterPosterior()
-                          : gpr::GaussianProcessRegression::
-                                HyperparameterPosterior{}),
+                  hyperparameter_posterior_(lease.gp().retainHyperparameterPosterior()),
                   active_posterior_(lease.gp().retainActivePosterior())
             {
                 if (theta_.size() > 0) {
@@ -2055,6 +2052,9 @@ struct ActiveLearningSession {
                                                             global_theta_,
                                                             global_shared_state_);
                     if (!hyperparameter_posterior_.empty() &&
+                        (lease_->owner_ >= 0 ||
+                         lease_->session_->trainingRevision() ==
+                             global_training_revision_) &&
                         !lease_->gp().conditionOnHyperparameterPosterior(
                             hyperparameter_posterior_)) {
                         throw std::logic_error(
@@ -2070,6 +2070,7 @@ struct ActiveLearningSession {
             Eigen::VectorXd global_theta_;
             gpr::GaussianProcessRegression::LengthScaleFitState fit_state_;
             SharedParameterState global_shared_state_;
+            std::uint64_t global_training_revision_;
             double output_mean_;
             double output_scale_;
             bool output_mean_frozen_;
@@ -2529,6 +2530,14 @@ struct ActiveLearningSession {
     void conditionGPOnTrainingData()
     {
         if (!initialised || training_obs.R.rows() == 0) return;
+        // Refactorizing the same measured rows does not change p(theta | D).
+        // Preserve its existing measure while rebuilding conditional factors;
+        // changed observations or parameter state require a new measure.
+        const auto posterior =
+            conditioned_training_revision_ == training_revision_ &&
+                    virtual_obs.R.rows() == 0
+                ? gp.currentHyperparameterPosterior()
+                : gpr::GaussianProcessRegression::HyperparameterPosterior{};
         if (!gp_model_ready_) {
             gp.setHyperparameters(training_obs, atoms_config, true, true, true);
         }
@@ -2542,6 +2551,8 @@ struct ActiveLearningSession {
         }
         gp_model_ready_ = true;
         conditioned_training_revision_ = training_revision_;
+        if (!posterior.empty())
+            (void)gp.conditionOnHyperparameterPosterior(posterior);
         markActiveModel(-1);
     }
 

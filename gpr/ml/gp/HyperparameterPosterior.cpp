@@ -45,10 +45,25 @@ GaussianProcessRegression::HyperparameterPosterior::weights() const noexcept
 GaussianProcessRegression::HyperparameterPosterior
 GaussianProcessRegression::retainHyperparameterPosterior()
 {
-    HyperparameterPosterior result;
     if ((uncertainty_mode_ != UncertaintyMode::EB &&
          uncertainty_mode_ != UncertaintyMode::LAPLACE) ||
         !ensureLaplacePosterior())
+        return {};
+    return currentHyperparameterPosterior();
+}
+
+GaussianProcessRegression::HyperparameterPosterior
+GaussianProcessRegression::currentHyperparameterPosterior() const
+{
+    HyperparameterPosterior result;
+    if (uncertainty_mode_ != UncertaintyMode::EB &&
+        uncertainty_mode_ != UncertaintyMode::LAPLACE)
+        return result;
+    if (!pending_hyperparameter_posterior_.empty() &&
+        hyperparameterPosteriorCompatible(pending_hyperparameter_posterior_))
+        return pending_hyperparameter_posterior_;
+    if (!laplace_posterior_ || !laplace_posterior_->valid ||
+        !laplace_posterior_->signature.stamp.matches(currentLaplacePosteriorStamp()))
         return result;
     auto state = std::make_shared<HyperparameterPosterior::State>();
     state->source = this;
