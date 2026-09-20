@@ -526,7 +526,7 @@ foreach test : test_array
                 '4',
                 '--oversubscribe',
                 test_executable,
-                '--gtest_filter=GPNEBTest.ModelLeaseRestoresPhysicalPosteriorAfterBurstRefit:GPNEBTest.ModelLeaseRestoresActiveCorrectionAfterBurstRefit:GPNEBTest.HssvdImageLeaseRetainsActivePosteriorAcrossOwnerSwitches:GPNEBTest.ImageLeaseResynchronizesGlobalParametersChangedDuringBurst:OCINEBControllerTest.MmfHandbackReportsMaximumAtomicForce:OCINEBControllerTest.MmfHarvestIncludesReplacedSeedRows:OCINEBControllerTest.MmfHarvestIncludesCorrectedForceAtRetainedGeometry:OCINEBControllerTest.MmfHarvestPreservesAbsoluteEnergies:GPNEBTest.RepeatedImageMeasurementUpdatesEverySelectedPosterior:GPNEBTest.RepeatedGlobalMeasurementUpdatesSelectedImageTargets',
+                '--gtest_filter=GPNEBTest.ModelLeaseRestoresPhysicalPosteriorAfterBurstRefit:GPNEBTest.ModelLeaseRebuildsHyperparameterPosteriorAfterBurstRefit:GPNEBTest.ModelLeaseRestoresActiveCorrectionAfterBurstRefit:GPNEBTest.HssvdImageLeaseRetainsActivePosteriorAcrossOwnerSwitches:GPNEBTest.ImageLeaseResynchronizesGlobalParametersChangedDuringBurst:OCINEBControllerTest.MmfHandbackReportsMaximumAtomicForce:OCINEBControllerTest.MmfHarvestIncludesReplacedSeedRows:OCINEBControllerTest.MmfHarvestIncludesCorrectedForceAtRetainedGeometry:OCINEBControllerTest.MmfHarvestPreservesAbsoluteEnergies:GPNEBTest.RepeatedImageMeasurementUpdatesEverySelectedPosterior:GPNEBTest.RepeatedGlobalMeasurementUpdatesSelectedImageTargets',
             ],
             workdir: meson.project_source_root(),
             env: test_env,
