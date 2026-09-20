@@ -429,7 +429,7 @@ TEST(DestDimerRotationTest, RigidZeroModesPreserveTheMinimumWithEitherSpace)
     center << 0, 0, 0, 1, 0, 0, 0, 1, 0;
     gpr::AtomsConfiguration configuration;
     std::fill_n(configuration.cell, 9, 0.0);
-    configuration.is_frozen.setZero(3);
+    configuration.is_frozen.setZero(1, 3);
     const Eigen::MatrixXd physical =
         gpr::optim::physicalCurvatureBasis(center, configuration);
     const Eigen::MatrixXd rotations =
