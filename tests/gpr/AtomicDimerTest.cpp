@@ -6457,7 +6457,7 @@ void AtomicDimerTest::verifyCenteredMeasuredSpectrum()
 
 void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
     bool negative_complement, bool coupled_complement,
-    double cross_stencil_error, int repeat_index_check)
+    double cross_stencil_error, int repeat_index_check, bool stiff_column_error)
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
@@ -6494,6 +6494,8 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
         reduced(1, 5) = reduced(5, 1) = 2.0;
     }
     Eigen::MatrixXd hessian = modes * reduced * modes.transpose();
+    if (stiff_column_error) dimer.last_certificate_hessian_ = hessian;
+    const double cubic = stiff_column_error ? 1.0 / dimer.dimer_sep : 0.0;
     const double cross_quartic =
         cross_stencil_error / (dimer.dimer_sep * dimer.dimer_sep);
     std::size_t measured = 0;
@@ -6512,8 +6514,13 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
         Eigen::VectorXd cross_gradient = Eigen::VectorXd::Zero(6);
         cross_gradient(1) = 3.0 * cross_quartic * q(1) * q(1) * q(2);
         cross_gradient(2) = cross_quartic * q(1) * q(1) * q(1);
+        // The even residual of the stiff column has no component on the
+        // weak mode. Its Frobenius norm cannot decide the weak mode's sign.
+        cross_gradient(0) += 2.0 * cubic * q(0) * q(5);
+        cross_gradient(5) += cubic * q(0) * q(0);
         *energy = 0.5 * delta.dot(gradient) +
-                  cross_quartic * q(1) * q(1) * q(1) * q(2);
+                  cross_quartic * q(1) * q(1) * q(1) * q(2) +
+                  cubic * q(0) * q(0) * q(5);
         Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
             -gradient - modes * cross_gradient;
     });
@@ -6633,6 +6640,26 @@ TEST_F(AtomicDimerTest, MandatoryComplementPrecedesCurvatureEvidenceFit)
     const auto first = output.find(marker);
     ASSERT_NE(first, std::string::npos) << output;
     EXPECT_EQ(output.find(marker, first + marker.size()), std::string::npos)
+        << output;
+    EXPECT_NE(output.find("6 measured columns of 6"), std::string::npos)
+        << output;
+}
+
+TEST_F(AtomicDimerTest, ResolvedPosteriorMeasuresComplementWithoutRepeatedFits)
+{
+    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
+    verifyProgressiveMeasuredSpectrum(false, false, 0.0, 0, true);
+    const std::string output =
+        recoveryRootLog(testing::internal::GetCapturedStdout() +
+                        testing::internal::GetCapturedStderr());
+    const std::string marker = " measured columns of ";
+    std::size_t fits = 0;
+    for (auto at = output.find(marker); at != std::string::npos;
+         at = output.find(marker, at + marker.size()))
+        ++fits;
+    EXPECT_EQ(fits, 2u) << output;
+    EXPECT_NE(output.find("2 measured columns of 6"), std::string::npos)
         << output;
     EXPECT_NE(output.find("6 measured columns of 6"), std::string::npos)
         << output;
