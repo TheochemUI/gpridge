@@ -536,6 +536,7 @@ struct CliArgs {
     double ucb_kappa = -1.0;         // --ucb-kappa (<0 default)
     int use_triplet = -1;            // --use-triplet (-1 default)
     int dimer_use_global_gp = -1;    // --dimer-use-global-gp
+    int dimer_analytic_curvature = -1;  // --dimer-analytic-curvature
     int hutch_num_probes = -1;       // --gp-hutch-probes (<0 default)
     double inner_conv_tol = -1.0;    // --inner-conv-tol (<0 default)
     double gp_tol_divisor = -1.0;    // --gp-tol-divisor (<0 default)
@@ -1127,6 +1128,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Trust / certificates", "--dimer-use-global-gp <bool>",
      "Force the dimer burst to use the global GP instead of a local "
      "one; unset keeps the engine default."},
+    {"OCINEB / MMF burst", "--dimer-analytic-curvature <bool>",
+     "Use analytic GP curvature independently of the covariance solver; "
+     "unset keeps the solver-based default."},
     {"Trust / certificates", "--gp-hutch-probes N",
      "Hutchinson stochastic trace-estimator probe count; negative keeps "
      "the engine default. Default -1."},
@@ -1624,6 +1628,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--ucb-kappa", a.ucb_kappa);
     triOpt("--use-triplet", a.use_triplet);
     triOpt("--dimer-use-global-gp", a.dimer_use_global_gp);
+    triOpt("--dimer-analytic-curvature", a.dimer_analytic_curvature);
     intOpt("--gp-hutch-probes", a.hutch_num_probes);
     doubleOpt("--inner-conv-tol", a.inner_conv_tol);
     doubleOpt("--gp-tol-divisor", a.gp_tol_divisor);
@@ -2811,6 +2816,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     if (cli.use_triplet >= 0) config.use_triplet = cli.use_triplet != 0;
     if (cli.dimer_use_global_gp >= 0)
         config.dimer_use_global_gp = cli.dimer_use_global_gp != 0;
+    if (cli.dimer_analytic_curvature >= 0)
+        config.dimer_analytic_curvature = cli.dimer_analytic_curvature != 0;
     if (cli.hutch_num_probes >= 0)
         config.hutch_num_probes = cli.hutch_num_probes;
     if (cli.inner_conv_tol >= 0.0) config.inner_conv_tol = cli.inner_conv_tol;
