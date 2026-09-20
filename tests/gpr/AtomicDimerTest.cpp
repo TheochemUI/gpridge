@@ -6959,6 +6959,7 @@ void AtomicDimerTest::verifyAnalyticRefinementOmitsContourVariance(
     }
     dimer.setUseHssvdAnalyticCurvature(true);
     dimer.kappa_dimer_beta_ = 5.0;
+    dimer.transition_param.max_step_length = 0.2;
     gpr::Observation midpoint;
     midpoint.R = reference;
     midpoint.R(0, 3) += 0.02;
