@@ -579,10 +579,13 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
         warm = {previous->prior_absolute_variance,
                 previous->prior_relative_variance,
                 previous->prior_coupling_variance};
-    detail::maximizeEntryMarginal(coefficients, residual_sq, noise, fitted,
-                                  warm);
-    // Entry marginals initialize the three scales. Only joint evidence
-    // tests whether the measured contrast lies in their covariance span.
+    // Entry marginals initialize a cold fit. A retained joint optimum is
+    // already a point of the objective being extended by new columns;
+    // fitting it to independent marginals discards that joint information.
+    if (warm.empty())
+        detail::maximizeEntryMarginal(coefficients, residual_sq, noise, fitted);
+    else
+        fitted = warm;
     const auto initial = fitted;
     detail::maximizeEntryMarginal(coefficients, residual_sq, noise, fitted,
                                   initial, &joint);
