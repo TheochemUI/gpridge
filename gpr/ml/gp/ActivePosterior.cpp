@@ -280,6 +280,8 @@ struct ChartFitObjective {
     const EigenMatrix& fixed_covariance;
     std::shared_ptr<const geometry::CoordinateChart> chart;
     double log_output_variance;
+    linalg::MpiContext communication;
+    const linalg::LocalExecutor& execution;
     std::size_t evaluations = 0;
     ConditionalKernelProjection projection;
 
@@ -304,11 +306,13 @@ struct ChartFitObjective {
             ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
             ManifoldEnergyForceKernel kernel(chart, magnitude, length);
             derivatives.push_back(
-                kernel.jointEnergyGradientCovariance(positions));
+                kernel.jointEnergyGradientCovariance(positions, communication,
+                                                     execution));
             kernel.setDerivative(
                 ManifoldEnergyForceKernel::Derivative::LogLengthScale);
             derivatives.push_back(
-                kernel.jointEnergyGradientCovariance(positions));
+                kernel.jointEnergyGradientCovariance(positions, communication,
+                                                     execution));
         }
         EigenMatrix covariance;
         if (!conditioning.prepare(fixed_covariance + derivatives.front(),
@@ -1273,7 +1277,8 @@ void GaussianProcessRegression::selectCartesianResidual(
                                               pair_covariance.cols());
         ChartFitObjective objective{posterior,     state.conditioning,
                                     fit_positions, fixed,
-                                    chart,         log_output_variance};
+                                    chart,         log_output_variance,
+                                    backend().mpi(), backend().local()};
         Eigen::VectorXd theta(2), rho0(1);
         theta << initial_log_magnitude, std::log(initial_length);
         rho0 << initial_length;
