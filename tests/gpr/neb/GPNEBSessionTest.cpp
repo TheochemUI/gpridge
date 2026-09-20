@@ -2708,7 +2708,9 @@ TEST(GPNEBTest, IntegratedLeaseConditionsCanonicalGlobalRows)
         expected.R = actual.R;
         reference.gp().calculatePotentialDispatched(expected);
         EXPECT_TRUE(actual.E.isApprox(expected.E, 1e-12));
-        EXPECT_TRUE(actual.G.isApprox(expected.G, 1e-10));
+        EXPECT_TRUE(actual.G.isApprox(expected.G, 1e-10))
+            << "gradient difference=" << (actual.G - expected.G).norm()
+            << " reference norm=" << expected.G.norm();
         EXPECT_TRUE(session.gp.packInlaHyperparameters().isApprox(theta, 0.0));
     }
 }
