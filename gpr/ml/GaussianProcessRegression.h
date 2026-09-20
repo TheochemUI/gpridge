@@ -2856,6 +2856,13 @@ public:
     bool assembleExactHessian(const Eigen::VectorXd& x_ind,
                               const EigenMatrix& x, const Eigen::VectorXd& y,
                               int n_hyperparameters, Eigen::MatrixXd& H);
+    /// Assemble J^T H J directly from the columns of J, without probing
+    /// directions excluded by the parameter constraints.
+    bool assembleHessianInDirections(const Eigen::VectorXd& x_ind,
+                                    const EigenMatrix& x,
+                                    const Eigen::VectorXd& y,
+                                    const Eigen::MatrixXd& directions,
+                                    Eigen::MatrixXd& H);
     bool assembleExactHessianLocalDense(const Eigen::VectorXd& x_ind,
                                         const EigenMatrix& x,
                                         const Eigen::VectorXd& y,
@@ -2994,6 +3001,8 @@ private:
     /// LaplaceINLA::buildGrid throws); caller falls back to MAP.
     /// No across-call state.
     bool fitLaplaceFromScratch(LaplaceINLA& out);
+    [[nodiscard]] Eigen::MatrixXd hyperparameterDirections(
+        Eigen::Index parameter_count) const;
     struct LaplacePosteriorStamp;
     struct LaplacePosteriorSignature;
     struct LaplacePosteriorFactor {

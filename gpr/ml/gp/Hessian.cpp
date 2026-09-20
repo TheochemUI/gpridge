@@ -250,6 +250,20 @@ bool GaussianProcessRegression::assembleExactHessian(
     const Eigen::VectorXd& x_ind, const EigenMatrix& x,
     const Eigen::VectorXd& y, int n_hyperparameters, Eigen::MatrixXd& H)
 {
+    if (n_hyperparameters <= 0) {
+        H.resize(0, 0);
+        return false;
+    }
+    return assembleHessianInDirections(
+        x_ind, x, y,
+        Eigen::MatrixXd::Identity(n_hyperparameters, n_hyperparameters), H);
+}
+
+bool GaussianProcessRegression::assembleHessianInDirections(
+    const Eigen::VectorXd& x_ind, const EigenMatrix& x,
+    const Eigen::VectorXd& y, const Eigen::MatrixXd& directions,
+    Eigen::MatrixXd& H)
+{
     // Polarisation identity, symbolically validated in
     // python/tests/test_sympy_laplace.py::test_polarisation_identity_recovers_off_diagonal.
     // Uses p(p+1)/2 directional probes at theta*: p for the diagonal,
@@ -261,10 +275,10 @@ bool GaussianProcessRegression::assembleExactHessian(
     // the training-set factor, not on the probe direction. Structured
     // HS-SVD objectives instead reuse evaluateDirectionalCurvature so the
     // same Hessian probes are contracted through the orthonormal Psi basis.
-    const int p = n_hyperparameters;
+    const int p = static_cast<int>(directions.cols());
     H = Eigen::MatrixXd::Constant(p, p,
                                   std::numeric_limits<double>::quiet_NaN());
-    if (p <= 0) return false;
+    if (p <= 0 || directions.rows() < p || !directions.allFinite()) return false;
     if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
         hyperparameter_objective_mode_ ==
             HyperparameterObjectiveMode::LOCAL_LOO) {
@@ -496,10 +510,10 @@ bool GaussianProcessRegression::assembleExactHessian(
     const int n_off = p * (p - 1) / 2;
     const int n_probes = n_diag + n_off;
 
-    auto direction_for_probe = [p, n_diag](int probe_idx) {
-        Eigen::VectorXd direction = Eigen::VectorXd::Zero(p);
+    auto direction_for_probe = [p, n_diag, &directions](int probe_idx) {
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(directions.rows());
         if (probe_idx < n_diag) {
-            direction(probe_idx) = 1.0;
+            direction = directions.col(probe_idx);
             return direction;
         }
 
@@ -508,8 +522,7 @@ bool GaussianProcessRegression::assembleExactHessian(
             const int row_count = p - i - 1;
             if (off_idx < row_count) {
                 const int j = i + 1 + off_idx;
-                direction(i) = 1.0;
-                direction(j) = 1.0;
+                direction = directions.col(i) + directions.col(j);
                 return direction;
             }
             off_idx -= row_count;
