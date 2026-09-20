@@ -1090,7 +1090,8 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     // Pass the actual training targets (energy_and_gradient) so the
     // directional oracle's `if (b.rows() != y.rows())
     // calculateMeanPrediction(y)` guard fires correctly when b is stale.
-    const Eigen::MatrixXd directions = hyperparameterDirections(theta_star.size());
+    const Eigen::MatrixXd directions =
+        hyperparameterDirections(theta_star.size());
     Eigen::VectorXd y_for_curv;
     if (energy_and_gradient.size() > 0)
         y_for_curv = energy_and_gradient;
@@ -1098,13 +1099,18 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
         y_for_curv = b;  // solved target fallback
     Eigen::MatrixXd H;
     const bool hessian_ok =
-        assembleHessianInDirections(R_indices, R_matrix, y_for_curv, directions, H);
+        assembleHessianInDirections(R_indices, R_matrix, y_for_curv,
+                                    directions, H);
     if (!hessian_ok) return false;
     if (!symmetrizeObservedInformation(H)) return false;
 
     try {
         out.setTheta0(theta_star);
-        out.setHessian(H, directions);
+        if (directions.cols() == theta_star.size()) {
+            out.setHessian(H);
+        } else {
+            out.setHessian(H, directions);
+        }
         // Axial-only CCD grid (1 + 2p points = 9 at p = 4) instead of
         // the full 1 + 2p + 2^p (= 25) grid. Drops 16 of the 25
         // per-call Cholesky factorisations of the full-grid
