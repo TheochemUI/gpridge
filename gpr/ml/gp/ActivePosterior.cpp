@@ -1269,6 +1269,7 @@ void GaussianProcessRegression::selectCartesianResidual(
     settings.common.max_iter = 0;
     settings.use_tail_lower_barrier = false;
     const double log_output_variance = std::log(outputVarianceScaleSquared());
+    Eigen::VectorXd standalone_start;
     for (const bool include_pairs: {false, true}) {
         ConditionalPosterior posterior = background;
         const EigenMatrix fixed =
@@ -1324,9 +1325,17 @@ void GaussianProcessRegression::selectCartesianResidual(
                 improveMapStart(std::move(warm), config, evaluate_map, theta,
                                 initial, gradient);
         }
+        // The standalone optimum seeds the sum only when it improves the
+        // sum's own MAP objective. Its covariance changes in the sum, so
+        // this start still goes through the composite optimizer.
+        const bool component_start_used =
+            include_pairs &&
+            improveMapStart(standalone_start, config, evaluate_map, theta,
+                            initial, gradient);
+        warm_start_used = warm_start_used || component_start_used;
         // A stationary warm start keeps the retained candidate as it is.
         const bool stationary_warm_start =
-            warm_start_used &&
+            warm_start_used && !component_start_used &&
             warmStartStationary(fit_start, fit_start_gradient, theta, gradient,
                                 settings.common.tolerance_sol);
         bool optimized = std::isfinite(initial) && gradient.allFinite();
@@ -1350,6 +1359,7 @@ void GaussianProcessRegression::selectCartesianResidual(
                     gradient.allFinite() && posterior.valid();
         const bool feasible = std::isfinite(value) && value <= initial &&
                               gradient.allFinite() && posterior.valid();
+        if (!include_pairs && feasible) standalone_start = theta;
         if (feasible) posterior.prepareLocalPrediction();
         const double nlml = feasible ? posterior.negativeLogLikelihood()
                                      : std::numeric_limits<double>::infinity();
@@ -1465,6 +1475,7 @@ void GaussianProcessRegression::selectEnvironmentResidual(
     settings.active_parameters.clear();
     settings.common.max_iter = 0;
     settings.use_tail_lower_barrier = false;
+    Eigen::VectorXd standalone_start;
     for (const bool include_pairs: {false, true}) {
         ConditionalPosterior posterior = background;
         const EigenMatrix fixed =
@@ -1544,9 +1555,17 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             warm_start_used = improveMapStart(warm, config, evaluate_map, theta,
                                               initial, gradient);
         }
+        // The standalone optimum seeds the sum only when it improves the
+        // sum's own MAP objective. Its covariance changes in the sum, so
+        // this start still goes through the composite optimizer.
+        const bool component_start_used =
+            include_pairs &&
+            improveMapStart(standalone_start, config, evaluate_map, theta,
+                            initial, gradient);
+        warm_start_used = warm_start_used || component_start_used;
         // A stationary warm start keeps the retained candidate as it is.
         const bool stationary_warm_start =
-            warm_start_used &&
+            warm_start_used && !component_start_used &&
             warmStartStationary(fit_start, fit_start_gradient, theta, gradient,
                                 settings.common.tolerance_sol);
         bool optimized = std::isfinite(initial) && gradient.allFinite();
@@ -1570,6 +1589,7 @@ void GaussianProcessRegression::selectEnvironmentResidual(
                     gradient.allFinite() && posterior.valid();
         const bool feasible = std::isfinite(value) && value <= initial &&
                               gradient.allFinite() && posterior.valid();
+        if (!include_pairs && feasible) standalone_start = theta;
         if (settings.common.report_level >= 2) {
             for (Eigen::Index i = 0; i < theta.size(); ++i)
                 std::fprintf(stderr,
@@ -1747,6 +1767,7 @@ void GaussianProcessRegression::selectAdditivePairResidual(
     settings.active_parameters.clear();
     settings.common.max_iter = 0;
     settings.use_tail_lower_barrier = false;
+    Eigen::VectorXd standalone_start;
     for (const bool include_pairs: {false, true}) {
         ConditionalPosterior posterior = background;
         const EigenMatrix fixed =
@@ -1824,9 +1845,17 @@ void GaussianProcessRegression::selectAdditivePairResidual(
             warm_start_used = improveMapStart(warm, config, evaluate_map, theta,
                                               initial, gradient);
         }
+        // The standalone optimum seeds the sum only when it improves the
+        // sum's own MAP objective. Its covariance changes in the sum, so
+        // this start still goes through the composite optimizer.
+        const bool component_start_used =
+            include_pairs &&
+            improveMapStart(standalone_start, config, evaluate_map, theta,
+                            initial, gradient);
+        warm_start_used = warm_start_used || component_start_used;
         // A stationary warm start keeps the retained candidate as it is.
         const bool stationary_warm_start =
-            warm_start_used &&
+            warm_start_used && !component_start_used &&
             warmStartStationary(fit_start, fit_start_gradient, theta, gradient,
                                 settings.common.tolerance_sol);
         bool optimized = std::isfinite(initial) && gradient.allFinite();
@@ -1850,6 +1879,7 @@ void GaussianProcessRegression::selectAdditivePairResidual(
                     gradient.allFinite() && posterior.valid();
         const bool feasible = std::isfinite(value) && value <= initial &&
                               gradient.allFinite() && posterior.valid();
+        if (!include_pairs && feasible) standalone_start = theta;
         if (feasible) posterior.prepareLocalPrediction();
         const double nlml = feasible ? posterior.negativeLogLikelihood()
                                      : std::numeric_limits<double>::infinity();
