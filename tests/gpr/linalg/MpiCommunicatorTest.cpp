@@ -337,9 +337,8 @@ TEST(MpiCommunicatorTest, ChartCandidatesShareAssemblyAcrossTheirFittingGroup)
     constraints.rightCols(3).setIdentity();
     Eigen::VectorXd anchor(6);
     anchor << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
-    const auto chart =
-        std::make_shared<gpr::geometry::AffineCoordinateChart>(anchor,
-                                                               constraints);
+    const auto chart = std::make_shared<gpr::geometry::AffineCoordinateChart>(
+        anchor, constraints);
     Kernel kernel(chart, 1.3 + color, 0.8);
     const int maximum = LocalExecutor::parallelAvailable() ? 4 : 1;
     for (const Eigen::Index count: {Eigen::Index{1}, Eigen::Index{3 + color}}) {
@@ -348,12 +347,13 @@ TEST(MpiCommunicatorTest, ChartCandidatesShareAssemblyAcrossTheirFittingGroup)
             positions(row, 3) += 0.1 * row;
             positions(row, 4) += 0.07 * row;
         }
-        for (const auto mode:
-             {Kernel::Derivative::Value, Kernel::Derivative::LogMagnitudeVariance,
-              Kernel::Derivative::LogLengthScale,
-              Kernel::Derivative::LogLengthScale2}) {
+        for (const auto mode: {Kernel::Derivative::Value,
+                               Kernel::Derivative::LogMagnitudeVariance,
+                               Kernel::Derivative::LogLengthScale,
+                               Kernel::Derivative::LogLengthScale2}) {
             kernel.setDerivative(mode);
-            const auto expected = kernel.jointEnergyGradientCovariance(positions);
+            const auto expected =
+                kernel.jointEnergyGradientCovariance(positions);
             for (int workers = 1; workers <= maximum; ++workers) {
                 gpr::PhaseTimers::chart_assembly_tiles.store(
                     0, std::memory_order_relaxed);
@@ -364,7 +364,7 @@ TEST(MpiCommunicatorTest, ChartCandidatesShareAssemblyAcrossTheirFittingGroup)
                     gpr::PhaseTimers::chart_assembly_tiles.load(
                         std::memory_order_relaxed);
                 ASSERT_EQ(MPI_Allreduce(MPI_IN_PLACE, &global_tiles, 1,
-                                         MPI_DOUBLE, MPI_SUM, group.view().comm),
+                                        MPI_DOUBLE, MPI_SUM, group.view().comm),
                           MPI_SUCCESS);
                 EXPECT_EQ(global_tiles, count * count);
             }

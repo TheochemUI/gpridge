@@ -1276,10 +1276,9 @@ void GaussianProcessRegression::selectCartesianResidual(
             include_pairs ? pair_covariance
                           : EigenMatrix::Zero(pair_covariance.rows(),
                                               pair_covariance.cols());
-        ChartFitObjective objective{posterior,     state.conditioning,
-                                    fit_positions, fixed,
-                                    chart,         log_output_variance,
-                                    backend().mpi(), backend().local()};
+        ChartFitObjective objective{
+            posterior, state.conditioning,  fit_positions,   fixed,
+            chart,     log_output_variance, backend().mpi(), backend().local()};
         Eigen::VectorXd theta(2), rho0(1);
         theta << initial_log_magnitude, std::log(initial_length);
         rho0 << initial_length;
