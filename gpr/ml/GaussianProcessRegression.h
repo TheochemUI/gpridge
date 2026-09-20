@@ -408,9 +408,10 @@ public:
         return environment_residuals_;
     }
     /// Compare an additive two-body correction, one squared-exponential per
-    /// pair type on the inverse distance summed over the pairs, alone and on
-    /// top of the pair correction. Selected only if NLML and geometry LOO
-    /// improve. One measured row then moves every pair of its type.
+    /// chemical pair type on the inverse distance summed over the pairs,
+    /// alone and on top of the pair correction. Environment refinements
+    /// share their declared chemical parent in this component. Selected
+    /// only if NLML and geometry LOO improve.
     void setAdditivePairResiduals(bool enabled) noexcept
     {
         additive_pair_residuals_ = enabled;
