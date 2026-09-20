@@ -295,32 +295,33 @@ std::vector<Eigen::MatrixXd> AdditivePairKernel::jointWithLogLengthDerivatives(
         channels,
         Eigen::MatrixXd::Zero(n * (1 + dimensions), n * (1 + dimensions)));
     const auto owned = ownedConfigurationPairs(n, communication);
-    const std::size_t workers =
-        std::min(owned.size(), static_cast<std::size_t>(execution.concurrency()));
+    const std::size_t workers = std::min(
+        owned.size(), static_cast<std::size_t>(execution.concurrency()));
     linalg::assembleCollectively(communication, result, [&] {
-      execution.forEach(workers, [&](std::size_t worker) {
-        std::vector<Eigen::MatrixXd> blocks;
-        for (std::size_t task = worker; task < owned.size(); task += workers) {
-            const auto [i, j, index] = owned[task];
-            configurationPairBlocks(features[static_cast<std::size_t>(i)],
-                                    features[static_cast<std::size_t>(j)],
-                                    pairs, dimensions, length_scales,
-                                    magnitude_variance, types, blocks);
-            for (std::size_t channel = 0; channel < channels; ++channel) {
-                const auto& block = blocks[channel];
-                auto& out = result[channel];
-                for (Eigen::Index lc = -1; lc < dimensions; ++lc)
-                    for (Eigen::Index rc = -1; rc < dimensions; ++rc) {
-                        const double value = block(1 + lc, 1 + rc);
-                        out(channelOffset(lc, n) + i,
-                            channelOffset(rc, n) + j) = value;
-                        if (i != j)
-                            out(channelOffset(rc, n) + j,
-                                channelOffset(lc, n) + i) = value;
-                    }
+        execution.forEach(workers, [&](std::size_t worker) {
+            std::vector<Eigen::MatrixXd> blocks;
+            for (std::size_t task = worker; task < owned.size();
+                 task += workers) {
+                const auto [i, j, index] = owned[task];
+                configurationPairBlocks(features[static_cast<std::size_t>(i)],
+                                        features[static_cast<std::size_t>(j)],
+                                        pairs, dimensions, length_scales,
+                                        magnitude_variance, types, blocks);
+                for (std::size_t channel = 0; channel < channels; ++channel) {
+                    const auto& block = blocks[channel];
+                    auto& out = result[channel];
+                    for (Eigen::Index lc = -1; lc < dimensions; ++lc)
+                        for (Eigen::Index rc = -1; rc < dimensions; ++rc) {
+                            const double value = block(1 + lc, 1 + rc);
+                            out(channelOffset(lc, n) + i,
+                                channelOffset(rc, n) + j) = value;
+                            if (i != j)
+                                out(channelOffset(rc, n) + j,
+                                    channelOffset(lc, n) + i) = value;
+                        }
+                }
             }
-        }
-      });
+        });
     });
     return result;
 }
@@ -334,87 +335,94 @@ Eigen::VectorXd AdditivePairKernel::contractJointLogLengthDerivatives(
 {
     const Eigen::Index n = static_cast<Eigen::Index>(features.size());
     const auto owned = ownedConfigurationPairs(n, communication);
-    const std::size_t workers =
-        std::min(owned.size(), static_cast<std::size_t>(execution.concurrency()));
+    const std::size_t workers = std::min(
+        owned.size(), static_cast<std::size_t>(execution.concurrency()));
     std::array<Eigen::MatrixXd, 1> products{
         Eigen::MatrixXd::Zero(1 + length_scales.size(), n * (n + 1) / 2)};
     linalg::assembleCollectively(communication, products, [&] {
-      if (weight.rows() != n * (1 + dimensions) ||
-          weight.cols() != weight.rows())
-          throw std::invalid_argument("pair derivative weight has invalid shape");
-    std::vector<std::vector<Eigen::Index>> by_type(length_scales.size());
-    for (std::size_t p = 0; p < pairs.size(); ++p)
-        by_type.at(pairs[p].type).push_back(static_cast<Eigen::Index>(p));
-    std::vector<bool> selected(length_scales.size(), false);
-    for (const auto type: types)
-        selected.at(type) = true;
-    PhaseTimers::pair_contraction_tiles.fetch_add(
-        owned.size(), std::memory_order_relaxed);
-    execution.forEach(workers, [&](std::size_t worker) {
-      Eigen::MatrixXd block(1 + dimensions, 1 + dimensions);
-      for (std::size_t task = worker; task < owned.size(); task += workers) {
-            const auto [i, j, index] = owned[task];
-            auto part = products.front().col(index);
-            const auto& left = features[i];
-            const auto& right = features[j];
-            // Off-diagonal configuration blocks include their transposes.
-            // The adjoint need not be symmetric.
-            for (Eigen::Index lc = -1; lc < dimensions; ++lc)
-                for (Eigen::Index rc = -1; rc < dimensions; ++rc) {
-                    const auto row = channelOffset(lc, n) + i;
-                    const auto col = channelOffset(rc, n) + j;
-                    block(1 + lc, 1 + rc) =
-                        weight(row, col) + (i != j ? weight(col, row) : 0.0);
-                }
-            for (Eigen::Index type = 0; type < length_scales.size(); ++type) {
-                const double s = 1.0 / (length_scales(type) * length_scales(type));
-                for (const auto p: by_type[type])
-                    for (const auto q: by_type[type]) {
-                        const auto& a = pairs[p];
-                        const auto& b = pairs[q];
-                        double l = 0.0, r = 0.0, mixed = 0.0;
-                        for (int c = 0; c < 3; ++c) {
-                            const auto ac = 1 + 3 * a.first + c;
-                            const auto bc = 1 + 3 * b.first + c;
-                            l += left.gradient(p, c) *
-                                 (block(ac, 0) -
-                                  (a.second >= 0
-                                       ? block(1 + 3 * a.second + c, 0)
-                                       : 0.0));
-                            r += right.gradient(q, c) *
-                                 (block(0, bc) -
-                                  (b.second >= 0
-                                       ? block(0, 1 + 3 * b.second + c)
-                                       : 0.0));
-                            for (int d = 0; d < 3; ++d) {
-                                const auto bd = 1 + 3 * b.first + d;
-                                double w = block(ac, bd);
-                                if (a.second >= 0)
-                                    w -= block(1 + 3 * a.second + c, bd);
-                                if (b.second >= 0)
-                                    w -= block(ac, 1 + 3 * b.second + d);
-                                if (a.second >= 0 && b.second >= 0)
-                                    w += block(1 + 3 * a.second + c,
-                                               1 + 3 * b.second + d);
-                                mixed += left.gradient(p, c) *
-                                         right.gradient(q, d) * w;
-                            }
-                        }
-                        const double delta = left.u(p) - right.u(q);
-                        const double k = magnitude_variance *
-                                         std::exp(-0.5 * s * delta * delta);
-                        const auto contract = [&](const PairTermWeights& w) {
-                            return w.energy * block(0, 0) + w.left * l +
-                                   w.right * r + w.product * mixed;
-                        };
-                        part(0) += contract(pairTermWeights(k, s, delta, false));
-                        if (selected[type])
-                            part(type + 1) +=
-                                contract(pairTermWeights(k, s, delta, true));
+        if (weight.rows() != n * (1 + dimensions) ||
+            weight.cols() != weight.rows())
+            throw std::invalid_argument(
+                "pair derivative weight has invalid shape");
+        std::vector<std::vector<Eigen::Index>> by_type(length_scales.size());
+        for (std::size_t p = 0; p < pairs.size(); ++p)
+            by_type.at(pairs[p].type).push_back(static_cast<Eigen::Index>(p));
+        std::vector<bool> selected(length_scales.size(), false);
+        for (const auto type: types)
+            selected.at(type) = true;
+        PhaseTimers::pair_contraction_tiles.fetch_add(
+            owned.size(), std::memory_order_relaxed);
+        execution.forEach(workers, [&](std::size_t worker) {
+            Eigen::MatrixXd block(1 + dimensions, 1 + dimensions);
+            for (std::size_t task = worker; task < owned.size();
+                 task += workers) {
+                const auto [i, j, index] = owned[task];
+                auto part = products.front().col(index);
+                const auto& left = features[i];
+                const auto& right = features[j];
+                // Off-diagonal configuration blocks include their transposes.
+                // The adjoint need not be symmetric.
+                for (Eigen::Index lc = -1; lc < dimensions; ++lc)
+                    for (Eigen::Index rc = -1; rc < dimensions; ++rc) {
+                        const auto row = channelOffset(lc, n) + i;
+                        const auto col = channelOffset(rc, n) + j;
+                        block(1 + lc, 1 + rc) =
+                            weight(row, col) +
+                            (i != j ? weight(col, row) : 0.0);
                     }
+                for (Eigen::Index type = 0; type < length_scales.size();
+                     ++type) {
+                    const double s =
+                        1.0 / (length_scales(type) * length_scales(type));
+                    for (const auto p: by_type[type])
+                        for (const auto q: by_type[type]) {
+                            const auto& a = pairs[p];
+                            const auto& b = pairs[q];
+                            double l = 0.0, r = 0.0, mixed = 0.0;
+                            for (int c = 0; c < 3; ++c) {
+                                const auto ac = 1 + 3 * a.first + c;
+                                const auto bc = 1 + 3 * b.first + c;
+                                l += left.gradient(p, c) *
+                                     (block(ac, 0) -
+                                      (a.second >= 0
+                                           ? block(1 + 3 * a.second + c, 0)
+                                           : 0.0));
+                                r += right.gradient(q, c) *
+                                     (block(0, bc) -
+                                      (b.second >= 0
+                                           ? block(0, 1 + 3 * b.second + c)
+                                           : 0.0));
+                                for (int d = 0; d < 3; ++d) {
+                                    const auto bd = 1 + 3 * b.first + d;
+                                    double w = block(ac, bd);
+                                    if (a.second >= 0)
+                                        w -= block(1 + 3 * a.second + c, bd);
+                                    if (b.second >= 0)
+                                        w -= block(ac, 1 + 3 * b.second + d);
+                                    if (a.second >= 0 && b.second >= 0)
+                                        w += block(1 + 3 * a.second + c,
+                                                   1 + 3 * b.second + d);
+                                    mixed += left.gradient(p, c) *
+                                             right.gradient(q, d) * w;
+                                }
+                            }
+                            const double delta = left.u(p) - right.u(q);
+                            const double k = magnitude_variance *
+                                             std::exp(-0.5 * s * delta * delta);
+                            const auto contract =
+                                [&](const PairTermWeights& w) {
+                                    return w.energy * block(0, 0) + w.left * l +
+                                           w.right * r + w.product * mixed;
+                                };
+                            part(0) +=
+                                contract(pairTermWeights(k, s, delta, false));
+                            if (selected[type])
+                                part(type + 1) += contract(
+                                    pairTermWeights(k, s, delta, true));
+                        }
+                }
             }
-        }
-    });
+        });
     });
     // A fixed configuration-pair order makes the final contraction identical
     // for local workers and for any partition of the fitting communicator.
