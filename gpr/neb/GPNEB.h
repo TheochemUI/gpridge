@@ -473,6 +473,9 @@ struct GPNEBConfig {
     // the dimer and its action certificates use the constrained scalar-energy
     // posterior. Set false to prefer an eligible per-image model generally.
     bool dimer_use_global_gp = true;
+    /// Select analytic GP curvature independently of the covariance solver.
+    /// An unset override retains the solver-based selection.
+    std::optional<bool> dimer_analytic_curvature;
     bool has_initial_path = false;
     EigenMatrix initial_path;
     /// Spring rest lengths (one per segment of initial_path) a warm-started
