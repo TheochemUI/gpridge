@@ -12,7 +12,11 @@
 #include <limits>
 #include <optional>
 #include <random>
+#include <utility>
 #include <vector>
+
+#include "../linalg/MpiCollectives.h"
+#include "../linalg/ProbeExecutor.h"
 
 namespace gpr::optim {
 
@@ -47,6 +51,8 @@ struct MeasuredHessianColumn {
 /// reported inflation is the largest column factor.
 struct SmoothedCurvatureSpectrum {
     bool valid = false;
+    /// Spectrum samples evaluated by this process.
+    Eigen::Index local_samples = 0;
     /// Posterior mean of the k-th smallest eigenvalue, from samples of the
     /// entrywise posterior; level repulsion from uncertain entries shifts
     /// the low end down, which the eigenvalues of the mean matrix
@@ -424,21 +430,33 @@ inline void maximizeEntryMarginal(
 
 }  // namespace detail
 
+namespace detail {
+
+struct PreparedCurvatureSpectrum {
+    bool valid = false;
+    SmoothedCurvatureSpectrum spectrum;
+    Eigen::MatrixXd mean;
+    Eigen::VectorXd precision;
+    ConditionedEntryErrors posterior;
+    ConditionedEntryErrors floor_posterior;
+};
+
 /// Smooth the surrogate prior with the measured columns. Directions,
 /// actions and variances are coordinates in one orthonormal basis of the
 /// physical space; the prior is the surrogate Hessian in the same
 /// coordinates (a zero matrix when no surrogate is available).
-inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
+inline PreparedCurvatureSpectrum prepareSmoothedCurvature(
     const Eigen::MatrixXd& prior,
     const std::vector<MeasuredHessianColumn>& columns,
     const SmoothedCurvatureSpectrum* previous = nullptr)
 {
-    SmoothedCurvatureSpectrum out;
+    PreparedCurvatureSpectrum prepared;
+    auto& out = prepared.spectrum;
     const Eigen::Index d = prior.rows();
     if (d == 0 || prior.cols() != d || !prior.allFinite() || columns.empty())
-        return out;
+        return prepared;
     const Eigen::Index m = static_cast<Eigen::Index>(columns.size());
-    if (m > d) return out;
+    if (m > d) return prepared;
     Eigen::MatrixXd directions(d, m), actions(d, m), variances(d, m);
     for (Eigen::Index j = 0; j < m; ++j) {
         const auto& column = columns[static_cast<std::size_t>(j)];
@@ -446,7 +464,7 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
             column.variance.size() != d || !column.direction.allFinite() ||
             !column.action.allFinite() || !column.variance.allFinite() ||
             !(column.variance.array() > 0.0).all())
-            return out;
+            return prepared;
         directions.col(j) = column.direction;
         actions.col(j) = column.action;
         variances.col(j) = column.variance;
@@ -455,7 +473,7 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
                                        static_cast<double>(d));
     if ((directions.transpose() * directions - Eigen::MatrixXd::Identity(m, m))
             .norm() > tolerance)
-        return out;
+        return prepared;
     // Orthonormal basis with the measured directions leading.
     Eigen::MatrixXd Q = Eigen::MatrixXd::Identity(d, d);
     {
@@ -468,7 +486,7 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
                 Q.col(j) -= Q.leftCols(j) *
                             (Q.leftCols(j).transpose() * Q.col(j)).eval();
             const double norm = Q.col(j).norm();
-            if (!(norm > tolerance)) return out;
+            if (!(norm > tolerance)) return prepared;
             Q.col(j) /= norm;
         }
     }
@@ -535,7 +553,7 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
     // enters it directly.
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> surrogate(
         symmetric_prior);
-    if (surrogate.info() != Eigen::Success) return out;
+    if (surrogate.info() != Eigen::Success) return prepared;
     const Eigen::MatrixXd W = Q.transpose() * surrogate.eigenvectors();
     const Eigen::MatrixXd W2 = W.array().square().matrix();
     const Eigen::VectorXd lambda2 = surrogate.eigenvalues().array().square();
@@ -614,12 +632,12 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
             ++entry;
         }
     }
-    const auto posterior = detail::conditionEntryErrors(
+    auto posterior = detail::conditionEntryErrors(
         loading, coupling_variance, precision, weighted_residual);
-    const auto floor_posterior = detail::conditionEntryErrors(
+    auto floor_posterior = detail::conditionEntryErrors(
         loading, coupling_variance, floor_precision,
         Eigen::VectorXd::Zero(entries));
-    if (!posterior.valid || !floor_posterior.valid) return out;
+    if (!posterior.valid || !floor_posterior.valid) return prepared;
     Eigen::MatrixXd H = P;
     entry = 0;
     for (Eigen::Index a = 0; a < d; ++a)
@@ -630,26 +648,69 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(H);
     if (spectrum.info() != Eigen::Success ||
         !spectrum.eigenvalues().allFinite())
-        return out;
+        return prepared;
     out.mean_curvatures = spectrum.eigenvalues();
     out.modes = Q * spectrum.eigenvectors();
     out.hessian = Q * H * Q.transpose();
     out.measured_span = directions;
+    prepared.mean = std::move(H);
+    prepared.precision = std::move(precision);
+    prepared.posterior = std::move(posterior);
+    prepared.floor_posterior = std::move(floor_posterior);
+    prepared.valid = out.modes.allFinite() && out.hessian.allFinite();
+    return prepared;
+}
+
+}  // namespace detail
+
+/// Condition measured Hessian columns, then distribute independent spectrum
+/// samples over the supplied process group. Local contexts enter no MPI.
+inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
+    const Eigen::MatrixXd& prior,
+    const std::vector<MeasuredHessianColumn>& columns,
+    const SmoothedCurvatureSpectrum* previous = nullptr,
+    const linalg::MpiContext& context = linalg::MpiContext::local())
+{
+    auto prepared = detail::prepareSmoothedCurvature(prior, columns, previous);
+    double failed = prepared.valid ? 0.0 : 1.0;
+    linalg::ordered_sum_bcast(&failed, 1, context);
+    if (failed != 0.0) return {};
+    auto out = std::move(prepared.spectrum);
+    const Eigen::Index d = prior.rows();
+    const Eigen::Index entries = prepared.precision.size();
+    const auto& H = prepared.mean;
+    const auto& precision = prepared.precision;
+    const auto& posterior = prepared.posterior;
+    const auto& floor_posterior = prepared.floor_posterior;
     // Posterior of the sorted eigenvalues from correlated Gaussian matrix
     // samples around the posterior mean. The spreads describe posterior
     // uncertainty; their Monte Carlo estimation error is separate.
     const Eigen::Index samples = detail::kSpectrumSamples;
-    std::mt19937_64 rng(0x5eedu);
-    std::normal_distribution<double> normal;
-    Eigen::MatrixXd drawn(samples, d), drawn_floor(samples, d),
-        drawn_measured(samples, d);
-    Eigen::MatrixXd perturbed(d, d);
+    // Saved stream states reproduce the serial draws without storing an
+    // entries-by-samples noise matrix. Each callback owns its random state.
+    struct RandomState {
+        std::mt19937_64 engine{0x5eedu};
+        std::normal_distribution<double> normal;
+    };
+    RandomState stream;
+    std::vector<RandomState> streams;
+    streams.reserve(samples);
     for (Eigen::Index n = 0; n < samples; ++n) {
+        streams.push_back(stream);
+        for (Eigen::Index j = 0; j < entries + d; ++j)
+            (void)stream.normal(stream.engine);
+    }
+    Eigen::MatrixXd drawn = Eigen::MatrixXd::Zero(samples, d);
+    Eigen::MatrixXd drawn_floor = drawn, drawn_measured = drawn;
+    Eigen::VectorXi owned = Eigen::VectorXi::Zero(samples);
+    const auto sample = [&](int n) {
+        auto random = streams[static_cast<std::size_t>(n)];
         Eigen::VectorXd entry_noise(entries), latent_noise(d);
         for (Eigen::Index j = 0; j < entries; ++j)
-            entry_noise(j) = normal(rng);
+            entry_noise(j) = random.normal(random.engine);
         for (Eigen::Index k = 0; k < d; ++k)
-            latent_noise(k) = normal(rng);
+            latent_noise(k) = random.normal(random.engine);
+        Eigen::MatrixXd perturbed(d, d);
         const Eigen::VectorXd draw =
             posterior.independent_deviation.cwiseProduct(entry_noise) +
             posterior.correlated_factor * latent_noise;
@@ -659,7 +720,7 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
         for (int pass = 0; pass < 3; ++pass) {
             const Eigen::VectorXd& delta = pass == 1 ? floor_draw : draw;
             perturbed = H;
-            entry = 0;
+            Eigen::Index entry = 0;
             for (Eigen::Index a = 0; a < d; ++a)
                 for (Eigen::Index b = a; b < d; ++b) {
                     if (pass != 2 || precision(entry) > 0.0)
@@ -671,13 +732,26 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
                 perturbed, Eigen::EigenvaluesOnly);
             if (sampled.info() != Eigen::Success ||
                 !sampled.eigenvalues().allFinite())
-                return out;
+                return std::numeric_limits<double>::quiet_NaN();
             (pass == 0   ? drawn
              : pass == 1 ? drawn_floor
                          : drawn_measured)
                 .row(n) = sampled.eigenvalues().transpose();
         }
-    }
+        owned(n) = 1;
+        return 1.0;
+    };
+    const auto status = linalg::ProbeExecutor{}.run(
+        static_cast<int>(samples), sample,
+        linalg::KernelInverse::Kind::RankLocal, context);
+    if (!status.allFinite()) return out;
+    out.local_samples = owned.sum();
+    linalg::disjoint_sum_bcast(drawn.data(), static_cast<int>(drawn.size()),
+                               context);
+    linalg::disjoint_sum_bcast(drawn_floor.data(),
+                               static_cast<int>(drawn_floor.size()), context);
+    linalg::disjoint_sum_bcast(drawn_measured.data(),
+                               static_cast<int>(drawn_measured.size()), context);
     out.curvatures = drawn.colwise().mean().transpose();
     out.spreads.resize(d);
     out.floors.resize(d);
