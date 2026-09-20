@@ -782,7 +782,7 @@ TEST(GPNEBTest, RefinedInitialDesignRetainsPurchasedRowsWithoutRepeatingCalls)
     EXPECT_EQ(session.training_obs.R.rows(), 5);
     session.syncTrainingMultiplicity();
     EXPECT_EQ(session.training_multiplicity,
-              (std::vector<std::uint64_t>(5, 1)));
+              (std::vector<int>(5, 1)));
     const auto revision = session.trainingRevision();
     const auto repeated =
         gpr::neb::gpNEB(oracle, initial, final, 3, config, &session);
@@ -790,7 +790,7 @@ TEST(GPNEBTest, RefinedInitialDesignRetainsPurchasedRowsWithoutRepeatingCalls)
     EXPECT_EQ(calls, 5);
     EXPECT_EQ(session.trainingRevision(), revision);
     EXPECT_EQ(session.training_multiplicity,
-              (std::vector<std::uint64_t>(5, 1)));
+              (std::vector<int>(5, 1)));
 }
 
 TEST(GPNEBTest, ActiveLearningSessionMergesDuplicateGlobalRowsWeighted)
