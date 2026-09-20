@@ -1695,10 +1695,10 @@ public:
     }
     /// The anneal stage before the local MAP fit (AnnealStage.h): a box
     /// ensemble of `replicas` chains with `budget` work units, run on the
-    /// first fit and on every `every`-th fit after it. A zero budget
-    /// disables the stage.
+    /// first fit and on every `every`-th fit after it.
     /// `enabled` turns the stage on. A zero `budget` spends what the last
-    /// local fit spent (at least one evaluation per parameter plus one);
+    /// local fit spent (at least one evaluation per independent, unpinned
+    /// parameter plus one);
     /// a zero `every` runs the stage on the first full fit and then only
     /// on evidence against the surrogate (a measured force error at or
     /// above the force tolerance, or a local fit that did not converge);
