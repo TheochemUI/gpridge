@@ -157,6 +157,12 @@ through =gpr_optim/SeedKernel.h=. =readSeedKernelAtomTypes= restores a reactive
 type map before GP initialization while checking physical atom identity,
 frozen geometry, the cell, and pair ordering.
 
+The =pairCutoff= record stores the descriptor cutoff and switching width.
+Both must match the destination atom configuration and covariance operator
+before any seed parameters are installed. A record without =pairCutoff=
+describes an unbounded inverse-distance descriptor. Importing such a seed
+into a cutoff model is rejected.
+
 * Independent covariance components
 
 A seed with chart or heat components uses version-two identity metadata
