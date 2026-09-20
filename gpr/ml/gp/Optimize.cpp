@@ -992,6 +992,18 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
             witness = std::move(measured);
         }
     }
+    if (active_posterior_ && overconfident) {
+        // The measured contradiction is against the combined posterior.
+        // Refitting only its conditional correction keeps the background
+        // fixed at its anchors and cannot reassess that part of the model.
+        mode_refit_policy_.reset();
+        if (report_level >= 1)
+            log_man << "Minimum-mode refit: full fit of contradicted combined "
+                       "posterior, force uncertainty "
+                    << force_sd << ", measured force error " << force_error
+                    << "\n";
+        return false;
+    }
     if (full_length_fit) {
         // Any acquired contradiction can require a richer kernel, even
         // when another acquired row has high, calibrated uncertainty.
@@ -1070,7 +1082,8 @@ bool GaussianProcessRegression::selectModeRefit(const Observation& oracle,
         /*require_parameter_reduction=*/!active_posterior_refits_);
     if (active.empty()) {
         residual_model_refit_ =
-            active_posterior_refits_ && std::isfinite(force_tolerance) &&
+            active_posterior_refits_ && !active_posterior_ &&
+            std::isfinite(force_tolerance) &&
             force_tolerance > 0.0 && std::isfinite(force_sd) &&
             std::isfinite(force_error) &&
             ((force_sd < force_tolerance && force_error >= force_tolerance) ||
