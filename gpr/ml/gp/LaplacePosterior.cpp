@@ -503,10 +503,16 @@ bool GaussianProcessRegression::buildUniformParticlePosteriorState(
         factor.owned = factor.owner_rank == signature.mpi_rank;
     }
 
+    LaplaceTrainingCovarianceGeometry training_geometry;
+    const LaplaceTrainingCovarianceGeometry* geometry = nullptr;
+    if (signature.mpi_rank < K && buildLaplaceTrainingCovarianceGeometry(
+                                      R_matrix, R_indices, training_geometry))
+        geometry = &training_geometry;
+
     std::vector<int> valid_buf(K, 0);
     for (int k = signature.mpi_rank; k < K; k += signature.mpi_size) {
         auto& factor = state.factors[static_cast<std::size_t>(k)];
-        if (!buildRankOwnedPosteriorFactor(signature, factor)) continue;
+        if (!buildRankOwnedPosteriorFactor(signature, factor, geometry)) continue;
         valid_buf[static_cast<std::size_t>(k)] = 1;
     }
 
