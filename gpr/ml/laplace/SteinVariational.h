@@ -102,10 +102,11 @@ public:
     /// Initialise K particles from a CCD-style grid centred at
     /// theta_star with stretch L (theta_k = theta_star + L * z_k).
     /// theta_star: p-dim MAP point.
-    /// L: p x p z-to-theta stretch matrix (typically U * Lambda^{-1/2}
+    /// L: p x q z-to-theta stretch matrix (typically U * Lambda^{-1/2}
     ///    from the LaplaceINLA decomposition; provides a sensible
     ///    initial spread that the SVGD updates will refine).
-    /// f0: CCD radius (default Rue 2009: sqrt(p + 2)).
+    /// Updates remain in the affine span of L when q < p.
+    /// f0: CCD radius (default Rue 2009: sqrt(q + 2)).
     void initFromCCD(const Eigen::VectorXd& theta_star,
                      const Eigen::MatrixXd& L, double f0 = 0.0);
 
@@ -165,6 +166,7 @@ public:
     {
         fitted_ = false;
         particles_.clear();
+        parameter_basis_.resize(0, 0);
     }
 
 private:
@@ -175,6 +177,7 @@ private:
 
     bool fitted_{false};
     std::vector<Eigen::VectorXd> particles_;
+    Eigen::MatrixXd parameter_basis_;
 };
 
 }  // namespace laplace
