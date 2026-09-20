@@ -5197,6 +5197,29 @@ TEST(OCINEBControllerTest, DimerParametersPreserveGpSetupControls)
 // Analytic GP curvature replaces surrogate rotations. Accurate companion
 // observations constrain the surrogate Hessian independently of its evaluator.
 
+TEST(OCINEBControllerTest, AnalyticDimerCurvatureOverridesCovarianceSolver)
+{
+    gpr::neb::GPNEBConfig neb_cfg;
+    neb_cfg.use_hssvd_solver = false;
+    neb_cfg.dimer_analytic_curvature = true;
+    EXPECT_TRUE(
+        gpr::neb::detail::shouldUseHssvdAnalyticDimerCurvature(neb_cfg));
+    gpr::neb::OCINEBConfig cfg;
+    cfg.dimer_max_rot_iter = 11;
+    gpr::AtomsConfiguration atoms;
+    const auto analytic =
+        gpr::neb::detail::buildDimerParameters(neb_cfg, cfg, atoms);
+    EXPECT_EQ(analytic.num_iter_rot_gp.value, 0);
+
+    neb_cfg.use_hssvd_solver = true;
+    neb_cfg.dimer_analytic_curvature = false;
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldUseHssvdAnalyticDimerCurvature(neb_cfg));
+    const auto finite =
+        gpr::neb::detail::buildDimerParameters(neb_cfg, cfg, atoms);
+    EXPECT_EQ(finite.num_iter_rot_gp.value, cfg.dimer_max_rot_iter);
+}
+
 TEST(OCINEBControllerTest, HssvdAnalyticCurvatureKeepsAccurateInitialRotations)
 {
     gpr::neb::GPNEBConfig neb_cfg;
