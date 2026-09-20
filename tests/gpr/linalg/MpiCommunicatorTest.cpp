@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "../../../gpr/covariance_functions/AdditivePairKernel.h"
+#include "../../../gpr/covariance_functions/ManifoldEnergyForceKernel.h"
 #include "../../../gpr/covariance_functions/SpeciesEnvironmentKernel.h"
 #include "../../../gpr/linalg/MpiCommunicator.h"
 #include "../../../gpr/linalg/ProbeExecutor.h"
@@ -315,6 +316,58 @@ TEST(MpiCommunicatorTest, ActivePairWorkersPreserveTheirFittingGroup)
         EXPECT_FALSE(distributed.evaluateActiveCovarianceFromGeometry(
             invalid, indices, theta, {true}, rejected, false));
         EXPECT_EQ(rejected.size(), 0);
+    }
+}
+
+TEST(MpiCommunicatorTest, ChartCandidatesShareAssemblyAcrossTheirFittingGroup)
+{
+    initializeMpi();
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    using gpr::linalg::LocalExecutor;
+    const auto world = gpr::linalg::MpiContext::world();
+    const int color = world.rank % 2;
+    MPI_Comm split = MPI_COMM_NULL;
+    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split),
+              MPI_SUCCESS);
+    gpr::linalg::MpiCommunicator group(split);
+    ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
+    Eigen::MatrixXd constraints(3, 6);
+    constraints.leftCols(3).setIdentity();
+    constraints.rightCols(3).setIdentity();
+    Eigen::VectorXd anchor(6);
+    anchor << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    const auto chart =
+        std::make_shared<gpr::geometry::AffineCoordinateChart>(anchor,
+                                                               constraints);
+    Kernel kernel(chart, 1.3 + color, 0.8);
+    const int maximum = LocalExecutor::parallelAvailable() ? 4 : 1;
+    for (const Eigen::Index count: {Eigen::Index{1}, Eigen::Index{3 + color}}) {
+        Eigen::MatrixXd positions = anchor.transpose().replicate(count, 1);
+        for (Eigen::Index row = 0; row < count; ++row) {
+            positions(row, 3) += 0.1 * row;
+            positions(row, 4) += 0.07 * row;
+        }
+        for (const auto mode:
+             {Kernel::Derivative::Value, Kernel::Derivative::LogMagnitudeVariance,
+              Kernel::Derivative::LogLengthScale,
+              Kernel::Derivative::LogLengthScale2}) {
+            kernel.setDerivative(mode);
+            const auto expected = kernel.jointEnergyGradientCovariance(positions);
+            for (int workers = 1; workers <= maximum; ++workers) {
+                gpr::PhaseTimers::chart_assembly_tiles.store(
+                    0, std::memory_order_relaxed);
+                const auto actual = kernel.jointEnergyGradientCovariance(
+                    positions, group.view(), LocalExecutor(workers));
+                EXPECT_TRUE((actual.array() == expected.array()).all());
+                double global_tiles =
+                    gpr::PhaseTimers::chart_assembly_tiles.load(
+                        std::memory_order_relaxed);
+                ASSERT_EQ(MPI_Allreduce(MPI_IN_PLACE, &global_tiles, 1,
+                                         MPI_DOUBLE, MPI_SUM, group.view().comm),
+                          MPI_SUCCESS);
+                EXPECT_EQ(global_tiles, count * count);
+            }
+        }
     }
 }
 
