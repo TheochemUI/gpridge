@@ -188,12 +188,26 @@ bool buildCrossBlockDerivativesFactored(const FactoredTrainingGeometry& factors,
     return true;
 }
 
+namespace {
+bool trainingBlockGeometryUsable(const TrainingKernelGeometry& geometry,
+                                const TrainingKernelGeometryBlock& block)
+{
+    const auto& stored = block.geometry;
+    if (stored.valid) return true;
+    // Streamed derivatives may be absent: the factors or coordinates supply
+    // them. An invalid populated descriptor still rejects the whole fit.
+    return geometry.streamed && block.derivative_options != 0 &&
+           stored.derivative_options == 0 && stored.distance.empty() &&
+           stored.d1.empty() && stored.d2.empty() && stored.d12.empty();
+}
+}  // namespace
+
 const SexpatCF::CrossBlockGeometry* resolveTrainingBlockGeometry(
     const SexpatCF& covariance, const TrainingKernelGeometry& geom,
     const TrainingKernelGeometryBlock& block,
     SexpatCF::CrossBlockGeometry& scratch)
 {
-    if (!block.geometry.valid) return nullptr;
+    if (!trainingBlockGeometryUsable(geom, block)) return nullptr;
     if (!geom.streamed || block.derivative_options == 0) {
         return &block.geometry;
     }
@@ -436,7 +450,9 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     // a block invalidated by any member of the fitting communicator.
     double invalid_geometry = std::any_of(
         geom.blocks.begin(), geom.blocks.end(),
-        [](const auto& block) { return !block.geometry.valid; });
+        [&](const auto& block) {
+            return !trainingBlockGeometryUsable(geom, block);
+        });
     if (do_reduce && !serial_per_rank)
         linalg::ordered_sum_bcast(&invalid_geometry, 1, workspace.mpi());
     if (invalid_geometry != 0.0) return false;
