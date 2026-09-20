@@ -2318,7 +2318,7 @@ TEST_F(GaussianProcessRegressionTest, AnnealBudgetCountsIndependentTiedParameter
     const auto fine = makeSplitPairLocalConfiguration();
     const auto set = makePairLocalTrainingSet(fine, 6, 29);
     gpr::Observation observation;
-    observation.R = set.x.topRows(set.n_conf);
+    observation.R = set.x.topLeftCorner(set.n_conf, 9);
     observation.E = set.y.head(set.n_conf).transpose();
     observation.G.resize(set.n_conf, 9);
     for (Eigen::Index dim = 0; dim < 9; ++dim)
