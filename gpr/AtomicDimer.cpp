@@ -704,8 +704,6 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
                                 const gpr::Coord& mode)
 {
     gpr_model->clearModeRefitHint();
-    if (curvature_requires_full_refit_)
-        gpr_model->noteSurrogateContradiction();
     if (witness.R.rows() == 1 && witness.R.allFinite())
         hyperparameter_pool_reference_ = witness.R;
     bool restricted_refit = false;
