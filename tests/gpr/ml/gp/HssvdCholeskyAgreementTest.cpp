@@ -373,7 +373,7 @@ TEST(HssvdCholeskyAgreement, SharedHyperparametersRequireTheSamePriorComponents)
             local.setGeodesicHeatPrior(
                 std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
                     rows.R, cfg,
-                    local.getSexpAtCovarianceFunction().getAtomisticLengthScale(),
+                    local.getSexpAtCovarianceFunction().getAtomisticLengthScaleRef(),
                     0.2));
         }
         EXPECT_FALSE(local.conditionOnHyperparameterPosterior(posterior));
