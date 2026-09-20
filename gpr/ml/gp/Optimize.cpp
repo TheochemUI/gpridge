@@ -958,7 +958,7 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
     double worst_trust = -1.0;
     bool overconfident = false;
     bool full_length_fit = false;
-    bool environment_contradiction = false;
+    bool component_contradiction = false;
     for (Eigen::Index row = 0; row < oracle.R.rows(); ++row) {
         Observation measured;
         measured.R = oracle.R.middleRows(row, 1);
@@ -978,9 +978,10 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
             return false;
         }
         full_length_fit = full_length_fit || row_sd >= force_tolerance;
-        environment_contradiction =
-            environment_contradiction ||
-            (environment_residuals_ && row_error > row_sd);
+        component_contradiction =
+            component_contradiction ||
+            ((environment_residuals_ || additive_pair_residuals_) &&
+             row_error > row_sd);
         overconfident = overconfident || row_error >= force_tolerance;
         // A measured force error at the tolerance is evidence against the
         // surrogate's hyperparameters: the next full fit's anneal stage.
@@ -1010,7 +1011,7 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
         // when another acquired row has high, calibrated uncertainty.
         // All residual length scales vary; candidate evidence decides
         // whether to retain the background and adopt the correction.
-        residual_model_refit_ = environment_contradiction;
+        residual_model_refit_ = component_contradiction;
         if (report_level >= 1)
             log_man << "Minimum-mode refit: "
                     << (residual_model_refit_ ? "residual model fit"
@@ -1088,7 +1089,8 @@ bool GaussianProcessRegression::selectModeRefit(const Observation& oracle,
             force_tolerance > 0.0 && std::isfinite(force_sd) &&
             std::isfinite(force_error) &&
             ((force_sd < force_tolerance && force_error >= force_tolerance) ||
-             (environment_residuals_ && force_error > force_sd));
+             ((environment_residuals_ || additive_pair_residuals_) &&
+              force_error > force_sd));
         if (report_level >= 1) {
             log_man << "Mode refit: full length scales, "
                     << "force uncertainty " << force_sd
