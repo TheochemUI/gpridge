@@ -433,6 +433,8 @@ struct AdditivePairFitObjective {
     const EigenMatrix& fixed_covariance;
     std::vector<Eigen::Index> types;
     double log_output_variance;
+    linalg::MpiContext communication;
+    const linalg::LocalExecutor& execution;
     std::size_t evaluations = 0;
     ConditionalKernelProjection projection;
     Eigen::VectorXd lengths(const Eigen::VectorXd& theta) const
@@ -463,7 +465,8 @@ struct AdditivePairFitObjective {
         const EigenMatrix joint = [&] {
             ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
             return AdditivePairKernel::jointWithLogLengthDerivatives(
-                features, pairs, dimensions, scales, magnitude, {}).front();
+                features, pairs, dimensions, scales, magnitude, {},
+                communication, execution).front();
         }();
         EigenMatrix covariance;
         if (!conditioning.prepare(fixed_covariance + joint,
@@ -478,7 +481,7 @@ struct AdditivePairFitObjective {
         result.gradient =
             0.5 * AdditivePairKernel::contractJointLogLengthDerivatives(
                       features, pairs, dimensions, scales, magnitude, types,
-                      weight);
+                      weight, communication, execution);
     }
 };
 #endif
@@ -1754,7 +1757,9 @@ void GaussianProcessRegression::selectAdditivePairResidual(
             length_count,
             fixed,
             types,
-            std::log(outputVarianceScaleSquared())};
+            std::log(outputVarianceScaleSquared()),
+            backend().mpi(),
+            backend().local()};
         const Eigen::Index parameters =
             1 + static_cast<Eigen::Index>(types.size());
         Eigen::VectorXd theta(parameters), rho0(parameters - 1);

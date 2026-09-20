@@ -4,12 +4,15 @@
 #include "AdditivePairKernel.h"
 
 #include <cmath>
+#include <array>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "../ml/PhaseTimers.h"
+#include "../linalg/CollectiveAssembly.h"
+#include "../linalg/CompensatedSum.h"
 
 namespace gpr {
 
@@ -147,6 +150,22 @@ Eigen::Index channelOffset(Eigen::Index channel, Eigen::Index rows)
     return channel < 0 ? 0 : rows * (1 + channel);
 }
 
+struct ConfigurationPairTask {
+    Eigen::Index left, right, index;
+};
+
+std::vector<ConfigurationPairTask> ownedConfigurationPairs(
+    Eigen::Index count, const linalg::MpiContext& communication)
+{
+    std::vector<ConfigurationPairTask> result;
+    Eigen::Index index = 0;
+    for (Eigen::Index i = 0; i < count; ++i)
+        for (Eigen::Index j = i; j < count; ++j, ++index)
+            if (index % communication.nprocs == communication.rank)
+                result.push_back({i, j, index});
+    return result;
+}
+
 }  // namespace
 
 AdditivePairKernel::AdditivePairKernel(const AtomsConfiguration& configuration,
@@ -267,16 +286,22 @@ std::vector<Eigen::MatrixXd> AdditivePairKernel::jointWithLogLengthDerivatives(
     const std::vector<PairFeatures>& features, const std::vector<Pair>& pairs,
     Eigen::Index dimensions, const Eigen::VectorXd& length_scales,
     double magnitude_variance, const std::vector<Eigen::Index>& types,
-    const linalg::MpiContext&, const linalg::LocalExecutor&)
+    const linalg::MpiContext& communication,
+    const linalg::LocalExecutor& execution)
 {
     const Eigen::Index n = static_cast<Eigen::Index>(features.size());
     const std::size_t channels = 1 + types.size();
     std::vector<Eigen::MatrixXd> result(
         channels,
         Eigen::MatrixXd::Zero(n * (1 + dimensions), n * (1 + dimensions)));
-    std::vector<Eigen::MatrixXd> blocks;
-    for (Eigen::Index i = 0; i < n; ++i)
-        for (Eigen::Index j = i; j < n; ++j) {
+    const auto owned = ownedConfigurationPairs(n, communication);
+    const std::size_t workers =
+        std::min(owned.size(), static_cast<std::size_t>(execution.concurrency()));
+    linalg::assembleCollectively(communication, result, [&] {
+      execution.forEach(workers, [&](std::size_t worker) {
+        std::vector<Eigen::MatrixXd> blocks;
+        for (std::size_t task = worker; task < owned.size(); task += workers) {
+            const auto [i, j, index] = owned[task];
             configurationPairBlocks(features[static_cast<std::size_t>(i)],
                                     features[static_cast<std::size_t>(j)],
                                     pairs, dimensions, length_scales,
@@ -295,6 +320,8 @@ std::vector<Eigen::MatrixXd> AdditivePairKernel::jointWithLogLengthDerivatives(
                     }
             }
         }
+      });
+    });
     return result;
 }
 
@@ -302,25 +329,32 @@ Eigen::VectorXd AdditivePairKernel::contractJointLogLengthDerivatives(
     const std::vector<PairFeatures>& features, const std::vector<Pair>& pairs,
     Eigen::Index dimensions, const Eigen::VectorXd& length_scales,
     double magnitude_variance, const std::vector<Eigen::Index>& types,
-    const Eigen::MatrixXd& weight, const linalg::MpiContext&,
-    const linalg::LocalExecutor&)
+    const Eigen::MatrixXd& weight, const linalg::MpiContext& communication,
+    const linalg::LocalExecutor& execution)
 {
     const Eigen::Index n = static_cast<Eigen::Index>(features.size());
-    if (weight.rows() != n * (1 + dimensions) ||
-        weight.cols() != weight.rows())
-        throw std::invalid_argument("pair derivative weight has invalid shape");
+    const auto owned = ownedConfigurationPairs(n, communication);
+    const std::size_t workers =
+        std::min(owned.size(), static_cast<std::size_t>(execution.concurrency()));
+    std::array<Eigen::MatrixXd, 1> products{
+        Eigen::MatrixXd::Zero(1 + length_scales.size(), n * (n + 1) / 2)};
+    linalg::assembleCollectively(communication, products, [&] {
+      if (weight.rows() != n * (1 + dimensions) ||
+          weight.cols() != weight.rows())
+          throw std::invalid_argument("pair derivative weight has invalid shape");
     std::vector<std::vector<Eigen::Index>> by_type(length_scales.size());
     for (std::size_t p = 0; p < pairs.size(); ++p)
         by_type.at(pairs[p].type).push_back(static_cast<Eigen::Index>(p));
     std::vector<bool> selected(length_scales.size(), false);
     for (const auto type: types)
         selected.at(type) = true;
-    Eigen::VectorXd products = Eigen::VectorXd::Zero(1 + length_scales.size());
-    Eigen::MatrixXd block(1 + dimensions, 1 + dimensions);
     PhaseTimers::pair_contraction_tiles.fetch_add(
-        static_cast<std::size_t>(n * (n + 1) / 2), std::memory_order_relaxed);
-    for (Eigen::Index i = 0; i < n; ++i)
-        for (Eigen::Index j = i; j < n; ++j) {
+        owned.size(), std::memory_order_relaxed);
+    execution.forEach(workers, [&](std::size_t worker) {
+      Eigen::MatrixXd block(1 + dimensions, 1 + dimensions);
+      for (std::size_t task = worker; task < owned.size(); task += workers) {
+            const auto [i, j, index] = owned[task];
+            auto part = products.front().col(index);
             const auto& left = features[i];
             const auto& right = features[j];
             // Off-diagonal configuration blocks include their transposes.
@@ -373,17 +407,28 @@ Eigen::VectorXd AdditivePairKernel::contractJointLogLengthDerivatives(
                             return w.energy * block(0, 0) + w.left * l +
                                    w.right * r + w.product * mixed;
                         };
-                        products(0) += contract(pairTermWeights(k, s, delta, false));
+                        part(0) += contract(pairTermWeights(k, s, delta, false));
                         if (selected[type])
-                            products(type + 1) +=
+                            part(type + 1) +=
                                 contract(pairTermWeights(k, s, delta, true));
                     }
             }
         }
+    });
+    });
+    // A fixed configuration-pair order makes the final contraction identical
+    // for local workers and for any partition of the fitting communicator.
+    Eigen::VectorXd total(products.front().rows());
+    for (Eigen::Index parameter = 0; parameter < total.size(); ++parameter) {
+        linalg::CompensatedSum sum;
+        for (Eigen::Index index = 0; index < products.front().cols(); ++index)
+            sum.add(products.front()(parameter, index));
+        total(parameter) = sum.value();
+    }
     Eigen::VectorXd result(1 + types.size());
-    result(0) = products(0);
+    result(0) = total(0);
     for (std::size_t i = 0; i < types.size(); ++i)
-        result(static_cast<Eigen::Index>(i) + 1) = products(types[i] + 1);
+        result(static_cast<Eigen::Index>(i) + 1) = total(types[i] + 1);
     return result;
 }
 
