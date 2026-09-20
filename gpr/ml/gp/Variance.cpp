@@ -360,7 +360,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     if (active_posterior_ ||
         (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) ||
         (rff_replaces_exact_ && rff_model_.isBuilt()) ||
-        (!canUseHssvdVariance() && uncertainty_mode_ != UncertaintyMode::MAP))
+        uncertainty_mode_ != UncertaintyMode::MAP)
         return joint_marginal();
 
     EigenMatrix R_e = query.R;

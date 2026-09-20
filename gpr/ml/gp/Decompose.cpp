@@ -1311,7 +1311,17 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
     const Coord& R, PreparedHssvdHessianVector& prepared) const
 {
     prepared = PreparedHssvdHessianVector{};
-    if (active_posterior_ || !sexpat_cov_func ||
+    // These descriptor weights differentiate the MAP mean. Mixture and
+    // feature-model means use their own derivative dispatch.
+    const bool map_mean = uncertainty_mode_ == UncertaintyMode::MAP ||
+                          uncertainty_mode_ == UncertaintyMode::EB ||
+                          uncertainty_mode_ == UncertaintyMode::LAPLACE_SLICE;
+    const bool feature_mean = rff_model_.isBuilt() &&
+                              (rff_replaces_exact_ ||
+                               (uncertainty_mode_ ==
+                                    UncertaintyMode::LAPLACE_SLICE &&
+                                rff_features_ > 0));
+    if (!map_mean || feature_mean || active_posterior_ || !sexpat_cov_func ||
         sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel())
         return false;
