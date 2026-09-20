@@ -351,6 +351,8 @@ TEST(DestDimerRotationTest, RetainedHistoryResolvesStiffModesWithFewerQueries)
     };
     const auto warm = solve(true);
     const auto cold = solve(false);
+    RecordProperty("retained_history_endpoint_calls", warm.queries);
+    RecordProperty("reset_history_endpoint_calls", cold.queries);
     EXPECT_LT(warm.residual, 1e-6);
     EXPECT_NEAR(warm.curvature, diagonal.minCoeff(), 1e-8);
     EXPECT_LT(warm.queries, cold.queries)
