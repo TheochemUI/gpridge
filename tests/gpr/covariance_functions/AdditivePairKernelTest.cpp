@@ -173,7 +173,7 @@ TEST(AdditivePairKernel, ContractedDerivativesMatchDenseBlocksAndDifferences)
     for (Eigen::Index i = 0; i < size; ++i)
         for (Eigen::Index j = 0; j < size; ++j)
             weight(i, j) = std::sin(0.3 * i + 0.7 * j);
-    for (const std::vector<Eigen::Index> types:
+    for (const std::vector<Eigen::Index>& types:
          {std::vector<Eigen::Index>{2, 0, 1},
           std::vector<Eigen::Index>{1}, std::vector<Eigen::Index>{}}) {
         const auto dense = gpr::AdditivePairKernel::jointWithLogLengthDerivatives(
