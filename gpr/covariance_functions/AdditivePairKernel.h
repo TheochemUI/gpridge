@@ -90,6 +90,15 @@ public:
                                   double magnitude_variance,
                                   const std::vector<Eigen::Index>& types);
 
+    /// Frobenius products with the log-amplitude and requested log-length
+    /// derivatives, without allocating a covariance matrix per parameter.
+    [[nodiscard]] static Eigen::VectorXd contractJointLogLengthDerivatives(
+        const std::vector<PairFeatures>& features,
+        const std::vector<Pair>& pairs, Eigen::Index dimensions,
+        const Eigen::VectorXd& length_scales, double magnitude_variance,
+        const std::vector<Eigen::Index>& types,
+        const Eigen::MatrixXd& weight);
+
     /// The largest inverse Cartesian length the fitted pair processes induce
     /// along a direction: max over pairs of |d u_p / d x . direction| / l_t.
     [[nodiscard]] double directionalInverseLength(

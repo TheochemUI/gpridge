@@ -460,19 +460,25 @@ struct AdditivePairFitObjective {
         if (!(magnitude > 0.0) || !std::isfinite(magnitude) ||
             !scales.allFinite() || !(scales.array() > 0.0).all())
             return;
-        const auto derivatives = [&] {
+        const EigenMatrix joint = [&] {
             ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
             return AdditivePairKernel::jointWithLogLengthDerivatives(
-                features, pairs, dimensions, scales, magnitude, types);
+                features, pairs, dimensions, scales, magnitude, {}).front();
         }();
         EigenMatrix covariance;
-        if (!conditioning.prepare(fixed_covariance + derivatives.front(),
+        if (!conditioning.prepare(fixed_covariance + joint,
                                   projection, covariance) ||
             !conditioning.condition(posterior, covariance))
             return;
         result.energy = posterior.negativeLogLikelihood();
+        ScopedPhaseTimer gradient_timer(PhaseTimers::gradient_seconds);
+        ++PhaseTimers::gradient_count;
+        const EigenMatrix weight = projection.adjoint(
+            posterior.negativeLogLikelihoodWeight().transpose());
         result.gradient =
-            conditioning.gradient(posterior, projection, derivatives);
+            0.5 * AdditivePairKernel::contractJointLogLengthDerivatives(
+                      features, pairs, dimensions, scales, magnitude, types,
+                      weight);
     }
 };
 #endif
