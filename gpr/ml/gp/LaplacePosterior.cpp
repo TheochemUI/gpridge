@@ -128,6 +128,15 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
         evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
                                          /*serial_per_rank=*/true);
     }
+    EigenMatrix statistical_factor;
+    if (use_hssvd_backend_ && jitter_sigma2 > 0.0) {
+        // Spectral latent covariance conditions on statistical noise. Its
+        // numerical jitter regularizes the mean solve, not the observation
+        // uncertainty. Mixture components preserve that distinction.
+        Eigen::LLT<EigenMatrix> statistical_llt(C_local);
+        if (statistical_llt.info() != Eigen::Success) return false;
+        statistical_factor = statistical_llt.matrixL();
+    }
     if (jitter_sigma2 > 0.0) {
         C_local.diagonal().array() += jitter_sigma2;
     }
@@ -153,6 +162,8 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
     if (!std::isfinite(factor.phi) || !std::isfinite(factor.y_dot_alpha)) {
         return false;
     }
+    if (statistical_factor.size() > 0)
+        factor.L = std::move(statistical_factor);
     factor.valid = true;
     return true;
 }
