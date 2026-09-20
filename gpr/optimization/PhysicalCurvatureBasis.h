@@ -30,7 +30,8 @@ inline Eigen::MatrixXd physicalCurvatureBasis(
         return Eigen::MatrixXd::Identity(dimension, dimension);
 
     Eigen::MatrixXd excluded = dimer::rigid_motion_basis(
-        positions, exclude_rotations && !gpr::geometry::cellIsMicLattice(config.cell));
+        positions,
+        exclude_rotations && !gpr::geometry::cellIsMicLattice(config.cell));
     if (config.atomic_masses.size() > 0) {
         if (config.atomic_masses.size() != dimension / 3 ||
             !config.atomic_masses.allFinite() ||

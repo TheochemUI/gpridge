@@ -433,12 +433,13 @@ TEST(DestDimerRotationTest, RigidZeroModesPreserveTheMinimumWithEitherSpace)
         gpr::optim::physicalCurvatureBasis(center, configuration);
     const Eigen::MatrixXd rotations =
         dimer::rigid_motion_basis(center).rightCols(3);
-    const Eigen::MatrixXd translations = dimer::rigid_motion_basis(center, false);
+    const Eigen::MatrixXd translations =
+        dimer::rigid_motion_basis(center, false);
     const Eigen::Vector3d spectrum(-0.2, 2.0, 20.0);
     const Eigen::MatrixXd hessian =
         physical * spectrum.asDiagonal() * physical.transpose();
     EXPECT_LT((hessian * rotations).norm(), 1e-12);
-    for (bool exclude_rotations : {false, true}) {
+    for (bool exclude_rotations: {false, true}) {
         const Eigen::MatrixXd space = gpr::optim::physicalCurvatureBasis(
             center, configuration, exclude_rotations);
         ASSERT_EQ(space.cols(), exclude_rotations ? 3 : 6);
@@ -459,7 +460,8 @@ TEST(DestDimerRotationTest, RigidZeroModesPreserveTheMinimumWithEitherSpace)
             return true;
         };
         double residual = std::numeric_limits<double>::infinity();
-        for (Eigen::Index step = 0; step < center.cols() * center.cols(); ++step) {
+        for (Eigen::Index step = 0; step < center.cols() * center.cols();
+             ++step) {
             gpr::Observation seed;
             seed.R = center + kSep * orientation;
             ASSERT_TRUE(evaluate(seed));
@@ -474,7 +476,8 @@ TEST(DestDimerRotationTest, RigidZeroModesPreserveTheMinimumWithEitherSpace)
                       dimer::Dimer::RotationStepResult::Updated);
             orientation = rotated;
             residual = (hessian * orientation.transpose() -
-                        curvature * orientation.transpose()).norm();
+                        curvature * orientation.transpose())
+                           .norm();
             if (residual < 1e-6) break;
         }
         EXPECT_NEAR(curvature, spectrum.minCoeff(), 1e-8);
