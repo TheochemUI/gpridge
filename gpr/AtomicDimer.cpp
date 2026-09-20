@@ -4465,7 +4465,10 @@ bool AtomicDimer::computeImspeAdmissionScore(const gpr::Coord& R_query,
     push_row(middle_point_init.R);
     push_row(image1.R);
 
-    const gpr::Coord mode = estimateLowestModeFromGP(R_query);
+    const gpr::Coord mode =
+        estimateLowestModeAndCurvatureFromGP(
+            R_query, nullptr, SurrogateSpectrumRequest::Spectrum)
+            .first;
     if (mode.rows() == 1 && mode.cols() == D && mode.allFinite()) {
         gpr::Coord plus = R_query + dimer_sep * mode;
         gpr::Coord minus = R_query - dimer_sep * mode;
