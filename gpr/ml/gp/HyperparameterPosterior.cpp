@@ -5,10 +5,41 @@
 #include "../GaussianProcessRegression.h"
 #include "LaplacePosteriorTypes.h"
 
+#include <algorithm>
+#include <iterator>
 #include <memory>
 #include <utility>
 
 namespace gpr {
+
+namespace {
+
+// Moving coordinates belong to the conditioning rows. Atom roles, frozen
+// geometry and the periodic descriptor domain define the random function.
+bool sameDescriptorDomain(const AtomsConfiguration& lhs,
+                          const AtomsConfiguration& rhs)
+{
+    using detail::matrixExactlyEqual;
+    return lhs.n_pt == rhs.n_pt && lhs.pair_cutoff == rhs.pair_cutoff &&
+           lhs.pair_cutoff_width == rhs.pair_cutoff_width &&
+           std::equal(std::begin(lhs.cell), std::end(lhs.cell),
+                      std::begin(rhs.cell)) &&
+           matrixExactlyEqual(lhs.atomicNrs, rhs.atomicNrs) &&
+           matrixExactlyEqual(lhs.is_frozen, rhs.is_frozen) &&
+           matrixExactlyEqual(lhs.type, rhs.type) &&
+           matrixExactlyEqual(lhs.pairtype, rhs.pairtype) &&
+           matrixExactlyEqual(lhs.atoms_mov.type, rhs.atoms_mov.type) &&
+           matrixExactlyEqual(lhs.atoms_froz_active.type,
+                              rhs.atoms_froz_active.type) &&
+           matrixExactlyEqual(lhs.atoms_froz_active.positions,
+                              rhs.atoms_froz_active.positions) &&
+           matrixExactlyEqual(lhs.atoms_froz_inactive.type,
+                              rhs.atoms_froz_inactive.type) &&
+           matrixExactlyEqual(lhs.atoms_froz_inactive.positions,
+                              rhs.atoms_froz_inactive.positions);
+}
+
+}  // namespace
 
 struct GaussianProcessRegression::HyperparameterPosterior::State {
     const GaussianProcessRegression* source = nullptr;
@@ -17,14 +48,19 @@ struct GaussianProcessRegression::HyperparameterPosterior::State {
     Eigen::VectorXd weights;
     LaplaceINLA laplace;
     LengthScaleFitState length_scales;
-    FieldMatrixi pair_types;
-    FieldMatrixi atomic_numbers;
+    AtomsConfiguration atoms;
+    AtomsConfiguration kernel_atoms;
+    GPModelProfile profile = GPModelProfile::EXTENDED;
     double mean = 0.0;
     double scale = 1.0;
     double likelihood_variance = 0.0;
     double constant_variance = 0.0;
     double jitter_variance = 0.0;
-    bool charted = false;
+    bool zbl_mean = false;
+    bool ff_mean = false;
+    bool learns_likelihood_noise = false;
+    std::shared_ptr<const geometry::InternalCoordinateChart> chart;
+    std::shared_ptr<const GeodesicHeatEnergyForceKernel> heat;
 };
 
 std::span<const Eigen::VectorXd>
@@ -71,14 +107,19 @@ GaussianProcessRegression::currentHyperparameterPosterior() const
     state->mode = packInlaHyperparameters();
     state->laplace = laplace_posterior_->laplace;
     state->length_scales = lengthScaleFitState();
-    state->pair_types = atoms_config.pairtype;
-    state->atomic_numbers = atoms_config.atomicNrs;
+    state->atoms = atoms_config;
+    state->kernel_atoms = sexpat_cov_func->getConfInfo();
+    state->profile = model_profile_;
     state->mean = y_mean_;
     state->scale = y_scale_;
     state->likelihood_variance = likelihoodNoiseVariance();
     state->constant_variance = const_cov_fun->getConstSigma2();
     state->jitter_variance = jitter_sigma2;
-    state->charted = sexpat_cov_func->usesManifoldChart();
+    state->zbl_mean = use_zbl_prior_mean_;
+    state->ff_mean = use_ff_prior_mean_;
+    state->learns_likelihood_noise = theta_includes_likelihood_noise_;
+    state->chart = sexpat_cov_func->manifoldChart();
+    state->heat = sexpat_cov_func->geodesicHeatKernel();
     for (const auto& factor: laplace_posterior_->factors) {
         if (factor.valid && factor.weight > 0.0)
             state->points.push_back(factor.theta);
@@ -101,12 +142,18 @@ bool GaussianProcessRegression::hyperparameterPosteriorCompatible(
         return false;
     const auto& source = *posterior.state_;
     if (source.source != this &&
-        (source.charted || sexpat_cov_func->usesManifoldChart()))
+        (source.chart || sexpat_cov_func->usesManifoldChart()))
         return false;
     if (!matrixExactlyEqual(source.mode, packInlaHyperparameters()) ||
         source.length_scales != lengthScaleFitState() ||
-        !matrixExactlyEqual(source.pair_types, atoms_config.pairtype) ||
-        !matrixExactlyEqual(source.atomic_numbers, atoms_config.atomicNrs) ||
+        !sameDescriptorDomain(source.atoms, atoms_config) ||
+        !sameDescriptorDomain(source.kernel_atoms, sexpat_cov_func->getConfInfo()) ||
+        source.profile != model_profile_ ||
+        source.zbl_mean != use_zbl_prior_mean_ ||
+        source.ff_mean != use_ff_prior_mean_ ||
+        source.learns_likelihood_noise != theta_includes_likelihood_noise_ ||
+        source.chart != sexpat_cov_func->manifoldChart() ||
+        source.heat != sexpat_cov_func->geodesicHeatKernel() ||
         source.mean != y_mean_ || source.scale != y_scale_ ||
         source.likelihood_variance != likelihoodNoiseVariance() ||
         source.constant_variance != const_cov_fun->getConstSigma2() ||
