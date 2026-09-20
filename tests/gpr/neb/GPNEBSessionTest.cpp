@@ -2437,6 +2437,9 @@ TEST(GPNEBTest, ModelLeaseRebuildsHyperparameterPosteriorAfterBurstRefit)
             variance.R = prediction.R;
             gp.calculateVarianceDispatched(variance);
             ASSERT_GT(gp.laplacePosteriorSignatureBuildsForTesting(), 0U);
+            gpr::EigenMatrix joint_covariance;
+            gp.calculateObservationPosteriorCovariance(prediction.R,
+                                                        joint_covariance);
             {
                 auto restore = model.scopedParameterRestore();
                 gpr::Observation burst = model.observations();
@@ -2462,6 +2465,10 @@ TEST(GPNEBTest, ModelLeaseRebuildsHyperparameterPosteriorAfterBurstRefit)
             EXPECT_TRUE(restored.G.isApprox(variance.G, 1e-10));
             EXPECT_GT(gp.laplacePosteriorSignatureBuildsForTesting(), 0U);
             EXPECT_EQ(gp.getUncertaintyMode(), mode);
+            gpr::EigenMatrix restored_covariance;
+            gp.calculateObservationPosteriorCovariance(prediction.R,
+                                                        restored_covariance);
+            EXPECT_TRUE(restored_covariance.isApprox(joint_covariance, 1e-10));
         }
     }
 }
