@@ -1362,14 +1362,10 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
         calculateVarianceRFF(image1);
         return;
     }
-    // When the HS-SVD stable basis supplies the mean, take the variance from
-    // the SAME factorization so it stays consistent and well-conditioned.
-    // Routing the mean through the stable basis while the variance came from
-    // the Laplace/Cholesky path left the variance over-confident at
-    // extrapolation (var ~ 0 where the band wandered far from data), letting
-    // the band escape. Needs the serial cross-covariance; otherwise fall
-    // through.
-    if (canUseHssvdVariance()) {
+    // MAP variance uses the fitted stable basis and its physical output
+    // units. Integrated modes include hyperparameter uncertainty through
+    // their own posterior operators.
+    if (uncertainty_mode_ == UncertaintyMode::MAP && canUseHssvdVariance()) {
         calculateVarianceHssvd(image1);
         return;
     }
