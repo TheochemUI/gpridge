@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
+#ifndef GPR_DIMER_SPHERE_ROTATION_H_
+#define GPR_DIMER_SPHERE_ROTATION_H_
+
+#ifdef USE_RGMIN
+
+#include <rgmin.h>
+
+#include <Eigen/Dense>
+#include <cmath>
+#include <functional>
+#include <memory>
+
+#include "../../structures/Structures.h"
+
+namespace dimer {
+
+/// A persistent orientation solve at one measured midpoint. The objective
+/// is [E(R+h v)-E(reference)-g(R).(R+h v-reference)]/h^2 on v=Q u,
+/// |u|=1. Its gradient is Q^T [g(R+h v)-g(R)]/h.
+class SphereRotation {
+public:
+    using Evaluator = std::function<bool(gpr::Observation&)>;
+
+    bool step(const gpr::Coord& center, const gpr::Coord& orientation,
+              const Eigen::VectorXd& gradient, double separation,
+              const Eigen::MatrixXd& physical, std::size_t memory,
+              const Evaluator& evaluate,
+              const gpr::Observation* initial_endpoint,
+              gpr::Coord& rotated, gpr::Observation& endpoint)
+    {
+        if (physical.rows() != center.cols() || physical.cols() == 0 ||
+            !physical.allFinite())
+            return false;
+        Eigen::VectorXd axis = physical.transpose() * orientation.row(0).transpose();
+        const double norm = axis.norm();
+        if (!(norm > 0.0) || !std::isfinite(norm)) return false;
+        axis /= norm;
+        const bool same_problem = solver_ && separation_ == separation &&
+                                  equal(center_, center) &&
+                                  equal(gradient_, gradient) &&
+                                  equal(physical_, physical);
+        if (!same_problem) {
+            center_ = center;
+            gradient_ = gradient;
+            physical_ = physical;
+            separation_ = separation;
+            gpr::Observation seed;
+            seed.R = geometry(axis);
+            if (initial_endpoint && initial_endpoint->R.isApprox(seed.R)) {
+                seed = *initial_endpoint;
+            } else if (!evaluate(seed)) {
+                return false;
+            }
+            if (!valid(seed)) return false;
+            reference_ = seed;
+            accepted_ = seed;
+            rgmin_control_t control{};
+            control.maxiter = 1;
+            control.gtol = 0.0;
+            control.istep = 1.0;
+            control.memory = memory;
+            solver_.reset(rgmin_solver_create(RGMIN_LBFGS, &control, axis.size()));
+            if (!solver_) return false;
+            rgmin_solver_set_manifold(solver_.get(), RGMIN_MANIFOLD_SPHERE);
+            rgmin_solver_set_accept(solver_.get(), RGMIN_ACCEPT_ENERGY);
+        }
+
+        struct Context {
+            SphereRotation& rotation;
+            const Evaluator& evaluate;
+            gpr::Observation last;
+            bool failed = false;
+        } context{*this, evaluate, accepted_};
+        const auto callback = [](void* user, const DLManagedTensorVersioned* x,
+                                 double* value, DLManagedTensorVersioned* g) noexcept {
+            auto& ctx = *static_cast<Context*>(user);
+            auto& state = ctx.rotation;
+            try {
+                const auto* xp = reinterpret_cast<const double*>(
+                    static_cast<const uint8_t*>(x->dl_tensor.data) + x->dl_tensor.byte_offset);
+                auto* gp = reinterpret_cast<double*>(
+                    static_cast<uint8_t*>(g->dl_tensor.data) + g->dl_tensor.byte_offset);
+                const Eigen::Map<const Eigen::VectorXd> u(xp, state.physical_.cols());
+                gpr::Observation image;
+                image.R = state.geometry(u);
+                if (equal(image.R, state.accepted_.R)) {
+                    image = state.accepted_;
+                } else if (!ctx.evaluate(image)) {
+                    ctx.failed = true;
+                    return RGMIN_INTERNAL_ERROR;
+                }
+                if (!state.valid(image)) {
+                    ctx.failed = true;
+                    return RGMIN_INTERNAL_ERROR;
+                }
+                const double linear = state.gradient_.dot(
+                    (image.R - state.reference_.R).row(0));
+                *value = (image.E(0, 0) - state.reference_.E(0, 0) - linear) /
+                         (state.separation_ * state.separation_);
+                Eigen::Map<Eigen::VectorXd> output(gp, state.physical_.cols());
+                output = state.physical_.transpose() *
+                         (image.G.row(0).transpose() - state.gradient_) / state.separation_;
+                ctx.last = std::move(image);
+                return RGMIN_SUCCESS;
+            } catch (...) {
+                ctx.failed = true;
+                return RGMIN_INTERNAL_ERROR;
+            }
+        };
+        using Tensor = std::unique_ptr<DLManagedTensorVersioned, decltype(&rgmin_tensor_free)>;
+        Tensor tensor(rgmin_tensor_borrow_cpu_f64(axis.data(), axis.size()), rgmin_tensor_free);
+        rgmin_report_t report{};
+        if (!tensor || rgmin_solver_step_fg(solver_.get(), callback, &context,
+                                            tensor.get(), &report) != RGMIN_SUCCESS ||
+            context.failed || !axis.allFinite())
+            return false;
+        const gpr::Coord position = geometry(axis);
+        if (equal(position, context.last.R)) {
+            endpoint = std::move(context.last);
+        } else if (equal(position, accepted_.R)) {
+            endpoint = accepted_;
+        } else {
+            endpoint.R = position;
+            if (!evaluate(endpoint) || !valid(endpoint)) return false;
+        }
+        rotated = (physical_ * axis).transpose();
+        accepted_ = endpoint;
+        return true;
+    }
+
+private:
+    template <class A, class B>
+    static bool equal(const A& a, const B& b)
+    {
+        return a.rows() == b.rows() && a.cols() == b.cols() &&
+               (a.array() == b.array()).all();
+    }
+
+    gpr::Coord geometry(const Eigen::VectorXd& axis) const
+    {
+        return center_ + separation_ * (physical_ * axis).transpose();
+    }
+
+    bool valid(const gpr::Observation& image) const
+    {
+        return image.G.rows() == 1 && image.G.cols() == center_.cols() &&
+               image.G.allFinite() && image.E.rows() == 1 && image.E.cols() == 1 &&
+               image.E.allFinite();
+    }
+
+    std::unique_ptr<rgmin_solver_t, decltype(&rgmin_solver_free)> solver_{nullptr, rgmin_solver_free};
+    gpr::Coord center_;
+    Eigen::VectorXd gradient_;
+    Eigen::MatrixXd physical_;
+    double separation_ = 0.0;
+    gpr::Observation reference_;
+    gpr::Observation accepted_;
+};
+
+}  // namespace dimer
+#endif
+#endif

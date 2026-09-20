@@ -12,6 +12,7 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <string>
 
 #include "../data_types/Coord.h"
@@ -19,6 +20,10 @@
 #include "../gpr/Enums.h"
 #include "../managers/io/ErrorManager.h"
 #include "../managers/io/LogManager.h"
+
+namespace dimer {
+class SphereRotation;
+}
 
 namespace gpr {
 
@@ -930,6 +935,8 @@ struct AtomsConfiguration {
  * @brief Structure with information for the LBFGS method.
  */
 struct LBFGSInfo {
+    /// A copied history starts an independent sphere solve when written.
+    std::shared_ptr<dimer::SphereRotation> sphere_rotation;
     FieldMatrixd deltaOrient;  //!< Change of orientation in m previous
                                //!< iterations
     FieldMatrixd deltaF;       //!< Change of rotational force in m
@@ -946,6 +953,7 @@ struct LBFGSInfo {
 
     void clear()
     {
+        sphere_rotation.reset();
         deltaOrient.resize(0, 0);
         deltaF.resize(0, 0);
         F_old.resize(0, 0);
