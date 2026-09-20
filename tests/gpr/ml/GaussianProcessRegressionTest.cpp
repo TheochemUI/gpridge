@@ -1501,6 +1501,43 @@ TEST_F(GaussianProcessRegressionTest, LengthScaleTiesFollowTheBasePairTypes)
     EXPECT_FALSE(this->lengthScaleTiesActive(6));
 }
 
+TEST_F(GaussianProcessRegressionTest, LengthScaleFitStateRestoresTheWholePolicy)
+{
+    const auto cfg = makeTiedPairLocalConfiguration();
+    const Eigen::VectorXd theta = pairLocalTheta();
+    configurePairLocalModel(*this, cfg, theta);
+    const auto state = lengthScaleFitState();
+    const Eigen::VectorXd weights =
+        getSexpAtCovarianceFunction().lengthScalePriorWeights();
+    ASSERT_TRUE(lengthScaleTiesActive(cfg.n_pt));
+
+    setLengthScaleTies(false);
+    ASSERT_FALSE(lengthScaleTiesActive(cfg.n_pt));
+    EXPECT_EQ(getSexpAtCovarianceFunction().lengthScalePriorWeights().size(), 0);
+    Eigen::VectorXd unrestricted = theta;
+    tieLengthScaleParameters(unrestricted);
+    EXPECT_TRUE(unrestricted.isApprox(theta, 0.0));
+    Eigen::VectorXd gradient = Eigen::VectorXd::LinSpaced(theta.size(), 1., 7.);
+    const Eigen::VectorXd original_gradient = gradient;
+    reduceTiedLengthScaleGradient(gradient);
+    EXPECT_TRUE(gradient.isApprox(original_gradient, 0.0));
+    Eigen::VectorXd scales = Eigen::VectorXd::LinSpaced(cfg.n_pt, 1., 6.);
+    const Eigen::VectorXd original_scales = scales;
+    poolDescriptorScaleByTies(scales);
+    EXPECT_TRUE(scales.isApprox(original_scales, 0.0));
+
+    restoreLengthScaleFitState(state);
+    EXPECT_TRUE(lengthScaleFitState() == state);
+    EXPECT_TRUE(lengthScaleTiesActive(cfg.n_pt));
+    EXPECT_TRUE(getSexpAtCovarianceFunction()
+                    .lengthScalePriorWeights()
+                    .isApprox(weights, 0.0));
+    tieLengthScaleParameters(unrestricted);
+    for (gpr::Index_t t = 0; t < cfg.n_pt; ++t)
+        EXPECT_DOUBLE_EQ(unrestricted(1 + t),
+                         theta(1 + lengthScaleTies().leader[t]));
+}
+
 TEST_F(GaussianProcessRegressionTest, TiedLengthScalesAreFittedAsTheirBase)
 {
     // Six fine types tied to three base types: after the fit every member
