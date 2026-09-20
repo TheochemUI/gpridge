@@ -1175,12 +1175,7 @@ public:
     }
     [[nodiscard]] bool hasReusableHssvdPosterior() const noexcept
     {
-        return !active_posterior_ && use_hssvd_backend_ && hssvd_basis_valid_ &&
-               hssvd_basis_.rank() > 0 &&
-               hssvd_basis_.numObs() == energy_and_gradient.size() &&
-               hssvd_p_.size() == hssvd_basis_.rank() &&
-               (!hssvd_dual_kernel_ ||
-                hssvd_dual_predict_weights_.size() == hssvd_basis_.numObs());
+        return !active_posterior_ && hasMaterializedHssvdBackground();
     }
     void setHssvdObjectiveContractions(bool enabled) noexcept
     {
@@ -3488,6 +3483,7 @@ private:
     [[nodiscard]] Eigen::VectorXi hssvdTrainingChannelsForQueries(
         const EigenMatrix& query_positions) const;
     void calculateVarianceHssvdDual(Observation& image1);
+    [[nodiscard]] bool hasMaterializedHssvdBackground() const noexcept;
     [[nodiscard]] bool canUseHssvdVariance() const noexcept;
     bool refreshFullDataPosteriorHssvd();
     bool calculateMeanHessianVectorHssvdDual(
