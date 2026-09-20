@@ -3376,10 +3376,9 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             selectDimerPosteriorResidualGlobalizationAction(
                 proposal_action, curvature, current_residual,
                 backtrack.accepted);
-        // An excessive quasi-Newton step can increase the surrogate residual
-        // even along a descent direction. Contract that trusted segment
-        // before acquiring another true observation. A measured transverse
-        // negative mode instead follows energy descent away from higher index.
+        // Contract a residual-descent direction when its endpoint overshoots.
+        // A global dimer direction can instead increase the force norm at
+        // every positive length, so residual backtracking needs its slope.
         double proposed_residual = std::numeric_limits<double>::infinity();
         if (residual_action == DimerResidualGlobalizationAction::AcceptTrial &&
             std::isfinite(curvature) && curvature < 0.0) {
@@ -3403,12 +3402,54 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                         << ", proposed=" << proposed_residual << ").\n";
             } else if (shouldTerminateDimerRelaxationForLostProgress(
                            curvature, current_residual, proposed_residual)) {
-                backtrack = backtrackDimerRelaxationForResidualDecrease(
-                    middle_point.R,
-                    middle_point.R + 0.5 * (R_new - middle_point.R),
-                    current_residual, evaluate_residual);
-                residual_action = selectDimerResidualGlobalizationAction(
-                    curvature, current_residual, backtrack.accepted);
+                // Reflection in the dimer axis preserves the force norm.
+                // Thus d( ||F_translated||^2 / 2 )/dt = g^T H s, including
+                // when the axis varies with geometry. Only a negative slope
+                // guarantees descent under sufficiently small contraction.
+                const auto slope_start = std::chrono::steady_clock::now();
+                Eigen::VectorXd hstep;
+                bool have_slope = false;
+                {
+                    gpr::ScopedPhaseTimer timer(
+                        gpr::PhaseTimers::predict_seconds);
+                    ++gpr::PhaseTimers::predict_count;
+                    const auto hessian =
+                        gpr_model->prepareMeanHessian(middle_point.R);
+                    have_slope =
+                        hessian &&
+                        hessian((R_new - middle_point.R).row(0).transpose(),
+                                hstep) &&
+                        hstep.size() == middle_point.R.cols() &&
+                        hstep.allFinite();
+                }
+                const double slope_seconds =
+                    std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - slope_start)
+                        .count();
+                gp_predict_seconds_ += slope_seconds;
+                gp_predict_mean_seconds_ += slope_seconds;
+                ++gp_predict_calls_;
+                ++gp_predict_mean_calls_;
+                const double slope =
+                    have_slope ? approx_obs.G.row(0).dot(hstep)
+                               : std::numeric_limits<double>::quiet_NaN();
+                if (!std::isfinite(slope) ||
+                    !std::isfinite(proposed_residual)) {
+                    residual_action =
+                        DimerResidualGlobalizationAction::OracleTrustedTrial;
+                } else if (slope < 0.0) {
+                    backtrack = backtrackDimerRelaxationForResidualDecrease(
+                        middle_point.R,
+                        middle_point.R + 0.5 * (R_new - middle_point.R),
+                        current_residual, evaluate_residual);
+                    residual_action = selectDimerResidualGlobalizationAction(
+                        curvature, current_residual, backtrack.accepted);
+                } else {
+                    log_man << "Trusted global dimer step has nonnegative "
+                               "force-residual slope "
+                            << slope << " (current=" << current_residual
+                            << ", proposed=" << proposed_residual << ").\n";
+                }
             }
         }
         if (residual_action ==
