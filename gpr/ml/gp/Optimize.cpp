@@ -40,6 +40,7 @@
 #include "../NoiseGridSearch.h"
 #include "LaplacePosteriorTypes.h"
 #include "OptimizerState.h"
+#include "QuadraticEvidence.h"
 #include "TiedLengthScaleObjective.h"
 
 namespace {
@@ -2098,17 +2099,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     const double error =
                         std::sqrt(variance / static_cast<double>(i - 1));
                     const double low = mean - error, high = mean + error;
-                    if (low > 0.0 && gain_at(candidates[c], low) > occam) {
-                        settled[c] = 1;
-                        curvature[c] = mean;
-                    } else if (high > 0.0 &&
-                               gain_at(candidates[c], high) < occam) {
-                        settled[c] = -1;
-                        curvature[c] = mean;
-                    } else {
-                        settled[c] = 0;
-                        ++ambiguous;
-                    }
+                    settled[c] = static_cast<int>(detail::screenQuadraticEvidence(
+                        base(1 + candidates[c]), low, high, occam));
+                    curvature[c] = mean;
+                    if (settled[c] == 0) ++ambiguous;
                 }
                 if (ambiguous == 0 || ambiguous <= i) break;
             }
