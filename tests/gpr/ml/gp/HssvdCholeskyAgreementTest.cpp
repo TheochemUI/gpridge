@@ -264,4 +264,29 @@ TEST(HssvdCholeskyAgreement, DimerCurvatureDifferentiatesTheMixtureMean)
     }
 }
 
+TEST(HssvdCholeskyAgreement, IntegratedVarianceFallbackKeepsOutputUnits)
+{
+    auto cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression gp;
+    configure(gp, trainingSet(), cfg, /*hssvd=*/true);
+    const double scale2 = gp.outputScale() * gp.outputScale();
+    ASSERT_GT(std::abs(scale2 - 1.0), 0.1);
+    gpr::Observation map;
+    map.R = queryAt(2.5);
+    gp.calculateVarianceDispatched(map);
+
+    // The LOO objective has no NLML Hessian for Laplace integration.
+    // Its conditional variance still has the fitted output transform.
+    gp.setHyperparameterObjectiveMode(gpr::HyperparameterObjectiveMode::LOO);
+    gp.setUncertaintyMode(gpr::UncertaintyMode::EB);
+    gpr::Observation fallback;
+    fallback.R = map.R;
+    gp.calculateVarianceLaplace(fallback);
+    EXPECT_TRUE((scale2 * fallback.E).isApprox(map.E, 1e-10));
+    EXPECT_TRUE((scale2 * fallback.G).isApprox(map.G, 1e-10));
+    gp.calculateVarianceDispatched(fallback);
+    EXPECT_TRUE(fallback.E.isApprox(map.E, 1e-10));
+    EXPECT_TRUE(fallback.G.isApprox(map.G, 1e-10));
+}
+
 }  // namespace
