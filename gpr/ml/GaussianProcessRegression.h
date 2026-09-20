@@ -3679,14 +3679,6 @@ private:
     std::size_t variance_subset_queries_ = 0;
     std::vector<int> variance_subset_forced_ids_;
     bool variance_subset_footprint_ = false;
-    /// The tie-release screen's memory: the curvature of each tied type's
-    /// coordinate from its last probe (a probe is bought once per type),
-    /// and the quadratic model's total predicted gain at the last trial
-    /// release that released nothing; a new trial is due only when that
-    /// prediction has grown by one Occam cost, the model's own unit.
-    std::vector<double> tie_curvature_cache_;
-    double tie_last_refused_prediction_ =
-        -std::numeric_limits<double>::infinity();
     bool anneal_enabled_ = false;
     bool surrogate_contradicted_ = false;
     std::size_t last_fit_evaluations_ = 0;
