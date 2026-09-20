@@ -1122,7 +1122,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     // The curvature hint belongs to this terminal geometry, including a
     // midpoint reached by measured rotation rather than GP translation.
     const auto mode =
-        estimateLowestModeAndCurvatureFromGP(midpoint.R, &orientation);
+        estimateLowestModeAndCurvatureFromGP(
+            midpoint.R, &orientation, SurrogateSpectrumRequest::Spectrum);
     if (mode.first.size() != midpoint.R.size() || !std::isfinite(mode.second)) {
         curvature_requires_full_refit_ = true;
         return false;
@@ -1966,7 +1967,8 @@ void AtomicDimer::resolveSurrogateNegativeModesBeforePhase(
     std::vector<Eigen::VectorXd> measured_directions;
     for (Eigen::Index round = 0; round < span; ++round) {
         const auto mode =
-            estimateLowestModeAndCurvatureFromGP(midpoint.R, &orientation);
+            estimateLowestModeAndCurvatureFromGP(
+                midpoint.R, &orientation, SurrogateSpectrumRequest::Spectrum);
         if (mode.first.size() != midpoint.R.size() ||
             !std::isfinite(mode.second) || last_negative_mode_count_ <= 1 ||
             additional_mode_.size() != midpoint.R.cols() ||
@@ -2218,6 +2220,31 @@ double AtomicDimer::directionalCurvatureUncertainty(
         return std::numeric_limits<double>::quiet_NaN();
     return std::sqrt(static_cast<double>(std::max(0.0L, variance)) *
                      gpr_model->reportedVarianceCalibrationFactor());
+}
+
+void AtomicDimer::prepareIndexOneProjection(const gpr::Coord& R)
+{
+    index_one_clamped_modes_.clear();
+    last_asserted_negative_modes_ = 0;
+    const auto& spectrum = surrogate_spectrum_;
+    if (!spectrum.valid || R.rows() != spectrum.R.rows() ||
+        R.cols() != spectrum.R.cols() || !R.isApprox(spectrum.R, 1.0e-12))
+        return;
+    // Clamp only transverse negative curvatures that the posterior cannot
+    // distinguish from zero. Asserted negative curvatures remain available
+    // to the measured index stencil. This projection belongs to the contour
+    // force; refinement uses the raw spectrum and measured negative modes.
+    for (Eigen::Index k = 0; k < spectrum.curvatures.size(); ++k) {
+        if (k == spectrum.mode_index || !(spectrum.curvatures(k) < 0.0))
+            continue;
+        const Eigen::VectorXd mode = spectrum.modes.col(k);
+        const double sigma = directionalCurvatureUncertainty(R, mode);
+        if (std::isfinite(sigma) && spectrum.curvatures(k) < -sigma) {
+            ++last_asserted_negative_modes_;
+            continue;
+        }
+        index_one_clamped_modes_.emplace_back(spectrum.curvatures(k), mode);
+    }
 }
 
 void AtomicDimer::applyIndexOneProjection(const Eigen::VectorXd& direction,
@@ -2609,6 +2636,7 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
                         transition_param, trans_info, R_new);
         return;
     }
+    prepareIndexOneProjection(middle_point.R);
     const auto hessian = gpr_model->prepareMeanHessian(middle_point.R);
     std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)> action =
         [&](const Eigen::VectorXd& v, Eigen::VectorXd& hv) {
@@ -3862,7 +3890,9 @@ double AtomicDimer::performSurrogateRotation(gpr::Observation& middle_point,
                              std::numeric_limits<double>::quiet_NaN())
             : estimateLowestModeAndCurvatureFromGP(
                   middle_point.R, &hssvd_mode_reference,
-                  use_hssvd_analytic_curvature_);
+                  use_hssvd_analytic_curvature_
+                      ? SurrogateSpectrumRequest::Spectrum
+                      : SurrogateSpectrumRequest::ModeOnly);
     const gpr::Coord& hssvd_mode = hssvd_mode_estimate.first;
     if (!finite_stencil_rotated && hssvd_mode.size() == orient.size()) {
         const gpr::Coord aligned_hssvd_mode =
@@ -4053,14 +4083,18 @@ gpr::Coord AtomicDimer::lowestModeFromGradientJacobian(
 
 std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
     const gpr::Coord& R, const gpr::Coord* seed_orient,
-    bool resolve_full_spectrum)
+    SurrogateSpectrumRequest request)
 {
     gpr::ScopedPhaseTimer mode_timer(gp_mode_seconds_);
+    const bool resolve_full_spectrum =
+        request != SurrogateSpectrumRequest::ModeOnly;
     const double no_curvature = std::numeric_limits<double>::quiet_NaN();
     auto empty_mode = [&]() -> std::pair<gpr::Coord, double> {
         return {gpr::Coord{}, no_curvature};
     };
     surrogate_spectrum_.valid = false;
+    index_one_clamped_modes_.clear();
+    last_asserted_negative_modes_ = 0;
     if (gpr_model == nullptr || R.rows() != 1 || R.cols() == 0)
         return empty_mode();
 
@@ -4133,37 +4167,13 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         const Eigen::Index negative_mode_count =
             (es.eigenvalues().array() < 0.0).count();
         last_negative_mode_count_ = negative_mode_count;
-        // Nearest index-one matrix in the Frobenius norm (Higham's nearest
-        // PSD projection with the selected mode exempt): every other
-        // negative eigenvalue is clamped to zero. The clamped pairs are the
-        // rank-k correction the translation applies to the surrogate
-        // Hessian action; the measured terminal stencil, not the surrogate,
-        // certifies the index.
-        // The projection is weighted by the posterior: a transverse
-        // eigenvalue the posterior asserts to be negative beyond its own
-        // curvature uncertainty along that direction is kept, so it reaches
-        // the measured index stencil as a genuine second mode; one the
-        // posterior cannot distinguish from zero is clamped. The curvature
-        // uncertainty is the posterior gradient variance across the dimer's
-        // own separation, the stencil the search measures curvature with.
-        index_one_clamped_modes_.clear();
-        Eigen::Index asserted = 0;
-        for (Eigen::Index k = 0; k < es.eigenvalues().size(); ++k) {
-            if (k == mode_index || !(es.eigenvalues()(k) < 0.0)) continue;
-            const Eigen::VectorXd mode = Q * es.eigenvectors().col(k);
-            const double sigma = directionalCurvatureUncertainty(R, mode);
-            if (std::isfinite(sigma) && es.eigenvalues()(k) < -sigma) {
-                ++asserted;
-                continue;
-            }
-            index_one_clamped_modes_.emplace_back(es.eigenvalues()(k), mode);
-        }
-        last_asserted_negative_modes_ = asserted;
         surrogate_spectrum_.valid = true;
         surrogate_spectrum_.R = R;
         surrogate_spectrum_.curvatures = es.eigenvalues();
         surrogate_spectrum_.modes = Q * es.eigenvectors();
         surrogate_spectrum_.mode_index = mode_index;
+        if (request == SurrogateSpectrumRequest::ContourProjection)
+            prepareIndexOneProjection(R);
         additional_mode_.resize(0);
         additional_gp_curvature_ = std::numeric_limits<double>::quiet_NaN();
         if (es.eigenvectors().cols() >= 2) {
@@ -4181,6 +4191,8 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
                 << ", selected_curvature=" << es.eigenvalues()(mode_index)
                 << ", first_nonnegative_curvature="
                 << first_nonnegative_curvature
+                << ", contour_projection_evaluated="
+                << (request == SurrogateSpectrumRequest::ContourProjection)
                 << ", index_one_clamped=" << index_one_clamped_modes_.size()
                 << ", asserted_negative=" << last_asserted_negative_modes_
                 << ").\n";

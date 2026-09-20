@@ -784,6 +784,8 @@ private:
     /// ~direction~ at ~R~, measured across the dimer separation.
     double directionalCurvatureUncertainty(const gpr::Coord& R,
                                            const Eigen::VectorXd& direction);
+    /// Resolve the transverse uncertainty needed by a contour Hessian action.
+    void prepareIndexOneProjection(const gpr::Coord& R);
     /// Correct a surrogate Hessian action by the clamped pairs of the
     /// nearest index-one matrix recorded by the last spectrum.
     void applyIndexOneProjection(const Eigen::VectorXd& direction,
@@ -870,9 +872,15 @@ private:
 
     gpr::Coord lowestModeFromGradientJacobian(
         const gpr::FieldMatrixd& gradient_jacobian, const gpr::Coord& R) const;
+    enum class SurrogateSpectrumRequest {
+        ModeOnly,
+        Spectrum,
+        ContourProjection
+    };
     std::pair<gpr::Coord, double> estimateLowestModeAndCurvatureFromGP(
         const gpr::Coord& R, const gpr::Coord* seed_orient = nullptr,
-        bool resolve_full_spectrum = true);
+        SurrogateSpectrumRequest request =
+            SurrogateSpectrumRequest::ContourProjection);
     gpr::Coord estimateLowestModeFromGP(
         const gpr::Coord& R, const gpr::Coord* seed_orient = nullptr);
 
