@@ -526,7 +526,7 @@ foreach test : test_array
                 '4',
                 '--oversubscribe',
                 test_executable,
-                '--gtest_filter=GPNEBTest.ModelLeaseRestoresPhysicalPosteriorAfterBurstRefit:GPNEBTest.ModelLeaseRestoresActiveCorrectionAfterBurstRefit',
+                '--gtest_filter=GPNEBTest.ModelLeaseRestoresPhysicalPosteriorAfterBurstRefit:GPNEBTest.ModelLeaseRestoresActiveCorrectionAfterBurstRefit:GPNEBTest.HssvdImageLeaseRetainsActivePosteriorAcrossOwnerSwitches:GPNEBTest.ImageLeaseResynchronizesGlobalParametersChangedDuringBurst:OCINEBControllerTest.MmfHandbackReportsMaximumAtomicForce',
             ],
             workdir: meson.project_source_root(),
             env: test_env,
