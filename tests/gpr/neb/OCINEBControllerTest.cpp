@@ -316,6 +316,39 @@ TEST(OCINEBControllerTest, MmfConvergenceUsesDimerForceBeforeBandShortcut)
         /*dimer_force=*/36.0, /*band_force=*/0.0, /*force_tolerance=*/0.05));
 }
 
+TEST(OCINEBControllerTest, MmfHandbackReportsMaximumAtomicForce)
+{
+    const auto atoms = makeTwoAtomGPConfig();
+    const Eigen::VectorXd positions = atoms.positions.row(0).transpose();
+    gpr::neb::NEBPath path(positions, positions, 1, 1.0);
+    Eigen::VectorXd gradient(6);
+    gradient << 0.03, 0.04, 0.0, -0.03, -0.04, 0.0;
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = gradient;
+        path.image(i).evaluated = true;
+    }
+    gpr::neb::ActiveLearningSession session;
+    session.atoms_config = atoms;
+    gpr::neb::GPNEBConfig neb_config;
+    neb_config.n_atoms = 2;
+    gpr::neb::OCINEBConfig config;
+    config.force_tolerance = 0.06;
+    gpr::neb::OCINEBController controller(config);
+    int calls = 0;
+    gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd&) {
+        ++calls;
+        return std::pair<double, Eigen::VectorXd>{0.0, gradient};
+    };
+    const auto result = controller.run(path, 1, oracle, neb_config, session);
+    EXPECT_EQ(result.status, gpr::neb::MMFStatus::Skipped);
+    EXPECT_EQ(calls, 0);
+    EXPECT_NEAR(result.previousForce, 0.05, 1e-14);
+    EXPECT_NEAR(result.newForce, 0.05, 1e-14);
+    EXPECT_LT(result.newForce, config.force_tolerance);
+    EXPECT_GT(gradient.norm(), config.force_tolerance);
+}
+
 TEST(OCINEBControllerTest, MmfConvergenceAcceptsFiniteDimerForceBelowTolerance)
 {
     EXPECT_TRUE(gpr::neb::detail::mmfForceCertifiedForConvergence(
