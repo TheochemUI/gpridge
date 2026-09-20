@@ -2491,8 +2491,10 @@ TEST(GPNEBTest, ImageLeaseInheritsPhysicalFrameWithoutThetaChange)
                 } else if (component == 1) {
                     const double physical_noise = global.outputScale() *
                         global.outputScale() * global.likelihoodNoiseVariance();
-                    EXPECT_TRUE(global.setLikelihoodNoiseVariance(
-                        9.0 * physical_noise));
+                    EXPECT_EQ(global.setLikelihoodNoiseVariance(
+                                  9.0 * physical_noise),
+                              gpr::GaussianProcessRegression::
+                                  LikelihoodNoiseVarianceUpdate::Updated);
                 } else {
                     auto& constant = global.getConstantCovarianceFunction();
                     constant.setConstSigma2(constant.getConstSigma2() + 0.7);
