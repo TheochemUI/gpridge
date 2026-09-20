@@ -304,6 +304,13 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                        "hyperparameters.\n";
     }
     active_posterior_.reset();
+    if (has_been_optimized_ && scg_opt_settings.active_parameters.empty()) {
+        // A full refit releases the seed's identifiability mask. Active
+        // refits carry an explicit mask or an anchor-conditioned residual;
+        // a changed target must not remain confined to the seed's amplitude.
+        scg_opt_settings.active_parameters =
+            fullRefitMask(sexpat_cov_func.get(), lik_gaussian.get());
+    }
     if (sexpat_cov_func &&
         lengthScaleTiesActive(sexpat_cov_func->getLengthScaleRef().size())) {
         // Subset selection and identifiability use the same constrained
@@ -1140,9 +1147,47 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             mask.clear();
         }
     } one_refit_mask{scg_opt_settings.active_parameters};
-    // Parameter restrictions come from the explicit refit policy. Kernel
-    // correlation distances describe conditioning, not exact parameter
-    // nullspaces; warm and cold fits use the same requested domain.
+    // Rows that all lie within one length scale of each other identify only
+    // the ratio of amplitude to length scale: the likelihood is flat along
+    // m / l^2 = F^2 and the optimizer runs to the length-scale floor with a
+    // vanishing amplitude (14_hydro's supplied-seed dimer: two rows 0.01 A
+    // apart, mag2 7e-7 and every length at the 0.02 floor, kept through 39
+    // rows by warm starts). Such rows hold the length scales where they are
+    // and fit the amplitude and noise; the lengths move once the rows spread
+    // past one length scale, the kernel's own support scale.
+    if (scg_opt_settings.active_parameters.empty() && sexpat_cov_func &&
+        opt_observation.R.rows() > 1 && !sexpat_cov_func->usesManifoldChart() &&
+        sexpat_cov_func->getLengthScaleRef().size() > 0) {
+        FieldMatrixd scores;
+        sexpat_cov_func->correlationDistances(
+            opt_observation.R, opt_observation.R, atoms_config, scores);
+        double farthest = 0.0;
+        bool finite = scores.rows() == opt_observation.R.rows();
+        for (Eigen::Index i = 0; finite && i < scores.rows(); ++i)
+            for (Eigen::Index j = i + 1; j < scores.cols(); ++j) {
+                if (!std::isfinite(scores(i, j))) {
+                    finite = false;
+                    break;
+                }
+                farthest = std::max(farthest, scores(i, j));
+            }
+        if (finite && farthest < 1.0) {
+            const Eigen::Index lengths =
+                sexpat_cov_func->getLengthScaleRef().size();
+            auto& mask = scg_opt_settings.active_parameters;
+            mask.assign(
+                static_cast<std::size_t>(1 + lengths) +
+                    (lik_gaussian && lik_gaussian->getOptimizeSigma2() ? 1 : 0),
+                true);
+            std::fill(mask.begin() + 1, mask.begin() + 1 + lengths, false);
+            if (report_level >= 1)
+                log_man << "Hyperparameter identifiability: the training rows "
+                           "lie within "
+                        << farthest
+                        << " length scales of each other; holding the length "
+                           "scales and fitting the amplitude.\n";
+        }
+    }
     aux::AuxiliaryFunctionality aux_func;
     Eigen::MatrixXd opt_R_matrix;
     Eigen::VectorXd opt_R_indices;
