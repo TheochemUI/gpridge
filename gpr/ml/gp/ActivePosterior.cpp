@@ -1148,7 +1148,8 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
         ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
         state->conditioning.includeCovarianceSupport(*state->kernel,
                                                      state->observations.R);
-        const auto unconditioned = state->kernel;
+        auto unconditioned = state->kernel;
+        Eigen::Index fitted_anchor_count = last_active_fit_anchor_count_;
         bool expand = true;
         while (expand) {
             const Coord final_anchors = state->conditioning.fitAnchors();
@@ -1166,8 +1167,30 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                 !state->posterior.valid())
                 return false;
             state->posterior.prepareLocalPrediction();
-            state->kernel = std::move(projection).intoKernel(unconditioned,
-                                                           final_anchors);
+            state->kernel_projection = std::move(projection);
+            state->kernel = unconditioned;
+            if (state->cartesian_kernel &&
+                final_anchors.rows() > fitted_anchor_count) {
+                // A wider conditioning set changes the conditional
+                // likelihood. Refit the selected chart against that set,
+                // keeping every other fitted component fixed.
+                std::vector<std::shared_ptr<const KernelOperator>> fixed;
+                if (state->includes_pair)
+                    fixed.push_back(makeActiveCovarianceOperator(
+                        state->fitted_theta, active_lengths));
+                if (state->environment_kernel)
+                    fixed.push_back(state->environment_kernel);
+                if (state->additive_kernel)
+                    fixed.push_back(state->additive_kernel);
+                const std::shared_ptr<const KernelOperator> other =
+                    fixed.empty() ? nullptr
+                                  : std::make_shared<Sum>(std::move(fixed));
+                selectCartesianResidual(*state, other, true);
+                fitted_anchor_count = final_anchors.rows();
+                unconditioned = state->kernel;
+            }
+            state->kernel = std::move(state->kernel_projection)
+                                .intoKernel(unconditioned, final_anchors);
             expand = false;
             if (state->conditioning.subsetActive()) {
                 const auto correction = makeKernelMean(
@@ -1205,7 +1228,8 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
 
 void GaussianProcessRegression::selectCartesianResidual(
     ActivePosteriorState& state,
-    const std::shared_ptr<const KernelOperator>& pair_kernel)
+    const std::shared_ptr<const KernelOperator>& pair_kernel,
+    bool selected_component_only)
 {
 #ifdef USE_RGMIN
     const Eigen::Index count = state.observations.R.rows();
@@ -1253,10 +1277,15 @@ void GaussianProcessRegression::selectCartesianResidual(
             : -std::numeric_limits<double>::infinity();
     const Coord fit_positions =
         state.conditioning.positions(state.observations.R);
+    const Eigen::Index fit_channels = fit_positions.rows() * (dimension + 1);
     const EigenMatrix pair_covariance =
-        pair_kernel->jointEnergyGradientCovariance(fit_positions);
+        pair_kernel ? pair_kernel->jointEnergyGradientCovariance(fit_positions)
+                    : EigenMatrix::Zero(fit_channels, fit_channels);
     const auto background = state.posterior;
-    const double baseline_loo = active_kernel_evidence_.front().geometry_loo;
+    const double baseline_loo =
+        selected_component_only
+            ? state.posterior.negativeLogLeaveOneGeometryOut(count)
+            : active_kernel_evidence_.front().geometry_loo;
     double best_nlml = state.posterior.negativeLogLikelihood();
     EigenMatrix rows;
     Eigen::VectorXd indices;
@@ -1279,6 +1308,8 @@ void GaussianProcessRegression::selectCartesianResidual(
         residual_magnitude > 0.0 ? std::log(residual_magnitude)
                                  : sexpat_cov_func->combineParameters()(0);
     const auto retained_environment = state.environment_kernel;
+    const auto retained_additive = state.additive_kernel;
+    const auto retained_cartesian = state.cartesian_kernel;
     const bool retained_pair = state.includes_pair;
     std::string retained_name = "pair";
     for (const auto& evidence: active_kernel_evidence_)
@@ -1290,6 +1321,8 @@ void GaussianProcessRegression::selectCartesianResidual(
     const double log_output_variance = std::log(outputVarianceScaleSquared());
     Eigen::VectorXd standalone_start;
     for (const bool include_pairs: {false, true}) {
+        if (selected_component_only && include_pairs != bool(pair_kernel))
+            continue;
         ConditionalPosterior posterior = background;
         const EigenMatrix fixed =
             include_pairs ? pair_covariance
@@ -1333,13 +1366,21 @@ void GaussianProcessRegression::selectCartesianResidual(
         const Eigen::VectorXd fit_start = theta;
         const Eigen::VectorXd fit_start_gradient = gradient;
         bool warm_start_used = false;
+        if (selected_component_only && retained_cartesian) {
+            Eigen::VectorXd warm(2);
+            warm << std::log(retained_cartesian->magnitudeVariance()) -
+                        log_output_variance,
+                std::log(retained_cartesian->lengthScale());
+            warm_start_used = improveMapStart(
+                std::move(warm), config, evaluate_map, theta, initial, gradient);
+        }
         if (active_posterior_ && active_posterior_->cartesian_kernel) {
             const auto& retained = *active_posterior_->cartesian_kernel;
             Eigen::VectorXd warm(2);
             warm << std::log(retained.magnitudeVariance()) -
                         log_output_variance,
                 std::log(retained.lengthScale());
-            warm_start_used =
+            warm_start_used = warm_start_used ||
                 improveMapStart(std::move(warm), config, evaluate_map, theta,
                                 initial, gradient);
         }
@@ -1354,6 +1395,7 @@ void GaussianProcessRegression::selectCartesianResidual(
         // A stationary warm start keeps the retained candidate as it is.
         const bool stationary_warm_start =
             warm_start_used && !component_start_used &&
+            !selected_component_only &&
             warmStartStationary(fit_start, fit_start_gradient, theta, gradient,
                                 settings.common.tolerance_sol);
         bool optimized = std::isfinite(initial) && gradient.allFinite();
@@ -1395,9 +1437,13 @@ void GaussianProcessRegression::selectCartesianResidual(
             state.kernel_projection = std::move(objective.projection);
             state.environment_kernel =
                 include_pairs ? retained_environment : nullptr;
+            state.additive_kernel = include_pairs ? retained_additive : nullptr;
             state.includes_pair = include_pairs && retained_pair;
             state.kernel_name =
-                include_pairs ? retained_name + "+cartesian" : "cartesian";
+                selected_component_only
+                    ? retained_name
+                    : (include_pairs ? retained_name + "+cartesian"
+                                     : "cartesian");
             state.cartesian_kernel =
                 std::make_shared<ManifoldEnergyForceKernel>(
                     chart, std::exp(theta(0) + log_output_variance),
@@ -1413,7 +1459,9 @@ void GaussianProcessRegression::selectCartesianResidual(
             best_nlml = nlml;
         }
         active_kernel_evidence_.push_back(
-            {include_pairs ? retained_name + "+cartesian" : "cartesian", nlml,
+            {selected_component_only
+                 ? retained_name
+                 : (include_pairs ? retained_name + "+cartesian" : "cartesian"), nlml,
              loo, optimized, selected, default_initial, initial, value,
              warm_start_used, objective.evaluations});
     }
@@ -1431,6 +1479,7 @@ void GaussianProcessRegression::selectCartesianResidual(
 #else
     (void)state;
     (void)pair_kernel;
+    (void)selected_component_only;
 #endif
 }
 
