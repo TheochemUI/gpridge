@@ -2346,6 +2346,47 @@ TEST(GPNEBTest, ModelLeaseRestoresPhysicalPosteriorAfterBurstRefit)
     }
 }
 
+TEST(GPNEBTest, ImageLeaseResynchronizesGlobalParametersChangedDuringBurst)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int row = 0; row < 3; ++row) {
+        Eigen::VectorXd positions = base;
+        const double displacement = 0.1 * row;
+        positions(5) += displacement;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        gradient(5) = 2.0 * displacement;
+        gradient(2) = -gradient(5);
+        session.appendObservation(1, positions,
+                                  -100.0 + displacement * displacement,
+                                  gradient);
+    }
+    session.refitGP(true);
+    const double initial_amplitude =
+        session.gp.getSexpAtCovarianceFunction().getMagnSigma2();
+    {
+        auto model = session.acquireImageModel(1);
+        ASSERT_EQ(model.owner(), 1);
+        auto restore = model.scopedParameterRestore();
+        Eigen::VectorXd parameters = session.gp.packInlaHyperparameters();
+        parameters(0) += std::log(4.0);
+        session.gp.setParameters(parameters);
+        session.gp.updateModelWithFullData(session.training_obs);
+        ASSERT_GT(session.gp.getSexpAtCovarianceFunction().getMagnSigma2(),
+                  initial_amplitude);
+    }
+    auto model = session.acquireImageModel(1);
+    ASSERT_EQ(model.owner(), 1);
+    EXPECT_DOUBLE_EQ(model.gp().getSexpAtCovarianceFunction().getMagnSigma2(),
+                     session.gp.getSexpAtCovarianceFunction().getMagnSigma2());
+}
+
 TEST(GPNEBTest, ModelLeaseRestoresActiveCorrectionAfterBurstRefit)
 {
     for (const int owner: {-1, 1}) {
