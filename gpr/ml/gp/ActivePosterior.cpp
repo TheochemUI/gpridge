@@ -346,14 +346,12 @@ struct ChartFitObjective {
         {
             ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
             ManifoldEnergyForceKernel kernel(chart, magnitude, length);
-            derivatives.push_back(
-                kernel.jointEnergyGradientCovariance(positions, communication,
-                                                     execution));
+            derivatives.push_back(kernel.jointEnergyGradientCovariance(
+                positions, communication, execution));
             kernel.setDerivative(
                 ManifoldEnergyForceKernel::Derivative::LogLengthScale);
-            derivatives.push_back(
-                kernel.jointEnergyGradientCovariance(positions, communication,
-                                                     execution));
+            derivatives.push_back(kernel.jointEnergyGradientCovariance(
+                positions, communication, execution));
         }
         EigenMatrix covariance;
         if (!conditioning.prepare(fixed_covariance + derivatives.front(),
@@ -510,12 +508,13 @@ struct AdditivePairFitObjective {
         const EigenMatrix joint = [&] {
             ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
             return AdditivePairKernel::jointWithLogLengthDerivatives(
-                features, pairs, dimensions, scales, magnitude, {},
-                communication, execution).front();
+                       features, pairs, dimensions, scales, magnitude, {},
+                       communication, execution)
+                .front();
         }();
         EigenMatrix covariance;
-        if (!conditioning.prepare(fixed_covariance + joint,
-                                  projection, covariance) ||
+        if (!conditioning.prepare(fixed_covariance + joint, projection,
+                                  covariance) ||
             !conditioning.condition(posterior, covariance))
             return;
         result.energy = posterior.negativeLogLikelihood();
@@ -1158,10 +1157,10 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                     state->conditioning.positions(state->observations.R));
             ConditionalKernelProjection projection;
             EigenMatrix covariance;
-            if (!joint.allFinite() || !state->conditioning.prepareWith(
-                                          final_anchors.rows(),
-                                          state->conditioning.fitNoise(), joint,
-                                          projection, covariance, nullptr))
+            if (!joint.allFinite() ||
+                !state->conditioning.prepareWith(
+                    final_anchors.rows(), state->conditioning.fitNoise(), joint,
+                    projection, covariance, nullptr))
                 return false;
             if (!state->conditioning.condition(state->posterior, covariance) ||
                 !state->posterior.valid())
@@ -1193,17 +1192,17 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                                 .intoKernel(unconditioned, final_anchors);
             expand = false;
             if (state->conditioning.subsetActive()) {
-                const auto correction = makeKernelMean(
-                    state->kernel, state->observations.R,
-                    state->posterior.weights());
+                const auto correction =
+                    makeKernelMean(state->kernel, state->observations.R,
+                                   state->posterior.weights());
                 expand = state->conditioning.includeChangedAnchors(
                     correction(state->conditioning.anchors));
             }
         }
     } else {
-        state->kernel = std::move(state->kernel_projection)
-                            .intoKernel(state->kernel,
-                                        state->conditioning.anchors);
+        state->kernel =
+            std::move(state->kernel_projection)
+                .intoKernel(state->kernel, state->conditioning.anchors);
     }
     last_active_fit_support_count_ = state->conditioning.fitAnchorCount();
     state->conditioning.fit_anchor_rows.clear();
@@ -1371,8 +1370,9 @@ void GaussianProcessRegression::selectCartesianResidual(
             warm << std::log(retained_cartesian->magnitudeVariance()) -
                         log_output_variance,
                 std::log(retained_cartesian->lengthScale());
-            warm_start_used = improveMapStart(
-                std::move(warm), config, evaluate_map, theta, initial, gradient);
+            warm_start_used =
+                improveMapStart(std::move(warm), config, evaluate_map, theta,
+                                initial, gradient);
         }
         if (active_posterior_ && active_posterior_->cartesian_kernel) {
             const auto& retained = *active_posterior_->cartesian_kernel;
@@ -1380,7 +1380,8 @@ void GaussianProcessRegression::selectCartesianResidual(
             warm << std::log(retained.magnitudeVariance()) -
                         log_output_variance,
                 std::log(retained.lengthScale());
-            warm_start_used = warm_start_used ||
+            warm_start_used =
+                warm_start_used ||
                 improveMapStart(std::move(warm), config, evaluate_map, theta,
                                 initial, gradient);
         }
@@ -1461,8 +1462,8 @@ void GaussianProcessRegression::selectCartesianResidual(
         active_kernel_evidence_.push_back(
             {selected_component_only
                  ? retained_name
-                 : (include_pairs ? retained_name + "+cartesian" : "cartesian"), nlml,
-             loo, optimized, selected, default_initial, initial, value,
+                 : (include_pairs ? retained_name + "+cartesian" : "cartesian"),
+             nlml, loo, optimized, selected, default_initial, initial, value,
              warm_start_used, objective.evaluations});
     }
     if (report_level >= 1)
@@ -1757,7 +1758,8 @@ void GaussianProcessRegression::selectAdditivePairResidual(
     if (length_scale_ties_.valid) {
         // The independent pair process shares chemical parents; environment
         // refinements and released scales belong to the many-body component.
-        for (Eigen::Index i = 0; i < additive_configuration.pairtype.size(); ++i) {
+        for (Eigen::Index i = 0; i < additive_configuration.pairtype.size();
+             ++i) {
             auto& type = additive_configuration.pairtype.data()[i];
             if (type < 0) continue;
             if (static_cast<std::size_t>(type) >=
