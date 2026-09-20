@@ -2760,10 +2760,13 @@ std::vector<int> AtomicDimer::contactDomainAtomicNumbers(
 
 bool AtomicDimer::limitTranslation(const gpr::Coord& R,
                                    gpr::LBFGSInfo& trans_info,
-                                   gpr::Coord& R_new)
+                                   gpr::Coord& R_new,
+                                   bool* measured_boundary)
 {
     const bool limited = limitTranslationGeometry(R, trans_info, R_new);
-    if (limitMeasuredTrial(R, R_new)) {
+    const bool measured_limited = limitMeasuredTrial(R, R_new);
+    if (measured_boundary) *measured_boundary = measured_limited;
+    if (measured_limited) {
         resetTranslationHistory(trans_info);
         return true;
     }
@@ -2861,10 +2864,12 @@ bool AtomicDimer::limitTranslationGeometry(const gpr::Coord& R,
     return step_length_is_larger_than_limit;
 }
 
-bool AtomicDimer::retractTranslation(const gpr::Coord& R, gpr::Coord& R_new)
+bool AtomicDimer::retractTranslation(const gpr::Coord& R, gpr::Coord& R_new,
+                                     bool* measured_boundary)
 {
     const bool retracted = retractTranslationGeometry(R, R_new);
-    if (retracted) (void)limitMeasuredTrial(R, R_new);
+    const bool measured_limited = retracted && limitMeasuredTrial(R, R_new);
+    if (measured_boundary) *measured_boundary = measured_limited;
     return retracted;
 }
 
@@ -3258,11 +3263,15 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // Limit the move if any atom-wise step length is larger than
         // 99 % of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic
         // distance
-        if (limitTranslation(middle_point.R, trans_info, R_new)) {
+        bool measured_translation_boundary = false;
+        if (limitTranslation(middle_point.R, trans_info, R_new,
+                             &measured_translation_boundary)) {
             log_man << "Warning: the step length of inner iteration "
                     << inner_iter + 1 << " limited.\n";
         }
-        if (retractTranslation(middle_point.R, R_new)) {
+        bool measured_retraction_boundary = false;
+        if (retractTranslation(middle_point.R, R_new,
+                               &measured_retraction_boundary)) {
             log_man << "Retracted the inner trial onto the linearized "
                        "internal-coordinate chart.\n";
         }
@@ -3394,10 +3403,17 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         const double posterior_action_force_scale =
             dimerPosteriorActionForceScale(current_residual,
                                            stop_citeria_dimer.force);
+        // The measured trust radius can change only through a true-force
+        // observation. A clipped proposal supplies that observation instead
+        // of continuing a surrogate walk along the fixed boundary.
+        const bool measured_boundary = measured_translation_boundary ||
+                                       measured_retraction_boundary;
         const DimerProposalGlobalizationAction proposal_action =
-            selectDimerProposalGlobalizationAction(
-                curvature, current_residual, stop_citeria_dimer.force,
-                proposed_force_variance, posterior_action_force_scale);
+            measured_boundary
+                ? DimerProposalGlobalizationAction::OracleTrustedTrial
+                : selectDimerProposalGlobalizationAction(
+                      curvature, current_residual, stop_citeria_dimer.force,
+                      proposed_force_variance, posterior_action_force_scale);
         const auto evaluate_residual = [&](const gpr::Coord& positions) {
             gpr::Observation candidate;
             candidate.R = positions;
@@ -3533,8 +3549,11 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                         << ", accepted=" << backtrack.residual << ").\n";
             }
         }
-        record_first_action(DimerSurrogateActionTermination::Continue,
-                            curvature, proposal_action, residual_action, R_new);
+        record_first_action(
+            measured_boundary
+                ? DimerSurrogateActionTermination::MeasuredTrustBoundary
+                : DimerSurrogateActionTermination::Continue,
+            curvature, proposal_action, residual_action, R_new);
         if (residual_action ==
             DimerResidualGlobalizationAction::OracleTrustedTrial) {
             middle_point.R = R_new;
@@ -3552,6 +3571,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     << ", latent_force_variance=" << latent_force_variance
                     << ", variance_calibration="
                     << reported_variance_calibration
+                    << ", measured_boundary=" << measured_boundary
                     << ", force_variance_tolerance="
                     << posterior_action_force_scale *
                            posterior_action_force_scale
