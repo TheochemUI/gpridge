@@ -2922,7 +2922,8 @@ private:
     void selectAdditivePairResidual(ActivePosteriorState& state);
     void selectCartesianResidual(
         ActivePosteriorState& state,
-        const std::shared_ptr<const KernelOperator>& pair_kernel);
+        const std::shared_ptr<const KernelOperator>& pair_kernel,
+        bool selected_component_only = false);
     void requireActivePosteriorBackground() const;
     void calculateBackgroundPotentialDispatched(Observation& observation);
     void calculateBackgroundObservationPosteriorCovariance(
