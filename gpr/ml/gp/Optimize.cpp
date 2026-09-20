@@ -1029,10 +1029,14 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
           applyMeanHessianBlockHssvd(prepared, EigenMatrix::Identity(dof, dof),
                                      hessian))) {
         hessian.resize(dof, dof);
+        const auto mean_hessian = prepareMeanHessian(witness.R);
+        if (!mean_hessian) {
+            mode_refit_policy_.reset();
+            return false;
+        }
         for (Eigen::Index column = 0; column < dof; ++column) {
             Eigen::VectorXd action;
-            if (!calculateMeanHessianVectorDispatched(
-                    witness.R, Eigen::VectorXd::Unit(dof, column), action)) {
+            if (!mean_hessian(Eigen::VectorXd::Unit(dof, column), action)) {
                 mode_refit_policy_.reset();
                 return false;
             }
