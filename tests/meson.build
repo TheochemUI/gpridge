@@ -547,19 +547,6 @@ foreach test : test_array
             timeout: 60,
         )
     endif
-    if test.get(0) == 'test_gpr' and linalg_backend in ['scalapack', 'slate']
-        test(
-            'test_directional_geometry_np4',
-            mpiexec,
-            args: [
-                '-np', '4', '--oversubscribe', test_executable,
-                '--gtest_filter=GaussianProcessRegressionTest.StreamedDirectionalGeometryBuildsOnlyOwnedBlocks',
-            ],
-            workdir: meson.project_source_root(),
-            env: test_env,
-            timeout: 60,
-        )
-    endif
     if test.get(0) == 'test_atomic_dimer' and linalg_backend in [
         'scalapack',
         'slate',
@@ -634,6 +621,17 @@ foreach slow_test : [
         'scalapack',
         'slate',
     ]
+        test(
+            'test_directional_geometry_np4',
+            mpiexec,
+            args: [
+                '-np', '4', '--oversubscribe', slow_executable,
+                '--gtest_filter=GaussianProcessRegressionTest.StreamedDirectionalGeometryBuildsOnlyOwnedBlocks',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 60,
+        )
         foreach ranks : ['1', '2', '4', '8']
             test(
                 'test_active_posterior_np' + ranks,
