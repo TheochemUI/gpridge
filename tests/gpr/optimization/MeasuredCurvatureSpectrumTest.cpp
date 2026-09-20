@@ -681,6 +681,43 @@ TEST(SmoothedCurvatureSpectrum, JointEvidenceMatchesDenseGaussianLikelihood)
                 expected + 0.5 * evidence.noise.array().log().sum(), 1e-12);
 }
 
+TEST(SmoothedCurvatureSpectrum, CouplingCompressionPreservesJointEvidence)
+{
+    for (const double scale: {1e-6, 1.0, 1e6}) {
+        SCOPED_TRACE(scale);
+        gpr::optim::detail::StructuredEntryMarginal evidence;
+        evidence.loading.resize(6, 3);
+        evidence.loading << 1.0, 0.2, 0.3, 0.4, 1.0, -0.2,
+                            0.1, -0.5, 1.0, 0.7, 0.6, -0.3,
+                            -0.2, 0.8, 0.5, 0.3, -0.4, 0.9;
+        evidence.lambda_squared = scale * scale * Eigen::Vector3d(1.0, 4.0, 9.0);
+        evidence.coupling = Eigen::VectorXd::Constant(6, 0.5);
+        evidence.coupling.head(3).setOnes();
+        evidence.noise.resize(6);
+        evidence.noise << 0.01, 0.03, 0.02, 0.04, 0.07, 0.03;
+        evidence.noise *= scale * scale;
+        evidence.residual.resize(6);
+        evidence.residual << 1.0, 4.0, -1.0, 0.5, -2.0, 3.0;
+        evidence.residual *= scale;
+        for (const double coupling: {0.0, 1e-8, 0.4, 1e8}) {
+            const double fixed = scale * scale * coupling;
+            const auto reduced = evidence.atFixedCoupling(fixed);
+            ASSERT_EQ(reduced.loading.rows(), evidence.loading.cols());
+            for (const double absolute: {0.0, 0.5, 1e8}) {
+                for (const double relative: {0.0, 0.25, 1e8}) {
+                    const std::vector<double> variances{
+                        scale * scale * absolute, relative, fixed};
+                    const double full = evidence.normalizedLogLikelihood(variances);
+                    EXPECT_NEAR(reduced.normalizedLogLikelihood(variances), full,
+                                1e-11 * (1.0 + std::abs(full)));
+                    EXPECT_NEAR(reduced(variances), evidence(variances),
+                                1e-11 * (1.0 + std::abs(evidence(variances))));
+                }
+            }
+        }
+    }
+}
+
 TEST(SmoothedCurvatureSpectrum, JointEvidenceFitIsInvariantUnderCurvatureUnits)
 {
     Eigen::Matrix2d prior;
