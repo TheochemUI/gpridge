@@ -1528,17 +1528,17 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             // coarse columns does not preserve their truncation terms.
             const Eigen::Index measured_count =
                 static_cast<Eigen::Index>(columns.size());
+            Eigen::MatrixXd measured_basis(dimension, measured_count);
+            Eigen::MatrixXd measured_action(dimension, measured_count);
+            for (Eigen::Index j = 0; j < measured_count; ++j) {
+                measured_basis.col(j) = columns[j].direction;
+                measured_action.col(j) = columns[j].action;
+            }
+            const auto measured = gpr::optim::analyzeMeasuredCurvature(
+                measured_basis, measured_action);
             constexpr Eigen::Index pair_refinement_calls = 4 * 2;
             if (!negative_ritz_refined &&
                 pair_refinement_calls < 2 * (dimension - measured_count)) {
-                Eigen::MatrixXd measured_basis(dimension, measured_count);
-                Eigen::MatrixXd measured_action(dimension, measured_count);
-                for (Eigen::Index j = 0; j < measured_count; ++j) {
-                    measured_basis.col(j) = columns[j].direction;
-                    measured_action.col(j) = columns[j].action;
-                }
-                const auto measured = gpr::optim::analyzeMeasuredCurvature(
-                    measured_basis, measured_action);
                 if (measured.valid && measured.curvatures(1) < 0.0) {
                     negative_ritz_refined = true;
                     const Eigen::MatrixXd pair =
@@ -1566,6 +1566,22 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         break;
                     }
                 }
+            }
+            // Index one requires the complete measured physical span. A
+            // positive Ritz complement therefore requires another probe
+            // regardless of the uncertainty fit. The completion orders
+            // those probes; only the measured spectrum decides the index.
+            if (measured_count < dimension && measured.valid &&
+                measured.curvatures(0) < -measured.resolution &&
+                measured.curvatures(1) > measured.resolution) {
+                const Eigen::VectorXd next =
+                    gpr::optim::nextMeasuredCurvatureDirection(
+                        measured_basis, measured_action, measured,
+                        Eigen::MatrixXd::Identity(dimension, dimension), {},
+                        prior);
+                if (next.size() != dimension || !measure_column(next))
+                    return false;
+                continue;
             }
             {
                 const auto smoothing_start = std::chrono::steady_clock::now();
