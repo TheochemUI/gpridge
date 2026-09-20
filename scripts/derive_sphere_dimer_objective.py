@@ -35,8 +35,18 @@ def main():
     assert curvature.subs({m1: 1, m2: 12}) == -sp.Rational(169, 145)
     cartesian = sp.Matrix([1, -1]) / sp.sqrt(2)
     assert hessian * cartesian == -2 * cartesian
+
+    # Stereographic coordinates cover every endpoint except the antipode.
+    t, p, q = sp.symbols("t p q", real=True)
+    origin = sp.Matrix([1, 0, 0])
+    destination = sp.Matrix([(1-t*t)/(1+t*t), 2*t/(1+t*t), 0])
+    tangent = sp.Matrix([0, p, q])
+    transported = tangent - tangent.dot(destination) * (origin + destination) / (1 + origin.dot(destination))
+    assert sp.simplify(destination.dot(transported)) == 0
+    assert sp.simplify(transported.dot(transported) - tangent.dot(tangent)) == 0
     print("measured sphere gradient and normalized pullback Jacobian: exact")
     print("Cartesian mode and mass-weighted congruence differ: exact")
+    print("sphere parallel transport preserves tangency and norm: exact")
 
 
 if __name__ == "__main__":
