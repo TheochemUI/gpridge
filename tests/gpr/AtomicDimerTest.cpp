@@ -6933,6 +6933,87 @@ TEST_F(AtomicDimerTest, AnalyticActiveSpectrumSurvivesAlignedStencil)
     verifyAnalyticSpectrumWithAlignedStencil(true);
 }
 
+void AtomicDimerTest::verifyAnalyticRefinementOmitsContourVariance(
+    bool active_residual)
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, -0.05, -0.05});
+    auto* model = dimer.getGPRModel();
+    model->setHssvdBackend(active_residual);
+    model->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    if (active_residual) {
+        gpr::Observation row;
+        row.R = reference;
+        row.R(0, 5) += 0.03;
+        const auto [energy, gradient] = surface(row.R.row(0).transpose());
+        row.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+        row.G = gradient.transpose();
+        dimer.all_obs.append(row);
+        ASSERT_TRUE(model->conditionActivePosterior(
+            dimer.all_obs, std::make_shared<gpr::Sexpat>(
+                               model->getSexpAtCovarianceFunction())));
+        ASSERT_TRUE(model->hasActivePosterior());
+    }
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.kappa_dimer_beta_ = 5.0;
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.R(0, 3) += 0.02;
+    dimer.calculateApproximatePotential(midpoint);
+    gpr::Coord orient = gpr::Coord::Zero(1, reference.cols());
+    orient(0, 3) = 1.0;
+    orient(0, 6) = -1.0;
+    orient.normalize();
+    const auto [expected_mode, expected_curvature] =
+        dimer.estimateLowestModeAndCurvatureFromGP(midpoint.R, &orient);
+    ASSERT_LT(expected_curvature, 0.0);
+    ASSERT_GE(dimer.lastNegativeModeCount(), 2);
+    ASSERT_GT(dimer.gp_predict_variance_calls_, 0u);
+    const auto expected_spectrum = dimer.surrogate_spectrum_;
+    gpr::Coord expected_step;
+    ASSERT_TRUE(dimer.projectedTrustRegionStep(
+        midpoint.R, -midpoint.G, dimer.transition_param.max_step_length,
+        expected_step));
+
+    gpr::Observation approximate;
+    approximate.R = midpoint.R;
+    gpr::Coord image;
+    dimer.updateLocation(orient, midpoint.R, image);
+    gpr::field::appendRows(approximate.R, image);
+    dimer.calculateApproximatePotential(approximate);
+    const auto variance_calls = dimer.gp_predict_variance_calls_;
+    const auto oracle_calls = dimer.getTotalForceCalls();
+    gpr::LBFGSInfo rotation, translation;
+    const double curvature = dimer.performSurrogateRotation(
+        midpoint, approximate, orient, rotation);
+    gpr::Coord actual_step;
+    dimer.translateDimer(midpoint, orient, approximate, curvature, translation,
+                        actual_step);
+
+    EXPECT_EQ(dimer.gp_predict_variance_calls_, variance_calls);
+    EXPECT_EQ(dimer.getTotalForceCalls(), oracle_calls);
+    ASSERT_TRUE(dimer.surrogate_spectrum_.valid);
+    EXPECT_TRUE(dimer.surrogate_spectrum_.curvatures.isApprox(
+        expected_spectrum.curvatures, 1.0e-12));
+    EXPECT_NEAR(curvature, expected_curvature, 1.0e-12);
+    EXPECT_NEAR(std::abs(gpr::field::flatDot(orient, expected_mode)), 1.0,
+                1.0e-12);
+    EXPECT_TRUE(actual_step.isApprox(expected_step, 1.0e-12));
+}
+
+TEST_F(AtomicDimerTest, AnalyticCholeskyRefinementOmitsContourVariance)
+{
+    verifyAnalyticRefinementOmitsContourVariance(false);
+}
+
+TEST_F(AtomicDimerTest, AnalyticActiveRefinementOmitsContourVariance)
+{
+    verifyAnalyticRefinementOmitsContourVariance(true);
+}
+
 void AtomicDimerTest::verifyProjectedStepContractsToTheSurrogateSaddle()
 {
     initializeRecoveryCommunicator();
