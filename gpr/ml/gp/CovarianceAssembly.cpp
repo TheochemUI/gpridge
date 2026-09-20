@@ -11,6 +11,7 @@
 #include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../../covariance_functions/KernelOperator.h"
 #include "../../linalg/CompensatedSum.h"
+#include "../../linalg/MpiCollectives.h"
 #include "../BlockOwnership.h"
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
@@ -31,6 +32,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
@@ -273,7 +275,8 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     const pairlocal::Weights& weights, EigenMatrix& Ktemp,
     std::vector<EigenMatrix>* covariance_derivatives,
     const std::vector<Eigen::Index>* derivative_indices,
-    const EigenMatrix* contraction_weight, Eigen::VectorXd* contractions)
+    const EigenMatrix* contraction_weight, Eigen::VectorXd* contractions,
+    bool serial_per_rank)
 {
     const Index_t n_conf = static_cast<Index_t>(local.n_conf);
     const Index_t tile = static_cast<Index_t>(local.dof) + 1;
@@ -296,36 +299,70 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
             contraction_weight->rows() != n || contraction_weight->cols() != n)
             return false;
         Ktemp.resize(0, 0);
-        pairlocal::TileEvaluator evaluator(local, weights);
-        std::vector<linalg::CompensatedSum> sums(
-            static_cast<std::size_t>(evaluator.parameterCount()));
-        Eigen::VectorXd part;
+        const Eigen::Index parameter_count =
+            pairlocal::TileEvaluator(local, weights).parameterCount();
+        for (const auto parameter: *derivative_indices)
+            if (parameter <= 0 || parameter >= parameter_count) return false;
+        const auto context = serial_per_rank ? linalg::MpiContext::local()
+                                             : workspace.mpi();
+        const auto rank = static_cast<std::size_t>(context.rank);
+        const auto ranks = static_cast<std::size_t>(context.nprocs);
+        const std::size_t owned =
+            rank < n_tiles ? 1 + (n_tiles - 1 - rank) / ranks : 0;
+        const std::size_t workers = std::min(
+            owned, static_cast<std::size_t>(workspace.local().concurrency()));
+        // Each pair owns two columns, retaining the direct and transposed
+        // products separately so the final sum follows the serial order.
+        Eigen::MatrixXd products = Eigen::MatrixXd::Zero(
+            parameter_count, static_cast<Eigen::Index>(2 * n_tiles));
         const double* weight = contraction_weight->data();
         const Index_t row_stride = n_conf;
         const Index_t col_stride = n_conf * n;
         PhaseTimers::pair_contraction_tiles.fetch_add(
-            n_tiles, std::memory_order_relaxed);
+            owned, std::memory_order_relaxed);
+        workspace.local().forEach(workers, [&](std::size_t worker) {
+            pairlocal::TileEvaluator evaluator(local, weights);
+            Eigen::VectorXd part;
+            for (std::size_t position = worker; position < owned;
+                 position += workers) {
+                const std::size_t index = rank + position * ranks;
+                Index_t i = 0, j = 0;
+                tile_pair(index, i, j);
+                evaluator.prepare(i, j);
+                evaluator.contract(weight + i + j * n, row_stride, col_stride,
+                                   /*lower_only=*/false, part);
+                products.col(static_cast<Eigen::Index>(2 * index)) = part;
+                if (i == j) continue;
+                // <W_ji, dK_ij^T> through the transposed strides.
+                evaluator.contract(weight + j + i * n, col_stride, row_stride,
+                                   /*lower_only=*/false, part);
+                products.col(static_cast<Eigen::Index>(2 * index + 1)) = part;
+            }
+        });
+        // Workers enter no collectives. Every entry has one owner, so this
+        // reduction gathers values without changing their rounding order.
+        for (Eigen::Index offset = 0; offset < products.size();) {
+            const int count = static_cast<int>(std::min<Eigen::Index>(
+                products.size() - offset, std::numeric_limits<int>::max()));
+            linalg::disjoint_sum_bcast(products.data() + offset, count, context);
+            offset += count;
+        }
+        std::vector<linalg::CompensatedSum> sums(
+            static_cast<std::size_t>(parameter_count));
         for (std::size_t index = 0; index < n_tiles; ++index) {
             Index_t i = 0, j = 0;
             tile_pair(index, i, j);
-            evaluator.prepare(i, j);
-            evaluator.contract(weight + i + j * n, row_stride, col_stride,
-                               /*lower_only=*/false, part);
-            for (Eigen::Index p = 0; p < part.size(); ++p)
-                sums[static_cast<std::size_t>(p)].add(part(p));
+            const auto column = static_cast<Eigen::Index>(2 * index);
+            for (Eigen::Index p = 0; p < parameter_count; ++p)
+                sums[static_cast<std::size_t>(p)].add(products(p, column));
             if (i == j) continue;
-            // <W_ji, dK_ij^T> through the transposed strides.
-            evaluator.contract(weight + j + i * n, col_stride, row_stride,
-                               /*lower_only=*/false, part);
-            for (Eigen::Index p = 0; p < part.size(); ++p)
-                sums[static_cast<std::size_t>(p)].add(part(p));
+            for (Eigen::Index p = 0; p < parameter_count; ++p)
+                sums[static_cast<std::size_t>(p)].add(products(p, column + 1));
         }
         contractions->resize(1 + static_cast<Eigen::Index>(derivative_indices->size()));
         (*contractions)(0) = sums[0].value();
         for (std::size_t k = 0; k < derivative_indices->size(); ++k) {
             const Eigen::Index parameter = (*derivative_indices)[k];
-            if (parameter <= 0 || parameter >= evaluator.parameterCount())
-                return false;
             (*contractions)(static_cast<Eigen::Index>(k) + 1) =
                 sums[static_cast<std::size_t>(parameter)].value();
         }
@@ -405,7 +442,7 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
             return assemblePairLocalCovariance(
                 workspace, geom.pair_local, weights, Ktemp,
                 covariance_derivatives, derivative_indices, contraction_weight,
-                contractions);
+                contractions, serial_per_rank);
         }
         if (std::getenv("GPR_GEOM_DEBUG"))
             std::fprintf(stderr,
