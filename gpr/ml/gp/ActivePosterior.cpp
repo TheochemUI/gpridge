@@ -1658,10 +1658,26 @@ void GaussianProcessRegression::selectAdditivePairResidual(
     ActivePosteriorState& state)
 {
 #ifdef USE_RGMIN
-    const Eigen::Index length_count = atoms_config.n_pt;
+    AtomsConfiguration additive_configuration = atoms_config;
+    if (length_scale_ties_.valid) {
+        // The independent pair process shares chemical parents; environment
+        // refinements and released scales belong to the many-body component.
+        for (Eigen::Index i = 0; i < additive_configuration.pairtype.size(); ++i) {
+            auto& type = additive_configuration.pairtype.data()[i];
+            if (type < 0) continue;
+            if (static_cast<std::size_t>(type) >=
+                length_scale_ties_.parent.size())
+                throw std::invalid_argument("invalid chemical pair parent");
+            type = length_scale_ties_.parent[static_cast<std::size_t>(type)];
+        }
+        additive_configuration.n_pt = length_scale_ties_.base_count;
+        additive_configuration.n_base_pt = 0;
+        additive_configuration.pair_type_parent.clear();
+    }
+    const Eigen::Index length_count = additive_configuration.n_pt;
     if (length_count <= 0) return;
     const AdditivePairKernel prototype(
-        atoms_config, Eigen::VectorXd::Ones(length_count), 1.0);
+        additive_configuration, Eigen::VectorXd::Ones(length_count), 1.0);
     const auto& pairs = prototype.pairs();
     if (pairs.empty()) return;
     const auto retained_kernel = state.kernel;
@@ -1840,7 +1856,7 @@ void GaussianProcessRegression::selectAdditivePairResidual(
             state.posterior = std::move(posterior);
             state.kernel_projection = std::move(objective.projection);
             state.additive_kernel = std::make_shared<AdditivePairKernel>(
-                atoms_config, objective.lengths(theta),
+                additive_configuration, objective.lengths(theta),
                 std::exp(theta(0) + objective.log_output_variance));
             if (!include_pairs) {
                 state.environment_kernel = nullptr;
