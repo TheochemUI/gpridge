@@ -2260,6 +2260,7 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
             resolveTrainingBlockGeometry(*sexpat_cov_func, geom, block,
                                          streamed_scratch);
         if (block_geometry == nullptr) return false;
+        ++geom.directional_geometry_blocks_for_testing;
         const bool own =
             ownsBlock(mpi_blk++, mpi_rank, mpi_np, serial_per_rank);
         if (!own) continue;

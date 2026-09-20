@@ -177,6 +177,7 @@ struct TrainingKernelGeometry {
     Index_t n_pairtypes = 0;
     std::size_t derivative_geometry_build_calls_for_testing = 0;
     mutable std::size_t gradient_live_geometry_builds_for_testing = 0;
+    mutable std::size_t directional_geometry_blocks_for_testing = 0;
     // Per-rank owned-subset slices for the permuted distributed gradient
     // walk. At np=1 owned == full so .rows_cols == this->blocks; at np>1
     // each rank's subset is distinct. The transpose-shape slice
@@ -216,6 +217,7 @@ struct TrainingKernelGeometry {
         n_pairtypes = 0;
         derivative_geometry_build_calls_for_testing = 0;
         gradient_live_geometry_builds_for_testing = 0;
+        directional_geometry_blocks_for_testing = 0;
         rows_cols.clear();
         cols_rows.clear();
         has_per_rank_subset = false;
