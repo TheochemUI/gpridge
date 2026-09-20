@@ -218,6 +218,21 @@ remains available to the oracle and observation archive. The C++ equivalent
 is =InputParameters::gp_nonperiodic.value = 1=. The CLI default is false,
 which retains the input-cell convention.
 
+For measured dimer orientation searches, =gprd= accepts
+=--dimer-project-rotations true|false= (default =true=). Setting it to
+=false= retains rigid rotational directions while preserving translation
+removal and the molecular GP geometry. Frozen systems retain their anchored
+coordinates. The independent physical saddle-index certificate is unchanged.
+The C++ selector is =AtomicDimer::setProjectMeasuredRotations(bool)=.
+
+With rgmin enabled, measured orientations use a two-vector Rayleigh--Ritz
+initializer followed by persistent L-BFGS on the allowed Cartesian unit
+sphere. Exact rigid rotations preserve molecular energy; straight Cartesian
+tangent displacements coincide with those rotations only to first order.
+At a stationary point the rotational zero modes lie above a negative saddle
+mode. Retaining them therefore provides a direct comparison of the numerical
+search without changing the target physical saddle.
+
 The climbing-image convergence mode requires the climbing image to meet the
 force tolerance. Neighbouring images can retain larger forces. A positive
 =--band-certificate-force-scale= explicitly adds a measured path-force
