@@ -1890,6 +1890,7 @@ struct ActiveLearningSession {
         public:
             explicit ScopedParameterRestore(ModelLease& lease)
                 : lease_(&lease), theta_(lease.gp().packInlaHyperparameters()),
+                  global_theta_(lease.session_->gp.packInlaHyperparameters()),
                   output_mean_(lease.gp().outputMean()),
                   output_scale_(lease.gp().outputScale()),
                   output_mean_frozen_(lease.gp().outputMeanFrozen()),
@@ -1946,9 +1947,10 @@ struct ActiveLearningSession {
                         lease_->gp().updateModelWithFullData(
                             lease_->observations());
                     }
-                    lease_->session_->markModelMaterialized(
-                        lease_->owner_,
-                        lease_->session_->gp.packInlaHyperparameters());
+                    // A local model restores the parameter domain it entered
+                    // with. A global refit makes that local model stale.
+                    lease_->session_->markModelMaterialized(lease_->owner_,
+                                                            global_theta_);
                 }
                 lease_ = nullptr;
             }
@@ -1956,6 +1958,7 @@ struct ActiveLearningSession {
         private:
             ModelLease* lease_;
             Eigen::VectorXd theta_;
+            Eigen::VectorXd global_theta_;
             double output_mean_;
             double output_scale_;
             bool output_mean_frozen_;
