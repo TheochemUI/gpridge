@@ -2157,6 +2157,59 @@ TEST_F(GaussianProcessRegressionTest, AppendedFactorMatchesRefactorization)
 #endif
 }
 
+TEST_F(GaussianProcessRegressionTest, ActiveCorrectionPreservesChemicalTies)
+{
+    const auto base = makePairLocalConfiguration();
+    const auto fine = makeSplitPairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(base, 5, 29, 0.15);
+    gpr::Observation full;
+    full.R = set.x;
+    full.E = set.y.head(set.n_conf).transpose();
+    full.G.resize(set.n_conf, full.R.cols());
+    for (Eigen::Index dim = 0; dim < full.R.cols(); ++dim)
+        full.G.col(dim) = set.y.segment((dim + 1) * set.n_conf, set.n_conf);
+    gpr::Observation background;
+    background.R = full.R.topRows(3);
+    background.E = full.E.leftCols(3);
+    background.G = full.G.topRows(3);
+    const auto base_theta = pairLocalTheta();
+    Eigen::VectorXd fine_theta(1 + fine.n_pt);
+    fine_theta(0) = base_theta(0);
+    for (gpr::Index_t t = 0; t < fine.n_pt; ++t)
+        fine_theta(1 + t) = base_theta(1 + fine.pair_type_parent[t]);
+
+    for (const bool partial: {false, true}) {
+        SCOPED_TRACE(partial);
+        std::vector<bool> base_active(base.n_pt, true);
+        if (partial) base_active.back() = false;
+        std::vector<bool> fine_active(fine.n_pt);
+        for (gpr::Index_t t = 0; t < fine.n_pt; ++t)
+            fine_active[t] = base_active[fine.pair_type_parent[t]];
+        gpr::GaussianProcessRegression base_model, fine_model;
+        const auto configure = [&](auto& model, const auto& cfg, const auto& theta) {
+            configurePairLocalModel(model, cfg, theta);
+            model.setUseZBLPriorMean(false);
+            model.getLikGaussian().setSigma2(1e-3);
+            model.setOptimizationSubsetHistory(0);
+            model.setFitTolerancesForTesting(1e-6, 1e-6);
+            model.updateModelWithFullData(background);
+        };
+        configure(base_model, base, base_theta);
+        configure(fine_model, fine, fine_theta);
+        ASSERT_TRUE(base_model.fitActivePosterior(full, base_active));
+        ASSERT_TRUE(fine_model.fitActivePosterior(full, fine_active));
+        EXPECT_NEAR(base_model.activeFitStartForTesting(),
+                    fine_model.activeFitStartForTesting(), 1e-9);
+        gpr::Observation expected, actual;
+        expected.R = makePairLocalTrainingSet(base, 2, 91, 0.1).x;
+        actual.R = expected.R;
+        base_model.calculatePotentialDispatched(expected);
+        fine_model.calculatePotentialDispatched(actual);
+        EXPECT_LT((expected.E - actual.E).norm(), 1e-4);
+        EXPECT_LT((expected.G - actual.G).norm(), 1e-4);
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest, TiedFitReproducesTheBaseTypeFit)
 {
     // A fit with every fine type tied is the base-type fit itself: the
