@@ -1765,13 +1765,26 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         if (stage_due) {
             surrogate_contradicted_ = false;
             funcmin::AnnealStageSettings stage;
-            // The budget of the last local fit, at least one evaluation
-            // per parameter plus one, unless the caller set one.
+            Eigen::VectorXd anneal_lower = parameter_lower;
+            Eigen::VectorXd anneal_upper = parameter_upper;
+            if (ties_active) {
+                // Only leaders parameterize the tied objective. Pinning its
+                // redundant storage coordinates keeps the ensemble's box
+                // distance and proposals in the independent subspace.
+                for (Index_t t = 0; t < length_scale_ties_.count(); ++t) {
+                    if (length_scale_ties_.leader[t] == t) continue;
+                    anneal_lower(1 + t) = parameters_cf(1 + t);
+                    anneal_upper(1 + t) = parameters_cf(1 + t);
+                }
+            }
+            const auto independent_parameters = static_cast<std::size_t>(
+                (anneal_lower.array() < anneal_upper.array()).count());
+            // The last local fit's work, with one opening evaluation and
+            // one per independent parameter as the automatic minimum.
             stage.budget = anneal_budget_ > 0
                                ? anneal_budget_
                                : std::max(last_fit_evaluations_,
-                                          static_cast<std::size_t>(
-                                              parameters_cf.size() + 1));
+                                          independent_parameters + 1);
             stage.replicas = anneal_replicas_;
             // The box: the length-scale prior's scale either way from the
             // warm start; a factor e when no prior scale is configured.
@@ -1792,7 +1805,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             const auto report = funcmin::annealMapStage(
                 opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
                 parameters_cf, objective, callback, map_objective_config,
-                parameter_lower, parameter_upper, stage, report_level);
+                anneal_lower, anneal_upper, stage, report_level);
             last_anneal_stage_.ran = report.ran;
             last_anneal_stage_.failed = report.failed;
             last_anneal_stage_.improved = report.improved;
