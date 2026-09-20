@@ -4,6 +4,7 @@
 #include <unistd.h>
 
 #include <chrono>
+#include <atomic>
 #include <fstream>
 
 namespace gpr {
@@ -22,6 +23,8 @@ struct PhaseTimers {
     static inline long objective_channels = 0;  // sum of targets per objective
     static inline int gradient_count = 0;
     static inline int geometry_builds = 0;
+    /// Configuration pairs contracted by this process, excluding transposes.
+    static inline std::atomic_size_t pair_contraction_tiles = 0;
     static inline double gradient_seconds = 0.0;
     static inline double gradient_inverse_seconds = 0.0;  // cached inverse
     static inline double gradient_blocks_seconds = 0.0;   // derivative blocks
@@ -74,6 +77,7 @@ struct PhaseTimers {
         objective_channels = 0;
         gradient_count = 0;
         geometry_builds = 0;
+        pair_contraction_tiles.store(0, std::memory_order_relaxed);
         gradient_seconds = 0.0;
         gradient_inverse_seconds = 0.0;
         gradient_blocks_seconds = 0.0;

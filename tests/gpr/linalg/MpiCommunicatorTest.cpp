@@ -18,6 +18,7 @@
 #include "../../../gpr/linalg/ScalapackLib.h"
 #include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
+#include "../../../gpr/ml/PhaseTimers.h"
 #include "../../../gpr/ml/RFFModel.h"
 #endif
 
@@ -315,10 +316,19 @@ TEST(MpiCommunicatorTest,
         configure(model);
         for (int trial = 0; trial < 2 + color; ++trial) {
             Eigen::VectorXd actual;
+            const auto before = gpr::PhaseTimers::pair_contraction_tiles.load();
             ASSERT_TRUE(model.contractActiveCovarianceDerivatives(
                 geometry, indices, theta, {true}, weight, {1}, actual));
             ASSERT_EQ(actual.size(), expected.size());
             EXPECT_TRUE((actual.array() == expected.array()).all());
+            const unsigned long long local_tiles =
+                gpr::PhaseTimers::pair_contraction_tiles.load() - before;
+            unsigned long long total_tiles = 0;
+            ASSERT_EQ(MPI_Allreduce(&local_tiles, &total_tiles, 1,
+                                    MPI_UNSIGNED_LONG_LONG, MPI_SUM,
+                                    group->view().comm), MPI_SUCCESS);
+            EXPECT_EQ(total_tiles,
+                      positions.rows() * (positions.rows() + 1) / 2);
         }
     }
 }

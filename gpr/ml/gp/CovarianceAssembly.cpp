@@ -303,6 +303,8 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
         const double* weight = contraction_weight->data();
         const Index_t row_stride = n_conf;
         const Index_t col_stride = n_conf * n;
+        PhaseTimers::pair_contraction_tiles.fetch_add(
+            n_tiles, std::memory_order_relaxed);
         for (std::size_t index = 0; index < n_tiles; ++index) {
             Index_t i = 0, j = 0;
             tile_pair(index, i, j);
