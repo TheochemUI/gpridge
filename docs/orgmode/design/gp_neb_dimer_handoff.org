@@ -104,6 +104,13 @@ measurement updates the canonical energy and gradient in every selected
 image model that contains that geometry. Training revisions identify these
 updates even when the number of rows is unchanged.
 
+Attaching a retained band observation to an image is a separate operation
+from acquiring another measurement. =attachImageObservation= selects the
+canonical row and its averaged targets without increasing its multiplicity
+or the global training revision. The archive-retention flag only controls
+archive writes: a dimer acquisition recorded in the archive still updates
+the canonical mean when it is admitted to the band model.
+
 Predictive uncertainty belongs to the borrowed GP. An OCINEB dimer therefore
 uses the selected band model's uncertainty mode. The hyperparameter minimizer
 is a separate choice: fitting an INLA mode does not itself select integrated
@@ -137,6 +144,12 @@ particle posterior projects its score updates into the same parameter space.
 Group changes invalidate the posterior representation through the model
 revision; a dimer lease therefore preserves both the numerical parameters
 and the constraints that define their uncertainty.
+
+Directional covariance assembly reconstructs streamed geometry only on the
+MPI rank that owns the block. All ranks agree on descriptor or block failure
+before entering matrix reductions, using the model's communicator. Rejection
+clears the partial derivative matrices; valid subsequent calls use the same
+assembly and reduction order.
 
 * Persistent handoff
 
