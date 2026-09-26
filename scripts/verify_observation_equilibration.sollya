@@ -8,6 +8,14 @@ print("CHECK normalized_condition_lower",inf(condition_normalized) > 198);
 // Rayleigh quotients of the two coordinate axes bound the raw condition.
 print("CHECK raw_condition_lower",1e12/1e-12 >= 1e24);
 print("CHECK covariance_positive",inf(1-rho^2) > 0);
+// The implementation rounds row scales to powers of two.
+dyadic_a = [1;1]/10^12*2^40;
+dyadic_c = [10^12;10^12]*2^(-38);
+dyadic_b = 2*rho;
+dyadic_trace = dyadic_a+dyadic_c;
+dyadic_gap = sqrt((dyadic_a-dyadic_c)^2+4*dyadic_b^2);
+dyadic_condition = (dyadic_trace+dyadic_gap)/(dyadic_trace-dyadic_gap);
+print("CHECK dyadic_condition_upper",sup(dyadic_condition) < 280);
 // Integer ratios retain the exact coefficients through symbolic differentiation.
 energy = sin(x*10^12)/10^6;
 force = -diff(energy);
