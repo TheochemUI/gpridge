@@ -2298,6 +2298,12 @@ public:
      */
     inline void setJitterSigma2(double value);
 
+    /// Numerical diagonal jitter variance in the physical output units.
+    [[nodiscard]] double getJitterSigma2() const noexcept
+    {
+        return jitter_sigma2;
+    }
+
     /// Set the NEB chain image count so optimize() can apply
     /// image-count-adaptive length-scale controls where configured.
     inline void setChainImageCount(int n)
