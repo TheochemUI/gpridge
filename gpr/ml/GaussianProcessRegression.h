@@ -2298,7 +2298,7 @@ public:
      */
     inline void setJitterSigma2(double value);
 
-    /// Numerical diagonal jitter variance in the physical output units.
+    /// Configured numerical diagonal jitter variance.
     [[nodiscard]] double getJitterSigma2() const noexcept
     {
         return jitter_sigma2;

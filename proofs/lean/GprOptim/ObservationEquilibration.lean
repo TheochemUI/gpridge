@@ -8,11 +8,9 @@ noncomputable section
 
 namespace ObservationEquilibration
 
-variable {n q r : Type*} [Fintype n] [Fintype q] [Fintype r]
-  [DecidableEq n]
+variable {n q r : Type*} [Fintype n] [DecidableEq n]
 
 /-- An invertible observation transform is undone on every observation column. -/
-omit [Fintype q] in
 theorem undo_rows (W V : Matrix n n ℝ) (B : Matrix n q ℝ)
     (hVW : V * W = 1) : V * (W * B) = B := by
   rw [← Matrix.mul_assoc, hVW, Matrix.one_mul]
