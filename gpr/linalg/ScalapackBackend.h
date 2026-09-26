@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "DistributedState.h"
+#include "CovarianceEquilibration.h"
 #include "LinalgThreads.h"
 #include "LocalExecutor.h"
 #include "MpiCollectives.h"
@@ -229,6 +230,52 @@ inline void cached_trsm_left_lower(
 #endif
 }
 
+// Only the diagonal is replicated. Matrix entries and the physical factor
+// stay in their block-cyclic layout throughout the conditioning operation.
+inline void transformDistributedLower(
+    std::vector<double>& buffer, const int* desc, int n,
+    const CovarianceEquilibration& scaling, bool restore_factor,
+    DistributedState& st)
+{
+    const int myrow = st.myrow(), mycol = st.mycol();
+    const int nprow = st.nprow(), npcol = st.npcol();
+    const int row_coord = (myrow - desc[6] + nprow) % nprow;
+    const int col_coord = (mycol - desc[7] + npcol) % npcol;
+    const int rows = numroc_(&n, &desc[4], &myrow, &desc[6], &nprow);
+    const int cols = numroc_(&n, &desc[5], &mycol, &desc[7], &npcol);
+    for (int j = 0; j < cols; ++j) {
+        const int gj = st.global_index_for_local(j, desc[5], col_coord, npcol);
+        for (int i = 0; i < rows; ++i) {
+            const int gi = st.global_index_for_local(i, desc[4], row_coord, nprow);
+            if (gi < gj) continue;
+            double& entry = buffer[static_cast<std::size_t>(j) * desc[8] + i];
+            entry = restore_factor ? scaling.physicalFactor(entry, gi)
+                                   : scaling.covariance(entry, gi, gj);
+        }
+    }
+}
+
+inline bool equilibrateDistributedLower(
+    std::vector<double>& buffer, const int* desc, int n,
+    CovarianceEquilibration& scaling, DistributedState& st)
+{
+    const int mycol = st.mycol(), npcol = st.npcol();
+    const int row_coord = (st.myrow() - desc[6] + st.nprow()) % st.nprow();
+    const int col_coord = (mycol - desc[7] + npcol) % npcol;
+    const int cols = numroc_(&n, &desc[5], &mycol, &desc[7], &npcol);
+    Eigen::VectorXd diagonal = Eigen::VectorXd::Zero(n);
+    for (int j = 0; j < cols; ++j) {
+        const int gj = st.global_index_for_local(j, desc[5], col_coord, npcol);
+        if ((gj / desc[4]) % st.nprow() != row_coord) continue;
+        const int i = st.local_index_for_global(gj, desc[4], row_coord, st.nprow());
+        diagonal(gj) = buffer[static_cast<std::size_t>(j) * desc[8] + i];
+    }
+    ordered_sum_bcast(diagonal.data(), n, st);
+    if (!scaling.compute(diagonal)) return false;
+    transformDistributedLower(buffer, desc, n, scaling, false, st);
+    return true;
+}
+
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
                      DistributedState& st = DistributedState::instance())
 {
@@ -238,6 +285,9 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
 
     int desc_std[9];
     std::vector<double> buf_std = st.scatter(C, n, n, desc_std);
+    CovarianceEquilibration scaling;
+    if (!equilibrateDistributedLower(buf_std, desc_std, n, scaling, st))
+        return false;
 
 #ifdef GPR_LINALG_SLATE
     if (!slate_kernels::potrf_lower(buf_std.data(), desc_std, n, st))
@@ -248,6 +298,7 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
     if (info != 0) return false;
 #endif
 
+    transformDistributedLower(buf_std, desc_std, n, scaling, true, st);
     st.cache_L(std::move(buf_std), desc_std, n);
     L.resize(0, 0);
     return true;
@@ -261,6 +312,9 @@ inline bool cholesky_distributed(
 
     int local_desc[9];
     std::copy_n(desc, 9, local_desc);
+    CovarianceEquilibration scaling;
+    if (!equilibrateDistributedLower(C_dist, local_desc, n, scaling, st))
+        return false;
 
 #ifdef GPR_LINALG_SLATE
     if (!slate_kernels::potrf_lower(C_dist.data(), local_desc, n, st))
@@ -272,6 +326,7 @@ inline bool cholesky_distributed(
     if (info != 0) return false;
 #endif
 
+    transformDistributedLower(C_dist, local_desc, n, scaling, true, st);
     st.cache_L(std::move(C_dist), local_desc, n);
     L.resize(0, 0);
     return true;
