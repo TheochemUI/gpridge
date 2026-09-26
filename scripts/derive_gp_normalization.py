@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""Symbolic derivation of the scale-free normalization for the gradient-enhanced
-GP surrogate used by GP-NEB.
+"""Symbolic coordinate and observation-unit transforms for a derivative GP.
 
-Goal: make the GP operate in normalized coordinates so its hyperparameter priors
-are O(1) and independent of the descriptor scale and of the NEB image count, with
-NO magic constants. The training target of a gradient-enhanced GP is
+The training target of a gradient-enhanced GP is
 
     y = [ E_1 .. E_N ,  G_1 .. G_N ]            (energies, then gradient blocks)
 
 with E in energy units and G = grad E in energy/length units. A single output
-standardization cannot put both blocks on a common scale while preserving the
-constraint that the gradient observations ARE the gradient of the energy. This
-script derives the consistent choice and the un-normalization of predictions.
+standardization need not give both blocks unit empirical variance. Coordinate
+scaling obeys the chain rule; separate observation scaling is also valid when
+the observation operators and covariance transform with the targets. Empirical
+standard deviations must be positive for their ratio to define a coordinate
+unit, which does not determine the statistical kernel length scale or priors.
 
 No finite differences: every derivative is symbolic (sympy.diff).
 
@@ -51,14 +50,15 @@ print("k_gg = d^2 k_EE / dx dx' =", sp.simplify(k_gg))
 # 2. The normalization. Let an arbitrary smooth energy surface E(x) have
 #    training-set statistics: std of energies sigma_E, std of gradient
 #    components sigma_G. Define normalized input and standardized energy:
-#         x~ = x / l           (input scaling by the length scale)
+#         x~ = x / ell_unit    (a coordinate unit, not a kernel parameter)
 #         E~ = (E - mu_E)/sigma_E
 #    Then the gradient of the standardized energy w.r.t. the normalized input is
 #    (chain rule, symbolic):
 # ---------------------------------------------------------------------------
-banner("2. Consistency: choose l so BOTH channels are unit-variance")
+banner("2. Coordinate units when both empirical standard deviations are positive")
 
 sE, sG, mu = sp.symbols("sigma_E sigma_G mu_E", positive=True, real=True)
+input_unit = sp.symbols("ell_unit", positive=True)
 t = sp.symbols("t", real=True)  # a path parameter
 E = sp.Function("E")(t)  # energy along the path
 # raw gradient g = dE/dx ; model x(t) so that dE/dx is a symbol g:
@@ -67,7 +67,7 @@ g = sp.symbols("g", real=True)
 # E~ = (E - mu)/sigma_E  ->  dE~/dx = (1/sigma_E) dE/dx = g/sigma_E
 dEtilde_dx = g / sE
 # x~ = x/l  ->  dx/dx~ = l  ->  dE~/dx~ = (dE~/dx)(dx/dx~) = g*l/sigma_E
-dEtilde_dxtilde = dEtilde_dx * lengthscale
+dEtilde_dxtilde = dEtilde_dx * input_unit
 print(
     "dE~/dx~ =", dEtilde_dxtilde, "  (gradient of standardized E in normalized input)"
 )
@@ -75,7 +75,7 @@ print(
 # We want the gradient TARGET, standardized to unit variance, to equal dE~/dx~.
 # The unit-variance gradient target is g~ = g/sigma_G. Impose g~ = dE~/dx~:
 eq = sp.Eq(g / sG, dEtilde_dxtilde)
-l_solution = sp.solve(eq, lengthscale)
+l_solution = sp.solve(eq, input_unit)
 print("Solve  g/sigma_G = g*l/sigma_E  for l  ->  l =", l_solution)
 assert sp.simplify(l_solution[0] - sE / sG) == 0, "length scale must be sigma_E/sigma_G"
 print("==> length scale  l = sigma_E / sigma_G   (units: eV / (eV/length) = length)")
@@ -118,9 +118,9 @@ assert sp.simplify(g_phys_from_block - g_phys_from_chain) == 0, "two routes must
 print("Both un-normalization routes for the gradient agree.")
 
 # ---------------------------------------------------------------------------
-# 4. Scale / image-count independence check.
+# 4. Dependence on the empirical statistics.
 # ---------------------------------------------------------------------------
-banner("4. No range_x, no image count anywhere")
+banner("4. No explicit image-count factor; empirical statistics still depend on samples")
 
 free = set().union(
     l_star.free_symbols,
@@ -134,20 +134,19 @@ assert not (forbidden & set(map(str, free))), (
     "must not depend on range_x or image count"
 )
 print("Confirmed: depends only on data statistics (sigma_E, sigma_G, mu_E, g).")
-print("           No range_x, no n_im, no magic constant.")
+print("The statistics can change when images are added, and either spread can vanish.")
 
 banner("DERIVATION OK")
 print(
-    "Implementation consequences:\n"
-    "  * length scale seed  l_k = sigma_E / sigma_{G,k}   (per pairtype)\n"
+    "Coordinate-transform identities (positive spreads required):\n"
+    "  * coordinate unit   ell_unit = sigma_E / sigma_G\n"
     "  * energy target      E~  = (E - mu_E)/sigma_E\n"
     "  * gradient target    g~  = g / sigma_G\n"
-    "  * magnSigma2 seed    = 1   (unit output variance)\n"
-    "  * constSigma2        = 0   (centred)\n"
     "  * predict: E = sigma_E*E~+mu_E ; grad = sigma_G*g~ ; var = sigma_E^2*var~\n"
-    "  * length-scale prior: weakly-informative / PC prior centred at 1 on the\n"
-    "    normalized scale (the existing half-Student-t(4,1) is now correct);\n"
-    "    the range_x/(n_im-1) hard floor is deleted.\n"
+    "  * physical kernel parameters and priors must transform consistently\n"
+    "  * this coordinate unit is not a derivation of a statistical length-scale prior\n"
+    "  * zero empirical spread requires a declared positive physical unit or\n"
+    "    covariance equilibration; see derive_observation_equilibration.py\n"
 )
 
 
@@ -162,14 +161,14 @@ banner("5. Split natural scale: energy/sigma_E AND force/sigma_G separately")
 
 KEE_s = k_EE / (sE**2)  # (D K D)_EE  with D = diag(1/sE on E, 1/sG on G)
 KEg_s = k_Eg / (sE * sG)  # (D K D)_Eg
-KEg_required = sp.diff(KEE_s, xp)  # consistency: Eg block must be d/dx' of EE block
+KEg_required = sp.diff(KEE_s, xp)  # an unscaled derivative observation operator
 ratio = sp.simplify(KEg_s / KEg_required)
 print("(DKD)_Eg / d/dx'(DKD)_EE =", ratio, "  (== 1 only if sigma_E == sigma_G)")
 assert sp.simplify(ratio - sE / sG) == 0
-print("==> Independent /sigma_E,/sigma_G in the raw kernel is INCONSISTENT unless")
-print("    sigma_E==sigma_G: the force target would NOT be the gradient of the")
-print("    energy GP. The consistent realization ties the two scales through the")
-print("    length scale l = sigma_E/sigma_G; the force scale sigma_G is fully")
-print("    accounted for (kernel grad-prior var magnSigma2/l^2 = (sigma_G/sigma_E)^2")
-print("    matches the force-data var). Per-pairtype force scales -> per-pairtype")
-print("    l_k = sigma_E/sigma_{G,k} (ARD).")
+KEg_operator = (sE / sG) * sp.diff(KEE_s, xp)
+assert sp.simplify(KEg_s - KEg_operator) == 0
+print("The scaled gradient operator is (sigma_E/sigma_G)*d/dx on E/sigma_E.")
+print("With that operator, independent row scaling and the congruent covariance agree.")
+print("Physical gradients remain derivatives of the same latent energy after unscaling.")
+print("Noise and jitter transform with the covariance; their relative physical values")
+print("are a statistical choice rather than a consequence of the 1-to-3N row count.")
