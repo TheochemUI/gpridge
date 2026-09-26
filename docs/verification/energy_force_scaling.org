@@ -1,0 +1,139 @@
+#+TITLE: Energy and derivative observation scaling
+
+* Physical observations and convergence
+
+For a configuration with N movable atoms, one energy and 3N Cartesian
+derivatives are observations of a single latent energy function. The code
+stores G = grad E; the physical force is F = -G. Their units differ by a
+length. Their counts alone do not determine their relative accuracy or their
+information content: the joint covariance includes correlations between rows.
+
+Energy differences cannot certify stationarity. For every positive epsilon,
+
+#+begin_example
+E_epsilon(x) = epsilon sin(x / epsilon^2),
+|E_epsilon(x)| <= epsilon,
+F_epsilon(0) = -1 / epsilon.
+#+end_example
+
+Two distinct sampled positions, 0 and pi epsilon^2, even have identical
+energies and opposite, arbitrarily large gradients. An empirical energy
+standard deviation can therefore be zero while every force is large. A
+constant energy offset provides the converse independence: it changes energy
+values without changing any force.
+
+Convergence uses the measured maximum atomic force norm (or the physical
+projected force prescribed by the search), with its own dimensional tolerance.
+Energy accuracy, uncertainty and step diagnostics are separate conditions.
+For one nonzero Cartesian component A among d components, the squared RMS is
+A^2/d: RMS alone can hide a growing peak. Saddle index certification remains
+a separate property from force convergence.
+
+* Exact observation transformation
+
+Let y denote residual observations after subtraction of the declared mean,
+C their positive definite covariance including observation noise and numerical
+regularizers, and B the cross covariance with physical query observations.
+For an invertible, fixed observation transformation W, define
+
+#+begin_example
+y' = W y,      C' = W C W^T,      B' = W B.
+alpha' = W^(-T) alpha,           alpha = C^(-1) y.
+B'^T alpha' = B^T alpha.
+B'^T C'^(-1) B' = B^T C^(-1) B.
+#+end_example
+
+The same rule scales every observation operator: an energy row is W_ii times
+evaluation, and a gradient row is W_jj times differentiation. Their physical
+predictions retain F = -grad E. Separate row units do not require equality
+between the energy and gradient scales, nor a prescribed statistical kernel
+length scale.
+
+The Gaussian negative log marginal likelihood transforms as
+
+#+begin_example
+NLML(C', y') = NLML(C, y) + log |det W|.
+#+end_example
+
+Subtract the Jacobian when reporting or optimizing the physical likelihood.
+Its derivative is necessary if W depends on fitted parameters. Keeping only
+the transformed quadratic form and omitting this term changes the objective.
+
+* Covariance equilibration
+
+For positive diagonal entries, W_ii = 1/sqrt(C_ii) makes the transformed
+diagonal one. Unlike division by the sampled energy spread, this is defined
+for constant observed energies whenever C is positive definite. The scales
+come from the covariance in each observation's own units.
+
+In exact arithmetic a factor L' of W C W^T gives the physical Cholesky factor
+L = W^(-1) L'. Returning L retains physical solves, determinant conventions
+and rank updates without changing the surrounding posterior interface. The
+extra work is quadratic, compared with cubic dense factorization. Distributed
+implementations must scale rows by global observation index and preserve
+collective failure handling; low-rank truncations and iterative stopping
+rules require their own error analysis.
+
+Equilibration does not guarantee good conditioning for every covariance.
+It removes the diagonal disparity in the explicit example
+
+#+begin_example
+C = [[10^-12, rho], [rho, 10^12]], rho = 0.99.
+cond_2(C) >= 10^24,
+cond_2(W C W^T) = (1 + rho)/(1 - rho) = 199.
+#+end_example
+
+The Sollya enclosure includes a perturbation of rho by one binary64 machine
+epsilon and still bounds the scaled condition number between 198 and 200.
+This example is a conditioning certificate, not a molecular benchmark result.
+
+Every physical noise or regularization term must be included before applying
+the congruence. Adding delta I in the transformed system instead introduces
+the physical regularizer delta W^(-1) W^(-T). This generally differs between
+energy and gradient rows and must not be treated as the original scalar jitter.
+
+* Statistical noise calibration
+
+If the oracle errors warrant distinct noise variances, use the physical model
+
+#+begin_example
+Sigma = diag(sigma_E^2 I_E, sigma_G^2 I_G),  C = K + Sigma,
+d NLML / d sigma_b^2 = (tr_b(C^(-1)) - ||alpha_b||^2)/2.
+#+end_example
+
+The units of the two variances differ. Their calibration depends on the oracle
+and model error; there is no universal value implied by the 1:3N row count.
+Changing these physical variances changes the posterior. Congruent numerical
+equilibration preserves whichever statistical model is declared.
+
+Partitioning C into energy and gradient blocks also gives
+S = C_GG - C_GE C_EE^(-1) C_EG and the conditional gradient residual
+r_G = y_G - C_GE C_EE^(-1) y_E. The joint quadratic form is
+y_E^T C_EE^(-1) y_E + r_G^T S^(-1) r_G. Thus correlated derivative rows are
+not independent copies of a scalar energy residual. Dividing their loss by
+3N without transforming the full model has no posterior-invariance guarantee.
+
+The general derivative-observation construction and distinct observation
+noise parameters are described in Rasmussen and Williams, section 9.4:
+[[https://gaussianprocess.org/gpml/chapters/RW9.pdf][Gaussian Processes for Machine Learning, chapter 9]].
+
+* Executable evidence and adoption requirements
+
+- =scripts/derive_observation_equilibration.py= asserts exact SymPy identities
+  for a coupled finite covariance, likelihood, operator scaling, noise scores,
+  conditional factorization, and the energy/force counterexample.
+- =proofs/lean/GprOptim/ObservationEquilibration.lean= states general finite
+  matrix transport identities and smooth energy/force counterexamples.
+- =scripts/verify_observation_equilibration.sollya= encloses conditioning and
+  force examples using directed interval evaluation.
+- =scripts/check_observation_equilibration.py= runs the symbolic derivation and
+  rejects missing, repeated or false interval assertions. The meaning of
+  interval evaluation is specified by the [[https://www.sollya.org/sollya-8.0/help.php?name=evaluate][Sollya evaluate manual]].
+
+These derivations do not establish campaign performance. A production change
+must retain or improve 24/24 Baker and 20/20 GPRD Birkholz measured-force
+successes using the published frozen inputs, oracle, controls and scoring.
+Report oracle calls, runtime and final force errors alongside the success
+counts. The Birkholz force count is distinct from its 18 index certificates;
+the Baker baseline has 24 index certificates. Keep measured results separate
+from algebraic equivalence and from numerical fixtures.
