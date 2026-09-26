@@ -109,7 +109,9 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         curvature = 0.5 * CinvCpp.trace() -
                     0.5 * (CinvCp.cwiseProduct(CinvCp.transpose())).sum() -
                     0.5 * alpha.dot(Cpp * alpha) +
-                    Cp_alpha.dot(solved_Cp_alpha);
+                    Cp_alpha.dot(solved_Cp_alpha) -
+                    sexpat_cov_func->calculateDirectionalLogPriorCurvature(
+                        direction);
         return std::isfinite(curvature);
     }
     EigenMatrix first, second;
