@@ -157,33 +157,43 @@ GPRD path remains the default: =es_dist_metric= is =EMD= and
 
 ** GP model profiles
 
-=--gp-model-profile= selects a coherent GP model family: kernel prior
-density, hyperparameter objective, solver backend, and target frame all
-switch together instead of composing from independent flags.
+=--gp-model-profile= selects bundled prior and fitting settings.
+=chemgp= and =gprd_zbl= are compatibility names for the same classic
+joint energy-force model. Neither name selects a benchmark dataset or
+a search algorithm. =extended= exposes independent model settings.
 
 | CLI value | Profile | Behavior |
 |-------------------+----------+-----------------------------------------------|
 | =extended= (default) | =EXTENDED= | Solver, objective, normalization, and prior stay under their existing independent flags; per-image local-expert GPs run alongside the global GP |
-| =chemgp= | =CHEMGP= | ChemGP-style joint energy-force inverse-distance GP: dense NLML, raw targets |
-| =gprd_zbl= / =zbl= | =GPRD_ZBL= | The published =gprd_zbl= dimer paper's classic prior and dense SCG MAP path |
+| =chemgp= | =CHEMGP= | Classic joint energy-force inverse-distance GP: NLML and SCG defaults, raw targets |
+| =gprd_zbl= / =zbl= | =GPRD_ZBL= | The same classic model settings as =chemgp=; retains the dimer reference name |
 
-=chemgp= and =gprd_zbl= share the same classic Sexpat prior (=PriorSqrtt=
-on the signal variance, =PriorGaussian= on the length scales) and force
-=NLML= over =SCG= regardless of =--hyperparameter-mode= /
-=--hyperparameter-objective=. Selecting either one also:
+=chemgp= and =gprd_zbl= share the classic Sexpat prior (=PriorSqrtt=
+on the signal variance, =PriorGaussian= on the length scales). They
+select =NLML= and =SCG= as defaults. In =gprn=, explicit
+=--hyperparameter-mode= and =--hyperparameter-objective= choices take
+precedence over those defaults. Selecting either profile also:
 
 - runs a single global posterior: the per-image local-expert tier and its
   neighbourhood-refit maintenance turn off, so predictions, variances,
   band gradients, and trust envelopes all condition on the same model;
-- clears the RFF, hierarchical-prior, and geodesic-heat-kernel overlays,
-  and the local/local-posterior HS-SVD active-set sizes;
+- clears the RFF and hierarchical/PC-prior overlays, and the
+  local/local-posterior HS-SVD active-set sizes;
 - disables output normalization;
-- keeps the HS-SVD dual-factor solver when =--gp-hssvd= (default =true=)
-  requests it (HS-SVD is a numerically stable solve of the classic
-  prior, not part of what the profile pins).
+- keeps the requested HS-SVD factorization for the inverse-distance
+  kernel. An attached internal-coordinate chart or geodesic-heat kernel
+  stays active and uses the exact composite covariance factorization.
 
-=--gp-zbl-prior-mean= (residual ZBL prior mean) stays an independent flag
-under either classic profile.
+=--gp-zbl-prior-mean= stays an independent flag under either classic
+profile. The name =gprd_zbl= alone does not enable that mean.
+Likelihood-noise controls and length-scale regularization retain their
+own settings.
+
+Choose the search separately: =--nebmode= controls the NEB acquisition
+schedule, while =gprd= runs a dimer search. Image counts, band-to-dimer
+handoff, and force or index certificates belong to the search protocol.
+Comparisons between Baker and Birkholz runs therefore require their full
+arguments and source release, not just a matching model-profile name.
 
 =--gp-opt-tol= (default =1e-3=) sets the SCG optimizer's function and
 solution tolerance for the =gprn= GP fit, independent of the model

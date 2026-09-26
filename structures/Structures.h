@@ -174,21 +174,21 @@ enum class UncertaintyMode {
     LAPLACE_SLICE = 5
 };
 
-/// Coherent Gaussian-process model families.
+/// Gaussian-process model profiles.
 ///
-/// Each profile is an indivisible GP configuration (kernel prior density,
-/// hyperparameter objective, solver backend, and target frame). Independent
-/// knobs remain available under EXTENDED; classic profiles force the bundle
-/// that matches a published or reference code path.
+/// A profile bundles kernel-prior, fitting, and target-frame settings.
+/// CHEMGP and GPRD_ZBL use the same classic model path; their distinct
+/// values preserve configuration compatibility. Search algorithms and
+/// benchmark datasets are configured independently.
 ///
-/// CHEMGP: ChemGP-style joint energy-force inverse-distance GP (dense NLML,
-/// raw targets, Sexpat PriorSqrtt/PriorGaussian with log-space Jacobians).
-/// GPRD_ZBL: published C++ gpr_optim dimer snapshot vendored in the gprd_zbl
-/// paper repo (same classic Sexpat prior density and dense SCG MAP path as
-/// the JCTC dimer; no HS-SVD, hierarchical/PC priors, geodesic heat kernel,
-/// or local active-set posterior).
-/// EXTENDED: current experimental stack — solver, objective, normalization,
-/// and prior choices stay under their existing independent controls.
+/// CHEMGP: joint energy-force inverse-distance GP with raw targets,
+/// NLML/SCG defaults and Sexpat priors including log-space Jacobians.
+/// GPRD_ZBL: the same classic settings, named for the dimer reference.
+/// Explicit CLI fitting choices take precedence over profile defaults.
+/// The ZBL prior mean is independent. Attached composite kernels stay
+/// active and use exact covariance factorization.
+/// EXTENDED: solver, objective, normalization and prior choices stay
+/// under their existing independent controls.
 enum class GPModelProfile : uint8_t { CHEMGP = 0, GPRD_ZBL = 1, EXTENDED = 2 };
 
 /// Classic joint [E, F] inverse-distance profiles share the original Sexpat
