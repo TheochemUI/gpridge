@@ -58,6 +58,18 @@ pixi run -e python test
 #+end_src
 
 ** Manual C++ build
+
+The Linux ~scalapack~ environment includes the C/C++ toolchain and libclang
+required by rgmin's HiGHS bindings. Activate it with ~pixi shell -e scalapack~
+or run commands with ~pixi run -e scalapack~. The activation script supplies
+~LIBCLANG_PATH~ and the compiler's sysroot and standard include directory
+through ~BINDGEN_EXTRA_CLANG_ARGS~. It preserves an explicit libclang path
+and appends any additional Clang arguments supplied by the caller.
+
+For a manually provisioned toolchain, install libclang and make the same
+compiler headers visible to bindgen before configuring a build with
+~use_rgmin=enabled~.
+
 #+begin_src bash
 meson setup builddir -Dwith_tests=true
 meson compile -C builddir
