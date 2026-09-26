@@ -171,18 +171,17 @@ enum class UncertaintyMode {
 
 /// Coherent Gaussian-process model families.
 ///
-/// Each profile is an indivisible GP configuration (kernel prior density,
-/// hyperparameter objective, solver backend, and target frame). Independent
-/// knobs remain available under EXTENDED; classic profiles force the bundle
-/// that matches a published or reference code path.
+/// A profile bundles kernel-prior, fitting, and target-frame settings.
+/// CHEMGP and GPRD_ZBL use the same classic model path; their distinct
+/// values preserve configuration compatibility. Search algorithms and
+/// benchmark datasets are configured independently.
 ///
 /// CHEMGP: ChemGP-style joint energy-force inverse-distance GP (dense NLML,
 /// raw targets, Sexpat PriorSqrtt/PriorGaussian with log-space Jacobians).
-/// GPRD_ZBL: published C++ gpr_optim dimer snapshot vendored in the gprd_zbl
-/// paper repo (same classic Sexpat prior density and dense SCG MAP path as
-/// the JCTC dimer; no HS-SVD, hierarchical/PC priors, geodesic heat kernel,
-/// or local active-set posterior).
-/// EXTENDED: current experimental stack — solver, objective, normalization,
+/// GPRD_ZBL: the same classic settings, named for the dimer reference.
+/// Classic profiles preserve the factorization backend, an attached
+/// internal-coordinate chart, and the independent ZBL prior-mean flag.
+/// EXTENDED: solver, objective, normalization,
 /// and prior choices stay under their existing independent controls.
 enum class GPModelProfile : uint8_t {
     CHEMGP = 0,
