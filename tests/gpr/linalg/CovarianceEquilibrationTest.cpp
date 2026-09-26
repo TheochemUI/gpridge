@@ -16,8 +16,8 @@ gpr::EigenMatrix physicalLower(const gpr::EigenMatrix& factor)
 #ifdef GPR_LINALG_SCALAPACK
     auto& state = gpr::linalg::DistributedState::instance();
     const int n = state.cached_n();
-    gpr::EigenMatrix result = state.gather(
-        state.cached_L(), state.cached_L_desc(), n, n, true);
+    gpr::EigenMatrix result =
+        state.gather(state.cached_L(), state.cached_L_desc(), n, n, true);
     result.triangularView<Eigen::StrictlyUpper>().setZero();
     return result;
 #else
@@ -27,7 +27,7 @@ gpr::EigenMatrix physicalLower(const gpr::EigenMatrix& factor)
 
 }  // namespace
 
-TEST(CovarianceEquilibration,HandlesTheFullPositiveBinary64DiagonalRange)
+TEST(CovarianceEquilibration, HandlesTheFullPositiveBinary64DiagonalRange)
 {
     Eigen::VectorXd diagonal(6);
     diagonal << std::numeric_limits<double>::denorm_min(),
@@ -44,17 +44,18 @@ TEST(CovarianceEquilibration,HandlesTheFullPositiveBinary64DiagonalRange)
     }
 }
 
-TEST(CovarianceEquilibration,RejectsNonpositiveAndNonfiniteDiagonal)
+TEST(CovarianceEquilibration, RejectsNonpositiveAndNonfiniteDiagonal)
 {
-    for (double value : {0.0, -1.0, std::numeric_limits<double>::infinity(),
-                         std::numeric_limits<double>::quiet_NaN()}) {
+    for (double value: {0.0, -1.0, std::numeric_limits<double>::infinity(),
+                        std::numeric_limits<double>::quiet_NaN()}) {
         const Eigen::VectorXd diagonal = Eigen::VectorXd::Constant(2, value);
         gpr::linalg::CovarianceEquilibration scaling;
         EXPECT_FALSE(scaling.compute(diagonal));
     }
 }
 
-TEST(CovarianceEquilibration,PreservesPhysicalPosteriorWithZeroEnergyAndLargeForces)
+TEST(CovarianceEquilibration,
+     PreservesPhysicalPosteriorWithZeroEnergyAndLargeForces)
 {
     constexpr int n = 7;
     const std::array<int, n> units = {-450, 450, -200, 200, -100, 100, 0};
@@ -97,7 +98,8 @@ TEST(CovarianceEquilibration,PreservesPhysicalPosteriorWithZeroEnergyAndLargeFor
             lower(i, j) = std::scalbn(lower(i, j), -units[i]);
     }
     EXPECT_LT((lower * lower.transpose() - base).cwiseAbs().maxCoeff(), 2e-13);
-    EXPECT_NEAR(physical_logdet,
-                reference.matrixLLT().diagonal().array().log().sum() + log_units,
-                2e-12);
+    EXPECT_NEAR(
+        physical_logdet,
+        reference.matrixLLT().diagonal().array().log().sum() + log_units,
+        2e-12);
 }
