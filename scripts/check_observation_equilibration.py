@@ -13,6 +13,7 @@ def main() -> None:
     result = subprocess.run(["sollya", "--flush", str(source)], capture_output=True, text=True, check=True)
     expected = {
         "normalized_condition_upper", "normalized_condition_lower",
+        "dyadic_condition_upper",
         "raw_condition_lower", "covariance_positive", "small_energy_amplitude",
         "large_force_magnitude", "exact_center_force", "rms_hides_hot_component",
         "maximum_detects_hot_component",
