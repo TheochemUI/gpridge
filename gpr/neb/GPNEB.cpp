@@ -7630,10 +7630,9 @@ void applyConfigToGP(const GPNEBConfig& config,
         gp.setHyperparameterOptimizationMode(config.hyperparameter_mode);
     }
 
-    // Keyed on the EFFECTIVE objective after profile application (the
-    // classic profiles force NLML regardless of the CLI objective): the
-    // trailing-noise gradient (appendLikelihoodNoiseGradient) lives in
-    // the NLML paths, and the LOO direction loop has no branch for it.
+    // Noise fitting follows the effective objective, including an explicit
+    // command-line choice. The trailing-noise gradient lives in the NLML
+    // paths; the LOO direction loop has no branch for it.
     gp.getLikGaussian().setOptimizeSigma2(
         config.learn_likelihood_noise &&
         gp.getHyperparameterObjectiveMode() ==
@@ -7641,11 +7640,8 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setRobustNu(config.robust_nu);
     gp.setFitStepStop(config.fit_step_stop);
 
-    // Same effective-objective keying for the HS-SVD backend: only the
-    // LOO objective REQUIRES the dual basis, and under a classic
-    // profile the effective objective is NLML, so --gp-hssvd false
-    // must actually disable the per-outer eigensolve there instead of
-    // being overridden by a CLI objective the profile discarded.
+    // LOO requires the dual basis. Other objectives honor the requested
+    // HS-SVD setting independently of the model profile.
     const bool effective_objective_requires_hssvd =
         gp.getHyperparameterObjectiveMode() ==
         gpr::HyperparameterObjectiveMode::LOO;
