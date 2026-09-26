@@ -37,17 +37,24 @@
 #include <execution>
 #include <numeric>
 
+#include "CovarianceEquilibration.h"
+
 namespace gpr {
 namespace linalg {
 
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
+    if (C.rows() != C.cols()) return false;
+    CovarianceEquilibration scaling;
+    if (!scaling.compute(C.diagonal())) return false;
     const int n = static_cast<int>(C.rows());
     EigenMatrix factor = C;  // dpotrf works in-place
+    scaling.scaleLower(factor);
     int info = LAPACKE_dpotrf(LAPACK_COL_MAJOR, 'L', n, factor.data(), n);
     // Leave the caller's L untouched on failure; dpotrf has already
     // overwritten part of `factor` by the time it reports non-zero info.
     if (info != 0) return false;
+    scaling.restoreFactor(factor);
     L = std::move(factor);
     // Zero upper triangle (dpotrf leaves original values there)
     for (int j = 1; j < n; ++j)
