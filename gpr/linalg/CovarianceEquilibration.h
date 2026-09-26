@@ -19,6 +19,9 @@ public:
     bool compute(const Eigen::MatrixBase<Derived>& diagonal)
     {
         powers_.resize(static_cast<std::size_t>(diagonal.size()));
+        scales_.resize(powers_.size());
+        inverse_scales_.resize(powers_.size());
+        bounded_products_ = true;
         for (Eigen::Index i = 0; i < diagonal.size(); ++i) {
             const double value = diagonal(i);
             if (!(value > 0.0) || !std::isfinite(value)) return false;
@@ -27,7 +30,11 @@ public:
             // floor.
             const int half =
                 exponent >= 0 ? exponent / 2 : -((-exponent + 1) / 2);
-            powers_[static_cast<std::size_t>(i)] = -half;
+            const auto row = static_cast<std::size_t>(i);
+            powers_[row] = -half;
+            scales_[row] = std::scalbn(1.0, -half);
+            inverse_scales_[row] = std::scalbn(1.0, half);
+            bounded_products_ = bounded_products_ && std::abs(half) <= 511;
         }
         return true;
     }
@@ -35,14 +42,18 @@ public:
     [[nodiscard]] double covariance(double value, Eigen::Index row,
                                     Eigen::Index column) const noexcept
     {
-        // One exponent shift avoids overflow in the product W_ii * W_jj.
+        // Normal diagonals give representable, exact products of binary scales.
+        if (bounded_products_)
+            return value * (scales_[static_cast<std::size_t>(row)] *
+                            scales_[static_cast<std::size_t>(column)]);
+        // Subnormal diagonals can overflow W_ii * W_jj; shift only once.
         return std::scalbn(value, power(row) + power(column));
     }
 
     [[nodiscard]] double physicalFactor(double value,
                                         Eigen::Index row) const noexcept
     {
-        return std::scalbn(value, -power(row));
+        return value * inverse_scales_[static_cast<std::size_t>(row)];
     }
 
     template <typename Derived>
@@ -67,6 +78,9 @@ private:
         return powers_[static_cast<std::size_t>(row)];
     }
     std::vector<int> powers_;
+    std::vector<double> scales_;
+    std::vector<double> inverse_scales_;
+    bool bounded_products_ = true;
 };
 
 }  // namespace gpr::linalg
