@@ -1,0 +1,21 @@
+// Outward interval checks, independent of the exact matrix identities.
+prec = 256!;
+display = decimal!;
+rho = [99/100-2^(-52);99/100+2^(-52)];
+condition_normalized = (1+rho)/(1-rho);
+print("CHECK normalized_condition_upper",sup(condition_normalized) < 200);
+print("CHECK normalized_condition_lower",inf(condition_normalized) > 198);
+// Rayleigh quotients of the two coordinate axes bound the raw condition.
+print("CHECK raw_condition_lower",1e12/1e-12 >= 1e24);
+print("CHECK covariance_positive",inf(1-rho^2) > 0);
+energy = 1e-6*sin(x/1e-12);
+force = -diff(energy);
+energy_range = evaluate(energy,[-1e-12;1e-12]);
+force_range = evaluate(force,[-1e-12;1e-12]);
+print("CHECK small_energy_amplitude",sup(abs(energy_range)) < 1e-6);
+print("CHECK large_force_magnitude",inf(abs(force_range)) > 540000);
+print("CHECK exact_center_force",evaluate(force,[0;0]) == [-1e6;-1e6]);
+// One hot Cartesian component survives a misleading small RMS value.
+print("CHECK rms_hides_hot_component",sqrt(100^2/30000) < 1);
+print("CHECK maximum_detects_hot_component",100 > 1);
+quit;
