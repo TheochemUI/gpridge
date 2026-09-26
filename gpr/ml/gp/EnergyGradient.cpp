@@ -1337,11 +1337,14 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
                                                  const Eigen::VectorXd& y,
                                                  Eigen::VectorXd& gradient)
 {
-    // Both objective entry points use the same derivative assembly so a
-    // virtual call preserves the fitted model's numerical trajectory.
-    const TrainingKernelGeometry* geometry =
-        use_training_geometry_handle_ ? fitGeometryFor(x, x_ind) : nullptr;
-    evaluateGradientWithGeometry(x, x_ind, y, gradient, geometry);
+    // Both objective entry points use the same derivative assembly. A local
+    // handle follows the current atom configuration and observation indices.
+    TrainingKernelGeometry geometry;
+    const bool geometry_ready =
+        use_training_geometry_handle_ &&
+        prepareTrainingKernelGeometry(x, x_ind, geometry, /*reused=*/true);
+    evaluateGradientWithGeometry(x, x_ind, y, gradient,
+                                 geometry_ready ? &geometry : nullptr);
 }
 
 void GaussianProcessRegression::evaluateGradientWithGeometry(
