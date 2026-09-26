@@ -20,13 +20,21 @@
 
 #include <Eigen/Cholesky>
 
+#include "CovarianceEquilibration.h"
+
 namespace gpr {
 namespace linalg {
 
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
+    if (C.rows() != C.cols()) return false;
+    CovarianceEquilibration scaling;
+    if (!scaling.compute(C.diagonal())) return false;
     Eigen::LLT<EigenMatrix> llt;
-    llt.compute(C);
+    llt.compute(EigenMatrix::NullaryExpr(
+        C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
+            return i >= j ? scaling.covariance(C(i, j), i, j) : 0.0;
+        }));
     // Only Success means a usable factor. Testing != NumericalIssue also
     // accepted NoConvergence and InvalidInput, and the other backends all
     // test their LAPACK/cuSOLVER info against 0. Leave L untouched on
@@ -34,6 +42,7 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     // factor.
     if (llt.info() != Eigen::Success) return false;
     L = llt.matrixL();
+    scaling.restoreFactor(L);
     return true;
 }
 

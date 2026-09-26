@@ -312,12 +312,17 @@ private:
 
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
+    if (C.rows() != C.cols()) return false;
+    CovarianceEquilibration scaling;
+    if (!scaling.compute(C.diagonal())) return false;
     const int n = static_cast<int>(C.rows());
     auto& state = detail::DeviceState::instance();
     state.ensureCapacity(n);
     auto& csol = detail::CusolverLib::instance();
 
-    detail::h2d(state.d_L, C.data(), n * n);
+    EigenMatrix scaled = C;
+    scaling.scaleLower(scaled);
+    detail::h2d(state.d_L, scaled.data(), n * n);
 
     int lwork = 0;
     detail::check_cusolver(csol.cusolverDnDpotrf_bufferSize(
@@ -342,9 +347,12 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 
     L.resize(n, n);
     detail::d2h(L.data(), state.d_L, n * n);
+    scaling.restoreFactor(L);
     for (int j = 1; j < n; ++j)
         for (int i = 0; i < j; ++i)
             L(i, j) = 0.0;
+    // Cached device solves consume the same physical factor as host callers.
+    detail::h2d(state.d_L, L.data(), n * n);
     return true;
 }
 

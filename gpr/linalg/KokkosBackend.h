@@ -123,10 +123,15 @@ inline void to_eigen(const device_vector_t& d, Eigen::VectorXd& v)
 
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
+    if (C.rows() != C.cols()) return false;
+    CovarianceEquilibration scaling;
+    if (!scaling.compute(C.diagonal())) return false;
     detail::ensure_kokkos();
     const int n = static_cast<int>(C.rows());
 
-    auto d_L = detail::to_device(detail::wrap(C), "chol_L");
+    EigenMatrix scaled = C;
+    scaling.scaleLower(scaled);
+    auto d_L = detail::to_device(detail::wrap(scaled), "chol_L");
 
     // SerialPotrf modifies in-place, storing L in the lower triangle.
     // Wrapped in parallel_for(1) so it compiles for both host and device
@@ -146,6 +151,7 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     if (h_info() != 0) return false;
 
     detail::to_eigen(d_L, L);
+    scaling.restoreFactor(L);
 
     // Zero upper triangle (potrf leaves original values there)
     for (int j = 1; j < n; ++j)
