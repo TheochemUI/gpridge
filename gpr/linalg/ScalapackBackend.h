@@ -16,8 +16,8 @@
 #include <limits>
 #include <vector>
 
-#include "DistributedState.h"
 #include "CovarianceEquilibration.h"
+#include "DistributedState.h"
 #include "LinalgThreads.h"
 #include "LocalExecutor.h"
 #include "MpiCollectives.h"
@@ -165,7 +165,8 @@ inline constexpr Eigen::Index kMinDistributedGemmOrder = 512;
 class ScopedSolveThreads {
 public:
     ScopedSolveThreads() noexcept
-        : previous_(blasThreadCount()), target_(solveThreadTarget()),
+        : previous_(blasThreadCount()),
+          target_(solveThreadTarget()),
           raised_(previous_ > 0 && target_ > previous_)
     {
         if (raised_) configureLinalgThreads(target_);
@@ -232,10 +233,10 @@ inline void cached_trsm_left_lower(
 
 // Only the diagonal is replicated. Matrix entries and the physical factor
 // stay in their block-cyclic layout throughout the conditioning operation.
-inline void transformDistributedLower(
-    std::vector<double>& buffer, const int* desc, int n,
-    const CovarianceEquilibration& scaling, bool restore_factor,
-    DistributedState& st)
+inline void transformDistributedLower(std::vector<double>& buffer,
+                                      const int* desc, int n,
+                                      const CovarianceEquilibration& scaling,
+                                      bool restore_factor, DistributedState& st)
 {
     const int myrow = st.myrow(), mycol = st.mycol();
     const int nprow = st.nprow(), npcol = st.npcol();
@@ -246,7 +247,8 @@ inline void transformDistributedLower(
     for (int j = 0; j < cols; ++j) {
         const int gj = st.global_index_for_local(j, desc[5], col_coord, npcol);
         for (int i = 0; i < rows; ++i) {
-            const int gi = st.global_index_for_local(i, desc[4], row_coord, nprow);
+            const int gi =
+                st.global_index_for_local(i, desc[4], row_coord, nprow);
             if (gi < gj) continue;
             double& entry = buffer[static_cast<std::size_t>(j) * desc[8] + i];
             entry = restore_factor ? scaling.physicalFactor(entry, gi)
@@ -255,9 +257,10 @@ inline void transformDistributedLower(
     }
 }
 
-inline bool equilibrateDistributedLower(
-    std::vector<double>& buffer, const int* desc, int n,
-    CovarianceEquilibration& scaling, DistributedState& st)
+inline bool equilibrateDistributedLower(std::vector<double>& buffer,
+                                        const int* desc, int n,
+                                        CovarianceEquilibration& scaling,
+                                        DistributedState& st)
 {
     const int mycol = st.mycol(), npcol = st.npcol();
     const int row_coord = (st.myrow() - desc[6] + st.nprow()) % st.nprow();
@@ -267,7 +270,8 @@ inline bool equilibrateDistributedLower(
     for (int j = 0; j < cols; ++j) {
         const int gj = st.global_index_for_local(j, desc[5], col_coord, npcol);
         if ((gj / desc[4]) % st.nprow() != row_coord) continue;
-        const int i = st.local_index_for_global(gj, desc[4], row_coord, st.nprow());
+        const int i =
+            st.local_index_for_global(gj, desc[4], row_coord, st.nprow());
         diagonal(gj) = buffer[static_cast<std::size_t>(j) * desc[8] + i];
     }
     ordered_sum_bcast(diagonal.data(), n, st);
@@ -808,7 +812,6 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
     return Y.transpose() * Y;
 }
 
-
 inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
     const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b, int m,
     int ncols, DistributedState& st = DistributedState::instance())
@@ -877,12 +880,11 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
     const int rows = st.local_rows(order), columns = st.local_cols(order);
     const std::size_t count = static_cast<std::size_t>(stride) * columns;
     std::vector<double> work(std::max<std::size_t>(1, count), 0.0);
-    if (rows > 0 && columns > 0)
-        std::copy_n(st.cached_L(), count, work.data());
+    if (rows > 0 && columns > 0) std::copy_n(st.cached_L(), count, work.data());
     const int one = 1;
     int info = 0;
-    ScalapackLib::instance().pdtrtri("L", "N", &order, work.data(), &one,
-                                    &one, descriptor, &info);
+    ScalapackLib::instance().pdtrtri("L", "N", &order, work.data(), &one, &one,
+                                     descriptor, &info);
     if (info != 0) return Eigen::VectorXd{};
     Eigen::VectorXd diagonal = Eigen::VectorXd::Zero(order);
     for (int column = 0; column < columns; ++column) {
@@ -899,8 +901,8 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
         }
     }
     if (st.nprocs() > 1)
-        MPI_Allreduce(MPI_IN_PLACE, diagonal.data(), order, MPI_DOUBLE,
-                      MPI_SUM, st.world_comm());
+        MPI_Allreduce(MPI_IN_PLACE, diagonal.data(), order, MPI_DOUBLE, MPI_SUM,
+                      st.world_comm());
     return diagonal;
 #else
     int desc_identity[9];
