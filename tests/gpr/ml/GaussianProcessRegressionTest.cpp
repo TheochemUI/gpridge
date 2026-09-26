@@ -8627,6 +8627,103 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       CompositeChartConfiguredClassicPriorCurvatureMatchesFiniteDifference)
+{
+    // The exact directional curvature of the marginal likelihood along a
+    // hyperparameter direction, from the second-order chart tensors, against
+    // a central difference of the exact gradient.
+    gpr::InputParameters params;
+    params.prior_mu.value = 0.0;
+    params.prior_nu.value = 20.0;
+    params.prior_s2.value = 1.0;
+    // x1 is channel-blocked (rows 0 and 1 are the two fixture geometries);
+    // a third geometry is a small displacement of the first.
+    gpr::EigenMatrix R2(3, x1.cols());
+    R2.row(0) = x1.row(0);
+    R2.row(1) = x1.row(1);
+    R2.row(2) = x1.row(0);
+    R2(2, 0) += 0.04;
+    R2(2, 4) -= 0.03;
+    gpr::AtomsConfiguration conf = conf_info;
+    conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, conf);
+    this->setModelProfile(GPModelProfile::GPRD_ZBL);
+    this->setHssvdBackend(false);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    // A one-dimensional chart on six Cartesian coordinates leaves the joint
+    // kernel rank deficient, so the NLML condition number is s^2/sigma2; the
+    // finite-difference reference carries eps * kappa / h of roundoff, and
+    // sigma2 = 1e-2 keeps that below the 1e-6 tolerance. The analytic
+    // gradient is checked against the explicit formula independently.
+    this->getLikGaussian().setSigma2(1.0e-2);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
+    this->getSexpAtCovarianceFunction().setConfInfo(conf);
+    Eigen::VectorXd anchor = R2.row(0).transpose();
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1)});
+    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        internals, anchor);
+    ASSERT_TRUE(chart->valid());
+    this->getSexpAtCovarianceFunction().setManifoldChart(chart, 0.7);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.3);
+
+    gpr::Observation obs;
+    obs.R = R2;
+    obs.E.resize(1, 3);
+    obs.E << 0.0, 3.7e-3, -2.1e-3;
+    obs.G.resize(3, R2.cols());
+    obs.G.setZero();
+    for (Eigen::Index i = 0; i < obs.G.rows(); ++i) {
+        for (Eigen::Index k = 0; k < obs.G.cols(); ++k) {
+            obs.G(i, k) = 1.0e-2 * std::sin(1.0 + 0.7 * i + 0.3 * k);
+        }
+    }
+    this->updateModelWithFullData(obs);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    Eigen::VectorXd y;
+    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(obs, y);
+    const Eigen::VectorXd w0 =
+        this->getSexpAtCovarianceFunction().combineParameters();
+    const auto energy_at = [&](const Eigen::VectorXd& w) {
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        gpr::EnergyAndGradient eg(energy, gradient);
+        this->evaluateEnergyAndGradient(w, this->R_matrix, this->R_indices, y,
+                                        eg);
+        return std::make_pair(energy, gradient);
+    };
+    const auto [e0, g0] = energy_at(w0);
+    ASSERT_TRUE(std::isfinite(e0));
+    ASSERT_EQ(g0.size(), w0.size());
+    ASSERT_EQ(w0.size(), 2);
+    Eigen::VectorXd p(2);
+    p << 0.6, -0.8;
+    double curvature = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(this->evaluateDirectionalCurvature(
+        this->R_indices, this->R_matrix, y, p, curvature, nullptr));
+    ASSERT_TRUE(std::isfinite(curvature));
+    const double eps = 1.0e-4;
+    const auto [ep, gp_] = energy_at(w0 + eps * p);
+    const auto [em, gm] = energy_at(w0 - eps * p);
+    (void)ep;
+    (void)em;
+    const double fd = (gp_ - gm).dot(p) / (2.0 * eps);
+    EXPECT_NEAR(curvature, fd, 1.0e-4 * (1.0 + std::abs(fd)))
+        << "exact " << curvature << " fd " << fd;
+    (void)e0;
+    (void)g0;
+}
+
+
+TEST_F(GaussianProcessRegressionTest,
        CompositeChartOptimizeFitsOnTheMarginalLikelihood)
 {
     // A charted kernel has no pair-distance training geometry, so the
