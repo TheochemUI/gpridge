@@ -34,6 +34,7 @@
 #include <Eigen/Dense>
 
 #include "../../backend/Macros.h"
+#include "CovarianceEquilibration.h"
 
 // Distributed overloads declare their explicit process-grid parameter in
 // the selected backend header.
