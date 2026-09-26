@@ -645,7 +645,7 @@ int gpr_model_get_sigma2(gpr_model_t model, double* out);
  *  model's noise-dependent posterior state. */
 int gpr_model_set_sigma2(gpr_model_t model, double value);
 
-/** Get jitter value. */
+/** Get the initialized model's numerical diagonal jitter variance. */
 int gpr_model_get_jitter(gpr_model_t model, double* out);
 
 /** Number of training observations currently stored. */
@@ -654,6 +654,8 @@ int gpr_model_n_observations(gpr_model_t model);
 /**
  * Get posterior mean weights (alpha vector).
  * Size = n_obs * (1 + n_coords). Returns GPR_ERR_NOT_TRAINED if untrained.
+ * n is the output buffer capacity in doubles and must be at least Size.
+ * Extra capacity is left unchanged. An invalid buffer is not written.
  */
 int gpr_model_get_alpha(gpr_model_t model, double* out, int n);
 
