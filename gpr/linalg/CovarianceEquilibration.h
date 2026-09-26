@@ -5,7 +5,6 @@
 #define GPR_LINALG_COVARIANCE_EQUILIBRATION_H_
 
 #include <Eigen/Core>
-
 #include <cmath>
 #include <vector>
 
@@ -24,23 +23,24 @@ public:
             const double value = diagonal(i);
             if (!(value > 0.0) || !std::isfinite(value)) return false;
             const int exponent = std::ilogb(value);
-            // Integer division rounds toward zero; negative exponents need floor.
-            const int half = exponent >= 0 ? exponent / 2
-                                           : -((-exponent + 1) / 2);
+            // Integer division rounds toward zero; negative exponents need
+            // floor.
+            const int half =
+                exponent >= 0 ? exponent / 2 : -((-exponent + 1) / 2);
             powers_[static_cast<std::size_t>(i)] = -half;
         }
         return true;
     }
 
     [[nodiscard]] double covariance(double value, Eigen::Index row,
-                                      Eigen::Index column) const noexcept
+                                    Eigen::Index column) const noexcept
     {
         // One exponent shift avoids overflow in the product W_ii * W_jj.
         return std::scalbn(value, power(row) + power(column));
     }
 
     [[nodiscard]] double physicalFactor(double value,
-                                         Eigen::Index row) const noexcept
+                                        Eigen::Index row) const noexcept
     {
         return std::scalbn(value, -power(row));
     }
