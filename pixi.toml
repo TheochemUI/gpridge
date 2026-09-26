@@ -347,7 +347,7 @@ scalapack = ">=2.2,<3"
 ninja = ">=1.13,<2"
 rust = ">=1.88"
 # HiGHS generates C bindings through libclang on compute nodes.
-libclang = ">=17,<18"
+libclang = ">=20,<22"
 xtb = ">=6.7,<7"
 python = ">=3.11,<3.13"
 curl = ">=8.14,<9"
