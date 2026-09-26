@@ -922,10 +922,8 @@ int gpr_model_get_jitter(gpr_model_t model, double* out)
 {
     GPR_TRY
     if (!model) return GPR_ERR_NULL_HANDLE;
-    if (!out) return GPR_ERR_INVALID_ARG;
-    // Jitter is set during initialize but not easily queryable
-    // from the current API. Return 0 for now.
-    *out = 0.0;
+    if (!model->initialized || !out) return GPR_ERR_INVALID_ARG;
+    *out = model->model->getJitterSigma2();
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -942,10 +940,13 @@ int gpr_model_get_alpha(gpr_model_t model, double* out, int n)
     if (!model) return GPR_ERR_NULL_HANDLE;
     if (!model->trained) return GPR_ERR_NOT_TRAINED;
     if (!out || n <= 0) return GPR_ERR_INVALID_ARG;
-    // The alpha vector is protected; not directly accessible without
-    // making it public. For now, this is unsupported.
-    set_error("get_alpha not yet implemented");
-    return GPR_ERR_INTERNAL;
+    const auto& alpha = model->model->getAlpha();
+    if (n < alpha.size()) {
+        set_error("output buffer is smaller than the posterior weight vector");
+        return GPR_ERR_INVALID_ARG;
+    }
+    std::memcpy(out, alpha.data(), alpha.size() * sizeof(double));
+    return GPR_SUCCESS;
     GPR_CATCH
 }
 
