@@ -20,7 +20,7 @@ gen_capnp = custom_target(
         capnpc_cpp_out,
         '@INPUT@',
         '--verbose',
-        '--src-prefix=../schema',
+        '--src-prefix=' + meson.current_source_dir(),
     ],
 )
 # Unified-schema (params.capnp) C++ binding. Emitted into the gpr::schema
@@ -36,7 +36,7 @@ gen_capnp_unified = custom_target(
         capnpc_cpp_out,
         '@INPUT@',
         '--verbose',
-        '--src-prefix=../schema',
+        '--src-prefix=' + meson.current_source_dir(),
     ],
 )
 param_capnp = library(
