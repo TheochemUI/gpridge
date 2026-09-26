@@ -12,6 +12,7 @@ variable {n q r : Type*} [Fintype n] [Fintype q] [Fintype r]
   [DecidableEq n]
 
 /-- An invertible observation transform is undone on every observation column. -/
+omit [Fintype q] in
 theorem undo_rows (W V : Matrix n n ℝ) (B : Matrix n q ℝ)
     (hVW : V * W = 1) : V * (W * B) = B := by
   rw [← Matrix.mul_assoc, hVW, Matrix.one_mul]
@@ -46,6 +47,19 @@ theorem determinant_transport (W C : Matrix n n ℝ) :
   simp only [Matrix.det_mul, Matrix.det_transpose]
   ring
 
+/-- Undoing row units on a Cholesky factor returns a factor of the physical
+covariance, so callers can retain their physical triangular solves. -/
+theorem physical_factor (W V C L : Matrix n n ℝ) (hVW : V * W = 1)
+    (hL : L * Lᵀ = W * C * Wᵀ) :
+    (V * L) * (V * L)ᵀ = C := by
+  calc
+    (V * L) * (V * L)ᵀ = V * (L * Lᵀ) * Vᵀ := by
+      simp only [Matrix.transpose_mul, Matrix.mul_assoc]
+    _ = (V * W) * C * (V * W)ᵀ := by
+      rw [hL]
+      simp only [Matrix.transpose_mul, Matrix.mul_assoc]
+    _ = C := by rw [hVW]; simp
+
 /-- A smooth energy whose amplitude is arbitrarily small. -/
 def ripple (eps x : ℝ) : ℝ := eps * Real.sin (x / eps ^ 2)
 
@@ -59,9 +73,10 @@ theorem ripple_amplitude (eps x : ℝ) (heps : 0 < eps) :
 theorem ripple_derivative_zero (eps : ℝ) (heps : 0 < eps) :
     HasDerivAt (ripple eps) (1 / eps) 0 := by
   have h := (((hasDerivAt_id (0 : ℝ)).div_const (eps ^ 2)).sin).const_mul eps
-  convert h using 1 <;> simp [ripple]
+  convert h using 1
+  simp [ripple]
   field_simp
-  <;> ring
+  ring
 
 /-- A constant energy offset provides no force information. -/
 theorem energy_offset_derivative (f : ℝ → ℝ) (g x offset : ℝ)
@@ -70,7 +85,7 @@ theorem energy_offset_derivative (f : ℝ → ℝ) (g x offset : ℝ)
 
 /-- One nonzero force component has squared RMS A²/d, independently of its peak.
 An RMS threshold alone admits a peak that grows with the number of components. -/
-theorem single_component_mean_square {d : ℕ} (hd : 0 < d) (i : Fin d) (A : ℝ) :
+theorem single_component_mean_square {d : ℕ} (i : Fin d) (A : ℝ) :
     (∑ j : Fin d, (if j = i then A else 0) ^ 2) / (d : ℝ) = A ^ 2 / d := by
   simp
 
