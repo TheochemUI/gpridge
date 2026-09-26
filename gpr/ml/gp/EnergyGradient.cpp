@@ -1337,7 +1337,11 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
                                                  const Eigen::VectorXd& y,
                                                  Eigen::VectorXd& gradient)
 {
-    evaluateGradientWithGeometry(x, x_ind, y, gradient, nullptr);
+    // Both objective entry points use the same derivative assembly so a
+    // virtual call preserves the fitted model's numerical trajectory.
+    const TrainingKernelGeometry* geometry =
+        use_training_geometry_handle_ ? fitGeometryFor(x, x_ind) : nullptr;
+    evaluateGradientWithGeometry(x, x_ind, y, gradient, geometry);
 }
 
 void GaussianProcessRegression::evaluateGradientWithGeometry(
