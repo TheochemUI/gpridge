@@ -9229,7 +9229,7 @@ TEST_F(GaussianProcessRegressionTest,
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
     const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 8, 31);
     gpr::Observation training;
-    training.R = set.x;
+    training.R = set.x.topRows(set.n_conf);
     training.E = set.y.head(set.n_conf).transpose();
     training.G.resize(set.n_conf, 9);
     for (Eigen::Index dim = 0; dim < 9; ++dim)
