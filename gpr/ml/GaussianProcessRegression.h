@@ -2217,8 +2217,9 @@ public:
         EigenMatrix& covariance, const Eigen::VectorXd* mean_weights = nullptr);
 
     /// Latent variance of a linear energy-gradient observation in physical
-    /// units. Weights use the joint channel order above. Contraction precedes
-    /// the global posterior solve; reporting noise and calibration are absent.
+    /// units. Weights use the joint channel order above. A configured variance
+    /// subset matches the joint covariance; otherwise contraction precedes
+    /// the global posterior solve. Reporting noise and calibration are absent.
     [[nodiscard]] double calculateObservationFunctionalVariance(
         const EigenMatrix& positions, const Eigen::VectorXd& weights);
 
