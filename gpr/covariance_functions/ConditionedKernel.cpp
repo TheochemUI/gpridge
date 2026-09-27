@@ -14,6 +14,9 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include "../linalg/DistributedState.h"
 #endif
+#ifdef GPR_LINALG_SCALAPACK
+#include "../linalg/DistributedState.h"
+#endif
 
 namespace gpr {
 namespace {
@@ -42,6 +45,7 @@ struct ConditionedKernel::State {
     std::shared_ptr<const KernelOperator> kernel;
     Coord anchors;
     Eigen::MatrixXd lower;
+    bool observation_major = false;
     CrossCovarianceFunction anchor_covariance;
 
     template <typename Derived>
@@ -49,8 +53,21 @@ struct ConditionedKernel::State {
         const Eigen::MatrixBase<Derived>& right) const
     {
         typename Derived::PlainObject result = right;
+        if (observation_major) {
+            const Eigen::Index channels = anchors.cols() + 1;
+            for (Eigen::Index row = 0; row < right.rows(); ++row)
+                result.row(row) = right.row((row % channels) * anchors.rows() +
+                                            row / channels);
+        }
         lower.triangularView<Eigen::Lower>().solveInPlace(result);
         lower.transpose().triangularView<Eigen::Upper>().solveInPlace(result);
+        if (observation_major) {
+            typename Derived::PlainObject ordered = result;
+            const Eigen::Index channels = anchors.cols() + 1;
+            for (Eigen::Index row = 0; row < result.rows(); ++row)
+                result.row((row % channels) * anchors.rows() + row / channels) =
+                    ordered.row(row);
+        }
         return result;
     }
 };
@@ -223,6 +240,7 @@ bool conditionKernelMatrix(
 
 struct ConditionalKernelProjection::Factor {
     Eigen::MatrixXd lower;
+    bool observation_major = false;
 #ifdef GPR_LINALG_SCALAPACK
     std::unique_ptr<linalg::ScalapackPDPotrfInverse> distributed;
 #endif
@@ -313,6 +331,95 @@ bool ConditionalKernelProjection::prepare(
     anchor_rows_ = anchors.rows();
     query_rows_ = query.rows();
     dimensions_ = anchors.cols();
+#ifdef GPR_LINALG_SCALAPACK
+    if (execution) {
+        // Whole observation tiles share kernel geometry and belong to their
+        // factor owners. No rank materializes the dense anchor covariance.
+        const Eigen::Index channels = dimensions_ + 1;
+        const Eigen::Index order = anchor_rows_ * channels;
+        if (order > std::numeric_limits<int>::max()) return false;
+        execution->initialize(static_cast<int>(channels));
+        int descriptor[9];
+        auto local = execution->alloc_local(static_cast<int>(order),
+                                            static_cast<int>(order), descriptor);
+        if (local.empty()) local.resize(1, 0.0);
+        int valid = 1;
+        try {
+            const bool whole_tiles = execution->block_size() == channels;
+            for (Eigen::Index i = 0; i < anchor_rows_; ++i) {
+                for (Eigen::Index j = 0; j <= i; ++j) {
+                    const int row_start = static_cast<int>(i * channels);
+                    const int col_start = static_cast<int>(j * channels);
+                    bool owned = execution->owns_global_entry(row_start,
+                                                               col_start);
+                    if (!whole_tiles && !owned)
+                        for (Eigen::Index a = 0; a < channels && !owned; ++a)
+                            for (Eigen::Index b = 0; b < channels; ++b)
+                                if (execution->owns_global_entry(
+                                        row_start + a, col_start + b)) {
+                                    owned = true;
+                                    break;
+                                }
+                    if (!owned) continue;
+                    const Eigen::MatrixXd tile =
+                        kernel.jointEnergyGradientCrossCovariance(
+                            anchors.middleRows(i, 1), anchors.middleRows(j, 1));
+                    if (tile.rows() != channels || tile.cols() != channels ||
+                        !tile.allFinite()) {
+                        valid = 0;
+                        continue;
+                    }
+                    for (Eigen::Index a = 0; a < channels; ++a)
+                        for (Eigen::Index b = 0; b < channels; ++b) {
+                            const int row = row_start + a, col = col_start + b;
+                            if (row < col ||
+                                !execution->owns_global_entry(row, col))
+                                continue;
+                            const int local_row = execution->local_index_for_global(
+                                row, execution->block_size(), execution->myrow(),
+                                execution->nprow());
+                            const int local_col = execution->local_index_for_global(
+                                col, execution->block_size(), execution->mycol(),
+                                execution->npcol());
+                            local[local_row + static_cast<std::size_t>(local_col) *
+                                                  descriptor[8]] =
+                                tile(a, b) +
+                                (row == col ? anchor_noise(a * anchor_rows_ + i)
+                                            : 0.0);
+                        }
+                }
+            }
+        } catch (const std::exception&) {
+            valid = 0;
+        }
+        if (execution->nprocs() > 1)
+            MPI_Allreduce(MPI_IN_PLACE, &valid, 1, MPI_INT, MPI_MIN,
+                          execution->world_comm());
+        if (!valid) return false;
+        factor_ = std::make_unique<Factor>();
+        factor_->observation_major = true;
+        factor_->distributed =
+            std::make_unique<linalg::ScalapackPDPotrfInverse>(execution);
+        if (!factor_->distributed->factorise(std::move(local), descriptor,
+                                             static_cast<int>(order)))
+            return false;
+        const Eigen::MatrixXd aq =
+            kernel.jointEnergyGradientCrossCovariance(anchors, query);
+        Eigen::MatrixXd ordered(aq.rows(), aq.cols());
+        for (Eigen::Index row = 0; row < order; ++row)
+            ordered.row(row) =
+                aq.row((row % channels) * anchor_rows_ + row / channels);
+        ordered = factor_->distributed->solve_mat(ordered);
+        weights_.resize(aq.rows(), aq.cols());
+        for (Eigen::Index row = 0; row < order; ++row)
+            weights_.row((row % channels) * anchor_rows_ + row / channels) =
+                ordered.row(row);
+        covariance = conditionalCovariance(
+            kernel.jointEnergyGradientCovariance(query), aq, weights_);
+        valid_ = covariance.allFinite() && weights_.allFinite();
+        return valid_;
+    }
+#endif
     return prepareBlocks(
         kernel.jointEnergyGradientCovariance(anchors),
         kernel.jointEnergyGradientCrossCovariance(anchors, query),
@@ -378,6 +485,7 @@ std::shared_ptr<const KernelOperator> ConditionalKernelProjection::intoKernel(
         anchors.cols() != dimensions_ || !anchors.allFinite())
         throw std::invalid_argument("invalid fitted kernel projection");
     auto state = std::make_unique<ConditionedKernel::State>();
+    state->observation_major = factor_->observation_major;
 #ifdef GPR_LINALG_SCALAPACK
     if (factor_->distributed)
         state->lower = factor_->distributed->lowerFactor();
