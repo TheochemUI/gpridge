@@ -2646,9 +2646,34 @@ void GaussianProcessRegression::calculateActivePosteriorVariance(
     Observation& observation)
 {
     ScopedVarianceTimer variance_timer;
-    EigenMatrix covariance;
-    calculateActivePosteriorCovariance(observation.R, covariance);
-    Eigen::VectorXd variance = covariance.diagonal();
+    requireActivePosteriorBackground();
+    const auto& state = *active_posterior_;
+    Eigen::VectorXd variance;
+    if (detail::matrixExactlyEqual(observation.R, state.observations.R)) {
+        EigenMatrix covariance;
+        calculateActivePosteriorCovariance(observation.R, covariance);
+        variance = covariance.diagonal();
+    } else {
+        if (observation.R.cols() != state.observations.R.cols() ||
+            !observation.R.allFinite())
+            throw std::invalid_argument("invalid active posterior query geometry");
+        if (observation.R.rows() == 0) {
+            observation.E.resize(1, 0);
+            observation.G.resize(0, observation.R.cols());
+            return;
+        }
+        EigenMatrix diagonal, cross;
+        calculateBackgroundObservationPosteriorCovariance(
+            observation.R, diagonal, false, true);
+        calculateBackgroundObservationPosteriorCrossCovariance(
+            observation.R, state.observations.R, cross);
+        variance = diagonal.col(0);
+        if (state.kernel) {
+            variance += state.kernel->jointEnergyGradientDiagonal(observation.R);
+            cross += state.residual_cross(observation.R);
+        }
+        variance = state.posterior.predictVariance(variance, cross);
+    }
     if (variance_convention_ == VarianceConvention::Predictive) {
         EigenMatrix rows;
         Eigen::VectorXd indices;
