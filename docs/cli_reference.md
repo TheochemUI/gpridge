@@ -181,6 +181,7 @@ surrogate is built, trained, and trusted.
 | `--scalefree-trust <bool>` | bool | false | Enable the scale-free trust region (off keeps behavior image-count invariant). |
 | `--scalefree-tau <tau>` | double | 0.5 | Scale-free trust region tau parameter. |
 | `--ls-prior <bool>` | bool | true | Two-sided chemistry-centered log-Gaussian length-scale prior (Karvonen). |
+| `--gp-lognormal-magn-prior <bool>` | bool | false | Log-normal prior on the positive signal variance `magnSigma2` (`PriorLogNormal`) instead of the half-Student-t or half-Cauchy magnitude prior. |
 | `--principled-nugget <bool>` | bool | true | Marchildon-Zingg diagonal nugget. |
 | `--kappa-max <k>` | double | 0.0 | Condition-number cap for the kernel matrix under `--principled-nugget`. 0 (or <=1) selects `principledKappaMaxDefault` (~1/sqrt(eps)). `--principled-nugget false` turns the nugget and cap off. |
 | `--gp-virtual-obs <bool>` | bool | false | Add virtual observations to the GP training set (`GPNEBConfig::use_virtual_observations`). |

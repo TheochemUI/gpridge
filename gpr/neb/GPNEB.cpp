@@ -7582,6 +7582,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
     gp.setUseFFPriorMean(config.use_ff_prior_mean);
     gp.setUseLsPrior(config.use_ls_prior);
+    gp.setUseLogNormalMagnPrior(config.use_lognormal_magn_prior);
     if (!config.gp_population_prior.empty()) {
         std::ifstream table(config.gp_population_prior);
         gpr::priors::PopulationPrior population;

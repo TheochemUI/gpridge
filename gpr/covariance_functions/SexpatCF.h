@@ -685,9 +685,23 @@ public:
 
     inline void setPriorParametersSqrtt(const PriorBase& prior);
 
+    /// Parameters of the optional log-normal prior on magnSigma2.
+    /// Inactive until setUseLogNormalMagnPrior(true).
+    inline void setPriorParametersLogNormal(const PriorBase& prior);
+
     inline PriorBase getPriorParametersGaussian();
 
     inline PriorBase getPriorParametersSqrtt();
+
+    inline PriorBase getPriorParametersLogNormal();
+
+    /// Opt-in log-normal prior on the positive signal variance
+    /// magnSigma2. Off (the default) keeps the half-Student-t magnitude
+    /// prior on classic profiles and the half-Cauchy magnitude prior in
+    /// the MAP objective.
+    inline void setUseLogNormalMagnPrior(bool enabled) noexcept;
+
+    [[nodiscard]] inline bool useLogNormalMagnPrior() const noexcept;
 
     inline void setModelProfile(GPModelProfile profile);
     [[nodiscard]] inline GPModelProfile getModelProfile() const noexcept
@@ -839,6 +853,8 @@ private:
 
     PriorBase prior_parameters_gaussian;
     PriorBase prior_parameters_sqrtt;
+    PriorBase prior_parameters_lognormal;
+    bool use_lognormal_magn_prior_ = false;
     GPModelProfile model_profile_ = GPModelProfile::EXTENDED;
 
     // Hierarchical-Bayes log-space Gaussian prior. Active only when

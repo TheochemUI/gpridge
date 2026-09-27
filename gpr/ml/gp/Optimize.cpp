@@ -1388,7 +1388,15 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // when the opt-in flags are set (default off keeps weakly-informative
     // half-Cauchy / Student-t defaults identical to the built-in MAP priors).
     if (sexpat_cov_func != nullptr) {
-        if (scg_opt_settings.map_use_configured_magn_prior) {
+        scg_opt_settings.map_use_lognormal_magn_prior =
+            sexpat_cov_func->useLogNormalMagnPrior();
+        if (scg_opt_settings.map_use_lognormal_magn_prior) {
+            const PriorBase magn_p =
+                sexpat_cov_func->getPriorParametersLogNormal();
+            scg_opt_settings.map_magn_prior_mu = magn_p.getMu();
+            scg_opt_settings.map_magn_prior_s2 = magn_p.getS2();
+            scg_opt_settings.map_magn_prior_nu = magn_p.getNu();
+        } else if (scg_opt_settings.map_use_configured_magn_prior) {
             const PriorBase magn_p = sexpat_cov_func->getPriorParametersSqrtt();
             scg_opt_settings.map_magn_prior_mu = magn_p.getMu();
             scg_opt_settings.map_magn_prior_s2 = magn_p.getS2();
