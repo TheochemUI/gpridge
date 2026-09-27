@@ -60,12 +60,11 @@ ConditionedKernel::ConditionedKernel(
         noise.size() != anchors.rows() * (anchors.cols() + 1) ||
         !noise.allFinite() || (noise.array() < 0.0).any())
         throw std::invalid_argument("invalid conditioned kernel anchors");
-    Eigen::MatrixXd covariance = kernel->jointEnergyGradientCovariance(anchors);
-    covariance.diagonal() += noise;
-    const Eigen::LLT<Eigen::MatrixXd> factor(covariance);
+    state_->lower = kernel->jointEnergyGradientCovariance(anchors);
+    state_->lower.diagonal() += noise;
+    const Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> factor(state_->lower);
     if (factor.info() != Eigen::Success)
         throw std::invalid_argument("conditioned kernel anchors are singular");
-    state_->lower = factor.matrixL();
     state_->kernel = std::move(kernel);
     state_->anchors = std::move(anchors);
     state_->anchor_covariance =
@@ -218,7 +217,7 @@ bool conditionKernelMatrix(
 }
 
 struct ConditionalKernelProjection::Factor {
-    Eigen::LLT<Eigen::MatrixXd> local;
+    Eigen::MatrixXd lower;
 #ifdef GPR_LINALG_SCALAPACK
     std::unique_ptr<linalg::ScalapackPDPotrfInverse> distributed;
 #endif
@@ -266,9 +265,10 @@ bool ConditionalKernelProjection::prepare(
             "distributed kernel conditioning is unavailable");
 #endif
     {
-        factor_->local.compute(aa);
-        if (factor_->local.info() != Eigen::Success) return false;
-        weights_ = factor_->local.solve(aq);
+        factor_->lower = std::move(aa);
+        const Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> local(factor_->lower);
+        if (local.info() != Eigen::Success) return false;
+        weights_ = local.solve(aq);
     }
     covariance = conditionalCovariance(qq, aq, weights_);
     valid_ = covariance.allFinite() && weights_.allFinite();
@@ -287,7 +287,7 @@ std::shared_ptr<const KernelOperator> ConditionalKernelProjection::intoKernel(
         state->lower = factor_->distributed->lowerFactor();
     else
 #endif
-        state->lower = factor_->local.matrixL();
+        state->lower = std::move(factor_->lower);
     state->kernel = std::move(kernel);
     state->anchors = std::move(anchors);
     state->anchor_covariance =
