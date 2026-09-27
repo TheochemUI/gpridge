@@ -6,6 +6,7 @@
 
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
 #include <mpi.h>
+
 #include "../gpr/linalg/MpiThreading.h"
 #endif
 
@@ -26,7 +27,8 @@ public:
         borrowed_ = initialized != 0;
         int provided = MPI_THREAD_SINGLE;
         if (!borrowed_) {
-            if (MPI_Init_thread(&argc, &argv, linalg::requiredMpiThreadSupport(),
+            if (MPI_Init_thread(&argc, &argv,
+                                linalg::requiredMpiThreadSupport(),
                                 &provided) != MPI_SUCCESS)
                 throw std::runtime_error("could not initialize MPI");
             owns_ = true;
