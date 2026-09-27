@@ -455,13 +455,15 @@ module gpr_optim
   type, public :: AtomsConfig
     private
     type(c_ptr) :: handle = c_null_ptr
-    logical     :: owns = .false.
+    integer, pointer :: references => null()
   contains
     procedure :: n_moving => atoms_n_moving
     procedure :: n_pairtypes => atoms_n_pairtypes
     procedure :: is_valid => atoms_is_valid
     procedure :: get_handle => atoms_get_handle
     procedure :: release => atoms_release
+    procedure, private :: assign => atoms_assign
+    generic, public :: assignment(=) => assign
     final     :: atoms_finalize
   end type
 
@@ -477,7 +479,7 @@ module gpr_optim
   type, public :: GPModel
     private
     type(c_ptr) :: handle = c_null_ptr
-    logical     :: owns = .false.
+    integer, pointer :: references => null()
   contains
     procedure :: init => gpmodel_init
     procedure :: train => gpmodel_train
@@ -495,6 +497,8 @@ module gpr_optim
     procedure :: tp_prefactor => gpmodel_tp_prefactor
     procedure :: is_valid => gpmodel_is_valid
     procedure :: release => gpmodel_release
+    procedure, private :: assign => gpmodel_assign
+    generic, public :: assignment(=) => assign
     final     :: gpmodel_finalize
   end type
 
@@ -510,7 +514,7 @@ module gpr_optim
   type, public :: NEBResult
     private
     type(c_ptr) :: handle = c_null_ptr
-    logical     :: owns = .false.
+    integer, pointer :: references => null()
   contains
     procedure :: converged => neb_converged
     procedure :: oracle_calls => neb_oracle_calls
@@ -520,6 +524,8 @@ module gpr_optim
     procedure :: image_positions => neb_image_positions
     procedure :: is_valid => neb_is_valid
     procedure :: release => neb_release
+    procedure, private :: assign => neb_assign
+    generic, public :: assignment(=) => assign
     final     :: neb_finalize
   end type
 
@@ -543,7 +549,7 @@ contains
     type(AtomsConfig) :: self
 
     self%handle = c_gpr_atoms_create_simple(int(n_atoms, c_int))
-    self%owns = c_associated(self%handle)
+    if (c_associated(self%handle)) allocate(self%references, source=1)
   end function
 
   function atoms_n_moving(self) result(n)
@@ -570,16 +576,35 @@ contains
     h = self%handle
   end function
 
-  subroutine atoms_release(self)
+  !> Assignment shares the handle; each wrapper releases its own reference.
+  impure elemental subroutine atoms_assign(self, other)
     class(AtomsConfig), intent(inout) :: self
-    if (self%owns .and. c_associated(self%handle)) then
-      call c_gpr_atoms_destroy(self%handle)
-    end if
-    self%handle = c_null_ptr
-    self%owns = .false.
+    type(AtomsConfig), intent(in) :: other
+    type(c_ptr) :: handle
+    integer, pointer :: references
+
+    handle = other%handle
+    references => other%references
+    if (associated(references)) references = references + 1
+    call self%release()
+    self%handle = handle
+    self%references => references
   end subroutine
 
-  subroutine atoms_finalize(self)
+  subroutine atoms_release(self)
+    class(AtomsConfig), intent(inout) :: self
+    if (associated(self%references)) then
+      self%references = self%references - 1
+      if (self%references == 0) then
+        call c_gpr_atoms_destroy(self%handle)
+        deallocate(self%references)
+      end if
+    end if
+    self%handle = c_null_ptr
+    nullify(self%references)
+  end subroutine
+
+  impure elemental subroutine atoms_finalize(self)
     type(AtomsConfig), intent(inout) :: self
     call self%release()
   end subroutine
@@ -594,7 +619,7 @@ contains
     type(GPModel) :: self
 
     self%handle = c_gpr_model_create(model_type)
-    self%owns = c_associated(self%handle)
+    if (c_associated(self%handle)) allocate(self%references, source=1)
   end function
 
   !> Initialize model with configuration and atom setup
@@ -763,16 +788,35 @@ contains
     valid = c_associated(self%handle)
   end function
 
-  subroutine gpmodel_release(self)
+  !> Assignment shares the handle; each wrapper releases its own reference.
+  impure elemental subroutine gpmodel_assign(self, other)
     class(GPModel), intent(inout) :: self
-    if (self%owns .and. c_associated(self%handle)) then
-      call c_gpr_model_destroy(self%handle)
-    end if
-    self%handle = c_null_ptr
-    self%owns = .false.
+    type(GPModel), intent(in) :: other
+    type(c_ptr) :: handle
+    integer, pointer :: references
+
+    handle = other%handle
+    references => other%references
+    if (associated(references)) references = references + 1
+    call self%release()
+    self%handle = handle
+    self%references => references
   end subroutine
 
-  subroutine gpmodel_finalize(self)
+  subroutine gpmodel_release(self)
+    class(GPModel), intent(inout) :: self
+    if (associated(self%references)) then
+      self%references = self%references - 1
+      if (self%references == 0) then
+        call c_gpr_model_destroy(self%handle)
+        deallocate(self%references)
+      end if
+    end if
+    self%handle = c_null_ptr
+    nullify(self%references)
+  end subroutine
+
+  impure elemental subroutine gpmodel_finalize(self)
     type(GPModel), intent(inout) :: self
     call self%release()
   end subroutine
@@ -834,16 +878,35 @@ contains
     valid = c_associated(self%handle)
   end function
 
-  subroutine neb_release(self)
+  !> Assignment shares the handle; each wrapper releases its own reference.
+  impure elemental subroutine neb_assign(self, other)
     class(NEBResult), intent(inout) :: self
-    if (self%owns .and. c_associated(self%handle)) then
-      call c_gpr_neb_result_destroy(self%handle)
-    end if
-    self%handle = c_null_ptr
-    self%owns = .false.
+    type(NEBResult), intent(in) :: other
+    type(c_ptr) :: handle
+    integer, pointer :: references
+
+    handle = other%handle
+    references => other%references
+    if (associated(references)) references = references + 1
+    call self%release()
+    self%handle = handle
+    self%references => references
   end subroutine
 
-  subroutine neb_finalize(self)
+  subroutine neb_release(self)
+    class(NEBResult), intent(inout) :: self
+    if (associated(self%references)) then
+      self%references = self%references - 1
+      if (self%references == 0) then
+        call c_gpr_neb_result_destroy(self%handle)
+        deallocate(self%references)
+      end if
+    end if
+    self%handle = c_null_ptr
+    nullify(self%references)
+  end subroutine
+
+  impure elemental subroutine neb_finalize(self)
     type(NEBResult), intent(inout) :: self
     call self%release()
   end subroutine
