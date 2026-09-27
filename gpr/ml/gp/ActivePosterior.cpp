@@ -624,8 +624,8 @@ struct EnvironmentFitObjective {
                     communication, execution, device);
         }();
         EigenMatrix covariance;
-        if (!conditioning.prepare(fixed_pair_covariance + derivatives.front(),
-                                  projection, covariance) ||
+        if (!conditioning.prepare(derivatives.front(), projection, covariance,
+                                  fixed_pair_covariance) ||
             !conditioning.condition(posterior, covariance))
             return;
         result.energy = posterior.negativeLogLikelihood();
