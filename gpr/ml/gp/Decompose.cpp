@@ -2405,10 +2405,29 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             signature.theta = sexpat_cov_func->combineParameters();
             signature.manifold_chart = sexpat_cov_func->usesManifoldChart();
             signature.geodesic_heat = sexpat_cov_func->usesGeodesicHeatKernel();
+            signature.cell =
+                Eigen::Map<const Eigen::Matrix<double, 9, 1>>(atoms_config.cell);
+            signature.frozen_roles.resize(atoms_config.is_frozen.size());
+            for (Eigen::Index i = 0; i < atoms_config.is_frozen.size(); ++i)
+                signature.frozen_roles(i) = atoms_config.is_frozen.data()[i];
+            const auto& active = atoms_config.atoms_froz_active.positions;
+            const auto& inactive = atoms_config.atoms_froz_inactive.positions;
+            if (active.size() == 0) signature.frozen_active.resize(0);
+            else
+                signature.frozen_active = Eigen::Map<const Eigen::VectorXd>(
+                    active.data(), active.size());
+            if (inactive.size() == 0) signature.frozen_inactive.resize(0);
+            else
+                signature.frozen_inactive = Eigen::Map<const Eigen::VectorXd>(
+                    inactive.data(), inactive.size());
         } else {
             signature.theta.resize(0);
             signature.manifold_chart = false;
             signature.geodesic_heat = false;
+            signature.cell.setZero();
+            signature.frozen_roles.resize(0);
+            signature.frozen_active.resize(0);
+            signature.frozen_inactive.resize(0);
         }
         signature.valid = lik_gaussian != nullptr && sexpat_cov_func != nullptr &&
                           !use_correction_ && !principled_nugget_ &&
@@ -2433,6 +2452,37 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         if (sexpat_cov_func->usesManifoldChart() || signature.manifold_chart ||
             sexpat_cov_func->usesGeodesicHeatKernel() ||
             signature.geodesic_heat)
+            return false;
+        // factor_epoch_ counts a fitted posterior, not an objective
+        // evaluation that borrows C and L. The cell and frozen atoms are
+        // part of the kernel even when theta and the moving rows match.
+        const Eigen::Matrix<double, 9, 1> cell_now =
+            Eigen::Map<const Eigen::Matrix<double, 9, 1>>(atoms_config.cell);
+        if (signature.cell != cell_now) return false;
+        if (signature.frozen_roles.size() != atoms_config.is_frozen.size())
+            return false;
+        for (Eigen::Index i = 0; i < signature.frozen_roles.size(); ++i) {
+            if (signature.frozen_roles(i) != atoms_config.is_frozen.data()[i])
+                return false;
+        }
+        const auto& active_now = atoms_config.atoms_froz_active.positions;
+        const auto& inactive_now = atoms_config.atoms_froz_inactive.positions;
+        if (signature.frozen_active.size() != active_now.size() ||
+            signature.frozen_inactive.size() != inactive_now.size())
+            return false;
+        if (active_now.size() > 0 &&
+            !(signature.frozen_active.array() ==
+              Eigen::Map<const Eigen::VectorXd>(active_now.data(),
+                                                active_now.size())
+                  .array())
+                 .all())
+            return false;
+        if (inactive_now.size() > 0 &&
+            !(signature.frozen_inactive.array() ==
+              Eigen::Map<const Eigen::VectorXd>(inactive_now.data(),
+                                                inactive_now.size())
+                  .array())
+                 .all())
             return false;
         if (n_old <= 0 || n_rows <= n_old || L.rows() != n_old ||
             L.cols() != n_old || C.rows() != n_old || C.cols() != n_old)

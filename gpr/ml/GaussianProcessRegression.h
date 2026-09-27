@@ -3692,6 +3692,12 @@ private:
         /// reference are not stored: they cannot admit an append.
         bool manifold_chart = false;
         bool geodesic_heat = false;
+        /// Moving rows and Sexpat parameters do not name the cell or the
+        /// frozen atoms. A mismatch rebuilds.
+        Eigen::Matrix<double, 9, 1> cell = Eigen::Matrix<double, 9, 1>::Zero();
+        Eigen::VectorXi frozen_roles;
+        Eigen::VectorXd frozen_active;
+        Eigen::VectorXd frozen_inactive;
         bool valid = false;
     } serial_factor_signature_;
 
