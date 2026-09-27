@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <limits>
 #include <vector>
 #ifdef GPR_LINALG_SLATE
 #include <dlfcn.h>
@@ -853,6 +855,68 @@ TEST(ScalapackBackendTest, DistributedGatherPreservesRectangularPanels)
             EXPECT_EQ((root_only - expected).cwiseAbs().maxCoeff(), 0.0);
         } else {
             EXPECT_EQ(root_only.size(), 0);
+        }
+    }
+}
+
+TEST(ScalapackBackendTest, GatherHonorsGridOriginsAndPaddedLeadingDimensions)
+{
+    constexpr int rows = 19, columns = 23;
+    gpr::EigenMatrix expected(rows, columns);
+    for (int j = 0; j < columns; ++j)
+        for (int i = 0; i < rows; ++i)
+            expected(i, j) = 0.25 * i - 0.5 * j;
+    expected(0, 0) = -0.0;
+    gpr::linalg::BackendContext workspace;
+    auto& state = workspace.distributed();
+    state.configure(4, 0);
+    state.initialize();
+    int source[9];
+    const auto distributed = state.scatter(expected, rows, columns, source);
+    for (int layout = 0; layout < 3; ++layout) {
+        SCOPED_TRACE(layout);
+        int descriptor[9];
+        if (layout == 0)
+            state.make_desc(rows, columns, descriptor);
+        else if (layout == 1)
+            state.make_lin_desc(rows, columns, descriptor);
+        else
+            state.make_col_desc(rows, columns, descriptor);
+        int grid_rows, grid_columns, row, column;
+        Cblacs_gridinfo(descriptor[1], &grid_rows, &grid_columns, &row, &column);
+        const int row_origin = grid_rows - 1, column_origin = grid_columns - 1;
+        const int row_block = 3, column_block = 5;
+        const int local_rows = numroc_(&rows, &row_block, &row, &row_origin,
+                                      &grid_rows);
+        const int local_columns = numroc_(&columns, &column_block, &column,
+                                         &column_origin, &grid_columns);
+        const int leading_dimension = local_rows + 7;
+        const int context = descriptor[1];
+        int info = 0;
+        descinit_(descriptor, &rows, &columns, &row_block, &column_block,
+                  &row_origin, &column_origin, &context, &leading_dimension,
+                  &info);
+        ASSERT_EQ(info, 0);
+        std::vector<double> local(leading_dimension * std::max(1, local_columns),
+                                  std::numeric_limits<double>::quiet_NaN());
+        Cpdgemr2d(rows, columns, distributed.data(), 1, 1, source, local.data(),
+                  1, 1, descriptor, state.compute_ictxt());
+        for (const bool replicate: {false, true}) {
+            for (const bool prefix: {false, true}) {
+                SCOPED_TRACE(::testing::Message() << replicate << " " << prefix);
+                const int m = prefix ? 7 : rows, n = prefix ? 11 : columns;
+                const auto gathered = state.gather(local.data(), descriptor,
+                                                    m, n, replicate);
+                if (replicate || state.is_root()) {
+                    const gpr::EigenMatrix reference = expected.topLeftCorner(m, n);
+                    ASSERT_EQ(gathered.rows(), m);
+                    ASSERT_EQ(gathered.cols(), n);
+                    EXPECT_EQ(std::memcmp(gathered.data(), reference.data(),
+                                          reference.size() * sizeof(double)), 0);
+                } else {
+                    EXPECT_EQ(gathered.size(), 0);
+                }
+            }
         }
     }
 }
