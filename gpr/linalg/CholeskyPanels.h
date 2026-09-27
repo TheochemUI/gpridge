@@ -43,18 +43,22 @@ public:
              first += panel_columns) {
             const Eigen::Index columns =
                 std::min(panel_columns, lower.rows() - first);
-            panels.emplace_back(lower.block(first, first, lower.rows() - first,
-                                            columns));
+            panels.emplace_back(
+                lower.block(first, first, lower.rows() - first, columns));
         }
         return CholeskyPanels(std::move(panels));
     }
 
-    [[nodiscard]] Eigen::Index rows() const noexcept { return order_; }
+    [[nodiscard]] Eigen::Index rows() const noexcept
+    {
+        return order_;
+    }
 
     [[nodiscard]] Eigen::Index storedElements() const noexcept
     {
         Eigen::Index count = 0;
-        for (const auto& panel: panels_) count += panel.size();
+        for (const auto& panel: panels_)
+            count += panel.size();
         return count;
     }
 

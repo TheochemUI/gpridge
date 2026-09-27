@@ -98,9 +98,11 @@ CholeskyPanels ScalapackPDPotrfInverse::lowerFactorPanels() const
         Eigen::MatrixXd panel(rows, columns);
         if (st.nprocs() == 1) {
             for (int column = 0; column < columns; ++column)
-                std::copy_n(source + static_cast<std::size_t>(first + column) *
-                                         L_desc_[8] + first,
-                            rows, panel.col(column).data());
+                std::copy_n(
+                    source +
+                        static_cast<std::size_t>(first + column) * L_desc_[8] +
+                        first,
+                    rows, panel.col(column).data());
         } else {
             int descriptor[9], zero = 0, info = 0;
             const int context = st.context();
