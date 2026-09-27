@@ -71,6 +71,9 @@ TEST(CholeskyPanels, PreserveVectorAndMatrixSolvesAcrossPanelBoundaries)
             for (Eigen::Index row = 0; row < order; ++row)
                 rhs(row, column) = std::cos(0.07 * row - 0.31 * column);
         const Eigen::MatrixXd expected = covariance.llt().solve(rhs);
+        Eigen::MatrixXd whitened = rhs;
+        factor.forwardSolveInPlace(whitened);
+        EXPECT_LT((lower * whitened - rhs).norm(), 1e-12);
         Eigen::MatrixXd actual = rhs;
         factor.solveInPlace(actual);
         EXPECT_LT((actual - expected).norm(), 1e-12);
