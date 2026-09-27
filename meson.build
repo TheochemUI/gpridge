@@ -1386,6 +1386,7 @@ if get_option('do_install')
             'MpiCollectives.h',
             'MpiContext.h',
             'MpiCommunicator.h',
+            'MpiThreading.h',
             'ProbeExecutor.h',
             'ScalapackBackend.h',
             'ScalapackLib.h',
