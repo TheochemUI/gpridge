@@ -9691,7 +9691,8 @@ TEST_F(GaussianProcessRegressionTest,
 {
     for (const int kernel_kind: {0, 1, 2, 3, 4}) {
         for (const int block_size: {3, 10}) {
-            SCOPED_TRACE(::testing::Message() << kernel_kind << " " << block_size);
+            SCOPED_TRACE(::testing::Message()
+                         << kernel_kind << " " << block_size);
             auto cfg = makePairLocalConfiguration();
             if (kernel_kind == 1) {
                 cfg.pair_cutoff = 2.8;
@@ -9722,7 +9723,8 @@ TEST_F(GaussianProcessRegressionTest,
                             gpr::geometry::PrimitiveInternal::bond(1, 2)});
                 kernel.setManifoldChart(
                     std::make_shared<gpr::geometry::InternalCoordinateChart>(
-                        internals, training.R.row(0).transpose()), 0.5);
+                        internals, training.R.row(0).transpose()),
+                    0.5);
             }
             if (kernel_kind == 3 || kernel_kind == 4)
                 kernel.setGeodesicHeatReferencePath(training.R, 0.4);
@@ -9741,10 +9743,10 @@ TEST_F(GaussianProcessRegressionTest,
             aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
                 query, rows, indices);
             model.evaluateCovarianceMatrix(rows, rows, indices, indices, prior,
-                                            /*serial_per_rank=*/true);
-            model.evaluateCovarianceMatrix(
-                model.getRMatrix(), rows, model.getRIndices(), indices, cross,
-                /*serial_per_rank=*/true);
+                                           /*serial_per_rank=*/true);
+            model.evaluateCovarianceMatrix(model.getRMatrix(), rows,
+                                           model.getRIndices(), indices, cross,
+                                           /*serial_per_rank=*/true);
             const std::vector<int> selected{0, 1, 4};
             EigenMatrix principal(30, 30), selected_cross(30, rows.rows());
             for (Eigen::Index i = 0; i < 30; ++i) {
@@ -9759,8 +9761,9 @@ TEST_F(GaussianProcessRegressionTest,
             }
             const Eigen::LLT<EigenMatrix> factor(principal);
             ASSERT_EQ(factor.info(), Eigen::Success);
-            const EigenMatrix expected = prior - selected_cross.transpose() *
-                                                    factor.solve(selected_cross);
+            const EigenMatrix expected =
+                prior -
+                selected_cross.transpose() * factor.solve(selected_cross);
             model.setVarianceSubsetConfigurationIds(selected);
             EigenMatrix actual;
             model.calculateObservationPosteriorCovariance(query, actual);
