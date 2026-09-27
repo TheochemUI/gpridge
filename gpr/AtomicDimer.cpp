@@ -977,6 +977,13 @@ bool AtomicDimer::recordMeasuredModeCertificate(
         return false;
 
     dimer::Dimer measured(dimer_sep, is_subsystem(atoms_config));
+    Eigen::MatrixXd physical;
+    if (std::isfinite(transition_param.rotrem_thresh)) {
+        physical = gpr::optim::physicalCurvatureBasis(
+            midpoint.R, atoms_config, project_measured_rotations_,
+            gpr::optim::RigidMotionMetric::Cartesian);
+        measured.setRotationBasis(physical);
+    }
     gpr::Coord gradients = midpoint.G;
     gpr::field::appendRows(gradients, endpoint.G);
     latest_mode_curvature_ =
@@ -999,6 +1006,10 @@ bool AtomicDimer::recordMeasuredModeCertificate(
                                           std::numeric_limits<double>::min());
         Eigen::RowVectorXd difference = endpoint.G.row(0) - midpoint.G.row(0);
         difference -= axis * axis.dot(difference);
+        if (physical.rows() > 0)
+            difference =
+                (physical * (physical.transpose() * difference.transpose()))
+                    .transpose().eval();
         const double residual = forceNormForConvergence(difference);
         if (std::isfinite(residual)) final_rotation_residual_ = residual;
     }
