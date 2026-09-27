@@ -1,0 +1,23 @@
+prec = 256!;
+display = decimal!;
+/* Force reconstruction in a quadratic plane, with quantized energies. */
+a = -4; b = 1; c = 6;
+phi = round(3/10, D, RN);
+co = round(cos(2*phi), D, RN);
+si = round(sin(2*phi), D, RN);
+f0 = -2*b;
+fp = round(round((a-c)*si,D,RN) - round(2*b*co,D,RN),D,RN);
+recovered_b = round(-f0/2,D,RN);
+gap = round(round(fp-round(f0*co,D,RN),D,RN)/si,D,RN);
+lowest = round(round(a+c,D,RN)/2 - sqrt(round(gap*gap+4*recovered_b*recovered_b,D,RN))/2,D,RN);
+reference = 1-sqrt(26);
+print("CHECK off_diagonal", recovered_b == b);
+print("CHECK diagonal_difference", abs(gap-(a-c)) < 2^(-46));
+print("CHECK negative_mode", lowest < 0);
+print("CHECK curvature_error", abs(lowest-reference) < 2^(-44));
+h = 1/100;
+e0 = round(10^5+h^2*a/2,24,RN);
+ep = round(10^5+h^2*(a*cos(phi)^2+2*b*cos(phi)*sin(phi)+c*sin(phi)^2)/2,24,RN);
+print("CHECK energy_change_unresolved", ep == e0);
+print("CHECK force_change_resolved", abs(fp-f0) > 1);
+quit;
