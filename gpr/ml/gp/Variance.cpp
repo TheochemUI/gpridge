@@ -1018,6 +1018,19 @@ bool GaussianProcessRegression::prepareVarianceSubset(
     }
     if (jitter_sigma2 > 0.0)
         local_kernel.diagonal().array() += jitter_sigma2;
+    if (use_correction_) {
+        const Eigen::Index full_rows = R_matrix.rows();
+        const double trace =
+            (1.0 + full_nugget) *
+                observationKernelDiagonal(R_matrix.topLeftCorner(ntrain, dof))
+                    .sum() +
+            likelihoodDiagonal(R_matrix).sum() +
+            static_cast<double>(full_rows) * std::max(0.0, jitter_sigma2);
+        const double denominator =
+            1.0 / correction_eps_ - static_cast<double>(full_rows) * full_rows;
+        if (std::abs(denominator) > 1e-30)
+            local_kernel.diagonal().array() += trace * trace / denominator;
+    }
     // The subset owns its factor; its solves cannot replace the background
     // posterior's factor. Distributed backends share the process group and
     // partition both the factorization and triangular solves across it.
