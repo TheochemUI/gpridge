@@ -168,7 +168,7 @@ also retains the anchor/query solve weights and the query likelihood weight.
 These are storage bounds, not measurements of total resident memory.
 
 [[https://docs.metatensor.org/latest/core/overview.html][Metatensor]] uses labeled sparse blocks with dense arrays inside each block.
-Its [[https://docs.metatensor.org/latest/core/tutorials/3-managing-gradients.html][gradient representation]] can omit structurally zero sample/atom derivatives.
+Its [[https://docs.metatensor.org/latest/examples/core/3-managing-gradients.html][gradient representation]] can omit structurally zero sample/atom derivatives.
 Those missing entries differ from the generally nonzero correlations between
 observations of a Gaussian-process energy surface. The exact fit keeps these
 correlations and partitions their computation. It does not impose a distance
