@@ -11307,8 +11307,15 @@ TEST(ActivePosteriorTest, TrustedPairRefitDoesNotRefitExpandedCartesianSupport)
     model.calculatePotentialDispatched(anchor_prediction);
     const auto rebuilds = model.fullDataRebuildsForTesting();
     Observation measured;
-    measured.R = h2ZblPositions(2.1);
+    // A trusted update samples within the fitted rows' force uncertainty.
+    measured.R = h2ZblPositions(2.0 + 1e-6);
     model.calculatePotentialDispatched(measured);
+    Observation variance;
+    variance.R = measured.R;
+    model.calculateVarianceDispatched(variance);
+    ASSERT_TRUE(variance.G.allFinite());
+    ASSERT_GE(variance.G.minCoeff(), 0.0);
+    ASSERT_LT(variance.G.sum(), 1.0);
     Coord mode = Coord::Zero(1, 6);
     mode(0, 0) = -std::sqrt(0.5);
     mode(0, 3) = std::sqrt(0.5);
