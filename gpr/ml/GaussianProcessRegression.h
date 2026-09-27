@@ -1009,7 +1009,10 @@ public:
         std::shared_ptr<const State> state_;
 
     public:
-        [[nodiscard]] bool empty() const noexcept { return !state_; }
+        [[nodiscard]] bool empty() const noexcept
+        {
+            return !state_;
+        }
         [[nodiscard]] std::span<const Eigen::VectorXd> points() const noexcept;
         [[nodiscard]] std::span<const double> weights() const noexcept;
     };
@@ -1017,7 +1020,8 @@ public:
     /// Other uncertainty modes return an empty quadrature.
     [[nodiscard]] HyperparameterPosterior retainHyperparameterPosterior();
     /// Retain an existing, current quadrature without estimating a new one.
-    [[nodiscard]] HyperparameterPosterior currentHyperparameterPosterior() const;
+    [[nodiscard]] HyperparameterPosterior currentHyperparameterPosterior()
+        const;
     /// Condition the quadrature on this model's rows without reweighting its
     /// hyperparameters by a likelihood already represented by the source.
     /// Requires the same parameter point, output units, noise and pair types.
@@ -2888,10 +2892,10 @@ public:
     /// Assemble J^T H J directly from the columns of J, without probing
     /// directions excluded by the parameter constraints.
     bool assembleHessianInDirections(const Eigen::VectorXd& x_ind,
-                                    const EigenMatrix& x,
-                                    const Eigen::VectorXd& y,
-                                    const Eigen::MatrixXd& directions,
-                                    Eigen::MatrixXd& H);
+                                     const EigenMatrix& x,
+                                     const Eigen::VectorXd& y,
+                                     const Eigen::MatrixXd& directions,
+                                     Eigen::MatrixXd& H);
     bool assembleExactHessianLocalDense(const Eigen::VectorXd& x_ind,
                                         const EigenMatrix& x,
                                         const Eigen::VectorXd& y,
@@ -3083,7 +3087,8 @@ private:
         const HyperparameterPosterior& posterior) const;
     [[nodiscard]] bool buildHyperparameterPosterior(
         const HyperparameterPosterior& posterior,
-        const LaplacePosteriorSignature& signature, LaplacePosteriorState& state);
+        const LaplacePosteriorSignature& signature,
+        LaplacePosteriorState& state);
     [[nodiscard]] bool buildLaplacePosteriorState(
         const LaplaceINLA& laplace, const LaplacePosteriorSignature& signature,
         LaplacePosteriorState& state);
