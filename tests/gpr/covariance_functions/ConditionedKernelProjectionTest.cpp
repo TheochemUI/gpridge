@@ -16,9 +16,10 @@
 namespace {
 class GaussianKernel final : public gpr::KernelOperator {
 public:
-    Eigen::MatrixXd covarianceBlock(
-        const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
-        Eigen::Index a, Eigen::Index b) const override
+    Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                    const Eigen::MatrixXd& right,
+                                    Eigen::Index a,
+                                    Eigen::Index b) const override
     {
         Eigen::MatrixXd result(left.rows(), right.rows());
         for (Eigen::Index i = 0; i < left.rows(); ++i) {
@@ -41,7 +42,8 @@ public:
         const Eigen::MatrixXd& positions) const override
     {
         if (positions.rows() > 3)
-            throw std::length_error("joint anchor-query assembly exceeds storage");
+            throw std::length_error(
+                "joint anchor-query assembly exceeds storage");
         return KernelOperator::jointEnergyGradientCovariance(positions);
     }
 };
@@ -71,13 +73,13 @@ TEST(ConditionedKernelProjection, SeparateBlocksMatchDenseConditioning)
 #endif
     gpr::ConditionalKernelProjection projection;
     Eigen::MatrixXd actual;
-    ASSERT_TRUE(projection.prepare(*kernel, anchors, query, noise, actual,
-                                    execution));
+    ASSERT_TRUE(
+        projection.prepare(*kernel, anchors, query, noise, actual, execution));
     EXPECT_LT((actual - expected).norm(), 1e-12);
     const auto conditioned = std::move(projection).intoKernel(kernel, anchors);
-    EXPECT_LT((conditioned->jointEnergyGradientCovariance(query) - expected)
-                  .norm(),
-              1e-12);
+    EXPECT_LT(
+        (conditioned->jointEnergyGradientCovariance(query) - expected).norm(),
+        1e-12);
 
     const gpr::Coord unseen = query.array() + 0.03;
     const Eigen::MatrixXd ua =

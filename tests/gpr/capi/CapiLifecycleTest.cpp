@@ -195,7 +195,7 @@ protected:
         if (GetParam() == GPR_MODEL_TP) {
             auto tp = std::make_unique<gpr::StudentTProcessRegression>();
             tp->setHyperpriorParameters(config.tp_hyperprior_a,
-                                       config.tp_hyperprior_b);
+                                        config.tp_hyperprior_b);
             native = std::move(tp);
         } else {
             native = std::make_unique<gpr::GaussianProcessRegression>();
@@ -225,7 +225,8 @@ protected:
         ASSERT_EQ(gpr_model_train(model, observations.R.data(),
                                   observations.E.data(), observations.G.data(),
                                   observations.R.rows(), observations.R.cols()),
-                  GPR_SUCCESS) << gpr_last_error();
+                  GPR_SUCCESS)
+            << gpr_last_error();
     }
 
     void checkAlpha()
@@ -234,11 +235,14 @@ protected:
         ASSERT_EQ(expected.size(), observations.R.rows() * 7);
         constexpr double sentinel = 12345.0;
         std::vector<double> buffer(expected.size() + 2, sentinel);
-        EXPECT_EQ(gpr_model_get_alpha(model, buffer.data(), expected.size() - 1),
-                  GPR_ERR_INVALID_ARG);
-        for (double value : buffer) EXPECT_DOUBLE_EQ(value, sentinel);
+        EXPECT_EQ(
+            gpr_model_get_alpha(model, buffer.data(), expected.size() - 1),
+            GPR_ERR_INVALID_ARG);
+        for (double value: buffer)
+            EXPECT_DOUBLE_EQ(value, sentinel);
         ASSERT_EQ(gpr_model_get_alpha(model, buffer.data(), buffer.size()),
-                  GPR_SUCCESS) << gpr_last_error();
+                  GPR_SUCCESS)
+            << gpr_last_error();
         for (Eigen::Index i = 0; i < expected.size(); ++i)
             EXPECT_DOUBLE_EQ(buffer[i], expected[i]) << i;
         EXPECT_DOUBLE_EQ(buffer[expected.size()], sentinel);
@@ -293,7 +297,8 @@ TEST_P(CapiModelState, AlphaTracksNoiseUpdatesAndAppendedObservations)
     extra.G.resize(1, 6);
     extra.G << -0.4, -0.2, 0, 0.4, 0.2, 0;
     ASSERT_EQ(gpr_model_update(model, extra.R.data(), extra.E.data(),
-                               extra.G.data(), 1, 6), GPR_SUCCESS);
+                               extra.G.data(), 1, 6),
+              GPR_SUCCESS);
     observations.append(extra);
     native->setHyperparameters(observations, geometry);
     native->optimize(observations);
@@ -314,7 +319,7 @@ TEST_P(CapiModelState, ReinitializationInvalidatesWeightsAndReplacesJitter)
 }
 
 INSTANTIATE_TEST_SUITE_P(GaussianAndStudentT, CapiModelState,
-                        ::testing::Values(GPR_MODEL_GP, GPR_MODEL_TP));
+                         ::testing::Values(GPR_MODEL_GP, GPR_MODEL_TP));
 
 TEST(CapiModelStateValidation, InvalidHandlesAndUninitializedJitterDoNotWrite)
 {

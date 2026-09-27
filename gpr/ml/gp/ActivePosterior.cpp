@@ -766,7 +766,8 @@ bool GaussianProcessRegression::restoreActivePosterior(
     }
     updateModelWithFullData(saved.background);
     if (!reconditionActivePosterior(full_observation, *saved.posterior)) {
-        throw std::runtime_error("retained active posterior could not be conditioned");
+        throw std::runtime_error(
+            "retained active posterior could not be conditioned");
     }
     return true;
 }
@@ -1226,9 +1227,9 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
             const Coord final_anchors = state->conditioning.fitAnchors();
             ConditionalKernelProjection projection;
             EigenMatrix covariance;
-            if (!state->conditioning.prepareKernel(
-                    *unconditioned, state->observations.R, projection,
-                    covariance))
+            if (!state->conditioning.prepareKernel(*unconditioned,
+                                                   state->observations.R,
+                                                   projection, covariance))
                 return false;
             if (!state->conditioning.condition(state->posterior, covariance) ||
                 !state->posterior.valid())
@@ -2077,8 +2078,7 @@ bool GaussianProcessRegression::refreshActivePosterior(
 }
 
 bool GaussianProcessRegression::reconditionActivePosterior(
-    const Observation& full_observation,
-    const ActivePosteriorState& retained)
+    const Observation& full_observation, const ActivePosteriorState& retained)
 {
     auto state = prepareActivePosterior(full_observation);
     if (!state) return false;
