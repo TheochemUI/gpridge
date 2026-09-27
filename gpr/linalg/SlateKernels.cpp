@@ -228,6 +228,38 @@ bool heev_lower(double* local_a, const int* desc_a, int n, double* local_z,
     return success;
 }
 
+bool gram_lower(double* local_b, const int* desc_b, int rows, int columns,
+                double* local_product, const int* desc_product,
+                const DistributedState& st)
+{
+    if (!collective_success(desc_b != nullptr && desc_product != nullptr &&
+                                rows > 0 && columns > 0, st))
+        return false;
+    bool success = false;
+    try {
+        configure_nested_blas_threading();
+        const DescriptorGrid b_grid = descriptor_grid(desc_b, st);
+        const DescriptorGrid product_grid = descriptor_grid(desc_product, st);
+        auto B = slate::Matrix<double>::fromScaLAPACK(
+            rows, columns, local_b, descriptor_leading_dim(desc_b, rows, st),
+            descriptor_row_block_size(desc_b, st),
+            descriptor_col_block_size(desc_b, st), slate::GridOrder::Row,
+            b_grid.nprow, b_grid.npcol, st.world_comm());
+        auto product = slate::SymmetricMatrix<double>::fromScaLAPACK(
+            slate::Uplo::Lower, columns, local_product,
+            descriptor_leading_dim(desc_product, columns, st),
+            descriptor_row_block_size(desc_product, st), slate::GridOrder::Row,
+            product_grid.nprow, product_grid.npcol, st.world_comm());
+        auto transposed = slate::transpose(B);
+        slate::syrk(1.0, transposed, 0.0, product, host_task_options());
+        success = true;
+    } catch (const std::exception& e) {
+        if (st.is_root())
+            std::fprintf(stderr, "[gpr::linalg::slate_gram] %s\n", e.what());
+    }
+    return collective_success(success, st);
+}
+
 bool rank_block_cholesky_append_lower(double* local_a, const int* desc, int n,
                                       int cached_n, const DistributedState& st)
 {

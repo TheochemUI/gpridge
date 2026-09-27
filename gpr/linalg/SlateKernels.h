@@ -33,6 +33,9 @@ bool heev_lower(double* local_a, const int* desc_a, int n, double* local_z,
 bool rank_block_cholesky_append_lower(
     double* local_a, const int* desc, int n, int cached_n,
     const DistributedState& state = defaultDistributedState());
+bool gram_lower(double* local_b, const int* desc_b, int rows, int columns,
+                double* local_product, const int* desc_product,
+                const DistributedState& state = defaultDistributedState());
 void resetTriangularSolveCallsForTesting();
 std::size_t triangularSolveCallsForTesting();
 

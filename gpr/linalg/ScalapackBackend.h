@@ -788,23 +788,13 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
 /// since K^{-1} = L^{-T} L^{-1} so KK^T K^{-1} KK = (L^{-1} KK)^T
 /// (L^{-1} KK).
 ///
-/// Implementation:
-///   1) one in-place pdtrsm (L Y = KK, solving for Y = L^{-1} KK
-///      distributed in b_buf);
-///   2) gather Y to a local m x ncols EigenMatrix on every rank
-///      (DistributedState::gather is the existing one-shot collective);
-///   3) compute M = Y^T Y locally on every rank (identical result
-///      across ranks since Y is replicated; matches the existing
-///      "replicated small output" pattern used elsewhere in this
-///      backend, see solve_mat in ScalapackPDPotrfInverse).
-///
-/// No duplicate forward solve, no caches hiding allreduces -- only the
-/// existing L cache (which is already reused across the variance and
-/// IMSPE paths) and the standard scatter/gather collectives.
+/// The factor, triangular solve and symmetric product stay distributed.
+/// Only the ncols x ncols result is gathered for the caller.
 inline EigenMatrix forward_solve_mat_bilinear_distributed(
     const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b, int m,
     int ncols, DistributedState& st = DistributedState::instance())
 {
+    if (m == 0 || ncols == 0) return EigenMatrix::Zero(ncols, ncols);
     if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(L, m, "forward_solve_mat_bilinear_distributed",
                                  st);
@@ -819,11 +809,23 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
                            /*transpose=*/false,
                            "forward_solve_mat_bilinear_distributed", st);
 
-    // Gather Y = L^{-1} KK back to a local EigenMatrix on every rank.
-    // Y has shape (m, ncols); for typical training sizes (m ~ 100-500)
-    // and query sizes (ncols ~ 20-100) the local copy is < 400 KB.
-    EigenMatrix Y = st.gather(b_buf.data(), local_desc_b, m, ncols);
-    return Y.transpose() * Y;
+    int desc_product[9];
+    st.make_desc(ncols, ncols, desc_product);
+    std::vector<double> product(
+        static_cast<std::size_t>(desc_product[8]) * st.local_cols(ncols), 0.0);
+#ifdef GPR_LINALG_SLATE
+    if (!slate_kernels::gram_lower(b_buf.data(), local_desc_b, m, ncols,
+                                    product.data(), desc_product, st))
+        throw std::runtime_error("SLATE posterior covariance product failed");
+#else
+    const int one = 1;
+    const double alpha = 1.0, beta = 0.0;
+    pdsyrk_("L", "T", &ncols, &m, &alpha, b_buf.data(), &one, &one,
+             local_desc_b, &beta, product.data(), &one, &one, desc_product);
+#endif
+    const EigenMatrix gathered =
+        st.gather(product.data(), desc_product, ncols, ncols);
+    return gathered.selfadjointView<Eigen::Lower>();
 }
 
 inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
