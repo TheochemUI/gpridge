@@ -3675,6 +3675,19 @@ private:
         bool valid = false;
     } distributed_factor_signature_;
 #endif
+    /// Dense Cholesky cache. A later design that keeps these permuted rows
+    /// as a prefix, with the same kernel, noise and jitter, extends L by a
+    /// block bordering step (Woodbury / Schur, O(n^2 k)) instead of
+    /// reassembling and refactorizing the whole covariance.
+    struct SerialFactorSignature {
+        EigenMatrix rows;
+        Eigen::VectorXd indices;
+        Eigen::VectorXd constant;
+        Eigen::VectorXd noise;
+        Eigen::VectorXd theta;
+        double jitter_sigma2 = 0.0;
+        bool valid = false;
+    } serial_factor_signature_;
 
     // Physical output-noise variance. LikGaussian stores the corresponding
     // variance in standardized GP training-target units.
