@@ -107,6 +107,7 @@ test_array = [  #
     ['test_observation', files('data_types/ObservationTest.cpp')],
     ['test_seed_kernel_domain', files('managers/io/SeedKernelDomainTest.cpp')],
     ['test_distance', files('gpr/auxiliary/DistanceTest.cpp')],
+    ['test_distance_classes', files('gpr/auxiliary/DistanceClassesTest.cpp')],
     ['test_mlflow_store', files('gpr/auxiliary/MlflowFileStoreTest.cpp')],
     ['test_pair_cutoff', files('gpr/auxiliary/PairCutoffTest.cpp')],
     ['test_gradient', files('gpr/auxiliary/GradientTest.cpp')],
