@@ -414,7 +414,8 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
             const Eigen::MatrixXd weight = weight_rows(first, count);
             if (weight.rows() != count * (positions.cols() + 1))
                 throw std::invalid_argument("invalid joint contraction rows");
-            result(0) += contract(first, weight, Derivative::LogMagnitudeVariance);
+            result(0) +=
+                contract(first, weight, Derivative::LogMagnitudeVariance);
             result(1) += contract(first, weight, Derivative::LogLengthScale);
         }
     });
