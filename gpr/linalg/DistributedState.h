@@ -645,7 +645,8 @@ public:
         std::vector<int> owners(2 * nprocs_);
         MPI_Gather(coordinates, 2, MPI_INT, owners.data(), 2, MPI_INT, 0,
                    gpr_comm_);
-        const int local_count = numroc_(&m, &desc[4], &row, &desc[6], &grid_rows);
+        const int local_count =
+            numroc_(&m, &desc[4], &row, &desc[6], &grid_rows);
         std::vector<std::vector<int>> global_rows;
         if (is_root()) {
             global_rows.resize(grid_rows);
@@ -673,7 +674,7 @@ public:
                     (j / desc[5] / grid_columns) * desc[5] + j % desc[5];
                 if (local_count > 0) {
                     std::copy_n(local + static_cast<std::size_t>(local_column) *
-                                           desc[8],
+                                            desc[8],
                                 local_count, send.data() + at);
                     at += local_count;
                 }
@@ -692,7 +693,8 @@ public:
             }
             MPI_Gatherv(send.empty() ? &dummy : send.data(), send_count,
                         MPI_DOUBLE, receive.empty() ? &dummy : receive.data(),
-                        counts.data(), offsets.data(), MPI_DOUBLE, 0, gpr_comm_);
+                        counts.data(), offsets.data(), MPI_DOUBLE, 0,
+                        gpr_comm_);
             if (is_root()) {
                 for (int rank = 0; rank < nprocs_; ++rank) {
                     int cursor = offsets[rank];
