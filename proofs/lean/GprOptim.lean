@@ -2,6 +2,7 @@ import GprOptim.Kernel
 import GprOptim.Posterior
 import GprOptim.ActivePosterior
 import GprOptim.ObservationEquilibration
+import GprOptim.VarianceSubset
 import GprOptim.ForceGlobalization
 import GprOptim.ForceProjection
 import GprOptim.CubicStationarity
