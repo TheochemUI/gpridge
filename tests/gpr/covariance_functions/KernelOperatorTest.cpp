@@ -1782,6 +1782,36 @@ TEST(ConditionedKernelTest, SelfCrossCovarianceMatchesFittedResidualTensor)
     EXPECT_EQ((cross - fitted).cwiseAbs().maxCoeff(), 0.0);
 }
 
+TEST(KernelOperatorTest, MarginalsMatchComposedAndConditionedKernels)
+{
+    const auto chart = makeWaterChart();
+    auto first = std::make_shared<gpr::Pullback>(chart, 2.0, 0.5);
+    auto second = std::make_shared<gpr::Pullback>(chart, 1.25, 0.8);
+    auto sum = std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const gpr::KernelOperator>>{first, second});
+    Eigen::MatrixXd positions(5, 9);
+    positions.topRows(2) = queryPositions();
+    for (Eigen::Index i = 2; i < 5; ++i) {
+        positions.row(i) = positions.row(i % 2);
+        positions(i, 3) += 0.04 * i;
+    }
+    auto conditioned = std::make_shared<gpr::ConditionedKernel>(
+        sum, positions.topRows(2), Eigen::VectorXd::Constant(20, 1e-5));
+    for (const std::shared_ptr<const gpr::KernelOperator>& kernel:
+         std::vector<std::shared_ptr<const gpr::KernelOperator>>{
+             first, sum, conditioned}) {
+        const auto expected =
+            kernel->jointEnergyGradientCovariance(positions).diagonal().eval();
+        const auto actual = kernel->jointEnergyGradientDiagonal(positions);
+        ASSERT_EQ(actual.size(), 50);
+        EXPECT_LT((actual - expected).cwiseAbs().maxCoeff(), 1e-11);
+        EXPECT_EQ(kernel->jointEnergyGradientDiagonal(Eigen::MatrixXd(0, 9)).size(), 0);
+    }
+    Eigen::MatrixXd invalid = positions;
+    invalid(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW((void)sum->jointEnergyGradientDiagonal(invalid), std::invalid_argument);
+}
+
 TEST(ConditionedKernelTest, RetainedEnergyAndForceVarianceRespectsAnchorNoise)
 {
     Eigen::MatrixXd positions(3, 6);
