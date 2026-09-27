@@ -1016,8 +1016,7 @@ bool GaussianProcessRegression::prepareVarianceSubset(
         local_kernel.diagonal().noalias() +=
             (full_nugget - subset_nugget) * signal_diagonal;
     }
-    if (jitter_sigma2 > 0.0)
-        local_kernel.diagonal().array() += jitter_sigma2;
+    if (jitter_sigma2 > 0.0) local_kernel.diagonal().array() += jitter_sigma2;
     if (use_correction_) {
         const Eigen::Index full_rows = R_matrix.rows();
         const double trace =

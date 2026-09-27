@@ -9659,7 +9659,8 @@ TEST_F(GaussianProcessRegressionTest,
         aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
             query, query_rows, query_indices);
         evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
-                                 query_indices, prior, /*serial_per_rank=*/true);
+                                 query_indices, prior,
+                                 /*serial_per_rank=*/true);
         evaluateCovarianceMatrix(getRMatrix(), query_rows, getRIndices(),
                                  query_indices, cross,
                                  /*serial_per_rank=*/true);
