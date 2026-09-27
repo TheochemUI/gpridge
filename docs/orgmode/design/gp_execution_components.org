@@ -35,6 +35,19 @@ borrowed rank, size, and native communicator view. Owners must be
 destroyed before =MPI_Finalize=. The resource neither initializes nor
 finalizes MPI. Native entry points use =MpiLifetime= for runtime ownership.
 
+The required thread level depends on the compiled backend. ScaLAPACK uses
+=MPI_THREAD_FUNNELED=; SLATE uses =MPI_THREAD_MULTIPLE= because its OpenMP
+tasks may communicate concurrently. Both =MpiLifetime= and the library-owned
+=DistributedState= runtime request that level. A caller that initializes
+MPI must provide at least the same level: an insufficient borrowed runtime
+is rejected without finalizing it. This follows the
+[[https://icl.utk.edu/files/publications/2020/icl-utk-1664-2020.pdf][SLATE installation requirements]].
+
+The =test_mpi_thread_support= executable exercises each initializer in a
+separate process, including an insufficient borrowed runtime. Its Meson
+cases run on one and four ranks and check that rejected borrowed runtimes
+remain owned by their caller.
+
 =DistributedState= accepts shared communication and owns its BLACS
 grids. Each grid instance has a private BLACS system communicator so
 releasing an interned system handle cannot release a sibling's handle.
