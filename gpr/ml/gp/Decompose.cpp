@@ -2333,8 +2333,28 @@ bool GaussianProcessRegression::trainingFactorAppendable(
     return observations > signature.observations &&
            signature.theta == sexpat_cov_func->combineParameters();
 #else
-    (void)observations;
-    return false;
+    const auto& signature = serial_factor_signature_;
+    const Eigen::Index rows = signature.rows.rows();
+    const Eigen::Index channels = signature.rows.cols() + 1;
+    if (!signature.valid || rows <= 0 || rows % channels != 0 ||
+        observations <= rows / channels || sexpat_cov_func == nullptr ||
+        lik_gaussian == nullptr || use_correction_ || principled_nugget_ ||
+        signature.manifold_chart || signature.geodesic_heat ||
+        sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel() ||
+        signature.jitter_sigma2 != jitter_sigma2 ||
+        signature.theta != sexpat_cov_func->combineParameters() ||
+        !detail::sameSexpatGeometry(signature.kernel_geometry,
+                                   sexpat_cov_func->getConfInfo()) ||
+        L.rows() != rows || L.cols() != rows || C.rows() != rows ||
+        C.cols() != rows || signature.indices.size() != rows ||
+        signature.constant.size() != rows || signature.noise.size() != rows)
+        return false;
+    const Eigen::VectorXd noise =
+        lik_gaussian->evaluateTrainingVariance(signature.rows);
+    const Eigen::VectorXd constant =
+        detail::constantCovarianceUpdate(const_cov_fun.get(), signature.indices);
+    return noise == signature.noise && constant == signature.constant;
 #endif
 }
 
@@ -2403,8 +2423,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         // summand, and the border below is a Sexpat cross. A true flag on
         // the saved factor or on the current operator rebuilds. Anchor,
         // weight, and reference are not compared: they cannot make an
-        // append legal. This is the non-ScaLAPACK factor path. The SLATE
-        // append dispatch is a different function and is not changed here.
+        // append legal.
         if (sexpat_cov_func->usesManifoldChart() || signature.manifold_chart ||
             sexpat_cov_func->usesGeodesicHeatKernel() ||
             signature.geodesic_heat)
@@ -2469,13 +2488,14 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         factor.topLeftCorner(n_old, n_old) = L;
         factor.bottomLeftCorner(k, n_old) = border_old.transpose();
         factor.bottomRightCorner(k, k) = schur_factor.matrixL();
+        signature.valid = false;
+        L = std::move(factor);
         EigenMatrix covariance = EigenMatrix::Zero(n_rows, n_rows);
         covariance.topLeftCorner(n_old, n_old) = C;
         covariance.bottomLeftCorner(k, n_old) = kernel.leftCols(n_old);
         covariance.topRightCorner(n_old, k) =
             kernel.leftCols(n_old).transpose();
         covariance.bottomRightCorner(k, k) = kernel.rightCols(k);
-        L = std::move(factor);
         C = std::move(covariance);
         ++incremental_cholesky_updates_for_testing_;
         record_serial_signature();
