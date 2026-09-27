@@ -445,6 +445,9 @@ struct ActiveFitObjective {
     std::vector<std::vector<Eigen::Index>> parameter_groups;
     std::size_t evaluations = 0;
     ConditionalKernelProjection projection;
+    Eigen::VectorXd cached_parameters;
+    Eigen::VectorXd cached_gradient;
+    double cached_energy = std::numeric_limits<double>::quiet_NaN();
 
     void selectParameters()
     {
@@ -479,6 +482,14 @@ struct ActiveFitObjective {
                   const Eigen::VectorXd&, const Eigen::VectorXd&,
                   EnergyAndGradient& result)
     {
+        if (cached_parameters.size() == reduced.size() &&
+            std::isfinite(cached_energy) && posterior.valid() &&
+            (cached_parameters.array() == reduced.array()).all()) {
+            result.energy = cached_energy;
+            result.gradient = cached_gradient;
+            return;
+        }
+        cached_energy = std::numeric_limits<double>::quiet_NaN();
         ActiveObjectiveTimer objective_timer(geometry_indices.size(),
                                              posterior.channels());
         ++evaluations;
@@ -526,6 +537,11 @@ struct ActiveFitObjective {
                 result.gradient(static_cast<Eigen::Index>(i)) +=
                     0.5 * products(product++);
         result.energy = posterior.negativeLogLikelihood();
+        if (std::isfinite(result.energy) && result.gradient.allFinite()) {
+            cached_parameters = reduced;
+            cached_gradient = result.gradient;
+            cached_energy = result.energy;
+        }
     }
 };
 
