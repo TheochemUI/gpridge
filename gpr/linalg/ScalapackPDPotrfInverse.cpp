@@ -86,16 +86,17 @@ CholeskyPanels ScalapackPDPotrfInverse::lowerFactorPanels() const
 {
     require_factor();
     const auto& st = state();
-    std::vector<Eigen::MatrixXd> panels;
     constexpr int transfer_elements = 1024 * 1024;
     const int panel_columns = std::min<int>(
         CholeskyPanels::panel_columns, std::max(1, transfer_elements / n_));
+    CholeskyPanels panels(n_, panel_columns);
     double dummy = 0.0;
     const double* source = L_dist_.empty() ? &dummy : L_dist_.data();
-    for (int first = 0; first < n_;) {
+    int first = 0;
+    for (Eigen::Index i = 0; i < panels.panelCount(); ++i) {
         const int rows = n_ - first;
         const int columns = std::min(panel_columns, rows);
-        Eigen::MatrixXd panel(rows, columns);
+        auto panel = panels.panel(i);
         if (st.nprocs() == 1) {
             for (int column = 0; column < columns; ++column)
                 std::copy_n(
@@ -115,10 +116,9 @@ CholeskyPanels ScalapackPDPotrfInverse::lowerFactorPanels() const
             MPI_Bcast(panel.data(), rows * columns, MPI_DOUBLE, 0,
                       st.world_comm());
         }
-        panels.push_back(std::move(panel));
         first += columns;
     }
-    return CholeskyPanels(std::move(panels));
+    return panels;
 }
 
 EigenMatrix ScalapackPDPotrfInverse::precision() const
