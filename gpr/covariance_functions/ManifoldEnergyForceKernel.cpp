@@ -40,6 +40,14 @@ ManifoldEnergyForceKernel::ManifoldEnergyForceKernel(
     }
     setMagnitudeVariance(magnitude_variance);
     setLengthScale(length_scale);
+    if (dynamic_cast<const geometry::AffineCoordinateChart*>(chart_.get())) {
+        const Eigen::MatrixXd jacobian = chart_->jacobian(chart_->anchor());
+        const Eigen::Index dimensions = jacobian.cols();
+        affine_metric_.resize(dimensions, dimensions);
+        for (Eigen::Index b = 0; b < dimensions; ++b)
+            for (Eigen::Index c = 0; c < dimensions; ++c)
+                affine_metric_(c, b) = jacobian.col(c).dot(jacobian.col(b));
+    }
 }
 
 void ManifoldEnergyForceKernel::setMagnitudeVariance(double value)
@@ -237,19 +245,9 @@ void ManifoldEnergyForceKernel::visitJointEnergyGradientCovariance(
     const Eigen::Index n_left = static_cast<Eigen::Index>(left.size());
     const Eigen::Index n_right = static_cast<Eigen::Index>(right.size());
     const double a = 1.0 / (length_scale_ * length_scale_);
-    // An affine chart has the same Jacobian at every geometry. Its metric
-    // therefore needs one contraction per channel pair, independently of
-    // the number of observation pairs. Keep the scalar contraction order
-    // shared with covarianceBlock for every hyperparameter derivative.
-    Eigen::MatrixXd affine_metric;
-    if (dynamic_cast<const geometry::AffineCoordinateChart*>(chart_.get()) &&
-        n_left > 0 && n_right > 0) {
-        affine_metric.resize(dimensions, dimensions);
-        for (Eigen::Index b = 0; b < dimensions; ++b)
-            for (Eigen::Index c = 0; c < dimensions; ++c)
-                affine_metric(c, b) = left.front().jacobian.col(c).dot(
-                    right.front().jacobian.col(b));
-    }
+    // An affine chart has a constant Jacobian. The cached metric serves all
+    // distributed observation tiles and every hyperparameter derivative;
+    // each entry retains covarianceBlock's scalar contraction order.
     const std::size_t pairs = left.size() * right.size();
     const auto rank = static_cast<std::size_t>(context.rank);
     const auto ranks = static_cast<std::size_t>(context.nprocs);
@@ -296,8 +294,8 @@ void ManifoldEnergyForceKernel::visitJointEnergyGradientCovariance(
                     entry(worker, (c + 1) * n_left + i, (b + 1) * n_right + j,
                           covarianceEntry(
                               kernel, a, s, left_delta(c), right_delta(b),
-                              affine_metric.size() > 0
-                                  ? affine_metric(c, b)
+                              affine_metric_.size() > 0
+                                  ? affine_metric_(c, b)
                                   : left_point.jacobian.col(c).dot(
                                         right_point.jacobian.col(b)),
                               c, b));
