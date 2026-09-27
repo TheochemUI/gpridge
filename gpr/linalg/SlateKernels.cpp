@@ -233,7 +233,8 @@ bool gram_lower(double* local_b, const int* desc_b, int rows, int columns,
                 const DistributedState& st)
 {
     if (!collective_success(desc_b != nullptr && desc_product != nullptr &&
-                                rows > 0 && columns > 0, st))
+                                rows > 0 && columns > 0,
+                            st))
         return false;
     bool success = false;
     try {

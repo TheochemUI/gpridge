@@ -815,13 +815,13 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
         static_cast<std::size_t>(desc_product[8]) * st.local_cols(ncols), 0.0);
 #ifdef GPR_LINALG_SLATE
     if (!slate_kernels::gram_lower(b_buf.data(), local_desc_b, m, ncols,
-                                    product.data(), desc_product, st))
+                                   product.data(), desc_product, st))
         throw std::runtime_error("SLATE posterior covariance product failed");
 #else
     const int one = 1;
     const double alpha = 1.0, beta = 0.0;
     pdsyrk_("L", "T", &ncols, &m, &alpha, b_buf.data(), &one, &one,
-             local_desc_b, &beta, product.data(), &one, &one, desc_product);
+            local_desc_b, &beta, product.data(), &one, &one, desc_product);
 #endif
     const EigenMatrix gathered =
         st.gather(product.data(), desc_product, ncols, ncols);
