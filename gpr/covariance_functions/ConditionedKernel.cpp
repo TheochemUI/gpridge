@@ -4,6 +4,7 @@
 #include "ConditionedKernel.h"
 
 #include <Eigen/Cholesky>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -256,6 +257,8 @@ bool ConditionalKernelProjection::prepareJoint(
     bool include_anchor = true;
 #ifdef GPR_LINALG_SCALAPACK
     if (execution) {
+        // Redistribution reads the dense source on the root alone. Cross
+        // and query blocks remain available for each rank's contractions.
         execution->initialize();
         include_anchor = execution->is_root();
     }
@@ -326,6 +329,7 @@ bool ConditionalKernelProjection::prepareBlocks(
     bool anchor_shape_valid = aa.rows() == na && aa.cols() == na;
 #ifdef GPR_LINALG_SCALAPACK
     if (execution) {
+        if (na > std::numeric_limits<int>::max()) return false;
         execution->initialize();
         anchor_shape_valid =
             anchor_shape_valid || (!execution->is_root() && aa.size() == 0);
