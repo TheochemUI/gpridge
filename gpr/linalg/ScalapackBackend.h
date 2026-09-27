@@ -244,15 +244,29 @@ inline void transformDistributedLower(std::vector<double>& buffer,
     const int col_coord = (mycol - desc[7] + npcol) % npcol;
     const int rows = numroc_(&n, &desc[4], &myrow, &desc[6], &nprow);
     const int cols = numroc_(&n, &desc[5], &mycol, &desc[7], &npcol);
+    std::vector<int> global_rows(static_cast<std::size_t>(rows));
+    std::vector<double> inverse_rows;
+    if (restore_factor) inverse_rows.resize(global_rows.size());
+    for (int i = 0; i < rows; ++i) {
+        const int gi = st.global_index_for_local(i, desc[4], row_coord, nprow);
+        global_rows[static_cast<std::size_t>(i)] = gi;
+        if (restore_factor)
+            inverse_rows[static_cast<std::size_t>(i)] =
+                scaling.physicalFactor(1.0, gi);
+    }
     for (int j = 0; j < cols; ++j) {
         const int gj = st.global_index_for_local(j, desc[5], col_coord, npcol);
-        for (int i = 0; i < rows; ++i) {
-            const int gi =
-                st.global_index_for_local(i, desc[4], row_coord, nprow);
-            if (gi < gj) continue;
-            double& entry = buffer[static_cast<std::size_t>(j) * desc[8] + i];
-            entry = restore_factor ? scaling.physicalFactor(entry, gi)
-                                   : scaling.covariance(entry, gi, gj);
+        const int first = static_cast<int>(
+            std::lower_bound(global_rows.begin(), global_rows.end(), gj) -
+            global_rows.begin());
+        double* column = buffer.data() + static_cast<std::size_t>(j) * desc[8];
+        if (restore_factor) {
+            for (int i = first; i < rows; ++i)
+                column[i] *= inverse_rows[static_cast<std::size_t>(i)];
+        } else {
+            for (int i = first; i < rows; ++i)
+                column[i] = scaling.covariance(
+                    column[i], global_rows[static_cast<std::size_t>(i)], gj);
         }
     }
 }
@@ -283,6 +297,7 @@ inline bool equilibrateDistributedLower(std::vector<double>& buffer,
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
                      DistributedState& st = DistributedState::instance())
 {
+    if (C.rows() != C.cols()) return false;
     st.initialize();
 
     const int n = static_cast<int>(C.rows());
