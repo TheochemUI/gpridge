@@ -9,6 +9,7 @@
 #include <stdexcept>
 
 #include "gpr/covariance_functions/ConditionedKernel.h"
+#include "gpr/linalg/CholeskyPanels.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "gpr/linalg/DistributedState.h"
 #endif
@@ -48,6 +49,91 @@ public:
     }
 };
 }  // namespace
+
+TEST(CholeskyPanels, PreserveVectorAndMatrixSolvesAcrossPanelBoundaries)
+{
+    for (const Eigen::Index order: {1, 63, 64, 65, 193}) {
+        SCOPED_TRACE(order);
+        Eigen::MatrixXd lower = Eigen::MatrixXd::Zero(order, order);
+        for (Eigen::Index column = 0; column < order; ++column) {
+            lower(column, column) = 2.0 + 0.01 * column;
+            for (Eigen::Index row = column + 1; row < order; ++row)
+                lower(row, column) = 0.02 * std::sin(0.13 * row + 0.27 * column);
+        }
+        const Eigen::MatrixXd covariance = lower * lower.transpose();
+        const auto factor = gpr::linalg::CholeskyPanels::fromLower(lower);
+        EXPECT_LE(factor.storedElements(),
+                  order * (order + gpr::linalg::CholeskyPanels::panel_columns) / 2);
+        Eigen::MatrixXd rhs(order, 5);
+        for (Eigen::Index column = 0; column < rhs.cols(); ++column)
+            for (Eigen::Index row = 0; row < order; ++row)
+                rhs(row, column) = std::cos(0.07 * row - 0.31 * column);
+        const Eigen::MatrixXd expected = covariance.llt().solve(rhs);
+        Eigen::MatrixXd actual = rhs;
+        factor.solveInPlace(actual);
+        EXPECT_LT((actual - expected).norm(), 1e-12);
+        Eigen::VectorXd vector = rhs.col(2);
+        factor.solveInPlace(vector);
+        EXPECT_LT((vector - expected.col(2)).norm(), 1e-12);
+    }
+}
+
+TEST(ConditionedKernelProjection, CompactFactorsKeepPredictionLocal)
+{
+    class Kernel final : public gpr::KernelOperator {
+    public:
+        Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                        const Eigen::MatrixXd& right,
+                                        Eigen::Index a,
+                                        Eigen::Index b) const override
+        {
+            return GaussianKernel{}.covarianceBlock(left, right, a, b);
+        }
+    };
+    auto kernel = std::make_shared<Kernel>();
+    gpr::Coord anchors(97, 2), query(2, 2);
+    for (Eigen::Index row = 0; row < anchors.rows(); ++row)
+        anchors.row(row) << 0.13 * row, std::sin(0.27 * row);
+    query << -0.3, 0.5, 0.7, -0.1;
+    const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(291, 0.05, 0.1);
+    Eigen::MatrixXd aa = kernel->jointEnergyGradientCovariance(anchors);
+    aa.diagonal() += noise;
+    const Eigen::MatrixXd aq =
+        kernel->jointEnergyGradientCrossCovariance(anchors, query);
+    const Eigen::MatrixXd expected =
+        kernel->jointEnergyGradientCovariance(query) -
+        aq.transpose() * aa.llt().solve(aq);
+    std::shared_ptr<gpr::linalg::DistributedState> execution;
+    int ranks = 1, rank = 0;
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    execution = std::make_shared<gpr::linalg::DistributedState>(
+        runtime.communication());
+    execution->configure(17, 0);
+    ranks = runtime.nprocs();
+    rank = runtime.myrank();
+#endif
+    gpr::ConditionalKernelProjection projection;
+    Eigen::MatrixXd covariance;
+    ASSERT_TRUE(projection.prepare(*kernel, anchors, query, noise, covariance,
+                                   execution));
+    EXPECT_LT((covariance - expected).norm(), 1e-11);
+    const auto conditioned = std::move(projection).intoKernel(kernel, anchors);
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(6, -0.5, 0.8);
+    for (int owner = 0; owner < ranks; ++owner) {
+        if (rank == owner) {
+            EXPECT_LT((conditioned->jointEnergyGradientCovariance(query) - expected)
+                          .norm(),
+                      1e-11);
+            const auto mean = conditioned->prepareMean(query, weights);
+            EXPECT_LT((mean(query) - expected * weights).norm(), 1e-11);
+        }
+#ifdef GPR_LINALG_SCALAPACK
+        MPI_Barrier(runtime.world_comm());
+#endif
+    }
+}
 
 TEST(ConditionedKernelProjection, SeparateBlocksMatchDenseConditioning)
 {
