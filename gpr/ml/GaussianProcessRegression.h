@@ -3675,7 +3675,9 @@ private:
         Eigen::VectorXd constant;
         Eigen::VectorXd noise;
         Eigen::VectorXd theta;
+        AtomsConfiguration kernel_configuration;
         Eigen::Index observations = 0;
+        double configured_jitter = 0.0;
         double jitter = 0.0;
         bool valid = false;
     } distributed_factor_signature_;
