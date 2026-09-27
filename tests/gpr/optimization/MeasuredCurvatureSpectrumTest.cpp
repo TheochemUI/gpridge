@@ -477,8 +477,8 @@ TEST(SmoothedCurvatureSpectrum, MeasuredColumnsOverrideAndConditionAWrongPrior)
     const Eigen::MatrixXd complement =
         Eigen::MatrixXd::Identity(d, d) - measured * measured.transpose();
     EXPECT_GT((complement * (expected - prior) * complement).norm(), 1e-3);
-    // The estimated prior variance is of the perturbation's scale, and the
-    // spreads of the eigenvalues are bounded by it.
+    // The eigenvalue prior includes absolute and relative variance, plus
+    // coupling noise. Every term contributes to the spectral uncertainty.
     const double entry_variance =
         noise.array().square().sum() / static_cast<double>(d * d);
     EXPECT_GT(
@@ -491,7 +491,7 @@ TEST(SmoothedCurvatureSpectrum, MeasuredColumnsOverrideAndConditionAWrongPrior)
         EXPECT_LE(smoothed.floors(k), smoothed.spreads(k) + 1e-12);
         EXPECT_LE(smoothed.spreads(k),
                   std::sqrt(smoothed.prior_coupling_variance +
-                            smoothed.prior_absolute_variance) +
+                            eigenvalue_variance.maxCoeff()) +
                       1e-12);
     }
     // Measuring along a posterior mode removes that mode's residual from
