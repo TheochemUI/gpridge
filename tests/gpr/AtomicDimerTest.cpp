@@ -7761,6 +7761,68 @@ TEST_F(AtomicDimerTest, TrustedDimerOvershootBacktracksBeforeOracleAcquisition)
     verifyTrustedDimerOvershootBacktracks();
 }
 
+void AtomicDimerTest::verifyLocalForceBasinUsesConfiguredNorm()
+{
+    initializeRecoveryCommunicator();
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, false, 1.0, 0);
+    dimer.setUseHssvdAnalyticCurvature(false);
+    dimer.setUseRgminTranslation(true);
+    dimer.setConvergenceForceNorm(
+        static_cast<int>(ConvergenceNormType::MAX_FORCE_ON_ATOM));
+    const auto observation = [](double distance) {
+        gpr::Observation row;
+        row.R = gpr::Coord::Zero(1, 6);
+        row.R(0, 5) = distance;
+        const double displacement = distance - 3.0;
+        row.E = gpr::FieldMatrixd::Constant(
+            1, 1, -250.0 * displacement * displacement);
+        row.G = gpr::Coord::Zero(1, 6);
+        row.G(0, 2) = 500.0 * displacement;
+        row.G(0, 5) = -500.0 * displacement;
+        return row;
+    };
+    gpr::Observation training;
+    for (const double distance:
+         {2.8, 2.9, 2.95, 3.0, 3.01, 3.05, 3.1, 3.2, 3.5})
+        training.append(observation(distance));
+    setObservedDataAndFitGPR(training);
+    const gpr::Observation midpoint = observation(3.01);
+    gpr::Observation initial;
+    initial.R = midpoint.R;
+    dimer.calculateApproximatePotential(initial);
+    const double atom_force =
+        dimer.forceNormForConvergence(initial.R.row(0), initial.G.row(0));
+    ASSERT_GT(atom_force, 0.0);
+    // Opposite bond forces have Euclidean norm sqrt(2) times the atom norm.
+    // Place the physical tolerance between those two distinct quantities.
+    dimer.stop_citeria_dimer.force = 1.2 * atom_force;
+    ASSERT_LT(atom_force, dimer.stop_citeria_dimer.force);
+    ASSERT_GT(initial.G.norm(), dimer.stop_citeria_dimer.force);
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 2) = -1.0;
+    orientation(0, 5) = 1.0;
+    orientation.normalize();
+    const auto action =
+        dimer.previewFirstSurrogateAction(midpoint, orientation);
+    ASSERT_TRUE(action.valid);
+    ASSERT_LT(action.curvature, 0.0);
+    EXPECT_EQ(action.proposal_action,
+              atmd::DimerProposalGlobalizationAction::SearchLocalResidualDescent);
+    EXPECT_EQ(action.residual_action,
+              atmd::DimerResidualGlobalizationAction::AcceptBacktrackedTrial);
+    gpr::Observation accepted;
+    accepted.R = action.trial_positions;
+    dimer.calculateApproximatePotential(accepted);
+    EXPECT_LT(accepted.G.norm(), initial.G.norm());
+    EXPECT_GT((accepted.R - midpoint.R).norm(), 0.0);
+    EXPECT_EQ(dimer.getTotalForceCalls(), 0u);
+}
+
+TEST_F(AtomicDimerTest, LocalForceBasinUsesConfiguredNorm)
+{
+    verifyLocalForceBasinUsesConfiguredNorm();
+}
+
 void AtomicDimerTest::verifyTrustedGlobalDimerStepCanIncreaseResidual()
 {
     initializeRecoveryCommunicator();
