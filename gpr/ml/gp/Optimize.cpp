@@ -11,6 +11,8 @@
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
 #include <algorithm>
+
+#include "KernelGeometryIdentity.h"
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -3100,6 +3102,11 @@ void GaussianProcessRegression::updateConfiguration(
         atoms_config.n_pt != conf_info.n_pt ||
         atoms_config.n_base_pt != conf_info.n_base_pt ||
         atoms_config.pair_type_parent != conf_info.pair_type_parent;
+    const AtomsConfiguration& kernel_conf =
+        sexpat_cov_func != nullptr ? sexpat_cov_func->getConfInfo()
+                                   : atoms_config;
+    if (!detail::sameSexpatGeometry(kernel_conf, conf_info))
+        serial_factor_signature_.valid = false;
     this->atoms_config = conf_info;
     // Geometry updates retain learned releases. A changed chemical typing
     // requires the hierarchy that belongs to those pair indices.

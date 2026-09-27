@@ -3690,6 +3690,28 @@ private:
         bool valid = false;
     } distributed_factor_signature_;
 #endif
+    /// Dense Cholesky cache. A later design that keeps these permuted rows
+    /// as a prefix, with the same kernel, noise and jitter, extends L by a
+    /// block bordering step (Woodbury / Schur, O(n^2 k)) instead of
+    /// reassembling and refactorizing the whole covariance.
+    struct SerialFactorSignature {
+        EigenMatrix rows;
+        Eigen::VectorXd indices;
+        Eigen::VectorXd constant;
+        Eigen::VectorXd noise;
+        Eigen::VectorXd theta;
+        double jitter_sigma2 = 0.0;
+        /// Sexpat theta does not name the chart or the geodesic summand.
+        /// The append border is a Sexpat cross, so either operator, saved
+        /// or current, forces a fresh factorization. Anchor, weight, and
+        /// reference are not stored: they cannot admit an append.
+        bool manifold_chart = false;
+        bool geodesic_heat = false;
+        /// Kernel configuration read by the covariance. Compared with
+        /// detail::sameSexpatGeometry, which includes the active type count.
+        AtomsConfiguration kernel_geometry{};
+        bool valid = false;
+    } serial_factor_signature_;
 
     // Physical output-noise variance. LikGaussian stores the corresponding
     // variance in standardized GP training-target units.

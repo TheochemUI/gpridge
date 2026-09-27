@@ -439,11 +439,12 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     if (!detail::logParametersAreRepresentable(w)) {
         return std::numeric_limits<double>::infinity();
     }
-#ifdef GPR_LINALG_SCALAPACK
     // Objective evaluations replace the cached factor independently of the
     // fitted posterior. Its append signature cannot describe that factor.
+#ifdef GPR_LINALG_SCALAPACK
     distributed_factor_signature_.valid = false;
 #endif
+    serial_factor_signature_.valid = false;
     setParameters(w);
     hssvd_objective_basis_valid_ = false;
     hssvd_objective_pending_covariance_.resize(0, 0);
