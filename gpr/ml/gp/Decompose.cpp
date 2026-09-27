@@ -2500,10 +2500,22 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
 
         Eigen::MatrixXd border_old = kernel.leftCols(n_old).transpose();
         L.triangularView<Eigen::Lower>().solveInPlace(border_old);
-        Eigen::MatrixXd schur =
-            kernel.rightCols(k) - border_old.transpose() * border_old;
-        const Eigen::MatrixXd symmetrized = 0.5 * (schur + schur.transpose());
-        schur = symmetrized;
+        Eigen::MatrixXd schur(k, k);
+        // A constant energy covariance can dwarf the conditional variance.
+        // Accumulate the small Schur block at wider precision so cancellation
+        // does not discard the likelihood noise. The large triangular solve
+        // retains the backend's dense arithmetic and no wider matrix is kept.
+        for (Eigen::Index col = 0; col < k; ++col) {
+            for (Eigen::Index row = col; row < k; ++row) {
+                long double value =
+                    0.5L * (static_cast<long double>(kernel(row, n_old + col)) +
+                            static_cast<long double>(kernel(col, n_old + row)));
+                for (Eigen::Index i = 0; i < n_old; ++i)
+                    value -= static_cast<long double>(border_old(i, row)) *
+                             static_cast<long double>(border_old(i, col));
+                schur(row, col) = schur(col, row) = static_cast<double>(value);
+            }
+        }
         Eigen::LLT<Eigen::MatrixXd> schur_factor(schur);
         if (schur_factor.info() != Eigen::Success) return false;
 
