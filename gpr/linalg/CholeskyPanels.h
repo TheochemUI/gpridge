@@ -79,22 +79,22 @@ public:
     {
         const auto& part = panels_.at(static_cast<std::size_t>(index));
         if (shared_values_ && shared_read_only_) {
-            values_ = Eigen::Map<const Eigen::VectorXd>(shared_values_.get(), entries_);
+            values_ = Eigen::Map<const Eigen::VectorXd>(shared_values_.get(),
+                                                        entries_);
             shared_values_.reset();
             shared_read_only_ = false;
         }
         double* data = shared_values_ ? shared_values_.get() : values_.data();
-        return {data + part.offset, order_ - part.first,
-                part.columns};
+        return {data + part.offset, order_ - part.first, part.columns};
     }
 
     [[nodiscard]] Eigen::Map<const Eigen::MatrixXd> panel(
         Eigen::Index index) const
     {
         const auto& part = panels_.at(static_cast<std::size_t>(index));
-        const double* data = shared_values_ ? shared_values_.get() : values_.data();
-        return {data + part.offset, order_ - part.first,
-                part.columns};
+        const double* data =
+            shared_values_ ? shared_values_.get() : values_.data();
+        return {data + part.offset, order_ - part.first, part.columns};
     }
 
     [[nodiscard]] Eigen::Index rows() const noexcept

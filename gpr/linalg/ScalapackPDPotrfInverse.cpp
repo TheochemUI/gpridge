@@ -54,7 +54,7 @@ struct SharedFactorStorage {
 };
 
 SharedFactorStorage allocateSharedFactor(Eigen::Index entries,
-                                        const DistributedState& state)
+                                         const DistributedState& state)
 {
     SharedFactorStorage result;
 #ifdef __unix__
@@ -62,8 +62,8 @@ SharedFactorStorage allocateSharedFactor(Eigen::Index entries,
     constexpr auto byte_limit = std::min(
         static_cast<std::uintmax_t>(std::numeric_limits<off_t>::max()),
         static_cast<std::uintmax_t>(std::numeric_limits<std::size_t>::max()));
-    if (entries < 0 || static_cast<std::uintmax_t>(entries) >
-                           byte_limit / sizeof(double))
+    if (entries < 0 ||
+        static_cast<std::uintmax_t>(entries) > byte_limit / sizeof(double))
         throw std::length_error("shared Cholesky storage is too large");
     MPI_Comm local = MPI_COMM_NULL;
     MPI_Comm_split_type(state.world_comm(), MPI_COMM_TYPE_SHARED,
@@ -81,8 +81,7 @@ SharedFactorStorage allocateSharedFactor(Eigen::Index entries,
         if (rank == 0) {
             fd = mkstemp(path);
             created = fd >= 0;
-            valid = created &&
-                    ftruncate(fd, static_cast<off_t>(bytes)) == 0;
+            valid = created && ftruncate(fd, static_cast<off_t>(bytes)) == 0;
         }
         MPI_Bcast(&valid, 1, MPI_INT, 0, local);
         MPI_Bcast(path, sizeof(path), MPI_CHAR, 0, local);
@@ -101,7 +100,8 @@ SharedFactorStorage allocateSharedFactor(Eigen::Index entries,
         if (created) unlink(path);
         result.writer = rank == 0;
     }
-    MPI_Allreduce(MPI_IN_PLACE, &valid, 1, MPI_INT, MPI_MIN, state.world_comm());
+    MPI_Allreduce(MPI_IN_PLACE, &valid, 1, MPI_INT, MPI_MIN,
+                  state.world_comm());
     MPI_Comm_free(&local);
     if (!valid) {
         if (mapping != MAP_FAILED) munmap(mapping, bytes);
