@@ -825,6 +825,26 @@ TEST(ScalapackBackendTest,
     }
 }
 
+TEST(ScalapackBackendTest, DistributedFactorSnapshotRetainsIdleRanks)
+{
+    gpr::linalg::BackendContext workspace;
+    auto& state = workspace.distributed();
+    state.configure(64, 0);
+    const gpr::EigenMatrix covariance =
+        2.0 * gpr::EigenMatrix::Identity(3, 3);
+    gpr::EigenMatrix factor;
+    ASSERT_TRUE(workspace.cholesky(covariance, factor));
+    state.claim_cached_L(&workspace);
+    auto snapshot = state.take_cached_L(&workspace);
+    ASSERT_TRUE(snapshot.valid());
+    ASSERT_TRUE(state.restore_cached_L(std::move(snapshot), &workspace));
+    EXPECT_TRUE(state.cached_L_owned_by(&workspace));
+    const Eigen::Vector3d rhs(1.0, -2.0, 3.0);
+    const Eigen::VectorXd solution =
+        workspace.back_solve(factor, workspace.forward_solve(factor, rhs));
+    EXPECT_LT((solution - 0.5 * rhs).norm(), 1e-14);
+}
+
 TEST(ScalapackBackendTest, DistributedColumnProductMatchesLongDoubleDots)
 {
     constexpr int m = 129, k = 137, n = 133;
