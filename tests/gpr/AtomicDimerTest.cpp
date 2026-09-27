@@ -7345,6 +7345,10 @@ void AtomicDimerTest::verifyMeasuredRotationIgnoresEnergyResolution()
             force[3] = -force[0];
             force[4] = -force[1];
             force[5] = -force[2];
+            // A common translational force error lies outside the allowed
+            // rotation space and must not affect the mode certificate.
+            force[1] += 100.0 * x;
+            force[4] += 100.0 * x;
         };
         std::size_t calls = 0;
         pot::PotentialWrapper oracle([&](long n, const double* r, const int*,
