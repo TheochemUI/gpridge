@@ -358,7 +358,7 @@ inline EigenMatrix forward_solve_mat(
     const int m = static_cast<int>(B.rows());
     const int ncols = static_cast<int>(B.cols());
 
-    if (!st.has_cached_L() || st.cached_n() != m) {
+    if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(L, m, "forward_solve_mat", st);
         int desc[9];
         std::vector<double> Lbuf = st.scatter(L, m, m, desc);
@@ -713,7 +713,7 @@ inline EigenMatrix back_solve_mat(
     const int m = static_cast<int>(B.rows());
     const int ncols = static_cast<int>(B.cols());
 
-    if (!st.has_cached_L() || st.cached_n() != m) {
+    if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(L, m, "back_solve_mat", st);
         int desc[9];
         std::vector<double> Lbuf = st.scatter(L, m, m, desc);
@@ -734,7 +734,7 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     const int m = static_cast<int>(B.rows());
     const int ncols = static_cast<int>(B.cols());
 
-    if (!st.has_cached_L() || st.cached_n() != m) {
+    if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(L, m, "forward_solve_mat_colwise_squared_norm",
                                  st);
         int desc[9];
@@ -806,7 +806,7 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
     const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b, int m,
     int ncols, DistributedState& st = DistributedState::instance())
 {
-    if (!st.has_cached_L() || st.cached_n() != m) {
+    if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(L, m, "forward_solve_mat_bilinear_distributed",
                                  st);
         int desc[9];
@@ -831,7 +831,7 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
     const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b, int m,
     int ncols, DistributedState& st = DistributedState::instance())
 {
-    if (!st.has_cached_L() || st.cached_n() != m) {
+    if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(
             L, m, "forward_solve_mat_colwise_squared_norm_distributed", st);
         int desc[9];
@@ -882,7 +882,7 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
 {
     ScopedSolveThreads solve_threads;
     if (order <= 0) return Eigen::VectorXd();
-    if (!st.has_cached_L() || st.cached_n() != order) {
+    if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != order) {
         requireRebuildableDenseL(L, order,
                                  "cholesky_inverse_diagonal_distributed", st);
         int desc[9];
@@ -948,7 +948,7 @@ inline Eigen::VectorXd forward_solve(
 {
     const int m = static_cast<int>(b.size());
 
-    if (!st.has_cached_L() || st.cached_n() != m) {
+    if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(L, m, "forward_solve", st);
         int desc[9];
         std::vector<double> Lbuf = st.scatter(L, m, m, desc);
@@ -970,7 +970,7 @@ inline Eigen::VectorXd back_solve(
 {
     const int m = static_cast<int>(b.size());
 
-    if (!st.has_cached_L() || st.cached_n() != m) {
+    if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(L, m, "back_solve", st);
         int desc[9];
         std::vector<double> Lbuf = st.scatter(L, m, m, desc);
@@ -993,7 +993,7 @@ inline double trace_cholesky_solve_scalapack(
     const int m = static_cast<int>(B.rows());
     const int ncols = static_cast<int>(B.cols());
 
-    if (!st.has_cached_L() || st.cached_n() != m) {
+    if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(L, m, "trace_cholesky_solve_scalapack", st);
         int desc[9];
         std::vector<double> Lbuf = st.scatter(L, m, m, desc);
@@ -1043,7 +1043,7 @@ inline double trace_cholesky_solve_scalapack_distributed_local(
     const EigenMatrix& L, const double* B_dist, const int* desc_b, int m,
     int ncols, DistributedState& st = DistributedState::instance())
 {
-    if (!st.has_cached_L() || st.cached_n() != m) {
+    if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(
             L, m, "trace_cholesky_solve_scalapack_distributed_local", st);
         int desc[9];
@@ -1113,7 +1113,7 @@ inline EigenMatrix cholesky_inverse(
 
     std::vector<double> work;
     int desc[9];
-    if (st.has_cached_L() && st.cached_n() == n) {
+    if (L.size() == 0 && st.has_cached_L() && st.cached_n() == n) {
         int lr = st.local_rows(n), lc = st.local_cols(n);
         work.assign(st.cached_L(),
                     st.cached_L() + static_cast<size_t>(lr) * lc);
@@ -1157,7 +1157,7 @@ inline void cache_cholesky_inverse(
 
     std::vector<double> work;
     int desc[9];
-    if (st.has_cached_L() && st.cached_n() == n) {
+    if (L.size() == 0 && st.has_cached_L() && st.cached_n() == n) {
         int lr = st.local_rows(n), lc = st.local_cols(n);
         work.assign(st.cached_L(),
                     st.cached_L() + static_cast<size_t>(lr) * lc);
@@ -1346,7 +1346,7 @@ inline EigenMatrix cholesky_inverse_root(
 
     std::vector<double> work;
     int desc[9];
-    if (st.has_cached_L() && st.cached_n() == n) {
+    if (L.size() == 0 && st.has_cached_L() && st.cached_n() == n) {
         int lr = st.local_rows(n), lc = st.local_cols(n);
         work.assign(st.cached_L(),
                     st.cached_L() + static_cast<size_t>(lr) * lc);
