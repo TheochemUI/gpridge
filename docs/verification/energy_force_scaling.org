@@ -137,3 +137,43 @@ Report oracle calls, runtime and final force errors alongside the success
 counts. The Birkholz force count is distinct from its 18 index certificates;
 the Baker baseline has 24 index certificates. Keep measured results separate
 from algebraic equivalence and from numerical fixtures.
+
+* Force norms in proposal control
+
+For atomic force blocks F_i in R^3, define M = max_i ||F_i||_2 and
+Q = (sum_i ||F_i||_2^2)^(1/2). Then
+
+#+begin_example
+M <= Q <= sqrt(N) M.
+#+end_example
+
+Replicating a force pattern leaves M unchanged and multiplies Q by the
+square root of the replication count. For 37 atoms each at three quarters
+of the atomic force tolerance, M is below that tolerance while Q exceeds
+twice the tolerance. Comparing Q directly with an atomic force threshold
+therefore gives a molecule-size-dependent definition of the local basin.
+
+The dimer proposal controller uses the configured physical convergence
+norm for its local-basin decision and force uncertainty scale. The smooth
+line-search merit retains the Euclidean norm of the reflected force. For
+a unit mode v, reflection H = I - 2 v v^T satisfies H^T H = I and preserves
+Q. It need not preserve M: reflection mixes Cartesian components belonging
+to different atoms. The reflected residual cannot replace the physical
+force in the stopping condition.
+
+=scripts/derive_force_globalization_norms.py= checks the reflection and
+replication identities with SymPy. The finite-sum bounds and counterexamples
+are proved in =proofs/lean/GprOptim/ForceGlobalization.lean=.
+=scripts/verify_force_globalization_norms.sollya= checks the corresponding
+binary64 separations, including the published force threshold. These results
+justify the norm distinction; they do not prove convergence of the search.
+
+* Campaign completion
+
+Acceptance requires full saddle certification for all 24 Baker and all 20
+Birkholz cases. A force-threshold hit followed by a timeout is a failed
+search. In particular, exhausting the 900-second Grignard budget is a hard
+failure; that budget is not a runtime target. Grignard must approach the
+Baker runtime range. Compare runtime and oracle calls on the same host with
+the same inputs, resource allocation, oracle and stopping criteria, and
+retain failed cases in every reported denominator.
