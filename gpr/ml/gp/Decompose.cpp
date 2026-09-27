@@ -2497,6 +2497,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             kernel.leftCols(n_old).transpose();
         covariance.bottomRightCorner(k, k) = kernel.rightCols(k);
         C = std::move(covariance);
+        is_training_cov_matrix_evaluated = true;
         ++incremental_cholesky_updates_for_testing_;
         record_serial_signature();
         return signature.valid;
