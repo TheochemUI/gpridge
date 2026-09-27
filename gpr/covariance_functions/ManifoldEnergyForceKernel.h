@@ -153,6 +153,7 @@ private:
     void validateChannel(Eigen::Index channel, Eigen::Index dimensions) const;
 
     std::shared_ptr<const geometry::CoordinateChart> chart_;
+    Eigen::MatrixXd affine_metric_;
     double magnitude_variance_ = 0.0;
     double length_scale_ = 0.0;
     Derivative derivative_ = Derivative::Value;
