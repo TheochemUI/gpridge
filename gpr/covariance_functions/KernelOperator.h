@@ -123,6 +123,10 @@ public:
     /// Joint covariance in Observation order [E; G_col0; ...; G_colD-1].
     [[nodiscard]] virtual Eigen::MatrixXd jointEnergyGradientCovariance(
         const Eigen::MatrixXd& positions) const;
+
+    /// Marginal prior variances in the same channel order as the joint matrix.
+    [[nodiscard]] virtual Eigen::VectorXd jointEnergyGradientDiagonal(
+        const Eigen::MatrixXd& positions) const;
 };
 
 /// Owning fitted mean, using the kernel's representation or its exact product.

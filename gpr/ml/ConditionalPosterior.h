@@ -260,6 +260,20 @@ public:
         return 0.5 * (posterior + posterior.transpose()).eval();
     }
 
+    /// Diagonal of the same conditional covariance without a query Gram matrix.
+    [[nodiscard]] Eigen::VectorXd predictVariance(
+        const Eigen::VectorXd& query_prior,
+        const Eigen::MatrixXd& cross_covariance) const
+    {
+        requireCross(cross_covariance, query_prior.size());
+        if (!query_prior.allFinite())
+            throw std::invalid_argument("invalid conditional query variances");
+        if (channels() == 0) return query_prior;
+        const Eigen::MatrixXd solved =
+            whitenPredictionCrossCovariance(cross_covariance);
+        return query_prior - solved.colwise().squaredNorm().transpose();
+    }
+
     /// Columns are L^-1 C(B,X), so their inner products give the covariance
     /// reduction at selected query channels without an all-pairs Gram matrix.
     [[nodiscard]] Eigen::MatrixXd whitenPredictionCrossCovariance(

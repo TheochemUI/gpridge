@@ -116,6 +116,8 @@ public:
         const Eigen::MatrixXd& right) const override;
     [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCovariance(
         const Eigen::MatrixXd& positions) const override;
+    [[nodiscard]] Eigen::VectorXd jointEnergyGradientDiagonal(
+        const Eigen::MatrixXd& positions) const override;
     [[nodiscard]] Eigen::VectorXd applyJointCrossCovariance(
         const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
         const Eigen::VectorXd& weights) const override;
