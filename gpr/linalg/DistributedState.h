@@ -68,7 +68,9 @@ public:
 
         [[nodiscard]] bool valid() const noexcept
         {
-            return order > 0 && !values.empty();
+            // A global factor can have no entries on an idle rank.
+            return order > 0 && descriptor[2] == order &&
+                   descriptor[3] == order && descriptor[8] > 0;
         }
 
         void clear() noexcept
