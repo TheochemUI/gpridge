@@ -369,30 +369,34 @@ struct ChartFitObjective {
             !conditioning.condition(posterior, covariance))
             return;
         result.energy = posterior.negativeLogLikelihood();
-        // The fixed covariance is borrowed. Only the amplitude derivative
-        // accompanies conditioning; the length derivative follows contraction.
-        EigenMatrix weight;
-        {
-            ScopedPhaseTimer timer(PhaseTimers::gradient_seconds);
-            ++PhaseTimers::gradient_count;
-            weight = projection.adjoint(
-                posterior.negativeLogLikelihoodWeight().transpose());
-        }
-        const auto contract = [&](Eigen::Index parameter) {
-            ScopedPhaseTimer timer(PhaseTimers::gradient_seconds);
-            result.gradient(parameter) =
-                0.5 * (weight.array() * derivative.array()).sum();
-        };
-        contract(0);
         derivative.resize(0, 0);
-        kernel.setDerivative(
-            ManifoldEnergyForceKernel::Derivative::LogLengthScale);
-        {
-            ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
-            derivative = kernel.jointEnergyGradientCovariance(
-                positions, communication, execution);
+        covariance.resize(0, 0);
+        ScopedPhaseTimer timer(PhaseTimers::gradient_seconds);
+        ++PhaseTimers::gradient_count;
+        const EigenMatrix conditional_weight =
+            posterior.negativeLogLikelihoodWeight().transpose();
+        result.gradient.setZero();
+        // A geometry batch holds all energy/gradient channels together. The
+        // adjoint and kernel contraction retain every joint entry without
+        // an observation-square derivative or likelihood-weight workspace.
+        constexpr Eigen::Index batch_rows = 16;
+        for (Eigen::Index first = 0; first < positions.rows();
+             first += batch_rows) {
+            const Eigen::Index count =
+                std::min(batch_rows, positions.rows() - first);
+            const EigenMatrix weight =
+                projection.adjointRows(conditional_weight, first, count);
+            const EigenMatrix left = positions.middleRows(first, count);
+            for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
+                kernel.setDerivative(
+                    parameter == 0
+                        ? ManifoldEnergyForceKernel::Derivative::LogMagnitudeVariance
+                        : ManifoldEnergyForceKernel::Derivative::LogLengthScale);
+                result.gradient(parameter) +=
+                    0.5 * kernel.contractJointEnergyGradientCrossCovariance(
+                              left, positions, weight, communication, execution);
+            }
         }
-        contract(1);
     }
 };
 
@@ -545,8 +549,8 @@ struct AdditivePairFitObjective {
                 .front();
         }();
         EigenMatrix covariance;
-        if (!conditioning.prepare(fixed_covariance + joint, projection,
-                                  covariance) ||
+        if (!conditioning.prepare(joint, projection, covariance,
+                                  fixed_covariance) ||
             !conditioning.condition(posterior, covariance))
             return;
         result.energy = posterior.negativeLogLikelihood();
