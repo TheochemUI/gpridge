@@ -1100,7 +1100,7 @@ inline EigenMatrix cholesky_inverse(
 {
     const int n = (L.rows() > 0) ? static_cast<int>(L.rows()) : st.cached_n();
 
-    if (st.has_cached_inv() && st.cached_inv_n() == n) {
+    if (L.size() == 0 && st.has_cached_inv() && st.cached_inv_n() == n) {
         EigenMatrix invC =
             st.gather(st.cached_inv(), st.cached_inv_desc(), n, n, true);
         if (invC.size() != 0) {
@@ -1153,11 +1153,17 @@ inline void cache_cholesky_inverse(
 {
     ScopedSolveThreads solve_threads;
     const int n = (L.rows() > 0) ? static_cast<int>(L.rows()) : st.cached_n();
+    if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != n) {
+        requireRebuildableDenseL(L, n, "cache_cholesky_inverse", st);
+        int desc[9];
+        std::vector<double> factor = st.scatter(L, n, n, desc);
+        st.cache_L(std::move(factor), desc, n);
+    }
     if (st.has_cached_inv() && st.cached_inv_n() == n) return;
 
     std::vector<double> work;
     int desc[9];
-    if (L.size() == 0 && st.has_cached_L() && st.cached_n() == n) {
+    if (st.has_cached_L() && st.cached_n() == n) {
         int lr = st.local_rows(n), lc = st.local_cols(n);
         work.assign(st.cached_L(),
                     st.cached_L() + static_cast<size_t>(lr) * lc);
