@@ -112,6 +112,23 @@ inline bool symmetrizeObservedInformation(Eigen::MatrixXd& H)
     return H.allFinite();
 }
 
+// Factor one triangle. On failure, if the other triangle disagrees, factor
+// 0.5*(C+C^T) once. No jitter: a symmetric part that still will not factor
+// is reported by the caller exactly as before.
+template <typename Factor>
+inline bool factorCovarianceOrSymmetricPart(EigenMatrix& covariance,
+                                            Factor&& factor)
+{
+    if (factor(covariance)) return true;
+    if (covariance.rows() != covariance.cols() || !covariance.allFinite())
+        return false;
+    if (!((covariance - covariance.transpose()).lpNorm<Eigen::Infinity>() >
+          0.0))
+        return false;
+    covariance = 0.5 * (covariance + covariance.transpose());
+    return covariance.allFinite() && static_cast<bool>(factor(covariance));
+}
+
 inline Eigen::VectorXd inlaClipToLogBox(const Eigen::VectorXd& theta,
                                         const Eigen::VectorXd& lower,
                                         const Eigen::VectorXd& upper)
