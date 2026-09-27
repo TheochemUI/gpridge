@@ -389,6 +389,39 @@ ManifoldEnergyForceKernel::prepareJointContraction(
     };
 }
 
+Eigen::Vector2d
+ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
+    const Eigen::MatrixXd& positions, const JointWeightRows& weight_rows,
+    const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution) const
+{
+    Eigen::Vector2d result = Eigen::Vector2d::Zero();
+    std::array<Eigen::MatrixXd, 0> no_tensors;
+    linalg::assembleCollectively(context, no_tensors, [&] {
+        if (!weight_rows || context.nprocs <= 0 || context.rank < 0 ||
+            context.rank >= context.nprocs)
+            throw std::invalid_argument("invalid joint contraction ownership");
+        const auto contract = prepareJointContraction(
+            positions, linalg::MpiContext::local(), execution);
+        const Eigen::Index rows = positions.rows();
+        const Eigen::Index first_owned = rows * context.rank / context.nprocs;
+        const Eigen::Index end_owned =
+            rows * (context.rank + 1) / context.nprocs;
+        constexpr Eigen::Index batch_rows = 16;
+        for (Eigen::Index first = first_owned; first < end_owned;
+             first += batch_rows) {
+            const Eigen::Index count = std::min(batch_rows, end_owned - first);
+            const Eigen::MatrixXd weight = weight_rows(first, count);
+            if (weight.rows() != count * (positions.cols() + 1))
+                throw std::invalid_argument("invalid joint contraction rows");
+            result(0) += contract(first, weight, Derivative::LogMagnitudeVariance);
+            result(1) += contract(first, weight, Derivative::LogLengthScale);
+        }
+    });
+    linalg::ordered_sum_bcast(result.data(), 2, context);
+    return result;
+}
+
 Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyForceCovariance(
     const Eigen::MatrixXd& positions) const
 {
