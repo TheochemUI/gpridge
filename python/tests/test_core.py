@@ -576,6 +576,74 @@ class TestGaussianProcessRegression:
         np.testing.assert_allclose(E_returned, E_var)
         np.testing.assert_allclose(G_returned, G_var)
 
+    def test_posterior_alpha_and_configured_jitter(self):
+        """Trained weights are an owned copy; jitter is the configured value."""
+        cfg, obs, params = self._make_config_and_obs(n_obs=2)
+        params["jitter_sigma2"] = 3.5e-4
+        params["max_iter"] = 20
+        params["report_level"] = 0
+        n_obs, n_coords = obs.R.shape
+        weight_len = n_obs * (1 + n_coords)
+
+        fresh = gpr_optim.GaussianProcessRegression()
+        assert fresh.get_jitter() == 1e-6
+        with pytest.raises(ValueError, match="posterior weights"):
+            fresh.get_alpha()
+
+        gp_weights = None
+        survivor = None
+        for cls in (
+            gpr_optim.GaussianProcessRegression,
+            gpr_optim.StudentTProcessRegression,
+        ):
+            gp = cls()
+            gp.initialize(params, cfg)
+            assert gp.get_jitter() == 3.5e-4
+            with pytest.raises(ValueError, match="posterior weights"):
+                gp.get_alpha()
+            gp.set_hyperparameters(obs, cfg)
+            gp.optimize(obs)
+
+            owned = np.asarray(gp.get_alpha())
+            assert owned.shape == (weight_len,)
+            assert owned.flags.writeable
+            assert np.all(np.isfinite(owned))
+            assert np.any(owned != 0.0)
+            again = np.asarray(gp.get_alpha())
+            np.testing.assert_array_equal(again, owned)
+            assert not np.shares_memory(owned, again)
+
+            original = owned.copy()
+            owned[0] = original[0] + 17.0
+            np.testing.assert_array_equal(np.asarray(gp.get_alpha()), original)
+            assert gp.get_jitter() == 3.5e-4
+            if cls is gpr_optim.GaussianProcessRegression:
+                gp_weights = original
+                survivor = owned
+                survivor_model = gp
+
+        del survivor_model
+        assert survivor[0] == gp_weights[0] + 17.0
+        assert np.all(np.isfinite(survivor))
+
+        repeat = gpr_optim.GaussianProcessRegression()
+        repeat.initialize(params, cfg)
+        repeat.set_hyperparameters(obs, cfg)
+        repeat.optimize(obs)
+        np.testing.assert_array_equal(np.asarray(repeat.get_alpha()), gp_weights)
+
+        kept = np.asarray(repeat.get_alpha())
+        kept_values = kept.copy()
+        params["jitter_sigma2"] = 8.0e-4
+        repeat.initialize(params, cfg)
+        assert repeat.get_jitter() == 8.0e-4
+        np.testing.assert_array_equal(kept, kept_values)
+        np.testing.assert_array_equal(np.asarray(repeat.get_alpha()), kept_values)
+        kept[1] = kept_values[1] + 4.0
+        np.testing.assert_array_equal(np.asarray(repeat.get_alpha()), kept_values)
+        del repeat
+        assert kept[1] == kept_values[1] + 4.0
+
     def test_num_potential_calls(self):
         cfg, obs, params = self._make_config_and_obs(n_obs=5)
 

@@ -215,6 +215,23 @@ module gpr_optim
       real(c_double), intent(out) :: out
     end function
 
+    integer(c_int) function c_gpr_model_get_jitter(model, out) &
+        bind(C, name='gpr_model_get_jitter')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double) :: out
+    end function
+
+    ! No INTENT: an error leaves the caller buffer unchanged, and a long
+    ! buffer keeps its unused tail. INTENT(OUT) would undefine both.
+    integer(c_int) function c_gpr_model_get_alpha(model, out, n) &
+        bind(C, name='gpr_model_get_alpha')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double) :: out(*)
+      integer(c_int), value :: n
+    end function
+
     integer(c_int) function c_gpr_model_set_sigma2(model, val) &
         bind(C, name='gpr_model_set_sigma2')
       import :: c_ptr, c_int, c_double
@@ -493,6 +510,8 @@ module gpr_optim
     procedure :: set_magn_sigma2 => gpmodel_set_magn_sigma2
     procedure :: get_sigma2 => gpmodel_get_sigma2
     procedure :: set_sigma2 => gpmodel_set_sigma2
+    procedure :: get_jitter => gpmodel_get_jitter
+    procedure :: get_alpha => gpmodel_get_alpha
     procedure :: n_observations => gpmodel_n_observations
     procedure :: tp_prefactor => gpmodel_tp_prefactor
     procedure :: is_valid => gpmodel_is_valid
@@ -751,6 +770,42 @@ contains
     integer(c_int) :: rc
 
     rc = c_gpr_model_get_sigma2(self%handle, val)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Configured numerical diagonal jitter variance.
+  ! INTENT(INOUT) preserves the caller value when C rejects the handle.
+  subroutine gpmodel_get_jitter(self, val, ierr)
+    class(GPModel), intent(in) :: self
+    real(c_double), intent(inout) :: val
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_get_jitter(self%handle, val)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Posterior mean weights. size(alpha) is the buffer capacity passed to C.
+  ! A short or empty buffer returns GPR_ERR_INVALID_ARG and is not written.
+  ! Capacity beyond the weight vector is left unchanged.
+  subroutine gpmodel_get_alpha(self, alpha, ierr)
+    class(GPModel), intent(in) :: self
+    real(c_double), intent(inout), contiguous :: alpha(:)
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+    integer(c_int) :: capacity
+    real(c_double) :: unused
+
+    if (size(alpha, kind=c_size_t) > int(huge(0_c_int), c_size_t)) then
+      rc = GPR_ERR_INVALID_ARG
+    else if (size(alpha) == 0) then
+      ! n <= 0 is rejected before C reads or writes the pointer.
+      unused = 0.0_c_double
+      rc = c_gpr_model_get_alpha(self%handle, unused, 0_c_int)
+    else
+      capacity = int(size(alpha), c_int)
+      rc = c_gpr_model_get_alpha(self%handle, alpha(lbound(alpha, 1)), capacity)
+    end if
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
