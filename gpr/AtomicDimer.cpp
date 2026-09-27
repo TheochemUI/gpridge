@@ -3434,8 +3434,11 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 ? proposed_force_variance / reported_variance_calibration
                 : proposed_force_variance;
         const double posterior_action_force_scale =
-            dimerPosteriorActionForceScale(current_residual,
+            dimerPosteriorActionForceScale(force_now,
                                            stop_citeria_dimer.force);
+        // Convergence and posterior resolution use the configured physical
+        // force norm. The Euclidean translated residual is the smooth merit
+        // for line search; it grows with the number of active coordinates.
         // The measured trust radius can change only through a true-force
         // observation. A clipped proposal supplies that observation instead
         // of continuing a surrogate walk along the fixed boundary.
@@ -3445,7 +3448,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             measured_boundary
                 ? DimerProposalGlobalizationAction::OracleTrustedTrial
                 : selectDimerProposalGlobalizationAction(
-                      curvature, current_residual, stop_citeria_dimer.force,
+                      curvature, force_now, stop_citeria_dimer.force,
                       proposed_force_variance, posterior_action_force_scale);
         const auto evaluate_residual = [&](const gpr::Coord& positions) {
             gpr::Observation candidate;
@@ -3566,7 +3569,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                               reported_variance_calibration
                         : proposed_force_variance;
                 if (selectDimerProposalGlobalizationAction(
-                        curvature, current_residual, stop_citeria_dimer.force,
+                        curvature, force_now, stop_citeria_dimer.force,
                         proposed_force_variance,
                         posterior_action_force_scale) ==
                     DimerProposalGlobalizationAction::OracleTrustedTrial)
@@ -3599,6 +3602,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                        "trial to the true oracle after posterior/residual "
                        "globalization requested measurement (current="
                     << current_residual << ", last=" << backtrack.residual
+                    << ", convergence_force=" << force_now
                     << ", curvature=" << curvature
                     << ", force_variance=" << proposed_force_variance
                     << ", latent_force_variance=" << latent_force_variance
