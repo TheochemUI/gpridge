@@ -2477,7 +2477,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         L.triangularView<Eigen::Lower>().solveInPlace(border_old);
         Eigen::MatrixXd schur =
             kernel.rightCols(k) - border_old.transpose() * border_old;
-        schur = 0.5 * (schur + schur.transpose());
+        const Eigen::MatrixXd symmetrized =
+            0.5 * (schur + schur.transpose());
+        schur = symmetrized;
         Eigen::LLT<Eigen::MatrixXd> schur_factor(schur);
         if (schur_factor.info() != Eigen::Success) return false;
 
