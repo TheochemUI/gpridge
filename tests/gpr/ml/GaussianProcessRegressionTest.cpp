@@ -12678,7 +12678,7 @@ TEST(ConditionalPosteriorTest, MarginalsPreserveNoiseScaleAndQueryOrder)
         const EigenMatrix query = joint.bottomRightCorner(2, 2);
         const EigenMatrix cross = joint.bottomLeftCorner(2, 3);
         const EigenMatrix inverse = (training + noise * EigenMatrix::Identity(3, 3)).inverse();
-        const EigenVector expected = (query - cross * inverse * cross.transpose()).diagonal();
+        const Eigen::VectorXd expected = (query - cross * inverse * cross.transpose()).diagonal();
         const auto actual = posterior.predictVariance(query.diagonal(), cross);
         EXPECT_LT((actual - expected).norm(), 1e-12);
         EXPECT_THROW((void)posterior.predictVariance(Eigen::VectorXd::Zero(1), cross),
