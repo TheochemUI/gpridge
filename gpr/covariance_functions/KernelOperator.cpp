@@ -414,6 +414,9 @@ bool SpeciesEnvironmentKernel::applyMeanHessianBasis(
 Eigen::VectorXd KernelOperator::jointEnergyGradientDiagonal(
     const Eigen::MatrixXd& positions) const
 {
+    if (positions.cols() <= 0 || !positions.allFinite())
+        throw std::invalid_argument(
+            "kernel operator positions have invalid shape or values");
     const Eigen::Index count = positions.rows();
     const Eigen::Index channels = positions.cols() + 1;
     Eigen::VectorXd diagonal(count * channels);
