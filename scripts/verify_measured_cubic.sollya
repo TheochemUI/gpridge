@@ -16,4 +16,23 @@ for v in [|[|0.6, 0.8|], [|1, 0|], [|1e-10, -1|]|] do {
     print("CHECK mode_sign", contribution(-u, -m0, 1) == -contribution(u, m0, 1));
     print("CHECK axis_sign", contribution(-u, m0, -1) == contribution(u, m0, 1));
 };
+gradient = proc(q) {
+    linear = round(-0.01*q, D, RN);
+    square = round(q*q, D, RN);
+    quadratic = round(2*square, D, RN);
+    quartic = round(13*round(square*square, D, RN), D, RN);
+    return round(round(round(0.007 + linear, D, RN) + quadratic, D, RN) + quartic, D, RN);
+};
+for width in [|0.1, 0.01, 0.001|] do {
+    h = round(width, D, RN);
+    h2 = round(h*h, D, RN);
+    coarse_mean = round(round(gradient(h) + gradient(-h), D, RN)*0.5, D, RN);
+    fine_mean = round(round(gradient(h/2) + gradient(-h/2), D, RN)*0.5, D, RN);
+    center = gradient(0);
+    coarse = round(round(2/h2, D, RN)*round(coarse_mean-center, D, RN), D, RN);
+    fine = round(round(8/h2, D, RN)*round(fine_mean-center, D, RN), D, RN);
+    refined = round(round(round(4*fine, D, RN)-coarse, D, RN)/3, D, RN);
+    allowance = 512*2^(-52)*(0.007 + 0.01*h + 2*h^2 + 13*h^4)/h^2;
+    print("CHECK refined_cubic", abs(refined-4) <= allowance);
+};
 quit;
