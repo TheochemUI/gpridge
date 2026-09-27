@@ -1534,10 +1534,7 @@ public:
     void setScalapackBlockSize(int block_size) noexcept
     {
         scalapack_block_size_ = block_size;
-#ifdef GPR_LINALG_SCALAPACK
-        backend().distributed().configure(scalapack_block_size_,
-                                          scalapack_nprow_);
-#endif
+        configureDistributedTrainingGrid();
     }
     [[nodiscard]] int getScalapackBlockSize() const noexcept
     {
@@ -1547,10 +1544,7 @@ public:
     void setScalapackNprow(int nprow) noexcept
     {
         scalapack_nprow_ = nprow;
-#ifdef GPR_LINALG_SCALAPACK
-        backend().distributed().configure(scalapack_block_size_,
-                                          scalapack_nprow_);
-#endif
+        configureDistributedTrainingGrid();
     }
     [[nodiscard]] int getScalapackNprow() const noexcept
     {
@@ -3282,6 +3276,7 @@ private:
     bool objective_stationarity_bb_valid_ = false;
     int scalapack_block_size_ = 0;
     int scalapack_nprow_ = 0;
+    void configureDistributedTrainingGrid() noexcept;
     std::string cutlass_plugin_path_;
     // Conditioning gate + magnitude cap on the DELTA variance
     // correction. See setDeltaUHMinDiag / setDeltaMaxRatio docstring.
