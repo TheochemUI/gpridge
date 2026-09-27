@@ -1005,6 +1005,19 @@ bool GaussianProcessRegression::prepareVarianceSubset(
     if (local_kernel.rows() != m * repeat ||
         local_kernel.cols() != m * repeat || !local_kernel.allFinite())
         return false;
+    const double subset_nugget = kernelNuggetCoefficient(local_kernel.rows());
+    const double full_nugget = kernelNuggetCoefficient(R_matrix.rows());
+    if (full_nugget != subset_nugget) {
+        // Remove statistical noise before recovering the signal diagonal.
+        // A principal covariance block retains the full model's nugget.
+        const Eigen::VectorXd signal_diagonal =
+            (local_kernel.diagonal() - likelihoodDiagonal(local_x)) /
+            (1.0 + subset_nugget);
+        local_kernel.diagonal().noalias() +=
+            (full_nugget - subset_nugget) * signal_diagonal;
+    }
+    if (jitter_sigma2 > 0.0)
+        local_kernel.diagonal().array() += jitter_sigma2;
     // The subset owns its factor; its solves cannot replace the background
     // posterior's factor. Distributed backends share the process group and
     // partition both the factorization and triangular solves across it.
