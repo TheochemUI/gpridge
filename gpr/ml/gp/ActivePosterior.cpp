@@ -341,7 +341,7 @@ struct ChartFitObjective {
     ConditionalPosterior& posterior;
     const ResidualFitConditioning& conditioning;
     const EigenMatrix& positions;
-    const EigenMatrix& fixed_covariance;
+    std::shared_ptr<const KernelOperator> fixed_kernel;
     std::shared_ptr<const geometry::CoordinateChart> chart;
     double log_output_variance;
     linalg::MpiContext communication;
@@ -365,27 +365,29 @@ struct ChartFitObjective {
             !std::isfinite(magnitude) || !(length > 0.0) ||
             !std::isfinite(length) || !std::isfinite(1.0 / (length * length)))
             return;
-        ManifoldEnergyForceKernel kernel(chart, magnitude, length);
-        EigenMatrix derivative;
-        {
-            ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
-            derivative = kernel.jointEnergyGradientCovariance(
-                positions, communication, execution);
-        }
+        auto kernel = std::make_shared<ManifoldEnergyForceKernel>(
+            chart, magnitude, length);
+        std::shared_ptr<const KernelOperator> covariance_kernel =
+            std::make_shared<Pullback>(kernel);
+        if (fixed_kernel)
+            covariance_kernel = std::make_shared<Sum>(
+                std::vector<std::shared_ptr<const KernelOperator>>{
+                    fixed_kernel, covariance_kernel});
+        const Coord added = positions.bottomRows(
+            positions.rows() - conditioning.fitAnchorCount());
         EigenMatrix covariance;
-        if (!conditioning.prepare(derivative, projection, covariance,
-                                  fixed_covariance) ||
+        if (!conditioning.prepareKernel(*covariance_kernel, added, projection,
+                                        covariance) ||
             !conditioning.condition(posterior, covariance))
             return;
         result.energy = posterior.negativeLogLikelihood();
-        derivative.resize(0, 0);
         covariance.resize(0, 0);
         ScopedPhaseTimer timer(PhaseTimers::gradient_seconds);
         ++PhaseTimers::gradient_count;
         const EigenMatrix conditional_weight =
             posterior.negativeLogLikelihoodWeight().transpose();
         const auto contract =
-            kernel.prepareJointContraction(positions, communication, execution);
+            kernel->prepareJointContraction(positions, communication, execution);
         result.gradient.setZero();
         // A geometry batch holds all energy/gradient channels together. The
         // adjoint and kernel contraction retain every joint entry without
@@ -1358,9 +1360,6 @@ void GaussianProcessRegression::selectCartesianResidual(
             : -std::numeric_limits<double>::infinity();
     const Coord fit_positions =
         state.conditioning.positions(state.observations.R);
-    const EigenMatrix pair_covariance =
-        pair_kernel ? pair_kernel->jointEnergyGradientCovariance(fit_positions)
-                    : EigenMatrix();
     const auto background = state.posterior;
     const double baseline_loo =
         selected_component_only
@@ -1400,15 +1399,13 @@ void GaussianProcessRegression::selectCartesianResidual(
     settings.use_tail_lower_barrier = false;
     const double log_output_variance = std::log(outputVarianceScaleSquared());
     Eigen::VectorXd standalone_start;
-    const EigenMatrix no_fixed_covariance;
     for (const bool include_pairs: {false, true}) {
         if (selected_component_only && include_pairs != bool(pair_kernel))
             continue;
         ConditionalPosterior posterior = background;
-        const EigenMatrix& fixed =
-            include_pairs ? pair_covariance : no_fixed_covariance;
         ChartFitObjective objective{
-            posterior, state.conditioning,  fit_positions,   fixed,
+            posterior, state.conditioning,  fit_positions,
+            include_pairs ? pair_kernel : nullptr,
             chart,     log_output_variance, backend().mpi(), backend().local()};
         Eigen::VectorXd theta(2), rho0(1);
         theta << initial_log_magnitude, std::log(initial_length);
