@@ -58,12 +58,14 @@ TEST(CholeskyPanels, PreserveVectorAndMatrixSolvesAcrossPanelBoundaries)
         for (Eigen::Index column = 0; column < order; ++column) {
             lower(column, column) = 2.0 + 0.01 * column;
             for (Eigen::Index row = column + 1; row < order; ++row)
-                lower(row, column) = 0.02 * std::sin(0.13 * row + 0.27 * column);
+                lower(row, column) =
+                    0.02 * std::sin(0.13 * row + 0.27 * column);
         }
         const Eigen::MatrixXd covariance = lower * lower.transpose();
         const auto factor = gpr::linalg::CholeskyPanels::fromLower(lower);
-        EXPECT_LE(factor.storedElements(),
-                  order * (order + gpr::linalg::CholeskyPanels::panel_columns) / 2);
+        EXPECT_LE(
+            factor.storedElements(),
+            order * (order + gpr::linalg::CholeskyPanels::panel_columns) / 2);
         Eigen::MatrixXd rhs(order, 5);
         for (Eigen::Index column = 0; column < rhs.cols(); ++column)
             for (Eigen::Index row = 0; row < order; ++row)
@@ -123,9 +125,10 @@ TEST(ConditionedKernelProjection, CompactFactorsKeepPredictionLocal)
     const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(6, -0.5, 0.8);
     for (int owner = 0; owner < ranks; ++owner) {
         if (rank == owner) {
-            EXPECT_LT((conditioned->jointEnergyGradientCovariance(query) - expected)
-                          .norm(),
-                      1e-11);
+            EXPECT_LT(
+                (conditioned->jointEnergyGradientCovariance(query) - expected)
+                    .norm(),
+                1e-11);
             const auto mean = conditioned->prepareMean(query, weights);
             EXPECT_LT((mean(query) - expected * weights).norm(), 1e-11);
         }
