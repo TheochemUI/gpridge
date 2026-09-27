@@ -1641,7 +1641,7 @@ TEST_F(GaussianProcessRegressionTest, TiedLengthScalesAreFittedAsTheirBase)
     observation.E.resize(1, set.n_conf);
     observation.G.resize(set.n_conf, 9);
     for (Eigen::Index i = 0; i < set.n_conf; ++i) {
-        observation.R.row(i) = set.x.row(i);
+        observation.R.row(i) = set.x.row(i).head(9);
         observation.E(0, i) = set.y(i);
         for (Eigen::Index dim = 0; dim < 9; ++dim)
             observation.G(i, dim) = set.y(set.n_conf + dim * set.n_conf + i);
@@ -2278,7 +2278,7 @@ TEST_F(GaussianProcessRegressionTest,
                   1e-12 * fresh.C.norm());
         for (Eigen::Index i = 0; i < probes.n_conf; ++i) {
             gpr::Observation query, reference;
-            query.R = probes.x.middleRows(i, 1);
+            query.R = probes.x.block(i, 0, 1, 9);
             reference.R = query.R;
             this->calculatePotential(query);
             fresh.calculatePotential(reference);
