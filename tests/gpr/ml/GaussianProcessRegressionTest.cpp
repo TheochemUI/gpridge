@@ -164,10 +164,10 @@ protected:
 class ExposedRegression : public gpr::GaussianProcessRegression {
 public:
     using gpr::GaussianProcessRegression::C;
-    using gpr::GaussianProcessRegression::L;
     using gpr::GaussianProcessRegression::calculateMeanPrediction;
     using gpr::GaussianProcessRegression::calculatePosteriorMeanPrediction;
     using gpr::GaussianProcessRegression::decomposeCovarianceMatrix;
+    using gpr::GaussianProcessRegression::L;
     using gpr::GaussianProcessRegression::unpermuteTrainingVector;
 };
 
@@ -7650,8 +7650,7 @@ TEST_F(GaussianProcessRegressionTest,
                 << "Appended covariance mismatch at (" << row << ", " << col
                 << ")";
             EXPECT_NEAR(this->L(row, col), full_model.L(row, col), 1e-8)
-                << "Appended factor mismatch at (" << row << ", " << col
-                << ")";
+                << "Appended factor mismatch at (" << row << ", " << col << ")";
         }
     }
 
@@ -7745,10 +7744,9 @@ TEST_F(GaussianProcessRegressionTest,
     this->getSexpAtCovarianceFunction().clearManifoldChart();
     ASSERT_TRUE(this->decomposeCovarianceMatrix(x_prefix, x_prefix_ind));
     this->resetIncrementalCholeskyCountersForTesting();
-    this->getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(
-        positions, 0.3);
-    ASSERT_TRUE(
-        this->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+    this->getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(positions,
+                                                                     0.3);
+    ASSERT_TRUE(this->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
     ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
     EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0U);
 
@@ -7806,8 +7804,8 @@ TEST_F(GaussianProcessRegressionTest,
         this->getSexpAtCovarianceFunction().combineParameters();
 
     gpr::TrainingKernelGeometry geometry;
-    ASSERT_TRUE(this->prepareTrainingKernelGeometry(x_prefix, x_prefix_ind,
-                                                    geometry));
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(x_prefix, x_prefix_ind, geometry));
     Eigen::VectorXd theta1 = theta0;
     theta1(0) += 0.25;
     Eigen::VectorXd y_prefix = Eigen::VectorXd::Zero(x_prefix.rows());
@@ -7861,8 +7859,7 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0U);
 }
 
-TEST_F(GaussianProcessRegressionTest,
-       CutoffOrPairTypeChangeMatchesFreshFactor)
+TEST_F(GaussianProcessRegressionTest, CutoffOrPairTypeChangeMatchesFreshFactor)
 {
     // A cutoff or a pair-type map changes the kernel at fixed parameters.
     // The old leading block must not be kept.
@@ -7930,7 +7927,8 @@ TEST_F(GaussianProcessRegressionTest,
     counted_fresh.setHssvdBackend(false);
     counted_fresh.getLikGaussian().setSigma2(1.0e-8);
     counted_fresh.getConstantCovarianceFunction().setConstSigma2(1.);
-    counted_fresh.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    counted_fresh.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1,
+                                                                           2);
     counted_fresh.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
     counted_fresh.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
     counted_fresh.getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
@@ -7951,8 +7949,7 @@ TEST_F(GaussianProcessRegressionTest,
         if (type_matrix.size() == 0 || type_rows <= 1 || type_cols <= 0) return;
         const Eigen::Index current = type_matrix(0);
         const Eigen::Index wrapped =
-            current >= 0 && current < type_rows ? (current + 1) % type_rows
-                                                : 0;
+            current >= 0 && current < type_rows ? (current + 1) % type_rows : 0;
         type_matrix(0) = wrapped;
     };
     remap_type(retyped.atoms_mov.type);
@@ -7970,7 +7967,8 @@ TEST_F(GaussianProcessRegressionTest,
     retyped_fresh.setHssvdBackend(false);
     retyped_fresh.getLikGaussian().setSigma2(1.0e-8);
     retyped_fresh.getConstantCovarianceFunction().setConstSigma2(1.);
-    retyped_fresh.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    retyped_fresh.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1,
+                                                                           2);
     retyped_fresh.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
     retyped_fresh.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
     retyped_fresh.getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);

@@ -11,8 +11,6 @@
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
 #include <algorithm>
-
-#include "KernelGeometryIdentity.h"
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -31,6 +29,7 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/ForceNorm.h"
+#include "KernelGeometryIdentity.h"
 #include "gpr/prior/CovalentBondPrior.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/DistributedState.h"
@@ -69,7 +68,7 @@ namespace gpr {
 namespace {
 
 std::vector<bool> fullRefitMask(const SexpatCF* kernel,
-                               const LikGaussian* likelihood)
+                                const LikGaussian* likelihood)
 {
     if (kernel == nullptr) return {};
     return std::vector<bool>(
@@ -688,8 +687,7 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
     if (energy_is_row_vector) {
         optimization_observation.E.resize(1, num_final);
     } else {
-        optimization_observation.E.resize(num_final,
-                                          full_observation.E.cols());
+        optimization_observation.E.resize(num_final, full_observation.E.cols());
     }
     optimization_observation.E.setZero();
     optimization_observation.G.resize(num_final, full_observation.G.cols());
@@ -1087,9 +1085,8 @@ bool GaussianProcessRegression::selectModeRefit(const Observation& oracle,
     if (active.empty()) {
         residual_model_refit_ =
             active_posterior_refits_ && !active_posterior_ &&
-            std::isfinite(force_tolerance) &&
-            force_tolerance > 0.0 && std::isfinite(force_sd) &&
-            std::isfinite(force_error) &&
+            std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
+            std::isfinite(force_sd) && std::isfinite(force_error) &&
             ((force_sd < force_tolerance && force_error >= force_tolerance) ||
              ((environment_residuals_ || additive_pair_residuals_) &&
               force_error > force_sd));
@@ -1275,7 +1272,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // An empty mask means every parameter is fitted; the mask is left as
     // it is, since a non-empty mask also marks the active-subspace refit
     // regime for the code after the fit.
-    const std::vector<bool> identifiable_mask = scg_opt_settings.active_parameters;
+    const std::vector<bool> identifiable_mask =
+        scg_opt_settings.active_parameters;
     // Tied members start at their leader's scale; the structure (mask,
     // bounds, priors) is applied once the MAP configuration exists.
     if (ties_active) tieLengthScaleParameters(parameters_cf);
@@ -1346,7 +1344,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 atoms_config.n_pt, std::numeric_limits<double>::quiet_NaN());
         for (Eigen::Index k = 0; k < lengthscale_rho0.size(); ++k) {
             const auto* entry = entries[static_cast<std::size_t>(k)];
-            if (entry != nullptr) lengthscale_rho0(k) = std::exp(entry->log_length_mu);
+            if (entry != nullptr)
+                lengthscale_rho0(k) = std::exp(entry->log_length_mu);
         }
     }
 
@@ -1769,7 +1768,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             std::all_of(scg_opt_settings.active_parameters.begin(),
                         scg_opt_settings.active_parameters.end(),
                         [](bool active) { return active; });
-        if (anneal_enabled_ && full_fit) last_anneal_stage_.fits = ++anneal_fit_counter_;
+        if (anneal_enabled_ && full_fit)
+            last_anneal_stage_.fits = ++anneal_fit_counter_;
         const bool stage_due =
             anneal_enabled_ && full_fit &&
             (anneal_every_ > 0
@@ -1957,9 +1957,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 << " backend=" << getHyperparameterOptimizerBackend();
         if (ties_active)
             log_man << " tied length scales="
-                    << length_scale_ties_.count() - std::count(
-                           length_scale_ties_.released.begin(),
-                           length_scale_ties_.released.end(), true);
+                    << length_scale_ties_.count() -
+                           std::count(length_scale_ties_.released.begin(),
+                                      length_scale_ties_.released.end(), true);
         log_man << "\n";
     }
     // Release tied length scales on accumulated evidence. Releases are
@@ -2009,8 +2009,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         double nlml0 = 0.0;
         Eigen::VectorXd base;
         if (!evaluate(parameters_cf, nlml0, base)) return;
-        const double step =
-            std::cbrt(std::numeric_limits<double>::epsilon());
+        const double step = std::cbrt(std::numeric_limits<double>::epsilon());
         // Candidates: tied members the data identify.
         std::vector<Index_t> candidates;
         for (Index_t t = 0; t < ties.count(); ++t) {
@@ -2036,8 +2035,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         };
         const auto gain_at = [&](Index_t t, double curvature) {
             const auto p = 1 + t;
-            return detail::quadraticEvidenceGain(
-                base(p), curvature, lower_step(p), upper_step(p));
+            return detail::quadraticEvidenceGain(base(p), curvature,
+                                                 lower_step(p), upper_step(p));
         };
         // Curvature and gain belong to this likelihood at this parameter
         // vector. Changed training rows require their own screening probes.
@@ -2083,16 +2082,16 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 std::size_t ambiguous = 0;
                 for (std::size_t c = 0; c < count; ++c) {
                     const double mean = sum[c] / static_cast<double>(i);
-                    const double variance =
-                        std::max(0.0, sum_sq[c] / static_cast<double>(i) -
-                                          mean * mean);
+                    const double variance = std::max(
+                        0.0, sum_sq[c] / static_cast<double>(i) - mean * mean);
                     const double error =
                         std::sqrt(variance / static_cast<double>(i - 1));
                     const double low = mean - error, high = mean + error;
                     const auto p = 1 + candidates[c];
-                    settled[c] = static_cast<int>(detail::screenQuadraticEvidence(
-                        base(p), low, high, occam,
-                        lower_step(p), upper_step(p)));
+                    settled[c] =
+                        static_cast<int>(detail::screenQuadraticEvidence(
+                            base(p), low, high, occam, lower_step(p),
+                            upper_step(p)));
                     curvature[c] = mean;
                     if (settled[c] == 0) ++ambiguous;
                 }
@@ -2112,9 +2111,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 continue;
             }
             curvature[c] = hv(1 + candidates[c]);
-            settled[c] = gain_at(candidates[c], curvature[c]) > occam
-                             ? 1
-                             : -1;
+            settled[c] = gain_at(candidates[c], curvature[c]) > occam ? 1 : -1;
         }
         std::vector<Index_t> screened;
         std::vector<double> predicted;
@@ -2147,31 +2144,34 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                             evaluate(parameters_cf, nlml_after, gradient_after);
             const double change = ok ? nlml0 - nlml_after : 0.0;
             double predicted_total = 0.0;
-            for (const double g: predicted) predicted_total += g;
+            for (const double g: predicted)
+                predicted_total += g;
             std::vector<Index_t> keep;
             for (std::size_t k = 0; k < screened.size(); ++k) {
                 const auto index = static_cast<std::size_t>(screened[k]);
                 const double share =
-                    predicted_total > 0.0 ? change * predicted[k] / predicted_total
-                                          : change / static_cast<double>(screened.size());
+                    predicted_total > 0.0
+                        ? change * predicted[k] / predicted_total
+                        : change / static_cast<double>(screened.size());
                 double& evidence = ties.evidence[index];
-                evidence = ok ? std::max(0.0, evidence + share - occam) : evidence;
+                evidence =
+                    ok ? std::max(0.0, evidence + share - occam) : evidence;
                 if (ok && evidence >= occam) keep.push_back(screened[k]);
             }
             if (report_level >= 1) {
                 log_man << "Length-scale ties: trial release of "
                         << screened.size() << " pair type(s)";
                 for (std::size_t k = 0; k < screened.size(); ++k)
-                    log_man << " " << screened[k] << "/"
-                            << ties.parent[static_cast<std::size_t>(screened[k])]
-                            << "(" << ties.evidence[static_cast<std::size_t>(
-                                          screened[k])]
-                            << ")";
-                log_man << (ok ? " changed the objective by "
-                               : " failed; ")
+                    log_man
+                        << " " << screened[k] << "/"
+                        << ties.parent[static_cast<std::size_t>(screened[k])]
+                        << "("
+                        << ties.evidence[static_cast<std::size_t>(screened[k])]
+                        << ")";
+                log_man << (ok ? " changed the objective by " : " failed; ")
                         << (ok ? std::to_string(change) : std::string())
-                        << " against " << occam << " per parameter: "
-                        << keep.size() << " released.\n";
+                        << " against " << occam
+                        << " per parameter: " << keep.size() << " released.\n";
             }
             if (keep.size() == screened.size() && ok) {
                 released_now = static_cast<int>(keep.size());
@@ -2199,8 +2199,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             }
         }
         if (report_level >= 1 && (probes > 0 || released_now > 0)) {
-            log_man << "Length-scale ties: " << probes
-                    << " probes ("
+            log_man << "Length-scale ties: " << probes << " probes ("
                     << (stochastic ? "stochastic" : "exact") << "), "
                     << screened.size() << " screened, " << released_now
                     << " released, "
@@ -2424,7 +2423,8 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
  * @param full_observation The complete set of observations.
  */
 #ifdef USE_RGMIN
-std::size_t GaussianProcessRegression::rgminWarmStartsForTesting() const noexcept
+std::size_t GaussianProcessRegression::rgminWarmStartsForTesting()
+    const noexcept
 {
     if (optimizer_state_ == nullptr) return 0;
     std::size_t warm = optimizer_state_->scg_alternative.warmStarts();
@@ -3102,9 +3102,9 @@ void GaussianProcessRegression::updateConfiguration(
         atoms_config.n_pt != conf_info.n_pt ||
         atoms_config.n_base_pt != conf_info.n_base_pt ||
         atoms_config.pair_type_parent != conf_info.pair_type_parent;
-    const AtomsConfiguration& kernel_conf =
-        sexpat_cov_func != nullptr ? sexpat_cov_func->getConfInfo()
-                                   : atoms_config;
+    const AtomsConfiguration& kernel_conf = sexpat_cov_func != nullptr
+                                                ? sexpat_cov_func->getConfInfo()
+                                                : atoms_config;
     if (!detail::sameSexpatGeometry(kernel_conf, conf_info))
         serial_factor_signature_.valid = false;
     this->atoms_config = conf_info;
