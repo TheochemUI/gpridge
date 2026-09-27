@@ -119,7 +119,10 @@ test_array = [  #
         files('gpr/auxiliary/ReactiveAtomTypesTest.cpp'),
     ],
     ['test_problemsetup', 'gpr/auxiliary/ProblemSetUpTest.cpp'],
-    ['test_potential_collective_failure', 'gpr/auxiliary/PotentialCollectiveFailureTest.cpp'],
+    [
+        'test_potential_collective_failure',
+        'gpr/auxiliary/PotentialCollectiveFailureTest.cpp',
+    ],
     ['test_force_norm', 'gpr/auxiliary/ForceNormTest.cpp'],
     [
         'test_measured_curvature',

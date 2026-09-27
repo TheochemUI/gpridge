@@ -38,7 +38,7 @@ TEST(PotentialCollectiveFailure, RejectsFailuresOnAnyOwnerAndRecovers)
     configuration.atomicNrs.resize(1, 1);
     configuration.atomicNrs.setConstant(1);
     gpr::vector3_reg box[3] = {Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(),
-                              Eigen::Vector3d::Zero()};
+                               Eigen::Vector3d::Zero()};
     aux::ProblemSetUp setup;
     for (const int images: {1, 2, ranks + 1}) {
         for (const int failure_kind: {0, 1, 2}) {
@@ -60,7 +60,8 @@ TEST(PotentialCollectiveFailure, RejectsFailuresOnAnyOwnerAndRecovers)
                     forces[0] = -2.0 * positions[0];
                     if (!fail || positions[0] != failing_position) return;
                     if (failure_kind == 0)
-                        throw std::runtime_error("oracle failure on image owner");
+                        throw std::runtime_error(
+                            "oracle failure on image owner");
                     if (failure_kind == 1)
                         *energy = std::numeric_limits<double>::quiet_NaN();
                     else
@@ -76,7 +77,8 @@ TEST(PotentialCollectiveFailure, RejectsFailuresOnAnyOwnerAndRecovers)
             }
             EXPECT_EQ(error, failure_kind == 0
                                  ? "oracle failure on image owner"
-                                 : "Potential evaluation returned nonfinite energy or forces");
+                                 : "Potential evaluation returned nonfinite "
+                                   "energy or forces");
             EXPECT_FALSE(observation.E.allFinite());
             EXPECT_FALSE(observation.G.allFinite());
             gpr::Index_t total_attempts = attempts;
@@ -93,7 +95,8 @@ TEST(PotentialCollectiveFailure, RejectsFailuresOnAnyOwnerAndRecovers)
                 configuration, box, observation, potential, calls));
             EXPECT_EQ(calls, previous_calls + images);
             for (int row = 0; row < images; ++row) {
-                EXPECT_DOUBLE_EQ(observation.E(row, 0), (row + 1.0) * (row + 1.0));
+                EXPECT_DOUBLE_EQ(observation.E(row, 0),
+                                 (row + 1.0) * (row + 1.0));
                 EXPECT_DOUBLE_EQ(observation.G(row, 0), 2.0 * (row + 1.0));
                 EXPECT_DOUBLE_EQ(observation.G(row, 1), 0.0);
                 EXPECT_DOUBLE_EQ(observation.G(row, 2), 0.0);
