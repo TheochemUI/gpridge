@@ -656,11 +656,22 @@ TEST(ManifoldEnergyForceKernelTest, DirectContractionsPreserveDenseDerivatives)
                              .array() *
                          kernel.covarianceBlock(left, right, a, b).array())
                             .sum();
-            for (int threads: {1, 3})
-                EXPECT_NEAR(kernel.contractJointEnergyGradientCrossCovariance(
-                                left, right, weight, context,
-                                gpr::linalg::LocalExecutor(threads)),
-                            expected, 5e-13 * (1.0 + std::abs(expected)));
+            for (int threads: {1, 3}) {
+                if (threads > 1 &&
+                    !gpr::linalg::LocalExecutor::parallelAvailable()) {
+                    EXPECT_THROW(
+                        kernel.contractJointEnergyGradientCrossCovariance(
+                            left, right, weight, context,
+                            gpr::linalg::LocalExecutor(threads)),
+                        std::invalid_argument);
+                } else {
+                    EXPECT_NEAR(
+                        kernel.contractJointEnergyGradientCrossCovariance(
+                            left, right, weight, context,
+                            gpr::linalg::LocalExecutor(threads)),
+                        expected, 5e-13 * (1.0 + std::abs(expected)));
+                }
+            }
         }
         const Eigen::MatrixXd empty(0, left.cols());
         EXPECT_EQ(kernel.contractJointEnergyGradientCrossCovariance(
