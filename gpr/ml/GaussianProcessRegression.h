@@ -3002,11 +3002,11 @@ private:
     void calculateBackgroundPotentialDispatched(Observation& observation);
     void calculateBackgroundObservationPosteriorCovariance(
         const EigenMatrix& positions, EigenMatrix& covariance,
-        bool allow_hssvd_local);
+        bool allow_hssvd_local, bool diagonal_only = false);
     [[nodiscard]] bool calculateObservationPosteriorCovarianceSubset(
         const EigenMatrix& positions, const EigenMatrix& query_rows,
         const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
-        EigenMatrix& K_post);
+        EigenMatrix& K_post, bool diagonal_only = false);
     /// Select the subset for `positions` and cache its factor; false when
     /// the subset is off or would be the whole training set.
     [[nodiscard]] bool prepareVarianceSubset(const EigenMatrix& positions);
