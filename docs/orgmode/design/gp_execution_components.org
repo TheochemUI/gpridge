@@ -141,3 +141,47 @@ The BLACS conversion types and system-handle lifetime follow
 [[https://www.netlib.org/scalapack/explore-html/db/de5/sys2blacs___8c_source.html][Csys2blacs_handle]],
 [[https://www.netlib.org/scalapack/explore-html/db/dd0/blacs2sys___8c_source.html][Cblacs2sys_handle]],
 and [[https://netlib.org/scalapack/explore-html/da/d32/free__handle___8c_source.html][Cfree_blacs_system_handle]].
+
+* Dense covariance and bounded derivative storage
+
+For A anchor geometries, Q query geometries, and d Cartesian coordinates,
+write the joint covariance in anchor/query order as
+
+#+begin_example
+K = [ Kaa  Kaq ],  H = Kaa + anchor_noise,  W = H^(-1) Kaq,
+    [ Kqa  Kqq ]
+S = Kqq - Kqa W,   B = [ -W ; I ].
+#+end_example
+
+If Z is the symmetric likelihood weight on S, then
+=dS = B^T dK B= and the Frobenius adjoint is =B Z B^T=. A row selector R
+satisfies =R (B Z B^T) = (R B) Z B^T=. The fit evaluates this product for
+16 geometry rows at a time, retaining every energy and Cartesian-gradient
+channel in a batch. Kernel entries are contracted directly with these rows;
+no full covariance derivative or full joint adjoint is needed. The factor
+and the borrowed fixed covariance retain their existing ownership.
+
+The joint order is =(A + Q) (d + 1)=. A dense joint matrix needs eight
+bytes times the square of that order in double precision; the batched
+adjoint needs at most =16 (d + 1)= rows of that matrix. The implementation
+also retains the anchor/query solve weights and the query likelihood weight.
+These are storage bounds, not measurements of total resident memory.
+
+[[https://docs.metatensor.org/latest/core/overview.html][Metatensor]] uses labeled sparse blocks with dense arrays inside each block.
+Its [[https://docs.metatensor.org/latest/core/tutorials/3-managing-gradients.html][gradient representation]] can omit structurally zero sample/atom derivatives.
+Those missing entries differ from the generally nonzero correlations between
+observations of a Gaussian-process energy surface. The exact fit keeps these
+correlations and partitions their computation. It does not impose a distance
+cutoff, discard small covariance entries, or change the observation noise.
+
+Geometry pairs in each contraction are divided over the supplied MPI group;
+local workers own independent scalar sums. Failure status is shared before
+the scalar result is reduced. Conditioning continues to use the selected
+ScaLAPACK or SLATE factor and solve operations. Energy/force units and the
+physical force stopping criterion are independent of this storage layout.
+
+=scripts/derive_conditional_cholesky.py= checks the Schur derivative and its
+row-partitioned contraction with SymPy. The =adjoint_rows= theorem in
+=proofs/lean/GprOptim/ObservationEquilibration.lean= proves the row selection
+identity for arbitrary finite matrix dimensions. Numerical regressions compare
+bounded blocks and contracted chart derivatives with dense channel formulas.
