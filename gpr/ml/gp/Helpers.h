@@ -86,9 +86,11 @@ inline Eigen::VectorXd constantCovarianceUpdate(ConstantCF* constant,
                                                 const Eigen::VectorXd& indices)
 {
     Eigen::VectorXd update = Eigen::VectorXd::Zero(indices.size());
-    if (constant != nullptr)
-        update.head(leadingDerivativeBlockSize(indices, 0.0))
-            .setConstant(std::sqrt(constant->getConstSigma2()));
+    if (constant != nullptr) {
+        const double amplitude = std::sqrt(constant->getConstSigma2());
+        for (Eigen::Index row = 0; row < indices.size(); ++row)
+            if (indices(row) == 0.0) update(row) = amplitude;
+    }
     return update;
 }
 
