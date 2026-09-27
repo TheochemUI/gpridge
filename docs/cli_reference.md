@@ -247,6 +247,8 @@ surrogate is built, trained, and trusted.
 | `--uma-charge N` | int | 0 | UMA total charge. |
 | `--uma-spin N` | int | 1 | UMA spin multiplicity. |
 | `--metatomic-rotations N` | long | 0 | SO(3) rotational averaging count for metatomic predictions. |
+| `--metatomic-lebedev N` | int | 0 | Opt-in Lebedev-Laikov node set for SO(3) averaging: `0` (off), `6`, `14`, or `26`. Default `0` leaves the rotation-count path unchanged. |
+| `--oracle-ira-align <bool>` | bool | false | Rigid IRA alignment of each geometry onto the reactant immediately before the oracle energy evaluation. Default false, so a rotated geometry is evaluated unchanged. |
 | `--metatomic-so3-probe <bool>` | bool | false | Probe SO(3) sensitivity instead of applying the averaging policy. |
 | `--metatomic-deterministic <bool>` | bool | false | Force deterministic torch execution. |
 | `--metatomic-so3-policy <policy>` | enum | `adaptive` | One of `raw`, `adaptive`, `always`. Invalid values exit with an error. |
