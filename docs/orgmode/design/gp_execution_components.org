@@ -160,6 +160,8 @@ satisfies =R (B Z B^T) = (R B) Z B^T=. The fit evaluates this product for
 channel in a batch. Kernel entries are contracted directly with these rows;
 no full covariance derivative or full joint adjoint is needed. The factor
 and the borrowed fixed covariance retain their existing ownership.
+Prepared contractions evaluate the chart coordinates and Jacobians once,
+then borrow the requested geometry rows for every parameter and batch.
 
 The joint order is =(A + Q) (d + 1)=. A dense joint matrix needs eight
 bytes times the square of that order in double precision; the batched
@@ -173,6 +175,13 @@ Those missing entries differ from the generally nonzero correlations between
 observations of a Gaussian-process energy surface. The exact fit keeps these
 correlations and partitions their computation. It does not impose a distance
 cutoff, discard small covariance entries, or change the observation noise.
+
+The SOAP decoder uses metatensor's labeled gradient samples to allocate only
+the movable Cartesian rows. Frozen atoms retain their descriptor values and
+their contribution to the energy kernel. For N environments, M movable atoms
+and F descriptor features, the decoded Jacobians occupy =N (3M) F= doubles
+instead of =N (3N) F= doubles plus a selected-row copy. This does not change
+the dense block storage within featomic or the exact GP covariance.
 
 Geometry pairs in each contraction are divided over the supplied MPI group;
 local workers own independent scalar sums. Failure status is shared before
