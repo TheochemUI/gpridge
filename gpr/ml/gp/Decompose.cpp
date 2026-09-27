@@ -2362,7 +2362,13 @@ bool GaussianProcessRegression::trainingFactorAppendable(
 #ifdef GPR_LINALG_SCALAPACK
     const auto& signature = distributed_factor_signature_;
     if (!signature.valid || sexpat_cov_func == nullptr ||
-        signature.rows.rows() <= 0 || !training_cholesky_is_distributed_)
+        signature.rows.rows() <= 0 || !training_cholesky_is_distributed_ ||
+        use_correction_ || principled_nugget_ ||
+        sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel() ||
+        signature.configured_jitter != jitter_sigma2 ||
+        !detail::sameSexpatGeometry(signature.kernel_configuration,
+                                   sexpat_cov_func->getConfInfo()))
         return false;
     return observations > signature.observations &&
            signature.theta == sexpat_cov_func->combineParameters();
