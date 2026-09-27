@@ -815,16 +815,6 @@ void GaussianProcessRegression::
         // Host-wide free memory does not bound a process group's allocation.
         {
             const Eigen::Index n_channels = query_rows.rows();
-            auto& distributed_state = backend().distributed();
-            const Eigen::Index tile_size = distributed_state.block_size();
-            const Eigen::Index channels_per_observation = dimensions + 1;
-            const Eigen::Index padding_multiple =
-                std::lcm(tile_size, channels_per_observation);
-            const Eigen::Index n_padded =
-                padding_multiple > 0
-                    ? ((n_channels + padding_multiple - 1) / padding_multiple) *
-                          padding_multiple
-                    : n_channels;
             std::vector<Index_t> query_permutation(
                 static_cast<std::size_t>(n_channels));
             for (Eigen::Index image = 0; image < n_query; ++image) {
@@ -837,14 +827,11 @@ void GaussianProcessRegression::
                 }
             }
 
-            EigenMatrix query_rows_permuted(n_padded, query_rows.cols());
-            Eigen::VectorXd query_indices_permuted(n_padded);
-            for (Eigen::Index row = 0; row < n_padded; ++row) {
+            EigenMatrix query_rows_permuted(n_channels, query_rows.cols());
+            Eigen::VectorXd query_indices_permuted(n_channels);
+            for (Eigen::Index row = 0; row < n_channels; ++row) {
                 const Index_t source =
-                    row < n_channels
-                        ? query_permutation[static_cast<std::size_t>(row)]
-                        : (row % channels_per_observation) * n_query + n_query -
-                              1;
+                    query_permutation[static_cast<std::size_t>(row)];
                 query_rows_permuted.row(row) = query_rows.row(source);
                 query_indices_permuted(row) = query_indices(source);
             }
@@ -864,7 +851,7 @@ void GaussianProcessRegression::
                 backend().forward_solve_mat_bilinear_distributed(
                     L, std::move(cross_covariance), descriptor,
                     static_cast<int>(training_rows.rows()),
-                    static_cast<int>(n_padded));
+                    static_cast<int>(n_channels));
             EigenMatrix projected_derivative_major =
                 EigenMatrix::Zero(n_channels, n_channels);
             for (Eigen::Index row = 0; row < n_channels; ++row) {
