@@ -11,11 +11,11 @@
  */
 
 #include "GaussianProcessRegression.h"
-#include "PhaseTimers.h"
 
 #include <cstdio>
 
 #include "HyperparameterDomain.h"
+#include "PhaseTimers.h"
 
 #ifdef GPR_PREDICT_VIA_PCG
 #include "../linalg/IterativeSolver.h"
@@ -507,7 +507,6 @@ void GaussianProcessRegression::configureZBLPriorMean(
     }
 }
 
-
 GaussianProcessRegression::LengthScaleFitState
 GaussianProcessRegression::lengthScaleFitState() const
 {
@@ -619,7 +618,8 @@ void GaussianProcessRegression::poolDescriptorScaleByTies(
         const auto lead = static_cast<std::size_t>(ties.leader[t]);
         ++members[lead];
         const double scale = scales(t);
-        if (std::isfinite(scale) && scale > 0.0) variance[lead] += scale * scale;
+        if (std::isfinite(scale) && scale > 0.0)
+            variance[lead] += scale * scale;
     }
     for (Index_t t = 0; t < ties.count(); ++t) {
         const auto lead = static_cast<std::size_t>(ties.leader[t]);
@@ -1295,8 +1295,8 @@ void GaussianProcessRegression::setHyperparameters(
         // run's own hierarchical prior is in force: the anchored types
         // carry a log-Gaussian in every prior branch of the kernel
         // (setHierarchicalAnchorMask), the others keep what they had.
-        applyPopulationPrior(conf_info, ls_k, use_ls_prior ? ls_prior_s2_log
-                                                            : 0.0);
+        applyPopulationPrior(conf_info, ls_k,
+                             use_ls_prior ? ls_prior_s2_log : 0.0);
     }
 
     if (update_sqrt_prior && std::isfinite(target_variance) &&
