@@ -163,7 +163,8 @@ TEST(FeatomicEnvironmentTest, SelectedRowsPreserveFullSystemCovariance)
     configuration.atomicNrs.resize(1, 4);
     configuration.atomicNrs << 8, 1, 6, 1;
     configuration.is_frozen.resize(1, 4);
-    configuration.is_frozen << FROZEN_ATOM, MOVING_ATOM, FROZEN_ATOM, MOVING_ATOM;
+    configuration.is_frozen << FROZEN_ATOM, MOVING_ATOM, FROZEN_ATOM,
+        MOVING_ATOM;
     configuration.atoms_mov.resize(2);
     const auto selected =
         gpr::FeatomicEnvironmentDescriptor::forConfiguration(configuration);
@@ -197,7 +198,8 @@ TEST(FeatomicEnvironmentTest, SelectedRowsPreserveFullSystemCovariance)
     const gpr::SpeciesEnvironmentKernel full_kernel(
         [&full](const Eigen::VectorXd& x) { return full(x); }, lengths, 1.7);
     const gpr::SpeciesEnvironmentKernel selected_kernel(selected, lengths, 1.7);
-    const Eigen::MatrixXd expected = full_kernel.jointEnergyGradientCovariance(all);
+    const Eigen::MatrixXd expected =
+        full_kernel.jointEnergyGradientCovariance(all);
     const Eigen::MatrixXd actual =
         selected_kernel.jointEnergyGradientCovariance(moving);
     const std::array<Eigen::Index, 7> channels{0, 4, 5, 6, 10, 11, 12};
