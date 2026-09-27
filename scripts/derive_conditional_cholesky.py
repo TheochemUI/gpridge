@@ -24,6 +24,21 @@ def main():
     conditional = query - cross.T * anchors.inv() * cross
     assert sp.simplify(conditional.inv()[0] - kernel.inv()[2, 2]) == 0
 
+    transport = (-anchors.inv() * cross).col_join(sp.eye(1))
+    transported_derivative = transport.T * derivative * transport
+    assert sp.simplify(conditional.diff(theta) - transported_derivative) == sp.zeros(1)
+    q = sp.symbols("weight", real=True)
+    adjoint = transport * sp.Matrix([[q]]) * transport.T
+    dense_product = sum(adjoint.multiply_elementwise(derivative))
+    # Row selections partition the Frobenius contraction without dropping
+    # any off-diagonal covariance term.
+    streamed_product = sum(
+        sum(adjoint[first:first + 1, :].multiply_elementwise(derivative[first:first + 1, :]))
+        for first in range(3)
+    )
+    assert sp.simplify(dense_product - streamed_product) == 0
+    assert sp.simplify(dense_product - q * conditional.diff(theta)[0]) == 0
+
     # A fitted anchor square root defines the same conditioning operator
     # through two triangular solves; ownership does not change its covariance.
     a, b = sp.symbols("a b", positive=True)
