@@ -66,7 +66,8 @@ inline StationaryCurvaturePosterior stationaryCurvaturePosterior(
 {
     StationaryCurvaturePosterior out;
     if (!(std::isfinite(c) && std::isfinite(c_spread) && std::isfinite(f) &&
-          std::isfinite(f_spread) && std::isfinite(b) && std::isfinite(b_spread)) ||
+          std::isfinite(f_spread) && std::isfinite(b) &&
+          std::isfinite(b_spread)) ||
         samples < 4)
         return out;
     // A mode and its negative describe the same stationary point. Reflect
@@ -100,7 +101,8 @@ inline StationaryCurvaturePosterior stationaryCurvaturePosterior(
     // upper bound.
     const double q = 0.1587;
     const auto rank_low = static_cast<Eigen::Index>(std::floor(q * total));
-    const auto rank_high = static_cast<Eigen::Index>(std::floor((1.0 - q) * total));
+    const auto rank_high =
+        static_cast<Eigen::Index>(std::floor((1.0 - q) * total));
     const Eigen::Index n_roots = static_cast<Eigen::Index>(roots.size());
     out.lower = rank_low < undetermined
                     ? -std::numeric_limits<double>::infinity()
@@ -113,20 +115,19 @@ inline StationaryCurvaturePosterior stationaryCurvaturePosterior(
         out.lower = -std::numeric_limits<double>::infinity();
         out.upper = std::numeric_limits<double>::infinity();
     }
-    const double discriminant_spread =
-        std::sqrt(std::pow(2.0 * c * c_spread, 2) +
-                  std::pow(2.0 * b * f_spread, 2) +
-                  std::pow(2.0 * f * b_spread, 2));
+    const double discriminant_spread = std::sqrt(
+        std::pow(2.0 * c * c_spread, 2) + std::pow(2.0 * b * f_spread, 2) +
+        std::pow(2.0 * f * b_spread, 2));
     const double margin = c * c - discriminant_spread;
-    out.force_target = std::abs(b) > 0.0 && margin > 0.0
-                           ? margin / (2.0 * std::abs(b))
-                           : (margin > 0.0 ? std::numeric_limits<double>::infinity() : 0.0);
+    out.force_target =
+        std::abs(b) > 0.0 && margin > 0.0
+            ? margin / (2.0 * std::abs(b))
+            : (margin > 0.0 ? std::numeric_limits<double>::infinity() : 0.0);
     out.force_decidable =
         std::isfinite(out.force_target) && out.force_target >= f_spread;
     out.valid = true;
     return out;
 }
-
 
 }  // namespace gpr::optim
 
