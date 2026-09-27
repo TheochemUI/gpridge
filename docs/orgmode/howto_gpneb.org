@@ -305,8 +305,10 @@ task also enables the explicit rgpot provider options =use_rgpot_xtb= and
 =NWCHEMC_LIBRARY= / =RGPOT_NWCHEMC_ENGINE= at =libnwchemc.so= at runtime:
 
 The environment name is historical: use it for dependencies, then select
-=linalg_backend= explicitly. The paper benchmark build uses =slate=; ScaLAPACK
-is retained as a legacy control backend.
+=linalg_backend= explicitly to choose =slate= or =scalapack=. The
+=jcim-method-c555918f7= reference runtime uses ScaLAPACK. Reproducing its
+measurements requires the recorded runtime and protocol; the environment
+name alone does not select a backend.
 
 #+BEGIN_SRC bash
 pixi install -e scalapack
