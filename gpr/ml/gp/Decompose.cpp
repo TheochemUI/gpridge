@@ -2615,8 +2615,11 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
 
     assemble_regularized_C(0.);
 
-    if (timedCholesky(C, L) &&
-        backend().cholesky_rank_update(L, constant_update)) {
+    const auto factor_covariance = [&](const EigenMatrix& matrix) {
+        return timedCholesky(matrix, L) &&
+               backend().cholesky_rank_update(L, constant_update);
+    };
+    if (detail::factorCovarianceOrSymmetricPart(C, factor_covariance)) {
         C.noalias() += constant_update * constant_update.transpose();
         record_serial_signature();
         return true;
