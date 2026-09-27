@@ -1,0 +1,19 @@
+prec = 256!;
+display = decimal!;
+/* A force block below the atom threshold can exceed the two-tolerance
+   global-norm threshold under replication. Check binary64 accumulation
+   with a strict margin at the published force tolerance and two scales. */
+for tolerance in [|0.001, 0.0514221, 1|] do {
+    threshold = round(tolerance, D, RN);
+    atom = round(0.75 * threshold, D, RN);
+    atom_square = round(atom * atom, D, RN);
+    total = 0;
+    for i from 1 to 37 do total = round(total + atom_square, D, RN);
+    euclidean = round(sqrt(total), D, RN);
+    exact_square = 37 * atom^2;
+    allowance = 80 * 2^(-52) * exact_square;
+    print("CHECK atom_below_threshold", atom < threshold);
+    print("CHECK total_above_basin_threshold", euclidean > 2 * threshold);
+    print("CHECK accumulated_rounding", abs(total - exact_square) <= allowance);
+};
+quit;
