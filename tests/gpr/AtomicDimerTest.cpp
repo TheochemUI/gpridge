@@ -7304,6 +7304,93 @@ void AtomicDimerTest::verifyMeasuredRotationStopsAtResolution()
     EXPECT_EQ(dimer.getTotalForceCalls(), measured);
 }
 
+void AtomicDimerTest::verifyMeasuredRotationIgnoresEnergyResolution()
+{
+    initializeRecoveryCommunicator();
+    struct Result {
+        std::vector<gpr::Coord> orientations;
+        std::uint64_t calls = 0;
+        bool certified = false;
+        double curvature = 0.0;
+    };
+    const auto solve = [&](bool noisy_energy) {
+        atmd::AtomicDimer measured;
+        initializeDimerForFirstStepTrustTest(measured);
+        measured.transition_param.rotrem_thresh = 0.0;
+        measured.project_measured_rotations_ = false;
+        measured.stop_citeria_dimer.angle_rotation = 1e-6;
+        measured.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+        gpr::Observation midpoint;
+        midpoint.R = measured.middle_point_init.R;
+        midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+        midpoint.G = gpr::Coord::Zero(1, 6);
+        gpr::Coord orientation(1, 6);
+        orientation << -0.2, -0.7, -0.5, 0.2, 0.7, 0.5;
+        orientation.normalize();
+        // The relative coordinates have physical Hessian eigenvalues -4, 1,
+        // and 6. Energy errors exceed the rotational work at small steps;
+        // every measured force still belongs to the same quadratic surface.
+        const auto surface = [&](long n, const double* r, double* force,
+                                 double* energy) {
+            const double x = r[3] - r[0];
+            const double y = r[4] - r[1];
+            const double z = r[5] - r[2] - 3.5;
+            *energy = -x * x + 0.25 * y * y + 1.5 * z * z;
+            if (noisy_energy)
+                *energy += 1e5 + 1e-5 * std::sin(1e6 * (x + y + z));
+            std::fill(force, force + 3 * n, 0.0);
+            force[0] = -2.0 * x;
+            force[1] = 0.5 * y;
+            force[2] = 3.0 * z;
+            force[3] = -force[0];
+            force[4] = -force[1];
+            force[5] = -force[2];
+        };
+        std::size_t calls = 0;
+        pot::PotentialWrapper oracle([&](long n, const double* r, const int*,
+                                         double* force, double* energy,
+                                         double*, const double*) {
+            ++calls;
+            surface(n, r, force, energy);
+        });
+        measured.image1.R = midpoint.R + measured.dimer_sep * orientation;
+        measured.image1.G.resize(1, 6);
+        measured.image1.E.resize(1, 1);
+        surface(2, measured.image1.R.data(), measured.image1.G.data(),
+                measured.image1.E.data());
+        measured.image1.G *= -1.0;
+        gpr::LBFGSInfo history;
+        history.num_lbfgs_iter = 6;
+        history.num_cg_iter = 6;
+        Result result;
+        for (int round = 0; round < 24 && !result.certified; ++round) {
+            const auto before = totalRecoveryCalls(calls);
+            result.certified = measured.refineMeasuredMode(
+                midpoint, orientation, oracle, history);
+            EXPECT_LE(totalRecoveryCalls(calls) - before, 2u);
+            result.orientations.push_back(orientation);
+            EXPECT_NEAR(orientation.norm(), 1.0, 1e-12);
+            EXPECT_NEAR((orientation.leftCols(3) + orientation.rightCols(3))
+                            .norm(),
+                        0.0, 1e-12);
+        }
+        result.curvature = measured.latest_mode_curvature_;
+        result.calls = totalRecoveryCalls(calls);
+        EXPECT_EQ(measured.getTotalForceCalls(), result.calls);
+        return result;
+    };
+    const Result exact = solve(false), noisy = solve(true);
+    EXPECT_TRUE(exact.certified);
+    EXPECT_TRUE(noisy.certified);
+    EXPECT_NEAR(exact.curvature, -4.0, 1e-8);
+    EXPECT_DOUBLE_EQ(noisy.curvature, exact.curvature);
+    EXPECT_EQ(noisy.calls, exact.calls);
+    ASSERT_EQ(noisy.orientations.size(), exact.orientations.size());
+    for (std::size_t i = 0; i < exact.orientations.size(); ++i)
+        EXPECT_TRUE((noisy.orientations[i].array() ==
+                     exact.orientations[i].array()).all());
+}
+
 // A handed-over archive spans a whole path; the hyperparameter subset of a
 // seeded search is drawn from the rows within the search's own footprint,
 // not from the path's ends.
@@ -7930,6 +8017,11 @@ TEST_F(AtomicDimerTest, FittedKernelRetainedUntilMeasuredRowsContradict)
 TEST_F(AtomicDimerTest, MeasuredRotationStopsAtTheOracleResolution)
 {
     verifyMeasuredRotationStopsAtResolution();
+}
+
+TEST_F(AtomicDimerTest, MeasuredRotationIgnoresEnergyResolution)
+{
+    verifyMeasuredRotationIgnoresEnergyResolution();
 }
 
 TEST_F(AtomicDimerTest, HyperparameterPoolFollowsTheSearchFootprint)
