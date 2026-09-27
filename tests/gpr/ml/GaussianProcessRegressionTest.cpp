@@ -9267,7 +9267,8 @@ TEST_F(GaussianProcessRegressionTest,
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
     const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 8, 31);
     gpr::Observation training;
-    training.R = set.x.topRows(set.n_conf);
+    // The repeated kernel rows end with an observation-operator index.
+    training.R = set.x.topLeftCorner(set.n_conf, 9);
     training.E = set.y.head(set.n_conf);
     training.G.resize(set.n_conf, 9);
     for (Eigen::Index dim = 0; dim < 9; ++dim)
