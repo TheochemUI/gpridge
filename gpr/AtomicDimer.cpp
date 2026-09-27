@@ -1782,6 +1782,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     const auto stationary =
                         gpr::optim::stationaryCurvaturePosterior(
                             weak, resolution(weakest), f, sigma_f, b, sigma_b);
+                    const double force_target =
+                        stationary.force_target /
+                        gpr::forceDualNorm(mode, convergence_force_norm);
                     log_man << "Smoothed dimer spectrum: mode " << weakest
                             << " at the stationary point: curvature in ["
                             << stationary.lower << ", " << stationary.upper
@@ -1791,19 +1794,19 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                             << stationary.force_target << ".\n";
                     if (stationary.valid && !(stationary.upper < 0.0) &&
                         stationary.force_decidable &&
-                        stationary.force_target < stop_citeria_dimer.force) {
+                        std::isfinite(force_target) && force_target > 0.0 &&
+                        force_target < stop_citeria_dimer.force) {
                         log_man << "Smoothed dimer spectrum: converging the "
                                    "midpoint force to "
-                                << stationary.force_target << " (from "
+                                << force_target << " (from "
                                 << stop_citeria_dimer.force
                                 << ") before deciding mode " << weakest
                                 << ".\n";
                         if (!std::isfinite(last_certificate_force_target_))
                             configured_force_criterion_ =
                                 stop_citeria_dimer.force;
-                        stop_citeria_dimer.force = stationary.force_target;
-                        last_certificate_force_target_ =
-                            stationary.force_target;
+                        stop_citeria_dimer.force = force_target;
+                        last_certificate_force_target_ = force_target;
                         if (smoothed.hessian.rows() == dimension)
                             last_certificate_hessian_ = physical *
                                                         smoothed.hessian *
