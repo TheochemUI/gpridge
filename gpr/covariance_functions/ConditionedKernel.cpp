@@ -37,8 +37,8 @@ Eigen::MatrixXd conditionalCovariance(const Eigen::MatrixXd& query,
     return symmetric(query - anchor_query.transpose() * weights);
 }
 
-bool validOnAllRanks(
-    bool valid, const std::shared_ptr<linalg::DistributedState>& execution)
+bool validOnAllRanks(bool valid,
+                     const std::shared_ptr<linalg::DistributedState>& execution)
 {
 #ifdef GPR_LINALG_SCALAPACK
     if (execution) {
@@ -285,8 +285,7 @@ bool ConditionalKernelProjection::prepareJoint(
             anchor_rows > 0 && query_rows > 0 && dimensions > 0 &&
                 joint.rows() == na + nq && joint.cols() == na + nq &&
                 joint.allFinite() && anchor_noise.size() == na &&
-                anchor_noise.allFinite() &&
-                (anchor_noise.array() >= 0.0).all(),
+                anchor_noise.allFinite() && (anchor_noise.array() >= 0.0).all(),
             execution))
         return false;
     anchor_rows_ = anchor_rows;
@@ -323,10 +322,9 @@ bool ConditionalKernelProjection::prepare(
     const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
     const std::shared_ptr<linalg::DistributedState>& execution)
 {
-    if (!validOnAllRanks(
-            fixed.size() == 0 || (fixed.rows() == joint.rows() &&
-                                  fixed.cols() == joint.cols()),
-            execution)) {
+    if (!validOnAllRanks(fixed.size() == 0 || (fixed.rows() == joint.rows() &&
+                                               fixed.cols() == joint.cols()),
+                         execution)) {
         valid_ = false;
         factor_.reset();
         return false;
@@ -350,8 +348,7 @@ bool ConditionalKernelProjection::prepare(
                 anchors.cols() == query.cols() && anchors.allFinite() &&
                 query.allFinite() &&
                 anchor_noise.size() == anchors.rows() * (anchors.cols() + 1) &&
-                anchor_noise.allFinite() &&
-                (anchor_noise.array() >= 0.0).all(),
+                anchor_noise.allFinite() && (anchor_noise.array() >= 0.0).all(),
             execution))
         return false;
     anchor_rows_ = anchors.rows();
@@ -485,10 +482,10 @@ bool ConditionalKernelProjection::prepareBlocks(
     }
 #endif
     if (!validOnAllRanks(anchor_shape_valid && aq.rows() == na &&
-                            aq.cols() == nq && qq.rows() == nq &&
-                            qq.cols() == nq && aa.allFinite() &&
-                            aq.allFinite() && qq.allFinite(),
-                        execution))
+                             aq.cols() == nq && qq.rows() == nq &&
+                             qq.cols() == nq && aa.allFinite() &&
+                             aq.allFinite() && qq.allFinite(),
+                         execution))
         return false;
     factor_ = std::make_unique<Factor>();
     if (aa.size()) aa.diagonal() += anchor_noise;
