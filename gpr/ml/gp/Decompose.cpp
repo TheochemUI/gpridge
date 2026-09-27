@@ -11,6 +11,7 @@
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
 #include "Helpers.h"
+#include "KernelGeometryIdentity.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
@@ -2113,11 +2114,15 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     // O(n^2 k)), L22 L22^T = C - L21 L21^T (O(n k^2 + k^3)). The new
     // blocks carry the constant-kernel update the cached factor holds as
     // a rank-one update, and the jitter the cached factor was built with;
-    // each row's principled nugget is the one of the count at which it
-    // was appended.
+    // a count-dependent nugget requires a full rebuild.
     auto attempt_append = [&]() -> bool {
         auto& signature = distributed_factor_signature_;
-        if (!signature.valid || use_correction_ || lik_gaussian == nullptr)
+        if (!signature.valid || use_correction_ || principled_nugget_ ||
+            lik_gaussian == nullptr || sexpat_cov_func->usesManifoldChart() ||
+            sexpat_cov_func->usesGeodesicHeatKernel() ||
+            signature.configured_jitter != jitter_sigma2 ||
+            !detail::sameSexpatGeometry(signature.kernel_configuration,
+                                       sexpat_cov_func->getConfInfo()))
             return false;
         const int n_old = static_cast<int>(signature.rows.rows());
         if (n_old <= 0 || n <= n_old || (n - n_old) % obs_tile_size != 0)
@@ -2260,9 +2265,14 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         signature.noise = lik_gaussian != nullptr ? training_noise(n)
                                                   : Eigen::VectorXd();
         signature.theta = sexpat_cov_func->combineParameters();
+        signature.kernel_configuration = sexpat_cov_func->getConfInfo();
         signature.observations = n_obs;
+        signature.configured_jitter = jitter_sigma2;
         signature.jitter = extra_jitter;
-        signature.valid = !use_correction_ && lik_gaussian != nullptr;
+        signature.valid = !use_correction_ && !principled_nugget_ &&
+                          lik_gaussian != nullptr &&
+                          !sexpat_cov_func->usesManifoldChart() &&
+                          !sexpat_cov_func->usesGeodesicHeatKernel();
     };
     if (attempt_factorization(0.0)) {
         st.claim_cached_L(this);
