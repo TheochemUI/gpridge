@@ -11,6 +11,7 @@
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
 #include "Helpers.h"
+#include "KernelGeometryIdentity.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
@@ -2405,52 +2406,12 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             signature.theta = sexpat_cov_func->combineParameters();
             signature.manifold_chart = sexpat_cov_func->usesManifoldChart();
             signature.geodesic_heat = sexpat_cov_func->usesGeodesicHeatKernel();
-            const AtomsConfiguration& kernel_conf =
-                sexpat_cov_func->getConfInfo();
-            signature.cell =
-                Eigen::Map<const Eigen::Matrix<double, 9, 1>>(kernel_conf.cell);
-            signature.frozen_roles.resize(kernel_conf.is_frozen.size());
-            for (Eigen::Index i = 0; i < kernel_conf.is_frozen.size(); ++i)
-                signature.frozen_roles(i) = kernel_conf.is_frozen.data()[i];
-            const auto& active = kernel_conf.atoms_froz_active.positions;
-            const auto& inactive = kernel_conf.atoms_froz_inactive.positions;
-            if (active.size() == 0) signature.frozen_active.resize(0);
-            else
-                signature.frozen_active = Eigen::Map<const Eigen::VectorXd>(
-                    active.data(), active.size());
-            if (inactive.size() == 0) signature.frozen_inactive.resize(0);
-            else
-                signature.frozen_inactive = Eigen::Map<const Eigen::VectorXd>(
-                    inactive.data(), inactive.size());
-            signature.pair_cutoff = kernel_conf.pair_cutoff;
-            signature.pair_cutoff_width = kernel_conf.pair_cutoff_width;
-            auto copy_index = [](const auto& matrix) {
-                Eigen::VectorXi out(matrix.size());
-                for (Eigen::Index i = 0; i < matrix.size(); ++i)
-                    out(i) = static_cast<int>(matrix.data()[i]);
-                return out;
-            };
-            signature.moving_types = copy_index(kernel_conf.atoms_mov.type);
-            signature.frozen_active_types =
-                copy_index(kernel_conf.atoms_froz_active.type);
-            signature.pair_type_rows = kernel_conf.pairtype.rows();
-            signature.pair_type_cols = kernel_conf.pairtype.cols();
-            signature.pair_types = copy_index(kernel_conf.pairtype);
+            signature.kernel_geometry = sexpat_cov_func->getConfInfo();
         } else {
             signature.theta.resize(0);
             signature.manifold_chart = false;
             signature.geodesic_heat = false;
-            signature.cell.setZero();
-            signature.frozen_roles.resize(0);
-            signature.frozen_active.resize(0);
-            signature.frozen_inactive.resize(0);
-            signature.pair_cutoff = 0.0;
-            signature.pair_cutoff_width = 0.0;
-            signature.moving_types.resize(0);
-            signature.frozen_active_types.resize(0);
-            signature.pair_type_rows = 0;
-            signature.pair_type_cols = 0;
-            signature.pair_types.resize(0);
+            signature.kernel_geometry = AtomsConfiguration{};
         }
         signature.valid = lik_gaussian != nullptr && sexpat_cov_func != nullptr &&
                           !use_correction_ && !principled_nugget_ &&
@@ -2477,53 +2438,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             signature.geodesic_heat)
             return false;
         // factor_epoch_ counts a fitted posterior, not an objective
-        // evaluation that borrows C and L. The cell and frozen atoms are
-        // part of the kernel even when theta and the moving rows match.
-        const AtomsConfiguration& kernel_conf = sexpat_cov_func->getConfInfo();
-        const Eigen::Matrix<double, 9, 1> cell_now =
-            Eigen::Map<const Eigen::Matrix<double, 9, 1>>(kernel_conf.cell);
-        if (signature.cell != cell_now) return false;
-        if (signature.frozen_roles.size() != kernel_conf.is_frozen.size())
-            return false;
-        for (Eigen::Index i = 0; i < signature.frozen_roles.size(); ++i) {
-            if (signature.frozen_roles(i) != kernel_conf.is_frozen.data()[i])
-                return false;
-        }
-        const auto& active_now = kernel_conf.atoms_froz_active.positions;
-        const auto& inactive_now = kernel_conf.atoms_froz_inactive.positions;
-        if (signature.frozen_active.size() != active_now.size() ||
-            signature.frozen_inactive.size() != inactive_now.size())
-            return false;
-        if (active_now.size() > 0 &&
-            !(signature.frozen_active.array() ==
-              Eigen::Map<const Eigen::VectorXd>(active_now.data(),
-                                                active_now.size())
-                  .array())
-                 .all())
-            return false;
-        if (inactive_now.size() > 0 &&
-            !(signature.frozen_inactive.array() ==
-              Eigen::Map<const Eigen::VectorXd>(inactive_now.data(),
-                                                inactive_now.size())
-                  .array())
-                 .all())
-            return false;
-        if (signature.pair_cutoff != kernel_conf.pair_cutoff ||
-            signature.pair_cutoff_width != kernel_conf.pair_cutoff_width)
-            return false;
-        auto same_index = [](const Eigen::VectorXi& saved, const auto& matrix) {
-            if (saved.size() != matrix.size()) return false;
-            for (Eigen::Index i = 0; i < saved.size(); ++i) {
-                if (saved(i) != static_cast<int>(matrix.data()[i])) return false;
-            }
-            return true;
-        };
-        if (signature.pair_type_rows != kernel_conf.pairtype.rows() ||
-            signature.pair_type_cols != kernel_conf.pairtype.cols() ||
-            !same_index(signature.moving_types, kernel_conf.atoms_mov.type) ||
-            !same_index(signature.frozen_active_types,
-                        kernel_conf.atoms_froz_active.type) ||
-            !same_index(signature.pair_types, kernel_conf.pairtype))
+        // evaluation that borrows C and L. Geometry identity, including the
+        // active type count, is detail::sameSexpatGeometry.
+        if (!detail::sameSexpatGeometry(signature.kernel_geometry,
+                                        sexpat_cov_func->getConfInfo()))
             return false;
         if (n_old <= 0 || n_rows <= n_old || L.rows() != n_old ||
             L.cols() != n_old || C.rows() != n_old || C.cols() != n_old)
