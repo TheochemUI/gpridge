@@ -2656,7 +2656,8 @@ void GaussianProcessRegression::calculateActivePosteriorVariance(
     } else {
         if (observation.R.cols() != state.observations.R.cols() ||
             !observation.R.allFinite())
-            throw std::invalid_argument("invalid active posterior query geometry");
+            throw std::invalid_argument(
+                "invalid active posterior query geometry");
         if (observation.R.rows() == 0) {
             observation.E.resize(1, 0);
             observation.G.resize(0, observation.R.cols());
@@ -2669,7 +2670,8 @@ void GaussianProcessRegression::calculateActivePosteriorVariance(
             observation.R, state.observations.R, cross);
         variance = diagonal.col(0);
         if (state.kernel) {
-            variance += state.kernel->jointEnergyGradientDiagonal(observation.R);
+            variance +=
+                state.kernel->jointEnergyGradientDiagonal(observation.R);
             cross += state.residual_cross(observation.R);
         }
         variance = state.posterior.predictVariance(variance, cross);
