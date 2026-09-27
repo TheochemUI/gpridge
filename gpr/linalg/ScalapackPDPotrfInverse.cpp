@@ -82,6 +82,43 @@ EigenMatrix ScalapackPDPotrfInverse::lowerFactor() const
     return lower;
 }
 
+CholeskyPanels ScalapackPDPotrfInverse::lowerFactorPanels() const
+{
+    require_factor();
+    const auto& st = state();
+    std::vector<Eigen::MatrixXd> panels;
+    constexpr int transfer_elements = 1024 * 1024;
+    const int panel_columns = std::min<int>(
+        CholeskyPanels::panel_columns, std::max(1, transfer_elements / n_));
+    double dummy = 0.0;
+    const double* source = L_dist_.empty() ? &dummy : L_dist_.data();
+    for (int first = 0; first < n_;) {
+        const int rows = n_ - first;
+        const int columns = std::min(panel_columns, rows);
+        Eigen::MatrixXd panel(rows, columns);
+        if (st.nprocs() == 1) {
+            for (int column = 0; column < columns; ++column)
+                std::copy_n(source + static_cast<std::size_t>(first + column) *
+                                         L_desc_[8] + first,
+                            rows, panel.col(column).data());
+        } else {
+            int descriptor[9], zero = 0, info = 0;
+            const int context = st.context();
+            descinit_(descriptor, &rows, &columns, &rows, &columns, &zero,
+                      &zero, &context, &rows, &info);
+            if (info != 0)
+                throw std::runtime_error("invalid Cholesky panel descriptor");
+            Cpdgemr2d(rows, columns, source, first + 1, first + 1, L_desc_,
+                      panel.data(), 1, 1, descriptor, context);
+            MPI_Bcast(panel.data(), rows * columns, MPI_DOUBLE, 0,
+                      st.world_comm());
+        }
+        panels.push_back(std::move(panel));
+        first += columns;
+    }
+    return CholeskyPanels(std::move(panels));
+}
+
 EigenMatrix ScalapackPDPotrfInverse::precision() const
 {
     require_factor();

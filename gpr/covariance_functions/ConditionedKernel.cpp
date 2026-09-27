@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "../auxiliary/MatrixComparison.h"
+#include "../linalg/CholeskyPanels.h"
 #include "../linalg/ScalapackPDPotrfInverse.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../linalg/DistributedState.h"
@@ -61,7 +62,7 @@ bool validOnAllRanks(bool valid,
 struct ConditionedKernel::State {
     std::shared_ptr<const KernelOperator> kernel;
     Coord anchors;
-    Eigen::MatrixXd lower;
+    linalg::CholeskyPanels lower;
     bool observation_major = false;
     CrossCovarianceFunction anchor_covariance;
 
@@ -76,8 +77,7 @@ struct ConditionedKernel::State {
                 result.row(row) = right.row((row % channels) * anchors.rows() +
                                             row / channels);
         }
-        lower.triangularView<Eigen::Lower>().solveInPlace(result);
-        lower.transpose().triangularView<Eigen::Upper>().solveInPlace(result);
+        lower.solveInPlace(result);
         if (observation_major) {
             typename Derived::PlainObject ordered = result;
             const Eigen::Index channels = anchors.cols() + 1;
@@ -99,11 +99,12 @@ ConditionedKernel::ConditionedKernel(
         noise.size() != anchors.rows() * (anchors.cols() + 1) ||
         !noise.allFinite() || (noise.array() < 0.0).any())
         throw std::invalid_argument("invalid conditioned kernel anchors");
-    state_->lower = kernel->jointEnergyGradientCovariance(anchors);
-    state_->lower.diagonal() += noise;
-    const Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> factor(state_->lower);
+    Eigen::MatrixXd lower = kernel->jointEnergyGradientCovariance(anchors);
+    lower.diagonal() += noise;
+    const Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> factor(lower);
     if (factor.info() != Eigen::Success)
         throw std::invalid_argument("conditioned kernel anchors are singular");
+    state_->lower = linalg::CholeskyPanels::fromLower(lower);
     state_->kernel = std::move(kernel);
     state_->anchors = std::move(anchors);
     state_->anchor_covariance =
@@ -528,10 +529,10 @@ std::shared_ptr<const KernelOperator> ConditionalKernelProjection::intoKernel(
     state->observation_major = factor_->observation_major;
 #ifdef GPR_LINALG_SCALAPACK
     if (factor_->distributed)
-        state->lower = factor_->distributed->lowerFactor();
+        state->lower = factor_->distributed->lowerFactorPanels();
     else
 #endif
-        state->lower = std::move(factor_->lower);
+        state->lower = linalg::CholeskyPanels::fromLower(factor_->lower);
     state->kernel = std::move(kernel);
     state->anchors = std::move(anchors);
     state->anchor_covariance =
