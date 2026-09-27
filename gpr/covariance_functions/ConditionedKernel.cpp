@@ -403,8 +403,21 @@ bool ConditionalKernelProjection::prepare(
         if (!factor_->distributed->factorise(std::move(local), descriptor,
                                              static_cast<int>(order)))
             return false;
-        const Eigen::MatrixXd aq =
-            kernel.jointEnergyGradientCrossCovariance(anchors, query);
+        Eigen::MatrixXd aq, qq;
+        try {
+            aq = kernel.jointEnergyGradientCrossCovariance(anchors, query);
+            qq = kernel.jointEnergyGradientCovariance(query);
+            const Eigen::Index query_order = query_rows_ * channels;
+            valid = aq.rows() == order && aq.cols() == query_order &&
+                    qq.rows() == query_order && qq.cols() == query_order &&
+                    aq.allFinite() && qq.allFinite();
+        } catch (const std::exception&) {
+            valid = 0;
+        }
+        if (execution->nprocs() > 1)
+            MPI_Allreduce(MPI_IN_PLACE, &valid, 1, MPI_INT, MPI_MIN,
+                          execution->world_comm());
+        if (!valid) return false;
         Eigen::MatrixXd ordered(aq.rows(), aq.cols());
         for (Eigen::Index row = 0; row < order; ++row)
             ordered.row(row) =
@@ -414,8 +427,7 @@ bool ConditionalKernelProjection::prepare(
         for (Eigen::Index row = 0; row < order; ++row)
             weights_.row((row % channels) * anchor_rows_ + row / channels) =
                 ordered.row(row);
-        covariance = conditionalCovariance(
-            kernel.jointEnergyGradientCovariance(query), aq, weights_);
+        covariance = conditionalCovariance(qq, aq, weights_);
         valid_ = covariance.allFinite() && weights_.allFinite();
         return valid_;
     }
