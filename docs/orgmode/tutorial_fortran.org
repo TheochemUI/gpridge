@@ -147,10 +147,14 @@ After training, the SCG optimizer has found the kernel hyperparameters:
 
   ! size(alpha) is the capacity sent to C. A short buffer returns
   ! GPR_ERR_INVALID_ARG and is left unchanged.
+  jitter = 0.0_c_double
   call model%get_jitter(jitter, ierr)
-  allocate(alpha(model%n_observations() * (1 + n_coords)))
-  call model%get_alpha(alpha, ierr)
+  if (ierr /= GPR_SUCCESS) error stop "jitter accessor failed"
   print *, "Jitter:", jitter
+  allocate(alpha(model%n_observations() * (1 + n_coords)))
+  alpha = 0.0_c_double
+  call model%get_alpha(alpha, ierr)
+  if (ierr /= GPR_SUCCESS) error stop "posterior accessor failed"
   print *, "First posterior weight:", alpha(1)
 #+END_SRC
 
