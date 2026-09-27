@@ -508,7 +508,8 @@ Eigen::MatrixXd ConditionalKernelProjection::adjointRows(
     for (Eigen::Index a = 0; a <= dimensions_; ++a) {
         if (anchor_count)
             query_weight.middleRows(a * count, anchor_count).noalias() =
-                -weights_.middleRows(a * anchor_rows_ + first, anchor_count) * qq;
+                -weights_.middleRows(a * anchor_rows_ + first, anchor_count) *
+                qq;
         if (query_count)
             query_weight.middleRows(a * count + anchor_count, query_count) =
                 qq.middleRows(a * query_rows_ + query_first, query_count);
