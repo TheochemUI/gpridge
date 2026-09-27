@@ -9686,6 +9686,89 @@ TEST_F(GaussianProcessRegressionTest,
     }
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       SubsetCovariancePreservesComposedKernelsAcrossBackendTiles)
+{
+    for (const int kernel_kind: {0, 1, 2, 3, 4}) {
+        for (const int block_size: {3, 10}) {
+            SCOPED_TRACE(::testing::Message() << kernel_kind << " " << block_size);
+            auto cfg = makePairLocalConfiguration();
+            if (kernel_kind == 1) {
+                cfg.pair_cutoff = 2.8;
+                cfg.pair_cutoff_width = 0.5;
+                cfg.cell[0] = cfg.cell[4] = cfg.cell[8] = 5.0;
+            }
+            const auto set = makePairLocalTrainingSet(cfg, 8, 31);
+            Observation training;
+            training.R = set.x.topLeftCorner(set.n_conf, 9);
+            training.E = set.y.head(set.n_conf);
+            training.G = EigenMatrix::Zero(set.n_conf, 9);
+            GaussianProcessRegression model;
+            configurePairLocalModel(model, cfg, pairLocalTheta());
+            model.setScalapackBlockSize(block_size);
+            model.setUseZBLPriorMean(false);
+            GPRSetup setup;
+            setup.jitter_sigma2 = 1e-3;
+            model.setParameters(setup);
+            model.setPrincipledNugget(true);
+            model.setKappaMax(1000.0);
+            auto& kernel = model.getSexpAtCovarianceFunction();
+            if (kernel_kind == 2 || kernel_kind == 4) {
+                const auto internals =
+                    std::make_shared<gpr::geometry::InternalCoordinateSet>(
+                        3, std::vector<char>{},
+                        std::vector<gpr::geometry::PrimitiveInternal>{
+                            gpr::geometry::PrimitiveInternal::bond(0, 1),
+                            gpr::geometry::PrimitiveInternal::bond(1, 2)});
+                kernel.setManifoldChart(
+                    std::make_shared<gpr::geometry::InternalCoordinateChart>(
+                        internals, training.R.row(0).transpose()), 0.5);
+            }
+            if (kernel_kind == 3 || kernel_kind == 4)
+                kernel.setGeodesicHeatReferencePath(training.R, 0.4);
+            model.updateModelWithFullData(training);
+            ASSERT_TRUE(model.isDecomposedSuccessfully());
+
+            EigenMatrix covariance;
+            model.evaluateTrainingCovarianceMatrix(
+                model.getRMatrix(), model.getRIndices(), covariance,
+                /*serial_per_rank=*/true);
+            covariance.diagonal().array() += setup.jitter_sigma2;
+            EigenMatrix query = training.R.topRows(2);
+            query.array() += 0.03;
+            EigenMatrix rows, prior, cross;
+            Eigen::VectorXd indices;
+            aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+                query, rows, indices);
+            model.evaluateCovarianceMatrix(rows, rows, indices, indices, prior,
+                                            /*serial_per_rank=*/true);
+            model.evaluateCovarianceMatrix(
+                model.getRMatrix(), rows, model.getRIndices(), indices, cross,
+                /*serial_per_rank=*/true);
+            const std::vector<int> selected{0, 1, 4};
+            EigenMatrix principal(30, 30), selected_cross(30, rows.rows());
+            for (Eigen::Index i = 0; i < 30; ++i) {
+                const Eigen::Index source_i =
+                    (i / 3) * set.n_conf + selected[i % 3];
+                selected_cross.row(i) = cross.row(source_i);
+                for (Eigen::Index j = 0; j < 30; ++j) {
+                    const Eigen::Index source_j =
+                        (j / 3) * set.n_conf + selected[j % 3];
+                    principal(i, j) = covariance(source_i, source_j);
+                }
+            }
+            const Eigen::LLT<EigenMatrix> factor(principal);
+            ASSERT_EQ(factor.info(), Eigen::Success);
+            const EigenMatrix expected = prior - selected_cross.transpose() *
+                                                    factor.solve(selected_cross);
+            model.setVarianceSubsetConfigurationIds(selected);
+            EigenMatrix actual;
+            model.calculateObservationPosteriorCovariance(query, actual);
+            EXPECT_LT((actual - expected).norm(), 1e-10);
+        }
+    }
+}
+
 TEST(ActivePosteriorTest, FunctionalVarianceMatchesTheGlobalLatentCovariance)
 {
     const Observation full = activePosteriorTraining();
