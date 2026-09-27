@@ -3702,7 +3702,8 @@ private:
         /// name them, so a mismatch rebuilds instead of bordering an old block.
         double pair_cutoff = 0.0;
         double pair_cutoff_width = 0.0;
-        Eigen::VectorXi atom_types;
+        Eigen::VectorXi moving_types;
+        Eigen::VectorXi frozen_active_types;
         Eigen::VectorXi pair_types;
         bool valid = false;
     } serial_factor_signature_;

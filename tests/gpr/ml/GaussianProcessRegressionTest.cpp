@@ -7571,7 +7571,11 @@ TEST_F(GaussianProcessRegressionTest,
     }
 
     gpr::AtomsConfiguration retyped = cutoff;
-    if (retyped.type.size() > 0) retyped.type(0) = retyped.type(0) + 1;
+    if (retyped.atoms_mov.type.size() > 0)
+        retyped.atoms_mov.type(0) = retyped.atoms_mov.type(0) + 1;
+    if (retyped.atoms_froz_active.type.size() > 0)
+        retyped.atoms_froz_active.type(0) =
+            retyped.atoms_froz_active.type(0) + 1;
     if (retyped.pairtype.size() > 0) retyped.pairtype(0) = -1;
     this->updateConfiguration(retyped);
     this->getSexpAtCovarianceFunction().setConfInfo(retyped);

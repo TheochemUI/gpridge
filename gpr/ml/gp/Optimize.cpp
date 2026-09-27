@@ -3105,12 +3105,20 @@ void GaussianProcessRegression::updateConfiguration(
                     std::begin(conf_info.cell)) ||
         atoms_config.pair_cutoff != conf_info.pair_cutoff ||
         atoms_config.pair_cutoff_width != conf_info.pair_cutoff_width ||
-        atoms_config.type.size() != conf_info.type.size() ||
+        atoms_config.atoms_mov.type.size() != conf_info.atoms_mov.type.size() ||
+        atoms_config.atoms_froz_active.type.size() !=
+            conf_info.atoms_froz_active.type.size() ||
         atoms_config.pairtype.size() != conf_info.pairtype.size() ||
-        (atoms_config.type.size() > 0 &&
-         !std::equal(atoms_config.type.data(),
-                     atoms_config.type.data() + atoms_config.type.size(),
-                     conf_info.type.data())) ||
+        (atoms_config.atoms_mov.type.size() > 0 &&
+         !std::equal(atoms_config.atoms_mov.type.data(),
+                     atoms_config.atoms_mov.type.data() +
+                         atoms_config.atoms_mov.type.size(),
+                     conf_info.atoms_mov.type.data())) ||
+        (atoms_config.atoms_froz_active.type.size() > 0 &&
+         !std::equal(atoms_config.atoms_froz_active.type.data(),
+                     atoms_config.atoms_froz_active.type.data() +
+                         atoms_config.atoms_froz_active.type.size(),
+                     conf_info.atoms_froz_active.type.data())) ||
         (atoms_config.pairtype.size() > 0 &&
          !std::equal(atoms_config.pairtype.data(),
                      atoms_config.pairtype.data() + atoms_config.pairtype.size(),
