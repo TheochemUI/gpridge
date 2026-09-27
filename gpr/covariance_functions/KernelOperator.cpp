@@ -125,14 +125,15 @@ KernelOperator::MeanHessianPreparation makeKernelMeanHessian(
     if (auto prepare = kernel->prepareMeanHessian(training, weights))
         return prepare;
     const auto fitted = makeKernelMeanHessianVector(kernel, training, weights);
-    return [fitted, dof = training.cols()](const Eigen::VectorXd& position)
-               -> KernelOperator::HessianAction {
-        if (position.size() != dof || !position.allFinite()) return {};
-        return [fitted, position](const Eigen::VectorXd& direction,
-                                   Eigen::VectorXd& action) {
-            return fitted(position, direction, action);
+    return
+        [fitted, dof = training.cols()](
+            const Eigen::VectorXd& position) -> KernelOperator::HessianAction {
+            if (position.size() != dof || !position.allFinite()) return {};
+            return [fitted, position](const Eigen::VectorXd& direction,
+                                      Eigen::VectorXd& action) {
+                return fitted(position, direction, action);
+            };
         };
-    };
 }
 
 KernelOperator::CrossCovarianceFunction Sum::prepareCrossCovariance(
@@ -535,7 +536,8 @@ KernelOperator::JointCovarianceTileFunction Sum::prepareJointCovarianceTiles(
             prepared = [kernel, rows = fallback_positions](
                            Eigen::Index i, Eigen::Index j) -> Eigen::MatrixXd {
                 if (i < 0 || j < 0 || i >= rows->rows() || j >= rows->rows())
-                    throw std::out_of_range("sum covariance tile index is invalid");
+                    throw std::out_of_range(
+                        "sum covariance tile index is invalid");
                 return kernel->jointEnergyGradientCrossCovariance(
                     rows->middleRows(i, 1), rows->middleRows(j, 1));
             };

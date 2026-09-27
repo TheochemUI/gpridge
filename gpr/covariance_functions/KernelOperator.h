@@ -62,8 +62,8 @@ public:
     /// Own geometry and parameters for repeated single-geometry [E; G] tiles.
     /// The arguments index the supplied rows. An empty function requests
     /// evaluation through jointEnergyGradientCrossCovariance.
-    [[nodiscard]] virtual JointCovarianceTileFunction prepareJointCovarianceTiles(
-        const Eigen::MatrixXd&) const
+    [[nodiscard]] virtual JointCovarianceTileFunction
+    prepareJointCovarianceTiles(const Eigen::MatrixXd&) const
     {
         return {};
     }
