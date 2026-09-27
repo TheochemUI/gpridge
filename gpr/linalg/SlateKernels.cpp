@@ -13,7 +13,6 @@
 #include <atomic>
 #include <cstdio>
 #include <exception>
-#include <mutex>
 #include <slate/slate.hh>
 
 #include "DistributedState.h"
@@ -99,18 +98,15 @@ const DistributedState& defaultDistributedState()
 
 void configure_nested_blas_threading()
 {
-    static std::once_flag once;
-    std::call_once(once, [] {
-        omp_set_dynamic(0);
-        omp_set_num_threads(nested_blas_thread_team_size);
+    // Thread controls are mutable process state. Each kernel establishes its
+    // nesting budget even when a preceding dense operation changes BLAS.
+    omp_set_dynamic(0);
+    omp_set_num_threads(nested_blas_thread_team_size);
 
-        using SetThreads = void (*)(int);
-        auto* symbol = dlsym(RTLD_DEFAULT, "openblas_set_num_threads");
-        if (symbol != nullptr) {
-            auto set_threads = reinterpret_cast<SetThreads>(symbol);
-            set_threads(nested_blas_thread_team_size);
-        }
-    });
+    using SetThreads = void (*)(int);
+    static const auto set_threads = reinterpret_cast<SetThreads>(
+        dlsym(RTLD_DEFAULT, "openblas_set_num_threads"));
+    if (set_threads != nullptr) set_threads(nested_blas_thread_team_size);
 }
 
 bool potrf_lower(double* local_a, const int* desc, int n,
