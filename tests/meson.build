@@ -311,6 +311,22 @@ endif
 
 if linalg_backend in ['scalapack', 'slate']
     mpiexec = find_program('mpiexec', 'mpirun', required: true)
+    mpi_thread_support_test = executable(
+        'test_mpi_thread_support',
+        'gpr/linalg/MpiThreadSupportTest.cpp',
+        dependencies: gpr_optim_dep,
+    )
+    foreach mode : ['native', 'distributed', 'borrowed-native', 'borrowed-distributed']
+        foreach ranks : ['1', '4']
+            test(
+                'test_mpi_thread_support_' + mode + '_np' + ranks,
+                mpiexec,
+                args: ['-np', ranks, '--oversubscribe', mpi_thread_support_test, mode],
+                env: test_env,
+                timeout: 60,
+            )
+        endforeach
+    endforeach
     scalapack_test_exe = executable(
         'test_scalapackbackend',
         sources: files('gpr/linalg/ScalapackBackendTest.cpp'),
