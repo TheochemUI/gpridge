@@ -7511,6 +7511,94 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
     EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0U);
 }
+
+TEST_F(GaussianProcessRegressionTest,
+       CutoffOrPairTypeChangeMatchesFreshFactor)
+{
+    // A cutoff or a pair-type map changes the kernel at fixed parameters.
+    // The old leading block must not be kept.
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+    this->setHssvdBackend(false);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index n_obs = x1.rows() / (D + 1);
+    ASSERT_GE(n_obs, 2);
+    gpr::EigenMatrix x_prefix(D + 1, D);
+    Eigen::VectorXd x_prefix_ind(D + 1);
+    for (Eigen::Index d = 0; d <= D; ++d) {
+        const Eigen::Index source_row = d * n_obs;
+        x_prefix.row(d) = x1.row(source_row);
+        x_prefix_ind(d) = x1_ind(source_row);
+    }
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x_prefix, x_prefix_ind));
+
+    gpr::AtomsConfiguration cutoff = conf_info;
+    cutoff.pair_cutoff = 2.5;
+    cutoff.pair_cutoff_width = 0.2;
+    this->updateConfiguration(cutoff);
+    this->getSexpAtCovarianceFunction().setConfInfo(cutoff);
+    this->resetIncrementalCholeskyCountersForTesting();
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0U);
+
+    ExposedRegression fresh;
+    fresh.setParameters(gpr_parameters);
+    fresh.setHssvdBackend(false);
+    fresh.getLikGaussian().setSigma2(1.0e-8);
+    fresh.getConstantCovarianceFunction().setConstSigma2(1.);
+    fresh.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    fresh.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    fresh.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
+    fresh.getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    fresh.getSexpAtCovarianceFunction().setConfInfo(cutoff);
+    fresh.updateConfiguration(cutoff);
+    ASSERT_TRUE(fresh.decomposeCovarianceMatrix(x1, x1_ind));
+    ASSERT_EQ(this->C.rows(), fresh.C.rows());
+    for (Eigen::Index row = 0; row < this->C.rows(); ++row) {
+        for (Eigen::Index col = 0; col <= row; ++col) {
+            EXPECT_NEAR(this->C(row, col), fresh.C(row, col), 1e-8);
+            EXPECT_NEAR(this->L(row, col), fresh.L(row, col), 1e-8);
+        }
+    }
+
+    gpr::AtomsConfiguration retyped = cutoff;
+    if (retyped.type.size() > 0) retyped.type(0) = retyped.type(0) + 1;
+    if (retyped.pairtype.size() > 0) retyped.pairtype(0) = -1;
+    this->updateConfiguration(retyped);
+    this->getSexpAtCovarianceFunction().setConfInfo(retyped);
+    this->resetIncrementalCholeskyCountersForTesting();
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0U);
+
+    ExposedRegression retyped_fresh;
+    retyped_fresh.setParameters(gpr_parameters);
+    retyped_fresh.setHssvdBackend(false);
+    retyped_fresh.getLikGaussian().setSigma2(1.0e-8);
+    retyped_fresh.getConstantCovarianceFunction().setConstSigma2(1.);
+    retyped_fresh.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    retyped_fresh.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    retyped_fresh.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
+    retyped_fresh.getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    retyped_fresh.getSexpAtCovarianceFunction().setConfInfo(retyped);
+    retyped_fresh.updateConfiguration(retyped);
+    ASSERT_TRUE(retyped_fresh.decomposeCovarianceMatrix(x1, x1_ind));
+    ASSERT_EQ(this->C.rows(), retyped_fresh.C.rows());
+    for (Eigen::Index row = 0; row < this->C.rows(); ++row) {
+        for (Eigen::Index col = 0; col <= row; ++col) {
+            EXPECT_NEAR(this->C(row, col), retyped_fresh.C(row, col), 1e-8);
+            EXPECT_NEAR(this->L(row, col), retyped_fresh.L(row, col), 1e-8);
+        }
+    }
+}
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK
