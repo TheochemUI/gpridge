@@ -167,6 +167,59 @@ TEST(ConditionedKernelProjection, DistributedAnchorsUseBoundedKernelBlocks)
 }
 #endif
 
+TEST(ConditionedKernelProjection, KernelTilesPreserveTheLikelihoodAdjoint)
+{
+    GaussianKernel kernel;
+    gpr::Coord positions(5, 2);
+    positions << -0.7, 0.2, 0.1, -0.4, 0.8, 0.6, -0.3, 0.5, 0.7, -0.1;
+    const Eigen::MatrixXd joint =
+        kernel.KernelOperator::jointEnergyGradientCovariance(positions);
+    const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(9, 1e-3, 9e-3);
+    const std::vector<Eigen::Index> anchor_indices{0, 1, 2, 5, 6, 7, 10, 11, 12};
+    const std::vector<Eigen::Index> query_indices{3, 4, 8, 9, 13, 14};
+    const auto dense = [&](double amplitude) -> Eigen::MatrixXd {
+        Eigen::MatrixXd aa = amplitude * joint(anchor_indices, anchor_indices);
+        aa.diagonal() += noise;
+        const Eigen::MatrixXd aq =
+            amplitude * joint(anchor_indices, query_indices);
+        return amplitude * joint(query_indices, query_indices) -
+               aq.transpose() * aa.llt().solve(aq);
+    };
+    Eigen::MatrixXd weight(6, 6);
+    for (Eigen::Index i = 0; i < 6; ++i)
+        for (Eigen::Index j = 0; j < 6; ++j)
+            weight(i, j) = std::cos(0.4 * (i + j));
+    std::shared_ptr<gpr::linalg::DistributedState> execution;
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    execution = std::make_shared<gpr::linalg::DistributedState>(
+        runtime.communication());
+    execution->configure(2, 0);
+#endif
+    gpr::ConditionalKernelProjection projection;
+    Eigen::MatrixXd covariance;
+    ASSERT_TRUE(projection.prepare(kernel, positions.topRows(3),
+                                    positions.bottomRows(2), noise, covariance,
+                                    execution));
+    EXPECT_LT((covariance - dense(1.0)).norm(), 2e-12);
+    const Eigen::MatrixXd adjoint = projection.adjoint(weight);
+    const double analytic = (adjoint.array() * joint.array()).sum();
+    constexpr double step = 1e-5;
+    const double numeric =
+        (weight.array() * (dense(1.0 + step) - dense(1.0 - step)).array()).sum() /
+        (2.0 * step);
+    EXPECT_NEAR(analytic, numeric, 2e-8);
+    for (Eigen::Index first = 0; first < positions.rows(); ++first) {
+        const Eigen::MatrixXd rows = projection.adjointRows(weight, first, 1);
+        ASSERT_EQ(rows.rows(), 3);
+        for (Eigen::Index channel = 0; channel < 3; ++channel)
+            EXPECT_LT((rows.row(channel) -
+                       adjoint.row(channel * positions.rows() + first)).norm(),
+                      1e-12);
+    }
+}
+
 TEST(ConditionedKernelProjection, CovarianceSumAndAdjointMatchDenseTransport)
 {
     GaussianKernel kernel;
