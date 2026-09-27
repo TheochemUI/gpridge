@@ -29,6 +29,12 @@ public:
         Eigen::Index query_rows, Eigen::Index dimensions,
         const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
         const std::shared_ptr<linalg::DistributedState>& execution = {});
+    /// Assemble anchor, cross, and query blocks separately. The anchor block
+    /// becomes the factor storage without retaining a full joint matrix.
+    [[nodiscard]] bool prepare(
+        const KernelOperator& kernel, const Coord& anchors, const Coord& query,
+        const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
+        const std::shared_ptr<linalg::DistributedState>& execution = {});
     [[nodiscard]] Eigen::MatrixXd derivative(
         const Eigen::MatrixXd& matrix) const;
     /// Frobenius adjoint on symmetric joint covariance perturbations. Applying
@@ -42,6 +48,11 @@ public:
         std::shared_ptr<const KernelOperator> kernel, Coord anchors) &&;
 
 private:
+    bool prepareBlocks(
+        Eigen::MatrixXd aa, const Eigen::MatrixXd& aq,
+        const Eigen::MatrixXd& qq, const Eigen::VectorXd& anchor_noise,
+        Eigen::MatrixXd& covariance,
+        const std::shared_ptr<linalg::DistributedState>& execution);
     void blocks(const Eigen::MatrixXd& matrix, Eigen::MatrixXd& aa,
                 Eigen::MatrixXd& aq, Eigen::MatrixXd& qq) const;
     Eigen::Index anchor_rows_ = 0, query_rows_ = 0, dimensions_ = 0;

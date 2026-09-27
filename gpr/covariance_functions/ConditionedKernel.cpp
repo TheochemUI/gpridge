@@ -248,9 +248,47 @@ bool ConditionalKernelProjection::prepare(
     anchor_rows_ = anchor_rows;
     query_rows_ = query_rows;
     dimensions_ = dimensions;
-    factor_ = std::make_unique<Factor>();
     Eigen::MatrixXd aa, aq, qq;
     blocks(joint, aa, aq, qq);
+    return prepareBlocks(std::move(aa), aq, qq, anchor_noise, covariance,
+                         execution);
+}
+
+bool ConditionalKernelProjection::prepare(
+    const KernelOperator& kernel, const Coord& anchors, const Coord& query,
+    const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
+    const std::shared_ptr<linalg::DistributedState>& execution)
+{
+    valid_ = false;
+    factor_.reset();
+    if (anchors.rows() <= 0 || query.rows() <= 0 || anchors.cols() <= 0 ||
+        anchors.cols() != query.cols() || !anchors.allFinite() ||
+        !query.allFinite() ||
+        anchor_noise.size() != anchors.rows() * (anchors.cols() + 1) ||
+        !anchor_noise.allFinite() || (anchor_noise.array() < 0.0).any())
+        return false;
+    anchor_rows_ = anchors.rows();
+    query_rows_ = query.rows();
+    dimensions_ = anchors.cols();
+    return prepareBlocks(kernel.jointEnergyGradientCovariance(anchors),
+                         kernel.jointEnergyGradientCrossCovariance(anchors,
+                                                                   query),
+                         kernel.jointEnergyGradientCovariance(query),
+                         anchor_noise, covariance, execution);
+}
+
+bool ConditionalKernelProjection::prepareBlocks(
+    Eigen::MatrixXd aa, const Eigen::MatrixXd& aq, const Eigen::MatrixXd& qq,
+    const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
+    const std::shared_ptr<linalg::DistributedState>& execution)
+{
+    const Eigen::Index na = anchor_rows_ * (dimensions_ + 1);
+    const Eigen::Index nq = query_rows_ * (dimensions_ + 1);
+    if (aa.rows() != na || aa.cols() != na || aq.rows() != na ||
+        aq.cols() != nq || qq.rows() != nq || qq.cols() != nq ||
+        !aa.allFinite() || !aq.allFinite() || !qq.allFinite())
+        return false;
+    factor_ = std::make_unique<Factor>();
     aa.diagonal() += anchor_noise;
 #ifdef GPR_LINALG_SCALAPACK
     if (execution) {

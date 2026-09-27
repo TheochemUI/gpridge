@@ -198,6 +198,18 @@ struct ResidualFitConditioning {
                            nullptr);
     }
 
+    bool prepareKernel(const KernelOperator& kernel, const Coord& added,
+                       ConditionalKernelProjection& projection,
+                       EigenMatrix& covariance) const
+    {
+        ScopedPhaseTimer timer(PhaseTimers::factorization_seconds);
+        ++PhaseTimers::factorization_count;
+        PhaseTimers::factorization_rows +=
+            fitAnchorCount() * (anchors.cols() + 1);
+        return projection.prepare(kernel, fitAnchors(), added, fitNoise(),
+                                  covariance);
+    }
+
     static Coord stack(const Coord& top, const Coord& bottom)
     {
         Coord result(top.rows() + bottom.rows(), bottom.cols());
@@ -1212,20 +1224,15 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
         bool expand = true;
         while (expand) {
             const Coord final_anchors = state->conditioning.fitAnchors();
-            EigenMatrix joint =
-                unconditioned->jointEnergyGradientCovariance(
-                    state->conditioning.positions(state->observations.R));
             ConditionalKernelProjection projection;
             EigenMatrix covariance;
-            if (!joint.allFinite() ||
-                !state->conditioning.prepareWith(
-                    final_anchors.rows(), state->conditioning.fitNoise(), joint,
-                    projection, covariance, nullptr))
+            if (!state->conditioning.prepareKernel(
+                    *unconditioned, state->observations.R, projection,
+                    covariance))
                 return false;
             if (!state->conditioning.condition(state->posterior, covariance) ||
                 !state->posterior.valid())
                 return false;
-            joint.resize(0, 0);
             state->posterior.prepareLocalPrediction();
             state->kernel_projection = std::move(projection);
             state->kernel = unconditioned;
