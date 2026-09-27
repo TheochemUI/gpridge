@@ -368,10 +368,9 @@ std::shared_ptr<const KernelOperator> ConditionalKernelProjection::intoKernel(
 }
 
 template <typename Derived>
-void ConditionalKernelProjection::blocks(const Eigen::MatrixBase<Derived>& matrix,
-                                         Eigen::MatrixXd& aa,
-                                         Eigen::MatrixXd& aq,
-                                         Eigen::MatrixXd& qq) const
+void ConditionalKernelProjection::blocks(
+    const Eigen::MatrixBase<Derived>& matrix, Eigen::MatrixXd& aa,
+    Eigen::MatrixXd& aq, Eigen::MatrixXd& qq) const
 {
     const Eigen::Index rows = anchor_rows_ + query_rows_;
     const Eigen::Index na = anchor_rows_ * (dimensions_ + 1);

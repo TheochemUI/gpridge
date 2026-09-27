@@ -181,8 +181,7 @@ struct ResidualFitConditioning {
 
     bool prepare(const EigenMatrix& joint,
                  ConditionalKernelProjection& projection,
-                 EigenMatrix& covariance,
-                 const EigenMatrix& fixed = {}) const
+                 EigenMatrix& covariance, const EigenMatrix& fixed = {}) const
     {
         return prepareWith(fitAnchorCount(), fitNoise(), joint, projection,
                            covariance, factor_execution, fixed);
@@ -229,12 +228,13 @@ struct ResidualFitConditioning {
                            covariance, factor_execution);
     }
 
-    bool prepareWith(
-        Eigen::Index anchor_count, const Eigen::VectorXd& anchor_noise,
-        const EigenMatrix& joint, ConditionalKernelProjection& projection,
-        EigenMatrix& covariance,
-        const std::shared_ptr<linalg::DistributedState>& execution,
-        const EigenMatrix& fixed = {}) const
+    bool prepareWith(Eigen::Index anchor_count,
+                     const Eigen::VectorXd& anchor_noise,
+                     const EigenMatrix& joint,
+                     ConditionalKernelProjection& projection,
+                     EigenMatrix& covariance,
+                     const std::shared_ptr<linalg::DistributedState>& execution,
+                     const EigenMatrix& fixed = {}) const
     {
         const Eigen::Index channels = anchors.cols() + 1;
         ScopedPhaseTimer timer(PhaseTimers::factorization_seconds);
