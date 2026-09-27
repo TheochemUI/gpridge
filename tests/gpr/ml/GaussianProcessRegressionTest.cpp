@@ -626,6 +626,77 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
 
 GaussianProcessRegressionTest::~GaussianProcessRegressionTest() { }
 
+TEST_F(GaussianProcessRegressionTest,
+       DiagonalMarginalsMatchFullJointPosterior)
+{
+    const Observation training = makeLikelihoodNoiseFloorObservation(x1);
+    for (const bool pair_tiles: {false, true}) {
+        for (const bool nugget: {false, true}) {
+            for (const int geometry: {0, 1, 2}) {
+                SCOPED_TRACE(::testing::Message()
+                             << "pair_tiles=" << pair_tiles
+                             << " nugget=" << nugget
+                             << " geometry=" << geometry);
+                AtomsConfiguration configuration = conf_info;
+                if (geometry == 1) {
+                    for (int i = 0; i < 9; ++i) configuration.cell[i] = 0.0;
+                    configuration.cell[0] = configuration.cell[4] =
+                        configuration.cell[8] = 12.0;
+                } else if (geometry == 2) {
+                    configuration.pair_cutoff = 4.0;
+                    configuration.pair_cutoff_width = 1.0;
+                }
+                configureLikelihoodNoiseFloorModel(
+                    *this, training, configuration, true, 0.05, 0.05);
+                this->setHssvdBackend(false);
+                this->setPairLocalTiles(pair_tiles);
+                this->setPrincipledNugget(nugget);
+                this->getConstantCovarianceFunction().setConstSigma2(0.7);
+                this->getSexpAtCovarianceFunction().getLengthScaleRef() <<
+                    0.8, 1.3;
+                this->updateModelWithFullData(training);
+                ASSERT_TRUE(this->is_decomposed_succesfully);
+
+                Observation query;
+                query.R.resize(4, training.R.cols());
+                query.R.topRows(2) = training.R;
+                query.R.row(2) = 0.3 * training.R.row(0) +
+                                 0.7 * training.R.row(1);
+                query.R.row(3) = query.R.row(2);
+                query.R(3, 0) += 0.03;
+                query.R(3, 4) -= 0.02;
+                EigenMatrix joint;
+                this->calculateObservationPosteriorCovariance(query.R, joint,
+                                                               false);
+                ASSERT_EQ(joint.rows(), query.R.rows() * (query.R.cols() + 1));
+                ASSERT_TRUE(joint.allFinite());
+                for (const auto convention:
+                     {VarianceConvention::Latent,
+                      VarianceConvention::Predictive}) {
+                    this->setVarianceConvention(convention);
+                    this->calculateVarianceDispatched(query);
+                    Eigen::VectorXd marginal;
+                    aux::AuxiliaryFunctionality{}
+                        .assembleVectorFromEnergyAndGradient(query, marginal);
+                    Eigen::VectorXd expected = joint.diagonal();
+                    if (convention == VarianceConvention::Predictive)
+                        expected.array() += 0.05;
+                    expected *= this->reportedVarianceCalibrationFactor();
+                    ASSERT_EQ(marginal.size(), expected.size());
+                    for (Eigen::Index i = 0; i < expected.size(); ++i)
+                        EXPECT_NEAR(marginal(i), expected(i),
+                                    2e-10 * std::max(1.0, std::abs(expected(i))))
+                            << "channel=" << i;
+                }
+                EigenMatrix repeated;
+                this->calculateObservationPosteriorCovariance(query.R,
+                                                               repeated, false);
+                EXPECT_LT((repeated - joint).norm(), 2e-10);
+            }
+        }
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest, evaluateTrainingCovarianceMatrix)
 {
     gpr::EigenMatrix K;
