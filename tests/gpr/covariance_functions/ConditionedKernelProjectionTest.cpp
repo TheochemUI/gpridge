@@ -111,9 +111,9 @@ TEST(ConditionedKernelProjection, DistributedInputFailuresAreCollective)
         runtime.communication());
     execution->configure(2, 0);
     Eigen::VectorXd invalid_noise = noise;
-    if (runtime.rank() == runtime.nprocs() - 1) invalid_noise(0) = -1.0;
+    if (runtime.myrank() == runtime.nprocs() - 1) invalid_noise(0) = -1.0;
     Eigen::MatrixXd fixed = Eigen::MatrixXd::Zero(joint.rows(), joint.cols());
-    if (runtime.rank() == runtime.nprocs() - 1)
+    if (runtime.myrank() == runtime.nprocs() - 1)
         fixed.conservativeResize(joint.rows() - 1, joint.cols());
 
     gpr::ConditionalKernelProjection projection;
