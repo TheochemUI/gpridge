@@ -883,13 +883,14 @@ TEST(ScalapackBackendTest, GatherHonorsGridOriginsAndPaddedLeadingDimensions)
         else
             state.make_col_desc(rows, columns, descriptor);
         int grid_rows, grid_columns, row, column;
-        Cblacs_gridinfo(descriptor[1], &grid_rows, &grid_columns, &row, &column);
+        Cblacs_gridinfo(descriptor[1], &grid_rows, &grid_columns, &row,
+                        &column);
         const int row_origin = grid_rows - 1, column_origin = grid_columns - 1;
         const int row_block = 3, column_block = 5;
-        const int local_rows = numroc_(&rows, &row_block, &row, &row_origin,
-                                      &grid_rows);
+        const int local_rows =
+            numroc_(&rows, &row_block, &row, &row_origin, &grid_rows);
         const int local_columns = numroc_(&columns, &column_block, &column,
-                                         &column_origin, &grid_columns);
+                                          &column_origin, &grid_columns);
         const int leading_dimension = local_rows + 7;
         const int context = descriptor[1];
         int info = 0;
@@ -897,22 +898,26 @@ TEST(ScalapackBackendTest, GatherHonorsGridOriginsAndPaddedLeadingDimensions)
                   &row_origin, &column_origin, &context, &leading_dimension,
                   &info);
         ASSERT_EQ(info, 0);
-        std::vector<double> local(leading_dimension * std::max(1, local_columns),
-                                  std::numeric_limits<double>::quiet_NaN());
+        std::vector<double> local(
+            leading_dimension * std::max(1, local_columns),
+            std::numeric_limits<double>::quiet_NaN());
         Cpdgemr2d(rows, columns, distributed.data(), 1, 1, source, local.data(),
                   1, 1, descriptor, state.compute_ictxt());
         for (const bool replicate: {false, true}) {
             for (const bool prefix: {false, true}) {
-                SCOPED_TRACE(::testing::Message() << replicate << " " << prefix);
+                SCOPED_TRACE(::testing::Message()
+                             << replicate << " " << prefix);
                 const int m = prefix ? 7 : rows, n = prefix ? 11 : columns;
-                const auto gathered = state.gather(local.data(), descriptor,
-                                                    m, n, replicate);
+                const auto gathered =
+                    state.gather(local.data(), descriptor, m, n, replicate);
                 if (replicate || state.is_root()) {
-                    const gpr::EigenMatrix reference = expected.topLeftCorner(m, n);
+                    const gpr::EigenMatrix reference =
+                        expected.topLeftCorner(m, n);
                     ASSERT_EQ(gathered.rows(), m);
                     ASSERT_EQ(gathered.cols(), n);
                     EXPECT_EQ(std::memcmp(gathered.data(), reference.data(),
-                                          reference.size() * sizeof(double)), 0);
+                                          reference.size() * sizeof(double)),
+                              0);
                 } else {
                     EXPECT_EQ(gathered.size(), 0);
                 }
