@@ -10096,6 +10096,117 @@ TEST(ActivePosteriorTest, ReportedVariancePreservesCalibration)
     }
 }
 
+TEST(ActivePosteriorTest, StreamedForceReductionMatchesJointCovariance)
+{
+    class BoundedKernel final : public KernelOperator {
+    public:
+        explicit BoundedKernel(std::shared_ptr<const KernelOperator> kernel)
+            : kernel_(std::move(kernel)) {}
+
+        Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                        const Eigen::MatrixXd& right,
+                                        Eigen::Index a,
+                                        Eigen::Index b) const override
+        {
+            return kernel_->covarianceBlock(left, right, a, b);
+        }
+
+        CrossCovarianceFunction prepareCrossCovariance(
+            const Eigen::MatrixXd& training) const override
+        {
+            return makeKernelCrossCovariance(kernel_, training);
+        }
+
+        Eigen::MatrixXd jointEnergyGradientCovariance(
+            const Eigen::MatrixXd& positions) const override
+        {
+            if (single_geometry && positions.rows() > 1)
+                throw std::length_error("residual self covariance exceeds storage");
+            return kernel_->jointEnergyGradientCovariance(positions);
+        }
+
+        bool single_geometry = false;
+
+    private:
+        std::shared_ptr<const KernelOperator> kernel_;
+    };
+
+    for (const bool spectral: {false, true}) {
+        SCOPED_TRACE(spectral);
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setHssvdBackend(spectral);
+        const Observation full = activePosteriorTraining();
+        Observation old;
+        old.R = full.R.topRows(1);
+        old.E = full.E.topRows(1);
+        old.G = full.G.topRows(1);
+        model.updateModelWithFullData(old);
+        const auto kernel = std::make_shared<BoundedKernel>(
+            std::make_shared<ConditionedKernel>(
+                std::make_shared<RelativeCoordinateCorrection>(), old.R,
+                Eigen::VectorXd::Constant(7, 0.05)));
+        ASSERT_TRUE(model.conditionActivePosterior(full, kernel));
+        Coord positions(5, 6);
+        positions.topRows(3) = full.R;
+        positions.row(3) = h2ZblPositions(1.17);
+        positions.row(4) = h2ZblPositions(0.75);
+        const std::vector<Eigen::Index> targets{4, 0, 1, 3};
+        EigenMatrix covariance;
+        model.calculateObservationPosteriorCovariance(positions, covariance, false);
+        kernel->single_geometry = true;
+        for (const double noise: {0.02, 0.5}) {
+            const auto expected = jointObservationForceVarianceReduction(
+                covariance, 5, 6, 2, targets, noise);
+            ASSERT_TRUE(expected);
+            const auto actual = model.calculateObservationForceVarianceReduction(
+                positions, 2, targets, noise, false);
+            ASSERT_TRUE(actual);
+            EXPECT_NEAR(actual->variance_reduction, expected->variance_reduction,
+                        2e-10);
+            EXPECT_NEAR(actual->target_variance, expected->target_variance, 2e-10);
+        }
+        EXPECT_FALSE(model.calculateObservationForceVarianceReduction(
+            positions, 2, {1, 1}, 0.02));
+        EXPECT_FALSE(model.calculateObservationForceVarianceReduction(
+            positions, -1, targets, 0.02));
+    }
+}
+
+TEST(ActivePosteriorTest, ForceReductionPreservesBackgroundAndCoincidentQueries)
+{
+    for (const bool spectral: {false, true}) {
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setHssvdBackend(spectral);
+        const Observation full = activePosteriorTraining();
+        Observation old;
+        old.R = full.R.topRows(1);
+        old.E = full.E.topRows(1);
+        old.G = full.G.topRows(1);
+        model.updateModelWithFullData(old);
+        const Coord positions = full.R.bottomRows(2);
+        for (const bool active: {false, true}) {
+            SCOPED_TRACE(spectral);
+            SCOPED_TRACE(active);
+            if (active)
+                ASSERT_TRUE(model.conditionActivePosterior(
+                    full, std::make_shared<RelativeCoordinateCorrection>()));
+            EigenMatrix covariance;
+            model.calculateObservationPosteriorCovariance(positions, covariance);
+            const auto expected = jointObservationForceVarianceReduction(
+                covariance, 2, 6, 1, {0}, 0.02);
+            ASSERT_TRUE(expected);
+            const auto actual = model.calculateObservationForceVarianceReduction(
+                positions, 1, {0}, 0.02);
+            ASSERT_TRUE(actual);
+            EXPECT_NEAR(actual->variance_reduction, expected->variance_reduction,
+                        2e-12);
+            EXPECT_NEAR(actual->target_variance, expected->target_variance, 2e-12);
+        }
+    }
+}
+
 TEST(ActivePosteriorTest, CorrectionUsesOneConservativePhysicalPosterior)
 {
     GaussianProcessRegression model;
