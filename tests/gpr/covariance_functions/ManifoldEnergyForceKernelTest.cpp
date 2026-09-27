@@ -682,14 +682,25 @@ TEST(ManifoldEnergyForceKernelTest, PreparedContractionsReuseChartGeometry)
     public:
         explicit CountingChart(
             std::shared_ptr<const gpr::geometry::CoordinateChart> chart)
-            : chart_(std::move(chart)) {}
-        Eigen::Index rank() const noexcept override { return chart_->rank(); }
+            : chart_(std::move(chart))
+        {
+        }
+        Eigen::Index rank() const noexcept override
+        {
+            return chart_->rank();
+        }
         const Eigen::VectorXd& anchor() const noexcept override
-        { return chart_->anchor(); }
+        {
+            return chart_->anchor();
+        }
         const Eigen::MatrixXd& tangentBasis() const noexcept override
-        { return chart_->tangentBasis(); }
+        {
+            return chart_->tangentBasis();
+        }
         const Eigen::MatrixXd& tangentProjector() const noexcept override
-        { return chart_->tangentProjector(); }
+        {
+            return chart_->tangentProjector();
+        }
         Eigen::VectorXd coordinates(const Eigen::VectorXd& x) const override
         {
             ++coordinate_calls;
@@ -701,6 +712,7 @@ TEST(ManifoldEnergyForceKernelTest, PreparedContractionsReuseChartGeometry)
             return chart_->jacobian(x);
         }
         mutable std::size_t coordinate_calls = 0, jacobian_calls = 0;
+
     private:
         std::shared_ptr<const gpr::geometry::CoordinateChart> chart_;
     };
@@ -723,10 +735,10 @@ TEST(ManifoldEnergyForceKernelTest, PreparedContractionsReuseChartGeometry)
     EXPECT_EQ(chart->coordinate_calls, 3);
     EXPECT_EQ(chart->jacobian_calls, 3);
     kernel.setLengthScale(1.7);
-    for (const auto mode : {Kernel::Derivative::Value,
-                            Kernel::Derivative::LogMagnitudeVariance,
-                            Kernel::Derivative::LogLengthScale,
-                            Kernel::Derivative::LogLengthScale2}) {
+    for (const auto mode:
+         {Kernel::Derivative::Value, Kernel::Derivative::LogMagnitudeVariance,
+          Kernel::Derivative::LogLengthScale,
+          Kernel::Derivative::LogLengthScale2}) {
         reference.setDerivative(mode);
         const auto joint = reference.jointEnergyGradientCovariance(positions);
         for (Eigen::Index first = 0; first < 3; ++first) {
@@ -745,15 +757,19 @@ TEST(ManifoldEnergyForceKernelTest, PreparedContractionsReuseChartGeometry)
     }
     EXPECT_EQ(chart->coordinate_calls, 3);
     EXPECT_EQ(chart->jacobian_calls, 3);
-    EXPECT_EQ(contract(3, Eigen::MatrixXd(0, 30), Kernel::Derivative::Value), 0.0);
+    EXPECT_EQ(contract(3, Eigen::MatrixXd(0, 30), Kernel::Derivative::Value),
+              0.0);
     Eigen::MatrixXd invalid = Eigen::MatrixXd::Zero(10, 30);
     if (context.rank == 0)
         invalid(0, 0) = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(contract(0, invalid, Kernel::Derivative::Value), std::exception);
-    EXPECT_THROW(contract(-1, Eigen::MatrixXd::Zero(10, 30),
-                          Kernel::Derivative::Value), std::exception);
-    EXPECT_THROW(contract(2, Eigen::MatrixXd::Zero(20, 30),
-                          Kernel::Derivative::Value), std::exception);
+    EXPECT_THROW(contract(0, invalid, Kernel::Derivative::Value),
+                 std::exception);
+    EXPECT_THROW(
+        contract(-1, Eigen::MatrixXd::Zero(10, 30), Kernel::Derivative::Value),
+        std::exception);
+    EXPECT_THROW(
+        contract(2, Eigen::MatrixXd::Zero(20, 30), Kernel::Derivative::Value),
+        std::exception);
 }
 
 }  // namespace
