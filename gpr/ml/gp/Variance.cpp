@@ -692,9 +692,6 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
             !assembleHssvdDualFullCrossCovariance(positions, cross, nullptr))
             evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
                                      /*serial_per_rank=*/true);
-        const Eigen::VectorXd rhs =
-            (cross.cast<long double>() * weights.cast<long double>())
-                .cast<double>();
         if (spectral) {
             const double noise = hssvd_basis_.conditionFlooredNoise(
                 lik_gaussian ? lik_gaussian->getSigma2() : 0.0);
@@ -718,6 +715,9 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
             if (!std::isfinite(projected_variance))
                 return std::numeric_limits<double>::quiet_NaN();
         } else {
+            const Eigen::VectorXd rhs =
+                (cross.cast<long double>() * weights.cast<long double>())
+                    .cast<double>();
             const Eigen::VectorXd solved =
                 backend().forward_solve(L, permuteTrainingVector(rhs));
             projected_variance = solved.cast<long double>().squaredNorm();
