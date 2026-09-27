@@ -1,0 +1,19 @@
+prec = 256!;
+display = decimal!;
+contribution = proc(u, m, a) {
+    return round(round(u*u, D, RN) *
+        round(round(3*m, D, RN) - round(round(2*u, D, RN)*a, D, RN), D, RN), D, RN);
+};
+for v in [|[|0.6, 0.8|], [|1, 0|], [|1e-10, -1|]|] do {
+    u = round(v[0], D, RN);
+    w = round(v[1], D, RN);
+    m0 = round(u + round(2*w, D, RN), D, RN);
+    m1 = round(round(-3*u, D, RN) + round(4*w, D, RN), D, RN);
+    result = round(contribution(u, m0, 1) + contribution(w, m1, 4), D, RN);
+    exact = u^3 + 6*u^2*w - 9*u*w^2 + 4*w^3;
+    scale = 1 + abs(u^3) + abs(6*u^2*w) + abs(9*u*w^2) + abs(4*w^3);
+    print("CHECK rounding", abs(result-exact) <= 64*2^(-52)*scale);
+    print("CHECK mode_sign", contribution(-u, -m0, 1) == -contribution(u, m0, 1));
+    print("CHECK axis_sign", contribution(-u, m0, -1) == contribution(u, m0, 1));
+};
+quit;
