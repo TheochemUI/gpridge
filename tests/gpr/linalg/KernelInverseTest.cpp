@@ -397,6 +397,66 @@ TEST(ScalapackPDPotrfInverseTest, SolveMatchesDenseLLT)
     EXPECT_LT(rel, kScalapackRelTol) << "rel L2 err = " << rel;
 }
 
+TEST(ScalapackPDPotrfInverseTest,
+     PanelStoragePreservesRankLocalLifetimeAndCopyIsolation)
+{
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.initialize();
+    ResetScalapackConfig reset_config;
+    constexpr int order = 197;
+    const auto covariance = makeFixture(order);
+    gpr::linalg::CholeskyPanels panels;
+    {
+        gpr::linalg::ScalapackPDPotrfInverse factor;
+        ASSERT_TRUE(factor.factorise(covariance));
+        panels = factor.lowerFactorPanels();
+    }
+    MPI_Comm local = MPI_COMM_NULL;
+    MPI_Comm_split_type(st.world_comm(), MPI_COMM_TYPE_SHARED, st.myrank(),
+                        MPI_INFO_NULL, &local);
+    int local_ranks = 0;
+    MPI_Comm_size(local, &local_ranks);
+    MPI_Comm_free(&local);
+#ifdef __unix__
+    EXPECT_EQ(panels.hasSharedStorage(), local_ranks > 1);
+#else
+    EXPECT_FALSE(panels.hasSharedStorage());
+#endif
+    ASSERT_EQ(panels.rows(), order);
+    EXPECT_LT(panels.storedElements(), order * order);
+
+    // The local snapshot owns its storage independently of the process grid.
+    st.configure(/*block_size=*/17, /*nprow=*/1);
+    st.initialize();
+    auto changed = panels;
+    for (Eigen::Index i = 0; i < changed.panelCount(); ++i)
+        changed.panel(i).setZero();
+    EXPECT_FALSE(changed.hasSharedStorage());
+    const auto reference = covariance.llt();
+    for (int query = 0; query <= st.myrank(); ++query) {
+        const auto rhs = makeRhsMatrix(order, query + 1, 91 + query);
+        const gpr::EigenMatrix expected = reference.solve(rhs);
+        auto solution = rhs;
+        panels.solveInPlace(solution);
+        EXPECT_LT((solution - expected).norm() / expected.norm(),
+                  kScalapackRelTol);
+    }
+    // Each rank retires its last mapping without calling a collective from
+    // the destructor; peers retain usable factors until their own retirement.
+    for (int owner = 0; owner < st.nprocs(); ++owner) {
+        if (st.myrank() == owner) panels = gpr::linalg::CholeskyPanels();
+        MPI_Barrier(st.world_comm());
+        if (st.myrank() > owner) {
+            const auto rhs = makeRhsVector(order, 71 + owner);
+            const Eigen::VectorXd expected = reference.solve(rhs);
+            auto solution = rhs;
+            panels.solveInPlace(solution);
+            EXPECT_LT((solution - expected).norm() / expected.norm(),
+                      kScalapackRelTol);
+        }
+    }
+}
+
 TEST(ScalapackPDPotrfInverseTest, SolveMatMatchesDenseLLT)
 {
     // 5-column matrix RHS twin of SolveMatchesDenseLLT. Validates the
