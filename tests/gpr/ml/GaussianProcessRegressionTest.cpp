@@ -7329,6 +7329,100 @@ TEST_F(GaussianProcessRegressionTest,
         }
     }
 }
+
+TEST_F(GaussianProcessRegressionTest,
+       ChartOrGeodesicChangeMatchesFreshFactorization)
+{
+    // Sexpat theta can stay fixed while the chart or the geodesic summand
+    // changes. The serial append must not reuse the old factor.
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index n_obs = x1.rows() / (D + 1);
+    ASSERT_GE(n_obs, 2);
+    gpr::EigenMatrix x_prefix(D + 1, D);
+    Eigen::VectorXd x_prefix_ind(D + 1);
+    for (Eigen::Index d = 0; d <= D; ++d) {
+        const Eigen::Index source_row = d * n_obs;
+        x_prefix.row(d) = x1.row(source_row);
+        x_prefix_ind(d) = x1_ind(source_row);
+    }
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x_prefix, x_prefix_ind));
+    this->resetIncrementalCholeskyCountersForTesting();
+
+    gpr::EigenMatrix positions(2, D);
+    positions.row(0) = x1.row(0);
+    positions.row(1) = x1.row(1);
+    Eigen::VectorXd anchor = positions.row(0).transpose();
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1)});
+    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        internals, anchor);
+    ASSERT_TRUE(chart->valid());
+    this->getSexpAtCovarianceFunction().setManifoldChart(chart, 0.7);
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0U);
+
+    ExposedRegression chart_model;
+    chart_model.setParameters(gpr_parameters);
+    chart_model.getLikGaussian().setSigma2(1.0e-8);
+    chart_model.getConstantCovarianceFunction().setConstSigma2(1.);
+    chart_model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    chart_model.getSexpAtCovarianceFunction().getLengthScaleRef() =
+        this->getSexpAtCovarianceFunction().getLengthScaleRef();
+    chart_model.getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    chart_model.getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    chart_model.getSexpAtCovarianceFunction().setManifoldChart(chart, 0.7);
+    ASSERT_TRUE(chart_model.decomposeCovarianceMatrix(x1, x1_ind));
+    ASSERT_EQ(this->C.rows(), chart_model.C.rows());
+    for (Eigen::Index row = 0; row < this->C.rows(); ++row) {
+        for (Eigen::Index col = 0; col <= row; ++col) {
+            EXPECT_NEAR(this->C(row, col), chart_model.C(row, col), 1e-8);
+            EXPECT_NEAR(this->L(row, col), chart_model.L(row, col), 1e-8);
+        }
+    }
+
+    this->getSexpAtCovarianceFunction().clearManifoldChart();
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x_prefix, x_prefix_ind));
+    this->resetIncrementalCholeskyCountersForTesting();
+    this->getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(
+        positions, 0.3);
+    ASSERT_TRUE(
+        this->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0U);
+
+    ExposedRegression heat_model;
+    heat_model.setParameters(gpr_parameters);
+    heat_model.getLikGaussian().setSigma2(1.0e-8);
+    heat_model.getConstantCovarianceFunction().setConstSigma2(1.);
+    heat_model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    heat_model.getSexpAtCovarianceFunction().getLengthScaleRef() =
+        this->getSexpAtCovarianceFunction().getLengthScaleRef();
+    heat_model.getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    heat_model.getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    heat_model.getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(
+        positions, 0.3);
+    ASSERT_TRUE(heat_model.decomposeCovarianceMatrix(x1, x1_ind));
+    ASSERT_EQ(this->C.rows(), heat_model.C.rows());
+    for (Eigen::Index row = 0; row < this->C.rows(); ++row) {
+        for (Eigen::Index col = 0; col <= row; ++col) {
+            EXPECT_NEAR(this->C(row, col), heat_model.C(row, col), 1e-8);
+            EXPECT_NEAR(this->L(row, col), heat_model.L(row, col), 1e-8);
+        }
+    }
+}
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK
