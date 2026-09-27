@@ -72,6 +72,20 @@
 
 namespace gpr {
 
+void GaussianProcessRegression::configureDistributedTrainingGrid() noexcept
+{
+#ifdef GPR_LINALG_SCALAPACK
+    int block_size = scalapack_block_size_;
+#ifdef GPR_LINALG_SLATE
+    // Observation strides describe derivative layout. SLATE task tiles use
+    // the backend's computation block unless the caller chooses an override.
+    if (block_size <= 0)
+        block_size = linalg::DistributedState::recommended_block_size(0, 1);
+#endif
+    backend().distributed().configure(block_size, scalapack_nprow_);
+#endif
+}
+
 using namespace detail;
 
 // Definitions of LaplacePosteriorStamp, LaplacePosteriorSignature,
@@ -775,9 +789,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     scalapack_block_size_ = parameters.scalapack_block_size.value;
     scalapack_nprow_ = parameters.scalapack_nprow.value;
     cutlass_plugin_path_ = parameters.cutlass_plugin_path.value;
-#ifdef GPR_LINALG_SCALAPACK
-    backend().distributed().configure(scalapack_block_size_, scalapack_nprow_);
-#endif
+    configureDistributedTrainingGrid();
     linalg::cutlass::setPluginPath(cutlass_plugin_path_);
 
     if (hyperparameter_mode_override_.has_value()) {
