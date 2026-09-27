@@ -308,7 +308,11 @@ struct DeviceState {
     }
 
 private:
-    DeviceState() = default;
+    DeviceState()
+    {
+        // Device buffers must be freed before the runtime library is unloaded.
+        (void)CUDART_INSTANCE;
+    }
 };
 
 }  // namespace detail
