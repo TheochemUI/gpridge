@@ -626,20 +626,19 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
 
 GaussianProcessRegressionTest::~GaussianProcessRegressionTest() { }
 
-TEST_F(GaussianProcessRegressionTest,
-       DiagonalMarginalsMatchFullJointPosterior)
+TEST_F(GaussianProcessRegressionTest, DiagonalMarginalsMatchFullJointPosterior)
 {
     const Observation training = makeLikelihoodNoiseFloorObservation(x1);
     for (const bool pair_tiles: {false, true}) {
         for (const bool nugget: {false, true}) {
             for (const int geometry: {0, 1, 2}) {
-                SCOPED_TRACE(::testing::Message()
-                             << "pair_tiles=" << pair_tiles
-                             << " nugget=" << nugget
-                             << " geometry=" << geometry);
+                SCOPED_TRACE(::testing::Message() << "pair_tiles=" << pair_tiles
+                                                  << " nugget=" << nugget
+                                                  << " geometry=" << geometry);
                 AtomsConfiguration configuration = conf_info;
                 if (geometry == 1) {
-                    for (int i = 0; i < 9; ++i) configuration.cell[i] = 0.0;
+                    for (int i = 0; i < 9; ++i)
+                        configuration.cell[i] = 0.0;
                     configuration.cell[0] = configuration.cell[4] =
                         configuration.cell[8] = 12.0;
                 } else if (geometry == 2) {
@@ -652,27 +651,26 @@ TEST_F(GaussianProcessRegressionTest,
                 this->setPairLocalTiles(pair_tiles);
                 this->setPrincipledNugget(nugget);
                 this->getConstantCovarianceFunction().setConstSigma2(0.7);
-                this->getSexpAtCovarianceFunction().getLengthScaleRef() <<
-                    0.8, 1.3;
+                this->getSexpAtCovarianceFunction().getLengthScaleRef() << 0.8,
+                    1.3;
                 this->updateModelWithFullData(training);
                 ASSERT_TRUE(this->is_decomposed_succesfully);
 
                 Observation query;
                 query.R.resize(4, training.R.cols());
                 query.R.topRows(2) = training.R;
-                query.R.row(2) = 0.3 * training.R.row(0) +
-                                 0.7 * training.R.row(1);
+                query.R.row(2) =
+                    0.3 * training.R.row(0) + 0.7 * training.R.row(1);
                 query.R.row(3) = query.R.row(2);
                 query.R(3, 0) += 0.03;
                 query.R(3, 4) -= 0.02;
                 EigenMatrix joint;
                 this->calculateObservationPosteriorCovariance(query.R, joint,
-                                                               false);
+                                                              false);
                 ASSERT_EQ(joint.rows(), query.R.rows() * (query.R.cols() + 1));
                 ASSERT_TRUE(joint.allFinite());
-                for (const auto convention:
-                     {VarianceConvention::Latent,
-                      VarianceConvention::Predictive}) {
+                for (const auto convention: {VarianceConvention::Latent,
+                                             VarianceConvention::Predictive}) {
                     this->setVarianceConvention(convention);
                     this->calculateVarianceDispatched(query);
                     Eigen::VectorXd marginal;
@@ -684,13 +682,14 @@ TEST_F(GaussianProcessRegressionTest,
                     expected *= this->reportedVarianceCalibrationFactor();
                     ASSERT_EQ(marginal.size(), expected.size());
                     for (Eigen::Index i = 0; i < expected.size(); ++i)
-                        EXPECT_NEAR(marginal(i), expected(i),
-                                    2e-10 * std::max(1.0, std::abs(expected(i))))
+                        EXPECT_NEAR(
+                            marginal(i), expected(i),
+                            2e-10 * std::max(1.0, std::abs(expected(i))))
                             << "channel=" << i;
                 }
                 EigenMatrix repeated;
-                this->calculateObservationPosteriorCovariance(query.R,
-                                                               repeated, false);
+                this->calculateObservationPosteriorCovariance(query.R, repeated,
+                                                              false);
                 EXPECT_LT((repeated - joint).norm(), 2e-10);
             }
         }
@@ -2313,8 +2312,8 @@ TEST_F(GaussianProcessRegressionTest,
         this->getSexpAtCovarianceFunction().combineParameters();
     const auto appends = this->distributedFactorAppendsForTesting();
     TrainingKernelGeometry geometry;
-    ASSERT_TRUE(this->prepareTrainingKernelGeometry(
-        this->R_matrix, this->R_indices, geometry));
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->R_matrix,
+                                                    this->R_indices, geometry));
     Eigen::VectorXd trial = theta;
     trial(0) += std::log(2.0);
     ASSERT_TRUE(std::isfinite(this->evaluateEnergyFromGeometry(
@@ -2361,9 +2360,10 @@ TEST_F(GaussianProcessRegressionTest,
     const auto set = makePairLocalTrainingSet(base, 5, 39, 0.15);
     const Observation all = makePairPotentialObservation(base, set);
     const auto probes = makePairLocalTrainingSet(base, 3, 57, 0.1);
-    const char* changes[] = {"cell", "cutoff", "moving type", "frozen type",
-                             "pair table", "frozen position", "jitter",
-                             "count-dependent nugget"};
+    const char* changes[] = {"cell",        "cutoff",
+                             "moving type", "frozen type",
+                             "pair table",  "frozen position",
+                             "jitter",      "count-dependent nugget"};
     for (int change = 0; change < 8; ++change) {
         SCOPED_TRACE(changes[change]);
         GPRSetup settings;
@@ -2385,22 +2385,31 @@ TEST_F(GaussianProcessRegressionTest,
         const auto appends = this->distributedFactorAppendsForTesting();
         AtomsConfiguration changed = base;
         switch (change) {
-        case 0:
-            changed.cell[0] = changed.cell[4] = changed.cell[8] = 3.5;
-            break;
-        case 1:
-            changed.pair_cutoff = 2.8;
-            changed.pair_cutoff_width = 0.5;
-            break;
-        case 2: changed.atoms_mov.type(0, 0) = 1; break;
-        case 3: changed.atoms_froz_active.type(0, 0) = 1; break;
-        case 4: changed.pairtype(0, 1) = changed.pairtype(1, 0) = 4; break;
-        case 5: changed.atoms_froz_active.positions(0, 0) += 0.2; break;
-        case 6:
-            settings.jitter_sigma2 = 0.03;
-            this->setParameters(settings);
-            break;
-        case 7: break;
+            case 0:
+                changed.cell[0] = changed.cell[4] = changed.cell[8] = 3.5;
+                break;
+            case 1:
+                changed.pair_cutoff = 2.8;
+                changed.pair_cutoff_width = 0.5;
+                break;
+            case 2:
+                changed.atoms_mov.type(0, 0) = 1;
+                break;
+            case 3:
+                changed.atoms_froz_active.type(0, 0) = 1;
+                break;
+            case 4:
+                changed.pairtype(0, 1) = changed.pairtype(1, 0) = 4;
+                break;
+            case 5:
+                changed.atoms_froz_active.positions(0, 0) += 0.2;
+                break;
+            case 6:
+                settings.jitter_sigma2 = 0.03;
+                this->setParameters(settings);
+                break;
+            case 7:
+                break;
         }
         // The public kernel setter can change geometry independently of
         // the model's configuration copy.
@@ -10101,7 +10110,9 @@ TEST(ActivePosteriorTest, StreamedForceReductionMatchesJointCovariance)
     class BoundedKernel final : public KernelOperator {
     public:
         explicit BoundedKernel(std::shared_ptr<const KernelOperator> kernel)
-            : kernel_(std::move(kernel)) {}
+            : kernel_(std::move(kernel))
+        {
+        }
 
         Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
                                         const Eigen::MatrixXd& right,
@@ -10121,7 +10132,8 @@ TEST(ActivePosteriorTest, StreamedForceReductionMatchesJointCovariance)
             const Eigen::MatrixXd& positions) const override
         {
             if (single_geometry && positions.rows() > 1)
-                throw std::length_error("residual self covariance exceeds storage");
+                throw std::length_error(
+                    "residual self covariance exceeds storage");
             return kernel_->jointEnergyGradientCovariance(positions);
         }
 
@@ -10142,8 +10154,8 @@ TEST(ActivePosteriorTest, StreamedForceReductionMatchesJointCovariance)
         old.E = full.E.topRows(1);
         old.G = full.G.topRows(1);
         model.updateModelWithFullData(old);
-        const auto kernel = std::make_shared<BoundedKernel>(
-            std::make_shared<ConditionedKernel>(
+        const auto kernel =
+            std::make_shared<BoundedKernel>(std::make_shared<ConditionedKernel>(
                 std::make_shared<RelativeCoordinateCorrection>(), old.R,
                 Eigen::VectorXd::Constant(7, 0.05)));
         ASSERT_TRUE(model.conditionActivePosterior(full, kernel));
@@ -10153,18 +10165,21 @@ TEST(ActivePosteriorTest, StreamedForceReductionMatchesJointCovariance)
         positions.row(4) = h2ZblPositions(0.75);
         const std::vector<Eigen::Index> targets{4, 0, 1, 3};
         EigenMatrix covariance;
-        model.calculateObservationPosteriorCovariance(positions, covariance, false);
+        model.calculateObservationPosteriorCovariance(positions, covariance,
+                                                      false);
         kernel->single_geometry = true;
         for (const double noise: {0.02, 0.5}) {
             const auto expected = jointObservationForceVarianceReduction(
                 covariance, 5, 6, 2, targets, noise);
             ASSERT_TRUE(expected);
-            const auto actual = model.calculateObservationForceVarianceReduction(
-                positions, 2, targets, noise, false);
+            const auto actual =
+                model.calculateObservationForceVarianceReduction(
+                    positions, 2, targets, noise, false);
             ASSERT_TRUE(actual);
-            EXPECT_NEAR(actual->variance_reduction, expected->variance_reduction,
+            EXPECT_NEAR(actual->variance_reduction,
+                        expected->variance_reduction, 2e-10);
+            EXPECT_NEAR(actual->target_variance, expected->target_variance,
                         2e-10);
-            EXPECT_NEAR(actual->target_variance, expected->target_variance, 2e-10);
         }
         EXPECT_FALSE(model.calculateObservationForceVarianceReduction(
             positions, 2, {1, 1}, 0.02));
@@ -10193,16 +10208,19 @@ TEST(ActivePosteriorTest, ForceReductionPreservesBackgroundAndCoincidentQueries)
                 ASSERT_TRUE(model.conditionActivePosterior(
                     full, std::make_shared<RelativeCoordinateCorrection>()));
             EigenMatrix covariance;
-            model.calculateObservationPosteriorCovariance(positions, covariance);
+            model.calculateObservationPosteriorCovariance(positions,
+                                                          covariance);
             const auto expected = jointObservationForceVarianceReduction(
                 covariance, 2, 6, 1, {0}, 0.02);
             ASSERT_TRUE(expected);
-            const auto actual = model.calculateObservationForceVarianceReduction(
-                positions, 1, {0}, 0.02);
+            const auto actual =
+                model.calculateObservationForceVarianceReduction(positions, 1,
+                                                                 {0}, 0.02);
             ASSERT_TRUE(actual);
-            EXPECT_NEAR(actual->variance_reduction, expected->variance_reduction,
+            EXPECT_NEAR(actual->variance_reduction,
+                        expected->variance_reduction, 2e-12);
+            EXPECT_NEAR(actual->target_variance, expected->target_variance,
                         2e-12);
-            EXPECT_NEAR(actual->target_variance, expected->target_variance, 2e-12);
         }
     }
 }

@@ -6,7 +6,6 @@
 #define GPR_ML_OBSERVATIONACQUISITION_H_
 
 #include <Eigen/Core>
-
 #include <optional>
 #include <vector>
 
@@ -22,8 +21,8 @@ struct JointObservationVarianceReduction {
 [[nodiscard]] std::optional<JointObservationVarianceReduction>
 jointObservationVarianceReduction(
     Eigen::MatrixXd candidate_covariance,
-    const Eigen::MatrixXd& target_candidate_covariance,
-    double target_variance, double noise_variance);
+    const Eigen::MatrixXd& target_candidate_covariance, double target_variance,
+    double noise_variance);
 
 /**
  * @brief Integrated variance reduction from one joint energy-force query.

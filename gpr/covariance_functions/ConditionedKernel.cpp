@@ -67,11 +67,11 @@ struct ConditionedKernel::State {
     CrossCovarianceFunction anchor_covariance;
 
     template <typename Derived>
-    Eigen::Matrix<double, Eigen::Dynamic, Derived::ColsAtCompileTime> factorRows(
-        const Eigen::MatrixBase<Derived>& right) const
+    Eigen::Matrix<double, Eigen::Dynamic, Derived::ColsAtCompileTime>
+    factorRows(const Eigen::MatrixBase<Derived>& right) const
     {
-        Eigen::Matrix<double, Eigen::Dynamic, Derived::ColsAtCompileTime> result(
-            right.rows(), right.cols());
+        Eigen::Matrix<double, Eigen::Dynamic, Derived::ColsAtCompileTime>
+            result(right.rows(), right.cols());
         if (observation_major) {
             const Eigen::Index channels = anchors.cols() + 1;
             for (Eigen::Index row = 0; row < right.rows(); ++row)

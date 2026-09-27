@@ -130,9 +130,9 @@ public:
         if (channels() == 0) return 0.0;
 #ifdef GPR_LINALG_SCALAPACK
         if (distributed_factor_ && !hasLocalPredictionFactor())
-            return 0.5 *
-                   (distributed_factor_->trace_inv_times(covariance_derivative) -
-                    alpha_.dot(covariance_derivative * alpha_));
+            return 0.5 * (distributed_factor_->trace_inv_times(
+                              covariance_derivative) -
+                          alpha_.dot(covariance_derivative * alpha_));
 #endif
         return 0.5 * (solve(covariance_derivative).trace() -
                       alpha_.dot(covariance_derivative * alpha_));
@@ -300,10 +300,9 @@ private:
             if (!replicate_factor) {
                 alpha_ = distributed_factor_->solve(residual_);
                 negative_log_likelihood_ =
-                    0.5 * (residual_.dot(alpha_) +
-                           distributed_factor_->log_det() +
-                           static_cast<double>(n) *
-                               std::log(2.0 * std::acos(-1.0)));
+                    0.5 *
+                    (residual_.dot(alpha_) + distributed_factor_->log_det() +
+                     static_cast<double>(n) * std::log(2.0 * std::acos(-1.0)));
                 valid_ = alpha_.allFinite() &&
                          std::isfinite(negative_log_likelihood_);
                 return valid_;
@@ -338,7 +337,8 @@ private:
     {
         if (lower_.rows() != channels())
             throw std::logic_error(
-                "conditional GP requires explicit local prediction preparation");
+                "conditional GP requires explicit local prediction "
+                "preparation");
     }
 
     void requireValid() const
