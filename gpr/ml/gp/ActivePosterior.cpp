@@ -373,8 +373,8 @@ struct ChartFitObjective {
             covariance_kernel = std::make_shared<Sum>(
                 std::vector<std::shared_ptr<const KernelOperator>>{
                     fixed_kernel, covariance_kernel});
-        const Coord added = positions.bottomRows(
-            positions.rows() - conditioning.fitAnchorCount());
+        const Coord added = positions.bottomRows(positions.rows() -
+                                                 conditioning.fitAnchorCount());
         EigenMatrix covariance;
         if (!conditioning.prepareKernel(*covariance_kernel, added, projection,
                                         covariance) ||
@@ -386,8 +386,8 @@ struct ChartFitObjective {
         ++PhaseTimers::gradient_count;
         const EigenMatrix conditional_weight =
             posterior.negativeLogLikelihoodWeight().transpose();
-        const auto contract =
-            kernel->prepareJointContraction(positions, communication, execution);
+        const auto contract = kernel->prepareJointContraction(
+            positions, communication, execution);
         result.gradient.setZero();
         // A geometry batch holds all energy/gradient channels together. The
         // adjoint and kernel contraction retain every joint entry without
@@ -1404,9 +1404,10 @@ void GaussianProcessRegression::selectCartesianResidual(
             continue;
         ConditionalPosterior posterior = background;
         ChartFitObjective objective{
-            posterior, state.conditioning,  fit_positions,
-            include_pairs ? pair_kernel : nullptr,
-            chart,     log_output_variance, backend().mpi(), backend().local()};
+            posterior,       state.conditioning,
+            fit_positions,   include_pairs ? pair_kernel : nullptr,
+            chart,           log_output_variance,
+            backend().mpi(), backend().local()};
         Eigen::VectorXd theta(2), rho0(1);
         theta << initial_log_magnitude, std::log(initial_length);
         rho0 << initial_length;
