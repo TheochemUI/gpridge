@@ -72,6 +72,15 @@ public:
         const Eigen::MatrixXd& positions, const linalg::MpiContext& context,
         const linalg::LocalExecutor& execution) const;
 
+    /// Frobenius contraction with a rectangular joint covariance (or the
+    /// selected hyperparameter derivative), without storing that covariance.
+    /// Geometry pairs are partitioned across the supplied process group.
+    [[nodiscard]] double contractJointEnergyGradientCrossCovariance(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions, const Eigen::MatrixXd& weight,
+        const linalg::MpiContext& context,
+        const linalg::LocalExecutor& execution) const;
+
     /// Joint covariance in physical order [E; F_col0; ...; F_colD-1].
     [[nodiscard]] Eigen::MatrixXd jointEnergyForceCovariance(
         const Eigen::MatrixXd& positions) const;
@@ -123,6 +132,12 @@ private:
         const std::vector<ChartPoint>& right, Eigen::Index dimensions,
         const linalg::MpiContext& context,
         const linalg::LocalExecutor& execution) const;
+    template <typename Entry>
+    void visitJointEnergyGradientCovariance(
+        const std::vector<ChartPoint>& left,
+        const std::vector<ChartPoint>& right, Eigen::Index dimensions,
+        const linalg::MpiContext& context,
+        const linalg::LocalExecutor& execution, const Entry& entry) const;
     void validateChannel(Eigen::Index channel, Eigen::Index dimensions) const;
 
     std::shared_ptr<const geometry::CoordinateChart> chart_;
