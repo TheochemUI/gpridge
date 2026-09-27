@@ -32,4 +32,14 @@ theorem recover_full_nugget (signal noise localNugget fullNugget jitter : ℝ)
   field_simp
   <;> ring
 
+/-- A covariance solve factors the quadratic form into a Gram product. -/
+theorem factored_quadratic [Fintype n] (W : Matrix n n ℝ) (B : Matrix n m ℝ) :
+    (W * B).transpose * (W * B) = B.transpose * (W.transpose * W) * B := by
+  simp only [Matrix.transpose_mul, Matrix.mul_assoc]
+
+/-- Marginal reductions retain precisely the squared norm of each column. -/
+theorem gram_diagonal [Fintype n] (B : Matrix n m ℝ) (i : m) :
+    (B.transpose * B) i i = ∑ j, (B j i) ^ 2 := by
+  simp only [Matrix.mul_apply, Matrix.transpose_apply, pow_two]
+
 end VarianceSubset
