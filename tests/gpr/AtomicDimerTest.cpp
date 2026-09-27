@@ -2631,7 +2631,8 @@ void AtomicDimerTest::verifyMeasuredTrustBoundaryRequestsOracle()
     gpr::Coord orientation = gpr::Coord::Zero(1, 6);
     orientation(0, 2) = -1.0 / std::sqrt(2.0);
     orientation(0, 5) = 1.0 / std::sqrt(2.0);
-    const auto action = dimer.previewFirstSurrogateAction(midpoint, orientation);
+    const auto action =
+        dimer.previewFirstSurrogateAction(midpoint, orientation);
     ASSERT_TRUE(action.valid);
     const double displacement = (action.trial_positions - midpoint.R).norm();
     EXPECT_GT(displacement, 0.0);
@@ -5272,11 +5273,10 @@ TEST(ConsistentForceModel, GradientDifferenceRetainsCorrelationAndNoise)
     Eigen::MatrixXd covariance = Eigen::MatrixXd::Zero(8, 8);
     covariance.topLeftCorner(2, 2).setConstant(1000.0);
     for (Eigen::Index k = 0; k < 3; ++k) {
-        covariance.block<2, 2>(2 + 2 * k, 2 + 2 * k) <<
-            1e-6, 0.9e-6, 0.9e-6, 1e-6;
+        covariance.block<2, 2>(2 + 2 * k, 2 + 2 * k) << 1e-6, 0.9e-6, 0.9e-6,
+            1e-6;
     }
-    const auto latent =
-        gpr::optim::gradientChangeVariance(covariance, 3, 0.0);
+    const auto latent = gpr::optim::gradientChangeVariance(covariance, 3, 0.0);
     EXPECT_LT((latent.array() - 2e-7).matrix().norm(), 1e-20);
     const auto predictive =
         gpr::optim::gradientChangeVariance(covariance, 3, 1e-6);
@@ -6171,9 +6171,8 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
     const auto total_measured = totalRecoveryCalls(measured);
     EXPECT_GT(total_measured, 3u);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
-    EXPECT_EQ(dimer.all_obs.R.rows(),
-              training.R.rows() + total_measured -
-                  dimer.last_certificate_probe_calls_);
+    EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured -
+                                          dimer.last_certificate_probe_calls_);
     if (hidden_curvature < 0.0) {
         EXPECT_GT((recovery.R - reference).norm(), 0.0);
         const Eigen::VectorXd displacement =
@@ -6292,9 +6291,8 @@ void AtomicDimerTest::verifyRefinedTransportedNegativePair()
     EXPECT_TRUE(dimer.curvature_requires_full_refit_);
     const auto measured = totalRecoveryCalls(calls);
     EXPECT_EQ(dimer.getTotalForceCalls(), measured);
-    EXPECT_EQ(dimer.all_obs.R.rows(),
-              training.R.rows() + measured -
-                  dimer.last_certificate_probe_calls_);
+    EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + measured -
+                                          dimer.last_certificate_probe_calls_);
 }
 
 TEST_F(AtomicDimerTest, TransportedRitzPairKeepsItsComponentwiseError)
@@ -6359,9 +6357,8 @@ void AtomicDimerTest::verifyRefinedPositiveComplement()
     // without a refinement: image 1, the three initial probes, two more.
     EXPECT_EQ(total_measured, 6u);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
-    EXPECT_EQ(dimer.all_obs.R.rows(),
-              training.R.rows() + total_measured -
-                  dimer.last_certificate_probe_calls_);
+    EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured -
+                                          dimer.last_certificate_probe_calls_);
 }
 
 TEST_F(AtomicDimerTest, RefinedPositiveComplementResolvesAnisotropicError)
@@ -6483,9 +6480,8 @@ void AtomicDimerTest::verifyCenteredMeasuredSpectrum()
     EXPECT_EQ(recovery.R, reference);
     const auto total_measured = totalRecoveryCalls(measured);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
-    EXPECT_EQ(dimer.all_obs.R.rows(),
-              training.R.rows() + total_measured -
-                  dimer.last_certificate_probe_calls_);
+    EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured -
+                                          dimer.last_certificate_probe_calls_);
 }
 
 void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
@@ -6542,8 +6538,11 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
         const Eigen::VectorXd gradient = hessian * delta;
         const Eigen::VectorXd q = modes.transpose() * delta;
         if (std::getenv("GPR_DIMER_TRACE"))
-            std::fprintf(stderr, "[oracle-call] %zu |delta|=%.6g q=%.4g %.4g %.4g %.4g %.4g %.4g\n",
-                         measured, delta.norm(), q(0), q(1), q(2), q(3), q(4), q(5));
+            std::fprintf(stderr,
+                         "[oracle-call] %zu |delta|=%.6g q=%.4g %.4g %.4g %.4g "
+                         "%.4g %.4g\n",
+                         measured, delta.norm(), q(0), q(1), q(2), q(3), q(4),
+                         q(5));
         Eigen::VectorXd cross_gradient = Eigen::VectorXd::Zero(6);
         cross_gradient(1) = 3.0 * cross_quartic * q(1) * q(1) * q(2);
         cross_gradient(2) = cross_quartic * q(1) * q(1) * q(1);
@@ -6583,11 +6582,10 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
         EXPECT_EQ(total_measured,
                   coupled_expected + dimer.last_escape_descent_calls_);
     } else
-    EXPECT_EQ(total_measured, expected + dimer.last_escape_descent_calls_);
+        EXPECT_EQ(total_measured, expected + dimer.last_escape_descent_calls_);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
-    EXPECT_EQ(dimer.all_obs.R.rows(),
-              training.R.rows() + total_measured -
-                  dimer.last_certificate_probe_calls_);
+    EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured -
+                                          dimer.last_certificate_probe_calls_);
     if (negative_complement) {
         EXPECT_GT((recovery.R - reference).norm(), 0.0);
         EXPECT_LT(recovery.E(0), midpoint.E(0));
@@ -6918,9 +6916,9 @@ void AtomicDimerTest::verifyAnalyticSpectrumWithAlignedStencil(
     EXPECT_TRUE(spectrum.R.isApprox(midpoint.R));
     EXPECT_LT(curvature, 0.0);
     EXPECT_NEAR(curvature, spectrum.curvatures(spectrum.mode_index), 1.0e-10);
-    EXPECT_NEAR(std::abs(orient.row(0).dot(
-                    spectrum.modes.col(spectrum.mode_index))),
-                1.0, 1.0e-10);
+    EXPECT_NEAR(
+        std::abs(orient.row(0).dot(spectrum.modes.col(spectrum.mode_index))),
+        1.0, 1.0e-10);
 }
 
 TEST_F(AtomicDimerTest, AnalyticCholeskySpectrumSurvivesAlignedStencil)
@@ -6988,11 +6986,11 @@ void AtomicDimerTest::verifyAnalyticRefinementOmitsContourVariance(
     const auto variance_calls = dimer.gp_predict_variance_calls_;
     const auto oracle_calls = dimer.getTotalForceCalls();
     gpr::LBFGSInfo rotation, translation;
-    const double curvature = dimer.performSurrogateRotation(
-        midpoint, approximate, orient, rotation);
+    const double curvature =
+        dimer.performSurrogateRotation(midpoint, approximate, orient, rotation);
     gpr::Coord actual_step;
     dimer.translateDimer(midpoint, orient, approximate, curvature, translation,
-                        actual_step);
+                         actual_step);
 
     EXPECT_EQ(dimer.gp_predict_variance_calls_, variance_calls);
     EXPECT_EQ(dimer.getTotalForceCalls(), oracle_calls);
@@ -7806,8 +7804,9 @@ void AtomicDimerTest::verifyLocalForceBasinUsesConfiguredNorm()
         dimer.previewFirstSurrogateAction(midpoint, orientation);
     ASSERT_TRUE(action.valid);
     ASSERT_LT(action.curvature, 0.0);
-    EXPECT_EQ(action.proposal_action,
-              atmd::DimerProposalGlobalizationAction::SearchLocalResidualDescent);
+    EXPECT_EQ(
+        action.proposal_action,
+        atmd::DimerProposalGlobalizationAction::SearchLocalResidualDescent);
     EXPECT_EQ(action.residual_action,
               atmd::DimerResidualGlobalizationAction::AcceptBacktrackedTrial);
     gpr::Observation accepted;
@@ -7858,8 +7857,8 @@ void AtomicDimerTest::verifyTrustedGlobalDimerStepCanIncreaseResidual()
         }
         if (stationary.G.norm() < 1e-10) break;
         stationary.R.row(0) -= matrix.completeOrthogonalDecomposition()
-                                  .solve(stationary.G.row(0).transpose())
-                                  .transpose();
+                                   .solve(stationary.G.row(0).transpose())
+                                   .transpose();
     }
     ASSERT_LT(stationary.G.norm(), 1e-10);
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
