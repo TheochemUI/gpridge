@@ -348,11 +348,25 @@ struct ChartFitObjective {
     const linalg::LocalExecutor& execution;
     std::size_t evaluations = 0;
     ConditionalKernelProjection projection;
+    Eigen::VectorXd cached_theta;
+    Eigen::VectorXd cached_gradient;
+    double cached_energy = std::numeric_limits<double>::quiet_NaN();
 
     void evaluate(const Eigen::VectorXd& theta, const EigenMatrix&,
                   const Eigen::VectorXd&, const Eigen::VectorXd&,
                   EnergyAndGradient& result)
     {
+        // The projection and posterior belong to the most recently evaluated
+        // point. Repeated optimizer callbacks can reuse them exactly; a
+        // different point invalidates the cache before changing either state.
+        if (cached_theta.size() == theta.size() &&
+            std::isfinite(cached_energy) && posterior.valid() &&
+            (cached_theta.array() == theta.array()).all()) {
+            result.energy = cached_energy;
+            result.gradient = cached_gradient;
+            return;
+        }
+        cached_energy = std::numeric_limits<double>::quiet_NaN();
         ActiveObjectiveTimer objective_timer(
             positions.rows() * (positions.cols() + 1), posterior.channels());
         ++evaluations;
@@ -408,6 +422,11 @@ struct ChartFitObjective {
                                        : ManifoldEnergyForceKernel::Derivative::
                                              LogLengthScale);
             }
+        }
+        if (std::isfinite(result.energy) && result.gradient.allFinite()) {
+            cached_theta = theta;
+            cached_gradient = result.gradient;
+            cached_energy = result.energy;
         }
     }
 };
