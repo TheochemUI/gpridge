@@ -646,11 +646,13 @@ void Dimer::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
 
     F_rot = (F1_rot - F2_rot) / dimer_sep;
     if (rotation_basis_.rows() > 0) {
+        if (rotation_basis_.rows() != D || !rotation_basis_.allFinite())
+            throw std::invalid_argument("invalid dimer rotation basis");
         // The rotation plane belongs to the same physical subspace as the
         // measured mode; rigid-force noise cannot supply a tangent direction.
         F_rot = (rotation_basis_ *
                  (rotation_basis_.transpose() * F_rot.row(0).transpose()))
-                    .transpose();
+                    .transpose().eval();
     }
 }
 
