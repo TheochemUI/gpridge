@@ -10365,7 +10365,9 @@ TEST(ActivePosteriorTest, MarginalQueryAvoidsResidualJointSelfMatrices)
     class CountedCorrection final : public KernelOperator {
     public:
         Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
-            const Eigen::MatrixXd& right, Eigen::Index a, Eigen::Index b) const override
+                                        const Eigen::MatrixXd& right,
+                                        Eigen::Index a,
+                                        Eigen::Index b) const override
         {
             return correction.covarianceBlock(left, right, a, b);
         }
@@ -10395,12 +10397,17 @@ TEST(ActivePosteriorTest, MarginalQueryAvoidsResidualJointSelfMatrices)
     EigenMatrix covariance;
     model.calculateObservationPosteriorCovariance(query.R, covariance, false);
     correction->largest_self = 0;
-    model.setVarianceConvention(GaussianProcessRegression::VarianceConvention::Latent);
+    model.setVarianceConvention(
+        GaussianProcessRegression::VarianceConvention::Latent);
     model.calculateVarianceDispatched(query);
     EXPECT_EQ(correction->largest_self, 1);
     Eigen::VectorXd actual;
-    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(query, actual);
-    EXPECT_LT((actual - covariance.diagonal() * model.reportedVarianceCalibrationFactor()).norm(), 2e-10);
+    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(query,
+                                                                      actual);
+    EXPECT_LT((actual - covariance.diagonal() *
+                            model.reportedVarianceCalibrationFactor())
+                  .norm(),
+              2e-10);
 }
 
 TEST(ActivePosteriorTest, SpectralCovariancePreservesRepeatedTrainingChannels)

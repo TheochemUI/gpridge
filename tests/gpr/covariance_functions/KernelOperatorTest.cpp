@@ -1798,18 +1798,21 @@ TEST(KernelOperatorTest, MarginalsMatchComposedAndConditionedKernels)
     auto conditioned = std::make_shared<gpr::ConditionedKernel>(
         sum, positions.topRows(2), Eigen::VectorXd::Constant(20, 1e-5));
     for (const std::shared_ptr<const gpr::KernelOperator>& kernel:
-         std::vector<std::shared_ptr<const gpr::KernelOperator>>{
-             first, sum, conditioned}) {
+         std::vector<std::shared_ptr<const gpr::KernelOperator>>{first, sum,
+                                                                 conditioned}) {
         const auto expected =
             kernel->jointEnergyGradientCovariance(positions).diagonal().eval();
         const auto actual = kernel->jointEnergyGradientDiagonal(positions);
         ASSERT_EQ(actual.size(), 50);
         EXPECT_LT((actual - expected).cwiseAbs().maxCoeff(), 1e-11);
-        EXPECT_EQ(kernel->jointEnergyGradientDiagonal(Eigen::MatrixXd(0, 9)).size(), 0);
+        EXPECT_EQ(
+            kernel->jointEnergyGradientDiagonal(Eigen::MatrixXd(0, 9)).size(),
+            0);
     }
     Eigen::MatrixXd invalid = positions;
     invalid(0, 0) = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW((void)sum->jointEnergyGradientDiagonal(invalid), std::invalid_argument);
+    EXPECT_THROW((void)sum->jointEnergyGradientDiagonal(invalid),
+                 std::invalid_argument);
 }
 
 TEST(ConditionedKernelTest, RetainedEnergyAndForceVarianceRespectsAnchorNoise)
