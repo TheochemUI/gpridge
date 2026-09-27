@@ -5,7 +5,9 @@
 
 #include <Eigen/Core>
 #include <algorithm>
+#include <functional>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -22,6 +24,17 @@ public:
 
     explicit CholeskyPanels(Eigen::Index order,
                             Eigen::Index width = panel_columns)
+        : CholeskyPanels(order, width, {})
+    {
+    }
+
+private:
+    friend class ScalapackPDPotrfInverse;
+    using StorageAllocator =
+        std::function<std::shared_ptr<double>(Eigen::Index)>;
+
+    CholeskyPanels(Eigen::Index order, Eigen::Index width,
+                   const StorageAllocator& allocate)
         : order_(order)
     {
         if (order < 0 || width <= 0)
@@ -37,9 +50,12 @@ public:
             entries += rows * columns;
             first += columns;
         }
-        values_.resize(entries);
+        entries_ = entries;
+        if (allocate) shared_values_ = allocate(entries);
+        if (!shared_values_) values_.resize(entries);
     }
 
+public:
     static CholeskyPanels fromLower(const Eigen::MatrixXd& lower)
     {
         if (lower.rows() != lower.cols())
@@ -62,7 +78,13 @@ public:
     [[nodiscard]] Eigen::Map<Eigen::MatrixXd> panel(Eigen::Index index)
     {
         const auto& part = panels_.at(static_cast<std::size_t>(index));
-        return {values_.data() + part.offset, order_ - part.first,
+        if (shared_values_ && shared_read_only_) {
+            values_ = Eigen::Map<const Eigen::VectorXd>(shared_values_.get(), entries_);
+            shared_values_.reset();
+            shared_read_only_ = false;
+        }
+        double* data = shared_values_ ? shared_values_.get() : values_.data();
+        return {data + part.offset, order_ - part.first,
                 part.columns};
     }
 
@@ -70,7 +92,8 @@ public:
         Eigen::Index index) const
     {
         const auto& part = panels_.at(static_cast<std::size_t>(index));
-        return {values_.data() + part.offset, order_ - part.first,
+        const double* data = shared_values_ ? shared_values_.get() : values_.data();
+        return {data + part.offset, order_ - part.first,
                 part.columns};
     }
 
@@ -81,7 +104,13 @@ public:
 
     [[nodiscard]] Eigen::Index storedElements() const noexcept
     {
-        return values_.size();
+        return entries_;
+    }
+
+    /// Immutable factor storage shared by MPI ranks on the same host.
+    [[nodiscard]] bool hasSharedStorage() const noexcept
+    {
+        return shared_values_ != nullptr;
     }
 
     template <typename Derived>
@@ -134,6 +163,9 @@ private:
     std::vector<Panel> panels_;
     // One allocation keeps retired factors from fragmenting the process heap.
     Eigen::VectorXd values_;
+    std::shared_ptr<double> shared_values_;
+    Eigen::Index entries_ = 0;
+    bool shared_read_only_ = false;
     Eigen::Index order_ = 0;
 };
 

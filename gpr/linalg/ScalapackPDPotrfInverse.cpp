@@ -7,9 +7,15 @@
 #ifdef GPR_LINALG_SCALAPACK
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#ifdef __unix__
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 #include "Backend.h"
 #include "DistributedState.h"
@@ -38,6 +44,71 @@
 
 namespace gpr {
 namespace linalg {
+
+namespace {
+struct SharedFactorStorage {
+    std::shared_ptr<double> data;
+    bool writer = true;
+};
+
+SharedFactorStorage allocateSharedFactor(Eigen::Index entries,
+                                        const DistributedState& state)
+{
+    SharedFactorStorage result;
+#ifdef __unix__
+    if (state.nprocs() <= 1 || entries == 0) return result;
+    MPI_Comm local = MPI_COMM_NULL;
+    MPI_Comm_split_type(state.world_comm(), MPI_COMM_TYPE_SHARED,
+                        state.myrank(), MPI_INFO_NULL, &local);
+    int rank = 0, ranks = 1;
+    MPI_Comm_rank(local, &rank);
+    MPI_Comm_size(local, &ranks);
+    const auto bytes = static_cast<std::size_t>(entries) * sizeof(double);
+    void* mapping = MAP_FAILED;
+    int valid = 1;
+    if (ranks > 1) {
+        char path[] = "/tmp/gpr-factor-XXXXXX";
+        int fd = -1;
+        if (rank == 0) {
+            fd = mkstemp(path);
+            valid = fd >= 0 && bytes <= static_cast<std::size_t>(
+                                           std::numeric_limits<off_t>::max()) &&
+                    ftruncate(fd, static_cast<off_t>(bytes)) == 0;
+        }
+        MPI_Bcast(&valid, 1, MPI_INT, 0, local);
+        MPI_Bcast(path, sizeof(path), MPI_CHAR, 0, local);
+        if (valid) {
+            if (rank != 0) fd = open(path, O_RDONLY);
+            if (fd >= 0)
+                mapping = mmap(nullptr, bytes,
+                               rank == 0 ? PROT_READ | PROT_WRITE : PROT_READ,
+                               MAP_SHARED, fd, 0);
+            valid = mapping != MAP_FAILED;
+        }
+        if (fd >= 0) close(fd);
+        // Every reader holds a mapping before the name is removed. Mapping
+        // lifetime is local; retiring a posterior requires no MPI collective.
+        MPI_Barrier(local);
+        if (rank == 0) unlink(path);
+        result.writer = rank == 0;
+    }
+    MPI_Allreduce(MPI_IN_PLACE, &valid, 1, MPI_INT, MPI_MIN, state.world_comm());
+    MPI_Comm_free(&local);
+    if (!valid) {
+        if (mapping != MAP_FAILED) munmap(mapping, bytes);
+        throw std::runtime_error("cannot allocate shared Cholesky storage");
+    }
+    if (mapping != MAP_FAILED)
+        result.data = std::shared_ptr<double>(
+            static_cast<double*>(mapping),
+            [bytes](double* data) { munmap(data, bytes); });
+#else
+    (void)entries;
+    (void)state;
+#endif
+    return result;
+}
+}  // namespace
 
 ScalapackPDPotrfInverse::ScalapackPDPotrfInverse(
     std::shared_ptr<DistributedState> state)
@@ -89,15 +160,19 @@ CholeskyPanels ScalapackPDPotrfInverse::lowerFactorPanels() const
     constexpr int transfer_elements = 1024 * 1024;
     const int panel_columns = std::min<int>(
         CholeskyPanels::panel_columns, std::max(1, transfer_elements / n_));
-    CholeskyPanels panels(n_, panel_columns);
+    SharedFactorStorage storage;
+    CholeskyPanels panels(n_, panel_columns, [&](Eigen::Index entries) {
+        storage = allocateSharedFactor(entries, st);
+        return storage.data;
+    });
     double dummy = 0.0;
     const double* source = L_dist_.empty() ? &dummy : L_dist_.data();
     int first = 0;
     for (Eigen::Index i = 0; i < panels.panelCount(); ++i) {
         const int rows = n_ - first;
         const int columns = std::min(panel_columns, rows);
-        auto panel = panels.panel(i);
         if (st.nprocs() == 1) {
+            auto panel = panels.panel(i);
             for (int column = 0; column < columns; ++column)
                 std::copy_n(
                     source +
@@ -105,6 +180,7 @@ CholeskyPanels ScalapackPDPotrfInverse::lowerFactorPanels() const
                         first,
                     rows, panel.col(column).data());
         } else {
+            Eigen::MatrixXd transfer(rows, columns);
             int descriptor[9], zero = 0, info = 0;
             const int context = st.context();
             descinit_(descriptor, &rows, &columns, &rows, &columns, &zero,
@@ -112,12 +188,17 @@ CholeskyPanels ScalapackPDPotrfInverse::lowerFactorPanels() const
             if (info != 0)
                 throw std::runtime_error("invalid Cholesky panel descriptor");
             Cpdgemr2d(rows, columns, source, first + 1, first + 1, L_desc_,
-                      panel.data(), 1, 1, descriptor, context);
-            MPI_Bcast(panel.data(), rows * columns, MPI_DOUBLE, 0,
+                      transfer.data(), 1, 1, descriptor, context);
+            MPI_Bcast(transfer.data(), rows * columns, MPI_DOUBLE, 0,
                       st.world_comm());
+            if (storage.writer) panels.panel(i) = transfer;
         }
         first += columns;
     }
+    std::atomic_thread_fence(std::memory_order_release);
+    if (st.nprocs() > 1) MPI_Barrier(st.world_comm());
+    std::atomic_thread_fence(std::memory_order_acquire);
+    panels.shared_read_only_ = panels.hasSharedStorage();
     return panels;
 }
 
