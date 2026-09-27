@@ -10273,6 +10273,85 @@ TEST(ActivePosteriorTest, FunctionalVarianceMatchesTheGlobalLatentCovariance)
     }
 }
 
+TEST(ActivePosteriorTest, MarginalVarianceMatchesJointCovarianceAcrossModels)
+{
+    Observation full;
+    full.R.resize(6, 6);
+    full.E.resize(6, 1);
+    full.G = Coord::Zero(6, 6);
+    for (Eigen::Index i = 0; i < 6; ++i) {
+        const double distance = 0.8 + 0.13 * i;
+        full.R.row(i) = h2ZblPositions(distance);
+        full.E(i, 0) = std::pow(distance - 1.0, 2);
+        full.G(i, 0) = -2.0 * (distance - 1.0);
+        full.G(i, 3) = -full.G(i, 0);
+    }
+    Observation background;
+    background.R = full.R.topRows(3);
+    background.E = full.E.topRows(3);
+    background.G = full.G.topRows(3);
+    for (bool spectral: {false, true}) {
+        for (bool subset: {false, true}) {
+            for (bool residual: {false, true}) {
+                SCOPED_TRACE(::testing::Message() << "spectral=" << spectral
+                    << " subset=" << subset << " residual=" << residual);
+                GaussianProcessRegression model;
+                configureActivePosteriorModel(model);
+                model.setHssvdBackend(spectral);
+                model.setPrincipledNugget(true);
+                model.setKappaMax(10000.0);
+                model.updateModelWithFullData(background);
+                ASSERT_TRUE(model.isDecomposedSuccessfully());
+                if (subset) model.setVarianceSubsetConfigurationIds({0, 2});
+                std::shared_ptr<const KernelOperator> kernel;
+                if (residual) {
+                    kernel = std::make_shared<ConditionedKernel>(
+                        std::make_shared<RelativeCoordinateCorrection>(),
+                        background.R.topRows(1), Eigen::VectorXd::Constant(7, 0.001));
+                }
+                ASSERT_TRUE(model.conditionActivePosterior(full, kernel));
+                for (bool coincident: {false, true}) {
+                    Observation query;
+                    if (coincident) {
+                        query.R = full.R.bottomRows(3);
+                    } else {
+                        query.R.resize(5, 6);
+                        query.R.row(0) = full.R.row(0);
+                        query.R.row(1) = h2ZblPositions(1.21);
+                        query.R.row(2) = full.R.row(4);
+                        query.R.row(3) = query.R.row(0);
+                        query.R.row(4) = h2ZblPositions(1.62);
+                    }
+                    EigenMatrix covariance;
+                    model.calculateObservationPosteriorCovariance(query.R, covariance, false);
+                    ASSERT_TRUE(covariance.allFinite());
+                    for (const auto convention: {
+                        GaussianProcessRegression::VarianceConvention::Latent,
+                        GaussianProcessRegression::VarianceConvention::Predictive}) {
+                        model.setVarianceConvention(convention);
+                        model.calculateVarianceDispatched(query);
+                        Eigen::VectorXd marginal;
+                        aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(query, marginal);
+                        Eigen::VectorXd expected = covariance.diagonal();
+                        if (convention == GaussianProcessRegression::VarianceConvention::Predictive)
+                            expected.array() += model.getLikGaussian().getSigma2() *
+                                model.outputScale() * model.outputScale();
+                        expected *= model.reportedVarianceCalibrationFactor();
+                        ASSERT_EQ(marginal.size(), expected.size());
+                        EXPECT_LT((marginal - expected).norm(), 2e-10);
+                    }
+                }
+                Observation empty;
+                empty.R.resize(0, 6);
+                model.calculateVarianceDispatched(empty);
+                EXPECT_EQ(empty.E.size(), 0);
+                EXPECT_EQ(empty.G.rows(), 0);
+                EXPECT_EQ(empty.G.cols(), 6);
+            }
+        }
+    }
+}
+
 TEST(ActivePosteriorTest, SpectralCovariancePreservesRepeatedTrainingChannels)
 {
     GaussianProcessRegression model, dense;
@@ -12576,6 +12655,34 @@ TEST(ConditionalPosteriorTest, SmallNoiseRetainsTrainingPosteriorVariance)
             EXPECT_NEAR(posterior(0, 0) / noise, 1.0,
                         4.0 * std::numeric_limits<double>::epsilon());
         }
+    }
+}
+
+TEST(ConditionalPosteriorTest, MarginalsPreserveNoiseScaleAndQueryOrder)
+{
+    Eigen::MatrixXd features(5, 5);
+    features << 1, 0, 0, 0, 0, 0.2, 1.1, 0, 0, 0,
+        0.4, -0.3, 0.8, 0, 0, 0.1, 0.2, -0.4, 0.9, 0,
+        0.3, -0.1, 0.5, 0.2, 0.7;
+    const EigenMatrix joint = features * features.transpose();
+    for (double noise: {1e-13, 0.05}) {
+        const EigenMatrix training = joint.topLeftCorner(3, 3);
+        ConditionalPosterior posterior(training, Eigen::VectorXd::Zero(3),
+                                        Eigen::VectorXd::Constant(3, noise));
+        ASSERT_TRUE(posterior.condition(EigenMatrix::Zero(3, 3)));
+        const auto conditioning = posterior.predictVariance(training.diagonal(), training);
+        const auto stable = posterior.predictCovariance(training, training).diagonal().eval();
+        EXPECT_EQ(conditioning, stable);
+        EXPECT_GT(conditioning.minCoeff(), 0.0);
+        EXPECT_LE(conditioning.maxCoeff(), noise);
+        const EigenMatrix query = joint.bottomRightCorner(2, 2);
+        const EigenMatrix cross = joint.bottomLeftCorner(2, 3);
+        const EigenMatrix inverse = (training + noise * EigenMatrix::Identity(3, 3)).inverse();
+        const EigenVector expected = (query - cross * inverse * cross.transpose()).diagonal();
+        const auto actual = posterior.predictVariance(query.diagonal(), cross);
+        EXPECT_LT((actual - expected).norm(), 1e-12);
+        EXPECT_THROW((void)posterior.predictVariance(Eigen::VectorXd::Zero(1), cross),
+                     std::invalid_argument);
     }
 }
 
