@@ -546,8 +546,11 @@ KernelOperator::JointCovarianceTileFunction Sum::prepareJointCovarianceTiles(
     }
     return [tiles = std::move(tiles)](Eigen::Index i, Eigen::Index j) {
         Eigen::MatrixXd result = tiles.front()(i, j);
-        for (std::size_t k = 1; k < tiles.size(); ++k)
-            result += tiles[k](i, j);
+        for (std::size_t k = 1; k < tiles.size(); ++k) {
+            const Eigen::MatrixXd term = tiles[k](i, j);
+            requireMatchingShape(result, term, "sum kernel joint covariances");
+            result += term;
+        }
         return result;
     };
 }
