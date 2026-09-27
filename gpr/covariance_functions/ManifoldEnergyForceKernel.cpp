@@ -281,23 +281,26 @@ void ManifoldEnergyForceKernel::visitJointEnergyGradientCovariance(
                 right_delta(channel) =
                     right_point.jacobian.col(channel).dot(delta);
             }
-            entry(worker, i, j, covarianceEntry(kernel, a, s, 0.0, 0.0, 0.0, -1, -1));
+            entry(worker, i, j,
+                  covarianceEntry(kernel, a, s, 0.0, 0.0, 0.0, -1, -1));
             for (Eigen::Index channel = 0; channel < dimensions; ++channel) {
-                entry(worker, (channel + 1) * n_left + i, j, covarianceEntry(
-                    kernel, a, s, left_delta(channel), 0.0, 0.0, channel, -1));
-                entry(worker, i, (channel + 1) * n_right + j, covarianceEntry(
-                    kernel, a, s, 0.0, right_delta(channel), 0.0, -1, channel));
+                entry(worker, (channel + 1) * n_left + i, j,
+                      covarianceEntry(kernel, a, s, left_delta(channel), 0.0,
+                                      0.0, channel, -1));
+                entry(worker, i, (channel + 1) * n_right + j,
+                      covarianceEntry(kernel, a, s, 0.0, right_delta(channel),
+                                      0.0, -1, channel));
             }
             for (Eigen::Index b = 0; b < dimensions; ++b)
                 for (Eigen::Index c = 0; c < dimensions; ++c)
                     entry(worker, (c + 1) * n_left + i, (b + 1) * n_right + j,
-                        covarianceEntry(kernel, a, s, left_delta(c),
-                                        right_delta(b),
-                                        affine_metric.size() > 0
-                                            ? affine_metric(c, b)
-                                            : left_point.jacobian.col(c).dot(
-                                                  right_point.jacobian.col(b)),
-                                        c, b));
+                          covarianceEntry(
+                              kernel, a, s, left_delta(c), right_delta(b),
+                              affine_metric.size() > 0
+                                  ? affine_metric(c, b)
+                                  : left_point.jacobian.col(c).dot(
+                                        right_point.jacobian.col(b)),
+                              c, b));
         }
     });
 }

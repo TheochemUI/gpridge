@@ -388,13 +388,15 @@ struct ChartFitObjective {
                 projection.adjointRows(conditional_weight, first, count);
             const EigenMatrix left = positions.middleRows(first, count);
             for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
-                kernel.setDerivative(
-                    parameter == 0
-                        ? ManifoldEnergyForceKernel::Derivative::LogMagnitudeVariance
-                        : ManifoldEnergyForceKernel::Derivative::LogLengthScale);
+                kernel.setDerivative(parameter == 0
+                                         ? ManifoldEnergyForceKernel::
+                                               Derivative::LogMagnitudeVariance
+                                         : ManifoldEnergyForceKernel::
+                                               Derivative::LogLengthScale);
                 result.gradient(parameter) +=
-                    0.5 * kernel.contractJointEnergyGradientCrossCovariance(
-                              left, positions, weight, communication, execution);
+                    0.5 *
+                    kernel.contractJointEnergyGradientCrossCovariance(
+                        left, positions, weight, communication, execution);
             }
         }
     }
