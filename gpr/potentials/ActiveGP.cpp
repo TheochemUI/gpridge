@@ -119,6 +119,15 @@ int ActiveGP::force(long n_atoms, const double* positions,
     double var = 0.0;
     if (!cold) {
         predict(n_atoms, positions, forces, energy, &var);
+        // *energy is the prediction only after this write. On the cold
+        // path the caller's slot is unread and must not skip acquisition.
+        // A non-finite prediction returns a sized zero gradient and does
+        // not call abs on the force.
+        if (!std::isfinite(*energy)) {
+            for (long i = 0; i < 3 * n_atoms; ++i) forces[i] = 0.0;
+            if (variance != nullptr) *variance = var;
+            return 0;
+        }
     }
 
     const double sigma = noiseSigma();
@@ -137,10 +146,17 @@ int ActiveGP::force(long n_atoms, const double* positions,
     // against ground truth before it can stand.
     if (!delegate && config_.certify_below_force > 0.0) {
         double max_force = 0.0;
+        bool finite_forces = true;
         for (long i = 0; i < 3 * n_atoms; ++i) {
+            if (!std::isfinite(forces[i])) {
+                finite_forces = false;
+                break;
+            }
             max_force = std::max(max_force, std::abs(forces[i]));
         }
-        if (max_force < config_.certify_below_force) {
+        if (!finite_forces) {
+            for (long i = 0; i < 3 * n_atoms; ++i) forces[i] = 0.0;
+        } else if (max_force < config_.certify_below_force) {
             delegate = true;
             reason = AcquireReason::Certify;
             learn = true;

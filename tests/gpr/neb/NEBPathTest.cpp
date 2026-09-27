@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cfenv>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -266,6 +267,129 @@ TEST(NEBPathTest, ExothermicWeightedSpringUsesLowerEndpointReference)
 
     // eOn weights the first spring from E_ref=min(E_reactant, E_product).
     EXPECT_NEAR(path.nebForce(1)(0), 40.0 / 11.0, 1.0e-15);
+}
+
+TEST(NEBPathTest, NonFiniteEnergyReturnsSizedZeroGradient)
+{
+    Eigen::VectorXd init(2), fin(2);
+    init << 0.0, 0.0;
+    fin << 2.0, 0.0;
+    gpr::neb::NEBPath path(init, fin, 1, 1.0);
+    ASSERT_EQ(path.numImages(), 3);
+
+    path.image(0).energy = 0.0;
+    path.image(1).energy = std::numeric_limits<double>::quiet_NaN();
+    path.image(2).energy = 1.0;
+    path.image(1).gradient = Eigen::VectorXd::Constant(2, 4.0);
+    path.image(1).evaluated = true;
+
+    std::feclearexcept(FE_INVALID);
+    const Eigen::VectorXd tangent = path.tangentAt(1);
+    ASSERT_EQ(tangent.size(), 2);
+    EXPECT_DOUBLE_EQ(tangent(0), 0.0);
+    EXPECT_DOUBLE_EQ(tangent(1), 0.0);
+    EXPECT_EQ(std::fetestexcept(FE_INVALID), 0);
+
+    std::feclearexcept(FE_INVALID);
+    path.computeNEBForces();
+    EXPECT_EQ(std::fetestexcept(FE_INVALID), 0);
+    const Eigen::VectorXd& force = path.nebForce(1);
+    ASSERT_EQ(force.size(), 2);
+    EXPECT_DOUBLE_EQ(force(0), 0.0);
+    EXPECT_DOUBLE_EQ(force(1), 0.0);
+}
+
+TEST(NEBPathTest, NonFiniteNeighbourDoesNotInvalidateAFiniteImage)
+{
+    // A quiet NaN or infinity anywhere on the band used to reach
+    // std::min/std::max before the per-image finite check. The finite
+    // image whose own triple is finite keeps the unweighted spring.
+    gpr::EigenMatrix image_positions(4, 1);
+    image_positions << 0.0, 1.0, 3.0, 6.0;
+    gpr::neb::NEBPath path(image_positions, 2.0);
+    path.setSpringBounds(2.0, 0.2);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).gradient = Eigen::VectorXd::Zero(1);
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+    }
+    path.image(2).energy = 1.0;
+    path.image(3).energy = std::numeric_limits<double>::quiet_NaN();
+
+    std::feclearexcept(FE_INVALID);
+    path.computeNEBForces();
+    EXPECT_EQ(std::fetestexcept(FE_INVALID), 0);
+    EXPECT_NEAR(path.nebForce(1)(0), 2.0, 1.0e-15);
+    EXPECT_DOUBLE_EQ(path.nebForce(2)(0), 0.0);
+
+    path.image(3).energy = 0.0;
+    path.image(2).energy = 0.0;
+    path.image(0).energy = std::numeric_limits<double>::infinity();
+    std::feclearexcept(FE_INVALID);
+    path.computeNEBForces();
+    EXPECT_EQ(std::fetestexcept(FE_INVALID), 0);
+    EXPECT_DOUBLE_EQ(path.nebForce(1)(0), 0.0);
+    EXPECT_NEAR(path.nebForce(2)(0), 2.0, 1.0e-15);
+
+    path.image(0).energy = 0.0;
+    path.image(2).energy = std::numeric_limits<double>::quiet_NaN();
+    std::feclearexcept(FE_INVALID);
+    path.computeNEBForces();
+    EXPECT_EQ(std::fetestexcept(FE_INVALID), 0);
+    EXPECT_DOUBLE_EQ(path.nebForce(1)(0), 0.0);
+    EXPECT_DOUBLE_EQ(path.nebForce(2)(0), 0.0);
+}
+
+TEST(NEBPathTest, FiniteTangentBranchesStayValid)
+{
+    // Ascent, descent, and the extremum blend. The NaN guard returns
+    // before these, so they need their own calls, including the
+    // std::min/std::max of absolute energy differences.
+    gpr::EigenMatrix image_positions(3, 2);
+    image_positions << 0.0, 0.0, 1.0, 0.0, 1.0, 1.0;
+    gpr::neb::NEBPath path(image_positions, 1.0);
+    path.setSpringBounds(1.0, 0.1);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+        path.image(i).evaluated = true;
+    }
+
+    path.image(0).energy = 0.0;
+    path.image(1).energy = 1.0;
+    path.image(2).energy = 3.0;
+    std::feclearexcept(FE_INVALID);
+    path.computeNEBForces();
+    EXPECT_EQ(std::fetestexcept(FE_INVALID), 0);
+    Eigen::VectorXd tau = path.tangentAt(1);
+    EXPECT_NEAR(tau(0), 0.0, 1.0e-15);
+    EXPECT_NEAR(tau(1), 1.0, 1.0e-15);
+    EXPECT_NEAR(path.nebForce(1)(0), 0.0, 1.0e-15);
+    EXPECT_NEAR(path.nebForce(1)(1), 0.6, 1.0e-15);
+
+    path.image(0).energy = 3.0;
+    path.image(1).energy = 1.0;
+    path.image(2).energy = 0.0;
+    std::feclearexcept(FE_INVALID);
+    path.computeNEBForces();
+    EXPECT_EQ(std::fetestexcept(FE_INVALID), 0);
+    tau = path.tangentAt(1);
+    EXPECT_NEAR(tau(0), 1.0, 1.0e-15);
+    EXPECT_NEAR(tau(1), 0.0, 1.0e-15);
+    EXPECT_NEAR(path.nebForce(1)(0), -0.6, 1.0e-15);
+    EXPECT_NEAR(path.nebForce(1)(1), 0.0, 1.0e-15);
+
+    path.image(0).energy = 0.0;
+    path.image(1).energy = 5.0;
+    path.image(2).energy = 1.0;
+    std::feclearexcept(FE_INVALID);
+    path.computeNEBForces();
+    EXPECT_EQ(std::fetestexcept(FE_INVALID), 0);
+    tau = path.tangentAt(1);
+    const double norm = std::sqrt(41.0);
+    EXPECT_NEAR(tau(0), 4.0 / norm, 1.0e-15);
+    EXPECT_NEAR(tau(1), 5.0 / norm, 1.0e-15);
+    EXPECT_NEAR(path.nebForce(1)(0), 0.0, 1.0e-15);
+    EXPECT_NEAR(path.nebForce(1)(1), 0.0, 1.0e-15);
 }
 
 TEST(NEBPathTest, TangentAtEndpointIsZeroAndInteriorIsNormalised)

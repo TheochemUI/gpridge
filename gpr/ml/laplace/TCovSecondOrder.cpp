@@ -490,6 +490,9 @@ void TCovSecondOrder::applyCorrection(const GaussianProcessRegression& gpr,
     // regime (PET-MAD-scale, TR3); active in the small-data regime
     // (CuH2-scale, TR4).
     auto cap = [](double map_val, double corr_val) {
+        // Quiet NaN must not reach fabs. Caller also skips this when the
+        // MAP energy is non-finite and has already zeroed the gradient.
+        if (!std::isfinite(map_val) || !std::isfinite(corr_val)) return 0.0;
         const double bound = TCovSecondOrder::kTrustTau * std::fabs(map_val);
         if (std::fabs(corr_val) <= bound) return corr_val;
         return std::copysign(bound, corr_val);
@@ -499,13 +502,23 @@ void TCovSecondOrder::applyCorrection(const GaussianProcessRegression& gpr,
     // element-wise to image1.E (RowVector, size N_im) and image1.G
     // (N_im x D), with per-component trust-region cap.
     for (Index_t i = 0; i < N_im; ++i) {
+        if (!std::isfinite(image1.E(0, i))) {
+            image1.G.row(i).setZero();
+            continue;
+        }
         image1.E(0, i) += cap(image1.E(0, i), corr(i));
     }
     for (Index_t d = 0; d < D; ++d) {
         for (Index_t i = 0; i < N_im; ++i) {
+            if (!std::isfinite(image1.E(0, i))) continue;
+            const double component = image1.G(i, d);
+            if (!std::isfinite(component)) {
+                image1.G(i, d) = 0.0;
+                continue;
+            }
             const double c =
                 corr(static_cast<Eigen::Index>((d + 1) * N_im + i));
-            image1.G(i, d) += cap(image1.G(i, d), c);
+            image1.G(i, d) += cap(component, c);
         }
     }
 }
