@@ -230,8 +230,9 @@ ConditionalKernelProjection::ConditionalKernelProjection(
 ConditionalKernelProjection& ConditionalKernelProjection::operator=(
     ConditionalKernelProjection&&) noexcept = default;
 
-bool ConditionalKernelProjection::prepare(
-    const Eigen::MatrixXd& joint, Eigen::Index anchor_rows,
+template <typename Derived>
+bool ConditionalKernelProjection::prepareJoint(
+    const Eigen::MatrixBase<Derived>& joint, Eigen::Index anchor_rows,
     Eigen::Index query_rows, Eigen::Index dimensions,
     const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
     const std::shared_ptr<linalg::DistributedState>& execution)
@@ -252,6 +253,34 @@ bool ConditionalKernelProjection::prepare(
     blocks(joint, aa, aq, qq);
     return prepareBlocks(std::move(aa), aq, qq, anchor_noise, covariance,
                          execution);
+}
+
+bool ConditionalKernelProjection::prepare(
+    const Eigen::MatrixXd& joint, Eigen::Index anchor_rows,
+    Eigen::Index query_rows, Eigen::Index dimensions,
+    const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
+    const std::shared_ptr<linalg::DistributedState>& execution)
+{
+    return prepareJoint(joint, anchor_rows, query_rows, dimensions,
+                        anchor_noise, covariance, execution);
+}
+
+bool ConditionalKernelProjection::prepare(
+    const Eigen::MatrixXd& joint, const Eigen::MatrixXd& fixed,
+    Eigen::Index anchor_rows, Eigen::Index query_rows, Eigen::Index dimensions,
+    const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
+    const std::shared_ptr<linalg::DistributedState>& execution)
+{
+    if (fixed.size() == 0)
+        return prepare(joint, anchor_rows, query_rows, dimensions, anchor_noise,
+                       covariance, execution);
+    if (fixed.rows() != joint.rows() || fixed.cols() != joint.cols()) {
+        valid_ = false;
+        factor_.reset();
+        return false;
+    }
+    return prepareJoint(joint + fixed, anchor_rows, query_rows, dimensions,
+                        anchor_noise, covariance, execution);
 }
 
 bool ConditionalKernelProjection::prepare(
@@ -338,7 +367,8 @@ std::shared_ptr<const KernelOperator> ConditionalKernelProjection::intoKernel(
     return result;
 }
 
-void ConditionalKernelProjection::blocks(const Eigen::MatrixXd& matrix,
+template <typename Derived>
+void ConditionalKernelProjection::blocks(const Eigen::MatrixBase<Derived>& matrix,
                                          Eigen::MatrixXd& aa,
                                          Eigen::MatrixXd& aq,
                                          Eigen::MatrixXd& qq) const
