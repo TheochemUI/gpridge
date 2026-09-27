@@ -255,8 +255,9 @@ struct DevInt {
     int get() const
     {
         int val;
-        check_cuda(CUDART_INSTANCE.cudaMemcpy(&val, ptr, sizeof(int), 2),
-                   "cudaMemcpy(info)");  // 2 = cudaMemcpyDeviceToHost
+        check_cuda(CUDART_INSTANCE.cudaMemcpy(&val, ptr, sizeof(int),
+                                              cudaMemcpyDeviceToHost),
+                   "cudaMemcpy(info)");
         return val;
     }
     operator int*()
@@ -268,13 +269,15 @@ struct DevInt {
 inline void h2d(double* dst, const double* src, size_t n)
 {
     check_cuda(
-        CUDART_INSTANCE.cudaMemcpy(dst, src, n * sizeof(double), 1),  // HtoD
+        CUDART_INSTANCE.cudaMemcpy(dst, src, n * sizeof(double),
+                                   cudaMemcpyHostToDevice),
         "h2d");
 }
 inline void d2h(double* dst, const double* src, size_t n)
 {
     check_cuda(
-        CUDART_INSTANCE.cudaMemcpy(dst, src, n * sizeof(double), 2),  // DtoH
+        CUDART_INSTANCE.cudaMemcpy(dst, src, n * sizeof(double),
+                                   cudaMemcpyDeviceToHost),
         "d2h");
 }
 
@@ -499,10 +502,11 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
     detail::DevBuf d_A(n * n);
     auto& state = detail::DeviceState::instance();
     if (state.l_on_device && state.cached_n == n) {
-        check_cuda(
+        detail::check_cuda(
             CUDART_INSTANCE.cudaMemcpy(
-                d_A, state.d_L, static_cast<size_t>(n) * n * sizeof(double), 3),
-            "d2d potri");  // 3 = cudaMemcpyDeviceToDevice
+                d_A, state.d_L, static_cast<size_t>(n) * n * sizeof(double),
+                cudaMemcpyDeviceToDevice),
+            "d2d potri");
     } else {
         detail::h2d(d_A, L.data(), n * n);
     }
