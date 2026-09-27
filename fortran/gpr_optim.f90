@@ -794,7 +794,7 @@ contains
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
     integer(c_int) :: capacity
-    real(c_double) :: unused
+    real(c_double) :: unused(1)
 
     if (size(alpha, kind=c_size_t) > int(huge(0_c_int), c_size_t)) then
       rc = GPR_ERR_INVALID_ARG
@@ -804,7 +804,7 @@ contains
       rc = c_gpr_model_get_alpha(self%handle, unused, 0_c_int)
     else
       capacity = int(size(alpha), c_int)
-      rc = c_gpr_model_get_alpha(self%handle, alpha(lbound(alpha, 1)), capacity)
+      rc = c_gpr_model_get_alpha(self%handle, alpha, capacity)
     end if
     if (present(ierr)) ierr = int(rc)
   end subroutine
