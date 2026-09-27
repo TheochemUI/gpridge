@@ -4,6 +4,7 @@ import GprOptim.ActivePosterior
 import GprOptim.ObservationEquilibration
 import GprOptim.VarianceSubset
 import GprOptim.ObservationReduction
+import GprOptim.CholeskyBorder
 import GprOptim.ForceGlobalization
 import GprOptim.ForceProjection
 import GprOptim.CubicStationarity
