@@ -711,11 +711,15 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
 #ifdef GPR_LINALG_SCALAPACK
     // Every rank must make the same decision before the gradient's solves.
     // A rank-local non-finite energy invalidates the collective objective.
-    int finite_energy = std::isfinite(energy_and_gradient.energy) ? 1 : 0;
-    MPI_Allreduce(MPI_IN_PLACE, &finite_energy, 1, MPI_INT, MPI_MIN,
-                  mpiContext().comm);
-    if (finite_energy == 0)
-        energy_and_gradient.energy = std::numeric_limits<double>::quiet_NaN();
+    const auto process_group = mpiContext();
+    if (process_group.is_distributed()) {
+        int finite_energy = std::isfinite(energy_and_gradient.energy) ? 1 : 0;
+        MPI_Allreduce(MPI_IN_PLACE, &finite_energy, 1, MPI_INT, MPI_MIN,
+                      process_group.comm);
+        if (finite_energy == 0)
+            energy_and_gradient.energy =
+                std::numeric_limits<double>::quiet_NaN();
+    }
 #endif
     if (!std::isfinite(energy_and_gradient.energy)) {
         energy_and_gradient.gradient.resize(w.size());
