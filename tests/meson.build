@@ -596,6 +596,20 @@ foreach test : test_array
         'slate',
     ]
         test(
+            'test_dimer_curvature_covariance_np4',
+            mpiexec,
+            args: [
+                '-np',
+                '4',
+                '--oversubscribe',
+                test_executable,
+                '--gtest_filter=AtomicDimerTest.CurvatureUncertaintyUsesJointCovariance',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 60,
+        )
+        test(
             'test_dimer_recovery_np4',
             mpiexec,
             args: [
