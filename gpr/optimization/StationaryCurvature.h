@@ -19,6 +19,21 @@
 
 namespace gpr::optim {
 
+/// Contribution of a measured axis u to the cubic along v. The measured
+/// gradient second difference supplies T[u,u]; overlap is u dot v. Summing
+/// over orthonormal measured axes retains every symmetric cubic coefficient
+/// with a repeated axis index. Coefficients with three distinct unmeasured
+/// index combinations are zero in this model; two axes determine a full
+/// bivariate cubic. Reversing u preserves this contribution, while reversing
+/// v reverses its sign.
+inline double measuredCubicColumnContribution(double overlap,
+                                              double mode_quadratic,
+                                              double axis_quadratic)
+{
+    return overlap * overlap *
+           (3.0 * mode_quadratic - 2.0 * overlap * axis_quadratic);
+}
+
 /// The curvature of a mode at the stationary point the search converges
 /// to, from the cubic model along the mode: with gradient component f,
 /// curvature c and cubic coefficient b, E(q) = f q + c q^2 / 2 + b q^3 / 6
@@ -54,6 +69,13 @@ inline StationaryCurvaturePosterior stationaryCurvaturePosterior(
           std::isfinite(f_spread) && std::isfinite(b) && std::isfinite(b_spread)) ||
         samples < 4)
         return out;
+    // A mode and its negative describe the same stationary point. Reflect
+    // both odd coefficients into one frame so a fixed finite sample also
+    // preserves that symmetry, not only its limiting distribution.
+    if (f < 0.0 || (f == 0.0 && b < 0.0)) {
+        f = -f;
+        b = -b;
+    }
     std::mt19937_64 rng(0x5C0FFEEULL + static_cast<std::uint64_t>(samples));
     std::normal_distribution<double> normal(0.0, 1.0);
     std::vector<double> roots;
