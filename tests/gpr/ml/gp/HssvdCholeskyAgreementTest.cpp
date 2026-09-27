@@ -225,6 +225,60 @@ TEST(HssvdCholeskyAgreement, IntegratedVarianceUsesTheSelectedPosterior)
     }
 }
 
+TEST(HssvdCholeskyAgreement, IntegratedMarginalsMatchBatchedJointCovariance)
+{
+    for (const bool pair_tiles: {false, true}) {
+        for (const int geometry: {0, 1, 2}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "pair_tiles=" << pair_tiles
+                         << " geometry=" << geometry);
+            auto cfg = twoAtomConfig();
+            if (geometry == 1) {
+                cfg.cell[0] = cfg.cell[4] = cfg.cell[8] = 12.0;
+            } else if (geometry == 2) {
+                cfg.pair_cutoff = 2.0;
+                cfg.pair_cutoff_width = 0.5;
+            }
+            gpr::GaussianProcessRegression gp;
+            const auto training = trainingSet();
+            configure(gp, training, cfg, false);
+            gp.setPairLocalTiles(pair_tiles);
+            gp.setPrincipledNugget(true);
+            gp.updateModelWithFullData(training);
+            gp.setVarianceConvention(
+                gpr::GaussianProcessRegression::VarianceConvention::Latent);
+            gp.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+            const auto posterior = gp.retainHyperparameterPosterior();
+            ASSERT_FALSE(posterior.empty());
+            ASSERT_GT(posterior.points().size(), 1U);
+
+            gpr::Observation query;
+            query.R.resize(4, 6);
+            query.R.row(0) = queryAt(0.9);
+            query.R.row(1) = queryAt(1.05);
+            query.R.row(2) = queryAt(2.5);
+            query.R.row(3) = query.R.row(0);
+            gpr::EigenMatrix joint;
+            gp.calculateObservationPosteriorCovariance(query.R, joint);
+            gp.calculateVarianceDispatched(query);
+            ASSERT_EQ(joint.rows(), 28);
+            ASSERT_EQ(joint.cols(), 28);
+            ASSERT_EQ(query.E.size(), 4);
+            ASSERT_EQ(query.G.rows(), 4);
+            ASSERT_EQ(query.G.cols(), 6);
+            ASSERT_TRUE(joint.allFinite());
+            for (Eigen::Index row = 0; row < 4; ++row) {
+                EXPECT_NEAR(query.E.data()[row], joint(row, row), 1e-10);
+                for (Eigen::Index component = 0; component < 6; ++component) {
+                    const Eigen::Index channel = 4 * (component + 1) + row;
+                    EXPECT_NEAR(query.G(row, component),
+                                joint(channel, channel), 1e-10);
+                }
+            }
+        }
+    }
+}
+
 TEST(HssvdCholeskyAgreement, TiedPosteriorMatchesItsBaseParameterization)
 {
     for (const bool hssvd: {false, true}) {
