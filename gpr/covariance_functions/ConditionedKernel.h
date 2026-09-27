@@ -69,7 +69,8 @@ private:
         const std::shared_ptr<linalg::DistributedState>& execution);
     template <typename Derived>
     void blocks(const Eigen::MatrixBase<Derived>& matrix, Eigen::MatrixXd& aa,
-                Eigen::MatrixXd& aq, Eigen::MatrixXd& qq) const;
+                Eigen::MatrixXd& aq, Eigen::MatrixXd& qq,
+                bool include_anchor = true) const;
     Eigen::Index anchor_rows_ = 0, query_rows_ = 0, dimensions_ = 0;
     Eigen::MatrixXd weights_;
     struct Factor;

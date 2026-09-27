@@ -9,6 +9,9 @@
 
 #include "../auxiliary/MatrixComparison.h"
 #include "../linalg/ScalapackPDPotrfInverse.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "../linalg/DistributedState.h"
+#endif
 
 namespace gpr {
 namespace {
@@ -250,7 +253,14 @@ bool ConditionalKernelProjection::prepareJoint(
     query_rows_ = query_rows;
     dimensions_ = dimensions;
     Eigen::MatrixXd aa, aq, qq;
-    blocks(joint, aa, aq, qq);
+    bool include_anchor = true;
+#ifdef GPR_LINALG_SCALAPACK
+    if (execution) {
+        execution->initialize();
+        include_anchor = execution->is_root();
+    }
+#endif
+    blocks(joint, aa, aq, qq, include_anchor);
     return prepareBlocks(std::move(aa), aq, qq, anchor_noise, covariance,
                          execution);
 }
@@ -313,17 +323,31 @@ bool ConditionalKernelProjection::prepareBlocks(
 {
     const Eigen::Index na = anchor_rows_ * (dimensions_ + 1);
     const Eigen::Index nq = query_rows_ * (dimensions_ + 1);
-    if (aa.rows() != na || aa.cols() != na || aq.rows() != na ||
+    bool anchor_shape_valid = aa.rows() == na && aa.cols() == na;
+#ifdef GPR_LINALG_SCALAPACK
+    if (execution) {
+        execution->initialize();
+        anchor_shape_valid =
+            anchor_shape_valid || (!execution->is_root() && aa.size() == 0);
+    }
+#endif
+    if (!anchor_shape_valid || aq.rows() != na ||
         aq.cols() != nq || qq.rows() != nq || qq.cols() != nq ||
         !aa.allFinite() || !aq.allFinite() || !qq.allFinite())
         return false;
     factor_ = std::make_unique<Factor>();
-    aa.diagonal() += anchor_noise;
+    if (aa.size()) aa.diagonal() += anchor_noise;
 #ifdef GPR_LINALG_SCALAPACK
     if (execution) {
         factor_->distributed =
             std::make_unique<linalg::ScalapackPDPotrfInverse>(execution);
-        if (!factor_->distributed->factorise(aa)) return false;
+        int descriptor[9];
+        auto values = execution->scatter(aa, static_cast<int>(na),
+                                          static_cast<int>(na), descriptor);
+        aa.resize(0, 0);
+        if (!factor_->distributed->factorise(std::move(values), descriptor,
+                                             static_cast<int>(na)))
+            return false;
         weights_ = factor_->distributed->solve_mat(aq);
     } else
 #else
@@ -370,19 +394,23 @@ std::shared_ptr<const KernelOperator> ConditionalKernelProjection::intoKernel(
 template <typename Derived>
 void ConditionalKernelProjection::blocks(
     const Eigen::MatrixBase<Derived>& matrix, Eigen::MatrixXd& aa,
-    Eigen::MatrixXd& aq, Eigen::MatrixXd& qq) const
+    Eigen::MatrixXd& aq, Eigen::MatrixXd& qq, bool include_anchor) const
 {
     const Eigen::Index rows = anchor_rows_ + query_rows_;
     const Eigen::Index na = anchor_rows_ * (dimensions_ + 1);
     const Eigen::Index nq = query_rows_ * (dimensions_ + 1);
-    aa.resize(na, na);
+    if (include_anchor)
+        aa.resize(na, na);
+    else
+        aa.resize(0, 0);
     aq.resize(na, nq);
     qq.resize(nq, nq);
     for (Eigen::Index a = 0; a <= dimensions_; ++a)
         for (Eigen::Index b = 0; b <= dimensions_; ++b) {
-            aa.block(a * anchor_rows_, b * anchor_rows_, anchor_rows_,
-                     anchor_rows_) =
-                matrix.block(a * rows, b * rows, anchor_rows_, anchor_rows_);
+            if (include_anchor)
+                aa.block(a * anchor_rows_, b * anchor_rows_, anchor_rows_,
+                         anchor_rows_) =
+                    matrix.block(a * rows, b * rows, anchor_rows_, anchor_rows_);
             aq.block(a * anchor_rows_, b * query_rows_, anchor_rows_,
                      query_rows_) =
                 matrix.block(a * rows, b * rows + anchor_rows_, anchor_rows_,
