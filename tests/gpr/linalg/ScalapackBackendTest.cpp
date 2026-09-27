@@ -825,6 +825,38 @@ TEST(ScalapackBackendTest,
     }
 }
 
+TEST(ScalapackBackendTest, DistributedGatherPreservesRectangularPanels)
+{
+    constexpr int rows = 1025, columns = 2049;
+    gpr::EigenMatrix expected(rows, columns);
+    for (int column = 0; column < columns; ++column)
+        for (int row = 0; row < rows; ++row)
+            expected(row, column) = 0.25 * row - 0.5 * column;
+    for (const int block_size: {32, 4096}) {
+        SCOPED_TRACE(block_size);
+        gpr::linalg::BackendContext workspace;
+        auto& state = workspace.distributed();
+        state.configure(block_size, 0);
+        state.initialize();
+        int descriptor[9];
+        const auto local = state.scatter(expected, rows, columns, descriptor);
+        const auto replicated =
+            state.gather(local.data(), descriptor, rows, columns);
+        ASSERT_EQ(replicated.rows(), rows);
+        ASSERT_EQ(replicated.cols(), columns);
+        EXPECT_EQ((replicated - expected).cwiseAbs().maxCoeff(), 0.0);
+        const auto root_only =
+            state.gather(local.data(), descriptor, rows, columns, false);
+        if (state.is_root()) {
+            ASSERT_EQ(root_only.rows(), rows);
+            ASSERT_EQ(root_only.cols(), columns);
+            EXPECT_EQ((root_only - expected).cwiseAbs().maxCoeff(), 0.0);
+        } else {
+            EXPECT_EQ(root_only.size(), 0);
+        }
+    }
+}
+
 TEST(ScalapackBackendTest, DistributedFactorSnapshotRetainsIdleRanks)
 {
     gpr::linalg::BackendContext workspace;
