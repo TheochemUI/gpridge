@@ -32,6 +32,17 @@ def main():
     selection = sp.Matrix([[1, 0, 0], [0, 0, 1]])
     assert (selection * (covariance + diagonal_noise) * selection.T ==
             selection * covariance * selection.T + sp.diag(noise, 3 * noise))
+
+    a, c = sp.symbols("a c", positive=True)
+    b = sp.symbols("b", real=True)
+    lower = sp.Matrix([[a, 0], [b, c]])
+    cross = sp.Matrix(2, 3, sp.symbols("k0:6", real=True))
+    solved = lower.inv() * cross
+    gram = solved.T * solved
+    direct = cross.T * (lower * lower.T).inv() * cross
+    assert (gram - direct).applyfunc(sp.simplify) == sp.zeros(3)
+    assert gram == sum((solved.row(i).T * solved.row(i) for i in range(2)),
+                       sp.zeros(3))
     print("Cutoff derivatives and full-model subset regularization verified.")
 
 
