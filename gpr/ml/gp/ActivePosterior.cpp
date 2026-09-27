@@ -375,6 +375,8 @@ struct ChartFitObjective {
         ++PhaseTimers::gradient_count;
         const EigenMatrix conditional_weight =
             posterior.negativeLogLikelihoodWeight().transpose();
+        const auto contract =
+            kernel.prepareJointContraction(positions, communication, execution);
         result.gradient.setZero();
         // A geometry batch holds all energy/gradient channels together. The
         // adjoint and kernel contraction retain every joint entry without
@@ -386,17 +388,14 @@ struct ChartFitObjective {
                 std::min(batch_rows, positions.rows() - first);
             const EigenMatrix weight =
                 projection.adjointRows(conditional_weight, first, count);
-            const EigenMatrix left = positions.middleRows(first, count);
             for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
-                kernel.setDerivative(parameter == 0
-                                         ? ManifoldEnergyForceKernel::
-                                               Derivative::LogMagnitudeVariance
-                                         : ManifoldEnergyForceKernel::
-                                               Derivative::LogLengthScale);
                 result.gradient(parameter) +=
-                    0.5 *
-                    kernel.contractJointEnergyGradientCrossCovariance(
-                        left, positions, weight, communication, execution);
+                    0.5 * contract(first, weight,
+                                   parameter == 0
+                                       ? ManifoldEnergyForceKernel::Derivative::
+                                             LogMagnitudeVariance
+                                       : ManifoldEnergyForceKernel::Derivative::
+                                             LogLengthScale);
             }
         }
     }

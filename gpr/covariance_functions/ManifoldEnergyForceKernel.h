@@ -6,7 +6,9 @@
 #define GPR_MANIFOLDENERGYFORCEKERNEL_H_
 
 #include <Eigen/Dense>
+#include <functional>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "../auxiliary/InternalCoordinates.h"
@@ -118,6 +120,17 @@ public:
         return derivative_;
     }
 
+    using JointContraction = std::function<double(
+        Eigen::Index, const Eigen::MatrixXd&, Derivative)>;
+
+    /// Retain chart coordinates and Jacobians for repeated row contractions.
+    /// The callable owns its kernel parameters and geometry data. Its first
+    /// argument selects a contiguous geometry range in every weight channel;
+    /// the weight columns cover every prepared geometry.
+    [[nodiscard]] JointContraction prepareJointContraction(
+        const Eigen::MatrixXd& positions, const linalg::MpiContext& context,
+        const linalg::LocalExecutor& execution) const;
+
 private:
     [[nodiscard]] double covariance(const ChartPoint& left,
                                     const ChartPoint& right,
@@ -134,8 +147,8 @@ private:
         const linalg::LocalExecutor& execution) const;
     template <typename Entry>
     void visitJointEnergyGradientCovariance(
-        const std::vector<ChartPoint>& left,
-        const std::vector<ChartPoint>& right, Eigen::Index dimensions,
+        std::span<const ChartPoint> left, std::span<const ChartPoint> right,
+        Eigen::Index dimensions,
         const linalg::MpiContext& context,
         const linalg::LocalExecutor& execution, const Entry& entry) const;
     void validateChannel(Eigen::Index channel, Eigen::Index dimensions) const;
