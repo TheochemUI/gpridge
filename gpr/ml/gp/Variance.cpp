@@ -1046,17 +1046,19 @@ bool GaussianProcessRegression::prepareVarianceSubset(
         const int local_col = execution.local_index_for_global(
             row, execution.block_size(), execution.mycol(), execution.npcol());
         double& entry = distributed_kernel[static_cast<std::size_t>(local_row) +
-            static_cast<std::size_t>(local_col) * descriptor[8]];
+                                           static_cast<std::size_t>(local_col) *
+                                               descriptor[8]];
         entry += full_nugget * entry;
         entry += noise(row);
         entry += diagonal_shift;
     }
-    int finite = std::all_of(distributed_kernel.begin(), distributed_kernel.end(),
-                             [](double value) { return std::isfinite(value); });
+    int finite =
+        std::all_of(distributed_kernel.begin(), distributed_kernel.end(),
+                    [](double value) { return std::isfinite(value); });
     const auto communication = subset_backend->mpi();
     if (communication.is_distributed())
         MPI_Allreduce(MPI_IN_PLACE, &finite, 1, MPI_INT, MPI_MIN,
-                       communication.comm);
+                      communication.comm);
     if (!finite) return false;
     EigenMatrix subset_factor;
     const bool factorized = subset_backend->cholesky_distributed(
@@ -1082,7 +1084,8 @@ bool GaussianProcessRegression::prepareVarianceSubset(
     }
     local_kernel.diagonal().array() += diagonal_shift;
     EigenMatrix subset_factor;
-    const bool factorized = subset_backend->cholesky(local_kernel, subset_factor);
+    const bool factorized =
+        subset_backend->cholesky(local_kernel, subset_factor);
 #endif
     if (!factorized) {
         variance_subset_backend_.reset();
@@ -1117,7 +1120,8 @@ bool GaussianProcessRegression::varianceSubsetSolve(
     const Eigen::Index channels = variance_subset_rows_.cols();
     const Eigen::Index observations = solved.rows() / channels;
     EigenMatrix ordered(solved.rows(), solved.cols());
-    for (Eigen::Index observation = 0; observation < observations; ++observation)
+    for (Eigen::Index observation = 0; observation < observations;
+         ++observation)
         for (Eigen::Index channel = 0; channel < channels; ++channel)
             ordered.row(observation * channels + channel) =
                 solved.row(channel * observations + observation);
