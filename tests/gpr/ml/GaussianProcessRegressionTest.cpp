@@ -9747,6 +9747,13 @@ TEST_F(GaussianProcessRegressionTest,
             model.evaluateCovarianceMatrix(model.getRMatrix(), rows,
                                            model.getRIndices(), indices, cross,
                                            /*serial_per_rank=*/true);
+            const Eigen::LLT<EigenMatrix> full_factor(covariance);
+            ASSERT_EQ(full_factor.info(), Eigen::Success);
+            const EigenMatrix expected_full =
+                prior - cross.transpose() * full_factor.solve(cross);
+            EigenMatrix actual_full;
+            model.calculateObservationPosteriorCovariance(query, actual_full);
+            EXPECT_LT((actual_full - expected_full).norm(), 1e-10);
             const std::vector<int> selected{0, 1, 4};
             EigenMatrix principal(30, 30), selected_cross(30, rows.rows());
             for (Eigen::Index i = 0; i < 30; ++i) {
