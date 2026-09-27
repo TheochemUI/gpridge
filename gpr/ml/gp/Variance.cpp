@@ -667,7 +667,17 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
     const long double prior_variance = weights.cast<long double>().dot(
         prior.cast<long double>() * weights.cast<long double>());
     long double projected_variance = 0.0L;
-    if (spectral || hasTrainingCholeskyFactor(R_matrix.rows())) {
+    if (!spectral && hasTrainingCholeskyFactor(R_matrix.rows()) &&
+        prepareVarianceSubset(positions)) {
+        // A functional and the joint covariance condition on the same
+        // configured observations, including a caller-supplied footprint.
+        if (!varianceSubsetSolve(rows, indices, cross))
+            throw std::runtime_error("variance subset solve failed");
+        projected_variance =
+            (cross.cast<long double>() * weights.cast<long double>())
+                .squaredNorm();
+        ++variance_subset_queries_;
+    } else if (spectral || hasTrainingCholeskyFactor(R_matrix.rows())) {
         if (!spectral ||
             !assembleHssvdDualFullCrossCovariance(positions, cross, nullptr))
             evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
