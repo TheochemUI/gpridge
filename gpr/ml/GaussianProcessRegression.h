@@ -3000,6 +3000,7 @@ private:
         bool selected_component_only = false);
     void requireActivePosteriorBackground() const;
     void calculateBackgroundPotentialDispatched(Observation& observation);
+    /// A diagonal-only result is one column of global marginal variances.
     void calculateBackgroundObservationPosteriorCovariance(
         const EigenMatrix& positions, EigenMatrix& covariance,
         bool allow_hssvd_local, bool diagonal_only = false);
