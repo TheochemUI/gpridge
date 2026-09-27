@@ -10360,6 +10360,49 @@ TEST(ActivePosteriorTest, MarginalVarianceMatchesJointCovarianceAcrossModels)
     }
 }
 
+TEST(ActivePosteriorTest, MarginalQueryAvoidsResidualJointSelfMatrices)
+{
+    class CountedCorrection final : public KernelOperator {
+    public:
+        Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+            const Eigen::MatrixXd& right, Eigen::Index a, Eigen::Index b) const override
+        {
+            return correction.covarianceBlock(left, right, a, b);
+        }
+        Eigen::MatrixXd jointEnergyGradientCovariance(
+            const Eigen::MatrixXd& positions) const override
+        {
+            largest_self = std::max(largest_self, positions.rows());
+            return KernelOperator::jointEnergyGradientCovariance(positions);
+        }
+        RelativeCoordinateCorrection correction;
+        mutable Eigen::Index largest_self = 0;
+    };
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    const Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    auto correction = std::make_shared<CountedCorrection>();
+    ASSERT_TRUE(model.conditionActivePosterior(full, correction));
+    Observation query;
+    query.R.resize(9, 6);
+    for (Eigen::Index i = 0; i < query.R.rows(); ++i)
+        query.R.row(i) = h2ZblPositions(1.01 + 0.03 * i);
+    EigenMatrix covariance;
+    model.calculateObservationPosteriorCovariance(query.R, covariance, false);
+    correction->largest_self = 0;
+    model.setVarianceConvention(GaussianProcessRegression::VarianceConvention::Latent);
+    model.calculateVarianceDispatched(query);
+    EXPECT_EQ(correction->largest_self, 1);
+    Eigen::VectorXd actual;
+    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(query, actual);
+    EXPECT_LT((actual - covariance.diagonal() * model.reportedVarianceCalibrationFactor()).norm(), 2e-10);
+}
+
 TEST(ActivePosteriorTest, SpectralCovariancePreservesRepeatedTrainingChannels)
 {
     GaussianProcessRegression model, dense;
