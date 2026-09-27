@@ -2378,8 +2378,112 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
 #ifdef GPR_LINALG_SCALAPACK
     return decomposeCovarianceMatrixScalapack(x, x_ind);
 #else
+    EigenMatrix x_ordered = x;
+    Eigen::VectorXd ind_ordered = x_ind;
+    if (hasTrainingPermutation()) {
+        x_ordered = permuteMatrixRows(x, training_permutation_);
+        ind_ordered = permuteTrainingVector(x_ind);
+    }
     const Eigen::VectorXd constant_update = permuteTrainingVector(
         detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
+    const Eigen::Index n_rows = x_ordered.rows();
+    auto invalidate_serial_signature = [&]() {
+        serial_factor_signature_.valid = false;
+    };
+    auto record_serial_signature = [&]() {
+        auto& signature = serial_factor_signature_;
+        signature.rows = x_ordered;
+        signature.indices = ind_ordered;
+        signature.constant = constant_update;
+        signature.jitter_sigma2 = jitter_sigma2;
+        if (lik_gaussian != nullptr) {
+            signature.noise = lik_gaussian->evaluateTrainingVariance(x_ordered);
+        } else {
+            signature.noise.resize(0);
+        }
+        if (sexpat_cov_func != nullptr) {
+            signature.theta = sexpat_cov_func->combineParameters();
+        } else {
+            signature.theta.resize(0);
+        }
+        signature.valid = lik_gaussian != nullptr && sexpat_cov_func != nullptr &&
+                          !use_correction_ && !principled_nugget_ &&
+                          L.rows() == n_rows && C.rows() == n_rows;
+    };
+    // Fixed hyperparameters: the new permuted design is the cached one plus
+    // k rows. Reuse the leading covariance and extend its Cholesky factor.
+    // Woodbury on the inverse is the same block step; the factor is what
+    // the solves store.
+    auto try_serial_append = [&]() -> bool {
+        auto& signature = serial_factor_signature_;
+        const Eigen::Index n_old = signature.rows.rows();
+        if (!signature.valid || use_correction_ || principled_nugget_ ||
+            lik_gaussian == nullptr || sexpat_cov_func == nullptr)
+            return false;
+        if (n_old <= 0 || n_rows <= n_old || L.rows() != n_old ||
+            L.cols() != n_old || C.rows() != n_old || C.cols() != n_old)
+            return false;
+        if (signature.jitter_sigma2 != jitter_sigma2) return false;
+        if (signature.rows.cols() != x_ordered.cols() ||
+            signature.indices.size() != n_old ||
+            signature.constant.size() != n_old ||
+            signature.noise.size() != n_old || signature.theta.size() == 0)
+            return false;
+        if (!(x_ordered.topRows(n_old).array() == signature.rows.array())
+                 .all() ||
+            !(ind_ordered.head(n_old).array() == signature.indices.array())
+                 .all() ||
+            !(constant_update.head(n_old).array() == signature.constant.array())
+                 .all() ||
+            signature.theta != sexpat_cov_func->combineParameters())
+            return false;
+        const Eigen::VectorXd noise_now =
+            lik_gaussian->evaluateTrainingVariance(x_ordered);
+        if (noise_now.size() != n_rows ||
+            !(noise_now.head(n_old).array() == signature.noise.array()).all())
+            return false;
+
+        const Eigen::Index k = n_rows - n_old;
+        const EigenMatrix x_new = x_ordered.bottomRows(k);
+        const Eigen::VectorXd ind_new = ind_ordered.tail(k);
+        Eigen::VectorXd u_new, u_all;
+        extractUniqueIndices(ind_new, u_new);
+        extractUniqueIndices(ind_ordered, u_all);
+        EigenMatrix kernel;
+        applyCrossCovarianceFunction(x_new, x_ordered, ind_new, u_new,
+                                     ind_ordered, u_all, *sexpat_cov_func,
+                                     kernel, /*do_reduce=*/false);
+        if (kernel.rows() != k || kernel.cols() != n_rows || !kernel.allFinite())
+            return false;
+        kernel += constant_update.tail(k) * constant_update.transpose();
+        kernel.rightCols(k).diagonal() += noise_now.tail(k);
+        if (jitter_sigma2 > 0.0) kernel.rightCols(k).diagonal().array() += jitter_sigma2;
+
+        Eigen::MatrixXd border_old = kernel.leftCols(n_old).transpose();
+        L.triangularView<Eigen::Lower>().solveInPlace(border_old);
+        Eigen::MatrixXd schur =
+            kernel.rightCols(k) - border_old.transpose() * border_old;
+        schur = 0.5 * (schur + schur.transpose());
+        Eigen::LLT<Eigen::MatrixXd> schur_factor(schur);
+        if (schur_factor.info() != Eigen::Success) return false;
+
+        EigenMatrix factor = EigenMatrix::Zero(n_rows, n_rows);
+        factor.topLeftCorner(n_old, n_old) = L;
+        factor.bottomLeftCorner(k, n_old) = border_old.transpose();
+        factor.bottomRightCorner(k, k) = schur_factor.matrixL();
+        EigenMatrix covariance = EigenMatrix::Zero(n_rows, n_rows);
+        covariance.topLeftCorner(n_old, n_old) = C;
+        covariance.bottomLeftCorner(k, n_old) = kernel.leftCols(n_old);
+        covariance.topRightCorner(n_old, k) = kernel.leftCols(n_old).transpose();
+        covariance.bottomRightCorner(k, k) = kernel.rightCols(k);
+        L = std::move(factor);
+        C = std::move(covariance);
+        ++incremental_cholesky_updates_for_testing_;
+        record_serial_signature();
+        return signature.valid;
+    };
+    if (try_serial_append()) return true;
+
     // Assemble C and apply every configured diagonal regularisation. Factored
     // out so the rescue path below rebuilds the same operator: rebuilding with
     // only the escalating jitter would drop the conditioning bound the
@@ -2415,6 +2519,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     if (timedCholesky(C, L) &&
         backend().cholesky_rank_update(L, constant_update)) {
         C.noalias() += constant_update * constant_update.transpose();
+        record_serial_signature();
         return true;
     }
 
@@ -2428,10 +2533,12 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         if (timedCholesky(C, L) &&
             backend().cholesky_rank_update(L, constant_update)) {
             C.noalias() += constant_update * constant_update.transpose();
+            invalidate_serial_signature();
             return true;
         }
         rescue_jitter *= 10.0;
     }
+    invalidate_serial_signature();
     return false;
 #endif
 }

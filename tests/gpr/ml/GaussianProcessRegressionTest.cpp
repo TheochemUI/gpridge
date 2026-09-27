@@ -163,6 +163,8 @@ protected:
 
 class ExposedRegression : public gpr::GaussianProcessRegression {
 public:
+    using gpr::GaussianProcessRegression::C;
+    using gpr::GaussianProcessRegression::L;
     using gpr::GaussianProcessRegression::calculateMeanPrediction;
     using gpr::GaussianProcessRegression::calculatePosteriorMeanPrediction;
     using gpr::GaussianProcessRegression::decomposeCovarianceMatrix;
@@ -6887,7 +6889,11 @@ TEST_F(GaussianProcessRegressionTest,
 
     this->updateModelWithFullData(grown);
     ASSERT_TRUE(this->is_decomposed_succesfully);
+#ifndef GPR_LINALG_SCALAPACK
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 1u);
+#else
     EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0u);
+#endif
 
     gpr::Observation query;
     query.R = grown.R;
@@ -7249,7 +7255,7 @@ TEST_F(GaussianProcessRegressionTest,
     this->resetIncrementalCholeskyCountersForTesting();
     ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
 
-    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0U);
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 1U);
     ASSERT_EQ(this->L.rows(), this->C.rows());
     ASSERT_EQ(this->L.cols(), this->C.cols());
 
@@ -7263,6 +7269,63 @@ TEST_F(GaussianProcessRegressionTest,
             EXPECT_NEAR(this->L(row, col), L_ref(row, col), 1e-10)
                 << "Incremental Cholesky mismatch at (" << row << ", " << col
                 << ")";
+        }
+    }
+
+    // The factor above is the Cholesky of the append's own C. A second
+    // model factorizes the grown design from scratch, so the constant
+    // update, likelihood noise and jitter are assembled independently.
+    ExposedRegression full_model;
+    gpr::GPRSetup full_parameters;
+    full_parameters.jitter_sigma2 = 0.;
+    full_model.setParameters(full_parameters);
+    full_model.getLikGaussian().setSigma2(10.0000000000000e-009);
+    full_model.getConstantCovarianceFunction().setConstSigma2(1.);
+    full_model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    full_model.getSexpAtCovarianceFunction().getLengthScaleRef() =
+        this->getSexpAtCovarianceFunction().getLengthScaleRef();
+    full_model.getSexpAtCovarianceFunction().setMagnSigma2(
+        this->getSexpAtCovarianceFunction().getMagnSigma2());
+    full_model.getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    ASSERT_TRUE(full_model.decomposeCovarianceMatrix(x1, x1_ind));
+    EXPECT_EQ(full_model.incrementalCholeskyUpdatesForTesting(), 0U);
+
+    ASSERT_EQ(this->C.rows(), full_model.C.rows());
+    ASSERT_EQ(this->C.cols(), full_model.C.cols());
+    ASSERT_EQ(this->L.rows(), full_model.L.rows());
+    ASSERT_EQ(this->L.cols(), full_model.L.cols());
+    ASSERT_EQ(this->C.rows(), x1.rows());
+    for (Eigen::Index row = 0; row < this->C.rows(); ++row) {
+        for (Eigen::Index col = 0; col <= row; ++col) {
+            EXPECT_NEAR(this->C(row, col), full_model.C(row, col), 1e-8)
+                << "Appended covariance mismatch at (" << row << ", " << col
+                << ")";
+            EXPECT_NEAR(this->L(row, col), full_model.L(row, col), 1e-8)
+                << "Appended factor mismatch at (" << row << ", " << col
+                << ")";
+        }
+    }
+
+    Eigen::VectorXd y(x1.rows());
+    y << 0.00000000000000e+000, 370.498489473903e-006, 22.2174753484639e-003,
+        21.4452456338877e-003, -22.2402530044595e-003, -33.1231900862804e-003,
+        18.5353722102027e-003, 28.3157675762483e-003, -17.3837548235882e-003,
+        -15.8030003032378e-003, 21.9137885404279e-003, 20.8628464314946e-003,
+        -25.8161071576406e-003, -38.3251019392285e-003;
+    this->calculateMeanPrediction(y);
+    this->calculatePosteriorMeanPrediction();
+    full_model.calculateMeanPrediction(y);
+    full_model.calculatePosteriorMeanPrediction();
+    const Eigen::VectorXd alpha_append =
+        this->unpermuteTrainingVector(this->getAlpha());
+    const Eigen::VectorXd alpha_full =
+        full_model.unpermuteTrainingVector(full_model.getAlpha());
+    EXPECT_EQ(alpha_append.size(), alpha_full.size());
+    if (alpha_append.size() == y.size() && alpha_full.size() == y.size()) {
+        for (Eigen::Index i = 0; i < y.size(); ++i) {
+            const double scale = std::max(1.0, std::abs(alpha_full(i)));
+            EXPECT_NEAR(alpha_append(i), alpha_full(i), 1e-8 * scale)
+                << "Posterior alpha mismatch at " << i;
         }
     }
 }
