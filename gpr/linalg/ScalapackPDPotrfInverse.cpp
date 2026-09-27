@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <stdexcept>
@@ -58,9 +59,11 @@ SharedFactorStorage allocateSharedFactor(Eigen::Index entries,
     SharedFactorStorage result;
 #ifdef __unix__
     if (state.nprocs() <= 1 || entries == 0) return result;
+    constexpr auto byte_limit = std::min(
+        static_cast<std::uintmax_t>(std::numeric_limits<off_t>::max()),
+        static_cast<std::uintmax_t>(std::numeric_limits<std::size_t>::max()));
     if (entries < 0 || static_cast<std::uintmax_t>(entries) >
-                           static_cast<std::uintmax_t>(
-                               std::numeric_limits<off_t>::max()) / sizeof(double))
+                           byte_limit / sizeof(double))
         throw std::length_error("shared Cholesky storage is too large");
     MPI_Comm local = MPI_COMM_NULL;
     MPI_Comm_split_type(state.world_comm(), MPI_COMM_TYPE_SHARED,
@@ -74,10 +77,11 @@ SharedFactorStorage allocateSharedFactor(Eigen::Index entries,
     if (ranks > 1) {
         char path[] = "/tmp/gpr-factor-XXXXXX";
         int fd = -1;
+        bool created = false;
         if (rank == 0) {
             fd = mkstemp(path);
-            valid = fd >= 0 && bytes <= static_cast<std::size_t>(
-                                           std::numeric_limits<off_t>::max()) &&
+            created = fd >= 0;
+            valid = created &&
                     ftruncate(fd, static_cast<off_t>(bytes)) == 0;
         }
         MPI_Bcast(&valid, 1, MPI_INT, 0, local);
@@ -94,7 +98,7 @@ SharedFactorStorage allocateSharedFactor(Eigen::Index entries,
         // Every reader holds a mapping before the name is removed. Mapping
         // lifetime is local; retiring a posterior requires no MPI collective.
         MPI_Barrier(local);
-        if (rank == 0) unlink(path);
+        if (created) unlink(path);
         result.writer = rank == 0;
     }
     MPI_Allreduce(MPI_IN_PLACE, &valid, 1, MPI_INT, MPI_MIN, state.world_comm());
