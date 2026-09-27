@@ -563,10 +563,16 @@ std::vector<int> GaussianProcessRegression::selectOptimizationSubsetRows(
             !optimization_row_pool_[static_cast<std::size_t>(i)])
             continue;
         double max_force = 0.0;
+        bool finite_force = true;
         for (int j = 0; j < full_observation.G.cols(); ++j) {
-            max_force = std::max(max_force, std::abs(full_observation.G(i, j)));
+            const double component = full_observation.G(i, j);
+            if (!std::isfinite(component)) {
+                finite_force = false;
+                break;
+            }
+            max_force = std::max(max_force, std::abs(component));
         }
-        if (max_force < force_threshold) {
+        if (finite_force && max_force < force_threshold) {
             valid_indices.push_back(i);
             if (required) required_indices.push_back(i);
         }

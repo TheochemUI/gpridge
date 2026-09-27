@@ -1342,6 +1342,8 @@ void GaussianProcessRegression::
             evaluateLocalNeighborhoodLooEnergy(w_plus, x, x_ind, y);
         const double e_minus =
             evaluateLocalNeighborhoodLooEnergy(w_minus, x, x_ind, y);
+        // A non-finite stencil energy keeps the sized zero component.
+        if (!std::isfinite(e_plus) || !std::isfinite(e_minus)) continue;
         energy_and_gradient.gradient(j) = (e_plus - e_minus) / (2.0 * h);
     }
     // Every evaluateLocalNeighborhoodLooEnergy call above mutates the

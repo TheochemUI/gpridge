@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -120,6 +121,34 @@ TEST(ActiveGPTest, ColdModelDelegatesAndLearns)
     EXPECT_EQ(surrogate.trainingSize(), 1);
     EXPECT_DOUBLE_EQ(var, 0.0);
     EXPECT_NEAR(U, 0.0, 1e-12);  // Morse minimum at re.
+}
+
+TEST(ActiveGPTest, ColdPathAcquiresWhenEnergySlotIsNonFinite)
+{
+    // force() must not read *energy until predict or the oracle writes
+    // it. A quiet NaN or infinity left in that slot is not a prediction.
+    for (double unread: {std::numeric_limits<double>::quiet_NaN(),
+                         std::numeric_limits<double>::infinity()}) {
+        auto session = makeSession();
+        MorseOracle oracle;
+        pot::ActiveGP surrogate(
+            session, [&oracle](long n, const double* R, const int* Z,
+                               const double* box, double* U, double* F) {
+                return oracle(n, R, Z, box, U, F);
+            });
+        auto R = geometry(0.74);
+        double U = unread;
+        double var = -1.0;
+        std::vector<double> F(6, unread);
+        ASSERT_EQ(surrogate.force(2, R.data(), kZ, F.data(), &U, &var, kBox),
+                  0);
+        EXPECT_EQ(oracle.calls, 1);
+        EXPECT_EQ(surrogate.trainingSize(), 1);
+        EXPECT_DOUBLE_EQ(var, 0.0);
+        EXPECT_TRUE(std::isfinite(U));
+        for (double component: F)
+            EXPECT_TRUE(std::isfinite(component));
+    }
 }
 
 TEST(ActiveGPTest, AcquiredRowsDoNotFitBeforeAnIncorporationBoundary)

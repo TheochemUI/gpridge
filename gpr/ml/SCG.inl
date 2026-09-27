@@ -332,9 +332,10 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                     : findMaxAbsValue(p * alpha) <
                           settings.common.tolerance_sol;
             const bool objective_converged =
+                std::isfinite(f_new) && std::isfinite(f_old) &&
                 std::fabs(f_new - f_old) <
-                settings.common.tolerance_func *
-                    (1.0 + (objective_max - objective_min));
+                    settings.common.tolerance_func *
+                        (1.0 + (objective_max - objective_min));
             if (solution_converged && objective_converged) {
                 exit_code = 2;
                 this->failedOptim = false;
@@ -429,6 +430,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
 inline double SCG::findMaxAbsValue(const Eigen::VectorXd& vec)
 {
+    if (vec.size() == 0) return 0.0;
+    if (!vec.allFinite()) return std::numeric_limits<double>::infinity();
     return vec.lpNorm<Eigen::Infinity>();
 }
 

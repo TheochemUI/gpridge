@@ -51,9 +51,12 @@ void ADAM::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         energy_and_gradient.gradient = &g;
         (holder.*func_to_min)(w, x, x_ind, y, energy_and_gradient);
 
-        if (g.array().isNaN().any() || std::isnan(current_energy)) {
+        if (!g.allFinite() || !std::isfinite(current_energy)) {
+            // Sized zero gradient. Do not pass a quiet NaN energy to abs.
+            g.setZero();
             if (settings.common.report_level >= 1)
-                log_man << "ADAM Error: NaN encountered. Stopping.\n";
+                log_man << "ADAM Error: non-finite energy or gradient. "
+                           "Stopping.\n";
             return;
         }
 
@@ -115,8 +118,10 @@ void ADAM::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             break;
         }
 
-        if (t > 1 && std::abs(last_energy - current_energy) <
-                         settings.common.tolerance_func) {
+        if (t > 1 && std::isfinite(last_energy) &&
+            std::isfinite(current_energy) &&
+            std::abs(last_energy - current_energy) <
+                settings.common.tolerance_func) {
             if (settings.common.report_level >= 1)
                 log_man << "ADAM Converged: Function value change below "
                            "tolerance.\n";
