@@ -255,10 +255,20 @@ public:
             return 0.5 * (posterior + posterior.transpose()).eval();
         }
         const Eigen::MatrixXd solved =
-            lower_.triangularView<Eigen::Lower>().solve(
-                cross_covariance.transpose());
+            whitenPredictionCrossCovariance(cross_covariance);
         Eigen::MatrixXd posterior = query_prior - solved.transpose() * solved;
         return 0.5 * (posterior + posterior.transpose()).eval();
+    }
+
+    /// Columns are L^-1 C(B,X), so their inner products give the covariance
+    /// reduction at selected query channels without an all-pairs Gram matrix.
+    [[nodiscard]] Eigen::MatrixXd whitenPredictionCrossCovariance(
+        const Eigen::MatrixXd& cross_covariance) const
+    {
+        requireCross(cross_covariance, cross_covariance.rows());
+        requireLocalFactor();
+        return lower_.triangularView<Eigen::Lower>().solve(
+            cross_covariance.transpose());
     }
 
 private:
