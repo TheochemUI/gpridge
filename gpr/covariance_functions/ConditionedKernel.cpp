@@ -419,15 +419,18 @@ Eigen::MatrixXd ConditionalKernelProjection::adjoint(
         throw std::invalid_argument("invalid conditioned kernel weight");
     const Eigen::MatrixXd qq = symmetric(conditional_weight);
     const Eigen::MatrixXd aq = -weights_ * qq;
-    const Eigen::MatrixXd aa = symmetric(-aq * weights_.transpose());
     const Eigen::Index rows = anchor_rows_ + query_rows_;
     const Eigen::Index channels = rows * (dimensions_ + 1);
     Eigen::MatrixXd result(channels, channels);
-    for (Eigen::Index a = 0; a <= dimensions_; ++a)
+    for (Eigen::Index a = 0; a <= dimensions_; ++a) {
+        // A channel of anchor rows bounds the product workspace without
+        // retaining another full anchor matrix beside the joint adjoint.
+        const Eigen::MatrixXd aa_rows =
+            -aq.middleRows(a * anchor_rows_, anchor_rows_) *
+            weights_.transpose();
         for (Eigen::Index b = 0; b <= dimensions_; ++b) {
             result.block(a * rows, b * rows, anchor_rows_, anchor_rows_) =
-                aa.block(a * anchor_rows_, b * anchor_rows_, anchor_rows_,
-                         anchor_rows_);
+                aa_rows.middleCols(b * anchor_rows_, anchor_rows_);
             result.block(a * rows, b * rows + anchor_rows_, anchor_rows_,
                          query_rows_) =
                 aq.block(a * anchor_rows_, b * query_rows_, anchor_rows_,
@@ -441,6 +444,13 @@ Eigen::MatrixXd ConditionalKernelProjection::adjoint(
                          query_rows_, query_rows_) =
                 qq.block(a * query_rows_, b * query_rows_, query_rows_,
                          query_rows_);
+        }
+    }
+    for (Eigen::Index j = 0; j < channels; ++j)
+        for (Eigen::Index i = j + 1; i < channels; ++i) {
+            const double value = 0.5 * (result(i, j) + result(j, i));
+            result(i, j) = value;
+            result(j, i) = value;
         }
     return result;
 }
