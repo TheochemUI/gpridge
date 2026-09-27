@@ -862,8 +862,7 @@ TEST(ScalapackBackendTest, DistributedFactorSnapshotRetainsIdleRanks)
     gpr::linalg::BackendContext workspace;
     auto& state = workspace.distributed();
     state.configure(64, 0);
-    const gpr::EigenMatrix covariance =
-        2.0 * gpr::EigenMatrix::Identity(3, 3);
+    const gpr::EigenMatrix covariance = 2.0 * gpr::EigenMatrix::Identity(3, 3);
     gpr::EigenMatrix factor;
     ASSERT_TRUE(workspace.cholesky(covariance, factor));
     state.claim_cached_L(&workspace);
