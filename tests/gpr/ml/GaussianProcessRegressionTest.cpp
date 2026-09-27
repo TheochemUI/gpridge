@@ -9223,6 +9223,55 @@ TEST(ActivePosteriorTest, HssvdBackgroundMatchesSequentialConditioning)
     EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       FunctionalVarianceUsesTheConfiguredObservationSubset)
+{
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 8, 31);
+    gpr::Observation training;
+    training.R = set.x;
+    training.E = set.y.head(set.n_conf).transpose();
+    training.G.resize(set.n_conf, 9);
+    for (Eigen::Index dim = 0; dim < 9; ++dim)
+        training.G.col(dim) = set.y.segment((dim + 1) * set.n_conf, set.n_conf);
+    configurePairLocalModel(*this, cfg, pairLocalTheta());
+    setUseZBLPriorMean(false);
+    setDisableOutputNormalization(false);
+    optimize(training);
+    gpr::EigenMatrix positions = training.R.topRows(2);
+    positions.array() += 0.03;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.4, 0.8);
+    const double full = calculateObservationFunctionalVariance(positions, weights);
+    for (const bool forced: {false, true}) {
+        SCOPED_TRACE(forced);
+        setVarianceSubsetConfigurations(forced ? 0 : 3);
+        setVarianceSubsetConfigurationIds(forced ? std::vector<int>{0, 1, 4}
+                                                 : std::vector<int>{});
+        gpr::EigenMatrix covariance;
+        calculateObservationPosteriorCovariance(positions, covariance, false);
+        const double expected = weights.dot(covariance * weights);
+        ASSERT_GT(expected, full + 1e-9);
+        const auto queries = varianceSubsetQueriesForTesting();
+        EXPECT_NEAR(calculateObservationFunctionalVariance(positions, weights),
+                    expected, 1e-10 * std::max(1.0, std::abs(expected)));
+        EXPECT_EQ(varianceSubsetQueriesForTesting(), queries + 1);
+        // A signed derivative stencil retains cross-point correlations.
+        Eigen::VectorXd stencil = Eigen::VectorXd::Zero(20);
+        stencil(2) = 50.0;
+        stencil(3) = -50.0;
+        const double stencil_variance = stencil.dot(covariance * stencil);
+        EXPECT_NEAR(calculateObservationFunctionalVariance(positions, stencil),
+                    stencil_variance,
+                    1e-10 * std::max(1.0, std::abs(stencil_variance)));
+    }
+    setVarianceSubsetConfigurationIds({});
+    setVarianceSubsetConfigurations(static_cast<int>(set.n_conf));
+    const auto queries = varianceSubsetQueriesForTesting();
+    EXPECT_NEAR(calculateObservationFunctionalVariance(positions, weights), full,
+                1e-10 * std::max(1.0, std::abs(full)));
+    EXPECT_EQ(varianceSubsetQueriesForTesting(), queries);
+}
+
 TEST(ActivePosteriorTest, FunctionalVarianceMatchesTheGlobalLatentCovariance)
 {
     const Observation full = activePosteriorTraining();
