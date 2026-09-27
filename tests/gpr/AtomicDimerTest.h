@@ -157,6 +157,7 @@ public:
     void verifyMeasuredCurvatureIsLocal(bool verify_step);
     void verifyTerminalCertificateKeepsConfiguredTranslation();
     void verifyTrustedDimerOvershootBacktracks();
+    void verifyLocalForceBasinUsesConfiguredNorm();
     void verifyTrustedGlobalDimerStepCanIncreaseResidual();
     void verifyMeasuredRotationStopsAtResolution();
     void verifyHyperparameterPoolFollowsTheFootprint();
