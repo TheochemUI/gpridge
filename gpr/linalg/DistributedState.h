@@ -636,28 +636,80 @@ public:
             global = EigenMatrix::Zero(1, 1);
         }
 
-        // Each destination descriptor covers one panel. A full-matrix block
-        // descriptor can make redistribution allocate the full destination
-        // block even when the transfer spans only a few of its columns.
+        // Pack owned entries into bounded panels. Redistribution through a
+        // block descriptor can reserve an entire source block even when the
+        // requested panel contains only a few columns of that block.
+        int grid_rows = 0, grid_columns = 0, row = 0, column = 0;
+        Cblacs_gridinfo(desc[1], &grid_rows, &grid_columns, &row, &column);
+        const int coordinates[2] = {row, column};
+        std::vector<int> owners(2 * nprocs_);
+        MPI_Gather(coordinates, 2, MPI_INT, owners.data(), 2, MPI_INT, 0,
+                   gpr_comm_);
+        const int local_count = numroc_(&m, &desc[4], &row, &desc[6], &grid_rows);
+        std::vector<std::vector<int>> global_rows;
+        if (is_root()) {
+            global_rows.resize(grid_rows);
+            for (int i = 0; i < m; ++i)
+                global_rows[(i / desc[4] + desc[6]) % grid_rows].push_back(i);
+        }
         constexpr int transfer_elements = 1024 * 1024;
         const int panel_columns =
             std::max(1, transfer_elements / std::max(1, m));
+        std::vector<double> send, receive;
+        std::vector<int> counts(nprocs_), offsets(nprocs_);
+        std::vector<int> column_counts(grid_columns);
         double dummy = 0.0;
-        const double* source = local ? local : &dummy;
         for (int first = 0; first < n;) {
             const int columns = std::min(panel_columns, n - first);
-            int desc_g[9], zero = 0, info = 0;
-            const int leading = std::max(1, m);
-            descinit_(desc_g, &m, &columns, &m, &columns, &zero, &zero, &ictxt_,
-                      &leading, &info);
-            assert(info == 0);
-            double* destination = global.data();
-            if (broadcast_result || is_root())
-                destination += static_cast<std::size_t>(first) * m;
-            Cpdgemr2d(m, columns, source, 1, first + 1, desc, destination, 1, 1,
-                      desc_g, ictxt_);
+            std::fill(column_counts.begin(), column_counts.end(), 0);
+            for (int j = first; j < first + columns; ++j)
+                ++column_counts[(j / desc[5] + desc[7]) % grid_columns];
+            const int send_count = local_count * column_counts[column];
+            send.resize(send_count);
+            int at = 0;
+            for (int j = first; j < first + columns; ++j) {
+                if ((j / desc[5] + desc[7]) % grid_columns != column) continue;
+                const int local_column =
+                    (j / desc[5] / grid_columns) * desc[5] + j % desc[5];
+                if (local_count > 0) {
+                    std::copy_n(local + static_cast<std::size_t>(local_column) *
+                                           desc[8],
+                                local_count, send.data() + at);
+                    at += local_count;
+                }
+            }
+            if (is_root()) {
+                int offset = 0;
+                for (int rank = 0; rank < nprocs_; ++rank) {
+                    counts[rank] =
+                        static_cast<int>(global_rows[owners[2 * rank]].size()) *
+                        column_counts[owners[2 * rank + 1]];
+                    offsets[rank] = offset;
+                    offset += counts[rank];
+                }
+                assert(offset == m * columns);
+                receive.resize(offset);
+            }
+            MPI_Gatherv(send.empty() ? &dummy : send.data(), send_count,
+                        MPI_DOUBLE, receive.empty() ? &dummy : receive.data(),
+                        counts.data(), offsets.data(), MPI_DOUBLE, 0, gpr_comm_);
+            if (is_root()) {
+                for (int rank = 0; rank < nprocs_; ++rank) {
+                    int cursor = offsets[rank];
+                    const auto& rows = global_rows[owners[2 * rank]];
+                    const int owner_column = owners[2 * rank + 1];
+                    for (int j = first; j < first + columns; ++j) {
+                        if ((j / desc[5] + desc[7]) % grid_columns !=
+                            owner_column)
+                            continue;
+                        for (const int i: rows)
+                            global(i, j) = receive[cursor++];
+                    }
+                }
+            }
             if (broadcast_result)
-                MPI_Bcast(destination, m * columns, MPI_DOUBLE, 0, gpr_comm_);
+                MPI_Bcast(global.data() + static_cast<std::size_t>(first) * m,
+                          m * columns, MPI_DOUBLE, 0, gpr_comm_);
             first += columns;
         }
         if (!broadcast_result && !is_root()) {
