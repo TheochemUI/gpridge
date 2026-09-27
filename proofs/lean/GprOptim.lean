@@ -3,6 +3,7 @@ import GprOptim.Posterior
 import GprOptim.ActivePosterior
 import GprOptim.ObservationEquilibration
 import GprOptim.ForceGlobalization
+import GprOptim.CubicStationarity
 import GprOptim.DuplicateMerge
 import GprOptim.AcquisitionTermination
 import GprOptim.DimerConvergence
