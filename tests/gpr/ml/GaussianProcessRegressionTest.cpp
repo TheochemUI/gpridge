@@ -5990,6 +5990,49 @@ TEST_F(GaussianProcessRegressionTest,
               1e-8 * (1.0 + stored_theta.norm()));
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       StreamedGeometryUsesTheCovarianceConfiguration)
+{
+    GaussianProcessRegression model;
+    InputParameters parameters;
+    model.initialize(parameters, conf_info);
+    (void)configureTrainingGeometryModel(model, conf_info);
+    model.setPairLocalTiles(false);
+    auto kernel_configuration = conf_info;
+    kernel_configuration.pair_cutoff = 0.01;
+    kernel_configuration.pair_cutoff_width = 0.002;
+    model.getSexpAtCovarianceFunction().setConfInfo(kernel_configuration);
+    EigenMatrix packed;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        x1.topRows(2), packed, indices);
+    TrainingKernelGeometry stored, streamed;
+    ASSERT_TRUE(model.prepareTrainingKernelGeometry(packed, indices, stored,
+                                                    /*reused=*/true));
+    ASSERT_FALSE(stored.streamed);
+    const char* previous = std::getenv("GPR_GEOM_FORCE_STREAM");
+    const std::string saved = previous ? previous : "";
+    setenv("GPR_GEOM_FORCE_STREAM", "1", 1);
+    const bool prepared = model.prepareTrainingKernelGeometry(
+        packed, indices, streamed, /*reused=*/false);
+    if (previous)
+        setenv("GPR_GEOM_FORCE_STREAM", saved.c_str(), 1);
+    else
+        unsetenv("GPR_GEOM_FORCE_STREAM");
+    ASSERT_TRUE(prepared);
+    ASSERT_TRUE(streamed.streamed);
+    ASSERT_TRUE(streamed.factors.valid);
+    EigenMatrix from_stored, from_streamed;
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        stored, packed, indices, from_stored, /*serial_per_rank=*/true,
+        /*include_constant=*/true));
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        streamed, packed, indices, from_streamed, /*serial_per_rank=*/true,
+        /*include_constant=*/true));
+    EXPECT_LT((from_stored - from_streamed).norm(),
+              1e-12 * (1.0 + from_stored.norm()));
+}
+
 TEST_F(GaussianProcessRegressionTest, FitGeometryIsBuiltOnceAndStoredForReuse)
 {
     // The block geometry of the rows a fit evaluates does not depend on
