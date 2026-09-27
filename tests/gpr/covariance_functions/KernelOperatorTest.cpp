@@ -2025,7 +2025,10 @@ TEST(ConditionedKernelTest, ScopedSumHessianPreservesAnchorsAndParallelActions)
     ASSERT_TRUE(apply);
     Eigen::MatrixXd actual(9, 9), expected(9, 9);
     std::atomic<bool> valid{true};
-    gpr::linalg::LocalExecutor(4).forEach(9, [&](std::size_t d) {
+    const bool parallel = gpr::linalg::LocalExecutor::parallelAvailable();
+    if (!parallel)
+        EXPECT_THROW(gpr::linalg::LocalExecutor(4), std::invalid_argument);
+    gpr::linalg::LocalExecutor(parallel ? 4 : 1).forEach(9, [&](std::size_t d) {
         Eigen::VectorXd column;
         if (!apply(Eigen::VectorXd::Unit(9, d), column) || column.size() != 9) {
             valid.store(false);
