@@ -114,11 +114,21 @@ bool subtractStableBasisProjectedCrossCovariance(const StableBasisND& basis,
     }
     const Eigen::MatrixXd& Z_other = same_operand ? Z : right_Z;
     const Eigen::MatrixXd& R_other = same_operand ? R : right_R;
-    K_post = prior;
-    K_post.noalias() -=
-        Z.transpose() * inv_projected.matrix().asDiagonal() * Z_other;
+    // Nearby derivative queries have nearly equal covariance entries. Keep
+    // the Gram contractions and prior subtraction in extended precision so
+    // a subsequent finite-difference functional retains their small contrast.
+    Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic> posterior =
+        prior.cast<long double>();
+    posterior.noalias() -=
+        Z.transpose().cast<long double>() *
+        inv_projected.cast<long double>().matrix().asDiagonal() *
+        Z_other.cast<long double>();
     const double w_c = basis.complementWeight(sigma2_eff);
-    if (w_c > 0.0) K_post.noalias() -= w_c * (R.transpose() * R_other);
+    if (w_c > 0.0)
+        posterior.noalias() -=
+            static_cast<long double>(w_c) *
+            (R.transpose().cast<long double>() * R_other.cast<long double>());
+    K_post = posterior.cast<double>();
     return K_post.allFinite();
 }
 
@@ -688,11 +698,25 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
         if (spectral) {
             const double noise = hssvd_basis_.conditionFlooredNoise(
                 lik_gaussian ? lik_gaussian->getSigma2() : 0.0);
-            const Eigen::VectorXd quadratic =
-                hssvd_basis_.noisySelfQuadratic(rhs, noise);
-            if (quadratic.size() != 1 || !quadratic.allFinite())
+            const auto& psi = hssvd_basis_.leftSingularVectors();
+            const auto& singular = hssvd_basis_.singularValues();
+            using WideVector =
+                Eigen::Matrix<long double, Eigen::Dynamic, 1>;
+            const WideVector weighted =
+                cross.cast<long double>() * weights.cast<long double>();
+            const WideVector projection =
+                psi.transpose().cast<long double>() * weighted;
+            const WideVector residual =
+                weighted - psi.cast<long double>() * projection;
+            const Eigen::ArrayXd inverse =
+                (singular.array().square() + noise).inverse();
+            projected_variance =
+                (projection.array().square() * inverse.cast<long double>())
+                    .sum() +
+                static_cast<long double>(hssvd_basis_.complementWeight(noise)) *
+                    residual.squaredNorm();
+            if (!std::isfinite(projected_variance))
                 return std::numeric_limits<double>::quiet_NaN();
-            projected_variance = quadratic(0);
         } else {
             const Eigen::VectorXd solved =
                 backend().forward_solve(L, permuteTrainingVector(rhs));
