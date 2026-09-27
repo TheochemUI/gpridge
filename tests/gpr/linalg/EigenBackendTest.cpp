@@ -106,21 +106,19 @@ TEST(EigenBackendTest, ExplicitFactorSurvivesOtherSameSizeFactorizations)
     rhs << 1.0, -1.0, 0.5, 2.0, 3.0, 0.25;
 
     replace_cached_factor();
-    EXPECT_LT((lower * gpr::linalg::forward_solve(lower, b) - b).norm(),
+    EXPECT_LT((lower * gpr::linalg::forward_solve(lower, b) - b).norm(), 1e-12);
+    replace_cached_factor();
+    EXPECT_LT(
+        (lower.transpose() * gpr::linalg::back_solve(lower, b) - b).norm(),
+        1e-12);
+    replace_cached_factor();
+    EXPECT_LT((lower * gpr::linalg::forward_solve_mat(lower, rhs) - rhs).norm(),
               1e-12);
     replace_cached_factor();
-    EXPECT_LT((lower.transpose() * gpr::linalg::back_solve(lower, b) - b)
-                  .norm(),
-              1e-12);
-    replace_cached_factor();
-    EXPECT_LT((lower * gpr::linalg::forward_solve_mat(lower, rhs) - rhs)
-                  .norm(),
-              1e-12);
-    replace_cached_factor();
-    EXPECT_LT((lower.transpose() * gpr::linalg::back_solve_mat(lower, rhs) -
-               rhs)
-                  .norm(),
-              1e-12);
+    EXPECT_LT(
+        (lower.transpose() * gpr::linalg::back_solve_mat(lower, rhs) - rhs)
+            .norm(),
+        1e-12);
     replace_cached_factor();
     EXPECT_LT((covariance * gpr::linalg::cholesky_inverse(lower) -
                gpr::EigenMatrix::Identity(3, 3))
@@ -128,8 +126,7 @@ TEST(EigenBackendTest, ExplicitFactorSurvivesOtherSameSizeFactorizations)
               1e-12);
 
     lower *= 2.0;
-    EXPECT_LT((lower * gpr::linalg::forward_solve(lower, b) - b).norm(),
-              1e-12);
+    EXPECT_LT((lower * gpr::linalg::forward_solve(lower, b) - b).norm(), 1e-12);
 }
 
 TEST(EigenBackendTest, ForwardSolve)
