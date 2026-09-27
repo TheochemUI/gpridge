@@ -94,6 +94,76 @@ TEST(ConditionedKernelProjection, SeparateBlocksMatchDenseConditioning)
               1e-12);
 }
 
+#ifdef GPR_LINALG_SCALAPACK
+TEST(ConditionedKernelProjection, DistributedAnchorsUseBoundedKernelBlocks)
+{
+    class BoundedKernel final : public gpr::KernelOperator {
+    public:
+        Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                        const Eigen::MatrixXd& right,
+                                        Eigen::Index a,
+                                        Eigen::Index b) const override
+        {
+            return GaussianKernel{}.covarianceBlock(left, right, a, b);
+        }
+
+        Eigen::MatrixXd jointEnergyGradientCovariance(
+            const Eigen::MatrixXd& positions) const override
+        {
+            if (positions.rows() > 2)
+                throw std::length_error("dense anchor covariance requested");
+            return KernelOperator::jointEnergyGradientCovariance(positions);
+        }
+
+        Eigen::MatrixXd jointEnergyGradientCrossCovariance(
+            const Eigen::MatrixXd& left,
+            const Eigen::MatrixXd& right) const override
+        {
+            if (left.rows() > 2 && right.rows() > 2)
+                throw std::length_error("dense anchor cross covariance requested");
+            return KernelOperator::jointEnergyGradientCrossCovariance(left, right);
+        }
+    };
+    auto kernel = std::make_shared<BoundedKernel>();
+    gpr::Coord anchors(9, 2), query(2, 2);
+    for (Eigen::Index i = 0; i < anchors.rows(); ++i)
+        anchors.row(i) << 0.21 * i, std::sin(0.41 * i);
+    query << -0.3, 0.5, 0.7, -0.1;
+    const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(27, 1e-3, 27e-3);
+    GaussianKernel reference;
+    Eigen::MatrixXd aa =
+        reference.KernelOperator::jointEnergyGradientCovariance(anchors);
+    aa.diagonal() += noise;
+    const Eigen::MatrixXd aq =
+        reference.jointEnergyGradientCrossCovariance(anchors, query);
+    const Eigen::MatrixXd qq = reference.jointEnergyGradientCovariance(query);
+    const Eigen::MatrixXd expected = qq - aq.transpose() * aa.llt().solve(aq);
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    for (const int block_size: {2, 3, 32}) {
+        SCOPED_TRACE(block_size);
+        auto execution = std::make_shared<gpr::linalg::DistributedState>(
+            runtime.communication());
+        execution->configure(block_size, 0);
+        gpr::ConditionalKernelProjection projection;
+        Eigen::MatrixXd actual;
+        ASSERT_TRUE(projection.prepare(*kernel, anchors, query, noise, actual,
+                                        execution));
+        EXPECT_LT((actual - expected).norm(), 2e-12);
+        const auto conditioned =
+            std::move(projection).intoKernel(kernel, anchors);
+        EXPECT_LT((conditioned->jointEnergyGradientCovariance(query) - expected)
+                      .norm(),
+                  2e-12);
+        const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(6, -0.5, 0.8);
+        const auto mean = conditioned->prepareMean(query, weights);
+        // The consumed prediction factor supports a query on one rank alone.
+        if (runtime.is_root())
+            EXPECT_LT((mean(query) - expected * weights).norm(), 2e-12);
+    }
+}
+#endif
+
 TEST(ConditionedKernelProjection, CovarianceSumAndAdjointMatchDenseTransport)
 {
     GaussianKernel kernel;
