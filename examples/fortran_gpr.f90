@@ -3,7 +3,7 @@
 !
 ! Demonstrates:
 !   1. Evaluate analytical potentials (Muller-Brown, LJ)
-!   2. Train a GP model on Muller-Brown data
+!   2. Train a GP model on Lennard-Jones dimer data
 !   3. Predict energy/gradient at test points
 !   4. Query hyperparameters and variance
 !
@@ -25,8 +25,8 @@ program fortran_gpr_example
   type(AtomsConfig) :: atoms
   type(ModelConfig)  :: cfg
 
-  ! Training data: 4 points on Muller-Brown surface
-  integer, parameter :: n_obs = 4, n_coords = 2
+  ! Training data: four dimer separations, two atoms in three dimensions
+  integer, parameter :: n_obs = 4, n_coords = 6
   real(c_double) :: R_train(n_obs * n_coords)
   real(c_double) :: E_train(n_obs)
   real(c_double) :: G_train(n_obs * n_coords)
@@ -35,7 +35,8 @@ program fortran_gpr_example
   real(c_double) :: R_query(n_coords), E_pred, G_pred(n_coords)
   real(c_double) :: var_E, var_G(n_coords)
 
-  integer :: i, nls, ierr
+  real(c_double), parameter :: separations(n_obs) = [1.0d0, 1.1d0, 1.3d0, 1.5d0]
+  integer :: i, first, last, nls, ierr
 
   ! =================================================================
   ! 1. Analytical potentials
@@ -56,19 +57,16 @@ program fortran_gpr_example
   write(*,*)
 
   ! =================================================================
-  ! 2. Generate training data from Muller-Brown
+  ! 2. Generate training data from Lennard-Jones dimers
   ! =================================================================
   write(*,'(A)') '=== GP Training ==='
 
-  ! Sample points
-  R_train(1:2) = [-0.558d0, 1.442d0]    ! near min 1
-  R_train(3:4) = [0.623d0, 0.028d0]     ! near min 2
-  R_train(5:6) = [-0.050d0, 0.467d0]    ! near min 3
-  R_train(7:8) = [0.213d0, 0.293d0]     ! near saddle
-
   do i = 1, n_obs
-    xy = R_train(2*(i-1)+1 : 2*i)
-    call gpr_muller_brown_energy(xy, E_train(i), G_train(2*(i-1)+1 : 2*i))
+    first = n_coords * (i - 1) + 1
+    last = n_coords * i
+    R_train(first:last) = [0.0d0, 0.0d0, 0.0d0, separations(i), 0.0d0, 0.0d0]
+    call gpr_lj_energy(R_train(first:last), 2, 1.0d0, 1.0d0, &
+                       E_train(i), G_train(first:last))
   end do
 
   write(*,'(A,I0,A)') 'Generated ', n_obs, ' training points'
@@ -76,7 +74,7 @@ program fortran_gpr_example
   ! =================================================================
   ! 3. Create and train GP
   ! =================================================================
-  atoms = AtomsConfig(1)  ! 1 "atom" for 2D
+  atoms = AtomsConfig(2)
   model = GPModel(GPR_MODEL_GP)
 
   cfg%max_iter = 200
@@ -122,35 +120,35 @@ program fortran_gpr_example
   ! =================================================================
   write(*,'(A)') '=== GP Predictions ==='
 
-  ! Test at a point between minima
-  R_query = [0.0d0, 0.7d0]
+  ! Test at a separation between training configurations
+  R_query = [0.0d0, 0.0d0, 0.0d0, 1.2d0, 0.0d0, 0.0d0]
   call model%predict(R_query, E_pred, G_pred, n_coords, ierr)
   call model%predict_variance(R_query, var_E, var_G, n_coords, ierr)
 
   ! True value for comparison
-  call gpr_muller_brown_energy(R_query, E, G)
+  call gpr_lj_energy(R_query, 2, 1.0d0, 1.0d0, E_lj, G_lj)
 
-  write(*,'(A,2F8.4)')    'Query point: ', R_query
+  write(*,'(A,6F8.4)')    'Query point: ', R_query
   write(*,'(A,F10.4)')    '  GP energy:   ', E_pred
-  write(*,'(A,F10.4)')    '  True energy: ', E
+  write(*,'(A,F10.4)')    '  True energy: ', E_lj
   write(*,'(A,ES10.3)')   '  Energy var:  ', var_E
-  write(*,'(A,2ES10.3)')  '  GP gradient: ', G_pred
-  write(*,'(A,2ES10.3)')  '  True gradient:', G
+  write(*,'(A,6ES10.3)')  '  GP gradient: ', G_pred
+  write(*,'(A,6ES10.3)')  '  True gradient:', G_lj
   write(*,*)
 
-  ! Test at a training point (should be exact, low variance)
-  R_query = R_train(1:2)
+  ! Training observations are reproduced within the configured noise and jitter.
+  R_query = R_train(1:n_coords)
   call model%predict(R_query, E_pred, G_pred, n_coords, ierr)
   call model%predict_variance(R_query, var_E, var_G, n_coords, ierr)
 
-  write(*,'(A,2F8.4)')    'At training point: ', R_query
+  write(*,'(A,6F8.4)')    'At training point: ', R_query
   write(*,'(A,F10.4)')    '  GP energy:  ', E_pred
   write(*,'(A,F10.4)')    '  True energy:', E_train(1)
   write(*,'(A,ES10.3)')   '  Energy var: ', var_E
   write(*,*)
 
-  write(*,'(A)') 'Fortran GP interop works!'
+  call model%release()
+  call atoms%release()
 
-  ! Model and atoms are automatically cleaned up by finalizers
 
 end program fortran_gpr_example
