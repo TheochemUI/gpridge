@@ -100,6 +100,9 @@ TEST(EigenBackendTest, ExplicitFactorSurvivesOtherSameSizeFactorizations)
     const auto replace_cached_factor = [&] {
         gpr::EigenMatrix temporary;
         ASSERT_TRUE(gpr::linalg::cholesky(other, temporary));
+#ifdef GPR_LINALG_SCALAPACK
+        gpr::linalg::cache_cholesky_inverse(temporary);
+#endif
     };
     Eigen::Vector3d b(1.0, -2.0, 0.5);
     gpr::EigenMatrix rhs(3, 2);
