@@ -1,0 +1,18 @@
+// Binary64 reconstruction retains the full covariance diagonal across scales.
+prec = 256!;
+display = decimal!;
+local_nugget = round(29/999,D,RN);
+full_nugget = round(79/999,D,RN);
+jitter = 2^(-20);
+for signal in [|2^(-40),1,2^40|] do {
+    for noise in [|2^(-60),2^(-10),2^20|] do {
+        local = round(round((1+local_nugget)*signal,D,RN)+noise,D,RN);
+        recovered = round(round(local-noise,D,RN)/(1+local_nugget),D,RN);
+        correction = round((full_nugget-local_nugget)*recovered,D,RN);
+        actual = round(round(local+correction,D,RN)+jitter,D,RN);
+        expected = (1+full_nugget)*signal+noise+jitter;
+        bound = 16*2^(-52)*max(abs(expected),abs(local));
+        print("CHECK full_covariance_diagonal",abs(actual-expected) <= bound);
+    };
+};
+quit;
