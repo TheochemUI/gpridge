@@ -2470,9 +2470,12 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         const auto new_groups = buildStructuredPermutation(ind_new);
         const auto all_groups = buildStructuredPermutation(ind_ordered);
         const EigenMatrix x_new_grouped = permuteMatrixRows(x_new, new_groups);
-        const EigenMatrix x_all_grouped = permuteMatrixRows(x_ordered, all_groups);
-        const Eigen::VectorXd ind_new_grouped = permuteVector(ind_new, new_groups);
-        const Eigen::VectorXd ind_all_grouped = permuteVector(ind_ordered, all_groups);
+        const EigenMatrix x_all_grouped =
+            permuteMatrixRows(x_ordered, all_groups);
+        const Eigen::VectorXd ind_new_grouped =
+            permuteVector(ind_new, new_groups);
+        const Eigen::VectorXd ind_all_grouped =
+            permuteVector(ind_ordered, all_groups);
         Eigen::VectorXd u_new, u_all;
         extractUniqueIndices(ind_new_grouped, u_new);
         extractUniqueIndices(ind_all_grouped, u_all);
