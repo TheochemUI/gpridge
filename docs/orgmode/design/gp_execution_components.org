@@ -48,6 +48,14 @@ separate process, including an insufficient borrowed runtime. Its Meson
 cases run on one and four ranks and check that rejected borrowed runtimes
 remain owned by their caller.
 
+SLATE kernels establish a single OpenBLAS thread at each entry because
+BLAS thread settings are mutable process state. The thread increase used
+for ScaLAPACK solves does not surround SLATE task kernels. This keeps a
+sequence of dense operations from multiplying SLATE's task workers by
+an independent BLAS worker team. The backend regression changes the BLAS
+thread count between factorization, forward solve, and backward solve,
+then checks the restored thread budget and the linear-system residual.
+
 =DistributedState= accepts shared communication and owns its BLACS
 grids. Each grid instance has a private BLACS system communicator so
 releasing an interned system handle cannot release a sibling's handle.
