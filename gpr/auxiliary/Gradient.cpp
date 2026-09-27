@@ -84,8 +84,10 @@ void calculateCutoffDerivativeFields(
                              ++field) {
                             if (!(options & flags[field])) continue;
                             aggregate[field](i, j) += values[field];
+                            // Pair-type fields store the negative derivative,
+                            // as required by the shared geometry contractions.
                             if (options & (flags[field] << 4))
-                                (*grouped[field])[type](i, j) += values[field];
+                                (*grouped[field])[type](i, j) -= values[field];
                         }
                     });
             }
