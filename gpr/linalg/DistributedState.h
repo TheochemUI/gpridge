@@ -631,7 +631,7 @@ public:
         }
 
         if (broadcast_result || is_root()) {
-            global = EigenMatrix::Zero(m, n);
+            global.resize(m, n);
         } else {
             global = EigenMatrix::Zero(1, 1);
         }
@@ -644,12 +644,22 @@ public:
         descinit_(desc_g, &m, &n, &m, &n, &zero, &zero, &ictxt_, &lld_g, &info);
         assert(info == 0);
 
-        // Redistribute: distributed -> rank-0 global
-        Cpdgemr2d(m, n, local, 1, 1, desc, global.data(), 1, 1, desc_g, ictxt_);
-
-        if (broadcast_result) {
-            MPI_Bcast(global.data(), m * n, MPI_DOUBLE, 0, gpr_comm_);
-        } else if (!is_root()) {
+        // Redistribution allocates transfer-sized work buffers. Column
+        // panels bound those buffers and keep each MPI count representable.
+        constexpr int transfer_elements = 1024 * 1024;
+        const int panel_columns =
+            std::max(1, transfer_elements / std::max(1, m));
+        double dummy = 0.0;
+        const double* source = local ? local : &dummy;
+        for (int first = 0; first < n; first += panel_columns) {
+            const int columns = std::min(panel_columns, n - first);
+            Cpdgemr2d(m, columns, source, 1, first + 1, desc, global.data(), 1,
+                      first + 1, desc_g, ictxt_);
+            if (broadcast_result)
+                MPI_Bcast(global.data() + static_cast<std::size_t>(first) * m,
+                          m * columns, MPI_DOUBLE, 0, gpr_comm_);
+        }
+        if (!broadcast_result && !is_root()) {
             global.resize(0, 0);
         }
         return global;
