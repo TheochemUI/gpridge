@@ -161,8 +161,8 @@ bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
                      double* local_b, const int* desc_b, int nrhs,
                      bool transpose, const DistributedState& st)
 {
-    if (!collective_success(desc_l != nullptr && desc_b != nullptr && n > 0 &&
-                                nrhs >= 0, st))
+    if (!collective_success(
+            desc_l != nullptr && desc_b != nullptr && n > 0 && nrhs >= 0, st))
         return false;
     bool success = false;
     try {
@@ -236,7 +236,8 @@ bool rank_block_cholesky_append_lower(double* local_a, const int* desc, int n,
                                       int cached_n, const DistributedState& st)
 {
     if (!collective_success(local_a != nullptr && desc != nullptr &&
-                                cached_n > 0 && cached_n < n, st)) {
+                                cached_n > 0 && cached_n < n,
+                            st)) {
         return false;
     }
     bool success = false;
