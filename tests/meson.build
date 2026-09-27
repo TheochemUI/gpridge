@@ -119,6 +119,7 @@ test_array = [  #
         files('gpr/auxiliary/ReactiveAtomTypesTest.cpp'),
     ],
     ['test_problemsetup', 'gpr/auxiliary/ProblemSetUpTest.cpp'],
+    ['test_potential_collective_failure', 'gpr/auxiliary/PotentialCollectiveFailureTest.cpp'],
     ['test_force_norm', 'gpr/auxiliary/ForceNormTest.cpp'],
     [
         'test_measured_curvature',
@@ -581,6 +582,19 @@ foreach test : test_array
             workdir: meson.project_source_root(),
             env: test_env,
             timeout: 60,
+        )
+    endif
+    if test.get(0) == 'test_potential_collective_failure' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        test(
+            'test_potential_collective_failure_np4',
+            mpiexec,
+            args: ['-np', '4', '--oversubscribe', test_executable],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 30,
         )
     endif
     if test.get(0) == 'test_hssvd_cholesky_agreement' and linalg_backend in [
