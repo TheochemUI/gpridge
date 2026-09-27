@@ -1274,11 +1274,12 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
             state->posterior.prepareLocalPrediction();
             state->kernel_projection = std::move(projection);
             state->kernel = unconditioned;
-            if (state->cartesian_kernel &&
+            if (select_components && state->cartesian_kernel &&
                 final_anchors.rows() > fitted_anchor_count) {
                 // A wider conditioning set changes the conditional
                 // likelihood. Refit the selected chart against that set,
-                // keeping every other fitted component fixed.
+                // keeping every other fitted component fixed. A trusted
+                // pair update retains all other component parameters.
                 std::vector<std::shared_ptr<const KernelOperator>> fixed;
                 if (state->includes_pair)
                     fixed.push_back(makeActiveCovarianceOperator(
