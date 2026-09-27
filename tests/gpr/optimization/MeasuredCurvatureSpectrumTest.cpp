@@ -841,3 +841,53 @@ TEST(SmoothedCurvatureSpectrum, StationaryCurvatureFollowsTheCubicModel)
     EXPECT_LT(quiet.upper, 0.0);
     EXPECT_NEAR(quiet.upper, -std::sqrt(0.01 - 0.004), 5e-3);
 }
+
+TEST(SmoothedCurvatureSpectrum, MeasuredCubicRetainsMixedAxisTerms)
+{
+    // E(x,y) = x^3/6 + x^2 y - 3 x y^2/2 + 2 y^3/3.
+    // The second gradient derivative along u is T[u,u].
+    const auto quadratic = [](const Eigen::Vector2d& u) {
+        return Eigen::Vector2d(u.x() * u.x() + 4.0 * u.x() * u.y() -
+                                  3.0 * u.y() * u.y(),
+                              2.0 * u.x() * u.x() - 6.0 * u.x() * u.y() +
+                                  4.0 * u.y() * u.y());
+    };
+    const Eigen::Vector2d mode(0.6, 0.8);
+    for (double angle : {0.0, 0.37}) {
+        Eigen::Matrix2d axes;
+        axes << std::cos(angle), -std::sin(angle), std::sin(angle),
+            std::cos(angle);
+        for (double axis_sign : {-1.0, 1.0}) {
+            for (double mode_sign : {-1.0, 1.0}) {
+                const Eigen::Vector2d direction = mode_sign * mode;
+                double value = 0.0;
+                for (Eigen::Index j = 0; j < 2; ++j) {
+                    const Eigen::Vector2d axis =
+                        (j == 0 ? axis_sign : 1.0) * axes.col(j);
+                    const Eigen::Vector2d action = quadratic(axis);
+                    value += gpr::optim::measuredCubicColumnContribution(
+                        direction.dot(axis), direction.dot(action),
+                        axis.dot(action));
+                }
+                EXPECT_NEAR(value, mode_sign * 0.536, 1e-14);
+            }
+        }
+    }
+}
+
+TEST(SmoothedCurvatureSpectrum, StationaryPosteriorIgnoresModeOrientation)
+{
+    for (double force : {0.0, 0.001, 0.05}) {
+        const auto positive = gpr::optim::stationaryCurvaturePosterior(
+            -0.1, 1e-3, force, 1e-4, 2.0, 1e-3);
+        const auto negative = gpr::optim::stationaryCurvaturePosterior(
+            -0.1, 1e-3, -force, 1e-4, -2.0, 1e-3);
+        ASSERT_TRUE(positive.valid);
+        ASSERT_TRUE(negative.valid);
+        EXPECT_EQ(positive.lower, negative.lower);
+        EXPECT_EQ(positive.upper, negative.upper);
+        EXPECT_EQ(positive.undetermined, negative.undetermined);
+        EXPECT_EQ(positive.force_target, negative.force_target);
+        EXPECT_EQ(positive.force_decidable, negative.force_decidable);
+    }
+}
