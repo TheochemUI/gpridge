@@ -2262,6 +2262,8 @@ OieClimbingArmEvidence oieClimbingArmEvidence(
 
 double oieSelectorSwitchTolerance(double lhs, double rhs)
 {
+    if (!std::isfinite(lhs) || !std::isfinite(rhs))
+        return std::numeric_limits<double>::infinity();
     const double scale = std::max({1.0, std::abs(lhs), std::abs(rhs)});
     return std::numeric_limits<double>::epsilon() * scale;
 }

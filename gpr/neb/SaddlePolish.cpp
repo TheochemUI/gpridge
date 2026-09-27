@@ -124,6 +124,10 @@ Eigen::VectorXd newtonSaddleStep(const Eigen::MatrixXd& H,
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hp);
     const Eigen::VectorXd lambda = es.eigenvalues();
     const Eigen::MatrixXd V = es.eigenvectors();
+    if (lambda.size() == 0 || !lambda.allFinite() || !g.allFinite()) {
+        if (quadratic_correction != nullptr) *quadratic_correction = 0.0;
+        return Eigen::VectorXd::Zero(g.size());
+    }
     const double lambda_max = lambda.cwiseAbs().maxCoeff();
     const double cutoff = std::numeric_limits<double>::epsilon() *
                           static_cast<double>(H.rows()) * lambda_max;
@@ -631,6 +635,11 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     const auto roundoff_error = [&](const Eigen::VectorXd& g_plus,
                                     const Eigen::VectorXd& g_minus,
                                     double step) {
+        if (!(step > 0.0) || !std::isfinite(step) ||
+            g_plus.size() != g_minus.size() || !g_plus.allFinite() ||
+            !g_minus.allFinite()) {
+            return Eigen::VectorXd::Zero(g_plus.size());
+        }
         return (eps * (g_plus.array().abs() + g_minus.array().abs()) /
                 (2.0 * step))
             .max(roundoff_scale)
@@ -652,10 +661,11 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
             observations.gradient.row(2 * j + 1).transpose();
         const Eigen::VectorXd coarse = (g_plus - g_minus) / (2.0 * h);
         const Eigen::VectorXd even = 0.5 * (g_plus + g_minus) - g_ci;
+        const Eigen::VectorXd roundoff = roundoff_error(g_plus, g_minus, h);
         const Eigen::VectorXd error =
-            (even.array().abs() / h)
-                .max(roundoff_error(g_plus, g_minus, h).array())
-                .matrix();
+            (!even.allFinite() || !(h > 0.0) || !std::isfinite(h))
+                ? Eigen::VectorXd::Zero(even.size())
+                : (even.array().abs() / h).max(roundoff.array()).matrix();
         columns.push_back({Eigen::VectorXd::Unit(dimension, j),
                            Q.transpose() * coarse, physical_variance(error),
                            false});

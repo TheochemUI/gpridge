@@ -1564,6 +1564,11 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         const auto roundoff_error = [&](const Eigen::VectorXd& g_plus,
                                         const Eigen::VectorXd& g_minus,
                                         double step) {
+            if (!(step > 0.0) || !std::isfinite(step) ||
+                g_plus.size() != g_minus.size() || !g_plus.allFinite() ||
+                !g_minus.allFinite()) {
+                return Eigen::VectorXd::Zero(g_plus.size());
+            }
             return (eps * (g_plus.array().abs() + g_minus.array().abs()) /
                     (2.0 * step))
                 .max(roundoff_scale)
@@ -1574,6 +1579,10 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         // separation, the stencil's own cubic scale, above roundoff.
         const auto coarse_error = [&](const Eigen::VectorXd& even_residual,
                                       const Eigen::VectorXd& roundoff) {
+            if (!(separation > 0.0) || !even_residual.allFinite() ||
+                !roundoff.allFinite()) {
+                return Eigen::VectorXd::Zero(even_residual.size());
+            }
             return (even_residual.array().abs() / separation)
                 .max(roundoff.array())
                 .matrix()
@@ -1599,12 +1608,12 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 (j == 0 ? axis_minus.G : minus.G).row(0).transpose(),
                 separation);
             Eigen::VectorXd error = coarse_error(even, roundoff);
-            if (refined_transverse && initial_truncation.cols() == 2)
-                error = initial_truncation.col(j)
-                            .array()
-                            .abs()
-                            .max(roundoff.array())
-                            .matrix();
+            if (refined_transverse && initial_truncation.cols() == 2) {
+                const Eigen::VectorXd column = initial_truncation.col(j);
+                error = (!column.allFinite() || !roundoff.allFinite())
+                            ? Eigen::VectorXd::Zero(column.size())
+                            : column.array().abs().max(roundoff.array()).matrix();
+            }
             columns.push_back({physical.transpose() * basis.col(j),
                                physical.transpose() * action.col(j),
                                physical_variance(error), refined_transverse});
@@ -1726,7 +1735,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             column.action = physical.transpose() * refined;
             stencil.refined_action = refined;
             column.variance = physical_variance(
-                truncation.array().abs().max(roundoff.array()).matrix());
+                (!truncation.allFinite() || !roundoff.allFinite())
+                    ? Eigen::VectorXd::Zero(truncation.size())
+                    : truncation.array().abs().max(roundoff.array()).matrix());
             column.refined = true;
             return true;
         };
@@ -5134,6 +5145,7 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs,
     calculateApproximateVariance(variance_probe_scratch_);
     if (variance_probe_scratch_.E.size() == 0) return false;
     if (variance_probe_scratch_.G.size() == 0) return false;
+    if (!variance_probe_scratch_.E.allFinite()) return false;
 
     const double var_max = variance_probe_scratch_.E.cwiseAbs().maxCoeff();
     const double force_tau =
