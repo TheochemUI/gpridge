@@ -128,7 +128,10 @@ TEST(KernelOperatorTest, PreparedChartTilesReuseGeometryAndOwnParameters)
         std::shared_ptr<const gpr::geometry::CoordinateChart> source =
             makeWaterChart();
         mutable int coordinates_count = 0, jacobian_count = 0;
-        Eigen::Index rank() const noexcept override { return source->rank(); }
+        Eigen::Index rank() const noexcept override
+        {
+            return source->rank();
+        }
         const Eigen::VectorXd& anchor() const noexcept override
         {
             return source->anchor();
@@ -366,8 +369,7 @@ TEST(KernelOperatorTest, PreparedMixedTilesPreserveAllChannelsAndOwnInputs)
                                         Eigen::Index a,
                                         Eigen::Index b) const override
         {
-            if (a < 0 && b < 0)
-                return (left * right.transpose()).array() + 1.0;
+            if (a < 0 && b < 0) return (left * right.transpose()).array() + 1.0;
             if (a < 0) return left.col(b).replicate(1, right.rows());
             if (b < 0)
                 return right.col(a).transpose().replicate(left.rows(), 1);
@@ -390,8 +392,8 @@ TEST(KernelOperatorTest, PreparedMixedTilesPreserveAllChannelsAndOwnInputs)
             const auto chart =
                 std::make_shared<gpr::geometry::AffineCoordinateChart>(
                     positions.row(0).transpose(), Eigen::MatrixXd(0, 9));
-            auto manifold =
-                std::make_shared<gpr::ManifoldEnergyForceKernel>(chart, 0.7, 0.9);
+            auto manifold = std::make_shared<gpr::ManifoldEnergyForceKernel>(
+                chart, 0.7, 0.9);
             std::shared_ptr<const gpr::KernelOperator> kernel =
                 std::make_shared<gpr::Sexpat>(primitive);
             if (mixed)
@@ -405,8 +407,8 @@ TEST(KernelOperatorTest, PreparedMixedTilesPreserveAllChannelsAndOwnInputs)
             for (Eigen::Index a = -1; a < 9; ++a)
                 for (Eigen::Index b = -1; b < 9; ++b)
                     EXPECT_LT(
-                        (expected.block((a + 1) * count, (b + 1) * count,
-                                        count, count) -
+                        (expected.block((a + 1) * count, (b + 1) * count, count,
+                                        count) -
                          kernel->covarianceBlock(positions, positions, a, b))
                             .norm(),
                         1e-12);
@@ -422,8 +424,8 @@ TEST(KernelOperatorTest, PreparedMixedTilesPreserveAllChannelsAndOwnInputs)
                 ASSERT_EQ(tile.cols(), 10);
                 for (Eigen::Index a = 0; a < 10; ++a)
                     for (Eigen::Index b = 0; b < 10; ++b)
-                        EXPECT_DOUBLE_EQ(tile(a, b),
-                                         expected(a * count + i, b * count + j));
+                        EXPECT_DOUBLE_EQ(
+                            tile(a, b), expected(a * count + i, b * count + j));
             }
         EXPECT_THROW(tiles(count, 0), std::out_of_range);
         EXPECT_THROW(tiles(0, -1), std::out_of_range);
@@ -1377,9 +1379,8 @@ ResidualPosterior conditionResidual(const Eigen::MatrixXd& joint,
     Eigen::MatrixXd qq(nq, nq);
     for (Eigen::Index a = 0; a <= dimensions; ++a)
         for (Eigen::Index b = 0; b <= dimensions; ++b)
-            qq.block(a * queries, b * queries, queries, queries) =
-                joint.block(a * rows + anchors, b * rows + anchors, queries,
-                            queries);
+            qq.block(a * queries, b * queries, queries, queries) = joint.block(
+                a * rows + anchors, b * rows + anchors, queries, queries);
     aa.diagonal().array() += noise;
     const Eigen::LLT<Eigen::MatrixXd> factor(aa);
     EXPECT_EQ(factor.info(), Eigen::Success);
@@ -1403,8 +1404,7 @@ TEST(SparseSpeciesEnvironmentKernelTest,
         gpr::linalg::configuredEnvironmentGpu());
     ASSERT_EQ(sparse.size(), exact.size());
     for (std::size_t channel = 0; channel < exact.size(); ++channel)
-        EXPECT_EQ((sparse[channel] - exact[channel]).cwiseAbs().maxCoeff(),
-                  0.0)
+        EXPECT_EQ((sparse[channel] - exact[channel]).cwiseAbs().maxCoeff(), 0.0)
             << "channel " << channel;
 }
 
@@ -1433,8 +1433,7 @@ TEST(SparseSpeciesEnvironmentKernelTest,
     }
 }
 
-TEST(SparseSpeciesEnvironmentKernelTest,
-     EachConfigurationKeepsItsOwnExactBlock)
+TEST(SparseSpeciesEnvironmentKernelTest, EachConfigurationKeepsItsOwnExactBlock)
 {
     using Kernel = gpr::SpeciesEnvironmentKernel;
     const Eigen::Index count = 6, dimensions = 9;
@@ -1452,11 +1451,9 @@ TEST(SparseSpeciesEnvironmentKernelTest,
             for (Eigen::Index b = 0; b <= dimensions; ++b)
                 for (Eigen::Index i = 0; i < count; ++i)
                     for (Eigen::Index j = 0; j < count; ++j) {
-                        const double difference =
-                            std::abs(sparse[channel](a * count + i,
-                                                     b * count + j) -
-                                     exact[channel](a * count + i,
-                                                    b * count + j));
+                        const double difference = std::abs(
+                            sparse[channel](a * count + i, b * count + j) -
+                            exact[channel](a * count + i, b * count + j));
                         if (i == j)
                             own_block_error =
                                 std::max(own_block_error, difference);
@@ -1531,11 +1528,9 @@ TEST(SparseSpeciesEnvironmentKernelTest,
         EXPECT_GE(sparse_posterior.covariance(row, row),
                   exact_posterior.covariance(row, row) - 1e-10 * scale)
             << "row " << row;
-    EXPECT_LT((sparse_posterior.mean - exact_posterior.mean)
-                  .cwiseAbs()
-                  .maxCoeff(),
-              1e-10 * std::max(exact_posterior.mean.cwiseAbs().maxCoeff(),
-                               1.0));
+    EXPECT_LT(
+        (sparse_posterior.mean - exact_posterior.mean).cwiseAbs().maxCoeff(),
+        1e-10 * std::max(exact_posterior.mean.cwiseAbs().maxCoeff(), 1.0));
     // The approximation is real: correlations between distinct
     // configurations are not the exact ones.
     EXPECT_GT((sparse_posterior.covariance - exact_posterior.covariance)
@@ -1568,8 +1563,7 @@ TEST(SparseSpeciesEnvironmentKernelTest,
         const Eigen::MatrixXd& analytical = tensors[index + 1];
         const double scale = numerical.cwiseAbs().maxCoeff();
         ASSERT_GT(scale, 0.0);
-        EXPECT_LT((numerical - analytical).cwiseAbs().maxCoeff(),
-                  1e-5 * scale)
+        EXPECT_LT((numerical - analytical).cwiseAbs().maxCoeff(), 1e-5 * scale)
             << "species " << species;
     }
 }

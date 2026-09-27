@@ -214,8 +214,10 @@ TEST(ConditionedKernelProjection, PreparedTilesMatchDenseConditioning)
             const Eigen::MatrixXd& right) const override
         {
             if (left.rows() == 1 && right.rows() == 1)
-                throw std::logic_error("anchor tiles must use prepared geometry");
-            return KernelOperator::jointEnergyGradientCrossCovariance(left, right);
+                throw std::logic_error(
+                    "anchor tiles must use prepared geometry");
+            return KernelOperator::jointEnergyGradientCrossCovariance(left,
+                                                                      right);
         }
     };
     PreparedKernel kernel;
@@ -241,8 +243,8 @@ TEST(ConditionedKernelProjection, PreparedTilesMatchDenseConditioning)
         kernel.preparations = kernel.tiles = 0;
         gpr::ConditionalKernelProjection projection;
         Eigen::MatrixXd covariance;
-        ASSERT_TRUE(projection.prepare(kernel, anchors, query, noise, covariance,
-                                       execution));
+        ASSERT_TRUE(projection.prepare(kernel, anchors, query, noise,
+                                       covariance, execution));
         EXPECT_LT((covariance - expected).norm(), 1e-12);
         EXPECT_EQ(kernel.preparations, 1);
         int total_tiles = kernel.tiles;
