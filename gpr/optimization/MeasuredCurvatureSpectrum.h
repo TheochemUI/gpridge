@@ -28,6 +28,8 @@ struct RefinedCurvatureActions {
     Eigen::MatrixXd basis;
     Eigen::MatrixXd action;
     Eigen::MatrixXd error;
+    Eigen::MatrixXd coarse_mean_gradient;
+    Eigen::MatrixXd fine_mean_gradient;
 };
 
 /// Lower bound on the positive codimension-one restriction, conditional on
@@ -378,6 +380,16 @@ MeasuredCurvatureSpectrum refineMeasuredCurvature(
         actions->basis = basis;
         actions->action = (4.0 * fine - coarse) / 3.0;
         actions->error = (coarse - fine) / 3.0;
+        actions->coarse_mean_gradient.resize(basis.rows(), basis.cols());
+        actions->fine_mean_gradient.resize(basis.rows(), basis.cols());
+        for (Eigen::Index j = 0; j < basis.cols(); ++j) {
+            actions->coarse_mean_gradient.col(j) =
+                (0.5 * (gradients.row(4 * j) + gradients.row(4 * j + 1)))
+                    .transpose();
+            actions->fine_mean_gradient.col(j) =
+                (0.5 * (gradients.row(4 * j + 2) + gradients.row(4 * j + 3)))
+                    .transpose();
+        }
     }
     return analyzeRefinedMeasuredCurvature(basis, fine, coarse);
 }
