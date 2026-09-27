@@ -7569,7 +7569,33 @@ TEST_F(GaussianProcessRegressionTest,
         }
     }
 
-    gpr::AtomsConfiguration retyped = cutoff;
+    gpr::AtomsConfiguration counted =
+        this->getSexpAtCovarianceFunction().getConfInfo();
+    counted.n_pt = counted.n_pt == 0 ? 1 : counted.n_pt + 1;
+    this->getSexpAtCovarianceFunction().setConfInfo(counted);
+    this->resetIncrementalCholeskyCountersForTesting();
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0U);
+    ExposedRegression counted_fresh;
+    counted_fresh.setParameters(gpr_parameters);
+    counted_fresh.setHssvdBackend(false);
+    counted_fresh.getLikGaussian().setSigma2(1.0e-8);
+    counted_fresh.getConstantCovarianceFunction().setConstSigma2(1.);
+    counted_fresh.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    counted_fresh.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    counted_fresh.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
+    counted_fresh.getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    counted_fresh.getSexpAtCovarianceFunction().setConfInfo(counted);
+    ASSERT_TRUE(counted_fresh.decomposeCovarianceMatrix(x1, x1_ind));
+    ASSERT_EQ(this->C.rows(), counted_fresh.C.rows());
+    for (Eigen::Index row = 0; row < this->C.rows(); ++row) {
+        for (Eigen::Index col = 0; col <= row; ++col) {
+            EXPECT_NEAR(this->C(row, col), counted_fresh.C(row, col), 1e-8);
+            EXPECT_NEAR(this->L(row, col), counted_fresh.L(row, col), 1e-8);
+        }
+    }
+
+    gpr::AtomsConfiguration retyped = counted;
     const Eigen::Index type_rows = retyped.pairtype.rows();
     const Eigen::Index type_cols = retyped.pairtype.cols();
     auto remap_type = [&](auto& type_matrix) {

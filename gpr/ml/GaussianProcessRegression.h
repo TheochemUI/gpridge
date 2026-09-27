@@ -3692,23 +3692,9 @@ private:
         /// reference are not stored: they cannot admit an append.
         bool manifold_chart = false;
         bool geodesic_heat = false;
-        /// Moving rows and Sexpat parameters do not name the cell or the
-        /// frozen atoms. A mismatch rebuilds.
-        Eigen::Matrix<double, 9, 1> cell = Eigen::Matrix<double, 9, 1>::Zero();
-        Eigen::VectorXi frozen_roles;
-        Eigen::VectorXd frozen_active;
-        Eigen::VectorXd frozen_inactive;
-        /// Taken from the kernel configuration the covariance reads, not
-        /// from the GP's atoms_config copy. A direct setConfInfo can change
-        /// the old block while that copy stays put. Pair-type shape is part
-        /// of the identity: a flattened entry list can survive a reshape.
-        double pair_cutoff = 0.0;
-        double pair_cutoff_width = 0.0;
-        Eigen::VectorXi moving_types;
-        Eigen::VectorXi frozen_active_types;
-        Eigen::Index pair_type_rows = 0;
-        Eigen::Index pair_type_cols = 0;
-        Eigen::VectorXi pair_types;
+        /// Kernel configuration read by the covariance. Compared with
+        /// detail::sameSexpatGeometry, which includes the active type count.
+        AtomsConfiguration kernel_geometry{};
         bool valid = false;
     } serial_factor_signature_;
 
