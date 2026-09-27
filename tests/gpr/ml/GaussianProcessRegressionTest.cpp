@@ -9241,7 +9241,8 @@ TEST_F(GaussianProcessRegressionTest,
     gpr::EigenMatrix positions = training.R.topRows(2);
     positions.array() += 0.03;
     const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.4, 0.8);
-    const double full = calculateObservationFunctionalVariance(positions, weights);
+    const double full =
+        calculateObservationFunctionalVariance(positions, weights);
     for (const bool forced: {false, true}) {
         SCOPED_TRACE(forced);
         setVarianceSubsetConfigurations(forced ? 0 : 3);
@@ -9267,8 +9268,8 @@ TEST_F(GaussianProcessRegressionTest,
     setVarianceSubsetConfigurationIds({});
     setVarianceSubsetConfigurations(static_cast<int>(set.n_conf));
     const auto queries = varianceSubsetQueriesForTesting();
-    EXPECT_NEAR(calculateObservationFunctionalVariance(positions, weights), full,
-                1e-10 * std::max(1.0, std::abs(full)));
+    EXPECT_NEAR(calculateObservationFunctionalVariance(positions, weights),
+                full, 1e-10 * std::max(1.0, std::abs(full)));
     EXPECT_EQ(varianceSubsetQueriesForTesting(), queries);
 }
 
