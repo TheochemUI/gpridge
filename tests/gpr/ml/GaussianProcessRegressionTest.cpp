@@ -3794,6 +3794,30 @@ TEST_F(GaussianProcessRegressionTest, ScalapackSettersConfigureDistributedState)
 }
 #endif
 
+#ifdef GPR_LINALG_SLATE
+TEST_F(GaussianProcessRegressionTest, SlateAutomaticTilesRespectExplicitOverrides)
+{
+    gpr::InputParameters params;
+    this->initialize(params, conf_info);
+    auto& state = this->backend().distributed();
+    EXPECT_EQ(this->getScalapackBlockSize(), 0);
+    state.initialize(7);
+    EXPECT_EQ(state.block_size(), 64);
+
+    this->setScalapackBlockSize(13);
+    state.initialize(7);
+    EXPECT_EQ(state.block_size(), 13);
+    this->setScalapackNprow(1);
+    state.initialize(7);
+    EXPECT_EQ(state.block_size(), 13);
+
+    this->setScalapackBlockSize(0);
+    state.initialize(7);
+    EXPECT_EQ(state.block_size(), 64);
+    EXPECT_EQ(this->getScalapackBlockSize(), 0);
+}
+#endif
+
 TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryEnergyAndGradientMatchesLivePath)
 {
