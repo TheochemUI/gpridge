@@ -654,8 +654,8 @@ public:
             double* destination = global.data();
             if (broadcast_result || is_root())
                 destination += static_cast<std::size_t>(first) * m;
-            Cpdgemr2d(m, columns, source, 1, first + 1, desc, destination, 1,
-                      1, desc_g, ictxt_);
+            Cpdgemr2d(m, columns, source, 1, first + 1, desc, destination, 1, 1,
+                      desc_g, ictxt_);
             if (broadcast_result)
                 MPI_Bcast(destination, m * columns, MPI_DOUBLE, 0, gpr_comm_);
             first += columns;
