@@ -2232,6 +2232,72 @@ gpr::Observation headObservation(const gpr::Observation& all, Eigen::Index n)
 }
 }  // namespace
 
+#ifndef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       SerialAppendEligibilityTracksTheOperatorAndFreshPosterior)
+{
+    const auto configuration = makePairLocalConfiguration();
+    const auto training = makePairLocalTrainingSet(configuration, 12, 31, 0.4);
+    const auto all = makePairPotentialObservation(configuration, training);
+    const auto prepare = [&](gpr::GaussianProcessRegression& model) {
+        configurePairLocalModel(model, configuration, pairLocalTheta());
+        model.getLikGaussian().setSigma2(1e-4);
+        model.setUseZBLPriorMean(false);
+        model.setDisableOutputNormalization(true);
+    };
+    prepare(*this);
+    this->updateModelWithFullData(headObservation(all, 4));
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    EXPECT_TRUE(this->trainingFactorAppendable(7));
+    EXPECT_FALSE(this->trainingFactorAppendable(4));
+    this->getLikGaussian().setSigma2(2e-4);
+    EXPECT_FALSE(this->trainingFactorAppendable(7));
+    this->getLikGaussian().setSigma2(1e-4);
+    const double constant = this->getConstantCovarianceFunction().getConstSigma2();
+    this->getConstantCovarianceFunction().setConstSigma2(constant + 0.5);
+    EXPECT_FALSE(this->trainingFactorAppendable(7));
+    this->getConstantCovarianceFunction().setConstSigma2(constant);
+
+    const auto probes = makePairLocalTrainingSet(configuration, 3, 47, 0.3);
+    for (const Eigen::Index count: {7, 12}) {
+        SCOPED_TRACE(count);
+        ASSERT_TRUE(this->trainingFactorAppendable(count));
+        const auto appends = this->incrementalCholeskyUpdatesForTesting();
+        const auto observations = headObservation(all, count);
+        this->updateModelWithFullData(observations);
+        ASSERT_TRUE(this->isDecomposedSuccessfully());
+        EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), appends + 1);
+        ExposedRegression fresh;
+        prepare(fresh);
+        fresh.updateModelWithFullData(observations);
+        ASSERT_TRUE(fresh.isDecomposedSuccessfully());
+        EXPECT_EQ(fresh.incrementalCholeskyUpdatesForTesting(), 0U);
+        EXPECT_LT((this->C - fresh.C).norm(), 1e-12 * fresh.C.norm());
+        EXPECT_LT((this->L * this->L.transpose() - fresh.C).norm(),
+                  1e-12 * fresh.C.norm());
+        for (Eigen::Index i = 0; i < probes.n_conf; ++i) {
+            gpr::Observation query, reference;
+            query.R = probes.x.middleRows(i, 1);
+            reference.R = query.R;
+            this->calculatePotential(query);
+            fresh.calculatePotential(reference);
+            EXPECT_NEAR(query.E(0), reference.E(0),
+                        1e-9 * (1.0 + std::abs(reference.E(0))));
+            EXPECT_LT((query.G - reference.G).norm(),
+                      1e-9 * (1.0 + reference.G.norm()));
+            this->calculateVariance(query);
+            fresh.calculateVariance(reference);
+            EXPECT_LT((query.E - reference.E).norm(),
+                      1e-9 * (1.0 + reference.E.norm()));
+            EXPECT_LT((query.G - reference.G).norm(),
+                      1e-9 * (1.0 + reference.G.norm()));
+        }
+    }
+    this->setJitterSigma2(1e-5);
+    EXPECT_FALSE(this->trainingFactorAppendable(13));
+}
+#endif
+
 TEST_F(GaussianProcessRegressionTest, AppendedFactorMatchesRefactorization)
 {
 #ifndef GPR_LINALG_SCALAPACK
