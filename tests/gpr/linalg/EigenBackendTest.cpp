@@ -89,6 +89,49 @@ TEST(EigenBackendTest, CholeskyNonPD)
     EXPECT_FALSE(gpr::linalg::cholesky(M, L));
 }
 
+TEST(EigenBackendTest, ExplicitFactorSurvivesOtherSameSizeFactorizations)
+{
+    const gpr::EigenMatrix covariance = make_spd_3x3();
+    gpr::EigenMatrix factor;
+    ASSERT_TRUE(gpr::linalg::cholesky(covariance, factor));
+    gpr::EigenMatrix lower = dense_L_for_test(factor);
+    gpr::EigenMatrix other = covariance;
+    other.diagonal().array() += 3.0;
+    const auto replace_cached_factor = [&] {
+        gpr::EigenMatrix temporary;
+        ASSERT_TRUE(gpr::linalg::cholesky(other, temporary));
+    };
+    Eigen::Vector3d b(1.0, -2.0, 0.5);
+    gpr::EigenMatrix rhs(3, 2);
+    rhs << 1.0, -1.0, 0.5, 2.0, 3.0, 0.25;
+
+    replace_cached_factor();
+    EXPECT_LT((lower * gpr::linalg::forward_solve(lower, b) - b).norm(),
+              1e-12);
+    replace_cached_factor();
+    EXPECT_LT((lower.transpose() * gpr::linalg::back_solve(lower, b) - b)
+                  .norm(),
+              1e-12);
+    replace_cached_factor();
+    EXPECT_LT((lower * gpr::linalg::forward_solve_mat(lower, rhs) - rhs)
+                  .norm(),
+              1e-12);
+    replace_cached_factor();
+    EXPECT_LT((lower.transpose() * gpr::linalg::back_solve_mat(lower, rhs) -
+               rhs)
+                  .norm(),
+              1e-12);
+    replace_cached_factor();
+    EXPECT_LT((covariance * gpr::linalg::cholesky_inverse(lower) -
+               gpr::EigenMatrix::Identity(3, 3))
+                  .norm(),
+              1e-12);
+
+    lower *= 2.0;
+    EXPECT_LT((lower * gpr::linalg::forward_solve(lower, b) - b).norm(),
+              1e-12);
+}
+
 TEST(EigenBackendTest, ForwardSolve)
 {
     gpr::EigenMatrix C = make_spd_3x3();
