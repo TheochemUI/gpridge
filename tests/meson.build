@@ -650,6 +650,17 @@ foreach slow_test : [
         'slate',
     ]
         test(
+            'test_objective_validity_np4',
+            mpiexec,
+            args: [
+                '-np', '4', '--oversubscribe', slow_executable,
+                '--gtest_filter=GaussianProcessRegressionTest.GeometryObjectiveRejectsRankLocalNonFiniteEnergyCollectively',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 60,
+        )
+        test(
             'test_directional_geometry_np4',
             mpiexec,
             args: [
