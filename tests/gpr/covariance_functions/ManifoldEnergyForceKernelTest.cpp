@@ -18,6 +18,7 @@
 #include "../../../gpr/covariance_functions/SexpatCF.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "gpr/linalg/LocalExecutor.h"
+#include "gpr/linalg/MpiCollectives.h"
 #include "gpr/linalg/MpiContext.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "gpr/linalg/DistributedState.h"
@@ -770,6 +771,125 @@ TEST(ManifoldEnergyForceKernelTest, PreparedContractionsReuseChartGeometry)
     EXPECT_THROW(
         contract(2, Eigen::MatrixXd::Zero(20, 30), Kernel::Derivative::Value),
         std::exception);
+}
+
+TEST(ManifoldEnergyForceKernelTest,
+     OwnedWeightRowsMatchFiniteDifferenceAndCoverEveryGeometryOnce)
+{
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    auto context = gpr::linalg::MpiContext::local();
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    context = runtime.communication()->view();
+#endif
+    constexpr Eigen::Index rows = 35, channels = 10;
+    Eigen::MatrixXd positions(rows, channels - 1);
+    for (Eigen::Index row = 0; row < rows; ++row) {
+        positions.row(row) = anchorPositions().transpose();
+        positions(row, 3) += 0.003 * row;
+        positions(row, 7) -= 0.001 * row;
+    }
+    Eigen::MatrixXd weight(rows * channels, rows * channels);
+    for (Eigen::Index col = 0; col < weight.cols(); ++col)
+        for (Eigen::Index row = 0; row < weight.rows(); ++row)
+            weight(row, col) = std::sin(0.17 * row + 0.13 * col);
+    const std::vector<std::shared_ptr<const gpr::geometry::CoordinateChart>>
+        charts{makeChart(),
+               std::make_shared<gpr::geometry::AffineCoordinateChart>(
+                   anchorPositions(), Eigen::MatrixXd(0, channels - 1))};
+    for (const auto& chart: charts) {
+        Kernel kernel(chart, 1.3, 0.8);
+        Eigen::VectorXd visits = Eigen::VectorXd::Zero(rows);
+        Eigen::Index local_rows = 0;
+        const auto derivative = kernel.contractJointLogHyperparameterDerivatives(
+            positions,
+            [&](Eigen::Index first, Eigen::Index count) {
+                EXPECT_GT(count, 0);
+                EXPECT_LE(count, 16);
+                visits.segment(first, count).array() += 1.0;
+                local_rows += count;
+                Eigen::MatrixXd selected(count * channels, weight.cols());
+                for (Eigen::Index channel = 0; channel < channels; ++channel)
+                    selected.middleRows(channel * count, count) =
+                        weight.middleRows(channel * rows + first, count);
+                return selected;
+            },
+            context, gpr::linalg::LocalExecutor(1));
+        EXPECT_GE(local_rows, rows / context.nprocs);
+        EXPECT_LE(local_rows, (rows + context.nprocs - 1) / context.nprocs);
+        gpr::linalg::ordered_sum_bcast(visits.data(), rows, context);
+        EXPECT_EQ(visits, Eigen::VectorXd::Ones(rows));
+        constexpr double h = 1e-5;
+        for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
+            Kernel plus(chart, 1.3, 0.8), minus(chart, 1.3, 0.8);
+            if (parameter == 0) {
+                plus.setMagnitudeVariance(1.3 * std::exp(h));
+                minus.setMagnitudeVariance(1.3 * std::exp(-h));
+            } else {
+                plus.setLengthScale(0.8 * std::exp(h));
+                minus.setLengthScale(0.8 * std::exp(-h));
+            }
+            const Eigen::MatrixXd difference =
+                (plus.jointEnergyGradientCovariance(positions) -
+                 minus.jointEnergyGradientCovariance(positions)) /
+                (2.0 * h);
+            const double expected = (weight.array() * difference.array()).sum();
+            EXPECT_NEAR(derivative(parameter), expected,
+                        2e-7 * (1.0 + std::abs(expected)));
+        }
+    }
+}
+
+TEST(ManifoldEnergyForceKernelTest,
+     OwnedWeightRowsPropagateFailuresAndPermitIdleRanks)
+{
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    auto context = gpr::linalg::MpiContext::local();
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    context = runtime.communication()->view();
+#endif
+    Kernel kernel(makeChart(), 1.3, 0.8);
+    const Eigen::MatrixXd positions = queryPositions();
+    const Eigen::Index channels = positions.cols() + 1;
+    Eigen::Index calls = 0;
+    const auto weights = [&](Eigen::Index, Eigen::Index count) {
+        ++calls;
+        return Eigen::MatrixXd::Ones(count * channels,
+                                     positions.rows() * channels).eval();
+    };
+    const auto result = kernel.contractJointLogHyperparameterDerivatives(
+        positions, weights, context, gpr::linalg::LocalExecutor(1));
+    EXPECT_TRUE(result.allFinite());
+    if (context.nprocs > positions.rows())
+        EXPECT_LE(calls, 1);
+    calls = 0;
+    EXPECT_EQ(kernel.contractJointLogHyperparameterDerivatives(
+                  Eigen::MatrixXd(0, positions.cols()), weights, context,
+                  gpr::linalg::LocalExecutor(1)),
+              Eigen::Vector2d::Zero());
+    EXPECT_EQ(calls, 0);
+    const auto failing = [&](Eigen::Index first, Eigen::Index count) {
+        if (context.rank == context.nprocs - 1)
+            throw std::runtime_error("weight construction failed");
+        return weights(first, count);
+    };
+    EXPECT_THROW(kernel.contractJointLogHyperparameterDerivatives(
+                     positions, failing, context,
+                     gpr::linalg::LocalExecutor(1)),
+                 std::exception);
+    const auto malformed = [&](Eigen::Index first, Eigen::Index count) {
+        Eigen::MatrixXd matrix = weights(first, count);
+        if (context.rank == context.nprocs - 1)
+            matrix.conservativeResize(matrix.rows() - 1, matrix.cols());
+        return matrix;
+    };
+    EXPECT_THROW(kernel.contractJointLogHyperparameterDerivatives(
+                     positions, malformed, context,
+                     gpr::linalg::LocalExecutor(1)),
+                 std::exception);
 }
 
 }  // namespace
