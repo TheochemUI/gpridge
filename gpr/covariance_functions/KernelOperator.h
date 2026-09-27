@@ -33,6 +33,8 @@ public:
     using MeanFunction = std::function<Eigen::VectorXd(const Eigen::MatrixXd&)>;
     using CrossCovarianceFunction =
         std::function<Eigen::MatrixXd(const Eigen::MatrixXd&)>;
+    using JointCovarianceTileFunction =
+        std::function<Eigen::MatrixXd(Eigen::Index, Eigen::Index)>;
     using MeanHessianFunction = std::function<bool(
         const Eigen::VectorXd&, const Eigen::VectorXd&, Eigen::VectorXd&)>;
     using HessianAction =
@@ -52,6 +54,15 @@ public:
     /// Immutable observation functionals for a fixed right operand. Query
     /// geometries are evaluated afresh; an empty function requests fallback.
     [[nodiscard]] virtual CrossCovarianceFunction prepareCrossCovariance(
+        const Eigen::MatrixXd&) const
+    {
+        return {};
+    }
+
+    /// Own geometry and parameters for repeated single-geometry [E; G] tiles.
+    /// The arguments index the supplied rows. An empty function requests
+    /// evaluation through jointEnergyGradientCrossCovariance.
+    [[nodiscard]] virtual JointCovarianceTileFunction prepareJointCovarianceTiles(
         const Eigen::MatrixXd&) const
     {
         return {};
@@ -139,6 +150,9 @@ class Sum : public KernelOperator {
 public:
     explicit Sum(std::vector<std::shared_ptr<const KernelOperator>> summands);
 
+    [[nodiscard]] JointCovarianceTileFunction prepareJointCovarianceTiles(
+        const Eigen::MatrixXd& positions) const override;
+
     [[nodiscard]] CrossCovarianceFunction prepareCrossCovariance(
         const Eigen::MatrixXd& training) const override;
 
@@ -197,6 +211,9 @@ public:
              double magnitude_variance, double length_scale);
     explicit Pullback(
         std::shared_ptr<const ManifoldEnergyForceKernel> squared_exponential);
+
+    [[nodiscard]] JointCovarianceTileFunction prepareJointCovarianceTiles(
+        const Eigen::MatrixXd& positions) const override;
 
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,
@@ -318,6 +335,9 @@ public:
 
     explicit Sexpat(const SexpatCF& primitive);
     explicit Sexpat(std::shared_ptr<const SexpatCF> primitive);
+
+    [[nodiscard]] JointCovarianceTileFunction prepareJointCovarianceTiles(
+        const Eigen::MatrixXd& positions) const override;
 
     [[nodiscard]] MeanFunction prepareMean(
         const Eigen::MatrixXd& training,
