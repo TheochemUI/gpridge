@@ -632,6 +632,10 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
     if (!R || !E || !G || n_obs <= 0 || n_coords <= 0) {
         return GPR_ERR_INVALID_ARG;
     }
+    if (n_coords != 3 * model->atoms_config.atoms_mov.type.size()) {
+        set_error("n_coords must equal three times the moving atom count");
+        return GPR_ERR_INVALID_ARG;
+    }
 
     // Build Observation
     gpr::Observation obs;
