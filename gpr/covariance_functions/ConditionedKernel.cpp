@@ -36,6 +36,26 @@ Eigen::MatrixXd conditionalCovariance(const Eigen::MatrixXd& query,
 {
     return symmetric(query - anchor_query.transpose() * weights);
 }
+
+bool validOnAllRanks(
+    bool valid, const std::shared_ptr<linalg::DistributedState>& execution)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    if (execution) {
+        if (!execution->communication()) execution->initialize();
+        const auto context = execution->communication()->view();
+        if (context.is_distributed()) {
+            int accepted = valid;
+            MPI_Allreduce(MPI_IN_PLACE, &accepted, 1, MPI_INT, MPI_MIN,
+                          context.comm);
+            return accepted != 0;
+        }
+    }
+#else
+    (void)execution;
+#endif
+    return valid;
+}
 }  // namespace
 
 struct ConditionedKernel::State {
@@ -261,10 +281,13 @@ bool ConditionalKernelProjection::prepareJoint(
     factor_.reset();
     const Eigen::Index na = anchor_rows * (dimensions + 1);
     const Eigen::Index nq = query_rows * (dimensions + 1);
-    if (anchor_rows <= 0 || query_rows <= 0 || dimensions <= 0 ||
-        joint.rows() != na + nq || joint.cols() != na + nq ||
-        !joint.allFinite() || anchor_noise.size() != na ||
-        !anchor_noise.allFinite() || (anchor_noise.array() < 0.0).any())
+    if (!validOnAllRanks(
+            anchor_rows > 0 && query_rows > 0 && dimensions > 0 &&
+                joint.rows() == na + nq && joint.cols() == na + nq &&
+                joint.allFinite() && anchor_noise.size() == na &&
+                anchor_noise.allFinite() &&
+                (anchor_noise.array() >= 0.0).all(),
+            execution))
         return false;
     anchor_rows_ = anchor_rows;
     query_rows_ = query_rows;
@@ -300,14 +323,17 @@ bool ConditionalKernelProjection::prepare(
     const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
     const std::shared_ptr<linalg::DistributedState>& execution)
 {
-    if (fixed.size() == 0)
-        return prepare(joint, anchor_rows, query_rows, dimensions, anchor_noise,
-                       covariance, execution);
-    if (fixed.rows() != joint.rows() || fixed.cols() != joint.cols()) {
+    if (!validOnAllRanks(
+            fixed.size() == 0 || (fixed.rows() == joint.rows() &&
+                                  fixed.cols() == joint.cols()),
+            execution)) {
         valid_ = false;
         factor_.reset();
         return false;
     }
+    if (fixed.size() == 0)
+        return prepare(joint, anchor_rows, query_rows, dimensions, anchor_noise,
+                       covariance, execution);
     return prepareJoint(joint + fixed, anchor_rows, query_rows, dimensions,
                         anchor_noise, covariance, execution);
 }
@@ -319,11 +345,14 @@ bool ConditionalKernelProjection::prepare(
 {
     valid_ = false;
     factor_.reset();
-    if (anchors.rows() <= 0 || query.rows() <= 0 || anchors.cols() <= 0 ||
-        anchors.cols() != query.cols() || !anchors.allFinite() ||
-        !query.allFinite() ||
-        anchor_noise.size() != anchors.rows() * (anchors.cols() + 1) ||
-        !anchor_noise.allFinite() || (anchor_noise.array() < 0.0).any())
+    if (!validOnAllRanks(
+            anchors.rows() > 0 && query.rows() > 0 && anchors.cols() > 0 &&
+                anchors.cols() == query.cols() && anchors.allFinite() &&
+                query.allFinite() &&
+                anchor_noise.size() == anchors.rows() * (anchors.cols() + 1) &&
+                anchor_noise.allFinite() &&
+                (anchor_noise.array() >= 0.0).all(),
+            execution))
         return false;
     anchor_rows_ = anchors.rows();
     query_rows_ = query.rows();
@@ -455,9 +484,11 @@ bool ConditionalKernelProjection::prepareBlocks(
             anchor_shape_valid || (!execution->is_root() && aa.size() == 0);
     }
 #endif
-    if (!anchor_shape_valid || aq.rows() != na || aq.cols() != nq ||
-        qq.rows() != nq || qq.cols() != nq || !aa.allFinite() ||
-        !aq.allFinite() || !qq.allFinite())
+    if (!validOnAllRanks(anchor_shape_valid && aq.rows() == na &&
+                            aq.cols() == nq && qq.rows() == nq &&
+                            qq.cols() == nq && aa.allFinite() &&
+                            aq.allFinite() && qq.allFinite(),
+                        execution))
         return false;
     factor_ = std::make_unique<Factor>();
     if (aa.size()) aa.diagonal() += anchor_noise;
