@@ -1553,10 +1553,9 @@ void GaussianProcessRegression::selectCartesianResidual(
     }
     if (selected_component_only && !selected_projection) {
         EigenMatrix covariance;
-        if (!state.conditioning.prepareKernel(*state.kernel,
-                                               state.observations.R,
-                                               state.kernel_projection,
-                                               covariance))
+        if (!state.conditioning.prepareKernel(
+                *state.kernel, state.observations.R, state.kernel_projection,
+                covariance))
             throw std::runtime_error("selected residual projection is invalid");
     }
     if (report_level >= 1)
