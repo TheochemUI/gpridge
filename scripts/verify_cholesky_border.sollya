@@ -17,11 +17,11 @@ for scale in [|2^(-30),1,2^30|] do {
         schur = round(trailing-gram,D,RN);
         diagonal = round(sqrt(schur),D,RN);
         reconstructed = round(gram+round(diagonal^2,D,RN),D,RN);
-        error = max(abs(round(a*u,D,RN)-x),
+        residual = max(abs(round(a*u,D,RN)-x),
                     abs(round(round(b*u,D,RN)+round(c*v,D,RN),D,RN)-y),
                     abs(reconstructed-trailing));
         bound = 64*2^(-52)*max(scale^2,abs(trailing));
-        print("CHECK schur_reconstruction",schur > 0 && error <= bound);
+        print("CHECK schur_reconstruction",schur > 0 && residual <= bound);
     };
 };
 quit;
