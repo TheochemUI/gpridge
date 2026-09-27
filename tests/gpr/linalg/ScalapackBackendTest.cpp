@@ -310,6 +310,35 @@ TEST(ScalapackBackendTest, SlateKernelsUseSingleOpenMpTeam)
     EXPECT_EQ(get_threads(), 1);
 }
 
+TEST(ScalapackBackendTest, SlateRestoresNestedBudgetAfterDenseThreadChanges)
+{
+    using GetThreads = int (*)();
+    using SetThreads = void (*)(int);
+    const auto get_threads = reinterpret_cast<GetThreads>(
+        dlsym(RTLD_DEFAULT, "openblas_get_num_threads"));
+    const auto set_threads = reinterpret_cast<SetThreads>(
+        dlsym(RTLD_DEFAULT, "openblas_set_num_threads"));
+    ASSERT_NE(get_threads, nullptr);
+    ASSERT_NE(set_threads, nullptr);
+
+    const gpr::EigenMatrix covariance = make_spd_3x3();
+    gpr::EigenMatrix factor;
+    ASSERT_TRUE(gpr::linalg::cholesky(covariance, factor));
+    set_threads(2);
+    EXPECT_EQ(get_threads(), 2);
+    ASSERT_TRUE(gpr::linalg::cholesky(covariance, factor));
+    EXPECT_EQ(get_threads(), 1);
+
+    const Eigen::VectorXd rhs = Eigen::Vector3d(1.0, -2.0, 3.0);
+    set_threads(2);
+    const Eigen::VectorXd lower = gpr::linalg::forward_solve(factor, rhs);
+    EXPECT_EQ(get_threads(), 1);
+    set_threads(2);
+    const Eigen::VectorXd solution = gpr::linalg::back_solve(factor, lower);
+    EXPECT_EQ(get_threads(), 1);
+    EXPECT_LT((covariance * solution - rhs).norm(), 1e-12);
+}
+
 TEST(ScalapackBackendTest, SlatePotrfPotriMatchesDirectScalapack)
 {
     auto& st = gpr::linalg::DistributedState::instance();
