@@ -2342,11 +2342,10 @@ bool GaussianProcessRegression::trainingFactorAppendable(
     if (last_channel < 0.0 || last_channel >= static_cast<double>(rows))
         return false;
     const Eigen::Index channels = static_cast<Eigen::Index>(last_channel) + 1;
-    if (rows % channels != 0 ||
-        observations <= rows / channels || sexpat_cov_func == nullptr ||
-        lik_gaussian == nullptr || use_correction_ || principled_nugget_ ||
-        signature.manifold_chart || signature.geodesic_heat ||
-        sexpat_cov_func->usesManifoldChart() ||
+    if (rows % channels != 0 || observations <= rows / channels ||
+        sexpat_cov_func == nullptr || lik_gaussian == nullptr ||
+        use_correction_ || principled_nugget_ || signature.manifold_chart ||
+        signature.geodesic_heat || sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel() ||
         signature.jitter_sigma2 != jitter_sigma2 ||
         signature.theta != sexpat_cov_func->combineParameters() ||
