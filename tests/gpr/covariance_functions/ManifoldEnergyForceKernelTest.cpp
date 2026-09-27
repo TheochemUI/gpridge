@@ -17,6 +17,11 @@
 #include "../../../gpr/covariance_functions/ManifoldEnergyForceKernel.h"
 #include "../../../gpr/covariance_functions/SexpatCF.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
+#include "gpr/linalg/LocalExecutor.h"
+#include "gpr/linalg/MpiContext.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "gpr/linalg/DistributedState.h"
+#endif
 
 namespace {
 
@@ -602,6 +607,63 @@ TEST(ManifoldEnergyForceKernelTest,
                          .array() == expected.array())
                         .all());
             }
+    }
+}
+
+TEST(ManifoldEnergyForceKernelTest, DirectContractionsPreserveDenseDerivatives)
+{
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    Eigen::MatrixXd left = queryPositions();
+    Eigen::MatrixXd right(3, left.cols());
+    right.topRows(2) = left;
+    right.row(2) = left.row(0);
+    right(2, 4) += 0.07;
+    right(2, 8) -= 0.04;
+    Eigen::MatrixXd constraints = Eigen::MatrixXd::Zero(3, left.cols());
+    for (Eigen::Index atom = 0; atom < left.cols() / 3; ++atom)
+        constraints.middleCols(3 * atom, 3).setIdentity();
+    const std::vector<std::shared_ptr<const gpr::geometry::CoordinateChart>> charts{
+        makeChart(), std::make_shared<gpr::geometry::AffineCoordinateChart>(
+                         left.row(0).transpose(), constraints)};
+    Eigen::MatrixXd weight(left.rows() * (left.cols() + 1),
+                           right.rows() * (right.cols() + 1));
+    for (Eigen::Index j = 0; j < weight.cols(); ++j)
+        for (Eigen::Index i = 0; i < weight.rows(); ++i)
+            weight(i, j) = std::sin(0.3 * i - 0.7 * j);
+    auto context = gpr::linalg::MpiContext::local();
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    context = runtime.communication();
+#endif
+    for (const auto& chart : charts) {
+        Kernel kernel(chart, 1.3, 0.8);
+        for (const auto mode :
+             {Kernel::Derivative::Value, Kernel::Derivative::LogMagnitudeVariance,
+              Kernel::Derivative::LogLengthScale, Kernel::Derivative::LogLengthScale2}) {
+            kernel.setDerivative(mode);
+            double expected = 0.0;
+            for (Eigen::Index a = -1; a < left.cols(); ++a)
+                for (Eigen::Index b = -1; b < right.cols(); ++b)
+                    expected += (weight.block((a + 1) * left.rows(),
+                                              (b + 1) * right.rows(),
+                                              left.rows(), right.rows()).array() *
+                                 kernel.covarianceBlock(left, right, a, b).array()).sum();
+            for (int threads : {1, 3})
+                EXPECT_NEAR(kernel.contractJointEnergyGradientCrossCovariance(
+                                left, right, weight, context,
+                                gpr::linalg::LocalExecutor(threads)), expected,
+                            5e-13 * (1.0 + std::abs(expected)));
+        }
+        const Eigen::MatrixXd empty(0, left.cols());
+        EXPECT_EQ(kernel.contractJointEnergyGradientCrossCovariance(
+                      empty, right, Eigen::MatrixXd(0, weight.cols()), context,
+                      gpr::linalg::LocalExecutor(1)), 0.0);
+        Eigen::MatrixXd invalid = weight;
+        if (context.rank == 0) invalid(0, 0) = std::numeric_limits<double>::quiet_NaN();
+        EXPECT_THROW(kernel.contractJointEnergyGradientCrossCovariance(
+                         left, right, invalid, context,
+                         gpr::linalg::LocalExecutor(1)), std::exception);
     }
 }
 
