@@ -135,8 +135,8 @@ private:
         result.atomic_numbers = atomic_numbers_;
         result.values = Eigen::MatrixXd::Zero(n_atoms, n_features);
         const Eigen::Index dimensions = 3 * derivative_atoms.size();
-        result.jacobians.assign(
-            n_atoms, Eigen::MatrixXd::Zero(dimensions, n_features));
+        result.jacobians.assign(n_atoms,
+                                Eigen::MatrixXd::Zero(dimensions, n_features));
         std::vector<Eigen::Index> derivative_index(n_atoms, -1);
         for (std::size_t index = 0; index < derivative_atoms.size(); ++index)
             derivative_index[derivative_atoms[index]] =
@@ -158,7 +158,8 @@ private:
         for (std::size_t row = 0; row < gradient_samples.count(); ++row) {
             const auto sample = gradient_labels(row, gradient_sample);
             const auto center = sample_labels(sample, atom_column);
-            const auto atom = derivative_index[gradient_labels(row, gradient_atom)];
+            const auto atom =
+                derivative_index[gradient_labels(row, gradient_atom)];
             if (atom < 0) continue;
             for (Eigen::Index xyz = 0; xyz < 3; ++xyz)
                 for (Eigen::Index feature = 0; feature < n_features; ++feature)
