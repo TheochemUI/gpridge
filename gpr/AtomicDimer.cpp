@@ -52,8 +52,8 @@
 #include "optimization/PhysicalCurvatureBasis.h"
 #include "optimization/RichardsonCurvature.h"
 #include "optimization/SmoothedCurvatureSpectrum.h"
-#include "optimization/StationaryCurvature.h"
 #include "optimization/SpectralTrustRegion.h"
+#include "optimization/StationaryCurvature.h"
 #include "potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
 
@@ -1121,9 +1121,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
 
     // The curvature hint belongs to this terminal geometry, including a
     // midpoint reached by measured rotation rather than GP translation.
-    const auto mode =
-        estimateLowestModeAndCurvatureFromGP(
-            midpoint.R, &orientation, SurrogateSpectrumRequest::Spectrum);
+    const auto mode = estimateLowestModeAndCurvatureFromGP(
+        midpoint.R, &orientation, SurrogateSpectrumRequest::Spectrum);
     if (mode.first.size() != midpoint.R.size() || !std::isfinite(mode.second)) {
         curvature_requires_full_refit_ = true;
         return false;
@@ -1348,8 +1347,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         } else if (surrogate_spectrum_.valid &&
                    surrogate_spectrum_.R.rows() == midpoint.R.rows() &&
                    surrogate_spectrum_.R.cols() == midpoint.R.cols() &&
-                   dimerGeometriesCoincide(surrogate_spectrum_.R,
-                                           midpoint.R)) {
+                   dimerGeometriesCoincide(surrogate_spectrum_.R, midpoint.R)) {
             curvature_prior = surrogate_spectrum_.modes *
                               surrogate_spectrum_.curvatures.asDiagonal() *
                               surrogate_spectrum_.modes.transpose();
@@ -1369,15 +1367,15 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 .add("separation", separation);
             tracker->appendRecord("dimer/index_probe", record);
         }
-        const Eigen::MatrixXd physical_sq =
-            physical.array().square().matrix();
+        const Eigen::MatrixXd physical_sq = physical.array().square().matrix();
         const auto physical_variance =
             [&](const Eigen::VectorXd& cartesian_error) -> Eigen::VectorXd {
             return physical_sq.transpose() *
                    cartesian_error.array().square().matrix();
         };
         const double eps = std::numeric_limits<double>::epsilon();
-        const double roundoff_scale = eps * std::max(action.norm(), midpoint.G.norm());
+        const double roundoff_scale =
+            eps * std::max(action.norm(), midpoint.G.norm());
         // Roundoff of a central difference, entry by entry: the gradients'
         // magnitudes over the stencil width, above the actions' scale.
         const auto roundoff_error = [&](const Eigen::VectorXd& g_plus,
@@ -1454,8 +1452,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             probes.R.row(0) = midpoint.R.row(0) + step * cartesian.transpose();
             probes.R.row(1) = midpoint.R.row(0) - step * cartesian.transpose();
             measure(probes);
-            return probes.G.rows() == 2 && probes.G.cols() == midpoint.R.cols() &&
-                   probes.G.allFinite();
+            return probes.G.rows() == 2 &&
+                   probes.G.cols() == midpoint.R.cols() && probes.G.allFinite();
         };
         // A coarse column: two calls at the separation.
         const auto measure_column = [&](const Eigen::VectorXd& direction) {
@@ -1468,9 +1466,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             const Eigen::VectorXd even =
                 (0.5 * (probes.G.row(0) + probes.G.row(1)) - midpoint.G.row(0))
                     .transpose();
-            const Eigen::VectorXd roundoff = roundoff_error(
-                probes.G.row(0).transpose(), probes.G.row(1).transpose(),
-                separation);
+            const Eigen::VectorXd roundoff =
+                roundoff_error(probes.G.row(0).transpose(),
+                               probes.G.row(1).transpose(), separation);
             columns.push_back({direction, physical.transpose() * coarse,
                                physical_variance(coarse_error(even, roundoff)),
                                false});
@@ -1507,11 +1505,13 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 return false;
             const Eigen::VectorXd fine =
                 (probes.G.row(0) - probes.G.row(1)).transpose() / separation;
-            const Eigen::VectorXd refined = (4.0 * fine - stencil.coarse_action) / 3.0;
-            const Eigen::VectorXd truncation = (stencil.coarse_action - fine) / 3.0;
-            const Eigen::VectorXd roundoff = roundoff_error(
-                probes.G.row(0).transpose(), probes.G.row(1).transpose(),
-                0.5 * separation);
+            const Eigen::VectorXd refined =
+                (4.0 * fine - stencil.coarse_action) / 3.0;
+            const Eigen::VectorXd truncation =
+                (stencil.coarse_action - fine) / 3.0;
+            const Eigen::VectorXd roundoff =
+                roundoff_error(probes.G.row(0).transpose(),
+                               probes.G.row(1).transpose(), 0.5 * separation);
             column.action = physical.transpose() * refined;
             column.variance = physical_variance(
                 truncation.array().abs().max(roundoff.array()).matrix());
@@ -1608,8 +1608,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     const Eigen::VectorXd next =
                         gpr::optim::nextMeasuredCurvatureDirection(
                             measured_basis, measured_action, measured,
-                            Eigen::MatrixXd::Identity(dimension, dimension),
-                            {}, prior);
+                            Eigen::MatrixXd::Identity(dimension, dimension), {},
+                            prior);
                     if (next.size() != dimension || !measure_column(next))
                         return false;
                     continue;
@@ -1620,10 +1620,10 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 smoothed = gpr::optim::smoothMeasuredCurvature(
                     prior, columns, smoothed.valid ? &smoothed : nullptr,
                     gpr_model->mpiContext());
-                smoothing_seconds += std::chrono::duration<double>(
-                                         std::chrono::steady_clock::now() -
-                                         smoothing_start)
-                                         .count();
+                smoothing_seconds +=
+                    std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - smoothing_start)
+                        .count();
             }
             if (!smoothed.valid) return false;
             // Resolution of a mode: the posterior spread of its eigenvalue
@@ -1687,8 +1687,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 const double measured = smoothed.measured_spreads(k);
                 if (curvature * curvature <= measured * measured) {
                     const Eigen::Index coarse =
-                        gpr::optim::coarseColumnToRefine(smoothed, columns,
-                                                         k);
+                        gpr::optim::coarseColumnToRefine(smoothed, columns, k);
                     if (coarse >= 0) return refine_column(coarse);
                 }
                 const Eigen::VectorXd next =
@@ -1696,8 +1695,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 if (next.size() == dimension) return measure_column(next);
                 const Eigen::VectorXd softest =
                     gpr::optim::softestUnmeasuredDirection(smoothed);
-                if (softest.size() == dimension)
-                    return measure_column(softest);
+                if (softest.size() == dimension) return measure_column(softest);
                 const Eigen::Index coarse =
                     gpr::optim::coarseColumnToRefine(smoothed, columns, k);
                 if (coarse >= 0) return refine_column(coarse);
@@ -1770,8 +1768,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         physical * smoothed.modes.col(weakest);
                     double b = 0.0;
                     for (std::size_t j = 0; j < columns.size(); ++j) {
-                        const double overlap =
-                            smoothed.modes.col(weakest).dot(columns[j].direction);
+                        const double overlap = smoothed.modes.col(weakest).dot(
+                            columns[j].direction);
                         b += overlap * overlap * cubic[j];
                     }
                     const double f = gradient.dot(mode);
@@ -1779,8 +1777,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         separation * smoothed.measured_spreads(weakest);
                     const double sigma_b =
                         2.0 * sigma_f / (separation * separation);
-                    const auto stationary = gpr::optim::stationaryCurvaturePosterior(
-                        weak, resolution(weakest), f, sigma_f, b, sigma_b);
+                    const auto stationary =
+                        gpr::optim::stationaryCurvaturePosterior(
+                            weak, resolution(weakest), f, sigma_f, b, sigma_b);
                     log_man << "Smoothed dimer spectrum: mode " << weakest
                             << " at the stationary point: curvature in ["
                             << stationary.lower << ", " << stationary.upper
@@ -1798,12 +1797,15 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                                 << ") before deciding mode " << weakest
                                 << ".\n";
                         if (!std::isfinite(last_certificate_force_target_))
-                            configured_force_criterion_ = stop_citeria_dimer.force;
+                            configured_force_criterion_ =
+                                stop_citeria_dimer.force;
                         stop_citeria_dimer.force = stationary.force_target;
-                        last_certificate_force_target_ = stationary.force_target;
+                        last_certificate_force_target_ =
+                            stationary.force_target;
                         if (smoothed.hessian.rows() == dimension)
-                            last_certificate_hessian_ =
-                                physical * smoothed.hessian * physical.transpose();
+                            last_certificate_hessian_ = physical *
+                                                        smoothed.hessian *
+                                                        physical.transpose();
                         return false;
                     }
                 }
@@ -1812,12 +1814,12 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 // places an eigenvalue below their sum: the escape is
                 // certified from measurements when that sum is negative,
                 // else it stands on the posterior.
-                const double bound = gpr::optim::measuredUpperBound(
-                    smoothed, columns, weakest);
+                const double bound =
+                    gpr::optim::measuredUpperBound(smoothed, columns, weakest);
                 log_man << "Smoothed dimer spectrum: escape along mode "
                         << weakest << ", measured Bauer-Fike upper bound "
-                        << bound << (bound < 0.0 ? " (certified)"
-                                                 : " (posterior)")
+                        << bound
+                        << (bound < 0.0 ? " (certified)" : " (posterior)")
                         << ".\n";
                 escape_mode = weakest;
                 verdict = IndexVerdict::Escape;
@@ -1830,8 +1832,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             log_man << "Smoothed dimer spectrum: mode " << weakest
                     << " curvature " << weak
                     << " within the irreducible resolution "
-                    << irreducible(weakest)
-                    << " of zero (stationarity floor "
+                    << irreducible(weakest) << " of zero (stationarity floor "
                     << stationarity_floor(weakest)
                     << "); the index is undecidable at this stencil.\n";
             if (smoothed.hessian.rows() == dimension)
@@ -1966,9 +1967,8 @@ void AtomicDimer::resolveSurrogateNegativeModesBeforePhase(
     const double separation = std::max(dimer_sep, 1.0e-3);
     std::vector<Eigen::VectorXd> measured_directions;
     for (Eigen::Index round = 0; round < span; ++round) {
-        const auto mode =
-            estimateLowestModeAndCurvatureFromGP(
-                midpoint.R, &orientation, SurrogateSpectrumRequest::Spectrum);
+        const auto mode = estimateLowestModeAndCurvatureFromGP(
+            midpoint.R, &orientation, SurrogateSpectrumRequest::Spectrum);
         if (mode.first.size() != midpoint.R.size() ||
             !std::isfinite(mode.second) || last_negative_mode_count_ <= 1 ||
             additional_mode_.size() != midpoint.R.cols() ||
@@ -2793,8 +2793,7 @@ std::vector<int> AtomicDimer::contactDomainAtomicNumbers(
 
 bool AtomicDimer::limitTranslation(const gpr::Coord& R,
                                    gpr::LBFGSInfo& trans_info,
-                                   gpr::Coord& R_new,
-                                   bool* measured_boundary)
+                                   gpr::Coord& R_new, bool* measured_boundary)
 {
     const bool limited = limitTranslationGeometry(R, trans_info, R_new);
     const bool measured_limited = limitMeasuredTrial(R, R_new);
@@ -3434,16 +3433,15 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 ? proposed_force_variance / reported_variance_calibration
                 : proposed_force_variance;
         const double posterior_action_force_scale =
-            dimerPosteriorActionForceScale(force_now,
-                                           stop_citeria_dimer.force);
+            dimerPosteriorActionForceScale(force_now, stop_citeria_dimer.force);
         // Convergence and posterior resolution use the configured physical
         // force norm. The Euclidean translated residual is the smooth merit
         // for line search; it grows with the number of active coordinates.
         // The measured trust radius can change only through a true-force
         // observation. A clipped proposal supplies that observation instead
         // of continuing a surrogate walk along the fixed boundary.
-        const bool measured_boundary = measured_translation_boundary ||
-                                       measured_retraction_boundary;
+        const bool measured_boundary =
+            measured_translation_boundary || measured_retraction_boundary;
         const DimerProposalGlobalizationAction proposal_action =
             measured_boundary
                 ? DimerProposalGlobalizationAction::OracleTrustedTrial
@@ -3876,7 +3874,8 @@ double AtomicDimer::performSurrogateRotation(gpr::Observation& middle_point,
     double hssvd_ritz_curvature = std::numeric_limits<double>::quiet_NaN();
 
     // The requested translation model needs the complete analytic spectrum.
-    // Its Hessian action supports every covariance backend and active residuals.
+    // Its Hessian action supports every covariance backend and active
+    // residuals.
     const bool analytic_mode_required =
         use_hssvd_analytic_curvature_ && gpr_model != nullptr;
     const bool finite_stencil_rotated =
@@ -4470,8 +4469,8 @@ bool AtomicDimer::computeImspeAdmissionScore(const gpr::Coord& R_query,
     push_row(image1.R);
 
     const gpr::Coord mode =
-        estimateLowestModeAndCurvatureFromGP(
-            R_query, nullptr, SurrogateSpectrumRequest::Spectrum)
+        estimateLowestModeAndCurvatureFromGP(R_query, nullptr,
+                                             SurrogateSpectrumRequest::Spectrum)
             .first;
     if (mode.rows() == 1 && mode.cols() == D && mode.allFinite()) {
         gpr::Coord plus = R_query + dimer_sep * mode;
@@ -5034,8 +5033,8 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
         .appended;
 }
 
-bool AtomicDimer::evaluateAccurateProbe(gpr::Observation& obs,
-                                        pot::PotentialWrapper& general_potential)
+bool AtomicDimer::evaluateAccurateProbe(
+    gpr::Observation& obs, pot::PotentialWrapper& general_potential)
 {
     aux::ProblemSetUp problem_setup;
     const auto start = std::chrono::steady_clock::now();
@@ -5839,7 +5838,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         }
                         const double variance_seconds =
                             std::chrono::duration<double>(
-                                std::chrono::steady_clock::now() - variance_start)
+                                std::chrono::steady_clock::now() -
+                                variance_start)
                                 .count();
                         gp_predict_seconds_ += variance_seconds;
                         gp_predict_variance_seconds_ += variance_seconds;
