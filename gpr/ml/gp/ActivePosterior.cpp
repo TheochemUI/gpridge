@@ -400,29 +400,16 @@ struct ChartFitObjective {
         ++PhaseTimers::gradient_count;
         const EigenMatrix conditional_weight =
             posterior.negativeLogLikelihoodWeight().transpose();
-        const auto contract = kernel->prepareJointContraction(
-            positions, communication, execution);
-        result.gradient.setZero();
-        // A geometry batch holds all energy/gradient channels together. The
-        // adjoint and kernel contraction retain every joint entry without
-        // an observation-square derivative or likelihood-weight workspace.
-        constexpr Eigen::Index batch_rows = 16;
-        for (Eigen::Index first = 0; first < positions.rows();
-             first += batch_rows) {
-            const Eigen::Index count =
-                std::min(batch_rows, positions.rows() - first);
-            const EigenMatrix weight =
-                projection.adjointRows(conditional_weight, first, count);
-            for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
-                result.gradient(parameter) +=
-                    0.5 * contract(first, weight,
-                                   parameter == 0
-                                       ? ManifoldEnergyForceKernel::Derivative::
-                                             LogMagnitudeVariance
-                                       : ManifoldEnergyForceKernel::Derivative::
-                                             LogLengthScale);
-            }
-        }
+        // The expensive conditional adjoint follows the kernel row ownership.
+        // Each rank forms and contracts only its share of the joint weights.
+        result.gradient =
+            0.5 * kernel->contractJointLogHyperparameterDerivatives(
+                      positions,
+                      [&](Eigen::Index first, Eigen::Index count) {
+                          return projection.adjointRows(conditional_weight,
+                                                        first, count);
+                      },
+                      communication, execution);
         if (std::isfinite(result.energy) && result.gradient.allFinite()) {
             cached_theta = theta;
             cached_gradient = result.gradient;
