@@ -646,6 +646,19 @@ foreach test : test_array
             timeout: 60,
         )
     endif
+    if test.get(0) == 'test_conditioned_kernel_projection' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        test(
+            'test_conditioned_kernel_projection_np4',
+            mpiexec,
+            args: ['-np', '4', '--oversubscribe', test_executable],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 60,
+        )
+    endif
     if test.get(0) == 'test_geodesic_heat_energy_force_kernel' and linalg_backend in [
         'scalapack',
         'slate',
