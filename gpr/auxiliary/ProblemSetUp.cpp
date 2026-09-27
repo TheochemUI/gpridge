@@ -14,11 +14,14 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <numeric>
 #include <set>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "../potentials/PotentialWrapper.h"
@@ -547,89 +550,40 @@ void ProblemSetUp::calculateGeneralPotential(
     }
 #endif
 
-    // Every independent image can occupy a rank, including central pairs
-    // smaller than the communicator. A single image needs only a broadcast.
+    // Single images belong to rank zero. Independent images rotate through
+    // the communicator so small central stencils use every available rank.
     const bool partition_images = nprocs > 1 && num_im > 1;
-
-    if (!partition_images) {
-        const Eigen::Index payload_cols = dim + 1;
-        std::vector<double> payload;
-#ifdef GPR_HAVE_MPI
-        if (mpi_up && nprocs > 1)
-            payload.assign(static_cast<std::size_t>(num_im * payload_cols),
-                           0.0);
-#endif
-        gpr::Index_t completed_calls = 0;
-        if (rank == 0) {
-            for (Eigen::Index n = 0; n < num_im; ++n) {
-                general_potential.force(num_atoms, coord_atom_new.row(n).data(),
-                                        atoms_config.atomicNrs.data(),
-                                        G_local.row(n).data(), &E_local,
-                                        nullptr /*variance*/, box);
-
-                middle_point.E(n, 0) = E_local;
-
-                gpr::Index_t counter = 0;
-                for (Eigen::Index m = 0; m < num_atoms; ++m) {
-                    if (*(atoms_config.is_frozen.data() + m) == MOVING_ATOM) {
-                        gpr::coord::set(middle_point.G, n, counter,
-                                        gpr::coord::at(G_local, n, m));
-                        counter++;
-                        if (!((counter) % (dim / 3))) counter = 0;
-                    }
-                }
-                middle_point.G.row(n) *= -1.;
-
-                if (!payload.empty()) {
-                    const Eigen::Index base = n * payload_cols;
-                    payload[static_cast<std::size_t>(base)] = E_local;
-                    std::copy(middle_point.G.row(n).data(),
-                              middle_point.G.row(n).data() + dim,
-                              payload.data() + base + 1);
-                }
-                ++completed_calls;
-            }
-        }
-#ifdef GPR_HAVE_MPI
-        if (mpi_up && nprocs > 1) {
-            MPI_Bcast(payload.data(), static_cast<int>(payload.size()),
-                      MPI_DOUBLE, 0,
-                      gpr::linalg::DistributedState::instance().world_comm());
-            if (rank != 0) {
-                for (Eigen::Index n = 0; n < num_im; ++n) {
-                    const Eigen::Index base = n * payload_cols;
-                    middle_point.E(n, 0) =
-                        payload[static_cast<std::size_t>(base)];
-                    std::copy(payload.data() + base + 1,
-                              payload.data() + base + 1 + dim,
-                              middle_point.G.row(n).data());
-                }
-            }
-            completed_calls = static_cast<gpr::Index_t>(num_im);
-        }
-#endif
-        num_of_calls += completed_calls;
-        return;
-    }
-
-    // Continue ownership across batches so adaptive central pairs use all
-    // available ranks. The global call count agrees on every participant.
-    const Eigen::Index first_owner = num_of_calls % nprocs;
+    const Eigen::Index first_owner = partition_images ? num_of_calls % nprocs : 0;
     const auto owns_image = [&](Eigen::Index image) {
-        return (first_owner + image % nprocs) % nprocs == rank;
+        return partition_images
+                   ? (first_owner + image % nprocs) % nprocs == rank
+                   : rank == 0;
     };
-    // Each image has one owner; ranks without an image contribute zero.
     gpr::Index_t local_new_calls = 0;
+    std::string failure;
     for (Eigen::Index n = 0; n < num_im; ++n) {
         if (!owns_image(n)) continue;
-
-        general_potential.force(num_atoms, coord_atom_new.row(n).data(),
-                                atoms_config.atomicNrs.data(),
-                                G_local.row(n).data(), &E_local,
-                                nullptr /*variance*/, box);
+        ++local_new_calls;
+        try {
+            E_local = std::numeric_limits<double>::quiet_NaN();
+            G_local.row(n).setConstant(E_local);
+            general_potential.force(num_atoms, coord_atom_new.row(n).data(),
+                                    atoms_config.atomicNrs.data(),
+                                    G_local.row(n).data(), &E_local,
+                                    nullptr /*variance*/, box);
+            if (!std::isfinite(E_local) || !G_local.row(n).allFinite())
+                throw std::runtime_error(
+                    "Potential evaluation returned nonfinite energy or forces");
+        } catch (const std::exception& error) {
+            failure = error.what();
+            if (failure.empty()) failure = "Potential evaluation failed";
+            break;
+        } catch (...) {
+            failure = "Potential evaluation raised a non-standard exception";
+            break;
+        }
 
         middle_point.E(n, 0) = E_local;
-
         gpr::Index_t counter = 0;
         for (Eigen::Index m = 0; m < num_atoms; ++m) {
             if (*(atoms_config.is_frozen.data() + m) == MOVING_ATOM) {
@@ -640,41 +594,81 @@ void ProblemSetUp::calculateGeneralPotential(
             }
         }
         middle_point.G.row(n) *= -1.;
-
-        ++local_new_calls;
     }
 
+    // Publish failures before any value collective. All participants leave
+    // through the same exception and count every attempted oracle call.
 #ifdef GPR_HAVE_MPI
     if (mpi_up && nprocs > 1) {
-        // Collect partitioned rows. Owners hold the computed values; non-
-        // owners zero-fill so Allreduce SUM concatenates cleanly.
-        gpr::FieldMatrixd E_all = middle_point.E;
-        gpr::Coord G_all = middle_point.G;
-
-        for (Eigen::Index n = 0; n < num_im; ++n) {
-            if (!owns_image(n)) {
-                E_all(n, 0) = 0.0;
-                G_all.row(n).setZero();
-            }
+        const auto comm =
+            gpr::linalg::DistributedState::instance().world_comm();
+        gpr::Index_t local_status[2] = {local_new_calls,
+                                        failure.empty() ? 0U : 1U};
+        gpr::Index_t global_status[2] = {};
+        MPI_Allreduce(local_status, global_status, 2, MPI_UINT32_T, MPI_SUM,
+                      comm);
+        num_of_calls += global_status[0];
+        if (global_status[1] != 0) {
+            const int local_owner = failure.empty() ? nprocs : rank;
+            int owner = nprocs;
+            MPI_Allreduce(&local_owner, &owner, 1, MPI_INT, MPI_MIN, comm);
+            if (rank == owner && failure.size() > 4096) failure.resize(4096);
+            int length = rank == owner ? static_cast<int>(failure.size()) : 0;
+            MPI_Bcast(&length, 1, MPI_INT, owner, comm);
+            failure.resize(static_cast<std::size_t>(length));
+            MPI_Bcast(failure.data(), length, MPI_CHAR, owner, comm);
         }
-
-        MPI_Allreduce(E_all.data(), middle_point.E.data(),
-                      static_cast<int>(num_im), MPI_DOUBLE, MPI_SUM,
-                      gpr::linalg::DistributedState::instance().world_comm());
-        MPI_Allreduce(G_all.data(), middle_point.G.data(),
-                      static_cast<int>(num_im * dim), MPI_DOUBLE, MPI_SUM,
-                      gpr::linalg::DistributedState::instance().world_comm());
-
-        gpr::Index_t total_new_calls = 0;
-        MPI_Allreduce(&local_new_calls, &total_new_calls, 1, MPI_UINT32_T,
-                      MPI_SUM,
-                      gpr::linalg::DistributedState::instance().world_comm());
-        num_of_calls += total_new_calls;
     } else {
         num_of_calls += local_new_calls;
     }
 #else
     num_of_calls += local_new_calls;
+#endif
+    if (!failure.empty()) {
+        middle_point.E.setConstant(std::numeric_limits<double>::quiet_NaN());
+        middle_point.G.setConstant(std::numeric_limits<double>::quiet_NaN());
+        throw std::runtime_error(failure);
+    }
+
+#ifdef GPR_HAVE_MPI
+    if (mpi_up && nprocs > 1) {
+        const auto comm =
+            gpr::linalg::DistributedState::instance().world_comm();
+        if (!partition_images) {
+            const Eigen::Index payload_cols = dim + 1;
+            std::vector<double> payload(
+                static_cast<std::size_t>(num_im * payload_cols));
+            if (rank == 0) {
+                for (Eigen::Index n = 0; n < num_im; ++n) {
+                    const Eigen::Index base = n * payload_cols;
+                    payload[static_cast<std::size_t>(base)] = middle_point.E(n, 0);
+                    std::copy(middle_point.G.row(n).data(),
+                              middle_point.G.row(n).data() + dim,
+                              payload.data() + base + 1);
+                }
+            }
+            MPI_Bcast(payload.data(), static_cast<int>(payload.size()),
+                      MPI_DOUBLE, 0, comm);
+            if (rank != 0) {
+                for (Eigen::Index n = 0; n < num_im; ++n) {
+                    const Eigen::Index base = n * payload_cols;
+                    middle_point.E(n, 0) = payload[static_cast<std::size_t>(base)];
+                    std::copy(payload.data() + base + 1,
+                              payload.data() + base + 1 + dim,
+                              middle_point.G.row(n).data());
+                }
+            }
+        } else {
+            // Each image has one owner; every other rank contributes zero.
+            const gpr::FieldMatrixd energies = middle_point.E;
+            const gpr::Coord gradients = middle_point.G;
+            MPI_Allreduce(energies.data(), middle_point.E.data(),
+                          static_cast<int>(num_im), MPI_DOUBLE, MPI_SUM, comm);
+            MPI_Allreduce(gradients.data(), middle_point.G.data(),
+                          static_cast<int>(num_im * dim), MPI_DOUBLE, MPI_SUM,
+                          comm);
+        }
+    }
 #endif
 }
 
