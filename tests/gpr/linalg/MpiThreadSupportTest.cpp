@@ -44,8 +44,8 @@ int main(int argc, char** argv)
                        provided >= required;
         }
     } catch (const std::runtime_error& error) {
-        rejected = std::string(error.what()) ==
-                   gpr::linalg::mpiThreadSupportError();
+        rejected =
+            std::string(error.what()) == gpr::linalg::mpiThreadSupportError();
         if (!rejected) std::cerr << error.what() << '\n';
     }
     if (borrowed) {
