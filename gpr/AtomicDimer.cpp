@@ -1071,6 +1071,12 @@ bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
                                      gpr::LBFGSInfo& rotation_history)
 {
     dimer::Dimer rotation(dimer_sep, is_subsystem(atoms_config));
+#ifdef USE_RGMIN
+    // Measured energies can be quantized above the rotational work. The
+    // force-based plane solve uses gradient differences and retains its
+    // secants independently of the energy resolution.
+    rotation.setUseRgminRotation(false);
+#endif
     if (std::isfinite(transition_param.rotrem_thresh))
         rotation.setRotationBasis(gpr::optim::physicalCurvatureBasis(
             midpoint.R, atoms_config, project_measured_rotations_,
