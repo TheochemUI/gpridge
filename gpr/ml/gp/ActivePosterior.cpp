@@ -2474,8 +2474,8 @@ void GaussianProcessRegression::calculateActivePosteriorCovariance(
 std::optional<JointObservationVarianceReduction>
 GaussianProcessRegression::calculateObservationForceVarianceReduction(
     const EigenMatrix& positions, const Eigen::Index candidate_query,
-    const std::vector<Eigen::Index>& target_queries, const double noise_variance,
-    const bool allow_hssvd_local)
+    const std::vector<Eigen::Index>& target_queries,
+    const double noise_variance, const bool allow_hssvd_local)
 {
     const Eigen::Index count = positions.rows();
     const Eigen::Index dimensions = positions.cols();
@@ -2491,7 +2491,8 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
         seen[target] = true;
     }
     if (!active_posterior_ || !active_posterior_->kernel ||
-        detail::matrixExactlyEqual(positions, active_posterior_->observations.R)) {
+        detail::matrixExactlyEqual(positions,
+                                   active_posterior_->observations.R)) {
         EigenMatrix covariance;
         calculateObservationPosteriorCovariance(positions, covariance,
                                                 allow_hssvd_local);
@@ -2506,7 +2507,7 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
         throw std::invalid_argument("invalid active posterior query geometry");
     EigenMatrix background, whitened;
     calculateBackgroundObservationPosteriorCovariance(positions, background,
-                                                       false);
+                                                      false);
     {
         EigenMatrix cross;
         calculateBackgroundObservationPosteriorCrossCovariance(
@@ -2523,8 +2524,7 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
     for (Eigen::Index channel = 0; channel < channels; ++channel)
         candidate_whitened.col(channel) =
             whitened.col(channel * count + candidate_query);
-    candidate.noalias() -=
-        candidate_whitened.transpose() * candidate_whitened;
+    candidate.noalias() -= candidate_whitened.transpose() * candidate_whitened;
     for (Eigen::Index row = 0; row < channels; ++row)
         for (Eigen::Index column = 0; column < channels; ++column)
             candidate(row, column) +=
@@ -2557,8 +2557,9 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
         }
         first += dimensions;
     }
-    return jointObservationVarianceReduction(
-        std::move(candidate), target_candidate, target_variance, noise_variance);
+    return jointObservationVarianceReduction(std::move(candidate),
+                                             target_candidate, target_variance,
+                                             noise_variance);
 }
 
 double GaussianProcessRegression::calculateActivePosteriorFunctionalVariance(
