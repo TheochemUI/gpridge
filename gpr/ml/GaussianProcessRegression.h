@@ -3698,6 +3698,12 @@ private:
         Eigen::VectorXi frozen_roles;
         Eigen::VectorXd frozen_active;
         Eigen::VectorXd frozen_inactive;
+        /// Cutoff and atom/pair type maps are kernel inputs. Theta does not
+        /// name them, so a mismatch rebuilds instead of bordering an old block.
+        double pair_cutoff = 0.0;
+        double pair_cutoff_width = 0.0;
+        Eigen::VectorXi atom_types;
+        Eigen::VectorXi pair_types;
         bool valid = false;
     } serial_factor_signature_;
 

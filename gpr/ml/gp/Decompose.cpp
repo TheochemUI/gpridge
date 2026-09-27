@@ -2420,6 +2420,16 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             else
                 signature.frozen_inactive = Eigen::Map<const Eigen::VectorXd>(
                     inactive.data(), inactive.size());
+            signature.pair_cutoff = atoms_config.pair_cutoff;
+            signature.pair_cutoff_width = atoms_config.pair_cutoff_width;
+            auto copy_index = [](const auto& matrix) {
+                Eigen::VectorXi out(matrix.size());
+                for (Eigen::Index i = 0; i < matrix.size(); ++i)
+                    out(i) = static_cast<int>(matrix.data()[i]);
+                return out;
+            };
+            signature.atom_types = copy_index(atoms_config.type);
+            signature.pair_types = copy_index(atoms_config.pairtype);
         } else {
             signature.theta.resize(0);
             signature.manifold_chart = false;
@@ -2428,6 +2438,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             signature.frozen_roles.resize(0);
             signature.frozen_active.resize(0);
             signature.frozen_inactive.resize(0);
+            signature.pair_cutoff = 0.0;
+            signature.pair_cutoff_width = 0.0;
+            signature.atom_types.resize(0);
+            signature.pair_types.resize(0);
         }
         signature.valid = lik_gaussian != nullptr && sexpat_cov_func != nullptr &&
                           !use_correction_ && !principled_nugget_ &&
@@ -2483,6 +2497,19 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
                                                 inactive_now.size())
                   .array())
                  .all())
+            return false;
+        if (signature.pair_cutoff != atoms_config.pair_cutoff ||
+            signature.pair_cutoff_width != atoms_config.pair_cutoff_width)
+            return false;
+        auto same_index = [](const Eigen::VectorXi& saved, const auto& matrix) {
+            if (saved.size() != matrix.size()) return false;
+            for (Eigen::Index i = 0; i < saved.size(); ++i) {
+                if (saved(i) != static_cast<int>(matrix.data()[i])) return false;
+            }
+            return true;
+        };
+        if (!same_index(signature.atom_types, atoms_config.type) ||
+            !same_index(signature.pair_types, atoms_config.pairtype))
             return false;
         if (n_old <= 0 || n_rows <= n_old || L.rows() != n_old ||
             L.cols() != n_old || C.rows() != n_old || C.cols() != n_old)
