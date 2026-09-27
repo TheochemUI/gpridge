@@ -1376,6 +1376,7 @@ if get_option('do_install')
             'LinalgThreads.h',
             'EnvironmentGpuExecutor.h',
             'CholeskyUpdate.h',
+            'CholeskyPanels.h',
             'CompensatedSum.h',
             'CusolverBackend.h',
             'DenseLLTInverse.h',
