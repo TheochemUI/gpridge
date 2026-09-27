@@ -7423,6 +7423,94 @@ TEST_F(GaussianProcessRegressionTest,
         }
     }
 }
+
+TEST_F(GaussianProcessRegressionTest,
+       GeometryObjectiveThenAppendMatchesFreshFactor)
+{
+    // An objective evaluation overwrites the factor at a different parameter
+    // vector. Restoring the original parameters must not let an append reuse
+    // that factor.
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+    this->setHssvdBackend(false);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index n_obs = x1.rows() / (D + 1);
+    ASSERT_GE(n_obs, 2);
+    gpr::EigenMatrix x_prefix(D + 1, D);
+    Eigen::VectorXd x_prefix_ind(D + 1);
+    for (Eigen::Index d = 0; d <= D; ++d) {
+        const Eigen::Index source_row = d * n_obs;
+        x_prefix.row(d) = x1.row(source_row);
+        x_prefix_ind(d) = x1_ind(source_row);
+    }
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x_prefix, x_prefix_ind));
+    const Eigen::VectorXd theta0 =
+        this->getSexpAtCovarianceFunction().combineParameters();
+
+    gpr::TrainingKernelGeometry geometry;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(x_prefix, x_prefix_ind,
+                                                    geometry));
+    Eigen::VectorXd theta1 = theta0;
+    theta1(0) += 0.25;
+    Eigen::VectorXd y_prefix = Eigen::VectorXd::Zero(x_prefix.rows());
+    y_prefix(0) = 1.0e-3;
+    const double objective = this->evaluateEnergyFromGeometry(
+        theta1, geometry, x_prefix, x_prefix_ind, y_prefix);
+    ASSERT_TRUE(std::isfinite(objective));
+    this->getSexpAtCovarianceFunction().setParameters(theta0);
+    this->resetIncrementalCholeskyCountersForTesting();
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0U);
+
+    ExposedRegression fresh;
+    fresh.setParameters(gpr_parameters);
+    fresh.setHssvdBackend(false);
+    fresh.getLikGaussian().setSigma2(1.0e-8);
+    fresh.getConstantCovarianceFunction().setConstSigma2(1.);
+    fresh.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    fresh.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    fresh.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
+    fresh.getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    fresh.getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    fresh.getSexpAtCovarianceFunction().setParameters(theta0);
+    ASSERT_TRUE(fresh.decomposeCovarianceMatrix(x1, x1_ind));
+    ASSERT_EQ(this->C.rows(), fresh.C.rows());
+    for (Eigen::Index row = 0; row < this->C.rows(); ++row) {
+        for (Eigen::Index col = 0; col <= row; ++col) {
+            EXPECT_NEAR(this->C(row, col), fresh.C(row, col), 1e-8);
+            EXPECT_NEAR(this->L(row, col), fresh.L(row, col), 1e-8);
+        }
+    }
+    Eigen::VectorXd y = Eigen::VectorXd::Zero(x1.rows());
+    y(0) = 1.0e-3;
+    this->calculateMeanPrediction(y);
+    fresh.calculateMeanPrediction(y);
+    const Eigen::VectorXd alpha =
+        this->unpermuteTrainingVector(this->getAlpha());
+    const Eigen::VectorXd alpha_fresh =
+        fresh.unpermuteTrainingVector(fresh.getAlpha());
+    ASSERT_EQ(alpha.size(), alpha_fresh.size());
+    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
+        const double scale = std::max(1.0, std::abs(alpha_fresh(i)));
+        EXPECT_NEAR(alpha(i), alpha_fresh(i), 1e-8 * scale);
+    }
+
+    gpr::AtomsConfiguration shifted = conf_info;
+    shifted.cell[0] = 8.0;
+    this->updateConfiguration(shifted);
+    this->resetIncrementalCholeskyCountersForTesting();
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0U);
+}
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK

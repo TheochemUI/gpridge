@@ -439,6 +439,10 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     if (!detail::logParametersAreRepresentable(w)) {
         return std::numeric_limits<double>::infinity();
     }
+    // This call replaces C and L. factor_epoch_ counts a fitted posterior
+    // and is left unchanged. Drop the serial append signature so restoring
+    // the previous parameters cannot extend a factor from this evaluation.
+    serial_factor_signature_.valid = false;
     setParameters(w);
     hssvd_objective_basis_valid_ = false;
     hssvd_objective_pending_covariance_.resize(0, 0);
