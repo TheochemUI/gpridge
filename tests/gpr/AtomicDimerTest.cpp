@@ -7352,8 +7352,8 @@ void AtomicDimerTest::verifyMeasuredRotationIgnoresEnergyResolution()
         };
         std::size_t calls = 0;
         pot::PotentialWrapper oracle([&](long n, const double* r, const int*,
-                                         double* force, double* energy,
-                                         double*, const double*) {
+                                         double* force, double* energy, double*,
+                                         const double*) {
             ++calls;
             surface(n, r, force, energy);
         });
@@ -7374,9 +7374,9 @@ void AtomicDimerTest::verifyMeasuredRotationIgnoresEnergyResolution()
             EXPECT_LE(totalRecoveryCalls(calls) - before, 2u);
             result.orientations.push_back(orientation);
             EXPECT_NEAR(orientation.norm(), 1.0, 1e-12);
-            EXPECT_NEAR((orientation.leftCols(3) + orientation.rightCols(3))
-                            .norm(),
-                        0.0, 1e-12);
+            EXPECT_NEAR(
+                (orientation.leftCols(3) + orientation.rightCols(3)).norm(),
+                0.0, 1e-12);
         }
         result.curvature = measured.latest_mode_curvature_;
         result.calls = totalRecoveryCalls(calls);
@@ -7391,8 +7391,9 @@ void AtomicDimerTest::verifyMeasuredRotationIgnoresEnergyResolution()
     EXPECT_EQ(noisy.calls, exact.calls);
     ASSERT_EQ(noisy.orientations.size(), exact.orientations.size());
     for (std::size_t i = 0; i < exact.orientations.size(); ++i)
-        EXPECT_TRUE((noisy.orientations[i].array() ==
-                     exact.orientations[i].array()).all());
+        EXPECT_TRUE(
+            (noisy.orientations[i].array() == exact.orientations[i].array())
+                .all());
 }
 
 // A handed-over archive spans a whole path; the hyperparameter subset of a
