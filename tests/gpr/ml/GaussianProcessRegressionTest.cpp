@@ -2294,6 +2294,91 @@ TEST_F(GaussianProcessRegressionTest, AppendedFactorMatchesRefactorization)
 #endif
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       AppendAfterKernelDomainChangeMatchesFreshPosterior)
+{
+    const AtomsConfiguration base = makePairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(base, 5, 39, 0.15);
+    const Observation all = makePairPotentialObservation(base, set);
+    const auto probes = makePairLocalTrainingSet(base, 3, 57, 0.1);
+    const char* changes[] = {"cell", "cutoff", "moving type", "frozen type",
+                             "pair table", "frozen position", "jitter",
+                             "count-dependent nugget"};
+    for (int change = 0; change < 8; ++change) {
+        SCOPED_TRACE(changes[change]);
+        GPRSetup settings;
+        settings.sigma2 = 0.01;
+        settings.jitter_sigma2 = 0.0;
+        settings.principled_nugget = change == 7;
+        settings.kappa_max = 1000.0;
+        const auto prepare = [&](GaussianProcessRegression& model,
+                                 const AtomsConfiguration& configuration) {
+            configurePairLocalModel(model, configuration, pairLocalTheta());
+            model.setUseZBLPriorMean(false);
+            model.setDisableOutputNormalization(true);
+            model.setParameters(settings);
+            model.getLikGaussian().setSigma2(0.01);
+        };
+        prepare(*this, base);
+        this->updateModelWithFullData(headObservation(all, 3));
+        ASSERT_TRUE(this->isDecomposedSuccessfully());
+        const auto appends = this->distributedFactorAppendsForTesting();
+        AtomsConfiguration changed = base;
+        switch (change) {
+        case 0:
+            changed.cell[0] = changed.cell[4] = changed.cell[8] = 3.5;
+            break;
+        case 1:
+            changed.pair_cutoff = 2.8;
+            changed.pair_cutoff_width = 0.5;
+            break;
+        case 2: changed.atoms_mov.type(0, 0) = 1; break;
+        case 3: changed.atoms_froz_active.type(0, 0) = 1; break;
+        case 4: changed.pairtype(0, 1) = changed.pairtype(1, 0) = 4; break;
+        case 5: changed.atoms_froz_active.positions(0, 0) += 0.2; break;
+        case 6:
+            settings.jitter_sigma2 = 0.03;
+            this->setParameters(settings);
+            break;
+        case 7: break;
+        }
+        // The public kernel setter can change geometry independently of
+        // the model's configuration copy.
+        this->getSexpAtCovarianceFunction().setConfInfo(changed);
+        EXPECT_FALSE(this->trainingFactorAppendable(all.R.rows()));
+        this->updateModelWithFullData(all);
+        ASSERT_TRUE(this->isDecomposedSuccessfully());
+        EXPECT_EQ(this->distributedFactorAppendsForTesting(), appends);
+        const Eigen::VectorXd weights = this->getAlpha();
+        Observation query;
+        query.R = probes.x.topLeftCorner(probes.n_conf, all.R.cols());
+        this->calculatePotential(query);
+        Observation variance;
+        variance.R = query.R;
+        this->calculateVariance(variance);
+
+        GaussianProcessRegression fresh;
+        prepare(fresh, changed);
+        fresh.updateModelWithFullData(all);
+        ASSERT_TRUE(fresh.isDecomposedSuccessfully());
+        const Eigen::VectorXd expected_weights = fresh.getAlpha();
+        EXPECT_LE((weights - expected_weights).norm(),
+                  1e-9 * (1.0 + expected_weights.norm()));
+        Observation reference;
+        reference.R = query.R;
+        fresh.calculatePotential(reference);
+        EXPECT_LE((query.E - reference.E).norm(),
+                  1e-9 * (1.0 + reference.E.norm()));
+        EXPECT_LE((query.G - reference.G).norm(),
+                  1e-9 * (1.0 + reference.G.norm()));
+        fresh.calculateVariance(reference);
+        EXPECT_LE((variance.E - reference.E).norm(),
+                  1e-9 * (1.0 + reference.E.norm()));
+        EXPECT_LE((variance.G - reference.G).norm(),
+                  1e-9 * (1.0 + reference.G.norm()));
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest, ActiveCorrectionPreservesChemicalTies)
 {
     const auto base = makePairLocalConfiguration();
