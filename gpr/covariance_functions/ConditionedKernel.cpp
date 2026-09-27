@@ -186,7 +186,11 @@ Eigen::VectorXd ConditionedKernel::jointEnergyGradientDiagonal(
         state.anchor_covariance(positions).transpose();
     const Eigen::MatrixXd weights = state.solve(anchor_query);
     return state.kernel->jointEnergyGradientDiagonal(positions) -
-           (anchor_query.array() * weights.array()).colwise().sum().transpose().matrix();
+           (anchor_query.array() * weights.array())
+               .colwise()
+               .sum()
+               .transpose()
+               .matrix();
 }
 
 Eigen::MatrixXd ConditionedKernel::covarianceBlock(

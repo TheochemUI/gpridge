@@ -419,9 +419,10 @@ Eigen::VectorXd KernelOperator::jointEnergyGradientDiagonal(
     Eigen::VectorXd diagonal(count * channels);
     const auto prepared = prepareJointCovarianceTiles(positions);
     for (Eigen::Index row = 0; row < count; ++row) {
-        const Eigen::MatrixXd self = prepared
-            ? prepared(row, row)
-            : jointEnergyGradientCovariance(positions.middleRows(row, 1));
+        const Eigen::MatrixXd self =
+            prepared
+                ? prepared(row, row)
+                : jointEnergyGradientCovariance(positions.middleRows(row, 1));
         if (self.rows() != channels || self.cols() != channels)
             throw std::invalid_argument("invalid joint covariance self block");
         for (Eigen::Index channel = 0; channel < channels; ++channel)
