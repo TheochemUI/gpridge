@@ -636,16 +636,9 @@ public:
             global = EigenMatrix::Zero(1, 1);
         }
 
-        // Single-process descriptor on rank 0
-        int desc_g[9];
-        int lld_g = std::max(1, m);
-        int zero = 0;
-        int info = 0;
-        descinit_(desc_g, &m, &n, &m, &n, &zero, &zero, &ictxt_, &lld_g, &info);
-        assert(info == 0);
-
-        // Redistribution allocates transfer-sized work buffers. Column
-        // panels bound those buffers and keep each MPI count representable.
+        // Each destination descriptor covers one panel. A full-matrix block
+        // descriptor can make redistribution allocate the full destination
+        // block even when the transfer spans only a few of its columns.
         constexpr int transfer_elements = 1024 * 1024;
         const int panel_columns =
             std::max(1, transfer_elements / std::max(1, m));
@@ -653,11 +646,18 @@ public:
         const double* source = local ? local : &dummy;
         for (int first = 0; first < n;) {
             const int columns = std::min(panel_columns, n - first);
-            Cpdgemr2d(m, columns, source, 1, first + 1, desc, global.data(), 1,
-                      first + 1, desc_g, ictxt_);
+            int desc_g[9], zero = 0, info = 0;
+            const int leading = std::max(1, m);
+            descinit_(desc_g, &m, &columns, &m, &columns, &zero, &zero, &ictxt_,
+                      &leading, &info);
+            assert(info == 0);
+            double* destination = global.data();
+            if (broadcast_result || is_root())
+                destination += static_cast<std::size_t>(first) * m;
+            Cpdgemr2d(m, columns, source, 1, first + 1, desc, destination, 1,
+                      1, desc_g, ictxt_);
             if (broadcast_result)
-                MPI_Bcast(global.data() + static_cast<std::size_t>(first) * m,
-                          m * columns, MPI_DOUBLE, 0, gpr_comm_);
+                MPI_Bcast(destination, m * columns, MPI_DOUBLE, 0, gpr_comm_);
             first += columns;
         }
         if (!broadcast_result && !is_root()) {
