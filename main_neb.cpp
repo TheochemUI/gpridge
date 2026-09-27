@@ -565,6 +565,7 @@ struct CliArgs {
         false;  // --scalefree-trust (off: image-count invariant)
     double scalefree_tau = 0.5;           // --scalefree-tau
     bool ls_prior = true;                 // --ls-prior (default on; Karvonen)
+    bool lognormal_magn_prior = false;    // --gp-lognormal-magn-prior
     bool ls_seed_chemical_floor = false;  // --gp-ls-seed-chemical-floor
     bool principled_nugget = true;        // --principled-nugget (Marchildon)
     double kappa_max = 0.0;               // --kappa-max
@@ -1071,6 +1072,10 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--ls-prior <bool>",
      "Two-sided chemistry-centered log-Gaussian length-scale prior "
      "(Karvonen). Default true."},
+    {"GP model", "--gp-lognormal-magn-prior <bool>",
+     "Log-normal prior on the positive signal variance magnSigma2 "
+     "(PriorLogNormal) instead of the half-Student-t or half-Cauchy "
+     "magnitude prior. Default false."},
     {"GP model", "--gp-ls-seed-chemical-floor <bool>",
      "Floor each pair type's length-scale seed and MAP anchor at the "
      "covalent descriptor scale 1/r_bond; the measured spread of a barely "
@@ -1612,6 +1617,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--scalefree-trust", a.scalefree_trust);
     doubleOpt("--scalefree-tau", a.scalefree_tau);
     boolOpt("--ls-prior", a.ls_prior);
+    boolOpt("--gp-lognormal-magn-prior", a.lognormal_magn_prior);
     boolOpt("--gp-ls-seed-chemical-floor", a.ls_seed_chemical_floor);
     boolOpt("--principled-nugget", a.principled_nugget);
     doubleOpt("--kappa-max", a.kappa_max);
@@ -1731,7 +1737,9 @@ CliArgs parseCli(int argc, char** argv)
                "max_variance|thompson] [--trace-band-history true] "
                "[--trace-con neb_trace.con] "
                "[--scalefree-trust true|false] [--scalefree-tau <double>] "
-               "[--ls-prior true|false] [--principled-nugget true|false] "
+               "[--ls-prior true|false] "
+               "[--gp-lognormal-magn-prior true|false] "
+               "[--principled-nugget true|false] "
                "[--kappa-max <double>] "
                "[--nwchem-basis <basis>] [--nwchem-theory scf|dft|b3lyp|...] "
                "[--nwchem-scf-type <rhf|uhf|rohf|xc>] "
@@ -1948,6 +1956,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("scalefree_trust", bstr(a.scalefree_trust));
     add("scalefree_tau", dstr(a.scalefree_tau));
     add("ls_prior", bstr(a.ls_prior));
+    add("lognormal_magn_prior", bstr(a.lognormal_magn_prior));
     add("gp_ls_seed_chemical_floor", bstr(a.ls_seed_chemical_floor));
     add("principled_nugget", bstr(a.principled_nugget));
     add("kappa_max", dstr(a.kappa_max));
@@ -2926,6 +2935,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.scalefree_trust = cli.scalefree_trust;
     config.scalefree_tau = cli.scalefree_tau;
     config.use_ls_prior = cli.ls_prior;
+    config.use_lognormal_magn_prior = cli.lognormal_magn_prior;
     if (cli.gp_population_prior != nullptr && *cli.gp_population_prior != 0)
         config.gp_population_prior = cli.gp_population_prior;
     config.ls_seed_chemical_floor = cli.ls_seed_chemical_floor;

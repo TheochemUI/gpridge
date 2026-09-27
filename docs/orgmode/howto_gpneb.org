@@ -169,7 +169,10 @@ a search algorithm. =extended= exposes independent model settings.
 | =gprd_zbl= / =zbl= | =GPRD_ZBL= | The same classic model settings as =chemgp=; retains the dimer reference name |
 
 =chemgp= and =gprd_zbl= share the classic Sexpat prior (=PriorSqrtt=
-on the signal variance, =PriorGaussian= on the length scales). They
+on the signal variance, =PriorGaussian= on the length scales).
+=--gp-lognormal-magn-prior= (default off) replaces that magnitude
+prior, and the MAP half-Cauchy magnitude prior, with =PriorLogNormal=
+on the positive signal variance =magnSigma2=. These profiles
 select =NLML= and =SCG= as defaults. In =gprn=, explicit
 =--hyperparameter-mode= and =--hyperparameter-objective= choices take
 precedence over those defaults. Selecting either profile also:
