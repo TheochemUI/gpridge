@@ -175,7 +175,8 @@ TEST(ConditionedKernelProjection, KernelTilesPreserveTheLikelihoodAdjoint)
     const Eigen::MatrixXd joint =
         kernel.KernelOperator::jointEnergyGradientCovariance(positions);
     const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(9, 1e-3, 9e-3);
-    const std::vector<Eigen::Index> anchor_indices{0, 1, 2, 5, 6, 7, 10, 11, 12};
+    const std::vector<Eigen::Index> anchor_indices{0, 1,  2,  5, 6,
+                                                   7, 10, 11, 12};
     const std::vector<Eigen::Index> query_indices{3, 4, 8, 9, 13, 14};
     const auto dense = [&](double amplitude) -> Eigen::MatrixXd {
         Eigen::MatrixXd aa = amplitude * joint(anchor_indices, anchor_indices);
@@ -200,14 +201,15 @@ TEST(ConditionedKernelProjection, KernelTilesPreserveTheLikelihoodAdjoint)
     gpr::ConditionalKernelProjection projection;
     Eigen::MatrixXd covariance;
     ASSERT_TRUE(projection.prepare(kernel, positions.topRows(3),
-                                    positions.bottomRows(2), noise, covariance,
-                                    execution));
+                                   positions.bottomRows(2), noise, covariance,
+                                   execution));
     EXPECT_LT((covariance - dense(1.0)).norm(), 2e-12);
     const Eigen::MatrixXd adjoint = projection.adjoint(weight);
     const double analytic = (adjoint.array() * joint.array()).sum();
     constexpr double step = 1e-5;
     const double numeric =
-        (weight.array() * (dense(1.0 + step) - dense(1.0 - step)).array()).sum() /
+        (weight.array() * (dense(1.0 + step) - dense(1.0 - step)).array())
+            .sum() /
         (2.0 * step);
     EXPECT_NEAR(analytic, numeric, 2e-8);
     for (Eigen::Index first = 0; first < positions.rows(); ++first) {
@@ -215,7 +217,8 @@ TEST(ConditionedKernelProjection, KernelTilesPreserveTheLikelihoodAdjoint)
         ASSERT_EQ(rows.rows(), 3);
         for (Eigen::Index channel = 0; channel < 3; ++channel)
             EXPECT_LT((rows.row(channel) -
-                       adjoint.row(channel * positions.rows() + first)).norm(),
+                       adjoint.row(channel * positions.rows() + first))
+                          .norm(),
                       1e-12);
     }
 }
