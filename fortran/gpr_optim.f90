@@ -583,6 +583,7 @@ contains
     type(c_ptr) :: handle
     integer, pointer :: references
 
+    if (associated(self%references, other%references)) return
     handle = other%handle
     references => other%references
     if (associated(references)) references = references + 1
@@ -795,6 +796,7 @@ contains
     type(c_ptr) :: handle
     integer, pointer :: references
 
+    if (associated(self%references, other%references)) return
     handle = other%handle
     references => other%references
     if (associated(references)) references = references + 1
@@ -885,6 +887,7 @@ contains
     type(c_ptr) :: handle
     integer, pointer :: references
 
+    if (associated(self%references, other%references)) return
     handle = other%handle
     references => other%references
     if (associated(references)) references = references + 1
