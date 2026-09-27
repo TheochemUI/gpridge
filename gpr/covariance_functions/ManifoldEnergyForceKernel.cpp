@@ -220,6 +220,22 @@ ManifoldEnergyForceKernel::assembleJointEnergyGradientCovariance(
     const Eigen::Index n_right = static_cast<Eigen::Index>(right.size());
     Eigen::MatrixXd result = Eigen::MatrixXd::Zero(n_left * (dimensions + 1),
                                                    n_right * (dimensions + 1));
+    visitJointEnergyGradientCovariance(
+        left, right, dimensions, context, execution,
+        [&](std::size_t, Eigen::Index row, Eigen::Index col, double value) {
+            result(row, col) = value;
+        });
+    return result;
+}
+
+template <typename Entry>
+void ManifoldEnergyForceKernel::visitJointEnergyGradientCovariance(
+    const std::vector<ChartPoint>& left, const std::vector<ChartPoint>& right,
+    Eigen::Index dimensions, const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution, const Entry& entry) const
+{
+    const Eigen::Index n_left = static_cast<Eigen::Index>(left.size());
+    const Eigen::Index n_right = static_cast<Eigen::Index>(right.size());
     const double a = 1.0 / (length_scale_ * length_scale_);
     // An affine chart has the same Jacobian at every geometry. Its metric
     // therefore needs one contraction per channel pair, independently of
@@ -265,26 +281,50 @@ ManifoldEnergyForceKernel::assembleJointEnergyGradientCovariance(
                 right_delta(channel) =
                     right_point.jacobian.col(channel).dot(delta);
             }
-            result(i, j) = covarianceEntry(kernel, a, s, 0.0, 0.0, 0.0, -1, -1);
+            entry(worker, i, j, covarianceEntry(kernel, a, s, 0.0, 0.0, 0.0, -1, -1));
             for (Eigen::Index channel = 0; channel < dimensions; ++channel) {
-                result((channel + 1) * n_left + i, j) = covarianceEntry(
-                    kernel, a, s, left_delta(channel), 0.0, 0.0, channel, -1);
-                result(i, (channel + 1) * n_right + j) = covarianceEntry(
-                    kernel, a, s, 0.0, right_delta(channel), 0.0, -1, channel);
+                entry(worker, (channel + 1) * n_left + i, j, covarianceEntry(
+                    kernel, a, s, left_delta(channel), 0.0, 0.0, channel, -1));
+                entry(worker, i, (channel + 1) * n_right + j, covarianceEntry(
+                    kernel, a, s, 0.0, right_delta(channel), 0.0, -1, channel));
             }
             for (Eigen::Index b = 0; b < dimensions; ++b)
                 for (Eigen::Index c = 0; c < dimensions; ++c)
-                    result((c + 1) * n_left + i, (b + 1) * n_right + j) =
+                    entry(worker, (c + 1) * n_left + i, (b + 1) * n_right + j,
                         covarianceEntry(kernel, a, s, left_delta(c),
                                         right_delta(b),
                                         affine_metric.size() > 0
                                             ? affine_metric(c, b)
                                             : left_point.jacobian.col(c).dot(
                                                   right_point.jacobian.col(b)),
-                                        c, b);
+                                        c, b));
         }
     });
-    return result;
+}
+
+double ManifoldEnergyForceKernel::contractJointEnergyGradientCrossCovariance(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions, const Eigen::MatrixXd& weight,
+    const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution) const
+{
+    std::array<Eigen::MatrixXd, 1> result;
+    linalg::assembleCollectively(context, result, [&] {
+        const Eigen::Index dimensions = chart_->anchor().size();
+        if (weight.rows() != left_positions.rows() * (dimensions + 1) ||
+            weight.cols() != right_positions.rows() * (dimensions + 1) ||
+            !weight.allFinite())
+            throw std::invalid_argument("invalid joint covariance weight");
+        const auto left = evaluatePoints(left_positions);
+        const auto right = evaluatePoints(right_positions);
+        Eigen::VectorXd sums = Eigen::VectorXd::Zero(execution.concurrency());
+        visitJointEnergyGradientCovariance(
+            left, right, dimensions, context, execution,
+            [&](std::size_t worker, Eigen::Index row, Eigen::Index col,
+                double value) { sums(worker) += weight(row, col) * value; });
+        result.front() = Eigen::MatrixXd::Constant(1, 1, sums.sum());
+    });
+    return result.front()(0, 0);
 }
 
 Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyForceCovariance(
