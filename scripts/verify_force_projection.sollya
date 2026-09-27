@@ -1,0 +1,15 @@
+prec = 256!;
+display = decimal!;
+for atoms in [|1, 2, 8, 37|] do {
+    component = round(1 / sqrt(atoms), D, RN);
+    dual = 0;
+    for i from 1 to atoms do dual = round(dual + component, D, RN);
+    for target in [|1e-6, 0.002, 0.0514221|] do {
+        threshold = round(target / dual, D, RN);
+        projection = 0;
+        for i from 1 to atoms do
+            projection = round(projection + round(component * threshold, D, RN), D, RN);
+        print("CHECK dual_target", abs(projection - target) <= 128 * 2^(-52) * target);
+    };
+};
+quit;
