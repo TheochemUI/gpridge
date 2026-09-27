@@ -4,6 +4,7 @@
 #include "ConditionedKernel.h"
 
 #include <Eigen/Cholesky>
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -484,6 +485,42 @@ Eigen::MatrixXd ConditionalKernelProjection::adjoint(
             result(i, j) = value;
             result(j, i) = value;
         }
+    return result;
+}
+
+Eigen::MatrixXd ConditionalKernelProjection::adjointRows(
+    const Eigen::MatrixXd& conditional_weight, Eigen::Index first,
+    Eigen::Index count) const
+{
+    const Eigen::Index rows = anchor_rows_ + query_rows_;
+    const Eigen::Index nq = query_rows_ * (dimensions_ + 1);
+    if (!valid_ || first < 0 || count < 0 || first > rows ||
+        count > rows - first || conditional_weight.rows() != nq ||
+        conditional_weight.cols() != nq || !conditional_weight.allFinite())
+        throw std::invalid_argument("invalid conditioned kernel weight rows");
+    const Eigen::MatrixXd qq = symmetric(conditional_weight);
+    const Eigen::Index local_rows = count * (dimensions_ + 1);
+    Eigen::MatrixXd query_weight(local_rows, nq);
+    const Eigen::Index anchor_count =
+        first < anchor_rows_ ? std::min(count, anchor_rows_ - first) : 0;
+    const Eigen::Index query_count = count - anchor_count;
+    const Eigen::Index query_first = first + anchor_count - anchor_rows_;
+    for (Eigen::Index a = 0; a <= dimensions_; ++a) {
+        if (anchor_count)
+            query_weight.middleRows(a * count, anchor_count).noalias() =
+                -weights_.middleRows(a * anchor_rows_ + first, anchor_count) * qq;
+        if (query_count)
+            query_weight.middleRows(a * count + anchor_count, query_count) =
+                qq.middleRows(a * query_rows_ + query_first, query_count);
+    }
+    Eigen::MatrixXd result(local_rows, rows * (dimensions_ + 1));
+    for (Eigen::Index b = 0; b <= dimensions_; ++b) {
+        result.middleCols(b * rows, anchor_rows_).noalias() =
+            -query_weight *
+            weights_.middleRows(b * anchor_rows_, anchor_rows_).transpose();
+        result.middleCols(b * rows + anchor_rows_, query_rows_) =
+            query_weight.middleCols(b * query_rows_, query_rows_);
+    }
     return result;
 }
 

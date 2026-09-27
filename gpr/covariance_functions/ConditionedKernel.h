@@ -49,6 +49,12 @@ public:
     /// it once to a likelihood weight avoids a projection per parameter.
     [[nodiscard]] Eigen::MatrixXd adjoint(
         const Eigen::MatrixXd& conditional_weight) const;
+    /// Rows of the adjoint for a contiguous range of geometry samples.
+    /// Each channel contains count rows, while columns retain the full
+    /// channel-major joint layout. Storage is proportional to count.
+    [[nodiscard]] Eigen::MatrixXd adjointRows(
+        const Eigen::MatrixXd& conditional_weight, Eigen::Index first,
+        Eigen::Index count) const;
     /// Consume this fitted projection as a rank-local prediction operator.
     /// Distributed factors transfer collectively once on their process group.
     /// The kernel and anchors must define the joint matrix supplied to prepare.
