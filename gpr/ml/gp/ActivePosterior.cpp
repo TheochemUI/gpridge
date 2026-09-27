@@ -1399,6 +1399,7 @@ void GaussianProcessRegression::selectCartesianResidual(
     settings.use_tail_lower_barrier = false;
     const double log_output_variance = std::log(outputVarianceScaleSquared());
     Eigen::VectorXd standalone_start;
+    bool selected_projection = false;
     for (const bool include_pairs: {false, true}) {
         if (selected_component_only && include_pairs != bool(pair_kernel))
             continue;
@@ -1408,6 +1409,11 @@ void GaussianProcessRegression::selectCartesianResidual(
             fit_positions,   include_pairs ? pair_kernel : nullptr,
             chart,           log_output_variance,
             backend().mpi(), backend().local()};
+        // A component refit retains the baseline parameters and posterior.
+        // Its trial owns the factor workspace; a rejected trial reconstructs
+        // the baseline projection once, without overlapping two anchor factors.
+        if (selected_component_only)
+            objective.projection = std::move(state.kernel_projection);
         Eigen::VectorXd theta(2), rho0(1);
         theta << initial_log_magnitude, std::log(initial_length);
         rho0 << initial_length;
@@ -1514,6 +1520,7 @@ void GaussianProcessRegression::selectCartesianResidual(
                 evidence.selected = false;
             state.posterior = std::move(posterior);
             state.kernel_projection = std::move(objective.projection);
+            selected_projection = true;
             state.environment_kernel =
                 include_pairs ? retained_environment : nullptr;
             state.additive_kernel = include_pairs ? retained_additive : nullptr;
@@ -1543,6 +1550,14 @@ void GaussianProcessRegression::selectCartesianResidual(
                  : (include_pairs ? retained_name + "+cartesian" : "cartesian"),
              nlml, loo, optimized, selected, default_initial, initial, value,
              warm_start_used, objective.evaluations});
+    }
+    if (selected_component_only && !selected_projection) {
+        EigenMatrix covariance;
+        if (!state.conditioning.prepareKernel(*state.kernel,
+                                               state.observations.R,
+                                               state.kernel_projection,
+                                               covariance))
+            throw std::runtime_error("selected residual projection is invalid");
     }
     if (report_level >= 1)
         for (const auto& evidence: active_kernel_evidence_)
