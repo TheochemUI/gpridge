@@ -103,6 +103,61 @@ TEST(ScalapackBackendTest, BackendNameMatchesCompileBackend)
 #endif
 }
 
+#ifdef GPR_LINALG_SLATE
+TEST(ScalapackBackendTest, RankLocalSlateValidationFailsCollectively)
+{
+    ScopedDistributedGrid grid(4, 0);
+    auto& state = gpr::linalg::DistributedState::instance();
+    constexpr int n = 17;
+    const Eigen::VectorXd x = Eigen::VectorXd::LinSpaced(n, -0.3, 0.7);
+    const gpr::EigenMatrix covariance =
+        2.0 * gpr::EigenMatrix::Identity(n, n) + x * x.transpose();
+    int desc[9];
+    auto factor = state.scatter(covariance, n, n, desc);
+    const auto original = factor;
+    const int* invalid = state.is_root() ? nullptr : desc;
+    EXPECT_FALSE(gpr::linalg::slate_kernels::potrf_lower(
+        factor.data(), invalid, n, state));
+    EXPECT_EQ(factor, original);
+    ASSERT_TRUE(gpr::linalg::slate_kernels::potrf_lower(
+        factor.data(), desc, n, state));
+    const auto lower = factor;
+    EXPECT_FALSE(gpr::linalg::slate_kernels::potri_lower(
+        factor.data(), invalid, n, state));
+    EXPECT_EQ(factor, lower);
+    EXPECT_FALSE(gpr::linalg::slate_kernels::rank_block_cholesky_append_lower(
+        factor.data(), desc, n, state.is_root() ? n : n - 3, state));
+    EXPECT_EQ(factor, lower);
+
+    const gpr::EigenMatrix rhs = gpr::EigenMatrix::Ones(n, 2);
+    int rhs_desc[9];
+    auto rhs_local = state.scatter(rhs, n, 2, rhs_desc);
+    const auto rhs_original = rhs_local;
+    EXPECT_FALSE(gpr::linalg::slate_kernels::trsm_left_lower(
+        factor.data(), invalid, n, rhs_local.data(), rhs_desc, 2, false, state));
+    EXPECT_EQ(rhs_local, rhs_original);
+
+    int eig_desc[9];
+    auto eig_local = state.scatter(covariance, n, n, eig_desc);
+    const auto eig_original = eig_local;
+    auto eig_vectors = eig_local;
+    std::vector<double> eigenvalues{42.0};
+    EXPECT_FALSE(gpr::linalg::slate_kernels::heev_lower(
+        eig_local.data(), eig_desc, n, eig_vectors.data(), invalid,
+        eigenvalues, state));
+    EXPECT_TRUE(eigenvalues.empty());
+    EXPECT_EQ(eig_local, eig_original);
+    EXPECT_EQ(eig_vectors, eig_original);
+
+    ASSERT_TRUE(gpr::linalg::slate_kernels::potri_lower(
+        factor.data(), desc, n, state));
+    gpr::EigenMatrix inverse = state.gather(factor.data(), desc, n, n, true);
+    inverse = inverse.selfadjointView<Eigen::Lower>();
+    EXPECT_LT((covariance * inverse - gpr::EigenMatrix::Identity(n, n)).norm(),
+              1e-12);
+}
+#endif
+
 TEST(ScalapackBackendTest, ConstantUpdatePreservesSmallNoiseAndInverse)
 {
     const int n = 17;
