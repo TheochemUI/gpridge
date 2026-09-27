@@ -9,6 +9,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include "../linalg/CollectiveAssembly.h"
@@ -18,6 +19,20 @@
 namespace gpr {
 
 namespace {
+
+struct CompensatedSum {
+    double sum = 0.0;
+    double correction = 0.0;
+
+    void add(double value)
+    {
+        const double next = sum + value;
+        correction += std::abs(sum) >= std::abs(value)
+                          ? (sum - next) + value
+                          : (value - next) + sum;
+        sum = next;
+    }
+};
 
 void requirePositiveFinite(double value, const char* name)
 {
@@ -116,13 +131,14 @@ double ManifoldEnergyForceKernel::covariance(const ChartPoint& left,
             : left.jacobian.col(left_channel)
                   .dot(right.jacobian.col(right_channel));
     return covarianceEntry(kernel, a, a * r2, left_delta, right_delta,
-                           tangent_inner, left_channel, right_channel);
+                           tangent_inner, left_channel, right_channel,
+                           derivative_);
 }
 
 double ManifoldEnergyForceKernel::covarianceEntry(
     double kernel, double a, double s, double left_delta, double right_delta,
     double tangent_inner, Eigen::Index left_channel,
-    Eigen::Index right_channel) const
+    Eigen::Index right_channel, Derivative derivative)
 {
     // With a = 1/l^2, d_L = J_L . delta, d_R = J_R . delta, t = J_L . J_R:
     //   EE = k, EG = k a d_R, GE = -k a d_L, GG = k (a t - a^2 d_L d_R).
@@ -136,8 +152,8 @@ double ManifoldEnergyForceKernel::covarianceEntry(
     //   EE'' = k s (s - 2), EG'' = k a d_R (s^2 - 6 s + 4),
     //   GE'' = -k a d_L (s^2 - 6 s + 4),
     //   GG'' = k [a t (s^2 - 6 s + 4) - a^2 d_L d_R (s^2 - 10 s + 16)].
-    const bool dl = derivative_ == Derivative::LogLengthScale;
-    const bool dl2 = derivative_ == Derivative::LogLengthScale2;
+    const bool dl = derivative == Derivative::LogLengthScale;
+    const bool dl2 = derivative == Derivative::LogLengthScale2;
     const double q2 = s * s - 6.0 * s + 4.0;
     if (left_channel < 0 && right_channel < 0) {
         return dl2 ? kernel * s * (s - 2.0) : (dl ? kernel * s : kernel);
@@ -288,6 +304,23 @@ void ManifoldEnergyForceKernel::visitJointEnergyGradientCovariance(
             const double r2 = delta.squaredNorm();
             const double kernel = magnitude_variance_ * std::exp(-0.5 * a * r2);
             const double s = a * r2;
+            const auto emit = [&](Eigen::Index row, Eigen::Index col,
+                                  double dl, double dr, double tangent,
+                                  Eigen::Index c, Eigen::Index b) {
+                if constexpr (std::is_invocable_v<
+                                  Entry, std::size_t, Eigen::Index,
+                                  Eigen::Index, double, double>) {
+                    entry(worker, row, col,
+                          covarianceEntry(kernel, a, s, dl, dr, tangent, c, b,
+                                          Derivative::LogMagnitudeVariance),
+                          covarianceEntry(kernel, a, s, dl, dr, tangent, c, b,
+                                          Derivative::LogLengthScale));
+                } else {
+                    entry(worker, row, col,
+                          covarianceEntry(kernel, a, s, dl, dr, tangent, c, b,
+                                          derivative_));
+                }
+            };
             // One geometry pair supplies all observation channels. Scalar
             // contractions preserve the block evaluator's accumulation order.
             for (Eigen::Index channel = 0; channel < dimensions; ++channel) {
@@ -296,26 +329,22 @@ void ManifoldEnergyForceKernel::visitJointEnergyGradientCovariance(
                 right_delta(channel) =
                     right_point.jacobian.col(channel).dot(delta);
             }
-            entry(worker, i, j,
-                  covarianceEntry(kernel, a, s, 0.0, 0.0, 0.0, -1, -1));
+            emit(i, j, 0.0, 0.0, 0.0, -1, -1);
             for (Eigen::Index channel = 0; channel < dimensions; ++channel) {
-                entry(worker, (channel + 1) * n_left + i, j,
-                      covarianceEntry(kernel, a, s, left_delta(channel), 0.0,
-                                      0.0, channel, -1));
-                entry(worker, i, (channel + 1) * n_right + j,
-                      covarianceEntry(kernel, a, s, 0.0, right_delta(channel),
-                                      0.0, -1, channel));
+                emit((channel + 1) * n_left + i, j, left_delta(channel), 0.0,
+                     0.0, channel, -1);
+                emit(i, (channel + 1) * n_right + j, 0.0, right_delta(channel),
+                     0.0, -1, channel);
             }
             for (Eigen::Index b = 0; b < dimensions; ++b)
                 for (Eigen::Index c = 0; c < dimensions; ++c)
-                    entry(worker, (c + 1) * n_left + i, (b + 1) * n_right + j,
-                          covarianceEntry(
-                              kernel, a, s, left_delta(c), right_delta(b),
-                              affine_metric_.size() > 0
-                                  ? affine_metric_(c, b)
-                                  : left_point.jacobian.col(c).dot(
-                                        right_point.jacobian.col(b)),
-                              c, b));
+                    emit((c + 1) * n_left + i, (b + 1) * n_right + j,
+                         left_delta(c), right_delta(b),
+                         affine_metric_.size() > 0
+                             ? affine_metric_(c, b)
+                             : left_point.jacobian.col(c).dot(
+                                   right_point.jacobian.col(b)),
+                         c, b);
         }
     });
 }
@@ -395,15 +424,19 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
     const linalg::MpiContext& context,
     const linalg::LocalExecutor& execution) const
 {
-    Eigen::Vector2d result = Eigen::Vector2d::Zero();
+    Eigen::MatrixXd contributions;
     std::array<Eigen::MatrixXd, 0> no_tensors;
     linalg::assembleCollectively(context, no_tensors, [&] {
         if (!weight_rows || context.nprocs <= 0 || context.rank < 0 ||
             context.rank >= context.nprocs)
             throw std::invalid_argument("invalid joint contraction ownership");
-        const auto contract = prepareJointContraction(
-            positions, linalg::MpiContext::local(), execution);
+        const auto points = evaluatePoints(positions);
+        const std::span<const ChartPoint> all(points);
+        const auto local = linalg::MpiContext::local();
+        const linalg::LocalExecutor serial(1);
         const Eigen::Index rows = positions.rows();
+        const Eigen::Index channels = positions.cols() + 1;
+        contributions = Eigen::MatrixXd::Zero(rows, 4);
         const Eigen::Index first_owned = rows * context.rank / context.nprocs;
         const Eigen::Index end_owned =
             rows * (context.rank + 1) / context.nprocs;
@@ -412,14 +445,42 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
              first += batch_rows) {
             const Eigen::Index count = std::min(batch_rows, end_owned - first);
             const Eigen::MatrixXd weight = weight_rows(first, count);
-            if (weight.rows() != count * (positions.cols() + 1))
+            if (weight.rows() != count * channels ||
+                weight.cols() != rows * channels || !weight.allFinite())
                 throw std::invalid_argument("invalid joint contraction rows");
-            result(0) +=
-                contract(first, weight, Derivative::LogMagnitudeVariance);
-            result(1) += contract(first, weight, Derivative::LogLengthScale);
+            // Each geometry owns its complete column traversal. Neither rank
+            // nor thread partitioning changes the order of its products.
+            execution.forEach(static_cast<std::size_t>(count),
+                              [&](std::size_t offset) {
+                const auto row = static_cast<Eigen::Index>(offset);
+                CompensatedSum magnitude, length;
+                visitJointEnergyGradientCovariance(
+                    all.subspan(static_cast<std::size_t>(first + row), 1),
+                    all, positions.cols(), local, serial,
+                    [&](std::size_t, Eigen::Index channel, Eigen::Index col,
+                        double dm, double dl) {
+                        const double w = weight(channel * count + row, col);
+                        magnitude.add(w * dm);
+                        length.add(w * dl);
+                    });
+                contributions.row(first + row) << magnitude.sum,
+                    magnitude.correction, length.sum, length.correction;
+            });
         }
     });
-    linalg::ordered_sum_bcast(result.data(), 2, context);
+    // One rank contributes to each row. Preserve the compensation through
+    // communication, then combine rows in their common geometry order.
+    linalg::ordered_sum_bcast(contributions.data(), contributions.size(),
+                             context);
+    Eigen::Vector2d result;
+    for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
+        CompensatedSum total;
+        for (Eigen::Index row = 0; row < contributions.rows(); ++row) {
+            total.add(contributions(row, 2 * parameter));
+            total.add(contributions(row, 2 * parameter + 1));
+        }
+        result(parameter) = total.sum + total.correction;
+    }
     return result;
 }
 
