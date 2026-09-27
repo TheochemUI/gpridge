@@ -172,8 +172,11 @@ evaluations may be outliers.
 
 * Memory management
 
-All derived types have =FINAL= subroutines. When a variable goes out of
-scope, the C handle is destroyed automatically. For explicit cleanup:
+The handle wrappers have =FINAL= subroutines and share ownership on
+assignment. Copies refer to the same model, atom configuration, or result;
+changes to a shared model are visible through each copy. Releasing one
+wrapper clears that wrapper. The C handle is destroyed when the last
+wrapper releases it or is finalized. For explicit cleanup:
 
 #+BEGIN_SRC fortran
   call model%release()
