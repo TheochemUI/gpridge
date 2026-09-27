@@ -111,7 +111,8 @@ TEST(ConditionedKernelProjection, CovarianceSumAndAdjointMatchDenseTransport)
     aa.diagonal() += noise;
     const Eigen::MatrixXd aq = sum(anchors, query);
     const Eigen::MatrixXd weights = aa.llt().solve(aq);
-    const Eigen::MatrixXd expected = sum(query, query) - aq.transpose() * weights;
+    const Eigen::MatrixXd expected =
+        sum(query, query) - aq.transpose() * weights;
 
     std::shared_ptr<gpr::linalg::DistributedState> execution;
 #ifdef GPR_LINALG_SCALAPACK
@@ -123,8 +124,8 @@ TEST(ConditionedKernelProjection, CovarianceSumAndAdjointMatchDenseTransport)
 #endif
     gpr::ConditionalKernelProjection projection;
     Eigen::MatrixXd actual;
-    ASSERT_TRUE(projection.prepare(joint, fixed, 2, 1, 2, noise, actual,
-                                   execution));
+    ASSERT_TRUE(
+        projection.prepare(joint, fixed, 2, 1, 2, noise, actual, execution));
     EXPECT_LT((actual - expected).norm(), 1e-12);
 
     Eigen::MatrixXd transport = Eigen::MatrixXd::Zero(9, 3);
@@ -141,7 +142,7 @@ TEST(ConditionedKernelProjection, CovarianceSumAndAdjointMatchDenseTransport)
                 (adjoint.array() * joint.array()).sum(), 1e-12);
 
     const Eigen::MatrixXd wrong = Eigen::MatrixXd::Zero(8, 8);
-    EXPECT_FALSE(projection.prepare(joint, wrong, 2, 1, 2, noise, actual,
-                                    execution));
+    EXPECT_FALSE(
+        projection.prepare(joint, wrong, 2, 1, 2, noise, actual, execution));
     EXPECT_THROW(projection.adjoint(weight), std::invalid_argument);
 }
