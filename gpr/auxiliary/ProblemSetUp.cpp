@@ -553,7 +553,8 @@ void ProblemSetUp::calculateGeneralPotential(
     // Single images belong to rank zero. Independent images rotate through
     // the communicator so small central stencils use every available rank.
     const bool partition_images = nprocs > 1 && num_im > 1;
-    const Eigen::Index first_owner = partition_images ? num_of_calls % nprocs : 0;
+    const Eigen::Index first_owner =
+        partition_images ? num_of_calls % nprocs : 0;
     const auto owns_image = [&](Eigen::Index image) {
         return partition_images
                    ? (first_owner + image % nprocs) % nprocs == rank
@@ -641,7 +642,8 @@ void ProblemSetUp::calculateGeneralPotential(
             if (rank == 0) {
                 for (Eigen::Index n = 0; n < num_im; ++n) {
                     const Eigen::Index base = n * payload_cols;
-                    payload[static_cast<std::size_t>(base)] = middle_point.E(n, 0);
+                    payload[static_cast<std::size_t>(base)] =
+                        middle_point.E(n, 0);
                     std::copy(middle_point.G.row(n).data(),
                               middle_point.G.row(n).data() + dim,
                               payload.data() + base + 1);
@@ -652,7 +654,8 @@ void ProblemSetUp::calculateGeneralPotential(
             if (rank != 0) {
                 for (Eigen::Index n = 0; n < num_im; ++n) {
                     const Eigen::Index base = n * payload_cols;
-                    middle_point.E(n, 0) = payload[static_cast<std::size_t>(base)];
+                    middle_point.E(n, 0) =
+                        payload[static_cast<std::size_t>(base)];
                     std::copy(payload.data() + base + 1,
                               payload.data() + base + 1 + dim,
                               middle_point.G.row(n).data());
