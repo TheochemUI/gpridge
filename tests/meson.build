@@ -124,6 +124,10 @@ test_array = [  #
         'test_measured_curvature',
         files('gpr/optimization/MeasuredCurvatureSpectrumTest.cpp'),
     ],
+    [
+        'test_measured_cubic',
+        files('gpr/optimization/MeasuredCubicStencilTest.cpp'),
+    ],
     ['test_sexpatcf', files('gpr/covariance_functions/SexpatCFTest.cpp')],
     [
         'test_constrained_chart_covariance',
