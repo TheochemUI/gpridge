@@ -1009,7 +1009,8 @@ bool AtomicDimer::recordMeasuredModeCertificate(
         if (physical.rows() > 0)
             difference =
                 (physical * (physical.transpose() * difference.transpose()))
-                    .transpose().eval();
+                    .transpose()
+                    .eval();
         const double residual = forceNormForConvergence(difference);
         if (std::isfinite(residual)) final_rotation_residual_ = residual;
     }

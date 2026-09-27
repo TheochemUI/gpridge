@@ -90,9 +90,9 @@ Eigen::MatrixXd rigid_motion_basis(const gpr::Coord& R, bool rotations)
     double extent = 0.0;
     for (Index_t i = 0; i < num_atoms; ++i)
         extent += (gpr::coord::at(R, 0, i) - com).squaredNorm();
-    const double resolution =
-        std::numeric_limits<double>::epsilon() *
-        static_cast<double>(dof) * std::max(std::sqrt(extent), 1.0);
+    const double resolution = std::numeric_limits<double>::epsilon() *
+                              static_cast<double>(dof) *
+                              std::max(std::sqrt(extent), 1.0);
     std::vector<Eigen::VectorXd> ortho_basis;
     ortho_basis.reserve(6);
 
@@ -652,7 +652,8 @@ void Dimer::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
         // measured mode; rigid-force noise cannot supply a tangent direction.
         F_rot = (rotation_basis_ *
                  (rotation_basis_.transpose() * F_rot.row(0).transpose()))
-                    .transpose().eval();
+                    .transpose()
+                    .eval();
     }
 }
 
