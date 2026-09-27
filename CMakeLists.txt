@@ -181,6 +181,7 @@ add_library(gpr_optim
     gpr/covariance_functions/KernelOperator.cpp
     gpr/covariance_functions/ConditionedKernel.cpp
     gpr/covariance_functions/ManifoldEnergyForceKernel.cpp
+    gpr/covariance_functions/Matern52.cpp
     gpr/covariance_functions/SpeciesEnvironmentKernel.cpp
     gpr/covariance_functions/SexpatCF.cpp
     gpr/dimer/Dimer.cpp
@@ -357,6 +358,7 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_sexpatcf tests/gpr/covariance_functions/SexpatCFTest.cpp)
     gpr_add_test(test_constantcf tests/gpr/covariance_functions/ConstantCFTest.cpp)
     gpr_add_test(test_conditioned_kernel_projection tests/gpr/covariance_functions/ConditionedKernelProjectionTest.cpp)
+    gpr_add_test(test_matern52 tests/gpr/covariance_functions/Matern52Test.cpp)
     add_executable(test_fortran_ownership
         fortran/gpr_optim.f90 tests/fortran/HandleOwnershipTest.f90)
     target_link_libraries(test_fortran_ownership PRIVATE gpr_optim)

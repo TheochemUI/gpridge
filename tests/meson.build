@@ -150,6 +150,7 @@ test_array = [  #
         'test_manifold_energy_force_kernel',
         files('gpr/covariance_functions/ManifoldEnergyForceKernelTest.cpp'),
     ],
+    ['test_matern52', files('gpr/covariance_functions/Matern52Test.cpp')],
     [
         'test_geodesic_heat_energy_force_kernel',
         files('gpr/covariance_functions/GeodesicHeatEnergyForceKernelTest.cpp'),
