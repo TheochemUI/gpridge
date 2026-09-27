@@ -95,6 +95,47 @@ TEST(ConditionedKernelProjection, SeparateBlocksMatchDenseConditioning)
 }
 
 #ifdef GPR_LINALG_SCALAPACK
+TEST(ConditionedKernelProjection, DistributedInputFailuresAreCollective)
+{
+    GaussianKernel kernel;
+    gpr::Coord anchors(2, 2), query(1, 2), positions(3, 2);
+    anchors << -0.7, 0.2, 0.1, -0.4;
+    query << -0.3, 0.5;
+    positions << anchors, query;
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(6, 1e-3);
+    const Eigen::MatrixXd joint =
+        kernel.jointEnergyGradientCovariance(positions);
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    auto execution = std::make_shared<gpr::linalg::DistributedState>(
+        runtime.communication());
+    execution->configure(2, 0);
+    Eigen::VectorXd invalid_noise = noise;
+    if (runtime.rank() == runtime.nprocs() - 1) invalid_noise(0) = -1.0;
+    Eigen::MatrixXd fixed = Eigen::MatrixXd::Zero(joint.rows(), joint.cols());
+    if (runtime.rank() == runtime.nprocs() - 1)
+        fixed.conservativeResize(joint.rows() - 1, joint.cols());
+
+    gpr::ConditionalKernelProjection projection;
+    Eigen::MatrixXd covariance;
+    EXPECT_FALSE(projection.prepare(kernel, anchors, query, invalid_noise,
+                                    covariance, execution));
+    EXPECT_FALSE(projection.prepare(joint, 2, 1, 2, invalid_noise, covariance,
+                                    execution));
+    EXPECT_FALSE(projection.prepare(joint, fixed, 2, 1, 2, noise, covariance,
+                                    execution));
+    ASSERT_TRUE(projection.prepare(kernel, anchors, query, noise, covariance,
+                                   execution));
+    Eigen::MatrixXd aa = kernel.jointEnergyGradientCovariance(anchors);
+    aa.diagonal() += noise;
+    const Eigen::MatrixXd aq =
+        kernel.jointEnergyGradientCrossCovariance(anchors, query);
+    const Eigen::MatrixXd expected =
+        kernel.jointEnergyGradientCovariance(query) -
+        aq.transpose() * aa.llt().solve(aq);
+    EXPECT_LT((covariance - expected).norm(), 1e-12);
+}
+
 TEST(ConditionedKernelProjection, DistributedAnchorsUseBoundedKernelBlocks)
 {
     class BoundedKernel final : public gpr::KernelOperator {
