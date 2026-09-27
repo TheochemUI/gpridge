@@ -120,8 +120,10 @@ TEST(ConditionedKernelProjection, DistributedAnchorsUseBoundedKernelBlocks)
             const Eigen::MatrixXd& right) const override
         {
             if (left.rows() > 2 && right.rows() > 2)
-                throw std::length_error("dense anchor cross covariance requested");
-            return KernelOperator::jointEnergyGradientCrossCovariance(left, right);
+                throw std::length_error(
+                    "dense anchor cross covariance requested");
+            return KernelOperator::jointEnergyGradientCrossCovariance(left,
+                                                                      right);
         }
     };
     auto kernel = std::make_shared<BoundedKernel>();
@@ -148,14 +150,15 @@ TEST(ConditionedKernelProjection, DistributedAnchorsUseBoundedKernelBlocks)
         gpr::ConditionalKernelProjection projection;
         Eigen::MatrixXd actual;
         ASSERT_TRUE(projection.prepare(*kernel, anchors, query, noise, actual,
-                                        execution));
+                                       execution));
         EXPECT_LT((actual - expected).norm(), 2e-12);
         const auto conditioned =
             std::move(projection).intoKernel(kernel, anchors);
         EXPECT_LT((conditioned->jointEnergyGradientCovariance(query) - expected)
                       .norm(),
                   2e-12);
-        const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(6, -0.5, 0.8);
+        const Eigen::VectorXd weights =
+            Eigen::VectorXd::LinSpaced(6, -0.5, 0.8);
         const auto mean = conditioned->prepareMean(query, weights);
         // The consumed prediction factor supports a query on one rank alone.
         if (runtime.is_root())
