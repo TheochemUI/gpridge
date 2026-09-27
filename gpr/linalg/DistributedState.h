@@ -651,13 +651,14 @@ public:
             std::max(1, transfer_elements / std::max(1, m));
         double dummy = 0.0;
         const double* source = local ? local : &dummy;
-        for (int first = 0; first < n; first += panel_columns) {
+        for (int first = 0; first < n;) {
             const int columns = std::min(panel_columns, n - first);
             Cpdgemr2d(m, columns, source, 1, first + 1, desc, global.data(), 1,
                       first + 1, desc_g, ictxt_);
             if (broadcast_result)
                 MPI_Bcast(global.data() + static_cast<std::size_t>(first) * m,
                           m * columns, MPI_DOUBLE, 0, gpr_comm_);
+            first += columns;
         }
         if (!broadcast_result && !is_root()) {
             global.resize(0, 0);
