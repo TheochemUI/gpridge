@@ -85,6 +85,10 @@ if host_machine.system() == 'linux'
 endif
 
 test_array = [  #
+    [
+        'test_conditioned_kernel_projection',
+        files('gpr/covariance_functions/ConditionedKernelProjectionTest.cpp'),
+    ],
     ['test_field', files('data_types/FieldTest.cpp')],
     ['test_observation', files('data_types/ObservationTest.cpp')],
     ['test_seed_kernel_domain', files('managers/io/SeedKernelDomainTest.cpp')],
