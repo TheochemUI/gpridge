@@ -340,8 +340,8 @@ bool ConditionalKernelProjection::prepare(
         if (order > std::numeric_limits<int>::max()) return false;
         execution->initialize(static_cast<int>(channels));
         int descriptor[9];
-        auto local = execution->alloc_local(static_cast<int>(order),
-                                            static_cast<int>(order), descriptor);
+        auto local = execution->alloc_local(
+            static_cast<int>(order), static_cast<int>(order), descriptor);
         if (local.empty()) local.resize(1, 0.0);
         int valid = 1;
         try {
@@ -350,8 +350,8 @@ bool ConditionalKernelProjection::prepare(
                 for (Eigen::Index j = 0; j <= i; ++j) {
                     const int row_start = static_cast<int>(i * channels);
                     const int col_start = static_cast<int>(j * channels);
-                    bool owned = execution->owns_global_entry(row_start,
-                                                               col_start);
+                    bool owned =
+                        execution->owns_global_entry(row_start, col_start);
                     if (!whole_tiles && !owned)
                         for (Eigen::Index a = 0; a < channels && !owned; ++a)
                             for (Eigen::Index b = 0; b < channels; ++b)
@@ -375,14 +375,17 @@ bool ConditionalKernelProjection::prepare(
                             if (row < col ||
                                 !execution->owns_global_entry(row, col))
                                 continue;
-                            const int local_row = execution->local_index_for_global(
-                                row, execution->block_size(), execution->myrow(),
-                                execution->nprow());
-                            const int local_col = execution->local_index_for_global(
-                                col, execution->block_size(), execution->mycol(),
-                                execution->npcol());
-                            local[local_row + static_cast<std::size_t>(local_col) *
-                                                  descriptor[8]] =
+                            const int local_row =
+                                execution->local_index_for_global(
+                                    row, execution->block_size(),
+                                    execution->myrow(), execution->nprow());
+                            const int local_col =
+                                execution->local_index_for_global(
+                                    col, execution->block_size(),
+                                    execution->mycol(), execution->npcol());
+                            local[local_row +
+                                  static_cast<std::size_t>(local_col) *
+                                      descriptor[8]] =
                                 tile(a, b) +
                                 (row == col ? anchor_noise(a * anchor_rows_ + i)
                                             : 0.0);
