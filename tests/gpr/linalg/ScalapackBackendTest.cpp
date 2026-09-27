@@ -785,7 +785,8 @@ TEST(ScalapackBackendTest, DistributedColumnProductCoversUnevenAndEmptyBlocks)
     }
 }
 
-TEST(ScalapackBackendTest, DistributedPosteriorProductMatchesDenseOnPartialTiles)
+TEST(ScalapackBackendTest,
+     DistributedPosteriorProductMatchesDenseOnPartialTiles)
 {
     gpr::linalg::BackendContext workspace;
     auto& state = workspace.distributed();
@@ -809,7 +810,8 @@ TEST(ScalapackBackendTest, DistributedPosteriorProductMatchesDenseOnPartialTiles
                     rhs(i, j) = std::cos(0.2 * i - 0.5 * j);
             int descriptor[9]{};
             std::vector<double> local;
-            if (columns > 0) local = state.scatter(rhs, order, columns, descriptor);
+            if (columns > 0)
+                local = state.scatter(rhs, order, columns, descriptor);
             const gpr::EigenMatrix actual =
                 workspace.forward_solve_mat_bilinear_distributed(
                     factor, std::move(local), descriptor, order, columns);
