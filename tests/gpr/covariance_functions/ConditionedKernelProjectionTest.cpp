@@ -146,3 +146,50 @@ TEST(ConditionedKernelProjection, CovarianceSumAndAdjointMatchDenseTransport)
         projection.prepare(joint, wrong, 2, 1, 2, noise, actual, execution));
     EXPECT_THROW(projection.adjoint(weight), std::invalid_argument);
 }
+
+TEST(ConditionedKernelProjection, BoundedAdjointRowsMatchDenseTransport)
+{
+    GaussianKernel kernel;
+    gpr::Coord positions(3, 2);
+    positions << -0.7, 0.2, 0.1, -0.4, 0.8, 0.6;
+    const Eigen::MatrixXd joint =
+        kernel.jointEnergyGradientCovariance(positions);
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(6, 0.04);
+    const std::vector<Eigen::Index> anchors{0, 1, 3, 4, 6, 7};
+    const std::vector<Eigen::Index> query{2, 5, 8};
+    Eigen::MatrixXd aa = joint(anchors, anchors);
+    aa.diagonal() += noise;
+    Eigen::MatrixXd transport = Eigen::MatrixXd::Zero(9, 3);
+    transport(anchors, Eigen::all) = -aa.llt().solve(joint(anchors, query));
+    transport(query, Eigen::all).setIdentity();
+    Eigen::Matrix3d weight;
+    weight << 0.7, -0.2, 0.3, 0.4, -0.4, 0.1, 0.3, -0.5, 0.6;
+    const Eigen::MatrixXd expected =
+        transport * (0.5 * (weight + weight.transpose())) * transport.transpose();
+    std::shared_ptr<gpr::linalg::DistributedState> execution;
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    execution = std::make_shared<gpr::linalg::DistributedState>(runtime.communication());
+    execution->configure(2, 0);
+#endif
+    gpr::ConditionalKernelProjection projection;
+    Eigen::MatrixXd covariance;
+    ASSERT_TRUE(projection.prepare(joint, 2, 1, 2, noise, covariance, execution));
+    for (Eigen::Index first = 0; first <= 3; ++first) {
+        for (Eigen::Index count = 0; count <= 3 - first; ++count) {
+            const auto rows = projection.adjointRows(weight, first, count);
+            ASSERT_EQ(rows.rows(), count * 3);
+            ASSERT_EQ(rows.cols(), 9);
+            for (Eigen::Index channel = 0; channel < 3; ++channel)
+                EXPECT_LT((rows.middleRows(channel * count, count) -
+                           expected.middleRows(channel * 3 + first, count)).norm(),
+                          1e-12);
+        }
+    }
+    EXPECT_THROW(projection.adjointRows(weight, -1, 1), std::invalid_argument);
+    EXPECT_THROW(projection.adjointRows(weight, 2, 2), std::invalid_argument);
+    EXPECT_THROW(projection.adjointRows(weight, 0, -1), std::invalid_argument);
+    EXPECT_THROW(projection.adjointRows(Eigen::MatrixXd::Zero(2, 2), 0, 1),
+                 std::invalid_argument);
+}
