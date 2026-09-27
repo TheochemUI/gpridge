@@ -623,10 +623,10 @@ public:
         EigenMatrix global;
 
         if (nprocs_ == 1) {
-            global = EigenMatrix::Zero(m, n);
-            int lr = local_rows(m);
-            int lc = local_cols(n);
-            std::copy_n(local, static_cast<size_t>(lr) * lc, global.data());
+            global.resize(m, n);
+            for (int j = 0; j < n; ++j)
+                std::copy_n(local + static_cast<std::size_t>(j) * desc[8],
+                            m, global.data() + static_cast<std::size_t>(j) * m);
             return global;
         }
 
