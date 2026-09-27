@@ -187,6 +187,71 @@ TEST(ConditionedKernelProjection, SeparateBlocksMatchDenseConditioning)
 }
 
 #ifdef GPR_LINALG_SCALAPACK
+TEST(ConditionedKernelProjection, PreparedTilesMatchDenseConditioning)
+{
+    class PreparedKernel final : public gpr::KernelOperator {
+    public:
+        mutable int preparations = 0, tiles = 0;
+        Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                        const Eigen::MatrixXd& right,
+                                        Eigen::Index a,
+                                        Eigen::Index b) const override
+        {
+            return GaussianKernel{}.covarianceBlock(left, right, a, b);
+        }
+        JointCovarianceTileFunction prepareJointCovarianceTiles(
+            const Eigen::MatrixXd& rows) const override
+        {
+            ++preparations;
+            return [this, rows](Eigen::Index i, Eigen::Index j) {
+                ++tiles;
+                return GaussianKernel{}.jointEnergyGradientCrossCovariance(
+                    rows.middleRows(i, 1), rows.middleRows(j, 1));
+            };
+        }
+        Eigen::MatrixXd jointEnergyGradientCrossCovariance(
+            const Eigen::MatrixXd& left,
+            const Eigen::MatrixXd& right) const override
+        {
+            if (left.rows() == 1 && right.rows() == 1)
+                throw std::logic_error("anchor tiles must use prepared geometry");
+            return KernelOperator::jointEnergyGradientCrossCovariance(left, right);
+        }
+    };
+    PreparedKernel kernel;
+    gpr::Coord anchors(7, 2), query(2, 2);
+    for (Eigen::Index i = 0; i < anchors.rows(); ++i)
+        anchors.row(i) << 0.13 * i, std::sin(0.27 * i);
+    query << -0.3, 0.5, 0.7, -0.1;
+    const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(21, 0.01, 0.03);
+    Eigen::MatrixXd aa = kernel.jointEnergyGradientCovariance(anchors);
+    aa.diagonal() += noise;
+    const Eigen::MatrixXd aq =
+        kernel.jointEnergyGradientCrossCovariance(anchors, query);
+    const Eigen::MatrixXd expected =
+        kernel.jointEnergyGradientCovariance(query) -
+        aq.transpose() * aa.llt().solve(aq);
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    for (const int tile_size: {3, 5, 64}) {
+        SCOPED_TRACE(tile_size);
+        auto execution = std::make_shared<gpr::linalg::DistributedState>(
+            runtime.communication());
+        execution->configure(tile_size, 0);
+        kernel.preparations = kernel.tiles = 0;
+        gpr::ConditionalKernelProjection projection;
+        Eigen::MatrixXd covariance;
+        ASSERT_TRUE(projection.prepare(kernel, anchors, query, noise, covariance,
+                                       execution));
+        EXPECT_LT((covariance - expected).norm(), 1e-12);
+        EXPECT_EQ(kernel.preparations, 1);
+        int total_tiles = kernel.tiles;
+        MPI_Allreduce(MPI_IN_PLACE, &total_tiles, 1, MPI_INT, MPI_SUM,
+                      runtime.world_comm());
+        EXPECT_GE(total_tiles, 28);
+    }
+}
+
 TEST(ConditionedKernelProjection, DistributedInputFailuresAreCollective)
 {
     GaussianKernel kernel;

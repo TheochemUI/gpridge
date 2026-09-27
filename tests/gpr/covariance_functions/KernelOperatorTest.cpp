@@ -121,6 +121,77 @@ TEST(KernelOperatorTest, SumRejectsEmptyOrNullSummands)
     EXPECT_THROW((void)gpr::Sum({nullptr}), std::invalid_argument);
 }
 
+TEST(KernelOperatorTest, PreparedChartTilesReuseGeometryAndOwnParameters)
+{
+    class CountingChart final : public gpr::geometry::CoordinateChart {
+    public:
+        std::shared_ptr<const gpr::geometry::CoordinateChart> source =
+            makeWaterChart();
+        mutable int coordinates_count = 0, jacobian_count = 0;
+        Eigen::Index rank() const noexcept override { return source->rank(); }
+        const Eigen::VectorXd& anchor() const noexcept override
+        {
+            return source->anchor();
+        }
+        const Eigen::MatrixXd& tangentBasis() const noexcept override
+        {
+            return source->tangentBasis();
+        }
+        const Eigen::MatrixXd& tangentProjector() const noexcept override
+        {
+            return source->tangentProjector();
+        }
+        Eigen::VectorXd coordinates(const Eigen::VectorXd& x) const override
+        {
+            ++coordinates_count;
+            return source->coordinates(x);
+        }
+        Eigen::MatrixXd jacobian(const Eigen::VectorXd& x) const override
+        {
+            ++jacobian_count;
+            return source->jacobian(x);
+        }
+    };
+    const auto chart = std::make_shared<CountingChart>();
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    for (const auto derivative:
+         {Kernel::Derivative::Value, Kernel::Derivative::LogMagnitudeVariance,
+          Kernel::Derivative::LogLengthScale,
+          Kernel::Derivative::LogLengthScale2}) {
+        Eigen::MatrixXd positions = queryPositions();
+        Kernel reference(chart->source, 1.3, 0.7);
+        reference.setDerivative(derivative);
+        const Eigen::MatrixXd expected =
+            reference.jointEnergyGradientCovariance(positions);
+        Kernel::JointCovarianceTileFunction tiles;
+        chart->coordinates_count = chart->jacobian_count = 0;
+        {
+            Kernel kernel(chart, 1.3, 0.7);
+            kernel.setDerivative(derivative);
+            tiles = kernel.prepareJointCovarianceTiles(positions);
+            kernel.setMagnitudeVariance(9.0);
+            kernel.setLengthScale(2.0);
+            kernel.setDerivative(Kernel::Derivative::Value);
+        }
+        positions.setZero();
+        for (int repeat = 0; repeat < 3; ++repeat)
+            for (Eigen::Index i = 1; i >= 0; --i)
+                for (Eigen::Index j = 0; j < 2; ++j) {
+                    const Eigen::MatrixXd tile = tiles(i, j);
+                    ASSERT_EQ(tile.rows(), 10);
+                    ASSERT_EQ(tile.cols(), 10);
+                    for (Eigen::Index a = 0; a < 10; ++a)
+                        for (Eigen::Index b = 0; b < 10; ++b)
+                            EXPECT_DOUBLE_EQ(tile(a, b),
+                                             expected(2 * a + i, 2 * b + j));
+                }
+        EXPECT_EQ(chart->coordinates_count, 2);
+        EXPECT_EQ(chart->jacobian_count, 2);
+        EXPECT_THROW(tiles(-1, 0), std::out_of_range);
+        EXPECT_THROW(tiles(0, 2), std::out_of_range);
+    }
+}
+
 TEST(KernelOperatorTest, MeanProductHandlesEmptyObservationSets)
 {
     const gpr::Pullback kernel(makeWaterChart(), 1.3, 0.5);
@@ -285,6 +356,79 @@ gpr::Coord linearReferencePath()
 }
 
 }  // namespace
+
+TEST(KernelOperatorTest, PreparedMixedTilesPreserveAllChannelsAndOwnInputs)
+{
+    class LinearKernel final : public gpr::KernelOperator {
+    public:
+        Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                        const Eigen::MatrixXd& right,
+                                        Eigen::Index a,
+                                        Eigen::Index b) const override
+        {
+            if (a < 0 && b < 0)
+                return (left * right.transpose()).array() + 1.0;
+            if (a < 0) return left.col(b).replicate(1, right.rows());
+            if (b < 0)
+                return right.col(a).transpose().replicate(left.rows(), 1);
+            return Eigen::MatrixXd::Constant(left.rows(), right.rows(), a == b);
+        }
+    };
+    for (const bool mixed: {false, true}) {
+        SCOPED_TRACE(mixed);
+        Eigen::MatrixXd positions = linearReferencePath();
+        positions(1, 1) = 0.06;
+        positions(3, 7) = -0.04;
+        const Eigen::Index count = positions.rows();
+        gpr::KernelOperator::JointCovarianceTileFunction tiles;
+        Eigen::MatrixXd expected;
+        {
+            auto primitive = std::make_shared<gpr::SexpatCF>();
+            primitive->setConfInfo(makeTriatomicConfiguration());
+            primitive->setMagnSigma2(1.3);
+            primitive->setLengthScale(0.5);
+            const auto chart =
+                std::make_shared<gpr::geometry::AffineCoordinateChart>(
+                    positions.row(0).transpose(), Eigen::MatrixXd(0, 9));
+            auto manifold =
+                std::make_shared<gpr::ManifoldEnergyForceKernel>(chart, 0.7, 0.9);
+            std::shared_ptr<const gpr::KernelOperator> kernel =
+                std::make_shared<gpr::Sexpat>(primitive);
+            if (mixed)
+                kernel = std::make_shared<gpr::Sum>(
+                    std::vector<std::shared_ptr<const gpr::KernelOperator>>{
+                        kernel, std::make_shared<gpr::Pullback>(manifold),
+                        std::make_shared<LinearKernel>()});
+            expected = kernel->jointEnergyGradientCovariance(positions);
+            tiles = kernel->prepareJointCovarianceTiles(positions);
+            ASSERT_TRUE(tiles);
+            for (Eigen::Index a = -1; a < 9; ++a)
+                for (Eigen::Index b = -1; b < 9; ++b)
+                    EXPECT_LT(
+                        (expected.block((a + 1) * count, (b + 1) * count,
+                                        count, count) -
+                         kernel->covarianceBlock(positions, positions, a, b))
+                            .norm(),
+                        1e-12);
+            primitive->setMagnSigma2(200.0);
+            primitive->setLengthScale(0.01);
+            manifold->setLengthScale(1.7);
+        }
+        positions.setZero();
+        for (Eigen::Index i = count - 1; i >= 0; --i)
+            for (Eigen::Index j = 0; j < count; ++j) {
+                const Eigen::MatrixXd tile = tiles(i, j);
+                ASSERT_EQ(tile.rows(), 10);
+                ASSERT_EQ(tile.cols(), 10);
+                for (Eigen::Index a = 0; a < 10; ++a)
+                    for (Eigen::Index b = 0; b < 10; ++b)
+                        EXPECT_DOUBLE_EQ(tile(a, b),
+                                         expected(a * count + i, b * count + j));
+            }
+        EXPECT_THROW(tiles(count, 0), std::out_of_range);
+        EXPECT_THROW(tiles(0, -1), std::out_of_range);
+    }
+}
 
 TEST(KernelOperatorTest, FittedSexpatMeanOwnsParametersAndPairCoefficients)
 {
