@@ -38,6 +38,10 @@ struct MapObjectiveConfig {
     /// corresponding scale/df are positive, the shared objective applies the
     /// gpr::prior hierarchy; otherwise the weakly-informative defaults apply.
     bool use_configured_magn_prior = false;
+    /// Opt-in log-normal on magnSigma2. Off keeps the half-Cauchy or
+    /// configured half-Student-t magnitude prior. Takes precedence over
+    /// use_configured_magn_prior when both are set.
+    bool use_lognormal_magn_prior = false;
     gpr::PriorBase magn_prior;
     bool use_configured_lengthscale_prior = false;
     gpr::PriorBase lengthscale_prior;
@@ -291,6 +295,13 @@ inline double mapBayesPriorWeight(const MapObjectiveConfig& cfg) noexcept
     return cfg.barrier_strength;
 }
 
+inline bool mapLogNormalMagnPriorActive(const MapObjectiveConfig& cfg) noexcept
+{
+    return cfg.use_lognormal_magn_prior && cfg.magn_prior.getS2() > 0.0 &&
+           std::isfinite(cfg.magn_prior.getS2()) &&
+           std::isfinite(cfg.magn_prior.getMu());
+}
+
 inline bool mapMagnPriorActive(const MapObjectiveConfig& cfg) noexcept
 {
     return cfg.use_configured_magn_prior && cfg.magn_prior.getNu() > 0.0 &&
@@ -320,8 +331,9 @@ inline void mapConfigFromSettings(const gpr::ScgOptimizationSettings& settings,
     cfg.active_parameters = settings.active_parameters;
     cfg.use_tail_lower_barrier = settings.use_tail_lower_barrier;
     cfg.tail_lower_barrier = settings.tail_lower_barrier;
+    cfg.use_lognormal_magn_prior = settings.map_use_lognormal_magn_prior;
     cfg.use_configured_magn_prior = settings.map_use_configured_magn_prior;
-    if (cfg.use_configured_magn_prior) {
+    if (cfg.use_lognormal_magn_prior || cfg.use_configured_magn_prior) {
         cfg.magn_prior.setMu(settings.map_magn_prior_mu);
         cfg.magn_prior.setS2(settings.map_magn_prior_s2);
         cfg.magn_prior.setNu(settings.map_magn_prior_nu);
@@ -387,7 +399,19 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
     const double half_cauchy_A_sq = mapHalfCauchyASq(cfg.signal_variance);
 
     // --- magnitude prior on w(0) = log(magnSigma2) ---
-    if (mapMagnPriorActive(cfg)) {
+    if (mapLogNormalMagnPriorActive(cfg) && std::isfinite(w(0))) {
+        // log p(x) from PriorLogNormal.h, x = exp(w), plus the log
+        // Jacobian +w. The exp is never formed, so a huge positive
+        // amplitude (w large) stays finite:
+        //   -log p_log(w) = 0.5*log(2*pi*s2) + (w - mu)^2 / (2*s2).
+        const double mu = cfg.magn_prior.getMu();
+        const double s2 = cfg.magn_prior.getS2();
+        const double dw = w(0) - mu;
+        energy += bayes_prior_weight *
+                  (0.5 * std::log(2.0 * M_PI * s2) + 0.5 * dw * dw / s2);
+        if (gradient != nullptr)
+            (*gradient)(0) += bayes_prior_weight * (dw / s2);
+    } else if (mapMagnPriorActive(cfg)) {
         // PriorSqrtt on natural-space magnSigma2, reparameterised to log space
         // with Jacobian log p_log(w) = log p_nat(exp(w)) + w.
         gpr::PriorSqrtt prior_sqrtt;
@@ -520,7 +544,10 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
     const double bayes_prior_weight = mapBayesPriorWeight(cfg);
     const double half_cauchy_A_sq = mapHalfCauchyASq(cfg.signal_variance);
 
-    if (mapMagnPriorActive(cfg)) {
+    if (mapLogNormalMagnPriorActive(cfg) && std::isfinite(w(0))) {
+        const double dw = w(0) - cfg.magn_prior.getMu();
+        gradient(0) += bayes_prior_weight * (dw / cfg.magn_prior.getS2());
+    } else if (mapMagnPriorActive(cfg)) {
         gpr::PriorSqrtt prior_sqrtt;
         prior_sqrtt.setParameters(cfg.magn_prior);
         const double magn = std::exp(w(0));
@@ -617,7 +644,10 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
     const double half_cauchy_A_sq = mapHalfCauchyASq(cfg.signal_variance);
     double barrier_curvature = 0.0;
 
-    if (!mapMagnPriorActive(cfg)) {
+    if (mapLogNormalMagnPriorActive(cfg) && std::isfinite(w(0))) {
+        barrier_curvature += bayes_prior_weight * direction(0) * direction(0) /
+                             cfg.magn_prior.getS2();
+    } else if (!mapMagnPriorActive(cfg)) {
         const double sigma_m_sq = std::exp(w(0));
         const double denom = half_cauchy_A_sq + sigma_m_sq;
         const double half_cauchy_curv =

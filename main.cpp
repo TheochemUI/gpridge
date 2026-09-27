@@ -521,6 +521,9 @@ struct CliArgs {
     // itself defaults it off, so a dimer that never set it fitted without a
     // prior and the length scales were free to collapse.
     bool ls_prior = true;  // --ls-prior
+    // Log-normal prior on magnSigma2. Off keeps the half-Student-t /
+    // half-Cauchy magnitude prior. --gp-lognormal-magn-prior
+    bool lognormal_magn_prior = false;
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
     double variance_accept_tau = 0.0;  // --variance-accept-tau <threshold>
@@ -1328,6 +1331,18 @@ CliArgs parseCli(int argc, char** argv)
                            if (s == "false" || s == "0") args.ls_prior = false;
                        }
                    }));
+    parser.add(Option("--gp-lognormal-magn-prior")
+                   .argName("[BOOL]")
+                   .help("gp-lognormal-magn-prior [true|false] (bare=true, "
+                         "default false); log-normal prior on magnSigma2")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.lognormal_magn_prior = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0")
+                               args.lognormal_magn_prior = false;
+                       }
+                   }));
     parser.add(Option("--gp-model-profile")
                    .argName("NAME")
                    .help("gp-model-profile {chemgp|gprd_zbl|extended}")
@@ -1649,6 +1664,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setUseZBLPriorMean(cli.use_zbl_prior_mean);
     gp->setUseFFPriorMean(cli.use_ff_prior_mean);
     gp->setUseLsPrior(cli.ls_prior);
+    gp->setUseLogNormalMagnPrior(cli.lognormal_magn_prior);
     if (!cli.gp_population_prior.empty()) {
         std::ifstream table(cli.gp_population_prior);
         gpr::priors::PopulationPrior population;

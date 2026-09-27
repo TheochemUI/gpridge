@@ -11,6 +11,8 @@
 #include <cmath>
 #include <limits>
 
+#include "../../../gpr/prior/PriorGaussian.h"
+
 namespace gpr {
 namespace tests {
 
@@ -123,6 +125,66 @@ TEST_F(SexpAtTest, sexpat_lp)
 
     EXPECT_LE(fabs(lp - lp_ref), threshold)
         << "Value of `lp` is not equal to the expected one.";
+}
+
+TEST_F(SexpAtTest, lognormal_magn_prior_matches_formula)
+{
+    EXPECT_FALSE(sexpat.useLogNormalMagnPrior());
+
+    gpr::PriorBase parameters;
+    const double mu = 0.25;
+    const double s2 = 1.7;
+    parameters.setMu(mu);
+    parameters.setS2(s2);
+    sexpat.setPriorParametersLogNormal(parameters);
+    gpr::PriorBase length_prior;
+    length_prior.setMu(0.0);
+    length_prior.setS2(1.0);
+    sexpat.setPriorParametersGaussian(length_prior);
+    sexpat.setMagnSigma2(2.5);
+    sexpat.getLengthScaleRef().resize(1, 1);
+    const double length = 0.4;
+    sexpat.setLengthScale(length);
+
+    EXPECT_DOUBLE_EQ(sexpat.calculateLogPrior(), 0.0);
+
+    sexpat.setModelProfile(gpr::GPModelProfile::CHEMGP);
+    sexpat.setUseLogNormalMagnPrior(true);
+    const auto log_density = [mu, s2](double amplitude) {
+        const double log_x = std::log(amplitude);
+        return -0.5 * std::log(2.0 * M_PI * s2) - log_x -
+               (log_x - mu) * (log_x - mu) / (2.0 * s2);
+    };
+    const double x = 2.5;
+    gpr::PriorGaussian prior_gaussian;
+    prior_gaussian.setParameters(length_prior);
+    gpr::FieldMatrixd length_point(1, 1);
+    length_point(0, 0) = length;
+    const double lp_ref = log_density(x) + std::log(x) +
+                          prior_gaussian.calculateLogPrior(length_point) +
+                          std::log(length);
+    EXPECT_NEAR(sexpat.calculateLogPrior(), lp_ref, 1e-12);
+
+    const gpr::FieldMatrixd lpg = sexpat.calculateLogPriorGradient();
+    ASSERT_EQ(lpg.cols(), 2);
+    EXPECT_NEAR(lpg(0, 0), -(std::log(x) - mu) / s2, 1e-12);
+    const double length_grad =
+        prior_gaussian.calculateLogPriorGradient(length_point)(0, 0) * length +
+        1.0;
+    EXPECT_NEAR(lpg(0, 1), length_grad, 1e-12);
+
+    sexpat.setMagnSigma2(1.0e300);
+    EXPECT_TRUE(std::isfinite(sexpat.calculateLogPrior()));
+    const gpr::FieldMatrixd huge_grad = sexpat.calculateLogPriorGradient();
+    EXPECT_TRUE(std::isfinite(huge_grad(0, 0)));
+    EXPECT_NEAR(huge_grad(0, 0), -(std::log(1.0e300) - mu) / s2, 1e-9);
+
+    sexpat.setMagnSigma2(0.0);
+    EXPECT_FALSE(std::isfinite(sexpat.calculateLogPrior()));
+    sexpat.setMagnSigma2(-1.0);
+    EXPECT_FALSE(std::isfinite(sexpat.calculateLogPrior()));
+    const gpr::FieldMatrixd rejected = sexpat.calculateLogPriorGradient();
+    EXPECT_FALSE(std::isfinite(rejected(0, 0)));
 }
 
 TEST_F(SexpAtTest, sexpat_lpg)
