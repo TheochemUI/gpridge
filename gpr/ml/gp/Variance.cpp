@@ -697,6 +697,9 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
                 lik_gaussian ? lik_gaussian->getSigma2() : 0.0);
             const auto& psi = hssvd_basis_.leftSingularVectors();
             const auto& singular = hssvd_basis_.singularValues();
+            if (psi.rows() != cross.rows() || psi.cols() != singular.size() ||
+                !(noise > 0.0) || !std::isfinite(noise))
+                return std::numeric_limits<double>::quiet_NaN();
             using WideVector =
                 Eigen::Matrix<long double, Eigen::Dynamic, 1>;
             const WideVector weighted =
