@@ -134,6 +134,33 @@ TEST(ScalapackBackendTest, ConstantUpdatePreservesSmallNoiseAndInverse)
     EXPECT_TRUE(state.has_cached_L());
 }
 
+TEST(ScalapackBackendTest, ExplicitInverseKeepsCachedFactorAndSolvesConsistent)
+{
+    ScopedDistributedGrid grid(2, 0);
+    const gpr::EigenMatrix covariance = make_spd_3x3();
+    const gpr::EigenMatrix lower = covariance.llt().matrixL();
+    gpr::EigenMatrix other = covariance;
+    other.diagonal().array() += 4.0;
+    gpr::EigenMatrix implicit;
+    ASSERT_TRUE(gpr::linalg::cholesky(other, implicit));
+    gpr::linalg::cache_cholesky_inverse(implicit);
+
+    const gpr::EigenMatrix inverse = gpr::linalg::cholesky_inverse(lower);
+    ASSERT_EQ(inverse.rows(), 3);
+    EXPECT_LT((covariance * inverse - gpr::EigenMatrix::Identity(3, 3)).norm(),
+              1e-12);
+    EXPECT_LT((gather_cached_L(true) - lower).norm(), 1e-12);
+
+    const gpr::EigenMatrix cached;
+    const Eigen::Vector3d rhs(1.0, -2.0, 0.5);
+    const Eigen::VectorXd forward = gpr::linalg::forward_solve(cached, rhs);
+    EXPECT_LT((lower * forward - rhs).norm(), 1e-12);
+    const Eigen::VectorXd solution = gpr::linalg::back_solve(cached, forward);
+    EXPECT_LT((covariance * solution - rhs).norm(), 1e-12);
+    gpr::linalg::cache_cholesky_inverse(cached);
+    EXPECT_LT((gpr::linalg::cholesky_inverse(cached) - inverse).norm(), 1e-12);
+}
+
 TEST(ScalapackBackendTest, InverseEntriesRespectDescriptorLeadingDimension)
 {
     auto& state = gpr::linalg::DistributedState::instance();
