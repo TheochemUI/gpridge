@@ -855,6 +855,83 @@ TEST(ManifoldEnergyForceKernelTest,
 }
 
 TEST(ManifoldEnergyForceKernelTest,
+     OwnedWeightRowsCompensateCancellation)
+{
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    constexpr Eigen::Index rows = 35;
+    const Eigen::MatrixXd positions = queryPositions().topRows(1).replicate(rows, 1);
+    const Eigen::Index channels = positions.cols() + 1;
+    auto context = gpr::linalg::MpiContext::local();
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    context = runtime.communication()->view();
+#endif
+    Kernel kernel(makeChart(), 1.0, 0.8);
+    Eigen::MatrixXd weights = Eigen::MatrixXd::Zero(rows * channels,
+                                                    rows * channels);
+    // Identical geometries have unit energy covariance and zero log-length
+    // derivative. Both the column and row reductions must retain the units
+    // between opposite large terms: (1e16 + 1 - 1e16) + (1e16 + 2 - 1e16).
+    weights(0, 0) = 1e16;
+    weights(0, 1) = 1.0;
+    weights(0, 2) = -1e16;
+    weights(1, 0) = 1e16;
+    weights(2, 0) = 2.0;
+    weights(3, 0) = -1e16;
+    const auto select = [&](Eigen::Index first, Eigen::Index count) {
+        Eigen::MatrixXd block(count * channels, rows * channels);
+        for (Eigen::Index channel = 0; channel < channels; ++channel)
+            block.middleRows(channel * count, count) =
+                weights.middleRows(channel * rows + first, count);
+        return block;
+    };
+    const auto derivative = kernel.contractJointLogHyperparameterDerivatives(
+        positions, select, context, gpr::linalg::LocalExecutor(1));
+    EXPECT_DOUBLE_EQ(derivative(0), 3.0);
+    EXPECT_DOUBLE_EQ(derivative(1), 0.0);
+}
+
+TEST(ManifoldEnergyForceKernelTest,
+     OwnedWeightRowsAreReproducibleAcrossExecutionPartitions)
+{
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    constexpr Eigen::Index rows = 35;
+    Eigen::MatrixXd positions = queryPositions().topRows(1).replicate(rows, 1);
+    for (Eigen::Index i = 0; i < rows; ++i)
+        positions(i, 4) += 0.003 * i;
+    const Eigen::Index channels = positions.cols() + 1;
+    auto context = gpr::linalg::MpiContext::local();
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    context = runtime.communication()->view();
+#endif
+    Kernel kernel(makeChart(), 1.3, 0.8);
+    const auto select = [&](Eigen::Index first, Eigen::Index count) {
+        Eigen::MatrixXd block(count * channels, rows * channels);
+        for (Eigen::Index column = 0; column < block.cols(); ++column)
+            for (Eigen::Index channel = 0; channel < channels; ++channel)
+                for (Eigen::Index row = 0; row < count; ++row)
+                    block(channel * count + row, column) =
+                        std::sin(0.1 * (channel * rows + first + row) -
+                                 0.3 * column);
+        return block;
+    };
+    const auto expected = kernel.contractJointLogHyperparameterDerivatives(
+        positions, select, gpr::linalg::MpiContext::local(),
+        gpr::linalg::LocalExecutor(1));
+    std::vector<int> workers{1};
+    if (gpr::linalg::LocalExecutor::parallelAvailable()) workers.push_back(3);
+    for (const int threads: workers) {
+        const auto actual = kernel.contractJointLogHyperparameterDerivatives(
+            positions, select, context, gpr::linalg::LocalExecutor(threads));
+        EXPECT_DOUBLE_EQ(actual(0), expected(0));
+        EXPECT_DOUBLE_EQ(actual(1), expected(1));
+    }
+}
+
+TEST(ManifoldEnergyForceKernelTest,
      OwnedWeightRowsPropagateFailuresAndPermitIdleRanks)
 {
     using Kernel = gpr::ManifoldEnergyForceKernel;
