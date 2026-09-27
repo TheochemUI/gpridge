@@ -2253,7 +2253,8 @@ TEST_F(GaussianProcessRegressionTest,
     this->getLikGaussian().setSigma2(2e-4);
     EXPECT_FALSE(this->trainingFactorAppendable(7));
     this->getLikGaussian().setSigma2(1e-4);
-    const double constant = this->getConstantCovarianceFunction().getConstSigma2();
+    const double constant =
+        this->getConstantCovarianceFunction().getConstSigma2();
     this->getConstantCovarianceFunction().setConstSigma2(constant + 0.5);
     EXPECT_FALSE(this->trainingFactorAppendable(7));
     this->getConstantCovarianceFunction().setConstSigma2(constant);
