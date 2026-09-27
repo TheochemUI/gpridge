@@ -154,6 +154,84 @@ TEST(FeatomicEnvironmentTest, FrozenEnvironmentRetainsOnlyMovingDerivatives)
               0.0);
 }
 
+TEST(FeatomicEnvironmentTest, SelectedRowsPreserveFullSystemCovariance)
+{
+    gpr::AtomsConfiguration configuration;
+    configuration.positions.resize(1, 12);
+    configuration.positions << 0, 0, 0, 0.96, 0, 0, -0.24, 0.93, 0, 0.2, 0.4,
+        1.1;
+    configuration.atomicNrs.resize(1, 4);
+    configuration.atomicNrs << 8, 1, 6, 1;
+    configuration.is_frozen.resize(1, 4);
+    configuration.is_frozen << FROZEN_ATOM, MOVING_ATOM, FROZEN_ATOM, MOVING_ATOM;
+    configuration.atoms_mov.resize(2);
+    const auto selected =
+        gpr::FeatomicEnvironmentDescriptor::forConfiguration(configuration);
+    const gpr::FeatomicEnvironmentDescriptor full({8, 1, 6, 1});
+    Eigen::MatrixXd all(2, 12), moving(2, 6);
+    all.row(0) = configuration.positions;
+    all.row(1) = all.row(0);
+    all(1, 3) += 0.04;
+    all(1, 10) -= 0.03;
+    moving.leftCols(3) = all.middleCols(3, 3);
+    moving.rightCols(3) = all.rightCols(3);
+    for (Eigen::Index sample = 0; sample < all.rows(); ++sample) {
+        const auto expected = full(all.row(sample).transpose());
+        const auto actual = selected(moving.row(sample).transpose());
+        EXPECT_EQ(actual.atomic_numbers, expected.atomic_numbers);
+        EXPECT_TRUE(actual.values.isApprox(expected.values, 1e-13));
+        ASSERT_EQ(actual.jacobians.size(), 4);
+        for (Eigen::Index center = 0; center < 4; ++center) {
+            ASSERT_EQ(actual.jacobians[center].rows(), 6);
+            ASSERT_EQ(actual.jacobians[center].cols(), expected.values.cols());
+            EXPECT_TRUE(actual.jacobians[center].topRows(3).isApprox(
+                expected.jacobians[center].middleRows(3, 3), 1e-13));
+            EXPECT_TRUE(actual.jacobians[center].bottomRows(3).isApprox(
+                expected.jacobians[center].bottomRows(3), 1e-13));
+        }
+        EXPECT_GT(actual.jacobians[0].norm(), 0.0);
+        EXPECT_GT(actual.jacobians[2].norm(), 0.0);
+    }
+    const gpr::SpeciesEnvironmentKernel::LengthScales lengths{
+        {1, 0.3}, {6, 0.5}, {8, 0.4}};
+    const gpr::SpeciesEnvironmentKernel full_kernel(
+        [&full](const Eigen::VectorXd& x) { return full(x); }, lengths, 1.7);
+    const gpr::SpeciesEnvironmentKernel selected_kernel(selected, lengths, 1.7);
+    const Eigen::MatrixXd expected = full_kernel.jointEnergyGradientCovariance(all);
+    const Eigen::MatrixXd actual =
+        selected_kernel.jointEnergyGradientCovariance(moving);
+    const std::array<Eigen::Index, 7> channels{0, 4, 5, 6, 10, 11, 12};
+    ASSERT_EQ(actual.rows(), 14);
+    ASSERT_EQ(actual.cols(), 14);
+    for (Eigen::Index row = 0; row < actual.rows(); ++row)
+        for (Eigen::Index col = 0; col < actual.cols(); ++col)
+            EXPECT_NEAR(actual(row, col),
+                        expected(2 * channels[row / 2] + row % 2,
+                                 2 * channels[col / 2] + col % 2),
+                        1e-11);
+}
+
+TEST(FeatomicEnvironmentTest, AllMovingConfigurationPreservesEveryGradientRow)
+{
+    gpr::AtomsConfiguration configuration;
+    configuration.atomicNrs.resize(1, 3);
+    configuration.atomicNrs << 8, 1, 1;
+    configuration.atoms_mov.resize(3);
+    const auto configured =
+        gpr::FeatomicEnvironmentDescriptor::forConfiguration(configuration);
+    const gpr::FeatomicEnvironmentDescriptor direct({8, 1, 1});
+    Eigen::VectorXd positions(9);
+    positions << 0, 0, 0, 0.96, 0, 0, -0.24, 0.93, 0;
+    const auto actual = configured(positions), expected = direct(positions);
+    EXPECT_TRUE(actual.values.isApprox(expected.values, 1e-13));
+    ASSERT_EQ(actual.jacobians.size(), expected.jacobians.size());
+    for (Eigen::Index center = 0; center < 3; ++center) {
+        ASSERT_EQ(actual.jacobians[center].rows(), 9);
+        EXPECT_TRUE(actual.jacobians[center].isApprox(
+            expected.jacobians[center], 1e-13));
+    }
+}
+
 TEST(FeatomicEnvironmentTest, SlabWrappingPreservesDescriptorsAndJacobians)
 {
     Eigen::Matrix3d cell = Eigen::Matrix3d::Zero();
