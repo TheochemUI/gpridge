@@ -9628,6 +9628,63 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_LT((unchanged - background_covariance).norm(), 1e-10);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       SubsetVarianceUsesTheRegularizedPrincipalCovariance)
+{
+    const auto cfg = makePairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(cfg, 8, 31);
+    Observation training;
+    training.R = set.x.topLeftCorner(set.n_conf, 9);
+    training.E = set.y.head(set.n_conf);
+    training.G = EigenMatrix::Zero(set.n_conf, 9);
+    const std::vector<int> selected{0, 1, 4};
+    for (const bool nugget: {false, true}) {
+        SCOPED_TRACE(nugget);
+        configurePairLocalModel(*this, cfg, pairLocalTheta());
+        setUseZBLPriorMean(false);
+        GPRSetup setup;
+        setup.jitter_sigma2 = 1e-3;
+        setParameters(setup);
+        setPrincipledNugget(nugget);
+        setKappaMax(1000.0);
+        updateModelWithFullData(training);
+        ASSERT_TRUE(is_decomposed_succesfully);
+        EigenMatrix full, query = training.R.topRows(2);
+        query.array() += 0.03;
+        evaluateTrainingCovarianceMatrix(getRMatrix(), getRIndices(), full,
+                                         /*serial_per_rank=*/true);
+        full.diagonal().array() += setup.jitter_sigma2;
+        EigenMatrix query_rows, prior, cross;
+        Eigen::VectorXd query_indices;
+        aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+            query, query_rows, query_indices);
+        evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
+                                 query_indices, prior, /*serial_per_rank=*/true);
+        evaluateCovarianceMatrix(getRMatrix(), query_rows, getRIndices(),
+                                 query_indices, cross,
+                                 /*serial_per_rank=*/true);
+        std::vector<Eigen::Index> rows;
+        for (Eigen::Index channel = 0; channel < 10; ++channel)
+            for (const int configuration: selected)
+                rows.push_back(channel * set.n_conf + configuration);
+        EigenMatrix principal(rows.size(), rows.size());
+        EigenMatrix selected_cross(rows.size(), cross.cols());
+        for (Eigen::Index i = 0; i < principal.rows(); ++i) {
+            selected_cross.row(i) = cross.row(rows[i]);
+            for (Eigen::Index j = 0; j < principal.cols(); ++j)
+                principal(i, j) = full(rows[i], rows[j]);
+        }
+        const Eigen::LLT<EigenMatrix> factor(principal);
+        ASSERT_EQ(factor.info(), Eigen::Success);
+        const EigenMatrix expected =
+            prior - selected_cross.transpose() * factor.solve(selected_cross);
+        setVarianceSubsetConfigurationIds(selected);
+        EigenMatrix actual;
+        calculateObservationPosteriorCovariance(query, actual);
+        EXPECT_LT((actual - expected).norm(), 1e-10);
+    }
+}
+
 TEST(ActivePosteriorTest, FunctionalVarianceMatchesTheGlobalLatentCovariance)
 {
     const Observation full = activePosteriorTraining();
