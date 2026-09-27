@@ -45,6 +45,7 @@
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/ChainRealign.h"
 #include "gpr/auxiliary/IRAAlign.h"
+#include "gpr/auxiliary/LebedevLaikov.h"
 #include "gpr/auxiliary/MinImage.h"
 #include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/auxiliary/PairCutoff.h"
@@ -391,6 +392,13 @@ struct CliArgs {
     int mopac_spin = 0;              // --mopac-spin (OpenMOPAC excitations)
     int mopac_model = 4;             // --mopac-model (4 = AM1)
     long metatomic_rotations = 0;  // --metatomic-rotations N (SO(3) averaging)
+    // --metatomic-lebedev N: opt-in Lebedev-Laikov node set (6, 14, or 26)
+    // for SO(3) averaging. 0 keeps the rotation-count path unchanged.
+    int metatomic_lebedev = 0;
+    // --oracle-ira-align: rigid IRA frame immediately before each oracle
+    // energy evaluation. Default off, so a rotated geometry is evaluated
+    // as given.
+    bool oracle_ira_align = false;
     bool metatomic_so3_probe = false;      // --metatomic-so3-probe true|false
     bool metatomic_deterministic = false;  // --metatomic-deterministic bool
     MetatomicSO3Policy metatomic_so3_policy =
@@ -1182,6 +1190,14 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Oracle / potential", "--metatomic-rotations N",
      "SO(3) rotational averaging count for metatomic predictions. "
      "Default 0."},
+    {"Oracle / potential", "--metatomic-lebedev N",
+     "Opt-in Lebedev-Laikov node set for SO(3) averaging: 0 (off), "
+     "6, 14, or 26. Default 0, which leaves the rotation-count path "
+     "unchanged."},
+    {"Oracle / potential", "--oracle-ira-align <bool>",
+     "Rigid IRA alignment of each geometry onto the reactant "
+     "immediately before the oracle energy evaluation. Default false, "
+     "so a rotated geometry is evaluated unchanged."},
     {"Oracle / potential", "--metatomic-so3-probe <bool>",
      "Probe SO(3) sensitivity instead of applying the averaging policy. "
      "Default false."},
@@ -1664,6 +1680,21 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--mopac-spin", a.mopac_spin);
     intOpt("--mopac-model", a.mopac_model);
     longOpt("--metatomic-rotations", a.metatomic_rotations);
+    parser.add(Option("--metatomic-lebedev")
+                   .argName("N")
+                   .handler([&a, toStr](std::string_view v) {
+                       a.metatomic_lebedev =
+                           static_cast<int>(std::atol(toStr(v).c_str()));
+                       if (a.metatomic_lebedev != 0 &&
+                           a.metatomic_lebedev != 6 &&
+                           a.metatomic_lebedev != 14 &&
+                           a.metatomic_lebedev != 26) {
+                           std::cerr << "invalid --metatomic-lebedev: " << v
+                                     << " (expected 0, 6, 14, or 26)\n";
+                           std::exit(1);
+                       }
+                   }));
+    boolOpt("--oracle-ira-align", a.oracle_ira_align);
     boolOpt("--metatomic-so3-probe", a.metatomic_so3_probe);
     boolOpt("--metatomic-deterministic", a.metatomic_deterministic);
     parser.add(Option("--metatomic-so3-policy")
@@ -1860,6 +1891,8 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("uma_charge", std::to_string(a.uma_charge));
     add("uma_spin", std::to_string(a.uma_spin));
     add("metatomic_rotations", std::to_string(a.metatomic_rotations));
+    add("metatomic_lebedev", std::to_string(a.metatomic_lebedev));
+    add("oracle_ira_align", bstr(a.oracle_ira_align));
     add("metatomic_so3_probe", bstr(a.metatomic_so3_probe));
     add("metatomic_deterministic", bstr(a.metatomic_deterministic));
     add("metatomic_so3_policy",
@@ -3231,7 +3264,7 @@ int main(int argc, char** argv)
         potential_name == "metatomic" && metatomic_rotations > 0 &&
         metatomic_so3_policy == MetatomicSO3Policy::Adaptive &&
         !metatomic_so3_probe;
-    auto potential_factory = [potential_name, model_path, device, task_name,
+    auto base_potential_factory = [potential_name, model_path, device, task_name,
                               uma_charge, uma_spin, mopac_charge, mopac_spin,
                               mopac_model, metatomic_rotations,
                               metatomic_so3_policy, metatomic_so3_probe,
@@ -3418,6 +3451,58 @@ int main(int argc, char** argv)
 #endif
         std::cerr << "unknown potential: " << potential_name << "\n";
         std::exit(1);
+    };
+
+    // Both switches default off. The unwrapped factory keeps the batch
+    // surface and the metatomic rotation-count path bit-for-bit.
+    bool oracle_ira_align = cli.oracle_ira_align;
+    if (oracle_ira_align && (reactant.any_fixed || product.any_fixed)) {
+        std::cerr << "oracle-ira-align: frame has fixed atoms; rigid "
+                     "alignment skipped\n";
+        oracle_ira_align = false;
+    }
+    const int metatomic_lebedev = cli.metatomic_lebedev;
+    const double oracle_align_kmax = cli.endpoint_assign_kmax;
+    const Eigen::VectorXd oracle_align_reference = reactant.positions;
+    const std::vector<int> oracle_align_types = reactant.atomic_numbers;
+    auto potential_factory = [base_potential_factory, oracle_ira_align,
+                              metatomic_lebedev, oracle_align_kmax,
+                              oracle_align_reference, oracle_align_types] {
+        pot::PotentialWrapper inner = base_potential_factory();
+        if (!oracle_ira_align && metatomic_lebedev == 0) return inner;
+        return pot::PotentialWrapper::from_force_with_uncertainty(
+            [inner = std::move(inner), oracle_ira_align, metatomic_lebedev,
+             oracle_align_kmax, oracle_align_reference, oracle_align_types](
+                long N, const double* R, const int* atomicNrs, double* F,
+                double* U, double* energy_noise_rms, double* force_noise_rms,
+                const double* box) mutable {
+                Eigen::Map<const Eigen::VectorXd> given(R, 3 * N);
+                aux::OracleOrientation oriented =
+                    aux::orientGeometryForOracle(given, oracle_align_reference,
+                                                 oracle_align_types,
+                                                 oracle_ira_align,
+                                                 oracle_align_kmax);
+                const double* eval = oriented.passthrough
+                                         ? R
+                                         : oriented.positions.data();
+                auto evaluate = [&](const double* pos, double* forces,
+                                    double* energy, double* energy_noise,
+                                    double* force_noise) {
+                    inner.forceWithUncertainty(N, pos, atomicNrs, forces,
+                                               energy, energy_noise,
+                                               force_noise, box);
+                };
+                if (metatomic_lebedev == 0) {
+                    evaluate(eval, F, U, energy_noise_rms, force_noise_rms);
+                } else {
+                    aux::averageOverLebedev(N, eval, metatomic_lebedev,
+                                            evaluate, U, F, energy_noise_rms,
+                                            force_noise_rms);
+                }
+                if (!oriented.passthrough) {
+                    aux::pullForcesToCallerFrame(F, N, oriented.rotation);
+                }
+            });
     };
 
     // Reactant and product share the same atomic-number list (NEB
