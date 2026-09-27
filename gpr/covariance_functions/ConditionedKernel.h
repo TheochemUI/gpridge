@@ -29,6 +29,14 @@ public:
         Eigen::Index query_rows, Eigen::Index dimensions,
         const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
         const std::shared_ptr<linalg::DistributedState>& execution = {});
+    /// Condition the sum of two covariances without storing their joint sum.
+    /// An empty fixed covariance contributes zero.
+    [[nodiscard]] bool prepare(
+        const Eigen::MatrixXd& joint, const Eigen::MatrixXd& fixed,
+        Eigen::Index anchor_rows, Eigen::Index query_rows,
+        Eigen::Index dimensions, const Eigen::VectorXd& anchor_noise,
+        Eigen::MatrixXd& covariance,
+        const std::shared_ptr<linalg::DistributedState>& execution = {});
     /// Assemble anchor, cross, and query blocks separately. The anchor block
     /// becomes the factor storage without retaining a full joint matrix.
     [[nodiscard]] bool prepare(
@@ -48,12 +56,19 @@ public:
         std::shared_ptr<const KernelOperator> kernel, Coord anchors) &&;
 
 private:
+    template <typename Derived>
+    bool prepareJoint(
+        const Eigen::MatrixBase<Derived>& joint, Eigen::Index anchor_rows,
+        Eigen::Index query_rows, Eigen::Index dimensions,
+        const Eigen::VectorXd& anchor_noise, Eigen::MatrixXd& covariance,
+        const std::shared_ptr<linalg::DistributedState>& execution);
     bool prepareBlocks(
         Eigen::MatrixXd aa, const Eigen::MatrixXd& aq,
         const Eigen::MatrixXd& qq, const Eigen::VectorXd& anchor_noise,
         Eigen::MatrixXd& covariance,
         const std::shared_ptr<linalg::DistributedState>& execution);
-    void blocks(const Eigen::MatrixXd& matrix, Eigen::MatrixXd& aa,
+    template <typename Derived>
+    void blocks(const Eigen::MatrixBase<Derived>& matrix, Eigen::MatrixXd& aa,
                 Eigen::MatrixXd& aq, Eigen::MatrixXd& qq) const;
     Eigen::Index anchor_rows_ = 0, query_rows_ = 0, dimensions_ = 0;
     Eigen::MatrixXd weights_;

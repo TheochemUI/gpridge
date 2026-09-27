@@ -181,10 +181,11 @@ struct ResidualFitConditioning {
 
     bool prepare(const EigenMatrix& joint,
                  ConditionalKernelProjection& projection,
-                 EigenMatrix& covariance) const
+                 EigenMatrix& covariance,
+                 const EigenMatrix& fixed = {}) const
     {
         return prepareWith(fitAnchorCount(), fitNoise(), joint, projection,
-                           covariance);
+                           covariance, factor_execution, fixed);
     }
 
     /// One projection on every anchor, factorised locally: it outlives the
@@ -232,14 +233,15 @@ struct ResidualFitConditioning {
         Eigen::Index anchor_count, const Eigen::VectorXd& anchor_noise,
         const EigenMatrix& joint, ConditionalKernelProjection& projection,
         EigenMatrix& covariance,
-        const std::shared_ptr<linalg::DistributedState>& execution) const
+        const std::shared_ptr<linalg::DistributedState>& execution,
+        const EigenMatrix& fixed = {}) const
     {
         const Eigen::Index channels = anchors.cols() + 1;
         ScopedPhaseTimer timer(PhaseTimers::factorization_seconds);
         ++PhaseTimers::factorization_count;
         PhaseTimers::factorization_rows += anchor_count * channels;
         return projection.prepare(
-            joint, anchor_count, joint.rows() / channels - anchor_count,
+            joint, fixed, anchor_count, joint.rows() / channels - anchor_count,
             anchors.cols(), anchor_noise, covariance, execution);
     }
 
@@ -362,13 +364,10 @@ struct ChartFitObjective {
                 positions, communication, execution);
         }
         EigenMatrix covariance;
-        {
-            EigenMatrix joint = derivative;
-            if (fixed_covariance.size()) joint += fixed_covariance;
-            if (!conditioning.prepare(joint, projection, covariance) ||
-                !conditioning.condition(posterior, covariance))
-                return;
-        }
+        if (!conditioning.prepare(derivative, projection, covariance,
+                                  fixed_covariance) ||
+            !conditioning.condition(posterior, covariance))
+            return;
         result.energy = posterior.negativeLogLikelihood();
         // The fixed covariance is borrowed. Only the amplitude derivative
         // accompanies conditioning; the length derivative follows contraction.
