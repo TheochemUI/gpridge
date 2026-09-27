@@ -2620,7 +2620,9 @@ private:
                                             const Eigen::VectorXd& x1_ind,
                                             const Eigen::VectorXd& x2_ind,
                                             std::vector<double>& cov_dist,
-                                            int* desc);
+                                            int* desc,
+                                            linalg::BackendContext* workspace = nullptr,
+                                            bool lower_only = false);
 #endif
 
 public:

@@ -997,26 +997,8 @@ bool GaussianProcessRegression::prepareVarianceSubset(
             local_x.row(block * m + j) = R_matrix.row(src);
             local_ind(block * m + j) = R_indices(src);
         }
-    // The training covariance of the subset carries the likelihood
-    // noise and the nugget of the full model.
-    EigenMatrix local_kernel;
-    evaluateTrainingCovarianceMatrix(local_x, local_ind, local_kernel,
-                                     /*serial_per_rank=*/true);
-    if (local_kernel.rows() != m * repeat ||
-        local_kernel.cols() != m * repeat || !local_kernel.allFinite())
-        return false;
-    const double subset_nugget = kernelNuggetCoefficient(local_kernel.rows());
     const double full_nugget = kernelNuggetCoefficient(R_matrix.rows());
-    if (full_nugget != subset_nugget) {
-        // Remove statistical noise before recovering the signal diagonal.
-        // A principal covariance block retains the full model's nugget.
-        const Eigen::VectorXd signal_diagonal =
-            (local_kernel.diagonal() - likelihoodDiagonal(local_x)) /
-            (1.0 + subset_nugget);
-        local_kernel.diagonal().noalias() +=
-            (full_nugget - subset_nugget) * signal_diagonal;
-    }
-    if (jitter_sigma2 > 0.0) local_kernel.diagonal().array() += jitter_sigma2;
+    double diagonal_shift = std::max(0.0, jitter_sigma2);
     if (use_correction_) {
         const Eigen::Index full_rows = R_matrix.rows();
         const double trace =
@@ -1028,7 +1010,7 @@ bool GaussianProcessRegression::prepareVarianceSubset(
         const double denominator =
             1.0 / correction_eps_ - static_cast<double>(full_rows) * full_rows;
         if (std::abs(denominator) > 1e-30)
-            local_kernel.diagonal().array() += trace * trace / denominator;
+            diagonal_shift += trace * trace / denominator;
     }
     // The subset owns its factor; its solves cannot replace the background
     // posterior's factor. Distributed backends share the process group and
@@ -1039,11 +1021,70 @@ bool GaussianProcessRegression::prepareVarianceSubset(
         background_execution.communication());
     subset_backend->distributed().configure(background_execution.block_size(),
                                             background_execution.nprow());
+    // The factor stores observation-major rows. Assemble its lower blocks
+    // on their owners without a replicated subset covariance.
+    EigenMatrix ordered_x(local_x.rows(), local_x.cols());
+    Eigen::VectorXd ordered_ind(local_ind.size());
+    for (Eigen::Index observation = 0; observation < m; ++observation)
+        for (Eigen::Index channel = 0; channel < repeat; ++channel) {
+            const Eigen::Index source = channel * m + observation;
+            const Eigen::Index destination = observation * repeat + channel;
+            ordered_x.row(destination) = local_x.row(source);
+            ordered_ind(destination) = local_ind(source);
+        }
+    int descriptor[9];
+    std::vector<double> distributed_kernel;
+    assembleCrossCovarianceDistributed(
+        ordered_x, ordered_x, ordered_ind, ordered_ind, distributed_kernel,
+        descriptor, subset_backend.get(), /*lower_only=*/true);
+    auto& execution = subset_backend->distributed();
+    const Eigen::VectorXd noise = likelihoodDiagonal(ordered_x);
+    for (int row = 0; row < ordered_x.rows(); ++row) {
+        if (!execution.owns_global_entry(row, row)) continue;
+        const int local_row = execution.local_index_for_global(
+            row, execution.block_size(), execution.myrow(), execution.nprow());
+        const int local_col = execution.local_index_for_global(
+            row, execution.block_size(), execution.mycol(), execution.npcol());
+        double& entry = distributed_kernel[static_cast<std::size_t>(local_row) +
+            static_cast<std::size_t>(local_col) * descriptor[8]];
+        entry += full_nugget * entry;
+        entry += noise(row);
+        entry += diagonal_shift;
+    }
+    int finite = std::all_of(distributed_kernel.begin(), distributed_kernel.end(),
+                             [](double value) { return std::isfinite(value); });
+    const auto communication = subset_backend->mpi();
+    if (communication.is_distributed())
+        MPI_Allreduce(MPI_IN_PLACE, &finite, 1, MPI_INT, MPI_MIN,
+                       communication.comm);
+    if (!finite) return false;
+    EigenMatrix subset_factor;
+    const bool factorized = subset_backend->cholesky_distributed(
+        std::move(distributed_kernel), descriptor,
+        static_cast<int>(ordered_x.rows()), subset_factor);
 #else
     auto subset_backend = std::make_shared<linalg::BackendContext>();
-#endif
+    EigenMatrix local_kernel;
+    evaluateTrainingCovarianceMatrix(local_x, local_ind, local_kernel,
+                                     /*serial_per_rank=*/true);
+    if (local_kernel.rows() != m * repeat ||
+        local_kernel.cols() != m * repeat || !local_kernel.allFinite())
+        return false;
+    const double subset_nugget = kernelNuggetCoefficient(local_kernel.rows());
+    if (full_nugget != subset_nugget) {
+        // Remove statistical noise before recovering the signal diagonal.
+        // A principal covariance block retains the full model's nugget.
+        const Eigen::VectorXd signal_diagonal =
+            (local_kernel.diagonal() - likelihoodDiagonal(local_x)) /
+            (1.0 + subset_nugget);
+        local_kernel.diagonal().noalias() +=
+            (full_nugget - subset_nugget) * signal_diagonal;
+    }
+    local_kernel.diagonal().array() += diagonal_shift;
     EigenMatrix subset_factor;
-    if (!subset_backend->cholesky(local_kernel, subset_factor)) {
+    const bool factorized = subset_backend->cholesky(local_kernel, subset_factor);
+#endif
+    if (!factorized) {
         variance_subset_backend_.reset();
         variance_subset_factor_.resize(0, 0);
         variance_subset_ids_.clear();
@@ -1072,8 +1113,20 @@ bool GaussianProcessRegression::varianceSubsetSolve(
         solved.cols() != rows.rows())
         return false;
     if (!variance_subset_backend_) return false;
+#ifdef GPR_LINALG_SCALAPACK
+    const Eigen::Index channels = variance_subset_rows_.cols();
+    const Eigen::Index observations = solved.rows() / channels;
+    EigenMatrix ordered(solved.rows(), solved.cols());
+    for (Eigen::Index observation = 0; observation < observations; ++observation)
+        for (Eigen::Index channel = 0; channel < channels; ++channel)
+            ordered.row(observation * channels + channel) =
+                solved.row(channel * observations + observation);
+    solved = variance_subset_backend_->forward_solve_mat(
+        variance_subset_factor_, ordered);
+#else
     solved = variance_subset_backend_->forward_solve_mat(
         variance_subset_factor_, solved);
+#endif
     return true;
 }
 
