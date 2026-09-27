@@ -9571,6 +9571,63 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(varianceSubsetQueriesForTesting(), queries);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       SubsetFactorsMatchFreshModelsAndPreserveTheBackground)
+{
+    const auto cfg = makePairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(cfg, 8, 31);
+    Observation training;
+    training.R = set.x.topLeftCorner(set.n_conf, 9);
+    training.E = set.y.head(set.n_conf);
+    training.G.resize(set.n_conf, 9);
+    for (Eigen::Index dim = 0; dim < 9; ++dim)
+        training.G.col(dim) = set.y.segment((dim + 1) * set.n_conf, set.n_conf);
+    configurePairLocalModel(*this, cfg, pairLocalTheta());
+    setUseZBLPriorMean(false);
+    updateModelWithFullData(training);
+    ASSERT_TRUE(is_decomposed_succesfully);
+    Observation query;
+    query.R = training.R.topRows(2);
+    query.R.array() += 0.03;
+    calculatePotentialDispatched(query);
+    const Observation background_mean = query;
+    EigenMatrix background_covariance;
+    calculateObservationPosteriorCovariance(query.R, background_covariance);
+    for (const std::vector<int> selected:
+         {std::vector<int>{0, 1, 4}, std::vector<int>{2, 5},
+          std::vector<int>{0, 1, 4}}) {
+        setVarianceSubsetConfigurationIds(selected);
+        EigenMatrix covariance;
+        calculateObservationPosteriorCovariance(query.R, covariance);
+        Observation subset;
+        subset.R.resize(selected.size(), 9);
+        subset.E.resize(selected.size(), 1);
+        subset.G.resize(selected.size(), 9);
+        for (Eigen::Index row = 0; row < subset.R.rows(); ++row) {
+            subset.R.row(row) = training.R.row(selected[row]);
+            subset.E(row, 0) = training.E(selected[row], 0);
+            subset.G.row(row) = training.G.row(selected[row]);
+        }
+        GaussianProcessRegression reference;
+        configurePairLocalModel(reference, cfg, pairLocalTheta());
+        reference.setUseZBLPriorMean(false);
+        reference.updateModelWithFullData(subset);
+        ASSERT_TRUE(reference.isDecomposedSuccessfully());
+        EigenMatrix expected, cached;
+        reference.calculateObservationPosteriorCovariance(query.R, expected);
+        calculateObservationPosteriorCovariance(query.R, cached);
+        EXPECT_LT((covariance - expected).norm(), 1e-10);
+        EXPECT_LT((cached - expected).norm(), 1e-10);
+        calculatePotentialDispatched(query);
+        EXPECT_LT((query.E - background_mean.E).norm(), 1e-10);
+        EXPECT_LT((query.G - background_mean.G).norm(), 1e-10);
+    }
+    setVarianceSubsetConfigurationIds({});
+    EigenMatrix unchanged;
+    calculateObservationPosteriorCovariance(query.R, unchanged);
+    EXPECT_LT((unchanged - background_covariance).norm(), 1e-10);
+}
+
 TEST(ActivePosteriorTest, FunctionalVarianceMatchesTheGlobalLatentCovariance)
 {
     const Observation full = activePosteriorTraining();
