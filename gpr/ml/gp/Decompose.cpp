@@ -296,7 +296,8 @@ bool GaussianProcessRegression::buildDualDescriptors(
     const Eigen::Index N_im = x.rows() / repeat;
     if (N_im <= 0) return false;
     const std::vector<int> feat_pt =
-        InverseDistanceDescriptor::featurePairtypes(atoms_config);
+        InverseDistanceDescriptor::featurePairtypes(
+            sexpat_cov_func->getConfInfo());
     const auto& ls = sexpat_cov_func->getLengthScaleRef();  // 1 x n_pt
     const Eigen::Index dfeat = static_cast<Eigen::Index>(feat_pt.size());
     if (dfeat <= 0) return false;
@@ -318,7 +319,8 @@ bool GaussianProcessRegression::buildDualDescriptors(
         Coord xr = x.block(i, 0, 1, D_cart);  // (1 x D_cart) position
         Eigen::VectorXd q;
         EigenMatrix J;
-        InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
+        InverseDistanceDescriptor::computeWithJacobian(
+            xr, sexpat_cov_func->getConfInfo(), q, J);
         if (q.size() != dfeat || J.rows() != dfeat || J.cols() != D_cart)
             return false;
         Q.row(i) = q.transpose();
@@ -837,7 +839,8 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
         Coord xr = image1.R.row(i);
         Eigen::VectorXd q;
         EigenMatrix J;
-        InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
+        InverseDistanceDescriptor::computeWithJacobian(
+            xr, sexpat_cov_func->getConfInfo(), q, J);
         for (Eigen::Index k = 0; k < dfeat; ++k)
             Qtil(i, k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
         Eigen::MatrixXd Js = J;  // dfeat x D
@@ -971,7 +974,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     EigenMatrix J;
     EigenMatrix HJ_direction;
     InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
-        xr, atoms_config, direction, q, J, HJ_direction);
+        xr, sexpat_cov_func->getConfInfo(), direction, q, J, HJ_direction);
 
     Eigen::MatrixXd Qtil(1, dfeat);
     Eigen::MatrixXd Dqtil(1, dfeat);
@@ -1017,7 +1020,8 @@ std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
     Coord xr = R.row(0);
     Eigen::VectorXd q;
     EigenMatrix J;
-    InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
+    InverseDistanceDescriptor::computeWithJacobian(
+            xr, sexpat_cov_func->getConfInfo(), q, J);
     if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof) return {};
 
     Eigen::RowVectorXd qtil(dfeat);
@@ -1065,7 +1069,8 @@ GaussianProcessRegression::selectHssvdLocalActiveSetForPositions(
         Coord xr = positions.row(r);
         Eigen::VectorXd q;
         EigenMatrix J;
-        InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
+        InverseDistanceDescriptor::computeWithJacobian(
+            xr, sexpat_cov_func->getConfInfo(), q, J);
         if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof)
             return {};
         for (Eigen::Index k = 0; k < dfeat; ++k) {
@@ -1227,7 +1232,8 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     Coord xr = R.row(0);
     Eigen::VectorXd q;
     EigenMatrix J;
-    InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
+    InverseDistanceDescriptor::computeWithJacobian(
+            xr, sexpat_cov_func->getConfInfo(), q, J);
     if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof) return false;
 
     Eigen::RowVectorXd qtil(dfeat);
@@ -1450,7 +1456,8 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
         EigenMatrix HJ_direction;
         const Eigen::VectorXd direction = directions.col(column);
         InverseDistanceDescriptor::computeDirectionalHessian(
-            prepared.R.row(0), atoms_config, direction, HJ_direction);
+            prepared.R.row(0), sexpat_cov_func->getConfInfo(), direction,
+            HJ_direction);
         if (HJ_direction.rows() != prepared.Jtil.rows() ||
             HJ_direction.cols() != directions.rows()) {
             return false;
@@ -1818,7 +1825,8 @@ bool GaussianProcessRegression::assembleHssvdDualCrossCovariance(
         Coord xr = positions.row(m);
         Eigen::VectorXd q;
         EigenMatrix J;
-        InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
+        InverseDistanceDescriptor::computeWithJacobian(
+            xr, sexpat_cov_func->getConfInfo(), q, J);
         if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof) {
             Kstar.resize(0, 0);
             if (prior_diag != nullptr) prior_diag->resize(0);
