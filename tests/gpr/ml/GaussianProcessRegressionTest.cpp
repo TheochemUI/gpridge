@@ -7541,10 +7541,10 @@ TEST_F(GaussianProcessRegressionTest,
     }
     ASSERT_TRUE(this->decomposeCovarianceMatrix(x_prefix, x_prefix_ind));
 
+    // The covariance reads the kernel configuration, not atoms_config.
     gpr::AtomsConfiguration cutoff = conf_info;
     cutoff.pair_cutoff = 2.5;
     cutoff.pair_cutoff_width = 0.2;
-    this->updateConfiguration(cutoff);
     this->getSexpAtCovarianceFunction().setConfInfo(cutoff);
     this->resetIncrementalCholeskyCountersForTesting();
     ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
@@ -7560,7 +7560,6 @@ TEST_F(GaussianProcessRegressionTest,
     fresh.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
     fresh.getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
     fresh.getSexpAtCovarianceFunction().setConfInfo(cutoff);
-    fresh.updateConfiguration(cutoff);
     ASSERT_TRUE(fresh.decomposeCovarianceMatrix(x1, x1_ind));
     ASSERT_EQ(this->C.rows(), fresh.C.rows());
     for (Eigen::Index row = 0; row < this->C.rows(); ++row) {
@@ -7571,13 +7570,21 @@ TEST_F(GaussianProcessRegressionTest,
     }
 
     gpr::AtomsConfiguration retyped = cutoff;
-    if (retyped.atoms_mov.type.size() > 0)
-        retyped.atoms_mov.type(0) = retyped.atoms_mov.type(0) + 1;
-    if (retyped.atoms_froz_active.type.size() > 0)
-        retyped.atoms_froz_active.type(0) =
-            retyped.atoms_froz_active.type(0) + 1;
-    if (retyped.pairtype.size() > 0) retyped.pairtype(0) = -1;
-    this->updateConfiguration(retyped);
+    const Eigen::Index type_rows = retyped.pairtype.rows();
+    const Eigen::Index type_cols = retyped.pairtype.cols();
+    auto remap_type = [&](auto& type_matrix) {
+        if (type_matrix.size() == 0 || type_rows <= 1 || type_cols <= 0) return;
+        const Eigen::Index current = type_matrix(0);
+        const Eigen::Index wrapped =
+            current >= 0 && current < type_rows ? (current + 1) % type_rows
+                                                : 0;
+        type_matrix(0) = wrapped;
+    };
+    remap_type(retyped.atoms_mov.type);
+    remap_type(retyped.atoms_froz_active.type);
+    if (type_rows > 0 && type_cols > 1) {
+        std::swap(retyped.pairtype(0, 0), retyped.pairtype(0, 1));
+    }
     this->getSexpAtCovarianceFunction().setConfInfo(retyped);
     this->resetIncrementalCholeskyCountersForTesting();
     ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
@@ -7593,7 +7600,6 @@ TEST_F(GaussianProcessRegressionTest,
     retyped_fresh.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
     retyped_fresh.getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
     retyped_fresh.getSexpAtCovarianceFunction().setConfInfo(retyped);
-    retyped_fresh.updateConfiguration(retyped);
     ASSERT_TRUE(retyped_fresh.decomposeCovarianceMatrix(x1, x1_ind));
     ASSERT_EQ(this->C.rows(), retyped_fresh.C.rows());
     for (Eigen::Index row = 0; row < this->C.rows(); ++row) {
