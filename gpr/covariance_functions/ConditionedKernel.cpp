@@ -14,9 +14,6 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include "../linalg/DistributedState.h"
 #endif
-#ifdef GPR_LINALG_SCALAPACK
-#include "../linalg/DistributedState.h"
-#endif
 
 namespace gpr {
 namespace {
