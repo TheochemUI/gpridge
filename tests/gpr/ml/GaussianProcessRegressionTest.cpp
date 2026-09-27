@@ -5615,6 +5615,9 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient_skips_nonfinite)
 TEST_F(GaussianProcessRegressionTest,
        GeometryObjectiveRejectsRankLocalNonFiniteEnergyCollectively)
 {
+#ifdef GPR_LINALG_SCALAPACK
+    linalg::DistributedState::instance().initialize();
+#endif
     RankLocalNonFiniteEnergyRegression model;
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(model, conf_info);
@@ -9265,7 +9268,7 @@ TEST_F(GaussianProcessRegressionTest,
     const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 8, 31);
     gpr::Observation training;
     training.R = set.x.topRows(set.n_conf);
-    training.E = set.y.head(set.n_conf).transpose();
+    training.E = set.y.head(set.n_conf);
     training.G.resize(set.n_conf, 9);
     for (Eigen::Index dim = 0; dim < 9; ++dim)
         training.G.col(dim) = set.y.segment((dim + 1) * set.n_conf, set.n_conf);
