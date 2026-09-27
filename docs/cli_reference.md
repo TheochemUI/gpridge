@@ -92,7 +92,7 @@ training set is seeded, not how the path is initialized).
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--neb-band-engine <kind>` | string | `dest-lbfgs` when dest rgmin is linked, else `internal-lbfgs` | Inner-band stepper. `dest-lbfgs` is dest rgmin L-BFGS and the production default when `USE_RGMIN`. `dest-fire` is dest rgmin FIRE2 (eOn's band default; the NEB force is non-conservative). `dest-rgsaddle` is dest rgsaddle BandSession (`DestRgsaddleBandEngine`) when `rgsaddle_library` loads; it needs `--rgsaddle-library` and does not need dest rgmin. `internal-lbfgs` is the parity harness. Unknown names exit 1. |
-| `--neb-lbfgs-max-move <A>` | double | 0.1 | Maximum per-step displacement (eOn `nebmmf` parity). |
+| `--neb-lbfgs-max-move <A>` | double | 0.1 | Unweighted per-atom Cartesian cap in Angstrom, not a mass-weighted Matter displacement. |
 | `--neb-lbfgs-memory N` | int | 20 | L-BFGS history length. |
 | `--neb-lbfgs-inverse-curvature <c>` | double | 0.01 | Initial inverse-curvature scale. |
 | `--neb-lbfgs-finite-difference <eps>` | double | 1e-6 | Finite-difference step for curvature estimation. |

@@ -744,9 +744,11 @@ struct GPNEBConfig {
     /// band, which carries the same leak); the leak is always reported.
     bool band_leak_bound = false;
     double lbfgs_max_move = 0.1;  // GP-OIE band L-BFGS max per-atom
-                                  // displacement. Matches the eOn
-                                  // nebmmf reference config:
-                                  // [Optimizer] max_move = 0.1.
+                                  // Cartesian displacement, Angstrom.
+                                  // Unweighted: not eOn's mass-weighted
+                                  // Matter cap. The numeric default
+                                  // matches the eOn nebmmf reference
+                                  // config [Optimizer] max_move = 0.1.
                                   // eOn's general optimizer default is
                                   // 0.2, but the NEB chain L-BFGS is
                                   // run with a 2x tighter cap because
@@ -2567,6 +2569,14 @@ void emitMaxMoveTrustRegionWarning(double max_move, bool& warned);
 [[nodiscard]] double maxBandMotion(const Eigen::VectorXd& step,
                                    Eigen::Index image_dof);
 
+/// Unweighted per-atom Cartesian cap. @p max_move is a length in
+/// Angstrom: the largest atom's Euclidean norm is scaled to at most
+/// that length, and every other component of @p step takes the same
+/// scale. This is not a mass-weighted Matter displacement. eOn weights
+/// its cap by the Matter object; limitBandMotion and the dest engines'
+/// atom clips do not divide the step by mass. Non-positive or
+/// non-finite @p max_move returns a zero step. The numeric default
+/// elsewhere stays 0.1.
 [[nodiscard]] Eigen::VectorXd limitBandMotion(const Eigen::VectorXd& step,
                                               Eigen::Index image_dof,
                                               double max_move);
@@ -2620,6 +2630,8 @@ public:
     [[nodiscard]] virtual Eigen::VectorXd stepPositions(
         const Eigen::VectorXd& positions, const Eigen::VectorXd& step) const;
     [[nodiscard]] virtual double maxMotion(const Eigen::VectorXd& step) const;
+    /// Same unweighted per-atom Cartesian cap as limitBandMotion
+    /// (Angstrom). Not a mass-weighted Matter displacement.
     [[nodiscard]] virtual Eigen::VectorXd limitMotion(
         const Eigen::VectorXd& step, double max_move) const;
     /// Merit function value at the current positions (after refresh): the

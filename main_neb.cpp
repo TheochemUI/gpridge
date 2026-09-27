@@ -286,7 +286,10 @@ struct CliArgs {
     bool oie_fixed_point_reparam =
         true;                      // --oie-fixed-point-reparam true|false
     bool oie_hook_reparam = true;  // --oie-hook-reparam true|false
-    double lbfgs_max_move = 0.1;   // --neb-lbfgs-max-move (eOn nebmmf parity)
+    double lbfgs_max_move = 0.1;   // --neb-lbfgs-max-move: unweighted
+                                   // per-atom Cartesian cap (Angstrom),
+                                   // not an eOn mass-weighted Matter
+                                   // displacement. Numeric default 0.1.
     int lbfgs_memory = 20;         // --neb-lbfgs-memory
 #ifdef USE_RGMIN
     std::string band_engine = "dest-lbfgs";  // --neb-band-engine
@@ -788,7 +791,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "(rgsaddle Riemannian trust region RTR-tCG on the band, same "
      "library), or internal-lbfgs (parity harness)."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-max-move <A>",
-     "Maximum per-step displacement (eOn nebmmf parity). Default 0.1."},
+     "Unweighted per-atom Cartesian cap in Angstrom, not a mass-weighted "
+     "Matter displacement. Default 0.1."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-memory N",
      "L-BFGS history length. Default 20."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-inverse-curvature <c>",
