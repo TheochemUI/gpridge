@@ -2295,6 +2295,66 @@ TEST_F(GaussianProcessRegressionTest, AppendedFactorMatchesRefactorization)
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       AppendAfterObjectiveTrialMatchesFreshPosterior)
+{
+    const auto configuration = makePairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(configuration, 5, 59, 0.15);
+    const Observation all = makePairPotentialObservation(configuration, set);
+    const auto prepare = [&](GaussianProcessRegression& model) {
+        configurePairLocalModel(model, configuration, pairLocalTheta());
+        model.getLikGaussian().setSigma2(0.01);
+        model.setUseZBLPriorMean(false);
+        model.setDisableOutputNormalization(true);
+    };
+    prepare(*this);
+    this->updateModelWithFullData(headObservation(all, 3));
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    const Eigen::VectorXd theta =
+        this->getSexpAtCovarianceFunction().combineParameters();
+    const auto appends = this->distributedFactorAppendsForTesting();
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(
+        this->R_matrix, this->R_indices, geometry));
+    Eigen::VectorXd trial = theta;
+    trial(0) += std::log(2.0);
+    ASSERT_TRUE(std::isfinite(this->evaluateEnergyFromGeometry(
+        trial, geometry, this->R_matrix, this->R_indices,
+        this->energy_and_gradient)));
+    this->getSexpAtCovarianceFunction().setParameters(theta);
+    EXPECT_FALSE(this->trainingFactorAppendable(all.R.rows()));
+    this->updateModelWithFullData(all);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    EXPECT_EQ(this->distributedFactorAppendsForTesting(), appends);
+    const Eigen::VectorXd weights = this->getAlpha();
+    Observation query;
+    query.R = all.R.bottomRows(2);
+    query.R.array() += 0.02;
+    this->calculatePotentialDispatched(query);
+    Observation variance;
+    variance.R = query.R;
+    this->calculateVarianceDispatched(variance);
+
+    GaussianProcessRegression fresh;
+    prepare(fresh);
+    fresh.updateModelWithFullData(all);
+    ASSERT_TRUE(fresh.isDecomposedSuccessfully());
+    EXPECT_LE((weights - fresh.getAlpha()).norm(),
+              1e-9 * (1.0 + fresh.getAlpha().norm()));
+    Observation reference;
+    reference.R = query.R;
+    fresh.calculatePotentialDispatched(reference);
+    EXPECT_LE((query.E - reference.E).norm(),
+              1e-9 * (1.0 + reference.E.norm()));
+    EXPECT_LE((query.G - reference.G).norm(),
+              1e-9 * (1.0 + reference.G.norm()));
+    fresh.calculateVarianceDispatched(reference);
+    EXPECT_LE((variance.E - reference.E).norm(),
+              1e-9 * (1.0 + reference.E.norm()));
+    EXPECT_LE((variance.G - reference.G).norm(),
+              1e-9 * (1.0 + reference.G.norm()));
+}
+
+TEST_F(GaussianProcessRegressionTest,
        AppendAfterKernelDomainChangeMatchesFreshPosterior)
 {
     const AtomsConfiguration base = makePairLocalConfiguration();
