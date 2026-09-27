@@ -160,6 +160,7 @@ public:
     void verifyLocalForceBasinUsesConfiguredNorm();
     void verifyTrustedGlobalDimerStepCanIncreaseResidual();
     void verifyMeasuredRotationStopsAtResolution();
+    void verifyMeasuredRotationIgnoresEnergyResolution();
     void verifyHyperparameterPoolFollowsTheFootprint();
     void verifyFixedThetaRefreshConditionsWithoutRebuild();
     void verifyHigherIndexCannotConvergeAfterRecovery(
