@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+
+#include <gtest/gtest.h>
+
+#include <Eigen/Cholesky>
+#include <cmath>
+#include <memory>
+#include <stdexcept>
+
+#include "gpr/covariance_functions/ConditionedKernel.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "gpr/linalg/DistributedState.h"
+#endif
+
+namespace {
+class GaussianKernel final : public gpr::KernelOperator {
+public:
+    Eigen::MatrixXd covarianceBlock(
+        const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
+        Eigen::Index a, Eigen::Index b) const override
+    {
+        Eigen::MatrixXd result(left.rows(), right.rows());
+        for (Eigen::Index i = 0; i < left.rows(); ++i) {
+            for (Eigen::Index j = 0; j < right.rows(); ++j) {
+                const Eigen::VectorXd delta = left.row(i) - right.row(j);
+                double entry = std::exp(-0.5 * delta.squaredNorm());
+                if (a >= 0 && b >= 0)
+                    entry *= (a == b ? 1.0 : 0.0) - delta(a) * delta(b);
+                else if (a >= 0)
+                    entry *= -delta(a);
+                else if (b >= 0)
+                    entry *= delta(b);
+                result(i, j) = entry;
+            }
+        }
+        return result;
+    }
+
+    Eigen::MatrixXd jointEnergyGradientCovariance(
+        const Eigen::MatrixXd& positions) const override
+    {
+        if (positions.rows() > 3)
+            throw std::length_error("joint anchor-query assembly exceeds storage");
+        return KernelOperator::jointEnergyGradientCovariance(positions);
+    }
+};
+}  // namespace
+
+TEST(ConditionedKernelProjection, SeparateBlocksMatchDenseConditioning)
+{
+    auto kernel = std::make_shared<GaussianKernel>();
+    gpr::Coord anchors(3, 2), query(2, 2);
+    anchors << -0.7, 0.2, 0.1, -0.4, 0.8, 0.6;
+    query << -0.3, 0.5, 0.7, -0.1;
+    const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(9, 1e-4, 9e-4);
+    Eigen::MatrixXd aa = kernel->jointEnergyGradientCovariance(anchors);
+    aa.diagonal() += noise;
+    const Eigen::MatrixXd aq =
+        kernel->jointEnergyGradientCrossCovariance(anchors, query);
+    const Eigen::MatrixXd qq = kernel->jointEnergyGradientCovariance(query);
+    const Eigen::MatrixXd expected = qq - aq.transpose() * aa.llt().solve(aq);
+
+    std::shared_ptr<gpr::linalg::DistributedState> execution;
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    execution = std::make_shared<gpr::linalg::DistributedState>(
+        runtime.communication());
+    execution->configure(2, 0);
+#endif
+    gpr::ConditionalKernelProjection projection;
+    Eigen::MatrixXd actual;
+    ASSERT_TRUE(projection.prepare(*kernel, anchors, query, noise, actual,
+                                    execution));
+    EXPECT_LT((actual - expected).norm(), 1e-12);
+    const auto conditioned = std::move(projection).intoKernel(kernel, anchors);
+    EXPECT_LT((conditioned->jointEnergyGradientCovariance(query) - expected)
+                  .norm(),
+              1e-12);
+
+    const gpr::Coord unseen = query.array() + 0.03;
+    const Eigen::MatrixXd ua =
+        kernel->jointEnergyGradientCrossCovariance(unseen, anchors);
+    const Eigen::MatrixXd expected_cross =
+        kernel->jointEnergyGradientCrossCovariance(unseen, query) -
+        ua * aa.llt().solve(aq);
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(6, -0.5, 0.8);
+    EXPECT_LT((gpr::makeKernelMean(conditioned, query, weights)(unseen) -
+               expected_cross * weights)
+                  .norm(),
+              1e-12);
+}
