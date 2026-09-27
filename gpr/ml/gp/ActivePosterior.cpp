@@ -206,8 +206,17 @@ struct ResidualFitConditioning {
         ++PhaseTimers::factorization_count;
         PhaseTimers::factorization_rows +=
             fitAnchorCount() * (anchors.cols() + 1);
+        std::shared_ptr<linalg::DistributedState> owned_execution;
+#ifdef GPR_LINALG_SCALAPACK
+        if (factor_execution) {
+            owned_execution = std::make_shared<linalg::DistributedState>(
+                factor_execution->communication());
+            owned_execution->configure(factor_execution->block_size(),
+                                       factor_execution->nprow());
+        }
+#endif
         return projection.prepare(kernel, fitAnchors(), added, fitNoise(),
-                                  covariance);
+                                  covariance, owned_execution);
     }
 
     static Coord stack(const Coord& top, const Coord& bottom)
