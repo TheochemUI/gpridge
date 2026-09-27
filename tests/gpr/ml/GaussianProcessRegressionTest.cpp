@@ -10293,8 +10293,9 @@ TEST(ActivePosteriorTest, MarginalVarianceMatchesJointCovarianceAcrossModels)
     for (bool spectral: {false, true}) {
         for (bool subset: {false, true}) {
             for (bool residual: {false, true}) {
-                SCOPED_TRACE(::testing::Message() << "spectral=" << spectral
-                    << " subset=" << subset << " residual=" << residual);
+                SCOPED_TRACE(::testing::Message()
+                             << "spectral=" << spectral << " subset=" << subset
+                             << " residual=" << residual);
                 GaussianProcessRegression model;
                 configureActivePosteriorModel(model);
                 model.setHssvdBackend(spectral);
@@ -10307,7 +10308,8 @@ TEST(ActivePosteriorTest, MarginalVarianceMatchesJointCovarianceAcrossModels)
                 if (residual) {
                     kernel = std::make_shared<ConditionedKernel>(
                         std::make_shared<RelativeCoordinateCorrection>(),
-                        background.R.topRows(1), Eigen::VectorXd::Constant(7, 0.001));
+                        background.R.topRows(1),
+                        Eigen::VectorXd::Constant(7, 0.001));
                 }
                 ASSERT_TRUE(model.conditionActivePosterior(full, kernel));
                 for (bool coincident: {false, true}) {
@@ -10323,18 +10325,24 @@ TEST(ActivePosteriorTest, MarginalVarianceMatchesJointCovarianceAcrossModels)
                         query.R.row(4) = h2ZblPositions(1.62);
                     }
                     EigenMatrix covariance;
-                    model.calculateObservationPosteriorCovariance(query.R, covariance, false);
+                    model.calculateObservationPosteriorCovariance(
+                        query.R, covariance, false);
                     ASSERT_TRUE(covariance.allFinite());
-                    for (const auto convention: {
-                        GaussianProcessRegression::VarianceConvention::Latent,
-                        GaussianProcessRegression::VarianceConvention::Predictive}) {
+                    for (const auto convention:
+                         {GaussianProcessRegression::VarianceConvention::Latent,
+                          GaussianProcessRegression::VarianceConvention::
+                              Predictive}) {
                         model.setVarianceConvention(convention);
                         model.calculateVarianceDispatched(query);
                         Eigen::VectorXd marginal;
-                        aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(query, marginal);
+                        aux::AuxiliaryFunctionality{}
+                            .assembleVectorFromEnergyAndGradient(query,
+                                                                 marginal);
                         Eigen::VectorXd expected = covariance.diagonal();
-                        if (convention == GaussianProcessRegression::VarianceConvention::Predictive)
-                            expected.array() += model.getLikGaussian().getSigma2() *
+                        if (convention == GaussianProcessRegression::
+                                              VarianceConvention::Predictive)
+                            expected.array() +=
+                                model.getLikGaussian().getSigma2() *
                                 model.outputScale() * model.outputScale();
                         expected *= model.reportedVarianceCalibrationFactor();
                         ASSERT_EQ(marginal.size(), expected.size());
@@ -12661,28 +12669,32 @@ TEST(ConditionalPosteriorTest, SmallNoiseRetainsTrainingPosteriorVariance)
 TEST(ConditionalPosteriorTest, MarginalsPreserveNoiseScaleAndQueryOrder)
 {
     Eigen::MatrixXd features(5, 5);
-    features << 1, 0, 0, 0, 0, 0.2, 1.1, 0, 0, 0,
-        0.4, -0.3, 0.8, 0, 0, 0.1, 0.2, -0.4, 0.9, 0,
-        0.3, -0.1, 0.5, 0.2, 0.7;
+    features << 1, 0, 0, 0, 0, 0.2, 1.1, 0, 0, 0, 0.4, -0.3, 0.8, 0, 0, 0.1,
+        0.2, -0.4, 0.9, 0, 0.3, -0.1, 0.5, 0.2, 0.7;
     const EigenMatrix joint = features * features.transpose();
     for (double noise: {1e-13, 0.05}) {
         const EigenMatrix training = joint.topLeftCorner(3, 3);
         ConditionalPosterior posterior(training, Eigen::VectorXd::Zero(3),
-                                        Eigen::VectorXd::Constant(3, noise));
+                                       Eigen::VectorXd::Constant(3, noise));
         ASSERT_TRUE(posterior.condition(EigenMatrix::Zero(3, 3)));
-        const auto conditioning = posterior.predictVariance(training.diagonal(), training);
-        const auto stable = posterior.predictCovariance(training, training).diagonal().eval();
+        const auto conditioning =
+            posterior.predictVariance(training.diagonal(), training);
+        const auto stable =
+            posterior.predictCovariance(training, training).diagonal().eval();
         EXPECT_EQ(conditioning, stable);
         EXPECT_GT(conditioning.minCoeff(), 0.0);
         EXPECT_LE(conditioning.maxCoeff(), noise);
         const EigenMatrix query = joint.bottomRightCorner(2, 2);
         const EigenMatrix cross = joint.bottomLeftCorner(2, 3);
-        const EigenMatrix inverse = (training + noise * EigenMatrix::Identity(3, 3)).inverse();
-        const Eigen::VectorXd expected = (query - cross * inverse * cross.transpose()).diagonal();
+        const EigenMatrix inverse =
+            (training + noise * EigenMatrix::Identity(3, 3)).inverse();
+        const Eigen::VectorXd expected =
+            (query - cross * inverse * cross.transpose()).diagonal();
         const auto actual = posterior.predictVariance(query.diagonal(), cross);
         EXPECT_LT((actual - expected).norm(), 1e-12);
-        EXPECT_THROW((void)posterior.predictVariance(Eigen::VectorXd::Zero(1), cross),
-                     std::invalid_argument);
+        EXPECT_THROW(
+            (void)posterior.predictVariance(Eigen::VectorXd::Zero(1), cross),
+            std::invalid_argument);
     }
 }
 
