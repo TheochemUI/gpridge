@@ -169,6 +169,23 @@ public:
     using gpr::GaussianProcessRegression::unpermuteTrainingVector;
 };
 
+class RankLocalNonFiniteEnergyRegression
+    : public gpr::GaussianProcessRegression {
+protected:
+    double evaluateEnergy(const EigenMatrix&, const Eigen::VectorXd&,
+                          const Eigen::VectorXd&) override
+    {
+        int rank = 0;
+        int size = 1;
+#ifdef GPR_LINALG_SCALAPACK
+        MPI_Comm_rank(mpiContext().comm, &rank);
+        MPI_Comm_size(mpiContext().comm, &size);
+#endif
+        return rank == size - 1 ? std::numeric_limits<double>::quiet_NaN()
+                                : 1.0;
+    }
+};
+
 class FailedFitDataRegression : public NonFiniteEnergyRegression {
 public:
     std::vector<Eigen::Index> fitted_row_counts;
@@ -5593,6 +5610,24 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient_skips_nonfinite)
     // would otherwise propagate NaN through the next iteration's gamma step).
     EXPECT_DOUBLE_EQ(energy_and_gradient.gradient(0), 0.0);
     EXPECT_DOUBLE_EQ(energy_and_gradient.gradient(1), 0.0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       GeometryObjectiveRejectsRankLocalNonFiniteEnergyCollectively)
+{
+    RankLocalNonFiniteEnergyRegression model;
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(model, conf_info);
+    gpr::TrainingKernelGeometry geometry;
+    ASSERT_TRUE(model.prepareTrainingKernelGeometry(x1, x1_ind, geometry));
+    double energy = 0.0;
+    Eigen::VectorXd gradient = Eigen::VectorXd::Constant(inputs.w.size(), -1.0);
+    gpr::EnergyAndGradient result(energy, gradient);
+    model.evaluateEnergyAndGradientFromGeometry(inputs.w, geometry, x1, x1_ind,
+                                                inputs.y, result);
+    EXPECT_FALSE(std::isfinite(result.energy));
+    ASSERT_EQ(result.gradient.size(), inputs.w.size());
+    EXPECT_TRUE(result.gradient.isZero(0.0));
 }
 
 TEST_F(GaussianProcessRegressionTest,
