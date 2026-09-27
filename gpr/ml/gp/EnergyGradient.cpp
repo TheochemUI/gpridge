@@ -715,8 +715,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
     MPI_Allreduce(MPI_IN_PLACE, &finite_energy, 1, MPI_INT, MPI_MIN,
                   mpiContext().comm);
     if (finite_energy == 0)
-        energy_and_gradient.energy =
-            std::numeric_limits<double>::quiet_NaN();
+        energy_and_gradient.energy = std::numeric_limits<double>::quiet_NaN();
 #endif
     if (!std::isfinite(energy_and_gradient.energy)) {
         energy_and_gradient.gradient.resize(w.size());
