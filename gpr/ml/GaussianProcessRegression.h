@@ -455,6 +455,12 @@ public:
     {
         return last_active_fit_anchor_count_;
     }
+    /// Anchors used to condition the selected correction after its support
+    /// expands beyond the hyperparameter fit subset.
+    [[nodiscard]] Eigen::Index activeFitSupportCountForTesting() const noexcept
+    {
+        return last_active_fit_support_count_;
+    }
     /// Configurations carrying the environment residual process in the last
     /// residual fit, and how many configurations that fit covered. Equal
     /// counts mean the fit was the exact model; a smaller inducing count
