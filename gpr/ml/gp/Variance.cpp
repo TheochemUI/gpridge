@@ -789,68 +789,71 @@ void GaussianProcessRegression::
             solved_locally = true;
         }
         if (!solved_locally) {
-        const Eigen::Index n_channels = query_rows.rows();
-        auto& distributed_state = backend().distributed();
-        const Eigen::Index tile_size = distributed_state.block_size();
-        const Eigen::Index channels_per_observation = dimensions + 1;
-        const Eigen::Index padding_multiple =
-            std::lcm(tile_size, channels_per_observation);
-        const Eigen::Index n_padded =
-            padding_multiple > 0
-                ? ((n_channels + padding_multiple - 1) / padding_multiple) *
-                      padding_multiple
-                : n_channels;
-        std::vector<Index_t> query_permutation(
-            static_cast<std::size_t>(n_channels));
-        for (Eigen::Index image = 0; image < n_query; ++image) {
-            for (Eigen::Index channel = 0; channel <= dimensions; ++channel) {
-                const Eigen::Index observation_major =
-                    image * (dimensions + 1) + channel;
-                query_permutation[static_cast<std::size_t>(observation_major)] =
-                    channel * n_query + image;
+            const Eigen::Index n_channels = query_rows.rows();
+            auto& distributed_state = backend().distributed();
+            const Eigen::Index tile_size = distributed_state.block_size();
+            const Eigen::Index channels_per_observation = dimensions + 1;
+            const Eigen::Index padding_multiple =
+                std::lcm(tile_size, channels_per_observation);
+            const Eigen::Index n_padded =
+                padding_multiple > 0
+                    ? ((n_channels + padding_multiple - 1) / padding_multiple) *
+                          padding_multiple
+                    : n_channels;
+            std::vector<Index_t> query_permutation(
+                static_cast<std::size_t>(n_channels));
+            for (Eigen::Index image = 0; image < n_query; ++image) {
+                for (Eigen::Index channel = 0; channel <= dimensions;
+                     ++channel) {
+                    const Eigen::Index observation_major =
+                        image * (dimensions + 1) + channel;
+                    query_permutation[static_cast<std::size_t>(
+                        observation_major)] = channel * n_query + image;
+                }
             }
-        }
 
-        EigenMatrix query_rows_permuted(n_padded, query_rows.cols());
-        Eigen::VectorXd query_indices_permuted(n_padded);
-        for (Eigen::Index row = 0; row < n_padded; ++row) {
-            const Index_t source =
-                row < n_channels
-                    ? query_permutation[static_cast<std::size_t>(row)]
-                    : (row % channels_per_observation) * n_query + n_query - 1;
-            query_rows_permuted.row(row) = query_rows.row(source);
-            query_indices_permuted(row) = query_indices(source);
-        }
-
-        EigenMatrix training_rows =
-            hasTrainingPermutation() ? permuteTrainingRows(R_matrix) : R_matrix;
-        Eigen::VectorXd training_indices =
-            hasTrainingPermutation() ? permuteTrainingVector(R_indices)
-                                     : R_indices;
-        int descriptor[9];
-        std::vector<double> cross_covariance;
-        assembleCrossCovarianceDistributed(
-            training_rows, query_rows_permuted, training_indices,
-            query_indices_permuted, cross_covariance, descriptor);
-        const EigenMatrix projected =
-            backend().forward_solve_mat_bilinear_distributed(
-                L, std::move(cross_covariance), descriptor,
-                static_cast<int>(training_rows.rows()),
-                static_cast<int>(n_padded));
-        EigenMatrix projected_derivative_major =
-            EigenMatrix::Zero(n_channels, n_channels);
-        for (Eigen::Index row = 0; row < n_channels; ++row) {
-            const Index_t destination_row =
-                query_permutation[static_cast<std::size_t>(row)];
-            for (Eigen::Index column = 0; column < n_channels; ++column) {
-                const Index_t destination_column =
-                    query_permutation[static_cast<std::size_t>(column)];
-                projected_derivative_major(destination_row,
-                                           destination_column) =
-                    projected(row, column);
+            EigenMatrix query_rows_permuted(n_padded, query_rows.cols());
+            Eigen::VectorXd query_indices_permuted(n_padded);
+            for (Eigen::Index row = 0; row < n_padded; ++row) {
+                const Index_t source =
+                    row < n_channels
+                        ? query_permutation[static_cast<std::size_t>(row)]
+                        : (row % channels_per_observation) * n_query + n_query -
+                              1;
+                query_rows_permuted.row(row) = query_rows.row(source);
+                query_indices_permuted(row) = query_indices(source);
             }
-        }
-        K_post = prior - projected_derivative_major;
+
+            EigenMatrix training_rows = hasTrainingPermutation()
+                                            ? permuteTrainingRows(R_matrix)
+                                            : R_matrix;
+            Eigen::VectorXd training_indices =
+                hasTrainingPermutation() ? permuteTrainingVector(R_indices)
+                                         : R_indices;
+            int descriptor[9];
+            std::vector<double> cross_covariance;
+            assembleCrossCovarianceDistributed(
+                training_rows, query_rows_permuted, training_indices,
+                query_indices_permuted, cross_covariance, descriptor);
+            const EigenMatrix projected =
+                backend().forward_solve_mat_bilinear_distributed(
+                    L, std::move(cross_covariance), descriptor,
+                    static_cast<int>(training_rows.rows()),
+                    static_cast<int>(n_padded));
+            EigenMatrix projected_derivative_major =
+                EigenMatrix::Zero(n_channels, n_channels);
+            for (Eigen::Index row = 0; row < n_channels; ++row) {
+                const Index_t destination_row =
+                    query_permutation[static_cast<std::size_t>(row)];
+                for (Eigen::Index column = 0; column < n_channels; ++column) {
+                    const Index_t destination_column =
+                        query_permutation[static_cast<std::size_t>(column)];
+                    projected_derivative_major(destination_row,
+                                               destination_column) =
+                        projected(row, column);
+                }
+            }
+            K_post = prior - projected_derivative_major;
         }
 #else
         EigenMatrix cross_covariance;
@@ -880,7 +883,8 @@ void GaussianProcessRegression::
     K_post *= outputVarianceScaleSquared();
 }
 
-bool GaussianProcessRegression::prepareVarianceSubset(const EigenMatrix& positions)
+bool GaussianProcessRegression::prepareVarianceSubset(
+    const EigenMatrix& positions)
 {
     const Eigen::Index dof = R_matrix.cols() - 1;
     const Eigen::Index repeat = dof + 1;
@@ -896,7 +900,8 @@ bool GaussianProcessRegression::prepareVarianceSubset(const EigenMatrix& positio
         // exist; every configuration selected is the full solve.
         for (const int id: variance_subset_forced_ids_)
             if (id >= 0 && id < ntrain) selected.push_back(id);
-        if (selected.empty() || static_cast<Eigen::Index>(selected.size()) >= ntrain)
+        if (selected.empty() ||
+            static_cast<Eigen::Index>(selected.size()) >= ntrain)
             return false;
     } else {
         const int m = variance_subset_configurations_;
@@ -949,8 +954,8 @@ bool GaussianProcessRegression::prepareVarianceSubset(const EigenMatrix& positio
     EigenMatrix local_kernel;
     evaluateTrainingCovarianceMatrix(local_x, local_ind, local_kernel,
                                      /*serial_per_rank=*/true);
-    if (local_kernel.rows() != m * repeat || local_kernel.cols() != m * repeat ||
-        !local_kernel.allFinite())
+    if (local_kernel.rows() != m * repeat ||
+        local_kernel.cols() != m * repeat || !local_kernel.allFinite())
         return false;
     variance_subset_llt_.compute(local_kernel);
     if (variance_subset_llt_.info() != Eigen::Success) {
@@ -968,7 +973,8 @@ bool GaussianProcessRegression::prepareVarianceSubset(const EigenMatrix& positio
 }
 
 bool GaussianProcessRegression::varianceSubsetSolve(
-    const EigenMatrix& rows, const Eigen::VectorXd& indices, EigenMatrix& solved)
+    const EigenMatrix& rows, const Eigen::VectorXd& indices,
+    EigenMatrix& solved)
 {
     evaluateCovarianceMatrix(variance_subset_rows_, rows,
                              variance_subset_indices_, indices, solved,
