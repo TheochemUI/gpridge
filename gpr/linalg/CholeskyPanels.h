@@ -5,6 +5,7 @@
 
 #include <Eigen/Core>
 #include <algorithm>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -19,34 +20,55 @@ public:
 
     CholeskyPanels() = default;
 
-    explicit CholeskyPanels(std::vector<Eigen::MatrixXd> panels)
-        : panels_(std::move(panels))
+    explicit CholeskyPanels(Eigen::Index order,
+                            Eigen::Index width = panel_columns)
+        : order_(order)
     {
-        if (!panels_.empty()) order_ = panels_.front().rows();
-        Eigen::Index first = 0;
-        for (const auto& panel: panels_) {
-            if (panel.rows() != order_ - first || panel.cols() <= 0 ||
-                panel.cols() > panel.rows())
-                throw std::invalid_argument("invalid Cholesky panel shape");
-            first += panel.cols();
+        if (order < 0 || width <= 0)
+            throw std::invalid_argument("invalid Cholesky panel shape");
+        Eigen::Index entries = 0;
+        for (Eigen::Index first = 0; first < order;) {
+            const Eigen::Index rows = order - first;
+            const Eigen::Index columns = std::min(width, rows);
+            if (rows > (std::numeric_limits<Eigen::Index>::max() - entries) /
+                           columns)
+                throw std::length_error("Cholesky panel storage is too large");
+            panels_.push_back({first, columns, entries});
+            entries += rows * columns;
+            first += columns;
         }
-        if (first != order_)
-            throw std::invalid_argument("incomplete Cholesky panels");
+        values_.resize(entries);
     }
 
     static CholeskyPanels fromLower(const Eigen::MatrixXd& lower)
     {
         if (lower.rows() != lower.cols())
             throw std::invalid_argument("Cholesky factor must be square");
-        std::vector<Eigen::MatrixXd> panels;
-        for (Eigen::Index first = 0; first < lower.rows();
-             first += panel_columns) {
-            const Eigen::Index columns =
-                std::min(panel_columns, lower.rows() - first);
-            panels.emplace_back(
-                lower.block(first, first, lower.rows() - first, columns));
+        CholeskyPanels result(lower.rows());
+        for (Eigen::Index i = 0; i < result.panelCount(); ++i) {
+            const auto& part = result.panels_[i];
+            result.panel(i) = lower.block(part.first, part.first,
+                                         lower.rows() - part.first,
+                                         part.columns);
         }
-        return CholeskyPanels(std::move(panels));
+        return result;
+    }
+
+    [[nodiscard]] Eigen::Index panelCount() const noexcept
+    {
+        return static_cast<Eigen::Index>(panels_.size());
+    }
+
+    [[nodiscard]] Eigen::Map<Eigen::MatrixXd> panel(Eigen::Index index)
+    {
+        const auto& part = panels_.at(static_cast<std::size_t>(index));
+        return {values_.data() + part.offset, order_ - part.first, part.columns};
+    }
+
+    [[nodiscard]] Eigen::Map<const Eigen::MatrixXd> panel(Eigen::Index index) const
+    {
+        const auto& part = panels_.at(static_cast<std::size_t>(index));
+        return {values_.data() + part.offset, order_ - part.first, part.columns};
     }
 
     [[nodiscard]] Eigen::Index rows() const noexcept
@@ -56,10 +78,7 @@ public:
 
     [[nodiscard]] Eigen::Index storedElements() const noexcept
     {
-        Eigen::Index count = 0;
-        for (const auto& panel: panels_)
-            count += panel.size();
-        return count;
+        return values_.size();
     }
 
     template <typename Derived>
@@ -68,15 +87,16 @@ public:
         if (right.rows() != order_)
             throw std::invalid_argument("invalid Cholesky solve dimensions");
         Eigen::Index first = 0;
-        for (const auto& panel: panels_) {
-            const Eigen::Index columns = panel.cols();
-            const Eigen::Index trailing = panel.rows() - columns;
+        for (Eigen::Index i = 0; i < panelCount(); ++i) {
+            const auto block = panel(i);
+            const Eigen::Index columns = block.cols();
+            const Eigen::Index trailing = block.rows() - columns;
             auto current = right.derived().middleRows(first, columns);
-            panel.topRows(columns).triangularView<Eigen::Lower>().solveInPlace(
+            block.topRows(columns).triangularView<Eigen::Lower>().solveInPlace(
                 current);
             if (trailing > 0)
                 right.derived().bottomRows(trailing).noalias() -=
-                    panel.bottomRows(trailing) * current;
+                    block.bottomRows(trailing) * current;
             first += columns;
         }
     }
@@ -86,15 +106,16 @@ public:
     {
         forwardSolveInPlace(right);
         Eigen::Index first = order_;
-        for (auto panel = panels_.rbegin(); panel != panels_.rend(); ++panel) {
-            const Eigen::Index columns = panel->cols();
-            const Eigen::Index trailing = panel->rows() - columns;
+        for (Eigen::Index i = panelCount(); i > 0;) {
+            const auto block = panel(--i);
+            const Eigen::Index columns = block.cols();
+            const Eigen::Index trailing = block.rows() - columns;
             first -= columns;
             auto current = right.derived().middleRows(first, columns);
             if (trailing > 0)
-                current.noalias() -= panel->bottomRows(trailing).transpose() *
+                current.noalias() -= block.bottomRows(trailing).transpose() *
                                      right.derived().bottomRows(trailing);
-            panel->topRows(columns)
+            block.topRows(columns)
                 .transpose()
                 .triangularView<Eigen::Upper>()
                 .solveInPlace(current);
@@ -102,7 +123,14 @@ public:
     }
 
 private:
-    std::vector<Eigen::MatrixXd> panels_;
+    struct Panel {
+        Eigen::Index first;
+        Eigen::Index columns;
+        Eigen::Index offset;
+    };
+    std::vector<Panel> panels_;
+    // One allocation keeps retired factors from fragmenting the process heap.
+    Eigen::VectorXd values_;
     Eigen::Index order_ = 0;
 };
 
