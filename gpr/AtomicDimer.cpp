@@ -49,6 +49,7 @@
 #include "ml/TrustRadius.h"
 #include "optimization/ConsistentForceModel.h"
 #include "optimization/MeasuredCurvatureSpectrum.h"
+#include "optimization/MeasuredCubicStencil.h"
 #include "optimization/PhysicalCurvatureBasis.h"
 #include "optimization/RichardsonCurvature.h"
 #include "optimization/SmoothedCurvatureSpectrum.h"
@@ -1453,6 +1454,26 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             const double f = gradient.dot(mode);
             return std::sqrt(2.0 * std::max(b * f, 0.0));
         };
+        const auto require_stationary_force =
+            [&](const gpr::optim::StationaryCurvaturePosterior& stationary,
+                const Eigen::VectorXd& mode) {
+                const double target =
+                    stationary.force_target /
+                    gpr::forceDualNorm(mode, convergence_force_norm);
+                if (!stationary.valid || stationary.upper < 0.0 ||
+                    !stationary.force_decidable || !std::isfinite(target) ||
+                    !(target > 0.0 && target < stop_citeria_dimer.force))
+                    return false;
+                log_man << "Stationary curvature: converging the midpoint "
+                           "force to "
+                        << target << " (from " << stop_citeria_dimer.force
+                        << ") before deciding the measured mode.\n";
+                if (!std::isfinite(last_certificate_force_target_))
+                    configured_force_criterion_ = stop_citeria_dimer.force;
+                stop_citeria_dimer.force = target;
+                last_certificate_force_target_ = target;
+                return true;
+            };
         const auto measure_pair = [&](const Eigen::VectorXd& cartesian,
                                       double step, gpr::Observation& probes) {
             probes.R.resize(2, midpoint.R.cols());
@@ -1557,6 +1578,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     negative_ritz_refined = true;
                     const Eigen::MatrixXd pair =
                         physical * measured.modes.leftCols(2);
+                    gpr::optim::RefinedCurvatureActions refined_actions;
                     const auto refined = gpr::optim::refineMeasuredCurvature(
                         midpoint.R.row(0).transpose(), pair, separation,
                         [&](const Eigen::MatrixXd& positions) {
@@ -1565,7 +1587,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                             probes.R = positions;
                             measure(probes);
                             return Eigen::MatrixXd(probes.G);
-                        });
+                        },
+                        &refined_actions);
                     if (!refined.valid) return false;
                     log_man << "Second negative mode: refined measured Ritz "
                                "pair from "
@@ -1575,6 +1598,46 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                             << ", negative-pair upper bound "
                             << refined.negative_pair_upper_bound << ".\n";
                     if (refined.negative_pair_upper_bound < 0.0) {
+                        const Eigen::VectorXd mode = refined.modes.col(1);
+                        const auto directional =
+                            gpr::optim::refinedDirectionalCubic(
+                                refined_actions, gradient, mode, separation);
+                        if (directional.valid) {
+                            const double spread = std::max(
+                                0.0, refined.negative_pair_upper_bound -
+                                         refined.curvatures(1));
+                            const auto stationary =
+                                gpr::optim::stationaryCurvaturePosterior(
+                                    refined.curvatures(1), spread,
+                                    gradient.dot(mode), separation * spread,
+                                    directional.coefficient, directional.error);
+                            log_man << "Refined measured pair: stationary "
+                                       "curvature in ["
+                                    << stationary.lower << ", "
+                                    << stationary.upper << "], gradient "
+                                    << gradient.dot(mode) << ", cubic "
+                                    << directional.coefficient
+                                    << ", cubic error " << directional.error
+                                    << ", projected force target "
+                                    << stationary.force_target << ".\n";
+                            if (require_stationary_force(stationary, mode)) {
+                                const Eigen::MatrixXd completed =
+                                    gpr::optim::completeMeasuredHessian(
+                                        prior, measured_basis, measured_action);
+                                const Eigen::MatrixXd refined_prior =
+                                    gpr::optim::completeMeasuredHessian(
+                                        completed,
+                                        physical.transpose() *
+                                            refined_actions.basis,
+                                        physical.transpose() *
+                                            refined_actions.action);
+                                if (refined_prior.rows() == dimension)
+                                    last_certificate_hessian_ =
+                                        physical * refined_prior *
+                                        physical.transpose();
+                                return false;
+                            }
+                        }
                         measured_negative_pair = refined.modes;
                         verdict = IndexVerdict::Escape;
                         break;
@@ -1782,9 +1845,6 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     const auto stationary =
                         gpr::optim::stationaryCurvaturePosterior(
                             weak, resolution(weakest), f, sigma_f, b, sigma_b);
-                    const double force_target =
-                        stationary.force_target /
-                        gpr::forceDualNorm(mode, convergence_force_norm);
                     log_man << "Smoothed dimer spectrum: mode " << weakest
                             << " at the stationary point: curvature in ["
                             << stationary.lower << ", " << stationary.upper
@@ -1792,21 +1852,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                             << stationary.undetermined << ", gradient " << f
                             << ", cubic " << b << ", force target "
                             << stationary.force_target << ".\n";
-                    if (stationary.valid && !(stationary.upper < 0.0) &&
-                        stationary.force_decidable &&
-                        std::isfinite(force_target) && force_target > 0.0 &&
-                        force_target < stop_citeria_dimer.force) {
-                        log_man << "Smoothed dimer spectrum: converging the "
-                                   "midpoint force to "
-                                << force_target << " (from "
-                                << stop_citeria_dimer.force
-                                << ") before deciding mode " << weakest
-                                << ".\n";
-                        if (!std::isfinite(last_certificate_force_target_))
-                            configured_force_criterion_ =
-                                stop_citeria_dimer.force;
-                        stop_citeria_dimer.force = force_target;
-                        last_certificate_force_target_ = force_target;
+                    if (require_stationary_force(stationary, mode)) {
                         if (smoothed.hessian.rows() == dimension)
                             last_certificate_hessian_ = physical *
                                                         smoothed.hessian *
