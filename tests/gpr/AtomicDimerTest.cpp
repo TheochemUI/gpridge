@@ -6528,6 +6528,9 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
     const double cross_quartic =
         cross_stencil_error / (dimer.dimer_sep * dimer.dimer_sep);
     std::size_t measured = 0;
+    Eigen::VectorXd index_probe_center;
+    Eigen::MatrixXd index_probe_gram =
+        Eigen::MatrixXd::Zero(reference.cols(), reference.cols());
     pot::PotentialWrapper oracle([&](long n, const double* positions,
                                      const int*, double* forces, double* energy,
                                      double*, const double*) {
@@ -6535,6 +6538,15 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
         const Eigen::VectorXd delta =
             Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
             reference.row(0).transpose();
+        if (index_probe_center.size() == delta.size()) {
+            const Eigen::VectorXd direction =
+                Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
+                index_probe_center;
+            const double squared_norm = direction.squaredNorm();
+            if (squared_norm > 0.0)
+                index_probe_gram.noalias() +=
+                    direction * direction.transpose() / squared_norm;
+        }
         const Eigen::VectorXd gradient = hessian * delta;
         const Eigen::VectorXd q = modes.transpose() * delta;
         if (std::getenv("GPR_DIMER_TRACE"))
@@ -6613,6 +6625,7 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
                 (midpoint.R - reference).row(0).transpose().eval();
             midpoint.G = (hessian * delta).transpose();
             midpoint.E(0) = 0.5 * delta.dot(hessian * delta);
+            index_probe_center = midpoint.R.row(0).transpose();
         }
         dimer.image1.clear();
         const auto calls_before = totalRecoveryCalls(measured);
@@ -6637,13 +6650,20 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
                 << "The four fresh index positions must occupy available "
                    "ranks.";
         } else {
-            // The previous certificate's posterior Hessian is the prior
-            // of the repeat: the complement it measured is known, and
-            // the changed mode's column decides. Its coarse stencil and
-            // Richardson refinement are the four calls; the lowest mode
-            // is then not certified negative and the check ends without
-            // an escape.
-            EXPECT_EQ(fresh_calls, 4u);
+            // Transported directions initialize the stencil. Its positive
+            // transverse mode requires measurements spanning the entire
+            // physical complement at this geometry, two calls per direction.
+            EXPECT_EQ(fresh_calls, 2u * static_cast<unsigned>(modes.cols()));
+#ifdef GPR_HAVE_MPI
+            MPI_Allreduce(MPI_IN_PLACE, index_probe_gram.data(),
+                          static_cast<int>(index_probe_gram.size()), MPI_DOUBLE,
+                          MPI_SUM, MPI_COMM_WORLD);
+#endif
+            const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> coverage(
+                index_probe_gram);
+            ASSERT_EQ(coverage.info(), Eigen::Success);
+            EXPECT_EQ((coverage.eigenvalues().array() > 1e-8).count(),
+                      modes.cols());
             EXPECT_EQ(recovery.R, midpoint.R);
         }
     }
