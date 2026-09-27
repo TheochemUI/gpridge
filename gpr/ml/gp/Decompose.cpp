@@ -2345,15 +2345,15 @@ bool GaussianProcessRegression::trainingFactorAppendable(
         signature.jitter_sigma2 != jitter_sigma2 ||
         signature.theta != sexpat_cov_func->combineParameters() ||
         !detail::sameSexpatGeometry(signature.kernel_geometry,
-                                   sexpat_cov_func->getConfInfo()) ||
+                                    sexpat_cov_func->getConfInfo()) ||
         L.rows() != rows || L.cols() != rows || C.rows() != rows ||
         C.cols() != rows || signature.indices.size() != rows ||
         signature.constant.size() != rows || signature.noise.size() != rows)
         return false;
     const Eigen::VectorXd noise =
         lik_gaussian->evaluateTrainingVariance(signature.rows);
-    const Eigen::VectorXd constant =
-        detail::constantCovarianceUpdate(const_cov_fun.get(), signature.indices);
+    const Eigen::VectorXd constant = detail::constantCovarianceUpdate(
+        const_cov_fun.get(), signature.indices);
     return noise == signature.noise && constant == signature.constant;
 #endif
 }
