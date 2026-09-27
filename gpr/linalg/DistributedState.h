@@ -625,8 +625,8 @@ public:
         if (nprocs_ == 1) {
             global.resize(m, n);
             for (int j = 0; j < n; ++j)
-                std::copy_n(local + static_cast<std::size_t>(j) * desc[8],
-                            m, global.data() + static_cast<std::size_t>(j) * m);
+                std::copy_n(local + static_cast<std::size_t>(j) * desc[8], m,
+                            global.data() + static_cast<std::size_t>(j) * m);
             return global;
         }
 
