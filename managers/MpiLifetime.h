@@ -6,6 +6,7 @@
 
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
 #include <mpi.h>
+#include "../gpr/linalg/MpiThreading.h"
 #endif
 
 namespace gpr {
@@ -23,17 +24,18 @@ public:
         int initialized = 0;
         MPI_Initialized(&initialized);
         borrowed_ = initialized != 0;
+        int provided = MPI_THREAD_SINGLE;
         if (!borrowed_) {
-            int provided = MPI_THREAD_SINGLE;
-            if (MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED,
+            if (MPI_Init_thread(&argc, &argv, linalg::requiredMpiThreadSupport(),
                                 &provided) != MPI_SUCCESS)
                 throw std::runtime_error("could not initialize MPI");
             owns_ = true;
-            if (provided < MPI_THREAD_FUNNELED) {
-                finalize();
-                throw std::runtime_error(
-                    "native execution requires funneled MPI thread support");
-            }
+        } else if (MPI_Query_thread(&provided) != MPI_SUCCESS) {
+            throw std::runtime_error("could not inspect MPI thread support");
+        }
+        if (provided < linalg::requiredMpiThreadSupport()) {
+            finalize();
+            throw std::runtime_error(linalg::mpiThreadSupportError());
         }
 #else
         (void)argc;
