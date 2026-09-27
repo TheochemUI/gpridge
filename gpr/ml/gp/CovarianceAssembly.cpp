@@ -1165,8 +1165,8 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             out.x_loc_by_dim.assign(static_cast<std::size_t>(max_dim) + 1,
                                     FieldMatrixd());
             out.x_loc_by_dim[0] = x_loc_0;
-            (void)buildFactoredTrainingGeometry(atoms_config, x_loc_0,
-                                                out.factors);
+            (void)buildFactoredTrainingGeometry(sexpat_cov_func->getConfInfo(),
+                                                x_loc_0, out.factors);
             if (std::getenv("GPR_GEOM_DEBUG"))
                 std::fprintf(stderr,
                              "[geom] streamed geometry: cache would be %.2f GB "
