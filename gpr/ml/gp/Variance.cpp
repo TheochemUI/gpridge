@@ -8,7 +8,6 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/Distance.h"
-#include "../../linalg/CusolverEigh.h"
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
 #include "Helpers.h"
@@ -812,31 +811,9 @@ void GaussianProcessRegression::
         // Conditioned on the nearest configurations only.
     } else {
 #ifdef GPR_LINALG_SCALAPACK
-        bool solved_locally = false;
-        if (hasReplicatedTrainingFactor(R_matrix.rows()) ||
-            replicateTrainingFactor()) {
-            // Local solve against the replicated factor: every rank
-            // computes the same cross covariance and the same result.
-            EigenMatrix cross_covariance;
-            evaluateCovarianceMatrix(R_matrix, query_rows, R_indices,
-                                     query_indices, cross_covariance,
-                                     /*serial_per_rank=*/true);
-            cross_covariance = permuteTrainingRows(cross_covariance);
-            // The solve against the replicated factor is the cost of a
-            // variance query (0.09 s at 2806 rows on 14_hydro, 395 queries
-            // along one dimer walk); a device keeps the factor resident
-            // across the queries of one factor epoch.
-            auto& gpu = linalg::CusolverEighLib::instance();
-            if (!gpu.trsmLowerResident(replicated_training_factor_epoch_,
-                                       replicated_training_factor_,
-                                       cross_covariance)) {
-                replicated_training_factor_.triangularView<Eigen::Lower>()
-                    .solveInPlace(cross_covariance);
-            }
-            K_post = prior - cross_covariance.transpose() * cross_covariance;
-            solved_locally = true;
-        }
-        if (!solved_locally) {
+        // The fitted factor remains distributed for posterior queries.
+        // Host-wide free memory does not bound a process group's allocation.
+        {
             const Eigen::Index n_channels = query_rows.rows();
             auto& distributed_state = backend().distributed();
             const Eigen::Index tile_size = distributed_state.block_size();
