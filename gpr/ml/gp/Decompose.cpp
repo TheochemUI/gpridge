@@ -1751,11 +1751,8 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
         return;
     }
 
-    EigenMatrix cov_matrix;
-    evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix,
-                                     /*serial_per_rank=*/true);
-    if (cov_matrix.rows() != R_mod.rows() ||
-        cov_matrix.cols() != R_mod.rows()) {
+    Eigen::VectorXd prior_diag = observationKernelDiagonal(image1.R);
+    if (prior_diag.size() != R_mod.rows()) {
         fillConservativeVariance(image1);
         return;
     }
@@ -1768,8 +1765,7 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
         return;
     }
 
-    Eigen::VectorXd prior_diag = cov_matrix.diagonal();
-    priorFromTrainingDiagonal(R_mod, prior_diag);
+    priorFromKernelDiagonal(R_mod, prior_diag);
     Eigen::VectorXd VarEG_R = prior_diag - projected;
     clampPosteriorVarianceDiagonal(VarEG_R, prior_diag);
     if (!VarEG_R.allFinite()) {

@@ -13,6 +13,7 @@
 #include "../PhaseTimers.h"
 #include "Helpers.h"
 #include "LaplacePosteriorTypes.h"
+#include "PairLocalKernel.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
@@ -201,7 +202,6 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     Index_t n = image1.R.rows();
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
-    EigenMatrix cov_matrix;
     EigenMatrix KK;
     Eigen::VectorXd V;
     Eigen::VectorXd VarEG_R;
@@ -217,35 +217,8 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     KK = permuteTrainingRows(KK);
 #endif
 
-    // Query assembly must preserve the training factor and its BLACS grid.
-    evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix,
-                                     /*serial_per_rank=*/true);
-
-    // V = diag(Cov); only the diagonal is used downstream in the variance
-    // subtraction, so the ScaLAPACK path broadcasts n doubles instead of n^2.
-#ifdef GPR_LINALG_SCALAPACK
-    {
-        int mpi_up = 0;
-        int nprocs = 1;
-        int myrank = 0;
-        MPI_Initialized(&mpi_up);
-        if (mpi_up) {
-            MPI_Comm_size(mpiContext().comm, &nprocs);
-            MPI_Comm_rank(mpiContext().comm, &myrank);
-        }
-        const int n_mod = static_cast<int>(R_mod.rows());
-        V.resize(n_mod);
-        if (nprocs > 1) {
-            if (myrank == 0) V = cov_matrix.diagonal();
-            MPI_Bcast(V.data(), n_mod, MPI_DOUBLE, 0, mpiContext().comm);
-        } else {
-            V = cov_matrix.diagonal();
-        }
-    }
-#else
-    V = cov_matrix.diagonal();
-#endif
-    priorFromTrainingDiagonal(R_mod, V);
+    V = observationKernelDiagonal(image1.R);
+    priorFromKernelDiagonal(R_mod, V);
 
     const bool has_training_factor = R_matrix.rows() > 0 &&
                                      R_indices.size() > 0 &&
@@ -321,6 +294,54 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
                                               Eigen::Dynamic, Eigen::ColMajor>>(
         VarEG_R.data() + n, n, D);
+}
+
+Eigen::VectorXd GaussianProcessRegression::observationKernelDiagonal(
+    const EigenMatrix& positions) const
+{
+    const Eigen::Index count = positions.rows();
+    const Eigen::Index channels = positions.cols() + 1;
+    Eigen::VectorXd diagonal(count * channels);
+    if (count == 0) return diagonal;
+
+    pairlocal::Geometry geometry;
+    if (use_pair_local_tiles_ && !sexpat_cov_func->usesManifoldChart() &&
+        !sexpat_cov_func->usesGeodesicHeatKernel() &&
+        pairlocal::buildGeometry(sexpat_cov_func->getConfInfo(), positions,
+                                 geometry) &&
+        geometry.dof == positions.cols()) {
+        const auto weights = pairlocal::weightsFromLogParameters(
+            sexpat_cov_func->combineParameters(), geometry.n_pt);
+        if (weights.valid) {
+            pairlocal::TileEvaluator evaluator(geometry, weights);
+            EigenMatrix entries;
+            const double constant =
+                const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+            for (Eigen::Index row = 0; row < count; ++row) {
+                evaluator.prepare(row, row);
+                evaluator.diagonals(entries);
+                diagonal(row) = entries(0, 0) + constant;
+                for (Eigen::Index channel = 1; channel < channels; ++channel)
+                    diagonal(channel * count + row) = entries(0, channel);
+            }
+            return diagonal;
+        }
+    }
+
+    // General kernels need only the self block of one configuration. The
+    // rank-local assembly leaves the distributed training factor untouched.
+    aux::AuxiliaryFunctionality auxiliary;
+    EigenMatrix query_rows, self;
+    Eigen::VectorXd indices;
+    for (Eigen::Index row = 0; row < count; ++row) {
+        auxiliary.assembleMatrixOfRepetitiveCoordinates(
+            positions.middleRows(row, 1), query_rows, indices);
+        evaluateCovarianceMatrix(query_rows, query_rows, indices, indices, self,
+                                 /*serial_per_rank=*/true);
+        for (Eigen::Index channel = 0; channel < channels; ++channel)
+            diagonal(channel * count + row) = self(channel, channel);
+    }
+    return diagonal;
 }
 
 Eigen::VectorXd GaussianProcessRegression::likelihoodDiagonal(
