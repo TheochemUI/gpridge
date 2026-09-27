@@ -170,10 +170,12 @@ Eigen::MatrixXd ConditionedKernel::jointEnergyGradientCovariance(
     const Eigen::MatrixXd& positions) const
 {
     const auto& state = *state_;
-    const Eigen::MatrixXd whitened =
-        state.whiten(state.anchor_covariance(positions).transpose());
-    return symmetric(state.kernel->jointEnergyGradientCovariance(positions) -
-                     whitened.transpose() * whitened);
+    const Eigen::MatrixXd anchor_query =
+        state.anchor_covariance(positions).transpose();
+    const Eigen::MatrixXd weights = state.solve(anchor_query);
+    return conditionalCovariance(
+        state.kernel->jointEnergyGradientCovariance(positions), anchor_query,
+        weights);
 }
 
 Eigen::MatrixXd ConditionedKernel::covarianceBlock(
