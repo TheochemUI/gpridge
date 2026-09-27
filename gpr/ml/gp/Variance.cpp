@@ -985,7 +985,7 @@ bool GaussianProcessRegression::prepareVarianceSubset(
     const int m = static_cast<int>(selected.size());
     const bool cached = variance_subset_epoch_ == factor_epoch_ &&
                         variance_subset_ids_ == selected &&
-                        variance_subset_llt_.info() == Eigen::Success &&
+                        variance_subset_backend_ != nullptr &&
                         variance_subset_rows_.rows() == m * repeat;
     if (cached) return true;
     EigenMatrix local_x(m * repeat, R_matrix.cols());
@@ -1005,11 +1005,27 @@ bool GaussianProcessRegression::prepareVarianceSubset(
     if (local_kernel.rows() != m * repeat ||
         local_kernel.cols() != m * repeat || !local_kernel.allFinite())
         return false;
-    variance_subset_llt_.compute(local_kernel);
-    if (variance_subset_llt_.info() != Eigen::Success) {
+    // The subset owns its factor; its solves cannot replace the background
+    // posterior's factor. Distributed backends share the process group and
+    // partition both the factorization and triangular solves across it.
+#ifdef GPR_LINALG_SCALAPACK
+    auto& background_execution = backend().distributed();
+    auto subset_backend = std::make_shared<linalg::BackendContext>(
+        background_execution.communication());
+    subset_backend->distributed().configure(background_execution.block_size(),
+                                            background_execution.nprow());
+#else
+    auto subset_backend = std::make_shared<linalg::BackendContext>();
+#endif
+    EigenMatrix subset_factor;
+    if (!subset_backend->cholesky(local_kernel, subset_factor)) {
+        variance_subset_backend_.reset();
+        variance_subset_factor_.resize(0, 0);
         variance_subset_ids_.clear();
         return false;
     }
+    variance_subset_backend_ = std::move(subset_backend);
+    variance_subset_factor_ = std::move(subset_factor);
     variance_subset_rows_ = local_x;
     variance_subset_indices_ = local_ind;
     variance_subset_ids_ = selected;
@@ -1030,7 +1046,9 @@ bool GaussianProcessRegression::varianceSubsetSolve(
     if (solved.rows() != variance_subset_rows_.rows() ||
         solved.cols() != rows.rows())
         return false;
-    variance_subset_llt_.matrixL().solveInPlace(solved);
+    if (!variance_subset_backend_) return false;
+    solved = variance_subset_backend_->forward_solve_mat(
+        variance_subset_factor_, solved);
     return true;
 }
 

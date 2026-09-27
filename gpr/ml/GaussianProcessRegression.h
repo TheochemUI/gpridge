@@ -3766,7 +3766,8 @@ private:
     std::vector<int> variance_subset_ids_;
     EigenMatrix variance_subset_rows_;
     Eigen::VectorXd variance_subset_indices_;
-    Eigen::LLT<EigenMatrix> variance_subset_llt_;
+    std::shared_ptr<linalg::BackendContext> variance_subset_backend_;
+    EigenMatrix variance_subset_factor_;
     std::size_t variance_subset_queries_ = 0;
     std::vector<int> variance_subset_forced_ids_;
     bool variance_subset_footprint_ = false;
