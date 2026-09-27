@@ -13,6 +13,7 @@
 
 #include "../../../gpr/capi/gpr_optim_c.h"
 #include "../../../gpr/linalg/Backend.h"
+#include "../../../gpr/linalg/BackendContext.h"
 #include "../../../gpr/linalg/DistributedState.h"
 
 namespace {
@@ -781,6 +782,44 @@ TEST(ScalapackBackendTest, DistributedColumnProductCoversUnevenAndEmptyBlocks)
         ASSERT_EQ(C.cols(), n);
         const gpr::EigenMatrix expected = A * B;
         EXPECT_EQ((C - expected).squaredNorm(), 0.0);
+    }
+}
+
+TEST(ScalapackBackendTest, DistributedPosteriorProductMatchesDenseOnPartialTiles)
+{
+    gpr::linalg::BackendContext workspace;
+    auto& state = workspace.distributed();
+    state.configure(4, 0);
+    for (const int order: {1, 17}) {
+        gpr::EigenMatrix design(order, order);
+        for (int i = 0; i < order; ++i)
+            for (int j = 0; j < order; ++j)
+                design(i, j) = std::sin(0.3 * i + 0.7 * j);
+        gpr::EigenMatrix covariance = design * design.transpose();
+        covariance.diagonal().array() += 0.5;
+        gpr::EigenMatrix factor;
+        ASSERT_TRUE(workspace.cholesky(covariance, factor));
+        const Eigen::LLT<gpr::EigenMatrix> reference(covariance);
+        ASSERT_EQ(reference.info(), Eigen::Success);
+        for (const int columns: {0, 1, 5, 13}) {
+            SCOPED_TRACE(::testing::Message() << order << " " << columns);
+            gpr::EigenMatrix rhs(order, columns);
+            for (int i = 0; i < order; ++i)
+                for (int j = 0; j < columns; ++j)
+                    rhs(i, j) = std::cos(0.2 * i - 0.5 * j);
+            int descriptor[9]{};
+            std::vector<double> local;
+            if (columns > 0) local = state.scatter(rhs, order, columns, descriptor);
+            const gpr::EigenMatrix actual =
+                workspace.forward_solve_mat_bilinear_distributed(
+                    factor, std::move(local), descriptor, order, columns);
+            const gpr::EigenMatrix expected =
+                rhs.transpose() * reference.solve(rhs);
+            ASSERT_EQ(actual.rows(), columns);
+            ASSERT_EQ(actual.cols(), columns);
+            EXPECT_LT((actual - expected).norm(), 2e-12);
+            EXPECT_EQ((actual - actual.transpose()).squaredNorm(), 0.0);
+        }
     }
 }
 
