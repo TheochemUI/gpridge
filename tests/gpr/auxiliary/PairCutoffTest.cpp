@@ -225,8 +225,8 @@ TEST(PairCutoffTest, CachedGeometryMatchesJointCovariance)
                 transpose ? right : left, transpose ? left : right, options,
                 dims1, dims2, geometry));
             gpr::FieldMatrixd actual;
-            ASSERT_TRUE(primitive.evaluateCrossBlockGeometry(geometry, theta,
-                                                             actual));
+            ASSERT_TRUE(
+                primitive.evaluateCrossBlockGeometry(geometry, theta, actual));
             if (transpose) actual = actual.transpose().eval();
             const Eigen::MatrixXd expected =
                 joint.block((a + 1) * 3, (b + 1) * 2, 3, 2);
