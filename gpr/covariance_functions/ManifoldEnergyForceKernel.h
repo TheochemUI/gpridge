@@ -149,9 +149,8 @@ private:
         double left_delta, double right_delta, double tangent_inner,
         Eigen::Index left_channel, Eigen::Index right_channel) const;
     [[nodiscard]] Eigen::MatrixXd assembleJointEnergyGradientCovariance(
-        std::span<const ChartPoint> left,
-        std::span<const ChartPoint> right, Eigen::Index dimensions,
-        const linalg::MpiContext& context,
+        std::span<const ChartPoint> left, std::span<const ChartPoint> right,
+        Eigen::Index dimensions, const linalg::MpiContext& context,
         const linalg::LocalExecutor& execution) const;
     template <typename Entry>
     void visitJointEnergyGradientCovariance(
