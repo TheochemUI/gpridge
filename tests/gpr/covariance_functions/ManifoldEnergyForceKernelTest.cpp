@@ -635,7 +635,7 @@ TEST(ManifoldEnergyForceKernelTest, DirectContractionsPreserveDenseDerivatives)
 #ifdef GPR_LINALG_SCALAPACK
     auto& runtime = gpr::linalg::DistributedState::instance();
     runtime.initialize();
-    context = runtime.communication()->context();
+    context = runtime.communication()->view();
 #endif
     for (const auto& chart: charts) {
         Kernel kernel(chart, 1.3, 0.8);
