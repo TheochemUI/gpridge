@@ -802,20 +802,22 @@ TEST(ManifoldEnergyForceKernelTest,
         Kernel kernel(chart, 1.3, 0.8);
         Eigen::VectorXd visits = Eigen::VectorXd::Zero(rows);
         Eigen::Index local_rows = 0;
-        const auto derivative = kernel.contractJointLogHyperparameterDerivatives(
-            positions,
-            [&](Eigen::Index first, Eigen::Index count) {
-                EXPECT_GT(count, 0);
-                EXPECT_LE(count, 16);
-                visits.segment(first, count).array() += 1.0;
-                local_rows += count;
-                Eigen::MatrixXd selected(count * channels, weight.cols());
-                for (Eigen::Index channel = 0; channel < channels; ++channel)
-                    selected.middleRows(channel * count, count) =
-                        weight.middleRows(channel * rows + first, count);
-                return selected;
-            },
-            context, gpr::linalg::LocalExecutor(1));
+        const auto derivative =
+            kernel.contractJointLogHyperparameterDerivatives(
+                positions,
+                [&](Eigen::Index first, Eigen::Index count) {
+                    EXPECT_GT(count, 0);
+                    EXPECT_LE(count, 16);
+                    visits.segment(first, count).array() += 1.0;
+                    local_rows += count;
+                    Eigen::MatrixXd selected(count * channels, weight.cols());
+                    for (Eigen::Index channel = 0; channel < channels;
+                         ++channel)
+                        selected.middleRows(channel * count, count) =
+                            weight.middleRows(channel * rows + first, count);
+                    return selected;
+                },
+                context, gpr::linalg::LocalExecutor(1));
         EXPECT_GE(local_rows, rows / context.nprocs);
         EXPECT_LE(local_rows, (rows + context.nprocs - 1) / context.nprocs);
         gpr::linalg::ordered_sum_bcast(visits.data(), rows, context);
@@ -858,13 +860,13 @@ TEST(ManifoldEnergyForceKernelTest,
     const auto weights = [&](Eigen::Index, Eigen::Index count) {
         ++calls;
         return Eigen::MatrixXd::Ones(count * channels,
-                                     positions.rows() * channels).eval();
+                                     positions.rows() * channels)
+            .eval();
     };
     const auto result = kernel.contractJointLogHyperparameterDerivatives(
         positions, weights, context, gpr::linalg::LocalExecutor(1));
     EXPECT_TRUE(result.allFinite());
-    if (context.nprocs > positions.rows())
-        EXPECT_LE(calls, 1);
+    if (context.nprocs > positions.rows()) EXPECT_LE(calls, 1);
     calls = 0;
     EXPECT_EQ(kernel.contractJointLogHyperparameterDerivatives(
                   Eigen::MatrixXd(0, positions.cols()), weights, context,
@@ -876,20 +878,20 @@ TEST(ManifoldEnergyForceKernelTest,
             throw std::runtime_error("weight construction failed");
         return weights(first, count);
     };
-    EXPECT_THROW(kernel.contractJointLogHyperparameterDerivatives(
-                     positions, failing, context,
-                     gpr::linalg::LocalExecutor(1)),
-                 std::exception);
+    EXPECT_THROW(
+        kernel.contractJointLogHyperparameterDerivatives(
+            positions, failing, context, gpr::linalg::LocalExecutor(1)),
+        std::exception);
     const auto malformed = [&](Eigen::Index first, Eigen::Index count) {
         Eigen::MatrixXd matrix = weights(first, count);
         if (context.rank == context.nprocs - 1)
             matrix.conservativeResize(matrix.rows() - 1, matrix.cols());
         return matrix;
     };
-    EXPECT_THROW(kernel.contractJointLogHyperparameterDerivatives(
-                     positions, malformed, context,
-                     gpr::linalg::LocalExecutor(1)),
-                 std::exception);
+    EXPECT_THROW(
+        kernel.contractJointLogHyperparameterDerivatives(
+            positions, malformed, context, gpr::linalg::LocalExecutor(1)),
+        std::exception);
 }
 
 }  // namespace
