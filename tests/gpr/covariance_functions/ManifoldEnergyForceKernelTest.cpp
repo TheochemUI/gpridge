@@ -676,4 +676,84 @@ TEST(ManifoldEnergyForceKernelTest, DirectContractionsPreserveDenseDerivatives)
     }
 }
 
+TEST(ManifoldEnergyForceKernelTest, PreparedContractionsReuseChartGeometry)
+{
+    class CountingChart final : public gpr::geometry::CoordinateChart {
+    public:
+        explicit CountingChart(
+            std::shared_ptr<const gpr::geometry::CoordinateChart> chart)
+            : chart_(std::move(chart)) {}
+        Eigen::Index rank() const noexcept override { return chart_->rank(); }
+        const Eigen::VectorXd& anchor() const noexcept override
+        { return chart_->anchor(); }
+        const Eigen::MatrixXd& tangentBasis() const noexcept override
+        { return chart_->tangentBasis(); }
+        const Eigen::MatrixXd& tangentProjector() const noexcept override
+        { return chart_->tangentProjector(); }
+        Eigen::VectorXd coordinates(const Eigen::VectorXd& x) const override
+        {
+            ++coordinate_calls;
+            return chart_->coordinates(x);
+        }
+        Eigen::MatrixXd jacobian(const Eigen::VectorXd& x) const override
+        {
+            ++jacobian_calls;
+            return chart_->jacobian(x);
+        }
+        mutable std::size_t coordinate_calls = 0, jacobian_calls = 0;
+    private:
+        std::shared_ptr<const gpr::geometry::CoordinateChart> chart_;
+    };
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    Eigen::MatrixXd positions(3, 9);
+    positions.topRows(2) = queryPositions();
+    positions.row(2) = positions.row(0);
+    positions(2, 4) += 0.07;
+    const auto source_chart = makeChart();
+    const auto chart = std::make_shared<CountingChart>(source_chart);
+    auto context = gpr::linalg::MpiContext::local();
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    context = runtime.communication()->view();
+#endif
+    Kernel kernel(chart, 1.3, 0.8), reference(source_chart, 1.3, 0.8);
+    const auto contract = kernel.prepareJointContraction(
+        positions, context, gpr::linalg::LocalExecutor(1));
+    EXPECT_EQ(chart->coordinate_calls, 3);
+    EXPECT_EQ(chart->jacobian_calls, 3);
+    kernel.setLengthScale(1.7);
+    for (const auto mode : {Kernel::Derivative::Value,
+                            Kernel::Derivative::LogMagnitudeVariance,
+                            Kernel::Derivative::LogLengthScale,
+                            Kernel::Derivative::LogLengthScale2}) {
+        reference.setDerivative(mode);
+        const auto joint = reference.jointEnergyGradientCovariance(positions);
+        for (Eigen::Index first = 0; first < 3; ++first) {
+            const Eigen::Index count = 3 - first;
+            Eigen::MatrixXd weight(10 * count, 30), selected(10 * count, 30);
+            for (Eigen::Index col = 0; col < weight.cols(); ++col)
+                for (Eigen::Index row = 0; row < weight.rows(); ++row)
+                    weight(row, col) = std::sin(0.3 * row - 0.7 * col);
+            for (Eigen::Index channel = 0; channel < 10; ++channel)
+                selected.middleRows(channel * count, count) =
+                    joint.middleRows(channel * 3 + first, count);
+            const double expected = (weight.array() * selected.array()).sum();
+            EXPECT_NEAR(contract(first, weight, mode), expected,
+                        5e-13 * (1.0 + std::abs(expected)));
+        }
+    }
+    EXPECT_EQ(chart->coordinate_calls, 3);
+    EXPECT_EQ(chart->jacobian_calls, 3);
+    EXPECT_EQ(contract(3, Eigen::MatrixXd(0, 30), Kernel::Derivative::Value), 0.0);
+    Eigen::MatrixXd invalid = Eigen::MatrixXd::Zero(10, 30);
+    if (context.rank == 0)
+        invalid(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(contract(0, invalid, Kernel::Derivative::Value), std::exception);
+    EXPECT_THROW(contract(-1, Eigen::MatrixXd::Zero(10, 30),
+                          Kernel::Derivative::Value), std::exception);
+    EXPECT_THROW(contract(2, Eigen::MatrixXd::Zero(20, 30),
+                          Kernel::Derivative::Value), std::exception);
+}
+
 }  // namespace
