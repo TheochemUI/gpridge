@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <featomic.hpp>
 #include <memory>
+#include <numeric>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -94,20 +95,22 @@ public:
             for (std::size_t atom = 0; atom < moving.size(); ++atom)
                 all.segment<3>(3 * moving[atom]) =
                     positions.segment<3>(3 * atom);
-            auto result = (*descriptor)(all);
-            for (auto& jacobian: result.jacobians) {
-                Eigen::MatrixXd selected(positions.size(), jacobian.cols());
-                for (std::size_t atom = 0; atom < moving.size(); ++atom)
-                    selected.middleRows<3>(3 * atom) =
-                        jacobian.middleRows<3>(3 * moving[atom]);
-                jacobian = std::move(selected);
-            }
-            return result;
+            return descriptor->evaluate(all, moving);
         };
     }
 
     [[nodiscard]] AtomicEnvironments operator()(
         const Eigen::VectorXd& positions) const
+    {
+        std::vector<Eigen::Index> atoms(atomic_numbers_.size());
+        std::iota(atoms.begin(), atoms.end(), Eigen::Index{0});
+        return evaluate(positions, atoms);
+    }
+
+private:
+    [[nodiscard]] AtomicEnvironments evaluate(
+        const Eigen::VectorXd& positions,
+        const std::vector<Eigen::Index>& derivative_atoms) const
     {
         if (positions.size() !=
                 3 * static_cast<Eigen::Index>(atomic_numbers_.size()) ||
@@ -131,8 +134,13 @@ public:
         AtomicEnvironments result;
         result.atomic_numbers = atomic_numbers_;
         result.values = Eigen::MatrixXd::Zero(n_atoms, n_features);
+        const Eigen::Index dimensions = 3 * derivative_atoms.size();
         result.jacobians.assign(
-            n_atoms, Eigen::MatrixXd::Zero(positions.size(), n_features));
+            n_atoms, Eigen::MatrixXd::Zero(dimensions, n_features));
+        std::vector<Eigen::Index> derivative_index(n_atoms, -1);
+        for (std::size_t index = 0; index < derivative_atoms.size(); ++index)
+            derivative_index[derivative_atoms[index]] =
+                static_cast<Eigen::Index>(index);
         // Keep a borrowed label view alive for indexing without copying
         // metatensor's noncopyable array wrapper.
         const auto& sample_labels = samples.values();
@@ -150,7 +158,8 @@ public:
         for (std::size_t row = 0; row < gradient_samples.count(); ++row) {
             const auto sample = gradient_labels(row, gradient_sample);
             const auto center = sample_labels(sample, atom_column);
-            const auto atom = gradient_labels(row, gradient_atom);
+            const auto atom = derivative_index[gradient_labels(row, gradient_atom)];
+            if (atom < 0) continue;
             for (Eigen::Index xyz = 0; xyz < 3; ++xyz)
                 for (Eigen::Index feature = 0; feature < n_features; ++feature)
                     result.jacobians[center](3 * atom + xyz, feature) +=
