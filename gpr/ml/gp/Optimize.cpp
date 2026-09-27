@@ -11,6 +11,8 @@
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
 #include <algorithm>
+
+#include "KernelGeometryIdentity.h"
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -3100,54 +3102,11 @@ void GaussianProcessRegression::updateConfiguration(
         atoms_config.n_pt != conf_info.n_pt ||
         atoms_config.n_base_pt != conf_info.n_base_pt ||
         atoms_config.pair_type_parent != conf_info.pair_type_parent;
-    const bool changed_kernel_domain =
-        !std::equal(std::begin(atoms_config.cell), std::end(atoms_config.cell),
-                    std::begin(conf_info.cell)) ||
-        atoms_config.pair_cutoff != conf_info.pair_cutoff ||
-        atoms_config.pair_cutoff_width != conf_info.pair_cutoff_width ||
-        atoms_config.atoms_mov.type.size() != conf_info.atoms_mov.type.size() ||
-        atoms_config.atoms_froz_active.type.size() !=
-            conf_info.atoms_froz_active.type.size() ||
-        atoms_config.pairtype.size() != conf_info.pairtype.size() ||
-        (atoms_config.atoms_mov.type.size() > 0 &&
-         !std::equal(atoms_config.atoms_mov.type.data(),
-                     atoms_config.atoms_mov.type.data() +
-                         atoms_config.atoms_mov.type.size(),
-                     conf_info.atoms_mov.type.data())) ||
-        (atoms_config.atoms_froz_active.type.size() > 0 &&
-         !std::equal(atoms_config.atoms_froz_active.type.data(),
-                     atoms_config.atoms_froz_active.type.data() +
-                         atoms_config.atoms_froz_active.type.size(),
-                     conf_info.atoms_froz_active.type.data())) ||
-        (atoms_config.pairtype.size() > 0 &&
-         !std::equal(atoms_config.pairtype.data(),
-                     atoms_config.pairtype.data() + atoms_config.pairtype.size(),
-                     conf_info.pairtype.data())) ||
-        atoms_config.is_frozen.size() != conf_info.is_frozen.size() ||
-        atoms_config.atoms_froz_active.positions.size() !=
-            conf_info.atoms_froz_active.positions.size() ||
-        atoms_config.atoms_froz_inactive.positions.size() !=
-            conf_info.atoms_froz_inactive.positions.size() ||
-        (atoms_config.is_frozen.size() > 0 &&
-         !std::equal(atoms_config.is_frozen.data(),
-                     atoms_config.is_frozen.data() +
-                         atoms_config.is_frozen.size(),
-                     conf_info.is_frozen.data())) ||
-        (atoms_config.atoms_froz_active.positions.size() > 0 &&
-         !Eigen::Map<const Eigen::VectorXd>(
-              atoms_config.atoms_froz_active.positions.data(),
-              atoms_config.atoms_froz_active.positions.size())
-              .isApprox(Eigen::Map<const Eigen::VectorXd>(
-                  conf_info.atoms_froz_active.positions.data(),
-                  conf_info.atoms_froz_active.positions.size()))) ||
-        (atoms_config.atoms_froz_inactive.positions.size() > 0 &&
-         !Eigen::Map<const Eigen::VectorXd>(
-              atoms_config.atoms_froz_inactive.positions.data(),
-              atoms_config.atoms_froz_inactive.positions.size())
-              .isApprox(Eigen::Map<const Eigen::VectorXd>(
-                  conf_info.atoms_froz_inactive.positions.data(),
-                  conf_info.atoms_froz_inactive.positions.size())));
-    if (changed_kernel_domain) serial_factor_signature_.valid = false;
+    const AtomsConfiguration& kernel_conf =
+        sexpat_cov_func != nullptr ? sexpat_cov_func->getConfInfo()
+                                   : atoms_config;
+    if (!detail::sameSexpatGeometry(kernel_conf, conf_info))
+        serial_factor_signature_.valid = false;
     this->atoms_config = conf_info;
     // Geometry updates retain learned releases. A changed chemical typing
     // requires the hierarchy that belongs to those pair indices.
