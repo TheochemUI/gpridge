@@ -3103,6 +3103,18 @@ void GaussianProcessRegression::updateConfiguration(
     const bool changed_kernel_domain =
         !std::equal(std::begin(atoms_config.cell), std::end(atoms_config.cell),
                     std::begin(conf_info.cell)) ||
+        atoms_config.pair_cutoff != conf_info.pair_cutoff ||
+        atoms_config.pair_cutoff_width != conf_info.pair_cutoff_width ||
+        atoms_config.type.size() != conf_info.type.size() ||
+        atoms_config.pairtype.size() != conf_info.pairtype.size() ||
+        (atoms_config.type.size() > 0 &&
+         !std::equal(atoms_config.type.data(),
+                     atoms_config.type.data() + atoms_config.type.size(),
+                     conf_info.type.data())) ||
+        (atoms_config.pairtype.size() > 0 &&
+         !std::equal(atoms_config.pairtype.data(),
+                     atoms_config.pairtype.data() + atoms_config.pairtype.size(),
+                     conf_info.pairtype.data())) ||
         atoms_config.is_frozen.size() != conf_info.is_frozen.size() ||
         atoms_config.atoms_froz_active.positions.size() !=
             conf_info.atoms_froz_active.positions.size() ||
