@@ -1846,9 +1846,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             last_scg_fallback_used_ = true;
             funcmin::RgminOpt& alternative = optimizer_state_->scg_alternative;
             alternative.setPersistentSession(true);
-            auto alternative_settings = scg_opt_settings;
-            alternative_settings.common.max_iter = 0;
-            alternative.setAlgorithmSettings(alternative_settings);
+            alternative.setAlgorithmSettings(scg_opt_settings);
             alternative.setMethod(RGMIN_LBFGS);
             alternative.setGradTol(gradient_tolerance);
             alternative.setBox(parameter_lower, parameter_upper);
