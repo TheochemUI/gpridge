@@ -63,7 +63,7 @@ public:
     }
 
     template <typename Derived>
-    void solveInPlace(Eigen::MatrixBase<Derived>& right) const
+    void forwardSolveInPlace(Eigen::MatrixBase<Derived>& right) const
     {
         if (right.rows() != order_)
             throw std::invalid_argument("invalid Cholesky solve dimensions");
@@ -79,6 +79,13 @@ public:
                     panel.bottomRows(trailing) * current;
             first += columns;
         }
+    }
+
+    template <typename Derived>
+    void solveInPlace(Eigen::MatrixBase<Derived>& right) const
+    {
+        forwardSolveInPlace(right);
+        Eigen::Index first = order_;
         for (auto panel = panels_.rbegin(); panel != panels_.rend(); ++panel) {
             const Eigen::Index columns = panel->cols();
             const Eigen::Index trailing = panel->rows() - columns;

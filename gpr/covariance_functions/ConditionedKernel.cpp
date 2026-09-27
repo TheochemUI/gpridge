@@ -67,23 +67,46 @@ struct ConditionedKernel::State {
     CrossCovarianceFunction anchor_covariance;
 
     template <typename Derived>
-    typename Derived::PlainObject solve(
+    Eigen::Matrix<double, Eigen::Dynamic, Derived::ColsAtCompileTime> factorRows(
         const Eigen::MatrixBase<Derived>& right) const
     {
-        typename Derived::PlainObject result = right;
+        Eigen::Matrix<double, Eigen::Dynamic, Derived::ColsAtCompileTime> result(
+            right.rows(), right.cols());
         if (observation_major) {
             const Eigen::Index channels = anchors.cols() + 1;
             for (Eigen::Index row = 0; row < right.rows(); ++row)
                 result.row(row) = right.row((row % channels) * anchors.rows() +
                                             row / channels);
+        } else {
+            result = right;
         }
+        return result;
+    }
+
+    template <typename Derived>
+    Eigen::Matrix<double, Eigen::Dynamic, Derived::ColsAtCompileTime> whiten(
+        const Eigen::MatrixBase<Derived>& right) const
+    {
+        auto result = factorRows(right);
+        lower.forwardSolveInPlace(result);
+        return result;
+    }
+
+    template <typename Derived>
+    Eigen::Matrix<double, Eigen::Dynamic, Derived::ColsAtCompileTime> solve(
+        const Eigen::MatrixBase<Derived>& right) const
+    {
+        auto result = factorRows(right);
         lower.solveInPlace(result);
         if (observation_major) {
-            typename Derived::PlainObject ordered = result;
+            Eigen::VectorXd ordered(result.rows());
             const Eigen::Index channels = anchors.cols() + 1;
-            for (Eigen::Index row = 0; row < result.rows(); ++row)
-                result.row((row % channels) * anchors.rows() + row / channels) =
-                    ordered.row(row);
+            for (Eigen::Index column = 0; column < result.cols(); ++column) {
+                ordered = result.col(column);
+                for (Eigen::Index row = 0; row < result.rows(); ++row)
+                    result((row % channels) * anchors.rows() + row / channels,
+                           column) = ordered(row);
+            }
         }
         return result;
     }
@@ -147,12 +170,10 @@ Eigen::MatrixXd ConditionedKernel::jointEnergyGradientCovariance(
     const Eigen::MatrixXd& positions) const
 {
     const auto& state = *state_;
-    const Eigen::MatrixXd anchor_query =
-        state.anchor_covariance(positions).transpose();
-    const Eigen::MatrixXd weights = state.solve(anchor_query);
-    return conditionalCovariance(
-        state.kernel->jointEnergyGradientCovariance(positions), anchor_query,
-        weights);
+    const Eigen::MatrixXd whitened =
+        state.whiten(state.anchor_covariance(positions).transpose());
+    return symmetric(state.kernel->jointEnergyGradientCovariance(positions) -
+                     whitened.transpose() * whitened);
 }
 
 Eigen::MatrixXd ConditionedKernel::covarianceBlock(
