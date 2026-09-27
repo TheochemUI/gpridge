@@ -2335,8 +2335,14 @@ bool GaussianProcessRegression::trainingFactorAppendable(
 #else
     const auto& signature = serial_factor_signature_;
     const Eigen::Index rows = signature.rows.rows();
-    const Eigen::Index channels = signature.rows.cols() + 1;
-    if (!signature.valid || rows <= 0 || rows % channels != 0 ||
+    if (!signature.valid || rows <= 0 || signature.indices.size() != rows ||
+        !signature.indices.allFinite())
+        return false;
+    const double last_channel = signature.indices.maxCoeff();
+    if (last_channel < 0.0 || last_channel >= static_cast<double>(rows))
+        return false;
+    const Eigen::Index channels = static_cast<Eigen::Index>(last_channel) + 1;
+    if (rows % channels != 0 ||
         observations <= rows / channels || sexpat_cov_func == nullptr ||
         lik_gaussian == nullptr || use_correction_ || principled_nugget_ ||
         signature.manifold_chart || signature.geodesic_heat ||
