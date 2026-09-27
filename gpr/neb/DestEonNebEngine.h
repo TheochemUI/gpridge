@@ -135,6 +135,9 @@ private:
                                                  interior_dof_);
     }
 
+    /// Unweighted per-atom Cartesian cap in Angstrom. Each atom whose
+    /// step exceeds max_move is scaled by max_move / ||dr||. The
+    /// displacement is not divided by mass (not an eOn Matter weight).
     [[nodiscard]] Eigen::VectorXd clipAtomMaxmove(
         const Eigen::VectorXd& before, const Eigen::VectorXd& after,
         double max_move) const
