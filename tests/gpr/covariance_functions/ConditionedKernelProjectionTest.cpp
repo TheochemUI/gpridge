@@ -93,3 +93,55 @@ TEST(ConditionedKernelProjection, SeparateBlocksMatchDenseConditioning)
                   .norm(),
               1e-12);
 }
+
+TEST(ConditionedKernelProjection, CovarianceSumAndAdjointMatchDenseTransport)
+{
+    GaussianKernel kernel;
+    gpr::Coord positions(3, 2);
+    positions << -0.7, 0.2, 0.1, -0.4, 0.8, 0.6;
+    const Eigen::MatrixXd joint =
+        kernel.jointEnergyGradientCovariance(positions);
+    Eigen::MatrixXd fixed = 0.2 * joint;
+    fixed.diagonal().array() += 0.03;
+    const Eigen::MatrixXd sum = joint + fixed;
+    const std::vector<Eigen::Index> anchors{0, 1, 3, 4, 6, 7};
+    const std::vector<Eigen::Index> query{2, 5, 8};
+    const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(6, 1e-3, 6e-3);
+    Eigen::MatrixXd aa = sum(anchors, anchors);
+    aa.diagonal() += noise;
+    const Eigen::MatrixXd aq = sum(anchors, query);
+    const Eigen::MatrixXd weights = aa.llt().solve(aq);
+    const Eigen::MatrixXd expected = sum(query, query) - aq.transpose() * weights;
+
+    std::shared_ptr<gpr::linalg::DistributedState> execution;
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    execution = std::make_shared<gpr::linalg::DistributedState>(
+        runtime.communication());
+    execution->configure(2, 0);
+#endif
+    gpr::ConditionalKernelProjection projection;
+    Eigen::MatrixXd actual;
+    ASSERT_TRUE(projection.prepare(joint, fixed, 2, 1, 2, noise, actual,
+                                   execution));
+    EXPECT_LT((actual - expected).norm(), 1e-12);
+
+    Eigen::MatrixXd transport = Eigen::MatrixXd::Zero(9, 3);
+    transport(anchors, Eigen::all) = -weights;
+    transport(query, Eigen::all).setIdentity();
+    Eigen::Matrix3d weight;
+    weight << 0.7, -0.2, 0.3, -0.2, -0.4, 0.1, 0.3, 0.1, 0.6;
+    const Eigen::MatrixXd expected_adjoint =
+        transport * weight * transport.transpose();
+    const Eigen::MatrixXd adjoint = projection.adjoint(weight);
+    EXPECT_LT((adjoint - expected_adjoint).norm(), 1e-12);
+    EXPECT_EQ((adjoint - adjoint.transpose()).norm(), 0.0);
+    EXPECT_NEAR((weight.array() * projection.derivative(joint).array()).sum(),
+                (adjoint.array() * joint.array()).sum(), 1e-12);
+
+    const Eigen::MatrixXd wrong = Eigen::MatrixXd::Zero(8, 8);
+    EXPECT_FALSE(projection.prepare(joint, wrong, 2, 1, 2, noise, actual,
+                                    execution));
+    EXPECT_THROW(projection.adjoint(weight), std::invalid_argument);
+}
