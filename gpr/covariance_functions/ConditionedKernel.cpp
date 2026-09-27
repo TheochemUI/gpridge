@@ -270,11 +270,11 @@ bool ConditionalKernelProjection::prepare(
     anchor_rows_ = anchors.rows();
     query_rows_ = query.rows();
     dimensions_ = anchors.cols();
-    return prepareBlocks(kernel.jointEnergyGradientCovariance(anchors),
-                         kernel.jointEnergyGradientCrossCovariance(anchors,
-                                                                   query),
-                         kernel.jointEnergyGradientCovariance(query),
-                         anchor_noise, covariance, execution);
+    return prepareBlocks(
+        kernel.jointEnergyGradientCovariance(anchors),
+        kernel.jointEnergyGradientCrossCovariance(anchors, query),
+        kernel.jointEnergyGradientCovariance(query), anchor_noise, covariance,
+        execution);
 }
 
 bool ConditionalKernelProjection::prepareBlocks(

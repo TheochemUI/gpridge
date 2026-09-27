@@ -268,17 +268,15 @@ struct DevInt {
 
 inline void h2d(double* dst, const double* src, size_t n)
 {
-    check_cuda(
-        CUDART_INSTANCE.cudaMemcpy(dst, src, n * sizeof(double),
-                                   cudaMemcpyHostToDevice),
-        "h2d");
+    check_cuda(CUDART_INSTANCE.cudaMemcpy(dst, src, n * sizeof(double),
+                                          cudaMemcpyHostToDevice),
+               "h2d");
 }
 inline void d2h(double* dst, const double* src, size_t n)
 {
-    check_cuda(
-        CUDART_INSTANCE.cudaMemcpy(dst, src, n * sizeof(double),
-                                   cudaMemcpyDeviceToHost),
-        "d2h");
+    check_cuda(CUDART_INSTANCE.cudaMemcpy(dst, src, n * sizeof(double),
+                                          cudaMemcpyDeviceToHost),
+               "d2h");
 }
 
 // ---------- persistent device state ----------

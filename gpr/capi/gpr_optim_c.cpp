@@ -985,13 +985,14 @@ gpr_potential_t gpr_potential_from_force_with_uncertainty(
         set_error("null force-with-uncertainty callback");
         return nullptr;
     }
-    return new gpr_potential_s{pot::PotentialWrapper::from_force_with_uncertainty(
-        [fn, user_data](long N, const double* R, const int* aNrs, double* F,
-                        double* U, double* energy_noise_rms,
-                        double* force_noise_rms, const double* box) {
-            fn(N, R, aNrs, F, U, energy_noise_rms, force_noise_rms, box,
-               user_data);
-        })};
+    return new gpr_potential_s{
+        pot::PotentialWrapper::from_force_with_uncertainty(
+            [fn, user_data](long N, const double* R, const int* aNrs, double* F,
+                            double* U, double* energy_noise_rms,
+                            double* force_noise_rms, const double* box) {
+                fn(N, R, aNrs, F, U, energy_noise_rms, force_noise_rms, box,
+                   user_data);
+            })};
     GPR_CATCH_NULL
 }
 
@@ -1015,9 +1016,8 @@ int gpr_potential_force(gpr_potential_t pot, long n_atoms, const double* R,
 }
 
 int gpr_potential_force_with_uncertainty(gpr_potential_t pot, long n_atoms,
-                                         const double* R,
-                                         const int* atomic_nrs, double* F,
-                                         double* energy,
+                                         const double* R, const int* atomic_nrs,
+                                         double* F, double* energy,
                                          double* energy_noise_rms,
                                          double* force_noise_rms,
                                          const double* box)
@@ -1037,15 +1037,12 @@ int gpr_potential_force_with_uncertainty(gpr_potential_t pot, long n_atoms,
 // Section 8: Dimer Search
 // ======================================================================
 
-static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
-                                 gpr_atoms_t atoms, const double* R_init,
-                                 const double* orient_init,
-                                 const gpr_dimer_config_t* config,
-                                 const double* R_obs, const double* E_obs,
-                                 const double* G_obs, int n_init_obs,
-                                 double* R_saddle, double* E_saddle,
-                                 double* orient_out, double* curvature,
-                                 int* n_force_calls, int* n_gp_calls)
+static int gpr_dimer_search_impl(
+    pot::PotentialWrapper wrapper, gpr_atoms_t atoms, const double* R_init,
+    const double* orient_init, const gpr_dimer_config_t* config,
+    const double* R_obs, const double* E_obs, const double* G_obs,
+    int n_init_obs, double* R_saddle, double* E_saddle, double* orient_out,
+    double* curvature, int* n_force_calls, int* n_gp_calls)
 {
     int n_total = atoms->n_total;
     int n_moving = atoms->n_moving;
@@ -1399,9 +1396,8 @@ static gpr_neb_t run_c_neb_search(gpr::neb::NEBOracle cpp_oracle,
     Eigen::VectorXd final_state =
         Eigen::Map<const Eigen::VectorXd>(R_final, n_coords);
     auto* result = new gpr_neb_s;
-    result->result =
-        gpr::neb::gpNEB(std::move(cpp_oracle), initial, final_state, n_images,
-                        neb_cfg);
+    result->result = gpr::neb::gpNEB(std::move(cpp_oracle), initial,
+                                     final_state, n_images, neb_cfg);
     return result;
 }
 
@@ -1436,8 +1432,7 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
 gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
                                    const double* box, const double* R_initial,
                                    const double* R_final, int n_coords,
-                                   int n_images,
-                                   const gpr_neb_config_t* config)
+                                   int n_images, const gpr_neb_config_t* config)
 {
     GPR_TRY
     if (!pot || !atomic_nrs || !box || !R_initial || !R_final || !config) {
