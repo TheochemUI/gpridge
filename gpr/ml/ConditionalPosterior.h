@@ -269,6 +269,11 @@ public:
         if (!query_prior.allFinite())
             throw std::invalid_argument("invalid conditional query variances");
         if (channels() == 0) return query_prior;
+        requireLocalFactor();
+        if (query_prior.size() == channels() &&
+            (query_prior.array() == latent_covariance_.diagonal().array()).all() &&
+            (cross_covariance.array() == latent_covariance_.array()).all())
+            return solve(latent_covariance_).diagonal().cwiseProduct(noise_variance_);
         const Eigen::MatrixXd solved =
             whitenPredictionCrossCovariance(cross_covariance);
         return query_prior - solved.colwise().squaredNorm().transpose();
