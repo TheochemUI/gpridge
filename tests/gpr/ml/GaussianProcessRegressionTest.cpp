@@ -7907,7 +7907,9 @@ TEST_F(GaussianProcessRegressionTest,
     Eigen::VectorXd y = Eigen::VectorXd::Zero(x1.rows());
     y(0) = 1.0e-3;
     this->calculateMeanPrediction(y);
+    this->calculatePosteriorMeanPrediction();
     fresh.calculateMeanPrediction(y);
+    fresh.calculatePosteriorMeanPrediction();
     const Eigen::VectorXd alpha =
         this->unpermuteTrainingVector(this->getAlpha());
     const Eigen::VectorXd alpha_fresh =
