@@ -2181,6 +2181,13 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         Cpdgemr2d(n_old, n_old, snapshot.values.data(), 1, 1,
                   snapshot.descriptor.data(), factor.data(), 1, 1, desc,
                   st.context());
+#ifdef GPR_LINALG_SLATE
+        if (!linalg::slate_kernels::rank_block_cholesky_append_lower(
+                factor.data(), desc, n, n_old, st)) {
+            signature.valid = false;
+            return false;
+        }
+#else
         const int one = 1;
         const int trailing = n_old + 1;
         const double plus_one = 1.0, minus_one = -1.0;
@@ -2195,6 +2202,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             signature.valid = false;
             return false;
         }
+#endif
         st.cache_L(std::move(factor), desc, n);
         st.claim_cached_L(this);
         ++distributed_factor_appends_for_testing_;
