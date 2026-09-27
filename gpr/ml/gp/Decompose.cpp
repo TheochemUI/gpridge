@@ -2404,34 +2404,11 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         if (sexpat_cov_func != nullptr) {
             signature.theta = sexpat_cov_func->combineParameters();
             signature.manifold_chart = sexpat_cov_func->usesManifoldChart();
-            if (signature.manifold_chart && sexpat_cov_func->manifoldChart()) {
-                signature.manifold_anchor =
-                    sexpat_cov_func->manifoldChart()->anchor();
-            } else {
-                signature.manifold_anchor.resize(0);
-            }
             signature.geodesic_heat = sexpat_cov_func->usesGeodesicHeatKernel();
-            if (signature.geodesic_heat &&
-                sexpat_cov_func->geodesicHeatKernel()) {
-                const auto& heat = *sexpat_cov_func->geodesicHeatKernel();
-                signature.geodesic_dimensions = heat.dimensions();
-                signature.geodesic_weight = heat.covarianceWeight();
-                const auto& path = heat.referencePath();
-                signature.geodesic_reference = Eigen::Map<const Eigen::VectorXd>(
-                    path.data(), path.size());
-            } else {
-                signature.geodesic_dimensions = 0;
-                signature.geodesic_weight = 0.0;
-                signature.geodesic_reference.resize(0);
-            }
         } else {
             signature.theta.resize(0);
             signature.manifold_chart = false;
-            signature.manifold_anchor.resize(0);
             signature.geodesic_heat = false;
-            signature.geodesic_dimensions = 0;
-            signature.geodesic_weight = 0.0;
-            signature.geodesic_reference.resize(0);
         }
         signature.valid = lik_gaussian != nullptr && sexpat_cov_func != nullptr &&
                           !use_correction_ && !principled_nugget_ &&
@@ -2448,41 +2425,14 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             lik_gaussian == nullptr || sexpat_cov_func == nullptr)
             return false;
         // Theta does not identify the manifold chart or the geodesic
-        // summand, and the border below is a Sexpat cross. Either operator,
-        // or a change in its anchor, weight, or reference, needs a fresh
-        // factorization. This is the serial path; the SLATE append is
-        // elsewhere and is not used here.
-        const bool chart_now = sexpat_cov_func->usesManifoldChart();
-        Eigen::VectorXd anchor_now;
-        if (chart_now && sexpat_cov_func->manifoldChart())
-            anchor_now = sexpat_cov_func->manifoldChart()->anchor();
-        const bool geodesic_now = sexpat_cov_func->usesGeodesicHeatKernel();
-        Eigen::Index geodesic_dim_now = 0;
-        double geodesic_weight_now = 0.0;
-        Eigen::VectorXd geodesic_reference_now;
-        if (geodesic_now && sexpat_cov_func->geodesicHeatKernel()) {
-            const auto& heat = *sexpat_cov_func->geodesicHeatKernel();
-            geodesic_dim_now = heat.dimensions();
-            geodesic_weight_now = heat.covarianceWeight();
-            const auto& path = heat.referencePath();
-            geodesic_reference_now = Eigen::Map<const Eigen::VectorXd>(
-                path.data(), path.size());
-        }
-        if (chart_now || signature.manifold_chart || geodesic_now ||
+        // summand, and the border below is a Sexpat cross. A true flag on
+        // the saved factor or on the current operator rebuilds. Anchor,
+        // weight, and reference are not compared: they cannot make an
+        // append legal. This is the non-ScaLAPACK factor path. The SLATE
+        // append dispatch is a different function and is not changed here.
+        if (sexpat_cov_func->usesManifoldChart() || signature.manifold_chart ||
+            sexpat_cov_func->usesGeodesicHeatKernel() ||
             signature.geodesic_heat)
-            return false;
-        if (signature.geodesic_dimensions != geodesic_dim_now ||
-            signature.geodesic_weight != geodesic_weight_now ||
-            signature.manifold_anchor.size() != anchor_now.size() ||
-            signature.geodesic_reference.size() != geodesic_reference_now.size())
-            return false;
-        if (anchor_now.size() > 0 &&
-            !(signature.manifold_anchor.array() == anchor_now.array()).all())
-            return false;
-        if (geodesic_reference_now.size() > 0 &&
-            !(signature.geodesic_reference.array() ==
-              geodesic_reference_now.array())
-                 .all())
             return false;
         if (n_old <= 0 || n_rows <= n_old || L.rows() != n_old ||
             L.cols() != n_old || C.rows() != n_old || C.cols() != n_old)

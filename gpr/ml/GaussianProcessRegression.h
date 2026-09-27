@@ -3687,14 +3687,11 @@ private:
         Eigen::VectorXd theta;
         double jitter_sigma2 = 0.0;
         /// Sexpat theta does not name the chart or the geodesic summand.
-        /// The border assembled for an append is the Sexpat cross only, so
-        /// either operator forces a fresh factorization.
+        /// The append border is a Sexpat cross, so either operator, saved
+        /// or current, forces a fresh factorization. Anchor, weight, and
+        /// reference are not stored: they cannot admit an append.
         bool manifold_chart = false;
-        Eigen::VectorXd manifold_anchor;
         bool geodesic_heat = false;
-        Eigen::Index geodesic_dimensions = 0;
-        double geodesic_weight = 0.0;
-        Eigen::VectorXd geodesic_reference;
         bool valid = false;
     } serial_factor_signature_;
 
