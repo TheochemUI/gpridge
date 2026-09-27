@@ -139,6 +139,19 @@ public:
         const Eigen::MatrixXd& positions, const linalg::MpiContext& context,
         const linalg::LocalExecutor& execution) const;
 
+    using JointWeightRows =
+        std::function<Eigen::MatrixXd(Eigen::Index, Eigen::Index)>;
+
+    /// Contract log magnitude and log length derivatives against joint weights.
+    /// Each rank requests only its own geometry rows from weight_rows, in
+    /// bounded batches. The callback is local and must not enter collectives.
+    /// Its matrix contains every channel for the requested rows and every
+    /// prepared geometry on the column axis, in Observation order.
+    [[nodiscard]] Eigen::Vector2d contractJointLogHyperparameterDerivatives(
+        const Eigen::MatrixXd& positions, const JointWeightRows& weight_rows,
+        const linalg::MpiContext& context,
+        const linalg::LocalExecutor& execution) const;
+
 private:
     [[nodiscard]] double covariance(const ChartPoint& left,
                                     const ChartPoint& right,
