@@ -2465,16 +2465,31 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         const Eigen::Index k = n_rows - n_old;
         const EigenMatrix x_new = x_ordered.bottomRows(k);
         const Eigen::VectorXd ind_new = ind_ordered.tail(k);
+        // Cross-covariance assembly consumes contiguous channel blocks;
+        // the cached factor orders every geometry's channels together.
+        const auto new_groups = buildStructuredPermutation(ind_new);
+        const auto all_groups = buildStructuredPermutation(ind_ordered);
+        const EigenMatrix x_new_grouped = permuteMatrixRows(x_new, new_groups);
+        const EigenMatrix x_all_grouped = permuteMatrixRows(x_ordered, all_groups);
+        const Eigen::VectorXd ind_new_grouped = permuteVector(ind_new, new_groups);
+        const Eigen::VectorXd ind_all_grouped = permuteVector(ind_ordered, all_groups);
         Eigen::VectorXd u_new, u_all;
-        extractUniqueIndices(ind_new, u_new);
-        extractUniqueIndices(ind_ordered, u_all);
-        EigenMatrix kernel;
-        applyCrossCovarianceFunction(x_new, x_ordered, ind_new, u_new,
-                                     ind_ordered, u_all, *sexpat_cov_func,
-                                     kernel, /*do_reduce=*/false);
-        if (kernel.rows() != k || kernel.cols() != n_rows ||
-            !kernel.allFinite())
+        extractUniqueIndices(ind_new_grouped, u_new);
+        extractUniqueIndices(ind_all_grouped, u_all);
+        EigenMatrix grouped_kernel;
+        applyCrossCovarianceFunction(x_new_grouped, x_all_grouped,
+                                     ind_new_grouped, u_new, ind_all_grouped,
+                                     u_all, *sexpat_cov_func, grouped_kernel,
+                                     /*do_reduce=*/false);
+        if (grouped_kernel.rows() != k || grouped_kernel.cols() != n_rows ||
+            !grouped_kernel.allFinite())
             return false;
+        EigenMatrix kernel(k, n_rows);
+        for (Eigen::Index col = 0; col < n_rows; ++col)
+            for (Eigen::Index row = 0; row < k; ++row)
+                kernel(new_groups.perm[row], all_groups.perm[col]) =
+                    grouped_kernel(row, col);
+        grouped_kernel.resize(0, 0);
         kernel += constant_update.tail(k) * constant_update.transpose();
         kernel.rightCols(k).diagonal() += noise_now.tail(k);
         if (jitter_sigma2 > 0.0)
