@@ -192,6 +192,50 @@ TEST(PairCutoffTest, JointCovarianceMatchesIndependentChannelBlocks)
     }
 }
 
+TEST(PairCutoffTest, CachedGeometryMatchesJointCovariance)
+{
+    const auto primitive = covariance(configuration());
+    const gpr::Sexpat kernel(primitive);
+    gpr::Coord left(3, 6), right(2, 6);
+    left.row(0) = positions(3.8);
+    left.row(1) = positions(4.7);
+    left.row(2) = positions(5.2);
+    right.row(0) = positions(4.6);
+    right.row(1) = positions(5.1);
+    right(1, 3) += 20.0;
+    const Eigen::MatrixXd joint =
+        kernel.jointEnergyGradientCrossCovariance(left, right);
+    Eigen::VectorXd theta(4);
+    theta << std::log(1.2), std::log(0.3), std::log(0.4), std::log(0.5);
+    for (Eigen::Index a = -1; a < 6; ++a) {
+        for (Eigen::Index b = -1; b < 6; ++b) {
+            SCOPED_TRACE(::testing::Message() << "channels=" << a << "," << b);
+            const bool transpose = a == -1 && b >= 0;
+            gpr::FieldMatrixIdx dims1(1, 1), dims2(1, 1);
+            dims1(0, 0) = transpose ? b + 1 : a + 1;
+            dims2(0, 0) = b + 1;
+            const uint8_t options =
+                a >= 0 && b >= 0
+                    ? OptionsForGradCalculation::D1 |
+                          OptionsForGradCalculation::D2 |
+                          OptionsForGradCalculation::D12
+                    : (a >= 0 || b >= 0 ? OptionsForGradCalculation::D1 : 0);
+            gpr::SexpatCF::CrossBlockGeometry geometry;
+            ASSERT_TRUE(primitive.buildCrossBlockGeometry(
+                transpose ? right : left, transpose ? left : right, options,
+                dims1, dims2, geometry));
+            gpr::FieldMatrixd actual;
+            ASSERT_TRUE(primitive.evaluateCrossBlockGeometry(geometry, theta,
+                                                             actual));
+            if (transpose) actual = actual.transpose().eval();
+            const Eigen::MatrixXd expected =
+                joint.block((a + 1) * 3, (b + 1) * 2, 3, 2);
+            EXPECT_LT((actual - expected).norm(),
+                      1e-12 * std::max(1.0, expected.norm()));
+        }
+    }
+}
+
 TEST(PairCutoffTest, InfiniteLengthRemovesOnlyTheMaskedPairType)
 {
     auto primitive = covariance(configuration());
