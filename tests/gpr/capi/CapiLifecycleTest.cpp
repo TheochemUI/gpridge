@@ -109,6 +109,26 @@ TEST(CapiLifecycle, ModelInitRejectsUnimplementedOptimizer)
     gpr_atoms_destroy(atoms);
 }
 
+TEST(CapiLifecycle, TrainingRejectsNonAtomicCoordinateDimensions)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(1);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    const gpr_model_config_t config = gpr_model_config_defaults();
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    const double positions[2] = {0.1, 0.2};
+    const double energy = 0.05;
+    const double gradient[2] = {0.2, 0.4};
+    EXPECT_EQ(gpr_model_train(model, positions, &energy, gradient, 1, 2),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_NE(std::string(gpr_last_error()).find("moving atom count"),
+              std::string::npos);
+    EXPECT_EQ(gpr_model_n_observations(model), 0);
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 TEST(CapiLifecycle, RepeatedCreateDestroyNoCrash)
 {
     for (int i = 0; i < 32; ++i) {
