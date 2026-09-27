@@ -94,8 +94,7 @@ Eigen::MatrixXd assembleRadialPairCovariance(
                                                        3 * b->second) += cross;
                     }
                 });
-            const long double kernel =
-                magnitude * std::exp(-squared_distance);
+            const long double kernel = magnitude * std::exp(-squared_distance);
             result(i, j) = static_cast<double>(kernel);
             for (Eigen::Index a = 0; a < dof; ++a) {
                 result((a + 1) * nl + i, j) =
@@ -153,23 +152,21 @@ KernelOperator::JointCovarianceTileFunction Sexpat::prepareJointCovarianceTiles(
         throw std::invalid_argument(
             "Sexpat joint covariance requires molecular Cartesian rows");
     const auto& parameters = primitive_->lengthScale;
-    const Eigen::VectorXd lengths = Eigen::Map<const Eigen::VectorXd>(
-        parameters.data(), parameters.size());
-    if ((lengths.size() != 1 &&
-         lengths.size() != primitive_->conf_info.n_pt) ||
+    const Eigen::VectorXd lengths =
+        Eigen::Map<const Eigen::VectorXd>(parameters.data(), parameters.size());
+    if ((lengths.size() != 1 && lengths.size() != primitive_->conf_info.n_pt) ||
         !(lengths.array() > 0.0).all())
         throw std::invalid_argument(
             "Sexpat joint covariance requires positive pair length scales");
-    return [rows = radialPairFeatures(positions, primitive_->conf_info), lengths,
-            magnitude = primitive_->magnSigma2, dof](
-               Eigen::Index i, Eigen::Index j) -> Eigen::MatrixXd {
+    return [rows = radialPairFeatures(positions, primitive_->conf_info),
+            lengths, magnitude = primitive_->magnSigma2,
+            dof](Eigen::Index i, Eigen::Index j) -> Eigen::MatrixXd {
         const auto count = static_cast<Eigen::Index>(rows.size());
         if (i < 0 || j < 0 || i >= count || j >= count)
             throw std::out_of_range("pair covariance tile index is invalid");
         const std::span<const CutoffPairFeatures> span(rows);
-        return assembleRadialPairCovariance(span.subspan(i, 1),
-                                            span.subspan(j, 1), dof, lengths,
-                                            magnitude);
+        return assembleRadialPairCovariance(
+            span.subspan(i, 1), span.subspan(j, 1), dof, lengths, magnitude);
     };
 }
 
@@ -188,12 +185,12 @@ KernelOperator::MeanHessianFunction Sexpat::prepareMeanHessianVector(
 {
     const auto prepare = prepareMeanHessian(training, weights);
     if (!prepare) return {};
-    return [prepare](const Eigen::VectorXd& position,
-                       const Eigen::VectorXd& direction,
-                       Eigen::VectorXd& action) {
-        const auto apply = prepare(position);
-        return apply && apply(direction, action);
-    };
+    return
+        [prepare](const Eigen::VectorXd& position,
+                  const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+            const auto apply = prepare(position);
+            return apply && apply(direction, action);
+        };
 }
 
 KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
@@ -280,15 +277,17 @@ KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
                     distance += inverse * delta * delta;
                     scalar -= 2.0L * inverse * delta * c;
                     if (!b) return;
-                    const Vector3 u =
-                        (2.0L * inverse * delta) * b->gradient.cast<long double>();
+                    const Vector3 u = (2.0L * inverse * delta) *
+                                      b->gradient.cast<long double>();
                     const Vector3 v =
                         (2.0L * inverse * c) * b->gradient.cast<long double>();
                     hessian->u.block<1, 3>(i, 3 * b->first) += u.transpose();
                     hessian->v.block<1, 3>(i, 3 * b->first) += v.transpose();
                     if (b->second < dof / 3) {
-                        hessian->u.block<1, 3>(i, 3 * b->second) -= u.transpose();
-                        hessian->v.block<1, 3>(i, 3 * b->second) -= v.transpose();
+                        hessian->u.block<1, 3>(i, 3 * b->second) -=
+                            u.transpose();
+                        hessian->v.block<1, 3>(i, 3 * b->second) -=
+                            v.transpose();
                     }
                 });
             const long double kernel =
@@ -323,7 +322,8 @@ KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
         //     + sparse radial blocks. The query preparation forms the
         // exponentials and pair contractions once for this linear operator.
         return [hessian = std::shared_ptr<const Hessian>(std::move(hessian)),
-                dof](const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+                dof](const Eigen::VectorXd& direction,
+                     Eigen::VectorXd& action) {
             if (direction.size() != dof || !direction.allFinite()) return false;
             Vector velocity = direction.cast<long double>();
             // Relative velocities preserve the exact translation nullspace
@@ -335,13 +335,13 @@ KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
             }
             const Vector ud = hessian->u * velocity;
             const Vector vd = hessian->v * velocity;
-            const Vector left =
-                (hessian->weighted_scalar.array() * ud.array() +
-                 hessian->kernel.array() * vd.array()).matrix();
+            const Vector left = (hessian->weighted_scalar.array() * ud.array() +
+                                 hessian->kernel.array() * vd.array())
+                                    .matrix();
             const Vector right =
                 (hessian->kernel.array() * ud.array()).matrix();
-            Vector result = hessian->u.transpose() * left +
-                            hessian->v.transpose() * right;
+            Vector result =
+                hessian->u.transpose() * left + hessian->v.transpose() * right;
             for (std::size_t p = 0; p < hessian->pairs.size(); ++p) {
                 const auto& pair = hessian->pairs[p];
                 Vector3 relative = velocity.segment<3>(3 * pair.first);
