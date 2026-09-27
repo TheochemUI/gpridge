@@ -335,9 +335,9 @@ bool ConditionalKernelProjection::prepareBlocks(
             anchor_shape_valid || (!execution->is_root() && aa.size() == 0);
     }
 #endif
-    if (!anchor_shape_valid || aq.rows() != na ||
-        aq.cols() != nq || qq.rows() != nq || qq.cols() != nq ||
-        !aa.allFinite() || !aq.allFinite() || !qq.allFinite())
+    if (!anchor_shape_valid || aq.rows() != na || aq.cols() != nq ||
+        qq.rows() != nq || qq.cols() != nq || !aa.allFinite() ||
+        !aq.allFinite() || !qq.allFinite())
         return false;
     factor_ = std::make_unique<Factor>();
     if (aa.size()) aa.diagonal() += anchor_noise;
@@ -347,7 +347,7 @@ bool ConditionalKernelProjection::prepareBlocks(
             std::make_unique<linalg::ScalapackPDPotrfInverse>(execution);
         int descriptor[9];
         auto values = execution->scatter(aa, static_cast<int>(na),
-                                          static_cast<int>(na), descriptor);
+                                         static_cast<int>(na), descriptor);
         aa.resize(0, 0);
         if (!factor_->distributed->factorise(std::move(values), descriptor,
                                              static_cast<int>(na)))
@@ -414,7 +414,8 @@ void ConditionalKernelProjection::blocks(
             if (include_anchor)
                 aa.block(a * anchor_rows_, b * anchor_rows_, anchor_rows_,
                          anchor_rows_) =
-                    matrix.block(a * rows, b * rows, anchor_rows_, anchor_rows_);
+                    matrix.block(a * rows, b * rows, anchor_rows_,
+                                 anchor_rows_);
             aq.block(a * anchor_rows_, b * query_rows_, anchor_rows_,
                      query_rows_) =
                 matrix.block(a * rows, b * rows + anchor_rows_, anchor_rows_,
