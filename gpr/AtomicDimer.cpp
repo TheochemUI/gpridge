@@ -4538,28 +4538,18 @@ bool AtomicDimer::computeImspeAdmissionScore(const gpr::Coord& R_query,
     chain_pos.row(static_cast<Eigen::Index>(rows.size())) =
         R_query.row(0).template cast<double>();
 
-    gpr::EigenMatrix K_post;
-    try {
-        gpr_model->calculateObservationPosteriorCovariance(chain_pos, K_post,
-                                                           allow_hssvd_local);
-    } catch (...) {
-        return false;
-    }
-    const Eigen::Index observation_channels =
-        chain_pos.rows() * (chain_pos.cols() + 1);
-    if (K_post.rows() != observation_channels ||
-        K_post.cols() != observation_channels) {
-        return false;
-    }
-
     const Eigen::Index query_idx = chain_pos.rows() - 1;
     const double sigma_n2 = gpr_model->getLikGaussian().getSigma2();
     std::vector<Eigen::Index> target_queries(
         static_cast<std::size_t>(query_idx));
     std::iota(target_queries.begin(), target_queries.end(), Eigen::Index{0});
-    const auto reduction = gpr::jointObservationForceVarianceReduction(
-        K_post, chain_pos.rows(), chain_pos.cols(), query_idx, target_queries,
-        sigma_n2);
+    std::optional<gpr::JointObservationVarianceReduction> reduction;
+    try {
+        reduction = gpr_model->calculateObservationForceVarianceReduction(
+            chain_pos, query_idx, target_queries, sigma_n2, allow_hssvd_local);
+    } catch (...) {
+        return false;
+    }
     if (!reduction || !(reduction->target_variance > 0.0)) return false;
     score = reduction->variance_reduction;
     relative_gain = score / reduction->target_variance;

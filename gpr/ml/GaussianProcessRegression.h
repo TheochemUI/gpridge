@@ -43,6 +43,7 @@
 #include "../prior/ZBLPriorMean.h"
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "ModeRefitPolicy.h"
+#include "ObservationAcquisition.h"
 #include "RFFModel.h"  // RFFModel for the layered RFF predict path
 #include "gp/PairLocalKernel.h"
 #include "gpr/Enums.h"
@@ -2209,6 +2210,14 @@ public:
     void calculateObservationPosteriorCovariance(const EigenMatrix& positions,
                                                  EigenMatrix& K_post,
                                                  bool allow_hssvd_local = true);
+    /// Force-variance reduction from a complete energy-gradient query. Active
+    /// residuals evaluate one target geometry at a time, preserving the full
+    /// posterior and the background's joint query subset.
+    [[nodiscard]] std::optional<JointObservationVarianceReduction>
+    calculateObservationForceVarianceReduction(
+        const EigenMatrix& positions, Eigen::Index candidate_query,
+        const std::vector<Eigen::Index>& target_queries, double noise_variance,
+        bool allow_hssvd_local = true);
     /// Posterior cross covariance of the joint channels of `left` against
     /// `right`, or its contraction with `mean_weights`; public for the tests
     /// of the subset-conditioned posterior.

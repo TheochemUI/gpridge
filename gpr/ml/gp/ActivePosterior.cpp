@@ -2471,6 +2471,96 @@ void GaussianProcessRegression::calculateActivePosteriorCovariance(
     covariance = active_posterior_->posterior.predictCovariance(prior, cross);
 }
 
+std::optional<JointObservationVarianceReduction>
+GaussianProcessRegression::calculateObservationForceVarianceReduction(
+    const EigenMatrix& positions, const Eigen::Index candidate_query,
+    const std::vector<Eigen::Index>& target_queries, const double noise_variance,
+    const bool allow_hssvd_local)
+{
+    const Eigen::Index count = positions.rows();
+    const Eigen::Index dimensions = positions.cols();
+    const Eigen::Index channels = dimensions + 1;
+    if (count <= 0 || dimensions <= 0 || candidate_query < 0 ||
+        candidate_query >= count || target_queries.empty() ||
+        !positions.allFinite() || !std::isfinite(noise_variance) ||
+        noise_variance < 0.0)
+        return std::nullopt;
+    std::vector<bool> seen(static_cast<std::size_t>(count), false);
+    for (const Eigen::Index target: target_queries) {
+        if (target < 0 || target >= count || seen[target]) return std::nullopt;
+        seen[target] = true;
+    }
+    if (!active_posterior_ || !active_posterior_->kernel ||
+        detail::matrixExactlyEqual(positions, active_posterior_->observations.R)) {
+        EigenMatrix covariance;
+        calculateObservationPosteriorCovariance(positions, covariance,
+                                                allow_hssvd_local);
+        return jointObservationForceVarianceReduction(
+            covariance, count, dimensions, candidate_query, target_queries,
+            noise_variance);
+    }
+
+    requireActivePosteriorBackground();
+    const auto& state = *active_posterior_;
+    if (dimensions != state.observations.R.cols())
+        throw std::invalid_argument("invalid active posterior query geometry");
+    EigenMatrix background, whitened;
+    calculateBackgroundObservationPosteriorCovariance(positions, background,
+                                                       false);
+    {
+        EigenMatrix cross;
+        calculateBackgroundObservationPosteriorCrossCovariance(
+            positions, state.observations.R, cross);
+        cross += state.residual_cross(positions);
+        whitened = state.posterior.whitenPredictionCrossCovariance(cross);
+    }
+    if (!background.allFinite()) return std::nullopt;
+
+    const Coord candidate_position = positions.middleRows(candidate_query, 1);
+    EigenMatrix candidate =
+        state.kernel->jointEnergyGradientCovariance(candidate_position);
+    EigenMatrix candidate_whitened(whitened.rows(), channels);
+    for (Eigen::Index channel = 0; channel < channels; ++channel)
+        candidate_whitened.col(channel) =
+            whitened.col(channel * count + candidate_query);
+    candidate.noalias() -=
+        candidate_whitened.transpose() * candidate_whitened;
+    for (Eigen::Index row = 0; row < channels; ++row)
+        for (Eigen::Index column = 0; column < channels; ++column)
+            candidate(row, column) +=
+                background(row * count + candidate_query,
+                           column * count + candidate_query);
+
+    // The same candidate precision weights serve every reference geometry.
+    // Residual self blocks contribute only their force diagonal to the trace.
+    const auto candidate_cross =
+        makeKernelCrossCovariance(state.kernel, candidate_position);
+    EigenMatrix target_candidate(target_queries.size() * dimensions, channels);
+    double target_variance = 0.0;
+    Eigen::Index first = 0;
+    for (const Eigen::Index target: target_queries) {
+        const Coord target_position = positions.middleRows(target, 1);
+        const EigenMatrix residual_self =
+            state.kernel->jointEnergyGradientCovariance(target_position);
+        target_candidate.middleRows(first, dimensions) =
+            candidate_cross(target_position).bottomRows(dimensions);
+        for (Eigen::Index channel = 1; channel < channels; ++channel) {
+            const Eigen::Index source = channel * count + target;
+            target_variance += background(source, source) +
+                               residual_self(channel, channel) -
+                               whitened.col(source).squaredNorm();
+            target_candidate.row(first + channel - 1).noalias() -=
+                whitened.col(source).transpose() * candidate_whitened;
+            for (Eigen::Index column = 0; column < channels; ++column)
+                target_candidate(first + channel - 1, column) +=
+                    background(source, column * count + candidate_query);
+        }
+        first += dimensions;
+    }
+    return jointObservationVarianceReduction(
+        std::move(candidate), target_candidate, target_variance, noise_variance);
+}
+
 double GaussianProcessRegression::calculateActivePosteriorFunctionalVariance(
     const EigenMatrix& positions, const Eigen::VectorXd& weights)
 {
