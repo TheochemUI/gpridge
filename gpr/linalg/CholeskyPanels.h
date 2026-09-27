@@ -30,8 +30,8 @@ public:
         for (Eigen::Index first = 0; first < order;) {
             const Eigen::Index rows = order - first;
             const Eigen::Index columns = std::min(width, rows);
-            if (rows > (std::numeric_limits<Eigen::Index>::max() - entries) /
-                           columns)
+            if (rows >
+                (std::numeric_limits<Eigen::Index>::max() - entries) / columns)
                 throw std::length_error("Cholesky panel storage is too large");
             panels_.push_back({first, columns, entries});
             entries += rows * columns;
@@ -47,9 +47,9 @@ public:
         CholeskyPanels result(lower.rows());
         for (Eigen::Index i = 0; i < result.panelCount(); ++i) {
             const auto& part = result.panels_[i];
-            result.panel(i) = lower.block(part.first, part.first,
-                                         lower.rows() - part.first,
-                                         part.columns);
+            result.panel(i) =
+                lower.block(part.first, part.first, lower.rows() - part.first,
+                            part.columns);
         }
         return result;
     }
@@ -62,13 +62,16 @@ public:
     [[nodiscard]] Eigen::Map<Eigen::MatrixXd> panel(Eigen::Index index)
     {
         const auto& part = panels_.at(static_cast<std::size_t>(index));
-        return {values_.data() + part.offset, order_ - part.first, part.columns};
+        return {values_.data() + part.offset, order_ - part.first,
+                part.columns};
     }
 
-    [[nodiscard]] Eigen::Map<const Eigen::MatrixXd> panel(Eigen::Index index) const
+    [[nodiscard]] Eigen::Map<const Eigen::MatrixXd> panel(
+        Eigen::Index index) const
     {
         const auto& part = panels_.at(static_cast<std::size_t>(index));
-        return {values_.data() + part.offset, order_ - part.first, part.columns};
+        return {values_.data() + part.offset, order_ - part.first,
+                part.columns};
     }
 
     [[nodiscard]] Eigen::Index rows() const noexcept
