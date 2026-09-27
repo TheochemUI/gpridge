@@ -84,6 +84,28 @@ sess.compute(fmax=0.05)
 
 High-level =GPNEB= remains a facade over =GPNEBSession= (=run= == =compute=).
 
+* Posterior weights and jitter
+
+=GaussianProcessRegression.get_jitter= returns the numerical diagonal
+jitter stored on the model. =get_alpha= returns a NumPy copy of the
+posterior mean weights after training. The copy owns its memory: writing
+the array, or deleting the model, does not alias the internal vector.
+The same methods are inherited by =StudentTProcessRegression=. A complete
+training setup is in [[file:../docs/orgmode/usage.org][the usage notes]].
+
+#+begin_src python
+params = gpr_optim.default_gpr_parameters()
+params["jitter_sigma2"] = 1.0e-4
+gp = gpr_optim.GaussianProcessRegression()
+gp.initialize(params, atoms_config)
+gp.set_hyperparameters(obs, atoms_config)
+gp.optimize(obs)
+
+jitter = gp.get_jitter()  # 1.0e-4
+alpha = gp.get_alpha()    # owned copy, length n_obs * (1 + n_coords)
+alpha[0] = 0.0            # does not change a later gp.get_alpha()
+#+end_src
+
 * Installation
 
 ** With pixi (recommended)
@@ -167,7 +189,7 @@ atoms_cfg.atomic_nrs = atnrs
 atom_types = np.ones(N_atoms, dtype=np.uint32)
 atom_types[-2:] = 0
 
-# R_init = R_sp + dist_sp[i_dist] * orient_start  (see main.cpp L147-151)
+# R_init = R_sp + dist_sp[i_dist] * orient_start
 dist_sp = np.array([0.02, 0.3, 1.0, 3.0])
 R_init  = R_sp + dist_sp[0] * orient_start
 

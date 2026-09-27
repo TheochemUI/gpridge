@@ -374,6 +374,16 @@ class GaussianProcessRegression:
     def set_hyperparameter_optimization_mode(
         self, mode: HyperparameterOptimizationMode
     ) -> None: ...
+    def get_jitter(self) -> float:
+        """Configured numerical diagonal jitter variance."""
+        ...
+    def get_alpha(self) -> NDArray[np.float64]:
+        """Owned copy of the posterior mean weights.
+
+        Length is ``n_obs * (1 + n_coords)``. The array does not alias model
+        storage. Raises ``ValueError`` when the model has no weight vector.
+        """
+        ...
     @property
     def failed_optimizer(self) -> bool: ...
     def get_num_potential_calls(self) -> int: ...
