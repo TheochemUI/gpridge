@@ -50,6 +50,7 @@
 #include <memory>
 #include <vector>
 
+#include "CholeskyPanels.h"
 #include "KernelInverse.h"
 
 namespace gpr {
@@ -96,6 +97,9 @@ public:
 
     /// Collective materialization for local posterior prediction and LOO.
     [[nodiscard]] EigenMatrix lowerFactor() const;
+
+    /// Collective transfer of lower panels for independent local prediction.
+    [[nodiscard]] CholeskyPanels lowerFactorPanels() const;
 
     /// Collective inverse from a temporary copy of the owned factor. The
     /// factor stays unchanged and no inverse is retained between calls.
