@@ -31,6 +31,17 @@ struct DescriptorGrid {
 
 std::atomic<std::size_t> triangular_solve_calls{0};
 
+// Every caller must take the same branch before another distributed kernel.
+bool collective_success(bool success, const DistributedState& st)
+{
+    int common = success ? 1 : 0;
+    if (st.nprocs() > 1 &&
+        MPI_Allreduce(MPI_IN_PLACE, &common, 1, MPI_INT, MPI_MIN,
+                      st.world_comm()) != MPI_SUCCESS)
+        return false;
+    return common != 0;
+}
+
 int descriptor_row_block_size(const int* desc, const DistributedState& st)
 {
     return desc != nullptr && desc[4] > 0 ? desc[4] : st.block_size();
@@ -105,6 +116,8 @@ void configure_nested_blas_threading()
 bool potrf_lower(double* local_a, const int* desc, int n,
                  const DistributedState& st)
 {
+    if (!collective_success(desc != nullptr && n > 0, st)) return false;
+    bool success = false;
     try {
         configure_nested_blas_threading();
         const DescriptorGrid grid = descriptor_grid(desc, st);
@@ -113,18 +126,20 @@ bool potrf_lower(double* local_a, const int* desc, int n,
             descriptor_row_block_size(desc, st), slate::GridOrder::Row,
             grid.nprow, grid.npcol, st.world_comm());
         const int64_t info = slate::potrf(A, host_task_options());
-        return info == 0;
+        success = info == 0;
     } catch (const std::exception& e) {
         if (st.is_root()) {
             std::fprintf(stderr, "[gpr::linalg::slate_potrf] %s\n", e.what());
         }
-        return false;
     }
+    return collective_success(success, st);
 }
 
 bool potri_lower(double* local_a, const int* desc, int n,
                  const DistributedState& st)
 {
+    if (!collective_success(desc != nullptr && n > 0, st)) return false;
+    bool success = false;
     try {
         configure_nested_blas_threading();
         const DescriptorGrid grid = descriptor_grid(desc, st);
@@ -133,19 +148,23 @@ bool potri_lower(double* local_a, const int* desc, int n,
             descriptor_row_block_size(desc, st), slate::GridOrder::Row,
             grid.nprow, grid.npcol, st.world_comm());
         slate::potri(A, host_task_options());
-        return true;
+        success = true;
     } catch (const std::exception& e) {
         if (st.is_root()) {
             std::fprintf(stderr, "[gpr::linalg::slate_potri] %s\n", e.what());
         }
-        return false;
     }
+    return collective_success(success, st);
 }
 
 bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
                      double* local_b, const int* desc_b, int nrhs,
                      bool transpose, const DistributedState& st)
 {
+    if (!collective_success(desc_l != nullptr && desc_b != nullptr && n > 0 &&
+                                nrhs >= 0, st))
+        return false;
+    bool success = false;
     try {
         configure_nested_blas_threading();
         const DescriptorGrid l_grid = descriptor_grid(desc_l, st);
@@ -167,19 +186,25 @@ bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
             slate::trsm(slate::Side::Left, 1.0, L, B, host_task_options());
         }
         ++triangular_solve_calls;
-        return true;
+        success = true;
     } catch (const std::exception& e) {
         if (st.is_root()) {
             std::fprintf(stderr, "[gpr::linalg::slate_trsm] %s\n", e.what());
         }
-        return false;
     }
+    return collective_success(success, st);
 }
 
 bool heev_lower(double* local_a, const int* desc_a, int n, double* local_z,
                 const int* desc_z, std::vector<double>& eigenvalues,
                 const DistributedState& st)
 {
+    if (!collective_success(desc_a != nullptr && desc_z != nullptr && n > 0,
+                            st)) {
+        eigenvalues.clear();
+        return false;
+    }
+    bool success = false;
     try {
         configure_nested_blas_threading();
         const DescriptorGrid a_grid = descriptor_grid(desc_a, st);
@@ -196,24 +221,25 @@ bool heev_lower(double* local_a, const int* desc_a, int n, double* local_z,
             z_grid.nprow, z_grid.npcol, st.world_comm());
         eigenvalues.clear();
         slate::heev(A, eigenvalues, Z, host_task_options());
-        return static_cast<int>(eigenvalues.size()) == n;
+        success = static_cast<int>(eigenvalues.size()) == n;
     } catch (const std::exception& e) {
         if (st.is_root()) {
             std::fprintf(stderr, "[gpr::linalg::slate_heev] %s\n", e.what());
         }
-        eigenvalues.clear();
-        return false;
     }
+    success = collective_success(success, st);
+    if (!success) eigenvalues.clear();
+    return success;
 }
 
 bool rank_block_cholesky_append_lower(double* local_a, const int* desc, int n,
                                       int cached_n, const DistributedState& st)
 {
-    if (local_a == nullptr || desc == nullptr || cached_n <= 0 ||
-        cached_n >= n) {
+    if (!collective_success(local_a != nullptr && desc != nullptr &&
+                                cached_n > 0 && cached_n < n, st)) {
         return false;
     }
-
+    bool success = false;
     try {
         configure_nested_blas_threading();
         const DescriptorGrid grid = descriptor_grid(desc, st);
@@ -240,17 +266,17 @@ bool rank_block_cholesky_append_lower(double* local_a, const int* desc, int n,
         auto schur = A_herm.slice(cached_n, n - 1);
         slate::syrk(-1.0, Y_transpose, 1.0, schur, host_task_options());
         const int64_t info = slate::potrf(schur, host_task_options());
-        if (info != 0) return false;
-
-        auto top_right = A_full.slice(0, cached_n - 1, cached_n, n - 1);
-        slate::set(0.0, top_right, host_task_options());
-        return true;
+        if (info == 0) {
+            auto top_right = A_full.slice(0, cached_n - 1, cached_n, n - 1);
+            slate::set(0.0, top_right, host_task_options());
+            success = true;
+        }
     } catch (const std::exception& e) {
         if (st.is_root()) {
             std::fprintf(stderr, "[gpr::linalg::slate_append] %s\n", e.what());
         }
-        return false;
     }
+    return collective_success(success, st);
 }
 
 void resetTriangularSolveCallsForTesting()
