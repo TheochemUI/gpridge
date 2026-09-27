@@ -60,6 +60,7 @@ theorem physical_factor (W V C L : Matrix n n ℝ) (hVW : V * W = 1)
 
 /-- Selecting an adjoint row block before multiplication preserves the
 same rows of the dense transported likelihood weight. -/
+omit [DecidableEq n] in
 theorem adjoint_rows {m : Type*} [Fintype q]
     (S : Matrix m n ℝ) (B : Matrix n q ℝ) (Q : Matrix q q ℝ) :
     S * (B * Q * Bᵀ) = ((S * B) * Q) * Bᵀ := by
