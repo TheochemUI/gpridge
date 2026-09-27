@@ -234,7 +234,8 @@ TEST(MeasuredCurvatureSpectrum, RefinedRitzPairRejectsIndexOneInALargerSpace)
     EXPECT_GE(refined.negative_pair_upper_bound, -0.01);
 }
 
-TEST(MeasuredCurvatureSpectrum, DirectRitzRefinementRejectsASpuriousNegativePair)
+TEST(MeasuredCurvatureSpectrum,
+     DirectRitzRefinementRejectsASpuriousNegativePair)
 {
     const Eigen::VectorXd center = Eigen::VectorXd::Zero(12);
     const Eigen::MatrixXd pair = Eigen::MatrixXd::Identity(12, 2);
@@ -246,8 +247,8 @@ TEST(MeasuredCurvatureSpectrum, DirectRitzRefinementRejectsASpuriousNegativePair
         gradients.col(1).array() -= 200.0 * positions.col(1).array().cube();
         return gradients;
     };
-    const auto refined = gpr::optim::refineMeasuredCurvature(
-        center, pair, 0.01, evaluate);
+    const auto refined =
+        gpr::optim::refineMeasuredCurvature(center, pair, 0.01, evaluate);
     ASSERT_TRUE(refined.valid);
     EXPECT_NEAR(refined.curvatures(1), 0.01, 1e-12);
     EXPECT_GT(refined.negative_pair_upper_bound, 0.0);
@@ -684,9 +685,8 @@ TEST(SmoothedCurvatureSpectrum, JointEvidenceMatchesDenseGaussianLikelihood)
 TEST(SmoothedCurvatureSpectrum, LatentEvidenceMatchesAugmentedSquareRoot)
 {
     Eigen::MatrixXd base(6, 3);
-    base << 1.0, 0.2, 0.3, 0.4, 1.0, -0.2,
-            0.1, -0.5, 1.0, 0.7, 0.6, -0.3,
-            -0.2, 0.8, 0.5, 0.3, -0.4, 0.9;
+    base << 1.0, 0.2, 0.3, 0.4, 1.0, -0.2, 0.1, -0.5, 1.0, 0.7, 0.6, -0.3, -0.2,
+        0.8, 0.5, 0.3, -0.4, 0.9;
     Eigen::VectorXd observation(6);
     observation << 1.0, 4.0, -1.0, 0.5, -2.0, 3.0;
     for (const double scale: {1e-6, 1.0, 1e6}) {
@@ -698,16 +698,22 @@ TEST(SmoothedCurvatureSpectrum, LatentEvidenceMatchesAugmentedSquareRoot)
         Eigen::VectorXd rhs = Eigen::VectorXd::Zero(9);
         rhs.head(6) = observation;
         const Eigen::VectorXd mean = reference.solve(rhs);
-        const double logdet = 2.0 * reference.matrixQR().topRows(3)
-                                        .diagonal().cwiseAbs().array().log().sum();
+        const double logdet = 2.0 * reference.matrixQR()
+                                        .topRows(3)
+                                        .diagonal()
+                                        .cwiseAbs()
+                                        .array()
+                                        .log()
+                                        .sum();
         EXPECT_EQ(latent.gram_factor, scale < 1e6);
         EXPECT_LT((latent.mean - mean).norm(), 1e-12 * (1.0 + mean.norm()));
         EXPECT_NEAR(latent.log_determinant, logdet,
                     1e-12 * (1.0 + std::abs(logdet)));
-        EXPECT_NEAR((observation - design * latent.mean).squaredNorm() +
-                        latent.mean.squaredNorm(),
-                    (observation - design * mean).squaredNorm() + mean.squaredNorm(),
-                    1e-12 * (1.0 + observation.squaredNorm()));
+        EXPECT_NEAR(
+            (observation - design * latent.mean).squaredNorm() +
+                latent.mean.squaredNorm(),
+            (observation - design * mean).squaredNorm() + mean.squaredNorm(),
+            1e-12 * (1.0 + observation.squaredNorm()));
     }
 }
 
@@ -732,10 +738,10 @@ TEST(SmoothedCurvatureSpectrum, CouplingCompressionPreservesJointEvidence)
         SCOPED_TRACE(scale);
         gpr::optim::detail::StructuredEntryMarginal evidence;
         evidence.loading.resize(6, 3);
-        evidence.loading << 1.0, 0.2, 0.3, 0.4, 1.0, -0.2,
-                            0.1, -0.5, 1.0, 0.7, 0.6, -0.3,
-                            -0.2, 0.8, 0.5, 0.3, -0.4, 0.9;
-        evidence.lambda_squared = scale * scale * Eigen::Vector3d(1.0, 4.0, 9.0);
+        evidence.loading << 1.0, 0.2, 0.3, 0.4, 1.0, -0.2, 0.1, -0.5, 1.0, 0.7,
+            0.6, -0.3, -0.2, 0.8, 0.5, 0.3, -0.4, 0.9;
+        evidence.lambda_squared =
+            scale * scale * Eigen::Vector3d(1.0, 4.0, 9.0);
         evidence.coupling = Eigen::VectorXd::Constant(6, 0.5);
         evidence.coupling.head(3).setOnes();
         evidence.noise.resize(6);
@@ -752,9 +758,10 @@ TEST(SmoothedCurvatureSpectrum, CouplingCompressionPreservesJointEvidence)
                 for (const double relative: {0.0, 0.25, 1e8}) {
                     const std::vector<double> variances{
                         scale * scale * absolute, relative, fixed};
-                    const double full = evidence.normalizedLogLikelihood(variances);
-                    EXPECT_NEAR(reduced.normalizedLogLikelihood(variances), full,
-                                1e-11 * (1.0 + std::abs(full)));
+                    const double full =
+                        evidence.normalizedLogLikelihood(variances);
+                    EXPECT_NEAR(reduced.normalizedLogLikelihood(variances),
+                                full, 1e-11 * (1.0 + std::abs(full)));
                     EXPECT_NEAR(reduced(variances), evidence(variances),
                                 1e-11 * (1.0 + std::abs(evidence(variances))));
                 }
@@ -792,7 +799,8 @@ TEST(SmoothedCurvatureSpectrum, JointEvidenceFitIsInvariantUnderCurvatureUnits)
     }
 }
 
-TEST(SmoothedCurvatureSpectrum, PreciseObservationPreservesUnmeasuredUncertainty)
+TEST(SmoothedCurvatureSpectrum,
+     PreciseObservationPreservesUnmeasuredUncertainty)
 {
     Eigen::Matrix<double, 3, 2> loading;
     loading << 0.5, 0.5, 0.5, -0.5, 0.5, 0.5;
@@ -810,8 +818,8 @@ TEST(SmoothedCurvatureSpectrum, PreciseObservationPreservesUnmeasuredUncertainty
         // Its variance remains one half at every observation precision.
         EXPECT_NEAR(covariance(1, 1), 0.5, 1e-12);
         EXPECT_NEAR(conditioned.mean(1), 0.0, 1e-12);
-        EXPECT_NEAR(covariance(0, 0) / variance,
-                    1.0 / (1.0 + 2.0 * variance), 1e-12);
+        EXPECT_NEAR(covariance(0, 0) / variance, 1.0 / (1.0 + 2.0 * variance),
+                    1e-12);
     }
 }
 
@@ -822,21 +830,23 @@ TEST(SmoothedCurvatureSpectrum, StationaryCurvatureFollowsTheCubicModel)
     // stationary point along the mode and leaves the sign undetermined;
     // a small gradient resolves it, and the force target is where the
     // discriminant exceeds zero by its own one-spread error.
-    const auto flat = gpr::optim::stationaryCurvaturePosterior(-0.1, 1e-6, 0.05, 1e-9, 0.0, 1e-9);
+    const auto flat = gpr::optim::stationaryCurvaturePosterior(-0.1, 1e-6, 0.05,
+                                                               1e-9, 0.0, 1e-9);
     ASSERT_TRUE(flat.valid);
     EXPECT_NEAR(flat.lower, -0.1, 1e-4);
     EXPECT_NEAR(flat.upper, -0.1, 1e-4);
     EXPECT_EQ(flat.undetermined, 0.0);
-    const auto tilted = gpr::optim::stationaryCurvaturePosterior(-0.1, 1e-3, 0.05, 1e-4, 2.0, 1e-3);
+    const auto tilted = gpr::optim::stationaryCurvaturePosterior(
+        -0.1, 1e-3, 0.05, 1e-4, 2.0, 1e-3);
     ASSERT_TRUE(tilted.valid);
     EXPECT_GT(tilted.undetermined, 0.9);
     EXPECT_FALSE(tilted.upper < 0.0);
     // The discriminant's one-spread error: 2 c s_c = 2e-4, 2 b s_f = 4e-4,
     // 2 f s_b = 1e-4, summed in quadrature.
-    const double discriminant_spread =
-        std::sqrt(4e-8 + 1.6e-7 + 1e-8);
+    const double discriminant_spread = std::sqrt(4e-8 + 1.6e-7 + 1e-8);
     EXPECT_NEAR(tilted.force_target, (0.01 - discriminant_spread) / 4.0, 1e-9);
-    const auto quiet = gpr::optim::stationaryCurvaturePosterior(-0.1, 1e-3, 0.001, 1e-5, 2.0, 1e-3);
+    const auto quiet = gpr::optim::stationaryCurvaturePosterior(
+        -0.1, 1e-3, 0.001, 1e-5, 2.0, 1e-3);
     ASSERT_TRUE(quiet.valid);
     EXPECT_LT(quiet.upper, 0.0);
     EXPECT_NEAR(quiet.upper, -std::sqrt(0.01 - 0.004), 5e-3);
@@ -847,18 +857,17 @@ TEST(SmoothedCurvatureSpectrum, MeasuredCubicRetainsMixedAxisTerms)
     // E(x,y) = x^3/6 + x^2 y - 3 x y^2/2 + 2 y^3/3.
     // The second gradient derivative along u is T[u,u].
     const auto quadratic = [](const Eigen::Vector2d& u) {
-        return Eigen::Vector2d(u.x() * u.x() + 4.0 * u.x() * u.y() -
-                                  3.0 * u.y() * u.y(),
-                              2.0 * u.x() * u.x() - 6.0 * u.x() * u.y() +
-                                  4.0 * u.y() * u.y());
+        return Eigen::Vector2d(
+            u.x() * u.x() + 4.0 * u.x() * u.y() - 3.0 * u.y() * u.y(),
+            2.0 * u.x() * u.x() - 6.0 * u.x() * u.y() + 4.0 * u.y() * u.y());
     };
     const Eigen::Vector2d mode(0.6, 0.8);
-    for (double angle : {0.0, 0.37}) {
+    for (double angle: {0.0, 0.37}) {
         Eigen::Matrix2d axes;
         axes << std::cos(angle), -std::sin(angle), std::sin(angle),
             std::cos(angle);
-        for (double axis_sign : {-1.0, 1.0}) {
-            for (double mode_sign : {-1.0, 1.0}) {
+        for (double axis_sign: {-1.0, 1.0}) {
+            for (double mode_sign: {-1.0, 1.0}) {
                 const Eigen::Vector2d direction = mode_sign * mode;
                 double value = 0.0;
                 for (Eigen::Index j = 0; j < 2; ++j) {
@@ -877,7 +886,7 @@ TEST(SmoothedCurvatureSpectrum, MeasuredCubicRetainsMixedAxisTerms)
 
 TEST(SmoothedCurvatureSpectrum, StationaryPosteriorIgnoresModeOrientation)
 {
-    for (double force : {0.0, 0.001, 0.05}) {
+    for (double force: {0.0, 0.001, 0.05}) {
         const auto positive = gpr::optim::stationaryCurvaturePosterior(
             -0.1, 1e-3, force, 1e-4, 2.0, 1e-3);
         const auto negative = gpr::optim::stationaryCurvaturePosterior(
