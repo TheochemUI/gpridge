@@ -2159,6 +2159,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         st.invalidate_L();
         st.invalidate_inv();
         if (!snapshot.valid()) return false;
+        if (snapshot.values.empty()) snapshot.values.resize(1, 0.0);
         const int k = n - n_old;
         const Index_t first_obs = static_cast<Index_t>(n_old) / obs_tile_size;
         std::vector<double> factor;
@@ -2166,6 +2167,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
             factor = build_distributed_covariance(first_obs);
         }
+        if (factor.empty()) factor.resize(1, 0.0);
         ++distributed_training_covariance_assemblies_for_testing_;
         const auto local_offset = [&](int i, int j) {
             const int local_i = st.local_index_for_global(
