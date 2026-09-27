@@ -1,0 +1,24 @@
+// Conditional variances retain their small scale beside constant covariance.
+prec = 256!;
+display = decimal!;
+for scale in [|2^(-30),1,2^30|] do {
+    v = [|round(scale*(1+7/10000000),D,RN),
+          round(scale/256,D,RN),round(scale/1024,D,RN)|];
+    exact_gram = v[0]^2+v[1]^2+v[2]^2;
+    for noise in [|2^(-20),2^(-30),2^(-40),2^(-44)|] do {
+        trailing = round(exact_gram+noise*scale^2,D,RN);
+        exact_schur = trailing-exact_gram;
+        narrow = trailing;
+        wide = trailing;
+        for i from 0 to 2 do {
+            narrow = round(narrow-round(v[i]*v[i],D,RN),D,RN);
+            wide = round(wide-round(v[i]*v[i],DE,RN),DE,RN);
+        };
+        result = round(wide,D,RN);
+        bound = 8*2^(-64)*abs(trailing)+2^(-52)*abs(exact_schur);
+        print("CHECK schur_cancellation", result > 0 &&
+              abs(result-exact_schur) <= bound &&
+              abs(result-exact_schur) < abs(narrow-exact_schur));
+    };
+};
+quit;
