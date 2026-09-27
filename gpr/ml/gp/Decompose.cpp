@@ -2428,7 +2428,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
                     out(i) = static_cast<int>(matrix.data()[i]);
                 return out;
             };
-            signature.atom_types = copy_index(atoms_config.type);
+            signature.moving_types = copy_index(atoms_config.atoms_mov.type);
+            signature.frozen_active_types =
+                copy_index(atoms_config.atoms_froz_active.type);
             signature.pair_types = copy_index(atoms_config.pairtype);
         } else {
             signature.theta.resize(0);
@@ -2440,7 +2442,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             signature.frozen_inactive.resize(0);
             signature.pair_cutoff = 0.0;
             signature.pair_cutoff_width = 0.0;
-            signature.atom_types.resize(0);
+            signature.moving_types.resize(0);
+            signature.frozen_active_types.resize(0);
             signature.pair_types.resize(0);
         }
         signature.valid = lik_gaussian != nullptr && sexpat_cov_func != nullptr &&
@@ -2508,7 +2511,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             }
             return true;
         };
-        if (!same_index(signature.atom_types, atoms_config.type) ||
+        if (!same_index(signature.moving_types, atoms_config.atoms_mov.type) ||
+            !same_index(signature.frozen_active_types,
+                        atoms_config.atoms_froz_active.type) ||
             !same_index(signature.pair_types, atoms_config.pairtype))
             return false;
         if (n_old <= 0 || n_rows <= n_old || L.rows() != n_old ||
