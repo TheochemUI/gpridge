@@ -3640,6 +3640,10 @@ private:
     /// (energy, gradient) layout produced by
     /// assembleMatrixOfRepetitiveCoordinates.
     [[nodiscard]] Eigen::VectorXd likelihoodDiagonal(const Coord& rows) const;
+    /// Kernel self variances in joint [E; G] order, without a covariance
+    /// matrix between distinct query configurations.
+    [[nodiscard]] Eigen::VectorXd observationKernelDiagonal(
+        const EigenMatrix& positions) const;
     [[nodiscard]] double kernelNuggetCoefficient(
         Eigen::Index observations) const;
     void applyKernelNugget(EigenMatrix& kernel,
