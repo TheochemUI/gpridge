@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <stdexcept>
 #ifdef __unix__
@@ -57,6 +58,10 @@ SharedFactorStorage allocateSharedFactor(Eigen::Index entries,
     SharedFactorStorage result;
 #ifdef __unix__
     if (state.nprocs() <= 1 || entries == 0) return result;
+    if (entries < 0 || static_cast<std::uintmax_t>(entries) >
+                           static_cast<std::uintmax_t>(
+                               std::numeric_limits<off_t>::max()) / sizeof(double))
+        throw std::length_error("shared Cholesky storage is too large");
     MPI_Comm local = MPI_COMM_NULL;
     MPI_Comm_split_type(state.world_comm(), MPI_COMM_TYPE_SHARED,
                         state.myrank(), MPI_INFO_NULL, &local);
