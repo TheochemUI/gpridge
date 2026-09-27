@@ -1082,6 +1082,28 @@ NB_MODULE(_core, m) {
             return out;
           },
           "Fitted Sexpat length scales, one per pair type.")
+      .def("get_jitter", &gpr::GaussianProcessRegression::getJitterSigma2,
+           "Configured numerical diagonal jitter variance. This is the value "
+           "stored on the model: the constructor default until initialize() "
+           "copies parameters['jitter_sigma2'].")
+      .def(
+          "get_alpha",
+          [](const gpr::GaussianProcessRegression &gp) {
+            const Eigen::VectorXd &alpha = gp.getAlpha();
+            if (alpha.size() <= 0) {
+              throw nb::value_error(
+                  "posterior weights are unavailable until the model has "
+                  "been trained");
+            }
+            // Return by value so nanobind owns a copy. A direct binding of
+            // getAlpha() would alias the model's posterior vector.
+            return Eigen::VectorXd(alpha);
+          },
+          nb::rv_policy::copy,
+          "Copy of the posterior mean weights, length n_obs * (1 + n_coords). "
+          "The array owns its memory. Writing it does not change the model, "
+          "and deleting the model does not invalidate the array. Raises "
+          "ValueError when the weight vector is empty.")
       .def("set_hssvd_backend",
            &gpr::GaussianProcessRegression::setHssvdBackend, "enabled"_a,
            "Enable the HS-SVD stable-basis solver backend.")

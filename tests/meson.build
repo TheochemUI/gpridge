@@ -32,6 +32,19 @@ fortran_ownership_test = executable(
 )
 test('test_fortran_ownership', fortran_ownership_test, env: test_env)
 
+fortran_posterior_test = executable(
+    'test_fortran_posterior_accessors',
+    files('../fortran/gpr_optim.f90', 'fortran/PosteriorAccessorTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test(
+    'test_fortran_posterior_accessors',
+    fortran_posterior_test,
+    env: test_env,
+)
+
 # Handle GTest dependencies gracefully
 gtest = dependency('gtest_main', required: false)
 if gtest.found()

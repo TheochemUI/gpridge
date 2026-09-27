@@ -134,7 +134,8 @@ After training, the SCG optimizer has found the kernel hyperparameters:
 #+BEGIN_SRC fortran
   integer :: nls
   real(c_double), allocatable :: ls(:)
-  real(c_double) :: ms2
+  real(c_double) :: ms2, jitter
+  real(c_double), allocatable :: alpha(:)
 
   nls = model%n_lengthscales()
   allocate(ls(nls))
@@ -143,6 +144,14 @@ After training, the SCG optimizer has found the kernel hyperparameters:
 
   call model%get_magn_sigma2(ms2)
   print *, "Signal variance:", ms2
+
+  ! size(alpha) is the capacity sent to C. A short buffer returns
+  ! GPR_ERR_INVALID_ARG and is left unchanged.
+  call model%get_jitter(jitter, ierr)
+  allocate(alpha(model%n_observations() * (1 + n_coords)))
+  call model%get_alpha(alpha, ierr)
+  print *, "Jitter:", jitter
+  print *, "First posterior weight:", alpha(1)
 #+END_SRC
 
 You can also modify hyperparameters and retrain:
