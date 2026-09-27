@@ -207,10 +207,6 @@ inline void cached_trsm_left_lower(
     int m, int ncols, double* b_buf, const int* desc_b, bool transpose,
     const char* fn, DistributedState& st = DistributedState::instance())
 {
-    // One tall triangular solve against every training row: the kernel-block
-    // workers are idle here, so the rank's cores drive the BLAS for the
-    // duration of the solve.
-    ScopedSolveThreads solve_threads;
 #ifdef GPR_LINALG_SLATE
     if (slate_kernels::trsm_left_lower(st.cached_L(), st.cached_L_desc(), m,
                                        b_buf, desc_b, ncols, transpose, st)) {
@@ -222,6 +218,9 @@ inline void cached_trsm_left_lower(
     }
     std::abort();
 #else
+    // ScaLAPACK uses the rank's idle cores for BLAS. SLATE manages its own
+    // task team and requires a single BLAS thread inside each task.
+    ScopedSolveThreads solve_threads;
     (void)fn;
     int one = 1;
     double alpha = 1.0;
@@ -880,7 +879,6 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
     const EigenMatrix& L, int order,
     DistributedState& st = DistributedState::instance())
 {
-    ScopedSolveThreads solve_threads;
     if (order <= 0) return Eigen::VectorXd();
     if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != order) {
         requireRebuildableDenseL(L, order,
@@ -890,6 +888,7 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
         st.cache_L(std::move(local_factor), desc, order);
     }
 #ifndef GPR_LINALG_SLATE
+    ScopedSolveThreads solve_threads;
     const int* descriptor = st.cached_L_desc();
     const int stride = descriptor[8];
     const int rows = st.local_rows(order), columns = st.local_cols(order);
@@ -1153,7 +1152,6 @@ inline EigenMatrix cholesky_inverse(
 inline void cache_cholesky_inverse(
     const EigenMatrix& L, DistributedState& st = DistributedState::instance())
 {
-    ScopedSolveThreads solve_threads;
     const int n = (L.rows() > 0) ? static_cast<int>(L.rows()) : st.cached_n();
     if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != n) {
         requireRebuildableDenseL(L, n, "cache_cholesky_inverse", st);
@@ -1179,6 +1177,7 @@ inline void cache_cholesky_inverse(
         return;
     }
 #else
+    ScopedSolveThreads solve_threads;
     int info = 0, one = 1;
     pdpotri_("L", &n, work.data(), &one, &one, desc, &info);
     if (info != 0) {
