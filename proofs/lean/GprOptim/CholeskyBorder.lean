@@ -28,7 +28,7 @@ theorem schur_extension (A L : Matrix m m ℝ) (B : Matrix m k ℝ)
   have border_transpose : V * L.transpose = B.transpose := by
     rw [← border, Matrix.transpose_mul, Matrix.transpose_transpose]
   rw [block_factor, leading, border, border_transpose, schur]
-  congr 1
-  abel
+  have trailing : V * V.transpose + (D - V * V.transpose) = D := by abel
+  rw [trailing]
 
 end CholeskyBorder
