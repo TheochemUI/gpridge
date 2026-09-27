@@ -1430,19 +1430,26 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         }
         const Eigen::VectorXd gradient = midpoint.G.row(0).transpose();
         gpr::optim::SmoothedCurvatureSpectrum smoothed;
+        const auto directional_cubic = [&](const Eigen::VectorXd& mode) {
+            double result = 0.0;
+            for (std::size_t j = 0; j < stencils.size(); ++j) {
+                const auto& stencil = stencils[j];
+                const double overlap = mode.dot(stencil.cartesian);
+                const double mixed = 2.0 * mode.dot(stencil.even_residual) /
+                                     (separation * separation);
+                result += gpr::optim::measuredCubicColumnContribution(
+                    overlap, mixed, cubic[j]);
+            }
+            return result;
+        };
         // The stationarity floor of a mode: with residual gradient f along
         // it and cubic coefficient b, the model has a stationary point of
         // the measured sign only when the curvature exceeds
         // sqrt(2 max(b f, 0)). The mode's cubic coefficient is the
-        // overlap-weighted coefficient of the measured columns.
+        // contraction of the cubic entries identified by the measured axes.
         const auto stationarity_floor = [&](Eigen::Index k) {
             const Eigen::VectorXd mode = physical * smoothed.modes.col(k);
-            double b = 0.0;
-            for (std::size_t j = 0; j < columns.size(); ++j) {
-                const double overlap =
-                    smoothed.modes.col(k).dot(columns[j].direction);
-                b += overlap * overlap * cubic[j];
-            }
+            const double b = directional_cubic(mode);
             const double f = gradient.dot(mode);
             return std::sqrt(2.0 * std::max(b * f, 0.0));
         };
@@ -1766,12 +1773,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 {
                     const Eigen::VectorXd mode =
                         physical * smoothed.modes.col(weakest);
-                    double b = 0.0;
-                    for (std::size_t j = 0; j < columns.size(); ++j) {
-                        const double overlap = smoothed.modes.col(weakest).dot(
-                            columns[j].direction);
-                        b += overlap * overlap * cubic[j];
-                    }
+                    const double b = directional_cubic(mode);
                     const double f = gradient.dot(mode);
                     const double sigma_f =
                         separation * smoothed.measured_spreads(weakest);
