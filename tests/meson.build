@@ -22,6 +22,15 @@ test(
     env: test_env,
 )
 
+add_languages('fortran', required: true)
+fortran_ownership_test = executable(
+    'test_fortran_ownership',
+    files('../fortran/gpr_optim.f90', 'fortran/HandleOwnershipTest.f90'),
+    link_with: libgpr_optim,
+    build_rpath: env_libdir,
+)
+test('test_fortran_ownership', fortran_ownership_test, env: test_env)
+
 # Handle GTest dependencies gracefully
 gtest = dependency('gtest_main', required: false)
 if gtest.found()
