@@ -1949,7 +1949,8 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
 #ifdef GPR_LINALG_SCALAPACK
 void GaussianProcessRegression::assembleCrossCovarianceDistributed(
     const EigenMatrix& x1, const EigenMatrix& x2, const Eigen::VectorXd& x1_ind,
-    const Eigen::VectorXd& x2_ind, std::vector<double>& cov_dist, int* desc)
+    const Eigen::VectorXd& x2_ind, std::vector<double>& cov_dist, int* desc,
+    linalg::BackendContext* workspace, bool lower_only)
 {
     if (x1.rows() == 0 || x2.rows() == 0 || x1_ind.size() == 0 ||
         x2_ind.size() == 0) {
@@ -1958,7 +1959,7 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
         return;
     }
 
-    auto& st = backend().distributed();
+    auto& st = (workspace ? *workspace : backend()).distributed();
     const Index_t obs_tile_size1 = static_cast<Index_t>(x1_ind.maxCoeff()) + 1;
     const Index_t obs_tile_size2 = static_cast<Index_t>(x2_ind.maxCoeff()) + 1;
     st.initialize(static_cast<int>(obs_tile_size1));
@@ -2012,6 +2013,7 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
         const EigenMatrix x_tile_i = x1.middleRows(row_start, obs_tile_size1);
 
         for (Index_t obs_j = 0; obs_j < n_obs2; ++obs_j) {
+            if (lower_only && obs_j > obs_i) break;
             const int col_start = static_cast<int>(obs_j * obs_tile_size2);
             if (whole_tiles ? !st.owns_global_entry(row_start, col_start)
                             : !owns_any_entry(row_start, obs_tile_size1,
