@@ -7,7 +7,7 @@ noncomputable section
 
 namespace ObservationReduction
 
-variable {a q c t : Type*} [Fintype a] [Fintype q] [Fintype c] [Fintype t]
+variable {a q c t : Type*} [Fintype a] [Fintype c] [Fintype t]
 
 /-- Each posterior entry uses one residual entry and one whitened dot product. -/
 theorem conditional_entry (B R : Matrix q q ℝ) (W : Matrix a q ℝ) (i j : q) :
@@ -16,7 +16,7 @@ theorem conditional_entry (B R : Matrix q q ℝ) (W : Matrix a q ℝ) (i j : q) 
   simp [Matrix.mul_apply]
 
 /-- The target trace needs only self entries of each covariance component. -/
-theorem conditional_trace (B R : Matrix q q ℝ) (W : Matrix a q ℝ) :
+theorem conditional_trace [Fintype q] (B R : Matrix q q ℝ) (W : Matrix a q ℝ) :
     (B + R - W.transpose * W).trace =
       ∑ i, (B i i + R i i - ∑ k, (W k i) ^ 2) := by
   simp [Matrix.trace, Matrix.diag, Matrix.mul_apply, pow_two]
