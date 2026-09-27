@@ -271,9 +271,12 @@ public:
         if (channels() == 0) return query_prior;
         requireLocalFactor();
         if (query_prior.size() == channels() &&
-            (query_prior.array() == latent_covariance_.diagonal().array()).all() &&
+            (query_prior.array() == latent_covariance_.diagonal().array())
+                .all() &&
             (cross_covariance.array() == latent_covariance_.array()).all())
-            return solve(latent_covariance_).diagonal().cwiseProduct(noise_variance_);
+            return solve(latent_covariance_)
+                .diagonal()
+                .cwiseProduct(noise_variance_);
         const Eigen::MatrixXd solved =
             whitenPredictionCrossCovariance(cross_covariance);
         return query_prior - solved.colwise().squaredNorm().transpose();
