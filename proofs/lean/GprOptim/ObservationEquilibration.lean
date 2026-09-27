@@ -58,6 +58,13 @@ theorem physical_factor (W V C L : Matrix n n ℝ) (hVW : V * W = 1)
       simp only [Matrix.transpose_mul, Matrix.mul_assoc]
     _ = C := by rw [hVW]; simp
 
+/-- Selecting an adjoint row block before multiplication preserves the
+same rows of the dense transported likelihood weight. -/
+theorem adjoint_rows {m : Type*} [Fintype q]
+    (S : Matrix m n ℝ) (B : Matrix n q ℝ) (Q : Matrix q q ℝ) :
+    S * (B * Q * Bᵀ) = ((S * B) * Q) * Bᵀ := by
+  simp only [Matrix.mul_assoc]
+
 /-- A smooth energy whose amplitude is arbitrarily small. -/
 def ripple (eps x : ℝ) : ℝ := eps * Real.sin (x / eps ^ 2)
 
