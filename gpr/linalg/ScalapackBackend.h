@@ -1119,7 +1119,9 @@ inline EigenMatrix cholesky_inverse(
                     st.cached_L() + static_cast<size_t>(lr) * lc);
         std::copy_n(st.cached_L_desc(), 9, desc);
     } else {
+        requireRebuildableDenseL(L, n, "cholesky_inverse", st);
         work = st.scatter(L, n, n, desc);
+        st.cache_L(work, desc, n);
     }
 
 #ifdef GPR_LINALG_SLATE
