@@ -19,7 +19,6 @@ theorem diagonalDifference_from_forces (a b c cosine sine : ℝ)
       a - c := by
   unfold planeForce
   field_simp
-  <;> ring
 
 variable {V : Type*} [AddCommGroup V] [Module ℝ V]
 
