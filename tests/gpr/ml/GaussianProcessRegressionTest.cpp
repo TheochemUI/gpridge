@@ -7921,7 +7921,7 @@ TEST_F(GaussianProcessRegressionTest,
     }
 
     gpr::AtomsConfiguration shifted = conf_info;
-    shifted.cell[0] = 8.0;
+    shifted.cell[0] = shifted.cell[4] = shifted.cell[8] = 8.0;
     this->updateConfiguration(shifted);
     this->resetIncrementalCholeskyCountersForTesting();
     ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
