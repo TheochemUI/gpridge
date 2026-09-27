@@ -48,11 +48,23 @@ assert sp.diff(unidentified.subs({x: t, y: t, z: t}), t, 3) == 6
 f, curvature, cubic = sp.symbols("f curvature cubic", real=True)
 discriminant = curvature**2 - 2 * cubic * f
 assert sp.expand(discriminant.subs({f: -f, cubic: -cubic}) - discriminant) == 0
+
+# The even gradient stencil contains the directional cubic plus an h^2
+# contribution from the fifth energy derivative. Two radii remove that term.
+q = sp.symbols("q", real=True)
+third, fourth, fifth = sp.symbols("third fourth fifth", real=True)
+line_energy = (f * q + curvature * q**2 / 2 + third * q**3 / 6
+               + fourth * q**4 / 24 + fifth * q**5 / 120)
+line_gradient = sp.diff(line_energy, q)
+coarse = (line_gradient.subs(q, h) + line_gradient.subs(q, -h) - 2*f) / h**2
+fine = (line_gradient.subs(q, h/2) + line_gradient.subs(q, -h/2) - 2*f) / (h/2)**2
+assert sp.simplify((4 * fine - coarse) / 3 - third) == 0
 print(json.dumps({
     "status": "proved",
     "sympy_version": sp.__version__,
     "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
     "bivariate_contraction": str(expected),
-    "checks": ["axis signs", "mode sign", "orthogonal basis", "stationary discriminant"],
+    "checks": ["axis signs", "mode sign", "orthogonal basis",
+               "stationary discriminant", "two-radius cubic extrapolation"],
     "limitation": "Three-distinct-axis cubic coefficients are not identified by axis stencils.",
 }, indent=2))

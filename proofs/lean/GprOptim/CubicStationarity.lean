@@ -33,4 +33,13 @@ theorem squared_overlap_changes_the_decision :
       0 < (-1 / 10 : ℝ) ^ 2 - 2 * 2 * (-1 / 20) := by
   norm_num
 
+theorem refined_even_stencil (b fifth h : ℝ) :
+    (4 * (b + fifth * h ^ 2 / 4) - (b + fifth * h ^ 2)) / 3 = b := by
+  ring
+
+theorem negative_point_curvature_can_lack_a_stationary_root :
+    (-1 / 100 : ℝ) < 0 ∧
+      (-1 / 100 : ℝ) ^ 2 - 2 * 4 * (7 / 1000) < 0 := by
+  norm_num
+
 end GprOptim.CubicStationarity
