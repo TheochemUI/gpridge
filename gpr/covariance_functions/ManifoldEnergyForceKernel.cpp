@@ -230,7 +230,7 @@ ManifoldEnergyForceKernel::assembleJointEnergyGradientCovariance(
 
 template <typename Entry>
 void ManifoldEnergyForceKernel::visitJointEnergyGradientCovariance(
-    const std::vector<ChartPoint>& left, const std::vector<ChartPoint>& right,
+    std::span<const ChartPoint> left, std::span<const ChartPoint> right,
     Eigen::Index dimensions, const linalg::MpiContext& context,
     const linalg::LocalExecutor& execution, const Entry& entry) const
 {
@@ -328,6 +328,45 @@ double ManifoldEnergyForceKernel::contractJointEnergyGradientCrossCovariance(
         result.front() = Eigen::MatrixXd::Constant(1, 1, sums.sum());
     });
     return result.front()(0, 0);
+}
+
+ManifoldEnergyForceKernel::JointContraction
+ManifoldEnergyForceKernel::prepareJointContraction(
+    const Eigen::MatrixXd& positions, const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution) const
+{
+    std::vector<ChartPoint> points;
+    std::array<Eigen::MatrixXd, 0> no_tensors;
+    linalg::assembleCollectively(context, no_tensors,
+                                [&] { points = evaluatePoints(positions); });
+    return [kernel = *this, points = std::move(points), context, execution](
+               Eigen::Index first, const Eigen::MatrixXd& weight,
+               Derivative derivative) {
+        const Eigen::Index dimensions = kernel.chart_->anchor().size();
+        const Eigen::Index channels = dimensions + 1;
+        const Eigen::Index rows = static_cast<Eigen::Index>(points.size());
+        double result = 0.0;
+        std::array<Eigen::MatrixXd, 0> no_tensors;
+        linalg::assembleCollectively(context, no_tensors, [&] {
+            if (first < 0 || first > rows || weight.rows() % channels != 0 ||
+                weight.rows() / channels > rows - first ||
+                weight.cols() != rows * channels || !weight.allFinite())
+                throw std::invalid_argument("invalid prepared covariance weight");
+            const auto count = static_cast<std::size_t>(weight.rows() / channels);
+            const std::span<const ChartPoint> all(points);
+            auto selected = kernel;
+            selected.setDerivative(derivative);
+            Eigen::VectorXd sums = Eigen::VectorXd::Zero(execution.concurrency());
+            selected.visitJointEnergyGradientCovariance(
+                all.subspan(static_cast<std::size_t>(first), count), all,
+                dimensions, context, execution,
+                [&](std::size_t worker, Eigen::Index row, Eigen::Index col,
+                    double value) { sums(worker) += weight(row, col) * value; });
+            result = sums.sum();
+        });
+        linalg::ordered_sum_bcast(&result, 1, context);
+        return result;
+    };
 }
 
 Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyForceCovariance(
