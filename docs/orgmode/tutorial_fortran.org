@@ -58,22 +58,23 @@ Also available: =gpr_lj_energy= and =gpr_leps_energy=.
 
 * Step 3: Generate training data
 
-Sample four points on the Muller-Brown surface. The GP learns from both
-energies /and/ gradients:
+Sample four Lennard-Jones dimer separations. The atomic GP uses pair
+distances and takes three coordinates per moving atom. Its training rows
+contain energies /and/ gradients; the two-dimensional analytical potential
+above demonstrates potential evaluation independently of this atomic model.
 
 #+BEGIN_SRC fortran
-  integer, parameter :: n_obs = 4, n_coords = 2
-  real(c_double) :: R(8), E_train(4), G_train(8)
-  integer :: i
-
-  ! Four sample points: three minima + one saddle
-  R(1:2) = [-0.558d0, 1.442d0]
-  R(3:4) = [ 0.623d0, 0.028d0]
-  R(5:6) = [-0.050d0, 0.467d0]
-  R(7:8) = [ 0.213d0, 0.293d0]
+  integer, parameter :: n_obs = 4, n_coords = 6
+  real(c_double) :: R(24), E_train(4), G_train(24)
+  real(c_double), parameter :: separation(4) = [1.0d0, 1.1d0, 1.3d0, 1.5d0]
+  integer :: i, first, last
 
   do i = 1, n_obs
-    call gpr_muller_brown_energy(R(2*(i-1)+1:2*i), E_train(i), G_train(2*(i-1)+1:2*i))
+    first = n_coords * (i - 1) + 1
+    last = n_coords * i
+    R(first:last) = [0.0d0, 0.0d0, 0.0d0, separation(i), 0.0d0, 0.0d0]
+    call gpr_lj_energy(R(first:last), 2, 1.0d0, 1.0d0, &
+                       E_train(i), G_train(first:last))
   end do
 #+END_SRC
 
@@ -83,8 +84,8 @@ Three objects are needed: an atoms configuration, a model configuration,
 and the GP model itself:
 
 #+BEGIN_SRC fortran
-  ! 1 "atom" for a 2D test problem
-  atoms = AtomsConfig(1)
+  ! Two moving atoms, each with three Cartesian coordinates
+  atoms = AtomsConfig(2)
 
   ! Create a GP model (use GPR_MODEL_TP for Student-t process)
   model = GPModel(GPR_MODEL_GP)
@@ -108,9 +109,9 @@ check against =GPR_SUCCESS= (which is 0).
 Predict at a point between the training data:
 
 #+BEGIN_SRC fortran
-  real(c_double) :: R_q(2), E_pred, G_pred(2), var_E, var_G(2)
+  real(c_double) :: R_q(6), E_pred, G_pred(6), var_E, var_G(6)
 
-  R_q = [0.0d0, 0.7d0]
+  R_q = [0.0d0, 0.0d0, 0.0d0, 1.2d0, 0.0d0, 0.0d0]
   call model%predict(R_q, E_pred, G_pred, n_coords)
   call model%predict_variance(R_q, var_E, var_G, n_coords)
 
@@ -121,7 +122,7 @@ Predict at a point between the training data:
 At a training point, the variance should be near zero:
 
 #+BEGIN_SRC fortran
-  R_q = R(1:2)  ! first training point
+  R_q = R(1:n_coords)  ! first training point
   call model%predict_variance(R_q, var_E, var_G, n_coords)
   print *, "Variance at training point:", var_E  ! ~0
 #+END_SRC
