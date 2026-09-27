@@ -854,12 +854,12 @@ TEST(ManifoldEnergyForceKernelTest,
     }
 }
 
-TEST(ManifoldEnergyForceKernelTest,
-     OwnedWeightRowsCompensateCancellation)
+TEST(ManifoldEnergyForceKernelTest, OwnedWeightRowsCompensateCancellation)
 {
     using Kernel = gpr::ManifoldEnergyForceKernel;
     constexpr Eigen::Index rows = 35;
-    const Eigen::MatrixXd positions = queryPositions().topRows(1).replicate(rows, 1);
+    const Eigen::MatrixXd positions =
+        queryPositions().topRows(1).replicate(rows, 1);
     const Eigen::Index channels = positions.cols() + 1;
     auto context = gpr::linalg::MpiContext::local();
 #ifdef GPR_LINALG_SCALAPACK
@@ -868,8 +868,8 @@ TEST(ManifoldEnergyForceKernelTest,
     context = runtime.communication()->view();
 #endif
     Kernel kernel(makeChart(), 1.0, 0.8);
-    Eigen::MatrixXd weights = Eigen::MatrixXd::Zero(rows * channels,
-                                                    rows * channels);
+    Eigen::MatrixXd weights =
+        Eigen::MatrixXd::Zero(rows * channels, rows * channels);
     // Identical geometries have unit energy covariance and zero log-length
     // derivative. Both the column and row reductions must retain the units
     // between opposite large terms: (1e16 + 1 - 1e16) + (1e16 + 2 - 1e16).
@@ -913,9 +913,8 @@ TEST(ManifoldEnergyForceKernelTest,
         for (Eigen::Index column = 0; column < block.cols(); ++column)
             for (Eigen::Index channel = 0; channel < channels; ++channel)
                 for (Eigen::Index row = 0; row < count; ++row)
-                    block(channel * count + row, column) =
-                        std::sin(0.1 * (channel * rows + first + row) -
-                                 0.3 * column);
+                    block(channel * count + row, column) = std::sin(
+                        0.1 * (channel * rows + first + row) - 0.3 * column);
         return block;
     };
     const auto expected = kernel.contractJointLogHyperparameterDerivatives(

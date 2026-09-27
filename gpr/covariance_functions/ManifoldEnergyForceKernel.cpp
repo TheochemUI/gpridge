@@ -27,9 +27,8 @@ struct CompensatedSum {
     void add(double value)
     {
         const double next = sum + value;
-        correction += std::abs(sum) >= std::abs(value)
-                          ? (sum - next) + value
-                          : (value - next) + sum;
+        correction += std::abs(sum) >= std::abs(value) ? (sum - next) + value
+                                                       : (value - next) + sum;
         sum = next;
     }
 };
@@ -137,8 +136,8 @@ double ManifoldEnergyForceKernel::covariance(const ChartPoint& left,
 
 double ManifoldEnergyForceKernel::covarianceEntry(
     double kernel, double a, double s, double left_delta, double right_delta,
-    double tangent_inner, Eigen::Index left_channel,
-    Eigen::Index right_channel, Derivative derivative)
+    double tangent_inner, Eigen::Index left_channel, Eigen::Index right_channel,
+    Derivative derivative)
 {
     // With a = 1/l^2, d_L = J_L . delta, d_R = J_R . delta, t = J_L . J_R:
     //   EE = k, EG = k a d_R, GE = -k a d_L, GG = k (a t - a^2 d_L d_R).
@@ -304,12 +303,12 @@ void ManifoldEnergyForceKernel::visitJointEnergyGradientCovariance(
             const double r2 = delta.squaredNorm();
             const double kernel = magnitude_variance_ * std::exp(-0.5 * a * r2);
             const double s = a * r2;
-            const auto emit = [&](Eigen::Index row, Eigen::Index col,
-                                  double dl, double dr, double tangent,
-                                  Eigen::Index c, Eigen::Index b) {
-                if constexpr (std::is_invocable_v<
-                                  Entry, std::size_t, Eigen::Index,
-                                  Eigen::Index, double, double>) {
+            const auto emit = [&](Eigen::Index row, Eigen::Index col, double dl,
+                                  double dr, double tangent, Eigen::Index c,
+                                  Eigen::Index b) {
+                if constexpr (std::is_invocable_v<Entry, std::size_t,
+                                                  Eigen::Index, Eigen::Index,
+                                                  double, double>) {
                     entry(worker, row, col,
                           covarianceEntry(kernel, a, s, dl, dr, tangent, c, b,
                                           Derivative::LogMagnitudeVariance),
@@ -450,28 +449,28 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
                 throw std::invalid_argument("invalid joint contraction rows");
             // Each geometry owns its complete column traversal. Neither rank
             // nor thread partitioning changes the order of its products.
-            execution.forEach(static_cast<std::size_t>(count),
-                              [&](std::size_t offset) {
-                const auto row = static_cast<Eigen::Index>(offset);
-                CompensatedSum magnitude, length;
-                visitJointEnergyGradientCovariance(
-                    all.subspan(static_cast<std::size_t>(first + row), 1),
-                    all, positions.cols(), local, serial,
-                    [&](std::size_t, Eigen::Index channel, Eigen::Index col,
-                        double dm, double dl) {
-                        const double w = weight(channel * count + row, col);
-                        magnitude.add(w * dm);
-                        length.add(w * dl);
-                    });
-                contributions.row(first + row) << magnitude.sum,
-                    magnitude.correction, length.sum, length.correction;
-            });
+            execution.forEach(
+                static_cast<std::size_t>(count), [&](std::size_t offset) {
+                    const auto row = static_cast<Eigen::Index>(offset);
+                    CompensatedSum magnitude, length;
+                    visitJointEnergyGradientCovariance(
+                        all.subspan(static_cast<std::size_t>(first + row), 1),
+                        all, positions.cols(), local, serial,
+                        [&](std::size_t, Eigen::Index channel, Eigen::Index col,
+                            double dm, double dl) {
+                            const double w = weight(channel * count + row, col);
+                            magnitude.add(w * dm);
+                            length.add(w * dl);
+                        });
+                    contributions.row(first + row) << magnitude.sum,
+                        magnitude.correction, length.sum, length.correction;
+                });
         }
     });
     // One rank contributes to each row. Preserve the compensation through
     // communication, then combine rows in their common geometry order.
     linalg::ordered_sum_bcast(contributions.data(), contributions.size(),
-                             context);
+                              context);
     Eigen::Vector2d result;
     for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
         CompensatedSum total;
