@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
 #include <utility>
 
 #include "../auxiliary/MinImage.h"
@@ -36,31 +37,14 @@ using CompSum = gpr::linalg::CompensatedSum;
 #endif
 }  // namespace
 
-Eigen::MatrixXd Sexpat::jointEnergyGradientCrossCovariance(
-    const Eigen::MatrixXd& left_positions,
-    const Eigen::MatrixXd& right_positions) const
+namespace {
+Eigen::MatrixXd assembleRadialPairCovariance(
+    std::span<const CutoffPairFeatures> left_rows,
+    std::span<const CutoffPairFeatures> right_rows, Eigen::Index dof,
+    const Eigen::VectorXd& lengths, double magnitude)
 {
-    const Eigen::Index dof = 3 * primitive_->conf_info.atoms_mov.type.size();
-    if (dof <= 0 || left_positions.cols() != dof ||
-        right_positions.cols() != dof || !left_positions.allFinite() ||
-        !right_positions.allFinite())
-        throw std::invalid_argument(
-            "Sexpat joint covariance requires molecular Cartesian rows");
-    const auto& lengths = primitive_->lengthScale;
-    bool positive_lengths =
-        lengths.size() == 1 || lengths.size() == primitive_->conf_info.n_pt;
-    for (Eigen::Index i = 0; i < lengths.size(); ++i)
-        positive_lengths = positive_lengths && lengths.data()[i] > 0.0;
-    // Infinite lengths remove inactive pair types with an exact zero weight.
-    if (!positive_lengths)
-        throw std::invalid_argument(
-            "Sexpat joint covariance requires positive pair length scales");
-
-    const auto left_rows =
-        radialPairFeatures(left_positions, primitive_->conf_info);
-    const auto right_rows =
-        radialPairFeatures(right_positions, primitive_->conf_info);
-    const Eigen::Index nl = left_positions.rows(), nr = right_positions.rows();
+    const Eigen::Index nl = static_cast<Eigen::Index>(left_rows.size());
+    const Eigen::Index nr = static_cast<Eigen::Index>(right_rows.size());
     Eigen::MatrixXd result(nl * (dof + 1), nr * (dof + 1));
     using Vector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
     using Matrix = Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
@@ -111,7 +95,7 @@ Eigen::MatrixXd Sexpat::jointEnergyGradientCrossCovariance(
                     }
                 });
             const long double kernel =
-                primitive_->magnSigma2 * std::exp(-squared_distance);
+                magnitude * std::exp(-squared_distance);
             result(i, j) = static_cast<double>(kernel);
             for (Eigen::Index a = 0; a < dof; ++a) {
                 result((a + 1) * nl + i, j) =
@@ -128,6 +112,65 @@ Eigen::MatrixXd Sexpat::jointEnergyGradientCrossCovariance(
         }
     }
     return result;
+}
+}  // namespace
+
+Eigen::MatrixXd Sexpat::jointEnergyGradientCrossCovariance(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions) const
+{
+    const Eigen::Index dof = 3 * primitive_->conf_info.atoms_mov.type.size();
+    if (dof <= 0 || left_positions.cols() != dof ||
+        right_positions.cols() != dof || !left_positions.allFinite() ||
+        !right_positions.allFinite())
+        throw std::invalid_argument(
+            "Sexpat joint covariance requires molecular Cartesian rows");
+    const auto& lengths = primitive_->lengthScale;
+    bool positive_lengths =
+        lengths.size() == 1 || lengths.size() == primitive_->conf_info.n_pt;
+    for (Eigen::Index i = 0; i < lengths.size(); ++i)
+        positive_lengths = positive_lengths && lengths.data()[i] > 0.0;
+    // Infinite lengths remove inactive pair types with an exact zero weight.
+    if (!positive_lengths)
+        throw std::invalid_argument(
+            "Sexpat joint covariance requires positive pair length scales");
+
+    const auto left_rows =
+        radialPairFeatures(left_positions, primitive_->conf_info);
+    const auto right_rows =
+        radialPairFeatures(right_positions, primitive_->conf_info);
+    return assembleRadialPairCovariance(
+        left_rows, right_rows, dof,
+        Eigen::Map<const Eigen::VectorXd>(lengths.data(), lengths.size()),
+        primitive_->magnSigma2);
+}
+
+KernelOperator::JointCovarianceTileFunction Sexpat::prepareJointCovarianceTiles(
+    const Eigen::MatrixXd& positions) const
+{
+    const Eigen::Index dof = 3 * primitive_->conf_info.atoms_mov.type.size();
+    if (dof <= 0 || positions.cols() != dof || !positions.allFinite())
+        throw std::invalid_argument(
+            "Sexpat joint covariance requires molecular Cartesian rows");
+    const auto& parameters = primitive_->lengthScale;
+    const Eigen::VectorXd lengths = Eigen::Map<const Eigen::VectorXd>(
+        parameters.data(), parameters.size());
+    if ((lengths.size() != 1 &&
+         lengths.size() != primitive_->conf_info.n_pt) ||
+        !(lengths.array() > 0.0).all())
+        throw std::invalid_argument(
+            "Sexpat joint covariance requires positive pair length scales");
+    return [rows = radialPairFeatures(positions, primitive_->conf_info), lengths,
+            magnitude = primitive_->magnSigma2, dof](
+               Eigen::Index i, Eigen::Index j) -> Eigen::MatrixXd {
+        const auto count = static_cast<Eigen::Index>(rows.size());
+        if (i < 0 || j < 0 || i >= count || j >= count)
+            throw std::out_of_range("pair covariance tile index is invalid");
+        const std::span<const CutoffPairFeatures> span(rows);
+        return assembleRadialPairCovariance(span.subspan(i, 1),
+                                            span.subspan(j, 1), dof, lengths,
+                                            magnitude);
+    };
 }
 
 bool Sexpat::meanHessianVector(const Coord& training,

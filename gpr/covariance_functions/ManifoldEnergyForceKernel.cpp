@@ -218,9 +218,26 @@ Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCovariance(
     return std::move(result.front());
 }
 
+ManifoldEnergyForceKernel::JointCovarianceTileFunction
+ManifoldEnergyForceKernel::prepareJointCovarianceTiles(
+    const Eigen::MatrixXd& positions) const
+{
+    return [kernel = *this, points = evaluatePoints(positions)](
+               Eigen::Index i, Eigen::Index j) -> Eigen::MatrixXd {
+        const auto rows = static_cast<Eigen::Index>(points.size());
+        if (i < 0 || j < 0 || i >= rows || j >= rows)
+            throw std::out_of_range("chart covariance tile index is invalid");
+        const std::span<const ChartPoint> span(points);
+        return kernel.assembleJointEnergyGradientCovariance(
+            span.subspan(i, 1), span.subspan(j, 1),
+            kernel.chart_->anchor().size(), linalg::MpiContext::local(),
+            linalg::LocalExecutor(1));
+    };
+}
+
 Eigen::MatrixXd
 ManifoldEnergyForceKernel::assembleJointEnergyGradientCovariance(
-    const std::vector<ChartPoint>& left, const std::vector<ChartPoint>& right,
+    std::span<const ChartPoint> left, std::span<const ChartPoint> right,
     Eigen::Index dimensions, const linalg::MpiContext& context,
     const linalg::LocalExecutor& execution) const
 {

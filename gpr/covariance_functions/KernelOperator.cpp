@@ -520,6 +520,36 @@ Sum::Sum(std::vector<std::shared_ptr<const KernelOperator>> summands)
     }
 }
 
+KernelOperator::JointCovarianceTileFunction Sum::prepareJointCovarianceTiles(
+    const Eigen::MatrixXd& positions) const
+{
+    std::vector<JointCovarianceTileFunction> tiles;
+    tiles.reserve(summands_.size());
+    std::shared_ptr<const Eigen::MatrixXd> fallback_positions;
+    for (const auto& kernel: summands_) {
+        auto prepared = kernel->prepareJointCovarianceTiles(positions);
+        if (!prepared) {
+            if (!fallback_positions)
+                fallback_positions =
+                    std::make_shared<const Eigen::MatrixXd>(positions);
+            prepared = [kernel, rows = fallback_positions](
+                           Eigen::Index i, Eigen::Index j) -> Eigen::MatrixXd {
+                if (i < 0 || j < 0 || i >= rows->rows() || j >= rows->rows())
+                    throw std::out_of_range("sum covariance tile index is invalid");
+                return kernel->jointEnergyGradientCrossCovariance(
+                    rows->middleRows(i, 1), rows->middleRows(j, 1));
+            };
+        }
+        tiles.push_back(std::move(prepared));
+    }
+    return [tiles = std::move(tiles)](Eigen::Index i, Eigen::Index j) {
+        Eigen::MatrixXd result = tiles.front()(i, j);
+        for (std::size_t k = 1; k < tiles.size(); ++k)
+            result += tiles[k](i, j);
+        return result;
+    };
+}
+
 Eigen::VectorXd Sum::energyDiagonal(const Eigen::MatrixXd& positions) const
 {
     Eigen::VectorXd result = summands_.front()->energyDiagonal(positions);
@@ -599,6 +629,12 @@ Pullback::Pullback(
         throw std::invalid_argument(
             "pullback requires a squared-exponential chart kernel");
     }
+}
+
+KernelOperator::JointCovarianceTileFunction
+Pullback::prepareJointCovarianceTiles(const Eigen::MatrixXd& positions) const
+{
+    return squared_exponential_->prepareJointCovarianceTiles(positions);
 }
 
 Eigen::VectorXd Pullback::energyDiagonal(const Eigen::MatrixXd& positions) const

@@ -64,6 +64,14 @@ public:
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions) const;
 
+    using JointCovarianceTileFunction =
+        std::function<Eigen::MatrixXd(Eigen::Index, Eigen::Index)>;
+
+    /// Own chart coordinates, Jacobians and kernel parameters for each row.
+    /// Each call evaluates one geometry pair in [E; G] channel order.
+    [[nodiscard]] JointCovarianceTileFunction prepareJointCovarianceTiles(
+        const Eigen::MatrixXd& positions) const;
+
     /// Joint covariance in Observation order [E; G_col0; ...; G_colD-1].
     [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCovariance(
         const Eigen::MatrixXd& positions) const;
@@ -141,8 +149,8 @@ private:
         double left_delta, double right_delta, double tangent_inner,
         Eigen::Index left_channel, Eigen::Index right_channel) const;
     [[nodiscard]] Eigen::MatrixXd assembleJointEnergyGradientCovariance(
-        const std::vector<ChartPoint>& left,
-        const std::vector<ChartPoint>& right, Eigen::Index dimensions,
+        std::span<const ChartPoint> left,
+        std::span<const ChartPoint> right, Eigen::Index dimensions,
         const linalg::MpiContext& context,
         const linalg::LocalExecutor& execution) const;
     template <typename Entry>

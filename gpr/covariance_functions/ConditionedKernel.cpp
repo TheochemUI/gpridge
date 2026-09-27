@@ -390,6 +390,8 @@ bool ConditionalKernelProjection::prepare(
         if (local.empty()) local.resize(1, 0.0);
         int valid = 1;
         try {
+            const auto prepared_tiles =
+                kernel.prepareJointCovarianceTiles(anchors);
             const bool whole_tiles = execution->block_size() == channels;
             for (Eigen::Index i = 0; i < anchor_rows_; ++i) {
                 for (Eigen::Index j = 0; j <= i; ++j) {
@@ -407,8 +409,11 @@ bool ConditionalKernelProjection::prepare(
                                 }
                     if (!owned) continue;
                     const Eigen::MatrixXd tile =
-                        kernel.jointEnergyGradientCrossCovariance(
-                            anchors.middleRows(i, 1), anchors.middleRows(j, 1));
+                        prepared_tiles
+                            ? prepared_tiles(i, j)
+                            : kernel.jointEnergyGradientCrossCovariance(
+                                  anchors.middleRows(i, 1),
+                                  anchors.middleRows(j, 1));
                     if (tile.rows() != channels || tile.cols() != channels ||
                         !tile.allFinite()) {
                         valid = 0;
