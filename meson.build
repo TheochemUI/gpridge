@@ -1172,7 +1172,11 @@ if get_option('with_tests')
     gprd_extra_deps = []
     gprd_link_with = []
     if rgpot_proj.get_variable('has_metatomic')
-        gprd_extra_deps += [rgpot_proj.get_variable('torch_dep')]
+        gprd_extra_deps += [
+            rgpot_proj.get_variable('torch_dep'),
+            rgpot_proj.get_variable('mts_dep'),
+            rgpot_proj.get_variable('mta_dep'),
+        ]
     endif
     if get_option('use_capnp')
         gprd_extra_deps += [capnp_rpc_dep]
