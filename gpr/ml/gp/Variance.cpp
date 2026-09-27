@@ -1147,18 +1147,15 @@ void GaussianProcessRegression::calculateVarianceLocal(
     const Index_t n = image1.R.rows();
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
-    EigenMatrix KK, cov_matrix;
+    EigenMatrix KK;
     aux::AuxiliaryFunctionality aux_func;
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
     evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK,
                              /*serial_per_rank=*/true);
-    evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix,
-                                     /*serial_per_rank=*/true);
-
-    Eigen::VectorXd V = cov_matrix.diagonal();
-    priorFromTrainingDiagonal(R_mod, V);
-    const EigenMatrix W = L_local.triangularView<Eigen::Lower>().solve(KK);
-    const Eigen::VectorXd VarEG_R = V - W.colwise().squaredNorm().transpose();
+    Eigen::VectorXd V = observationKernelDiagonal(image1.R);
+    priorFromKernelDiagonal(R_mod, V);
+    L_local.triangularView<Eigen::Lower>().solveInPlace(KK);
+    const Eigen::VectorXd VarEG_R = V - KK.colwise().squaredNorm().transpose();
 
     const Index_t D = image1.R.cols();
     image1.E.resize(1, n);
