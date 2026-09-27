@@ -11263,6 +11263,73 @@ TEST(ActivePosteriorTest, TrustedRefitPreservesTheSelectedCartesianComponent)
     EXPECT_LT((action - (plus.G - minus.G).transpose() / 2e-5).norm(), 2e-6);
 }
 
+TEST(ActivePosteriorTest, TrustedPairRefitDoesNotRefitExpandedCartesianSupport)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setActivePosteriorRefits(true);
+    model.restoreOutputTransform(0.0, 1.0, true);
+    model.getLikGaussian().setSigma2(1e-6);
+    model.getSexpAtCovarianceFunction().setLengthScale(0.01);
+    model.setOptimizationSubsetHistory(2);
+    constexpr Eigen::Index anchors = 8;
+    Observation history;
+    history.R.resize(anchors + 3, 6);
+    history.E = EigenMatrix::Zero(anchors + 3, 1);
+    history.G = Coord::Zero(anchors + 3, 6);
+    for (Eigen::Index row = 0; row < anchors; ++row)
+        history.R.row(row) = h2ZblPositions(0.9 + 0.1 * row);
+    for (Eigen::Index row = anchors; row < history.R.rows(); ++row) {
+        const double displacement = 0.2 * (row - anchors + 1);
+        history.R.row(row) = h2ZblPositions(1.6 + displacement);
+        history.E(row, 0) = 10.0 * displacement * displacement;
+        history.G(row, 0) = -20.0 * displacement;
+        history.G(row, 3) = 20.0 * displacement;
+        history.G(row, 1) = -displacement;
+        history.G(row, 4) = displacement;
+    }
+    Observation background;
+    background.R = history.R.topRows(anchors);
+    background.E = history.E.topRows(anchors);
+    background.G = history.G.topRows(anchors);
+    model.updateModelWithFullData(background);
+    ASSERT_TRUE(model.fitActivePosterior(history, {true}, true));
+    std::string selected;
+    for (const auto& evidence: model.activeKernelEvidence())
+        if (evidence.selected) selected = evidence.kernel;
+    ASSERT_EQ(selected, "pair+cartesian");
+    ASSERT_EQ(model.activeFitAnchorCountForTesting(), 2);
+    ASSERT_GT(model.activeFitSupportCountForTesting(), 2);
+    Observation anchor_prediction;
+    anchor_prediction.R = background.R;
+    model.calculatePotentialDispatched(anchor_prediction);
+    const auto rebuilds = model.fullDataRebuildsForTesting();
+    Observation measured;
+    measured.R = h2ZblPositions(2.1);
+    model.calculatePotentialDispatched(measured);
+    Coord mode = Coord::Zero(1, 6);
+    mode(0, 0) = -std::sqrt(0.5);
+    mode(0, 3) = std::sqrt(0.5);
+    ASSERT_TRUE(model.configureModeRefit(measured, mode, 1.0));
+    ASSERT_TRUE(model.hasPendingActivePosteriorRefit());
+    history.append(measured);
+    model.optimize(history);
+    ASSERT_TRUE(model.hasActivePosterior());
+    ASSERT_GT(model.activeFitSupportCountForTesting(), 2);
+    ASSERT_EQ(model.activeKernelEvidence().size(), 1u);
+    EXPECT_EQ(model.activeKernelEvidence().front().kernel, selected);
+    EXPECT_TRUE(model.activeKernelEvidence().front().selected);
+    EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
+    Observation prediction;
+    prediction.R = measured.R;
+    model.calculatePotentialDispatched(prediction);
+    EXPECT_LT((prediction.G - measured.G).norm(), 5e-3);
+    prediction.R = background.R;
+    model.calculatePotentialDispatched(prediction);
+    EXPECT_LT((prediction.G - anchor_prediction.G).rowwise().norm().maxCoeff(),
+              std::sqrt(model.getLikGaussian().getSigma2()));
+}
+
 TEST(ActivePosteriorTest, CartesianResidualKeepsMotionRelativeToFrozenAtoms)
 {
     GaussianProcessRegression model;
