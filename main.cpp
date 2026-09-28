@@ -24,9 +24,21 @@
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/io/FileManager.h"
 #include "managers/io/ReadConLoader.h"
+// rgpot's Fortran 2018 kernel carries the CuH2Pot name under
+// rgpot::fortranpots; older rgpot ships the legacy header. Support both,
+// with the same __has_include gate as the CuH2 tests.
 #if __has_include("rgpot/CuH2/CuH2Pot.hpp")
 #define GPRD_HAS_RGPOT_CUH2 1
 #include "rgpot/CuH2/CuH2Pot.hpp"
+namespace gprd::detail {
+using CuH2Pot = rgpot::CuH2Pot;
+}
+#elif __has_include("rgpot/fortran/FortranPots.hpp")
+#define GPRD_HAS_RGPOT_CUH2 1
+#include "rgpot/fortran/FortranPots.hpp"
+namespace gprd::detail {
+using CuH2Pot = rgpot::fortranpots::CuH2Pot;
+}
 #endif
 #include "rgpot/LennardJones/LJPot.hpp"
 #ifdef RGPOT_HAS_XTB
@@ -1532,7 +1544,7 @@ int main(int argc, char** argv)
             atomic_dimer.execute(potential);
         } else if (cli.potential == "cuh2") {
 #ifdef GPRD_HAS_RGPOT_CUH2
-            rgpot::CuH2Pot cuh2;
+            gprd::detail::CuH2Pot cuh2;
             auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
             atomic_dimer.execute(potential);
 #else
@@ -1658,7 +1670,7 @@ int main(int argc, char** argv)
 #ifdef USE_READCON_DB
         attachDimerTraceCorpus(cli, atomic_dimer);
 #endif
-        rgpot::CuH2Pot cuh2;
+        gprd::detail::CuH2Pot cuh2;
         auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
         try {
             atomic_dimer.execute(potential);
