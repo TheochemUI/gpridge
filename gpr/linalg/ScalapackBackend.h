@@ -182,13 +182,13 @@ public:
             }
         }
     }
-    /// The CPUs this rank may run on: the kernel-block workers or, when
-    /// the process is pinned, its affinity set.
+    /// Kernel workers can be reassigned to a dense solve. CPU affinity caps
+    /// that budget; it does not grant every rank all CPUs in an allocation.
     [[nodiscard]] static int solveThreadTarget() noexcept
     {
         const int affinity = affinityCpuCount();
         const int workers = LocalExecutor().concurrency();
-        return affinity > 0 ? affinity : workers;
+        return affinity > 0 ? std::min(affinity, workers) : workers;
     }
     ~ScopedSolveThreads()
     {
