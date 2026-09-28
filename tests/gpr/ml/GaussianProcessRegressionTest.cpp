@@ -9819,8 +9819,7 @@ TEST(ActivePosteriorTest, RectangularBackgroundMatchesJointCovariance)
         queries(row, 4) += 0.03 * row;
     }
     EigenMatrix joint;
-    model.calculateBackgroundObservationPosteriorCovariance(queries, joint,
-                                                            false);
+    model.calculateObservationPosteriorCovariance(queries, joint);
     EigenMatrix expected(14, 7);
     for (Eigen::Index left = 0; left < 7; ++left)
         for (Eigen::Index right = 0; right < 7; ++right)

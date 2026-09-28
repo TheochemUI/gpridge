@@ -34,6 +34,32 @@
 namespace gpr {
 namespace {
 
+void subtractCholeskyCrossCovariance(linalg::BackendContext& execution,
+                                     const EigenMatrix& factor,
+                                     const EigenMatrix& left,
+                                     const EigenMatrix& right,
+                                     EigenMatrix& covariance)
+{
+    // C(A,B) uses K(X,A)^T C(X,X)^-1 K(X,B). Solving the
+    // smaller side twice avoids whitening every retained row.
+    if (right.cols() < left.cols()) {
+        EigenMatrix solved = execution.forward_solve_mat(factor, right);
+        solved = execution.back_solve_mat(factor, solved);
+        covariance.noalias() -= left.transpose() * solved;
+    } else if (left.cols() < right.cols()) {
+        EigenMatrix solved = execution.forward_solve_mat(factor, left);
+        solved = execution.back_solve_mat(factor, solved);
+        covariance.noalias() -= solved.transpose() * right;
+    } else {
+        EigenMatrix joined(left.rows(), left.cols() + right.cols());
+        joined.leftCols(left.cols()) = left;
+        joined.rightCols(right.cols()) = right;
+        const EigenMatrix solved = execution.forward_solve_mat(factor, joined);
+        covariance.noalias() -= solved.leftCols(left.cols()).transpose() *
+                                solved.rightCols(right.cols());
+    }
+}
+
 Eigen::VectorXd applyStableBasisStatisticalInverse(const StableBasisND& basis,
                                                    const Eigen::VectorXd& rhs,
                                                    double noise)
@@ -639,13 +665,15 @@ void GaussianProcessRegression::
         // posterior asks for the cross covariance between a query and
         // every active row; the full solve was 1.9 s per band outer on
         // oxirane).
-        EigenMatrix left_solved, right_solved;
-        if (!varianceSubsetSolve(left_rows, left_indices, left_solved) ||
-            !varianceSubsetSolve(right_rows, right_indices, right_solved))
-            throw std::runtime_error("variance subset solve failed");
+        EigenMatrix left_cross, right_cross;
+        if (!varianceSubsetCrossCovariance(left_rows, left_indices, left_cross) ||
+            !varianceSubsetCrossCovariance(right_rows, right_indices, right_cross))
+            throw std::runtime_error("variance subset cross covariance failed");
         ++variance_subset_queries_;
-        if (contract) right_solved = (right_solved * *mean_weights).eval();
-        covariance.noalias() -= left_solved.transpose() * right_solved;
+        if (contract) right_cross = (right_cross * *mean_weights).eval();
+        subtractCholeskyCrossCovariance(*variance_subset_backend_,
+                                       variance_subset_factor_, left_cross,
+                                       right_cross, covariance);
     } else if (hasTrainingCholeskyFactor(R_matrix.rows())) {
         EigenMatrix left_cross, right_cross;
         training_cross(left, left_rows, left_indices, left_cross, false);
@@ -660,31 +688,10 @@ void GaussianProcessRegression::
             covariance *= outputVarianceScaleSquared();
             return;
         }
-        if (right_cross.cols() < left_cross.cols()) {
-            // C(A,B) uses K(X,A)^T C(X,X)^-1 K(X,B). Solving the
-            // smaller side twice avoids whitening every retained row.
-            EigenMatrix solved = backend().forward_solve_mat(
-                L, permuteTrainingRows(right_cross));
-            solved = backend().back_solve_mat(L, solved);
-            covariance.noalias() -=
-                permuteTrainingRows(left_cross).transpose() * solved;
-        } else if (left_cross.cols() < right_cross.cols()) {
-            EigenMatrix solved =
-                backend().forward_solve_mat(L, permuteTrainingRows(left_cross));
-            solved = backend().back_solve_mat(L, solved);
-            covariance.noalias() -=
-                solved.transpose() * permuteTrainingRows(right_cross);
-        } else {
-            const Eigen::Index left_channels = left_cross.cols();
-            EigenMatrix joined(left_cross.rows(),
-                               left_channels + right_cross.cols());
-            joined.leftCols(left_channels) = left_cross;
-            joined.rightCols(right_cross.cols()) = right_cross;
-            joined = permuteTrainingRows(joined);
-            const EigenMatrix solved = backend().forward_solve_mat(L, joined);
-            covariance.noalias() -= solved.leftCols(left_channels).transpose() *
-                                    solved.rightCols(right_cross.cols());
-        }
+        left_cross = permuteTrainingRows(left_cross);
+        right_cross = permuteTrainingRows(right_cross);
+        subtractCholeskyCrossCovariance(backend(), L, left_cross, right_cross,
+                                       covariance);
     }
     covariance *= outputVarianceScaleSquared();
     if (mean_weights && !contract)
@@ -1146,7 +1153,7 @@ bool GaussianProcessRegression::prepareVarianceSubset(
     return true;
 }
 
-bool GaussianProcessRegression::varianceSubsetSolve(
+bool GaussianProcessRegression::varianceSubsetCrossCovariance(
     const EigenMatrix& rows, const Eigen::VectorXd& indices,
     EigenMatrix& solved)
 {
@@ -1166,12 +1173,18 @@ bool GaussianProcessRegression::varianceSubsetSolve(
         for (Eigen::Index channel = 0; channel < channels; ++channel)
             ordered.row(observation * channels + channel) =
                 solved.row(channel * observations + observation);
-    solved = variance_subset_backend_->forward_solve_mat(
-        variance_subset_factor_, ordered);
-#else
+    solved = std::move(ordered);
+#endif
+    return true;
+}
+
+bool GaussianProcessRegression::varianceSubsetSolve(
+    const EigenMatrix& rows, const Eigen::VectorXd& indices,
+    EigenMatrix& solved)
+{
+    if (!varianceSubsetCrossCovariance(rows, indices, solved)) return false;
     solved = variance_subset_backend_->forward_solve_mat(
         variance_subset_factor_, solved);
-#endif
     return true;
 }
 
