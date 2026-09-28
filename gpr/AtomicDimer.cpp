@@ -1552,6 +1552,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             Eigen::VectorXd cartesian;
             Eigen::VectorXd coarse_action;
             Eigen::VectorXd even_residual;
+            Eigen::VectorXd refined_action;
         };
         std::vector<gpr::optim::MeasuredHessianColumn> columns;
         std::vector<ColumnStencil> stencils;
@@ -1678,7 +1679,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         // column carried, entry by entry.
         const auto refine_column = [&](Eigen::Index j) {
             auto& column = columns[static_cast<std::size_t>(j)];
-            const auto& stencil = stencils[static_cast<std::size_t>(j)];
+            auto& stencil = stencils[static_cast<std::size_t>(j)];
             gpr::Observation probes;
             if (!measure_pair(stencil.cartesian, 0.5 * separation, probes))
                 return false;
@@ -1692,6 +1693,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 roundoff_error(probes.G.row(0).transpose(),
                                probes.G.row(1).transpose(), 0.5 * separation);
             column.action = physical.transpose() * refined;
+            stencil.refined_action = refined;
             column.variance = physical_variance(
                 truncation.array().abs().max(roundoff.array()).matrix());
             column.refined = true;
@@ -2003,6 +2005,38 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             last_certificate_hessian_ =
                 physical * smoothed.hessian * physical.transpose();
         if (verdict == IndexVerdict::IndexOne) {
+            // The complete index stencil also spans the terminal rotation.
+            // Re-express its measured actions in the rotor's constraint;
+            // every proposed orientation still receives an oracle endpoint.
+            const Eigen::MatrixXd rotation_physical =
+                std::isfinite(transition_param.rotrem_thresh)
+                    ? gpr::optim::physicalCurvatureBasis(
+                          midpoint.R, atoms_config, project_measured_rotations_,
+                          gpr::optim::RigidMotionMetric::Cartesian)
+                    : Eigen::MatrixXd::Identity(midpoint.R.cols(),
+                                                 midpoint.R.cols());
+            Eigen::MatrixXd directions(midpoint.R.cols(), stencils.size());
+            Eigen::MatrixXd actions(midpoint.R.cols(), stencils.size());
+            for (std::size_t j = 0; j < stencils.size(); ++j) {
+                directions.col(j) = stencils[j].cartesian;
+                actions.col(j) = stencils[j].refined_action.size() > 0
+                                     ? stencils[j].refined_action
+                                     : stencils[j].coarse_action;
+            }
+            const Eigen::MatrixXd rotation_actions =
+                gpr::optim::transportMeasuredHessianActions(
+                    midpoint.R, midpoint.G, directions, actions,
+                    rotation_physical,
+                    !gpr::geometry::cellIsMicLattice(atoms_config.cell));
+            if (rotation_actions.cols() == rotation_physical.cols() &&
+                rotation_actions.rows() == midpoint.R.cols() &&
+                rotation_actions.allFinite()) {
+                measured_rotation_reference_ = midpoint;
+                measured_rotation_separation_ = dimer_sep;
+                measured_rotation_physical_ = rotation_physical;
+                measured_rotation_basis_ = rotation_physical;
+                measured_rotation_actions_ = rotation_actions;
+            }
             if (measured_mode) {
                 *measured_mode = (physical * smoothed.modes.col(0)).transpose();
                 if (measured_mode->row(0).dot(orientation.row(0)) < 0.0)
