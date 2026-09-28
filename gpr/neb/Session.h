@@ -2546,11 +2546,10 @@ struct ActiveLearningSession {
     /// posterior. The caller appends them to training_obs without conditioning
     /// the GP first, so the comparison uses predictions made without the rows.
     /// Exceeding the row ceiling requires pruning and a full refit.
-    bool conditionGPOnConsistentRows(const gpr::Observation& acquired,
-                                     ConvergenceNormType force_norm,
-                                     Eigen::Index max_rows = 0,
-                                     double force_tolerance =
-                                         std::numeric_limits<double>::infinity())
+    bool conditionGPOnConsistentRows(
+        const gpr::Observation& acquired, ConvergenceNormType force_norm,
+        Eigen::Index max_rows = 0,
+        double force_tolerance = std::numeric_limits<double>::infinity())
     {
         if (!initialised || !gp_model_ready_ || kernel_requires_refit_ ||
             (max_rows > 0 && training_obs.R.rows() > max_rows) ||
@@ -2559,7 +2558,8 @@ struct ActiveLearningSession {
         double force_error = 0.0, force_sd = 0.0;
         if (gp.measuredRowsAgreeWithPosterior(acquired, force_norm,
                                               &force_error, &force_sd) !=
-                gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent ||
+                gpr::GaussianProcessRegression::MeasuredRowVerdict::
+                    Consistent ||
             std::max(force_error, force_sd) >= force_tolerance)
             return false;
         // Statistical agreement with a broad posterior cannot certify the
