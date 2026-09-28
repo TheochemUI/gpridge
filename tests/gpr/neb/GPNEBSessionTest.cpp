@@ -281,7 +281,8 @@ TEST(GPNEBTest, PruningRefreshesAppendedRowsOnTheGlobalFactor)
         session.appendObservation(position, 0.5 * displacement * displacement,
                                   gradient);
     };
-    for (int row = 0; row < 5; ++row) append(0.1 * (row - 2));
+    for (int row = 0; row < 5; ++row)
+        append(0.1 * (row - 2));
     session.refitGP(false);
     const Eigen::VectorXd theta = session.gp.packInlaHyperparameters();
     const auto reuses = session.gp.bandInfluenceFactorReusesForTesting();
