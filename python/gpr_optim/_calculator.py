@@ -193,9 +193,7 @@ class GPRCalculator(_CALC_BASE):
             positions = np.asarray(atoms.get_positions(), dtype=np.float64)
             atomic_nrs = np.asarray(atoms.get_atomic_numbers(), dtype=np.int32)
             cell = np.asarray(atoms.get_cell(), dtype=np.float64).reshape(3, 3)
-            energy, forces = self._rgpot_wrapper.force(
-                positions, atomic_nrs, cell
-            )
+            energy, forces = self._rgpot_wrapper.force(positions, atomic_nrs, cell)
             self._inner_calls += 1
             self.results = {
                 "energy": float(energy),

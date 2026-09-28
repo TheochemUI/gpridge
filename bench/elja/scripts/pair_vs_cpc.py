@@ -66,8 +66,7 @@ def main():
     here = Path(__file__).resolve().parent
     results = read_results(sys.argv[1])
     baseline_path = (
-        sys.argv[2] if len(sys.argv) > 2
-        else here.parent / "baselines" / "otgp_cpc.csv"
+        sys.argv[2] if len(sys.argv) > 2 else here.parent / "baselines" / "otgp_cpc.csv"
     )
     baseline = read_baseline(baseline_path)
 

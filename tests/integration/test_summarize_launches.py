@@ -257,9 +257,7 @@ def test_campaign_manifest_records_normalized_argv_and_provenance():
         ]
         assert manifest["configuration"]["acquisition"] == "tpe"
         assert manifest["provenance"]["algorithm_sha"] == "algorithm-sha"
-        assert manifest["provenance"]["runtime_manifest_sha256"] == (
-            "runtime-sha256"
-        )
+        assert manifest["provenance"]["runtime_manifest_sha256"] == ("runtime-sha256")
         assert manifest["cells"][0]["input_artifacts"]["reactant"] == {
             "sha256": "01_hcn-reactant",
             "size": 10,

@@ -61,8 +61,9 @@ def dimer(d=2.6):
 
 def test_delegated_answer_is_the_inner_calculators_own():
     atoms = dimer()
-    atoms.calc = ActiveGPCalculator(inner_calc=CountingEMT(),
-                                   certify_below_force=CERTIFY)
+    atoms.calc = ActiveGPCalculator(
+        inner_calc=CountingEMT(), certify_below_force=CERTIFY
+    )
     try:
         energy = atoms.get_potential_energy()
         forces = atoms.get_forces()
@@ -83,8 +84,9 @@ def test_bfgs_reaches_the_inner_calculators_minimum():
     ref_d = ref.get_distance(0, 1)
 
     atoms = dimer()
-    atoms.calc = ActiveGPCalculator(inner_calc=CountingEMT(),
-                                   certify_below_force=CERTIFY)
+    atoms.calc = ActiveGPCalculator(
+        inner_calc=CountingEMT(), certify_below_force=CERTIFY
+    )
     try:
         BFGS(atoms, logfile=None).run(fmax=0.01, steps=200)
         # The driver's own convergence claim, re-checked here because a
@@ -105,8 +107,9 @@ def test_costs_no_more_true_evaluations_than_the_bare_calculator():
     assert baseline > 0
 
     atoms = dimer()
-    atoms.calc = ActiveGPCalculator(inner_calc=CountingEMT(),
-                                   certify_below_force=CERTIFY)
+    atoms.calc = ActiveGPCalculator(
+        inner_calc=CountingEMT(), certify_below_force=CERTIFY
+    )
     try:
         BFGS(atoms, logfile=None).run(fmax=0.01, steps=200)
         # No more than the bare calculator. A two-atom dimer is too
@@ -115,15 +118,17 @@ def test_costs_no_more_true_evaluations_than_the_bare_calculator():
         # Baker and Hermes campaigns measure.
         assert atoms.calc.oracle_calls <= baseline, (
             f"surrogate spent {atoms.calc.oracle_calls} true evaluations "
-            f"against a bare-calculator baseline of {baseline}")
+            f"against a bare-calculator baseline of {baseline}"
+        )
     finally:
         atoms.calc.close()
 
 
 def test_epoch_is_stable_between_incorporations():
     atoms = dimer()
-    atoms.calc = ActiveGPCalculator(inner_calc=CountingEMT(),
-                                   certify_below_force=CERTIFY)
+    atoms.calc = ActiveGPCalculator(
+        inner_calc=CountingEMT(), certify_below_force=CERTIFY
+    )
     try:
         atoms.get_potential_energy()
         first = atoms.calc.model_state

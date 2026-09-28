@@ -52,15 +52,12 @@ def path_matrix_from_images(images: Sequence[Any]) -> np.ndarray:
     if len(images) < 2:
         raise ValueError("path_matrix_from_images needs >= 2 frames")
     rows = [
-        np.asarray(img.get_positions(), dtype=np.float64).reshape(-1)
-        for img in images
+        np.asarray(img.get_positions(), dtype=np.float64).reshape(-1) for img in images
     ]
     n = rows[0].size
     for i, r in enumerate(rows):
         if r.size != n:
-            raise ValueError(
-                f"images[{i}] has {r.size} coords, images[0] has {n}"
-            )
+            raise ValueError(f"images[{i}] has {r.size} coords, images[0] has {n}")
     return np.vstack(rows)
 
 
@@ -80,9 +77,7 @@ def apply_path_matrix(
         )
     n_atoms = len(images[0])
     if path.shape[1] != 3 * n_atoms:
-        raise ValueError(
-            f"path width {path.shape[1]} != 3*n_atoms={3 * n_atoms}"
-        )
+        raise ValueError(f"path width {path.shape[1]} != 3*n_atoms={3 * n_atoms}")
     for i, atoms in enumerate(images):
         atoms.set_positions(path[i].reshape(n_atoms, 3))
         if energies is not None:

@@ -53,40 +53,44 @@ def main() -> None:
 
     # (1) training point (r = 1) is certified: v(x0) <= sigma_n^2.
     v_x0 = sp.simplify(v.subs(r, 1))
-    require("data_point_variance_equals_pooled",
-            sp.simplify(v_x0 - sf2 * sn2 / (sf2 + sn2)) == 0)
+    require(
+        "data_point_variance_equals_pooled",
+        sp.simplify(v_x0 - sf2 * sn2 / (sf2 + sn2)) == 0,
+    )
     # v(x0) = sf2 sn2 / (sf2 + sn2) <= sn2 because sf2/(sf2+sn2) < 1.
-    require("data_point_certified",
-            sp.simplify(sn2 - v_x0) == sp.simplify(sn2**2 / (sf2 + sn2))
-            and sp.simplify(sn2**2 / (sf2 + sn2)) != 0)
+    require(
+        "data_point_certified",
+        sp.simplify(sn2 - v_x0) == sp.simplify(sn2**2 / (sf2 + sn2))
+        and sp.simplify(sn2**2 / (sf2 + sn2)) != 0,
+    )
 
     # (2) far from data (r -> 0) the variance inflates to the signal variance,
     # which exceeds the noise (sf2 > sn2 in any useful fit) so the image is
     # an acquisition target.
-    require("offdata_variance_is_signal",
-            sp.simplify(sp.limit(v, r, 0) - sf2) == 0)
+    require("offdata_variance_is_signal", sp.simplify(sp.limit(v, r, 0) - sf2) == 0)
 
     # (3) energy-unit invariance: E -> c E sends v -> c^2 v and sigma_n^2 ->
     # c^2 sigma_n^2, so the predicate boolean is unchanged.
     deficit = v / sn2
     deficit_scaled = (c**2 * v) / (c**2 * sn2)
-    require("scale_invariant_deficit",
-            sp.simplify(deficit_scaled - deficit) == 0)
+    require("scale_invariant_deficit", sp.simplify(deficit_scaled - deficit) == 0)
 
     # (4) qog0 == existing gate v <= unc_convergence * magnSigma2 with
     # unc_convergence := sigma_n^2 / magnSigma2 (data-derived, not magic).
     unc_convergence = sn2 / sf2
-    require("equals_signal_gate_with_pinned_constant",
-            sp.simplify(unc_convergence * sf2 - sn2) == 0)
+    require(
+        "equals_signal_gate_with_pinned_constant",
+        sp.simplify(unc_convergence * sf2 - sn2) == 0,
+    )
 
     # boundary algebra of the deficit (mirrors derive_posterior_variance_certificate)
     eps = sp.symbols("eps", positive=True)
-    require("deficit_zero_at_zero_variance",
-            sp.simplify((0 / sn2)) == 0)
-    require("deficit_unit_at_threshold",
-            sp.simplify((sn2 / sn2) - 1) == 0)
-    require("deficit_exceeds_above_threshold",
-            sp.simplify((sn2 * (1 + eps) / sn2) - (1 + eps)) == 0)
+    require("deficit_zero_at_zero_variance", sp.simplify((0 / sn2)) == 0)
+    require("deficit_unit_at_threshold", sp.simplify((sn2 / sn2) - 1) == 0)
+    require(
+        "deficit_exceeds_above_threshold",
+        sp.simplify((sn2 * (1 + eps) / sn2) - (1 + eps)) == 0,
+    )
 
     print("ALL_CHECKS_PASS")
 
