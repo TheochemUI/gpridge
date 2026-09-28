@@ -27,4 +27,11 @@ for tolerance in [|0.001, 0.0514221, 1|] do {
         print("CHECK higher_index_residual_increase", inf(enclosure) > 0);
     };
 };
+/* A stable component in the proposal can hide the second negative mode
+   from a two-dimensional proposal span without enabling residual descent. */
+for step in [|0.00000001, 0.01, 0.5|] do {
+    print("CHECK mixed_direction_positive_rayleigh", 11/25 > 0);
+    increase = step * (10 + 101 * step);
+    print("CHECK mixed_direction_residual_increase", inf(evaluate(increase, [0; 0])) > 0);
+};
 quit;

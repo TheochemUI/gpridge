@@ -61,4 +61,24 @@ theorem two_unstable_modes_preclude_residual_backtracking
   have hp : 0 < 4 * e ^ 2 * a * (1 + 2 * a) := by positivity
   linarith
 
+theorem mixed_direction_positive_rayleigh :
+    ((-1 : ℝ) * (-4) ^ 2 + 3 * (-3) ^ 2) / ((-4) ^ 2 + (-3) ^ 2) =
+      11 / 25 := by
+  norm_num
+
+theorem mixed_direction_residual_identity (e a : ℝ) :
+    (e * (1 - 2 * a)) ^ 2 + (e * (4 + 4 * a)) ^ 2 +
+      (e * (1 - 9 * a)) ^ 2 - (e ^ 2 + (4 * e) ^ 2 + e ^ 2) =
+      e ^ 2 * a * (10 + 101 * a) := by
+  ring
+
+theorem mixed_direction_precludes_residual_backtracking
+    (e a : ℝ) (he : 0 < e) (ha : 0 < a) :
+    e ^ 2 + (4 * e) ^ 2 + e ^ 2 <
+      (e * (1 - 2 * a)) ^ 2 + (e * (4 + 4 * a)) ^ 2 +
+        (e * (1 - 9 * a)) ^ 2 := by
+  have h := mixed_direction_residual_identity e a
+  have hp : 0 < e ^ 2 * a * (10 + 101 * a) := by positivity
+  linarith
+
 end GprOptim.ForceGlobalization
