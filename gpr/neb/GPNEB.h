@@ -1772,6 +1772,12 @@ enum class OracleSessionBootstrapScope {
 [[nodiscard]] double imspeRelativeGain(double selected_score,
                                        double chain_trace);
 
+/// Common force-error budget resolving every measured row in a batch.
+/// Each row uses its live force scale, bounded below by final tolerance.
+[[nodiscard]] double oracleBatchForceResolution(
+    const gpr::Observation& acquired, ConvergenceNormType force_norm,
+    double force_tolerance);
+
 [[nodiscard]] bool shouldUseFixedThetaRefreshFromImspe(
     const GPNEBConfig& config, AcquisitionType acquisition,
     double selected_score, double chain_trace, bool reinit_hyperparams,

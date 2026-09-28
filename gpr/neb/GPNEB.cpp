@@ -1090,6 +1090,26 @@ double imspeRelativeGain(double selected_score, double chain_trace)
     return selected_score / chain_trace;
 }
 
+double oracleBatchForceResolution(const gpr::Observation& acquired,
+                                  ConvergenceNormType force_norm,
+                                  double force_tolerance)
+{
+    if (acquired.R.rows() == 0 || acquired.G.rows() != acquired.R.rows() ||
+        acquired.G.cols() != acquired.R.cols() ||
+        !(std::isfinite(force_tolerance) && force_tolerance > 0.0))
+        return std::numeric_limits<double>::quiet_NaN();
+    double resolution = std::numeric_limits<double>::infinity();
+    for (Eigen::Index row = 0; row < acquired.G.rows(); ++row) {
+        const double force = gpr::forceNorm(acquired.G.row(row), force_norm);
+        if (!std::isfinite(force))
+            return std::numeric_limits<double>::quiet_NaN();
+        // The smallest row budget prevents one large force from masking
+        // an unresolved force on another configuration in the batch.
+        resolution = std::min(resolution, std::max(force, force_tolerance));
+    }
+    return resolution;
+}
+
 bool shouldUseFixedThetaRefreshFromImspe(
     const GPNEBConfig& config, AcquisitionType acquisition,
     double selected_score, double chain_trace, bool reinit_hyperparams,
@@ -13596,7 +13616,9 @@ GPNEBResult runGpOieNeb(
                         session->conditionGPOnConsistentRows(
                             refit_oracle_batch, force_norm,
                             config.adaptive_prune_max_observations,
-                            config.conv_tol);
+                            detail::oracleBatchForceResolution(
+                                refit_oracle_batch, force_norm,
+                                config.conv_tol));
                 if (!conditioned_consistent_rows)
                     (void)gp.configureMinimumModeRefit(
                         refit_oracle_batch, config.conv_tol, force_norm);
