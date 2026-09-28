@@ -2512,7 +2512,8 @@ TEST_F(GaussianProcessRegressionTest,
         this->updateModelWithFullData(headObservation(all, rows));
         ASSERT_TRUE(this->isDecomposedSuccessfully());
         EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), serial_appends);
-        EXPECT_EQ(this->distributedFactorAppendsForTesting(), distributed_appends);
+        EXPECT_EQ(this->distributedFactorAppendsForTesting(),
+                  distributed_appends);
         EigenMatrix covariance;
         this->evaluateTrainingCovarianceMatrix(this->R_matrix, this->R_indices,
                                                covariance, true);
@@ -2521,7 +2522,8 @@ TEST_F(GaussianProcessRegressionTest,
         ASSERT_EQ(factor.info(), Eigen::Success);
         const EigenMatrix precision = factor.solve(
             EigenMatrix::Identity(covariance.rows(), covariance.cols()));
-        const Eigen::VectorXd diagonal = this->trainingInverseDiagonalForTesting();
+        const Eigen::VectorXd diagonal =
+            this->trainingInverseDiagonalForTesting();
         ASSERT_EQ(diagonal.size(), precision.rows());
         EXPECT_LE((diagonal - precision.diagonal()).norm(),
                   1e-9 * precision.diagonal().norm());
