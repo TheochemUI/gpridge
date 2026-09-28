@@ -81,4 +81,31 @@ theorem mixed_direction_precludes_residual_backtracking
   have hp : 0 < e ^ 2 * a * (10 + 101 * a) := by positivity
   linarith
 
+theorem saddle_merit_quadratic_identity
+    (g0 g1 g2 s0 s1 s2 l0 l1 l2 : ℝ) :
+    g0 * s0 + g1 * s1 + g2 * s2 +
+      (l0 * s0 ^ 2 + l1 * s1 ^ 2 + l2 * s2 ^ 2) / 2 -
+      2 * g0 * s0 - l0 * s0 ^ 2 =
+      -g0 * s0 + g1 * s1 + g2 * s2 +
+        (-l0 * s0 ^ 2 + l1 * s1 ^ 2 + l2 * s2 ^ 2) / 2 := by
+  ring
+
+theorem mixed_escape_satisfies_saddle_merit (e : ℝ) (he : 0 < e) :
+    (-20 + 13 / 2 : ℝ) * e ^ 2 < (-20 / 4 : ℝ) * e ^ 2 := by
+  nlinarith [sq_pos_of_pos he]
+
+theorem stable_overshoot_violates_saddle_merit (e : ℝ) (he : 0 < e) :
+    0 < (-173 / 10 + 128 : ℝ) * e ^ 2 := by
+  nlinarith [sq_pos_of_pos he]
+
+theorem overshoot_eighth_fails_armijo (e : ℝ) (he : 0 < e) :
+    (-173 / 40 * (1 / 8) : ℝ) * e ^ 2 <
+      (-173 / 10 * (1 / 8) + 128 * (1 / 8) ^ 2 : ℝ) * e ^ 2 := by
+  nlinarith [sq_pos_of_pos he]
+
+theorem overshoot_sixteenth_satisfies_armijo (e : ℝ) (he : 0 < e) :
+    (-173 / 10 * (1 / 16) + 128 * (1 / 16) ^ 2 : ℝ) * e ^ 2 <
+      (-173 / 40 * (1 / 16) : ℝ) * e ^ 2 := by
+  nlinarith [sq_pos_of_pos he]
+
 end GprOptim.ForceGlobalization
