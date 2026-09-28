@@ -5308,6 +5308,42 @@ TEST(ConsistentForceModel, GradientDifferenceRetainsCorrelationAndNoise)
                  std::invalid_argument);
 }
 
+TEST(ConsistentForceModel, LikelihoodNoiseCannotExpandAnUnresolvedForceModel)
+{
+    for (double scale: {1e-3, 1.0, 1e3}) {
+        Eigen::RowVector3d measured(0.01 * scale, 0.0, 0.0);
+        Eigen::RowVector3d predicted(-0.005 * scale, 0.0, 0.0);
+        const double error = (measured - predicted).norm();
+        const double variance = 0.0006 * scale * scale;
+        const double force_scale = atmd::dimerPosteriorActionForceScale(
+            0.005 * scale, 0.0001 * scale);
+        ASSERT_LT(error * error, variance);
+        const bool calibrated = gpr::optim::measuredForceChangeCalibrated(
+            error, variance, force_scale);
+        EXPECT_FALSE(calibrated);
+        const double rho =
+            gpr::optim::gradientChangeAgreement(measured, predicted);
+        ASSERT_LT(rho, 0.0);
+        EXPECT_DOUBLE_EQ(gpr::optim::measuredTrialTrustAgreement(
+                             rho, calibrated, 0.01, 0.01, 0.75),
+                         rho);
+
+        predicted = 0.99 * measured;
+        EXPECT_TRUE(gpr::optim::measuredForceChangeCalibrated(
+            (measured - predicted).norm(), variance, force_scale));
+        EXPECT_FALSE(gpr::optim::measuredForceChangeCalibrated(
+            (measured - predicted).norm(), 1e-10 * scale * scale,
+            force_scale));
+    }
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(gpr::optim::measuredForceChangeCalibrated(nan, 1.0, 1.0));
+    EXPECT_FALSE(gpr::optim::measuredForceChangeCalibrated(0.1, nan, 1.0));
+    EXPECT_FALSE(gpr::optim::measuredForceChangeCalibrated(0.1, 1.0, nan));
+    EXPECT_FALSE(gpr::optim::measuredForceChangeCalibrated(-0.1, 1.0, 1.0));
+    EXPECT_FALSE(gpr::optim::measuredForceChangeCalibrated(0.1, -1.0, 1.0));
+    EXPECT_FALSE(gpr::optim::measuredForceChangeCalibrated(0.1, 1.0, 0.0));
+}
+
 TEST(DimerRelaxationProgressCertificateTest,
      ForceChangeAgreementIsStableAcrossFloatingPointScales)
 {
