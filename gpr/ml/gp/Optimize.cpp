@@ -3254,7 +3254,7 @@ bool GaussianProcessRegression::observationBandInfluence(
     if (collective) {
         const auto context = backend().mpi();
         int reusable = reuse_factor ? 1 : 0;
-        if (context.active && context.nprocs > 1)
+        if (context.is_distributed())
             MPI_Allreduce(MPI_IN_PLACE, &reusable, 1, MPI_INT, MPI_MIN,
                           context.comm);
         reuse_factor = reusable != 0;
