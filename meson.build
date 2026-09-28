@@ -616,9 +616,11 @@ if get_option('use_hdf5')
                 dirs: [env_libdir],
                 required: false,
             )
-            hdf5_inc = []
+            # A pixi env sits inside the source tree, where Meson refuses an
+            # absolute include_directories, so pass the prefix as a flag.
+            hdf5_cargs = []
             if fs.is_dir(conda_prefix / 'include')
-                hdf5_inc = include_directories(conda_prefix / 'include')
+                hdf5_cargs = ['-isystem', conda_prefix / 'include']
             endif
             hdf5_libs = [hdf5_lib]
             if hdf5_hl_lib.found()
@@ -626,7 +628,7 @@ if get_option('use_hdf5')
             endif
             hdf5_dep = declare_dependency(
                 dependencies: hdf5_libs,
-                include_directories: hdf5_inc,
+                compile_args: hdf5_cargs,
             )
         endif
     endif
