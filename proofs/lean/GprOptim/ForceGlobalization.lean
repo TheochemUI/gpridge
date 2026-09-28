@@ -120,4 +120,25 @@ theorem reflected_gradient_restart_residual_descent (e : ℝ) (he : 0 < e) :
     ((-10 : ℝ) * (-1) * (-10) + (-1) * 100 * 1) * e ^ 2 < 0 := by
   nlinarith [sq_pos_of_pos he]
 
+theorem curvature_scaled_residual_identity
+    (a b c shift g0 g1 g2 : ℝ) :
+    g0 * (-a) * (g0 / (a + shift)) +
+      g1 * b * (-g1 / (b + shift)) +
+      g2 * c * (-g2 / (c + shift)) =
+      -(a * g0 ^ 2 / (a + shift) + b * g1 ^ 2 / (b + shift) +
+        c * g2 ^ 2 / (c + shift)) := by
+  ring
+
+theorem exact_newton_residual_descent
+    (g0 g1 g2 s0 s1 s2 l0 l1 l2 : ℝ)
+    (h0 : l0 * s0 = -g0) (h1 : l1 * s1 = -g1) (h2 : l2 * s2 = -g2)
+    (hg : 0 < g0 ^ 2 + g1 ^ 2 + g2 ^ 2) :
+    g0 * l0 * s0 + g1 * l1 * s1 + g2 * l2 * s2 < 0 := by
+  have h : g0 * l0 * s0 + g1 * l1 * s1 + g2 * l2 * s2 =
+      -(g0 ^ 2 + g1 ^ 2 + g2 ^ 2) := by
+    calc
+      _ = g0 * (l0 * s0) + g1 * (l1 * s1) + g2 * (l2 * s2) := by ring
+      _ = _ := by rw [h0, h1, h2]; ring
+  linarith
+
 end GprOptim.ForceGlobalization

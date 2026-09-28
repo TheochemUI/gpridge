@@ -54,4 +54,15 @@ for epsilon in [|0.001, 0.01, 1|] do {
     print("CHECK positive_inverse_merit_descent", round(-83 * e^2, D, RN) < 0);
     print("CHECK restarted_residual_descent", round(-200 * e^2, D, RN) < 0);
 };
+/* The curvature-scaled direction solves the index-one quadratic root,
+   with strictly negative residual slope under a nonnegative trust shift. */
+for epsilon in [|0.001, 0.01, 1|] do {
+    e = round(epsilon, D, RN);
+    for shift in [|0, 0.1, 100|] do {
+        s0 = round(-10 * e / (1 + shift), D, RN);
+        s1 = round(e / (100 + shift), D, RN);
+        slope = round(round(10 * e * s0, D, RN) - round(100 * e * s1, D, RN), D, RN);
+        print("CHECK scaled_residual_descent", slope < 0);
+    };
+};
 quit;
