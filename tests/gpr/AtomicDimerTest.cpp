@@ -6400,8 +6400,8 @@ void AtomicDimerTest::verifyMeasuredEscapeWithUnresolvedStationaryCubic()
             (Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
              reference.row(0).transpose());
         Eigen::VectorXd gradient = eigenvalues.cwiseProduct(q);
-        gradient(2) += force + 0.5 * cubic * q(2) * q(2) +
-                       quartic * std::pow(q(2), 3);
+        gradient(2) +=
+            force + 0.5 * cubic * q(2) * q(2) + quartic * std::pow(q(2), 3);
         *energy = 0.5 * q.dot(eigenvalues.cwiseProduct(q)) + force * q(2) +
                   cubic * std::pow(q(2), 3) / 6.0 +
                   quartic * std::pow(q(2), 4) / 4.0;
