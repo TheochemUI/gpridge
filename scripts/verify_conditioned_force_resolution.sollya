@@ -1,0 +1,10 @@
+prec = 200!;
+dieonerrormode = on!;
+for priorvariance in [|1b-20, 1b-10, 1, 1b10, 1b20|] do {
+    for noisevariance in [|1b-40, 1b-20, 1b-10, 1|] do {
+        exactvariance = priorvariance * noisevariance / (priorvariance + noisevariance);
+        roundedvariance = round(round(priorvariance * noisevariance, D, RN) / round(priorvariance + noisevariance, D, RN), D, RN);
+        print("CHECK conditioned_force", roundedvariance >= 0 && roundedvariance <= min(priorvariance, noisevariance) * (1 + 1b-50) && abs(roundedvariance - exactvariance) <= 1b-50 * exactvariance);
+    };
+};
+quit;
