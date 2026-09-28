@@ -1185,7 +1185,10 @@ bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
     if (direction.size()) {
         gpr::Observation endpoint;
         endpoint.R = midpoint.R + dimer_sep * direction.transpose();
-        evaluate(endpoint);
+        // A basis probe estimates a directional action. The measured Ritz
+        // endpoint supplies the structural witness retained by the GP.
+        if (!evaluateAccurateProbe(endpoint, potential))
+            throw std::runtime_error("measured terminal basis probe failed");
         append(direction, endpoint);
     }
     const auto spectrum = gpr::optim::analyzeMeasuredCurvature(basis, actions);
