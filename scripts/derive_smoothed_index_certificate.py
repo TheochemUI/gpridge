@@ -66,15 +66,15 @@ Checked here:
      measures), a stationary point exists on the model only when
      lambda^2 >= 2 b f, and the nearest one has curvature
      sign(lambda) sqrt(lambda^2 - 2 b f). Acceptance judges the Hessian at
-     the accepted point (the validation stencil's rule); an escape along a
-     negative mode is worth its calls only when this posterior, sampled
-     over the stencil errors of lambda, f and b, is resolved negative,
-     and otherwise the search converges the force along the mode to the
-     target |f| = (lambda^2 - D_s) / (2 |b|), D_s the one-spread error
-     of the discriminant under the stencil errors of lambda, f and b,
-     where the sign becomes decidable at one spread. A target below the
-     stencil's force error h s is beyond the search: the point's index
-     then stands.
+     the accepted point (the validation stencil's rule). A measured
+     negative-curvature certificate permits an oracle-checked downhill
+     escape independently of the cubic model's stationary roots, as
+     derive_measured_escape.py checks. When the measured sign remains
+     unresolved, the cubic posterior can request a force target where
+     its discriminant becomes decidable. That target solves
+     lambda^2 - 2 |b| |f| = D_s, with D_s the one-spread discriminant
+     error evaluated at the target force. A target below the stencil's
+     force error h s is beyond the search's resolution.
 """
 
 import sympy as sp
