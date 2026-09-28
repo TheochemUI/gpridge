@@ -14,15 +14,15 @@ theorem richardson_recovers_curvature (curvature quartic step : ℝ) :
 /-- A rejected refined upper bound sets a stricter coarse retry threshold. -/
 theorem unchanged_pair_not_retried (coarse upper resolution : ℝ)
     (h_upper : 0 ≤ upper) (h_resolution : 0 ≤ resolution) :
-    ¬ coarse + resolution < min 0 (coarse - upper - resolution) := by
+    ¬ coarse < min 0 (coarse - upper - resolution) := by
   have h := min_le_right (0 : ℝ) (coarse - upper - resolution)
   linarith
 
 /-- This condition schedules a measurement; it does not certify its result. -/
 theorem resolved_discrepancy_retries (candidate coarse upper resolution : ℝ)
     (h_coarse : coarse - upper - resolution ≤ 0)
-    (h_improvement : candidate + resolution < coarse - upper - resolution) :
-    candidate + resolution < min 0 (coarse - upper - resolution) := by
+    (h_improvement : candidate < coarse - upper - resolution) :
+    candidate < min 0 (coarse - upper - resolution) := by
   simpa only [min_eq_right h_coarse] using h_improvement
 
 end GprOptim.RitzRefinement
