@@ -7707,7 +7707,7 @@ void AtomicDimerTest::verifyCertificateTargetPreservesLocalGlobalization()
         tightened.trial_positions.isApprox(original.trial_positions, 1e-12));
     EXPECT_EQ(dimer.getTotalForceCalls(), calls);
     EXPECT_DOUBLE_EQ(dimer.stop_citeria_dimer.force, target);
-    EXPECT_FALSE(dimer.isFinalConvergenceReached(midpoint));
+    EXPECT_FALSE(dimer.isFinalConvergenceReached(midpoint, target));
 }
 
 TEST_F(AtomicDimerTest, CertificateForceTargetPreservesLocalResidualChecks)
