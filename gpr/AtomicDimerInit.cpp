@@ -27,6 +27,8 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
 {
     phase_history_.clear();
     index_search_directions_.resize(0, 0);
+    last_certificate_hessian_.resize(0, 0);
+    last_certificate_force_target_ = std::numeric_limits<double>::infinity();
     curvature_requires_full_refit_ = false;
 #ifdef USE_RGMIN
     rgmin_trans_.forget();
@@ -37,6 +39,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     if (parameters.method_trans.value == "LBFGS_alg") method_trans = LBFGS_alg;
 
     stop_citeria_dimer.force = parameters.T_dimer.value;
+    configured_force_criterion_ = parameters.T_dimer.value;
     stop_citeria_dimer.angle_rotation = parameters.T_anglerot_init.value;
 
     convergence_force_norm = static_cast<ConvergenceNormType>(
