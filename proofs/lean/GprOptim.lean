@@ -33,3 +33,4 @@ import GprOptim.RectangularCovariance
 import GprOptim.MeasuredLocalModel
 
 import GprOptim.AppendedPrecision
+import GprOptim.MeasuredForceTrust
