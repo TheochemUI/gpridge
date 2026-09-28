@@ -169,6 +169,7 @@ public:
     void verifyMeasuredRotationStopsAtResolution();
     void verifyMeasuredRotationIgnoresEnergyResolution();
     void verifyMeasuredRotationRetainsActions();
+    void verifyMeasuredRotationSurvivesResidualGrowth();
     void verifyHyperparameterPoolFollowsTheFootprint();
     void verifyFixedThetaRefreshConditionsWithoutRebuild();
     void verifyHigherIndexCannotConvergeAfterRecovery(

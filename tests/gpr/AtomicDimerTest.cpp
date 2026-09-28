@@ -7676,6 +7676,75 @@ TEST_F(AtomicDimerTest, MeasuredRotationRetainsActionsOnlyAtItsMidpoint)
     verifyMeasuredRotationRetainsActions();
 }
 
+void AtomicDimerTest::verifyMeasuredRotationSurvivesResidualGrowth()
+{
+    initializeRecoveryCommunicator();
+    initializeDimerForFirstStepTrustTest(dimer);
+    dimer.transition_param.rotrem_thresh = 0.0;
+    dimer.project_measured_rotations_ = false;
+    dimer.max_iter_new_pairs.outer = 4;
+    dimer.stop_citeria_dimer.angle_rotation = 1e-6;
+    gpr::Observation training;
+    for (double distance: {3.0, 3.25, 3.5, 3.75, 4.0}) {
+        gpr::Observation row;
+        row.R = gpr::Coord::Zero(1, 6);
+        row.R(0, 5) = distance;
+        const double z = distance - 3.5;
+        row.E = gpr::FieldMatrixd::Constant(1, 1, -z * z);
+        row.G = gpr::Coord::Zero(1, 6);
+        row.G(0, 2) = 2.0 * z;
+        row.G(0, 5) = -2.0 * z;
+        training.append(row);
+    }
+    setObservedDataAndFitGPR(training);
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseRgminTranslation(false);
+    gpr::Observation midpoint;
+    midpoint.R = dimer.middle_point_init.R;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, 6);
+    const gpr::Coord fixed = midpoint.R;
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 0) = -1.0 / std::sqrt(2.0);
+    orientation(0, 3) = 1.0 / std::sqrt(2.0);
+    // The first Ritz expansion lowers the curvature from -0.2 to about
+    // -2.02 while increasing the residual from 0.2 to about 3.98. The
+    // independent third direction resolves the true lowest mode.
+    Eigen::Matrix3d hessian;
+    hessian << -0.1, 0.1, 0.0, 0.1, -1.0, 2.0, 0.0, 2.0, -2.0;
+    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> exact(hessian);
+    ASSERT_EQ(exact.info(), Eigen::Success);
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* r, const int*,
+                                     double* force, double* energy, double*,
+                                     const double*) {
+        ++calls;
+        const Eigen::Vector3d relative(r[3] - r[0], r[4] - r[1],
+                                       r[5] - r[2] - 3.5);
+        const Eigen::Vector3d gradient = hessian * relative;
+        *energy = 0.5 * relative.dot(gradient);
+        std::fill(force, force + 3 * n, 0.0);
+        for (int axis = 0; axis < 3; ++axis) {
+            force[axis] = gradient(axis);
+            force[axis + 3] = -gradient(axis);
+        }
+    });
+    const auto result = dimer.performGPRIterations(midpoint, orientation, oracle);
+    EXPECT_TRUE(dimer.getConverged());
+    EXPECT_NEAR(result.first, 2.0 * exact.eigenvalues()(0), 1e-9);
+    EXPECT_LE(dimer.getFinalRotationAngle(),
+              dimer.stop_citeria_dimer.angle_rotation);
+    EXPECT_EQ((midpoint.R - fixed).norm(), 0.0);
+    EXPECT_LE(totalRecoveryCalls(calls), 7u);
+    EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(calls));
+}
+
+TEST_F(AtomicDimerTest, MeasuredRotationContinuesThroughRisingRitzResidual)
+{
+    verifyMeasuredRotationSurvivesResidualGrowth();
+}
+
 // A handed-over archive spans a whole path; the hyperparameter subset of a
 // seeded search is drawn from the rows within the search's own footprint,
 // not from the path's ends.
