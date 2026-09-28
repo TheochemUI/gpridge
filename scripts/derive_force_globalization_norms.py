@@ -83,18 +83,19 @@ merit = (
 assert sp.hessian(merit, coordinates) == sp.diag(
     -eigenvalues[0], eigenvalues[1], eigenvalues[2]
 )
-assert sp.Matrix([sp.diff(merit, x) for x in coordinates]).subs(
-    dict.fromkeys(coordinates, 0)
-) == sp.diag(-1, 1, 1) * components
+assert (
+    sp.Matrix([sp.diff(merit, x) for x in coordinates]).subs(
+        dict.fromkeys(coordinates, 0)
+    )
+    == sp.diag(-1, 1, 1) * components
+)
 escape_merit = epsilon**2 * (-20 * step + sp.Rational(13, 2) * step**2)
 assert escape_merit.subs(step, 1) < -5 * epsilon**2
 overshoot_merit = epsilon**2 * (-sp.Rational(173, 10) * step + 128 * step**2)
 armijo = -sp.Rational(173, 40) * epsilon**2 * step
 for alpha in (1, sp.Rational(1, 2), sp.Rational(1, 4), sp.Rational(1, 8)):
     assert sp.simplify((overshoot_merit - armijo).subs(step, alpha)) > 0
-assert sp.simplify(
-    (overshoot_merit - armijo).subs(step, sp.Rational(1, 16))
-) < 0
+assert sp.simplify((overshoot_merit - armijo).subs(step, sp.Rational(1, 16))) < 0
 
 print(
     json.dumps(
