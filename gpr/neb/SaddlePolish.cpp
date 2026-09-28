@@ -170,6 +170,19 @@ double surrogateEnergyVariance(ActiveLearningSession& session,
     return (probe.E.size() > 0) ? probe.E(0, 0)
                                 : std::numeric_limits<double>::quiet_NaN();
 }
+
+Eigen::VectorXd surrogateEnergyVarianceGradient(ActiveLearningSession& session,
+                                               const Eigen::VectorXd& x)
+{
+    gpr::EigenMatrix covariance;
+    session.gp.calculateObservationPosteriorCovariance(x.transpose(), covariance);
+    if (covariance.rows() != x.size() + 1 ||
+        covariance.cols() != x.size() + 1 || !covariance.allFinite())
+        return {};
+    // Differentiating both arguments on the covariance diagonal gives
+    // grad Var[E(x)] = 2 Cov[E(x), grad E(x)].
+    return 2.0 * covariance.row(0).tail(x.size()).transpose();
+}
 }  // namespace
 
 BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
@@ -246,24 +259,52 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
             if (!(fn > tol)) break;
             f /= fn;
             bool accepted = false;
-            for (int ls = 0; ls < kMaxBacktracks; ++ls) {
-                const Eigen::VectorXd xt = x + step * f;
-                if ((xt - mid).norm() > chord) {
+            const double initial_step = step;
+            bool rejected_by_variance = false;
+            for (int direction = 0; direction < 2 && !accepted; ++direction) {
+                if (direction == 1) {
+                    if (!rejected_by_variance) break;
+                    Eigen::VectorXd normal =
+                        surrogateEnergyVarianceGradient(session, x);
+                    if (normal.size() != x.size() || !normal.allFinite()) break;
+                    normal -= normal.dot(tau) * tau;
+                    const double normal_norm = normal.norm();
+                    if (!(normal_norm > 0.0)) break;
+                    normal /= normal_norm;
+                    // The bisector of energy descent and variance descent
+                    // decreases both functions to first order. At an active
+                    // variance boundary, reducing the length of an outward
+                    // energy gradient alone cannot produce a feasible step.
+                    f -= normal;
+                    const double feasible_norm = f.norm();
+                    if (!(feasible_norm > std::sqrt(
+                              std::numeric_limits<double>::epsilon())))
+                        break;
+                    f /= feasible_norm;
+                    step = initial_step;
+                }
+                const double descent = -g.dot(f);
+                if (!(descent > 0.0)) break;
+                for (int ls = 0; ls < kMaxBacktracks; ++ls) {
+                    const Eigen::VectorXd xt = x + step * f;
+                    if ((xt - mid).norm() > chord) {
+                        step *= 0.5;
+                        continue;
+                    }
+                    const double et = surrogateEnergy(session, xt);
+                    const double vt = surrogateEnergyVariance(session, xt);
+                    const bool trusted = std::isfinite(vt) && vt <= trust_cap;
+                    rejected_by_variance = rejected_by_variance || !trusted;
+                    if (trusted && std::isfinite(et) &&
+                        et <= e - kArmijo * step * descent) {
+                        x = xt;
+                        e = et;
+                        accepted = true;
+                        step = std::min(2.0 * step, chord);
+                        break;
+                    }
                     step *= 0.5;
-                    continue;
                 }
-                const double et = surrogateEnergy(session, xt);
-                const double vt = surrogateEnergyVariance(session, xt);
-                const bool trusted = std::isfinite(vt) && vt <= trust_cap;
-                if (trusted && std::isfinite(et) &&
-                    et <= e - kArmijo * step * fn) {
-                    x = xt;
-                    e = et;
-                    accepted = true;
-                    step = std::min(2.0 * step, chord);
-                    break;
-                }
-                step *= 0.5;
             }
             if (!accepted) break;
             if (std::getenv("GPR_MIDPOINT_DEBUG")) {
