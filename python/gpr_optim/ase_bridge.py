@@ -238,7 +238,6 @@ def make_atoms_configuration(
     if gp_params is None:
         gp_params = default_gpr_parameters()
     ac = atoms_config_from_ase(atoms, frozen_indices=frozen_indices)
-    n_atoms = len(atoms)
     atom_types = atoms.get_atomic_numbers().tolist()
     unique_types = sorted(set(atom_types))
     type_map = {t: i for i, t in enumerate(unique_types)}

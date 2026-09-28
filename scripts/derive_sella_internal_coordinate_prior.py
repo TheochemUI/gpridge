@@ -58,7 +58,6 @@ def theorem_joint_energy_force_blocks() -> None:
     kernel = sigma2 * sp.exp(-delta.dot(delta) / (2 * ell**2))
 
     # F = -grad E.  The two minus signs cancel in the force-force block.
-    k_ee = kernel
     k_ef = -sp.Matrix([[sp.diff(kernel, yi) for yi in y]])
     k_fe = -sp.Matrix([sp.diff(kernel, xi) for xi in x])
     k_ff = sp.Matrix([[sp.diff(kernel, xi, yi) for yi in y] for xi in x])
@@ -85,10 +84,15 @@ def theorem_joint_covariance_is_psd() -> None:
     """Any scalar feature covariance stays PSD after E/F operators."""
     print("== Positive semidefinite joint observation tensor ==")
     z1, z2 = sp.symbols("z1 z2", real=True)
+
     # A finite scalar feature map is enough to prove the operator structure:
     # rows are E(z1), F(z1), E(z2), F(z2), all applied to the same features.
-    phi = lambda z: sp.Matrix([1, z, z**2, z**3])
-    force_phi = lambda z: -phi(z).diff(z)
+    def phi(z):
+        return sp.Matrix([1, z, z**2, z**3])
+
+    def force_phi(z):
+        return -phi(z).diff(z)
+
     observation_features = sp.Matrix.vstack(
         phi(z1).T, force_phi(z1).T, phi(z2).T, force_phi(z2).T
     )

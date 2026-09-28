@@ -35,11 +35,11 @@ def test_cross_descriptor_terms_vanish_on_the_diagonal():
     ls = sp.symbols("l1 l2 l3", positive=True)
     ds = [sp.Function(f"d{i + 1}") for i in range(3)]
 
-    f = sum((d(c) - d(cp)) ** 2 / l**2 for d, l in zip(ds, ls))
+    f = sum((d(c) - d(cp)) ** 2 / ell**2 for d, ell in zip(ds, ls))
     k = sf2 * sp.exp(-f / 2)
     hessian_diag = sp.diff(k, c, cp).subs(cp, c)
 
-    expected = sf2 * sum(sp.diff(d(c), c) ** 2 / l**2 for d, l in zip(ds, ls))
+    expected = sf2 * sum(sp.diff(d(c), c) ** 2 / ell**2 for d, ell in zip(ds, ls))
     assert sp.simplify(hessian_diag - expected) == 0
 
 

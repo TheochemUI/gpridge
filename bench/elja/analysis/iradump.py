@@ -38,7 +38,7 @@ def h5pos(f, idx):
 def refsyms(p):
     L = open(p).read().split("\n")
     n = int(L[0].split()[0])
-    return [l.split()[0] for l in L[2 : 2 + n]]
+    return [row.split()[0] for row in L[2 : 2 + n]]
 
 
 outdir = os.path.expanduser("~/ira_xyz")

@@ -19,7 +19,6 @@ def load_con_positions(path: Path):
         "P": 15,
         "S": 16,
         "CL": 17,
-        "CL": 17,
         "BR": 35,
         "I": 53,
     }
