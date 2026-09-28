@@ -172,10 +172,11 @@ double surrogateEnergyVariance(ActiveLearningSession& session,
 }
 
 Eigen::VectorXd surrogateEnergyVarianceGradient(ActiveLearningSession& session,
-                                               const Eigen::VectorXd& x)
+                                                const Eigen::VectorXd& x)
 {
     gpr::EigenMatrix covariance;
-    session.gp.calculateObservationPosteriorCovariance(x.transpose(), covariance);
+    session.gp.calculateObservationPosteriorCovariance(x.transpose(),
+                                                       covariance);
     if (covariance.rows() != x.size() + 1 ||
         covariance.cols() != x.size() + 1 || !covariance.allFinite())
         return {};
@@ -277,8 +278,8 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
                     // energy gradient alone cannot produce a feasible step.
                     f -= normal;
                     const double feasible_norm = f.norm();
-                    if (!(feasible_norm > std::sqrt(
-                              std::numeric_limits<double>::epsilon())))
+                    if (!(feasible_norm >
+                          std::sqrt(std::numeric_limits<double>::epsilon())))
                         break;
                     f /= feasible_norm;
                     step = initial_step;
