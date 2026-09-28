@@ -235,9 +235,14 @@ removal and the molecular GP geometry. Frozen systems retain their anchored
 coordinates. The independent physical saddle-index certificate is unchanged.
 The C++ selector is =AtomicDimer::setProjectMeasuredRotations(bool)=.
 
-With rgmin enabled, measured orientations use a two-vector Rayleigh--Ritz
-initializer followed by persistent L-BFGS on the allowed Cartesian unit
-sphere. Exact rigid rotations preserve molecular energy; straight Cartesian
+Measured orientations retain finite-difference Hessian actions in an
+orthonormal Krylov subspace at a fixed midpoint. The lowest Rayleigh--Ritz
+vector proposes an orientation; an actual endpoint force supplies its
+curvature and rotation-angle certificate. The subspace is reset when the
+midpoint, its gradient, the separation, or the allowed physical space changes.
+The saddle-index check uses its independent measured stencil.
+
+Exact rigid rotations preserve molecular energy; straight Cartesian
 tangent displacements coincide with those rotations only to first order.
 At a stationary point the rotational zero modes lie above a negative saddle
 mode. Retaining them therefore provides a direct comparison of the numerical
