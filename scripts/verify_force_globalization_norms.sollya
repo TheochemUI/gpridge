@@ -48,4 +48,10 @@ for epsilon in [|0.001, 0.01, 1|] do {
     };
     print("CHECK saddle_merit_transverse_escape", -13.5 * e^2 < -5 * e^2);
 };
+for epsilon in [|0.001, 0.01, 1|] do {
+    e = round(epsilon, D, RN);
+    print("CHECK positive_inverse_residual_ascent", round(709 * e^2, D, RN) > 0);
+    print("CHECK positive_inverse_merit_descent", round(-83 * e^2, D, RN) < 0);
+    print("CHECK restarted_residual_descent", round(-200 * e^2, D, RN) < 0);
+};
 quit;
