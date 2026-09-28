@@ -250,32 +250,35 @@ Eigen::MatrixXd projectedCartesianBasis(const gpr::Coord& R, Eigen::Index dof,
     return Q;
 }
 
-bool proposalSpansTwoNegativeDirections(
+bool directionsSpanTwoNegativeCurvatures(
     const gpr::GaussianProcessRegression::MeanHessianAction& hessian,
-    const gpr::Coord& positions, const gpr::Coord& orientation,
-    const Eigen::VectorXd& step, const gpr::AtomsConfiguration& config)
+    const gpr::Coord& positions, const Eigen::VectorXd& first,
+    const Eigen::VectorXd& second, const gpr::AtomsConfiguration& config)
 {
+    if (first.size() != positions.cols() || second.size() != first.size() ||
+        !first.allFinite() || !second.allFinite())
+        return false;
     const Eigen::MatrixXd physical =
-        projectedCartesianBasis(positions, step.size(), config);
+        projectedCartesianBasis(positions, first.size(), config);
     if (physical.cols() < 2) return false;
     Eigen::VectorXd axis =
-        physical * (physical.transpose() * orientation.row(0).transpose());
+        physical * (physical.transpose() * first);
     const double axis_norm = axis.norm();
     if (!(axis_norm > 0.0) || !std::isfinite(axis_norm)) return false;
     axis /= axis_norm;
-    Eigen::VectorXd transverse = physical * (physical.transpose() * step);
+    Eigen::VectorXd transverse = physical * (physical.transpose() * second);
     transverse -= axis * axis.dot(transverse);
     const double transverse_norm = transverse.norm();
     const double eps = std::numeric_limits<double>::epsilon();
     if (!std::isfinite(transverse_norm) ||
-        transverse_norm <= std::sqrt(eps) * step.norm())
+        transverse_norm <= std::sqrt(eps) * second.norm())
         return false;
     transverse /= transverse_norm;
     Eigen::VectorXd axis_action, transverse_action;
     if (!hessian(axis, axis_action) ||
         !hessian(transverse, transverse_action) ||
-        axis_action.size() != step.size() ||
-        transverse_action.size() != step.size() || !axis_action.allFinite() ||
+        axis_action.size() != first.size() ||
+        transverse_action.size() != first.size() || !axis_action.allFinite() ||
         !transverse_action.allFinite())
         return false;
     Eigen::Matrix2d projected;
@@ -288,7 +291,7 @@ bool proposalSpansTwoNegativeDirections(
     // projection roundoff. Two negative Ritz values imply at least two
     // unstable directions without assembling the complete Hessian.
     const double roundoff =
-        8.0 * eps * static_cast<double>(step.size()) *
+        8.0 * eps * static_cast<double>(first.size()) *
         std::max(axis_action.norm(), transverse_action.norm());
     return spectrum.info() == Eigen::Success &&
            spectrum.eigenvalues()(1) < -roundoff;
@@ -3659,12 +3662,26 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     residual_slope = approx_obs.G.row(0).dot(hstep);
                     if (proposal_action == DimerProposalGlobalizationAction::
                                                SearchLocalResidualDescent &&
-                        std::isfinite(residual_slope) && residual_slope >= 0.0)
-                        transverse_instability =
-                            proposalSpansTwoNegativeDirections(
-                                hessian, middle_point.R, orient,
-                                (R_new - middle_point.R).row(0).transpose(),
-                                atoms_config);
+                        std::isfinite(residual_slope) && residual_slope >= 0.0) {
+                        // Retained modes propose a subspace; fresh Hessian
+                        // actions establish its signs at this geometry. The
+                        // translation can mix stable and unstable components
+                        // and need not span both negative directions itself.
+                        const auto& modes = surrogate_spectrum_.modes;
+                        if (modes.rows() == middle_point.R.cols() &&
+                            modes.cols() >= 2)
+                            transverse_instability =
+                                directionsSpanTwoNegativeCurvatures(
+                                    hessian, middle_point.R, modes.col(0),
+                                    modes.col(1), atoms_config);
+                        if (!transverse_instability)
+                            transverse_instability =
+                                directionsSpanTwoNegativeCurvatures(
+                                    hessian, middle_point.R,
+                                    orient.row(0).transpose(),
+                                    (R_new - middle_point.R).row(0).transpose(),
+                                    atoms_config);
+                    }
                 }
             }
             const double slope_seconds =
