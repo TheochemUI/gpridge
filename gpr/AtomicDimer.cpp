@@ -250,6 +250,48 @@ Eigen::MatrixXd projectedCartesianBasis(const gpr::Coord& R, Eigen::Index dof,
     return Q;
 }
 
+bool proposalSpansTwoNegativeDirections(
+    const gpr::GaussianProcessRegression::MeanHessianAction& hessian,
+    const gpr::Coord& positions, const gpr::Coord& orientation,
+    const Eigen::VectorXd& step, const gpr::AtomsConfiguration& config)
+{
+    const Eigen::MatrixXd physical =
+        projectedCartesianBasis(positions, step.size(), config);
+    if (physical.cols() < 2) return false;
+    Eigen::VectorXd axis =
+        physical * (physical.transpose() * orientation.row(0).transpose());
+    const double axis_norm = axis.norm();
+    if (!(axis_norm > 0.0) || !std::isfinite(axis_norm)) return false;
+    axis /= axis_norm;
+    Eigen::VectorXd transverse = physical * (physical.transpose() * step);
+    transverse -= axis * axis.dot(transverse);
+    const double transverse_norm = transverse.norm();
+    const double eps = std::numeric_limits<double>::epsilon();
+    if (!std::isfinite(transverse_norm) ||
+        transverse_norm <= std::sqrt(eps) * step.norm())
+        return false;
+    transverse /= transverse_norm;
+    Eigen::VectorXd axis_action, transverse_action;
+    if (!hessian(axis, axis_action) || !hessian(transverse, transverse_action) ||
+        axis_action.size() != step.size() ||
+        transverse_action.size() != step.size() || !axis_action.allFinite() ||
+        !transverse_action.allFinite())
+        return false;
+    Eigen::Matrix2d projected;
+    projected(0, 0) = axis.dot(axis_action);
+    projected(1, 1) = transverse.dot(transverse_action);
+    projected(0, 1) = projected(1, 0) =
+        0.5 * (axis.dot(transverse_action) + transverse.dot(axis_action));
+    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> spectrum(projected);
+    // The negative subspace must resolve the Cartesian dot-product and
+    // projection roundoff. Two negative Ritz values imply at least two
+    // unstable directions without assembling the complete Hessian.
+    const double roundoff = 8.0 * eps * static_cast<double>(step.size()) *
+                            std::max(axis_action.norm(), transverse_action.norm());
+    return spectrum.info() == Eigen::Success &&
+           spectrum.eigenvalues()(1) < -roundoff;
+}
+
 gpr::Coord rowModeFromVector(const Eigen::VectorXd& mode)
 {
     if (mode.size() == 0 || mode.norm() == 0.0) return {};
@@ -3583,7 +3625,14 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // of continuing a surrogate walk along the fixed boundary.
         const bool measured_boundary =
             measured_translation_boundary || measured_retraction_boundary;
+        DimerProposalGlobalizationAction proposal_action =
+            measured_boundary
+                ? DimerProposalGlobalizationAction::OracleTrustedTrial
+                : selectDimerProposalGlobalizationAction(
+                      curvature, force_now, local_force_tolerance,
+                      proposed_force_variance, posterior_action_force_scale);
         bool have_residual_slope = false;
+        bool transverse_instability = false;
         double residual_slope = std::numeric_limits<double>::quiet_NaN();
         const auto proposal_residual_slope = [&]() {
             if (have_residual_slope) return residual_slope;
@@ -3604,6 +3653,15 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     hessian((R_new - middle_point.R).row(0).transpose(),
                             hstep) &&
                     hstep.size() == middle_point.R.cols() && hstep.allFinite();
+                if (have_action) {
+                    residual_slope = approx_obs.G.row(0).dot(hstep);
+                    if (proposal_action ==
+                            DimerProposalGlobalizationAction::SearchLocalResidualDescent &&
+                        std::isfinite(residual_slope) && residual_slope >= 0.0)
+                        transverse_instability = proposalSpansTwoNegativeDirections(
+                            hessian, middle_point.R, orient,
+                            (R_new - middle_point.R).row(0).transpose(), atoms_config);
+                }
             }
             const double slope_seconds =
                 std::chrono::duration<double>(std::chrono::steady_clock::now() -
@@ -3613,22 +3671,15 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             gp_predict_mean_seconds_ += slope_seconds;
             ++gp_predict_calls_;
             ++gp_predict_mean_calls_;
-            if (have_action) residual_slope = approx_obs.G.row(0).dot(hstep);
             return residual_slope;
         };
-        DimerProposalGlobalizationAction proposal_action =
-            measured_boundary
-                ? DimerProposalGlobalizationAction::OracleTrustedTrial
-                : selectDimerProposalGlobalizationAction(
-                      curvature, force_now, local_force_tolerance,
-                      proposed_force_variance, posterior_action_force_scale);
         if (proposal_action ==
             DimerProposalGlobalizationAction::SearchLocalResidualDescent) {
             // A small force can coexist with several unstable modes. A
             // trusted transverse escape with nonnegative residual slope
             // remains a global dimer step instead of a local root step.
             const double slope = proposal_residual_slope();
-            if (std::isfinite(slope) && slope >= 0.0)
+            if (std::isfinite(slope) && slope >= 0.0 && transverse_instability)
                 proposal_action =
                     DimerProposalGlobalizationAction::AcceptTrustedTrial;
         }
