@@ -49,6 +49,19 @@ assert (
     sp.simplify(gradient.dot(gradient).subs(epsilon, tolerance / 4) - tolerance**2) < 0
 )
 
+# A preconditioned proposal can mix a negative mode with a stable one.
+# Its span with the dimer axis then misses the second negative direction,
+# although the force residual increases for every positive step.
+mixed_gradient = sp.Matrix([epsilon, 4 * epsilon, epsilon])
+mixed_step = sp.Matrix([epsilon, -4 * epsilon, -3 * epsilon])
+mixed_trial = mixed_gradient + step * hessian * mixed_step
+mixed_change = sp.factor(mixed_trial.dot(mixed_trial) - mixed_gradient.dot(mixed_gradient))
+assert sp.simplify(mixed_change - epsilon**2 * step * (10 + 101 * step)) == 0
+assert mixed_change > 0
+transverse = sp.Matrix([0, -4, -3])
+assert (transverse.dot(hessian * transverse) / transverse.dot(transverse)) == sp.Rational(11, 25)
+assert mixed_gradient.dot(mixed_step) < 0
+
 print(
     json.dumps(
         {
@@ -59,6 +72,7 @@ print(
             "replicated_atom_force": "3/4 * tolerance",
             "grignard_dimension_counterexample": "L2^2 = 333/16 * tolerance^2 > 4 * tolerance^2",
             "higher_index_backtracking_counterexample": str(residual_change),
+            "mixed_direction_counterexample": str(mixed_change),
             "scope": "Norm identities and stopping-policy counterexamples; no claim of search convergence.",
         },
         indent=2,
