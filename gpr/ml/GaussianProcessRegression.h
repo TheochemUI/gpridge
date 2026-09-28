@@ -1897,7 +1897,8 @@ public:
     {
         return inverse_diagonal_appends_for_testing_;
     }
-    [[nodiscard]] std::size_t bandInfluenceFactorReusesForTesting() const noexcept
+    [[nodiscard]] std::size_t bandInfluenceFactorReusesForTesting()
+        const noexcept
     {
         return band_influence_factor_reuses_for_testing_;
     }
