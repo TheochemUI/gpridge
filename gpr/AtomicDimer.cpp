@@ -3583,12 +3583,53 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // of continuing a surrogate walk along the fixed boundary.
         const bool measured_boundary =
             measured_translation_boundary || measured_retraction_boundary;
-        const DimerProposalGlobalizationAction proposal_action =
+        bool have_residual_slope = false;
+        double residual_slope = std::numeric_limits<double>::quiet_NaN();
+        const auto proposal_residual_slope = [&]() {
+            if (have_residual_slope) return residual_slope;
+            have_residual_slope = true;
+            // Reflection in the dimer axis preserves the force norm, so
+            // d(||F_translated||^2 / 2)/dt = g^T H s. Anchoring the mean
+            // gradient leaves its Hessian unchanged.
+            const auto slope_start = std::chrono::steady_clock::now();
+            Eigen::VectorXd hstep;
+            bool have_action = false;
+            {
+                gpr::ScopedPhaseTimer timer(gpr::PhaseTimers::predict_seconds);
+                ++gpr::PhaseTimers::predict_count;
+                const auto hessian =
+                    gpr_model->prepareMeanHessian(middle_point.R);
+                have_action =
+                    hessian &&
+                    hessian((R_new - middle_point.R).row(0).transpose(), hstep) &&
+                    hstep.size() == middle_point.R.cols() && hstep.allFinite();
+            }
+            const double slope_seconds =
+                std::chrono::duration<double>(
+                    std::chrono::steady_clock::now() - slope_start).count();
+            gp_predict_seconds_ += slope_seconds;
+            gp_predict_mean_seconds_ += slope_seconds;
+            ++gp_predict_calls_;
+            ++gp_predict_mean_calls_;
+            if (have_action) residual_slope = approx_obs.G.row(0).dot(hstep);
+            return residual_slope;
+        };
+        DimerProposalGlobalizationAction proposal_action =
             measured_boundary
                 ? DimerProposalGlobalizationAction::OracleTrustedTrial
                 : selectDimerProposalGlobalizationAction(
                       curvature, force_now, local_force_tolerance,
                       proposed_force_variance, posterior_action_force_scale);
+        if (proposal_action ==
+            DimerProposalGlobalizationAction::SearchLocalResidualDescent) {
+            // A small force can coexist with several unstable modes. A
+            // trusted transverse escape with nonnegative residual slope
+            // remains a global dimer step instead of a local root step.
+            const double slope = proposal_residual_slope();
+            if (std::isfinite(slope) && slope >= 0.0)
+                proposal_action =
+                    DimerProposalGlobalizationAction::AcceptTrustedTrial;
+        }
         const auto evaluate_residual = [&](const gpr::Coord& positions) {
             gpr::Observation candidate;
             candidate.R = positions;
@@ -3637,37 +3678,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                         << ", proposed=" << proposed_residual << ").\n";
             } else if (shouldTerminateDimerRelaxationForLostProgress(
                            curvature, current_residual, proposed_residual)) {
-                // Reflection in the dimer axis preserves the force norm.
-                // Thus d( ||F_translated||^2 / 2 )/dt = g^T H s, including
-                // when the axis varies with geometry. Only a negative slope
-                // guarantees descent under sufficiently small contraction.
-                const auto slope_start = std::chrono::steady_clock::now();
-                Eigen::VectorXd hstep;
-                bool have_slope = false;
-                {
-                    gpr::ScopedPhaseTimer timer(
-                        gpr::PhaseTimers::predict_seconds);
-                    ++gpr::PhaseTimers::predict_count;
-                    const auto hessian =
-                        gpr_model->prepareMeanHessian(middle_point.R);
-                    have_slope =
-                        hessian &&
-                        hessian((R_new - middle_point.R).row(0).transpose(),
-                                hstep) &&
-                        hstep.size() == middle_point.R.cols() &&
-                        hstep.allFinite();
-                }
-                const double slope_seconds =
-                    std::chrono::duration<double>(
-                        std::chrono::steady_clock::now() - slope_start)
-                        .count();
-                gp_predict_seconds_ += slope_seconds;
-                gp_predict_mean_seconds_ += slope_seconds;
-                ++gp_predict_calls_;
-                ++gp_predict_mean_calls_;
-                const double slope =
-                    have_slope ? approx_obs.G.row(0).dot(hstep)
-                               : std::numeric_limits<double>::quiet_NaN();
+                const double slope = proposal_residual_slope();
                 if (!std::isfinite(slope) ||
                     !std::isfinite(proposed_residual)) {
                     residual_action =
