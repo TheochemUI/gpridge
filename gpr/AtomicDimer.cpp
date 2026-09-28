@@ -261,8 +261,7 @@ bool directionsSpanTwoNegativeCurvatures(
     const Eigen::MatrixXd physical =
         projectedCartesianBasis(positions, first.size(), config);
     if (physical.cols() < 2) return false;
-    Eigen::VectorXd axis =
-        physical * (physical.transpose() * first);
+    Eigen::VectorXd axis = physical * (physical.transpose() * first);
     const double axis_norm = axis.norm();
     if (!(axis_norm > 0.0) || !std::isfinite(axis_norm)) return false;
     axis /= axis_norm;
@@ -3662,7 +3661,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     residual_slope = approx_obs.G.row(0).dot(hstep);
                     if (proposal_action == DimerProposalGlobalizationAction::
                                                SearchLocalResidualDescent &&
-                        std::isfinite(residual_slope) && residual_slope >= 0.0) {
+                        std::isfinite(residual_slope) &&
+                        residual_slope >= 0.0) {
                         // Retained modes propose a subspace; fresh Hessian
                         // actions establish its signs at this geometry. The
                         // translation can mix stable and unstable components
