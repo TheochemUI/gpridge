@@ -191,7 +191,6 @@ def check_band_influence_is_prunable_signal():
     # target (a poisoning row). Its band influence must be smaller than a
     # near-band point's, so the influence criterion prunes the outlier
     # and keeps the informative rows.
-    rng = np.random.default_rng(7)
 
     def se(a, b, ell=0.4):
         return np.exp(-0.5 * ((a[:, None] - b[None, :]) / ell) ** 2)

@@ -34,8 +34,8 @@ def xyz(p):
     n = int(L[0].split()[0])
     sy = []
     co = []
-    for l in L[2 : 2 + n]:
-        w = l.split()
+    for row in L[2 : 2 + n]:
+        w = row.split()
         sy.append(w[0])
         co.append(tuple(float(x) for x in w[1:4]))
     return sy, co
