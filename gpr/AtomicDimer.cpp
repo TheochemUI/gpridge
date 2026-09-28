@@ -5476,9 +5476,13 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     .cols();
             const bool negative_curvature =
                 std::isfinite(curvature) && curvature < 0.0;
+            const bool best_is_negative =
+                std::isfinite(best_measured_rotation_curvature_) &&
+                best_measured_rotation_curvature_ < 0.0;
             const bool improved =
                 negative_curvature && std::isfinite(final_rotation_residual_) &&
-                final_rotation_residual_ < best_measured_rotation_residual_;
+                (!best_is_negative ||
+                 final_rotation_residual_ < best_measured_rotation_residual_);
             if (improved) {
                 best_measured_rotation_residual_ = final_rotation_residual_;
                 best_measured_rotation_angle_ = final_rotation_omega_;
@@ -5489,6 +5493,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             const bool spanned =
                 measured_span > 0 && measured_rotation_rounds_ >= measured_span;
             if (!certified && negative_curvature && (!improved || spanned) &&
+                best_measured_rotation_curvature_ < 0.0 &&
                 best_measured_orientation_.size() == orient.size()) {
                 orient = best_measured_orientation_;
                 image1 = best_measured_image1_;
