@@ -3696,13 +3696,66 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         };
         if (proposal_action ==
             DimerProposalGlobalizationAction::SearchLocalResidualDescent) {
-            // A small force can coexist with several unstable modes. A
-            // trusted transverse escape with nonnegative residual slope
-            // remains a global dimer step instead of a local root step.
+            // A small force can coexist with several unstable modes. The
+            // saddle merit controls overshoot while allowing transverse
+            // descent whose force residual increases.
             const double slope = proposal_residual_slope();
-            if (std::isfinite(slope) && slope >= 0.0 && transverse_instability)
-                proposal_action =
-                    DimerProposalGlobalizationAction::AcceptTrustedTrial;
+            if (std::isfinite(slope) && slope >= 0.0 &&
+                transverse_instability && approx_obs.E.size() > 0 &&
+                std::isfinite(approx_obs.E(0, 0))) {
+                const double reference_energy = approx_obs.E(0, 0);
+                const auto energy_change = [&](const gpr::Coord& positions) {
+                    gpr::Observation candidate;
+                    candidate.R = positions;
+                    calculateApproximatePotential(candidate);
+                    return candidate.E.size() > 0
+                               ? candidate.E(0, 0) - reference_energy
+                               : std::numeric_limits<double>::infinity();
+                };
+                auto merit = backtrackDimerSaddleMerit(
+                    middle_point.R, R_new, approx_obs.G.topRows(1), orient,
+                    curvature, energy_change);
+                if (merit.accepted) {
+                    const bool shortened =
+                        !dimerGeometriesCoincide(R_new, merit.positions);
+                    R_new = std::move(merit.positions);
+                    if (shortened) {
+                        have_residual_slope = false;
+                        variance_probe_scratch_.R = R_new;
+                        calculateApproximateVariance(variance_probe_scratch_);
+                        proposed_force_variance =
+                            maxPredictiveForceVariance(
+                                variance_probe_scratch_.G,
+                                convergence_force_norm) *
+                            trial_variance_calibration_;
+                        latent_force_variance =
+                            std::isfinite(reported_variance_calibration) &&
+                                    reported_variance_calibration > 1.0
+                                ? proposed_force_variance /
+                                      reported_variance_calibration
+                                : proposed_force_variance;
+                        resetTranslationHistory(trans_info);
+                        trans_info.num_cg_iter = middle_point.R.cols();
+                        trans_info.num_lbfgs_iter = middle_point.R.cols();
+                    }
+                    proposal_action =
+                        selectDimerProposalGlobalizationAction(
+                            curvature, force_now, local_force_tolerance,
+                            proposed_force_variance,
+                            posterior_action_force_scale) ==
+                                DimerProposalGlobalizationAction::
+                                    OracleTrustedTrial
+                            ? DimerProposalGlobalizationAction::
+                                  OracleTrustedTrial
+                            : DimerProposalGlobalizationAction::
+                                  AcceptTrustedTrial;
+                    log_man << "Trusted transverse dimer step satisfies "
+                               "saddle merit descent (change="
+                            << merit.change << ", evaluations="
+                            << merit.evaluations << ", shortened=" << shortened
+                            << ").\n";
+                }
+            }
         }
         const auto evaluate_residual = [&](const gpr::Coord& positions) {
             gpr::Observation candidate;
