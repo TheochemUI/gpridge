@@ -1145,7 +1145,7 @@ private:
     double final_rotation_omega_ = std::numeric_limits<double>::quiet_NaN();
     double final_rotation_residual_ = std::numeric_limits<double>::infinity();
     // Measured terminal rotation rounds at the current force-converged
-    // midpoint; bounded by the dimension of the rigid complement.
+    // midpoint; each expansion retains an independent physical direction.
     Eigen::Index measured_rotation_rounds_ = 0;
     // Forward Hessian actions share one midpoint, separation, and physical
     // space. Their Ritz vectors propose rotations; measured endpoints
@@ -1155,9 +1155,8 @@ private:
     Eigen::MatrixXd measured_rotation_physical_;
     Eigen::MatrixXd measured_rotation_basis_;
     Eigen::MatrixXd measured_rotation_actions_;
-    // The terminal rotation stopped because a round no longer lowered the
-    // measured residual (or the rounds span the rigid complement); the best
-    // measured round is the certified mode.
+    // The measured action has no component outside the retained subspace;
+    // its best measured mode is passed to the independent index stencil.
     bool measured_rotation_stationary_ = false;
     // Last measured center handed to a refit; anchors the hyperparameter
     // subset pool of a handed-over archive.
