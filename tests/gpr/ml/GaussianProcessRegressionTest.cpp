@@ -9808,6 +9808,33 @@ TEST(ActivePosteriorTest, DispatchMatchesDenseSequentialConditioning)
     EXPECT_LT((query.G - reference.G).norm(), 2e-10);
 }
 
+TEST(ActivePosteriorTest, RectangularBackgroundMatchesJointCovariance)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.updateModelWithFullData(activePosteriorTraining());
+    EigenMatrix queries(3, 6);
+    for (Eigen::Index row = 0; row < queries.rows(); ++row) {
+        queries.row(row) = h2ZblPositions(1.01 + 0.08 * row);
+        queries(row, 4) += 0.03 * row;
+    }
+    EigenMatrix joint;
+    model.calculateBackgroundObservationPosteriorCovariance(queries, joint,
+                                                            false);
+    EigenMatrix expected(14, 7);
+    for (Eigen::Index left = 0; left < 7; ++left)
+        for (Eigen::Index right = 0; right < 7; ++right)
+            expected.block(left * 2, right, 2, 1) =
+                joint.block(left * 3, right * 3 + 2, 2, 1);
+    EigenMatrix actual, reverse;
+    model.calculateBackgroundObservationPosteriorCrossCovariance(
+        queries.topRows(2), queries.bottomRows(1), actual);
+    model.calculateBackgroundObservationPosteriorCrossCovariance(
+        queries.bottomRows(1), queries.topRows(2), reverse);
+    EXPECT_LT((actual - expected).norm(), 2e-10);
+    EXPECT_LT((reverse.transpose() - expected).norm(), 2e-10);
+}
+
 TEST(ActivePosteriorTest, ExtendedBackgroundMatchesFreshConditionalPosterior)
 {
     for (bool correction: {false, true}) {
