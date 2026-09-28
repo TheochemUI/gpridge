@@ -2320,7 +2320,8 @@ struct ActiveLearningSession {
             protected_row[static_cast<std::size_t>(r)] = 1;
         Eigen::VectorXd influence;
         if (!gp.observationBandInfluence(training_obs, band_positions,
-                                         influence, /*collective=*/true, protected_row)) {
+                                         influence, /*collective=*/true,
+                                         protected_row)) {
             return 0;
         }
         if (influence.size() != training_obs.R.rows()) return 0;

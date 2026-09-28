@@ -881,11 +881,10 @@ public:
      * and give them infinite influence. A collective call excludes a row
      * only when every process protects it. An empty mask scores every row.
      */
-    [[nodiscard]] bool observationBandInfluence(const Observation& observation,
-                                                const Coord& band_positions,
-                                                Eigen::VectorXd& influence,
-                                                bool collective = false,
-                                                const std::vector<char>& protected_rows = {});
+    [[nodiscard]] bool observationBandInfluence(
+        const Observation& observation, const Coord& band_positions,
+        Eigen::VectorXd& influence, bool collective = false,
+        const std::vector<char>& protected_rows = {});
 
     inline void setChemFactorizedHyperparameters(bool enabled) noexcept
     {
