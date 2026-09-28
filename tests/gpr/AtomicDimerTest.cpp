@@ -7689,8 +7689,9 @@ void AtomicDimerTest::verifyCertificateTargetPreservesLocalGlobalization()
         dimer.previewFirstSurrogateAction(midpoint, orientation);
     ASSERT_TRUE(original.valid);
     ASSERT_LT(original.curvature, 0.0);
-    ASSERT_EQ(original.proposal_action,
-              atmd::DimerProposalGlobalizationAction::SearchLocalResidualDescent);
+    ASSERT_EQ(
+        original.proposal_action,
+        atmd::DimerProposalGlobalizationAction::SearchLocalResidualDescent);
 
     dimer.configured_force_criterion_ = dimer.stop_citeria_dimer.force;
     const double target = 1e-4 * dimer.stop_citeria_dimer.force;
@@ -7702,8 +7703,8 @@ void AtomicDimerTest::verifyCertificateTargetPreservesLocalGlobalization()
     ASSERT_TRUE(tightened.valid);
     EXPECT_EQ(tightened.proposal_action, original.proposal_action);
     EXPECT_EQ(tightened.residual_action, original.residual_action);
-    EXPECT_TRUE(tightened.trial_positions.isApprox(original.trial_positions,
-                                                   1e-12));
+    EXPECT_TRUE(
+        tightened.trial_positions.isApprox(original.trial_positions, 1e-12));
     EXPECT_EQ(dimer.getTotalForceCalls(), calls);
     EXPECT_DOUBLE_EQ(dimer.stop_citeria_dimer.force, target);
     EXPECT_FALSE(dimer.isFinalConvergenceReached(midpoint));
