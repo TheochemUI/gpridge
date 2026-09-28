@@ -2626,8 +2626,10 @@ TEST(LooCalibrationTest, CholeskyBoundAgreesWithIndependentPrecision)
                 EXPECT_EQ(unit, score < 0.6);
                 const double calibration =
                     looVarianceCalibrationFactor(alpha, precision.diagonal());
-                if (unit) EXPECT_DOUBLE_EQ(calibration, 1.0);
-                else EXPECT_GT(calibration, 1.0);
+                if (unit)
+                    EXPECT_DOUBLE_EQ(calibration, 1.0);
+                else
+                    EXPECT_GT(calibration, 1.0);
             }
         }
     }
@@ -2650,10 +2652,10 @@ TEST(LooCalibrationTest, CholeskyBoundRequiresBothMiddleScores)
     factor << 1.0, 0.0, 10.0, 1.0;
     const Eigen::Vector2d weights(2.0, 0.1);
     const Eigen::Matrix2d precision = (factor * factor.transpose()).inverse();
-    EXPECT_FALSE(looCalibrationIsUnityFromCholeskyDiagonal(weights,
-                                                          factor.diagonal()));
-    EXPECT_DOUBLE_EQ(looVarianceCalibrationFactor(weights, precision.diagonal()),
-                     1.0);
+    EXPECT_FALSE(
+        looCalibrationIsUnityFromCholeskyDiagonal(weights, factor.diagonal()));
+    EXPECT_DOUBLE_EQ(
+        looVarianceCalibrationFactor(weights, precision.diagonal()), 1.0);
 }
 
 TEST(LooCalibrationTest, CholeskyBoundRejectsInvalidAndBoundaryInputs)
@@ -2666,9 +2668,9 @@ TEST(LooCalibrationTest, CholeskyBoundRejectsInvalidAndBoundaryInputs)
         Eigen::VectorXd::Constant(4, std::nextafter(boundary, 0.0)), diagonal));
     EXPECT_FALSE(looCalibrationIsUnityFromCholeskyDiagonal(
         Eigen::VectorXd::Ones(3), diagonal));
-    for (const double invalid: {0.0, -1.0,
-                               std::numeric_limits<double>::infinity(),
-                               std::numeric_limits<double>::quiet_NaN()}) {
+    for (const double invalid:
+         {0.0, -1.0, std::numeric_limits<double>::infinity(),
+          std::numeric_limits<double>::quiet_NaN()}) {
         Eigen::VectorXd bad = diagonal;
         bad(3) = invalid;
         EXPECT_FALSE(looCalibrationIsUnityFromCholeskyDiagonal(
@@ -2706,7 +2708,8 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_LE((diagonal - precision.diagonal()).norm(),
               1e-9 * precision.diagonal().norm());
 
-    ASSERT_TRUE(this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices));
+    ASSERT_TRUE(
+        this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices));
     const Eigen::VectorXd targets =
         covariance * Eigen::VectorXd::Constant(covariance.rows(), 1e4);
     this->refreshPosteriorWeights(targets);

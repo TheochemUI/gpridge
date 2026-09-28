@@ -2770,8 +2770,8 @@ double StableBasisND::leaveOneOutNegativeLogPredictiveDensity(
     return nlp;
 }
 
-bool looCalibrationIsUnityFromCholeskyDiagonal(
-    const Eigen::VectorXd& alpha, const Eigen::VectorXd& diagonal)
+bool looCalibrationIsUnityFromCholeskyDiagonal(const Eigen::VectorXd& alpha,
+                                               const Eigen::VectorXd& diagonal)
 {
     if (alpha.size() < 2 || alpha.size() != diagonal.size()) return false;
     // q_i = ||L^-1 e_i||^2 >= 1 / L_ii^2 gives
