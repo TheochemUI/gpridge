@@ -17,11 +17,11 @@ theorem quartic_descent (f c b a t : ℝ) (hf : 0 < f) (hc : c ≤ 0)
 
 /-- The regression's local cubic has no real stationary point. -/
 theorem example_no_cubic_root :
-    (-1 / 100 : ℝ) ^ 2 - 2 * 4 * (7 / 1000) < 0 := by norm_num
+    (-1 / 100 : ℝ) ^ 2 - 2 * (1 / 5) * (7 / 1000) < 0 := by norm_num
 
 /-- The same measured surface admits a strict downhill trial. -/
 theorem example_descent :
     -(7 / 1000 : ℝ) * (1 / 20) + (-1 / 100) * (1 / 20) ^ 2 / 2
-      - 4 * (1 / 20) ^ 3 / 6 + 10 * (1 / 20) ^ 4 / 4 < 0 := by norm_num
+      - (1 / 5) * (1 / 20) ^ 3 / 6 + 10 * (1 / 20) ^ 4 / 4 < 0 := by norm_num
 
 end MeasuredEscape
