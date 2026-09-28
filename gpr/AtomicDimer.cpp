@@ -3705,7 +3705,6 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                       proposed_force_variance, posterior_action_force_scale);
         bool have_residual_slope = false;
         bool transverse_instability = false;
-        bool retained_subspace_changed_index = false;
         double residual_slope = std::numeric_limits<double>::quiet_NaN();
         const auto proposal_residual_slope = [&]() {
             if (have_residual_slope) return residual_slope;
@@ -3740,16 +3739,12 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                         const auto& modes = surrogate_spectrum_.modes;
                         const auto& values = surrogate_spectrum_.curvatures;
                         if (modes.rows() == middle_point.R.cols() &&
-                            modes.cols() >= 2 && values.size() >= 2) {
-                            const bool negative_pair =
+                            modes.cols() >= 2 && values.size() >= 2 &&
+                            values(1) < 0.0)
+                            transverse_instability =
                                 directionsSpanTwoNegativeCurvatures(
                                     hessian, middle_point.R, modes.col(0),
                                     modes.col(1), atoms_config);
-                            transverse_instability =
-                                negative_pair && values(1) < 0.0;
-                            retained_subspace_changed_index =
-                                negative_pair && values(1) >= 0.0;
-                        }
                         if (!transverse_instability)
                             transverse_instability =
                                 directionsSpanTwoNegativeCurvatures(
@@ -3777,7 +3772,6 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             // descent whose force residual increases.
             const double slope = proposal_residual_slope();
             if (std::isfinite(slope) && slope >= 0.0 && inner_iter > 0 &&
-                !retained_subspace_changed_index &&
                 !translation_restarted_at_current_point) {
                 // A positive inverse approximation can still send the force
                 // residual uphill. Resolve the current quadratic model
