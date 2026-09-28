@@ -7743,7 +7743,7 @@ void AtomicDimerTest::verifyMeasuredRotationSurvivesResidualGrowth()
     EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(calls));
     ASSERT_GT(dimer.all_obs.R.rows(), 0);
     EXPECT_TRUE(atmd::dimerGeometriesCoincide(dimer.all_obs.R.bottomRows(1),
-                                             dimer.image1.R));
+                                              dimer.image1.R));
     EXPECT_LE(dimer.all_obs.R.rows() - training.R.rows(), 3);
 }
 
