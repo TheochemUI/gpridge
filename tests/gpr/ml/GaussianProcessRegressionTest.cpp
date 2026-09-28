@@ -2367,7 +2367,8 @@ TEST_F(GaussianProcessRegressionTest,
 {
     const auto configuration = makePairLocalConfiguration();
     const auto set = makePairLocalTrainingSet(configuration, 8, 73, 0.2);
-    const Observation original = makePairPotentialObservation(configuration, set);
+    const Observation original =
+        makePairPotentialObservation(configuration, set);
     const auto queries = makePairLocalTrainingSet(configuration, 3, 79, 0.15);
     const Coord band = queries.x.leftCols(9);
     configurePairLocalModel(*this, configuration, pairLocalTheta());
@@ -2381,7 +2382,8 @@ TEST_F(GaussianProcessRegressionTest,
     for (int change = 0; change < 5; ++change) {
         SCOPED_TRACE(change);
         this->getLikGaussian().setSigma2(change == 1 ? 0.003 : 0.001);
-        this->getConstantCovarianceFunction().setConstSigma2(change == 2 ? 2.0 : 1.0);
+        this->getConstantCovarianceFunction().setConstSigma2(change == 2 ? 2.0
+                                                                         : 1.0);
         const double jitter = change == 3 ? 1e-5 : 0.0;
         this->setJitterSigma2(jitter);
         Observation observation = original;
@@ -2389,9 +2391,11 @@ TEST_F(GaussianProcessRegressionTest,
         EigenMatrix rows;
         Eigen::VectorXd indices, targets;
         aux::AuxiliaryFunctionality helper;
-        helper.assembleMatrixOfRepetitiveCoordinates(observation.R, rows, indices);
+        helper.assembleMatrixOfRepetitiveCoordinates(observation.R, rows,
+                                                     indices);
         helper.assembleVectorFromEnergyAndGradient(observation, targets);
-        this->subtractPriorMeanFromTargets(observation.R, observation.E.size(), targets);
+        this->subtractPriorMeanFromTargets(observation.R, observation.E.size(),
+                                           targets);
         EigenMatrix covariance;
         this->evaluateTrainingCovarianceMatrix(rows, indices, covariance, true);
         covariance.diagonal().array() += jitter;
@@ -2400,13 +2404,17 @@ TEST_F(GaussianProcessRegressionTest,
         EigenMatrix query_rows(band.rows(), band.cols() + 1);
         query_rows.leftCols(band.cols()) = band;
         query_rows.col(band.cols()).setZero();
-        const Eigen::VectorXd query_indices = Eigen::VectorXd::Zero(band.rows());
+        const Eigen::VectorXd query_indices =
+            Eigen::VectorXd::Zero(band.rows());
         EigenMatrix cross;
-        this->evaluateCovarianceMatrix(query_rows, rows, query_indices, indices, cross, true);
+        this->evaluateCovarianceMatrix(query_rows, rows, query_indices, indices,
+                                       cross, true);
         const Eigen::VectorXd full_mean = cross * full.solve(targets);
-        const EigenMatrix full_reduction = cross * full.solve(cross.transpose());
+        const EigenMatrix full_reduction =
+            cross * full.solve(cross.transpose());
         Eigen::VectorXd expected(observation.R.rows());
-        for (Eigen::Index removed = 0; removed < observation.R.rows(); ++removed) {
+        for (Eigen::Index removed = 0; removed < observation.R.rows();
+             ++removed) {
             std::vector<Eigen::Index> keep;
             for (Eigen::Index row = 0; row < covariance.rows(); ++row)
                 if (row % observation.R.rows() != removed) keep.push_back(row);
@@ -2421,23 +2429,29 @@ TEST_F(GaussianProcessRegressionTest,
             }
             const Eigen::LLT<EigenMatrix> factor(reduced);
             ASSERT_EQ(factor.info(), Eigen::Success);
-            const Eigen::VectorXd reduced_mean = reduced_cross * factor.solve(reduced_targets);
-            const EigenMatrix reduced_reduction = reduced_cross * factor.solve(reduced_cross.transpose());
+            const Eigen::VectorXd reduced_mean =
+                reduced_cross * factor.solve(reduced_targets);
+            const EigenMatrix reduced_reduction =
+                reduced_cross * factor.solve(reduced_cross.transpose());
             expected(removed) = 0.0;
             for (Eigen::Index query = 0; query < band.rows(); ++query) {
-                const double inflation = full_reduction(query, query) - reduced_reduction(query, query);
+                const double inflation = full_reduction(query, query) -
+                                         reduced_reduction(query, query);
                 ASSERT_GT(inflation, -1e-12);
-                expected(removed) = std::max({expected(removed),
-                    std::abs(full_mean(query) - reduced_mean(query)),
-                    std::sqrt(std::max(0.0, inflation))});
+                expected(removed) =
+                    std::max({expected(removed),
+                              std::abs(full_mean(query) - reduced_mean(query)),
+                              std::sqrt(std::max(0.0, inflation))});
             }
         }
         for (bool collective: {false, true}) {
             SCOPED_TRACE(collective);
             Eigen::VectorXd actual;
-            ASSERT_TRUE(this->observationBandInfluence(observation, band, actual, collective));
+            ASSERT_TRUE(this->observationBandInfluence(observation, band,
+                                                       actual, collective));
             ASSERT_EQ(actual.size(), expected.size());
-            EXPECT_LE((actual - expected).norm(), 1e-9 * (1.0 + expected.norm()));
+            EXPECT_LE((actual - expected).norm(),
+                      1e-9 * (1.0 + expected.norm()));
         }
         if (change == 0)
             EXPECT_GT(this->bandInfluenceFactorReusesForTesting(), reuses);

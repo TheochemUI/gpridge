@@ -29,8 +29,8 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/ForceNorm.h"
-#include "KernelGeometryIdentity.h"
 #include "Helpers.h"
+#include "KernelGeometryIdentity.h"
 #include "gpr/prior/CovalentBondPrior.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/DistributedState.h"
@@ -3246,8 +3246,8 @@ bool GaussianProcessRegression::observationBandInfluence(
                 lik_gaussian->evaluateTrainingVariance(x));
             const Eigen::VectorXd constant = permuteTrainingVector(
                 detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
-            reuse_factor = noise == signature.noise &&
-                           constant == signature.constant;
+            reuse_factor =
+                noise == signature.noise && constant == signature.constant;
         }
     }
 #ifdef GPR_LINALG_SCALAPACK
@@ -3285,7 +3285,8 @@ bool GaussianProcessRegression::observationBandInfluence(
         if (reuse_factor) {
             result = backend().back_solve_mat(L, result);
             if (hasTrainingPermutation())
-                result = gpr::unpermuteMatrixRows(result, training_permutation_);
+                result =
+                    gpr::unpermuteMatrixRows(result, training_permutation_);
         } else {
             local_lower.transpose()
                 .template triangularView<Eigen::Upper>()
