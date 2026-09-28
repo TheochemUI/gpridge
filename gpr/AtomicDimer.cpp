@@ -1200,9 +1200,11 @@ bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
 
 bool AtomicDimer::resolveAdditionalNegativeMode(
     const gpr::Observation& midpoint, const gpr::Coord& orientation,
-    pot::PotentialWrapper& potential, gpr::Observation& recovery)
+    pot::PotentialWrapper& potential, gpr::Observation& recovery,
+    gpr::Coord* measured_mode)
 {
     recovery = midpoint;
+    if (measured_mode) measured_mode->resize(0, 0);
     if (!want_second_negative_mode_) return true;
 
     // The curvature hint belongs to this terminal geometry, including a
@@ -1955,6 +1957,11 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             last_certificate_hessian_ =
                 physical * smoothed.hessian * physical.transpose();
         if (verdict == IndexVerdict::IndexOne) {
+            if (measured_mode) {
+                *measured_mode = (physical * smoothed.modes.col(0)).transpose();
+                if (measured_mode->row(0).dot(orientation.row(0)) < 0.0)
+                    *measured_mode *= -1.0;
+            }
             index_search_directions_.resize(0, 0);
             return true;
         }
@@ -5426,6 +5433,35 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     bool measured_rotation_pending = false;
     bool measured_recovery_pending = false;
     bool measured_trial_refit_pending = false;
+    gpr::Observation certified_index_midpoint;
+    const auto resolve_terminal_index = [&](gpr::Observation& recovery) {
+        const auto identical = [](const auto& first, const auto& second) {
+            return first.rows() == second.rows() &&
+                   first.cols() == second.cols() &&
+                   (first.array() == second.array()).all();
+        };
+        // An index certificate belongs to this measured midpoint. Rotation
+        // changes its mode proposal without changing the Hessian's inertia.
+        // The cache is local to one search with one oracle and configuration.
+        if (identical(certified_index_midpoint.R, middle_point.R) &&
+            identical(certified_index_midpoint.G, middle_point.G))
+            return true;
+        gpr::Coord measured_mode;
+        if (!resolveAdditionalNegativeMode(middle_point, orient, potential,
+                                           recovery, &measured_mode))
+            return false;
+        certified_index_midpoint = middle_point;
+        if (measured_mode.size() == orient.size() && measured_mode.allFinite()) {
+            orient = measured_mode;
+            updateLocation(orient, middle_point.R, image1.R);
+            evaluateAccurateEnergyAndForce(image1, potential,
+                                           /*apply_emd_dedup=*/false);
+            broadcastObservation(image1);
+            synchronizeObservedData();
+            recordMeasuredModeCertificate(middle_point, orient, image1);
+        }
+        return true;
+    };
     const auto retain_measured_recovery =
         [&](const gpr::Observation& recovery) {
             refit_oracle_midpoint = recovery;
@@ -5582,8 +5618,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 retainStructuralObservation(image1);
                 synchronizeObservedData();
                 gpr::Observation recovery;
-                if (resolveAdditionalNegativeMode(middle_point, orient,
-                                                  potential, recovery)) {
+                if (resolve_terminal_index(recovery)) {
                     R_latest_conv = middle_point.R;
                     orient_latest_conv = orient;
                     final_converged_ = true;
@@ -6098,6 +6133,17 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             synchronizeObservedData();
             final_image1_measured = true;
             const double surrogate_axis_curvature = curvature;
+            if (want_second_negative_mode_) {
+                // Resolve the index before rotating a higher-index point to
+                // its lowest mode. The complete measured spectrum also
+                // supplies a mode proposal; its endpoint remains measured
+                // independently for the configured rotation criterion.
+                gpr::Observation recovery;
+                if (!resolve_terminal_index(recovery)) {
+                    retain_measured_recovery(recovery);
+                    continue;
+                }
+            }
             bool measured_mode_converged =
                 recordMeasuredModeCertificate(middle_point, orient, image1);
             refineMeasuredModeCurvature(middle_point, orient, potential,
@@ -6133,8 +6179,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                      !isRotationCurvatureInformative(curvature);
             if (measured_mode_converged) {
                 gpr::Observation recovery;
-                if (!resolveAdditionalNegativeMode(middle_point, orient,
-                                                   potential, recovery)) {
+                if (!resolve_terminal_index(recovery)) {
                     retain_measured_recovery(recovery);
                     continue;
                 }
