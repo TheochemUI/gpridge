@@ -2492,6 +2492,43 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       AppendedRegularizedFactorMatchesDensePrecisionAcrossNuggetChanges)
+{
+    const auto configuration = makePairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(configuration, 8, 83, 0.2);
+    const Observation all = makePairPotentialObservation(configuration, set);
+    configurePairLocalModel(*this, configuration, pairLocalTheta());
+    this->getLikGaussian().setSigma2(0.001);
+    this->setUseZBLPriorMean(false);
+    this->setHssvdBackend(false);
+    this->setJitterSigma2(1e-5);
+    const auto serial_appends = this->incrementalCholeskyUpdatesForTesting();
+    const auto distributed_appends = this->distributedFactorAppendsForTesting();
+    for (int rows = 4; rows <= 8; ++rows) {
+        SCOPED_TRACE(rows);
+        this->setPrincipledNugget(rows != 6);
+        this->setKappaMax(rows == 8 ? 2000.0 : 1000.0);
+        if (rows > 4) EXPECT_FALSE(this->trainingFactorAppendable(rows));
+        this->updateModelWithFullData(headObservation(all, rows));
+        ASSERT_TRUE(this->isDecomposedSuccessfully());
+        EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), serial_appends);
+        EXPECT_EQ(this->distributedFactorAppendsForTesting(), distributed_appends);
+        EigenMatrix covariance;
+        this->evaluateTrainingCovarianceMatrix(this->R_matrix, this->R_indices,
+                                               covariance, true);
+        covariance.diagonal().array() += 1e-5;
+        const Eigen::LLT<EigenMatrix> factor(covariance);
+        ASSERT_EQ(factor.info(), Eigen::Success);
+        const EigenMatrix precision = factor.solve(
+            EigenMatrix::Identity(covariance.rows(), covariance.cols()));
+        const Eigen::VectorXd diagonal = this->trainingInverseDiagonalForTesting();
+        ASSERT_EQ(diagonal.size(), precision.rows());
+        EXPECT_LE((diagonal - precision.diagonal()).norm(),
+                  1e-9 * precision.diagonal().norm());
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
        AppendedCalibrationMatchesDensePrecisionAcrossRebuilds)
 {
     const auto configuration = makePairLocalConfiguration();
