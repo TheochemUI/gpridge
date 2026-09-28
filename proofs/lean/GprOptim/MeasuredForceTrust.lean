@@ -29,4 +29,16 @@ theorem nonexpansion {E : Type*} [NormedAddCommGroup E]
   simpa [max_eq_left outside] using
     root_residual_bound g dg dp tau root resolution
 
+/-- Opposite measured and predicted merit changes contradict a descent model. -/
+theorem contradicted_descent (reference predicted measured : ℝ)
+    (hp : 0 ≤ predicted) (hdescent : predicted < reference)
+    (hascent : reference < measured) :
+    0 < reference ^ 2 - predicted ^ 2 ∧
+      reference ^ 2 - measured ^ 2 < 0 := by
+  constructor
+  · nlinarith [mul_pos (sub_pos.mpr hdescent)
+      (show 0 < reference + predicted by linarith)]
+  · nlinarith [mul_pos (sub_pos.mpr hascent)
+      (show 0 < measured + reference by linarith)]
+
 end MeasuredForceTrust
