@@ -47,9 +47,10 @@ extern double g_max_abs_alpha;
 namespace {
 
 Eigen::VectorXd blockPrecisionLowerBounds(const EigenMatrix& factor,
-                                           Eigen::Index order
+                                          Eigen::Index order
 #ifdef GPR_LINALG_SCALAPACK
-                                           , linalg::DistributedState* state
+                                          ,
+                                          linalg::DistributedState* state
 #endif
 )
 {
@@ -79,7 +80,7 @@ Eigen::VectorXd blockPrecisionLowerBounds(const EigenMatrix& factor,
                     continue;
                 packed(global_row, global_column % block_size) =
                     state->cached_L()[row + static_cast<std::size_t>(column) *
-                                               descriptor[8]];
+                                                descriptor[8]];
             }
         }
         if (ranks > 1)
@@ -95,10 +96,12 @@ Eigen::VectorXd blockPrecisionLowerBounds(const EigenMatrix& factor,
     for (Eigen::Index block = rank; block < blocks; block += ranks) {
         const Eigen::Index start = block * block_size;
         const Eigen::Index count = std::min(block_size, order - start);
-        const Eigen::MatrixXd diagonal = packed.size()
-            ? Eigen::MatrixXd(packed.block(start, 0, count, count))
-            : Eigen::MatrixXd(factor.block(start, start, count, count));
-        const Eigen::VectorXd lower = detail::triangularPrecisionLowerBounds(diagonal);
+        const Eigen::MatrixXd diagonal =
+            packed.size()
+                ? Eigen::MatrixXd(packed.block(start, 0, count, count))
+                : Eigen::MatrixXd(factor.block(start, start, count, count));
+        const Eigen::VectorXd lower =
+            detail::triangularPrecisionLowerBounds(diagonal);
         if (lower.size() == count) bounds.segment(start, count) = lower;
     }
 #ifdef GPR_LINALG_SCALAPACK
@@ -429,18 +432,19 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
                 const Eigen::VectorXd bounds = blockPrecisionLowerBounds(
                     L, a.size()
 #ifdef GPR_LINALG_SCALAPACK
-                    , training_cholesky_is_distributed_
-                        ? &backend().distributed() : nullptr
+                           ,
+                    training_cholesky_is_distributed_ ? &backend().distributed()
+                                                      : nullptr
 #endif
                 );
-                unit_calibration = detail::precisionBoundsCertifyUnitCalibration(
-                    a, bounds);
+                unit_calibration =
+                    detail::precisionBoundsCertifyUnitCalibration(a, bounds);
 #ifdef GPR_LINALG_SCALAPACK
                 if (training_cholesky_is_distributed_) {
                     auto& state = backend().distributed();
                     if (state.nprocs() > 1)
-                        MPI_Allreduce(MPI_IN_PLACE, &unit_calibration, 1, MPI_INT,
-                                      MPI_MIN, state.world_comm());
+                        MPI_Allreduce(MPI_IN_PLACE, &unit_calibration, 1,
+                                      MPI_INT, MPI_MIN, state.world_comm());
                 }
 #endif
             }
