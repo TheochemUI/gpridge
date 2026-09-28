@@ -59,6 +59,7 @@ inline SpectralTrustRegionStep spectralTrustRegionStep(
     Eigen::VectorXd c = modes.transpose() * force;
     c(mode_index) = -c(mode_index);
     if (!c.allFinite()) return out;
+    double requested_residual = -1.0;
     for (Eigen::Index k = 0; k < m; ++k) {
         if (k == mode_index || mu(k) > 0.0) {
             out.kept_residual_sq += c(k) * c(k);
@@ -80,13 +81,16 @@ inline SpectralTrustRegionStep spectralTrustRegionStep(
             continue;
         }
         out.flat_residual_sq += c(k) * c(k);
-        if (out.request < 0 || std::abs(c(k)) > std::abs(c(out.request)))
+        if (std::abs(c(k)) > requested_residual) {
             out.request = k;
+            requested_residual = std::abs(c(k));
+        }
         c(k) = 0.0;
         mu(k) = 0.0;
         ++out.flat;
     }
-    const double mu_min = mu.minCoeff();
+    Eigen::Index minimum_mode;
+    const double mu_min = mu.minCoeff(&minimum_mode);
     const double sigma_floor = std::max(0.0, -mu_min);
     auto step_norm = [&](double sigma) {
         double sum = 0.0;
@@ -141,6 +145,17 @@ inline SpectralTrustRegionStep spectralTrustRegionStep(
     for (Eigen::Index k = 0; k < m; ++k) {
         const double d = mu(k) + sigma;
         if (d > 0.0) step += (c(k) / d) * modes.col(k);
+    }
+    if (sigma_floor > 0.0 && sigma == sigma_floor && length < radius) {
+        // In the hard case the force is orthogonal to the most negative
+        // eigenspace. The shifted solution needs its nullspace component
+        // to reach the boundary and minimize the indefinite quadratic.
+        const double relative_length = length / radius;
+        const double remaining =
+            radius * std::sqrt(std::max(0.0, (1.0 - relative_length) *
+                                                (1.0 + relative_length)));
+        step += remaining * modes.col(minimum_mode);
+        out.descends_measured = true;
     }
     if (!step.allFinite() || !(step.norm() > 0.0)) return out;
     out.valid = true;
