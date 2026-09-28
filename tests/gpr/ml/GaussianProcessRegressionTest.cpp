@@ -2394,8 +2394,17 @@ TEST_F(GaussianProcessRegressionTest,
         helper.assembleMatrixOfRepetitiveCoordinates(observation.R, rows,
                                                      indices);
         helper.assembleVectorFromEnergyAndGradient(observation, targets);
-        this->subtractPriorMeanFromTargets(observation.R, observation.E.size(),
-                                           targets);
+        for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
+            double energy = 0.0;
+            Eigen::VectorXd gradient;
+            this->evaluatePriorMeanTargets(observation.R.row(row).transpose(),
+                                            energy, gradient);
+            targets(row) -= energy;
+            for (Eigen::Index coordinate = 0; coordinate < observation.R.cols();
+                 ++coordinate)
+                targets((coordinate + 1) * observation.R.rows() + row) -=
+                    gradient(coordinate);
+        }
         EigenMatrix covariance;
         this->evaluateTrainingCovarianceMatrix(rows, indices, covariance, true);
         covariance.diagonal().array() += jitter;
