@@ -1180,7 +1180,10 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     if (transported.cols() == 2) {
         axis = transported.col(0);
         transverse = transported.col(1);
-    } else if (atoms_config.atomic_masses.size() > 0) {
+    } else {
+        // Every stencil direction belongs to the physical subspace at this
+        // midpoint. Omitting masses selects the Euclidean metric; it does
+        // not retain rigid components from the dimer orientation.
         axis = physical * (physical.transpose() * axis);
         const double axis_norm = axis.norm();
         if (!std::isfinite(axis_norm) ||
