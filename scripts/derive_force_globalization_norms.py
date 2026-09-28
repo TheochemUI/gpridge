@@ -142,9 +142,13 @@ spectral_hessian = sp.diag(-a, b, c)
 gradient = sp.Matrix([g0, g1, g2])
 scaled_step = sp.Matrix([g0 / (a + shift), -g1 / (b + shift), -g2 / (c + shift)])
 scaled_slope = gradient.dot(spectral_hessian * scaled_step)
-assert sp.simplify(scaled_slope) == -a*g0**2/(a+shift) - b*g1**2/(b+shift) - c*g2**2/(c+shift)
+assert sp.simplify(scaled_slope) == -a * g0**2 / (a + shift) - b * g1**2 / (
+    b + shift
+) - c * g2**2 / (c + shift)
 assert sp.simplify(scaled_slope.subs(shift, 0) + gradient.dot(gradient)) == 0
-assert sp.simplify(gradient + spectral_hessian * scaled_step.subs(shift, 0)) == sp.zeros(3, 1)
+assert sp.simplify(
+    gradient + spectral_hessian * scaled_step.subs(shift, 0)
+) == sp.zeros(3, 1)
 
 print(
     json.dumps(
