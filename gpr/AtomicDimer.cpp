@@ -3738,8 +3738,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                         // transverse direction through its own Hessian action.
                         const auto& modes = surrogate_spectrum_.modes;
                         const auto& values = surrogate_spectrum_.curvatures;
-                        if (surrogate_spectrum_.valid &&
-                            modes.rows() == middle_point.R.cols() &&
+                        if (modes.rows() == middle_point.R.cols() &&
                             modes.cols() >= 2 && values.size() >= 2 &&
                             values(1) < 0.0)
                             transverse_instability =
