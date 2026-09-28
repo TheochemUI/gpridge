@@ -866,12 +866,12 @@ void AtomicDimer::calculateApproximatePotential(gpr::Observation& obs)
             const auto& predicted = reference.prediction;
             const Eigen::RowVectorXd gradient_shift =
                 measured.G.row(0) - predicted.G.row(0);
-            const double energy_shift =
-                measured.E.size() == 1 ? measured.E(0, 0) - predicted.E(0, 0)
-                                       : 0.0;
+            const double reference_energy =
+                measured.E.size() == 1 ? measured.E(0, 0) : predicted.E(0, 0);
             for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
-                obs.E(0, row) +=
-                    energy_shift +
+                const double energy_change = obs.E(0, row) - predicted.E(0, 0);
+                obs.E(0, row) =
+                    reference_energy + energy_change +
                     (obs.R.row(row) - measured.R.row(0)).dot(gradient_shift);
                 obs.G.row(row) = gpr::optim::consistentGradientPrediction(
                     measured.G.row(0), predicted.G.row(0), obs.G.row(row));
