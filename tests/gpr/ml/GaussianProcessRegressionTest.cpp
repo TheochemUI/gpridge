@@ -9810,37 +9810,64 @@ TEST(ActivePosteriorTest, DispatchMatchesDenseSequentialConditioning)
 
 TEST(ActivePosteriorTest, RectangularBackgroundMatchesJointCovariance)
 {
-    GaussianProcessRegression model;
-    configureActivePosteriorModel(model);
-    model.updateModelWithFullData(activePosteriorTraining());
-    EigenMatrix queries(3, 6);
-    for (Eigen::Index row = 0; row < queries.rows(); ++row) {
-        queries.row(row) = h2ZblPositions(1.01 + 0.08 * row);
-        queries(row, 4) += 0.03 * row;
+    for (const bool subset: {false, true}) {
+        SCOPED_TRACE(subset);
+        GaussianProcessRegression model, reference;
+        configureActivePosteriorModel(model);
+        configureActivePosteriorModel(reference);
+        const Observation full = activePosteriorTraining();
+        model.updateModelWithFullData(full);
+        Observation selected = full;
+        if (subset) {
+            selected.R = full.R(Eigen::seq(0, 2, 2), Eigen::all);
+            selected.E = full.E(Eigen::seq(0, 2, 2), Eigen::all);
+            selected.G = full.G(Eigen::seq(0, 2, 2), Eigen::all);
+            model.setVarianceSubsetConfigurationIds({0, 2});
+        }
+        reference.updateModelWithFullData(selected);
+        EigenMatrix queries(3, 6);
+        for (Eigen::Index row = 0; row < queries.rows(); ++row) {
+            queries.row(row) = h2ZblPositions(1.01 + 0.08 * row);
+            queries(row, 4) += 0.03 * row;
+        }
+        EigenMatrix joint;
+        reference.calculateObservationPosteriorCovariance(queries, joint);
+        EigenMatrix expected(14, 7);
+        for (Eigen::Index left = 0; left < 7; ++left)
+            for (Eigen::Index right = 0; right < 7; ++right)
+                expected.block(left * 2, right, 2, 1) =
+                    joint.block(left * 3, right * 3 + 2, 2, 1);
+        EigenMatrix actual, reverse;
+        model.calculateBackgroundObservationPosteriorCrossCovariance(
+            queries.topRows(2), queries.bottomRows(1), actual);
+        model.calculateBackgroundObservationPosteriorCrossCovariance(
+            queries.bottomRows(1), queries.topRows(2), reverse);
+        EXPECT_LT((actual - expected).norm(), 2e-10);
+        EXPECT_LT((reverse.transpose() - expected).norm(), 2e-10);
+        EXPECT_EQ(model.varianceSubsetQueriesForTesting(), subset ? 2u : 0u);
     }
-    EigenMatrix joint;
-    model.calculateObservationPosteriorCovariance(queries, joint);
-    EigenMatrix expected(14, 7);
-    for (Eigen::Index left = 0; left < 7; ++left)
-        for (Eigen::Index right = 0; right < 7; ++right)
-            expected.block(left * 2, right, 2, 1) =
-                joint.block(left * 3, right * 3 + 2, 2, 1);
-    EigenMatrix actual, reverse;
-    model.calculateBackgroundObservationPosteriorCrossCovariance(
-        queries.topRows(2), queries.bottomRows(1), actual);
-    model.calculateBackgroundObservationPosteriorCrossCovariance(
-        queries.bottomRows(1), queries.topRows(2), reverse);
-    EXPECT_LT((actual - expected).norm(), 2e-10);
-    EXPECT_LT((reverse.transpose() - expected).norm(), 2e-10);
 }
 
 TEST(ActivePosteriorTest, ExtendedBackgroundMatchesFreshConditionalPosterior)
 {
+    for (const bool spectral: {false, true}) {
+    SCOPED_TRACE(spectral);
     for (bool correction: {false, true}) {
+        SCOPED_TRACE(correction);
         GaussianProcessRegression incremental, fresh;
         configureActivePosteriorModel(incremental);
         configureActivePosteriorModel(fresh);
-        const Observation full = activePosteriorTraining();
+        incremental.setHssvdBackend(spectral);
+        fresh.setHssvdBackend(spectral);
+        Observation full = activePosteriorTraining();
+        full.R.conservativeResize(4, Eigen::NoChange);
+        full.E.conservativeResize(4, Eigen::NoChange);
+        full.G.conservativeResize(4, Eigen::NoChange);
+        full.R.row(3) = h2ZblPositions(1.5);
+        full.E(3, 0) = 0.25;
+        full.G.row(3).setZero();
+        full.G(3, 0) = -1.0;
+        full.G(3, 3) = 1.0;
         Observation background;
         background.R = full.R.topRows(1);
         background.E = full.E.topRows(1);
@@ -9854,13 +9881,18 @@ TEST(ActivePosteriorTest, ExtendedBackgroundMatchesFreshConditionalPosterior)
         first.E = full.E.topRows(2);
         first.G = full.G.topRows(2);
         ASSERT_TRUE(incremental.conditionActivePosterior(first, kernel));
-        Observation extended = full;
-        for (int change = 0; change < 3; ++change) {
+        Observation extended;
+        extended.R = full.R.topRows(3);
+        extended.E = full.E.topRows(3);
+        extended.G = full.G.topRows(3);
+        for (int change = 0; change < 4; ++change) {
             if (change == 1) {
+                extended = full;
+            } else if (change == 2) {
                 extended.E(1, 0) += 0.2;
                 extended.G(1, 0) += 0.3;
                 extended.G(1, 3) -= 0.3;
-            } else if (change == 2) {
+            } else if (change == 3) {
                 extended.R(1, 4) += 0.04;
             }
             ASSERT_TRUE(incremental.refreshActivePosterior(extended));
@@ -9883,6 +9915,7 @@ TEST(ActivePosteriorTest, ExtendedBackgroundMatchesFreshConditionalPosterior)
                                                           expected_covariance);
             EXPECT_LT((actual_covariance - expected_covariance).norm(), 2e-10);
         }
+    }
     }
 }
 
