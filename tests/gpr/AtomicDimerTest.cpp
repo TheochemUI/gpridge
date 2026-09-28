@@ -7,7 +7,6 @@
  */
 
 #include "AtomicDimerTest.h"
-#include "gpr/optimization/PhysicalCurvatureBasis.h"
 
 #include <unistd.h>
 
@@ -29,6 +28,7 @@
 #include "../../gpr/prior/ZBLPriorMean.h"
 #include "gpr/dimer/Dimer.h"
 #include "gpr/optimization/ConsistentForceModel.h"
+#include "gpr/optimization/PhysicalCurvatureBasis.h"
 #include "gpr/optimization/RichardsonCurvature.h"
 #include "gpr/optimization/SpectralTrustRegion.h"
 
