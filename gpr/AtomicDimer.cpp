@@ -1100,56 +1100,112 @@ void AtomicDimer::refineMeasuredModeCurvature(const gpr::Observation& midpoint,
 
 bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
                                      gpr::Coord& orientation,
-                                     pot::PotentialWrapper& potential,
-                                     gpr::LBFGSInfo& rotation_history)
+                                     pot::PotentialWrapper& potential)
 {
-    dimer::Dimer rotation(dimer_sep, is_subsystem(atoms_config));
-#ifdef USE_RGMIN
-    // Measured energies can be quantized above the rotational work. The
-    // force-based plane solve uses gradient differences and retains its
-    // secants independently of the energy resolution.
-    rotation.setUseRgminRotation(false);
-#endif
+    const Eigen::Index dimension = midpoint.R.cols();
+    if (midpoint.R.rows() != 1 || midpoint.G.rows() != 1 ||
+        midpoint.G.cols() != dimension || orientation.rows() != 1 ||
+        orientation.cols() != dimension || !midpoint.R.allFinite() ||
+        !midpoint.G.allFinite() || !orientation.allFinite() ||
+        !(std::isfinite(dimer_sep) && dimer_sep > 0.0))
+        throw std::runtime_error("invalid measured terminal rotation");
+    Eigen::MatrixXd physical = Eigen::MatrixXd::Identity(dimension, dimension);
     if (std::isfinite(transition_param.rotrem_thresh))
-        rotation.setRotationBasis(gpr::optim::physicalCurvatureBasis(
+        physical = gpr::optim::physicalCurvatureBasis(
             midpoint.R, atoms_config, project_measured_rotations_,
-            gpr::optim::RigidMotionMetric::Cartesian));
-    rotation.setRotationObservation(&image1);
-    gpr::Coord gradients = midpoint.G;
-    gpr::field::appendRows(gradients, image1.G);
-    gpr::Observation measured_endpoint;
+            gpr::optim::RigidMotionMetric::Cartesian);
+    if (physical.cols() == 0) return false;
+    const auto same = [](const auto& first, const auto& second) {
+        return first.rows() == second.rows() && first.cols() == second.cols() &&
+               (first.array() == second.array()).all();
+    };
+    const bool reset = measured_rotation_basis_.cols() == 0 ||
+        !same(midpoint.R, measured_rotation_reference_.R) ||
+        !same(midpoint.G, measured_rotation_reference_.G) ||
+        dimer_sep != measured_rotation_separation_ ||
+        !same(physical, measured_rotation_physical_);
+    if (reset) {
+        measured_rotation_reference_ = midpoint;
+        measured_rotation_separation_ = dimer_sep;
+        measured_rotation_physical_ = physical;
+        measured_rotation_basis_.resize(dimension, 0);
+        measured_rotation_actions_.resize(dimension, 0);
+    }
+    auto& basis = measured_rotation_basis_;
+    auto& actions = measured_rotation_actions_;
+    const auto project = [&](const Eigen::VectorXd& vector) -> Eigen::VectorXd {
+        return physical * (physical.transpose() * vector);
+    };
     const auto evaluate = [&](gpr::Observation& candidate) {
         evaluateAccurateEnergyAndForce(candidate, potential,
                                        /*apply_emd_dedup=*/false);
-        measured_endpoint = candidate;
-        return candidate.G.allFinite() && candidate.E.allFinite();
+        if (!candidate.G.allFinite() || !candidate.E.allFinite())
+            throw std::runtime_error("measured terminal dimer rotation failed");
     };
-    gpr::Coord proposed_orientation;
-    gpr::Observation proposed_endpoint;
-    double proposed_curvature = 0.0;
-    const auto step = rotation.rotateWithImage1Evaluator(
-        midpoint.R, orientation, gradients, stop_citeria_dimer.angle_rotation,
-        true, evaluate, rotation_history, proposed_orientation,
-        proposed_curvature, proposed_endpoint);
-    if (step == dimer::Dimer::RotationStepResult::EvaluationFailed)
-        throw std::runtime_error("measured terminal dimer rotation failed");
-    if (step == dimer::Dimer::RotationStepResult::Updated) {
-        orientation = proposed_orientation;
-        updateLocation(orientation, midpoint.R, image1.R);
-        // A rotation interpolation proposes an endpoint; its force belongs
-        // to an oracle measurement at exactly that Cartesian position.
-        if (measured_endpoint.R.rows() == image1.R.rows() &&
-            measured_endpoint.R.cols() == image1.R.cols() &&
-            dimerGeometriesCoincide(measured_endpoint.R, image1.R)) {
-            image1 = measured_endpoint;
-        } else {
+    const auto append = [&](const Eigen::VectorXd& direction,
+                            const gpr::Observation& endpoint) {
+        const Eigen::Index column = basis.cols();
+        basis.conservativeResize(Eigen::NoChange, column + 1);
+        actions.conservativeResize(Eigen::NoChange, column + 1);
+        basis.col(column) = direction;
+        actions.col(column) = project(
+            (endpoint.G.row(0) - midpoint.G.row(0)).transpose() / dimer_sep);
+    };
+    const auto certify = [&]() {
+        broadcastDenseMatrix(orientation);
+        broadcastObservation(image1);
+        synchronizeObservedData();
+        return recordMeasuredModeCertificate(midpoint, orientation, image1);
+    };
+    if (reset) {
+        Eigen::VectorXd axis = project(orientation.row(0).transpose());
+        const double norm = axis.stableNorm();
+        if (!(norm > 0.0) || !std::isfinite(norm)) return false;
+        axis /= norm;
+        orientation = axis.transpose();
+        const gpr::Coord location = midpoint.R + dimer_sep * orientation;
+        if (!dimerGeometriesCoincide(image1.R, location) ||
+            image1.G.rows() != 1 || image1.G.cols() != dimension ||
+            !image1.G.allFinite()) {
+            image1.R = location;
             evaluate(image1);
+            append(axis, image1);
+            return certify();
+        }
+        append(axis, image1);
+    }
+    // Reorthogonalized residual expansion retains every measured direction
+    // at this geometry. Finite differences need not form a symmetric linear
+    // map: its symmetric projection proposes a mode, never a certificate.
+    if (basis.cols() < physical.cols()) {
+        Eigen::VectorXd direction = project(
+            (image1.G.row(0) - midpoint.G.row(0)).transpose() / dimer_sep);
+        const double scale = direction.stableNorm();
+        for (int pass = 0; pass < 2; ++pass)
+            direction -= basis * (basis.transpose() * direction).eval();
+        const double norm = direction.stableNorm();
+        const double roundoff =
+            64.0 * std::numeric_limits<double>::epsilon() * dimension * scale;
+        if (norm > roundoff && std::isfinite(norm)) {
+            direction /= norm;
+            gpr::Observation endpoint;
+            endpoint.R = midpoint.R + dimer_sep * direction.transpose();
+            evaluate(endpoint);
+            append(direction, endpoint);
         }
     }
-    broadcastDenseMatrix(orientation);
-    broadcastObservation(image1);
-    synchronizeObservedData();
-    return recordMeasuredModeCertificate(midpoint, orientation, image1);
+    const auto spectrum = gpr::optim::analyzeMeasuredCurvature(basis, actions);
+    if (!spectrum.valid)
+        throw std::runtime_error("measured terminal Ritz solve failed");
+    Eigen::VectorXd proposed = spectrum.modes.col(0).normalized();
+    if (proposed.dot(orientation.row(0).transpose()) < 0.0) proposed *= -1.0;
+    orientation = proposed.transpose();
+    const gpr::Coord location = midpoint.R + dimer_sep * orientation;
+    if (!dimerGeometriesCoincide(image1.R, location)) {
+        image1.R = location;
+        evaluate(image1);
+    }
+    return certify();
 }
 
 bool AtomicDimer::resolveAdditionalNegativeMode(
@@ -5391,9 +5447,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             certificate_fixed_point_ = false;
             last_nonterminal_certificate_r_.resize(0);
         };
-    gpr::LBFGSInfo measured_rotation_history;
-    measured_rotation_history.num_cg_iter = middle_point.R.cols();
-    measured_rotation_history.num_lbfgs_iter = middle_point.R.cols();
+    measured_rotation_basis_.resize(0, 0);
 
     for (outer_iter = 0;
          dimerPhaseBudgetAllows(outer_iter, max_iter_new_pairs.outer);
@@ -5465,8 +5519,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
 
         if (measured_rotation_pending) {
             const double previous_measured_curvature = latest_mode_curvature_;
-            bool certified = refineMeasuredMode(middle_point, orient, potential,
-                                                measured_rotation_history);
+            bool certified = refineMeasuredMode(middle_point, orient, potential);
             curvature = latest_mode_curvature_;
             R_previous = middle_point.R;
             orient_previous = orient;
@@ -6128,10 +6181,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 best_measured_rotation_curvature_ = curvature;
                 best_measured_orientation_ = orient;
                 best_measured_image1_ = image1;
-                measured_rotation_history.clear();
-                measured_rotation_history.num_cg_iter = middle_point.R.cols();
-                measured_rotation_history.num_lbfgs_iter =
-                    middle_point.R.cols();
+                measured_rotation_basis_.resize(0, 0);
                 R_previous = middle_point.R;
                 orient_previous = orient;
                 log_man << "Final oracle stencil rejects saddle convergence: "
@@ -6302,6 +6352,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     final_rotation_omega_ = std::numeric_limits<double>::quiet_NaN();
     final_rotation_residual_ = std::numeric_limits<double>::infinity();
     measured_rotation_rounds_ = 0;
+    measured_rotation_basis_.resize(0, 0);
     measured_rotation_stationary_ = false;
     best_measured_rotation_residual_ = std::numeric_limits<double>::infinity();
     best_measured_orientation_.resize(0, 0);
