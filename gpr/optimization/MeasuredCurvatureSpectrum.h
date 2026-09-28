@@ -32,6 +32,33 @@ struct RefinedCurvatureActions {
     Eigen::MatrixXd fine_mean_gradient;
 };
 
+/// Schedule a new pair measurement when the Ritz value resolves the change
+/// between a rejected coarse proposal and its refined upper bound. This is
+/// a probe-ordering estimate; only fresh refined actions certify a sign.
+struct NegativeRitzPairRefinement {
+    double threshold = 0.0;
+
+    bool shouldRefine(const MeasuredCurvatureSpectrum& measured,
+                      Eigen::Index dimension) const
+    {
+        constexpr Eigen::Index pair_calls = 8;
+        return measured.valid && measured.curvatures.size() >= 2 &&
+               pair_calls < 2 * (dimension - measured.curvatures.size()) &&
+               measured.curvatures(1) + measured.resolution < threshold;
+    }
+
+    void rejected(const MeasuredCurvatureSpectrum& measured,
+                  const MeasuredCurvatureSpectrum& refined)
+    {
+        // A failed refinement supplies the gap a new Ritz value must cross.
+        // Keeping the smaller threshold prevents unchanged pairs from being
+        // measured repeatedly as the physical subspace grows.
+        const double gap = std::max(0.0, refined.negative_pair_upper_bound);
+        threshold = std::min(threshold, measured.curvatures(1) - gap -
+                                           measured.resolution);
+    }
+};
+
 /// Lower bound on the positive codimension-one restriction, conditional on
 /// the complete stencil and refined weak directions' empirical error bounds.
 /// Nonpositive results do not certify the index.
