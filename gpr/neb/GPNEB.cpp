@@ -13588,14 +13588,14 @@ GPNEBResult runGpOieNeb(
                         ? ConvergenceNormType::MAX_FORCE_ON_ATOM
                         : ConvergenceNormType::L2_NORM;
                 // Force agreement is tested before the acquired rows enter
-                // the posterior. Coordinate-map changes and active-set
-                // pruning retain their full refit path.
+                // the posterior. Coordinate-map changes and rows exceeding
+                // the active-set ceiling retain their full refit path.
                 if (session && !config.attach_manifold_chart &&
-                    !config.use_geodesic_prior &&
-                    config.adaptive_prune_max_observations <= 0)
+                    !config.use_geodesic_prior)
                     conditioned_consistent_rows =
-                        session->conditionGPOnConsistentRows(refit_oracle_batch,
-                                                             force_norm);
+                        session->conditionGPOnConsistentRows(
+                            refit_oracle_batch, force_norm,
+                            config.adaptive_prune_max_observations);
                 if (!conditioned_consistent_rows)
                     (void)gp.configureMinimumModeRefit(
                         refit_oracle_batch, config.conv_tol, force_norm);
