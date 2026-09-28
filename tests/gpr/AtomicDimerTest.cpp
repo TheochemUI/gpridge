@@ -7962,11 +7962,10 @@ TEST_F(AtomicDimerTest, TerminalIndexRetainsTheMeasuredCertifiedDirection)
 
 TEST(PhysicalCurvatureActionTest, TransportsNonstationaryMassConstraints)
 {
-    for (const bool linear : {false, true}) {
+    for (const bool linear: {false, true}) {
         SCOPED_TRACE(linear);
         gpr::Coord positions(1, 9);
-        positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 3.0,
-            linear ? 0.0 : 2.0, 0.0;
+        positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 3.0, linear ? 0.0 : 2.0, 0.0;
         auto config = makeTriatomicConfig(positions);
         config.atomic_masses.resize(1, 3);
         config.atomic_masses << 12.0, 1.0, 16.0;
@@ -7981,7 +7980,8 @@ TEST(PhysicalCurvatureActionTest, TransportsNonstationaryMassConstraints)
                 hessian.block<3, 3>(3 * j, 3 * i) -= block;
             }
         }
-        const gpr::Coord gradient = (hessian * positions.transpose()).transpose();
+        const gpr::Coord gradient =
+            (hessian * positions.transpose()).transpose();
         const Eigen::MatrixXd measured =
             gpr::optim::physicalCurvatureBasis(positions, config);
         const Eigen::MatrixXd cartesian = gpr::optim::physicalCurvatureBasis(
@@ -8000,7 +8000,9 @@ TEST(PhysicalCurvatureActionTest, TransportsNonstationaryMassConstraints)
         EXPECT_GT((projected_without_rigid_action - expected).norm(), 0.1);
         EXPECT_EQ(gpr::optim::transportMeasuredHessianActions(
                       positions, gradient, measured.leftCols(1),
-                      hessian * measured.leftCols(1), cartesian).size(), 0);
+                      hessian * measured.leftCols(1), cartesian)
+                      .size(),
+                  0);
     }
 }
 
@@ -8041,11 +8043,13 @@ void AtomicDimerTest::verifyIndexStencilSeedsTerminalRotation()
     midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
     midpoint.G = gpr::Coord::Zero(1, reference.cols());
     gpr::Coord orientation = physical.col(0).transpose();
-    const auto result = dimer.performGPRIterations(midpoint, orientation, oracle);
+    const auto result =
+        dimer.performGPRIterations(midpoint, orientation, oracle);
     EXPECT_TRUE(dimer.getConverged());
     EXPECT_TRUE(dimer.isMinModeAngleCertified());
     EXPECT_LT(result.first, 0.0);
-    EXPECT_GT(dimer.getFinalRotationAngle(), dimer.stop_citeria_dimer.angle_rotation);
+    EXPECT_GT(dimer.getFinalRotationAngle(),
+              dimer.stop_citeria_dimer.angle_rotation);
     EXPECT_LE(dimer.measured_rotation_rounds_, 1u);
     EXPECT_LE(totalRecoveryCalls(calls), 10u);
     EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(calls));

@@ -3,15 +3,15 @@
 // See LICENSE for details.
 #pragma once
 
-#include <Eigen/QR>
 #include <Eigen/Geometry>
+#include <Eigen/QR>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 
+#include "../../structures/Structures.h"
 #include "../auxiliary/MinImage.h"
 #include "../dimer/Dimer.h"
-#include "../../structures/Structures.h"
 
 namespace gpr::optim {
 
@@ -101,8 +101,8 @@ inline Eigen::MatrixXd transportMeasuredHessianActions(
         !measured_basis.allFinite() || !measured_action.allFinite() ||
         !physical.allFinite())
         return {};
-    const Eigen::Index rigid = columns == dimension ? 0 :
-                                (include_rotations ? 6 : 3);
+    const Eigen::Index rigid =
+        columns == dimension ? 0 : (include_rotations ? 6 : 3);
     Eigen::MatrixXd directions =
         Eigen::MatrixXd::Zero(dimension, columns + rigid);
     Eigen::MatrixXd actions = directions;
@@ -121,7 +121,8 @@ inline Eigen::MatrixXd transportMeasuredHessianActions(
             for (Eigen::Index axis = 0; axis < 3; ++axis) {
                 directions(3 * atom + axis, columns + axis) = 1.0;
                 if (rigid == 6) {
-                    const Eigen::Vector3d generator = Eigen::Vector3d::Unit(axis);
+                    const Eigen::Vector3d generator =
+                        Eigen::Vector3d::Unit(axis);
                     directions.block<3, 1>(3 * atom, columns + 3 + axis) =
                         generator.cross(r);
                     actions.block<3, 1>(3 * atom, columns + 3 + axis) =
