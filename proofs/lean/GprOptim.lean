@@ -35,3 +35,4 @@ import GprOptim.MeasuredLocalModel
 import GprOptim.AppendedPrecision
 import GprOptim.MeasuredForceTrust
 import GprOptim.ConditionedForceResolution
+import GprOptim.MeasuredEscape
