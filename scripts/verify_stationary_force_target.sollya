@@ -1,0 +1,29 @@
+// Binary64 evaluation of the rationalized stationary-force target.
+prec = 256!;
+display = hexadecimal!;
+for case in [|0, 1, 2|] do {
+    if (case == 0) then { c = -0.00106646; sc = 8.6e-7; b = 0.00820472; sb = 2.20789; sf = 8.6e-9; }
+    else { if (case == 1) then { c = -0.1; sc = 1e-3; b = 2; sb = 1e-3; sf = 1e-4; }
+           else { c = -0.00106646; sc = 0; b = 0; sb = 2.20789; sf = 0; }; };
+    a = c*c;
+    z = 2*sqrt((c*sc)^2+(b*sf)^2);
+    slope = 2*abs(b);
+    sigma = 2*sb;
+    margin = a^2-z^2;
+    reference = margin/(a*slope+sqrt(slope^2*z^2+sigma^2*margin));
+    ca = round(round(c,D,RN)^2,D,RN);
+    cs = round(round(c,D,RN)*round(sc,D,RN),D,RN);
+    bs = round(round(b,D,RN)*round(sf,D,RN),D,RN);
+    cz = round(2*round(sqrt(cs^2+bs^2),D,RN),D,RN);
+    ratio = round(cz/ca,D,RN);
+    cp = round(2*abs(round(b,D,RN)),D,RN);
+    cq = round(2*round(sb,D,RN),D,RN);
+    product = round(round(1-ratio,D,RN)*round(1+ratio,D,RN),D,RN);
+    uncertainty = round(cq*round(sqrt(product),D,RN),D,RN);
+    mean_error = round(cp*ratio,D,RN);
+    denominator = round(cp+round(sqrt(mean_error^2+uncertainty^2),D,RN),D,RN);
+    result = round(round(round(ca-cz,D,RN)*round(1+ratio,D,RN),D,RN)/denominator,D,RN);
+    print("CHECK target_resolvable", result > sf);
+    print("CHECK binary64_relative_error", abs(result/reference-1) < 16*2^(-52));
+    print("CHECK discriminant_equation", abs(a-slope*result-sqrt(z^2+(sigma*result)^2)) < 16*2^(-52)*a);
+};
