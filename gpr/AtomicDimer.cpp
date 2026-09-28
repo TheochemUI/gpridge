@@ -5837,8 +5837,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     middle_point.G.row(0) - prediction;
                 const gpr::Coord change =
                     middle_point.G - accepted_oracle_midpoint.G;
-                prediction_error = forceNormForConvergence(
-                    middle_point.R.row(0), error);
+                prediction_error =
+                    forceNormForConvergence(middle_point.R.row(0), error);
                 measured_change = forceNormForConvergence(middle_point.R.row(0),
                                                           change.row(0));
             }
