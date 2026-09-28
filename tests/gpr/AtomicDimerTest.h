@@ -156,6 +156,7 @@ public:
     void verifyConsistentForcesAvoidCorrectionFit();
     void verifyFixedThetaRefreshRetainsActiveCorrection();
     void verifyCertificateTargetPreservesLocalGlobalization();
+    void verifyMeasuredLocalPotential(bool check_derivatives);
     void verifyTransverseCurvatureContradictionRefits(bool before_phase);
     void verifyMeasuredCurvatureIsLocal(bool verify_step);
     void verifyTerminalCertificateKeepsConfiguredTranslation();
