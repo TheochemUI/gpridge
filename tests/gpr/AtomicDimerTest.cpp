@@ -7,6 +7,7 @@
  */
 
 #include "AtomicDimerTest.h"
+#include "gpr/optimization/PhysicalCurvatureBasis.h"
 
 #include <unistd.h>
 
