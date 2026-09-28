@@ -4286,7 +4286,7 @@ gpr::Coord AtomicDimer::lowestModeFromGradientJacobian(
         0.5 * (Eigen::MatrixXd(gradient_jacobian) +
                Eigen::MatrixXd(gradient_jacobian).transpose());
     Eigen::MatrixXd Hsub = Q.transpose() * H * Q;
-    Hsub = 0.5 * (Hsub + Hsub.transpose());
+    Hsub = (0.5 * (Hsub + Hsub.transpose())).eval();
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hsub);
     if (es.info() != Eigen::Success || es.eigenvectors().cols() == 0) return {};
 
@@ -4365,7 +4365,7 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         }
 
         Eigen::MatrixXd Hsub = Q.transpose() * HQ;
-        Hsub = 0.5 * (Hsub + Hsub.transpose());
+        Hsub = (0.5 * (Hsub + Hsub.transpose())).eval();
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hsub);
         if (es.info() != Eigen::Success || es.eigenvectors().cols() == 0)
             return empty_mode();

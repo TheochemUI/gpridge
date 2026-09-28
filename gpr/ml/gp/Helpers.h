@@ -108,7 +108,7 @@ inline bool symmetrizeObservedInformation(Eigen::MatrixXd& H)
     if (H.rows() == 0 || H.rows() != H.cols() || !H.allFinite()) {
         return false;
     }
-    H = 0.5 * (H + H.transpose());
+    H = (0.5 * (H + H.transpose())).eval();
     return H.allFinite();
 }
 

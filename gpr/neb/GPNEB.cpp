@@ -3666,7 +3666,7 @@ bool applyOieMeasuredClimbingImageStep(
         }
     }
     Eigen::MatrixXd Hsub = Q.transpose() * HQ;
-    Hsub = 0.5 * (Hsub + Hsub.transpose());
+    Hsub = (0.5 * (Hsub + Hsub.transpose())).eval();
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hsub);
     if (es.info() != Eigen::Success || es.eigenvalues().size() == 0 ||
         !(es.eigenvalues()(0) < 0.0))

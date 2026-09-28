@@ -165,7 +165,7 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
         }
         const Eigen::MatrixXd MidInvYt = ldlt.solve(Y.transpose());
         hess_mw = Y * MidInvYt;
-        hess_mw = 0.5 * (hess_mw + hess_mw.transpose());
+        hess_mw = (0.5 * (hess_mw + hess_mw.transpose())).eval();
     } else {
         hess_mw = hessianToMassWeighted(saddle_hessian, sqrt_masses_);
     }
