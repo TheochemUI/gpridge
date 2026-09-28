@@ -3183,7 +3183,8 @@ void GaussianProcessRegression::optimizeFactorized(
 
 bool GaussianProcessRegression::observationBandInfluence(
     const Observation& observation, const Coord& band_positions,
-    Eigen::VectorXd& influence, bool collective)
+    Eigen::VectorXd& influence, bool collective,
+    const std::vector<char>& protected_rows)
 {
     // Exact block downdate (scripts/derive_adaptive_pruning_influence.py):
     // removing observation j shifts the posterior mean at query x* by
@@ -3210,10 +3211,15 @@ bool GaussianProcessRegression::observationBandInfluence(
     const Eigen::Index dim = observation.R.cols();
     if (n_obs == 0 || dim == 0 || band_positions.rows() == 0 ||
         band_positions.cols() != dim || observation.E.size() != n_obs ||
-        observation.G.rows() != n_obs || observation.G.cols() != dim) {
+        observation.G.rows() != n_obs || observation.G.cols() != dim ||
+        (!protected_rows.empty() &&
+         protected_rows.size() != static_cast<std::size_t>(n_obs))) {
         return false;
     }
     const Eigen::Index block = dim + 1;
+    Eigen::VectorXi excluded = Eigen::VectorXi::Zero(n_obs);
+    for (std::size_t row = 0; row < protected_rows.size(); ++row)
+        excluded(static_cast<Eigen::Index>(row)) = protected_rows[row] != 0;
 
     aux::AuxiliaryFunctionality aux_func;
     EigenMatrix x;
@@ -3276,6 +3282,9 @@ bool GaussianProcessRegression::observationBandInfluence(
         if (context.is_distributed())
             MPI_Allreduce(MPI_IN_PLACE, &reusable, 1, MPI_INT, MPI_MIN,
                           context.comm);
+        if (context.is_distributed())
+            MPI_Allreduce(MPI_IN_PLACE, excluded.data(), static_cast<int>(n_obs),
+                          MPI_INT, MPI_MIN, context.comm);
         reuse_factor = reusable != 0;
     }
 #else
@@ -3293,6 +3302,9 @@ bool GaussianProcessRegression::observationBandInfluence(
     } else {
         ++band_influence_factor_reuses_for_testing_;
     }
+    influence = Eigen::VectorXd::Constant(
+        n_obs, std::numeric_limits<double>::infinity());
+    if (excluded.minCoeff() != 0) return true;
     const auto whiten = [&](EigenMatrix rhs) -> EigenMatrix {
         if (reuse_factor)
             return backend().forward_solve_mat(L, permuteTrainingRows(rhs));
@@ -3333,11 +3345,11 @@ bool GaussianProcessRegression::observationBandInfluence(
     // right-hand sides bounds scratch storage by order * (dim + 1).
     EigenMatrix columns = EigenMatrix::Zero(order, block);
 
-    influence.resize(n_obs);
     Eigen::VectorXi idx(block);
     EigenMatrix gram(block, block);
     Eigen::VectorXd alpha_block(block);
     for (Eigen::Index j = 0; j < n_obs; ++j) {
+        if (excluded(j)) continue;
         for (Eigen::Index b = 0; b < block; ++b)
             idx(b) = static_cast<int>(j + b * n_obs);
         columns.setZero();
