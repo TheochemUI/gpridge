@@ -17,7 +17,7 @@ def main():
         assert sp.simplify(precision[i, i] - 1 / factor[i, i] ** 2 - tail) == 0
 
     alpha, diagonal, tail = sp.symbols("alpha diagonal tail", positive=True)
-    q = diagonal ** -2 + tail
+    q = diagonal**-2 + tail
     gap = (alpha * diagonal) ** 2 - alpha**2 / q
     expected = alpha**2 * diagonal**4 * tail / (1 + diagonal**2 * tail)
     assert sp.simplify(gap - expected) == 0
