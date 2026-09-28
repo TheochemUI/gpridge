@@ -49,7 +49,7 @@ struct PCGResult {
     Eigen::VectorXd x;      ///< Solution vector
     int iterations;         ///< Number of CG iterations actually performed
     double final_residual;  ///< Explicitly evaluated ||b - A x|| at termination
-    bool converged;         ///< true if the explicit residual meets the tolerance
+    bool converged;  ///< true if the explicit residual meets the tolerance
 };
 
 struct PCGSettings {
@@ -157,8 +157,7 @@ inline PCGResult preconditioned_cg(
 
         const double r_norm = r.stableNorm();
         if (settings.log_progress) {
-            std::fprintf(stderr, " PCG iter %d: ||r||=%.6e\n", k + 1,
-                         r_norm);
+            std::fprintf(stderr, " PCG iter %d: ||r||=%.6e\n", k + 1, r_norm);
         }
         if (r_norm <= tolerance) {
             // Recurrence residuals accumulate rounding error independently
