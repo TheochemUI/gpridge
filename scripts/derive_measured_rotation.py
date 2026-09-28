@@ -22,4 +22,12 @@ noise = sp.Matrix(sp.symbols("nx ny nz", real=True))
 rigid_noise = noise.col_join(noise)
 assert projector * rigid_noise == sp.zeros(6, 1)
 assert projector * projector == projector
+
+# A skew force error supplies a nonzero rotation floor at every orientation.
+curvature, error = sp.symbols("curvature error", real=True)
+skew = sp.Matrix([[0, -1], [1, 0]])
+measured_action = (curvature * sp.eye(2) + error * skew) * axis
+assert sp.trigsimp((axis.T * measured_action)[0] - curvature) == 0
+residual = measured_action - curvature * axis
+assert sp.trigsimp((residual.T * residual)[0] - error**2) == 0
 print("Verified plane force derivative, reconstruction, and rigid-noise projection.")
