@@ -12522,6 +12522,8 @@ TEST(ActivePosteriorTest, LikelihoodFitKeepsItsFactorOnTheOwningProcessGroup)
                     reference.negativeLogLikelihoodDerivative(active), 1e-10);
         fitted.prepareLocalPrediction();
         EXPECT_TRUE(fitted.hasLocalPredictionFactor());
+        EXPECT_LT(fitted.localPredictionFactorStoredElementsForTesting(),
+                  n * n);
         // Only the subgroup root queries: prediction must not enter MPI.
         if (communication->view().rank == 0) {
             EXPECT_LT((fitted.predictCovariance(prior, cross) -
@@ -12561,6 +12563,8 @@ TEST(ActivePosteriorTest, ConditionalFactorUsesItsProcessGroup)
     const Eigen::MatrixXd active = 0.25 * covariance;
     ASSERT_TRUE(serial.condition(active));
     ASSERT_TRUE(collective.condition(active));
+    EXPECT_LT(collective.localPredictionFactorStoredElementsForTesting(),
+              n * n);
     EXPECT_NEAR(collective.negativeLogLikelihood(),
                 serial.negativeLogLikelihood(), 1e-10);
     EXPECT_LT((collective.weights() - serial.weights()).norm(), 1e-10);
@@ -12665,6 +12669,36 @@ TEST(ActivePosteriorTest, AnchorFactorTransferSurvivesSharedProcessGroupFits)
     EXPECT_THROW((void)std::move(fitted).intoKernel(
                      primitive, positions.topRows(anchor_rows)),
                  std::invalid_argument);
+}
+
+TEST(ConditionalPosteriorTest, CompactFactorMatchesDensePredictions)
+{
+    constexpr Eigen::Index n = 193;
+    const Eigen::VectorXd v = Eigen::VectorXd::LinSpaced(n, -1.0, 2.0);
+    Eigen::MatrixXd covariance = v * v.transpose();
+    covariance.diagonal().array() += 2.0;
+    const Eigen::VectorXd residual = v.array().sin();
+    const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(n, 0.01, 0.03);
+    ConditionalPosterior posterior(covariance, residual, noise);
+    ASSERT_TRUE(posterior.condition(Eigen::MatrixXd::Zero(n, n)));
+    EXPECT_GT(posterior.localPredictionFactorStoredElementsForTesting(), 0);
+    EXPECT_LT(posterior.localPredictionFactorStoredElementsForTesting(), n * n);
+    Eigen::MatrixXd regularized = covariance;
+    regularized.diagonal() += noise;
+    const Eigen::LLT<Eigen::MatrixXd> factor(regularized);
+    ASSERT_EQ(factor.info(), Eigen::Success);
+    const Eigen::VectorXd alpha = factor.solve(residual);
+    EXPECT_LT((posterior.weights() - alpha).norm(), 1e-10);
+    const double expected_likelihood =
+        0.5 * residual.dot(alpha) +
+        factor.matrixLLT().diagonal().array().log().sum() +
+        0.5 * n * std::log(2.0 * std::acos(-1.0));
+    EXPECT_NEAR(posterior.negativeLogLikelihood(), expected_likelihood, 1e-10);
+    const Eigen::MatrixXd cross = covariance.topRows(3);
+    const Eigen::MatrixXd prior = covariance.topLeftCorner(3, 3);
+    const Eigen::MatrixXd expected = prior - cross * factor.solve(cross.transpose());
+    EXPECT_LT((posterior.predictCovariance(prior, cross) - expected).norm(), 1e-10);
+    EXPECT_LT((posterior.predictVariance(prior.diagonal(), cross) - expected.diagonal()).norm(), 1e-10);
 }
 
 TEST(ConditionalPosteriorTest, FrozenBackgroundMatchesDenseJointConditioning)
