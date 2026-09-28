@@ -123,8 +123,8 @@ inline double refinedIndexOnePositiveLowerBound(
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> signed_spectrum(
         nominal, Eigen::EigenvaluesOnly);
     if (signed_spectrum.info() != Eigen::Success) return comparison_lower;
-    const double signed_lower = signed_spectrum.eigenvalues()(0) -
-                                  envelope.norm() - roundoff;
+    const double signed_lower =
+        signed_spectrum.eigenvalues()(0) - envelope.norm() - roundoff;
     return std::max(comparison_lower, signed_lower);
 }
 
@@ -156,9 +156,9 @@ inline MeasuredCurvatureSpectrum analyzeMeasuredCurvature(
 /// Independent part of a measured lowest-mode action at a fixed midpoint.
 /// Two projection passes keep stiff directions out of the retained basis;
 /// a residual within projection roundoff supplies no new measured column.
-inline Eigen::VectorXd measuredModeExpansion(
-    const Eigen::MatrixXd& basis, const Eigen::MatrixXd& physical,
-    const Eigen::VectorXd& action)
+inline Eigen::VectorXd measuredModeExpansion(const Eigen::MatrixXd& basis,
+                                             const Eigen::MatrixXd& physical,
+                                             const Eigen::VectorXd& action)
 {
     if (basis.rows() != physical.rows() || action.size() != basis.rows() ||
         basis.cols() >= physical.cols() || !basis.allFinite() ||
@@ -179,9 +179,9 @@ inline Eigen::VectorXd measuredModeExpansion(
 /// An orthonormal basis fixes its measured block and cross terms; the
 /// unmeasured block keeps the prior. Incompatible columns are symmetrized
 /// within the measured block. This operator supplies proposals, not signs.
-inline Eigen::MatrixXd completeMeasuredHessian(
-    const Eigen::MatrixXd& prior, const Eigen::MatrixXd& basis,
-    const Eigen::MatrixXd& action)
+inline Eigen::MatrixXd completeMeasuredHessian(const Eigen::MatrixXd& prior,
+                                               const Eigen::MatrixXd& basis,
+                                               const Eigen::MatrixXd& action)
 {
     if (prior.rows() == 0 || prior.rows() != prior.cols() ||
         basis.rows() != prior.rows() || action.rows() != basis.rows() ||
@@ -191,16 +191,16 @@ inline Eigen::MatrixXd completeMeasuredHessian(
     const double tolerance =
         std::sqrt(std::numeric_limits<double>::epsilon() * prior.rows());
     if ((basis.transpose() * basis -
-         Eigen::MatrixXd::Identity(basis.cols(), basis.cols())).norm() >
-        tolerance)
+         Eigen::MatrixXd::Identity(basis.cols(), basis.cols()))
+            .norm() > tolerance)
         return {};
     const Eigen::MatrixXd symmetric = 0.5 * (prior + prior.transpose());
     const Eigen::MatrixXd residual = action - symmetric * basis;
     const Eigen::MatrixXd measured = basis.transpose() * residual;
     Eigen::MatrixXd completed =
         symmetric + residual * basis.transpose() + basis * residual.transpose();
-    completed -= basis * (0.5 * (measured + measured.transpose())) *
-                 basis.transpose();
+    completed -=
+        basis * (0.5 * (measured + measured.transpose())) * basis.transpose();
     completed = (0.5 * (completed + completed.transpose())).eval();
     return completed.allFinite() ? completed : Eigen::MatrixXd{};
 }
@@ -236,10 +236,10 @@ inline Eigen::VectorXd nextMeasuredCurvatureDirection(
             const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> proposed(
                 completed);
             if (proposed.info() == Eigen::Success) {
-                for (Eigen::Index mode = 1; mode < proposed.eigenvectors().cols();
-                     ++mode) {
-                    const Eigen::VectorXd direction =
-                        orthogonal(physical * proposed.eigenvectors().col(mode));
+                for (Eigen::Index mode = 1;
+                     mode < proposed.eigenvectors().cols(); ++mode) {
+                    const Eigen::VectorXd direction = orthogonal(
+                        physical * proposed.eigenvectors().col(mode));
                     if (direction.size() && direction.norm() > independence)
                         return direction.normalized();
                 }
