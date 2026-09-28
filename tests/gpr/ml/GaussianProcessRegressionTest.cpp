@@ -2388,10 +2388,11 @@ TEST_F(GaussianProcessRegressionTest,
             SCOPED_TRACE(change);
             this->setPrincipledNugget(change == 5 ? !nugget : nugget);
             this->setKappaMax(change == 6 ? 2000.0 : 1000.0);
-            const auto reuses_before = this->bandInfluenceFactorReusesForTesting();
+            const auto reuses_before =
+                this->bandInfluenceFactorReusesForTesting();
             this->getLikGaussian().setSigma2(change == 1 ? 0.003 : 0.001);
-            this->getConstantCovarianceFunction().setConstSigma2(change == 2 ? 2.0
-                                                                             : 1.0);
+            this->getConstantCovarianceFunction().setConstSigma2(
+                change == 2 ? 2.0 : 1.0);
             const double jitter = change == 3 ? 1e-5 : 0.0;
             this->setJitterSigma2(jitter);
             Observation observation = original;
@@ -2405,16 +2406,17 @@ TEST_F(GaussianProcessRegressionTest,
             for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
                 double energy = 0.0;
                 Eigen::VectorXd gradient;
-                this->evaluatePriorMeanTargets(observation.R.row(row).transpose(),
-                                               energy, gradient);
+                this->evaluatePriorMeanTargets(
+                    observation.R.row(row).transpose(), energy, gradient);
                 targets(row) -= energy;
-                for (Eigen::Index coordinate = 0; coordinate < observation.R.cols();
-                     ++coordinate)
+                for (Eigen::Index coordinate = 0;
+                     coordinate < observation.R.cols(); ++coordinate)
                     targets((coordinate + 1) * observation.R.rows() + row) -=
                         gradient(coordinate);
             }
             EigenMatrix covariance;
-            this->evaluateTrainingCovarianceMatrix(rows, indices, covariance, true);
+            this->evaluateTrainingCovarianceMatrix(rows, indices, covariance,
+                                                   true);
             covariance.diagonal().array() += jitter;
             const Eigen::LLT<EigenMatrix> full(covariance);
             ASSERT_EQ(full.info(), Eigen::Success);
@@ -2424,8 +2426,8 @@ TEST_F(GaussianProcessRegressionTest,
             const Eigen::VectorXd query_indices =
                 Eigen::VectorXd::Zero(band.rows());
             EigenMatrix cross;
-            this->evaluateCovarianceMatrix(query_rows, rows, query_indices, indices,
-                                           cross, true);
+            this->evaluateCovarianceMatrix(query_rows, rows, query_indices,
+                                           indices, cross, true);
             const Eigen::VectorXd full_mean = cross * full.solve(targets);
             const EigenMatrix full_reduction =
                 cross * full.solve(cross.transpose());
@@ -2434,7 +2436,8 @@ TEST_F(GaussianProcessRegressionTest,
                  ++removed) {
                 std::vector<Eigen::Index> keep;
                 for (Eigen::Index row = 0; row < covariance.rows(); ++row)
-                    if (row % observation.R.rows() != removed) keep.push_back(row);
+                    if (row % observation.R.rows() != removed)
+                        keep.push_back(row);
                 EigenMatrix reduced(keep.size(), keep.size());
                 EigenMatrix reduced_cross(band.rows(), keep.size());
                 Eigen::VectorXd reduced_targets(keep.size());
@@ -2455,10 +2458,10 @@ TEST_F(GaussianProcessRegressionTest,
                     const double inflation = full_reduction(query, query) -
                                              reduced_reduction(query, query);
                     ASSERT_GT(inflation, -1e-12);
-                    expected(removed) =
-                        std::max({expected(removed),
-                                  std::abs(full_mean(query) - reduced_mean(query)),
-                                  std::sqrt(std::max(0.0, inflation))});
+                    expected(removed) = std::max(
+                        {expected(removed),
+                         std::abs(full_mean(query) - reduced_mean(query)),
+                         std::sqrt(std::max(0.0, inflation))});
                 }
             }
             for (bool collective: {false, true}) {
@@ -2477,9 +2480,11 @@ TEST_F(GaussianProcessRegressionTest,
                           1e-9 * (1.0 + expected.norm()));
             }
             if (change == 0 || (change == 6 && !nugget))
-                EXPECT_GT(this->bandInfluenceFactorReusesForTesting(), reuses_before);
+                EXPECT_GT(this->bandInfluenceFactorReusesForTesting(),
+                          reuses_before);
             else
-                EXPECT_EQ(this->bandInfluenceFactorReusesForTesting(), reuses_before);
+                EXPECT_EQ(this->bandInfluenceFactorReusesForTesting(),
+                          reuses_before);
             EXPECT_EQ(this->factorEpoch(), epoch);
             EXPECT_EQ(this->getAlpha(), weights);
         }
