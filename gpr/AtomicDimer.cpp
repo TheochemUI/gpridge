@@ -5636,6 +5636,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 synchronizeObservedData();
                 gpr::Observation recovery;
                 if (resolve_terminal_index(recovery)) {
+                    curvature = latest_mode_curvature_;
+                    if (!measuredModeIsCertified()) {
+                        measured_rotation_basis_.resize(0, 0);
+                        continue;
+                    }
                     R_latest_conv = middle_point.R;
                     orient_latest_conv = orient;
                     final_converged_ = true;
