@@ -7,6 +7,66 @@
 #include "../../../gpr/optimization/MeasuredCurvatureSpectrum.h"
 #include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
 
+TEST(MeasuredCurvatureSpectrum, RejectedPairDoesNotHideNewNegativeEvidence)
+{
+    constexpr Eigen::Index dimension = 12;
+    constexpr double step = 0.01;
+    const Eigen::MatrixXd identity =
+        Eigen::MatrixXd::Identity(dimension, dimension);
+    for (double scale: {1e-6, 1.0, 1e6}) {
+        Eigen::VectorXd diagonal = Eigen::VectorXd::Ones(dimension);
+        diagonal.head(3) << -4.0, 0.1, -0.5;
+        std::size_t calls = 0;
+        const auto gradient = [&](const Eigen::VectorXd& x) -> Eigen::VectorXd {
+            Eigen::VectorXd value = diagonal.cwiseProduct(x);
+            // The quartic force makes the coarse positive mode look negative.
+            value(1) -= 0.3 * x(1) * x(1) * x(1) / (step * step);
+            return scale * value;
+        };
+        const auto measure = [&](const Eigen::MatrixXd& positions) {
+            calls += positions.rows();
+            Eigen::MatrixXd gradients(positions.rows(), dimension);
+            for (Eigen::Index row = 0; row < positions.rows(); ++row)
+                gradients.row(row) = gradient(positions.row(row)).transpose();
+            return gradients;
+        };
+        const auto coarse = [&](const Eigen::MatrixXd& basis) {
+            Eigen::MatrixXd action(dimension, basis.cols());
+            for (Eigen::Index j = 0; j < basis.cols(); ++j)
+                action.col(j) = (gradient(step * basis.col(j)) -
+                                 gradient(-step * basis.col(j))) /
+                                (2.0 * step);
+            return gpr::optim::analyzeMeasuredCurvature(basis, action);
+        };
+        gpr::optim::NegativeRitzPairRefinement schedule;
+        const auto misleading = coarse(identity.leftCols(2));
+        ASSERT_TRUE(schedule.shouldRefine(misleading, dimension));
+        const auto rejected = gpr::optim::refineMeasuredCurvature(
+            Eigen::VectorXd::Zero(dimension), misleading.modes, step, measure);
+        ASSERT_TRUE(rejected.valid);
+        EXPECT_GT(rejected.curvatures(1), 0.0);
+        EXPECT_GT(rejected.negative_pair_upper_bound, 0.0);
+        schedule.rejected(misleading, rejected);
+        EXPECT_FALSE(schedule.shouldRefine(misleading, dimension));
+        Eigen::MatrixXd expanded(dimension, 3);
+        expanded << identity.leftCols(2), identity.col(3);
+        EXPECT_FALSE(schedule.shouldRefine(coarse(expanded), dimension));
+        EXPECT_EQ(calls, 8u);
+
+        expanded.conservativeResize(dimension, 4);
+        expanded.col(3) = identity.col(2);
+        const auto negative = coarse(expanded);
+        ASSERT_TRUE(schedule.shouldRefine(negative, dimension));
+        const auto confirmed = gpr::optim::refineMeasuredCurvature(
+            Eigen::VectorXd::Zero(dimension), negative.modes.leftCols(2), step,
+            measure);
+        ASSERT_TRUE(confirmed.valid);
+        EXPECT_LT(confirmed.negative_pair_upper_bound, -0.49 * scale);
+        EXPECT_EQ(calls, 16u);
+        EXPECT_FALSE(schedule.shouldRefine(negative, 8));
+    }
+}
+
 TEST(MeasuredCurvatureSpectrum,
      CompletionPreservesMeasuredColumnsAndPriorComplement)
 {
