@@ -1655,46 +1655,11 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                             << ", negative-pair upper bound "
                             << refined.negative_pair_upper_bound << ".\n";
                     if (refined.negative_pair_upper_bound < 0.0) {
-                        const Eigen::VectorXd mode = refined.modes.col(1);
-                        const auto directional =
-                            gpr::optim::refinedDirectionalCubic(
-                                refined_actions, gradient, mode, separation);
-                        if (directional.valid) {
-                            const double spread = std::max(
-                                0.0, refined.negative_pair_upper_bound -
-                                         refined.curvatures(1));
-                            const auto stationary =
-                                gpr::optim::stationaryCurvaturePosterior(
-                                    refined.curvatures(1), spread,
-                                    gradient.dot(mode), separation * spread,
-                                    directional.coefficient, directional.error);
-                            log_man << "Refined measured pair: stationary "
-                                       "curvature in ["
-                                    << stationary.lower << ", "
-                                    << stationary.upper << "], gradient "
-                                    << gradient.dot(mode) << ", cubic "
-                                    << directional.coefficient
-                                    << ", cubic error " << directional.error
-                                    << ", projected force target "
-                                    << stationary.force_target << ".\n";
-                            if (require_stationary_force(stationary, mode)) {
-                                const Eigen::MatrixXd completed =
-                                    gpr::optim::completeMeasuredHessian(
-                                        prior, measured_basis, measured_action);
-                                const Eigen::MatrixXd refined_prior =
-                                    gpr::optim::completeMeasuredHessian(
-                                        completed,
-                                        physical.transpose() *
-                                            refined_actions.basis,
-                                        physical.transpose() *
-                                            refined_actions.action);
-                                if (refined_prior.rows() == dimension)
-                                    last_certificate_hessian_ =
-                                        physical * refined_prior *
-                                        physical.transpose();
-                                return false;
-                            }
-                        }
+                        // The measured pair certifies index at this point.
+                        // A cubic extrapolation can have no stationary root
+                        // while a measured downhill escape remains possible.
+                        // Its force target cannot veto that descent or replace
+                        // the configured convergence criterion.
                         measured_negative_pair = refined.modes;
                         verdict = IndexVerdict::Escape;
                         break;
@@ -1879,18 +1844,12 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     if (!measure_column(softest)) return false;
                     continue;
                 }
-                // The point's Hessian has index two along this mode. An
-                // escape is worth its calls only when the stationary
-                // point the search converges to has index two as well:
-                // the cubic model along the mode, with the measured
-                // gradient component and cubic coefficient and their
-                // stencil errors, gives the posterior of the curvature
-                // there. When that posterior is not resolved negative, the
-                // search converges the force along the mode to the target
-                // at which it becomes decidable, and decides afterwards
-                // (14_hydro: six escapes along a -0.03 to -0.15 mode, each
-                // returning to the same point).
-                {
+                const double bound =
+                    gpr::optim::measuredUpperBound(smoothed, columns, weakest);
+                // An unresolved measured sign can use the cubic model to
+                // request a more stationary midpoint. A resolved negative
+                // direction instead advances through measured energy descent.
+                if (!(bound < 0.0)) {
                     const Eigen::VectorXd mode =
                         physical * smoothed.modes.col(weakest);
                     const double b = directional_cubic(mode);
@@ -1922,8 +1881,6 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 // places an eigenvalue below their sum: the escape is
                 // certified from measurements when that sum is negative,
                 // else it stands on the posterior.
-                const double bound =
-                    gpr::optim::measuredUpperBound(smoothed, columns, weakest);
                 log_man << "Smoothed dimer spectrum: escape along mode "
                         << weakest << ", measured Bauer-Fike upper bound "
                         << bound
