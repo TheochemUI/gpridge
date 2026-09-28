@@ -39,11 +39,12 @@
 #endif
 
 #include "../../gpr/auxiliary/InternalCoordinates.h"
-#include "../../gpr/linalg/DistributedState.h"
 #include "../../gpr/potentials/PotentialWrapper.h"
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
+
+#include "../../gpr/linalg/DistributedState.h"
 #endif
 #include "../../managers/io/FileManager.h"
 #include "EONPotential/Morse.h"
