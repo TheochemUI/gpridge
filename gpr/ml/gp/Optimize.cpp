@@ -3183,6 +3183,14 @@ void GaussianProcessRegression::optimizeFactorized(
 
 bool GaussianProcessRegression::observationBandInfluence(
     const Observation& observation, const Coord& band_positions,
+    Eigen::VectorXd& influence, bool collective)
+{
+    return observationBandInfluence(observation, band_positions, influence,
+                                    collective, {});
+}
+
+bool GaussianProcessRegression::observationBandInfluence(
+    const Observation& observation, const Coord& band_positions,
     Eigen::VectorXd& influence, bool collective,
     const std::vector<char>& protected_rows)
 {
