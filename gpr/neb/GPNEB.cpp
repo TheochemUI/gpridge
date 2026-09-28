@@ -13608,13 +13608,14 @@ GPNEBResult runGpOieNeb(
                     refit_oracle_batch.R.cols() % 3 == 0
                         ? ConvergenceNormType::MAX_FORCE_ON_ATOM
                         : ConvergenceNormType::L2_NORM;
-                // Force agreement is tested before the acquired rows enter
-                // the posterior. Coordinate-map changes and rows exceeding
-                // the active-set ceiling retain their full refit path.
+                // Test the measured innovation against its predictive
+                // distribution, then check force resolution after conditioning.
+                // Coordinate-map changes and rows exceeding the active-set
+                // ceiling retain their full refit path.
                 if (session && !config.attach_manifold_chart &&
                     !config.use_geodesic_prior)
                     conditioned_consistent_rows =
-                        session->conditionGPOnConsistentRows(
+                        session->conditionGPOnResolvedRows(
                             refit_oracle_batch, force_norm,
                             config.adaptive_prune_max_observations,
                             detail::oracleBatchForceResolution(

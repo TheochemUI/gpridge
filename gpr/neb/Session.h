@@ -2569,6 +2569,28 @@ struct ActiveLearningSession {
         return gp.isDecomposedSuccessfully();
     }
 
+    /// Assimilate a statistically consistent measurement, then require its
+    /// conditioned force error and uncertainty to resolve the physical scale.
+    /// A broad predictive distribution can narrow when the measured row is
+    /// added; broad uncertainty alone is not evidence against the kernel.
+    /// False requests a refit and may leave the new rows conditioned.
+    bool conditionGPOnResolvedRows(const gpr::Observation& acquired,
+                                    ConvergenceNormType force_norm,
+                                    Eigen::Index max_rows,
+                                    double force_tolerance)
+    {
+        if (!(std::isfinite(force_tolerance) && force_tolerance > 0.0) ||
+            !conditionGPOnConsistentRows(acquired, force_norm, max_rows))
+            return false;
+        double force_error = 0.0, force_sd = 0.0;
+        const auto verdict = gp.measuredRowsAgreeWithPosterior(
+            acquired, force_norm, &force_error, &force_sd);
+        return verdict ==
+                   gpr::GaussianProcessRegression::MeasuredRowVerdict::
+                       Consistent &&
+               std::max(force_error, force_sd) < force_tolerance;
+    }
+
     /// Condition every retained observation at the fitted kernel parameters.
     /// The fitted training revision remains unchanged so a continued search
     /// can distinguish posterior conditioning from hyperparameter fitting.
