@@ -266,7 +266,8 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
             for (const auto& candidate: candidates) {
                 const Eigen::VectorXd trial = projected(candidate.second);
                 const double trial_energy = surrogateEnergy(session, trial);
-                if (!std::isfinite(trial_energy) || !(trial_energy < e)) continue;
+                if (!std::isfinite(trial_energy) || !(trial_energy < e))
+                    continue;
                 const double variance = surrogateEnergyVariance(session, trial);
                 if (!std::isfinite(variance) || variance > trust_cap) continue;
                 x = trial;
