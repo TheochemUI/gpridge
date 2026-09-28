@@ -2363,6 +2363,61 @@ TEST_F(GaussianProcessRegressionTest, AppendedFactorMatchesRefactorization)
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       AppendedCalibrationMatchesDensePrecisionAcrossRebuilds)
+{
+    const auto configuration = makePairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(configuration, 12, 71, 0.2);
+    const Observation all = makePairPotentialObservation(configuration, set);
+    configurePairLocalModel(*this, configuration, pairLocalTheta());
+    this->getLikGaussian().setSigma2(0.001);
+    this->setUseZBLPriorMean(false);
+    double jitter = 0.0;
+    const auto check = [&]() {
+        EigenMatrix covariance;
+        this->evaluateTrainingCovarianceMatrix(
+            this->R_matrix, this->R_indices, covariance,
+            /*serial_per_rank=*/true);
+        covariance.diagonal().array() += jitter;
+        const Eigen::LLT<EigenMatrix> factor(covariance);
+        ASSERT_EQ(factor.info(), Eigen::Success);
+        const EigenMatrix precision = factor.solve(
+            EigenMatrix::Identity(covariance.rows(), covariance.cols()));
+        const Eigen::VectorXd actual =
+            this->trainingInverseDiagonalForTesting();
+        ASSERT_EQ(actual.size(), precision.rows());
+        EXPECT_LE((actual - precision.diagonal()).norm(),
+                  1e-9 * precision.diagonal().norm());
+    };
+    this->updateModelWithFullData(headObservation(all, 6));
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    check();
+    for (int rows: {7, 9, 12}) {
+        const auto updates = this->inverseDiagonalAppendsForTesting();
+        this->updateModelWithFullData(headObservation(all, rows));
+        ASSERT_TRUE(this->isDecomposedSuccessfully());
+        EXPECT_EQ(this->inverseDiagonalAppendsForTesting(), updates + 1);
+        check();
+    }
+    const auto updates = this->inverseDiagonalAppendsForTesting();
+    for (int change = 0; change < 4; ++change) {
+        SCOPED_TRACE(change);
+        if (change == 0)
+            this->getSexpAtCovarianceFunction().setMagnSigma2(1.7);
+        if (change == 1) this->getLikGaussian().setSigma2(0.003);
+        if (change == 2) {
+            jitter = 1e-5;
+            this->setJitterSigma2(jitter);
+        }
+        Observation rows = all;
+        if (change == 3) rows.R.row(3).array() += 0.017;
+        this->updateModelWithFullData(rows);
+        ASSERT_TRUE(this->isDecomposedSuccessfully());
+        EXPECT_EQ(this->inverseDiagonalAppendsForTesting(), updates);
+        check();
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
        AppendAfterObjectiveTrialMatchesFreshPosterior)
 {
     const auto configuration = makePairLocalConfiguration();
