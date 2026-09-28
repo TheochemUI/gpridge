@@ -263,6 +263,11 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
                     if (normal.size() != x.size() || !normal.allFinite()) break;
                     normal -= normal.dot(tau) * tau;
                     const double normal_norm = normal.norm();
+                    if (std::getenv("GPR_MIDPOINT_DEBUG"))
+                        std::cerr << "[midpoint] seg=" << i
+                                  << " energy_direction=" << f.transpose()
+                                  << " variance_gradient=" << normal.transpose()
+                                  << " cap=" << trust_cap << std::endl;
                     if (!(normal_norm > 0.0)) break;
                     normal /= normal_norm;
                     // The bisector of energy descent and variance descent
@@ -288,6 +293,14 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
                     const double et = surrogateEnergy(session, xt);
                     const double vt = surrogateEnergyVariance(session, xt);
                     const bool trusted = std::isfinite(vt) && vt <= trust_cap;
+                    if (std::getenv("GPR_MIDPOINT_DEBUG") &&
+                        (ls == 0 || ls + 1 == kMaxBacktracks))
+                        std::cerr << "[midpoint] seg=" << i
+                                  << " direction=" << direction << " ls=" << ls
+                                  << " step=" << step << " e=" << e
+                                  << " trial=" << et << " variance=" << vt
+                                  << " cap=" << trust_cap
+                                  << " descent=" << descent << std::endl;
                     rejected_by_variance = rejected_by_variance || !trusted;
                     if (trusted && std::isfinite(et) &&
                         et <= e - kArmijo * step * descent) {
