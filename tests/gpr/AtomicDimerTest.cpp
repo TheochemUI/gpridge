@@ -7730,7 +7730,8 @@ void AtomicDimerTest::verifyMeasuredRotationSurvivesResidualGrowth()
             force[axis + 3] = -gradient(axis);
         }
     });
-    const auto result = dimer.performGPRIterations(midpoint, orientation, oracle);
+    const auto result =
+        dimer.performGPRIterations(midpoint, orientation, oracle);
     EXPECT_TRUE(dimer.getConverged());
     EXPECT_NEAR(result.first, 2.0 * exact.eigenvalues()(0), 1e-9);
     EXPECT_LE(dimer.getFinalRotationAngle(),
