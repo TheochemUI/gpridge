@@ -229,7 +229,7 @@ gpr::neb::ClimbingImageIndexCertificate runCertificate(
     session.refitGP(/*reinit_seeds=*/true);
     // An independent fourth-order gradient stencil checks the surrogate at
     // its center, irrespective of the true-surface probe spacing.
-    constexpr double mean_step = 2e-4;
+    constexpr double mean_step = 1e-4;
     gpr::Observation mean_probes;
     mean_probes.R.resize(4 * x0.size(), x0.size());
     for (Eigen::Index j = 0; j < x0.size(); ++j) {
