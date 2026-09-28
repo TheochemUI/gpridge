@@ -7788,7 +7788,7 @@ void AtomicDimerTest::verifyTerminalIndexSuppliesMeasuredMode(
         // The measured pair then certifies rotation before the index stencil.
         dimer.max_iter_relax_rot.inner = 0;
         expected_mode =
-            dimer.estimateLowestModeFromGP(reference).first.row(0).transpose();
+            dimer.estimateLowestModeFromGP(reference).row(0).transpose();
         hessian = 60.0 * physical * physical.transpose() -
                   64.0 * expected_mode * expected_mode.transpose();
     }
