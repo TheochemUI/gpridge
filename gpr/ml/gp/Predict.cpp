@@ -72,12 +72,15 @@ Eigen::VectorXd blockPrecisionLowerBounds(const EigenMatrix& factor,
             const int global_column = state->global_index_for_local(
                 column, state->block_size(), state->mycol(), state->npcol());
             if (global_column >= order) continue;
-            for (int row = 0; row < state->local_rows(order); ++row) {
-                const int global_row = state->global_index_for_local(
-                    row, state->block_size(), state->myrow(), state->nprow());
-                if (global_row < global_column || global_row >= order ||
-                    global_row / block_size != global_column / block_size)
+            const Eigen::Index end = std::min(
+                order, (global_column / block_size + 1) * block_size);
+            for (int global_row = global_column; global_row < end;
+                 ++global_row) {
+                if (!state->owns_global_entry(global_row, global_column))
                     continue;
+                const int row = state->local_index_for_global(
+                    global_row, state->block_size(), state->myrow(),
+                    state->nprow());
                 packed(global_row, global_column % block_size) =
                     state->cached_L()[row + static_cast<std::size_t>(column) *
                                                 descriptor[8]];
