@@ -6498,7 +6498,8 @@ void AtomicDimerTest::verifyIndexProbeRemovesRigidComponents(
     const Eigen::MatrixXd modes = dimer.surrogate_spectrum_.modes;
     ASSERT_EQ(modes.cols(), 3);
     const Eigen::MatrixXd hessian =
-        modes * Eigen::Vector3d(-2.0, 1.0, 4.0).asDiagonal() * modes.transpose();
+        modes * Eigen::Vector3d(-2.0, 1.0, 4.0).asDiagonal() *
+        modes.transpose();
     const Eigen::MatrixXd rigid = dimer::rigid_motion_basis(reference);
     ASSERT_EQ(rigid.cols(), 6);
     orientation.row(0) += 0.4 * rigid.col(5).transpose();
