@@ -875,11 +875,13 @@ public:
      * scripts/derive_adaptive_pruning_influence.py). Values are in the
      * model's target units, so a caller prunes by comparing against the
      * likelihood noise. Returns false when the model cannot be
-     * factored, in which case nothing may be pruned.
+     * factored, in which case nothing may be pruned. With collective=true,
+     * every process in the model's group participates in factor reuse.
      */
     [[nodiscard]] bool observationBandInfluence(const Observation& observation,
                                                 const Coord& band_positions,
-                                                Eigen::VectorXd& influence);
+                                                Eigen::VectorXd& influence,
+                                                bool collective = false);
 
     inline void setChemFactorizedHyperparameters(bool enabled) noexcept
     {
@@ -1894,6 +1896,10 @@ public:
     [[nodiscard]] std::size_t inverseDiagonalAppendsForTesting() const noexcept
     {
         return inverse_diagonal_appends_for_testing_;
+    }
+    [[nodiscard]] std::size_t bandInfluenceFactorReusesForTesting() const noexcept
+    {
+        return band_influence_factor_reuses_for_testing_;
     }
     [[nodiscard]] Eigen::VectorXd trainingInverseDiagonalForTesting() const
     {
@@ -3975,6 +3981,7 @@ protected:
     std::size_t inverse_diagonal_appends_for_testing_ = 0;
     void extendTrainingInverseDiagonal(Eigen::Index old_order,
                                        Eigen::Index new_order);
+    std::size_t band_influence_factor_reuses_for_testing_ = 0;
 };
 
 } /* namespace gpr */
