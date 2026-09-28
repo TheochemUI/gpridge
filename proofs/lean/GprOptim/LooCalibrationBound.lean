@@ -41,4 +41,25 @@ theorem even_median_bound (lower upper t : ℝ) (horder : lower ≤ upper)
     (hupper : upper ≤ t) : (lower + upper) / 2 ≤ t := by
   linarith
 
+/-- Omitting inverse-column entries outside a block omits only squares. -/
+theorem block_precision_lower_bound (q block tail bound : ℝ)
+    (hq : q = block + tail) (htail : 0 ≤ tail) (hbound : bound ≤ block) :
+    bound ≤ q := by
+  linarith
+
+/-- A positive interval endpoint bounds the square of every enclosed value. -/
+theorem positive_interval_square (lo x : ℝ) (hlo : 0 ≤ lo) (hx : lo ≤ x) :
+    lo ^ 2 ≤ x ^ 2 := by
+  nlinarith
+
+/-- The upper endpoint is closest to zero for a negative interval. -/
+theorem negative_interval_square (hi x : ℝ) (hhi : hi ≤ 0) (hx : x ≤ hi) :
+    hi ^ 2 ≤ x ^ 2 := by
+  nlinarith
+
+/-- Any positive precision lower bound supplies an upper LOO score bound. -/
+theorem block_score_upper_bound (a q bound : ℝ) (hb : 0 < bound)
+    (hq : bound ≤ q) : a ^ 2 / q ≤ a ^ 2 / bound := by
+  exact div_le_div_of_nonneg_left (sq_nonneg a) hb hq
+
 end LooCalibrationBound
