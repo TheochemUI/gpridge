@@ -6385,9 +6385,9 @@ void AtomicDimerTest::verifyMeasuredEscapeWithUnresolvedStationaryCubic()
     ASSERT_EQ(modes.cols(), 6);
     const Eigen::VectorXd eigenvalues =
         (Eigen::VectorXd(6) << -2.0, 1.0, -0.01, 2.0, 3.0, 4.0).finished();
-    constexpr double force = 0.007, cubic = 4.0, quartic = 10.0;
+    constexpr double force = 0.007, cubic = 0.2, quartic = 10.0;
     // The local cubic has no stationary root along the second negative
-    // mode. The bounded quartic surface still has a downhill direction,
+    // mode. Its bounded quartic potential still has a downhill direction,
     // so its measured index and energy determine the escape.
     ASSERT_LT(eigenvalues(2) * eigenvalues(2) - 2.0 * cubic * force, 0.0);
     std::size_t calls = 0;
