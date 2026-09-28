@@ -13570,14 +13570,26 @@ GPNEBResult runGpOieNeb(
                 oracle_updates_current_path, model_boundary_evidence,
                 oracle_uses_recovery_growth_proposal);
         const auto refit_phase_t0 = std::chrono::steady_clock::now();
+        bool conditioned_consistent_rows = false;
         if (config.active_posterior_refits) {
             gp.clearModeRefitHint();
             if (!reinit_hyperparams && refit_oracle_batch.R.rows() > 0) {
-                (void)gp.configureMinimumModeRefit(
-                    refit_oracle_batch, config.conv_tol,
+                const auto force_norm =
                     refit_oracle_batch.R.cols() % 3 == 0
                         ? ConvergenceNormType::MAX_FORCE_ON_ATOM
-                        : ConvergenceNormType::L2_NORM);
+                        : ConvergenceNormType::L2_NORM;
+                // Force agreement is tested before the acquired rows enter
+                // the posterior. Coordinate-map changes and active-set
+                // pruning retain their full refit path.
+                if (session && !config.attach_manifold_chart &&
+                    !config.use_geodesic_prior &&
+                    config.adaptive_prune_max_observations <= 0)
+                    conditioned_consistent_rows =
+                        session->conditionGPOnConsistentRows(refit_oracle_batch,
+                                                             force_norm);
+                if (!conditioned_consistent_rows)
+                    (void)gp.configureMinimumModeRefit(
+                        refit_oracle_batch, config.conv_tol, force_norm);
             }
         }
         // The posterior and image-row indices must describe the retained set.
@@ -13604,7 +13616,9 @@ GPNEBResult runGpOieNeb(
             if (!config.local_tier_classic)
                 detail::attachClassicGlobalManifoldChart(config, path, session,
                                                          gp, training_obs);
-            if (config.active_posterior_refits) {
+            if (conditioned_consistent_rows) {
+                ++result.fixed_theta_refreshes;
+            } else if (config.active_posterior_refits) {
                 if (session) {
                     session->refitGP(reinit_hyperparams);
                 } else {

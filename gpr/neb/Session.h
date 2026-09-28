@@ -2534,6 +2534,22 @@ struct ActiveLearningSession {
         conditionGPOnTrainingData();
     }
 
+    /// Condition acquired rows when their forces agree with the proposing
+    /// posterior. The caller appends them to training_obs without conditioning
+    /// the GP first, so the comparison uses predictions made without the rows.
+    bool conditionGPOnConsistentRows(const gpr::Observation& acquired,
+                                     ConvergenceNormType force_norm)
+    {
+        if (!initialised || !gp_model_ready_ || kernel_requires_refit_ ||
+            !gp.hasBeenOptimized() ||
+            gp.measuredRowsAgreeWithPosterior(acquired, force_norm) !=
+                gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent)
+            return false;
+        gp.clearModeRefitHint();
+        conditionGPOnTrainingData();
+        return gp.isDecomposedSuccessfully();
+    }
+
     /// Condition every retained observation at the fitted kernel parameters.
     /// The fitted training revision remains unchanged so a continued search
     /// can distinguish posterior conditioning from hyperparameter fitting.
