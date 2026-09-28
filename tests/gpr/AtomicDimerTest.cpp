@@ -8775,7 +8775,24 @@ void AtomicDimerTest::verifyTrustedGlobalDimerStepCanIncreaseResidual(
     const PairSpringSurface surface(reference, {-2.0, -1.0, 4.0});
     dimer.getGPRModel()->setHssvdBackend(true);
     dimer.getGPRModel()->setDisableOutputNormalization(true);
-    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    gpr::Observation training = surface.stencilTraining(reference);
+    if (below_tolerance) {
+        // Nearby exact observations resolve the force uncertainty below the
+        // local force scale, so the test exercises residual globalization.
+        for (Eigen::Index coordinate = 0; coordinate < reference.cols(); ++coordinate) {
+            for (double step: {-0.006, 0.006}) {
+                gpr::Observation observation;
+                observation.R = reference;
+                observation.R(0, coordinate) += step;
+                const auto [energy, gradient] =
+                    surface(observation.R.row(0).transpose());
+                observation.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+                observation.G = gradient.transpose();
+                training.append(observation);
+            }
+        }
+    }
+    setObservedDataAndFitGPR(training);
     dimer.markGPRModelOptimizedForObservedData();
     dimer.setUseHssvdAnalyticCurvature(false);
     dimer.setUseRgminTranslation(true);
