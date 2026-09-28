@@ -1,10 +1,11 @@
-// Binary64 evaluation of the rationalized stationary-force target.
+/* Binary64 evaluation of the rationalized stationary-force target. */
 prec = 256!;
 display = hexadecimal!;
-for case in [|0, 1, 2|] do {
-    if (case == 0) then { c = -0.00106646; sc = 8.6e-7; b = 0.00820472; sb = 2.20789; sf = 8.6e-9; }
-    else { if (case == 1) then { c = -0.1; sc = 1e-3; b = 2; sb = 1e-3; sf = 1e-4; }
-           else { c = -0.00106646; sc = 0; b = 0; sb = 2.20789; sf = 0; }; };
+for coefficients in [|[|-0.00106646,8.6e-7,0.00820472,2.20789,8.6e-9|],
+                      [|-0.1,1e-3,2,1e-3,1e-4|],
+                      [|-0.00106646,0,0,2.20789,0|]|] do {
+    c = coefficients[0]; sc = coefficients[1]; b = coefficients[2];
+    sb = coefficients[3]; sf = coefficients[4];
     a = c*c;
     z = 2*sqrt((c*sc)^2+(b*sf)^2);
     slope = 2*abs(b);
@@ -27,3 +28,4 @@ for case in [|0, 1, 2|] do {
     print("CHECK binary64_relative_error", abs(result/reference-1) < 16*2^(-52));
     print("CHECK discriminant_equation", abs(a-slope*result-sqrt(z^2+(sigma*result)^2)) < 16*2^(-52)*a);
 };
+quit;
