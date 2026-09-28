@@ -154,6 +154,7 @@ public:
     void verifyFittedKernelRetainedUntilContradiction();
     void verifyRefitChecksCurrentPosterior(bool curvature_contradiction);
     void verifyConsistentForcesAvoidCorrectionFit();
+    void verifyCertificateTargetPreservesLocalGlobalization();
     void verifyTransverseCurvatureContradictionRefits(bool before_phase);
     void verifyMeasuredCurvatureIsLocal(bool verify_step);
     void verifyTerminalCertificateKeepsConfiguredTranslation();

@@ -7656,6 +7656,64 @@ TEST_F(AtomicDimerTest, ConsistentForcesAvoidAnActiveCorrectionFit)
     verifyConsistentForcesAvoidCorrectionFit();
 }
 
+void AtomicDimerTest::verifyCertificateTargetPreservesLocalGlobalization()
+{
+    initializeRecoveryCommunicator();
+    initializeDimerForFirstStepTrustTest(dimer, 0.2, false, 0.1);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    gpr::Observation training;
+    for (double distance: {3.0, 3.25, 3.5, 3.75, 4.0}) {
+        gpr::Observation row;
+        row.R = gpr::Coord::Zero(1, 6);
+        row.R(0, 5) = distance;
+        const double displacement = distance - 3.5;
+        row.E = gpr::FieldMatrixd::Constant(1, 1,
+                                            -0.5 * displacement * displacement);
+        row.G = gpr::Coord::Zero(1, 6);
+        row.G(0, 2) = displacement;
+        row.G(0, 5) = -displacement;
+        training.append(row);
+    }
+    setObservedDataAndFitGPR(training);
+    gpr::Observation midpoint;
+    midpoint.R = gpr::Coord::Zero(1, 6);
+    midpoint.R(0, 5) = 3.6;
+    dimer.calculateApproximatePotential(midpoint);
+    const double force = dimer.forceNormForConvergence(midpoint);
+    ASSERT_GT(force, 0.0);
+    dimer.stop_citeria_dimer.force = 2.0 * force;
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 2) = -1.0 / std::sqrt(2.0);
+    orientation(0, 5) = 1.0 / std::sqrt(2.0);
+    const auto original =
+        dimer.previewFirstSurrogateAction(midpoint, orientation);
+    ASSERT_TRUE(original.valid);
+    ASSERT_LT(original.curvature, 0.0);
+    ASSERT_EQ(original.proposal_action,
+              atmd::DimerProposalGlobalizationAction::SearchLocalResidualDescent);
+
+    dimer.configured_force_criterion_ = dimer.stop_citeria_dimer.force;
+    const double target = 1e-4 * dimer.stop_citeria_dimer.force;
+    dimer.stop_citeria_dimer.force = target;
+    dimer.last_certificate_force_target_ = target;
+    const auto calls = dimer.getTotalForceCalls();
+    const auto tightened =
+        dimer.previewFirstSurrogateAction(midpoint, orientation);
+    ASSERT_TRUE(tightened.valid);
+    EXPECT_EQ(tightened.proposal_action, original.proposal_action);
+    EXPECT_EQ(tightened.residual_action, original.residual_action);
+    EXPECT_TRUE(tightened.trial_positions.isApprox(original.trial_positions,
+                                                   1e-12));
+    EXPECT_EQ(dimer.getTotalForceCalls(), calls);
+    EXPECT_DOUBLE_EQ(dimer.stop_citeria_dimer.force, target);
+    EXPECT_FALSE(dimer.isFinalConvergenceReached(midpoint));
+}
+
+TEST_F(AtomicDimerTest, CertificateForceTargetPreservesLocalResidualChecks)
+{
+    verifyCertificateTargetPreservesLocalGlobalization();
+}
+
 void AtomicDimerTest::verifyTransverseCurvatureContradictionRefits(
     bool before_phase)
 {
