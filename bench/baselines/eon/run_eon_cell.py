@@ -44,8 +44,7 @@ def main() -> None:
     run_dir = Path(args.run_dir)
     env = dict(os.environ)
     if args.lib_dirs:
-        env["LD_LIBRARY_PATH"] = (
-            args.lib_dirs + ":" + env.get("LD_LIBRARY_PATH", ""))
+        env["LD_LIBRARY_PATH"] = args.lib_dirs + ":" + env.get("LD_LIBRARY_PATH", "")
     env.setdefault("OMP_NUM_THREADS", "1")
 
     start = time.monotonic()
@@ -53,8 +52,13 @@ def main() -> None:
     with open(out_path, "w") as log:
         try:
             proc = subprocess.run(
-                [args.eonclient], cwd=run_dir, env=env,
-                stdout=log, stderr=subprocess.STDOUT, timeout=args.timeout)
+                [args.eonclient],
+                cwd=run_dir,
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                timeout=args.timeout,
+            )
             rc = proc.returncode
             timed_out = False
         except subprocess.TimeoutExpired:
@@ -72,8 +76,11 @@ def main() -> None:
     if "force_calls_neb" in results:
         job = job or "nudged_elastic_band"
         # NEB image energies are already relative to image 0.
-        rel = [float(v) for k, v in results.items()
-               if k.startswith("image") and k.endswith("_energy")]
+        rel = [
+            float(v)
+            for k, v in results.items()
+            if k.startswith("image") and k.endswith("_energy")
+        ]
         if rel:
             barrier = max(rel)
         converged = rc == 0 and term == "0"
@@ -96,8 +103,11 @@ def main() -> None:
         "calls": int(calls) if calls is not None else None,
         "wall_s": round(wall, 3),
         "barrier_eV": barrier,
-        "final_eigenvalue": (float(results["final_eigenvalue"])
-                             if "final_eigenvalue" in results else None),
+        "final_eigenvalue": (
+            float(results["final_eigenvalue"])
+            if "final_eigenvalue" in results
+            else None
+        ),
     }
     Path(args.json).parent.mkdir(parents=True, exist_ok=True)
     Path(args.json).write_text(json.dumps(record, indent=1))

@@ -29,11 +29,11 @@ ACQUIRE_BATCH = 3
 ACQUIRE_REJECT = 4
 
 _ORACLE_FN = ctypes.CFUNCTYPE(
-    ctypes.c_int,                     # return: 0 ok, >0 recoverable, <0 fatal
-    ctypes.c_void_p,                  # ctx
-    ctypes.c_long,                    # nAtoms
+    ctypes.c_int,  # return: 0 ok, >0 recoverable, <0 fatal
+    ctypes.c_void_p,  # ctx
+    ctypes.c_long,  # nAtoms
     ctypes.POINTER(ctypes.c_double),  # positions
-    ctypes.POINTER(ctypes.c_int),     # atomicNrs
+    ctypes.POINTER(ctypes.c_int),  # atomicNrs
     ctypes.POINTER(ctypes.c_double),  # forces (out)
     ctypes.POINTER(ctypes.c_double),  # energy (out)
     ctypes.POINTER(ctypes.c_double),  # box
@@ -129,27 +129,37 @@ class ActiveGPEngine:
     Passing none of the four leaves the engine on its own defaults.
     """
 
-    def __init__(self, oracle, library=None, sigma_lo_factor=None,
-                 sigma_hi_factor=None, certify_below_force=None,
-                 refit_training_revisions=None):
+    def __init__(
+        self,
+        oracle,
+        library=None,
+        sigma_lo_factor=None,
+        sigma_hi_factor=None,
+        certify_below_force=None,
+        refit_training_revisions=None,
+    ):
         self._oracle = oracle
         self._lib = ctypes.CDLL(library or _default_library_path())
         self._bind()
         self.model_updates = 0
         self.acquisitions = 0
 
-        gate = _pack_gate(sigma_lo_factor, sigma_hi_factor,
-                          certify_below_force, refit_training_revisions)
+        gate = _pack_gate(
+            sigma_lo_factor,
+            sigma_hi_factor,
+            certify_below_force,
+            refit_training_revisions,
+        )
         errbuf = ctypes.create_string_buffer(512)
         if gate is None:
             handle = self._lib.rgpot_engine_create(None, 0, errbuf, 512)
         else:
             handle = self._lib.rgpot_engine_create(
-                ctypes.byref(gate), ctypes.sizeof(gate), errbuf, 512)
+                ctypes.byref(gate), ctypes.sizeof(gate), errbuf, 512
+            )
         if not handle:
             raise RuntimeError(
-                "rgpot_engine_create failed: "
-                + errbuf.value.decode(errors="replace")
+                "rgpot_engine_create failed: " + errbuf.value.decode(errors="replace")
             )
         self._handle = handle
 
@@ -158,11 +168,9 @@ class ActiveGPEngine:
         self._c_oracle = _ORACLE_FN(self._invoke_oracle)
         self._c_acquire = _ACQUIRE_FN(self._note_acquire)
         self._c_update = _UPDATE_FN(self._note_update)
-        callbacks = _Callbacks(None, self._c_oracle, self._c_acquire,
-                               self._c_update)
+        callbacks = _Callbacks(None, self._c_oracle, self._c_acquire, self._c_update)
         self._callbacks = callbacks
-        if self._lib.rgpot_engine_set_callbacks(handle,
-                                                ctypes.byref(callbacks)) != 0:
+        if self._lib.rgpot_engine_set_callbacks(handle, ctypes.byref(callbacks)) != 0:
             raise RuntimeError("rgpot_engine_set_callbacks rejected the oracle")
 
     def _bind(self):
@@ -170,12 +178,16 @@ class ActiveGPEngine:
         lib.rgpot_engine_abi_version.restype = ctypes.c_int
         lib.rgpot_engine_create.restype = ctypes.c_void_p
         lib.rgpot_engine_create.argtypes = [
-            ctypes.c_void_p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_size_t,
+            ctypes.c_void_p,
+            ctypes.c_size_t,
+            ctypes.c_char_p,
+            ctypes.c_size_t,
         ]
         lib.rgpot_engine_destroy.argtypes = [ctypes.c_void_p]
         lib.rgpot_engine_set_callbacks.restype = ctypes.c_int
         lib.rgpot_engine_set_callbacks.argtypes = [
-            ctypes.c_void_p, ctypes.POINTER(_Callbacks),
+            ctypes.c_void_p,
+            ctypes.POINTER(_Callbacks),
         ]
         lib.rgpot_engine_model_state.restype = ctypes.c_ulonglong
         lib.rgpot_engine_model_state.argtypes = [ctypes.c_void_p]
@@ -183,24 +195,26 @@ class ActiveGPEngine:
         # arguments to int and truncates addresses above 2^31.
         lib.rgpot_engine_force.restype = ctypes.c_int
         lib.rgpot_engine_force.argtypes = [
-            ctypes.c_void_p, ctypes.c_long,
-            ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_int),
-            ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double),
-            ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double),
-            ctypes.c_void_p, ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_long,
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.c_void_p,
+            ctypes.c_void_p,
         ]
 
     # -- host callbacks -------------------------------------------------
-    def _invoke_oracle(self, _ctx, n_atoms, positions, atomic_nrs, forces,
-                       energy, box):
+    def _invoke_oracle(self, _ctx, n_atoms, positions, atomic_nrs, forces, energy, box):
         try:
             n = int(n_atoms)
             pos = np.ctypeslib.as_array(positions, shape=(n, 3))
             znums = np.ctypeslib.as_array(atomic_nrs, shape=(n,))
-            cell = (np.ctypeslib.as_array(box, shape=(3, 3)).copy()
-                    if box else None)
-            true_energy, true_forces = self._oracle(pos.copy(), znums.copy(),
-                                                    cell)
+            cell = np.ctypeslib.as_array(box, shape=(3, 3)).copy() if box else None
+            true_energy, true_forces = self._oracle(pos.copy(), znums.copy(), cell)
             out = np.ctypeslib.as_array(forces, shape=(n, 3))
             out[:] = np.asarray(true_forces, dtype=np.float64).reshape(n, 3)
             energy[0] = float(true_energy)
@@ -232,18 +246,22 @@ class ActiveGPEngine:
         n = pos.shape[0]
         znums = np.ascontiguousarray(atomic_numbers, dtype=np.int32)
         cell = np.ascontiguousarray(
-            np.eye(3) * 0.0 if box is None else box, dtype=np.float64)
+            np.eye(3) * 0.0 if box is None else box, dtype=np.float64
+        )
         forces = np.zeros((n, 3), dtype=np.float64)
         energy = ctypes.c_double(0.0)
         variance = ctypes.c_double(0.0)
         rc = self._lib.rgpot_engine_force(
-            self._handle, ctypes.c_long(n),
+            self._handle,
+            ctypes.c_long(n),
             pos.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
             znums.ctypes.data_as(ctypes.POINTER(ctypes.c_int)),
             forces.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
-            ctypes.byref(energy), ctypes.byref(variance),
+            ctypes.byref(energy),
+            ctypes.byref(variance),
             cell.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
-            None, None,
+            None,
+            None,
         )
         if rc != 0:
             raise RuntimeError(f"rgpot_engine_force returned {rc}")

@@ -80,9 +80,7 @@ class GPDimer:
     def _make_force_callback(self):
         from gpr_optim.ase_bridge import dimer_force_fn_from_calculator
 
-        return dimer_force_fn_from_calculator(
-            self.atoms, self.oracle, gp=self.gp
-        )
+        return dimer_force_fn_from_calculator(self.atoms, self.oracle, gp=self.gp)
 
     def run(self, fmax: float = 0.05, steps: int = 200) -> bool:
         """Run dimer until convergence or step cap.

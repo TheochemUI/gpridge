@@ -72,7 +72,7 @@ def kabsch_rmsd(p_in, q_in) -> float:
         v[:, -1] = -v[:, -1]
     rot = v @ w
     diff = p @ rot - q
-    return float(np.sqrt((diff ** 2).sum() / len(p)))
+    return float(np.sqrt((diff**2).sum() / len(p)))
 
 
 def counting_calculator(base):
@@ -86,8 +86,9 @@ def counting_calculator(base):
             super().__init__()
             self.n_calls = 0
 
-        def calculate(self, atoms=None, properties=("energy",),
-                      system_changes=all_changes):
+        def calculate(
+            self, atoms=None, properties=("energy",), system_changes=all_changes
+        ):
             super().calculate(atoms, properties, system_changes)
             self.n_calls += 1
             base.calculate(atoms, properties, system_changes)
@@ -124,9 +125,17 @@ def relax_dest(atoms, fmax: float, steps: int) -> tuple[int, str]:
     return int(report["steps"]), "rgmin.LBFGS"
 
 
-def relax_one(con_in: Path, con_out: Path, model: str, task: str,
-              charge: int, spin: int, fmax: float, steps: int,
-              minimizer: str = "dest") -> dict:
+def relax_one(
+    con_in: Path,
+    con_out: Path,
+    model: str,
+    task: str,
+    charge: int,
+    spin: int,
+    fmax: float,
+    steps: int,
+    minimizer: str = "dest",
+) -> dict:
     from ase.io import read, write
     from ase.optimize import LBFGS
 
@@ -235,8 +244,15 @@ def main(argv=None) -> int:
             print(f"=== {label} {which} charge={charge} spin={spin}", flush=True)
             try:
                 rec["endpoints"][which] = relax_one(
-                    src, dst, args.model, args.task, charge, spin,
-                    args.fmax, args.steps, args.minimizer
+                    src,
+                    dst,
+                    args.model,
+                    args.task,
+                    charge,
+                    spin,
+                    args.fmax,
+                    args.steps,
+                    args.minimizer,
                 )
             except Exception as exc:  # a failed pair must not be silent
                 failures.append(f"{label}/{which}: {type(exc).__name__}: {exc}")
@@ -252,11 +268,14 @@ def main(argv=None) -> int:
                 failures.append(
                     f"{label}/{which}: fmax {got['fmax_final_eV_A']:.4g} > {args.fmax}"
                 )
-            print(f"    fmax={got['fmax_final_eV_A']:.5f} "
-                  f"iters={got['iterations']} calls={got['calls']} "
-                  f"rmsd={got['rmsd_from_pinned_A']:.3f} "
-                  f"opt={got['optimiser']}"
-                  f"{'  BASIN-CHANGED' if got['basin_changed'] else ''}", flush=True)
+            print(
+                f"    fmax={got['fmax_final_eV_A']:.5f} "
+                f"iters={got['iterations']} calls={got['calls']} "
+                f"rmsd={got['rmsd_from_pinned_A']:.3f} "
+                f"opt={got['optimiser']}"
+                f"{'  BASIN-CHANGED' if got['basin_changed'] else ''}",
+                flush=True,
+            )
         entries[label] = rec
 
     manifest = {
@@ -284,9 +303,11 @@ def main(argv=None) -> int:
     for f in failures:
         print("  ", f)
     if basin_moved:
-        print(f"\n{len(basin_moved)} endpoints left the pinned basin; those "
-              f"cells benchmark a different reaction than the Baker set "
-              f"defines and need a decision:")
+        print(
+            f"\n{len(basin_moved)} endpoints left the pinned basin; those "
+            f"cells benchmark a different reaction than the Baker set "
+            f"defines and need a decision:"
+        )
         for b in basin_moved:
             print("  ", b)
     return 1 if failures else 0

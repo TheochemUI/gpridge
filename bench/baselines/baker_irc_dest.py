@@ -28,7 +28,16 @@ import ctypes
 import json
 import os
 import sys
-from ctypes import CFUNCTYPE, POINTER, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
+from ctypes import (
+    CFUNCTYPE,
+    POINTER,
+    c_double,
+    c_int32,
+    c_int64,
+    c_uint32,
+    c_uint64,
+    c_void_p,
+)
 from pathlib import Path
 
 import enum
@@ -45,6 +54,7 @@ except ImportError:
         LINF_NORM = 1
         MAX_FORCE_ON_ATOM = 2
 
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from relax_baker_endpoints_uma import (  # noqa: E402
     BAKER_CHARGE_SPIN,
@@ -58,6 +68,7 @@ AOTI_PACKAGE_LABEL = {"01_hcn": "hcn"}
 
 def baker_uma_aoti_package_label(label: str) -> str:
     return AOTI_PACKAGE_LABEL.get(str(label), str(label))
+
 
 RGSADDLE_OK = 0
 RGSADDLE_IRC_GS2 = 0
@@ -173,7 +184,10 @@ def load_lib(path: Path):
     ]
     lib.rgsaddle_minmode_step.restype = c_int32
     lib.rgsaddle_minmode_step.argtypes = [
-        c_void_p, SurfaceFn, c_void_p, POINTER(Report),
+        c_void_p,
+        SurfaceFn,
+        c_void_p,
+        POINTER(Report),
     ]
     lib.rgsaddle_minmode_position.restype = c_int32
     lib.rgsaddle_minmode_position.argtypes = [c_void_p, POINTER(c_double)]
@@ -204,8 +218,18 @@ def make_surface(eval_eg, n_calls: dict):
     return SurfaceFn(_cb)
 
 
-def roll(lib, cfg, eval_eg, n_atoms, saddle, masses, seed, direction: int,
-         max_steps: int, from_surface: bool = True):
+def roll(
+    lib,
+    cfg,
+    eval_eg,
+    n_atoms,
+    saddle,
+    masses,
+    seed,
+    direction: int,
+    max_steps: int,
+    from_surface: bool = True,
+):
     x = np.ascontiguousarray(np.asarray(saddle, dtype=np.float64).reshape(-1))
     m = np.ascontiguousarray(np.asarray(masses, dtype=np.float64).reshape(-1))
     md = np.ascontiguousarray(np.asarray(seed, dtype=np.float64).reshape(-1))
@@ -287,12 +311,28 @@ def self_test(lib) -> int:
             direction=RGSADDLE_IRC_FORWARD,
         )
         fwd = roll(
-            lib, cfg, analytic_well, 2, saddle, masses, mode,
-            RGSADDLE_IRC_FORWARD, 40, from_surface=False,
+            lib,
+            cfg,
+            analytic_well,
+            2,
+            saddle,
+            masses,
+            mode,
+            RGSADDLE_IRC_FORWARD,
+            40,
+            from_surface=False,
         )
         rev = roll(
-            lib, cfg, analytic_well, 2, saddle, masses, mode,
-            RGSADDLE_IRC_REVERSE, 40, from_surface=False,
+            lib,
+            cfg,
+            analytic_well,
+            2,
+            saddle,
+            masses,
+            mode,
+            RGSADDLE_IRC_REVERSE,
+            40,
+            from_surface=False,
         )
         xf, xr = float(fwd["positions"][0, 0]), float(rev["positions"][0, 0])
         ok = (
@@ -331,16 +371,29 @@ def self_test(lib) -> int:
     )
     seed = np.array([1.0, 0.1, 0.0, 0.0, 0.0, 0.0], dtype=np.float64)
     lanc = roll(
-        lib, cfg, analytic_well, 2, saddle, masses, seed,
-        RGSADDLE_IRC_FORWARD, 40, from_surface=True,
+        lib,
+        cfg,
+        analytic_well,
+        2,
+        saddle,
+        masses,
+        seed,
+        RGSADDLE_IRC_FORWARD,
+        40,
+        from_surface=True,
     )
     lanc_ok = abs(lanc["positions"][0, 0]) > 1e-8
-    print(json.dumps({
-        "kind": "gs2_from_surface",
-        "x": float(lanc["positions"][0, 0]),
-        "energy": lanc["energy"],
-        "ok": bool(lanc_ok),
-    }, indent=2))
+    print(
+        json.dumps(
+            {
+                "kind": "gs2_from_surface",
+                "x": float(lanc["positions"][0, 0]),
+                "energy": lanc["energy"],
+                "ok": bool(lanc_ok),
+            },
+            indent=2,
+        )
+    )
     if not lanc_ok:
         failed += 1
     print("analytic-well C ABI", "passed" if failed == 0 else "FAILED")
@@ -360,7 +413,6 @@ def load_aoti(path: Path):
 
     torch 2.8 exposes the loader as torch._inductor.package.load_package.
     """
-    import torch
 
     path = str(path)
     last = None
@@ -393,7 +445,10 @@ def vesin_fairchem_edges(xyz, box, cutoff: float, max_neighbors: int):
     dist = np.linalg.norm(dvec, axis=1)
     keep = dist >= 1e-8
     n_index, c_index, shifts, dist = (
-        n_index[keep], c_index[keep], shifts[keep], dist[keep],
+        n_index[keep],
+        c_index[keep],
+        shifts[keep],
+        dist[keep],
     )
     if max_neighbors > 0 and n_index.size:
         keep_idx = []
@@ -443,8 +498,16 @@ def aoti_eval_fn(pt2: Path, numbers, charge: int, spin: int):
         batch = torch.zeros(n, dtype=torch.int64)
         natoms = torch.tensor([n], dtype=torch.int64)
         inputs = [
-            pos_t, z_t, cell, pbc, ei, cell_offsets,
-            charge_t, spin_t, batch, natoms,
+            pos_t,
+            z_t,
+            cell,
+            pbc,
+            ei,
+            cell_offsets,
+            charge_t,
+            spin_t,
+            batch,
+            natoms,
         ]
         with torch.inference_mode():
             if hasattr(model, "run"):
@@ -456,7 +519,12 @@ def aoti_eval_fn(pt2: Path, numbers, charge: int, spin: int):
         if isinstance(out, (tuple, list)):
             energy = float(torch.as_tensor(out[0]).detach().cpu().reshape(-1)[0])
             forces = (
-                torch.as_tensor(out[1]).detach().cpu().to(torch.float64).reshape(-1).numpy()
+                torch.as_tensor(out[1])
+                .detach()
+                .cpu()
+                .to(torch.float64)
+                .reshape(-1)
+                .numpy()
             )
         else:
             raise RuntimeError(f"unexpected AOTI output {type(out)}")
@@ -569,8 +637,18 @@ def assign_baker(fwd_pos, rev_pos, reac, prod):
     }
 
 
-def run_cell(lib, label, saddle_path, endpoints_dir, eval_eg, kinds, dx, max_steps,
-             refine_steps: int = 0, seed_kind: str = "lanczos"):
+def run_cell(
+    lib,
+    label,
+    saddle_path,
+    endpoints_dir,
+    eval_eg,
+    kinds,
+    dx,
+    max_steps,
+    refine_steps: int = 0,
+    seed_kind: str = "lanczos",
+):
     from ase.io import read
 
     charge, spin = BAKER_CHARGE_SPIN.get(label, DEFAULT_CHARGE_SPIN)
@@ -585,14 +663,23 @@ def run_cell(lib, label, saddle_path, endpoints_dir, eval_eg, kinds, dx, max_ste
     if refine_steps > 0:
         refine = refine_ts(lib, eval_eg, len(atoms), saddle, refine_steps)
         saddle = refine["positions"]
-        print(json.dumps({"label": label, "refine_ts": {
-            "energy_eV": refine["energy"],
-            "fmax": refine["fmax"],
-            "curvature": refine["curvature"],
-            "at_saddle": refine["at_saddle"],
-            "outer_steps": refine["outer_steps"],
-            "calls": refine["calls"],
-        }}, indent=2), flush=True)
+        print(
+            json.dumps(
+                {
+                    "label": label,
+                    "refine_ts": {
+                        "energy_eV": refine["energy"],
+                        "fmax": refine["fmax"],
+                        "curvature": refine["curvature"],
+                        "at_saddle": refine["at_saddle"],
+                        "outer_steps": refine["outer_steps"],
+                        "calls": refine["calls"],
+                    },
+                },
+                indent=2,
+            ),
+            flush=True,
+        )
 
     reac = read_con_positions(endpoints_dir / label / "reactant.con")
     prod = read_con_positions(endpoints_dir / label / "product.con")
@@ -614,13 +701,29 @@ def run_cell(lib, label, saddle_path, endpoints_dir, eval_eg, kinds, dx, max_ste
         )
         atoms.set_positions(saddle)
         fwd = roll(
-            lib, cfg, eval_eg, len(atoms), saddle, masses, seed,
-            RGSADDLE_IRC_FORWARD, max_steps, from_surface=from_surface,
+            lib,
+            cfg,
+            eval_eg,
+            len(atoms),
+            saddle,
+            masses,
+            seed,
+            RGSADDLE_IRC_FORWARD,
+            max_steps,
+            from_surface=from_surface,
         )
         atoms.set_positions(saddle)
         rev = roll(
-            lib, cfg, eval_eg, len(atoms), saddle, masses, seed,
-            RGSADDLE_IRC_REVERSE, max_steps, from_surface=from_surface,
+            lib,
+            cfg,
+            eval_eg,
+            len(atoms),
+            saddle,
+            masses,
+            seed,
+            RGSADDLE_IRC_REVERSE,
+            max_steps,
+            from_surface=from_surface,
         )
         rec = {
             "label": label,
@@ -629,7 +732,9 @@ def run_cell(lib, label, saddle_path, endpoints_dir, eval_eg, kinds, dx, max_ste
             "spin": spin,
             "fmax_tol": FMAX,
             "seed": seed_kind,
-            "refined_ts": None if refine is None else {
+            "refined_ts": None
+            if refine is None
+            else {
                 "energy_eV": refine["energy"],
                 "fmax": refine["fmax"],
                 "curvature": refine["curvature"],
@@ -727,12 +832,14 @@ def main(argv=None) -> int:
         if not xyz.is_file():
             raise FileNotFoundError(xyz)
         from ase.io import read
+
         atoms = read(str(xyz))
         charge, spin = BAKER_CHARGE_SPIN.get(label, DEFAULT_CHARGE_SPIN)
         atoms.info["charge"] = charge
         atoms.info["spin"] = spin
         if args.backend == "fairchem":
             from relax_baker_endpoints_uma import uma_calculator
+
             atoms.calc = uma_calculator(args.model, args.task)
             eval_eg = uma_fairchem_eval_fn(atoms)
         else:
@@ -743,11 +850,20 @@ def main(argv=None) -> int:
                 raise FileNotFoundError(pt2)
             eval_eg = aoti_eval_fn(pt2, atoms.get_atomic_numbers(), charge, spin)
         print(f"=== {label} backend={args.backend}", flush=True)
-        rows.extend(run_cell(
-            lib, label, xyz, args.endpoints_dir, eval_eg, kinds, args.dx, args.max_steps,
-            refine_steps=args.refine_ts,
-            seed_kind=args.seed,
-        ))
+        rows.extend(
+            run_cell(
+                lib,
+                label,
+                xyz,
+                args.endpoints_dir,
+                eval_eg,
+                kinds,
+                args.dx,
+                args.max_steps,
+                refine_steps=args.refine_ts,
+                seed_kind=args.seed,
+            )
+        )
     payload = {"cells": rows, "model": args.model, "task": args.task, "fmax": FMAX}
     print(json.dumps(payload, indent=2))
     if args.out is not None:

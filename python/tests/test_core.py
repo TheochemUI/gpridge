@@ -196,9 +196,7 @@ class TestFromRgpot:
 
         pot = gpr_optim.from_rgpot(rgpot_style)
         positions, atnrs, box = self._inputs()
-        energy, forces, e_rms, f_rms = pot.force_with_uncertainty(
-            positions, atnrs, box
-        )
+        energy, forces, e_rms, f_rms = pot.force_with_uncertainty(positions, atnrs, box)
         assert energy == pytest.approx(7.25)
         np.testing.assert_allclose(forces, -4.0)
         assert e_rms == pytest.approx(0.125)
@@ -211,9 +209,7 @@ class TestFromRgpot:
 
         pot = gpr_optim.PotentialWrapper.from_rgpot(rgpot_style)
         positions, atnrs, box = self._inputs()
-        energy, forces, e_rms, f_rms = pot.force_with_uncertainty(
-            positions, atnrs, box
-        )
+        energy, forces, e_rms, f_rms = pot.force_with_uncertainty(positions, atnrs, box)
         assert energy == pytest.approx(2.5)
         np.testing.assert_allclose(forces, 1.5)
         assert e_rms == pytest.approx(0.03)
@@ -233,9 +229,7 @@ class TestFromRgpot:
         base = _test_make_rgpot_base()
         pot = gpr_optim.PotentialWrapper.from_rgpot(base)
         positions, atnrs, box = self._inputs()
-        energy, forces, e_rms, f_rms = pot.force_with_uncertainty(
-            positions, atnrs, box
-        )
+        energy, forces, e_rms, f_rms = pot.force_with_uncertainty(positions, atnrs, box)
         assert energy == pytest.approx(3.5)
         np.testing.assert_allclose(forces, 2.0)
         assert e_rms == pytest.approx(0.125)

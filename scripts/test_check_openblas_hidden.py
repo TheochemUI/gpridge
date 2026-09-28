@@ -17,7 +17,9 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parent / "check_openblas_hidden.py"
 
 
-def _run(argv: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+def _run(
+    argv: list[str], env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(argv, check=False, capture_output=True, text=True, env=env)
 
 

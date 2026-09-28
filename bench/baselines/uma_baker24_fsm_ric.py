@@ -43,7 +43,9 @@ def counting_calculator(base):
             super().__init__()
             self.n_calls = 0
 
-        def calculate(self, atoms=None, properties=("energy",), system_changes=all_changes):
+        def calculate(
+            self, atoms=None, properties=("energy",), system_changes=all_changes
+        ):
             super().calculate(atoms, properties, system_changes)
             self.n_calls += 1
             base.calculate(atoms, properties, system_changes)

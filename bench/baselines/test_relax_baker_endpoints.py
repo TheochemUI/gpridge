@@ -56,7 +56,7 @@ def main() -> int:
             x = np.array([3.0, -4.0])
 
             def bowl(w):
-                return float((w ** 2).sum()), 2.0 * w
+                return float((w**2).sum()), 2.0 * w
 
             minimize(x, bowl, maxiter=50, gtol=1e-10)
             assert abs(x[0]) < 1e-5 and abs(x[1]) < 1e-5, x

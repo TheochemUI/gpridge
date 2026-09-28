@@ -127,7 +127,9 @@ def test_gpneb_interpolate_uses_cpp_path(monkeypatch):
 
     # Minimal fake gp/oracle so GPNEB constructs
     class _FakeGP:
-        chain = type("C", (), {"label": "test", "_apply_to_neb_config": lambda *a, **k: None})()
+        chain = type(
+            "C", (), {"label": "test", "_apply_to_neb_config": lambda *a, **k: None}
+        )()
 
         def add_evaluated_observation(self, *a, **k):
             pass
