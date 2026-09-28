@@ -5455,9 +5455,9 @@ TEST(DimerSaddleMeritTest, AllowsTransverseEscapeWithIncreasingForce)
     EXPECT_EQ(result.evaluations, 1u);
     EXPECT_TRUE(result.positions.isApprox(proposed, 1e-14));
     EXPECT_NEAR(result.change, -0.00135, 1e-16);
-    EXPECT_GT((gradient.transpose() + hessian * result.positions.transpose())
-                  .norm(),
-              gradient.norm());
+    EXPECT_GT(
+        (gradient.transpose() + hessian * result.positions.transpose()).norm(),
+        gradient.norm());
 }
 
 TEST(DimerSaddleMeritTest, ContractsOvershootDespiteTwoUnstableModes)
@@ -5489,8 +5489,7 @@ TEST(DimerSaddleMeritTest, RefusesAnAscendingDirectionWithoutEvaluations)
     const gpr::Coord axis = Eigen::RowVector3d(1.0, 0.0, 0.0);
     std::size_t evaluations = 0;
     const auto result = atmd::backtrackDimerSaddleMerit(
-        current, proposed, gradient, axis, -2.0,
-        [&](const gpr::Coord&) {
+        current, proposed, gradient, axis, -2.0, [&](const gpr::Coord&) {
             ++evaluations;
             return -1.0;
         });
@@ -5506,8 +5505,7 @@ TEST(DimerSaddleMeritTest, StopsAtCoordinateResolutionForNonfiniteEnergy)
     const gpr::Coord proposed = Eigen::RowVector3d(0.01, -0.04, -0.03);
     const gpr::Coord axis = Eigen::RowVector3d(1.0, 0.0, 0.0);
     const auto result = atmd::backtrackDimerSaddleMerit(
-        current, proposed, gradient, axis, -2.0,
-        [](const gpr::Coord&) {
+        current, proposed, gradient, axis, -2.0, [](const gpr::Coord&) {
             return std::numeric_limits<double>::quiet_NaN();
         });
     EXPECT_FALSE(result.accepted);
