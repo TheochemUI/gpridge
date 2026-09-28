@@ -666,14 +666,16 @@ void GaussianProcessRegression::
         // every active row; the full solve was 1.9 s per band outer on
         // oxirane).
         EigenMatrix left_cross, right_cross;
-        if (!varianceSubsetCrossCovariance(left_rows, left_indices, left_cross) ||
-            !varianceSubsetCrossCovariance(right_rows, right_indices, right_cross))
+        if (!varianceSubsetCrossCovariance(left_rows, left_indices,
+                                           left_cross) ||
+            !varianceSubsetCrossCovariance(right_rows, right_indices,
+                                           right_cross))
             throw std::runtime_error("variance subset cross covariance failed");
         ++variance_subset_queries_;
         if (contract) right_cross = (right_cross * *mean_weights).eval();
         subtractCholeskyCrossCovariance(*variance_subset_backend_,
-                                       variance_subset_factor_, left_cross,
-                                       right_cross, covariance);
+                                        variance_subset_factor_, left_cross,
+                                        right_cross, covariance);
     } else if (hasTrainingCholeskyFactor(R_matrix.rows())) {
         EigenMatrix left_cross, right_cross;
         training_cross(left, left_rows, left_indices, left_cross, false);
@@ -691,7 +693,7 @@ void GaussianProcessRegression::
         left_cross = permuteTrainingRows(left_cross);
         right_cross = permuteTrainingRows(right_cross);
         subtractCholeskyCrossCovariance(backend(), L, left_cross, right_cross,
-                                       covariance);
+                                        covariance);
     }
     covariance *= outputVarianceScaleSquared();
     if (mean_weights && !contract)
