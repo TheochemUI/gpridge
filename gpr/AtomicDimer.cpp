@@ -702,7 +702,8 @@ void AtomicDimer::optimizeGPRModel()
 
 void AtomicDimer::refitGPRModel(bool reinitialize,
                                 const gpr::Observation& witness,
-                                const gpr::Coord& mode)
+                                const gpr::Coord& mode,
+                                bool measured_trial_rejected)
 {
     gpr_model->clearModeRefitHint();
     if (witness.R.rows() == 1 && witness.R.allFinite())
@@ -714,6 +715,7 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
     const bool fitted_on_full_evidence =
         preserve_seed_kernel_ || uses_external_gp_;
     if (!reinitialize && !curvature_requires_full_refit_ &&
+        !measured_trial_rejected &&
         fitted_on_full_evidence && retainFittedKernelForConsistentRows()) {
         applyLikelihoodNoiseFloorAfterRefit();
         return;
@@ -735,10 +737,11 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
             << ", residual expansion "
             << gpr_model->hasPendingResidualModelRefit() << ", reinitialize "
             << reinitialize << ", curvature contradiction "
-            << curvature_requires_full_refit_ << "\n";
+            << curvature_requires_full_refit_ << ", rejected force trial "
+            << measured_trial_rejected << "\n";
     gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
                                   reinitialize, reinitialize);
-    if (gpr_model->hasPendingActivePosteriorRefit() ||
+    if (measured_trial_rejected || gpr_model->hasPendingActivePosteriorRefit() ||
         gpr_model->hasPendingResidualModelRefit() || !restricted_refit ||
         !refreshGPRModelFixedThetaIfObjectiveStationary())
         optimizeGPRModel();
@@ -5393,6 +5396,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     first_surrogate_action_ = {};
     bool measured_rotation_pending = false;
     bool measured_recovery_pending = false;
+    bool measured_trial_refit_pending = false;
     const auto retain_measured_recovery =
         [&](const gpr::Observation& recovery) {
             refit_oracle_midpoint = recovery;
@@ -5589,9 +5593,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
                                     .getLengthScaleRef()
                                     .cols();
-        if (!hasOptimizedCurrentObservedData()) {
+        if (measured_trial_refit_pending || !hasOptimizedCurrentObservedData()) {
             refitGPRModel(reinitialize_hyperparameters, refit_oracle_midpoint,
-                          orient);
+                          orient, measured_trial_refit_pending);
+            measured_trial_refit_pending = false;
         } else if (profile_phase_timing_) {
             log_man << "GP optimize skipped: observation data unchanged.\n";
         }
@@ -5848,6 +5853,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         << ", measured force change " << measured_change
                         << "; retaining the observation and accepted center.\n";
                 oracle_trial_requires_refit = true;
+                // A rejected measured step requires a fit even when its
+                // error lies inside a broad posterior uncertainty interval.
+                measured_trial_refit_pending = true;
                 const double displacement =
                     (middle_point.R - accepted_oracle_midpoint.R).norm();
                 if (!measured_trial_trust_) {
