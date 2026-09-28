@@ -414,10 +414,10 @@ TEST(GPNEBTest, ConsistentBandRowsRequireResolvedForces)
     session.gp.calculatePotentialDispatched(acquired);
     double sd = 0.0;
     using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
-    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(
-                  acquired, ConvergenceNormType::MAX_FORCE_ON_ATOM, nullptr,
-                  &sd),
-              Verdict::Consistent);
+    ASSERT_EQ(
+        session.gp.measuredRowsAgreeWithPosterior(
+            acquired, ConvergenceNormType::MAX_FORCE_ON_ATOM, nullptr, &sd),
+        Verdict::Consistent);
     ASSERT_GT(sd, 0.0);
     acquired.G(0, 2) -= 1.5 * sd;
     acquired.G(0, 5) += 1.5 * sd;
