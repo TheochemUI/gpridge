@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <iosfwd>
@@ -374,6 +375,65 @@ backtrackDimerRelaxationForResidualDecrease(
         ++result.evaluations;
         if (std::isfinite(result.residual) &&
             result.residual < current_residual) {
+            result.accepted = true;
+            result.positions = std::move(candidate);
+            return result;
+        }
+        candidate = current + 0.5 * (candidate - current);
+    }
+    return result;
+}
+
+struct DimerSaddleMeritBacktrackResult {
+    bool accepted = false;
+    std::size_t evaluations = 0;
+    gpr::Coord positions;
+    double change = std::numeric_limits<double>::infinity();
+};
+
+/// Local saddle merit of Gould, Ortner and Packwood (2016):
+/// F(x+s)-F(x) = E(x+s)-E(x)-2(g.v)(s.v)-lambda(s.v)^2.
+/// Its gradient at x is the reflected dimer gradient. Armijo contraction
+/// permits transverse descent without requiring the force norm to decrease.
+[[nodiscard]] inline DimerSaddleMeritBacktrackResult
+backtrackDimerSaddleMerit(
+    const gpr::Coord& current, const gpr::Coord& proposed,
+    const gpr::Coord& gradient, const gpr::Coord& orientation,
+    double curvature,
+    const std::function<double(const gpr::Coord&)>& energy_change)
+{
+    DimerSaddleMeritBacktrackResult result;
+    if (current.rows() != 1 || proposed.rows() != 1 ||
+        gradient.rows() != 1 || orientation.rows() != 1 ||
+        current.cols() == 0 || proposed.cols() != current.cols() ||
+        gradient.cols() != current.cols() ||
+        orientation.cols() != current.cols() || !current.allFinite() ||
+        !proposed.allFinite() || !gradient.allFinite() ||
+        !orientation.allFinite() || !std::isfinite(curvature) ||
+        !(curvature < 0.0) || !energy_change)
+        return result;
+    const double norm = orientation.norm();
+    if (!(norm > 0.0) || !std::isfinite(norm)) return result;
+    const Eigen::RowVectorXd axis = orientation.row(0) / norm;
+    const double parallel_gradient = gradient.row(0).dot(axis);
+    const Eigen::RowVectorXd reflected_gradient =
+        gradient.row(0) - 2.0 * parallel_gradient * axis;
+    const double slope =
+        reflected_gradient.dot((proposed - current).row(0));
+    if (!(slope < 0.0) || !std::isfinite(slope)) return result;
+
+    gpr::Coord candidate = proposed;
+    while (!dimerGeometriesCoincide(current, candidate)) {
+        const Eigen::RowVectorXd step = (candidate - current).row(0);
+        const double parallel_step = step.dot(axis);
+        result.change = energy_change(candidate) -
+                        2.0 * parallel_gradient * parallel_step -
+                        curvature * parallel_step * parallel_step;
+        ++result.evaluations;
+        // A quarter of the predicted linear decrease leaves a strict
+        // descent margin and admits a quadratic Newton step.
+        if (std::isfinite(result.change) &&
+            result.change <= 0.25 * reflected_gradient.dot(step)) {
             result.accepted = true;
             result.positions = std::move(candidate);
             return result;
