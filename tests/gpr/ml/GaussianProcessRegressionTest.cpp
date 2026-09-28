@@ -9851,71 +9851,72 @@ TEST(ActivePosteriorTest, RectangularBackgroundMatchesJointCovariance)
 TEST(ActivePosteriorTest, ExtendedBackgroundMatchesFreshConditionalPosterior)
 {
     for (const bool spectral: {false, true}) {
-    SCOPED_TRACE(spectral);
-    for (bool correction: {false, true}) {
-        SCOPED_TRACE(correction);
-        GaussianProcessRegression incremental, fresh;
-        configureActivePosteriorModel(incremental);
-        configureActivePosteriorModel(fresh);
-        incremental.setHssvdBackend(spectral);
-        fresh.setHssvdBackend(spectral);
-        Observation full = activePosteriorTraining();
-        full.R.conservativeResize(4, Eigen::NoChange);
-        full.E.conservativeResize(4, Eigen::NoChange);
-        full.G.conservativeResize(4, Eigen::NoChange);
-        full.R.row(3) = h2ZblPositions(1.5);
-        full.E(3, 0) = 0.25;
-        full.G.row(3).setZero();
-        full.G(3, 0) = -1.0;
-        full.G(3, 3) = 1.0;
-        Observation background;
-        background.R = full.R.topRows(1);
-        background.E = full.E.topRows(1);
-        background.G = full.G.topRows(1);
-        incremental.updateModelWithFullData(background);
-        std::shared_ptr<const KernelOperator> kernel;
-        if (correction)
-            kernel = std::make_shared<RelativeCoordinateCorrection>();
-        Observation first;
-        first.R = full.R.topRows(2);
-        first.E = full.E.topRows(2);
-        first.G = full.G.topRows(2);
-        ASSERT_TRUE(incremental.conditionActivePosterior(first, kernel));
-        Observation extended;
-        extended.R = full.R.topRows(3);
-        extended.E = full.E.topRows(3);
-        extended.G = full.G.topRows(3);
-        for (int change = 0; change < 4; ++change) {
-            if (change == 1) {
-                extended = full;
-            } else if (change == 2) {
-                extended.E(1, 0) += 0.2;
-                extended.G(1, 0) += 0.3;
-                extended.G(1, 3) -= 0.3;
-            } else if (change == 3) {
-                extended.R(1, 4) += 0.04;
+        SCOPED_TRACE(spectral);
+        for (bool correction: {false, true}) {
+            SCOPED_TRACE(correction);
+            GaussianProcessRegression incremental, fresh;
+            configureActivePosteriorModel(incremental);
+            configureActivePosteriorModel(fresh);
+            incremental.setHssvdBackend(spectral);
+            fresh.setHssvdBackend(spectral);
+            Observation full = activePosteriorTraining();
+            full.R.conservativeResize(4, Eigen::NoChange);
+            full.E.conservativeResize(4, Eigen::NoChange);
+            full.G.conservativeResize(4, Eigen::NoChange);
+            full.R.row(3) = h2ZblPositions(1.5);
+            full.E(3, 0) = 0.25;
+            full.G.row(3).setZero();
+            full.G(3, 0) = -1.0;
+            full.G(3, 3) = 1.0;
+            Observation background;
+            background.R = full.R.topRows(1);
+            background.E = full.E.topRows(1);
+            background.G = full.G.topRows(1);
+            incremental.updateModelWithFullData(background);
+            std::shared_ptr<const KernelOperator> kernel;
+            if (correction)
+                kernel = std::make_shared<RelativeCoordinateCorrection>();
+            Observation first;
+            first.R = full.R.topRows(2);
+            first.E = full.E.topRows(2);
+            first.G = full.G.topRows(2);
+            ASSERT_TRUE(incremental.conditionActivePosterior(first, kernel));
+            Observation extended;
+            extended.R = full.R.topRows(3);
+            extended.E = full.E.topRows(3);
+            extended.G = full.G.topRows(3);
+            for (int change = 0; change < 4; ++change) {
+                if (change == 1) {
+                    extended = full;
+                } else if (change == 2) {
+                    extended.E(1, 0) += 0.2;
+                    extended.G(1, 0) += 0.3;
+                    extended.G(1, 3) -= 0.3;
+                } else if (change == 3) {
+                    extended.R(1, 4) += 0.04;
+                }
+                ASSERT_TRUE(incremental.refreshActivePosterior(extended));
+                fresh.updateModelWithFullData(background);
+                ASSERT_TRUE(fresh.conditionActivePosterior(extended, kernel));
+                Observation query;
+                query.R.resize(2, 6);
+                query.R.row(0) = h2ZblPositions(1.01);
+                query.R.row(1) = h2ZblPositions(1.27);
+                query.R(1, 4) += 0.08;
+                Observation expected = query;
+                incremental.calculatePotentialDispatched(query);
+                fresh.calculatePotentialDispatched(expected);
+                EXPECT_LT((query.E - expected.E).norm(), 2e-10);
+                EXPECT_LT((query.G - expected.G).norm(), 2e-10);
+                EigenMatrix actual_covariance, expected_covariance;
+                incremental.calculateObservationPosteriorCovariance(
+                    query.R, actual_covariance);
+                fresh.calculateObservationPosteriorCovariance(
+                    query.R, expected_covariance);
+                EXPECT_LT((actual_covariance - expected_covariance).norm(),
+                          2e-10);
             }
-            ASSERT_TRUE(incremental.refreshActivePosterior(extended));
-            fresh.updateModelWithFullData(background);
-            ASSERT_TRUE(fresh.conditionActivePosterior(extended, kernel));
-            Observation query;
-            query.R.resize(2, 6);
-            query.R.row(0) = h2ZblPositions(1.01);
-            query.R.row(1) = h2ZblPositions(1.27);
-            query.R(1, 4) += 0.08;
-            Observation expected = query;
-            incremental.calculatePotentialDispatched(query);
-            fresh.calculatePotentialDispatched(expected);
-            EXPECT_LT((query.E - expected.E).norm(), 2e-10);
-            EXPECT_LT((query.G - expected.G).norm(), 2e-10);
-            EigenMatrix actual_covariance, expected_covariance;
-            incremental.calculateObservationPosteriorCovariance(
-                query.R, actual_covariance);
-            fresh.calculateObservationPosteriorCovariance(query.R,
-                                                          expected_covariance);
-            EXPECT_LT((actual_covariance - expected_covariance).norm(), 2e-10);
         }
-    }
     }
 }
 
