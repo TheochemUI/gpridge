@@ -133,6 +133,19 @@ assert (
 )
 assert sp.simplify(local_gradient.dot(local_hessian * restarted)) == -200 * epsilon**2
 
+# On an index-one quadratic, curvature scaling solves the linear root
+# equation. A nonnegative trust-region shift preserves residual descent.
+a, b, c = sp.symbols("a b c", positive=True)
+shift = sp.symbols("shift", nonnegative=True)
+g0, g1, g2 = sp.symbols("g0 g1 g2", real=True)
+spectral_hessian = sp.diag(-a, b, c)
+gradient = sp.Matrix([g0, g1, g2])
+scaled_step = sp.Matrix([g0 / (a + shift), -g1 / (b + shift), -g2 / (c + shift)])
+scaled_slope = gradient.dot(spectral_hessian * scaled_step)
+assert sp.simplify(scaled_slope) == -a*g0**2/(a+shift) - b*g1**2/(b+shift) - c*g2**2/(c+shift)
+assert sp.simplify(scaled_slope.subs(shift, 0) + gradient.dot(gradient)) == 0
+assert sp.simplify(gradient + spectral_hessian * scaled_step.subs(shift, 0)) == sp.zeros(3, 1)
+
 print(
     json.dumps(
         {
@@ -148,6 +161,7 @@ print(
             "local_saddle_merit_accepted_scale": "1/16",
             "positive_preconditioner_residual_slope": "709 * epsilon^2",
             "reflected_gradient_restart_residual_slope": "-200 * epsilon^2",
+            "curvature_scaled_residual_slope": str(scaled_slope),
             "scope": "Norm identities and stopping-policy counterexamples; no claim of search convergence.",
         },
         indent=2,
