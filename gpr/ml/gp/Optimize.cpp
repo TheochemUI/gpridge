@@ -3209,7 +3209,7 @@ bool GaussianProcessRegression::observationBandInfluence(
     const Eigen::Index n_obs = observation.R.rows();
     const Eigen::Index dim = observation.R.cols();
     if (n_obs == 0 || dim == 0 || band_positions.rows() == 0 ||
-        band_positions.cols() != dim || observation.E.rows() != n_obs ||
+        band_positions.cols() != dim || observation.E.size() != n_obs ||
         observation.G.rows() != n_obs || observation.G.cols() != dim) {
         return false;
     }
