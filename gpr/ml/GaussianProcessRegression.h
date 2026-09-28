@@ -878,9 +878,10 @@ public:
      * factored, in which case nothing may be pruned. With collective=true,
      * every process in the model's group participates in factor reuse.
      */
-    [[nodiscard]] bool observationBandInfluence(
-        const Observation& observation, const Coord& band_positions,
-        Eigen::VectorXd& influence, bool collective = false);
+    [[nodiscard]] bool observationBandInfluence(const Observation& observation,
+                                                const Coord& band_positions,
+                                                Eigen::VectorXd& influence,
+                                                bool collective = false);
 
     /// Nonzero entries of protected_rows exclude observations from scoring
     /// and give them infinite influence. A collective call excludes a row
