@@ -7659,7 +7659,7 @@ void AtomicDimerTest::verifyMeasuredRotationRetainsActions()
             certified = dimer.refineMeasuredMode(midpoint, orientation, oracle);
         EXPECT_TRUE(certified) << "geometry " << geometry;
         EXPECT_LE(totalRecoveryCalls(calls) - initial_calls, 4u);
-        EXPECT_LE(dimer.all_obs.R.rows() - initial_training, 2);
+        EXPECT_EQ(dimer.all_obs.R.rows(), initial_training);
         EXPECT_NEAR(dimer.latest_mode_curvature_, 2.0 * eigenvalues.minCoeff(),
                     1e-7);
         const Eigen::Vector3d relative_mode =
@@ -7741,6 +7741,10 @@ void AtomicDimerTest::verifyMeasuredRotationSurvivesResidualGrowth()
     EXPECT_EQ((midpoint.R - fixed).norm(), 0.0);
     EXPECT_LE(totalRecoveryCalls(calls), 7u);
     EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(calls));
+    ASSERT_GT(dimer.all_obs.R.rows(), 0);
+    EXPECT_TRUE(atmd::dimerGeometriesCoincide(dimer.all_obs.R.bottomRows(1),
+                                             dimer.image1.R));
+    EXPECT_LE(dimer.all_obs.R.rows() - training.R.rows(), 3);
 }
 
 TEST_F(AtomicDimerTest, MeasuredRotationContinuesThroughRisingRitzResidual)

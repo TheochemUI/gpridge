@@ -1137,11 +1137,7 @@ bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
         return physical * (physical.transpose() * vector);
     };
     const auto evaluate = [&](gpr::Observation& candidate) {
-        const auto result =
-            evaluateAccurateObservation(candidate, potential,
-                                        /*apply_emd_dedup=*/false);
-        if (!result.measured || !candidate.G.allFinite() ||
-            !candidate.E.allFinite())
+        if (!evaluateAccurateProbe(candidate, potential))
             throw std::runtime_error("measured terminal dimer rotation failed");
     };
     const auto append = [&](const Eigen::VectorXd& direction,
@@ -1185,10 +1181,7 @@ bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
     if (direction.size()) {
         gpr::Observation endpoint;
         endpoint.R = midpoint.R + dimer_sep * direction.transpose();
-        // A basis probe estimates a directional action. The measured Ritz
-        // endpoint supplies the structural witness retained by the GP.
-        if (!evaluateAccurateProbe(endpoint, potential))
-            throw std::runtime_error("measured terminal basis probe failed");
+        evaluate(endpoint);
         append(direction, endpoint);
     }
     const auto spectrum = gpr::optim::analyzeMeasuredCurvature(basis, actions);
@@ -5190,6 +5183,16 @@ bool AtomicDimer::evaluateAccurateProbe(
     return obs.E.allFinite() && obs.G.allFinite();
 }
 
+void AtomicDimer::retainStructuralObservation(const gpr::Observation& obs)
+{
+    if (gpr_model->activePosteriorRefitsEnabled())
+        refit_oracle_batch_.append(obs);
+    all_obs.append(obs);
+    markObservedDataChanged();
+    recordImspeQueryHistory(obs.R);
+    consecutive_degenerate_probes_ = 0;
+}
+
 AtomicDimer::AccurateObservationResult AtomicDimer::evaluateAccurateObservation(
     gpr::Observation& obs, pot::PotentialWrapper& general_potential,
     bool apply_emd_dedup)
@@ -5223,16 +5226,13 @@ AtomicDimer::AccurateObservationResult AtomicDimer::evaluateAccurateObservation(
         ++accurate_potential_calls_;
     }
     problem_setup.cutOffEnergy(E_zero_level, obs.E);
-    if (gpr_model->activePosteriorRefitsEnabled())
-        refit_oracle_batch_.append(obs);
     if (!apply_emd_dedup) {
         // Structural companion probe (image 1): always appended.
-        all_obs.append(obs);
-        markObservedDataChanged();
-        recordImspeQueryHistory(obs.R);
-        consecutive_degenerate_probes_ = 0;
+        retainStructuralObservation(obs);
         return {true, true};
     }
+    if (gpr_model->activePosteriorRefitsEnabled())
+        refit_oracle_batch_.append(obs);
     // EMD dedup at the all_obs entry point: a near-duplicate row makes
     // the GP covariance singular and per-burst SCG diverge. Reject it
     // here so the dimer's own hyperparameter optimisation always runs
@@ -5579,6 +5579,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             }
             if (certified && isFinalConvergenceReached(
                                  middle_point, stop_citeria_dimer.force)) {
+                retainStructuralObservation(image1);
+                synchronizeObservedData();
                 gpr::Observation recovery;
                 if (resolveAdditionalNegativeMode(middle_point, orient,
                                                   potential, recovery)) {
@@ -5600,6 +5602,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 measured_rotation_pending =
                     negative_curvature || positive_rotation_progress;
                 if (measured_rotation_pending) continue;
+                retainStructuralObservation(image1);
+                synchronizeObservedData();
             }
         }
 

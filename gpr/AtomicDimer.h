@@ -845,11 +845,13 @@ private:
         bool appended;
     };
 
-    /// A true-surface measurement that is not a training row: index
-    /// certificate stencils, which certify curvature and would otherwise
-    /// grow the covariance by every probe.
+    /// Curvature measurements remain in the archive without growing the
+    /// training covariance by every rotation or index-stencil probe.
     bool evaluateAccurateProbe(gpr::Observation& obs,
                                pot::PotentialWrapper& general_potential);
+
+    /// Retain an already measured structural endpoint without a new call.
+    void retainStructuralObservation(const gpr::Observation& obs);
 
     /// Measurement success is independent of training-set admission.
     AccurateObservationResult evaluateAccurateObservation(
