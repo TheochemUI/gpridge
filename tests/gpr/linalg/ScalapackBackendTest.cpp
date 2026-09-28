@@ -63,6 +63,30 @@ public:
 
 }  // namespace
 
+#ifdef GPR_LINALG_SCALAPACK
+TEST(ScalapackBackendTest, DenseSolvesRespectTheConfiguredWorkerBudget)
+{
+    const int previous_blas = std::max(1, gpr::linalg::blasThreadCount());
+    const int previous_workers = gpr::linalg::LocalExecutor().concurrency();
+    gpr::linalg::configureKernelThreads(1);
+    gpr::linalg::configureLinalgThreads(1);
+    EXPECT_EQ(gpr::linalg::ScopedSolveThreads::solveThreadTarget(), 1);
+    {
+        gpr::linalg::ScopedSolveThreads scope;
+        EXPECT_LE(gpr::linalg::blasThreadCount(), 1);
+    }
+    gpr::linalg::configureLinalgThreads(2);
+    const int selected = gpr::linalg::blasThreadCount();
+    {
+        gpr::linalg::ScopedSolveThreads scope;
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), selected);
+    }
+    EXPECT_EQ(gpr::linalg::blasThreadCount(), selected);
+    gpr::linalg::configureKernelThreads(previous_workers);
+    gpr::linalg::configureLinalgThreads(previous_blas);
+}
+#endif
+
 TEST(ScalapackBackendTest, CholeskyPD)
 {
     gpr::EigenMatrix C = make_spd_3x3();
