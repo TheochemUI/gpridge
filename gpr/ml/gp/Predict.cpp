@@ -393,8 +393,8 @@ Eigen::VectorXd GaussianProcessRegression::trainingCholeskyDiagonal() const
             i, state.block_size(), state.myrow(), state.nprow());
         const int column = state.local_index_for_global(
             i, state.block_size(), state.mycol(), state.npcol());
-        diagonal(i) = state.cached_L()[
-            row + static_cast<std::size_t>(column) * descriptor[8]];
+        diagonal(i) = state.cached_L()[row + static_cast<std::size_t>(column) *
+                                                 descriptor[8]];
     }
     if (state.nprocs() > 1)
         MPI_Allreduce(MPI_IN_PLACE, diagonal.data(), static_cast<int>(order),

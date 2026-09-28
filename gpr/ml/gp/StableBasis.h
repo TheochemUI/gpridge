@@ -140,8 +140,8 @@ double looVarianceCalibrationFactor(const Eigen::VectorXd& alpha,
 
 /// Certify unit LOO calibration using diag(L) without forming diag(K^-1).
 /// An inconclusive bound returns false and requires the full LOO statistic.
-bool looCalibrationIsUnityFromCholeskyDiagonal(
-    const Eigen::VectorXd& alpha, const Eigen::VectorXd& diagonal);
+bool looCalibrationIsUnityFromCholeskyDiagonal(const Eigen::VectorXd& alpha,
+                                               const Eigen::VectorXd& diagonal);
 
 class StableBasisND {
 public:
