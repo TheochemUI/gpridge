@@ -5437,6 +5437,84 @@ TEST(DimerRelaxationProgressCertificateTest,
               Action::OracleTrustedTrial);
 }
 
+TEST(DimerSaddleMeritTest, AllowsTransverseEscapeWithIncreasingForce)
+{
+    const gpr::Coord current = gpr::Coord::Zero(1, 3);
+    const gpr::Coord gradient = Eigen::RowVector3d(0.01, 0.04, 0.01);
+    const gpr::Coord proposed = Eigen::RowVector3d(0.01, -0.04, -0.03);
+    const gpr::Coord axis = Eigen::RowVector3d(1.0, 0.0, 0.0);
+    const Eigen::Matrix3d hessian =
+        Eigen::Vector3d(-2.0, -1.0, 3.0).asDiagonal();
+    const auto energy_change = [&](const gpr::Coord& position) {
+        const Eigen::Vector3d step = position.row(0).transpose();
+        return gradient.row(0).dot(step) + 0.5 * step.dot(hessian * step);
+    };
+    const auto result = atmd::backtrackDimerSaddleMerit(
+        current, proposed, gradient, axis, -2.0, energy_change);
+    ASSERT_TRUE(result.accepted);
+    EXPECT_EQ(result.evaluations, 1u);
+    EXPECT_TRUE(result.positions.isApprox(proposed, 1e-14));
+    EXPECT_NEAR(result.change, -0.00135, 1e-16);
+    EXPECT_GT((gradient.transpose() + hessian * result.positions.transpose())
+                  .norm(),
+              gradient.norm());
+}
+
+TEST(DimerSaddleMeritTest, ContractsOvershootDespiteTwoUnstableModes)
+{
+    const gpr::Coord current = gpr::Coord::Zero(1, 3);
+    const gpr::Coord gradient = Eigen::RowVector3d(0.01, 0.04, 0.001);
+    const gpr::Coord proposed = Eigen::RowVector3d(0.01, -0.04, -0.03);
+    const gpr::Coord axis = Eigen::RowVector3d(1.0, 0.0, 0.0);
+    const Eigen::Matrix3d hessian =
+        Eigen::Vector3d(-2.0, -1.0, 30.0).asDiagonal();
+    const auto energy_change = [&](const gpr::Coord& position) {
+        const Eigen::Vector3d step = position.row(0).transpose();
+        return gradient.row(0).dot(step) + 0.5 * step.dot(hessian * step);
+    };
+    ASSERT_GT(gradient.row(0).dot(hessian * proposed.transpose()), 0.0);
+    const auto result = atmd::backtrackDimerSaddleMerit(
+        current, proposed, gradient, axis, -2.0, energy_change);
+    ASSERT_TRUE(result.accepted);
+    EXPECT_EQ(result.evaluations, 5u);
+    EXPECT_TRUE(result.positions.isApprox(proposed / 16.0, 1e-14));
+    EXPECT_NEAR(result.change, -0.000058125, 1e-17);
+}
+
+TEST(DimerSaddleMeritTest, RefusesAnAscendingDirectionWithoutEvaluations)
+{
+    const gpr::Coord current = gpr::Coord::Zero(1, 3);
+    const gpr::Coord gradient = Eigen::RowVector3d(0.01, 0.04, 0.001);
+    const gpr::Coord proposed = Eigen::RowVector3d(-0.01, 0.04, 0.03);
+    const gpr::Coord axis = Eigen::RowVector3d(1.0, 0.0, 0.0);
+    std::size_t evaluations = 0;
+    const auto result = atmd::backtrackDimerSaddleMerit(
+        current, proposed, gradient, axis, -2.0,
+        [&](const gpr::Coord&) {
+            ++evaluations;
+            return -1.0;
+        });
+    EXPECT_FALSE(result.accepted);
+    EXPECT_EQ(evaluations, 0u);
+    EXPECT_EQ(result.evaluations, 0u);
+}
+
+TEST(DimerSaddleMeritTest, StopsAtCoordinateResolutionForNonfiniteEnergy)
+{
+    const gpr::Coord current = gpr::Coord::Zero(1, 3);
+    const gpr::Coord gradient = Eigen::RowVector3d(0.01, 0.04, 0.001);
+    const gpr::Coord proposed = Eigen::RowVector3d(0.01, -0.04, -0.03);
+    const gpr::Coord axis = Eigen::RowVector3d(1.0, 0.0, 0.0);
+    const auto result = atmd::backtrackDimerSaddleMerit(
+        current, proposed, gradient, axis, -2.0,
+        [](const gpr::Coord&) {
+            return std::numeric_limits<double>::quiet_NaN();
+        });
+    EXPECT_FALSE(result.accepted);
+    EXPECT_GT(result.evaluations, 0u);
+    EXPECT_LT(result.evaluations, 100u);
+}
+
 TEST(DimerRelaxationProgressCertificateTest,
      PosteriorActionResolutionTracksTheLiveForceScale)
 {
