@@ -7227,6 +7227,7 @@ void AtomicDimerTest::verifyFittedKernelRetainedUntilContradiction()
 // same midpoint until the phase budget.
 void AtomicDimerTest::verifyMeasuredRotationStopsAtResolution()
 {
+    initializeRecoveryCommunicator();
     initializeDimerForFirstStepTrustTest(dimer);
     dimer.max_iter_new_pairs.outer = 12;
     gpr::Observation training;
@@ -7255,35 +7256,32 @@ void AtomicDimerTest::verifyMeasuredRotationStopsAtResolution()
     orientation(0, 5) = 1.0 / std::sqrt(2.0);
     std::size_t measured = 0;
     // Soft, degenerate curvature (-0.008 along any axis in the (x, z)
-    // plane at this separation) plus an oracle force error of amplitude
-    // 3e-5 that varies on a scale far below the separation. The error is
-    // below the curvature times the separation (8e-5), so the sign of the
-    // measured curvature is resolved, and above the perpendicular gradient
-    // difference a resolved mode would leave, so every rotation re-samples
-    // error rather than mode information.
+    // plane) plus a tangential oracle force error. The skew linear error
+    // has zero axial component and a constant eigen-residual on the dimer
+    // circle: 0.006 times the separation, below the 0.008 curvature signal.
+    // The curvature sign is resolved, but no orientation can satisfy the
+    // angular tolerance. The stopping rule must use the measured floor.
     pot::PotentialWrapper oracle([&](long n, const double* r, const int*,
                                      double* force, double* energy, double*,
                                      const double*) {
         ++measured;
         const double z = r[5] - r[2] - 3.5;
         const double x = r[3] - r[0];
-        constexpr double amplitude = 3.0e-5;
-        constexpr double wavenumber = 1.0e4;
+        constexpr double tangential_error = 0.003;
         *energy = -0.002 * z * z - 0.002 * x * x;
         std::fill(force, force + 3 * n, 0.0);
-        force[2] =
-            -0.004 * z + amplitude * std::sin(wavenumber * (1.7 * x + 0.6 * z));
+        force[2] = -0.004 * z + tangential_error * x;
         force[5] = -force[2];
-        force[0] =
-            -0.004 * x + amplitude * std::cos(wavenumber * (z + 0.3 * x));
+        force[0] = -0.004 * x - tangential_error * z;
         force[3] = -force[0];
     });
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
     const auto result =
         dimer.performGPRIterations(midpoint, orientation, oracle);
-    const std::string output = testing::internal::GetCapturedStdout() +
-                               testing::internal::GetCapturedStderr();
+    const std::string output =
+        recoveryRootLog(testing::internal::GetCapturedStdout() +
+                        testing::internal::GetCapturedStderr());
     EXPECT_TRUE(dimer.getConverged()) << output;
     EXPECT_LT(result.first, 0.0) << output;
     EXPECT_NE(output.find("resolving the index with the measured mode"),
@@ -7300,8 +7298,9 @@ void AtomicDimerTest::verifyMeasuredRotationStopsAtResolution()
         ++rounds;
     EXPECT_GE(rounds, 1u) << output;
     EXPECT_LE(rounds, 6u) << output;
-    EXPECT_LE(measured, 2u + 2u * rounds + 1u) << output;
-    EXPECT_EQ(dimer.getTotalForceCalls(), measured);
+    const auto total_measured = totalRecoveryCalls(measured);
+    EXPECT_LE(total_measured, 2u + 2u * rounds + 1u) << output;
+    EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
 }
 
 void AtomicDimerTest::verifyMeasuredRotationIgnoresEnergyResolution()
