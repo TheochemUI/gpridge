@@ -7815,6 +7815,63 @@ TEST_F(AtomicDimerTest, TerminalIndexSuppliesIndependentlyMeasuredLowestMode)
     verifyTerminalIndexSuppliesMeasuredMode();
 }
 
+void AtomicDimerTest::verifyStationaryEnergyBoundHandback()
+{
+    initializeRecoveryCommunicator();
+    initializeDimerForFirstStepTrustTest(dimer, 0.0514221);
+    dimer.max_iter_new_pairs.outer = 8;
+    dimer.setMeasuredEnergyCeiling(0.0);
+    dimer.setUseRgminTranslation(false);
+    gpr::Observation training;
+    for (double distance: {3.0, 3.25, 3.5, 3.75, 4.0}) {
+        gpr::Observation row;
+        row.R = gpr::Coord::Zero(1, 6);
+        row.R(0, 5) = distance;
+        const double z = distance - 3.5;
+        row.E = gpr::FieldMatrixd::Constant(1, 1, 1.0 - z * z);
+        row.G = gpr::Coord::Zero(1, 6);
+        row.G(0, 2) = 2.0 * z;
+        row.G(0, 5) = -2.0 * z;
+        training.append(row);
+    }
+    setObservedDataAndFitGPR(training);
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    gpr::Observation midpoint;
+    midpoint.R = dimer.middle_point_init.R;
+    midpoint.E = gpr::FieldMatrixd::Constant(1, 1, 1.0);
+    midpoint.G = gpr::Coord::Zero(1, 6);
+    const gpr::Coord reference = midpoint.R;
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 2) = -1.0 / std::sqrt(2.0);
+    orientation(0, 5) = 1.0 / std::sqrt(2.0);
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const double z = positions[5] - positions[2] - 3.5;
+        *energy = 1.0 - z * z;
+        std::fill(forces, forces + 3 * n, 0.0);
+        forces[2] = -2.0 * z;
+        forces[5] = 2.0 * z;
+    });
+    dimer.performGPRIterations(midpoint, orientation, oracle);
+    EXPECT_FALSE(dimer.getConverged());
+    EXPECT_EQ(dimer.getRelaxationTerminationReason(),
+              atmd::DimerRelaxationTerminationReason::MeasuredNonDescent);
+    EXPECT_EQ(dimer.phase_history_.size(), 1u);
+    EXPECT_EQ(midpoint.R, reference);
+    EXPECT_DOUBLE_EQ(midpoint.E(0, 0), 1.0);
+    EXPECT_LE(totalRecoveryCalls(calls), 1u);
+    EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(calls));
+}
+
+TEST_F(AtomicDimerTest, StationaryEnergyBoundFailureReturnsWithoutRepeatedFits)
+{
+    verifyStationaryEnergyBoundHandback();
+}
+
 // A handed-over archive spans a whole path; the hyperparameter subset of a
 // seeded search is drawn from the rows within the search's own footprint,
 // not from the path's ends.

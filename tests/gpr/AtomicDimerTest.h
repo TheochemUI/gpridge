@@ -171,6 +171,7 @@ public:
     void verifyMeasuredRotationRetainsActions();
     void verifyMeasuredRotationSurvivesResidualGrowth();
     void verifyTerminalIndexSuppliesMeasuredMode();
+    void verifyStationaryEnergyBoundHandback();
     void verifyHyperparameterPoolFollowsTheFootprint();
     void verifyFixedThetaRefreshConditionsWithoutRebuild();
     void verifyHigherIndexCannotConvergeAfterRecovery(
