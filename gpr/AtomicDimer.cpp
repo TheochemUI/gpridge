@@ -5796,6 +5796,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         if (midpoint_oracle_certified) refit_oracle_midpoint = middle_point;
 
         const double trial_oracle_force = forceNormForConvergence(middle_point);
+        bool energy_ceiling_rejected = false;
         if (midpoint_oracle_certified && final_force_converged &&
             std::isfinite(measured_energy_ceiling_) &&
             middle_point.E.size() > 0 && E_zero_level.size() > 0) {
@@ -5807,6 +5808,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         << measured_energy_ceiling_
                         << " eV; not accepted as the sought saddle.\n";
                 converged_above_energy_ceiling_ = true;
+                energy_ceiling_rejected = true;
                 final_force_converged = false;
             }
         }
@@ -5864,6 +5866,25 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             rec.oracle_certified = midpoint_oracle_certified;
             rec.measured_descent_certified = measured_descent_certified;
             phase_history_.push_back(rec);
+        }
+
+        if (energy_ceiling_rejected) {
+            // Force stationarity cannot repair an incompatible energy
+            // bound by taking more force-reduction steps. A measured
+            // higher-index escape can change the stationary point; an
+            // unresolved or index-one point belongs to path recovery.
+            gpr::Observation recovery;
+            if (want_second_negative_mode_ &&
+                !resolve_terminal_index(recovery) &&
+                !dimerGeometriesCoincide(recovery.R, middle_point.R)) {
+                retain_measured_recovery(recovery);
+                continue;
+            }
+            log_man << "Measured-energy ceiling: stationary candidate "
+                       "requires path recovery.\n";
+            relaxation_termination_reason_ =
+                DimerRelaxationTerminationReason::MeasuredNonDescent;
+            break;
         }
 
         const DimerOracleProgressAction oracle_progress_action =
