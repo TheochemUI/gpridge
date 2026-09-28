@@ -1912,7 +1912,11 @@ public:
     }
     [[nodiscard]] Eigen::VectorXd trainingInverseDiagonalForTesting() const
     {
-        return unpermuteTrainingVector(training_inverse_diagonal_);
+        return unpermuteTrainingVector(trainingInverseDiagonalInFactorLayout());
+    }
+    [[nodiscard]] std::size_t inverseDiagonalBuildsForTesting() const noexcept
+    {
+        return inverse_diagonal_builds_for_testing_;
     }
     void resetHssvdAppendCountersForTesting() const noexcept
     {
@@ -3987,12 +3991,17 @@ protected:
     /// TheMeasuredCartesianResidual free a wild pointer (layout-sensitive
     /// corruption under investigation, see the ticket).
     std::size_t distributed_factor_appends_for_testing_ = 0;
-    /// Inverse diagonal in factor order, invalidated by every full rebuild.
-    Eigen::VectorXd training_inverse_diagonal_;
+    /// Lazily materialized inverse diagonal in factor order, invalidated by
+    /// every full rebuild. The unit-calibration bound needs only diag(L).
+    mutable Eigen::VectorXd training_inverse_diagonal_;
     std::size_t inverse_diagonal_appends_for_testing_ = 0;
     void extendTrainingInverseDiagonal(Eigen::Index old_order,
                                        Eigen::Index new_order);
     std::size_t band_influence_factor_reuses_for_testing_ = 0;
+    mutable std::size_t inverse_diagonal_builds_for_testing_ = 0;
+    [[nodiscard]] const Eigen::VectorXd&
+    trainingInverseDiagonalInFactorLayout() const;
+    [[nodiscard]] Eigen::VectorXd trainingCholeskyDiagonal() const;
 };
 
 } /* namespace gpr */
