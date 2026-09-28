@@ -170,7 +170,7 @@ public:
     void verifyMeasuredRotationIgnoresEnergyResolution();
     void verifyMeasuredRotationRetainsActions();
     void verifyMeasuredRotationSurvivesResidualGrowth();
-    void verifyTerminalIndexSuppliesMeasuredMode();
+    void verifyTerminalIndexSuppliesMeasuredMode(bool retain_certified = false);
     void verifyStationaryEnergyBoundHandback();
     void verifyHyperparameterPoolFollowsTheFootprint();
     void verifyFixedThetaRefreshConditionsWithoutRebuild();

@@ -7753,7 +7753,8 @@ TEST_F(AtomicDimerTest, MeasuredRotationContinuesThroughRisingRitzResidual)
     verifyMeasuredRotationSurvivesResidualGrowth();
 }
 
-void AtomicDimerTest::verifyTerminalIndexSuppliesMeasuredMode()
+void AtomicDimerTest::verifyTerminalIndexSuppliesMeasuredMode(
+    bool retain_certified)
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
@@ -7779,8 +7780,18 @@ void AtomicDimerTest::verifyTerminalIndexSuppliesMeasuredMode()
     rotation /= 3.0;
     const Eigen::MatrixXd modes = physical * rotation;
     const Eigen::Vector3d eigenvalues(-4.0, 1.0, 60.0);
-    const Eigen::MatrixXd hessian =
+    Eigen::MatrixXd hessian =
         modes * eigenvalues.asDiagonal() * modes.transpose();
+    Eigen::VectorXd expected_mode = modes.col(0);
+    if (retain_certified) {
+        // Match the oracle's unstable direction to the surrogate proposal.
+        // The measured pair then certifies rotation before the index stencil.
+        dimer.max_iter_relax_rot.inner = 0;
+        expected_mode =
+            dimer.estimateLowestModeFromGP(reference).first.row(0).transpose();
+        hessian = 60.0 * physical * physical.transpose() -
+                  64.0 * expected_mode * expected_mode.transpose();
+    }
     std::size_t calls = 0;
     pot::PotentialWrapper oracle([&](long n, const double* positions,
                                      const int*, double* forces, double* energy,
@@ -7803,16 +7814,22 @@ void AtomicDimerTest::verifyTerminalIndexSuppliesMeasuredMode()
     EXPECT_TRUE(dimer.getConverged());
     EXPECT_TRUE(dimer.isMinModeAngleCertified());
     EXPECT_NEAR(result.first, eigenvalues(0), 1e-9);
-    EXPECT_NEAR(std::abs(orientation.row(0).dot(modes.col(0))), 1.0, 1e-10);
+    EXPECT_NEAR(std::abs(orientation.row(0).dot(expected_mode)), 1.0, 1e-10);
     EXPECT_EQ(midpoint.R, reference);
     EXPECT_LE(totalRecoveryCalls(calls), 8u);
     EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(calls));
     EXPECT_EQ(dimer.measured_rotation_rounds_, 0u);
+    if (retain_certified) EXPECT_LE(totalRecoveryCalls(calls), 7u);
 }
 
 TEST_F(AtomicDimerTest, TerminalIndexSuppliesIndependentlyMeasuredLowestMode)
 {
     verifyTerminalIndexSuppliesMeasuredMode();
+}
+
+TEST_F(AtomicDimerTest, TerminalIndexRetainsTheMeasuredCertifiedDirection)
+{
+    verifyTerminalIndexSuppliesMeasuredMode(true);
 }
 
 void AtomicDimerTest::verifyStationaryEnergyBoundHandback()
