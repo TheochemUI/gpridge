@@ -5451,7 +5451,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                            recovery, &measured_mode))
             return false;
         certified_index_midpoint = middle_point;
-        if (measured_mode.size() == orient.size() && measured_mode.allFinite()) {
+        if (measured_mode.size() == orient.size() &&
+            measured_mode.allFinite()) {
             orient = measured_mode;
             updateLocation(orient, middle_point.R, image1.R);
             evaluateAccurateEnergyAndForce(image1, potential,

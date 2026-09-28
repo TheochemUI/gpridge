@@ -7777,14 +7777,16 @@ void AtomicDimerTest::verifyTerminalIndexSuppliesMeasuredMode()
     rotation /= 3.0;
     const Eigen::MatrixXd modes = physical * rotation;
     const Eigen::Vector3d eigenvalues(-4.0, 1.0, 60.0);
-    const Eigen::MatrixXd hessian = modes * eigenvalues.asDiagonal() * modes.transpose();
+    const Eigen::MatrixXd hessian =
+        modes * eigenvalues.asDiagonal() * modes.transpose();
     std::size_t calls = 0;
     pot::PotentialWrapper oracle([&](long n, const double* positions,
                                      const int*, double* forces, double* energy,
                                      double*, const double*) {
         ++calls;
         const Eigen::VectorXd delta =
-            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) - reference.row(0).transpose();
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
+            reference.row(0).transpose();
         const Eigen::VectorXd gradient = hessian * delta;
         *energy = 0.5 * delta.dot(gradient);
         Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -gradient;
@@ -7794,7 +7796,8 @@ void AtomicDimerTest::verifyTerminalIndexSuppliesMeasuredMode()
     midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
     midpoint.G = gpr::Coord::Zero(1, reference.cols());
     gpr::Coord orientation = physical.col(0).transpose();
-    const auto result = dimer.performGPRIterations(midpoint, orientation, oracle);
+    const auto result =
+        dimer.performGPRIterations(midpoint, orientation, oracle);
     EXPECT_TRUE(dimer.getConverged());
     EXPECT_TRUE(dimer.isMinModeAngleCertified());
     EXPECT_NEAR(result.first, eigenvalues(0), 1e-9);
