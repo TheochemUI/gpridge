@@ -3412,7 +3412,6 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     gpr::Coord R_cycle_preceding;
     gpr::Coord orient_cycle_preceding;
     double force_cycle_preceding = std::numeric_limits<double>::infinity();
-    bool translation_restarted_at_current_point = false;
 
     // A stationary-curvature target tightens final force acceptance within
     // the local root basin. Its smaller value does not turn local steps
@@ -3509,13 +3508,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             break;
         }
 
-        // A failed inverse approximation requests a fresh local quadratic
-        // step. Ordinary proposals retain the configured translator.
-        if (!translation_restarted_at_current_point ||
-            !restartLocalTranslation(middle_point.R, approx_obs.G.topRows(1),
-                                     orient, R_new, curvature))
-            curvature = performRotationAndTranslationPure(
-                middle_point, approx_obs, orient, R_new, rot_info, trans_info);
+        curvature = performRotationAndTranslationPure(
+            middle_point, approx_obs, orient, R_new, rot_info, trans_info);
 
         // Bail out cleanly on degenerate GP states. A non-finite curvature
         // (e.g. harmonic-no-saddle test fixtures, or a near-singular GP
@@ -3705,7 +3699,6 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                       proposed_force_variance, posterior_action_force_scale);
         bool have_residual_slope = false;
         bool transverse_instability = false;
-        bool retained_subspace_changed_index = false;
         double residual_slope = std::numeric_limits<double>::quiet_NaN();
         const auto proposal_residual_slope = [&]() {
             if (have_residual_slope) return residual_slope;
@@ -3747,8 +3740,6 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                                     modes.col(1), atoms_config);
                             transverse_instability =
                                 negative_pair && values(1) < 0.0;
-                            retained_subspace_changed_index =
-                                negative_pair && values(1) >= 0.0;
                         }
                         if (!transverse_instability)
                             transverse_instability =
@@ -3776,22 +3767,6 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             // saddle merit controls overshoot while allowing transverse
             // descent whose force residual increases.
             const double slope = proposal_residual_slope();
-            if (std::isfinite(slope) && slope >= 0.0 && inner_iter > 0 &&
-                !retained_subspace_changed_index &&
-                !translation_restarted_at_current_point) {
-                // A positive inverse approximation can still send the force
-                // residual uphill. Resolve the current quadratic model
-                // before classifying transverse escape.
-                resetTranslationHistory(trans_info);
-                trans_info.num_cg_iter = middle_point.R.cols();
-                trans_info.num_lbfgs_iter = middle_point.R.cols();
-                rot_info.clear();
-                translation_restarted_at_current_point = true;
-                log_man << "Restarted local dimer translation after "
-                           "nonnegative force-residual slope "
-                        << slope << ".\n";
-                continue;
-            }
             if (std::isfinite(slope) && slope >= 0.0 &&
                 transverse_instability && approx_obs.E.size() > 0 &&
                 std::isfinite(approx_obs.E(0, 0))) {
@@ -3991,7 +3966,6 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         orient_cycle_preceding = orient;
         force_cycle_preceding = force_now;
         middle_point.R = R_new;
-        translation_restarted_at_current_point = false;
 
         if (stop_after_first_action) break;
 
