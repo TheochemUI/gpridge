@@ -118,7 +118,7 @@ void SketchedHessianH0::rebuild(const HessianVectorProductFn& hvp)
     // HvP range is rank-deficient (Frangella-Tropp-Udell 2023, eq.
     // 2.4).
     Eigen::MatrixXd mid = Omega_.transpose() * Y_;
-    mid = 0.5 * (mid + mid.transpose());
+    mid = (0.5 * (mid + mid.transpose())).eval();
     mid.diagonal().array() += tikhonov_eps_;
     mid_ldlt_.compute(mid);
     if (mid_ldlt_.info() != Eigen::Success) {
