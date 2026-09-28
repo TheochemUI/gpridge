@@ -1023,7 +1023,7 @@ void AtomicDimerTest::verifyCurvatureStateReset(bool clear)
     dimer.execute(potential);
     EXPECT_EQ(dimer.last_certificate_hessian_.size(), 0);
     EXPECT_DOUBLE_EQ(dimer.stop_citeria_dimer.force, 0.2);
-    EXPECT_TRUE(dimer.isFinalConvergenceReached());
+    EXPECT_TRUE(dimer.getConverged());
     EXPECT_LT(dimer.getLatestModeCurvature(), 0.0);
 }
 
