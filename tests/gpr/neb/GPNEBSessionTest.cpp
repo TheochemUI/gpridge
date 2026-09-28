@@ -291,10 +291,10 @@ TEST(GPNEBTest, ConsistentBandRowsConditionWithoutChangingTheFittedKernel)
     const gpr::Coord proposed_gradient = acquired.G;
     double sd = 0.0;
     using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
-    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(
-                  acquired, ConvergenceNormType::MAX_FORCE_ON_ATOM, nullptr,
-                  &sd),
-              Verdict::Consistent);
+    ASSERT_EQ(
+        session.gp.measuredRowsAgreeWithPosterior(
+            acquired, ConvergenceNormType::MAX_FORCE_ON_ATOM, nullptr, &sd),
+        Verdict::Consistent);
     ASSERT_GT(sd, 0.0);
     acquired.G(0, 2) -= 0.5 * sd;
     acquired.G(0, 5) += 0.5 * sd;
@@ -319,10 +319,10 @@ TEST(GPNEBTest, ConsistentBandRowsConditionWithoutChangingTheFittedKernel)
     contradicted.R(0, 5) += 0.17;
     session.gp.calculatePotentialDispatched(contradicted);
     const gpr::Observation prediction = contradicted;
-    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(
-                  contradicted, ConvergenceNormType::MAX_FORCE_ON_ATOM,
-                  nullptr, &sd),
-              Verdict::Consistent);
+    ASSERT_EQ(
+        session.gp.measuredRowsAgreeWithPosterior(
+            contradicted, ConvergenceNormType::MAX_FORCE_ON_ATOM, nullptr, &sd),
+        Verdict::Consistent);
     ASSERT_GT(sd, 0.0);
     contradicted.G(0, 2) -= 10.0 * sd;
     contradicted.G(0, 5) += 10.0 * sd;
@@ -861,16 +861,14 @@ TEST(GPNEBTest, RefinedInitialDesignRetainsPurchasedRowsWithoutRepeatingCalls)
                   0);
     EXPECT_EQ(session.training_obs.R.rows(), 5);
     session.syncTrainingMultiplicity();
-    EXPECT_EQ(session.training_multiplicity,
-              (std::vector<int>(5, 1)));
+    EXPECT_EQ(session.training_multiplicity, (std::vector<int>(5, 1)));
     const auto revision = session.trainingRevision();
     const auto repeated =
         gpr::neb::gpNEB(oracle, initial, final, 3, config, &session);
     EXPECT_EQ(repeated.oracle_calls, 0);
     EXPECT_EQ(calls, 5);
     EXPECT_EQ(session.trainingRevision(), revision);
-    EXPECT_EQ(session.training_multiplicity,
-              (std::vector<int>(5, 1)));
+    EXPECT_EQ(session.training_multiplicity, (std::vector<int>(5, 1)));
 }
 
 TEST(GPNEBTest, ActiveLearningSessionMergesDuplicateGlobalRowsWeighted)
@@ -944,7 +942,8 @@ TEST(GPNEBTest, RepeatedImageMeasurementUpdatesEverySelectedPosterior)
 
     ASSERT_EQ(session.training_obs.R.rows(), 1);
     EXPECT_DOUBLE_EQ(session.training_obs.E(0, 0), 4.0);
-    EXPECT_TRUE(session.training_obs.G.row(0).isApprox(2.0 * gradient.transpose()));
+    EXPECT_TRUE(
+        session.training_obs.G.row(0).isApprox(2.0 * gradient.transpose()));
     ASSERT_EQ(session.training_multiplicity.size(), 1u);
     EXPECT_EQ(session.training_multiplicity[0], 2);
     EXPECT_GT(session.trainingRevision(), revision);
@@ -2371,8 +2370,8 @@ TEST(GPNEBTest, HssvdImageLeaseRetainsActivePosteriorAcrossOwnerSwitches)
         gp.updateModelWithFullData(background);
         ASSERT_GT(gp.hssvdBasisObservationCountForTesting(), 0);
         ASSERT_TRUE(gp.conditionActivePosterior(
-            full, std::make_shared<gpr::Sexpat>(
-                      gp.getSexpAtCovarianceFunction())));
+            full,
+            std::make_shared<gpr::Sexpat>(gp.getSexpAtCovarianceFunction())));
         prediction.R = base.transpose();
         prediction.R(0, 5) += 0.42;
         gp.calculatePotentialDispatched(prediction);
@@ -2457,16 +2456,16 @@ TEST(GPNEBTest, ModelLeaseRestoresPhysicalPosteriorAfterBurstRefit)
                 gpr::Observation burst = model.observations();
                 burst.E.array() += 12.0;
                 burst.E(0, 0) += 4.0;
-                gp.setHyperparameters(burst, session.atoms_config, false,
-                                      false, false);
+                gp.setHyperparameters(burst, session.atoms_config, false, false,
+                                      false);
                 ASSERT_GT(std::abs(gp.outputScale() - scale), 1.0);
                 gp.updateModelWithFullData(burst);
             }
             EXPECT_DOUBLE_EQ(gp.outputMean(), mean);
             EXPECT_DOUBLE_EQ(gp.outputScale(), scale);
             EXPECT_DOUBLE_EQ(gp.likelihoodNoiseVariance(), noise);
-            EXPECT_DOUBLE_EQ(gp.getConstantCovarianceFunction().getConstSigma2(),
-                             0.2);
+            EXPECT_DOUBLE_EQ(
+                gp.getConstantCovarianceFunction().getConstSigma2(), 0.2);
             EXPECT_EQ(covariance.geodesicHeatKernel(), heat);
             EXPECT_TRUE(gp.packInlaHyperparameters().isApprox(theta, 1e-14));
             gpr::Observation restored;
@@ -2562,7 +2561,8 @@ TEST(GPNEBTest, ImageLeaseInheritsPhysicalFrameWithoutThetaChange)
                 gradient(5) = 2.0 * displacement;
                 gradient(2) = -gradient(5);
                 session.appendObservation(1, positions,
-                    -100.0 + displacement * displacement, gradient);
+                                          -100.0 + displacement * displacement,
+                                          gradient);
             }
             session.refitGP(true);
             auto initial_model = session.acquireImageModel(1);
@@ -2574,14 +2574,16 @@ TEST(GPNEBTest, ImageLeaseInheritsPhysicalFrameWithoutThetaChange)
                 auto& global = session.gp;
                 if (component == 0) {
                     global.restoreOutputTransform(global.outputMean() + 3.0,
-                        2.0 * global.outputScale(), true);
+                                                  2.0 * global.outputScale(),
+                                                  true);
                 } else if (component == 1) {
-                    const double physical_noise = global.outputScale() *
-                        global.outputScale() * global.likelihoodNoiseVariance();
-                    EXPECT_EQ(global.setLikelihoodNoiseVariance(
-                                  9.0 * physical_noise),
-                              gpr::GaussianProcessRegression::
-                                  LikelihoodNoiseVarianceUpdate::Updated);
+                    const double physical_noise =
+                        global.outputScale() * global.outputScale() *
+                        global.likelihoodNoiseVariance();
+                    EXPECT_EQ(
+                        global.setLikelihoodNoiseVariance(9.0 * physical_noise),
+                        gpr::GaussianProcessRegression::
+                            LikelihoodNoiseVarianceUpdate::Updated);
                 } else {
                     auto& constant = global.getConstantCovarianceFunction();
                     constant.setConstSigma2(constant.getConstSigma2() + 0.7);
@@ -2594,7 +2596,8 @@ TEST(GPNEBTest, ImageLeaseInheritsPhysicalFrameWithoutThetaChange)
             } else {
                 change_global_frame();
             }
-            ASSERT_TRUE(session.gp.packInlaHyperparameters().isApprox(theta, 0.0));
+            ASSERT_TRUE(
+                session.gp.packInlaHyperparameters().isApprox(theta, 0.0));
             EXPECT_GT(session.imageModelSurrogateRevision(1), image_revision);
             EXPECT_GT(session.globalModelSurrogateRevision(), global_revision);
             session.ensureSingletonForGlobal();
@@ -2681,9 +2684,8 @@ TEST(GPNEBTest, ImageLeaseSharesHyperparameterWeightsAcrossDimerHandback)
         Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
         gradient(5) = 2.0 * displacement;
         gradient(2) = -gradient(5);
-        session.appendObservation(owner, positions,
-                                  -100.0 + displacement * displacement,
-                                  gradient);
+        session.appendObservation(
+            owner, positions, -100.0 + displacement * displacement, gradient);
     };
     for (const double displacement: {-0.15, -0.05, 0.05})
         append(1, displacement);
@@ -2764,9 +2766,9 @@ TEST(GPNEBTest, IntegratedLeaseConditionsCanonicalGlobalRows)
             Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
             gradient(5) = 2.0 * displacement;
             gradient(2) = -gradient(5);
-            session.appendObservation(image, positions,
-                                      -100.0 + displacement * displacement + shift,
-                                      gradient);
+            session.appendObservation(
+                image, positions, -100.0 + displacement * displacement + shift,
+                gradient);
         };
         for (const double displacement: {-0.15, -0.05, 0.05})
             append(1, displacement, 0.0);
@@ -2805,8 +2807,8 @@ TEST(GPNEBTest, IntegratedLeaseConditionsCanonicalGlobalRows)
 TEST(GPNEBTest, ModelLeaseRebuildsHyperparameterPosteriorAfterBurstRefit)
 {
     for (const int owner: {-1, 1}) {
-        for (const auto mode: {gpr::UncertaintyMode::EB,
-                              gpr::UncertaintyMode::LAPLACE}) {
+        for (const auto mode:
+             {gpr::UncertaintyMode::EB, gpr::UncertaintyMode::LAPLACE}) {
             SCOPED_TRACE(owner);
             SCOPED_TRACE(static_cast<int>(mode));
             gpr::neb::ActiveLearningSession session;
@@ -2847,14 +2849,14 @@ TEST(GPNEBTest, ModelLeaseRebuildsHyperparameterPosteriorAfterBurstRefit)
             ASSERT_GT(gp.laplacePosteriorSignatureBuildsForTesting(), 0U);
             gpr::EigenMatrix joint_covariance;
             gp.calculateObservationPosteriorCovariance(prediction.R,
-                                                        joint_covariance);
+                                                       joint_covariance);
             {
                 auto restore = model.scopedParameterRestore();
                 gpr::Observation burst = model.observations();
                 burst.E.array() += 12.0;
                 burst.E(0, 0) += 4.0;
-                gp.setHyperparameters(burst, session.atoms_config, false,
-                                      false, false);
+                gp.setHyperparameters(burst, session.atoms_config, false, false,
+                                      false);
                 gp.updateModelWithFullData(burst);
                 gpr::Observation burst_prediction;
                 burst_prediction.R = prediction.R;
@@ -2875,7 +2877,7 @@ TEST(GPNEBTest, ModelLeaseRebuildsHyperparameterPosteriorAfterBurstRefit)
             EXPECT_EQ(gp.getUncertaintyMode(), mode);
             gpr::EigenMatrix restored_covariance;
             gp.calculateObservationPosteriorCovariance(prediction.R,
-                                                        restored_covariance);
+                                                       restored_covariance);
             EXPECT_TRUE(restored_covariance.isApprox(joint_covariance, 1e-10));
         }
     }
@@ -2898,9 +2900,8 @@ TEST(GPNEBTest, ImageLeaseResynchronizesGlobalParametersChangedDuringBurst)
         Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
         gradient(5) = 2.0 * displacement;
         gradient(2) = -gradient(5);
-        session.appendObservation(1, positions,
-                                  -100.0 + displacement * displacement,
-                                  gradient);
+        session.appendObservation(
+            1, positions, -100.0 + displacement * displacement, gradient);
     }
     session.refitGP(true);
     const double initial_amplitude =
@@ -2943,9 +2944,8 @@ TEST(GPNEBTest, ModelLeaseRestoresActiveCorrectionAfterBurstRefit)
             Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
             gradient(5) = 2.0 * displacement;
             gradient(2) = -gradient(5);
-            session.appendObservation(1, positions,
-                                      -100.0 + displacement * displacement,
-                                      gradient);
+            session.appendObservation(
+                1, positions, -100.0 + displacement * displacement, gradient);
         }
         session.refitGP(true);
         auto model = owner < 0 ? session.acquireGlobalModel()
@@ -2959,8 +2959,8 @@ TEST(GPNEBTest, ModelLeaseRestoresActiveCorrectionAfterBurstRefit)
         background.G = full.G.topRows(2);
         gp.updateModelWithFullData(background);
         ASSERT_TRUE(gp.conditionActivePosterior(
-            full, std::make_shared<gpr::Sexpat>(
-                      gp.getSexpAtCovarianceFunction())));
+            full,
+            std::make_shared<gpr::Sexpat>(gp.getSexpAtCovarianceFunction())));
         gpr::Observation prediction;
         prediction.R = base.transpose();
         prediction.R(0, 5) += 0.04;

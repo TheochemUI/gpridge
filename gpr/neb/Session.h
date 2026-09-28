@@ -490,7 +490,7 @@ struct ActiveLearningSession {
         /// draws update its targets. Invalidate this image's posterior only
         /// when the selected observation changes.
         void refreshSelectedObservation(int global_row,
-                                         const gpr::Observation& global)
+                                        const gpr::Observation& global)
         {
             const auto found = std::find(selected_indices_.begin(),
                                          selected_indices_.end(), global_row);
@@ -499,10 +499,12 @@ struct ActiveLearningSession {
                 std::distance(selected_indices_.begin(), found));
             const bool unchanged =
                 (observations_.R.row(row).array() ==
-                 global.R.row(global_row).array()).all() &&
+                 global.R.row(global_row).array())
+                    .all() &&
                 observations_.E(row, 0) == global.E(global_row, 0) &&
                 (observations_.G.row(row).array() ==
-                 global.G.row(global_row).array()).all();
+                 global.G.row(global_row).array())
+                    .all();
             if (unchanged) return;
             observations_.R.row(row) = global.R.row(global_row);
             observations_.E.row(row) = global.E.row(global_row);
@@ -656,9 +658,8 @@ struct ActiveLearningSession {
         {
             const double effective_noise_sigma2 =
                 gp_ ? gp_->getSigma2() : likelihood_noise_floor_sigma2;
-            (void)synchronizeSurrogateRevision(theta_global,
-                                               effective_noise_sigma2,
-                                               shared_state);
+            (void)synchronizeSurrogateRevision(
+                theta_global, effective_noise_sigma2, shared_state);
             materialized_revision_ = observation_revision_;
             materialized_geometry_prior_revision_ = geometry_prior_revision_;
             materialized_theta_ = theta_global;
@@ -740,10 +741,13 @@ struct ActiveLearningSession {
     [[nodiscard]] SharedParameterState sharedParameterState() const
     {
         if (!initialised) return {};
-        return {gp.lengthScaleFitState(), gp.outputMean(), gp.outputScale(),
+        return {gp.lengthScaleFitState(),
+                gp.outputMean(),
+                gp.outputScale(),
                 gp.likelihoodNoiseVariance(),
                 gp.getConstantCovarianceFunction().getConstSigma2(),
-                gp.outputMeanFrozen(), gp.getUncertaintyMode(),
+                gp.outputMeanFrozen(),
+                gp.getUncertaintyMode(),
                 integratesHyperparameters(gp) ? training_revision_ : 0};
     }
 
@@ -758,7 +762,8 @@ struct ActiveLearningSession {
     [[nodiscard]] bool sharesGlobalHyperparameters(
         const gpr::GaussianProcessRegression& model) const
     {
-        return integratesHyperparameters(gp) && integratesHyperparameters(model) &&
+        return integratesHyperparameters(gp) &&
+               integratesHyperparameters(model) &&
                !gp.getSexpAtCovarianceFunction().usesManifoldChart() &&
                !model.getSexpAtCovarianceFunction().usesManifoldChart();
     }
@@ -1319,7 +1324,7 @@ struct ActiveLearningSession {
     /// Bind an acquired canonical row to an image without treating its reuse
     /// as another draw from the oracle. Image targets use the canonical mean.
     [[nodiscard]] bool attachImageObservation(int image_idx,
-                                               int global_row_index)
+                                              int global_row_index)
     {
         if (image_idx < 0 ||
             image_idx >= static_cast<int>(image_models.size()) ||
@@ -1775,7 +1780,8 @@ struct ActiveLearningSession {
         if (!local_gp) return false;
         const gpr::Observation& local_obs = model.observations();
         if (local_obs.R.rows() == 0) return false;
-        gpr::GaussianProcessRegression::HyperparameterPosterior shared_posterior;
+        gpr::GaussianProcessRegression::HyperparameterPosterior
+            shared_posterior;
         if (sharesGlobalHyperparameters(*local_gp)) {
             ensureSingletonForGlobal();
             shared_posterior = gp.retainHyperparameterPosterior();
@@ -1837,7 +1843,8 @@ struct ActiveLearningSession {
         if (!shared_posterior.empty() &&
             !local_gp->conditionOnHyperparameterPosterior(shared_posterior))
             return false;
-        model.recordMaterialized(theta_global, noise_floor_sigma2, shared_state);
+        model.recordMaterialized(theta_global, noise_floor_sigma2,
+                                 shared_state);
         markActiveModel(i);
         return true;
     }
@@ -1923,9 +1930,8 @@ struct ActiveLearningSession {
         return refitImageGP(i);
     }
 
-    void markModelMaterialized(
-        int owner, const Eigen::VectorXd& theta,
-        const SharedParameterState& shared_state)
+    void markModelMaterialized(int owner, const Eigen::VectorXd& theta,
+                               const SharedParameterState& shared_state)
     {
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         if (owner >= 0 && owner < static_cast<int>(image_models.size())) {
@@ -1992,7 +1998,8 @@ struct ActiveLearningSession {
         class ScopedParameterRestore {
         public:
             explicit ScopedParameterRestore(ModelLease& lease)
-                : lease_(&lease), theta_(lease.gp().packInlaHyperparameters()),
+                : lease_(&lease),
+                  theta_(lease.gp().packInlaHyperparameters()),
                   global_theta_(lease.session_->gp.packInlaHyperparameters()),
                   fit_state_(lease.gp().lengthScaleFitState()),
                   global_shared_state_(lease.session_->sharedParameterState()),
@@ -2043,7 +2050,7 @@ struct ActiveLearningSession {
                         auto& gp = lease_->gp();
                         gp.restoreLengthScaleFitState(fit_state_);
                         gp.restoreOutputTransform(output_mean_, output_scale_,
-                                                   output_mean_frozen_);
+                                                  output_mean_frozen_);
                         gp.setParameters(theta_);
                         (void)gp.setLikelihoodNoiseVariance(physical_noise_);
                         gp.getConstantCovarianceFunction().setConstSigma2(
@@ -2058,9 +2065,8 @@ struct ActiveLearningSession {
                     }
                     // A local model restores the parameter domain it entered
                     // with. A global refit makes that local model stale.
-                    lease_->session_->markModelMaterialized(lease_->owner_,
-                                                            global_theta_,
-                                                            global_shared_state_);
+                    lease_->session_->markModelMaterialized(
+                        lease_->owner_, global_theta_, global_shared_state_);
                     if (!hyperparameter_posterior_.empty() &&
                         (lease_->owner_ >= 0 ||
                          lease_->session_->trainingRevision() ==
@@ -2068,7 +2074,8 @@ struct ActiveLearningSession {
                         !lease_->gp().conditionOnHyperparameterPosterior(
                             hyperparameter_posterior_)) {
                         throw std::logic_error(
-                            "Image handback changes the shared parameter domain");
+                            "Image handback changes the shared parameter "
+                            "domain");
                     }
                 }
                 lease_ = nullptr;
@@ -2086,7 +2093,8 @@ struct ActiveLearningSession {
             bool output_mean_frozen_;
             double physical_noise_ = 0.0;
             double constant_variance_ = 0.0;
-            std::shared_ptr<const gpr::GeodesicHeatEnergyForceKernel> heat_kernel_;
+            std::shared_ptr<const gpr::GeodesicHeatEnergyForceKernel>
+                heat_kernel_;
             gpr::GaussianProcessRegression::HyperparameterPosterior
                 hyperparameter_posterior_;
             gpr::GaussianProcessRegression::ActivePosteriorRestorePoint
@@ -2584,7 +2592,7 @@ struct ActiveLearningSession {
 
 private:
     void mergeRepeatedObservation(int row, double energy,
-                                   const Eigen::VectorXd& gradient)
+                                  const Eigen::VectorXd& gradient)
     {
         // One covariance row represents all repeated draws at its geometry.
         // Every image selecting that row uses the same count-weighted target.
