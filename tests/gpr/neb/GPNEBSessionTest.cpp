@@ -501,8 +501,8 @@ TEST(GPNEBTest, MeasuredRowsCanResolveABroadPredictiveForceDistribution)
     constexpr auto norm = ConvergenceNormType::MAX_FORCE_ON_ATOM;
     using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
     double predictive_sd = 0.0;
-    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(
-                  acquired, norm, nullptr, &predictive_sd),
+    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(acquired, norm, nullptr,
+                                                        &predictive_sd),
               Verdict::Consistent);
     ASSERT_GT(predictive_sd, 8.0 * std::sqrt(session.gp.getSigma2()));
     acquired.G(0, 2) -= 0.5 * predictive_sd;
@@ -510,8 +510,8 @@ TEST(GPNEBTest, MeasuredRowsCanResolveABroadPredictiveForceDistribution)
     session.appendObservation(acquired.R.row(0).transpose(), acquired.E(0, 0),
                               acquired.G.row(0).transpose());
     const double tolerance = 0.5 * predictive_sd;
-    ASSERT_TRUE(session.conditionGPOnResolvedRows(acquired, norm, 6,
-                                                   tolerance));
+    ASSERT_TRUE(
+        session.conditionGPOnResolvedRows(acquired, norm, 6, tolerance));
     EXPECT_EQ(session.gp.getSexpAtCovarianceFunction().combineParameters(),
               theta);
     double posterior_error = 0.0, posterior_sd = 0.0;
@@ -523,7 +523,7 @@ TEST(GPNEBTest, MeasuredRowsCanResolveABroadPredictiveForceDistribution)
     EXPECT_GT(posterior_sd, 0.0);
     EXPECT_TRUE(session.hyperparametersNeedRefit());
     EXPECT_FALSE(session.conditionGPOnResolvedRows(acquired, norm, 6,
-                                                    0.25 * posterior_sd));
+                                                   0.25 * posterior_sd));
 
     gpr::Observation contradicted;
     contradicted.R = base.transpose();
@@ -538,8 +538,8 @@ TEST(GPNEBTest, MeasuredRowsCanResolveABroadPredictiveForceDistribution)
                               contradicted.E(0, 0),
                               contradicted.G.row(0).transpose());
     const auto epoch = session.gp.factorEpoch();
-    EXPECT_FALSE(session.conditionGPOnResolvedRows(contradicted, norm, 7,
-                                                    tolerance));
+    EXPECT_FALSE(
+        session.conditionGPOnResolvedRows(contradicted, norm, 7, tolerance));
     EXPECT_EQ(session.gp.factorEpoch(), epoch);
 }
 
