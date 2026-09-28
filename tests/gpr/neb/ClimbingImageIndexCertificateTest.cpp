@@ -1036,6 +1036,15 @@ TEST(ClimbingImageIndexCertificateTest, BandMidpointsRelaxOffACornerCut)
     EXPECT_NEAR(relaxed.raw_excess, raw.excess, 1e-12);
     EXPECT_LT(relaxed.excess, raw.excess);
     EXPECT_GT(relaxed.excess, -h);
+    ASSERT_EQ(relaxed.segment_variance.size(), raw.segment_variance.size());
+    for (std::size_t i = 0; i < relaxed.segment_variance.size(); ++i) {
+        EXPECT_LE(relaxed.segment_variance[i],
+                  std::max(session.gp.getSigma2(), raw.segment_variance[i]));
+        const Eigen::VectorXd chord = arc.row(i + 1) - arc.row(i);
+        const Eigen::VectorXd midpoint = 0.5 * (arc.row(i + 1) + arc.row(i));
+        EXPECT_NEAR(chord.dot(relaxed.segment_position[i] - midpoint), 0.0,
+                    1e-12);
+    }
 }
 
 namespace {
