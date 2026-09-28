@@ -1,4 +1,5 @@
 prec = 180!;
+dieonerrormode = on!;
 for magnitude in [|1b-20, 1b-10, 1, 1b10, 1b20|] do {
     for coordinate in [|1b-10, 1b-5, 1b-2, 1|] do {
         gradient = round(3 * magnitude * coordinate, D, RN);
@@ -6,9 +7,9 @@ for magnitude in [|1b-20, 1b-10, 1, 1b10, 1b20|] do {
         trial = round(3 * magnitude * round(coordinate + step, D, RN), D, RN);
         change = round(3 * magnitude * step, D, RN);
         predicted = round(magnitude * step, D, RN);
-        error = abs(round(change - predicted, D, RN));
+        forceerror = abs(round(change - predicted, D, RN));
         spread = round(3 * abs(gradient), D, RN);
-        print("CHECK force_trust", error < spread && error > abs(gradient) && abs(trial) > abs(gradient));
+        print("CHECK force_trust", forceerror < spread && forceerror > abs(gradient) && abs(trial) > abs(gradient));
     };
 };
 quit;
