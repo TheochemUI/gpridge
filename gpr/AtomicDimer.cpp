@@ -3601,12 +3601,14 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     gpr_model->prepareMeanHessian(middle_point.R);
                 have_action =
                     hessian &&
-                    hessian((R_new - middle_point.R).row(0).transpose(), hstep) &&
+                    hessian((R_new - middle_point.R).row(0).transpose(),
+                            hstep) &&
                     hstep.size() == middle_point.R.cols() && hstep.allFinite();
             }
             const double slope_seconds =
-                std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - slope_start).count();
+                std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                              slope_start)
+                    .count();
             gp_predict_seconds_ += slope_seconds;
             gp_predict_mean_seconds_ += slope_seconds;
             ++gp_predict_calls_;
