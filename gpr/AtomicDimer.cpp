@@ -715,8 +715,8 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
     const bool fitted_on_full_evidence =
         preserve_seed_kernel_ || uses_external_gp_;
     if (!reinitialize && !curvature_requires_full_refit_ &&
-        !measured_trial_rejected &&
-        fitted_on_full_evidence && retainFittedKernelForConsistentRows()) {
+        !measured_trial_rejected && fitted_on_full_evidence &&
+        retainFittedKernelForConsistentRows()) {
         applyLikelihoodNoiseFloorAfterRefit();
         return;
     }
@@ -741,7 +741,8 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
             << measured_trial_rejected << "\n";
     gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
                                   reinitialize, reinitialize);
-    if (measured_trial_rejected || gpr_model->hasPendingActivePosteriorRefit() ||
+    if (measured_trial_rejected ||
+        gpr_model->hasPendingActivePosteriorRefit() ||
         gpr_model->hasPendingResidualModelRefit() || !restricted_refit ||
         !refreshGPRModelFixedThetaIfObjectiveStationary())
         optimizeGPRModel();
@@ -5593,7 +5594,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
                                     .getLengthScaleRef()
                                     .cols();
-        if (measured_trial_refit_pending || !hasOptimizedCurrentObservedData()) {
+        if (measured_trial_refit_pending ||
+            !hasOptimizedCurrentObservedData()) {
             refitGPRModel(reinitialize_hyperparameters, refit_oracle_midpoint,
                           orient, measured_trial_refit_pending);
             measured_trial_refit_pending = false;
