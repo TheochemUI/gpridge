@@ -159,9 +159,9 @@ TEST_F(DistributedIndexCertificate, EvaluatesEachCartesianProbeOnce)
     EXPECT_TRUE(certificate.verified) << certificate.reason;
     EXPECT_TRUE(certificate.certified) << certificate.reason;
     EXPECT_EQ(certificate.rounds, 3);
-    EXPECT_EQ(certificate.local_spectrum_samples,
-              (gpr::optim::detail::kSpectrumSamples + ranks - 1 - rank) /
-                  ranks);
+    EXPECT_EQ(
+        certificate.local_spectrum_samples,
+        (gpr::optim::detail::kSpectrumSamples + ranks - 1 - rank) / ranks);
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> exact(
         reference.hessian());
     ASSERT_EQ(exact.info(), Eigen::Success);
@@ -219,7 +219,7 @@ TEST_F(DistributedIndexCertificate, ConditionsCertifiedRowsAtFittedParameters)
 }
 
 void verifySpectrumSampling(const gpr::linalg::MpiContext& context,
-                              Eigen::Index dimension)
+                            Eigen::Index dimension)
 {
     Eigen::MatrixXd prior = Eigen::MatrixXd::Identity(dimension, dimension);
     prior(0, 0) = -2.0;
@@ -238,9 +238,9 @@ void verifySpectrumSampling(const gpr::linalg::MpiContext& context,
     ASSERT_TRUE(serial.valid);
     ASSERT_TRUE(distributed.valid);
     EXPECT_EQ(serial.local_samples, gpr::optim::detail::kSpectrumSamples);
-    EXPECT_EQ(distributed.local_samples,
-              (gpr::optim::detail::kSpectrumSamples + context.nprocs - 1 -
-               context.rank) / context.nprocs);
+    EXPECT_EQ(distributed.local_samples, (gpr::optim::detail::kSpectrumSamples +
+                                          context.nprocs - 1 - context.rank) /
+                                             context.nprocs);
     EXPECT_EQ((serial.curvatures - distributed.curvatures).norm(), 0.0);
     EXPECT_EQ((serial.spreads - distributed.spreads).norm(), 0.0);
     EXPECT_EQ((serial.floors - distributed.floors).norm(), 0.0);
@@ -277,7 +277,7 @@ TEST(DistributedCurvatureSpectrum, UsesOnlyTheSuppliedProcessGroup)
     ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &group),
               MPI_SUCCESS);
     verifySpectrumSampling(gpr::linalg::MpiContext::fromCommunicator(group),
-                            7 + color);
+                           7 + color);
     EXPECT_EQ(MPI_Comm_free(&group), MPI_SUCCESS);
 }
 #endif
