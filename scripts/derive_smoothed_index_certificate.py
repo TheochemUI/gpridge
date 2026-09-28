@@ -194,6 +194,22 @@ def main() -> None:
     spread = sp.Symbol("D_s", positive=True)
     target = sp.solve(sp.Eq(discriminant, spread), f)[0]
     assert sp.simplify(target - (lam**2 - spread) / (2 * b)) == 0
+    # The spread depends on the target force through the cubic uncertainty.
+    # Solve A - B t = sqrt(Z^2 + S^2 t^2), with A > Z >= 0. Rationalizing
+    # the smaller root covers B = 0 and avoids cancellation when A ~= Z.
+    A, B, Z, S = sp.symbols("A B Z S", nonnegative=True)
+    margin = A**2 - Z**2
+    radical = sp.sqrt(B**2 * Z**2 + S**2 * margin)
+    t = margin / (A * B + radical)
+    assert sp.simplify((A - B * t)**2 - Z**2 - S**2 * t**2) == 0
+    # The remaining mean discriminant is nonnegative, selecting the
+    # unsquared equation as well as its quadratic elimination.
+    assert sp.simplify(A - B * t - (A * radical + B * Z**2) /
+                       (A * B + radical)) == 0
+    ratio = Z / A
+    scaled = (A - Z) * (1 + ratio) / (
+        B + sp.sqrt((B * ratio)**2 + S**2 * (1 - ratio) * (1 + ratio)))
+    assert sp.simplify(scaled - t) == 0
     print("smoothed index certificate: prior invariance, posterior, marginal "
           "bracket, eigenvalue spread, level repulsion, stationary curvature "
           "and force target verified")
