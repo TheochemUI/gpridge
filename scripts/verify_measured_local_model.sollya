@@ -1,0 +1,15 @@
+prec = 256!;
+/* Binary64 reference values with large independent energy and force offsets. */
+for scale in [|1e-12,1,1e12|] do {
+  for offset in [|-1e16,1,1e16|] do {
+    measured_energy = round(0.005*scale,D,RN);
+    measured_gradient = round(0.1*scale,D,RN);
+    predicted_energy = round(offset,D,RN);
+    predicted_gradient = round(-offset,D,RN);
+    local_energy = round(measured_energy + round(predicted_energy-predicted_energy,D,RN),D,RN);
+    local_gradient = round(measured_gradient + round(predicted_gradient-predicted_gradient,D,RN),D,RN);
+    print("CHECK measured_energy", local_energy == measured_energy);
+    print("CHECK measured_gradient", local_gradient == measured_gradient);
+  };
+};
+quit;

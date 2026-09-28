@@ -30,3 +30,4 @@ import GprOptim.BandRtr
 import GprOptim.RichardsonCurvature
 import GprOptim.RobustRowWeight
 import GprOptim.RectangularCovariance
+import GprOptim.MeasuredLocalModel
