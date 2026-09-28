@@ -182,9 +182,9 @@ Eigen::VectorXd anchor()
     return x;
 }
 
-gpr::neb::ClimbingImageIndexCertificate runCertificate(const Eigen::Vector3d& k,
-                                                       bool radial_only = false,
-                                                       double oracle_step = 1e-3)
+gpr::neb::ClimbingImageIndexCertificate runCertificate(
+    const Eigen::Vector3d& k, bool radial_only = false,
+    double oracle_step = 1e-3)
 {
     using gpr::geometry::PrimitiveInternal;
     auto set = std::make_shared<gpr::geometry::InternalCoordinateSet>(
@@ -247,11 +247,11 @@ gpr::neb::ClimbingImageIndexCertificate runCertificate(const Eigen::Vector3d& k,
              8.0 * mean_probes.G.row(4 * j + 2) - mean_probes.G.row(4 * j + 3))
                 .transpose() /
             (12.0 * mean_step);
-    const Eigen::MatrixXd physical =
-        gpr::optim::physicalCurvatureBasis(x0.transpose(), session.atoms_config);
+    const Eigen::MatrixXd physical = gpr::optim::physicalCurvatureBasis(
+        x0.transpose(), session.atoms_config);
     const Eigen::MatrixXd reduced =
-        physical.transpose() * (0.5 * (mean_hessian + mean_hessian.transpose())) *
-        physical;
+        physical.transpose() *
+        (0.5 * (mean_hessian + mean_hessian.transpose())) * physical;
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> reference(reduced);
     const auto [e0, g0] = oracle(x0);
     const auto certificate = gpr::neb::certifyClimbingImageIndex(
