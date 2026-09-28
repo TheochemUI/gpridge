@@ -7677,8 +7677,8 @@ void AtomicDimerTest::verifyFixedThetaRefreshRetainsActiveCorrection()
     };
     dimer.all_obs.append(measured(0.1));
     ASSERT_TRUE(model->conditionActivePosterior(
-        dimer.all_obs, std::make_shared<gpr::Sexpat>(
-                           model->getSexpAtCovarianceFunction())));
+        dimer.all_obs,
+        std::make_shared<gpr::Sexpat>(model->getSexpAtCovarianceFunction())));
     ASSERT_TRUE(model->hasActivePosterior());
     ASSERT_TRUE(model->trainingFactorAppendable(dimer.all_obs.R.rows() + 1));
     const auto retained = model->retainActivePosterior();
