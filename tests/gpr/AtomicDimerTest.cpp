@@ -3346,8 +3346,8 @@ TEST(SpectralTrustRegionTest, RequestsLargestUnresolvedForceComponent)
     const Eigen::MatrixXd modes = Eigen::MatrixXd::Identity(4, 4);
     Eigen::VectorXd force(4);
     force << 0.4, -0.9, 0.1, 0.8;
-    const auto result = gpr::optim::spectralTrustRegionStep(
-        curvatures, modes, 0, force, 1.0, {});
+    const auto result = gpr::optim::spectralTrustRegionStep(curvatures, modes,
+                                                            0, force, 1.0, {});
     ASSERT_TRUE(result.valid);
     EXPECT_EQ(result.request, 1);
     EXPECT_EQ(result.flat, 2);
@@ -3367,8 +3367,7 @@ TEST(SpectralTrustRegionTest, MeasuredNegativeHardCaseReachesTheBoundary)
         force << 0.6, 0.0, 1.0;
         force *= scale;
         const auto result = gpr::optim::spectralTrustRegionStep(
-            curvatures, modes, 0, force, 1.0,
-            {{modes.col(1), -scale}});
+            curvatures, modes, 0, force, 1.0, {{modes.col(1), -scale}});
         ASSERT_TRUE(result.valid);
         EXPECT_TRUE(result.descends_measured);
         EXPECT_EQ(result.flat, 0);
@@ -3383,11 +3382,15 @@ TEST(SpectralTrustRegionTest, MeasuredNegativeHardCaseReachesTheBoundary)
         translated_force(0) *= -1.0;
         const double model =
             -translated_force.dot(result.step) +
-            0.5 * result.step.dot(modified_curvatures.cwiseProduct(result.step));
+            0.5 *
+                result.step.dot(modified_curvatures.cwiseProduct(result.step));
         EXPECT_NEAR(model / scale, -0.66, 1e-14);
-        EXPECT_NEAR(((modified_curvatures.array() + result.sigma).matrix()
-                         .cwiseProduct(result.step) - translated_force)
-                        .norm() / scale,
+        EXPECT_NEAR(((modified_curvatures.array() + result.sigma)
+                         .matrix()
+                         .cwiseProduct(result.step) -
+                     translated_force)
+                            .norm() /
+                        scale,
                     0.0, 1e-14);
     }
 }
