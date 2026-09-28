@@ -159,6 +159,9 @@ TEST_F(DistributedIndexCertificate, EvaluatesEachCartesianProbeOnce)
     EXPECT_TRUE(certificate.verified) << certificate.reason;
     EXPECT_TRUE(certificate.certified) << certificate.reason;
     EXPECT_EQ(certificate.rounds, 3);
+    EXPECT_EQ(certificate.local_spectrum_samples,
+              (gpr::optim::detail::kSpectrumSamples + ranks - 1 - rank) /
+                  ranks);
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> exact(
         reference.hessian());
     ASSERT_EQ(exact.info(), Eigen::Success);

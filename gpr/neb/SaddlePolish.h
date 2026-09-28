@@ -67,6 +67,8 @@ struct ClimbingImageIndexCertificate {
     int rounds = 0;         ///< Hessian-vector products taken
     bool verified = false;  ///< the complete non-rigid subspace was evaluated
     int oracle_calls = 0;
+    /// Samples owned by this process in the reported spectrum calculation.
+    Eigen::Index local_spectrum_samples = 0;
     Eigen::VectorXd mode1;
     Eigen::VectorXd mode2;
     Eigen::VectorXd displaced_positions;  ///< non-empty for a resolved escape
