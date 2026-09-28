@@ -113,6 +113,22 @@ for alpha in (1, sp.Rational(1, 2), sp.Rational(1, 4), sp.Rational(1, 8)):
     assert sp.simplify((overshoot_merit - armijo).subs(step, alpha)) > 0
 assert sp.simplify((overshoot_merit - armijo).subs(step, sp.Rational(1, 16))) < 0
 
+# A positive inverse approximation preserves merit descent but does not
+# preserve descent of the squared force. A reflected-gradient restart
+# restores residual descent on an index-one quadratic.
+local_hessian = sp.diag(-1, 100, 1)
+local_gradient = epsilon * sp.Matrix([-10, -1, 0])
+reflection = sp.diag(-1, 1, 1)
+inverse_approximation = sp.Matrix(
+    [[1, sp.Rational(9, 10), 0], [sp.Rational(9, 10), 1, 0], [0, 0, 1]]
+)
+assert inverse_approximation.is_positive_definite
+preconditioned = -inverse_approximation * reflection * local_gradient
+restarted = -reflection * local_gradient
+assert sp.simplify(local_gradient.dot(local_hessian * preconditioned)) == 709 * epsilon**2
+assert sp.simplify((reflection * local_gradient).dot(preconditioned)) == -83 * epsilon**2
+assert sp.simplify(local_gradient.dot(local_hessian * restarted)) == -200 * epsilon**2
+
 print(
     json.dumps(
         {
@@ -126,6 +142,8 @@ print(
             "mixed_direction_counterexample": str(mixed_change),
             "local_saddle_merit_overshoot": str(overshoot_merit),
             "local_saddle_merit_accepted_scale": "1/16",
+            "positive_preconditioner_residual_slope": "709 * epsilon^2",
+            "reflected_gradient_restart_residual_slope": "-200 * epsilon^2",
             "scope": "Norm identities and stopping-policy counterexamples; no claim of search convergence.",
         },
         indent=2,
