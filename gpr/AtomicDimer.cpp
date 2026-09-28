@@ -1179,22 +1179,14 @@ bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
     // Reorthogonalized residual expansion retains every measured direction
     // at this geometry. Finite differences need not form a symmetric linear
     // map: its symmetric projection proposes a mode, never a certificate.
-    if (basis.cols() < physical.cols()) {
-        Eigen::VectorXd direction = project(
-            (image1.G.row(0) - midpoint.G.row(0)).transpose() / dimer_sep);
-        const double scale = direction.stableNorm();
-        for (int pass = 0; pass < 2; ++pass)
-            direction -= basis * (basis.transpose() * direction).eval();
-        const double norm = direction.stableNorm();
-        const double roundoff =
-            64.0 * std::numeric_limits<double>::epsilon() * dimension * scale;
-        if (norm > roundoff && std::isfinite(norm)) {
-            direction /= norm;
-            gpr::Observation endpoint;
-            endpoint.R = midpoint.R + dimer_sep * direction.transpose();
-            evaluate(endpoint);
-            append(direction, endpoint);
-        }
+    const Eigen::VectorXd direction = gpr::optim::measuredModeExpansion(
+        basis, physical,
+        (image1.G.row(0) - midpoint.G.row(0)).transpose() / dimer_sep);
+    if (direction.size()) {
+        gpr::Observation endpoint;
+        endpoint.R = midpoint.R + dimer_sep * direction.transpose();
+        evaluate(endpoint);
+        append(direction, endpoint);
     }
     const auto spectrum = gpr::optim::analyzeMeasuredCurvature(basis, actions);
     if (!spectrum.valid)
@@ -5520,7 +5512,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         gpr::PhaseTimers::reset();
 
         if (measured_rotation_pending) {
-            const double previous_measured_curvature = latest_mode_curvature_;
             bool certified =
                 refineMeasuredMode(middle_point, orient, potential);
             curvature = latest_mode_curvature_;
@@ -5537,19 +5528,14 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     << ", residual " << final_rotation_residual_
                     << ", fixed midpoint force "
                     << forceNormForConvergence(middle_point) << ".\n";
-            // A modified-Newton rotation toward a resolved eigenvector
-            // lowers the measured residual every round. A round that does
-            // not lower it has reached what the measurements resolve: the
-            // residual is at the oracle's force resolution or the lowest
-            // eigenvalue is degenerate and rotating within its eigenspace
-            // changes nothing. Either way the best measured mode stands and
-            // the index question goes to the measured subspace stencil.
-            // The rigid complement bounds the rounds outright: as many
-            // measured actions span it.
-            const Eigen::Index measured_span =
-                projectedCartesianBasis(middle_point.R, middle_point.R.cols(),
-                                        atoms_config)
-                    .cols();
+            // Krylov eigen-residuals need not decrease as their subspace
+            // grows. Continue while the measured action supplies an
+            // independent direction; an invariant or complete subspace
+            // hands the sign question to the measured index stencil.
+            const bool can_expand = gpr::optim::measuredModeExpansion(
+                measured_rotation_basis_, measured_rotation_physical_,
+                (image1.G.row(0) - middle_point.G.row(0)).transpose() / dimer_sep)
+                                        .size() > 0;
             const bool negative_curvature =
                 std::isfinite(curvature) && curvature < 0.0;
             const bool best_is_negative =
@@ -5566,9 +5552,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 best_measured_orientation_ = orient;
                 best_measured_image1_ = image1;
             }
-            const bool spanned =
-                measured_span > 0 && measured_rotation_rounds_ >= measured_span;
-            if (!certified && negative_curvature && (!improved || spanned) &&
+            if (!certified && negative_curvature && !can_expand &&
                 best_measured_rotation_curvature_ < 0.0 &&
                 best_measured_orientation_.size() == orient.size()) {
                 orient = best_measured_orientation_;
@@ -5580,9 +5564,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 measured_rotation_stationary_ = true;
                 updateLocation(orient, middle_point.R, image1.R);
                 log_man << "Measured terminal rotation: "
-                        << (spanned ? "measured rounds span the rigid "
-                                      "complement"
-                                    : "the residual no longer decreases")
+                        << "the measured action has no independent direction"
                         << " after " << measured_rotation_rounds_
                         << " rounds (best residual "
                         << best_measured_rotation_residual_ << ", curvature "
@@ -5605,11 +5587,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 retain_measured_recovery(recovery);
             } else {
                 // A positive Rayleigh value can mix stable and unstable
-                // modes. Measured rotation remains informative while its
-                // curvature decreases and its angle is unresolved.
+                // modes. Independent measured actions can resolve the sign.
                 const bool positive_rotation_progress =
                     std::isfinite(curvature) && curvature >= 0.0 &&
-                    curvature < previous_measured_curvature && !spanned &&
+                    can_expand &&
                     std::isfinite(final_rotation_omega_) &&
                     final_rotation_omega_ > stop_citeria_dimer.angle_rotation;
                 measured_rotation_pending =
