@@ -7623,8 +7623,9 @@ void AtomicDimerTest::verifyMeasuredRotationRetainsActions()
                                  double* energy) {
             Eigen::Vector3d relative;
             for (int axis = 0; axis < 3; ++axis)
-                relative(axis) = positions[axis + 3] - positions[axis] -
-                                 (midpoint.R(0, axis + 3) - midpoint.R(0, axis));
+                relative(axis) =
+                    positions[axis + 3] - positions[axis] -
+                    (midpoint.R(0, axis + 3) - midpoint.R(0, axis));
             const Eigen::Vector3d gradient = hessian * relative;
             *energy = 0.5 * relative.dot(gradient);
             std::fill(force, force + 3 * n, 0.0);
