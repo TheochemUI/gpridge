@@ -37,7 +37,8 @@ TEST(PhysicalCurvatureBasis, PreservesMassOrthogonalityAndLinearModes)
             gpr::optim::physicalCurvatureBasis(positions, config);
         ASSERT_EQ(basis.cols(), linear ? 4 : 3);
         EXPECT_LT((basis.transpose() * basis -
-                   Eigen::MatrixXd::Identity(basis.cols(), basis.cols())).norm(),
+                   Eigen::MatrixXd::Identity(basis.cols(), basis.cols()))
+                      .norm(),
                   1e-13);
         Eigen::MatrixXd rigid = dimer::rigid_motion_basis(positions);
         for (Eigen::Index atom = 0; atom < 3; ++atom)
@@ -291,7 +292,8 @@ TEST(ClimbingImageIndexCertificate, RefinedNegativePairEscapesNoisyFullStencil)
         3, std::vector<char>{},
         {PrimitiveInternal::bond(0, 1), PrimitiveInternal::bond(1, 2),
          PrimitiveInternal::bond(0, 2)});
-    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(bonds.jacobian(x0).transpose());
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(
+        bonds.jacobian(x0).transpose());
     const Eigen::MatrixXd basis =
         qr.householderQ() * Eigen::MatrixXd::Identity(9, 3);
     const Eigen::Vector3d spectrum(-2.0, 1.0, -0.01);
@@ -302,10 +304,9 @@ TEST(ClimbingImageIndexCertificate, RefinedNegativePairEscapesNoisyFullStencil)
         Eigen::Vector3d g = spectrum.cwiseProduct(q);
         g(1) += 3.0 * cross * q(1) * q(1) * q(2);
         g(2) += cross * q(1) * q(1) * q(1);
-        return std::make_pair(
-            0.5 * q.dot(spectrum.cwiseProduct(q)) +
-                cross * q(1) * q(1) * q(1) * q(2),
-            Eigen::VectorXd(basis * g));
+        return std::make_pair(0.5 * q.dot(spectrum.cwiseProduct(q)) +
+                                  cross * q(1) * q(1) * q(1) * q(2),
+                              Eigen::VectorXd(basis * g));
     };
     gpr::neb::ActiveLearningSession session;
     session.gp_setup = [x0](gpr::InputParameters& params,
@@ -328,7 +329,8 @@ TEST(ClimbingImageIndexCertificate, RefinedNegativePairEscapesNoisyFullStencil)
         return energy_gradient(x);
     };
     const auto certificate = gpr::neb::certifyClimbingImageIndex(
-        oracle, session, x0, 0.0, Eigen::VectorXd::Zero(9), separation, 0.05, 0.05);
+        oracle, session, x0, 0.0, Eigen::VectorXd::Zero(9), separation, 0.05,
+        0.05);
     ASSERT_TRUE(certificate.verified);
     EXPECT_FALSE(certificate.certified);
     EXPECT_EQ(certificate.oracle_calls, measured);
@@ -338,10 +340,12 @@ TEST(ClimbingImageIndexCertificate, RefinedNegativePairEscapesNoisyFullStencil)
     const Eigen::Vector3d escape =
         basis.transpose() * (certificate.displaced_positions - x0);
     EXPECT_LT(escape.dot(spectrum.cwiseProduct(escape)), 0.0);
-    EXPECT_LT(certificate.oracle_curvature2, -certificate.residual2 / separation);
+    EXPECT_LT(certificate.oracle_curvature2,
+              -certificate.residual2 / separation);
 }
 
-TEST(ClimbingImageIndexCertificate, RefinedPositiveComplementResolvesAnisotropicError)
+TEST(ClimbingImageIndexCertificate,
+     RefinedPositiveComplementResolvesAnisotropicError)
 {
     using gpr::geometry::PrimitiveInternal;
     const Eigen::VectorXd x0 = anchor();
@@ -349,7 +353,8 @@ TEST(ClimbingImageIndexCertificate, RefinedPositiveComplementResolvesAnisotropic
         3, std::vector<char>{},
         {PrimitiveInternal::bond(0, 1), PrimitiveInternal::bond(1, 2),
          PrimitiveInternal::bond(0, 2)});
-    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(bonds.jacobian(x0).transpose());
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(
+        bonds.jacobian(x0).transpose());
     const Eigen::MatrixXd basis =
         qr.householderQ() * Eigen::MatrixXd::Identity(9, 3);
     const Eigen::Vector3d spectrum(-2.0, 1.0, 0.01);
@@ -360,10 +365,9 @@ TEST(ClimbingImageIndexCertificate, RefinedPositiveComplementResolvesAnisotropic
         Eigen::Vector3d g = spectrum.cwiseProduct(q);
         g(1) += 3.0 * cross * q(1) * q(1) * q(2);
         g(2) += cross * q(1) * q(1) * q(1);
-        return std::make_pair(
-            0.5 * q.dot(spectrum.cwiseProduct(q)) +
-                cross * q(1) * q(1) * q(1) * q(2),
-            Eigen::VectorXd(basis * g));
+        return std::make_pair(0.5 * q.dot(spectrum.cwiseProduct(q)) +
+                                  cross * q(1) * q(1) * q(1) * q(2),
+                              Eigen::VectorXd(basis * g));
     };
     gpr::neb::ActiveLearningSession session;
     session.gp_setup = [x0](gpr::InputParameters& params,
@@ -379,15 +383,17 @@ TEST(ClimbingImageIndexCertificate, RefinedPositiveComplementResolvesAnisotropic
             session.appendObservation(x, e, g);
         }
     session.refitGP(true);
-    const int prior_measurements = std::accumulate(
-        session.training_multiplicity.begin(), session.training_multiplicity.end(), 0);
+    const int prior_measurements =
+        std::accumulate(session.training_multiplicity.begin(),
+                        session.training_multiplicity.end(), 0);
     int measured = 0;
     const gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& x) {
         ++measured;
         return energy_gradient(x);
     };
     const auto certificate = gpr::neb::certifyClimbingImageIndex(
-        oracle, session, x0, 0.0, Eigen::VectorXd::Zero(9), separation, 0.05, 0.05);
+        oracle, session, x0, 0.0, Eigen::VectorXd::Zero(9), separation, 0.05,
+        0.05);
     ASSERT_TRUE(certificate.verified);
     EXPECT_TRUE(certificate.certified) << certificate.reason;
     EXPECT_EQ(certificate.displaced_positions.size(), 0);
@@ -413,11 +419,13 @@ TEST(ClimbingImageIndexCertificate, FiniteForceIndexUsesTheInputMassMetric)
         Eigen::VectorXd gradient = Eigen::VectorXd::Zero(9);
         for (int pair = 0; pair < 3; ++pair) {
             const auto [left, right] = pairs[pair];
-            const Eigen::Vector3d delta = x.segment<3>(3 * left) - x.segment<3>(3 * right);
+            const Eigen::Vector3d delta =
+                x.segment<3>(3 * left) - x.segment<3>(3 * right);
             const double distance = delta.norm();
             const double extension = distance - lengths(pair);
             energy += 0.5 * stiffness(pair) * extension * extension;
-            const Eigen::Vector3d force = stiffness(pair) * extension * delta / distance;
+            const Eigen::Vector3d force =
+                stiffness(pair) * extension * delta / distance;
             gradient.segment<3>(3 * left) += force;
             gradient.segment<3>(3 * right) -= force;
         }
@@ -601,7 +609,7 @@ TEST(ClimbingImageIndexCertificate, IndexOneSaddleIsCertified)
     EXPECT_EQ(cert.displaced_positions.size(), 0);
 }
 
-class UnresolvedSecondCurvature : public ::testing::TestWithParam<double> {};
+class UnresolvedSecondCurvature : public ::testing::TestWithParam<double> { };
 
 TEST_P(UnresolvedSecondCurvature, DoesNotCertifyIndexOne)
 {
@@ -622,11 +630,12 @@ TEST_P(UnresolvedSecondCurvature, DoesNotDisplaceWithoutAResolvedEscapeMode)
     const auto cert = runCertificate(Eigen::Vector3d(-4.0, GetParam(), 3.0));
     ASSERT_TRUE(cert.verified) << cert.reason;
     EXPECT_EQ(cert.displaced_positions.size(), 0)
-        << "An unresolved second curvature supplies no additional unstable mode.";
+        << "An unresolved second curvature supplies no additional unstable "
+           "mode.";
 }
 
 INSTANTIATE_TEST_SUITE_P(SoftPhysicalMode, UnresolvedSecondCurvature,
-                        ::testing::Values(-1e-12, 0.0, 1e-12));
+                         ::testing::Values(-1e-12, 0.0, 1e-12));
 
 TEST(ClimbingImageIndexCertificate,
      ForceConvergenceDoesNotRequestExtraOracleRows)
