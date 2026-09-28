@@ -5397,6 +5397,26 @@ TEST(DimerRelaxationProgressCertificateTest,
 }
 
 TEST(DimerRelaxationProgressCertificateTest,
+     TrialRejectionIgnoresAConstantGradientBias)
+{
+    for (double scale: {1e-3, 1.0, 1e3}) {
+        const Eigen::RowVector3d reference(0.08 * scale, 0.0, 0.0);
+        const Eigen::RowVector3d trial(0.09 * scale, 0.0, 0.0);
+        const Eigen::RowVector3d bias(0.5 * scale, 0.0, 0.0);
+        const auto prediction = gpr::optim::consistentGradientPrediction(
+            reference, reference + bias, trial + bias);
+        const double tolerance = 0.01 * scale;
+        EXPECT_FALSE(atmd::dimerOracleTrialNeedsRefit(
+            reference.norm(), trial.norm(), (trial - reference).norm(),
+            (trial - prediction).norm(), tolerance));
+        const Eigen::RowVector3d reversed(-0.2 * scale, 0.0, 0.0);
+        EXPECT_TRUE(atmd::dimerOracleTrialNeedsRefit(
+            reference.norm(), reversed.norm(), (reversed - reference).norm(),
+            (reversed - prediction).norm(), tolerance));
+    }
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
      PosteriorTrustControlsGlobalizationOutsideLocalForceBasin)
 {
     using Action = atmd::DimerProposalGlobalizationAction;
