@@ -2463,8 +2463,8 @@ TEST_F(GaussianProcessRegressionTest,
                       1e-9 * (1.0 + expected.norm()));
             Observation column_energy = observation;
             column_energy.E.transposeInPlace();
-            ASSERT_TRUE(this->observationBandInfluence(
-                column_energy, band, actual, collective));
+            ASSERT_TRUE(this->observationBandInfluence(column_energy, band,
+                                                       actual, collective));
             EXPECT_LE((actual - expected).norm(),
                       1e-9 * (1.0 + expected.norm()));
         }
