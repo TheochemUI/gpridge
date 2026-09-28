@@ -1184,15 +1184,30 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         // Every stencil direction belongs to the physical subspace at this
         // midpoint. Omitting masses selects the Euclidean metric; it does
         // not retain rigid components from the dimer orientation.
-        axis = physical * (physical.transpose() * axis);
-        const double axis_norm = axis.norm();
-        if (!std::isfinite(axis_norm) ||
-            axis_norm <= std::sqrt(std::numeric_limits<double>::epsilon())) {
-            curvature_requires_full_refit_ = true;
-            return false;
+        const double projection_roundoff =
+            8.0 * std::numeric_limits<double>::epsilon() * physical.rows();
+        const Eigen::VectorXd projected_axis =
+            physical * (physical.transpose() * axis);
+        // Preserve an already physical direction within projection roundoff.
+        // Re-expressing it through the basis can rotate a nearly degenerate
+        // complement and perturb an owned stencil's curvature evidence.
+        if (!projected_axis.allFinite() ||
+            (projected_axis - axis).norm() > projection_roundoff) {
+            const double axis_norm = projected_axis.norm();
+            if (!std::isfinite(axis_norm) ||
+                axis_norm <=
+                    std::sqrt(std::numeric_limits<double>::epsilon())) {
+                curvature_requires_full_refit_ = true;
+                return false;
+            }
+            axis = projected_axis / axis_norm;
         }
-        axis /= axis_norm;
-        transverse = physical * (physical.transpose() * transverse);
+        const Eigen::VectorXd projected_transverse =
+            physical * (physical.transpose() * transverse);
+        if (!projected_transverse.allFinite() ||
+            (projected_transverse - transverse).norm() >
+                projection_roundoff * transverse.norm())
+            transverse = projected_transverse;
     }
     transverse -= axis * axis.dot(transverse);
     const double transverse_norm = transverse.norm();
