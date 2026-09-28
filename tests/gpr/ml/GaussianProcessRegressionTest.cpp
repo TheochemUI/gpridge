@@ -12696,9 +12696,14 @@ TEST(ConditionalPosteriorTest, CompactFactorMatchesDensePredictions)
     EXPECT_NEAR(posterior.negativeLogLikelihood(), expected_likelihood, 1e-10);
     const Eigen::MatrixXd cross = covariance.topRows(3);
     const Eigen::MatrixXd prior = covariance.topLeftCorner(3, 3);
-    const Eigen::MatrixXd expected = prior - cross * factor.solve(cross.transpose());
-    EXPECT_LT((posterior.predictCovariance(prior, cross) - expected).norm(), 1e-10);
-    EXPECT_LT((posterior.predictVariance(prior.diagonal(), cross) - expected.diagonal()).norm(), 1e-10);
+    const Eigen::MatrixXd expected =
+        prior - cross * factor.solve(cross.transpose());
+    EXPECT_LT((posterior.predictCovariance(prior, cross) - expected).norm(),
+              1e-10);
+    EXPECT_LT((posterior.predictVariance(prior.diagonal(), cross) -
+               expected.diagonal())
+                  .norm(),
+              1e-10);
 }
 
 TEST(ConditionalPosteriorTest, FrozenBackgroundMatchesDenseJointConditioning)

@@ -94,8 +94,8 @@ public:
         return valid_ && lower_.rows() == channels();
     }
 
-    [[nodiscard]] Eigen::Index
-    localPredictionFactorStoredElementsForTesting() const noexcept
+    [[nodiscard]] Eigen::Index localPredictionFactorStoredElementsForTesting()
+        const noexcept
     {
         return lower_.storedElements();
     }
