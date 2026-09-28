@@ -79,10 +79,9 @@ inline Eigen::RowVectorXd gradientChangeVariance(
         const double diagonal = covariance(a, a) + covariance(b, b);
         const double cross = covariance(a, b) + covariance(b, a);
         const double latent = diagonal - cross;
-        const double magnitude = std::abs(covariance(a, a)) +
-                                 std::abs(covariance(b, b)) +
-                                 std::abs(covariance(a, b)) +
-                                 std::abs(covariance(b, a));
+        const double magnitude =
+            std::abs(covariance(a, a)) + std::abs(covariance(b, b)) +
+            std::abs(covariance(a, b)) + std::abs(covariance(b, a));
         if (latent < -gamma3 * magnitude)
             throw std::domain_error("negative gradient-change variance");
         variance(k) = std::max(0.0, latent) + 2.0 * likelihood_variance;
@@ -104,7 +103,8 @@ inline bool measuredForceChangeCalibrated(double error, double variance,
 /// Radius agreement for a measured gradient-change model. A discrepancy
 /// resolved beyond its predictive spread uses rho. An unresolved discrepancy
 /// does not justify contraction; a trial at the boundary enlarges the domain
-/// in which the search can resolve a change. Final force acceptance is separate.
+/// in which the search can resolve a change. Final force acceptance is
+/// separate.
 inline double measuredTrialTrustAgreement(double rho, bool calibrated,
                                           double displacement, double radius,
                                           double rho_grow)
