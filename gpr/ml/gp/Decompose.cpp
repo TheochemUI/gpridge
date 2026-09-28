@@ -2161,6 +2161,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     auto attempt_append = [&]() -> bool {
         auto& signature = distributed_factor_signature_;
         if (!signature.valid || use_correction_ || principled_nugget_ ||
+            signature.nugget_coefficient != 0.0 ||
             lik_gaussian == nullptr || sexpat_cov_func->usesManifoldChart() ||
             sexpat_cov_func->usesGeodesicHeatKernel() ||
             signature.configured_jitter != jitter_sigma2 ||
@@ -2313,7 +2314,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         signature.observations = n_obs;
         signature.configured_jitter = jitter_sigma2;
         signature.jitter = extra_jitter;
-        signature.valid = !use_correction_ && !principled_nugget_ &&
+        signature.nugget_coefficient = kernelNuggetCoefficient(n);
+        signature.valid = !use_correction_ &&
                           lik_gaussian != nullptr &&
                           !sexpat_cov_func->usesManifoldChart() &&
                           !sexpat_cov_func->usesGeodesicHeatKernel();
@@ -2362,6 +2364,7 @@ bool GaussianProcessRegression::trainingFactorAppendable(
     if (!signature.valid || sexpat_cov_func == nullptr ||
         signature.rows.rows() <= 0 || !training_cholesky_is_distributed_ ||
         use_correction_ || principled_nugget_ ||
+        signature.nugget_coefficient != 0.0 ||
         sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel() ||
         signature.configured_jitter != jitter_sigma2 ||
@@ -2382,7 +2385,8 @@ bool GaussianProcessRegression::trainingFactorAppendable(
     const Eigen::Index channels = static_cast<Eigen::Index>(last_channel) + 1;
     if (rows % channels != 0 || observations <= rows / channels ||
         sexpat_cov_func == nullptr || lik_gaussian == nullptr ||
-        use_correction_ || principled_nugget_ || signature.manifold_chart ||
+        use_correction_ || principled_nugget_ ||
+        signature.nugget_coefficient != 0.0 || signature.manifold_chart ||
         signature.geodesic_heat || sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel() ||
         signature.jitter_sigma2 != jitter_sigma2 ||
@@ -2431,6 +2435,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         signature.indices = ind_ordered;
         signature.constant = constant_update;
         signature.jitter_sigma2 = jitter_sigma2;
+        signature.nugget_coefficient = kernelNuggetCoefficient(n_rows);
         if (lik_gaussian != nullptr) {
             signature.noise = lik_gaussian->evaluateTrainingVariance(x_ordered);
         } else {
@@ -2449,7 +2454,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         }
         signature.valid = lik_gaussian != nullptr &&
                           sexpat_cov_func != nullptr && !use_correction_ &&
-                          !principled_nugget_ && L.rows() == n_rows &&
+                          L.rows() == n_rows &&
                           C.rows() == n_rows;
     };
     // Fixed hyperparameters: the new permuted design is the cached one plus
@@ -2460,6 +2465,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         auto& signature = serial_factor_signature_;
         const Eigen::Index n_old = signature.rows.rows();
         if (!signature.valid || use_correction_ || principled_nugget_ ||
+            signature.nugget_coefficient != 0.0 ||
             lik_gaussian == nullptr || sexpat_cov_func == nullptr)
             return false;
         // Theta does not identify the manifold chart or the geodesic
