@@ -153,7 +153,7 @@ inline SpectralTrustRegionStep spectralTrustRegionStep(
         const double relative_length = length / radius;
         const double remaining =
             radius * std::sqrt(std::max(0.0, (1.0 - relative_length) *
-                                                (1.0 + relative_length)));
+                                                 (1.0 + relative_length)));
         step += remaining * modes.col(minimum_mode);
         out.descends_measured = true;
     }
