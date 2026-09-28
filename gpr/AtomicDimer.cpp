@@ -854,6 +854,30 @@ void AtomicDimer::calculateApproximatePotential(gpr::Observation& obs)
         gpr::ScopedPhaseTimer predict_timer(gpr::PhaseTimers::predict_seconds);
         ++gpr::PhaseTimers::predict_count;
         gpr_model->calculatePotentialDispatched(obs);
+        if (local_potential_reference_ != nullptr) {
+            auto& reference = *local_potential_reference_;
+            const auto& measured = *reference.measured;
+            if (reference.factor_epoch != gpr_model->factorEpoch()) {
+                reference.prediction.R = measured.R;
+                ++gpr::PhaseTimers::predict_count;
+                gpr_model->calculatePotentialDispatched(reference.prediction);
+                reference.factor_epoch = gpr_model->factorEpoch();
+            }
+            const auto& predicted = reference.prediction;
+            const Eigen::RowVectorXd gradient_shift =
+                measured.G.row(0) - predicted.G.row(0);
+            const double energy_shift =
+                measured.E.size() == 1
+                    ? measured.E(0, 0) - predicted.E(0, 0)
+                    : 0.0;
+            for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
+                obs.E(row, 0) +=
+                    energy_shift + (obs.R.row(row) - measured.R.row(0))
+                                       .dot(gradient_shift);
+                obs.G.row(row) = gpr::optim::consistentGradientPrediction(
+                    measured.G.row(0), predicted.G.row(0), obs.G.row(row));
+            }
+        }
     }
     const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
@@ -3181,8 +3205,16 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
     gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
     const size_t& outer_iter_idx, bool& require_midpoint_oracle,
-    DimerSurrogateActionCertificate* first_action, bool stop_after_first_action)
+    DimerSurrogateActionCertificate* first_action, bool stop_after_first_action,
+    const gpr::Observation* measured_reference)
 {
+    LocalPotentialReference local_reference{measured_reference};
+    struct RestoreReference {
+        LocalPotentialReference*& slot;
+        LocalPotentialReference* previous;
+        ~RestoreReference() { slot = previous; }
+    } restore{local_potential_reference_, local_potential_reference_};
+    local_potential_reference_ = measured_reference ? &local_reference : nullptr;
     (void)outer_iter_idx;
     (void)R_latest_conv;
     (void)orient_latest_conv;
@@ -3741,7 +3773,7 @@ DimerSurrogateActionCertificate AtomicDimer::previewFirstSurrogateAction(
             stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
             orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
             /*outer_iter_idx=*/0, require_midpoint_oracle, &action,
-            /*stop_after_first_action=*/true);
+            /*stop_after_first_action=*/true, &oracle_middle_point);
     } catch (const std::runtime_error& error) {
         log_man << "GP action preview could not certify a step: "
                 << error.what() << "\n";
@@ -5584,7 +5616,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
             orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
             outer_iter, require_midpoint_oracle,
-            outer_iter == 0 ? &first_surrogate_action_ : nullptr);
+            outer_iter == 0 ? &first_surrogate_action_ : nullptr,
+            /*stop_after_first_action=*/false, &accepted_oracle_midpoint);
         broadcastObservation(middle_point);
         broadcastDenseMatrix(orient);
         broadcastDenseMatrix(R_latest_conv);

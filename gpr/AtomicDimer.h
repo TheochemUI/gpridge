@@ -1014,7 +1014,8 @@ private:
         gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
         const size_t& outer_iter_idx, bool& require_midpoint_oracle,
         DimerSurrogateActionCertificate* first_action = nullptr,
-        bool stop_after_first_action = false);
+        bool stop_after_first_action = false,
+        const gpr::Observation* measured_reference = nullptr);
 
     // Refreshes the mode at the fixed midpoint and returns its curvature.
     double performSurrogateRotation(gpr::Observation& middle_point,
@@ -1843,6 +1844,15 @@ public:
     }
 
 private:
+    struct LocalPotentialReference {
+        const gpr::Observation* measured = nullptr;
+        gpr::Observation prediction;
+        std::uint64_t factor_epoch =
+            std::numeric_limits<std::uint64_t>::max();
+    };
+    // A local affine correction matches the measured energy and gradient
+    // while preserving the posterior Hessian and covariance.
+    LocalPotentialReference* local_potential_reference_ = nullptr;
     bool hdf5_trace_enabled_ = false;
     bool project_measured_rotations_ = true;
     std::string hdf5_trace_path_ = "gpr_optim_out.h5";
