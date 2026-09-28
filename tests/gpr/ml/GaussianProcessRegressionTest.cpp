@@ -2398,7 +2398,7 @@ TEST_F(GaussianProcessRegressionTest,
             double energy = 0.0;
             Eigen::VectorXd gradient;
             this->evaluatePriorMeanTargets(observation.R.row(row).transpose(),
-                                            energy, gradient);
+                                           energy, gradient);
             targets(row) -= energy;
             for (Eigen::Index coordinate = 0; coordinate < observation.R.cols();
                  ++coordinate)
