@@ -7595,6 +7595,68 @@ TEST_F(AtomicDimerTest, CurvatureContradictionOverridesConsistentForces)
     verifyRefitChecksCurrentPosterior(true);
 }
 
+void AtomicDimerTest::verifyConsistentForcesAvoidCorrectionFit()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    auto* model = dimer.getGPRModel();
+    model->setHssvdBackend(true);
+    model->setDisableOutputNormalization(true);
+    model->setActivePosteriorRefits(true);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    model->markHyperparametersFitted();
+    dimer.preserveSeedKernel();
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.profile_phase_timing_ = true;
+    dimer.stop_citeria_dimer.force = 1.0;
+
+    gpr::Observation measured;
+    measured.R = reference;
+    measured.R(0, 5) += 0.1;
+    model->calculatePotentialDispatched(measured);
+    double sd = 0.0;
+    using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    ASSERT_EQ(model->measuredRowsAgreeWithPosterior(
+                  measured, dimer.convergence_force_norm, nullptr, &sd),
+              Verdict::Consistent);
+    ASSERT_GT(sd, 0.0);
+    const gpr::Coord predicted = measured.G;
+    measured.G(0, 0) += 0.5 * sd;
+    ASSERT_EQ(model->measuredRowsAgreeWithPosterior(
+                  measured, dimer.convergence_force_norm),
+              Verdict::Consistent);
+    ASSERT_TRUE(model->configureMinimumModeRefit(
+        measured, dimer.stop_citeria_dimer.force,
+        dimer.convergence_force_norm));
+    ASSERT_TRUE(model->hasPendingActivePosteriorRefit());
+    const Eigen::VectorXd theta =
+        model->getSexpAtCovarianceFunction().combineParameters();
+    const auto fits = dimer.gp_optimize_calls_;
+    const auto refreshes = dimer.fixed_theta_refresh_calls_;
+    dimer.all_obs.append(measured);
+    dimer.refit_oracle_batch_ = measured;
+    dimer.markObservedDataChanged();
+    dimer.refitGPRModel(false, measured,
+                      gpr::Coord::Zero(1, reference.cols()));
+    EXPECT_EQ(dimer.gp_optimize_calls_, fits);
+    EXPECT_EQ(dimer.fixed_theta_refresh_calls_, refreshes + 1);
+    EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData());
+    EXPECT_FALSE(model->hasPendingActivePosteriorRefit());
+    EXPECT_EQ(model->getSexpAtCovarianceFunction().combineParameters(), theta);
+    gpr::Observation conditioned;
+    conditioned.R = measured.R;
+    model->calculatePotentialDispatched(conditioned);
+    EXPECT_LT((conditioned.G - measured.G).norm(),
+              (predicted - measured.G).norm());
+}
+
+TEST_F(AtomicDimerTest, ConsistentForcesAvoidAnActiveCorrectionFit)
+{
+    verifyConsistentForcesAvoidCorrectionFit();
+}
+
 void AtomicDimerTest::verifyTransverseCurvatureContradictionRefits(
     bool before_phase)
 {
