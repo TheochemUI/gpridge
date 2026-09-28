@@ -893,6 +893,8 @@ GaussianProcessRegression::prepareActivePosterior(
     const Eigen::Index prefix = retained ? retained->observations.R.rows() : 0;
     const bool extend_background =
         prefix > 0 && prefix <= n && hssvd_local_active_set_size_ <= 0 &&
+        variance_subset_configurations_ <= 0 &&
+        variance_subset_forced_ids_.empty() && !variance_subset_footprint_ &&
         retained->observation_background_mean.size() ==
             prefix * (added.R.cols() + 1) &&
         retained->observations.R.cols() == added.R.cols() &&
