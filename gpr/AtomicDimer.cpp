@@ -5453,6 +5453,22 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         certified_index_midpoint = middle_point;
         if (measured_mode.size() == orient.size() &&
             measured_mode.allFinite()) {
+            // The index stencil uses a mass-weighted rigid constraint;
+            // Cartesian dimer rotation uses its own physical subspace.
+            if (std::isfinite(transition_param.rotrem_thresh)) {
+                const Eigen::MatrixXd physical =
+                    gpr::optim::physicalCurvatureBasis(
+                        middle_point.R, atoms_config,
+                        project_measured_rotations_,
+                        gpr::optim::RigidMotionMetric::Cartesian);
+                const Eigen::MatrixXd projected =
+                    gpr::optim::transportPhysicalDirections(
+                        measured_mode.transpose(), physical);
+                if (projected.cols() != 1) return true;
+                measured_mode = projected.col(0).transpose();
+                if (measured_mode.row(0).dot(orient.row(0)) < 0.0)
+                    measured_mode *= -1.0;
+            }
             orient = measured_mode;
             updateLocation(orient, middle_point.R, image1.R);
             evaluateAccurateEnergyAndForce(image1, potential,
