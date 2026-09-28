@@ -3731,13 +3731,17 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                                                SearchLocalResidualDescent &&
                         std::isfinite(residual_slope) &&
                         residual_slope >= 0.0) {
-                        // Retained modes propose a subspace; fresh Hessian
-                        // actions establish its signs at this geometry. The
-                        // translation can mix stable and unstable components
-                        // and need not span both negative directions itself.
+                        // Transport an unstable subspace only while its signs
+                        // persist. A retained stable mode that changes sign
+                        // does not authorize leaving the local root branch.
+                        // The actual proposal can still establish a negative
+                        // transverse direction through its own Hessian action.
                         const auto& modes = surrogate_spectrum_.modes;
-                        if (modes.rows() == middle_point.R.cols() &&
-                            modes.cols() >= 2)
+                        const auto& values = surrogate_spectrum_.curvatures;
+                        if (surrogate_spectrum_.valid &&
+                            modes.rows() == middle_point.R.cols() &&
+                            modes.cols() >= 2 && values.size() >= 2 &&
+                            values(1) < 0.0)
                             transverse_instability =
                                 directionsSpanTwoNegativeCurvatures(
                                     hessian, middle_point.R, modes.col(0),
