@@ -2603,6 +2603,122 @@ TEST_F(GaussianProcessRegressionTest,
     }
 }
 
+TEST(LooCalibrationTest, CholeskyBoundAgreesWithIndependentPrecision)
+{
+    std::mt19937 random(1827);
+    std::uniform_real_distribution<double> uniform(-0.2, 0.2);
+    for (const int order: {2, 3, 4, 9, 30}) {
+        for (const double scale: {1e-10, 1.0, 1e10}) {
+            Eigen::MatrixXd factor = Eigen::MatrixXd::Zero(order, order);
+            for (int row = 0; row < order; ++row) {
+                for (int column = 0; column < row; ++column)
+                    factor(row, column) = scale * uniform(random);
+                factor(row, row) = scale * (1.0 + uniform(random));
+            }
+            const Eigen::MatrixXd covariance = factor * factor.transpose();
+            const Eigen::MatrixXd precision = covariance.ldlt().solve(
+                Eigen::MatrixXd::Identity(order, order));
+            for (const double score: {0.1, 0.5, 1.0, 100.0}) {
+                const Eigen::VectorXd alpha =
+                    score * factor.diagonal().cwiseInverse();
+                const bool unit = looCalibrationIsUnityFromCholeskyDiagonal(
+                    alpha, factor.diagonal());
+                EXPECT_EQ(unit, score < 0.6);
+                const double calibration =
+                    looVarianceCalibrationFactor(alpha, precision.diagonal());
+                if (unit) EXPECT_DOUBLE_EQ(calibration, 1.0);
+                else EXPECT_GT(calibration, 1.0);
+            }
+        }
+    }
+}
+
+TEST(LooCalibrationTest, CholeskyBoundRequiresBothMiddleScores)
+{
+    Eigen::VectorXd alpha(4);
+    alpha << 0.1, 0.1, 2.0, 2.0;
+    const Eigen::VectorXd diagonal = Eigen::VectorXd::Ones(4);
+    EXPECT_FALSE(looCalibrationIsUnityFromCholeskyDiagonal(alpha, diagonal));
+    EXPECT_GT(looVarianceCalibrationFactor(alpha, diagonal), 1.0);
+    alpha(2) = 0.2;
+    EXPECT_TRUE(looCalibrationIsUnityFromCholeskyDiagonal(alpha, diagonal));
+    EXPECT_DOUBLE_EQ(looVarianceCalibrationFactor(alpha, diagonal), 1.0);
+
+    // Off-diagonal inverse contributions can make an inconclusive bound
+    // have unit calibration; they must still use the full statistic.
+    Eigen::Matrix2d factor;
+    factor << 1.0, 0.0, 10.0, 1.0;
+    const Eigen::Vector2d weights(2.0, 0.1);
+    const Eigen::Matrix2d precision = (factor * factor.transpose()).inverse();
+    EXPECT_FALSE(looCalibrationIsUnityFromCholeskyDiagonal(weights,
+                                                          factor.diagonal()));
+    EXPECT_DOUBLE_EQ(looVarianceCalibrationFactor(weights, precision.diagonal()),
+                     1.0);
+}
+
+TEST(LooCalibrationTest, CholeskyBoundRejectsInvalidAndBoundaryInputs)
+{
+    const double boundary = std::sqrt(0.4549364231195727);
+    const Eigen::VectorXd diagonal = Eigen::VectorXd::Ones(4);
+    EXPECT_FALSE(looCalibrationIsUnityFromCholeskyDiagonal(
+        Eigen::VectorXd::Constant(4, boundary), diagonal));
+    EXPECT_FALSE(looCalibrationIsUnityFromCholeskyDiagonal(
+        Eigen::VectorXd::Constant(4, std::nextafter(boundary, 0.0)), diagonal));
+    EXPECT_FALSE(looCalibrationIsUnityFromCholeskyDiagonal(
+        Eigen::VectorXd::Ones(3), diagonal));
+    for (const double invalid: {0.0, -1.0,
+                               std::numeric_limits<double>::infinity(),
+                               std::numeric_limits<double>::quiet_NaN()}) {
+        Eigen::VectorXd bad = diagonal;
+        bad(3) = invalid;
+        EXPECT_FALSE(looCalibrationIsUnityFromCholeskyDiagonal(
+            Eigen::VectorXd::Zero(4), bad));
+    }
+    Eigen::VectorXd alpha = Eigen::VectorXd::Zero(4);
+    alpha(3) = std::numeric_limits<double>::infinity();
+    EXPECT_FALSE(looCalibrationIsUnityFromCholeskyDiagonal(alpha, diagonal));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       UnitCalibrationAvoidsInverseUntilPrecisionIsRequested)
+{
+    const auto configuration = makePairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(configuration, 8, 91, 0.2);
+    Observation observation = makePairPotentialObservation(configuration, set);
+    observation.E.setZero();
+    observation.G.setZero();
+    configurePairLocalModel(*this, configuration, pairLocalTheta());
+    this->getLikGaussian().setSigma2(0.001);
+    this->setUseZBLPriorMean(false);
+    const auto initial_builds = this->inverseDiagonalBuildsForTesting();
+    this->updateModelWithFullData(observation);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    EXPECT_EQ(this->inverseDiagonalBuildsForTesting(), initial_builds);
+    EXPECT_DOUBLE_EQ(this->reportedVarianceCalibrationFactor(), 1.0);
+
+    EigenMatrix covariance;
+    this->evaluateTrainingCovarianceMatrix(this->R_matrix, this->R_indices,
+                                           covariance, true);
+    const EigenMatrix precision = covariance.ldlt().solve(
+        EigenMatrix::Identity(covariance.rows(), covariance.rows()));
+    const Eigen::VectorXd diagonal = this->trainingInverseDiagonalForTesting();
+    EXPECT_EQ(this->inverseDiagonalBuildsForTesting(), initial_builds + 1);
+    EXPECT_LE((diagonal - precision.diagonal()).norm(),
+              1e-9 * precision.diagonal().norm());
+
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices));
+    const Eigen::VectorXd targets =
+        covariance * Eigen::VectorXd::Constant(covariance.rows(), 1e4);
+    this->refreshPosteriorWeights(targets);
+    EXPECT_EQ(this->inverseDiagonalBuildsForTesting(), initial_builds + 2);
+    const Eigen::VectorXd weights = precision * targets;
+    const double expected =
+        looVarianceCalibrationFactor(weights, precision.diagonal());
+    ASSERT_GT(expected, 1.0);
+    EXPECT_NEAR(this->reportedVarianceCalibrationFactor(), expected,
+                1e-8 * expected);
+}
+
 TEST_F(GaussianProcessRegressionTest,
        AppendAfterObjectiveTrialMatchesFreshPosterior)
 {
