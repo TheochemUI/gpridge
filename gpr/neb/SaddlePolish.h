@@ -43,11 +43,10 @@ struct SaddlePolishResult {
 /// The measured columns and the surrogate Hessian form the smoothed
 /// spectrum of the dimer's index certificate (SmoothedCurvatureSpectrum.h):
 /// the lowest curvature must be resolved negative and the second resolved
-/// positive, each at the larger of its posterior spread and its
-/// stationarity floor. A coarse column whose refinement can decide a sign
-/// is refined (two calls at half the step); a second curvature that stays
-/// within that irreducible resolution of zero is index one at that
-/// resolution. A resolved incorrect index supplies an escape mode.
+/// positive, each at its posterior spread. A coarse column whose refinement
+/// can decide a sign is refined with two calls at half the step. A sign
+/// within the irreducible resolution remains uncertified. A resolved
+/// incorrect index supplies an escape mode.
 struct ClimbingImageIndexCertificate {
     bool evaluated = false;  ///< the surrogate Hessian was available
     std::string reason;      ///< why evaluation or sign resolution failed
@@ -56,9 +55,8 @@ struct ClimbingImageIndexCertificate {
     double surrogate_lambda2 = 0.0;
     double oracle_curvature1 = 0.0;
     double oracle_curvature2 = 0.0;
-    /// The resolution of each curvature (posterior spread or stationarity
-    /// floor, whichever is larger) multiplied by the probe step, in force
-    /// units; residual / step is the resolution in curvature units.
+    /// The posterior spread of each curvature multiplied by the probe step,
+    /// in force units; residual / step is the resolution in curvature units.
     double residual1 = 0.0;
     double residual2 = 0.0;
     /// The second curvature less its resolution when it is resolved positive.
