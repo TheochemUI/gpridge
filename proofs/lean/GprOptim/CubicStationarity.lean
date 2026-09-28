@@ -53,7 +53,7 @@ theorem force_target_equation (a z b s r : ℝ)
     (hrad : r ^ 2 = b ^ 2 * z ^ 2 + s ^ 2 * (a ^ 2 - z ^ 2)) :
     (a - b * ((a ^ 2 - z ^ 2) / (a * b + r))) ^ 2 =
       z ^ 2 + (s * ((a ^ 2 - z ^ 2) / (a * b + r))) ^ 2 := by
-  field_simp
+  field_simp [hden]
   linear_combination (a ^ 2 - z ^ 2) * hrad
 
 theorem force_target_discriminant_numerator (a z b r : ℝ) :

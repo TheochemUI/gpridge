@@ -197,7 +197,8 @@ def main() -> None:
     # The spread depends on the target force through the cubic uncertainty.
     # Solve A - B t = sqrt(Z^2 + S^2 t^2), with A > Z >= 0. Rationalizing
     # the smaller root covers B = 0 and avoids cancellation when A ~= Z.
-    A, B, Z, S = sp.symbols("A B Z S", nonnegative=True)
+    A = sp.Symbol("A", positive=True)
+    B, Z, S = sp.symbols("B Z S", nonnegative=True)
     margin = A**2 - Z**2
     radical = sp.sqrt(B**2 * Z**2 + S**2 * margin)
     t = margin / (A * B + radical)
@@ -207,8 +208,11 @@ def main() -> None:
     assert sp.simplify(A - B * t - (A * radical + B * Z**2) /
                        (A * B + radical)) == 0
     ratio = Z / A
-    scaled = (A - Z) * (1 + ratio) / (
-        B + sp.sqrt((B * ratio)**2 + S**2 * (1 - ratio) * (1 + ratio)))
+    scaled_radical_squared = (B * ratio)**2 + S**2 * (1 - ratio) * (1 + ratio)
+    assert sp.simplify(scaled_radical_squared - radical**2 / A**2) == 0
+    # A > Z >= 0 makes both radicals nonnegative, so their squared
+    # identity supplies sqrt(scaled_radical_squared) = radical / A.
+    scaled = (A - Z) * (1 + ratio) / (B + radical / A)
     assert sp.simplify(scaled - t) == 0
     print("smoothed index certificate: prior invariance, posterior, marginal "
           "bracket, eigenvalue spread, level repulsion, stationary curvature "
