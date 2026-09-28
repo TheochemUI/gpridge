@@ -41,10 +41,9 @@ public:
 
     /// @param session  the model this surrogate learns into.
     /// @param oracle   ground truth; held for the surrogate's lifetime.
-    ActiveGPPotential(
-        std::shared_ptr<gpr::neb::ActiveLearningSession> session,
-        std::shared_ptr<rgpot::PotentialBase> oracle,
-        Config config = Config());
+    ActiveGPPotential(std::shared_ptr<gpr::neb::ActiveLearningSession> session,
+                      std::shared_ptr<rgpot::PotentialBase> oracle,
+                      Config config = Config());
 
     /// Energy, forces, and posterior energy standard deviation (eV);
     /// zero marks an answer that came from the oracle.
@@ -71,12 +70,18 @@ public:
     }
 
     /// Host-declared incorporation boundary.
-    void incorporate() { surrogate_.incorporate(); }
+    void incorporate()
+    {
+        surrogate_.incorporate();
+    }
 
     /// The acquisition channel, kept on the concrete type: PotentialBase
     /// declares no batch entry point, so a host reaching for band-wide
     /// argmax-variance selection holds this type rather than the base.
-    ActiveGP& surrogate() noexcept { return surrogate_; }
+    ActiveGP& surrogate() noexcept
+    {
+        return surrogate_;
+    }
 
 private:
     std::shared_ptr<rgpot::PotentialBase> oracle_;

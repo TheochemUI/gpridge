@@ -16,9 +16,8 @@
 /// renames one, or moves the ABI version breaks this test rather than
 /// breaking eOn silently at load time.
 
-#include <gtest/gtest.h>
-
 #include <dlfcn.h>
+#include <gtest/gtest.h>
 
 #include <cstdlib>
 #include <string>
@@ -66,16 +65,17 @@ TEST_F(GprEngineLoaderContract, ExportsTheSymbolsEonResolves)
                             "rgpot_engine_destroy", "rgpot_engine_force"}) {
         dlerror();
         void* sym = dlsym(handle_, name);
-        EXPECT_NE(sym, nullptr)
-            << name << " is missing; eOn throws \"engine C ABI "
-                       "missing/mismatch\" on this: " << dlerror();
+        EXPECT_NE(sym, nullptr) << name
+                                << " is missing; eOn throws \"engine C ABI "
+                                   "missing/mismatch\" on this: "
+                                << dlerror();
     }
 }
 
 TEST_F(GprEngineLoaderContract, ReportsTheAbiVersionEonCompilesAgainst)
 {
-    auto abi = reinterpret_cast<int (*)()>(
-        dlsym(handle_, "rgpot_engine_abi_version"));
+    auto abi =
+        reinterpret_cast<int (*)()>(dlsym(handle_, "rgpot_engine_abi_version"));
     ASSERT_NE(abi, nullptr);
     EXPECT_EQ(abi(), RGPOT_ENGINE_ABI_VERSION)
         << "eOn compares this against its own copy of the header and "
@@ -84,13 +84,13 @@ TEST_F(GprEngineLoaderContract, ReportsTheAbiVersionEonCompilesAgainst)
 
 TEST_F(GprEngineLoaderContract, CreatesWithTheEmptyConfigEonPassesByDefault)
 {
-    using create_fn = RgpotEnginePot* (*)(const void*, std::size_t, char*,
-                                          std::size_t);
+    using create_fn =
+        RgpotEnginePot* (*)(const void*, std::size_t, char*, std::size_t);
     using destroy_fn = void (*)(RgpotEnginePot*);
-    auto create = reinterpret_cast<create_fn>(dlsym(handle_,
-                                                    "rgpot_engine_create"));
-    auto destroy = reinterpret_cast<destroy_fn>(dlsym(handle_,
-                                                      "rgpot_engine_destroy"));
+    auto create =
+        reinterpret_cast<create_fn>(dlsym(handle_, "rgpot_engine_create"));
+    auto destroy =
+        reinterpret_cast<destroy_fn>(dlsym(handle_, "rgpot_engine_destroy"));
     ASSERT_NE(create, nullptr);
     ASSERT_NE(destroy, nullptr);
 
@@ -106,13 +106,13 @@ TEST_F(GprEngineLoaderContract, CreatesWithTheEmptyConfigEonPassesByDefault)
 
 TEST_F(GprEngineLoaderContract, AcceptsTheInterimGateConfig)
 {
-    using create_fn = RgpotEnginePot* (*)(const void*, std::size_t, char*,
-                                          std::size_t);
+    using create_fn =
+        RgpotEnginePot* (*)(const void*, std::size_t, char*, std::size_t);
     using destroy_fn = void (*)(RgpotEnginePot*);
-    auto create = reinterpret_cast<create_fn>(dlsym(handle_,
-                                                    "rgpot_engine_create"));
-    auto destroy = reinterpret_cast<destroy_fn>(dlsym(handle_,
-                                                      "rgpot_engine_destroy"));
+    auto create =
+        reinterpret_cast<create_fn>(dlsym(handle_, "rgpot_engine_create"));
+    auto destroy =
+        reinterpret_cast<destroy_fn>(dlsym(handle_, "rgpot_engine_destroy"));
     ASSERT_NE(create, nullptr);
 
     RgpotEngineGprGate gate{};
@@ -131,10 +131,10 @@ TEST_F(GprEngineLoaderContract, AcceptsTheInterimGateConfig)
 
 TEST_F(GprEngineLoaderContract, RejectsAConfigItCannotRead)
 {
-    using create_fn = RgpotEnginePot* (*)(const void*, std::size_t, char*,
-                                          std::size_t);
-    auto create = reinterpret_cast<create_fn>(dlsym(handle_,
-                                                    "rgpot_engine_create"));
+    using create_fn =
+        RgpotEnginePot* (*)(const void*, std::size_t, char*, std::size_t);
+    auto create =
+        reinterpret_cast<create_fn>(dlsym(handle_, "rgpot_engine_create"));
     ASSERT_NE(create, nullptr);
 
     // Silently ignoring an unreadable config is the failure mode that

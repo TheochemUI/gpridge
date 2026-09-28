@@ -22,14 +22,13 @@
 
 #ifdef USE_READCON_DB
 
+#include <Eigen/Dense>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <vector>
-
-#include <Eigen/Dense>
 
 #include "readcon-db.h"
 
@@ -48,8 +47,7 @@ public:
     /// per-atom Z list in position order; \p box is the 3x3 row-major
     /// cell. Both are fixed for a run, matching the band's fixed
     /// composition.
-    ObservationArchive(const std::string& dir,
-                       std::vector<int> atomic_numbers,
+    ObservationArchive(const std::string& dir, std::vector<int> atomic_numbers,
                        const std::array<double, 9>& box)
         : natoms_(atomic_numbers.size())
     {

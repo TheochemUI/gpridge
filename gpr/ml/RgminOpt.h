@@ -13,10 +13,10 @@
 #endif
 #endif
 #include <rgmin.h>
-#include <rgmin/optimize.hpp>
 
 #include <Eigen/Dense>
 #include <cstddef>
+#include <rgmin/optimize.hpp>
 #include <string_view>
 #include <vector>
 
@@ -44,7 +44,10 @@ public:
         settings = s;
     }
 
-    void setMethod(rgmin::Method m) noexcept { method = m; }
+    void setMethod(rgmin::Method m) noexcept
+    {
+        method = m;
+    }
     void setMethod(rgmin_method_t m) noexcept
     {
         method = static_cast<rgmin::Method>(m);
@@ -91,7 +94,7 @@ public:
             {"liu-storey", RGMIN_LIU_STOREY},
             {"fr-pr", RGMIN_FR_PR},
         };
-        for (const auto& e : table) {
+        for (const auto& e: table) {
             if (e.name == n) {
                 out = e.method;
                 return true;
@@ -100,9 +103,18 @@ public:
         return false;
     }
 
-    void setMemory(std::size_t m) noexcept { memory = m; }
-    void setMaxMove(double m) noexcept { maxmove = m; }
-    void setGradTol(double g) noexcept { gtol = g; }
+    void setMemory(std::size_t m) noexcept
+    {
+        memory = m;
+    }
+    void setMaxMove(double m) noexcept
+    {
+        maxmove = m;
+    }
+    void setGradTol(double g) noexcept
+    {
+        gtol = g;
+    }
 
     /// Coordinate box on x + p. Empty is unbounded on that side.
     void setBox(Eigen::VectorXd lower, Eigen::VectorXd upper)

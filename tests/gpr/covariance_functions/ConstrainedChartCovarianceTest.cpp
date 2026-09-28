@@ -212,9 +212,8 @@ TEST(ConstrainedChartCovarianceTest, RejectsInvalidLatentGram)
     const gpr::ConstrainedChartCovariance constrained(chart);
     Eigen::MatrixXd bad(chart->rank(), chart->rank() + 1);
     bad.setOnes();
-    EXPECT_THROW(
-        static_cast<void>(constrained.projectLatent(bad)),
-        std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(constrained.projectLatent(bad)),
+                 std::invalid_argument);
     EXPECT_THROW((void)gpr::ConstrainedChartCovariance(nullptr),
                  std::invalid_argument);
 }

@@ -45,18 +45,17 @@ class TwoStageEigenLib {
 public:
     using dgeqrf_t = void (*)(const int*, const int*, double*, const int*,
                               double*, double*, const int*, int*);
-    using dlarft_t = void (*)(const char*, const char*, const int*,
-                              const int*, double*, const int*, const double*,
-                              double*, const int*);
+    using dlarft_t = void (*)(const char*, const char*, const int*, const int*,
+                              double*, const int*, const double*, double*,
+                              const int*);
     using dlarfb_t = void (*)(const char*, const char*, const char*,
                               const char*, const int*, const int*, const int*,
                               const double*, const int*, const double*,
                               const int*, double*, const int*, double*,
                               const int*);
-    using dsbevd_t = void (*)(const char*, const char*, const int*,
-                              const int*, double*, const int*, double*,
-                              double*, const int*, double*, const int*, int*,
-                              const int*, int*);
+    using dsbevd_t = void (*)(const char*, const char*, const int*, const int*,
+                              double*, const int*, double*, double*, const int*,
+                              double*, const int*, int*, const int*, int*);
 
     static TwoStageEigenLib& instance()
     {
@@ -66,8 +65,8 @@ public:
 
     bool available() const noexcept
     {
-        return dgeqrf_ != nullptr && dlarft_ != nullptr
-               && dlarfb_ != nullptr && dsbevd_ != nullptr;
+        return dgeqrf_ != nullptr && dlarft_ != nullptr && dlarfb_ != nullptr &&
+               dsbevd_ != nullptr;
     }
 
     /// Ascending eigenpairs of a symmetric matrix. Returns false when the
@@ -109,10 +108,14 @@ private:
 
     void bindFrom(void* handle) noexcept
     {
-        dgeqrf_ = reinterpret_cast<dgeqrf_t>(resolve(handle, "dgeqrf_", "dgeqrf"));
-        dlarft_ = reinterpret_cast<dlarft_t>(resolve(handle, "dlarft_", "dlarft"));
-        dlarfb_ = reinterpret_cast<dlarfb_t>(resolve(handle, "dlarfb_", "dlarfb"));
-        dsbevd_ = reinterpret_cast<dsbevd_t>(resolve(handle, "dsbevd_", "dsbevd"));
+        dgeqrf_ =
+            reinterpret_cast<dgeqrf_t>(resolve(handle, "dgeqrf_", "dgeqrf"));
+        dlarft_ =
+            reinterpret_cast<dlarft_t>(resolve(handle, "dlarft_", "dlarft"));
+        dlarfb_ =
+            reinterpret_cast<dlarfb_t>(resolve(handle, "dlarfb_", "dlarfb"));
+        dsbevd_ =
+            reinterpret_cast<dsbevd_t>(resolve(handle, "dsbevd_", "dsbevd"));
     }
 
     static void* resolve(void* handle, const char* a, const char* b) noexcept

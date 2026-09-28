@@ -48,8 +48,7 @@ void LikGaussian::evaluateTrainingCovarianceMatrix(const Coord& x,
     const bool has_block_column = x.cols() == d + 1;
     for (Eigen::Index i = 0; i < n; ++i) {
         for (Eigen::Index v = 0; v < n_virtual; ++v) {
-            if ((x.row(i).head(d).array() ==
-                 virtual_geometries_.row(v).array())
+            if ((x.row(i).head(d).array() == virtual_geometries_.row(v).array())
                     .all()) {
                 // Derivative-only constraint: the energy row of a
                 // virtual geometry is effectively removed (the raw
@@ -57,8 +56,7 @@ void LikGaussian::evaluateTrainingCovarianceMatrix(const Coord& x,
                 // block, so a prior-mean energy target would build an
                 // artificial wall); the derivative rows carry the soft
                 // pin noise.
-                const bool is_energy_row =
-                    has_block_column && x(i, d) == 0.0;
+                const bool is_energy_row = has_block_column && x(i, d) == 0.0;
                 C(i, i) += is_energy_row ? kVirtualEnergyRowNoise
                                          : virtual_noise_sigma2_;
                 break;

@@ -4,8 +4,6 @@
 
 #include "NEBPath.h"
 
-#include "gpr/ml/UncertaintyAwareSaddle.h"
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -14,6 +12,7 @@
 #include <utility>
 
 #include "IDPP.h"
+#include "gpr/ml/UncertaintyAwareSaddle.h"
 
 namespace gpr {
 namespace neb {

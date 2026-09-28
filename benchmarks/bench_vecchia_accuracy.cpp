@@ -43,7 +43,8 @@ void report(Eigen::Index n, Eigen::Index d, double l, double noise)
     Eigen::VectorXd y(rows);
     std::mt19937_64 rng(7);
     std::normal_distribution<double> g(0.0, 1.0);
-    for (Eigen::Index i = 0; i < rows; ++i) y(i) = g(rng);
+    for (Eigen::Index i = 0; i < rows; ++i)
+        y(i) = g(rng);
 
     const gpr::vecchia::VecchiaResult exact =
         gpr::vecchia::evaluateExact(x, y, l, noise);
@@ -68,11 +69,11 @@ void report(Eigen::Index n, Eigen::Index d, double l, double noise)
         const double ld_err =
             std::fabs(v.log_determinant - exact.log_determinant) /
             std::max(1e-30, std::fabs(exact.log_determinant));
-        const double q_err = std::fabs(v.quadratic_form - exact.quadratic_form) /
-                             std::max(1e-30, std::fabs(exact.quadratic_form));
-        const double ratio =
-            static_cast<double>(v.largest_local_solve) /
-            static_cast<double>(exact.largest_local_solve);
+        const double q_err =
+            std::fabs(v.quadratic_form - exact.quadratic_form) /
+            std::max(1e-30, std::fabs(exact.quadratic_form));
+        const double ratio = static_cast<double>(v.largest_local_solve) /
+                             static_cast<double>(exact.largest_local_solve);
         std::printf("   %4lld %12.2e %12.2e %10lld %7.0f%%\n", (long long)m,
                     ld_err, q_err, (long long)v.largest_local_solve,
                     100.0 * ratio);
@@ -87,7 +88,8 @@ int main()
     std::printf("Derivative-aware Vecchia accuracy vs neighbour count\n");
     std::printf("(TERA, DOI 10.48550/arxiv.2606.02909)\n\n");
     for (Eigen::Index d: {2, 4}) {
-        for (double l: {0.5, 0.25}) report(64, d, l, 1e-6);
+        for (double l: {0.5, 0.25})
+            report(64, d, l, 1e-6);
     }
     report(128, 3, 0.25, 1e-6);
     // A tighter nugget is where the global solve is worst conditioned, which is

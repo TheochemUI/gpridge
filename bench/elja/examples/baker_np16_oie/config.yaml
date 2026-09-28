@@ -78,4 +78,3 @@ generated_baker_systems:
     gp_oci_oie:
       prefix: baker_gp_oci_oie
       use_mmf: true
-

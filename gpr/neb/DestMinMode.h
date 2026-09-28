@@ -34,7 +34,10 @@ public:
     }
 
     DestMinMode() = default;
-    ~DestMinMode() { release(); }
+    ~DestMinMode()
+    {
+        release();
+    }
     DestMinMode(const DestMinMode&) = delete;
     DestMinMode& operator=(const DestMinMode&) = delete;
 
@@ -82,7 +85,10 @@ public:
         return client_->minModePosition(sess_, out) == 0;
     }
 
-    [[nodiscard]] int64_t nAtoms() const noexcept { return n_atoms_; }
+    [[nodiscard]] int64_t nAtoms() const noexcept
+    {
+        return n_atoms_;
+    }
 
 private:
     void release()

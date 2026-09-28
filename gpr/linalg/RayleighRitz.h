@@ -194,13 +194,11 @@ RayleighRitzResult lowestEigenpairRayleighRitz(const Eigen::Index dimension,
             residual_tol = options.relative_residual_tolerance *
                            std::max(1.0, std::abs(result.eigenvalue));
         }
-        if (std::isfinite(
-                options.eigenvalue_relative_residual_tolerance) &&
+        if (std::isfinite(options.eigenvalue_relative_residual_tolerance) &&
             options.eigenvalue_relative_residual_tolerance > 0.0) {
             residual_tol = std::max(
-                residual_tol,
-                options.eigenvalue_relative_residual_tolerance *
-                    std::abs(result.eigenvalue));
+                residual_tol, options.eigenvalue_relative_residual_tolerance *
+                                  std::abs(result.eigenvalue));
         }
         if (std::isfinite(options.separation_lower_bound) &&
             options.separation_lower_bound > 0.0 &&

@@ -43,17 +43,21 @@ void report(Eigen::Index n, Eigen::Index d, double lengthscale, double tol)
     const Eigen::MatrixXd x = sampleDescriptor(n, d, 1234);
     const Eigen::VectorXd ls = Eigen::VectorXd::Constant(d, lengthscale);
     const gpr::ski::DSkipReport r = gpr::ski::dskipProduct(x, ls, tol, 0);
-    std::printf("n=%-4lld d=%-3lld l=%-5.2f tol=%-8.0e exact_rank=%-4lld err=%-9.2e ranks:",
-                (long long)n, (long long)d, lengthscale, tol,
-                (long long)r.exact_rank, r.relative_error);
-    for (Eigen::Index k: r.rank_after_product) std::printf(" %lld", (long long)k);
+    std::printf(
+        "n=%-4lld d=%-3lld l=%-5.2f tol=%-8.0e exact_rank=%-4lld err=%-9.2e "
+        "ranks:",
+        (long long)n, (long long)d, lengthscale, tol, (long long)r.exact_rank,
+        r.relative_error);
+    for (Eigen::Index k: r.rank_after_product)
+        std::printf(" %lld", (long long)k);
     // Reporting rank >= n as the only saturation is too generous: 199 of 200
     // is not a cheaper representation, it is the exact matrix with a rounding
     // error. Print the ratio and let it be judged.
     const Eigen::Index final_rank =
         r.rank_after_product.empty() ? 0 : r.rank_after_product.back();
     const double fraction =
-        (n > 0) ? static_cast<double>(final_rank) / static_cast<double>(n) : 0.0;
+        (n > 0) ? static_cast<double>(final_rank) / static_cast<double>(n)
+                : 0.0;
     const char* verdict = (fraction >= 1.0)   ? "SATURATED (= exact)"
                           : (fraction >= 0.9) ? "near-saturated"
                                               : "bounded";
@@ -65,18 +69,24 @@ void report(Eigen::Index n, Eigen::Index d, double lengthscale, double tol)
 int main()
 {
     std::printf("D-SKIP product rank growth (arXiv 1810.12283)\n");
-    std::printf("rank after folding in each dimension, at a fixed trace tolerance\n\n");
+    std::printf(
+        "rank after folding in each dimension, at a fixed trace tolerance\n\n");
 
     std::printf("-- lengthscale sweep at fixed size --\n");
-    for (double l: {1.0, 0.5, 0.25, 0.1}) report(64, 6, l, 1e-8);
+    for (double l: {1.0, 0.5, 0.25, 0.1})
+        report(64, 6, l, 1e-8);
 
     std::printf("\n-- dimension sweep at a descriptor-like lengthscale --\n");
-    for (Eigen::Index d: {2, 4, 8, 12}) report(64, d, 0.25, 1e-8);
+    for (Eigen::Index d: {2, 4, 8, 12})
+        report(64, d, 0.25, 1e-8);
 
     std::printf("\n-- training-size sweep --\n");
-    for (Eigen::Index n: {32, 64, 128, 200}) report(n, 6, 0.25, 1e-8);
+    for (Eigen::Index n: {32, 64, 128, 200})
+        report(n, 6, 0.25, 1e-8);
 
-    std::printf("\n-- tolerance sweep (how much slack buys how much rank) --\n");
-    for (double t: {1e-4, 1e-6, 1e-8, 1e-10}) report(64, 6, 0.25, t);
+    std::printf(
+        "\n-- tolerance sweep (how much slack buys how much rank) --\n");
+    for (double t: {1e-4, 1e-6, 1e-8, 1e-10})
+        report(64, 6, 0.25, t);
     return 0;
 }

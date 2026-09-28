@@ -57,9 +57,8 @@ public:
     /// Ground truth. Returns 0 on success, positive recoverable,
     /// negative fatal, matching the engine ABI convention.
     using OracleFn = std::function<int(long n_atoms, const double* positions,
-                                       const int* atomic_nrs,
-                                       const double* box, double* energy,
-                                       double* forces)>;
+                                       const int* atomic_nrs, const double* box,
+                                       double* energy, double* forces)>;
 
     /// Fired when a point is delegated, before the oracle runs.
     enum class AcquireReason { Variance, Certify, Batch, Reject };
@@ -80,9 +79,15 @@ public:
     [[nodiscard]] long trainingSize() const noexcept;
 
     /// Oracle calls made through this surrogate.
-    [[nodiscard]] long oracleCalls() const noexcept { return oracle_calls_; }
+    [[nodiscard]] long oracleCalls() const noexcept
+    {
+        return oracle_calls_;
+    }
 
-    void setAcquireHook(AcquireHook hook) { on_acquire_ = std::move(hook); }
+    void setAcquireHook(AcquireHook hook)
+    {
+        on_acquire_ = std::move(hook);
+    }
     void setModelUpdateHook(ModelUpdateHook hook)
     {
         on_model_update_ = std::move(hook);

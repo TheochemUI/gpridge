@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Theochem @ Háskóli Íslands
 // See LICENSE for details.
 
+#include <gtest/gtest.h>
+
 #include <cmath>
 #include <limits>
-#include <gtest/gtest.h>
 
 #include "../../../gpr/dimer/Dimer.h"
 #include "../../../gpr/optimization/LBFGS.h"
@@ -236,6 +237,9 @@ TEST(DestDimerRotationTest, AfterDestInTreeGoldenStillHolds)
 
 #else
 
-TEST(DestDimerRotationTest, DestRequiresRgmin) { GTEST_SKIP(); }
+TEST(DestDimerRotationTest, DestRequiresRgmin)
+{
+    GTEST_SKIP();
+}
 
 #endif

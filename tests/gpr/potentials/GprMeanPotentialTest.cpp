@@ -13,7 +13,10 @@
 
 namespace {
 
-gpr::Observation twoPoint() { return gpr::tests::twoPointCuH2(); }
+gpr::Observation twoPoint()
+{
+    return gpr::tests::twoPointCuH2();
+}
 
 void fitCholesky(gpr::GaussianProcessRegression& model,
                  const gpr::Observation& train)
@@ -32,7 +35,8 @@ TEST(GprMeanPotentialTest, ForceReproducesTrainingEnergies)
     const long N = 2;
     std::vector<double> R(6), F(6), U(1);
     for (int row = 0; row < 2; ++row) {
-        for (int i = 0; i < 6; ++i) R[static_cast<std::size_t>(i)] = train.R(row, i);
+        for (int i = 0; i < 6; ++i)
+            R[static_cast<std::size_t>(i)] = train.R(row, i);
         surface.force(N, R.data(), nullptr, F.data(), U.data(), nullptr,
                       nullptr);
         EXPECT_NEAR(U[0], train.E(0, row), 1e-6) << "training row " << row;
@@ -55,7 +59,8 @@ TEST(GprMeanPotentialTest, ForceMatchesDispatchedPotential)
 
     const long N = 2;
     std::vector<double> R(6), F(6), U(1), var(1);
-    for (int i = 0; i < 6; ++i) R[i] = train.R(0, i);
+    for (int i = 0; i < 6; ++i)
+        R[i] = train.R(0, i);
     surface.force(N, R.data(), nullptr, F.data(), U.data(), var.data(),
                   nullptr);
     ASSERT_EQ(probe.E.cols(), 1);

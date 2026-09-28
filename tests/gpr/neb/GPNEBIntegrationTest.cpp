@@ -241,5 +241,4 @@ TEST(GPNEBTest, StandardNEB)
     EXPECT_FALSE(result.max_force_history.empty());
 }
 
-
 }  // namespace

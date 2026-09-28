@@ -28,14 +28,15 @@
 //
 // A = [ diag(d)  z ]   with d the OLD eigenvalues (U already diagonalises
 //     [ z^T      a ]   the old kernel) and one appended row.
+#include <dlfcn.h>
+
+#include <Eigen/Dense>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <dlfcn.h>
 #include <cstdlib>
 #include <random>
 #include <vector>
-#include <Eigen/Dense>
 
 using dsyevr_t = void (*)(const char*, const char*, const char*, const int*,
                           double*, const int*, const double*, const double*,
@@ -48,35 +49,47 @@ using dsyevr_t = void (*)(const char*, const char*, const char*, const int*,
 /// to show the cost and the attainable residual; production would use
 /// dlaed4's Gu-Eisenstat iteration for the last bits of orthogonality.
 static double secular_root(const Eigen::VectorXd& d, const Eigen::VectorXd& z,
-                           double a, double lo, double hi) {
+                           double a, double lo, double hi)
+{
     auto f = [&](double l) {
         double s = a - l;
-        for (int i = 0; i < d.size(); ++i) s -= z(i) * z(i) / (d(i) - l);
+        for (int i = 0; i < d.size(); ++i)
+            s -= z(i) * z(i) / (d(i) - l);
         return s;
     };
-    const int iters = std::getenv("SECITERS") ? std::atoi(std::getenv("SECITERS")) : 80;
+    const int iters =
+        std::getenv("SECITERS") ? std::atoi(std::getenv("SECITERS")) : 80;
     for (int it = 0; it < iters; ++it) {
         const double mid = 0.5 * (lo + hi);
-        if (f(mid) > 0.0) lo = mid; else hi = mid;
+        if (f(mid) > 0.0)
+            lo = mid;
+        else
+            hi = mid;
     }
     return 0.5 * (lo + hi);
 }
 
-int main(int argc, char** argv) {
-    const int m = argc > 1 ? std::atoi(argv[1]) : 4400;   // diagonal size
+int main(int argc, char** argv)
+{
+    const int m = argc > 1 ? std::atoi(argv[1]) : 4400;  // diagonal size
     void* h = dlopen("libopenblas.so", RTLD_NOW | RTLD_GLOBAL);
     if (!h) h = dlopen("libopenblasp-r0.3.33.so", RTLD_NOW | RTLD_GLOBAL);
     auto dsyevr = reinterpret_cast<dsyevr_t>(h ? dlsym(h, "dsyevr_") : nullptr);
-    if (!dsyevr) { std::printf("no dsyevr_\n"); return 1; }
+    if (!dsyevr) {
+        std::printf("no dsyevr_\n");
+        return 1;
+    }
 
     // Flat spectrum over 8 decades, which is the regime these kernels sit in.
     std::mt19937 rng(11);
     std::uniform_real_distribution<double> u(0.0, 1.0);
     Eigen::VectorXd d(m);
-    for (int i = 0; i < m; ++i) d(i) = std::pow(10.0, -8.0 * u(rng));
+    for (int i = 0; i < m; ++i)
+        d(i) = std::pow(10.0, -8.0 * u(rng));
     std::sort(d.data(), d.data() + m);
     Eigen::VectorXd z(m);
-    for (int i = 0; i < m; ++i) z(i) = 1e-2 * (u(rng) - 0.5);
+    for (int i = 0; i < m; ++i)
+        z(i) = 1e-2 * (u(rng) - 0.5);
     const double a = 1.0;
 
     const int n = m + 1;
@@ -88,16 +101,21 @@ int main(int argc, char** argv) {
 
     // Dense reference.
     Eigen::MatrixXd work_a = A;
-    Eigen::VectorXd w(n); Eigen::MatrixXd zz(n, n);
+    Eigen::VectorXd w(n);
+    Eigen::MatrixXd zz(n, n);
     int lda = n, il = 0, iu = 0, mf = 0, ldz = n, info = 0;
-    double vl = 0, vu = 0, abstol = 0; std::vector<int> isuppz(2 * n);
-    double wq = 0; int iwq = 0, lwork = -1, liwork = -1;
+    double vl = 0, vu = 0, abstol = 0;
+    std::vector<int> isuppz(2 * n);
+    double wq = 0;
+    int iwq = 0, lwork = -1, liwork = -1;
     const char jobz = 'V', range = 'A', uplo = 'L';
     dsyevr(&jobz, &range, &uplo, &n, work_a.data(), &lda, &vl, &vu, &il, &iu,
            &abstol, &mf, w.data(), zz.data(), &ldz, isuppz.data(), &wq, &lwork,
            &iwq, &liwork, &info);
-    lwork = (int)wq; liwork = iwq;
-    std::vector<double> wk(lwork); std::vector<int> iwk(liwork);
+    lwork = (int)wq;
+    liwork = iwq;
+    std::vector<double> wk(lwork);
+    std::vector<int> iwk(liwork);
     auto t0 = std::chrono::steady_clock::now();
     dsyevr(&jobz, &range, &uplo, &n, work_a.data(), &lda, &vl, &vu, &il, &iu,
            &abstol, &mf, w.data(), zz.data(), &ldz, isuppz.data(), wk.data(),
@@ -112,12 +130,14 @@ int main(int argc, char** argv) {
     for (int k = 0; k < m - 1; ++k) {
         lam(k) = secular_root(d, z, a, d(k), d(k + 1));
     }
-    lam(m - 1) = secular_root(d, z, a, d(m - 1), d(m - 1) + 1.0 + z.squaredNorm());
+    lam(m - 1) =
+        secular_root(d, z, a, d(m - 1), d(m - 1) + 1.0 + z.squaredNorm());
     lam(m) = secular_root(d, z, a, d(m - 1) + 1.0 + z.squaredNorm(),
                           d(m - 1) + 10.0 + 10.0 * z.squaredNorm());
     for (int k = 0; k < n; ++k) {
         Eigen::VectorXd x(n);
-        for (int i = 0; i < m; ++i) x(i) = z(i) / (d(i) - lam(k));
+        for (int i = 0; i < m; ++i)
+            x(i) = z(i) / (d(i) - lam(k));
         x(m) = -1.0;
         V.col(k) = x.normalized();
     }
@@ -127,11 +147,13 @@ int main(int argc, char** argv) {
     // Accuracy of the structured solve, measured not assumed.
     double resid = 0.0;
     for (int k = 0; k < n; k += std::max(1, n / 64)) {
-        const double r = (A * V.col(k) - lam(k) * V.col(k)).cwiseAbs().maxCoeff();
+        const double r =
+            (A * V.col(k) - lam(k) * V.col(k)).cwiseAbs().maxCoeff();
         resid = std::max(resid, r);
     }
-    std::printf("m=%-5d dense dsyevr %.4f s | secular %.4f s | %.1fx | "
-                "sampled max |Ax-lx| = %.2e\n",
-                n, dense, secular, dense / secular, resid);
+    std::printf(
+        "m=%-5d dense dsyevr %.4f s | secular %.4f s | %.1fx | "
+        "sampled max |Ax-lx| = %.2e\n",
+        n, dense, secular, dense / secular, resid);
     return 0;
 }

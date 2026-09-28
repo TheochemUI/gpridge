@@ -32,8 +32,8 @@
 #ifndef GPR_ML_GP_ITERGP_H_
 #define GPR_ML_GP_ITERGP_H_
 
-#include <Eigen/Core>
 #include <Eigen/Cholesky>
+#include <Eigen/Core>
 
 namespace gpr {
 namespace itergp {
@@ -65,7 +65,10 @@ public:
     }
 
     /// The actions taken, n x i.
-    [[nodiscard]] const Eigen::MatrixXd& actions() const noexcept { return S_; }
+    [[nodiscard]] const Eigen::MatrixXd& actions() const noexcept
+    {
+        return S_;
+    }
 
     /// v_i = C_i y, the representer weights the run justifies.
     [[nodiscard]] const Eigen::VectorXd& representerWeights() const noexcept
@@ -73,8 +76,8 @@ public:
         return v_;
     }
 
-    /// C_i = S (S^T K_hat S)^{-1} S^T, the solver's approximation to K_hat^{-1}.
-    /// Dense, for validation; the query paths below never form it.
+    /// C_i = S (S^T K_hat S)^{-1} S^T, the solver's approximation to
+    /// K_hat^{-1}. Dense, for validation; the query paths below never form it.
     [[nodiscard]] Eigen::MatrixXd inverseApproximation() const;
 
     /// Posterior mean at a test point with cross-covariance k(x) = K_xn.
@@ -89,17 +92,18 @@ public:
     /// the exact inverse action and so is for diagnostics and tests, not for
     /// the hot path; it is non-negative and decreases as iterations are added.
     [[nodiscard]] double computationalVariance(
-        const Eigen::LDLT<Eigen::MatrixXd>& exact, const Eigen::VectorXd& kx) const;
+        const Eigen::LDLT<Eigen::MatrixXd>& exact,
+        const Eigen::VectorXd& kx) const;
 
     /// Relative residual ||K_hat v_i - y|| / ||y||, the usual convergence view.
     [[nodiscard]] double relativeResidual(const Eigen::MatrixXd& K_hat,
                                           const Eigen::VectorXd& y) const;
 
 private:
-    Eigen::MatrixXd S_;    ///< actions, n x i
-    Eigen::MatrixXd KS_;   ///< K_hat S
-    Eigen::MatrixXd Sinv_; ///< (S^T K_hat S)^{-1}, i x i
-    Eigen::VectorXd v_;    ///< representer weights
+    Eigen::MatrixXd S_;     ///< actions, n x i
+    Eigen::MatrixXd KS_;    ///< K_hat S
+    Eigen::MatrixXd Sinv_;  ///< (S^T K_hat S)^{-1}, i x i
+    Eigen::VectorXd v_;     ///< representer weights
 };
 
 }  // namespace itergp

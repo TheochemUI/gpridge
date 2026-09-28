@@ -52,20 +52,19 @@ bool TwoStageEigenLib::allEigenpairs(const Eigen::MatrixXd& sym,
     std::vector<double> tfac;
 
     for (int j = 0; j + kd < n; j += kd) {
-        const int rows = n - (j + kd);        // rows strictly below the band
+        const int rows = n - (j + kd);  // rows strictly below the band
         const int cols = std::min(kd, n - j - kd);
         if (rows <= 0 || cols <= 0) break;
 
-        double* panel = a.data() + static_cast<std::ptrdiff_t>(j) * n
-                        + (j + kd);
+        double* panel =
+            a.data() + static_cast<std::ptrdiff_t>(j) * n + (j + kd);
         const int lda = n;
 
         int lw = queryGeqrfWork(dgeqrf_, rows, cols, panel, lda, tau.data());
         if (lw < 0) return false;
         work.resize(static_cast<std::size_t>(lw));
         int info = 0;
-        dgeqrf_(&rows, &cols, panel, &lda, tau.data(), work.data(), &lw,
-                &info);
+        dgeqrf_(&rows, &cols, panel, &lda, tau.data(), work.data(), &lw, &info);
         if (info != 0) return false;
 
         // One triangular factor for the whole panel; both sides and the Q1
@@ -86,10 +85,9 @@ bool TwoStageEigenLib::allEigenpairs(const Eigen::MatrixXd& sym,
         // untransformed and the eigenvalues wrong in the third decimal.
         const int off = j + cols;
         const int span = n - off;  // columns (left apply) / rows (right)
-        double* lblk = a.data() + static_cast<std::ptrdiff_t>(off) * n
-                       + (j + kd);
-        double* rblk = a.data() + static_cast<std::ptrdiff_t>(j + kd) * n
-                       + off;
+        double* lblk =
+            a.data() + static_cast<std::ptrdiff_t>(off) * n + (j + kd);
+        double* rblk = a.data() + static_cast<std::ptrdiff_t>(j + kd) * n + off;
         const char L = 'L', R = 'R', T = 'T', N = 'N';
         // dlarfb's workspace is ldwork x k, ldwork being C's n for a left
         // apply and its m for a right one. n x cols covers every call here.
@@ -128,15 +126,15 @@ bool TwoStageEigenLib::allEigenpairs(const Eigen::MatrixXd& sym,
     int lwork = -1, liwork = -1, info = 0;
     double wq = 0.0;
     int iwq = 0;
-    dsbevd_(&jobz, &uplo, &n, &kd, ab.data(), &ldab, evals.data(), z.data(),
-            &n, &wq, &lwork, &iwq, &liwork, &info);
+    dsbevd_(&jobz, &uplo, &n, &kd, ab.data(), &ldab, evals.data(), z.data(), &n,
+            &wq, &lwork, &iwq, &liwork, &info);
     if (info != 0) return false;
     lwork = std::max(1, static_cast<int>(wq));
     liwork = std::max(1, iwq);
     std::vector<double> dwork(static_cast<std::size_t>(lwork));
     std::vector<int> iwork(static_cast<std::size_t>(liwork));
-    dsbevd_(&jobz, &uplo, &n, &kd, ab.data(), &ldab, evals.data(), z.data(),
-            &n, dwork.data(), &lwork, iwork.data(), &liwork, &info);
+    dsbevd_(&jobz, &uplo, &n, &kd, ab.data(), &ldab, evals.data(), z.data(), &n,
+            dwork.data(), &lwork, iwork.data(), &liwork, &info);
     if (info != 0) return false;
 
     // Stage three. dsbevd returns eigenvalues ascending, so the product

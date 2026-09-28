@@ -33,7 +33,7 @@ struct EndpointAlignResult {
     std::array<double, 9> rotation{1.0, 0.0, 0.0, 0.0, 1.0,
                                    0.0, 0.0, 0.0, 1.0};  //!< row-major R
     std::array<double, 3> translation{0.0, 0.0, 0.0};
-    const char* method = "none";  //!< "ira_match" or "cshda_svd"
+    const char* method = "none";    //!< "ira_match" or "cshda_svd"
     int bond_changes_identity = 0;  //!< covalent bond changes R->P under
                                     //!< the input ordering
     int bond_changes_assigned = 0;  //!< the same under the min-distance

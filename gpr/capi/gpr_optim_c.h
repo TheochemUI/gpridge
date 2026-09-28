@@ -460,8 +460,8 @@ typedef struct {
     gpr_hyperparameter_mode_t hyperparameter_mode; /**< Default: GPR_HOPT_SCG */
     gpr_hyperparameter_objective_t
         hyperparameter_objective; /**< Default: GPR_HOBJ_NLML */
-    int max_inner_iter_gp; /**< GP-only inner steps. Nonpositive selects
-                               condition-driven stopping. Default: 0 */
+    int max_inner_iter_gp;        /**< GP-only inner steps. Nonpositive selects
+                                      condition-driven stopping. Default: 0 */
     double inner_conv_tol;        /**< Inner GP-force tol. Default: 1e-3 */
 
     /* GPRD/ChemGP-style atomic trust region for GP inner steps. */
@@ -484,9 +484,9 @@ typedef struct {
                             Default: 0 */
 
     /* Global L-BFGS band-optimizer controls (mirror gprn CLI --neb-lbfgs-*). */
-    double lbfgs_max_move; /**< Per-atom L-BFGS cap, A. Default: 0.1
-                                (eOn nebmmf; matches GPNEBConfig) */
-    int lbfgs_memory;      /**< History size m. Default: 20 */
+    double lbfgs_max_move;          /**< Per-atom L-BFGS cap, A. Default: 0.1
+                                         (eOn nebmmf; matches GPNEBConfig) */
+    int lbfgs_memory;               /**< History size m. Default: 20 */
     double lbfgs_inverse_curvature; /**< Default H0 scaling. Default: 0.01 */
     double
         lbfgs_finite_difference; /**< FD probe for first step. Default: 1e-6 */
@@ -688,9 +688,8 @@ int gpr_potential_force(gpr_potential_t pot, long n_atoms, const double* R,
  * energy_noise_rms and force_noise_rms may be NULL.
  */
 int gpr_potential_force_with_uncertainty(gpr_potential_t pot, long n_atoms,
-                                         const double* R,
-                                         const int* atomic_nrs, double* F,
-                                         double* energy,
+                                         const double* R, const int* atomic_nrs,
+                                         double* F, double* energy,
                                          double* energy_noise_rms,
                                          double* force_noise_rms,
                                          const double* box);

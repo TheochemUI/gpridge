@@ -13,11 +13,12 @@
 #ifndef GPR_ML_GAUSSIANPROCESSREGRESSION_INL_
 #define GPR_ML_GAUSSIANPROCESSREGRESSION_INL_
 
-#include "gpr/linalg/Backend.h"
-#include "PhaseTimers.h"
-#include "gpr/ml/BlockOwnership.h"
 #include <stdexcept>
 #include <type_traits>
+
+#include "PhaseTimers.h"
+#include "gpr/linalg/Backend.h"
+#include "gpr/ml/BlockOwnership.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
@@ -203,8 +204,8 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
 {
     if constexpr (std::is_same<typename std::decay<CovFunc>::type,
                                SexpatCF>::value) {
-        if (assembleCompositeJointCrossCovariance(
-                x1, x2, ind_Ddim, ind_Ddim2, cov_func, Ktemp)) {
+        if (assembleCompositeJointCrossCovariance(x1, x2, ind_Ddim, ind_Ddim2,
+                                                  cov_func, Ktemp)) {
             return;
         }
     }
@@ -338,9 +339,8 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     if constexpr (std::is_same<typename std::decay<CovFunc>::type,
                                SexpatCF>::value) {
         EigenMatrix joint_covariance;
-        if (assembleCompositeJointCrossCovariance(
-                x1, x2, ind_Ddim, ind_Ddim2, cov_func,
-                joint_covariance)) {
+        if (assembleCompositeJointCrossCovariance(x1, x2, ind_Ddim, ind_Ddim2,
+                                                  cov_func, joint_covariance)) {
             if (weights.size() != joint_covariance.rows()) {
                 throw std::invalid_argument(
                     "manifold covariance weights do not match joint rows");
