@@ -25,6 +25,7 @@
 #include "../../../gpr/covariance_functions/KernelOperator.h"
 #include "../../../gpr/ml/ConditionalPosterior.h"
 #include "../../../gpr/ml/MapObjective.h"
+#include "../../../gpr/ml/gp/CalibrationBounds.h"
 #include "../../../gpr/ml/gp/Helpers.h"
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "../../../gpr/prior/CovalentBondPrior.h"
@@ -2679,6 +2680,71 @@ TEST(LooCalibrationTest, CholeskyBoundRejectsInvalidAndBoundaryInputs)
     Eigen::VectorXd alpha = Eigen::VectorXd::Zero(4);
     alpha(3) = std::numeric_limits<double>::infinity();
     EXPECT_FALSE(looCalibrationIsUnityFromCholeskyDiagonal(alpha, diagonal));
+}
+
+TEST(LooCalibrationTest, TriangularIntervalsBoundIndependentPrecision)
+{
+    using Extended = Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+    std::mt19937 random(1831);
+    std::uniform_real_distribution<double> uniform(-0.2, 0.2);
+    for (const int order: {3, 7, 16, 64}) {
+        for (const double scale: {1e-150, 1e-50, 1.0, 1e50, 1e150, 1e160}) {
+            Eigen::MatrixXd factor = Eigen::MatrixXd::Zero(order, order);
+            for (int row = 0; row < order; ++row) {
+                factor(row, row) = scale * (1.0 + uniform(random));
+                for (int column = 0; column < row; ++column)
+                    factor(row, column) = scale * uniform(random);
+            }
+            const Extended wide = factor.cast<long double>();
+            const Extended covariance = wide * wide.transpose();
+            const Extended precision = covariance.ldlt().solve(
+                Extended::Identity(order, order));
+            const Eigen::VectorXd lower =
+                detail::triangularPrecisionLowerBounds(factor);
+            ASSERT_EQ(lower.size(), order);
+            for (int i = 0; i < order; ++i) {
+                EXPECT_GT(lower(i), 0.0);
+                EXPECT_LE(static_cast<long double>(lower(i)), precision(i, i));
+                // Subnormal scores have absolute rather than relative
+                // rounding resolution; every bound still stays conservative.
+                const long double allowance =
+                    1e-11L * precision(i, i) +
+                    8 * order * std::numeric_limits<double>::denorm_min();
+                EXPECT_LE(precision(i, i) - lower(i), allowance);
+            }
+        }
+    }
+}
+
+TEST(LooCalibrationTest, BlockPrecisionCertifiesCorrelatedUnitCalibration)
+{
+    Eigen::MatrixXd factor = Eigen::MatrixXd::Identity(12, 12);
+    for (int block = 0; block < 4; ++block) {
+        factor(3 * block + 1, 3 * block) = 10.0;
+        factor(3 * block + 2, 3 * block + 1) = 10.0;
+    }
+    factor.bottomLeftCorner(6, 6).setConstant(0.1);
+    Eigen::VectorXd lower(12);
+    for (int block = 0; block < 4; ++block) {
+        const Eigen::MatrixXd diagonal = factor.block(3 * block, 3 * block, 3, 3);
+        lower.segment<3>(3 * block) =
+            detail::triangularPrecisionLowerBounds(diagonal);
+    }
+    const Eigen::MatrixXd covariance = factor * factor.transpose();
+    const Eigen::MatrixXd precision = covariance.ldlt().solve(
+        Eigen::MatrixXd::Identity(12, 12));
+    const Eigen::VectorXd alpha = 0.5 * lower.cwiseSqrt();
+    EXPECT_FALSE(looCalibrationIsUnityFromCholeskyDiagonal(alpha,
+                                                          factor.diagonal()));
+    EXPECT_TRUE(detail::precisionBoundsCertifyUnitCalibration(alpha, lower));
+    EXPECT_DOUBLE_EQ(looVarianceCalibrationFactor(alpha, precision.diagonal()),
+                     1.0);
+    EXPECT_FALSE(detail::precisionBoundsCertifyUnitCalibration(1000 * alpha,
+                                                              lower));
+    EXPECT_GT(looVarianceCalibrationFactor(1000 * alpha, precision.diagonal()),
+              1.0);
+    for (int i = 0; i < 12; ++i)
+        EXPECT_LE(lower(i), precision(i, i) * (1.0 + 1e-9));
 }
 
 TEST_F(GaussianProcessRegressionTest,
