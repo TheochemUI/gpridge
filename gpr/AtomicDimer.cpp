@@ -808,7 +808,8 @@ void AtomicDimer::refreshGPRModelFixedTheta()
     // O(n^2 k); the active correction is then empty and its next fit
     // starts from the rows of one outer, which keeps the correction's
     // objective from growing with the outer count.
-    if (own_model && gpr_model->trainingFactorAppendable(all_obs.R.rows())) {
+    if (own_model && !gpr_model->hasActivePosterior() &&
+        gpr_model->trainingFactorAppendable(all_obs.R.rows())) {
         gpr_model->updateModelWithFullData(all_obs);
     } else if (!gpr_model->refreshActivePosterior(all_obs) &&
                !(own_model &&
