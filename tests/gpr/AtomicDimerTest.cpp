@@ -7967,7 +7967,7 @@ TEST(PhysicalCurvatureActionTest, TransportsNonstationaryMassConstraints)
         gpr::Coord positions(1, 9);
         positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 3.0, linear ? 0.0 : 2.0, 0.0;
         auto config = makeTriatomicConfig(positions);
-        config.atomic_masses.resize(1, 3);
+        config.atomic_masses.resize(3);
         config.atomic_masses << 12.0, 1.0, 16.0;
         Eigen::MatrixXd hessian = Eigen::MatrixXd::Zero(9, 9);
         for (Eigen::Index i = 0; i < 3; ++i) {
