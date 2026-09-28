@@ -133,11 +133,10 @@ inline StationaryCurvaturePosterior stationaryCurvaturePosterior(
             slope + std::hypot(slope * ratio,
                                2.0 * b_spread *
                                    std::sqrt((1.0 - ratio) * (1.0 + ratio)));
-        out.force_target =
-            denominator > 0.0
-                ? (curvature_squared - zero_force_spread) * (1.0 + ratio) /
-                      denominator
-                : std::numeric_limits<double>::infinity();
+        out.force_target = denominator > 0.0
+                               ? (curvature_squared - zero_force_spread) *
+                                     (1.0 + ratio) / denominator
+                               : std::numeric_limits<double>::infinity();
     }
     out.force_decidable =
         std::isfinite(out.force_target) && out.force_target >= f_spread;
