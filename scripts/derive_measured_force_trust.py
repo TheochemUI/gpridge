@@ -1,4 +1,5 @@
 """Derive the physical error bound for an anchored force model."""
+
 import json
 
 import sympy as s
@@ -18,10 +19,13 @@ assert s.simplify(trial / gradient - (1 - a / b)) == 0
 # doubles its magnitude. A sufficiently broad likelihood still accepts it.
 ratio = s.simplify((trial / gradient).subs(a, 3 * b))
 assert ratio == -2
-assert s.simplify((3 * gradient)**2 - error.subs(a, 3 * b)**2).subs(a, 3 * b) > 0
+assert s.simplify((3 * gradient) ** 2 - error.subs(a, 3 * b) ** 2).subs(a, 3 * b) > 0
 
 reference, true_change, model_change = s.symbols("g dg dp", real=True)
-assert s.expand((reference + true_change) - (reference + model_change)) == true_change - model_change
+assert (
+    s.expand((reference + true_change) - (reference + model_change))
+    == true_change - model_change
+)
 # An accurate change direction can still reverse the predicted merit change.
 # The absolute error is below the reference force, so that bound alone cannot
 # detect this non-descent trial.
@@ -35,9 +39,17 @@ agreement = 1 - error_vector.norm() / true_change.norm()
 assert agreement > s.Rational(3, 4)
 assert error_vector.norm() < reference_vector.norm()
 assert predicted_vector.norm() < reference_vector.norm() < measured_vector.norm()
-assert reference_vector.dot(reference_vector) - predicted_vector.dot(predicted_vector) > 0
+assert (
+    reference_vector.dot(reference_vector) - predicted_vector.dot(predicted_vector) > 0
+)
 assert reference_vector.dot(reference_vector) - measured_vector.dot(measured_vector) < 0
-print(json.dumps({"anchored_error_identity": True,
-                  "model_root_error_identity": True,
-                  "counterexample_force_ratio": str(ratio),
-                  "positive_agreement_can_reverse_descent": True}))
+print(
+    json.dumps(
+        {
+            "anchored_error_identity": True,
+            "model_root_error_identity": True,
+            "counterexample_force_ratio": str(ratio),
+            "positive_agreement_can_reverse_descent": True,
+        }
+    )
+)
