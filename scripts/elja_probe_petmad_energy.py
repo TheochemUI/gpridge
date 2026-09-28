@@ -51,7 +51,7 @@ def load_con_positions(path: Path):
 
 def eval_metatomic(model_path: Path, numbers, positions):
     import torch
-    from metatomic.torch import AtomisticModel, load_atomistic_model
+    from metatomic.torch import load_atomistic_model
     from metatomic.torch import System
 
     model = load_atomistic_model(str(model_path))
@@ -75,9 +75,7 @@ def main() -> None:
         help="PET-MAD checkpoint. Default: bench_data/petmad/pet-mad-s-v1.5.0.pt",
     )
     args = p.parse_args()
-    model = args.model or (
-        args.repo / "bench_data/petmad/pet-mad-s-v1.5.0.pt"
-    )
+    model = args.model or (args.repo / "bench_data/petmad/pet-mad-s-v1.5.0.pt")
     hermes = args.repo / "bench_data/hermes"
     results = args.repo / "bench/repro/results/paper_hssvd_full_oie_np16"
     cells = [
@@ -103,7 +101,7 @@ def main() -> None:
         n = len(numbers)
         print(
             f"{cell} natoms={n} model_E={energy:.6f} shape={shape} "
-            f"per_atom={energy/n:.6f} harvested={harvested} "
+            f"per_atom={energy / n:.6f} harvested={harvested} "
             f"ratio_h_over_model="
             f"{(harvested / energy) if harvested and energy else 'na'}"
         )

@@ -14,9 +14,7 @@ def _load_canonical_module():
         if candidate.is_file() and candidate.resolve() != this_file:
             break
     else:
-        raise FileNotFoundError(
-            "bench/fireworks/scripts/summarize_launches.py"
-        )
+        raise FileNotFoundError("bench/fireworks/scripts/summarize_launches.py")
 
     spec = importlib.util.spec_from_file_location(
         "baker_campaign_summarize_launches", candidate

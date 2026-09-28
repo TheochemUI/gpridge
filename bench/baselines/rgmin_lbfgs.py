@@ -89,13 +89,10 @@ def _vec(tensor_ptr):
     t = managed.dl_tensor
     n = int(t.shape[0]) if t.shape else 0
     addr = t.data + int(t.byte_offset)
-    return np.ctypeslib.as_array(
-        ctypes.cast(addr, POINTER(c_double)), shape=(n,)
-    )
+    return np.ctypeslib.as_array(ctypes.cast(addr, POINTER(c_double)), shape=(n,))
 
 
-def minimize(x, energy_and_grad, *, maxiter=200, gtol=1e-6, memory=20,
-             maxmove=0.0):
+def minimize(x, energy_and_grad, *, maxiter=200, gtol=1e-6, memory=20, maxmove=0.0):
     """Minimize in place. x is a writable 1-D float64 numpy array."""
     import numpy as np
 
@@ -107,8 +104,13 @@ def minimize(x, energy_and_grad, *, maxiter=200, gtol=1e-6, memory=20,
     # truncates the 64-bit address; the full signature also documents
     # the ABI.
     lib.rgmin_minimize.argtypes = [
-        _Eval, _Grad, c_void_p, c_void_p,
-        POINTER(_Control), c_int32, POINTER(_Report),
+        _Eval,
+        _Grad,
+        c_void_p,
+        c_void_p,
+        POINTER(_Control),
+        c_int32,
+        POINTER(_Report),
     ]
     lib.rgmin_minimize.restype = c_int32
     lib.rgmin_last_error.restype = c_char_p
@@ -153,8 +155,9 @@ def minimize(x, energy_and_grad, *, maxiter=200, gtol=1e-6, memory=20,
     x[:] = buf
     if st != XTS_SUCCESS:
         err = lib.rgmin_last_error()
-        raise RuntimeError(
-            err.decode() if err else f"rgmin_minimize status {st}"
-        )
-    return {"value": float(out.value), "steps": int(out.steps),
-            "grad_norm": float(out.grad_norm)}
+        raise RuntimeError(err.decode() if err else f"rgmin_minimize status {st}")
+    return {
+        "value": float(out.value),
+        "steps": int(out.steps),
+        "grad_norm": float(out.grad_norm),
+    }

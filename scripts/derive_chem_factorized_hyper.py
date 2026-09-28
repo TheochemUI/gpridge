@@ -57,9 +57,7 @@ def check_ratio_fixing_is_coordinate_change():
     r2_ard = sum((q[k] - qp[k]) ** 2 / (s * c[k]) ** 2 for k in range(3))
     # Isotropic metric with lengthscale s on normalized descriptors
     # u_k = q_k / c_k.
-    r2_iso = sum(
-        (q[k] / c[k] - qp[k] / c[k]) ** 2 / s**2 for k in range(3)
-    )
+    r2_iso = sum((q[k] / c[k] - qp[k] / c[k]) ** 2 / s**2 for k in range(3))
     assert sp.simplify(r2_ard - r2_iso) == 0
     print("ratio_fixing_is_normalized_isotropic: ok")
 

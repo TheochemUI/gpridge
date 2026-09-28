@@ -10,7 +10,9 @@ from pathlib import Path
 
 
 ARTIFACT_NAMES = ("summary.json", "summary.txt", "run.log")
-DEFAULT_MANIFEST = Path(__file__).resolve().parents[3] / "bench_data/baker/manifest.json"
+DEFAULT_MANIFEST = (
+    Path(__file__).resolve().parents[3] / "bench_data/baker/manifest.json"
+)
 
 
 def _artifact_identity(path: Path, root: Path) -> dict:
@@ -28,7 +30,9 @@ def _artifact_identity(path: Path, root: Path) -> dict:
 def load_baker_labels(manifest: Path) -> set[str]:
     data = json.loads(manifest.read_text(encoding="utf-8"))
     labels = data.get("labels")
-    if not isinstance(labels, list) or not all(isinstance(label, str) for label in labels):
+    if not isinstance(labels, list) or not all(
+        isinstance(label, str) for label in labels
+    ):
         raise ValueError(f"{manifest} has no string label list")
     return set(labels)
 

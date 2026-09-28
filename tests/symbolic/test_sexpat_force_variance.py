@@ -17,9 +17,7 @@ def test_sexpat_kernel_hessian_gives_force_variance_identity():
     k = sf2 * sp.exp(-f / 2)
 
     hessian_diag = sp.diff(k, c, cp).subs(cp, c)
-    expected = sf2 * (
-        sp.diff(d1(c), c) ** 2 / l1**2 + sp.diff(d2(c), c) ** 2 / l2**2
-    )
+    expected = sf2 * (sp.diff(d1(c), c) ** 2 / l1**2 + sp.diff(d2(c), c) ** 2 / l2**2)
 
     assert sp.simplify(hessian_diag - expected) == 0
 
