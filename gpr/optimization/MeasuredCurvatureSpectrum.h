@@ -44,7 +44,7 @@ struct NegativeRitzPairRefinement {
         constexpr Eigen::Index pair_calls = 8;
         return measured.valid && measured.curvatures.size() >= 2 &&
                pair_calls < 2 * (dimension - measured.curvatures.size()) &&
-               measured.curvatures(1) + measured.resolution < threshold;
+               measured.curvatures(1) < threshold;
     }
 
     void rejected(const MeasuredCurvatureSpectrum& measured,
