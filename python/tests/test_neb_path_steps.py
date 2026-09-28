@@ -121,7 +121,7 @@ def test_image_posterior_variance_field():
 
 def test_gpneb_interpolate_uses_cpp_path(monkeypatch):
     """High-level driver path init goes through nanobind helpers."""
-    ase = pytest.importorskip("ase")
+    pytest.importorskip("ase")
     from ase import Atoms
     from gpr_optim.neb import GPNEB
 

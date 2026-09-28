@@ -125,8 +125,13 @@ def check_one_newton_step_tracks_optimum() -> None:
     y_all = np.linalg.cholesky(K) @ rng.standard_normal(x_all.size)
     ratios = []
     for n in (50, 100, 200, 399):
-        f_n = lambda t, n=n: _nlml(t, x_all[:n], y_all[:n])
-        f_n1 = lambda t, n=n: _nlml(t, x_all[: n + 1], y_all[: n + 1])
+
+        def f_n(t, n=n):
+            return _nlml(t, x_all[:n], y_all[:n])
+
+        def f_n1(t, n=n):
+            return _nlml(t, x_all[: n + 1], y_all[: n + 1])
+
         theta_n = _newton_to_convergence(f_n, np.log(ell_true))
         theta_n1 = _newton_to_convergence(f_n1, theta_n)
         g, H = _grad_hess(f_n1, theta_n)

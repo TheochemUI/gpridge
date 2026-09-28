@@ -53,8 +53,8 @@ def theorem1_latent_covariance_identity() -> None:
     l11, l21, l22 = sp.symbols("l11 l21 l22", positive=True)
     L = sp.Matrix([[l11, 0], [l21, l22]])
     K = sp.simplify(L * L.T)
-    I = sp.eye(2)
-    Kreg = K + eta2 * I
+    eye = sp.eye(2)
+    Kreg = K + eta2 * eye
     Kreg_inv = sp.simplify(Kreg.inv())
     lhs = sp.simplify(K - K * Kreg_inv * K)
     rhs = sp.simplify(eta2 * K * Kreg_inv)
@@ -65,7 +65,7 @@ def theorem1_latent_covariance_identity() -> None:
     #   = K (K+eta2 I)^{-1} [(K+eta2 I) - K]
     #   = K (K+eta2 I)^{-1} (eta2 I)
     #   = eta2 K (K+eta2 I)^{-1}.
-    factor_mid = sp.simplify(K * Kreg_inv * (eta2 * I))
+    factor_mid = sp.simplify(K * Kreg_inv * (eta2 * eye))
     require("thm1_factorisation_midpoint", matrix_exact_zero(lhs - factor_mid))
     require("thm1_factorisation_rhs", matrix_exact_zero(factor_mid - rhs))
     print("Theorem 1: PASS")
@@ -307,7 +307,6 @@ def theorem6_joint_dominates_energy_only() -> None:
     # Partition observation block A (2x2): energy scalar alpha and one gradient
     # channel for an explicit square. A = [[alpha, beta], [beta, gamma]].
     alpha, gamma = sp.symbols("alpha gamma", positive=True)
-    beta = sp.symbols("beta", real=True)
     # SPD condition: alpha>0 and alpha*gamma - beta^2 > 0, enforced via Cholesky.
     # Let A = L L^T with L = [[la, 0], [lb, lc]], la,lc>0.
     la, lb, lc = sp.symbols("la lb lc", real=True)
@@ -382,8 +381,8 @@ def theorem7_rational_spd_fixture() -> None:
     require("thm7_det_is_positive_rational", detK.is_rational and detK > 0)
 
     eta2 = sp.Rational(1, 2)
-    I = sp.eye(3)
-    Kreg = K + eta2 * I
+    eye = sp.eye(3)
+    Kreg = K + eta2 * eye
     Kreg_inv = sp.simplify(Kreg.inv())
     # Ensure inverse is Rational (exact).
     for e in Kreg_inv:
@@ -404,7 +403,7 @@ def theorem7_rational_spd_fixture() -> None:
     # Both Sigma and eta2 I - Sigma are congruent to SPD matrices, hence PD,
     # so every eigenvalue lies in (0, eta2). Trace bound follows by summing.
     Sigma = rhs
-    gap_matrix = sp.simplify(eta2 * I - Sigma)
+    gap_matrix = sp.simplify(eta2 * eye - Sigma)
     gap_via_inv = sp.simplify(eta2**2 * Kreg_inv)
     require(
         "thm7_eta2I_minus_Sigma_is_eta2_sq_inv",
@@ -444,7 +443,7 @@ def theorem7_rational_spd_fixture() -> None:
     )
 
     # Schur PSD reduction on this fixture via Cholesky sum-of-squares.
-    A = sp.simplify(Sigma + eta2 * I)
+    A = sp.simplify(Sigma + eta2 * eye)
     L_A = A.cholesky()
     B = Sigma
     reduction = sp.simplify(B * A.inv() * B.T)
