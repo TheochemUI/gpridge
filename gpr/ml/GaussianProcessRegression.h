@@ -877,11 +877,15 @@ public:
      * likelihood noise. Returns false when the model cannot be
      * factored, in which case nothing may be pruned. With collective=true,
      * every process in the model's group participates in factor reuse.
+     * Nonzero entries of @p protected_rows exclude observations from scoring
+     * and give them infinite influence. A collective call excludes a row
+     * only when every process protects it. An empty mask scores every row.
      */
     [[nodiscard]] bool observationBandInfluence(const Observation& observation,
                                                 const Coord& band_positions,
                                                 Eigen::VectorXd& influence,
-                                                bool collective = false);
+                                                bool collective = false,
+                                                const std::vector<char>& protected_rows = {});
 
     inline void setChemFactorizedHyperparameters(bool enabled) noexcept
     {
