@@ -886,7 +886,8 @@ private:
 
     void optimizeGPRModel();
     void refitGPRModel(bool reinitialize, const gpr::Observation& witness,
-                       const gpr::Coord& mode);
+                       const gpr::Coord& mode,
+                       bool measured_trial_rejected = false);
     /// Re-impose the caller-supplied likelihood noise floor after a
     /// hyperparameter refit (see setLikelihoodNoiseFloorSigma2).
     void applyLikelihoodNoiseFloorAfterRefit();
