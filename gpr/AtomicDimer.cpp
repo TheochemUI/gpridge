@@ -3207,7 +3207,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     DimerSurrogateActionCertificate* first_action, bool stop_after_first_action,
     const gpr::Observation* measured_reference)
 {
-    LocalPotentialReference local_reference{measured_reference};
+    LocalPotentialReference local_reference;
+    local_reference.measured = measured_reference;
     struct RestoreReference {
         LocalPotentialReference*& slot;
         LocalPotentialReference* previous;
