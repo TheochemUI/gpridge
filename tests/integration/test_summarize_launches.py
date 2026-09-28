@@ -51,7 +51,7 @@ def test_petmad_barriers_are_loaded_from_baker_baseline():
         }
 
 
-def test_lower_converged_barrier_fails_reference_interval():
+def test_lower_converged_barrier_is_reported_separately():
     for script in SUMMARIZE_LAUNCHES_SCRIPTS:
         summarize = _load_summarize_launches(script)
 
@@ -177,6 +177,53 @@ def test_result_does_not_pass_by_tying_or_missing_any_target():
         assert wrong_barrier["barrier_class"] == "HIGHER"
         assert wrong_barrier["accepted"] is False
         assert unconverged["accepted"] is False
+
+
+def test_lower_barrier_improves_energy_comparison_without_waiving_other_targets():
+    for script in SUMMARIZE_LAUNCHES_SCRIPTS:
+        summarize = _load_summarize_launches(script)
+        references = summarize.load_baker_acceptance_references()
+
+        for conv, oracle, wall, accepted in (
+            ("yes", 25, 5.0, True),
+            ("yes", 26, 5.0, False),
+            ("yes", 25, 5.66434, False),
+            ("yes", None, 5.0, False),
+            ("yes", 25, None, False),
+            ("no", 25, 5.0, False),
+        ):
+            score = summarize.score_result(
+                "01_hcn",
+                bar=2.16665,
+                conv=conv,
+                oracle=oracle,
+                wall=wall,
+                references=references,
+            )
+
+            assert score["barrier_class"] == ("LOWER" if conv == "yes" else "FAIL")
+            assert score["barrier_error"] == 2.16665 - 2.918234
+            assert score["accepted"] is accepted
+
+
+def test_nonfinite_barriers_cannot_pass_as_lower_or_in_range():
+    for script in SUMMARIZE_LAUNCHES_SCRIPTS:
+        summarize = _load_summarize_launches(script)
+        references = summarize.load_baker_acceptance_references()
+
+        for barrier in (float("nan"), float("inf"), -float("inf")):
+            score = summarize.score_result(
+                "01_hcn",
+                bar=barrier,
+                conv="yes",
+                oracle=25,
+                wall=5.0,
+                references=references,
+            )
+
+            assert score["barrier_class"] == "NOBAR"
+            assert score["barrier_error"] is None
+            assert score["accepted"] is False
 
 
 def _campaign_summary(label: str, *, acquisition: str = "tpe") -> dict:
