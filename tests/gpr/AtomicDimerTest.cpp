@@ -5472,7 +5472,7 @@ TEST(DimerSaddleMeritTest, ContractsOvershootDespiteTwoUnstableModes)
         const Eigen::Vector3d step = position.row(0).transpose();
         return gradient.row(0).dot(step) + 0.5 * step.dot(hessian * step);
     };
-    ASSERT_GT(gradient.row(0).dot(hessian * proposed.transpose()), 0.0);
+    ASSERT_GT(gradient.row(0).dot(hessian * proposed.row(0).transpose()), 0.0);
     const auto result = atmd::backtrackDimerSaddleMerit(
         current, proposed, gradient, axis, -2.0, energy_change);
     ASSERT_TRUE(result.accepted);
