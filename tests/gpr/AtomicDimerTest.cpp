@@ -3339,6 +3339,76 @@ TEST(SpectralTrustRegionTest, NewtonInsideAndBoundaryOutsideTheRadius)
     EXPECT_GT(measured.step(1) * force(1), 0.0);
 }
 
+TEST(SpectralTrustRegionTest, RequestsLargestUnresolvedForceComponent)
+{
+    Eigen::VectorXd curvatures(4);
+    curvatures << -2.0, -1.0, -0.5, 4.0;
+    const Eigen::MatrixXd modes = Eigen::MatrixXd::Identity(4, 4);
+    Eigen::VectorXd force(4);
+    force << 0.4, -0.9, 0.1, 0.8;
+    const auto result = gpr::optim::spectralTrustRegionStep(
+        curvatures, modes, 0, force, 1.0, {});
+    ASSERT_TRUE(result.valid);
+    EXPECT_EQ(result.request, 1);
+    EXPECT_EQ(result.flat, 2);
+    EXPECT_NEAR(result.flat_residual_sq, 0.82, 1e-14);
+    EXPECT_EQ(result.step(1), 0.0);
+    EXPECT_EQ(result.step(2), 0.0);
+}
+
+TEST(SpectralTrustRegionTest, MeasuredNegativeHardCaseReachesTheBoundary)
+{
+    const Eigen::MatrixXd modes = Eigen::MatrixXd::Identity(3, 3);
+    for (const double scale: {1e-6, 1.0, 1e6}) {
+        Eigen::VectorXd curvatures(3);
+        curvatures << -2.0, -1.0, 4.0;
+        curvatures *= scale;
+        Eigen::VectorXd force(3);
+        force << 0.6, 0.0, 1.0;
+        force *= scale;
+        const auto result = gpr::optim::spectralTrustRegionStep(
+            curvatures, modes, 0, force, 1.0,
+            {{modes.col(1), -scale}});
+        ASSERT_TRUE(result.valid);
+        EXPECT_TRUE(result.descends_measured);
+        EXPECT_EQ(result.flat, 0);
+        EXPECT_EQ(result.sigma, scale);
+        EXPECT_NEAR(result.length, 1.0, 1e-14);
+        EXPECT_NEAR(result.step(0), -0.2, 1e-14);
+        EXPECT_NEAR(result.step(1), std::sqrt(0.92), 1e-14);
+        EXPECT_NEAR(result.step(2), 0.2, 1e-14);
+        Eigen::VectorXd modified_curvatures = curvatures;
+        modified_curvatures(0) *= -1.0;
+        Eigen::VectorXd translated_force = force;
+        translated_force(0) *= -1.0;
+        const double model =
+            -translated_force.dot(result.step) +
+            0.5 * result.step.dot(modified_curvatures.cwiseProduct(result.step));
+        EXPECT_NEAR(model / scale, -0.66, 1e-14);
+        EXPECT_NEAR(((modified_curvatures.array() + result.sigma).matrix()
+                         .cwiseProduct(result.step) - translated_force)
+                        .norm() / scale,
+                    0.0, 1e-14);
+    }
+}
+
+TEST(SpectralTrustRegionTest, ZeroForceStillEscapesMeasuredNegativeCurvature)
+{
+    Eigen::VectorXd curvatures(3);
+    curvatures << -2.0, -1.0, 4.0;
+    const Eigen::MatrixXd modes = Eigen::MatrixXd::Identity(3, 3);
+    const auto result = gpr::optim::spectralTrustRegionStep(
+        curvatures, modes, 0, Eigen::VectorXd::Zero(3), 0.5,
+        {{modes.col(1), -1.0}});
+    ASSERT_TRUE(result.valid);
+    EXPECT_TRUE(result.descends_measured);
+    EXPECT_EQ(result.step(0), 0.0);
+    EXPECT_EQ(result.step(1), 0.5);
+    EXPECT_EQ(result.step(2), 0.0);
+    EXPECT_EQ(result.length, 0.5);
+    EXPECT_EQ(result.sigma, 1.0);
+}
+
 TEST_F(AtomicDimerTest, ProjectedStepContractsToTheSurrogateSaddle)
 {
     verifyProjectedStepContractsToTheSurrogateSaddle();
