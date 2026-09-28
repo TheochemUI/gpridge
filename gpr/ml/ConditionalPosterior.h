@@ -98,6 +98,12 @@ public:
         return residual_;
     }
 
+    /// Latent background covariance before adding the correction and noise.
+    [[nodiscard]] const Eigen::MatrixXd& backgroundCovariance() const noexcept
+    {
+        return background_covariance_;
+    }
+
     [[nodiscard]] bool valid() const noexcept
     {
         return valid_;

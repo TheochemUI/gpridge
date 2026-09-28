@@ -9808,6 +9808,57 @@ TEST(ActivePosteriorTest, DispatchMatchesDenseSequentialConditioning)
     EXPECT_LT((query.G - reference.G).norm(), 2e-10);
 }
 
+TEST(ActivePosteriorTest, ExtendedBackgroundMatchesFreshConditionalPosterior)
+{
+    for (bool correction : {false, true}) {
+        GaussianProcessRegression incremental, fresh;
+        configureActivePosteriorModel(incremental);
+        configureActivePosteriorModel(fresh);
+        const Observation full = activePosteriorTraining();
+        Observation background;
+        background.R = full.R.topRows(1);
+        background.E = full.E.topRows(1);
+        background.G = full.G.topRows(1);
+        incremental.updateModelWithFullData(background);
+        std::shared_ptr<const KernelOperator> kernel;
+        if (correction) kernel = std::make_shared<RelativeCoordinateCorrection>();
+        Observation first;
+        first.R = full.R.topRows(2);
+        first.E = full.E.topRows(2);
+        first.G = full.G.topRows(2);
+        ASSERT_TRUE(incremental.conditionActivePosterior(first, kernel));
+        Observation extended = full;
+        for (int change = 0; change < 3; ++change) {
+            if (change == 1) {
+                extended.E(1, 0) += 0.2;
+                extended.G(1, 0) += 0.3;
+                extended.G(1, 3) -= 0.3;
+            } else if (change == 2) {
+                extended.R(1, 4) += 0.04;
+            }
+            ASSERT_TRUE(incremental.refreshActivePosterior(extended));
+            fresh.updateModelWithFullData(background);
+            ASSERT_TRUE(fresh.conditionActivePosterior(extended, kernel));
+            Observation query;
+            query.R.resize(2, 6);
+            query.R.row(0) = h2ZblPositions(1.01);
+            query.R.row(1) = h2ZblPositions(1.27);
+            query.R(1, 4) += 0.08;
+            Observation expected = query;
+            incremental.calculatePotentialDispatched(query);
+            fresh.calculatePotentialDispatched(expected);
+            EXPECT_LT((query.E - expected.E).norm(), 2e-10);
+            EXPECT_LT((query.G - expected.G).norm(), 2e-10);
+            EigenMatrix actual_covariance, expected_covariance;
+            incremental.calculateObservationPosteriorCovariance(
+                query.R, actual_covariance);
+            fresh.calculateObservationPosteriorCovariance(
+                query.R, expected_covariance);
+            EXPECT_LT((actual_covariance - expected_covariance).norm(), 2e-10);
+        }
+    }
+}
+
 TEST(ActivePosteriorTest, FittedMeanRetainsComposedBackgroundKernel)
 {
     const Observation full = activePosteriorTraining();
