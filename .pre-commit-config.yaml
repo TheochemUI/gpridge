@@ -3,9 +3,9 @@ repos:
   rev: v5.0.0
   hooks:
   - id: trailing-whitespace
-    exclude: ^subprojects/
+    exclude: ^(subprojects|bench_data|thirdparty)/
   - id: end-of-file-fixer
-    exclude: ^subprojects/
+    exclude: ^(subprojects|bench_data|thirdparty)/
   - id: check-yaml
   - id: check-added-large-files
 - repo: https://github.com/pre-commit/mirrors-clang-format
@@ -13,7 +13,7 @@ repos:
   hooks:
   - id: clang-format
     types_or: [c++, c]
-    exclude: ^subprojects/
+    exclude: ^(subprojects|thirdparty)/
 - repo: https://github.com/astral-sh/ruff-pre-commit
   rev: v0.9.7
   hooks:
