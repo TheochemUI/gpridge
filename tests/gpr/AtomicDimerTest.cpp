@@ -7769,6 +7769,7 @@ void AtomicDimerTest::verifyTerminalIndexSuppliesMeasuredMode()
     dimer.setRejectHigherIndexSurrogateConvergence(true);
     dimer.transition_param.rotrem_thresh = 0.0;
     dimer.stop_citeria_dimer.angle_rotation = 1e-6;
+    dimer.stop_citeria_dimer.force = 0.0514221;
     dimer.max_iter_new_pairs.outer = 1;
     const Eigen::MatrixXd physical =
         gpr::optim::physicalCurvatureBasis(reference, dimer.atoms_config);
