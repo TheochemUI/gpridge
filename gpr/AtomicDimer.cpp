@@ -54,6 +54,7 @@
 #include "optimization/RichardsonCurvature.h"
 #include "optimization/SmoothedCurvatureSpectrum.h"
 #include "optimization/SpectralTrustRegion.h"
+#include "optimization/SpectralResidualStep.h"
 #include "optimization/StationaryCurvature.h"
 #include "potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
@@ -2372,12 +2373,23 @@ bool AtomicDimer::restartLocalTranslation(const gpr::Coord& R,
     const auto [mode, eigenvalue] = estimateLowestModeAndCurvatureFromGP(
         R, &orientation, SurrogateSpectrumRequest::Spectrum);
     if (mode.rows() != 1 || mode.cols() != R.cols() || !mode.allFinite() ||
-        !std::isfinite(eigenvalue) || !(eigenvalue < 0.0) ||
-        !projectedTrustRegionStep(R, -gradient,
-                                  transition_param.max_step_length, R_new))
+        !std::isfinite(eigenvalue) || !(eigenvalue < 0.0))
         return false;
+    double radius = transition_param.max_step_length;
+    if (measured_trial_trust_)
+        radius = std::min(radius, measured_trial_trust_->radius());
+    const Eigen::VectorXd step = gpr::optim::spectralResidualStep(
+        surrogate_spectrum_.curvatures, surrogate_spectrum_.modes,
+        gradient.row(0).transpose(), radius);
+    if (step.size() != R.cols()) return false;
+    R_new = R + step.transpose();
+    last_step_descends_measured_negative_ = false;
+    pending_flat_direction_.resize(0);
+    pending_flat_curvature_ = std::numeric_limits<double>::quiet_NaN();
     orientation = gpr::field::flatDot(orientation, mode) < 0.0 ? -mode : mode;
     curvature = eigenvalue;
+    log_man << "Local force-root step: length=" << step.stableNorm()
+            << " radius=" << radius << ".\n";
     return true;
 }
 
