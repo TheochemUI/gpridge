@@ -2770,6 +2770,27 @@ double StableBasisND::leaveOneOutNegativeLogPredictiveDensity(
     return nlp;
 }
 
+bool looCalibrationIsUnityFromCholeskyDiagonal(
+    const Eigen::VectorXd& alpha, const Eigen::VectorXd& diagonal)
+{
+    if (alpha.size() < 2 || alpha.size() != diagonal.size()) return false;
+    // q_i = ||L^-1 e_i||^2 >= 1 / L_ii^2 gives
+    // alpha_i^2 / q_i <= (alpha_i L_ii)^2. A strict majority below the
+    // chi-square median bounds both middle entries for an even sample.
+    // The margin keeps a rounded score at the boundary inconclusive.
+    constexpr double kChiSquare1Median = 0.4549364231195727;
+    const double limit = std::sqrt(kChiSquare1Median) *
+                         (1.0 - 128.0 * std::numeric_limits<double>::epsilon());
+    Eigen::Index below = 0;
+    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
+        if (!std::isfinite(alpha(i)) || !std::isfinite(diagonal(i)) ||
+            !(diagonal(i) > 0.0))
+            return false;
+        if (std::abs(alpha(i)) * diagonal(i) < limit) ++below;
+    }
+    return below > alpha.size() / 2;
+}
+
 double looVarianceCalibrationFactor(const Eigen::VectorXd& alpha,
                                     const Eigen::VectorXd& inv_diag)
 {

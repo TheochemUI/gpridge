@@ -350,31 +350,86 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
     // Both vectors share the factor's training permutation; the median is
     // independent of that ordering.
     if (a.size() >= 2 && hasTrainingCholeskyFactor(a.size())) {
-        Eigen::VectorXd& inverse_diagonal = training_inverse_diagonal_;
-        if (inverse_diagonal.size() != a.size()) {
+        if (training_inverse_diagonal_.size() != a.size()) {
+            int unit_calibration = looCalibrationIsUnityFromCholeskyDiagonal(
+                a, trainingCholeskyDiagonal());
 #ifdef GPR_LINALG_SCALAPACK
             if (training_cholesky_is_distributed_) {
-                inverse_diagonal =
-                    backend().cholesky_inverse_diagonal_distributed(
-                        L, static_cast<int>(a.size()));
-            } else {
-                const EigenMatrix inverse_factor =
-                    L.template triangularView<Eigen::Lower>().solve(
-                        EigenMatrix::Identity(a.size(), a.size()));
-                inverse_diagonal =
-                    inverse_factor.colwise().squaredNorm().transpose();
+                auto& state = backend().distributed();
+                if (state.nprocs() > 1)
+                    MPI_Allreduce(MPI_IN_PLACE, &unit_calibration, 1, MPI_INT,
+                                  MPI_MIN, state.world_comm());
             }
-#else
-            inverse_diagonal = backend().forward_solve_mat_colwise_squared_norm(
-                L, EigenMatrix::Identity(a.size(), a.size()));
 #endif
+            if (unit_calibration) {
+                hssvd_variance_calibration_factor_ = 1.0;
+                return;
+            }
         }
+        const Eigen::VectorXd& inverse_diagonal =
+            trainingInverseDiagonalInFactorLayout();
         if (inverse_diagonal.size() == a.size()) {
             hssvd_variance_calibration_factor_ =
                 looVarianceCalibrationFactor(a, inverse_diagonal);
         }
     }
 #endif
+}
+
+Eigen::VectorXd GaussianProcessRegression::trainingCholeskyDiagonal() const
+{
+    const Eigen::Index order = a.size();
+    if (!hasTrainingCholeskyFactor(order)) return {};
+    if (L.rows() == order && L.cols() == order) return L.diagonal();
+#ifdef GPR_LINALG_SCALAPACK
+    auto& state = backend().distributed();
+    Eigen::VectorXd diagonal = Eigen::VectorXd::Zero(order);
+    const int* descriptor = state.cached_L_desc();
+    for (int i = 0; i < order; ++i) {
+        const int owner_row = (i / state.block_size()) % state.nprow();
+        const int owner_col = (i / state.block_size()) % state.npcol();
+        if (owner_row != state.myrow() || owner_col != state.mycol()) continue;
+        const int row = state.local_index_for_global(
+            i, state.block_size(), state.myrow(), state.nprow());
+        const int column = state.local_index_for_global(
+            i, state.block_size(), state.mycol(), state.npcol());
+        diagonal(i) = state.cached_L()[
+            row + static_cast<std::size_t>(column) * descriptor[8]];
+    }
+    if (state.nprocs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, diagonal.data(), static_cast<int>(order),
+                      MPI_DOUBLE, MPI_SUM, state.world_comm());
+    return diagonal;
+#else
+    return {};
+#endif
+}
+
+const Eigen::VectorXd&
+GaussianProcessRegression::trainingInverseDiagonalInFactorLayout() const
+{
+    if (training_inverse_diagonal_.size() == a.size() ||
+        !hasTrainingCholeskyFactor(a.size()))
+        return training_inverse_diagonal_;
+#ifdef GPR_LINALG_SCALAPACK
+    if (training_cholesky_is_distributed_) {
+        training_inverse_diagonal_ =
+            backend().cholesky_inverse_diagonal_distributed(
+                L, static_cast<int>(a.size()));
+    } else {
+        const EigenMatrix inverse_factor =
+            L.template triangularView<Eigen::Lower>().solve(
+                EigenMatrix::Identity(a.size(), a.size()));
+        training_inverse_diagonal_ =
+            inverse_factor.colwise().squaredNorm().transpose();
+    }
+#else
+    training_inverse_diagonal_ =
+        backend().forward_solve_mat_colwise_squared_norm(
+            L, EigenMatrix::Identity(a.size(), a.size()));
+#endif
+    ++inverse_diagonal_builds_for_testing_;
+    return training_inverse_diagonal_;
 }
 
 #ifdef GPR_LINALG_SCALAPACK
