@@ -3723,11 +3723,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                         have_residual_slope = false;
                         variance_probe_scratch_.R = R_new;
                         calculateApproximateVariance(variance_probe_scratch_);
-                        proposed_force_variance =
-                            maxPredictiveForceVariance(
-                                variance_probe_scratch_.G,
-                                convergence_force_norm) *
-                            trial_variance_calibration_;
+                        proposed_force_variance = maxPredictiveForceVariance(
+                                                      variance_probe_scratch_.G,
+                                                      convergence_force_norm) *
+                                                  trial_variance_calibration_;
                         latent_force_variance =
                             std::isfinite(reported_variance_calibration) &&
                                     reported_variance_calibration > 1.0
@@ -3751,9 +3750,9 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                                   AcceptTrustedTrial;
                     log_man << "Trusted transverse dimer step satisfies "
                                "saddle merit descent (change="
-                            << merit.change << ", evaluations="
-                            << merit.evaluations << ", shortened=" << shortened
-                            << ").\n";
+                            << merit.change
+                            << ", evaluations=" << merit.evaluations
+                            << ", shortened=" << shortened << ").\n";
                 }
             }
         }
