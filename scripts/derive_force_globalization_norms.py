@@ -90,8 +90,24 @@ assert (
     == sp.diag(-1, 1, 1) * components
 )
 escape_merit = epsilon**2 * (-20 * step + sp.Rational(13, 2) * step**2)
+escape_change = (
+    mixed_gradient.dot(step * mixed_step)
+    + (step * mixed_step).dot(hessian * (step * mixed_step)) / 2
+    - 2 * mixed_gradient[0] * step * mixed_step[0]
+    - hessian[0, 0] * (step * mixed_step[0]) ** 2
+)
+assert sp.simplify(escape_change - escape_merit) == 0
 assert escape_merit.subs(step, 1) < -5 * epsilon**2
 overshoot_merit = epsilon**2 * (-sp.Rational(173, 10) * step + 128 * step**2)
+overshoot_gradient = sp.Matrix([epsilon, 4 * epsilon, epsilon / 10])
+overshoot_hessian = sp.diag(-2, -1, 30)
+overshoot_change = (
+    overshoot_gradient.dot(step * mixed_step)
+    + (step * mixed_step).dot(overshoot_hessian * (step * mixed_step)) / 2
+    - 2 * overshoot_gradient[0] * step * mixed_step[0]
+    - overshoot_hessian[0, 0] * (step * mixed_step[0]) ** 2
+)
+assert sp.simplify(overshoot_change - overshoot_merit) == 0
 armijo = -sp.Rational(173, 40) * epsilon**2 * step
 for alpha in (1, sp.Rational(1, 2), sp.Rational(1, 4), sp.Rational(1, 8)):
     assert sp.simplify((overshoot_merit - armijo).subs(step, alpha)) > 0
