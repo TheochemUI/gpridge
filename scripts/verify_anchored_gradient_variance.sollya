@@ -1,0 +1,22 @@
+prec = 256!;
+display = decimal!;
+/* Unit squared-exponential derivative covariance at separation h.
+   The latent uncertainty of the anchored force vanishes quadratically. */
+h = 1e-3;
+covariance = (1 - x^2) * exp(-x^2 / 2);
+variance = 2 * (1 - covariance);
+enclosure = evaluate(variance, [h; h]);
+print("CHECK local_lower", inf(enclosure) > 2.99e-6);
+print("CHECK local_upper", sup(enclosure) < 3.01e-6);
+print("CHECK coincident", evaluate(variance, [0; 0]) == [0; 0]);
+for scale in [|1e-3, 1, 1e3|] do {
+    diagonal = round(scale^2, D, RN);
+    cross = round(scale^2 * evaluate(covariance, h), D, RN);
+    difference = round(round(diagonal + diagonal, D, RN) -
+                       round(cross + cross, D, RN), D, RN);
+    exact = 2 * scale^2 * evaluate(1 - covariance, h);
+    allowance = 8 * 2^(-52) * scale^2;
+    print("CHECK nonnegative", difference >= 0);
+    print("CHECK rounding", abs(difference - exact) <= allowance);
+};
+quit;
