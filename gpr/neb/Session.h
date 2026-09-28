@@ -2282,6 +2282,10 @@ struct ActiveLearningSession {
         const Eigen::Index min_rows = 4;
         if (training_obs.R.rows() <= min_rows) return 0;
 
+        // Influence belongs to the retained observations, including acquired
+        // rows. Activate their distributed factor so pruning can stream its
+        // solves without replicating a full covariance on every rank.
+        ensureSingletonForGlobal();
         Eigen::VectorXd influence;
         if (!gp.observationBandInfluence(training_obs, band_positions,
                                          influence, /*collective=*/true)) {
