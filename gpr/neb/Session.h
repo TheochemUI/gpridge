@@ -2286,25 +2286,6 @@ struct ActiveLearningSession {
         // rows. Activate their distributed factor so pruning can stream its
         // solves without replicating a full covariance on every rank.
         ensureSingletonForGlobal();
-        Eigen::VectorXd influence;
-        if (!gp.observationBandInfluence(training_obs, band_positions,
-                                         influence, /*collective=*/true)) {
-            return 0;
-        }
-        if (influence.size() != training_obs.R.rows()) return 0;
-        const double noise_sigma =
-            std::sqrt(std::max(gp.getLikGaussian().getSigma2(), 0.0));
-        if (!(noise_sigma > 0.0) || !std::isfinite(noise_sigma)) return 0;
-
-        // The single-row downdate behind the influence score is exact for
-        // ONE deletion: removing a row changes every remaining row's
-        // influence (a near-duplicate of a deleted row becomes essential),
-        // so batch deletion against a stale influence vector collapses
-        // correlated groups. Remove only the minimum-influence row per
-        // prune event; the cadence gate in the caller bounds the rate.
-        int pruned = 0;
-        Eigen::Index r_min = -1;
-        double v_min = std::numeric_limits<double>::infinity();
         // Rows the band stands on are the support of the region it may
         // relax in: an image may step only while it stays within one
         // kernel correlation length of some training row (the ARD metric
@@ -2337,6 +2318,25 @@ struct ActiveLearningSession {
         for (Eigen::Index r = training_obs.R.rows() - recent;
              r < training_obs.R.rows(); ++r)
             protected_row[static_cast<std::size_t>(r)] = 1;
+        Eigen::VectorXd influence;
+        if (!gp.observationBandInfluence(training_obs, band_positions,
+                                         influence, /*collective=*/true, protected_row)) {
+            return 0;
+        }
+        if (influence.size() != training_obs.R.rows()) return 0;
+        const double noise_sigma =
+            std::sqrt(std::max(gp.getLikGaussian().getSigma2(), 0.0));
+        if (!(noise_sigma > 0.0) || !std::isfinite(noise_sigma)) return 0;
+
+        // The single-row downdate behind the influence score is exact for
+        // ONE deletion: removing a row changes every remaining row's
+        // influence (a near-duplicate of a deleted row becomes essential),
+        // so batch deletion against a stale influence vector collapses
+        // correlated groups. Remove only the minimum-influence row per
+        // prune event; the cadence gate in the caller bounds the rate.
+        int pruned = 0;
+        Eigen::Index r_min = -1;
+        double v_min = std::numeric_limits<double>::infinity();
         for (Eigen::Index r = 0; r < influence.size(); ++r) {
             if (protected_row[static_cast<std::size_t>(r)]) continue;
             if (influence(r) < v_min) {
