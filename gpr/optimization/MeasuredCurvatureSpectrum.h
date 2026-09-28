@@ -282,9 +282,9 @@ inline Eigen::VectorXd nextMeasuredCurvatureDirection(
                     const Eigen::VectorXd coefficients =
                         conditioning.eigenvectors().transpose() *
                         (physical.transpose() * residual.normalized());
-                    const Eigen::VectorXd direction =
-                        orthogonal(physical * conditioning.eigenvectors() *
-                                   weights.cwiseProduct(coefficients));
+                    const Eigen::VectorXd direction = orthogonal(
+                        physical * conditioning.eigenvectors() *
+                        weights.cwiseProduct(coefficients));
                     if (direction.size() &&
                         direction.stableNorm() > independence)
                         return direction / direction.stableNorm();
