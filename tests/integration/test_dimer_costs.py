@@ -40,12 +40,16 @@ def test_band_cost_does_not_change_dimer_cost():
     second["band"].update(calls=5000, wall_s=9000.0)
     second.update(search_calls=5040, pipeline_wall_s=9035.0)
     a, b = (COSTS.summarize_record(raw) for raw in (first, second))
-    assert a["dimer"] == b["dimer"] == {
-        "calls": 40,
-        "calls_lower_bound": False,
-        "search_wall_s": 30.0,
-        "validation_wall_s": 5.0,
-    }
+    assert (
+        a["dimer"]
+        == b["dimer"]
+        == {
+            "calls": 40,
+            "calls_lower_bound": False,
+            "search_wall_s": 30.0,
+            "validation_wall_s": 5.0,
+        }
+    )
     assert a["band_preparation"]["calls"] == 108
     assert b["band_preparation"]["calls"] == 5000
     assert a["pipeline_search_calls"] == 148
@@ -54,7 +58,9 @@ def test_band_cost_does_not_change_dimer_cost():
 
 def test_force_hit_and_timeout_remain_distinct():
     raw = record()
-    raw["dimer"].update(calls=125, calls_complete=False, converged=False, returncode=124)
+    raw["dimer"].update(
+        calls=125, calls_complete=False, converged=False, returncode=124
+    )
     force = {
         "label": "11_grignard",
         "force_converged": True,

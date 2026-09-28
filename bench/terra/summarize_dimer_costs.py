@@ -120,7 +120,9 @@ def summarize(campaign, force_report=None):
             if force is not None:
                 evidence = force.get("result") or {}
                 if evidence.get("sha256") != hashlib.sha256(raw).hexdigest():
-                    raise ValueError(f"force report cites different result bytes: {label}")
+                    raise ValueError(
+                        f"force report cites different result bytes: {label}"
+                    )
         elif force is not None:
             raise ValueError(f"force report has no retained result: {label}")
         rows.append(summarize_record(record, force))
