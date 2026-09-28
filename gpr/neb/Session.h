@@ -2545,10 +2545,13 @@ struct ActiveLearningSession {
     /// Condition acquired rows when their forces agree with the proposing
     /// posterior. The caller appends them to training_obs without conditioning
     /// the GP first, so the comparison uses predictions made without the rows.
+    /// Exceeding the row ceiling requires pruning and a full refit.
     bool conditionGPOnConsistentRows(const gpr::Observation& acquired,
-                                     ConvergenceNormType force_norm)
+                                     ConvergenceNormType force_norm,
+                                     Eigen::Index max_rows = 0)
     {
         if (!initialised || !gp_model_ready_ || kernel_requires_refit_ ||
+            (max_rows > 0 && training_obs.R.rows() > max_rows) ||
             !gp.hasBeenOptimized() ||
             gp.measuredRowsAgreeWithPosterior(acquired, force_norm) !=
                 gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent)

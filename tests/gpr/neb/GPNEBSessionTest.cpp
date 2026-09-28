@@ -338,6 +338,54 @@ TEST(GPNEBTest, ConsistentBandRowsConditionWithoutChangingTheFittedKernel)
     EXPECT_TRUE(session.hyperparametersNeedRefit());
 }
 
+TEST(GPNEBTest, ConsistentBandRowsRespectThePruningCeiling)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    const Eigen::VectorXd base = session.atoms_config.positions.row(0);
+    for (int row = 0; row < 5; ++row) {
+        Eigen::VectorXd position = base;
+        const double displacement = 0.1 * (row - 2);
+        position(5) += displacement;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        gradient(2) = -displacement;
+        gradient(5) = displacement;
+        session.appendObservation(position, 0.5 * displacement * displacement,
+                                  gradient);
+    }
+    session.refitGP(true);
+    const Eigen::VectorXd theta =
+        session.gp.getSexpAtCovarianceFunction().combineParameters();
+    gpr::Observation acquired;
+    acquired.R = base.transpose();
+    acquired.R(0, 5) += 0.15;
+    session.gp.calculatePotentialDispatched(acquired);
+    gpr::Observation unconditioned_variance = acquired;
+    session.gp.calculateVarianceDispatched(unconditioned_variance);
+    session.appendObservation(acquired.R.row(0).transpose(), acquired.E(0, 0),
+                              acquired.G.row(0).transpose());
+    const auto retained_rows = session.training_obs.R;
+    EXPECT_FALSE(session.conditionGPOnConsistentRows(
+        acquired, ConvergenceNormType::MAX_FORCE_ON_ATOM, 5));
+    gpr::Observation variance = acquired;
+    session.gp.calculateVarianceDispatched(variance);
+    EXPECT_EQ(variance.G, unconditioned_variance.G);
+    ASSERT_TRUE(session.conditionGPOnConsistentRows(
+        acquired, ConvergenceNormType::MAX_FORCE_ON_ATOM, 6));
+    EXPECT_EQ(session.training_obs.R, retained_rows);
+    EXPECT_EQ(session.gp.getSexpAtCovarianceFunction().combineParameters(),
+              theta);
+    EXPECT_TRUE(session.hyperparametersNeedRefit());
+    session.gp.calculateVarianceDispatched(variance);
+    EXPECT_LT(variance.G.sum(), unconditioned_variance.G.sum());
+}
+
 TEST(GPNEBTest, ActiveLearningSessionRetainsAcquiredJointObservation)
 {
     gpr::neb::ActiveLearningSession session;
