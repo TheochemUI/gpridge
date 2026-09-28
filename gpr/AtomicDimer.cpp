@@ -3235,6 +3235,16 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     gpr::Coord orient_cycle_preceding;
     double force_cycle_preceding = std::numeric_limits<double>::infinity();
 
+    // A stationary-curvature target tightens final force acceptance within
+    // the local root basin. Its smaller value does not turn local steps
+    // into unrestricted global proposals. Posterior resolution still uses
+    // the live force and the tightened target below.
+    const double local_force_tolerance =
+        std::isfinite(last_certificate_force_target_) &&
+                std::isfinite(configured_force_criterion_)
+            ? std::max(stop_citeria_dimer.force, configured_force_criterion_)
+            : stop_citeria_dimer.force;
+
     for (inner_iter = 0;
          gpr::iterationAllowedByLimit(inner_iter, max_iter_new_pairs.inner);
          ++inner_iter) {
@@ -3508,7 +3518,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             measured_boundary
                 ? DimerProposalGlobalizationAction::OracleTrustedTrial
                 : selectDimerProposalGlobalizationAction(
-                      curvature, force_now, stop_citeria_dimer.force,
+                      curvature, force_now, local_force_tolerance,
                       proposed_force_variance, posterior_action_force_scale);
         const auto evaluate_residual = [&](const gpr::Coord& positions) {
             gpr::Observation candidate;
@@ -3629,7 +3639,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                               reported_variance_calibration
                         : proposed_force_variance;
                 if (selectDimerProposalGlobalizationAction(
-                        curvature, force_now, stop_citeria_dimer.force,
+                        curvature, force_now, local_force_tolerance,
                         proposed_force_variance,
                         posterior_action_force_scale) ==
                     DimerProposalGlobalizationAction::OracleTrustedTrial)
