@@ -165,7 +165,7 @@ public:
     void verifyTerminalCertificateKeepsConfiguredTranslation();
     void verifyTrustedDimerOvershootBacktracks();
     void verifyLocalForceBasinUsesConfiguredNorm();
-    void verifyTrustedGlobalDimerStepCanIncreaseResidual();
+    void verifyTrustedGlobalDimerStepCanIncreaseResidual(bool below_tolerance = false);
     void verifyMeasuredRotationStopsAtResolution();
     void verifyMeasuredRotationIgnoresEnergyResolution();
     void verifyMeasuredRotationRetainsActions();
