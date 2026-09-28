@@ -1891,6 +1891,14 @@ public:
     {
         return incremental_cholesky_updates_for_testing_;
     }
+    [[nodiscard]] std::size_t inverseDiagonalAppendsForTesting() const noexcept
+    {
+        return inverse_diagonal_appends_for_testing_;
+    }
+    [[nodiscard]] Eigen::VectorXd trainingInverseDiagonalForTesting() const
+    {
+        return unpermuteTrainingVector(training_inverse_diagonal_);
+    }
     void resetHssvdAppendCountersForTesting() const noexcept
     {
         hssvd_append_updates_for_testing_ = 0;
@@ -3962,6 +3970,11 @@ protected:
     /// TheMeasuredCartesianResidual free a wild pointer (layout-sensitive
     /// corruption under investigation, see the ticket).
     std::size_t distributed_factor_appends_for_testing_ = 0;
+    /// Inverse diagonal in factor order, invalidated by every full rebuild.
+    Eigen::VectorXd training_inverse_diagonal_;
+    std::size_t inverse_diagonal_appends_for_testing_ = 0;
+    void extendTrainingInverseDiagonal(Eigen::Index old_order,
+                                       Eigen::Index new_order);
 };
 
 } /* namespace gpr */
