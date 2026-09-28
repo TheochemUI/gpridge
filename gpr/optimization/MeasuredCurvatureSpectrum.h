@@ -153,6 +153,28 @@ inline MeasuredCurvatureSpectrum analyzeMeasuredCurvature(
     return out;
 }
 
+/// Independent part of a measured lowest-mode action at a fixed midpoint.
+/// Two projection passes keep stiff directions out of the retained basis;
+/// a residual within projection roundoff supplies no new measured column.
+inline Eigen::VectorXd measuredModeExpansion(
+    const Eigen::MatrixXd& basis, const Eigen::MatrixXd& physical,
+    const Eigen::VectorXd& action)
+{
+    if (basis.rows() != physical.rows() || action.size() != basis.rows() ||
+        basis.cols() >= physical.cols() || !basis.allFinite() ||
+        !physical.allFinite() || !action.allFinite())
+        return {};
+    Eigen::VectorXd direction = physical * (physical.transpose() * action);
+    const double scale = direction.stableNorm();
+    for (int pass = 0; pass < 2; ++pass)
+        direction -= basis * (basis.transpose() * direction).eval();
+    const double norm = direction.stableNorm();
+    const double roundoff =
+        64.0 * std::numeric_limits<double>::epsilon() * basis.rows() * scale;
+    if (!(norm > roundoff) || !std::isfinite(norm)) return {};
+    return direction / norm;
+}
+
 /// Least-change symmetric completion of measured columns over a prior.
 /// An orthonormal basis fixes its measured block and cross terms; the
 /// unmeasured block keeps the prior. Incompatible columns are symmetrized
