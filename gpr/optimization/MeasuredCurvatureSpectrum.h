@@ -273,14 +273,12 @@ inline Eigen::VectorXd nextMeasuredCurvatureDirection(
                 const double scale = magnitude.maxCoeff();
                 if (std::isfinite(scale) && scale > 0.0) {
                     // A common scale cancels when the direction is normalized.
-                    // Unresolved prior modes carry no stiffness information;
-                    // their residual components keep unit weight.
-                    const double resolution =
-                        std::sqrt(std::numeric_limits<double>::epsilon());
-                    const Eigen::ArrayXd relative = magnitude.array() / scale;
+                    // The relative floor bounds inverse weights at roundoff.
+                    const double floor =
+                        std::numeric_limits<double>::epsilon() *
+                        projected_prior.rows();
                     const Eigen::VectorXd weights =
-                        (relative > resolution)
-                            .select(relative.max(resolution).inverse(), 1.0);
+                        (magnitude.array() / scale).max(floor).inverse();
                     const Eigen::VectorXd coefficients =
                         conditioning.eigenvectors().transpose() *
                         (physical.transpose() * residual.normalized());
