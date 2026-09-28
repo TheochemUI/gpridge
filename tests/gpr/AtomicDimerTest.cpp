@@ -7596,6 +7596,85 @@ void AtomicDimerTest::verifyMeasuredRotationIgnoresEnergyResolution()
                 .all());
 }
 
+void AtomicDimerTest::verifyMeasuredRotationRetainsActions()
+{
+    initializeRecoveryCommunicator();
+    initializeDimerForFirstStepTrustTest(dimer);
+    dimer.transition_param.rotrem_thresh = 0.0;
+    dimer.project_measured_rotations_ = false;
+    dimer.stop_citeria_dimer.angle_rotation = 1e-6;
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    Eigen::Matrix3d modes;
+    modes << 1.0, 2.0, 2.0, 2.0, 1.0, -2.0, -2.0, 2.0, -1.0;
+    modes /= 3.0;
+    std::size_t calls = 0;
+    for (int geometry = 0; geometry < 2; ++geometry) {
+        gpr::Observation midpoint;
+        midpoint.R = dimer.middle_point_init.R;
+        midpoint.R(0, 3) += 0.1 * geometry;
+        midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+        midpoint.G = gpr::Coord::Zero(1, 6);
+        const Eigen::Vector3d eigenvalues =
+            geometry == 0 ? Eigen::Vector3d(-2.0, 0.5, 3000.0)
+                          : Eigen::Vector3d(3000.0, -3.0, 0.5);
+        const Eigen::Matrix3d hessian =
+            modes * eigenvalues.asDiagonal() * modes.transpose();
+        const auto surface = [&](long n, const double* positions, double* force,
+                                 double* energy) {
+            Eigen::Vector3d relative;
+            for (int axis = 0; axis < 3; ++axis)
+                relative(axis) = positions[axis + 3] - positions[axis] -
+                                 (midpoint.R(0, axis + 3) - midpoint.R(0, axis));
+            const Eigen::Vector3d gradient = hessian * relative;
+            *energy = 0.5 * relative.dot(gradient);
+            std::fill(force, force + 3 * n, 0.0);
+            for (int axis = 0; axis < 3; ++axis) {
+                force[axis] = gradient(axis);
+                force[axis + 3] = -gradient(axis);
+            }
+        };
+        pot::PotentialWrapper oracle([&](long n, const double* r, const int*,
+                                         double* force, double* energy, double*,
+                                         const double*) {
+            ++calls;
+            surface(n, r, force, energy);
+        });
+        gpr::Coord orientation(1, 6);
+        orientation << -0.2, -0.7, -0.5, 0.2, 0.7, 0.5;
+        orientation.normalize();
+        dimer.image1.R = midpoint.R + dimer.dimer_sep * orientation;
+        dimer.image1.G.resize(1, 6);
+        dimer.image1.E.resize(1, 1);
+        surface(2, dimer.image1.R.data(), dimer.image1.G.data(),
+                dimer.image1.E.data());
+        dimer.image1.G *= -1.0;
+        const auto initial_calls = totalRecoveryCalls(calls);
+        bool certified = false;
+        // Three coupled quadratic modes span the physical space. Two
+        // residual expansions and their measured proposals suffice even
+        // when their stiffnesses differ by four orders of magnitude.
+        for (int round = 0; round < 2 && !certified; ++round)
+            certified = dimer.refineMeasuredMode(midpoint, orientation, oracle);
+        EXPECT_TRUE(certified) << "geometry " << geometry;
+        EXPECT_LE(totalRecoveryCalls(calls) - initial_calls, 4u);
+        EXPECT_NEAR(dimer.latest_mode_curvature_, 2.0 * eigenvalues.minCoeff(),
+                    1e-7);
+        const Eigen::Vector3d relative_mode =
+            (orientation.rightCols(3) - orientation.leftCols(3)).transpose();
+        EXPECT_NEAR(relative_mode.normalized().dot(modes.col(geometry)),
+                    std::copysign(1.0, relative_mode.dot(modes.col(geometry))),
+                    1e-10);
+        EXPECT_NEAR((orientation.leftCols(3) + orientation.rightCols(3)).norm(),
+                    0.0, 1e-12);
+        EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(calls));
+    }
+}
+
+TEST_F(AtomicDimerTest, MeasuredRotationRetainsActionsOnlyAtItsMidpoint)
+{
+    verifyMeasuredRotationRetainsActions();
+}
+
 // A handed-over archive spans a whole path; the hyperparameter subset of a
 // seeded search is drawn from the rows within the search's own footprint,
 // not from the path's ends.

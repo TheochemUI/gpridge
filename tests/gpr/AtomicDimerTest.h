@@ -168,6 +168,7 @@ public:
     void verifyTrustedGlobalDimerStepCanIncreaseResidual();
     void verifyMeasuredRotationStopsAtResolution();
     void verifyMeasuredRotationIgnoresEnergyResolution();
+    void verifyMeasuredRotationRetainsActions();
     void verifyHyperparameterPoolFollowsTheFootprint();
     void verifyFixedThetaRefreshConditionsWithoutRebuild();
     void verifyHigherIndexCannotConvergeAfterRecovery(
