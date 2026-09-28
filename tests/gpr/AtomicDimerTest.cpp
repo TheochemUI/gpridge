@@ -989,6 +989,54 @@ void AtomicDimerTest::clearDimerForTest()
     dimer.clear();
 }
 
+void AtomicDimerTest::verifyCurvatureStateReset(bool clear)
+{
+    initializeRecoveryCommunicator();
+    initializeDimerForFirstStepTrustTest(dimer, 0.05);
+    dimer.last_certificate_hessian_ = -Eigen::MatrixXd::Identity(6, 6);
+    dimer.configured_force_criterion_ = 0.05;
+    dimer.last_certificate_force_target_ = 0.001;
+    dimer.stop_citeria_dimer.force = 0.001;
+    if (clear) {
+        dimer.clear();
+        EXPECT_EQ(dimer.last_certificate_hessian_.size(), 0);
+        EXPECT_FALSE(std::isfinite(dimer.configured_force_criterion_));
+        EXPECT_FALSE(std::isfinite(dimer.last_certificate_force_target_));
+        return;
+    }
+    initializeDimerForFirstStepTrustTest(dimer, 0.2);
+    EXPECT_EQ(dimer.last_certificate_hessian_.size(), 0);
+    EXPECT_DOUBLE_EQ(dimer.stop_citeria_dimer.force, 0.2);
+    EXPECT_FALSE(std::isfinite(dimer.last_certificate_force_target_));
+    dimer.setRejectHigherIndexSurrogateConvergence(false);
+    // An independent execution also discards an inherited curvature prior.
+    dimer.last_certificate_hessian_ = -Eigen::MatrixXd::Identity(6, 6);
+    pot::PotentialWrapper potential([](long n, const double* R, const int*,
+                                       double* force, double* energy, double*,
+                                       const double*) {
+        const double displacement = R[5] - R[2] - 3.6;
+        *energy = -0.5 * displacement * displacement;
+        std::fill(force, force + 3 * n, 0.0);
+        force[2] = -displacement;
+        force[5] = displacement;
+    });
+    dimer.execute(potential);
+    EXPECT_EQ(dimer.last_certificate_hessian_.size(), 0);
+    EXPECT_DOUBLE_EQ(dimer.stop_citeria_dimer.force, 0.2);
+    EXPECT_TRUE(dimer.isFinalConvergenceReached());
+    EXPECT_LT(dimer.getLatestModeCurvature(), 0.0);
+}
+
+TEST_F(AtomicDimerTest, ClearDropsCurvatureHistory)
+{
+    verifyCurvatureStateReset(true);
+}
+
+TEST_F(AtomicDimerTest, ReinitializedSearchUsesItsOwnForceTolerance)
+{
+    verifyCurvatureStateReset(false);
+}
+
 void AtomicDimerTest::evaluateInitialMidpointForTest(
     gpr::Observation& midpoint, pot::PotentialWrapper& potential)
 {

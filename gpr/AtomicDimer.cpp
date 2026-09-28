@@ -551,6 +551,7 @@ void AtomicDimer::clear()
     measured_negative_directions_.clear();
     measured_negative_reference_.resize(0, 0);
     index_search_directions_.resize(0, 0);
+    last_certificate_hessian_.resize(0, 0);
     pending_flat_direction_.resize(0);
     pending_flat_curvature_ = std::numeric_limits<double>::quiet_NaN();
     last_step_descends_measured_negative_ = false;
@@ -587,10 +588,7 @@ void AtomicDimer::clear()
     num_bigiter_initparam = 0;
     num_bigiter_initloc = 0;
 
-    // The force criterion a certificate tightened last search is the
-    // configured one again.
-    if (std::isfinite(last_certificate_force_target_))
-        stop_citeria_dimer.force = configured_force_criterion_;
+    configured_force_criterion_ = std::numeric_limits<double>::quiet_NaN();
     last_certificate_force_target_ = std::numeric_limits<double>::infinity();
     curvature_final = 0.;
     latest_mode_curvature_ = 0.;
@@ -6644,8 +6642,12 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
             << "Error! The structure of atoms configuration is incorrect!\n";
         return;
     }
-    // The force criterion a certificate tightened last search is the
-    // configured one again.
+    // Curvature priors and stencil directions belong to one search.
+    last_certificate_hessian_.resize(0, 0);
+    index_search_directions_.resize(0, 0);
+    measured_negative_directions_.clear();
+    measured_negative_reference_.resize(0, 0);
+    // Restore the configured tolerance when a certificate tightened it.
     if (std::isfinite(last_certificate_force_target_))
         stop_citeria_dimer.force = configured_force_criterion_;
     last_certificate_force_target_ = std::numeric_limits<double>::infinity();
