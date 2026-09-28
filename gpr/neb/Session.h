@@ -2575,9 +2575,9 @@ struct ActiveLearningSession {
     /// added; broad uncertainty alone is not evidence against the kernel.
     /// False requests a refit and may leave the new rows conditioned.
     bool conditionGPOnResolvedRows(const gpr::Observation& acquired,
-                                    ConvergenceNormType force_norm,
-                                    Eigen::Index max_rows,
-                                    double force_tolerance)
+                                   ConvergenceNormType force_norm,
+                                   Eigen::Index max_rows,
+                                   double force_tolerance)
     {
         if (!(std::isfinite(force_tolerance) && force_tolerance > 0.0) ||
             !conditionGPOnConsistentRows(acquired, force_norm, max_rows))
@@ -2585,9 +2585,8 @@ struct ActiveLearningSession {
         double force_error = 0.0, force_sd = 0.0;
         const auto verdict = gp.measuredRowsAgreeWithPosterior(
             acquired, force_norm, &force_error, &force_sd);
-        return verdict ==
-                   gpr::GaussianProcessRegression::MeasuredRowVerdict::
-                       Consistent &&
+        return verdict == gpr::GaussianProcessRegression::MeasuredRowVerdict::
+                              Consistent &&
                std::max(force_error, force_sd) < force_tolerance;
     }
 
