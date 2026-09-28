@@ -9810,7 +9810,7 @@ TEST(ActivePosteriorTest, DispatchMatchesDenseSequentialConditioning)
 
 TEST(ActivePosteriorTest, ExtendedBackgroundMatchesFreshConditionalPosterior)
 {
-    for (bool correction : {false, true}) {
+    for (bool correction: {false, true}) {
         GaussianProcessRegression incremental, fresh;
         configureActivePosteriorModel(incremental);
         configureActivePosteriorModel(fresh);
@@ -9821,7 +9821,8 @@ TEST(ActivePosteriorTest, ExtendedBackgroundMatchesFreshConditionalPosterior)
         background.G = full.G.topRows(1);
         incremental.updateModelWithFullData(background);
         std::shared_ptr<const KernelOperator> kernel;
-        if (correction) kernel = std::make_shared<RelativeCoordinateCorrection>();
+        if (correction)
+            kernel = std::make_shared<RelativeCoordinateCorrection>();
         Observation first;
         first.R = full.R.topRows(2);
         first.E = full.E.topRows(2);
@@ -9852,8 +9853,8 @@ TEST(ActivePosteriorTest, ExtendedBackgroundMatchesFreshConditionalPosterior)
             EigenMatrix actual_covariance, expected_covariance;
             incremental.calculateObservationPosteriorCovariance(
                 query.R, actual_covariance);
-            fresh.calculateObservationPosteriorCovariance(
-                query.R, expected_covariance);
+            fresh.calculateObservationPosteriorCovariance(query.R,
+                                                          expected_covariance);
             EXPECT_LT((actual_covariance - expected_covariance).norm(), 2e-10);
         }
     }
