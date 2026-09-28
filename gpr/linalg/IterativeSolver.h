@@ -133,7 +133,8 @@ inline PCGResult preconditioned_cg(
         result.x = x;
         result.iterations = iterations;
         result.final_residual = (b - apply_A(x)).stableNorm();
-        result.converged = std::isfinite(result.final_residual) &&
+        result.converged = std::isfinite(tolerance) && tolerance >= 0.0 &&
+                           std::isfinite(result.final_residual) &&
                            result.final_residual <= tolerance;
         return result;
     };
