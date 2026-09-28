@@ -8779,7 +8779,8 @@ void AtomicDimerTest::verifyTrustedGlobalDimerStepCanIncreaseResidual(
     if (below_tolerance) {
         // Nearby exact observations resolve the force uncertainty below the
         // local force scale, so the test exercises residual globalization.
-        for (Eigen::Index coordinate = 0; coordinate < reference.cols(); ++coordinate) {
+        for (Eigen::Index coordinate = 0; coordinate < reference.cols();
+             ++coordinate) {
             for (double step: {-0.006, 0.006}) {
                 gpr::Observation observation;
                 observation.R = reference;
