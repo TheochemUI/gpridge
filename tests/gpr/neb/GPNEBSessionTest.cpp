@@ -391,25 +391,26 @@ TEST(GPNEBTest, OracleBatchResolutionResolvesTheSmallestMeasuredForce)
     for (double scale: {1e-3, 1.0, 1e3}) {
         auto acquired = makeRows(2, 6);
         acquired.E << 1e20, -1e20;
-        acquired.G << 3.0, 4.0, 0.0, -3.0, -4.0, 0.0,
-            0.12, 0.16, 0.0, -0.12, -0.16, 0.0;
+        acquired.G << 3.0, 4.0, 0.0, -3.0, -4.0, 0.0, 0.12, 0.16, 0.0, -0.12,
+            -0.16, 0.0;
         acquired.G *= scale;
         const double tolerance = 0.1 * scale;
         const auto resolution = [&](ConvergenceNormType norm) {
-            return gpr::neb::detail::oracleBatchForceResolution(
-                acquired, norm, tolerance);
+            return gpr::neb::detail::oracleBatchForceResolution(acquired, norm,
+                                                                tolerance);
         };
         EXPECT_NEAR(resolution(ConvergenceNormType::MAX_FORCE_ON_ATOM),
                     0.2 * scale, 1e-14 * scale);
         EXPECT_NEAR(resolution(ConvergenceNormType::L2_NORM),
                     std::sqrt(2.0) * 0.2 * scale, 1e-14 * scale);
-        EXPECT_NEAR(resolution(ConvergenceNormType::LINF_NORM),
-                    0.16 * scale, 1e-14 * scale);
+        EXPECT_NEAR(resolution(ConvergenceNormType::LINF_NORM), 0.16 * scale,
+                    1e-14 * scale);
         acquired.G.row(1).setZero();
         EXPECT_DOUBLE_EQ(resolution(ConvergenceNormType::MAX_FORCE_ON_ATOM),
                          tolerance);
         acquired.G(0, 0) = std::numeric_limits<double>::quiet_NaN();
-        EXPECT_TRUE(std::isnan(resolution(ConvergenceNormType::MAX_FORCE_ON_ATOM)));
+        EXPECT_TRUE(
+            std::isnan(resolution(ConvergenceNormType::MAX_FORCE_ON_ATOM)));
     }
 }
 
