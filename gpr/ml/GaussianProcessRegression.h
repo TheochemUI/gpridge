@@ -3999,8 +3999,8 @@ protected:
                                        Eigen::Index new_order);
     std::size_t band_influence_factor_reuses_for_testing_ = 0;
     mutable std::size_t inverse_diagonal_builds_for_testing_ = 0;
-    [[nodiscard]] const Eigen::VectorXd&
-    trainingInverseDiagonalInFactorLayout() const;
+    [[nodiscard]] const Eigen::VectorXd& trainingInverseDiagonalInFactorLayout()
+        const;
     [[nodiscard]] Eigen::VectorXd trainingCholeskyDiagonal() const;
 };
 
