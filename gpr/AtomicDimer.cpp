@@ -2333,8 +2333,7 @@ bool AtomicDimer::projectedTrustRegionStep(const gpr::Coord& R,
 bool AtomicDimer::restartLocalTranslation(const gpr::Coord& R,
                                           const gpr::Coord& gradient,
                                           gpr::Coord& orientation,
-                                          gpr::Coord& R_new,
-                                          double& curvature)
+                                          gpr::Coord& R_new, double& curvature)
 {
     const auto [mode, eigenvalue] = estimateLowestModeAndCurvatureFromGP(
         R, &orientation, SurrogateSpectrumRequest::Spectrum);
