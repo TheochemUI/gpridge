@@ -46,8 +46,9 @@ inline double measuredCubicColumnContribution(double overlap,
 /// are the one-spread quantiles the certificate uses everywhere. The force
 /// target is the |f| at which the discriminant c^2 - 2 b f exceeds zero by
 /// its own one-spread error under the same Gaussian errors, to first
-/// order sqrt((2 c s_c)^2 + (2 b s_f)^2 + (2 f s_b)^2): there the sign
-/// becomes decidable at one spread. A target below the stencil's own
+/// order sqrt((2 c s_c)^2 + (2 b s_f)^2 + (2 f s_b)^2), evaluated at the
+/// target force itself: there the sign becomes decidable at one spread.
+/// A target below the stencil's own
 /// force error cannot be resolved by any search this stencil judges: the
 /// target is then not decidable and the sign of the curvature at the
 /// point stands.
@@ -115,14 +116,29 @@ inline StationaryCurvaturePosterior stationaryCurvaturePosterior(
         out.lower = -std::numeric_limits<double>::infinity();
         out.upper = std::numeric_limits<double>::infinity();
     }
-    const double discriminant_spread = std::sqrt(
-        std::pow(2.0 * c * c_spread, 2) + std::pow(2.0 * b * f_spread, 2) +
-        std::pow(2.0 * f * b_spread, 2));
-    const double margin = c * c - discriminant_spread;
-    out.force_target =
-        std::abs(b) > 0.0 && margin > 0.0
-            ? margin / (2.0 * std::abs(b))
-            : (margin > 0.0 ? std::numeric_limits<double>::infinity() : 0.0);
+    // Solve c^2 - 2 |b| t = hypot(s_0, 2 s_b t) for t >= 0, where
+    // s_0 is the discriminant spread at zero force. The cubic error shrinks
+    // with the force being converged; using its value at the current force
+    // can incorrectly declare every positive target unresolvable.
+    const double curvature_squared = c * c;
+    const double zero_force_spread =
+        2.0 * std::hypot(c * c_spread, b * f_spread);
+    out.force_target = 0.0;
+    if (curvature_squared > zero_force_spread) {
+        const double ratio = zero_force_spread / curvature_squared;
+        const double slope = 2.0 * std::abs(b);
+        // Rationalizing the smaller quadratic root avoids subtracting
+        // nearly equal terms and also covers a zero mean cubic coefficient.
+        const double denominator =
+            slope + std::hypot(slope * ratio,
+                               2.0 * b_spread *
+                                   std::sqrt((1.0 - ratio) * (1.0 + ratio)));
+        out.force_target =
+            denominator > 0.0
+                ? (curvature_squared - zero_force_spread) * (1.0 + ratio) /
+                      denominator
+                : std::numeric_limits<double>::infinity();
+    }
     out.force_decidable =
         std::isfinite(out.force_target) && out.force_target >= f_spread;
     out.valid = true;

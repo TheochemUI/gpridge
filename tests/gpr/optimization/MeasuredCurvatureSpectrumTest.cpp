@@ -841,15 +841,45 @@ TEST(SmoothedCurvatureSpectrum, StationaryCurvatureFollowsTheCubicModel)
     ASSERT_TRUE(tilted.valid);
     EXPECT_GT(tilted.undetermined, 0.9);
     EXPECT_FALSE(tilted.upper < 0.0);
-    // The discriminant's one-spread error: 2 c s_c = 2e-4, 2 b s_f = 4e-4,
-    // 2 f s_b = 1e-4, summed in quadrature.
-    const double discriminant_spread = std::sqrt(4e-8 + 1.6e-7 + 1e-8);
-    EXPECT_NEAR(tilted.force_target, (0.01 - discriminant_spread) / 4.0, 1e-9);
+    // Evaluate the uncertainty at the target force. The cubic-error term
+    // decreases as the midpoint approaches stationarity.
+    const double discriminant_spread =
+        std::sqrt(4e-8 + 1.6e-7 + std::pow(0.002 * tilted.force_target, 2));
+    EXPECT_NEAR(0.01 - 4.0 * tilted.force_target, discriminant_spread, 1e-12);
     const auto quiet = gpr::optim::stationaryCurvaturePosterior(
         -0.1, 1e-3, 0.001, 1e-5, 2.0, 1e-3);
     ASSERT_TRUE(quiet.valid);
     EXPECT_LT(quiet.upper, 0.0);
     EXPECT_NEAR(quiet.upper, -std::sqrt(0.01 - 0.004), 5e-3);
+}
+
+TEST(SmoothedCurvatureSpectrum, UncertainCubicHasAResolvableForceTarget)
+{
+    constexpr double c = -0.00106646, c_spread = 8.6e-7;
+    constexpr double b = 0.00820472, b_spread = 2.20789;
+    constexpr double f_spread = 8.6e-9;
+    const auto posterior = gpr::optim::stationaryCurvaturePosterior(
+        c, c_spread, -0.00678072, f_spread, b, b_spread);
+    ASSERT_TRUE(posterior.valid);
+    EXPECT_GT(posterior.upper, 0.0);
+    ASSERT_TRUE(posterior.force_decidable);
+    ASSERT_GT(posterior.force_target, f_spread);
+    ASSERT_LT(posterior.force_target, 1e-6);
+    const auto margin = [&](double f) {
+        return c * c - 2.0 * std::abs(b) * f -
+               2.0 * std::sqrt(std::pow(c * c_spread, 2) +
+                               std::pow(b * f_spread, 2) +
+                               std::pow(f * b_spread, 2));
+    };
+    EXPECT_NEAR(margin(posterior.force_target), 0.0, 1e-20);
+    EXPECT_GT(margin(0.5 * posterior.force_target), 0.0);
+    EXPECT_LT(margin(2.0 * posterior.force_target), 0.0);
+    const auto closer = gpr::optim::stationaryCurvaturePosterior(
+        c, c_spread, -0.001, f_spread, b, b_spread);
+    EXPECT_DOUBLE_EQ(closer.force_target, posterior.force_target);
+    const auto zero_cubic = gpr::optim::stationaryCurvaturePosterior(
+        c, 0.0, 0.001, 0.0, 0.0, b_spread);
+    EXPECT_DOUBLE_EQ(zero_cubic.force_target, c * c / (2.0 * b_spread));
 }
 
 TEST(SmoothedCurvatureSpectrum, MeasuredCubicRetainsMixedAxisTerms)
