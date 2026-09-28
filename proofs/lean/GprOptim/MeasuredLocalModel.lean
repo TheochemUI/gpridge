@@ -26,4 +26,24 @@ theorem measured_newton_root (a b r gradient : ℝ) (ha : a ≠ 0) :
   field_simp
   ring
 
+/-- The error in an anchored gradient is the difference of correlated errors. -/
+theorem gradient_error_square (reference trial : ℝ) :
+    (trial - reference) ^ 2 = trial ^ 2 + reference ^ 2 - 2 * reference * trial := by
+  ring
+
+/-- Applying the difference to a covariance factor preserves nonnegativity. -/
+theorem gradient_variance_factor (a b c : ℝ) :
+    a ^ 2 + (b ^ 2 + c ^ 2) - 2 * a * b = (b - a) ^ 2 + c ^ 2 := by
+  ring
+
+theorem gradient_variance_nonnegative (a b c : ℝ) :
+    0 ≤ a ^ 2 + (b ^ 2 + c ^ 2) - 2 * a * b := by
+  rw [gradient_variance_factor]
+  positivity
+
+/-- Reusing the reference random variable makes its difference deterministic. -/
+theorem coincident_gradient_variance (variance : ℝ) :
+    variance + variance - 2 * variance = 0 := by
+  ring
+
 end GprOptim.MeasuredLocalModel
