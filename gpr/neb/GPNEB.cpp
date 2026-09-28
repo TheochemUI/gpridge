@@ -4,6 +4,7 @@
 
 #include "GPNEB.h"
 
+#include "../auxiliary/ForceNorm.h"
 #include "../auxiliary/PairDistanceDomain.h"
 #include "../ml/PhaseTimers.h"
 #include "IDPP.h"
