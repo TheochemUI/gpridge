@@ -16,4 +16,15 @@ for tolerance in [|0.001, 0.0514221, 1|] do {
     print("CHECK total_above_basin_threshold", euclidean > 2 * threshold);
     print("CHECK accumulated_rounding", abs(total - exact_square) <= allowance);
 };
+/* A two-mode unstable quadratic defeats every positive dimer step under
+   force-residual backtracking, including forces below the stopping scale. */
+for tolerance in [|0.001, 0.0514221, 1|] do {
+    epsilon = round(tolerance / 4, D, RN);
+    print("CHECK higher_index_small_force", 5 * epsilon^2 < tolerance^2);
+    for step in [|0.00000001, 0.01, 0.5|] do {
+        increase = 4 * epsilon^2 * step * (1 + 2 * step);
+        enclosure = evaluate(increase, [0; 0]);
+        print("CHECK higher_index_residual_increase", inf(enclosure) > 0);
+    };
+};
 quit;

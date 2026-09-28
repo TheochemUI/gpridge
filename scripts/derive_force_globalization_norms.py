@@ -32,6 +32,19 @@ for atoms in (1, 2, 8, 37, 100):
 assert atom_force < tolerance
 assert sp.simplify(37 * atom_force**2 - 4 * tolerance**2) > 0
 
+# A small force does not establish a local index-one root basin. With two
+# unstable modes, every positive step along the dimer force can increase
+# the squared force, even arbitrarily close to a stationary point.
+epsilon, step = sp.symbols("epsilon step", positive=True)
+hessian = sp.diag(-2, -1, 3)
+gradient = sp.Matrix([epsilon, 2 * epsilon, 0])
+dimer_step = sp.Matrix([epsilon, -2 * epsilon, 0])
+trial_gradient = gradient + step * hessian * dimer_step
+residual_change = sp.factor(trial_gradient.dot(trial_gradient) - gradient.dot(gradient))
+assert sp.simplify(residual_change - 4 * epsilon**2 * step * (1 + 2 * step)) == 0
+assert residual_change > 0
+assert sp.simplify(gradient.dot(gradient).subs(epsilon, tolerance / 4) - tolerance**2) < 0
+
 print(json.dumps({
     "status": "proved",
     "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
@@ -39,5 +52,6 @@ print(json.dumps({
     "reflection_norm_defect": "4 * (g dot v)^2 * (v dot v - 1)",
     "replicated_atom_force": "3/4 * tolerance",
     "grignard_dimension_counterexample": "L2^2 = 333/16 * tolerance^2 > 4 * tolerance^2",
+    "higher_index_backtracking_counterexample": str(residual_change),
     "scope": "Norm identities and stopping-policy counterexamples; no claim of search convergence.",
 }, indent=2))
