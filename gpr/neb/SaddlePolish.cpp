@@ -535,11 +535,11 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     // scale of the measured actions and of the gradient at the point.
     double action_scale = g_ci.norm();
     for (Eigen::Index j = 0; j < dimension; ++j)
-        action_scale = std::max(
-            action_scale, (observations.gradient.row(2 * j) -
-                           observations.gradient.row(2 * j + 1))
-                                  .norm() /
-                              (2.0 * h));
+        action_scale =
+            std::max(action_scale, (observations.gradient.row(2 * j) -
+                                    observations.gradient.row(2 * j + 1))
+                                           .norm() /
+                                       (2.0 * h));
     const double roundoff_scale = eps * action_scale;
     const auto roundoff_error = [&](const Eigen::VectorXd& g_plus,
                                     const Eigen::VectorXd& g_minus,
@@ -599,7 +599,8 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
         const Eigen::VectorXd g_plus = probed.gradient.row(0).transpose();
         const Eigen::VectorXd g_minus = probed.gradient.row(1).transpose();
         const Eigen::VectorXd fine = (g_plus - g_minus) / h;
-        const Eigen::VectorXd refined = (4.0 * fine - stencil.coarse_action) / 3.0;
+        const Eigen::VectorXd refined =
+            (4.0 * fine - stencil.coarse_action) / 3.0;
         const Eigen::VectorXd truncation = (stencil.coarse_action - fine) / 3.0;
         column.action = Q.transpose() * refined;
         column.variance = physical_variance(
@@ -608,8 +609,8 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
                 .max(roundoff_error(g_plus, g_minus, 0.5 * h).array())
                 .matrix());
         column.refined = true;
-        std::cout << "[ocineb] index certificate refined column " << j
-                  << ": " << Q.col(j).dot(stencil.coarse_action) << " coarse, "
+        std::cout << "[ocineb] index certificate refined column " << j << ": "
+                  << Q.col(j).dot(stencil.coarse_action) << " coarse, "
                   << Q.col(j).dot(refined) << " extrapolated, truncation "
                   << Q.col(j).dot(truncation) << std::endl;
         return true;
@@ -731,8 +732,9 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
                 stationary.force_decidable &&
                 stationary.force_target < force_tol) {
                 out.polish_force_target = stationary.force_target;
-                out.reason = "second curvature negative at the point, "
-                             "undetermined at the stationary point";
+                out.reason =
+                    "second curvature negative at the point, "
+                    "undetermined at the stationary point";
                 verdict = IndexVerdict::Polish;
                 break;
             }
@@ -776,8 +778,7 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     const double eb = surrogateEnergy(session, xb);
     // The side the surrogate ranks lower; a side without a finite energy
     // is never chosen over one with.
-    const bool prefer_b =
-        std::isfinite(eb) && (!std::isfinite(ea) || eb < ea);
+    const bool prefer_b = std::isfinite(eb) && (!std::isfinite(ea) || eb < ea);
     out.displaced_positions = prefer_b ? xb : xa;
     return out;
 }
