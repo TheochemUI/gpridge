@@ -10,9 +10,21 @@
 #include "../../../backend/Macros.h"
 #include "../../../gpr/ml/BayesianModelAveraging.h"
 #include "../../../gpr/ml/LaplaceINLA.h"
+#include "../../../gpr/ml/gp/Helpers.h"
 
 namespace gpr {
 namespace tests {
+
+TEST(ObservedInformationTest, AveragesBothOriginalTriangles)
+{
+    Eigen::MatrixXd information(3, 3);
+    information << 2.0, 4.0, -3.0, 2.0, 5.0, 10.0, 0.0, 2.0, 9.0;
+    Eigen::Matrix3d expected;
+    expected << 2.0, 3.0, -1.5, 3.0, 5.0, 6.0, -1.5, 6.0, 9.0;
+
+    ASSERT_TRUE(gpr::detail::symmetrizeObservedInformation(information));
+    EXPECT_EQ(information, expected);
+}
 
 class LaplaceINLATest : public ::testing::Test {
 protected:
