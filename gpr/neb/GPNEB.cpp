@@ -30,7 +30,6 @@
 #endif
 #include <cmath>
 #include <cstdint>
-#include <optional>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -38,6 +37,7 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <random>
 #include <sstream>
 #include <stdexcept>
@@ -7579,11 +7579,12 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setObjectiveStationaritySkipAuto(config.theta_shift_skip_auto);
     gp.setOptimizationSubsetHistory(config.gp_fps_history);
     gp.setVarianceSubsetConfigurations(config.gp_variance_subset);
-    gp.setAnnealStage(config.gp_anneal_stage,
-                      static_cast<std::size_t>(std::max(0, config.gp_anneal_budget)),
-                      static_cast<std::size_t>(std::max(1, config.gp_anneal_replicas)),
-                      static_cast<std::size_t>(std::max(0, config.gp_anneal_every)),
-                      static_cast<std::uint64_t>(config.seed));
+    gp.setAnnealStage(
+        config.gp_anneal_stage,
+        static_cast<std::size_t>(std::max(0, config.gp_anneal_budget)),
+        static_cast<std::size_t>(std::max(1, config.gp_anneal_replicas)),
+        static_cast<std::size_t>(std::max(0, config.gp_anneal_every)),
+        static_cast<std::uint64_t>(config.seed));
     if (config.uncertainty_mode == gpr::UncertaintyMode::LAPLACE_SLICE) {
         gp.setUsePsisLaplace(config.use_psis_laplace);
         gp.setUsePsisDeterministicGrid(config.use_psis_deterministic);
@@ -8740,8 +8741,8 @@ GPNEBResult runGpOieNeb(
     for (int i = 0; i < path.numImages(); ++i) {
         if (!path.image(i).evaluated) continue;
         if (session) {
-            const int row = detail::findPositionIndex(
-                session->training_obs, path.image(i).positions);
+            const int row = detail::findPositionIndex(session->training_obs,
+                                                      path.image(i).positions);
             if (row >= 0) {
                 (void)session->attachImageObservation(i, row);
             } else {
@@ -9051,7 +9052,8 @@ GPNEBResult runGpOieNeb(
     };
     ContinuationArm continue_arm, restore_arm;
     int continuation_arm_pulled = -1;
-    double continuation_merit_at_pull = std::numeric_limits<double>::quiet_NaN();
+    double continuation_merit_at_pull =
+        std::numeric_limits<double>::quiet_NaN();
     std::mt19937_64 continuation_rng(
         static_cast<std::uint64_t>(config.acquisition_seed_offset) + 1U);
     const auto continuationMerit = [&](double ci_force, double band_force) {
@@ -9062,10 +9064,10 @@ GPNEBResult runGpOieNeb(
         if (continuation_arm_pulled < 0) return;
         if (std::isfinite(continuation_merit_at_pull) &&
             continuation_merit_at_pull > 0.0 && std::isfinite(merit_now)) {
-            const double reward =
-                (continuation_merit_at_pull - merit_now) /
-                continuation_merit_at_pull;
-            auto& arm = continuation_arm_pulled == 1 ? restore_arm : continue_arm;
+            const double reward = (continuation_merit_at_pull - merit_now) /
+                                  continuation_merit_at_pull;
+            auto& arm =
+                continuation_arm_pulled == 1 ? restore_arm : continue_arm;
             ++arm.pulls;
             arm.reward_sum += reward;
             arm.reward_sum_sq += reward * reward;
@@ -9073,39 +9075,44 @@ GPNEBResult runGpOieNeb(
         continuation_arm_pulled = -1;
         continuation_merit_at_pull = std::numeric_limits<double>::quiet_NaN();
     };
-    auto decideRestoreByThompson =
-        [&](detail::OieLowerBarrierAction action, double merit_now) {
-            if (action != detail::OieLowerBarrierAction::RestoreCertifiedBest)
-                return action;
-            const auto posterior_draw = [&](const ContinuationArm& arm) {
-                const double n = static_cast<double>(arm.pulls);
-                const double mean = arm.reward_sum / n;
-                const double variance =
-                    std::max(0.0, arm.reward_sum_sq / n - mean * mean) * n /
-                    (n - 1.0);
-                if (!(variance > 0.0)) return mean;
-                std::student_t_distribution<double> student(n - 1.0);
-                return mean + std::sqrt(variance / n) * student(continuation_rng);
-            };
-            bool restore;
-            if (continue_arm.pulls < 2 || restore_arm.pulls < 2) {
-                // A posterior needs two rewards; the arm with fewer is pulled.
-                restore = restore_arm.pulls <= continue_arm.pulls;
-            } else {
-                restore = posterior_draw(restore_arm) > posterior_draw(continue_arm);
-            }
-            continuation_arm_pulled = restore ? 1 : 0;
-            continuation_merit_at_pull = merit_now;
-            if (config.verbose)
-                neb_log() << "[gp_oie] continuation: "
-                          << (restore ? "restore" : "continue")
-                          << " (restore pulls=" << restore_arm.pulls
-                          << " mean=" << (restore_arm.pulls ? restore_arm.reward_sum / restore_arm.pulls : 0.0)
-                          << ", continue pulls=" << continue_arm.pulls
-                          << " mean=" << (continue_arm.pulls ? continue_arm.reward_sum / continue_arm.pulls : 0.0)
-                          << ")\n";
-            return restore ? action : detail::OieLowerBarrierAction::KeepCurrent;
+    auto decideRestoreByThompson = [&](detail::OieLowerBarrierAction action,
+                                       double merit_now) {
+        if (action != detail::OieLowerBarrierAction::RestoreCertifiedBest)
+            return action;
+        const auto posterior_draw = [&](const ContinuationArm& arm) {
+            const double n = static_cast<double>(arm.pulls);
+            const double mean = arm.reward_sum / n;
+            const double variance =
+                std::max(0.0, arm.reward_sum_sq / n - mean * mean) * n /
+                (n - 1.0);
+            if (!(variance > 0.0)) return mean;
+            std::student_t_distribution<double> student(n - 1.0);
+            return mean + std::sqrt(variance / n) * student(continuation_rng);
         };
+        bool restore;
+        if (continue_arm.pulls < 2 || restore_arm.pulls < 2) {
+            // A posterior needs two rewards; the arm with fewer is pulled.
+            restore = restore_arm.pulls <= continue_arm.pulls;
+        } else {
+            restore =
+                posterior_draw(restore_arm) > posterior_draw(continue_arm);
+        }
+        continuation_arm_pulled = restore ? 1 : 0;
+        continuation_merit_at_pull = merit_now;
+        if (config.verbose)
+            neb_log() << "[gp_oie] continuation: "
+                      << (restore ? "restore" : "continue")
+                      << " (restore pulls=" << restore_arm.pulls << " mean="
+                      << (restore_arm.pulls
+                              ? restore_arm.reward_sum / restore_arm.pulls
+                              : 0.0)
+                      << ", continue pulls=" << continue_arm.pulls << " mean="
+                      << (continue_arm.pulls
+                              ? continue_arm.reward_sum / continue_arm.pulls
+                              : 0.0)
+                      << ")\n";
+        return restore ? action : detail::OieLowerBarrierAction::KeepCurrent;
+    };
     auto climbRestartBarrier = [&](int climb_idx) {
         if (!(ci_active && climb_idx > 0 && climb_idx < path.numImages() - 1)) {
             return std::numeric_limits<double>::infinity();
@@ -9715,7 +9722,8 @@ GPNEBResult runGpOieNeb(
         // Running minimum of the relaxation force within the current
         // doubling window of the inner loop, and the minimum before it.
         double window_best_force = std::numeric_limits<double>::infinity();
-        double window_best_force_before = std::numeric_limits<double>::infinity();
+        double window_best_force_before =
+            std::numeric_limits<double>::infinity();
         const double effective_inner_conv_tol = detail::oieGpInnerTolerance(
             config, smallest_oracle_force, ci_active);
         // Whole-band relaxation uses the adaptive non-CI tolerance. A
@@ -9855,7 +9863,8 @@ GPNEBResult runGpOieNeb(
                 config, ci_active, max_inner, force_measure.climbing_force,
                 ci_saddle_energy_certified);
             if (std::isfinite(relaxation_inner))
-                window_best_force = std::min(window_best_force, relaxation_inner);
+                window_best_force =
+                    std::min(window_best_force, relaxation_inner);
             return true;
         };
         auto refreshAllGpPath = [&]() {
@@ -10038,9 +10047,9 @@ GPNEBResult runGpOieNeb(
                 }
             }
             chain_variance_memo = ChainVarianceMemo{
-                force_global_only, std::move(memo_positions),
-                training_obs.R.rows(), memo_revision, gp.factorEpoch(),
-                result};
+                force_global_only,     std::move(memo_positions),
+                training_obs.R.rows(), memo_revision,
+                gp.factorEpoch(),      result};
             return result;
         };
         auto currentBandObservationMask = [&]() {
@@ -13898,7 +13907,8 @@ GPNEBResult runGpOieNeb(
                                path.nebForce(conv_ci_idx).size() > 0)
                                   ? path.saddleForce(conv_ci_idx)
                                   : std::numeric_limits<double>::infinity();
-        rewardContinuationArm(continuationMerit(ci_force_now, max_oracle_force));
+        rewardContinuationArm(
+            continuationMerit(ci_force_now, max_oracle_force));
         // CI-image GP fixed-point trap: the climbing image's own GP
         // NEB force has fallen below inner_conv_tol while its true
         // oracle force stays above conv_tol -- the surrogate is
