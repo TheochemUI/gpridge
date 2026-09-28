@@ -2697,8 +2697,8 @@ TEST(LooCalibrationTest, TriangularIntervalsBoundIndependentPrecision)
             }
             const Extended wide = factor.cast<long double>();
             const Extended covariance = wide * wide.transpose();
-            const Extended precision = covariance.ldlt().solve(
-                Extended::Identity(order, order));
+            const Extended precision =
+                covariance.ldlt().solve(Extended::Identity(order, order));
             const Eigen::VectorXd lower =
                 detail::triangularPrecisionLowerBounds(factor);
             ASSERT_EQ(lower.size(), order);
@@ -2726,21 +2726,22 @@ TEST(LooCalibrationTest, BlockPrecisionCertifiesCorrelatedUnitCalibration)
     factor.bottomLeftCorner(6, 6).setConstant(0.1);
     Eigen::VectorXd lower(12);
     for (int block = 0; block < 4; ++block) {
-        const Eigen::MatrixXd diagonal = factor.block(3 * block, 3 * block, 3, 3);
+        const Eigen::MatrixXd diagonal =
+            factor.block(3 * block, 3 * block, 3, 3);
         lower.segment<3>(3 * block) =
             detail::triangularPrecisionLowerBounds(diagonal);
     }
     const Eigen::MatrixXd covariance = factor * factor.transpose();
-    const Eigen::MatrixXd precision = covariance.ldlt().solve(
-        Eigen::MatrixXd::Identity(12, 12));
+    const Eigen::MatrixXd precision =
+        covariance.ldlt().solve(Eigen::MatrixXd::Identity(12, 12));
     const Eigen::VectorXd alpha = 0.5 * lower.cwiseSqrt();
-    EXPECT_FALSE(looCalibrationIsUnityFromCholeskyDiagonal(alpha,
-                                                          factor.diagonal()));
+    EXPECT_FALSE(
+        looCalibrationIsUnityFromCholeskyDiagonal(alpha, factor.diagonal()));
     EXPECT_TRUE(detail::precisionBoundsCertifyUnitCalibration(alpha, lower));
     EXPECT_DOUBLE_EQ(looVarianceCalibrationFactor(alpha, precision.diagonal()),
                      1.0);
-    EXPECT_FALSE(detail::precisionBoundsCertifyUnitCalibration(1000 * alpha,
-                                                              lower));
+    EXPECT_FALSE(
+        detail::precisionBoundsCertifyUnitCalibration(1000 * alpha, lower));
     EXPECT_GT(looVarianceCalibrationFactor(1000 * alpha, precision.diagonal()),
               1.0);
     for (int i = 0; i < 12; ++i)

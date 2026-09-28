@@ -26,8 +26,12 @@ inline Eigen::VectorXd triangularPrecisionLowerBounds(
     volatile double half_min = normal_min * 0.5;
     if (!(half_min > 0.0)) return {};
     const double infinity = std::numeric_limits<double>::infinity();
-    const auto down = [&](double value) { return std::nextafter(value, -infinity); };
-    const auto up = [&](double value) { return std::nextafter(value, infinity); };
+    const auto down = [&](double value) {
+        return std::nextafter(value, -infinity);
+    };
+    const auto up = [&](double value) {
+        return std::nextafter(value, infinity);
+    };
     Eigen::VectorXd bounds = Eigen::VectorXd::Zero(order);
     Eigen::VectorXd lo(order), hi(order);
     for (Eigen::Index column = 0; column < order; ++column) {
@@ -35,10 +39,10 @@ inline Eigen::VectorXd triangularPrecisionLowerBounds(
             double sum_lo = 0.0, sum_hi = 0.0;
             for (Eigen::Index k = column; k < row; ++k) {
                 const double coefficient = lower(row, k);
-                const double product_lo = coefficient *
-                    (coefficient >= 0.0 ? lo(k) : hi(k));
-                const double product_hi = coefficient *
-                    (coefficient >= 0.0 ? hi(k) : lo(k));
+                const double product_lo =
+                    coefficient * (coefficient >= 0.0 ? lo(k) : hi(k));
+                const double product_hi =
+                    coefficient * (coefficient >= 0.0 ? hi(k) : lo(k));
                 sum_lo = down(sum_lo + down(product_lo));
                 sum_hi = up(sum_hi + up(product_hi));
             }
@@ -46,8 +50,9 @@ inline Eigen::VectorXd triangularPrecisionLowerBounds(
             lo(row) = down(down(rhs - sum_hi) / lower(row, row));
             hi(row) = up(up(rhs - sum_lo) / lower(row, row));
             if (!std::isfinite(lo(row)) || !std::isfinite(hi(row))) return {};
-            const double minimum = lo(row) > 0.0 ? lo(row)
-                                    : hi(row) < 0.0 ? -hi(row) : 0.0;
+            const double minimum = lo(row) > 0.0   ? lo(row)
+                                   : hi(row) < 0.0 ? -hi(row)
+                                                   : 0.0;
             const double square = std::max(0.0, down(minimum * minimum));
             bounds(column) = std::max(0.0, down(bounds(column) + square));
         }
@@ -57,14 +62,14 @@ inline Eigen::VectorXd triangularPrecisionLowerBounds(
 
 /// A strict majority of upper score bounds below the population median
 /// certifies unit calibration, including both middle scores for even order.
-inline bool precisionBoundsCertifyUnitCalibration(
-    const Eigen::VectorXd& alpha, const Eigen::VectorXd& bounds)
+inline bool precisionBoundsCertifyUnitCalibration(const Eigen::VectorXd& alpha,
+                                                  const Eigen::VectorXd& bounds)
 {
     if (alpha.size() < 2 || alpha.size() != bounds.size() ||
         !alpha.allFinite() || !bounds.allFinite())
         return false;
     const double limit = std::sqrt(0.4549364231195727) *
-        (1.0 - 128.0 * std::numeric_limits<double>::epsilon());
+                         (1.0 - 128.0 * std::numeric_limits<double>::epsilon());
     Eigen::Index below = 0;
     for (Eigen::Index i = 0; i < alpha.size(); ++i) {
         if (bounds(i) > 0.0 &&
