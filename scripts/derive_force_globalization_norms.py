@@ -55,11 +55,15 @@ assert (
 mixed_gradient = sp.Matrix([epsilon, 4 * epsilon, epsilon])
 mixed_step = sp.Matrix([epsilon, -4 * epsilon, -3 * epsilon])
 mixed_trial = mixed_gradient + step * hessian * mixed_step
-mixed_change = sp.factor(mixed_trial.dot(mixed_trial) - mixed_gradient.dot(mixed_gradient))
+mixed_change = sp.factor(
+    mixed_trial.dot(mixed_trial) - mixed_gradient.dot(mixed_gradient)
+)
 assert sp.simplify(mixed_change - epsilon**2 * step * (10 + 101 * step)) == 0
 assert mixed_change > 0
 transverse = sp.Matrix([0, -4, -3])
-assert (transverse.dot(hessian * transverse) / transverse.dot(transverse)) == sp.Rational(11, 25)
+assert (
+    transverse.dot(hessian * transverse) / transverse.dot(transverse)
+) == sp.Rational(11, 25)
 assert mixed_gradient.dot(mixed_step) < 0
 
 print(
