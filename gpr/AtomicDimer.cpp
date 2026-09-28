@@ -2014,7 +2014,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                           midpoint.R, atoms_config, project_measured_rotations_,
                           gpr::optim::RigidMotionMetric::Cartesian)
                     : Eigen::MatrixXd::Identity(midpoint.R.cols(),
-                                                 midpoint.R.cols());
+                                                midpoint.R.cols());
             Eigen::MatrixXd directions(midpoint.R.cols(), stencils.size());
             Eigen::MatrixXd actions(midpoint.R.cols(), stencils.size());
             for (std::size_t j = 0; j < stencils.size(); ++j) {
