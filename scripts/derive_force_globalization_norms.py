@@ -27,8 +27,10 @@ atom_force = sp.Rational(3, 4) * tolerance
 for atoms in (1, 2, 8, 37, 100):
     values = sp.Matrix([atom_force, 0, 0] * atoms)
     assert sp.simplify(values.dot(values) - atoms * atom_force**2) == 0
-    assert max(sum(values[i + j] ** 2 for j in range(3))
-               for i in range(0, len(values), 3)) == atom_force**2
+    assert (
+        max(sum(values[i + j] ** 2 for j in range(3)) for i in range(0, len(values), 3))
+        == atom_force**2
+    )
 assert atom_force < tolerance
 assert sp.simplify(37 * atom_force**2 - 4 * tolerance**2) > 0
 
@@ -43,15 +45,22 @@ trial_gradient = gradient + step * hessian * dimer_step
 residual_change = sp.factor(trial_gradient.dot(trial_gradient) - gradient.dot(gradient))
 assert sp.simplify(residual_change - 4 * epsilon**2 * step * (1 + 2 * step)) == 0
 assert residual_change > 0
-assert sp.simplify(gradient.dot(gradient).subs(epsilon, tolerance / 4) - tolerance**2) < 0
+assert (
+    sp.simplify(gradient.dot(gradient).subs(epsilon, tolerance / 4) - tolerance**2) < 0
+)
 
-print(json.dumps({
-    "status": "proved",
-    "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-    "sympy_version": sp.__version__,
-    "reflection_norm_defect": "4 * (g dot v)^2 * (v dot v - 1)",
-    "replicated_atom_force": "3/4 * tolerance",
-    "grignard_dimension_counterexample": "L2^2 = 333/16 * tolerance^2 > 4 * tolerance^2",
-    "higher_index_backtracking_counterexample": str(residual_change),
-    "scope": "Norm identities and stopping-policy counterexamples; no claim of search convergence.",
-}, indent=2))
+print(
+    json.dumps(
+        {
+            "status": "proved",
+            "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            "sympy_version": sp.__version__,
+            "reflection_norm_defect": "4 * (g dot v)^2 * (v dot v - 1)",
+            "replicated_atom_force": "3/4 * tolerance",
+            "grignard_dimension_counterexample": "L2^2 = 333/16 * tolerance^2 > 4 * tolerance^2",
+            "higher_index_backtracking_counterexample": str(residual_change),
+            "scope": "Norm identities and stopping-policy counterexamples; no claim of search convergence.",
+        },
+        indent=2,
+    )
+)
