@@ -258,6 +258,51 @@ TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
     EXPECT_TRUE(session.training_obs.G.row(1).transpose().isApprox(grad1));
 }
 
+TEST(GPNEBTest, PruningRefreshesAppendedRowsOnTheGlobalFactor)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        params.sigma2.value = 1e-10;
+        params.jitter_sigma2.value = 1e-12;
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    session.gp.setDisableOutputNormalization(true);
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    const auto append = [&](double displacement) {
+        Eigen::VectorXd position = base;
+        position(5) += displacement;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        gradient(2) = -displacement;
+        gradient(5) = displacement;
+        session.appendObservation(position, 0.5 * displacement * displacement,
+                                  gradient);
+    };
+    for (int row = 0; row < 5; ++row) append(0.1 * (row - 2));
+    session.refitGP(false);
+    const Eigen::VectorXd theta = session.gp.packInlaHyperparameters();
+    const auto reuses = session.gp.bandInfluenceFactorReusesForTesting();
+    append(0.55);
+    // Each row supports an image, so pruning retains the complete band.
+    // Its influence solves must nevertheless include the appended row.
+    const gpr::Coord band = session.training_obs.R;
+    EXPECT_EQ(session.pruneTrainingObservationsAdaptive(band), 0);
+    EXPECT_EQ(session.training_obs.R.rows(), 6);
+    EXPECT_GT(session.gp.bandInfluenceFactorReusesForTesting(), reuses);
+    EXPECT_TRUE(session.gp.hasTrainingCholeskyFactor(6 * 7));
+    EXPECT_TRUE(session.gp.packInlaHyperparameters().isApprox(theta, 0.0));
+    gpr::Observation prediction;
+    prediction.R = band.bottomRows(1);
+    prediction.E.resize(1, 1);
+    prediction.G.resize(1, 6);
+    session.gp.calculatePotentialDispatched(prediction);
+    EXPECT_NEAR(prediction.G(0, 2), -0.55, 1e-4);
+    EXPECT_NEAR(prediction.G(0, 5), 0.55, 1e-4);
+}
+
 TEST(GPNEBTest, ConsistentBandRowsConditionWithoutChangingTheFittedKernel)
 {
     gpr::neb::ActiveLearningSession session;
