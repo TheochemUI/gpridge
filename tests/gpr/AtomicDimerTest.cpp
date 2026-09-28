@@ -6356,6 +6356,81 @@ TEST_F(AtomicDimerTest, TransportedRitzPairKeepsItsComponentwiseError)
     verifyRefinedTransportedNegativePair();
 }
 
+void AtomicDimerTest::verifyMeasuredEscapeWithUnresolvedStationaryCubic()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surrogate(reference, {-0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    const auto training = surrogate.stencilTraining(reference);
+    setObservedDataAndFitGPR(training);
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    dimer.stop_citeria_dimer.force = 0.05;
+    dimer.transition_param.max_step_length = 0.05;
+    std::fill_n(dimer.atoms_config.cell, 9, 0.0);
+    for (int axis = 0; axis < 3; ++axis)
+        dimer.atoms_config.cell[4 * axis] = 30.0;
+    gpr::Coord seed = gpr::Coord::Zero(1, reference.cols());
+    seed(0, 3) = 1.0;
+    seed(0, 6) = -1.0;
+    seed.normalize();
+    const auto orientation = estimateLowestModeFromGP(reference, seed);
+    ASSERT_TRUE(dimer.surrogate_spectrum_.valid);
+    const Eigen::MatrixXd modes = dimer.surrogate_spectrum_.modes;
+    ASSERT_EQ(modes.cols(), 6);
+    const Eigen::VectorXd eigenvalues =
+        (Eigen::VectorXd(6) << -2.0, 1.0, -0.01, 2.0, 3.0, 4.0).finished();
+    constexpr double force = 0.007, cubic = 4.0, quartic = 10.0;
+    // The local cubic has no stationary root along the second negative
+    // mode. The bounded quartic surface still has a downhill direction,
+    // so its measured index and energy determine the escape.
+    ASSERT_LT(eigenvalues(2) * eigenvalues(2) - 2.0 * cubic * force, 0.0);
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::VectorXd q =
+            modes.transpose() *
+            (Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
+             reference.row(0).transpose());
+        Eigen::VectorXd gradient = eigenvalues.cwiseProduct(q);
+        gradient(2) += force + 0.5 * cubic * q(2) * q(2) +
+                       quartic * std::pow(q(2), 3);
+        *energy = 0.5 * q.dot(eigenvalues.cwiseProduct(q)) + force * q(2) +
+                  cubic * std::pow(q(2), 3) / 6.0 +
+                  quartic * std::pow(q(2), 4) / 4.0;
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -modes * gradient;
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = force * modes.col(2).transpose();
+    dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
+    dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
+    gpr::Observation recovery;
+    EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                     oracle, recovery));
+    EXPECT_DOUBLE_EQ(dimer.stop_citeria_dimer.force, 0.05);
+    EXPECT_GT((recovery.R - reference).norm(), 0.0);
+    EXPECT_LT(recovery.E(0), midpoint.E(0));
+    EXPECT_TRUE(dimer.curvature_requires_full_refit_);
+    const auto measured = totalRecoveryCalls(calls);
+    EXPECT_EQ(dimer.getTotalForceCalls(), measured);
+    EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + measured -
+                                          dimer.last_certificate_probe_calls_);
+}
+
+TEST_F(AtomicDimerTest, MeasuredEscapeDoesNotRequireAStationaryCubicRoot)
+{
+    verifyMeasuredEscapeWithUnresolvedStationaryCubic();
+}
+
 void AtomicDimerTest::verifyRefinedPositiveComplement()
 {
     initializeRecoveryCommunicator();
