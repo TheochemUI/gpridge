@@ -258,6 +258,86 @@ TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
     EXPECT_TRUE(session.training_obs.G.row(1).transpose().isApprox(grad1));
 }
 
+TEST(GPNEBTest, ConsistentBandRowsConditionWithoutChangingTheFittedKernel)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    session.gp.setDisableOutputNormalization(true);
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int row = 0; row < 5; ++row) {
+        Eigen::VectorXd position = base;
+        const double displacement = 0.1 * (row - 2);
+        position(5) += displacement;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        gradient(2) = -displacement;
+        gradient(5) = displacement;
+        session.appendObservation(position, 0.5 * displacement * displacement,
+                                  gradient);
+    }
+    session.refitGP(true);
+    ASSERT_TRUE(session.gp.hasBeenOptimized());
+    const Eigen::VectorXd theta =
+        session.gp.getSexpAtCovarianceFunction().combineParameters();
+    gpr::Observation acquired;
+    acquired.R = base.transpose();
+    acquired.R(0, 5) += 0.15;
+    session.gp.calculatePotentialDispatched(acquired);
+    const gpr::Coord proposed_gradient = acquired.G;
+    double sd = 0.0;
+    using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(
+                  acquired, ConvergenceNormType::MAX_FORCE_ON_ATOM, nullptr,
+                  &sd),
+              Verdict::Consistent);
+    ASSERT_GT(sd, 0.0);
+    acquired.G(0, 2) -= 0.5 * sd;
+    acquired.G(0, 5) += 0.5 * sd;
+    session.appendObservation(acquired.R.row(0).transpose(), acquired.E(0, 0),
+                              acquired.G.row(0).transpose());
+    ASSERT_TRUE(session.conditionGPOnConsistentRows(
+        acquired, ConvergenceNormType::MAX_FORCE_ON_ATOM));
+    EXPECT_EQ(session.training_obs.R.rows(), 6);
+    EXPECT_EQ(session.gp.getSexpAtCovarianceFunction().combineParameters(),
+              theta);
+    EXPECT_TRUE(session.hyperparametersNeedRefit());
+    gpr::Observation conditioned;
+    conditioned.R = acquired.R;
+    session.gp.calculatePotentialDispatched(conditioned);
+    EXPECT_LT((conditioned.G - acquired.G).norm(),
+              (proposed_gradient - acquired.G).norm());
+
+    // A second row contradicts the conditioned model and leaves its
+    // posterior unchanged until the caller performs the required refit.
+    gpr::Observation contradicted;
+    contradicted.R = base.transpose();
+    contradicted.R(0, 5) += 0.17;
+    session.gp.calculatePotentialDispatched(contradicted);
+    const gpr::Observation prediction = contradicted;
+    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(
+                  contradicted, ConvergenceNormType::MAX_FORCE_ON_ATOM,
+                  nullptr, &sd),
+              Verdict::Consistent);
+    ASSERT_GT(sd, 0.0);
+    contradicted.G(0, 2) -= 10.0 * sd;
+    contradicted.G(0, 5) += 10.0 * sd;
+    session.appendObservation(contradicted.R.row(0).transpose(),
+                              contradicted.E(0, 0),
+                              contradicted.G.row(0).transpose());
+    EXPECT_FALSE(session.conditionGPOnConsistentRows(
+        contradicted, ConvergenceNormType::MAX_FORCE_ON_ATOM));
+    conditioned.R = contradicted.R;
+    session.gp.calculatePotentialDispatched(conditioned);
+    EXPECT_TRUE(conditioned.G.isApprox(prediction.G, 1e-12));
+    EXPECT_EQ(session.training_obs.R.rows(), 7);
+    EXPECT_TRUE(session.hyperparametersNeedRefit());
+}
+
 TEST(GPNEBTest, ActiveLearningSessionRetainsAcquiredJointObservation)
 {
     gpr::neb::ActiveLearningSession session;
