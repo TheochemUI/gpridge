@@ -7455,8 +7455,8 @@ void AtomicDimerTest::verifyLocalRestartUsesCurrentCurvature()
     ASSERT_GT(midpoint.G.norm(), 0.0);
     gpr::Coord proposed;
     double curvature = std::numeric_limits<double>::quiet_NaN();
-    ASSERT_TRUE(dimer.restartLocalTranslation(midpoint.R, midpoint.G,
-                                              orientation, proposed, curvature));
+    ASSERT_TRUE(dimer.restartLocalTranslation(
+        midpoint.R, midpoint.G, orientation, proposed, curvature));
     EXPECT_FALSE(dimer.use_hssvd_analytic_curvature_);
     EXPECT_LT(curvature, 0.0);
     EXPECT_EQ((dimer.surrogate_spectrum_.R - midpoint.R).norm(), 0.0);
@@ -7464,8 +7464,8 @@ void AtomicDimerTest::verifyLocalRestartUsesCurrentCurvature()
               dimer.transition_param.max_step_length * (1.0 + 1.0e-9));
     const auto hessian = dimer.getGPRModel()->prepareMeanHessian(midpoint.R);
     Eigen::VectorXd action;
-    ASSERT_TRUE(hessian && hessian((proposed - midpoint.R).row(0).transpose(),
-                                  action));
+    ASSERT_TRUE(hessian &&
+                hessian((proposed - midpoint.R).row(0).transpose(), action));
     EXPECT_LT(midpoint.G.row(0).dot(action), 0.0);
     gpr::Observation after;
     after.R = proposed;
