@@ -5315,8 +5315,8 @@ TEST(ConsistentForceModel, LikelihoodNoiseCannotExpandAnUnresolvedForceModel)
         Eigen::RowVector3d predicted(-0.005 * scale, 0.0, 0.0);
         const double error = (measured - predicted).norm();
         const double variance = 0.0006 * scale * scale;
-        const double force_scale = atmd::dimerPosteriorActionForceScale(
-            0.005 * scale, 0.0001 * scale);
+        const double force_scale =
+            atmd::dimerPosteriorActionForceScale(0.005 * scale, 0.0001 * scale);
         ASSERT_LT(error * error, variance);
         const bool calibrated = gpr::optim::measuredForceChangeCalibrated(
             error, variance, force_scale);
@@ -5332,8 +5332,7 @@ TEST(ConsistentForceModel, LikelihoodNoiseCannotExpandAnUnresolvedForceModel)
         EXPECT_TRUE(gpr::optim::measuredForceChangeCalibrated(
             (measured - predicted).norm(), variance, force_scale));
         EXPECT_FALSE(gpr::optim::measuredForceChangeCalibrated(
-            (measured - predicted).norm(), 1e-10 * scale * scale,
-            force_scale));
+            (measured - predicted).norm(), 1e-10 * scale * scale, force_scale));
     }
     const double nan = std::numeric_limits<double>::quiet_NaN();
     EXPECT_FALSE(gpr::optim::measuredForceChangeCalibrated(nan, 1.0, 1.0));
@@ -7736,7 +7735,7 @@ void AtomicDimerTest::verifyRejectedConsistentForceTrialRefits()
     dimer.refit_oracle_batch_ = measured;
     dimer.markObservedDataChanged();
     dimer.refitGPRModel(false, measured, gpr::Coord::Zero(1, reference.cols()),
-                      rejected);
+                        rejected);
     EXPECT_EQ(dimer.gp_optimize_calls_, fits + 1);
     EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData());
     EXPECT_TRUE(model->isDecomposedSuccessfully());
