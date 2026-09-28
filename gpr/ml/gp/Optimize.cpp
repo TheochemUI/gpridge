@@ -3227,18 +3227,37 @@ bool GaussianProcessRegression::observationBandInfluence(
     // and the caller compares influences against that noise directly.
 
     const Eigen::Index order = y.size();
+    // A count-dependent nugget prevents appending to a factor, but a factor
+    // at this exact order already contains the required regularization.
     bool reuse_factor = !use_hssvd_backend_ && !active_posterior_ &&
-                        hasTrainingCholeskyFactor(order) &&
-                        trainingFactorAppendable(n_obs + 1);
+                        !use_correction_ && sexpat_cov_func != nullptr &&
+                        lik_gaussian != nullptr &&
+                        !sexpat_cov_func->usesManifoldChart() &&
+                        !sexpat_cov_func->usesGeodesicHeatKernel() &&
+                        hasTrainingCholeskyFactor(order);
     if (reuse_factor) {
         const EigenMatrix ordered_rows = permuteTrainingRows(x);
 #ifdef GPR_LINALG_SCALAPACK
         const auto& signature = distributed_factor_signature_;
-        reuse_factor = collective && signature.jitter == 0.0;
+        reuse_factor = collective && signature.jitter == 0.0 &&
+                       signature.configured_jitter == jitter_sigma2 &&
+                       detail::sameSexpatGeometry(
+                           signature.kernel_configuration,
+                           sexpat_cov_func->getConfInfo());
 #else
         const auto& signature = serial_factor_signature_;
+        reuse_factor = signature.jitter_sigma2 == jitter_sigma2 &&
+                       !signature.manifold_chart && !signature.geodesic_heat &&
+                       signature.indices == permuteTrainingVector(x_ind) &&
+                       detail::sameSexpatGeometry(
+                           signature.kernel_geometry,
+                           sexpat_cov_func->getConfInfo());
 #endif
-        reuse_factor = reuse_factor && signature.rows.rows() == order &&
+        reuse_factor = reuse_factor && signature.valid &&
+                       signature.nugget_coefficient ==
+                           kernelNuggetCoefficient(order) &&
+                       signature.theta == sexpat_cov_func->combineParameters() &&
+                       signature.rows.rows() == order &&
                        signature.rows.cols() == ordered_rows.cols() &&
                        signature.rows == ordered_rows;
         if (reuse_factor) {

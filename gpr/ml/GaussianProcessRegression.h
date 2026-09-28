@@ -3713,6 +3713,7 @@ private:
         Eigen::Index observations = 0;
         double configured_jitter = 0.0;
         double jitter = 0.0;
+        double nugget_coefficient = 0.0;
         bool valid = false;
     } distributed_factor_signature_;
 #endif
@@ -3727,6 +3728,7 @@ private:
         Eigen::VectorXd noise;
         Eigen::VectorXd theta;
         double jitter_sigma2 = 0.0;
+        double nugget_coefficient = 0.0;
         /// Sexpat theta does not name the chart or the geodesic summand.
         /// The append border is a Sexpat cross, so either operator, saved
         /// or current, forces a fresh factorization. Anchor, weight, and
