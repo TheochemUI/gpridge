@@ -22,7 +22,26 @@ def main():
     expected = alpha**2 * diagonal**4 * tail / (1 + diagonal**2 * tail)
     assert sp.simplify(gap - expected) == 0
     assert expected.is_nonnegative
-    print(json.dumps({"inverse_diagonal_bound": True, "score_bound": True}))
+
+    # Each diagonal block of a triangular inverse depends only on that block.
+    a0, a1, a2, a3 = sp.symbols("a0:4", positive=True)
+    p, q, r, s, t, u = sp.symbols("p q r s t u", real=True)
+    blocked = sp.Matrix([[a0, 0, 0, 0], [p, a1, 0, 0],
+                         [q, r, a2, 0], [s, t, u, a3]])
+    inverse = blocked.inv()
+    for start in (0, 2):
+        block_inverse = blocked[start:start + 2, start:start + 2].inv()
+        assert sp.simplify(inverse[start:start + 2, start:start + 2] -
+                           block_inverse) == sp.zeros(2)
+        for column in range(2):
+            norm = sum(inverse[row, start + column]**2 for row in range(4))
+            partial = sum(block_inverse[row, column]**2 for row in range(2))
+            tail = sum(inverse[row, start + column]**2
+                       for row in range(start + 2, 4))
+            assert sp.simplify(norm - partial - tail) == 0
+            assert tail.is_nonnegative
+    print(json.dumps({"inverse_diagonal_bound": True, "score_bound": True,
+                      "diagonal_block_inverse": True, "block_column_bound": True}))
 
 
 if __name__ == "__main__":
