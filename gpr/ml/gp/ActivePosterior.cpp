@@ -886,12 +886,74 @@ GaussianProcessRegression::prepareActivePosterior(
     added.E = Eigen::Map<const Eigen::VectorXd>(full_observation.E.data(),
                                                 full_observation.E.size())
                   .tail(n);
-    Observation background_mean;
-    background_mean.R = added.R;
-    calculateBackgroundPotentialDispatched(background_mean);
+    Eigen::VectorXd background_mean;
     EigenMatrix background_covariance;
-    calculateBackgroundObservationPosteriorCovariance(
-        added.R, background_covariance, false);
+    const auto retained = active_posterior_;
+    const Eigen::Index prefix = retained ? retained->observations.R.rows() : 0;
+    const bool extend_background =
+        prefix > 0 && prefix <= n &&
+        retained->observations.R.cols() == added.R.cols() &&
+        (retained->observations.R.array() == added.R.topRows(prefix).array())
+            .all();
+    if (extend_background) {
+        // canConditionActivePosterior fixes the background parameter frame.
+        // Its covariance and mean on a retained geometry therefore stay
+        // unchanged as the independent correction acquires observations.
+        const Eigen::Index channels = added.R.cols() + 1;
+        const Eigen::Index appended = n - prefix;
+        const Eigen::VectorXd prefix_mean =
+            observationChannels(retained->observations) -
+            retained->posterior.residual();
+        if (appended == 0) {
+            background_mean = prefix_mean;
+            background_covariance = retained->posterior.backgroundCovariance();
+        } else {
+            Observation new_mean;
+            new_mean.R = added.R.bottomRows(appended);
+            calculateBackgroundPotentialDispatched(new_mean);
+            const Eigen::VectorXd new_mean_channels = observationChannels(new_mean);
+            EigenMatrix cross, diagonal;
+            calculateBackgroundObservationPosteriorCrossCovariance(
+                retained->observations.R, new_mean.R, cross);
+            calculateBackgroundObservationPosteriorCovariance(
+                new_mean.R, diagonal, false);
+            background_mean.resize(n * channels);
+            background_covariance.resize(n * channels, n * channels);
+            const auto& previous = retained->posterior.backgroundCovariance();
+            for (Eigen::Index left = 0; left < channels; ++left) {
+                background_mean.segment(left * n, prefix) =
+                    prefix_mean.segment(left * prefix, prefix);
+                background_mean.segment(left * n + prefix, appended) =
+                    new_mean_channels.segment(left * appended, appended);
+                for (Eigen::Index right = 0; right < channels; ++right) {
+                    background_covariance.block(left * n, right * n,
+                                                prefix, prefix) =
+                        previous.block(left * prefix, right * prefix,
+                                       prefix, prefix);
+                    background_covariance.block(left * n, right * n + prefix,
+                                                prefix, appended) =
+                        cross.block(left * prefix, right * appended,
+                                    prefix, appended);
+                    background_covariance.block(left * n + prefix, right * n,
+                                                appended, prefix) =
+                        cross.block(right * prefix, left * appended,
+                                    prefix, appended).transpose();
+                    background_covariance.block(left * n + prefix,
+                                                right * n + prefix,
+                                                appended, appended) =
+                        diagonal.block(left * appended, right * appended,
+                                       appended, appended);
+                }
+            }
+        }
+    } else {
+        Observation mean;
+        mean.R = added.R;
+        calculateBackgroundPotentialDispatched(mean);
+        background_mean = observationChannels(mean);
+        calculateBackgroundObservationPosteriorCovariance(
+            added.R, background_covariance, false);
+    }
 
     EigenMatrix rows;
     Eigen::VectorXd indices;
@@ -910,7 +972,7 @@ GaussianProcessRegression::prepareActivePosterior(
 #endif
     ConditionalPosterior posterior(
         std::move(background_covariance),
-        observationChannels(added) - observationChannels(background_mean),
+        observationChannels(added) - background_mean,
         std::move(physical_noise), factor_execution);
     auto state = std::make_shared<ActivePosteriorState>(
         std::move(added), nullptr, std::move(posterior),
