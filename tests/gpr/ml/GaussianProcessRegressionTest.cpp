@@ -2708,13 +2708,16 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_LE((diagonal - precision.diagonal()).norm(),
               1e-9 * precision.diagonal().norm());
 
-    ASSERT_TRUE(
-        this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices));
     const Eigen::VectorXd targets =
         covariance * Eigen::VectorXd::Constant(covariance.rows(), 1e4);
-    this->refreshPosteriorWeights(targets);
+    const Eigen::Index rows = observation.R.rows();
+    observation.E = targets.head(rows).transpose();
+    observation.G = Eigen::Map<const Eigen::MatrixXd>(
+        targets.data() + rows, rows, observation.R.cols());
+    this->updateModelWithFullData(observation);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
     EXPECT_EQ(this->inverseDiagonalBuildsForTesting(), initial_builds + 2);
-    const Eigen::VectorXd weights = precision * targets;
+    const Eigen::VectorXd weights = precision * this->energy_and_gradient;
     const double expected =
         looVarianceCalibrationFactor(weights, precision.diagonal());
     ASSERT_GT(expected, 1.0);
