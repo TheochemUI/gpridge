@@ -4,6 +4,7 @@
 #pragma once
 
 #include <Eigen/QR>
+#include <Eigen/Geometry>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -76,6 +77,75 @@ inline Eigen::MatrixXd transportPhysicalDirections(
     const Eigen::HouseholderQR<Eigen::MatrixXd> ordered(projected);
     return ordered.householderQ() *
            Eigen::MatrixXd::Identity(physical.rows(), directions.cols());
+}
+
+/// Express measured Cartesian Hessian actions in another complete physical
+/// basis at the same geometry. Rigid translations have zero action;
+/// rotational invariance gives H (omega x R) = omega x gradient, including
+/// at nonstationary points. These identities supply the rigid part removed
+/// when changing between mass-weighted and Cartesian constraints.
+inline Eigen::MatrixXd transportMeasuredHessianActions(
+    const gpr::Coord& positions, const gpr::Coord& gradient,
+    const Eigen::MatrixXd& measured_basis,
+    const Eigen::MatrixXd& measured_action, const Eigen::MatrixXd& physical,
+    bool include_rotations = true)
+{
+    const Eigen::Index dimension = positions.cols();
+    const Eigen::Index columns = measured_basis.cols();
+    if (positions.rows() != 1 || gradient.rows() != 1 || dimension == 0 ||
+        dimension % 3 != 0 || gradient.cols() != dimension || columns == 0 ||
+        measured_basis.rows() != dimension ||
+        measured_action.rows() != dimension ||
+        measured_action.cols() != columns || physical.rows() != dimension ||
+        !positions.allFinite() || !gradient.allFinite() ||
+        !measured_basis.allFinite() || !measured_action.allFinite() ||
+        !physical.allFinite())
+        return {};
+    const Eigen::Index rigid = columns == dimension ? 0 :
+                                (include_rotations ? 6 : 3);
+    Eigen::MatrixXd directions =
+        Eigen::MatrixXd::Zero(dimension, columns + rigid);
+    Eigen::MatrixXd actions = directions;
+    directions.leftCols(columns) = measured_basis;
+    actions.leftCols(columns) = measured_action;
+    if (rigid > 0) {
+        Eigen::Vector3d center = Eigen::Vector3d::Zero();
+        for (Eigen::Index atom = 0; atom < dimension / 3; ++atom)
+            center += positions.row(0).segment<3>(3 * atom).transpose();
+        center /= dimension / 3;
+        for (Eigen::Index atom = 0; atom < dimension / 3; ++atom) {
+            const Eigen::Vector3d r =
+                positions.row(0).segment<3>(3 * atom).transpose() - center;
+            const Eigen::Vector3d g =
+                gradient.row(0).segment<3>(3 * atom).transpose();
+            for (Eigen::Index axis = 0; axis < 3; ++axis) {
+                directions(3 * atom + axis, columns + axis) = 1.0;
+                if (rigid == 6) {
+                    const Eigen::Vector3d generator = Eigen::Vector3d::Unit(axis);
+                    directions.block<3, 1>(3 * atom, columns + 3 + axis) =
+                        generator.cross(r);
+                    actions.block<3, 1>(3 * atom, columns + 3 + axis) =
+                        generator.cross(g);
+                }
+            }
+        }
+        for (Eigen::Index j = columns; j < directions.cols(); ++j) {
+            const double norm = directions.col(j).stableNorm();
+            if (norm > 0.0) {
+                directions.col(j) /= norm;
+                actions.col(j) /= norm;
+            }
+        }
+    }
+    const Eigen::ColPivHouseholderQR<Eigen::MatrixXd> decomposition(directions);
+    if (decomposition.rank() != dimension) return {};
+    const Eigen::MatrixXd coefficients = decomposition.solve(physical);
+    const double roundoff =
+        64.0 * std::numeric_limits<double>::epsilon() * dimension;
+    if (!coefficients.allFinite() ||
+        !(directions * coefficients).isApprox(physical, roundoff))
+        return {};
+    return physical * (physical.transpose() * (actions * coefficients));
 }
 
 }  // namespace gpr::optim
