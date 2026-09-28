@@ -1932,6 +1932,42 @@ void GaussianProcessRegression::maybeDiagnoseHssvd()
                  static_cast<long long>(hssvd_basis_.numObs()));
 }
 
+void GaussianProcessRegression::extendTrainingInverseDiagonal(
+    Eigen::Index old_order, Eigen::Index new_order)
+{
+    if (old_order <= 0 || new_order <= old_order ||
+        training_inverse_diagonal_.size() != old_order) {
+        training_inverse_diagonal_.resize(0);
+        return;
+    }
+    const Eigen::Index added = new_order - old_order;
+    EigenMatrix columns = EigenMatrix::Zero(new_order, added);
+    columns.bottomRows(added).setIdentity();
+    const EigenMatrix whitened = backend().forward_solve_mat(L, columns);
+    const EigenMatrix precision_columns =
+        backend().back_solve_mat(L, whitened);
+    // For K' = [A B; B^T D], Q = K'^-1[:, new] has blocks
+    // [-A^-1 B S^-1; S^-1], where S = D - B^T A^-1 B = Ls Ls^T.
+    // The old inverse diagonal gains the row norms of Q_old Ls.
+    // The lower block of L'^-1 [0; I] is Ls^-1, so a small triangular
+    // solve forms that product without storing either full inverse.
+    EigenMatrix correction = precision_columns.topRows(old_order).transpose();
+    whitened.bottomRows(added)
+        .transpose()
+        .template triangularView<Eigen::Upper>()
+        .solveInPlace(correction);
+    Eigen::VectorXd diagonal(new_order);
+    diagonal.head(old_order) = training_inverse_diagonal_ +
+                              correction.colwise().squaredNorm().transpose();
+    diagonal.tail(added) = precision_columns.bottomRows(added).diagonal();
+    if (!diagonal.allFinite() || (diagonal.array() <= 0.0).any()) {
+        training_inverse_diagonal_.resize(0);
+        return;
+    }
+    training_inverse_diagonal_ = std::move(diagonal);
+    ++inverse_diagonal_appends_for_testing_;
+}
+
 #ifdef GPR_LINALG_SCALAPACK
 bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
@@ -1940,6 +1976,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     const Index_t obs_tile_size = static_cast<Index_t>(x_ind.maxCoeff()) + 1;
     st.initialize(static_cast<int>(obs_tile_size));
     const auto discard_factor = [&]() {
+        training_inverse_diagonal_.resize(0);
         st.invalidate_L();
         st.invalidate_inv();
         training_cholesky_is_distributed_ = false;
@@ -2213,6 +2250,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 #endif
         st.cache_L(std::move(factor), desc, n);
         st.claim_cached_L(this);
+        L.resize(0, 0);
+        extendTrainingInverseDiagonal(n_old, n);
         ++distributed_factor_appends_for_testing_;
         signature.rows = x_tiled;
         signature.constant = constant_update;
@@ -2532,12 +2571,14 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             kernel.leftCols(n_old).transpose();
         covariance.bottomRightCorner(k, k) = kernel.rightCols(k);
         C = std::move(covariance);
+        extendTrainingInverseDiagonal(n_old, n_rows);
         is_training_cov_matrix_evaluated = true;
         ++incremental_cholesky_updates_for_testing_;
         record_serial_signature();
         return signature.valid;
     };
     if (try_serial_append()) return true;
+    training_inverse_diagonal_.resize(0);
 
     // Assemble C and apply every configured diagonal regularisation. Factored
     // out so the rescue path below rebuilds the same operator: rebuilding with

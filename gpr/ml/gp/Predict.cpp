@@ -350,7 +350,8 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
     // Both vectors share the factor's training permutation; the median is
     // independent of that ordering.
     if (a.size() >= 2 && hasTrainingCholeskyFactor(a.size())) {
-        Eigen::VectorXd inverse_diagonal;
+        Eigen::VectorXd& inverse_diagonal = training_inverse_diagonal_;
+        if (inverse_diagonal.size() != a.size()) {
 #ifdef GPR_LINALG_SCALAPACK
         if (training_cholesky_is_distributed_) {
             inverse_diagonal = backend().cholesky_inverse_diagonal_distributed(
@@ -366,6 +367,7 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
         inverse_diagonal = backend().forward_solve_mat_colwise_squared_norm(
             L, EigenMatrix::Identity(a.size(), a.size()));
 #endif
+        }
         if (inverse_diagonal.size() == a.size()) {
             hssvd_variance_calibration_factor_ =
                 looVarianceCalibrationFactor(a, inverse_diagonal);
