@@ -179,8 +179,14 @@ inputs. Regenerating the band changes the problem given to the dimer.
 The paper's 20/20 Birkholz result counts measured force-threshold hits; its
 18 completed index certificates are a separate result. Compare each milestone
 with the same milestone: first measured force convergence, completed dimer
-rotation and index work, and saddle identity. Keep validation calls separate
+rotation and index work, and reaction-path connectivity. Keep validation calls separate
 from search calls, and retain the full pipeline ledger as well.
+
+Use the reference barrier as an upper comparison value. A lower barrier is
+an improvement when the measured force and saddle-index checks hold for a
+connected route between the supplied endpoints. The route may contain
+intermediate minima. Report the energy difference with its sign; an energy
+below the reference does not by itself invalidate a result.
 
 A force-threshold hit followed by a timeout records a force hit and a failed
 completed search. Exhausting the 900-second Grignard dimer budget is a hard
