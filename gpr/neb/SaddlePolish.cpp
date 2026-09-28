@@ -654,7 +654,8 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     double resolution2 = std::numeric_limits<double>::infinity();
     while (verdict == IndexVerdict::Undecided) {
         smoothed = gpr::optim::smoothMeasuredCurvature(
-            surrogate, columns, smoothed.valid ? &smoothed : nullptr);
+            surrogate, columns, smoothed.valid ? &smoothed : nullptr,
+            session.gp.mpiContext());
         if (!smoothed.valid) {
             out.reason = "projected eigensolver failed";
             (void)session.refitGPIfTrainingChanged(false);
