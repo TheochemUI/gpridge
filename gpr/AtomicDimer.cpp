@@ -5451,7 +5451,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                            recovery, &measured_mode))
             return false;
         certified_index_midpoint = middle_point;
-        if (measured_mode.size() == orient.size() &&
+        if (!measuredModeIsCertified() &&
+            measured_mode.size() == orient.size() &&
             measured_mode.allFinite()) {
             // The index stencil uses a mass-weighted rigid constraint;
             // Cartesian dimer rotation uses its own physical subspace.
@@ -6176,6 +6177,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             synchronizeObservedData();
             final_image1_measured = true;
             const double surrogate_axis_curvature = curvature;
+            recordMeasuredModeCertificate(middle_point, orient, image1);
             if (want_second_negative_mode_) {
                 // Resolve the index before rotating a higher-index point to
                 // its lowest mode. The complete measured spectrum also
