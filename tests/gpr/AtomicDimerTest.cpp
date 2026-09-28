@@ -7650,6 +7650,7 @@ void AtomicDimerTest::verifyMeasuredRotationRetainsActions()
                 dimer.image1.E.data());
         dimer.image1.G *= -1.0;
         const auto initial_calls = totalRecoveryCalls(calls);
+        const auto initial_training = dimer.all_obs.R.rows();
         bool certified = false;
         // Three coupled quadratic modes span the physical space. Two
         // residual expansions and their measured proposals suffice even
@@ -7658,6 +7659,7 @@ void AtomicDimerTest::verifyMeasuredRotationRetainsActions()
             certified = dimer.refineMeasuredMode(midpoint, orientation, oracle);
         EXPECT_TRUE(certified) << "geometry " << geometry;
         EXPECT_LE(totalRecoveryCalls(calls) - initial_calls, 4u);
+        EXPECT_LE(dimer.all_obs.R.rows() - initial_training, 2);
         EXPECT_NEAR(dimer.latest_mode_curvature_, 2.0 * eigenvalues.minCoeff(),
                     1e-7);
         const Eigen::Vector3d relative_mode =
