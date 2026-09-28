@@ -240,7 +240,12 @@ orthonormal Krylov subspace at a fixed midpoint. The lowest Rayleigh--Ritz
 vector proposes an orientation; an actual endpoint force supplies its
 curvature and rotation-angle certificate. The subspace is reset when the
 midpoint, its gradient, the separation, or the allowed physical space changes.
-The saddle-index check uses its independent measured stencil.
+When a saddle-index check is requested, its measured stencil is evaluated
+before terminal rotation. A resolved higher-index point supplies a measured
+escape. An index-one spectrum supplies a lowest-mode proposal, projected into
+the dimer's rotation coordinates and checked with an actual endpoint force.
+The index certificate is reused only at the identical measured midpoint
+within that search; the configured rotation tolerance still applies.
 
 Exact rigid rotations preserve molecular energy; straight Cartesian
 tangent displacements coincide with those rotations only to first order.
