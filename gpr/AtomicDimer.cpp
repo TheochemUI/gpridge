@@ -707,6 +707,17 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
     gpr_model->clearModeRefitHint();
     if (witness.R.rows() == 1 && witness.R.allFinite())
         hyperparameter_pool_reference_ = witness.R;
+    // A handed-over kernel was fit on every row it came with. Test the
+    // acquired forces against that posterior before choosing a correction
+    // objective: agreement requires conditioning, not a parameter fit.
+    // Measured curvature contradictions still require a full refit.
+    const bool fitted_on_full_evidence =
+        preserve_seed_kernel_ || uses_external_gp_;
+    if (!reinitialize && !curvature_requires_full_refit_ &&
+        fitted_on_full_evidence && retainFittedKernelForConsistentRows()) {
+        applyLikelihoodNoiseFloorAfterRefit();
+        return;
+    }
     bool restricted_refit = false;
     if (!reinitialize && !curvature_requires_full_refit_) {
         restricted_refit =
@@ -725,24 +736,6 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
             << gpr_model->hasPendingResidualModelRefit() << ", reinitialize "
             << reinitialize << ", curvature contradiction "
             << curvature_requires_full_refit_ << "\n";
-    // A handed-over kernel was fit on the evidence of every row it came
-    // with; a kernel this search fitted on its own optimization subset was
-    // not and is refit as the subset grows.
-    const bool fitted_on_full_evidence =
-        preserve_seed_kernel_ || uses_external_gp_;
-    // Row agreement is measured against the proposing posterior, including
-    // its active correction and output transform. Parameter setup replaces
-    // that state. Measured curvature contradictions require a full refit.
-    if (!restricted_refit && !reinitialize && !curvature_requires_full_refit_ &&
-        fitted_on_full_evidence &&
-        !gpr_model->hasPendingActivePosteriorRefit() &&
-        !gpr_model->hasPendingResidualModelRefit() &&
-        retainFittedKernelForConsistentRows()) {
-        gpr_model->clearModeRefitHint();
-        applyLikelihoodNoiseFloorAfterRefit();
-        curvature_requires_full_refit_ = false;
-        return;
-    }
     gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
                                   reinitialize, reinitialize);
     if (gpr_model->hasPendingActivePosteriorRefit() ||
