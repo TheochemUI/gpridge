@@ -15,6 +15,7 @@
 #endif
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "CalibrationBounds.h"
 #include "Helpers.h"
 #include "LaplacePosteriorTypes.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -44,6 +45,69 @@ namespace gpr {
 extern double g_max_abs_alpha;
 
 namespace {
+
+Eigen::VectorXd blockPrecisionLowerBounds(const EigenMatrix& factor,
+                                           Eigen::Index order
+#ifdef GPR_LINALG_SCALAPACK
+                                           , linalg::DistributedState* state
+#endif
+)
+{
+    constexpr Eigen::Index block_size = 64;
+    if (order <= 2 * block_size ||
+        order > std::numeric_limits<int>::max() / block_size)
+        return {};
+    Eigen::VectorXd bounds = Eigen::VectorXd::Zero(order);
+    int rank = 0, ranks = 1;
+    Eigen::MatrixXd packed;
+#ifdef GPR_LINALG_SCALAPACK
+    if (factor.rows() == order && factor.cols() == order) state = nullptr;
+    if (state) {
+        rank = state->myrank();
+        ranks = state->nprocs();
+        packed = Eigen::MatrixXd::Zero(order, block_size);
+        const int* descriptor = state->cached_L_desc();
+        for (int column = 0; column < state->local_cols(order); ++column) {
+            const int global_column = state->global_index_for_local(
+                column, state->block_size(), state->mycol(), state->npcol());
+            if (global_column >= order) continue;
+            for (int row = 0; row < state->local_rows(order); ++row) {
+                const int global_row = state->global_index_for_local(
+                    row, state->block_size(), state->myrow(), state->nprow());
+                if (global_row < global_column || global_row >= order ||
+                    global_row / block_size != global_column / block_size)
+                    continue;
+                packed(global_row, global_column % block_size) =
+                    state->cached_L()[row + static_cast<std::size_t>(column) *
+                                               descriptor[8]];
+            }
+        }
+        if (ranks > 1)
+            MPI_Allreduce(MPI_IN_PLACE, packed.data(),
+                          static_cast<int>(packed.size()), MPI_DOUBLE, MPI_SUM,
+                          state->world_comm());
+    }
+#endif
+    // A diagonal block of L^-1 is the inverse of the same diagonal block
+    // of L. Its column norms omit nonnegative contributions outside that
+    // block, so their lower bounds also bound diag((L L^T)^-1).
+    const Eigen::Index blocks = (order + block_size - 1) / block_size;
+    for (Eigen::Index block = rank; block < blocks; block += ranks) {
+        const Eigen::Index start = block * block_size;
+        const Eigen::Index count = std::min(block_size, order - start);
+        const Eigen::MatrixXd diagonal = packed.size()
+            ? Eigen::MatrixXd(packed.block(start, 0, count, count))
+            : Eigen::MatrixXd(factor.block(start, start, count, count));
+        const Eigen::VectorXd lower = detail::triangularPrecisionLowerBounds(diagonal);
+        if (lower.size() == count) bounds.segment(start, count) = lower;
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    if (state && ranks > 1)
+        MPI_Allreduce(MPI_IN_PLACE, bounds.data(), static_cast<int>(order),
+                      MPI_DOUBLE, MPI_SUM, state->world_comm());
+#endif
+    return bounds;
+}
 
 #ifdef GPR_LINALG_SCALAPACK
 struct PredictProfile {
@@ -361,6 +425,25 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
                                   MPI_MIN, state.world_comm());
             }
 #endif
+            if (!unit_calibration) {
+                const Eigen::VectorXd bounds = blockPrecisionLowerBounds(
+                    L, a.size()
+#ifdef GPR_LINALG_SCALAPACK
+                    , training_cholesky_is_distributed_
+                        ? &backend().distributed() : nullptr
+#endif
+                );
+                unit_calibration = detail::precisionBoundsCertifyUnitCalibration(
+                    a, bounds);
+#ifdef GPR_LINALG_SCALAPACK
+                if (training_cholesky_is_distributed_) {
+                    auto& state = backend().distributed();
+                    if (state.nprocs() > 1)
+                        MPI_Allreduce(MPI_IN_PLACE, &unit_calibration, 1, MPI_INT,
+                                      MPI_MIN, state.world_comm());
+                }
+#endif
+            }
             if (unit_calibration) {
                 hssvd_variance_calibration_factor_ = 1.0;
                 return;
