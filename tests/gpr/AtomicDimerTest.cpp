@@ -8766,7 +8766,8 @@ TEST_F(AtomicDimerTest, LocalForceBasinUsesConfiguredNorm)
     verifyLocalForceBasinUsesConfiguredNorm();
 }
 
-void AtomicDimerTest::verifyTrustedGlobalDimerStepCanIncreaseResidual()
+void AtomicDimerTest::verifyTrustedGlobalDimerStepCanIncreaseResidual(
+    bool below_tolerance)
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
@@ -8816,6 +8817,11 @@ void AtomicDimerTest::verifyTrustedGlobalDimerStepCanIncreaseResidual()
         stationary.R + 0.002 * spectrum.eigenvectors().col(1).transpose();
     dimer.calculateApproximatePotential(midpoint);
     ASSERT_GT(midpoint.G.norm(), 2.0 * dimer.stop_citeria_dimer.force);
+    if (below_tolerance) {
+        dimer.stop_citeria_dimer.force = 1.2 * midpoint.G.norm();
+        ASSERT_LT(midpoint.G.norm(), dimer.stop_citeria_dimer.force);
+        ASSERT_GT(midpoint.G.norm(), dimer.surrogateForceTolerance(midpoint));
+    }
     const auto action = dimer.previewFirstSurrogateAction(
         midpoint, spectrum.eigenvectors().col(0).transpose());
     ASSERT_TRUE(action.valid);
@@ -8839,6 +8845,11 @@ void AtomicDimerTest::verifyTrustedGlobalDimerStepCanIncreaseResidual()
 TEST_F(AtomicDimerTest, TrustedGlobalDimerStepCanIncreaseResidual)
 {
     verifyTrustedGlobalDimerStepCanIncreaseResidual();
+}
+
+TEST_F(AtomicDimerTest, SmallForceWithTwoUnstableModesKeepsTheGlobalStep)
+{
+    verifyTrustedGlobalDimerStepCanIncreaseResidual(true);
 }
 
 TEST_F(AtomicDimerTest, SurrogateNegativeModesAreClampedToIndexOne)
