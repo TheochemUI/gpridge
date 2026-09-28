@@ -404,7 +404,8 @@ bool GaussianProcessRegression::assembleHessianInDirections(
                         }
                     }
 
-                    noisy_cov = (0.5 * (noisy_cov + noisy_cov.transpose())).eval();
+                    noisy_cov =
+                        (0.5 * (noisy_cov + noisy_cov.transpose())).eval();
 
                     // Factorize the noisy kernel directly (full spectrum
                     // mu_i = eig(C)); the signal-kernel subtract-then-
