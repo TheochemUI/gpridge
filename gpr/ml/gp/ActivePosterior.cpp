@@ -729,6 +729,7 @@ SpeciesEnvironmentKernel::LengthScales environmentMotionScales(
 
 struct GaussianProcessRegression::ActivePosteriorState {
     Observation observations;
+    Eigen::VectorXd observation_background_mean;
     std::shared_ptr<const KernelOperator> kernel;
     std::shared_ptr<const SpeciesEnvironmentKernel> environment_kernel;
     std::shared_ptr<const ManifoldEnergyForceKernel> cartesian_kernel;
@@ -891,7 +892,9 @@ GaussianProcessRegression::prepareActivePosterior(
     const auto retained = active_posterior_;
     const Eigen::Index prefix = retained ? retained->observations.R.rows() : 0;
     const bool extend_background =
-        prefix > 0 && prefix <= n &&
+        prefix > 0 && prefix <= n && hssvd_local_active_set_size_ <= 0 &&
+        retained->observation_background_mean.size() ==
+            prefix * (added.R.cols() + 1) &&
         retained->observations.R.cols() == added.R.cols() &&
         (retained->observations.R.array() == added.R.topRows(prefix).array())
             .all();
@@ -901,9 +904,8 @@ GaussianProcessRegression::prepareActivePosterior(
         // unchanged as the independent correction acquires observations.
         const Eigen::Index channels = added.R.cols() + 1;
         const Eigen::Index appended = n - prefix;
-        const Eigen::VectorXd prefix_mean =
-            observationChannels(retained->observations) -
-            retained->posterior.residual();
+        const Eigen::VectorXd& prefix_mean =
+            retained->observation_background_mean;
         if (appended == 0) {
             background_mean = prefix_mean;
             background_covariance = retained->posterior.backgroundCovariance();
@@ -979,6 +981,7 @@ GaussianProcessRegression::prepareActivePosterior(
     auto state = std::make_shared<ActivePosteriorState>(
         std::move(added), nullptr, std::move(posterior),
         currentLaplacePosteriorStamp(), y_mean_, y_scale_, use_hssvd_backend_);
+    state->observation_background_mean = std::move(background_mean);
     state->conditioning.factor_execution = std::move(factor_execution);
     return state;
 }
