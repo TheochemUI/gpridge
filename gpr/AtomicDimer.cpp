@@ -5654,7 +5654,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         predicted_endpoint.R = middle_point.R;
         calculateApproximatePotential(predicted_endpoint);
         gpr::Observation predicted_reference;
-        if (measured_trial_trust_ && !path_leashed_recovery) {
+        if (!path_leashed_recovery) {
             // Freeze both model gradients before the trial is measured.
             predicted_reference.R = accepted_oracle_midpoint.R;
             calculateApproximatePotential(predicted_reference);
@@ -5818,13 +5818,27 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             double measured_change = std::numeric_limits<double>::infinity();
             if (predicted_endpoint.G.rows() == middle_point.G.rows() &&
                 predicted_endpoint.G.cols() == middle_point.G.cols() &&
+                predicted_reference.G.rows() == middle_point.G.rows() &&
+                predicted_reference.G.cols() == middle_point.G.cols() &&
                 accepted_oracle_midpoint.G.rows() == middle_point.G.rows() &&
-                accepted_oracle_midpoint.G.cols() == middle_point.G.cols()) {
-                const gpr::Coord error = middle_point.G - predicted_endpoint.G;
+                accepted_oracle_midpoint.G.cols() == middle_point.G.cols() &&
+                predicted_endpoint.G.allFinite() &&
+                predicted_reference.G.allFinite() &&
+                accepted_oracle_midpoint.G.allFinite()) {
+                // Rejection and variance calibration judge the anchored
+                // model that supplies the trial, including its measured
+                // reference force. A constant GP bias cancels from a step.
+                const Eigen::RowVectorXd prediction =
+                    gpr::optim::consistentGradientPrediction(
+                        accepted_oracle_midpoint.G.row(0),
+                        predicted_reference.G.row(0),
+                        predicted_endpoint.G.row(0));
+                const Eigen::RowVectorXd error =
+                    middle_point.G.row(0) - prediction;
                 const gpr::Coord change =
                     middle_point.G - accepted_oracle_midpoint.G;
                 prediction_error = forceNormForConvergence(
-                    middle_point.R.row(0), error.row(0));
+                    middle_point.R.row(0), error);
                 measured_change = forceNormForConvergence(middle_point.R.row(0),
                                                           change.row(0));
             }
