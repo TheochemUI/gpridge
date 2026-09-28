@@ -27,8 +27,10 @@ struct CompensatedSum {
     void add(double value)
     {
         const double next = sum + value;
-        correction += std::abs(sum) >= std::abs(value) ? (sum - next) + value
-                                                       : (value - next) + sum;
+        // TwoSum recovers the rounding error without an operand-size branch.
+        const double recovered_value = next - sum;
+        correction +=
+            (sum - (next - recovered_value)) + (value - recovered_value);
         sum = next;
     }
 };
