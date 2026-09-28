@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "../linalg/CholeskyPanels.h"
 #include "../linalg/ScalapackPDPotrfInverse.h"
 
 namespace gpr::linalg {
@@ -83,7 +84,7 @@ public:
         requireValid();
 #ifdef GPR_LINALG_SCALAPACK
         if (!hasLocalPredictionFactor() && distributed_factor_)
-            lower_ = distributed_factor_->lowerFactor();
+            lower_ = distributed_factor_->lowerFactorPanels();
 #endif
         requireLocalFactor();
     }
@@ -91,6 +92,12 @@ public:
     [[nodiscard]] bool hasLocalPredictionFactor() const noexcept
     {
         return valid_ && lower_.rows() == channels();
+    }
+
+    [[nodiscard]] Eigen::Index
+    localPredictionFactorStoredElementsForTesting() const noexcept
+    {
+        return lower_.storedElements();
     }
 
     [[nodiscard]] const Eigen::VectorXd& residual() const noexcept
@@ -195,15 +202,15 @@ public:
         requireLocalFactor();
         if (geometry_rows == 1) return negative_log_likelihood_;
         const Eigen::Index dimensions = channels() / geometry_rows;
-        const Eigen::VectorXd whitened =
-            lower_.triangularView<Eigen::Lower>().solve(residual_);
+        Eigen::VectorXd whitened = residual_;
+        lower_.forwardSolveInPlace(whitened);
         Eigen::MatrixXd columns(channels(), dimensions);
         double score = 0.0;
         for (Eigen::Index row = 0; row < geometry_rows; ++row) {
             columns.setZero();
             for (Eigen::Index a = 0; a < dimensions; ++a)
                 columns(row + a * geometry_rows, a) = 1.0;
-            lower_.triangularView<Eigen::Lower>().solveInPlace(columns);
+            lower_.forwardSolveInPlace(columns);
             if (!columns.allFinite())
                 throw std::runtime_error("LOO square root is not finite");
             // L^-1 E_g = Q_g R_g gives precision R_g^T R_g. The
@@ -295,8 +302,9 @@ public:
     {
         requireCross(cross_covariance, cross_covariance.rows());
         requireLocalFactor();
-        return lower_.triangularView<Eigen::Lower>().solve(
-            cross_covariance.transpose());
+        Eigen::MatrixXd result = cross_covariance.transpose();
+        lower_.forwardSolveInPlace(result);
+        return result;
     }
 
 private:
@@ -304,7 +312,7 @@ private:
                                      bool replicate_factor)
     {
         valid_ = false;
-        lower_.resize(0, 0);
+        lower_ = {};
         const Eigen::Index n = channels();
 #ifndef GPR_LINALG_SCALAPACK
         (void)replicate_factor;
@@ -325,6 +333,7 @@ private:
 #ifdef GPR_LINALG_SCALAPACK
         if (distributed_factor_) {
             if (!distributed_factor_->factorise(covariance)) return false;
+            covariance.resize(0, 0);
             if (!replicate_factor) {
                 alpha_ = distributed_factor_->solve(residual_);
                 negative_log_likelihood_ =
@@ -335,18 +344,25 @@ private:
                          std::isfinite(negative_log_likelihood_);
                 return valid_;
             }
-            lower_ = distributed_factor_->lowerFactor();
+            lower_ = distributed_factor_->lowerFactorPanels();
         } else
 #endif
         {
-            const Eigen::LLT<Eigen::MatrixXd> factor(covariance);
+            const Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> factor(covariance);
             if (factor.info() != Eigen::Success) return false;
-            lower_ = factor.matrixL();
+            lower_ = linalg::CholeskyPanels::fromLower(covariance);
         }
+        covariance.resize(0, 0);
         alpha_ = solve(residual_);
+        double half_log_det = 0.0;
+        const auto& panels = lower_;
+        for (Eigen::Index i = 0; i < panels.panelCount(); ++i) {
+            const auto panel = panels.panel(i);
+            half_log_det +=
+                panel.topRows(panel.cols()).diagonal().array().log().sum();
+        }
         negative_log_likelihood_ =
-            0.5 * residual_.dot(alpha_) +
-            lower_.diagonal().array().log().sum() +
+            0.5 * residual_.dot(alpha_) + half_log_det +
             0.5 * static_cast<double>(n) * std::log(2.0 * std::acos(-1.0));
         valid_ = alpha_.allFinite() && std::isfinite(negative_log_likelihood_);
         return valid_;
@@ -355,9 +371,8 @@ private:
     [[nodiscard]] Eigen::MatrixXd solve(const Eigen::MatrixXd& rhs) const
     {
         requireLocalFactor();
-        Eigen::MatrixXd result =
-            lower_.triangularView<Eigen::Lower>().solve(rhs);
-        lower_.transpose().triangularView<Eigen::Upper>().solveInPlace(result);
+        Eigen::MatrixXd result = rhs;
+        lower_.solveInPlace(result);
         return result;
     }
 
@@ -388,7 +403,7 @@ private:
     Eigen::MatrixXd latent_covariance_;
     Eigen::VectorXd residual_;
     Eigen::VectorXd noise_variance_;
-    Eigen::MatrixXd lower_;
+    linalg::CholeskyPanels lower_;
 #ifdef GPR_LINALG_SCALAPACK
     std::optional<linalg::ScalapackPDPotrfInverse> distributed_factor_;
 #endif
