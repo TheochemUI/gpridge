@@ -2461,6 +2461,12 @@ TEST_F(GaussianProcessRegressionTest,
             ASSERT_EQ(actual.size(), expected.size());
             EXPECT_LE((actual - expected).norm(),
                       1e-9 * (1.0 + expected.norm()));
+            Observation column_energy = observation;
+            column_energy.E.transposeInPlace();
+            ASSERT_TRUE(this->observationBandInfluence(
+                column_energy, band, actual, collective));
+            EXPECT_LE((actual - expected).norm(),
+                      1e-9 * (1.0 + expected.norm()));
         }
         if (change == 0)
             EXPECT_GT(this->bandInfluenceFactorReusesForTesting(), reuses);
