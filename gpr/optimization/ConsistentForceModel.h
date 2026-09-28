@@ -59,26 +59,6 @@ inline double gradientChangeAgreement(
     return std::clamp(1.0 - error / magnitude, -1.0, 1.0);
 }
 
-/// A trial contradicts predicted force descent when its measured norm grows.
-/// Accurate force increases remain admissible. Scale before comparing so the
-/// decision also covers force units whose squared norm overflows or underflows.
-inline bool measuredTrialContradictsForceDescent(double reference,
-                                                 double predicted,
-                                                 double measured) noexcept
-{
-    if (!std::isfinite(reference) || !std::isfinite(predicted) ||
-        !std::isfinite(measured) || reference < 0.0 || predicted < 0.0 ||
-        measured < 0.0)
-        return false;
-    const double scale = std::max({reference, predicted, measured});
-    if (scale == 0.0) return false;
-    reference /= scale;
-    predicted /= scale;
-    measured /= scale;
-    constexpr double roundoff = 32.0 * std::numeric_limits<double>::epsilon();
-    return reference - predicted > roundoff && measured - reference > roundoff;
-}
-
 /// Marginal variances of a noisy gradient difference at two query points.
 /// Joint channels contain two energies followed by two values per gradient
 /// coordinate. Correlated latent errors cancel through the cross covariance;

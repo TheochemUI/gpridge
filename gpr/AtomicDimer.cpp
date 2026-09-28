@@ -5791,7 +5791,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         if (midpoint_oracle_certified && !path_leashed_recovery) {
             double prediction_error = std::numeric_limits<double>::infinity();
             double measured_change = std::numeric_limits<double>::infinity();
-            double predicted_force = std::numeric_limits<double>::infinity();
             if (predicted_endpoint.G.rows() == middle_point.G.rows() &&
                 predicted_endpoint.G.cols() == middle_point.G.cols() &&
                 predicted_reference.G.rows() == middle_point.G.rows() &&
@@ -5815,8 +5814,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     middle_point.G - accepted_oracle_midpoint.G;
                 prediction_error =
                     forceNormForConvergence(middle_point.R.row(0), error);
-                predicted_force =
-                    forceNormForConvergence(middle_point.R.row(0), prediction);
                 measured_change = forceNormForConvergence(middle_point.R.row(0),
                                                           change.row(0));
             }
@@ -5838,14 +5835,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             last_trial_force_variance_ =
                 std::numeric_limits<double>::quiet_NaN();
             if (!final_force_converged && trial_moved &&
-                (dimerOracleTrialNeedsRefit(reference_force, trial_oracle_force,
-                                            measured_change, prediction_error,
-                                            stop_citeria_dimer.force) ||
-                 gpr::optim::measuredTrialContradictsForceDescent(
-                     reference_force, predicted_force, trial_oracle_force))) {
+                dimerOracleTrialNeedsRefit(reference_force, trial_oracle_force,
+                                           measured_change, prediction_error,
+                                           stop_citeria_dimer.force)) {
                 log_man << "GP trial requires refit: measured force "
                         << trial_oracle_force << " exceeds " << reference_force
-                        << ", predicted force " << predicted_force
                         << ", prediction error " << prediction_error
                         << ", measured force change " << measured_change
                         << "; retaining the observation and accepted center.\n";
