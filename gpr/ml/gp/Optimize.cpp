@@ -3283,8 +3283,9 @@ bool GaussianProcessRegression::observationBandInfluence(
             MPI_Allreduce(MPI_IN_PLACE, &reusable, 1, MPI_INT, MPI_MIN,
                           context.comm);
         if (context.is_distributed())
-            MPI_Allreduce(MPI_IN_PLACE, excluded.data(), static_cast<int>(n_obs),
-                          MPI_INT, MPI_MIN, context.comm);
+            MPI_Allreduce(MPI_IN_PLACE, excluded.data(),
+                          static_cast<int>(n_obs), MPI_INT, MPI_MIN,
+                          context.comm);
         reuse_factor = reusable != 0;
     }
 #else

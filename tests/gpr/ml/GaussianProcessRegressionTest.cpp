@@ -2475,7 +2475,8 @@ TEST_F(GaussianProcessRegressionTest,
                 for (const bool protect_all: {false, true}) {
                     SCOPED_TRACE(protect_all);
                     std::vector<char> protected_rows(observation.R.rows());
-                    for (Eigen::Index row = 0; row < observation.R.rows(); ++row)
+                    for (Eigen::Index row = 0; row < observation.R.rows();
+                         ++row)
                         protected_rows[static_cast<std::size_t>(row)] =
                             protect_all || row % 2 == 0;
                     ASSERT_TRUE(this->observationBandInfluence(
@@ -2483,7 +2484,8 @@ TEST_F(GaussianProcessRegressionTest,
                     ASSERT_EQ(actual.size(), expected.size());
                     for (Eigen::Index row = 0; row < actual.size(); ++row) {
                         if (protected_rows[static_cast<std::size_t>(row)])
-                            EXPECT_EQ(actual(row), std::numeric_limits<double>::infinity());
+                            EXPECT_EQ(actual(row),
+                                      std::numeric_limits<double>::infinity());
                         else
                             EXPECT_NEAR(actual(row), expected(row),
                                         1e-9 * (1.0 + expected.norm()));
