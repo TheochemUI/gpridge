@@ -7960,6 +7960,103 @@ TEST_F(AtomicDimerTest, TerminalIndexRetainsTheMeasuredCertifiedDirection)
     verifyTerminalIndexSuppliesMeasuredMode(true);
 }
 
+TEST(PhysicalCurvatureActionTest, TransportsNonstationaryMassConstraints)
+{
+    for (const bool linear : {false, true}) {
+        SCOPED_TRACE(linear);
+        gpr::Coord positions(1, 9);
+        positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 3.0,
+            linear ? 0.0 : 2.0, 0.0;
+        auto config = makeTriatomicConfig(positions);
+        config.atomic_masses.resize(1, 3);
+        config.atomic_masses << 12.0, 1.0, 16.0;
+        Eigen::MatrixXd hessian = Eigen::MatrixXd::Zero(9, 9);
+        for (Eigen::Index i = 0; i < 3; ++i) {
+            for (Eigen::Index j = i + 1; j < 3; ++j) {
+                const Eigen::Matrix3d block =
+                    (1.0 + i + 2.0 * j) * Eigen::Matrix3d::Identity();
+                hessian.block<3, 3>(3 * i, 3 * i) += block;
+                hessian.block<3, 3>(3 * j, 3 * j) += block;
+                hessian.block<3, 3>(3 * i, 3 * j) -= block;
+                hessian.block<3, 3>(3 * j, 3 * i) -= block;
+            }
+        }
+        const gpr::Coord gradient = (hessian * positions.transpose()).transpose();
+        const Eigen::MatrixXd measured =
+            gpr::optim::physicalCurvatureBasis(positions, config);
+        const Eigen::MatrixXd cartesian = gpr::optim::physicalCurvatureBasis(
+            positions, config, true, gpr::optim::RigidMotionMetric::Cartesian);
+        const Eigen::MatrixXd expected =
+            cartesian * cartesian.transpose() * hessian * cartesian;
+        const Eigen::MatrixXd actual =
+            gpr::optim::transportMeasuredHessianActions(
+                positions, gradient, measured, hessian * measured, cartesian);
+        ASSERT_EQ(actual.rows(), 9);
+        ASSERT_EQ(actual.cols(), cartesian.cols());
+        EXPECT_LT((actual - expected).norm(), 1e-10);
+        const Eigen::MatrixXd projected_without_rigid_action =
+            cartesian * cartesian.transpose() * hessian * measured *
+            measured.transpose() * cartesian;
+        EXPECT_GT((projected_without_rigid_action - expected).norm(), 0.1);
+        EXPECT_EQ(gpr::optim::transportMeasuredHessianActions(
+                      positions, gradient, measured.leftCols(1),
+                      hessian * measured.leftCols(1), cartesian).size(), 0);
+    }
+}
+
+void AtomicDimerTest::verifyIndexStencilSeedsTerminalRotation()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    dimer.transition_param.rotrem_thresh = 0.0;
+    dimer.stop_citeria_dimer.angle_rotation = 1e-8;
+    dimer.stop_citeria_dimer.force = 0.0514221;
+    dimer.max_iter_new_pairs.outer = 8;
+    const Eigen::MatrixXd physical =
+        gpr::optim::physicalCurvatureBasis(reference, dimer.atoms_config);
+    Eigen::Matrix3d local = Eigen::Vector3d(-1.0, 2.0, 30.0).asDiagonal();
+    const Eigen::MatrixXd hessian = physical * local * physical.transpose();
+    local(0, 1) = 0.001;
+    local(1, 0) = -0.001;
+    const Eigen::MatrixXd measured = physical * local * physical.transpose();
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::VectorXd delta =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
+            reference.row(0).transpose();
+        *energy = 0.5 * delta.dot(hessian * delta);
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -measured * delta;
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, reference.cols());
+    gpr::Coord orientation = physical.col(0).transpose();
+    const auto result = dimer.performGPRIterations(midpoint, orientation, oracle);
+    EXPECT_TRUE(dimer.getConverged());
+    EXPECT_TRUE(dimer.isMinModeAngleCertified());
+    EXPECT_LT(result.first, 0.0);
+    EXPECT_GT(dimer.getFinalRotationAngle(), dimer.stop_citeria_dimer.angle_rotation);
+    EXPECT_LE(dimer.measured_rotation_rounds_, 1u);
+    EXPECT_LE(totalRecoveryCalls(calls), 10u);
+    EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(calls));
+    EXPECT_EQ(midpoint.R, reference);
+}
+
+TEST_F(AtomicDimerTest, CompleteIndexStencilSeedsTerminalRotation)
+{
+    verifyIndexStencilSeedsTerminalRotation();
+}
+
 void AtomicDimerTest::verifyStationaryEnergyBoundHandback()
 {
     initializeRecoveryCommunicator();
