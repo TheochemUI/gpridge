@@ -245,12 +245,46 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
                                      ? std::max(variance_floor, v_mid)
                                      : variance_floor;
         double step = 0.5 * chord;
+        const auto descend_from_observed_rows = [&]() {
+            // A short-range posterior can be flat between its observations.
+            // Project nearby observed geometries into the segment plane to
+            // propose a descent where the local mean gradient is uninformative.
+            const auto& rows = session.training_obs.R;
+            if (rows.cols() != x.size()) return false;
+            std::vector<std::pair<double, Eigen::Index>> candidates;
+            const auto projected = [&](Eigen::Index row) -> Eigen::VectorXd {
+                const Eigen::VectorXd offset = rows.row(row).transpose() - mid;
+                return mid + offset - tau.dot(offset) * tau;
+            };
+            for (Eigen::Index row = 0; row < rows.rows(); ++row) {
+                const Eigen::VectorXd trial = projected(row);
+                if (trial.allFinite() && (trial - mid).norm() <= chord &&
+                    !(trial.array() == x.array()).all())
+                    candidates.emplace_back((trial - x).squaredNorm(), row);
+            }
+            std::sort(candidates.begin(), candidates.end());
+            for (const auto& candidate: candidates) {
+                const Eigen::VectorXd trial = projected(candidate.second);
+                const double trial_energy = surrogateEnergy(session, trial);
+                if (!std::isfinite(trial_energy) || !(trial_energy < e)) continue;
+                const double variance = surrogateEnergyVariance(session, trial);
+                if (!std::isfinite(variance) || variance > trust_cap) continue;
+                x = trial;
+                e = trial_energy;
+                step = 0.5 * chord;
+                return true;
+            }
+            return false;
+        };
         for (int it = 0; it < kMaxRelaxSteps && tol > 0.0 && e > e_ci; ++it) {
             const Eigen::VectorXd g = surrogateGradient(session, x);
             if (g.size() != x.size() || !g.allFinite()) break;
             Eigen::VectorXd f = -(g - g.dot(tau) * tau);
             const double fn = f.norm();
-            if (!(fn > tol)) break;
+            if (!(fn > tol)) {
+                if (descend_from_observed_rows()) continue;
+                break;
+            }
             f /= fn;
             bool accepted = false;
             const double initial_step = step;
@@ -286,6 +320,7 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
                 if (!(descent > 0.0)) break;
                 for (int ls = 0; ls < kMaxBacktracks; ++ls) {
                     const Eigen::VectorXd xt = x + step * f;
+                    if ((xt.array() == x.array()).all()) break;
                     if ((xt - mid).norm() > chord) {
                         step *= 0.5;
                         continue;
@@ -302,7 +337,7 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
                                   << " cap=" << trust_cap
                                   << " descent=" << descent << std::endl;
                     rejected_by_variance = rejected_by_variance || !trusted;
-                    if (trusted && std::isfinite(et) &&
+                    if (trusted && std::isfinite(et) && et < e &&
                         et <= e - kArmijo * step * descent) {
                         x = xt;
                         e = et;
@@ -313,7 +348,10 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
                     step *= 0.5;
                 }
             }
-            if (!accepted) break;
+            if (!accepted) {
+                if (descend_from_observed_rows()) continue;
+                break;
+            }
             if (std::getenv("GPR_MIDPOINT_DEBUG")) {
                 std::cerr << "[midpoint] seg=" << i << " it=" << it
                           << " e=" << e << " fn=" << fn << " step=" << step
