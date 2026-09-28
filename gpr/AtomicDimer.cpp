@@ -5911,6 +5911,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         measured_force_change - predicted_force_change;
                     const double change_error_norm = forceNormForConvergence(
                         middle_point.R.row(0), change_error);
+                    const double change_force_scale =
+                        dimerPosteriorActionForceScale(
+                            reference_force, stop_citeria_dimer.force);
                     const double noise = gpr_model->getSigma2();
                     gpr::Coord change_variance = gpr::Coord::Constant(
                         1, middle_point.R.cols(), 2.0 * noise);
@@ -5921,6 +5924,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     // Larger discrepancies use the variance of the same
                     // difference whose mean supplies the radius agreement.
                     if (std::isfinite(noise) && noise >= 0.0 &&
+                        change_error_norm <= change_force_scale &&
                         change_error_norm * change_error_norm >
                             change_force_variance) {
                         gpr::Coord queries(2, middle_point.R.cols());
@@ -5961,10 +5965,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     }
                     const bool calibrated =
                         std::isfinite(noise) && noise >= 0.0 &&
-                        std::isfinite(change_error_norm) &&
-                        std::isfinite(change_force_variance) &&
-                        change_error_norm * change_error_norm <=
-                            change_force_variance;
+                        gpr::optim::measuredForceChangeCalibrated(
+                            change_error_norm, change_force_variance,
+                            change_force_scale);
                     rho = gpr::optim::measuredTrialTrustAgreement(
                         rho, calibrated, displacement,
                         measured_trial_trust_->radius(),
@@ -5976,6 +5979,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                             << ", calibrated " << calibrated
                             << ", change error " << change_error_norm
                             << ", change variance " << change_force_variance
+                            << ", force scale " << change_force_scale
                             << ", predicted reduction " << predicted_reduction
                             << ", actual reduction " << actual_reduction
                             << ", radius " << measured_trial_trust_->radius()
