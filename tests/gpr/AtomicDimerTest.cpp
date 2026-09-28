@@ -7569,8 +7569,8 @@ void AtomicDimerTest::verifyMeasuredRotationIgnoresEnergyResolution()
         Result result;
         for (int round = 0; round < 24 && !result.certified; ++round) {
             const auto before = totalRecoveryCalls(calls);
-            result.certified = measured.refineMeasuredMode(
-                midpoint, orientation, oracle);
+            result.certified =
+                measured.refineMeasuredMode(midpoint, orientation, oracle);
             EXPECT_LE(totalRecoveryCalls(calls) - before, 2u);
             result.orientations.push_back(orientation);
             EXPECT_NEAR(orientation.norm(), 1.0, 1e-12);
