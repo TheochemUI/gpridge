@@ -36,7 +36,10 @@ def main():
         for column in range(2):
             norm = sum(inverse[row, start + column] ** 2 for row in range(4))
             partial = sum(block_inverse[row, column] ** 2 for row in range(2))
-            tail = sum(inverse[row, start + column] ** 2 for row in range(start + 2, 4))
+            tail = sum(
+                (inverse[row, start + column] ** 2 for row in range(start + 2, 4)),
+                sp.S.Zero,
+            )
             assert sp.simplify(norm - partial - tail) == 0
             assert tail.is_nonnegative
     print(
