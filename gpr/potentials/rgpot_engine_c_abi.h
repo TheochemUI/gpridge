@@ -102,19 +102,19 @@ RGPOT_ENGINE_API RgpotEnginePot *rgpot_engine_create(const void *config,
 #define RGPOT_ENGINE_GPR_GATE_VERSION 1u
 
 typedef struct {
-  unsigned magic;   /**< RGPOT_ENGINE_GPR_GATE_MAGIC */
-  unsigned version; /**< RGPOT_ENGINE_GPR_GATE_VERSION */
-  /** Answer from the model below this multiple of its likelihood noise. */
-  double sigmaLoFactor;
-  /** Above this multiple the geometry is not learned from. */
-  double sigmaHiFactor;
-  /** Predicted force magnitude under this (eV/Angstrom) forces a
-   *  ground-truth call, so a driver's convergence claim is checked
-   *  rather than trusted. Non-positive disables the certificate. */
-  double certifyBelowForce;
-  /** Refit cadence in training-set appends; zero refits at every
-   *  incorporation boundary. */
-  unsigned long long refitTrainingRevisions;
+    unsigned magic;   /**< RGPOT_ENGINE_GPR_GATE_MAGIC */
+    unsigned version; /**< RGPOT_ENGINE_GPR_GATE_VERSION */
+    /** Answer from the model below this multiple of its likelihood noise. */
+    double sigmaLoFactor;
+    /** Above this multiple the geometry is not learned from. */
+    double sigmaHiFactor;
+    /** Predicted force magnitude under this (eV/Angstrom) forces a
+     *  ground-truth call, so a driver's convergence claim is checked
+     *  rather than trusted. Non-positive disables the certificate. */
+    double certifyBelowForce;
+    /** Refit cadence in training-set appends; zero refits at every
+     *  incorporation boundary. */
+    unsigned long long refitTrainingRevisions;
 } RgpotEngineGprGate;
 
 RGPOT_ENGINE_API void rgpot_engine_destroy(RgpotEnginePot *pot);
@@ -123,11 +123,13 @@ RGPOT_ENGINE_API void rgpot_engine_destroy(RgpotEnginePot *pot);
  * Energy + forces. transform (with transform_user) may be NULL;
  * variance may be NULL. Returns 0 on success.
  */
-RGPOT_ENGINE_API int rgpot_engine_force(
-    RgpotEnginePot *pot, long nAtoms, const double *positions,
-    const int *atomicNrs, double *forces, double *energy, double *variance,
-    const double *box, rgpot_engine_coord_transform transform,
-    void *transform_user);
+RGPOT_ENGINE_API int rgpot_engine_force(RgpotEnginePot *pot, long nAtoms,
+                                        const double *positions,
+                                        const int *atomicNrs, double *forces,
+                                        double *energy, double *variance,
+                                        const double *box,
+                                        rgpot_engine_coord_transform transform,
+                                        void *transform_user);
 
 /* ------------------------------------------------------------------ */
 /* Optional symbols: probe with dlsym; absence means unsupported.     */
@@ -161,11 +163,11 @@ RGPOT_ENGINE_API unsigned long long rgpot_engine_model_state(
 
 /** Why a learning engine delegated a point to the oracle. */
 typedef enum {
-  RGPOT_ACQUIRE_VARIANCE = 1, /**< predictive variance above sigma_lo */
-  RGPOT_ACQUIRE_CERTIFY = 2,  /**< verifying a surrogate convergence claim */
-  RGPOT_ACQUIRE_BATCH = 3,    /**< batched acquisition sweep */
-  RGPOT_ACQUIRE_REJECT = 4    /**< geometry above sigma_hi, evaluated but
-                                   not incorporated */
+    RGPOT_ACQUIRE_VARIANCE = 1, /**< predictive variance above sigma_lo */
+    RGPOT_ACQUIRE_CERTIFY = 2,  /**< verifying a surrogate convergence claim */
+    RGPOT_ACQUIRE_BATCH = 3,    /**< batched acquisition sweep */
+    RGPOT_ACQUIRE_REJECT = 4    /**< geometry above sigma_hi, evaluated but
+                                     not incorporated */
 } rgpot_engine_acquire_reason;
 
 /**
@@ -179,12 +181,12 @@ typedef enum {
  * reset. Either notification pointer may be NULL.
  */
 typedef struct {
-  void *ctx;
-  int (*oracle)(void *ctx, long nAtoms, const double *positions,
-                const int *atomicNrs, double *forces, double *energy,
-                const double *box);
-  void (*on_acquire)(void *ctx, rgpot_engine_acquire_reason reason);
-  void (*on_model_update)(void *ctx, unsigned long long model_state);
+    void *ctx;
+    int (*oracle)(void *ctx, long nAtoms, const double *positions,
+                  const int *atomicNrs, double *forces, double *energy,
+                  const double *box);
+    void (*on_acquire)(void *ctx, rgpot_engine_acquire_reason reason);
+    void (*on_model_update)(void *ctx, unsigned long long model_state);
 } RgpotEngineCallbacks;
 
 /**
@@ -215,9 +217,9 @@ RGPOT_ENGINE_API int rgpot_engine_hint(RgpotEnginePot *pot, const void *msg,
  * builds its own complete graph). strict zero permits over-inclusion.
  */
 typedef struct {
-  double cutoff;  /**< Angstrom */
-  int full_list;  /**< 1 full, 0 half */
-  int strict;     /**< 0: over-inclusion tolerated */
+    double cutoff; /**< Angstrom */
+    int full_list; /**< 1 full, 0 half */
+    int strict;    /**< 0: over-inclusion tolerated */
 } RgpotEngineNeighborOptions;
 
 /**
@@ -226,8 +228,7 @@ typedef struct {
  * on_model_update; hosts re-query on that boundary.
  */
 RGPOT_ENGINE_API long rgpot_engine_neighbor_options(
-    const RgpotEnginePot *pot, RgpotEngineNeighborOptions *opts,
-    long capacity);
+    const RgpotEnginePot *pot, RgpotEngineNeighborOptions *opts, long capacity);
 
 #ifdef __cplusplus
 }

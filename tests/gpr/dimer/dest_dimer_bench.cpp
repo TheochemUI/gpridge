@@ -40,18 +40,21 @@ Eigen::VectorXd lambdasFor(int n)
 {
     Eigen::VectorXd l(n);
     l[0] = -2.5;
-    for (int i = 1; i < n; ++i) l[i] = 0.25 + 0.15 * static_cast<double>(i);
+    for (int i = 1; i < n; ++i)
+        l[i] = 0.25 + 0.15 * static_cast<double>(i);
     return l;
 }
 
 Eigen::VectorXd seedFor(int n)
 {
     Eigen::VectorXd s(n);
-    for (int i = 0; i < n; ++i) s[i] = 0.3 + 0.07 * static_cast<double>(i);
+    for (int i = 0; i < n; ++i)
+        s[i] = 0.3 + 0.07 * static_cast<double>(i);
     return s.normalized();
 }
 
-void applyH(const Eigen::VectorXd& lam, const gpr::Coord& R, gpr::Observation& o)
+void applyH(const Eigen::VectorXd& lam, const gpr::Coord& R,
+            gpr::Observation& o)
 {
     const int n = static_cast<int>(lam.size());
     o.G.resize(1, n);
@@ -80,7 +83,8 @@ Row runOnce(const char* name, bool dest, int n, int evals_out[])
     orient.row(0) = seed.transpose();
     gpr::Coord G01(2, n);
     G01.row(0).setZero();
-    for (int i = 0; i < n; ++i) G01(1, i) = lam[i] * kSep * seed[i];
+    for (int i = 0; i < n; ++i)
+        G01(1, i) = lam[i] * kSep * seed[i];
 
     int evals = 0;
     auto eval = [&](gpr::Observation& cand) {
@@ -130,8 +134,9 @@ void benchCase(const char* name, int n)
 #else
     const bool paths[] = {false};
 #endif
-    for (bool dest : paths) {
-        for (int i = 0; i < kWarm; ++i) (void)runOnce(name, dest, n, nullptr);
+    for (bool dest: paths) {
+        for (int i = 0; i < kWarm; ++i)
+            (void)runOnce(name, dest, n, nullptr);
         std::vector<double> ns;
         ns.reserve(kRep);
         int evals = 0;
@@ -154,7 +159,8 @@ int main()
 {
     std::printf("# dest dimer vs in-tree Fourier. median of %d timed calls\n",
                 41);
-    std::printf("# name     path    n  evals     ns_med         C    |C-C*|  1-|n0|\n");
+    std::printf(
+        "# name     path    n  evals     ns_med         C    |C-C*|  1-|n0|\n");
     benchCase("quad2", 2);
     benchCase("gap6", 6);
     benchCase("gap12", 12);

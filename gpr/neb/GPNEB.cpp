@@ -3,8 +3,8 @@
 // See LICENSE for details.
 
 #include "GPNEB.h"
-#include "../ml/PhaseTimers.h"
 
+#include "../ml/PhaseTimers.h"
 #include "IDPP.h"
 #include "OCINEBController.h"
 #include "OieOracleConsensus.h"
@@ -28,21 +28,21 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
-#include <streambuf>
 #include <limits>
 #include <numeric>
 #include <random>
 #include <sstream>
 #include <stdexcept>
+#include <streambuf>
 #include <utility>
 #include <vector>
 
 #include "../auxiliary/Distance.h"
 #include "gpr/ml/GaussianProcessRegression.h"
-#include "gpr/ml/gp/StableBasis.h"
 #include "gpr/ml/ObservationAcquisition.h"
 #include "gpr/ml/ScaleFreeTrustRegion.h"
 #include "gpr/ml/TrustRadius.h"
+#include "gpr/ml/gp/StableBasis.h"
 #include "gpr/optimization/LBFGS.h"
 #include "structures/Structures.h"
 
@@ -55,7 +55,10 @@ namespace {
 // diagnostic streams discard bytes without changing control flow.
 class NebNullBuf final : public std::streambuf {
 protected:
-    int overflow(int ch) override { return traits_type::not_eof(ch); }
+    int overflow(int ch) override
+    {
+        return traits_type::not_eof(ch);
+    }
 };
 
 thread_local bool g_neb_log_verbose = true;
@@ -66,7 +69,10 @@ struct NebVerboseGuard {
     {
         g_neb_log_verbose = verbose;
     }
-    ~NebVerboseGuard() { g_neb_log_verbose = previous; }
+    ~NebVerboseGuard()
+    {
+        g_neb_log_verbose = previous;
+    }
 };
 
 std::ostream& neb_log()
@@ -75,7 +81,6 @@ std::ostream& neb_log()
     static std::ostream null_stream(&null_buf);
     return g_neb_log_verbose ? std::cout : null_stream;
 }
-
 
 double adaptiveSo3CovalentRadius(int atomic_number)
 {
@@ -732,8 +737,7 @@ bool posteriorVarianceConverged(double max_variance, double threshold)
 /// cannot be made worse by it.
 bool posteriorVarianceResolvedAcrossBand(double max_variance,
                                          double median_variance,
-                                         double threshold,
-                                         double spread_factor)
+                                         double threshold, double spread_factor)
 {
     if (!posteriorVarianceConverged(max_variance, threshold)) return false;
     if (!(spread_factor > 0.0) || !std::isfinite(spread_factor)) return true;
@@ -750,10 +754,9 @@ bool posteriorVarianceResolvedAcrossBand(double max_variance,
 /// reference it is compared against.
 double medianPositive(std::vector<double> values)
 {
-    values.erase(std::remove_if(values.begin(), values.end(),
-                                [](double v) {
-                                    return !(v > 0.0) || !std::isfinite(v);
-                                }),
+    values.erase(std::remove_if(
+                     values.begin(), values.end(),
+                     [](double v) { return !(v > 0.0) || !std::isfinite(v); }),
                  values.end());
     if (values.empty()) return -1.0;
     const std::size_t mid = values.size() / 2;
@@ -786,8 +789,8 @@ OieBandPosteriorReadiness assessOieBandPosteriorReadiness(
     double best_unobserved_deficit = 1.0;
     for (std::size_t i = 1; i + 1 < per_image_variance.size(); ++i) {
         const ObservationVariance& variance = per_image_variance[i];
-        const bool observed = i < image_observed_current.size() &&
-                              image_observed_current[i] != 0;
+        const bool observed =
+            i < image_observed_current.size() && image_observed_current[i] != 0;
         const double energy_variance =
             sanitizePosteriorVariance(variance.energy);
         const double energy_ratio =
@@ -1438,8 +1441,8 @@ double oieSaddleForceLowerConfidenceBound(double predicted_force,
     // The trace sums the per-degree-of-freedom gradient variances, so
     // its square root is the scale of the force uncertainty vector and
     // is commensurable with a force norm.
-    return std::max(0.0, predicted_force -
-                             kappa * std::sqrt(gradient_variance_trace));
+    return std::max(
+        0.0, predicted_force - kappa * std::sqrt(gradient_variance_trace));
 }
 
 double oieSaddleNeighborhoodCertificateDeficit(
@@ -1726,7 +1729,6 @@ bool shouldBypassOieInnerForHandoff(const OieInnerHandoffPrecheck& state,
            state.trusted_retry_progress_pending ||
            state.oie_quiet_handoff_stalled;
 }
-
 
 OieLowerBarrierAction selectOieLowerBarrierAction(
     bool have_best_climb_positions, int best_climb_ci_idx,
@@ -2248,8 +2250,8 @@ int selectLargestFailingCiAdjacentPerpendicularForce(const NEBPath& path,
     return selected;
 }
 
-int selectLargestFailingBandPerpendicularForce(const NEBPath& path,
-                                               int ci_idx, double force_tol)
+int selectLargestFailingBandPerpendicularForce(const NEBPath& path, int ci_idx,
+                                               double force_tol)
 {
     // The accept certificate is band-wide (bandPerpendicularForceConverged),
     // so the recovery target search must cover the same set: every interior
@@ -2286,8 +2288,8 @@ int selectOieAdjacentMepRecoveryTarget(bool ci_active,
         !hasTruePesSaddleEnergyCertificate(path, ci_idx, energy_force_tol)) {
         return -1;
     }
-    const int target = selectLargestFailingBandPerpendicularForce(
-        path, ci_idx, mep_force_tol);
+    const int target =
+        selectLargestFailingBandPerpendicularForce(path, ci_idx, mep_force_tol);
     if (target < 0) return -1;
 
     const Image& ci_image = path.image(ci_idx);
@@ -3765,8 +3767,7 @@ int selectExpectedImprovementImage(const std::vector<double>& energies,
     double best_score = 0.0;
     for (int i = 1; i < n; ++i) {
         if (!eligible[i]) continue;
-        const double sigma =
-            std::sqrt(std::max(0.0, energy_variances[i]));
+        const double sigma = std::sqrt(std::max(0.0, energy_variances[i]));
         const double score =
             expectedImprovementScore(energies[i], mu_best, sigma);
         if (score > best_score) {
@@ -3836,8 +3837,8 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
 
 ProposalAcquisitionTarget selectRestrictedVarianceAcquisitionTarget(
     const Eigen::VectorXd& proposal_positions, Eigen::Index image_dof,
-    const std::vector<double>& posterior_energy_variance,
-    double noise_variance, const gpr::Observation& training_obs)
+    const std::vector<double>& posterior_energy_variance, double noise_variance,
+    const gpr::Observation& training_obs)
 {
     ProposalAcquisitionTarget target;
     if (image_dof <= 0 || proposal_positions.size() == 0) return target;
@@ -3871,9 +3872,10 @@ ProposalAcquisitionTarget selectRestrictedVarianceAcquisitionTarget(
     return target;
 }
 
-bool OiePendingBandAction::stage(
-    const AcquisitionType acquisition, const Eigen::VectorXd& source_positions,
-    const Eigen::VectorXd& trial_positions, const Eigen::Index image_dof)
+bool OiePendingBandAction::stage(const AcquisitionType acquisition,
+                                 const Eigen::VectorXd& source_positions,
+                                 const Eigen::VectorXd& trial_positions,
+                                 const Eigen::Index image_dof)
 {
     clear();
     if (acquisition != AcquisitionType::PSBAX || image_dof <= 0 ||
@@ -3904,8 +3906,7 @@ bool OiePendingBandAction::active() const noexcept
            source_positions_.size() % image_dof_ == 0;
 }
 
-bool OiePendingBandAction::sourceMatches(
-    const Eigen::VectorXd& positions) const
+bool OiePendingBandAction::sourceMatches(const Eigen::VectorXd& positions) const
 {
     return active() && positionsCoincide(source_positions_, positions);
 }
@@ -3953,10 +3954,9 @@ OieBandActionAcquisition selectOieBandActionAcquisition(
             action_positions.segment(query * image_dof, image_dof);
         if (hasPosition(training_obs, positions)) continue;
         const auto reduction = gpr::jointObservationForceVarianceReduction(
-            posterior_covariance, query_count, image_dof, query,
-            target_queries, noise_variance);
-        if (!reduction ||
-            !std::isfinite(reduction->variance_reduction) ||
+            posterior_covariance, query_count, image_dof, query, target_queries,
+            noise_variance);
+        if (!reduction || !std::isfinite(reduction->variance_reduction) ||
             reduction->variance_reduction < 0.0 ||
             reduction->variance_reduction <= best_reduction) {
             continue;
@@ -4004,13 +4004,11 @@ bool shouldSkipOieInnerForPendingAcquisition(
 }
 
 bool shouldPreemptOieInnerForPosteriorAction(
-    AcquisitionType acquisition, bool ci_active,
-    bool force_posterior_resolved,
+    AcquisitionType acquisition, bool ci_active, bool force_posterior_resolved,
     const ProposalAcquisitionTarget& posterior_action) noexcept
 {
     return acquisition == AcquisitionType::PSBAX && ci_active &&
-           !force_posterior_resolved &&
-           static_cast<bool>(posterior_action);
+           !force_posterior_resolved && static_cast<bool>(posterior_action);
 }
 
 bool shouldSkipOieInnerForUnresolvedForcePosterior(
@@ -4268,11 +4266,9 @@ bool restoreObservedImagesAndRefreshForces(
     return restored_any;
 }
 
-bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
-                                             int candidate_idx,
-                                             double force_tolerance =
-                                                 std::numeric_limits<
-                                                     double>::infinity())
+bool hasTrueClimbingImageHandoverCertificate(
+    const NEBPath& path, int candidate_idx,
+    double force_tolerance = std::numeric_limits<double>::infinity())
 {
     if (candidate_idx <= 0 || candidate_idx >= path.numImages() - 1) {
         return false;
@@ -4338,7 +4334,7 @@ OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
 }
 
 bool oieClimbingImageActivationCertificate(bool band_force_gate_ready,
-                                            bool saddle_exists) noexcept
+                                           bool saddle_exists) noexcept
 {
     // Canonical activation: the band is roughly relaxed (eOn force gate)
     // and the surrogate shows an interior maximum. Activation is cheap and
@@ -4401,8 +4397,7 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
             break;
         }
         max_band_posterior_variance =
-            std::max(max_band_posterior_variance,
-                     posterior_energy_variance[i]);
+            std::max(max_band_posterior_variance, posterior_energy_variance[i]);
     }
     // Resolved means resolved at any band length: the absolute bar, plus a
     // spread test the design density cannot flatter. See
@@ -4754,8 +4749,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     // arms chase stays unreachable. Support at the blocking image is the
     // only measurement that restores motion. Ordinary trust-boundary drift
     // keeps its usual (lower) rank below -- there the band did move.
-    if (accepted_drift.kind ==
-            OieAcceptedDriftKind::PredictionKernelBoundary &&
+    if (accepted_drift.kind == OieAcceptedDriftKind::PredictionKernelBoundary &&
         isInterior(accepted_drift.image_index) &&
         !hasTrueCurrentOracleData(accepted_drift.image_index)) {
         return decision(accepted_drift.image_index,
@@ -4884,8 +4878,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPosteriorActionTarget(
     double force_noise_floor, OieOracleSelectionArm arm) const
 {
     if (!isPosteriorAcquisitionArm(arm)) return fallback;
-    if (frozen_sweep_ || !ci_active_ ||
-        fallback.selectedByRejectedProposal() ||
+    if (frozen_sweep_ || !ci_active_ || fallback.selectedByRejectedProposal() ||
         !isPosteriorActionReplaceableArm(fallback.arm) || !target ||
         !target_within_training_trust || !isInterior(target.image_index) ||
         !target.positions.allFinite() ||
@@ -4939,7 +4932,8 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectRecoveryModelGrowthTarget(
     return decision(image_index, OieOracleSelectionArm::RecoveryModelGrowth);
 }
 
-OieOracleTargetDecision OieOracleTargetPlanner::selectForceResidualRemeasureTarget(
+OieOracleTargetDecision
+OieOracleTargetPlanner::selectForceResidualRemeasureTarget(
     const OieOracleTargetDecision& fallback, int max_force_image,
     double max_band_force, double force_tolerance) const
 {
@@ -5602,9 +5596,8 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
     // The reference eOn distance reset discards a model whose proposal
     // reaches that boundary and retries with the scalar H0 force step.
     const double proposed_motion = objective.maxMotion(proposed);
-    if (options_.distance_reset && max_move > 0.0 &&
-        std::isfinite(max_move) && std::isfinite(proposed_motion) &&
-        proposed_motion >= max_move) {
+    if (options_.distance_reset && max_move > 0.0 && std::isfinite(max_move) &&
+        std::isfinite(proposed_motion) && proposed_motion >= max_move) {
         clearHistory();
         return objective.limitMotion(H0 * force, max_move);
     }
@@ -5668,7 +5661,8 @@ std::vector<int> pathAwareTopologyImageIndices(const NEBPath& path)
     for (int i = 0; i < n; ++i) {
         if (path.image(i).is_climbing) push(i);
     }
-    for (int i = 0; i < n; ++i) push(i);
+    for (int i = 0; i < n; ++i)
+        push(i);
     return out;
 }
 
@@ -5747,8 +5741,7 @@ bool attachImageManifoldChart(
     if (i < 0 || i >= static_cast<int>(session.image_models.size())) {
         return false;
     }
-    const auto& existing =
-        session.image_models[i].internalCoordinateChart();
+    const auto& existing = session.image_models[i].internalCoordinateChart();
     std::shared_ptr<const gpr::geometry::InternalCoordinateChart> chart;
     if (existing && internals && existing->valid() &&
         &existing->internalCoordinates() == internals.get() &&
@@ -5819,10 +5812,11 @@ bool attachGlobalManifoldChart(
     return true;
 }
 
-void attachClassicGlobalManifoldChart(
-    const GPNEBConfig& config, const NEBPath& path,
-    ActiveLearningSession* session, gpr::GaussianProcessRegression& gp,
-    const gpr::Observation& training_obs)
+void attachClassicGlobalManifoldChart(const GPNEBConfig& config,
+                                      const NEBPath& path,
+                                      ActiveLearningSession* session,
+                                      gpr::GaussianProcessRegression& gp,
+                                      const gpr::Observation& training_obs)
 {
     if (!usesClassicJointEnergyForcePrior(config.model_profile) ||
         path.numImages() <= 0) {
@@ -5830,8 +5824,7 @@ void attachClassicGlobalManifoldChart(
     }
     const auto internals =
         makeMolecularInternalCoordinatesForPath(path, config);
-    const Eigen::VectorXd& anchor =
-        path.image(path.numImages() / 2).positions;
+    const Eigen::VectorXd& anchor = path.image(path.numImages() / 2).positions;
     if (session) {
         (void)attachGlobalManifoldChart(*session, internals, anchor);
     } else {
@@ -5900,8 +5893,7 @@ std::vector<Eigen::VectorXd> proposePsBaxSampledNebStep(
 PsBaxActionProposal proposePsBaxActionAcquisition(
     const NEBPath& path, gpr::GaussianProcessRegression& gp,
     const gpr::Observation& training_obs, const GPNEBConfig& config,
-    std::uint64_t posterior_seed,
-    const PsBaxTrustProjector& project_to_trust,
+    std::uint64_t posterior_seed, const PsBaxTrustProjector& project_to_trust,
     const PsBaxTrustCertificate& is_trust_certified)
 {
     PsBaxActionProposal result;
@@ -5943,9 +5935,8 @@ PsBaxActionProposal proposePsBaxActionAcquisition(
     const Eigen::VectorXd posterior_sample =
         oie::drawPosteriorObservationSample(
             posterior_mean, posterior_covariance, posterior_seed);
-    std::vector<Eigen::VectorXd> action_positions =
-        proposePsBaxSampledNebStep(path, posterior_sample, config,
-                                   &result.status);
+    std::vector<Eigen::VectorXd> action_positions = proposePsBaxSampledNebStep(
+        path, posterior_sample, config, &result.status);
     if (action_positions.size() != static_cast<std::size_t>(n_images)) {
         return result;
     }
@@ -5981,8 +5972,7 @@ PsBaxActionProposal proposePsBaxActionAcquisition(
     }
 
     EigenMatrix action_covariance;
-    gp.calculateObservationPosteriorCovariance(action_query,
-                                               action_covariance);
+    gp.calculateObservationPosteriorCovariance(action_query, action_covariance);
     const Eigen::Index action_channels = n_interior * (image_dof + 1);
     if (action_covariance.rows() != action_channels ||
         action_covariance.cols() != action_channels ||
@@ -6320,8 +6310,7 @@ MeasuredBandProposalAssessment assessMeasuredBandProposal(
         return assessment;
     }
 
-    const std::vector<double> source_profile =
-        measuredBandForceProfile(source);
+    const std::vector<double> source_profile = measuredBandForceProfile(source);
     const std::vector<double> candidate_profile =
         measuredBandForceProfile(candidate);
     if (source_profile.empty() ||
@@ -6364,8 +6353,7 @@ MeasuredBandProposalAssessment assessMeasuredBandProposal(
     assessment.accept =
         shouldAcceptMeasuredBandCandidate(candidate_profile, source_profile);
     assessment.inverse_curvature = oieBbForceStepLength(
-        source_positions, source_forces, candidate_positions,
-        candidate_forces);
+        source_positions, source_forces, candidate_positions, candidate_forces);
     return assessment;
 }
 
@@ -6907,8 +6895,7 @@ void runChannelSurvey(gpr::GaussianProcessRegression& gp,
             }
         }
         std::vector<double> energies(static_cast<std::size_t>(n_im), 0.0);
-        std::vector<Eigen::VectorXd> gradients(
-            static_cast<std::size_t>(n_im));
+        std::vector<Eigen::VectorXd> gradients(static_cast<std::size_t>(n_im));
         std::vector<double> travel(static_cast<std::size_t>(n_im), 0.0);
         energies[0] = certified_path.image(0).energy;
         energies[static_cast<std::size_t>(n_im - 1)] =
@@ -6922,8 +6909,7 @@ void runChannelSurvey(gpr::GaussianProcessRegression& gp,
                             gradients[static_cast<std::size_t>(i)]);
             }
             max_perp_force = 0.0;
-            std::vector<Eigen::VectorXd> forces(
-                static_cast<std::size_t>(n_im));
+            std::vector<Eigen::VectorXd> forces(static_cast<std::size_t>(n_im));
             bool finite = true;
             for (int i = 1; i < n_im - 1; ++i) {
                 const auto& gradient = gradients[static_cast<std::size_t>(i)];
@@ -6947,8 +6933,7 @@ void runChannelSurvey(gpr::GaussianProcessRegression& gp,
                         .norm();
                 forces[static_cast<std::size_t>(i)] =
                     perp_force + kSpring * spring_stretch * tangent;
-                max_perp_force =
-                    std::max(max_perp_force, perp_force.norm());
+                max_perp_force = std::max(max_perp_force, perp_force.norm());
             }
             if (!finite || max_perp_force < kForceTol) break;
             // Adaptive damping: on a surrogate reverting to its prior
@@ -6959,8 +6944,8 @@ void runChannelSurvey(gpr::GaussianProcessRegression& gp,
             const double damping =
                 max_perp_force > 1.0 ? 1.0 / max_perp_force : 1.0;
             for (int i = 1; i < n_im - 1; ++i) {
-                Eigen::VectorXd step = kStepScale * damping *
-                                       forces[static_cast<std::size_t>(i)];
+                Eigen::VectorXd step =
+                    kStepScale * damping * forces[static_cast<std::size_t>(i)];
                 const double step_norm = step.norm();
                 if (step_norm > kStepCap) step *= kStepCap / step_norm;
                 band[static_cast<std::size_t>(i)] += step;
@@ -6995,13 +6980,11 @@ void runChannelSurvey(gpr::GaussianProcessRegression& gp,
         neb_log() << "[channel-survey] variant=" << variant
                   << " steps=" << steps << " fmax=" << max_perp_force
                   << " col=" << survey_col << " bar_pred=" << barrier_pred
-                  << " sigma="
-                  << std::sqrt(std::max(0.0, energy_variance))
+                  << " sigma=" << std::sqrt(std::max(0.0, energy_variance))
                   << " dist_to_certified=" << col_distance << " distinct="
                   << (col_distance > kDistinctColDistance ? 1 : 0) << "\n";
     }
 }
-
 
 // A fixed-point proposal parked across outer iterations: the acquisition it
 // waits on, the band positions it proposes, the interior signature of the path
@@ -7047,8 +7030,6 @@ struct PendingFixedPointCampaign {
     }
 };
 
-
-
 // The concatenated interior-image positions: the value that identifies a
 // band geometry for the fixed-point campaign, and empty when the band has no
 // interior or its images disagree on their degree count.
@@ -7057,8 +7038,8 @@ Eigen::VectorXd interiorPositionSignature(const NEBPath& path)
     if (path.numImages() <= 2) return Eigen::VectorXd();
     const Eigen::Index image_dof = path.image(1).positions.size();
     if (image_dof <= 0) return Eigen::VectorXd();
-    Eigen::VectorXd signature(
-        static_cast<Eigen::Index>(path.numImages() - 2) * image_dof);
+    Eigen::VectorXd signature(static_cast<Eigen::Index>(path.numImages() - 2) *
+                              image_dof);
     for (int i = 1; i < path.numImages() - 1; ++i) {
         if (path.image(i).positions.size() != image_dof) {
             return Eigen::VectorXd();
@@ -7083,22 +7064,18 @@ void resolvePendingFixedPointCampaign(
     detail::MeasuredBandRecoveryState& measured_band_recovery)
 {
     if (!pending_fixed_point.active()) return;
-    const Eigen::VectorXd current_signature =
-        interiorPositionSignature(path);
-    if (!detail::positionsCoincide(
-            current_signature,
-            pending_fixed_point.source_signature)) {
+    const Eigen::VectorXd current_signature = interiorPositionSignature(path);
+    if (!detail::positionsCoincide(current_signature,
+                                   pending_fixed_point.source_signature)) {
         pending_fixed_point.clear();
     } else {
         bool all_candidates_observed = true;
         for (std::size_t i = 1;
-             i + 1 < pending_fixed_point.candidate_positions.size();
-             ++i) {
+             i + 1 < pending_fixed_point.candidate_positions.size(); ++i) {
             all_candidates_observed =
                 all_candidates_observed &&
-                detail::hasPosition(
-                    training_obs,
-                    pending_fixed_point.candidate_positions[i]);
+                detail::hasPosition(training_obs,
+                                    pending_fixed_point.candidate_positions[i]);
         }
         if (all_candidates_observed) {
             bool candidate_followup_scheduled = false;
@@ -7112,22 +7089,19 @@ void resolvePendingFixedPointCampaign(
             } else {
                 NEBPath measured_candidate = path;
                 bool candidate_observations_restored = true;
-                for (int i = 1;
-                     i < measured_candidate.numImages() - 1; ++i) {
+                for (int i = 1; i < measured_candidate.numImages() - 1; ++i) {
                     measured_candidate.image(i).positions =
-                        pending_fixed_point.candidate_positions
-                            [static_cast<std::size_t>(i)];
+                        pending_fixed_point
+                            .candidate_positions[static_cast<std::size_t>(i)];
                     measured_candidate.image(i).evaluated = false;
                     candidate_observations_restored =
                         detail::restoreObservedImageIfPresent(
-                            training_obs,
-                            measured_candidate.image(i)) &&
+                            training_obs, measured_candidate.image(i)) &&
                         candidate_observations_restored;
                 }
                 const std::vector<double> candidate_force_profile =
                     candidate_observations_restored
-                        ? detail::measuredBandForceProfile(
-                              measured_candidate)
+                        ? detail::measuredBandForceProfile(measured_candidate)
                         : std::vector<double>{};
                 const double candidate_max_force =
                     candidate_force_profile.empty()
@@ -7140,8 +7114,7 @@ void resolvePendingFixedPointCampaign(
                         if (detail::positionsCoincide(
                                 path.image(i).positions,
                                 pending_fixed_point.candidate_positions
-                                    [static_cast<std::size_t>(
-                                        i)])) {
+                                    [static_cast<std::size_t>(i)])) {
                             continue;
                         }
                         if (moved_image >= 0) {
@@ -7159,27 +7132,20 @@ void resolvePendingFixedPointCampaign(
                     !candidate_force_profile.empty() &&
                     (anchor_true_force_profile.empty() ||
                      detail::shouldAcceptMeasuredBandCandidate(
-                         candidate_force_profile,
-                         anchor_true_force_profile));
+                         candidate_force_profile, anchor_true_force_profile));
                 if (candidate_improves_anchor) {
                     if (moved_image > 0) {
-                        (void)measured_band_recovery
-                            .observeAcceptedStep(
-                                moved_image,
-                                path.image(moved_image).positions,
-                                path.nebForce(moved_image),
-                                measured_candidate
-                                    .image(moved_image)
-                                    .positions,
-                                measured_candidate.nebForce(
-                                    moved_image));
+                        (void)measured_band_recovery.observeAcceptedStep(
+                            moved_image, path.image(moved_image).positions,
+                            path.nebForce(moved_image),
+                            measured_candidate.image(moved_image).positions,
+                            measured_candidate.nebForce(moved_image));
                     } else {
                         measured_band_recovery.reset();
                     }
                     if (detail::commitMeasuredBandCandidate(
                             path, measured_candidate)) {
-                        fixed_point_applied_kind =
-                            pending_fixed_point.kind;
+                        fixed_point_applied_kind = pending_fixed_point.kind;
                     }
                 } else {
                     if (moved_image > 0) {
@@ -7187,41 +7153,34 @@ void resolvePendingFixedPointCampaign(
                             detail::measuredSecantBacktrackFraction(
                                 path.image(moved_image).positions,
                                 path.nebForce(moved_image),
-                                measured_candidate
-                                    .image(moved_image)
-                                    .positions,
-                                measured_candidate.nebForce(
-                                    moved_image));
+                                measured_candidate.image(moved_image).positions,
+                                measured_candidate.nebForce(moved_image));
                         if (fraction) {
                             const Eigen::VectorXd backtracked =
                                 path.image(moved_image).positions +
-                                *fraction * (measured_candidate
-                                                 .image(moved_image)
-                                                 .positions -
-                                             path.image(moved_image)
-                                                 .positions);
+                                *fraction *
+                                    (measured_candidate.image(moved_image)
+                                         .positions -
+                                     path.image(moved_image).positions);
                             if (backtracked.allFinite() &&
                                 !detail::hasPosition(training_obs,
                                                      backtracked)) {
                                 pending_fixed_point.candidate_positions
-                                    [static_cast<std::size_t>(
-                                        moved_image)] = backtracked;
-                                pending_fixed_point.acquisition
-                                    .image_index = moved_image;
-                                pending_fixed_point.acquisition
-                                    .positions = backtracked;
+                                    [static_cast<std::size_t>(moved_image)] =
+                                    backtracked;
+                                pending_fixed_point.acquisition.image_index =
+                                    moved_image;
+                                pending_fixed_point.acquisition.positions =
+                                    backtracked;
                                 candidate_followup_scheduled = true;
-                                if (config.verbose &&
-                                    log_rank == 0) {
-                                    neb_log()
-                                        << "[gp_oie] outer="
-                                        << outer
-                                        << " fixed-point: "
-                                           "backtracking measured "
-                                           "NEB step at image "
-                                        << moved_image
-                                        << " fraction=" << *fraction
-                                        << std::endl;
+                                if (config.verbose && log_rank == 0) {
+                                    neb_log() << "[gp_oie] outer=" << outer
+                                              << " fixed-point: "
+                                                 "backtracking measured "
+                                                 "NEB step at image "
+                                              << moved_image
+                                              << " fraction=" << *fraction
+                                              << std::endl;
                                 }
                             }
                         }
@@ -7229,8 +7188,7 @@ void resolvePendingFixedPointCampaign(
                     if (!candidate_followup_scheduled) {
                         fixed_point_applied_kind =
                             pending_fixed_point.kind ==
-                                    FixedPointProposalKind::
-                                        MeasuredNebStep
+                                    FixedPointProposalKind::MeasuredNebStep
                                 ? FixedPointProposalKind::
                                       MeasuredNebStepRejected
                                 : FixedPointProposalKind::
@@ -7238,18 +7196,15 @@ void resolvePendingFixedPointCampaign(
                         if (config.verbose && log_rank == 0) {
                             const char* candidate_name =
                                 pending_fixed_point.kind ==
-                                        FixedPointProposalKind::
-                                            MeasuredNebStep
+                                        FixedPointProposalKind::MeasuredNebStep
                                     ? "measured NEB step"
                                     : "reparameterization";
-                            neb_log() << "[gp_oie] outer=" << outer
-                                      << " fixed-point: rejecting "
-                                      << candidate_name
-                                      << " max_true_F="
-                                      << candidate_max_force
-                                      << " anchor_F="
-                                      << anchor_true_max_force
-                                      << std::endl;
+                            neb_log()
+                                << "[gp_oie] outer=" << outer
+                                << " fixed-point: rejecting " << candidate_name
+                                << " max_true_F=" << candidate_max_force
+                                << " anchor_F=" << anchor_true_max_force
+                                << std::endl;
                         }
                     }
                 }
@@ -7265,18 +7220,16 @@ void resolvePendingFixedPointCampaign(
 // the standard and AIE branches beyond the initial path and the values threaded
 // in here, and it always returns rather than falling through to them, so it is
 // a separate function rather than the first two thirds of gpNEB's body.
-GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
-                        ActiveLearningSession* session,
-                        std::unique_ptr<NEBPath>& path_ptr, NEBPath& path,
-                        GPNEBResult& result,
-                        OracleForceProgressTracker& oracle_force_progress,
-                        std::vector<Eigen::VectorXd>& anchor_positions,
-                        std::vector<double>& anchor_true_force_profile,
-                        double anchor_true_max_force,
-                        const std::vector<Eigen::VectorXd>&
-                            ceiling_witness_positions,
-                        bool ci_active,
-                        double connecting_path_energy_ceiling)
+GPNEBResult runGpOieNeb(
+    NEBOracle& oracle, const GPNEBConfig& config,
+    ActiveLearningSession* session, std::unique_ptr<NEBPath>& path_ptr,
+    NEBPath& path, GPNEBResult& result,
+    OracleForceProgressTracker& oracle_force_progress,
+    std::vector<Eigen::VectorXd>& anchor_positions,
+    std::vector<double>& anchor_true_force_profile,
+    double anchor_true_max_force,
+    const std::vector<Eigen::VectorXd>& ceiling_witness_positions,
+    bool ci_active, double connecting_path_energy_ceiling)
 {
     // Routing: if the caller supplied an ActiveLearningSession,
     // use its gp / training_obs / atoms_config (shared across NEB
@@ -7319,8 +7272,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         // branch.
         session->initializePerImage(path.numImages());
         for (auto& model: session->image_models) {
-            if (auto* local_gp = model.gp())
-                applyConfigToGP(config, *local_gp);
+            if (auto* local_gp = model.gp()) applyConfigToGP(config, *local_gp);
         }
     } else {
         config.gp_setup(parameters, local_atoms_config);
@@ -7400,8 +7352,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                 : std::numeric_limits<double>::quiet_NaN();
     };
     auto observationGradient = [](const gpr::Observation& obs) {
-        return obs.G.size() > 0 ? obs.G.row(0).transpose()
-                                : Eigen::VectorXd();
+        return obs.G.size() > 0 ? obs.G.row(0).transpose() : Eigen::VectorXd();
     };
     auto computeGlobalPotentials = [&](const std::vector<char>& required,
                                        std::vector<gpr::Observation>&
@@ -7415,14 +7366,12 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         }
         if (!any_required) return;
         if (gp.hasReusableHssvdPosterior()) {
-            const int dof =
-                static_cast<int>(path.image(0).positions.size());
+            const int dof = static_cast<int>(path.image(0).positions.size());
             detail::OwnedImageState local_state;
             local_state.valid.assign(static_cast<std::size_t>(n_im), 0);
             local_state.energy.assign(static_cast<std::size_t>(n_im), 0.0);
             local_state.gradient = Eigen::MatrixXd::Zero(n_im, dof);
-            auto compute_owned = [&](gpr::GaussianProcessRegression&
-                                         model) {
+            auto compute_owned = [&](gpr::GaussianProcessRegression& model) {
                 for (int i = 1; i < n_im - 1; ++i) {
                     if (!required[i] || !ownsImageState(i)) {
                         continue;
@@ -7483,8 +7432,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         if (batch.empty()) return;
         const Eigen::Index batch_dof = path.image(0).positions.size();
         gpr::Observation probe;
-        probe.R.resize(static_cast<Eigen::Index>(batch.size()),
-                       batch_dof);
+        probe.R.resize(static_cast<Eigen::Index>(batch.size()), batch_dof);
         for (std::size_t b = 0; b < batch.size(); ++b) {
             probe.R.row(static_cast<Eigen::Index>(b)) =
                 path.image(batch[b]).positions.transpose();
@@ -7496,10 +7444,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             gp.calculatePotentialDispatched(probe);
         }
         const bool probe_valid =
-            probe.E.size() ==
-                static_cast<Eigen::Index>(batch.size()) &&
-            probe.G.rows() ==
-                static_cast<Eigen::Index>(batch.size()) &&
+            probe.E.size() == static_cast<Eigen::Index>(batch.size()) &&
+            probe.G.rows() == static_cast<Eigen::Index>(batch.size()) &&
             probe.G.cols() == batch_dof;
         for (std::size_t b = 0; b < batch.size(); ++b) {
             const int i = batch[b];
@@ -7590,7 +7536,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             return energy_variances;
         }
         std::vector<int> batch;
-        for (int i = 1; i < n_im - 1; ++i) batch.push_back(i);
+        for (int i = 1; i < n_im - 1; ++i)
+            batch.push_back(i);
         if (session) {
             auto model = session->acquireGlobalModel();
             scatter(batch, variancesFor(model.gp(), batch), energy_variances);
@@ -7599,105 +7546,104 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         }
         return energy_variances;
     };
-    auto computeGlobalObservationVariances = [&](const std::vector<char>&
-                                                     required,
-                                                 std::vector<
-                                                     ObservationVariance>&
-                                                     global_variances) {
-        const int n_im = path.numImages();
-        const int dof = static_cast<int>(path.image(0).positions.size());
-        global_variances.assign(n_im, ObservationVariance{});
-        for (auto& variance: global_variances) {
-            variance.gradient = Eigen::VectorXd::Zero(dof);
-        }
-        bool any_required = false;
-        for (int i = 1; i < n_im - 1; ++i) {
-            any_required = any_required || required[i] != 0;
-        }
-        if (!any_required) return;
-        if (gp.hasReusableHssvdPosterior()) {
-            detail::OwnedImageState local_state;
-            local_state.valid.assign(static_cast<std::size_t>(n_im), 0);
-            local_state.energy.assign(static_cast<std::size_t>(n_im), 0.0);
-            local_state.gradient = Eigen::MatrixXd::Zero(n_im, dof);
-            auto compute_owned =
-                [&](gpr::GaussianProcessRegression& model) {
-                    std::vector<int> batch;
-                    batch.reserve(static_cast<std::size_t>(n_im));
-                    for (int i = 1; i < n_im - 1; ++i) {
-                        if (!required[i] || !ownsImageState(i)) {
-                            continue;
+    auto computeGlobalObservationVariances =
+        [&](const std::vector<char>& required,
+            std::vector<ObservationVariance>& global_variances) {
+            const int n_im = path.numImages();
+            const int dof = static_cast<int>(path.image(0).positions.size());
+            global_variances.assign(n_im, ObservationVariance{});
+            for (auto& variance: global_variances) {
+                variance.gradient = Eigen::VectorXd::Zero(dof);
+            }
+            bool any_required = false;
+            for (int i = 1; i < n_im - 1; ++i) {
+                any_required = any_required || required[i] != 0;
+            }
+            if (!any_required) return;
+            if (gp.hasReusableHssvdPosterior()) {
+                detail::OwnedImageState local_state;
+                local_state.valid.assign(static_cast<std::size_t>(n_im), 0);
+                local_state.energy.assign(static_cast<std::size_t>(n_im), 0.0);
+                local_state.gradient = Eigen::MatrixXd::Zero(n_im, dof);
+                auto compute_owned =
+                    [&](gpr::GaussianProcessRegression& model) {
+                        std::vector<int> batch;
+                        batch.reserve(static_cast<std::size_t>(n_im));
+                        for (int i = 1; i < n_im - 1; ++i) {
+                            if (!required[i] || !ownsImageState(i)) {
+                                continue;
+                            }
+                            batch.push_back(i);
                         }
-                        batch.push_back(i);
-                    }
-                    if (batch.empty()) return;
-                    gpr::Observation probe = makeProbeBatch(batch);
-                    // Chain probes always return the complete joint
-                    // energy-and-gradient variance observation.
-                    model.calculateVarianceDispatched(probe);
-                    for (std::size_t k = 0; k < batch.size(); ++k) {
-                        const int i = batch[k];
-                        const auto variance = detail::jointObservationVariance(
-                            probe, static_cast<Eigen::Index>(k));
-                        if (variance.gradient.size() != dof) {
-                            throw std::logic_error(
-                                "GP variance probe did not return every "
-                                "gradient channel");
+                        if (batch.empty()) return;
+                        gpr::Observation probe = makeProbeBatch(batch);
+                        // Chain probes always return the complete joint
+                        // energy-and-gradient variance observation.
+                        model.calculateVarianceDispatched(probe);
+                        for (std::size_t k = 0; k < batch.size(); ++k) {
+                            const int i = batch[k];
+                            const auto variance =
+                                detail::jointObservationVariance(
+                                    probe, static_cast<Eigen::Index>(k));
+                            if (variance.gradient.size() != dof) {
+                                throw std::logic_error(
+                                    "GP variance probe did not return every "
+                                    "gradient channel");
+                            }
+                            local_state.valid[static_cast<std::size_t>(i)] = 1;
+                            local_state.energy[static_cast<std::size_t>(i)] =
+                                variance.energy;
+                            local_state.gradient.row(i) =
+                                variance.gradient.transpose();
                         }
-                        local_state.valid[static_cast<std::size_t>(i)] = 1;
-                        local_state.energy[static_cast<std::size_t>(i)] =
-                            variance.energy;
-                        local_state.gradient.row(i) =
-                            variance.gradient.transpose();
+                    };
+                if (session) {
+                    auto model = session->acquireGlobalModel();
+                    compute_owned(model.gp());
+                } else {
+                    compute_owned(gp);
+                }
+                const auto consensus =
+                    detail::allreduceOwnedImageState(local_state);
+                for (int i = 1; i < n_im - 1; ++i) {
+                    if (!required[i]) continue;
+                    if (consensus.valid[static_cast<std::size_t>(i)] == 0) {
+                        continue;
                     }
-                };
+                    global_variances[i].energy =
+                        consensus.energy[static_cast<std::size_t>(i)];
+                    global_variances[i].gradient =
+                        consensus.gradient.row(i).transpose();
+                }
+                return;
+            }
+            auto compute_with = [&](gpr::GaussianProcessRegression& model) {
+                std::vector<int> batch;
+                batch.reserve(static_cast<std::size_t>(n_im));
+                for (int i = 1; i < n_im - 1; ++i) {
+                    if (required[i]) batch.push_back(i);
+                }
+                if (batch.empty()) return;
+                gpr::Observation probe = makeProbeBatch(batch);
+                model.calculateVarianceDispatched(probe);
+                for (std::size_t k = 0; k < batch.size(); ++k) {
+                    const int i = batch[k];
+                    global_variances[i] = detail::jointObservationVariance(
+                        probe, static_cast<Eigen::Index>(k));
+                    if (global_variances[i].gradient.size() != dof) {
+                        throw std::logic_error(
+                            "GP variance probe did not return every gradient "
+                            "channel");
+                    }
+                }
+            };
             if (session) {
                 auto model = session->acquireGlobalModel();
-                compute_owned(model.gp());
+                compute_with(model.gp());
             } else {
-                compute_owned(gp);
-            }
-            const auto consensus =
-                detail::allreduceOwnedImageState(local_state);
-            for (int i = 1; i < n_im - 1; ++i) {
-                if (!required[i]) continue;
-                if (consensus.valid[static_cast<std::size_t>(i)] == 0) {
-                    continue;
-                }
-                global_variances[i].energy =
-                    consensus.energy[static_cast<std::size_t>(i)];
-                global_variances[i].gradient =
-                    consensus.gradient.row(i).transpose();
-            }
-            return;
-        }
-        auto compute_with = [&](gpr::GaussianProcessRegression& model) {
-            std::vector<int> batch;
-            batch.reserve(static_cast<std::size_t>(n_im));
-            for (int i = 1; i < n_im - 1; ++i) {
-                if (required[i]) batch.push_back(i);
-            }
-            if (batch.empty()) return;
-            gpr::Observation probe = makeProbeBatch(batch);
-            model.calculateVarianceDispatched(probe);
-            for (std::size_t k = 0; k < batch.size(); ++k) {
-                const int i = batch[k];
-                global_variances[i] = detail::jointObservationVariance(
-                    probe, static_cast<Eigen::Index>(k));
-                if (global_variances[i].gradient.size() != dof) {
-                    throw std::logic_error(
-                        "GP variance probe did not return every gradient "
-                        "channel");
-                }
+                compute_with(gp);
             }
         };
-        if (session) {
-            auto model = session->acquireGlobalModel();
-            compute_with(model.gp());
-        } else {
-            compute_with(gp);
-        }
-    };
 
     // Initial training set: include the just-evaluated endpoints
     // (and any pre-existing intermediates marked evaluated).
@@ -7804,14 +7750,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             return std::move(result);
         }
         const int n_im = path.numImages();
-        const Eigen::Index dof =
-            n_im > 0 ? path.image(0).positions.size() : 0;
+        const Eigen::Index dof = n_im > 0 ? path.image(0).positions.size() : 0;
         if (n_im < 3 || dof < 3 || dof % 3 != 0) {
             neb_log() << "dest-rgsaddle refused: band too small\n";
             return std::move(result);
         }
-        std::vector<double> packed(
-            static_cast<std::size_t>(n_im) * static_cast<std::size_t>(dof));
+        std::vector<double> packed(static_cast<std::size_t>(n_im) *
+                                   static_cast<std::size_t>(dof));
         for (int i = 0; i < n_im; ++i) {
             const Eigen::VectorXd& p = path.image(i).positions;
             if (p.size() != dof) {
@@ -7837,14 +7782,11 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
     detail::BandRelaxationEngine& band_stepper =
         (config.band_engine == GPNEBConfig::BandEngineKind::DestRgsaddle)
             ? static_cast<detail::BandRelaxationEngine&>(dest_rgsaddle_engine)
-            : (config.band_engine == GPNEBConfig::BandEngineKind::DestFire)
-                  ? static_cast<detail::BandRelaxationEngine&>(dest_fire_engine)
-                  : (config.band_engine ==
-                     GPNEBConfig::BandEngineKind::DestLbfgs)
-                        ? static_cast<detail::BandRelaxationEngine&>(
-                              dest_lbfgs_engine)
-                        : static_cast<detail::BandRelaxationEngine&>(
-                              band_optimizer);
+        : (config.band_engine == GPNEBConfig::BandEngineKind::DestFire)
+            ? static_cast<detail::BandRelaxationEngine&>(dest_fire_engine)
+        : (config.band_engine == GPNEBConfig::BandEngineKind::DestLbfgs)
+            ? static_cast<detail::BandRelaxationEngine&>(dest_lbfgs_engine)
+            : static_cast<detail::BandRelaxationEngine&>(band_optimizer);
 #else
     if (config.band_engine == GPNEBConfig::BandEngineKind::DestLbfgs ||
         config.band_engine == GPNEBConfig::BandEngineKind::DestFire) {
@@ -7972,13 +7914,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
     double latest_climb_barrier = std::numeric_limits<double>::infinity();
     double best_climb_barrier = std::numeric_limits<double>::infinity();
     double best_oracle_force = std::numeric_limits<double>::infinity();
-    double best_climb_oracle_force =
-        std::numeric_limits<double>::infinity();
-    double last_outer_oracle_force =
-        std::numeric_limits<double>::infinity();
+    double best_climb_oracle_force = std::numeric_limits<double>::infinity();
+    double last_outer_oracle_force = std::numeric_limits<double>::infinity();
     auto climbRestartBarrier = [&](int climb_idx) {
-        if (!(ci_active && climb_idx > 0 &&
-              climb_idx < path.numImages() - 1)) {
+        if (!(ci_active && climb_idx > 0 && climb_idx < path.numImages() - 1)) {
             return std::numeric_limits<double>::infinity();
         }
         const double saddle_energy = path.image(climb_idx).energy;
@@ -8052,22 +7991,17 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
     auto restoreInteriorPositionSignature =
         [&](const Eigen::VectorXd& signature) {
             if (path.numImages() <= 2) return false;
-            const Eigen::Index image_dof =
-                path.image(1).positions.size();
+            const Eigen::Index image_dof = path.image(1).positions.size();
             const Eigen::Index expected =
-                static_cast<Eigen::Index>(path.numImages() - 2) *
-                image_dof;
+                static_cast<Eigen::Index>(path.numImages() - 2) * image_dof;
             if (image_dof <= 0 || signature.size() != expected ||
                 !signature.allFinite()) {
                 return false;
             }
-            std::vector<Eigen::VectorXd> positions =
-                snapshotPathPositions();
+            std::vector<Eigen::VectorXd> positions = snapshotPathPositions();
             for (int i = 1; i < path.numImages() - 1; ++i) {
-                positions[static_cast<std::size_t>(i)] =
-                    signature.segment(
-                        static_cast<Eigen::Index>(i - 1) * image_dof,
-                        image_dof);
+                positions[static_cast<std::size_t>(i)] = signature.segment(
+                    static_cast<Eigen::Index>(i - 1) * image_dof, image_dof);
             }
             return detail::restoreOiePathPositions(
                 path, positions, /*preserve_climbing_marker=*/ci_active);
@@ -8075,8 +8009,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
     PendingFixedPointCampaign pending_fixed_point;
     detail::OiePendingBandAction pending_band_action;
     detail::ProposalAcquisitionTarget pending_band_action_acquisition;
-    detail::MeasuredBandRecoveryState measured_band_recovery(
-        path.numImages());
+    detail::MeasuredBandRecoveryState measured_band_recovery(path.numImages());
     // Interior-position signatures of fixed points seen since the
     // training set last changed. A recurring signature after a completed
     // acquisition or redistribution attempt means the outer map remains
@@ -8144,20 +8077,16 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         // atomistic model (zero optimum = exact fallback). The
         // setter dedups unchanged paths, so this is free on outers
         // where the band did not move.
-        if ((config.use_geodesic_prior ||
-             config.use_chem_factorized_hyper ||
+        if ((config.use_geodesic_prior || config.use_chem_factorized_hyper ||
              config.use_adaptive_prune) &&
             session) {
-            const Eigen::Index band_dof =
-                path.image(0).positions.size();
+            const Eigen::Index band_dof = path.image(0).positions.size();
             gpr::Coord band_reference(path.numImages(), band_dof);
             for (int i = 0; i < path.numImages(); ++i) {
-                band_reference.row(i) =
-                    path.image(i).positions.transpose();
+                band_reference.row(i) = path.image(i).positions.transpose();
             }
             if (config.use_geodesic_prior) {
-                (void)session->setBandGeodesicReferencePath(
-                    band_reference);
+                (void)session->setBandGeodesicReferencePath(band_reference);
             }
             if (config.use_chem_factorized_hyper) {
                 // The live band is the physics collocation set for
@@ -8181,8 +8110,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 (session == nullptr || session->wouldRefitAtNextRefresh())) {
                 const Eigen::Index ntrain = training_obs.R.rows();
                 if (ntrain - last_prune_ntrain >=
-                    static_cast<Eigen::Index>(
-                        config.adaptive_prune_growth)) {
+                    static_cast<Eigen::Index>(config.adaptive_prune_growth)) {
                     const int dropped =
                         session->pruneTrainingObservationsAdaptive(
                             band_reference);
@@ -8217,12 +8145,12 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     last_prune_ntrain = training_obs.R.rows();
                     if (dropped > 0 || image_dropped > 0 ||
                         budget_dropped > 0) {
-                        neb_log() << "[prune] outer=" << outer
-                                  << " dropped=" << dropped
-                                  << " budget_dropped=" << budget_dropped
-                                  << " image_dropped=" << image_dropped
-                                  << " ntrain=" << training_obs.R.rows()
-                                  << "\n";
+                        neb_log()
+                            << "[prune] outer=" << outer
+                            << " dropped=" << dropped
+                            << " budget_dropped=" << budget_dropped
+                            << " image_dropped=" << image_dropped
+                            << " ntrain=" << training_obs.R.rows() << "\n";
                     }
                 }
             }
@@ -8235,11 +8163,11 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         if (session) session->refreshLikelihoodNoiseFloor();
         const auto outer_wall_t0 = std::chrono::steady_clock::now();
         if (outer > 0) {
-            longest_outer_seconds = std::max(
-                longest_outer_seconds,
-                std::chrono::duration<double>(outer_wall_t0 -
-                                              previous_outer_wall_t0)
-                    .count());
+            longest_outer_seconds =
+                std::max(longest_outer_seconds,
+                         std::chrono::duration<double>(outer_wall_t0 -
+                                                       previous_outer_wall_t0)
+                             .count());
         }
         previous_outer_wall_t0 = outer_wall_t0;
         // Per-outer phase attribution, reported next to dt= so a slow
@@ -8316,8 +8244,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 detail::shouldUseOieBestClimbRestart(
                     ci_active, have_best_climb_positions,
                     best_climb_oracle_force, last_outer_oracle_force,
-                    best_climb_ci_idx, best_climb_barrier,
-                    latest_climb_ci_idx, latest_climb_barrier);
+                    best_climb_ci_idx, best_climb_barrier, latest_climb_ci_idx,
+                    latest_climb_barrier);
             if (use_drift_climb_restart) {
                 latest_climb_from_drift = false;
             }
@@ -8328,8 +8256,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             const bool use_latest_climb =
                 surrogate_restart_allowed &&
                 (use_drift_climb_restart ||
-                 (!use_best_climb_restart && !use_best_restart &&
-                  ci_active && have_latest_climb_positions));
+                 (!use_best_climb_restart && !use_best_restart && ci_active &&
+                  have_latest_climb_positions));
             const bool use_latest_equal = !use_latest_climb && ci_active &&
                                           surrogate_restart_allowed &&
                                           have_latest_equal_positions;
@@ -8338,8 +8266,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     ? detail::OieRelaxationRestartSource::CurrentPath
                     : detail::selectOieRelaxationRestartSource(
                           frozen_sweep, use_best_climb_restart,
-                          use_best_restart, use_latest_climb,
-                          use_latest_equal);
+                          use_best_restart, use_latest_climb, use_latest_equal);
             switch (restart_source) {
                 case detail::OieRelaxationRestartSource::BestClimb:
                     restorePathPositions(best_climb_positions);
@@ -8366,10 +8293,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 const bool source_matches =
                     surrogate_restart_allowed &&
                     (hook_reparam_source_signature.size() == 0 ||
-                     detail::positionsCoincide(
-                         current_signature, hook_reparam_source_signature));
-                if (source_matches &&
-                    !pending_fixed_point.active()) {
+                     detail::positionsCoincide(current_signature,
+                                               hook_reparam_source_signature));
+                if (source_matches && !pending_fixed_point.active()) {
                     std::vector<Eigen::VectorXd> proposed_positions =
                         detail::proposeReparametrizedBand(
                             path, config, hook_reparam_anchor_idx);
@@ -8449,9 +8375,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         double trust_threshold =
             config.rho_trust
                 ? rho_trust_radius
-                : gpOieTrustThreshold(
-                      config, static_cast<int>(training_obs.R.rows()),
-                      config.n_atoms);
+                : gpOieTrustThreshold(config,
+                                      static_cast<int>(training_obs.R.rows()),
+                                      config.n_atoms);
 
         // Scale-free override: replace the fixed/adaptive EMD radius with
         // tau * median EMD pairwise spread, anchored once (first outer with
@@ -8491,18 +8417,15 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             bool path_is_finite =
                 config.use_geodesic_image_prior && path.numImages() > 0;
             if (path_is_finite) {
-                const Eigen::Index dimensions =
-                    path.image(0).positions.size();
+                const Eigen::Index dimensions = path.image(0).positions.size();
                 path_is_finite = dimensions > 0;
-                geodesic_reference_path.resize(path.numImages(),
-                                               dimensions);
-                for (int image = 0;
-                     path_is_finite && image < path.numImages(); ++image) {
+                geodesic_reference_path.resize(path.numImages(), dimensions);
+                for (int image = 0; path_is_finite && image < path.numImages();
+                     ++image) {
                     const Eigen::VectorXd& positions =
                         path.image(image).positions;
                     path_is_finite =
-                        positions.size() == dimensions &&
-                        positions.allFinite();
+                        positions.size() == dimensions && positions.allFinite();
                     if (path_is_finite) {
                         geodesic_reference_path.row(image) =
                             positions.transpose();
@@ -8513,17 +8436,15 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 path_is_finite
                     ? std::shared_ptr<
                           const gpr::geometry::InternalCoordinateSet>{}
-                    : detail::makeMolecularInternalCoordinatesForPath(
-                          path, config);
+                    : detail::makeMolecularInternalCoordinatesForPath(path,
+                                                                      config);
             for (int i = 1; i < path.numImages() - 1; ++i) {
                 if (path_is_finite) {
-                    session->image_models[i]
-                        .clearInternalCoordinateChart();
+                    session->image_models[i].clearInternalCoordinateChart();
                     (void)session->setImageGeodesicReferencePath(
                         i, geodesic_reference_path);
                 } else {
-                    session->image_models[i]
-                        .clearGeodesicReferencePath();
+                    session->image_models[i].clearGeodesicReferencePath();
                     (void)detail::attachImageManifoldChart(
                         *session, i, molecular_internals,
                         path.image(i).positions);
@@ -8565,8 +8486,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         const int oie_ci_idx =
             detail::selectOieClimbingImageIndex(ci_active, path);
         const OieFixedImageLease requested_fixed_image_lease =
-            detail::resolveOieFixedImageLease(config, path, oie_ci_idx,
-                                              outer);
+            detail::resolveOieFixedImageLease(config, path, oie_ci_idx, outer);
         const OieFixedImageLease fixed_image_lease =
             detail::arbitrateOieRecoveryBandOwnership(
                 requested_fixed_image_lease, oie_ci_idx,
@@ -8581,8 +8501,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             recovery_growth_backtrack_target.clear();
         }
         (void)recovery_stencil_anchor.restore(path);
-        if (fixed_image != active_oie_fixed_image ||
-            recovery_stencil_changed) {
+        if (fixed_image != active_oie_fixed_image || recovery_stencil_changed) {
             band_stepper.reset();
             active_oie_fixed_image = fixed_image;
             if (config.verbose && log_rank == 0) {
@@ -8602,8 +8521,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             std::vector<char> global_required(n_im, 0);
             for (int i = 1; i < n_im - 1; ++i) {
                 const bool observed_current =
-                    detail::findRestorableObservationRow(
-                        training_obs, path.image(i)) >= 0;
+                    detail::findRestorableObservationRow(training_obs,
+                                                         path.image(i)) >= 0;
                 const bool needs_prediction =
                     !(preserve_evaluated && path.image(i).evaluated) &&
                     !observed_current;
@@ -8629,8 +8548,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         model.gp().calculatePotentialDispatched(
                             local_potential);
                     }
-                    path.image(i).energy =
-                        observationEnergy(local_potential);
+                    path.image(i).energy = observationEnergy(local_potential);
                     path.image(i).gradient =
                         observationGradient(local_potential);
                 } else {
@@ -8647,8 +8565,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 }
             }
             phase_predict_seconds +=
-                std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - predict_t0)
+                std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                              predict_t0)
                     .count();
             for (int i = 1; i < n_im - 1; ++i) {
                 if (local_required[i] || global_required[i])
@@ -8664,8 +8582,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 // freezes the adaptive step cap. Exclude the current
                 // climbing image's dof segment from curvature
                 // accounting; follows the marker on every refresh.
-                const int climb_idx =
-                    detail::activeClimbingMarkerIndex(path);
+                const int climb_idx = detail::activeClimbingMarkerIndex(path);
                 const Eigen::Index dof_ex = path.image(1).positions.size();
                 if (ci_active && climb_idx > 0 &&
                     climb_idx < path.numImages() - 1 && dof_ex > 0) {
@@ -8679,8 +8596,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             const int ci_inner_idx =
                 detail::selectOieClimbingImageIndex(ci_active, path);
             const bool ci_saddle_energy_certified =
-                detail::hasTruePesSaddleEnergyCertificate(
-                    path, ci_inner_idx, config.conv_tol);
+                detail::hasTruePesSaddleEnergyCertificate(path, ci_inner_idx,
+                                                          config.conv_tol);
             const detail::OieRelaxableForceMeasure force_measure =
                 detail::measureOieRelaxableForces(path, ci_inner_idx,
                                                   fixed_image);
@@ -8721,12 +8638,11 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         auto probeChainObservationVariance = [&](bool force_global_only =
                                                      false) {
             const int n_im = path.numImages();
-            const int dof =
-                static_cast<int>(path.image(0).positions.size());
+            const int dof = static_cast<int>(path.image(0).positions.size());
             ChainObservationVarianceProbe result;
             result.per_image.assign(n_im, ObservationVariance{});
-            result.force_certification_per_image.assign(
-                n_im, ObservationVariance{});
+            result.force_certification_per_image.assign(n_im,
+                                                        ObservationVariance{});
             for (auto& variance: result.per_image) {
                 variance.gradient = Eigen::VectorXd::Zero(dof);
             }
@@ -8750,8 +8666,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             // every image was "observed" globally.
             std::vector<char> global_for_force_cert = global_required;
             for (int i = 1; i < n_im - 1; ++i) {
-                if (detail::findRestorableObservationRow(
-                        training_obs, path.image(i)) >= 0) {
+                if (detail::findRestorableObservationRow(training_obs,
+                                                         path.image(i)) >= 0) {
                     global_for_force_cert[i] = 1;
                 }
             }
@@ -8767,8 +8683,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 return false;
             }();
             if (need_extra_global_force_cert) {
-                computeGlobalObservationVariances(
-                    global_for_force_cert, global_force_cert_variances);
+                computeGlobalObservationVariances(global_for_force_cert,
+                                                  global_force_cert_variances);
             } else {
                 global_force_cert_variances = global_variances;
             }
@@ -8776,26 +8692,22 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 gp.reportedVarianceCalibrationFactor();
             for (int i = 1; i < n_im - 1; ++i) {
                 ObservationVariance variance = global_variances[i];
-                double variance_calibration =
-                    global_variance_calibration;
+                double variance_calibration = global_variance_calibration;
                 ObservationVariance force_cert_variance =
                     global_force_cert_variances[i].gradient.size() == dof
                         ? global_force_cert_variances[i]
                         : variance;
-                double force_cert_calibration =
-                    global_variance_calibration;
+                double force_cert_calibration = global_variance_calibration;
                 const bool global_owns_geometry =
-                    detail::findRestorableObservationRow(
-                        training_obs, path.image(i)) >= 0;
+                    detail::findRestorableObservationRow(training_obs,
+                                                         path.image(i)) >= 0;
                 if (local_required[i]) {
                     gpr::Observation local_variance = makeProbe(i);
                     {
                         auto model = session->acquireImageModel(i);
-                        model.gp().calculateVarianceDispatched(
-                            local_variance);
+                        model.gp().calculateVarianceDispatched(local_variance);
                         variance_calibration =
-                            model.gp()
-                                .reportedVarianceCalibrationFactor();
+                            model.gp().reportedVarianceCalibrationFactor();
                         // Force cert stays on the global GP when that GP
                         // owns the geometry. Local variance is retained
                         // for acquisition/energy reporting only.
@@ -8803,8 +8715,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             force_cert_calibration = variance_calibration;
                         }
                     }
-                    variance =
-                        detail::jointObservationVariance(local_variance);
+                    variance = detail::jointObservationVariance(local_variance);
                     if (!global_owns_geometry) {
                         force_cert_variance = variance;
                     }
@@ -8824,8 +8735,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         force_cert_variance, force_cert_calibration);
                 result.max_reported_variance_calibration = std::max(
                     result.max_reported_variance_calibration,
-                    std::max(variance_calibration,
-                             force_cert_calibration));
+                    std::max(variance_calibration, force_cert_calibration));
                 const double energy_variance = result.per_image[i].energy;
                 if (energy_variance > result.max_energy.first) {
                     result.max_energy = {energy_variance, i};
@@ -8842,11 +8752,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         auto currentBandObservationMask = [&]() {
             std::vector<char> observed(path.numImages(), 0);
             for (int i = 1; i < path.numImages() - 1; ++i) {
-                observed[i] =
-                    detail::findRestorableObservationRow(
-                        training_obs, path.image(i)) >= 0
-                        ? 1
-                        : 0;
+                observed[i] = detail::findRestorableObservationRow(
+                                  training_obs, path.image(i)) >= 0
+                                  ? 1
+                                  : 0;
             }
             return observed;
         };
@@ -8881,9 +8790,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         };
         const double uncertainty_threshold =
             detail::effectivePosteriorVarianceThreshold(
-                config,
-                std::optional<double>{
-                    gp.getSexpAtCovarianceFunction().getMagnSigma2()});
+                config, std::optional<double>{
+                            gp.getSexpAtCovarianceFunction().getMagnSigma2()});
         detail::NEBBandObjectiveGeodesicOptions geodesic_options;
         geodesic_options.enabled = config.sidpp_geodesic;
         geodesic_options.n_atoms = config.n_atoms;
@@ -8895,8 +8803,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 detail::internalTrustFromPathSpacing(
                     path, *geodesic_options.internal_coordinates);
         }
-        geodesic_options.min_distance_ratio_limit =
-            config.trust_ratio_at_limit;
+        geodesic_options.min_distance_ratio_limit = config.trust_ratio_at_limit;
         const int adjacent_mep_live_ci_idx =
             detail::selectOieClimbingImageIndex(ci_active, path);
         const bool adjacent_mep_recovery_active =
@@ -8915,13 +8822,12 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         recovery_stencil_anchor.applyActiveImageMask(active_band_images,
                                                      path.numImages());
         detail::NEBBandObjective band_objective(
-            path, refreshAllGpPath, std::move(geodesic_options),
-            fixed_image, std::move(active_band_images));
+            path, refreshAllGpPath, std::move(geodesic_options), fixed_image,
+            std::move(active_band_images));
         auto calculateBandActionPosteriorCovariance =
             [&](const Eigen::VectorXd& action_positions,
                 EigenMatrix& posterior_covariance) {
-                const Eigen::Index image_dof =
-                    band_objective.imageDof();
+                const Eigen::Index image_dof = band_objective.imageDof();
                 if (image_dof <= 0 || action_positions.size() == 0 ||
                     action_positions.size() % image_dof != 0 ||
                     !action_positions.allFinite()) {
@@ -8930,11 +8836,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 const Eigen::Index query_count =
                     action_positions.size() / image_dof;
                 EigenMatrix query_positions(query_count, image_dof);
-                for (Eigen::Index query = 0; query < query_count;
-                     ++query) {
+                for (Eigen::Index query = 0; query < query_count; ++query) {
                     query_positions.row(query) =
-                        action_positions
-                            .segment(query * image_dof, image_dof)
+                        action_positions.segment(query * image_dof, image_dof)
                             .transpose();
                 }
                 if (session) session->ensureSingletonForGlobal();
@@ -8980,9 +8884,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 pending_band_action.clear();
                 pending_band_action_acquisition.clear();
             } else {
-                const auto action_variance =
-                    probeChainObservationVariance(
-                        /*force_global_only=*/true);
+                const auto action_variance = probeChainObservationVariance(
+                    /*force_global_only=*/true);
                 const auto action_readiness =
                     detail::assessOieBandPosteriorReadiness(
                         action_variance.force_certification_per_image,
@@ -9001,19 +8904,16 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             trial_positions, action_covariance)) {
                         pending_band_action_acquisition =
                             detail::selectOieBandActionAcquisition(
-                                trial_positions,
-                                band_objective.imageDof(),
+                                trial_positions, band_objective.imageDof(),
                                 action_covariance, training_obs,
                                 gp.getLikGaussian().getSigma2())
                                 .target;
                     }
                     if (!pending_band_action_acquisition) {
-                        const auto fallback =
-                            detail::decideOieInnerProposal(
-                                action_readiness, trial_positions,
-                                band_objective.imageDof(), training_obs);
-                        pending_band_action_acquisition =
-                            fallback.acquisition;
+                        const auto fallback = detail::decideOieInnerProposal(
+                            action_readiness, trial_positions,
+                            band_objective.imageDof(), training_obs);
+                        pending_band_action_acquisition = fallback.acquisition;
                     }
                     band_objective.setPositions(source_positions);
                     (void)band_objective.refresh(false);
@@ -9022,8 +8922,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             }
         }
         if (pending_band_action_acquisition) {
-            rejected_proposal_acquisition =
-                pending_band_action_acquisition;
+            rejected_proposal_acquisition = pending_band_action_acquisition;
         }
         const bool adjacent_mep_trial_pending =
             adjacent_mep_recovery_active &&
@@ -9034,18 +8933,15 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             rejected_proposal_acquisition.positions =
                 adjacent_mep_recovery.pendingTrialPosition();
         }
-        std::optional<ChainObservationVarianceProbe>
-            pre_inner_variance_probe;
-        std::optional<detail::OieBandPosteriorReadiness>
-            pre_inner_readiness;
+        std::optional<ChainObservationVarianceProbe> pre_inner_variance_probe;
+        std::optional<detail::OieBandPosteriorReadiness> pre_inner_readiness;
         Eigen::VectorXd pre_inner_variance_positions;
         int current_band_acquisition_image = -1;
         const bool classic_oie_relaxation =
             detail::usesClassicOieRelaxation(config.acquisition);
         const std::vector<char> pre_inner_current_observed =
-            classic_oie_relaxation && !ci_active
-                ? currentBandObservationMask()
-                : std::vector<char>{};
+            classic_oie_relaxation && !ci_active ? currentBandObservationMask()
+                                                 : std::vector<char>{};
         const int pre_inner_ci_candidate_idx =
             classic_oie_relaxation && !ci_active
                 ? path.highestEnergyImageIndex()
@@ -9064,22 +8960,17 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         const bool classic_stencil_exhausted =
             classic_oie_relaxation && !activation_stencil_pending;
         if ((!classic_oie_relaxation || classic_stencil_exhausted) &&
-            !pending_fixed_point.acquisition &&
-            !pending_band_action.active() &&
+            !pending_fixed_point.acquisition && !pending_band_action.active() &&
             fixed_point_applied_kind == FixedPointProposalKind::None &&
             !adjacent_mep_trial_pending && !frozen_sweep &&
-            !transition_focal_handoff &&
-            !skip_next_inner_after_rejected_hook) {
-            pre_inner_variance_probe =
-                probeChainObservationVariance();
+            !transition_focal_handoff && !skip_next_inner_after_rejected_hook) {
+            pre_inner_variance_probe = probeChainObservationVariance();
             pre_inner_variance_positions = band_objective.positions();
-            pre_inner_readiness =
-                detail::assessOieBandPosteriorReadiness(
-                    pre_inner_variance_probe
-                        ->force_certification_per_image,
-                    uncertainty_threshold,
-                    detail::effectiveModelNoiseTolerance(config),
-                    gp.getSigma2(), currentBandObservationMask());
+            pre_inner_readiness = detail::assessOieBandPosteriorReadiness(
+                pre_inner_variance_probe->force_certification_per_image,
+                uncertainty_threshold,
+                detail::effectiveModelNoiseTolerance(config), gp.getSigma2(),
+                currentBandObservationMask());
             if (!pre_inner_readiness->force_resolved) {
                 current_band_acquisition_image =
                     pre_inner_readiness->acquisition_image;
@@ -9093,8 +8984,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             [&](const Eigen::VectorXd& positions) {
                 const Eigen::Index image_dof = band_objective.imageDof();
                 const Eigen::Index expected_size =
-                    static_cast<Eigen::Index>(path.numImages() - 2) *
-                    image_dof;
+                    static_cast<Eigen::Index>(path.numImages() - 2) * image_dof;
                 if (image_dof <= 0 || positions.size() != expected_size) {
                     return false;
                 }
@@ -9135,8 +9025,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     const Eigen::Index offset =
                         static_cast<Eigen::Index>(i - 1) * image_dof;
                     if (!detail::imageWithinPredictionKernelSupport(
-                            positions.segment(offset, image_dof),
-                            atoms_config, training_obs, band_global_ls,
+                            positions.segment(offset, image_dof), atoms_config,
+                            training_obs, band_global_ls,
                             /*local_observations=*/nullptr,
                             /*local_length_scale=*/nullptr)) {
                         return false;
@@ -9145,8 +9035,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 return true;
             };
         auto proposalTrustCertified = [&]() {
-            return flattenedPositionsTrustCertified(
-                band_objective.positions());
+            return flattenedPositionsTrustCertified(band_objective.positions());
         };
         auto projectProposalToOuterTrust = [&](Eigen::VectorXd& positions) {
             const Eigen::Index image_dof = band_objective.imageDof();
@@ -9174,8 +9063,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     }
                 }
                 if (trust_obs->R.rows() == 0) return false;
-                if (detail::clipImageToOuterTrust(image_positions,
-                                                  *trust_obs, *trust_model,
+                if (detail::clipImageToOuterTrust(image_positions, *trust_obs,
+                                                  *trust_model,
                                                   trust_threshold)) {
                     positions.segment(offset, image_dof) = image_positions;
                     clipped = true;
@@ -9186,20 +9075,18 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         const bool force_posterior_resolved =
             !pre_inner_readiness.has_value() ||
             pre_inner_readiness->force_resolved;
-        const bool force_posterior_unresolved =
-            !force_posterior_resolved;
+        const bool force_posterior_unresolved = !force_posterior_resolved;
         std::optional<detail::PsBaxActionProposal> pre_inner_psbax_action;
         // An unresolved current force posterior cannot drive a GP-mean
         // band step. PS-BAX supplies an informative off-chain target for
         // that blocked state. A resolved band advances first and samples
         // any action acquisition from its updated geometry below.
         if (config.acquisition == AcquisitionType::PSBAX && ci_active &&
-            force_posterior_unresolved &&
-            pre_inner_readiness.has_value()) {
+            force_posterior_unresolved && pre_inner_readiness.has_value()) {
             if (session) session->ensureSingletonForGlobal();
             const std::uint64_t posterior_seed =
-                (static_cast<std::uint64_t>(
-                     outer + 1 + config.acquisition_seed_offset)
+                (static_cast<std::uint64_t>(outer + 1 +
+                                            config.acquisition_seed_offset)
                  << 32) ^
                 static_cast<std::uint64_t>(path.numImages());
             detail::PsBaxActionProposal proposal =
@@ -9214,8 +9101,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         const bool preempt_inner_for_psbax =
             pre_inner_psbax_action.has_value() &&
             detail::shouldPreemptOieInnerForPosteriorAction(
-                config.acquisition, ci_active,
-                force_posterior_resolved,
+                config.acquisition, ci_active, force_posterior_resolved,
                 pre_inner_psbax_action->target);
         double residual_band_force_pre_inner = 0.0;
         for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -9247,11 +9133,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             detail::shouldSkipOieInnerForPendingAcquisition(
                 pending_fixed_point.acquisition,
                 fixed_point_applied_kind != FixedPointProposalKind::None,
-                residual_force_open_pre_inner
-                    ? -1
-                    : current_band_acquisition_image,
-                force_posterior_unresolved &&
-                    !residual_force_open_pre_inner,
+                residual_force_open_pre_inner ? -1
+                                              : current_band_acquisition_image,
+                force_posterior_unresolved && !residual_force_open_pre_inner,
                 activation_stencil_pending) ||
             pending_band_action_waiting || adjacent_mep_trial_pending ||
             preempt_inner_for_psbax || skip_inner_for_force_uncertainty;
@@ -9271,8 +9155,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             const int n_im = path.numImages();
             const Eigen::Index expected_size =
                 static_cast<Eigen::Index>(n_im - 2) * image_dof;
-            if (from.size() != expected_size ||
-                to.size() != expected_size) {
+            if (from.size() != expected_size || to.size() != expected_size) {
                 return 0.0;
             }
             double min_alpha = 1.0;
@@ -9281,8 +9164,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     static_cast<Eigen::Index>(i - 1) * image_dof;
                 const Eigen::VectorXd from_image =
                     from.segment(offset, image_dof);
-                const Eigen::VectorXd to_image =
-                    to.segment(offset, image_dof);
+                const Eigen::VectorXd to_image = to.segment(offset, image_dof);
                 const gpr::Observation* trust_obs = &training_obs;
                 const gpr::TrustRadius* trust_model = &trust;
                 if (session && localEligible(i) &&
@@ -9320,8 +9202,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         // outer's inner loop. Rebuild is amortised across all inner
         // steps; with k = 16 and 8-image Baker chains the total
         // HvP work is sub-millisecond per outer iter.
-        if (!skip_inner_for_pending_acquisition &&
-            !transition_focal_handoff && config.lbfgs_sketch_h0_rank > 0 &&
+        if (!skip_inner_for_pending_acquisition && !transition_focal_handoff &&
+            config.lbfgs_sketch_h0_rank > 0 &&
             band_objective.positions().size() > 0) {
             const Eigen::VectorXd x0_band = band_objective.positions();
             const double eps = config.lbfgs_sketch_h0_eps > 0.0
@@ -9341,8 +9223,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 band_objective.refresh(false);
                 return -(f_plus - f_minus) / (2.0 * eps);
             };
-            band_stepper.rebuildSketchedH0(
-                hvp, static_cast<int>(x0_band.size()));
+            band_stepper.rebuildSketchedH0(hvp,
+                                           static_cast<int>(x0_band.size()));
         }
         // Snapshot the chain positions at outer start; per-image
         // EMD from this snapshot to the current chain is the
@@ -9351,14 +9233,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         // EMD equivalent of Koistinen 2017's max-1d-log cumulative
         // stopping criterion, using the threshold already
         // calibrated for the EMD metric.
-        const std::vector<Eigen::VectorXd> outer_start_image_positions =
-            [&] {
-                std::vector<Eigen::VectorXd> v(path.numImages());
-                for (int i = 0; i < path.numImages(); ++i) {
-                    v[i] = path.image(i).positions;
-                }
-                return v;
-            }();
+        const std::vector<Eigen::VectorXd> outer_start_image_positions = [&] {
+            std::vector<Eigen::VectorXd> v(path.numImages());
+            for (int i = 0; i < path.numImages(); ++i) {
+                v[i] = path.image(i).positions;
+            }
+            return v;
+        }();
         const Eigen::Index outer_start_ntrain = training_obs.R.rows();
         const long outer_start_oracle_calls =
             static_cast<long>(result.oracle_calls);
@@ -9398,16 +9279,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             inner_exit = "hook_reject";
         }
         if (skip_inner_for_pending_acquisition) {
-            inner_exit = pending_band_action_waiting
-                             ? "psbax_action"
-                : preempt_inner_for_psbax
-                             ? "psbax_action"
-                : current_band_acquisition_image > 0
-                             ? "joint_acquisition"
-                : activation_stencil_pending
-                             ? "activation_acquisition"
-                : skip_inner_for_force_uncertainty ? "force_unresolved"
-                : adjacent_mep_trial_pending ? "mep_trial"
+            inner_exit =
+                pending_band_action_waiting          ? "psbax_action"
+                : preempt_inner_for_psbax            ? "psbax_action"
+                : current_band_acquisition_image > 0 ? "joint_acquisition"
+                : activation_stencil_pending         ? "activation_acquisition"
+                : skip_inner_for_force_uncertainty   ? "force_unresolved"
+                : adjacent_mep_trial_pending         ? "mep_trial"
                 : fixed_point_applied_kind ==
                         FixedPointProposalKind::Reparameterization
                     ? "reparam_apply"
@@ -9436,14 +9314,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                    config.oie_inner_handoff_priority && ci_active) {
             const int handoff_ci_idx =
                 detail::selectOieClimbingImageIndex(ci_active, path);
-            if (handoff_ci_idx > 0 &&
-                handoff_ci_idx < path.numImages() - 1) {
+            if (handoff_ci_idx > 0 && handoff_ci_idx < path.numImages() - 1) {
                 const double handoff_ci_force =
                     path.nebForce(handoff_ci_idx).norm();
                 const bool current_chain_certificate =
-                    session && session->hasCurrentChainCertificate(
-                                   handoff_ci_idx,
-                                   path.image(handoff_ci_idx).positions);
+                    session &&
+                    session->hasCurrentChainCertificate(
+                        handoff_ci_idx, path.image(handoff_ci_idx).positions);
                 if (current_chain_certificate) {
                     const double handoff_threshold =
                         detail::effectivePosteriorVarianceThreshold(
@@ -9498,12 +9375,11 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         // off is not a backstop; when the budget does stop the loop
         // first this bound never binds, so keeping it costs nothing.
         constexpr int kNoBudgetInnerCap = 512;
-        const int effective_max_inner_iter =
-            config.max_inner_iter_gp > 0 ? config.max_inner_iter_gp
-                                         : kNoBudgetInnerCap;
+        const int effective_max_inner_iter = config.max_inner_iter_gp > 0
+                                                 ? config.max_inner_iter_gp
+                                                 : kNoBudgetInnerCap;
         const auto inner_phase_t0 = std::chrono::steady_clock::now();
-        for (; detail::gpInnerIterationAllowed(inner,
-                                               effective_max_inner_iter);
+        for (; detail::gpInnerIterationAllowed(inner, effective_max_inner_iter);
              ++inner) {
             if (skip_inner_for_pending_acquisition) break;
             if (skip_inner_for_handoff) break;
@@ -9523,7 +9399,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             auto measured_inverse_curvature =
                 adjacent_mep_recovery.takeMeasuredInverseCurvature();
             if (!band_stepper.step(band_objective, band_max_step,
-                                     measured_inverse_curvature)) {
+                                   measured_inverse_curvature)) {
                 inner_exit = "optimizer_stop";
                 break;
             }
@@ -9631,33 +9507,31 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             const std::vector<double> proposed_step_travel =
                 imageStepTravel(accepted_positions, proposal_positions);
             const bool cumulative_travel_break =
-                detail::cumulativeTrustTravelExceeded(
-                    cumulative_inner_travel, proposed_step_travel,
-                    trust_threshold);
+                detail::cumulativeTrustTravelExceeded(cumulative_inner_travel,
+                                                      proposed_step_travel,
+                                                      trust_threshold);
             double max_cumulative_drift = 0.0;
             int max_drift_image = -1;
             const auto drift_loop_t0 = std::chrono::steady_clock::now();
             for (int i = 1; i < path.numImages() - 1; ++i) {
-                EigenMatrix R_anchor(1,
-                                     outer_start_image_positions[i].size());
-                R_anchor.row(0) =
-                    outer_start_image_positions[i].transpose();
+                EigenMatrix R_anchor(1, outer_start_image_positions[i].size());
+                R_anchor.row(0) = outer_start_image_positions[i].transpose();
                 drift_metric.setTrainingData(R_anchor);
-                const double d_i = drift_metric.distanceToTraining(
-                    path.image(i).positions);
+                const double d_i =
+                    drift_metric.distanceToTraining(path.image(i).positions);
                 if (std::isfinite(d_i) && d_i > max_cumulative_drift) {
                     max_cumulative_drift = d_i;
                     max_drift_image = i;
                 }
             }
             phase_drift_seconds +=
-                std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - drift_loop_t0)
+                std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                              drift_loop_t0)
                     .count();
             if (cumulative_travel_break) {
                 for (int i = 1; i < path.numImages() - 1; ++i) {
-                    const double travel = cumulative_inner_travel[i] +
-                                          proposed_step_travel[i];
+                    const double travel =
+                        cumulative_inner_travel[i] + proposed_step_travel[i];
                     if (travel > max_cumulative_drift) {
                         max_cumulative_drift = travel;
                         max_drift_image = i;
@@ -9678,8 +9552,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             std::vector<char> kernel_blocked_images(
                 static_cast<std::size_t>(path.numImages()), 0);
             int kernel_blocked_count = 0;
-            const int kernel_interior_count =
-                std::max(0, path.numImages() - 2);
+            const int kernel_interior_count = std::max(0, path.numImages() - 2);
             if (training_obs.R.rows() > 0) {
                 const gpr::FieldMatrixd& global_ls_ref =
                     gp.getSexpAtCovarianceFunction().getLengthScaleRef();
@@ -9687,21 +9560,18 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     const gpr::Observation* local_observations = nullptr;
                     const gpr::FieldMatrixd* local_ls_ref = nullptr;
                     if (session && localEligible(i) &&
-                        i < static_cast<int>(
-                                session->image_models.size())) {
+                        i < static_cast<int>(session->image_models.size())) {
                         const auto& image_model = session->image_models[i];
                         if (const auto* local_gp = image_model.gp()) {
-                            local_observations =
-                                &image_model.observations();
+                            local_observations = &image_model.observations();
                             local_ls_ref =
                                 &local_gp->getSexpAtCovarianceFunction()
                                      .getLengthScaleRef();
                         }
                     }
                     if (!detail::imageWithinPredictionKernelSupport(
-                            path.image(i).positions, atoms_config,
-                            training_obs, global_ls_ref, local_observations,
-                            local_ls_ref)) {
+                            path.image(i).positions, atoms_config, training_obs,
+                            global_ls_ref, local_observations, local_ls_ref)) {
                         if (kernel_support_break_image < 0) {
                             kernel_support_break_image = i;
                         }
@@ -9754,11 +9624,11 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             if (!kernel_stops_band && kernel_blocked_count > 0) {
                 std::vector<char> relaxable = band_objective.activeImages();
                 if (relaxable.empty()) {
-                    relaxable.assign(
-                        static_cast<std::size_t>(path.numImages()), 1);
+                    relaxable.assign(static_cast<std::size_t>(path.numImages()),
+                                     1);
                 }
-                for (std::size_t bi = 0; bi < kernel_blocked_images.size() &&
-                                          bi < relaxable.size();
+                for (std::size_t bi = 0;
+                     bi < kernel_blocked_images.size() && bi < relaxable.size();
                      ++bi) {
                     if (kernel_blocked_images[bi]) relaxable[bi] = 0;
                 }
@@ -9797,11 +9667,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         path.image(max_drift_image).positions;
                     double nearest_real =
                         std::numeric_limits<double>::infinity();
-                    for (Eigen::Index r = 0; r < training_obs.R.rows();
-                         ++r) {
-                        const double d = (training_obs.R.row(r).transpose() -
-                                          clip_positions)
-                                             .norm();
+                    for (Eigen::Index r = 0; r < training_obs.R.rows(); ++r) {
+                        const double d =
+                            (training_obs.R.row(r).transpose() - clip_positions)
+                                .norm();
                         if (d < nearest_real) nearest_real = d;
                     }
                     const double retire_radius =
@@ -9836,17 +9705,15 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             const bool certified =
                 config.eon_inner_mode ||
                 detail::acceptTrustCertifiedProposal(
-                    band_objective, accepted_positions,
-                    proposalTrustCertified,
-                    /*max_bisections=*/12,
-                    &rejected_certification_positions,
+                    band_objective, accepted_positions, proposalTrustCertified,
+                    /*max_bisections=*/12, &rejected_certification_positions,
                     projectProposalToOuterTrust, [&]() {
                         return certifiedOuterTrustStep(accepted_positions,
                                                        proposal_positions);
                     });
             phase_cert_seconds +=
-                std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - cert_t0)
+                std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                              cert_t0)
                     .count();
             // Restricted-variance acquisition (qog0): probe the proposed
             // (geometrically certified) positions. An uncertified
@@ -9858,8 +9725,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 const auto proposal_variance_probe =
                     probeChainObservationVariance(
                         /*force_global_only=*/true);
-                std::vector<double> proposal_energy_var(
-                    path.numImages(), 0.0);
+                std::vector<double> proposal_energy_var(path.numImages(), 0.0);
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     proposal_energy_var[i] =
                         proposal_variance_probe.per_image[i].energy;
@@ -9867,9 +9733,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 const double noise_floor = gp.likelihoodNoiseVariance();
                 detail::ProposalAcquisitionTarget restricted_var_target =
                     detail::selectRestrictedVarianceAcquisitionTarget(
-                        band_objective.positions(),
-                        band_objective.imageDof(), proposal_energy_var,
-                        noise_floor, training_obs);
+                        band_objective.positions(), band_objective.imageDof(),
+                        proposal_energy_var, noise_floor, training_obs);
                 if (restricted_var_target) {
                     rejected_proposal_acquisition =
                         std::move(restricted_var_target);
@@ -9902,8 +9767,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             const double residual_probe =
                 std::max(max_inner, fixed_image_force);
             const bool residual_force_open =
-                std::isfinite(residual_probe) &&
-                residual_tol_for_inner > 0.0 &&
+                std::isfinite(residual_probe) && residual_tol_for_inner > 0.0 &&
                 residual_probe > residual_tol_for_inner;
             if (certified && !drift_break && !classic_oie_relaxation &&
                 !residual_force_open) {
@@ -9920,23 +9784,20 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         gp.getSigma2(), currentBandObservationMask());
                 };
                 const auto proposal_readiness = assessProposalReadiness();
-                auto proposal_decision =
-                    detail::decideOieInnerProposal(
-                        proposal_readiness, trial_positions,
-                        band_objective.imageDof(), training_obs);
+                auto proposal_decision = detail::decideOieInnerProposal(
+                    proposal_readiness, trial_positions,
+                    band_objective.imageDof(), training_obs);
                 if (!proposal_decision.accept) {
                     const bool accepted_posterior_segment =
                         detail::acceptPosteriorCertifiedProposal(
-                            band_objective, accepted_positions,
-                            [&]() {
+                            band_objective, accepted_positions, [&]() {
                                 return assessProposalReadiness().resolved();
                             });
                     if (!accepted_posterior_segment) {
                         pending_band_action_acquisition.clear();
                         if (pending_band_action.stage(
                                 config.acquisition, accepted_positions,
-                                trial_positions,
-                                band_objective.imageDof())) {
+                                trial_positions, band_objective.imageDof())) {
                             EigenMatrix action_covariance;
                             if (calculateBandActionPosteriorCovariance(
                                     trial_positions, action_covariance)) {
@@ -9950,8 +9811,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             }
                             if (!pending_band_action_acquisition) {
                                 pending_band_action_acquisition =
-                                    std::move(
-                                        proposal_decision.acquisition);
+                                    std::move(proposal_decision.acquisition);
                             }
                             if (pending_band_action_acquisition) {
                                 rejected_proposal_acquisition =
@@ -10006,13 +9866,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         path.numImages());
                 if (drift_diagnostic_kernel && !drift_diagnostic_radius &&
                     !drift_diagnostic_cycle) {
-                    accepted_drift_kind = detail::OieAcceptedDriftKind::
-                        PredictionKernelBoundary;
+                    accepted_drift_kind =
+                        detail::OieAcceptedDriftKind::PredictionKernelBoundary;
                 }
             }
             if (keep_certified_drift_advance &&
-                !detail::shouldLatchRejectedProposalAcquisition(
-                    certified, drift_break)) {
+                !detail::shouldLatchRejectedProposalAcquisition(certified,
+                                                                drift_break)) {
                 // A kernel-support break on the very first step from a
                 // measured image means the model predicts nowhere the
                 // band can go: the point just past the support boundary
@@ -10039,13 +9899,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                 boundary_point;
                         }
                         if (config.verbose && log_rank == 0) {
-                            neb_log() << "[drift] outer=" << outer
-                                      << " boundary image=" << max_drift_image
-                                      << " trained=" << boundary_trained
-                                      << " staged="
-                                      << static_cast<bool>(
-                                             rejected_proposal_acquisition)
-                                      << std::endl;
+                            neb_log()
+                                << "[drift] outer=" << outer
+                                << " boundary image=" << max_drift_image
+                                << " trained=" << boundary_trained << " staged="
+                                << static_cast<bool>(
+                                       rejected_proposal_acquisition)
+                                << std::endl;
                         }
                     }
                 }
@@ -10060,9 +9920,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 // directly (the bisected certifier output is only
                 // relevant when the per-step certifier rejected).
                 const bool use_rejected_certification_positions =
-                    !drift_break &&
-                    rejected_certification_positions.size() ==
-                        proposal_positions.size();
+                    !drift_break && rejected_certification_positions.size() ==
+                                        proposal_positions.size();
                 // Kernel-stuck stall: an image outside kernel support
                 // breaks the inner loop at step zero and the trust
                 // certifier vetoes even its downhill motion, so the
@@ -10084,14 +9943,11 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 // gives it precedence over the certificate arms, whose
                 // targets are unreachable until the band can move
                 // again.
-                if (kernel_stuck_stall &&
-                    kernel_support_break_image > 0 &&
+                if (kernel_stuck_stall && kernel_support_break_image > 0 &&
                     kernel_support_break_image < path.numImages() - 1) {
-                    accepted_drift_priority_idx =
-                        kernel_support_break_image;
+                    accepted_drift_priority_idx = kernel_support_break_image;
                     accepted_drift_kind =
-                        detail::OieAcceptedDriftKind::
-                            PredictionKernelBoundary;
+                        detail::OieAcceptedDriftKind::PredictionKernelBoundary;
                 }
                 Eigen::VectorXd acquisition_positions =
                     kernel_stuck_stall ? accepted_positions
@@ -10112,15 +9968,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 // model (lengthscales at the bound, posterior ==
                 // prior) and the outer loop spins without information gain.
                 if (!kernel_stuck_stall) {
-                    (void)projectProposalToOuterTrust(
-                        acquisition_positions);
+                    (void)projectProposalToOuterTrust(acquisition_positions);
                 }
-                std::vector<double> acquisition_per_image_var(
-                    path.numImages(), 0.0);
+                std::vector<double> acquisition_per_image_var(path.numImages(),
+                                                              0.0);
                 std::vector<double> acquisition_energy_var(path.numImages(),
                                                            0.0);
-                int acquisition_var_idx =
-                    drift_break ? max_drift_image : -1;
+                int acquisition_var_idx = drift_break ? max_drift_image : -1;
                 {
                     band_objective.setPositions(acquisition_positions);
                     if (band_objective.refresh(false)) {
@@ -10129,18 +9983,16 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                 /*force_global_only=*/true);
                         for (int i = 1; i < path.numImages() - 1; ++i) {
                             acquisition_energy_var[i] =
-                                acquisition_variance_probe.per_image[i]
-                                    .energy;
+                                acquisition_variance_probe.per_image[i].energy;
                             acquisition_per_image_var[i] =
                                 detail::observationGradientVarianceTrace(
-                                    acquisition_variance_probe
-                                        .per_image[i]);
+                                    acquisition_variance_probe.per_image[i]);
                         }
                         if (detail::shouldProbeRejectedProposalVariance(
                                 certified, drift_break)) {
                             acquisition_var_idx =
-                                acquisition_variance_probe
-                                    .max_gradient_trace.second;
+                                acquisition_variance_probe.max_gradient_trace
+                                    .second;
                         }
                     }
                 }
@@ -10170,18 +10022,16 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                        acquisition_noise_floor
                                    ? 1
                                    : 0);
-                    double variance_margin =
-                        detail::sanitizePosteriorVariance(
-                            acquisition_per_image_var[i]) /
-                        variance_scale;
+                    double variance_margin = detail::sanitizePosteriorVariance(
+                                                 acquisition_per_image_var[i]) /
+                                             variance_scale;
                     double trust_margin = 0.0;
                     const Eigen::Index offset =
                         static_cast<Eigen::Index>(i - 1) * image_dof;
-                    if (image_dof > 0 && offset + image_dof <=
-                                             acquisition_positions.size()) {
+                    if (image_dof > 0 &&
+                        offset + image_dof <= acquisition_positions.size()) {
                         const Eigen::VectorXd proposal_image_positions =
-                            acquisition_positions.segment(offset,
-                                                          image_dof);
+                            acquisition_positions.segment(offset, image_dof);
                         const gpr::Observation* trust_obs = &training_obs;
                         const gpr::TrustRadius* trust_model = &trust;
                         if (session && localEligible(i) &&
@@ -10203,10 +10053,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                 trust_model->distanceToTraining(
                                     proposal_image_positions);
                             if (std::isfinite(distance)) {
-                                trust_margin =
-                                    (trust_threshold > 0.0)
-                                        ? distance / trust_threshold
-                                        : distance;
+                                trust_margin = (trust_threshold > 0.0)
+                                                   ? distance / trust_threshold
+                                                   : distance;
                             }
                         }
                     }
@@ -10217,16 +10066,14 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 if (config.restricted_variance_acquisition) {
                     inner_rejected_target =
                         detail::selectRestrictedVarianceAcquisitionTarget(
-                            acquisition_positions,
-                            band_objective.imageDof(),
-                            acquisition_energy_var,
-                            acquisition_noise_floor, training_obs);
+                            acquisition_positions, band_objective.imageDof(),
+                            acquisition_energy_var, acquisition_noise_floor,
+                            training_obs);
                 }
                 if (!inner_rejected_target) {
                     inner_rejected_target =
                         detail::selectRejectedProposalAcquisitionTarget(
-                            acquisition_positions,
-                            band_objective.imageDof(),
+                            acquisition_positions, band_objective.imageDof(),
                             proposal_acquisition_score, proposal_eligible,
                             training_obs,
                             adjacent_mep_recovery_active
@@ -10244,9 +10091,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 // outer, no target; irc 11_trans_butadiene ocineb: break
                 // at image 12 while the score picked image 1 off-band for
                 // 950 outers and 1053 calls).
-                if (drift_break &&
-                    drift_diagnostic_kernel && accepted_inner_steps == 0 &&
-                    max_drift_image > 0 &&
+                if (drift_break && drift_diagnostic_kernel &&
+                    accepted_inner_steps == 0 && max_drift_image > 0 &&
                     max_drift_image < path.numImages() - 1) {
                     const Eigen::Index dof = band_objective.imageDof();
                     const Eigen::Index off =
@@ -10275,9 +10121,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             {
                 const std::vector<double> ei_energy_variance =
                     computeGlobalEnergyVariances();
-                std::vector<double> ei_energy(path.numImages(),
-                                              std::numeric_limits<double>::
-                                                  quiet_NaN());
+                std::vector<double> ei_energy(
+                    path.numImages(), std::numeric_limits<double>::quiet_NaN());
                 std::vector<double> ei_var(path.numImages(), 0.0);
                 std::vector<char> ei_eligible(path.numImages(), 0);
                 const double ei_noise = std::max(0.0, gp.getSigma2());
@@ -10287,15 +10132,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     ei_eligible[i] =
                         !detail::hasPosition(training_obs,
                                              path.image(i).positions) &&
-                        detail::sanitizePosteriorVariance(ei_var[i]) >
-                            ei_noise;
+                        detail::sanitizePosteriorVariance(ei_var[i]) > ei_noise;
                 }
                 const int ei_img = detail::selectExpectedImprovementImage(
                     ei_energy, ei_var, ei_eligible);
                 double ei_score = 0.0;
                 if (ei_img > 0 && ei_img < path.numImages() - 1) {
-                    double mu_best =
-                        -std::numeric_limits<double>::infinity();
+                    double mu_best = -std::numeric_limits<double>::infinity();
                     for (int i = 1; i < path.numImages() - 1; ++i) {
                         if (std::isfinite(ei_energy[i]) &&
                             ei_energy[i] > mu_best) {
@@ -10327,7 +10170,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             const auto& active = band_objective.activeImages();
             int inactive = 0;
             for (int i = 1; i < path.numImages() - 1; ++i) {
-                if (i < static_cast<int>(active.size()) && !active[i]) ++inactive;
+                if (i < static_cast<int>(active.size()) && !active[i])
+                    ++inactive;
             }
             int max_force_image = -1;
             double max_force = 0.0;
@@ -10338,9 +10182,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     max_force_image = i;
                 }
             }
-            neb_log() << "[inner-exit] outer=" << outer << " exit=" << inner_exit
-                      << " inner=" << inner << " accepted=" << accepted_inner_steps
-                      << " force_inf="
+            neb_log() << "[inner-exit] outer=" << outer
+                      << " exit=" << inner_exit << " inner=" << inner
+                      << " accepted=" << accepted_inner_steps << " force_inf="
                       << (exit_force.size() > 0
                               ? exit_force.lpNorm<Eigen::Infinity>()
                               : std::numeric_limits<double>::quiet_NaN())
@@ -10352,8 +10196,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                       << " drift_radius=" << drift_diagnostic_radius
                       << " drift_cycle=" << drift_diagnostic_cycle
                       << " drift_priority=" << accepted_drift_priority_idx
-                      << " drift_kind="
-                      << static_cast<int>(accepted_drift_kind) << std::endl;
+                      << " drift_kind=" << static_cast<int>(accepted_drift_kind)
+                      << std::endl;
         }
         if (adjacent_mep_recovery_active &&
             !adjacent_mep_recovery.hasPendingTrial() &&
@@ -10391,8 +10235,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         const double relaxed_gp_force = relaxation_inner;
         const bool retain_restart_snapshot =
             detail::shouldRetainOieRestartSnapshot(
-                ci_active, inner_exit, accepted_inner_steps,
-                relaxed_gp_force, measured_reparam_restart_protected);
+                ci_active, inner_exit, accepted_inner_steps, relaxed_gp_force,
+                measured_reparam_restart_protected);
         if (!ci_active && retain_restart_snapshot) {
             latest_equal_positions = snapshotPathPositions();
             have_latest_equal_positions = true;
@@ -10423,8 +10267,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         double max_chain_var = 0.0;
         int max_var_idx = 1;
         const int n_im = path.numImages();
-        double selected_imspe_score =
-            std::numeric_limits<double>::quiet_NaN();
+        double selected_imspe_score = std::numeric_limits<double>::quiet_NaN();
         double imspe_chain_trace = std::numeric_limits<double>::quiet_NaN();
         std::vector<double> per_image_var(n_im, 0.0);
         std::vector<double> per_image_gradient_var(n_im, 0.0);
@@ -10479,39 +10322,36 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         max_var_idx = variance_probe.max_energy.second;
         const std::vector<char> current_band_observed =
             currentBandObservationMask();
-        const auto joint_readiness =
-            detail::assessOieBandPosteriorReadiness(
-                variance_probe.force_certification_per_image,
-                uncertainty_threshold,
-                detail::effectiveModelNoiseTolerance(config),
-                gp.getSigma2(), current_band_observed);
+        const auto joint_readiness = detail::assessOieBandPosteriorReadiness(
+            variance_probe.force_certification_per_image, uncertainty_threshold,
+            detail::effectiveModelNoiseTolerance(config), gp.getSigma2(),
+            current_band_observed);
         const auto reported_joint_readiness =
             detail::assessOieBandPosteriorReadiness(
                 variance_probe.per_image, uncertainty_threshold,
-                detail::effectiveModelNoiseTolerance(config),
-                gp.getSigma2(), current_band_observed);
-        auto imageLocalTrustDistance =
-            [&](int image_idx, const Eigen::VectorXd& positions) {
-                const gpr::Observation* trust_obs = &training_obs;
-                const gpr::TrustRadius* trust_model = &trust;
-                if (session && localEligible(image_idx) &&
-                    image_idx <
-                        static_cast<int>(session->image_models.size())) {
-                    const auto& image_obs =
-                        session->image_models[image_idx].observations();
-                    if (image_obs.R.rows() > 0) {
-                        image_trust.setTrainingData(image_obs.R);
-                        trust_obs = &image_obs;
-                        trust_model = &image_trust;
-                    }
+                detail::effectiveModelNoiseTolerance(config), gp.getSigma2(),
+                current_band_observed);
+        auto imageLocalTrustDistance = [&](int image_idx,
+                                           const Eigen::VectorXd& positions) {
+            const gpr::Observation* trust_obs = &training_obs;
+            const gpr::TrustRadius* trust_model = &trust;
+            if (session && localEligible(image_idx) &&
+                image_idx < static_cast<int>(session->image_models.size())) {
+                const auto& image_obs =
+                    session->image_models[image_idx].observations();
+                if (image_obs.R.rows() > 0) {
+                    image_trust.setTrainingData(image_obs.R);
+                    trust_obs = &image_obs;
+                    trust_model = &image_trust;
                 }
-                if (detail::hasPosition(*trust_obs, positions)) return 0.0;
-                if (trust_obs->R.rows() == 0 ||
-                    trust_obs->R.cols() != positions.size()) {
-                    return std::numeric_limits<double>::infinity();
-                }
-                return trust_model->distanceToTraining(positions);
-            };
+            }
+            if (detail::hasPosition(*trust_obs, positions)) return 0.0;
+            if (trust_obs->R.rows() == 0 ||
+                trust_obs->R.cols() != positions.size()) {
+                return std::numeric_limits<double>::infinity();
+            }
+            return trust_model->distanceToTraining(positions);
+        };
         auto candidatePosteriorVariance =
             [&](int image_idx, const Eigen::VectorXd& positions) {
                 gpr::Observation probe;
@@ -10556,8 +10396,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             std::vector<double> energies(path.numImages(), 0.0);
             std::vector<double> force_norm(path.numImages(), 0.0);
             for (int i = 0; i < path.numImages(); ++i) {
-                energies[static_cast<std::size_t>(i)] =
-                    path.image(i).energy;
+                energies[static_cast<std::size_t>(i)] = path.image(i).energy;
                 if (i > 0 && i < path.numImages() - 1) {
                     force_norm[static_cast<std::size_t>(i)] =
                         path.nebForce(i).norm();
@@ -10570,30 +10409,27 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 .image_index;
         };
         if (pending_fixed_point.active()) {
-            pending_fixed_point.acquisition =
-                selectFixedPointProposalTarget(
-                    pending_fixed_point.candidate_positions,
-                    fixedPointTpePreferredImage());
+            pending_fixed_point.acquisition = selectFixedPointProposalTarget(
+                pending_fixed_point.candidate_positions,
+                fixedPointTpePreferredImage());
             // An empty fixed-point selection must not erase a target the
             // inner phase staged (the support-boundary point): that is
             // the new information the campaign is looking for.
             if (pending_fixed_point.acquisition ||
                 !rejected_proposal_acquisition) {
-                rejected_proposal_acquisition =
-                    pending_fixed_point.acquisition;
+                rejected_proposal_acquisition = pending_fixed_point.acquisition;
             }
             if (config.verbose && log_rank == 0) {
-                neb_log() << "[fixed-point] outer=" << outer
-                          << " selection=" << pending_fixed_point.acquisition.image_index
+                neb_log() << "[fixed-point] outer=" << outer << " selection="
+                          << pending_fixed_point.acquisition.image_index
                           << " rejected_target="
                           << rejected_proposal_acquisition.image_index
                           << std::endl;
             }
         }
-        const bool variance_exceeded =
-            classic_oie_relaxation
-                ? !joint_readiness.force_resolved
-                : !joint_readiness.resolved();
+        const bool variance_exceeded = classic_oie_relaxation
+                                           ? !joint_readiness.force_resolved
+                                           : !joint_readiness.resolved();
         {
             // Phase 1 acquisition dispatch. config.acquisition
             // picks the interior image to oracle next:
@@ -10620,8 +10456,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 !joint_readiness.resolved()) {
                 acquisition_score = joint_readiness.per_image_deficit;
                 max_var_idx = joint_readiness.acquisition_image;
-            } else if (config.acquisition ==
-                       AcquisitionType::MaxVariance) {
+            } else if (config.acquisition == AcquisitionType::MaxVariance) {
                 for (int i = 1; i < n_im - 1; ++i) {
                     const double score = per_image_gradient_var[i];
                     acquisition_score[i] = score;
@@ -10636,11 +10471,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 // channel at its geometry. The score is the force-trace
                 // reduction from that complete D+1 conditioning block
                 // over the complete interior-band force posterior.
-                EigenMatrix chain_pos(n_im - 2,
-                                      path.image(0).positions.size());
+                EigenMatrix chain_pos(n_im - 2, path.image(0).positions.size());
                 for (int i = 1; i < n_im - 1; ++i) {
-                    chain_pos.row(i - 1) =
-                        path.image(i).positions.transpose();
+                    chain_pos.row(i - 1) = path.image(i).positions.transpose();
                 }
                 // Per-image probes earlier this outer iter may have
                 // switched the DistributedState's active model away
@@ -10653,8 +10486,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     session->ensureSingletonForGlobal();
                 }
                 EigenMatrix K_post;
-                gp.calculateObservationPosteriorCovariance(chain_pos,
-                                                           K_post);
+                gp.calculateObservationPosteriorCovariance(chain_pos, K_post);
                 std::vector<Eigen::Index> target_queries(
                     static_cast<std::size_t>(chain_pos.rows()));
                 std::iota(target_queries.begin(), target_queries.end(),
@@ -10692,8 +10524,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     const double mu = path.image(i).energy;
                     const double sigma =
                         std::sqrt(std::max(0.0, per_image_var[i]));
-                    const double score = detail::expectedImprovementScore(
-                        mu, mu_best, sigma);
+                    const double score =
+                        detail::expectedImprovementScore(mu, mu_best, sigma);
                     acquisition_score[i] = score;
                     if (std::isfinite(score) && score > best_score) {
                         best_score = score;
@@ -10709,9 +10541,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 for (int i = 1; i < n_im - 1; ++i) {
                     const double v_minus =
                         (i - 1 >= 1) ? per_image_gradient_var[i - 1] : 0.0;
-                    const double v_plus =
-                        (i + 1 <= n_im - 2) ? per_image_gradient_var[i + 1]
-                                            : 0.0;
+                    const double v_plus = (i + 1 <= n_im - 2)
+                                              ? per_image_gradient_var[i + 1]
+                                              : 0.0;
                     const double v_triplet =
                         per_image_gradient_var[i] + v_minus + v_plus;
                     const double f_neb = path.nebForce(i).norm();
@@ -10729,8 +10561,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 max_var_idx = variance_probe.max_energy.second;
             }
             max_var_idx = detail::selectUnobservedAcquisitionIndex(
-                acquisition_score, acquisition_eligible,
-                acquisition_positions, training_obs, max_var_idx);
+                acquisition_score, acquisition_eligible, acquisition_positions,
+                training_obs, max_var_idx);
             if (config.acquisition == AcquisitionType::IMSPE &&
                 max_var_idx > 0 && max_var_idx < n_im) {
                 selected_imspe_score = acquisition_score[max_var_idx];
@@ -10766,20 +10598,19 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 ? path.highestEnergyImageIndexPreferring(prev_ci)
                 : path.highestEnergyImageIndex();
         const double ci_candidate_gp_force =
-            (ci_candidate_idx > 0 &&
-             ci_candidate_idx < path.numImages() - 1)
+            (ci_candidate_idx > 0 && ci_candidate_idx < path.numImages() - 1)
                 ? path.nebForce(ci_candidate_idx).norm()
                 : std::numeric_limits<double>::infinity();
         std::vector<char> image_evaluated(path.numImages(), 0);
         std::vector<char> image_observed_current(path.numImages(), 0);
-        std::vector<char> image_posterior_certified_current(
-            path.numImages(), 0);
+        std::vector<char> image_posterior_certified_current(path.numImages(),
+                                                            0);
         auto current_observation_state =
             detail::restoreOieCurrentObservationsAndMarker(
                 training_obs, path, ci_active, ci_candidate_idx,
                 certified_ci_idx_at_outer_start, per_image_var,
-                config.ucb_kappa, uncertainty_threshold,
-                image_observed_current, image_evaluated,
+                config.ucb_kappa, uncertainty_threshold, image_observed_current,
+                image_evaluated,
                 /*require_true_handover_certificate=*/true,
                 protected_oie_ci_idx);
         int ci_idx = current_observation_state.ci_idx;
@@ -10806,32 +10637,28 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 chain_max = std::max(chain_max, v);
             }
             session->last_max_chain_energy_variance =
-                any_var ? chain_max
-                        : std::numeric_limits<double>::quiet_NaN();
+                any_var ? chain_max : std::numeric_limits<double>::quiet_NaN();
         }
         const double current_true_activation_force =
             detail::oieCurrentTrueForceCertificate(path, image_evaluated,
                                                    image_observed_current);
         const double ci_candidate_variance =
             ci_candidate_idx >= 0 &&
-                    ci_candidate_idx <
-                        static_cast<int>(per_image_var.size())
+                    ci_candidate_idx < static_cast<int>(per_image_var.size())
                 ? per_image_var[ci_candidate_idx]
                 : std::numeric_limits<double>::infinity();
         const bool ci_band_force_gate_ready =
-            ci_active || detail::shouldActivateClimbingImage(
-                             config, /*ci_active=*/false, outer,
-                             relaxation_inner, f0_baseline,
-                             ci_candidate_variance);
-        const auto activation_state =
-            detail::updateOieClimbingImageActivation(
-                config, path, ci_active, per_image_var,
-                config.ucb_kappa, uncertainty_threshold,
-                protected_oie_ci_idx > 0 ? protected_oie_ci_idx
-                : transition_focal_handoff
-                    ? config.oracle_transition_focal_image
-                    : -1,
-                ci_band_force_gate_ready);
+            ci_active ||
+            detail::shouldActivateClimbingImage(
+                config, /*ci_active=*/false, outer, relaxation_inner,
+                f0_baseline, ci_candidate_variance);
+        const auto activation_state = detail::updateOieClimbingImageActivation(
+            config, path, ci_active, per_image_var, config.ucb_kappa,
+            uncertainty_threshold,
+            protected_oie_ci_idx > 0   ? protected_oie_ci_idx
+            : transition_focal_handoff ? config.oracle_transition_focal_image
+                                       : -1,
+            ci_band_force_gate_ready);
         ci_active = activation_state.ci_active;
         ci_idx = activation_state.ci_idx;
 
@@ -10879,10 +10706,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 i < static_cast<int>(per_image_var.size())
                     ? per_image_var[i]
                     : std::numeric_limits<double>::infinity();
-            const double force =
-                (i > 0 && i < path.numImages() - 1)
-                    ? path.nebForce(i).norm()
-                    : std::numeric_limits<double>::infinity();
+            const double force = (i > 0 && i < path.numImages() - 1)
+                                     ? path.nebForce(i).norm()
+                                     : std::numeric_limits<double>::infinity();
             if (detail::posteriorCertifiesCurrentImage(
                     ci_active, ci_idx, i, force, variance,
                     uncertainty_threshold, config.conv_tol)) {
@@ -10915,9 +10741,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             detail::shouldSampleCurrentChainForCiActivation(
                 config, ci_active, outer, current_true_activation_force,
                 f0_baseline);
-        const int ci_activation_priority_idx =
-            ci_activation_triplet_idx > 0 ? ci_activation_triplet_idx
-                                          : ci_candidate_idx;
+        const int ci_activation_priority_idx = ci_activation_triplet_idx > 0
+                                                   ? ci_activation_triplet_idx
+                                                   : ci_candidate_idx;
         const bool valid_current_ci =
             ci_active && ci_idx > 0 && ci_idx < path.numImages() - 1;
         const double current_ci_gp_force =
@@ -10930,9 +10756,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             bool controller_requests_handoff =
                 config.outer_iter_hook != nullptr;
             if (config.current_ci_oracle_priority) {
-                controller_requests_handoff =
-                    config.current_ci_oracle_priority(path, ci_idx, outer,
-                                                      current_ci_gp_force);
+                controller_requests_handoff = config.current_ci_oracle_priority(
+                    path, ci_idx, outer, current_ci_gp_force);
             }
             return detail::shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
                 controller_requests_handoff, ci_active, ci_idx,
@@ -10947,15 +10772,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                          config.ucb_kappa);
         const bool ci_convergence_needs_oracle =
             valid_current_ci && config.climbing_image_converged_only &&
-            ci_candidate_idx == ci_idx &&
-            ci_candidate_posterior_confident &&
+            ci_candidate_idx == ci_idx && ci_candidate_posterior_confident &&
             detail::shouldRequestOieSaddleForceConfirmation(
                 detail::oieSaddleForceLowerConfidenceBound(
                     current_ci_gp_force,
                     ci_candidate_idx >= 0 &&
                             ci_candidate_idx <
-                                static_cast<int>(
-                                    per_image_gradient_var.size())
+                                static_cast<int>(per_image_gradient_var.size())
                         ? per_image_gradient_var[ci_candidate_idx]
                         : 0.0,
                     config.ucb_kappa),
@@ -10964,8 +10787,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             ci_candidate_idx >= 0 &&
             ci_candidate_idx <
                 static_cast<int>(image_observed_current.size()) &&
-            image_observed_current[static_cast<std::size_t>(
-                ci_candidate_idx)];
+            image_observed_current[static_cast<std::size_t>(ci_candidate_idx)];
         const double ci_handover_force_tolerance =
             config.ci_activation_tol > 0.0 &&
                     std::isfinite(config.ci_activation_tol)
@@ -11055,8 +10877,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         isolated_proposal[static_cast<std::size_t>(
                             fixed_image)],
                         *local_observations);
-                    const int measured_step_index =
-                        candidates.empty() ? -1 : 0;
+                    const int measured_step_index = candidates.empty() ? -1 : 0;
                     int secant_backtrack_index = -1;
                     if (recovery_growth_backtrack_target &&
                         recovery_growth_backtrack_target.image_index ==
@@ -11066,8 +10887,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             [&](const Eigen::VectorXd& candidate) {
                                 return detail::positionsCoincide(
                                     candidate,
-                                    recovery_growth_backtrack_target
-                                        .positions);
+                                    recovery_growth_backtrack_target.positions);
                             });
                         if (existing == candidates.end()) {
                             secant_backtrack_index =
@@ -11075,9 +10895,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             candidates.push_back(
                                 recovery_growth_backtrack_target.positions);
                         } else {
-                            secant_backtrack_index =
-                                static_cast<int>(std::distance(
-                                    candidates.begin(), existing));
+                            secant_backtrack_index = static_cast<int>(
+                                std::distance(candidates.begin(), existing));
                         }
                     }
                     recovery_growth_candidate_count = candidates.size();
@@ -11093,34 +10912,31 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         std::numeric_limits<double>::quiet_NaN());
                     for (std::size_t index = 0; index < candidates.size();
                          ++index) {
-                        const Eigen::VectorXd& candidate =
-                            candidates[index];
+                        const Eigen::VectorXd& candidate = candidates[index];
                         Eigen::VectorXd proposed = candidate;
                         (void)detail::clipImageToOuterTrust(
                             proposed, *trust_obs, *trust_model,
                             trust_threshold);
-                        const bool trusted =
-                            detail::isImageWithinTrainingTrust(
-                                proposed, *trust_obs, *trust_model,
-                                trust_threshold);
+                        const bool trusted = detail::isImageWithinTrainingTrust(
+                            proposed, *trust_obs, *trust_model,
+                            trust_threshold);
                         const bool distinct_from_chain =
                             !detail::positionsCoincide(
-                                proposed,
-                                path.image(fixed_image).positions);
-                        const bool duplicate_candidate = std::any_of(
-                            admissible_candidates.begin(),
-                            admissible_candidates.end(),
-                            [&](const Eigen::VectorXd& existing) {
-                                return detail::positionsCoincide(existing,
-                                                                 proposed);
-                            });
+                                proposed, path.image(fixed_image).positions);
+                        const bool duplicate_candidate =
+                            std::any_of(admissible_candidates.begin(),
+                                        admissible_candidates.end(),
+                                        [&](const Eigen::VectorXd& existing) {
+                                            return detail::positionsCoincide(
+                                                existing, proposed);
+                                        });
                         if (!trusted || !distinct_from_chain ||
                             duplicate_candidate ||
                             detail::hasPosition(training_obs, proposed)) {
                             continue;
                         }
-                        const double variance = candidatePosteriorVariance(
-                            fixed_image, proposed);
+                        const double variance =
+                            candidatePosteriorVariance(fixed_image, proposed);
                         const double trust_distance =
                             trust_model->distanceToTraining(proposed);
                         if (!std::isfinite(variance) ||
@@ -11140,8 +10956,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             candidate_trust_distances, measured_step_index,
                             secant_backtrack_index);
                     if (selected_candidate >= 0) {
-                        recovery_model_growth_target.image_index =
-                            fixed_image;
+                        recovery_model_growth_target.image_index = fixed_image;
                         recovery_model_growth_target.positions =
                             proposed_candidates[static_cast<std::size_t>(
                                 selected_candidate)];
@@ -11149,8 +10964,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             candidate_variances[static_cast<std::size_t>(
                                 selected_candidate)];
                         recovery_growth_trust_distance =
-                            candidate_trust_distances[static_cast<
-                                std::size_t>(selected_candidate)];
+                            candidate_trust_distances[static_cast<std::size_t>(
+                                selected_candidate)];
                     }
                     if (secant_backtrack_index >= 0 &&
                         selected_candidate != secant_backtrack_index) {
@@ -11182,9 +10997,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 adjacent_mep_recovery_active
                     ? adjacent_mep_recovery.targetImage()
                     : -1,
-                adjacent_mep_recovery_active
-                    ? adjacent_mep_recovery.deficit()
-                    : 0.0);
+                adjacent_mep_recovery_active ? adjacent_mep_recovery.deficit()
+                                             : 0.0);
         const double current_chain_certificate_deficit =
             current_chain_certificate.deficit;
         const int certificate_chain_priority_idx =
@@ -11195,8 +11009,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     : ci_activation_priority_idx,
                 ci_certificate_deficit, current_chain_certificate_deficit,
                 saddle_handoff_needs_ci_oracle,
-                ci_candidate_handover_needs_oracle,
-                ci_convergence_needs_oracle,
+                ci_candidate_handover_needs_oracle, ci_convergence_needs_oracle,
                 current_chain_certificate.image_index,
                 detail::isAcceptedDriftCurrentChainPriorityPending(
                     accepted_drift_priority_idx, path.numImages(),
@@ -11223,34 +11036,28 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         const bool local_recovery_acquisition_hold =
             local_recovery_suppresses_replaceable_work;
         const detail::OieOracleTargetPlanner oracle_target_planner(
-            path.numImages(), frozen_sweep, ci_active, ci_idx,
-            image_evaluated, image_observed_current,
-            image_posterior_certified_current, per_image_var,
-            std::max(0.0, gp.getSigma2()), local_recovery_image,
+            path.numImages(), frozen_sweep, ci_active, ci_idx, image_evaluated,
+            image_observed_current, image_posterior_certified_current,
+            per_image_var, std::max(0.0, gp.getSigma2()), local_recovery_image,
             fixed_image_lease.allow_replaceable_acquisition);
         const detail::ProposalAcquisitionTarget no_rejected_action;
         const detail::ProposalAcquisitionTarget& planner_rejected_target =
-            pending_band_action_acquisition
-                ? no_rejected_action
-                : rejected_proposal_acquisition;
-        auto local_oracle_decision =
-            oracle_target_planner.selectPriorityTarget(
-                planner_rejected_target, variance_exceeded,
-                max_var_idx, oracle_chain_priority_idx,
-                detail::OieAcceptedDriftTarget{accepted_drift_priority_idx,
-                                               accepted_drift_kind},
-                ci_activation_needs_oracle ||
-                    saddle_handoff_needs_ci_oracle ||
-                    ci_candidate_handover_needs_oracle ||
-                    ci_convergence_needs_oracle ||
-                    classic_ci_current_row_required,
-                pending_band_action_acquisition);
+            pending_band_action_acquisition ? no_rejected_action
+                                            : rejected_proposal_acquisition;
+        auto local_oracle_decision = oracle_target_planner.selectPriorityTarget(
+            planner_rejected_target, variance_exceeded, max_var_idx,
+            oracle_chain_priority_idx,
+            detail::OieAcceptedDriftTarget{accepted_drift_priority_idx,
+                                           accepted_drift_kind},
+            ci_activation_needs_oracle || saddle_handoff_needs_ci_oracle ||
+                ci_candidate_handover_needs_oracle ||
+                ci_convergence_needs_oracle || classic_ci_current_row_required,
+            pending_band_action_acquisition);
         if (current_band_acquisition_image > 0) {
             local_oracle_decision =
                 oracle_target_planner
                     .selectRequiredCurrentChainMeasurementTarget(
-                        local_oracle_decision,
-                        current_band_acquisition_image);
+                        local_oracle_decision, current_band_acquisition_image);
         }
         if (recovery_stencil_measurement_image >= 0) {
             local_oracle_decision =
@@ -11280,8 +11087,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             }
         }
         const bool force_residual_unresolved =
-            residual_max_force_image > 0 &&
-            std::isfinite(force_residual_tol) && force_residual_tol > 0.0 &&
+            residual_max_force_image > 0 && std::isfinite(force_residual_tol) &&
+            force_residual_tol > 0.0 &&
             residual_max_band_force > force_residual_tol;
         // The force-residual remeasure carries an anti-thrash rule that
         // drops a rejected proposal whose image already holds current
@@ -11320,26 +11127,25 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         if (config.verbose && log_rank == 0) {
             // Planner stage trace: which stage produced the target and
             // whether the residual remeasure rule replaced it.
-            neb_log() << "[acq-plan] outer=" << outer << " priority="
-                      << priority_decision_for_log.image_index << "/"
-                      << detail::oieOracleSelectionArmName(
-                             priority_decision_for_log.arm)
-                      << " after_residual=" << local_oracle_decision.image_index
-                      << "/"
-                      << detail::oieOracleSelectionArmName(
-                             local_oracle_decision.arm)
-                      << " rejected_target="
-                      << rejected_proposal_acquisition.image_index
-                      << " off_band=" << rejected_targets_off_band_position
-                      << " residual_image=" << residual_max_force_image
-                      << " residual_force=" << residual_max_band_force
-                      << " mep_pending=" << adjacent_mep_trial_pending
-                      << " mep_trained="
-                      << (rejected_proposal_acquisition.positions.size() > 0 &&
-                          detail::hasPosition(
-                              training_obs,
-                              rejected_proposal_acquisition.positions))
-                      << std::endl;
+            neb_log()
+                << "[acq-plan] outer=" << outer
+                << " priority=" << priority_decision_for_log.image_index << "/"
+                << detail::oieOracleSelectionArmName(
+                       priority_decision_for_log.arm)
+                << " after_residual=" << local_oracle_decision.image_index
+                << "/"
+                << detail::oieOracleSelectionArmName(local_oracle_decision.arm)
+                << " rejected_target="
+                << rejected_proposal_acquisition.image_index
+                << " off_band=" << rejected_targets_off_band_position
+                << " residual_image=" << residual_max_force_image
+                << " residual_force=" << residual_max_band_force
+                << " mep_pending=" << adjacent_mep_trial_pending
+                << " mep_trained="
+                << (rejected_proposal_acquisition.positions.size() > 0 &&
+                    detail::hasPosition(
+                        training_obs, rejected_proposal_acquisition.positions))
+                << std::endl;
         }
         int tpe_candidate_idx = -1;
         int tpe_eligible_count = 0;
@@ -11375,8 +11181,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 }
             }
             const double tpe_noise_floor = std::max(0.0, gp.getSigma2());
-            std::vector<char> tpe_eligible(
-                static_cast<std::size_t>(n_im_tpe), 0);
+            std::vector<char> tpe_eligible(static_cast<std::size_t>(n_im_tpe),
+                                           0);
             for (int i = 1; i < n_im_tpe - 1; ++i) {
                 const bool clears_noise_floor =
                     !(tpe_noise_floor > 0.0) ||
@@ -11387,8 +11193,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     !image_evaluated[static_cast<std::size_t>(i)] &&
                     !image_observed_current[static_cast<std::size_t>(i)] &&
                     clears_noise_floor;
-                tpe_eligible[static_cast<std::size_t>(i)] =
-                    informative ? 1 : 0;
+                tpe_eligible[static_cast<std::size_t>(i)] = informative ? 1 : 0;
                 if (informative) ++tpe_eligible_count;
             }
             tpe_objective = oie::tpeObjectiveForSaddleState(
@@ -11399,8 +11204,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             const oie::AcquisitionPolicy tpe_policy(std::move(tpe_eligible),
                                                     tpe_objective);
             const oie::TpePickResult tpe = tpe_policy.selectTpeOracleTarget(
-                tpe_energies, per_image_var, tpe_force,
-                per_image_gradient_var,
+                tpe_energies, per_image_var, tpe_force, per_image_gradient_var,
                 outer + 1 + config.acquisition_seed_offset);
             tpe_candidate_idx = tpe.image_index;
             if (tpe.image_index >= 1 &&
@@ -11412,9 +11216,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             }
         }
         {
-            std::vector<double> ei_energy(path.numImages(),
-                                          std::numeric_limits<double>::
-                                              quiet_NaN());
+            std::vector<double> ei_energy(
+                path.numImages(), std::numeric_limits<double>::quiet_NaN());
             std::vector<char> ei_eligible(path.numImages(), 0);
             const double ei_noise = std::max(0.0, gp.getSigma2());
             for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -11444,13 +11247,12 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         // identifies the unresolved trust-certified output.
         if (config.acquisition == AcquisitionType::PSBAX && ci_active &&
             !frozen_sweep && !local_recovery_acquisition_hold &&
-            local_oracle_decision
-                .replaceableByPosteriorActionAcquisition()) {
+            local_oracle_decision.replaceableByPosteriorActionAcquisition()) {
             if (!psbax_action.target) {
                 if (session) session->ensureSingletonForGlobal();
                 const std::uint64_t posterior_seed =
-                    (static_cast<std::uint64_t>(
-                         outer + 1 + config.acquisition_seed_offset)
+                    (static_cast<std::uint64_t>(outer + 1 +
+                                                config.acquisition_seed_offset)
                      << 32) ^
                     static_cast<std::uint64_t>(path.numImages());
                 psbax_action = detail::proposePsBaxActionAcquisition(
@@ -11459,8 +11261,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     flattenedPositionsTrustCertified);
             }
             if (psbax_action.target) {
-                const Eigen::Index image_dof =
-                    path.image(0).positions.size();
+                const Eigen::Index image_dof = path.image(0).positions.size();
                 const double force_noise_floor =
                     static_cast<double>(image_dof) *
                     std::max(0.0, gp.getSigma2());
@@ -11480,8 +11281,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             detail::OieOracleSelectionArm::RecoveryModelGrowth;
         const bool local_oracle_performed = local_worst_idx >= 0;
         const bool local_oracle_uses_rejected_proposal =
-            local_oracle_performed &&
-            local_oracle_target_from_rejected_arm &&
+            local_oracle_performed && local_oracle_target_from_rejected_arm &&
             rejected_proposal_acquisition &&
             local_worst_idx == rejected_proposal_acquisition.image_index;
         const bool local_oracle_uses_recovery_growth_proposal =
@@ -11491,17 +11291,14 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             local_worst_idx == recovery_model_growth_target.image_index;
         const bool local_oracle_uses_psbax_action =
             local_oracle_performed &&
-            local_oracle_decision.arm ==
-                detail::OieOracleSelectionArm::PSBAX &&
+            local_oracle_decision.arm == detail::OieOracleSelectionArm::PSBAX &&
             psbax_action.target &&
             local_worst_idx == psbax_action.target.image_index;
         const bool local_oracle_uses_pending_band_action =
             local_oracle_performed &&
-            local_oracle_decision.arm ==
-                detail::OieOracleSelectionArm::PSBAX &&
+            local_oracle_decision.arm == detail::OieOracleSelectionArm::PSBAX &&
             pending_band_action_acquisition &&
-            local_worst_idx ==
-                pending_band_action_acquisition.image_index;
+            local_worst_idx == pending_band_action_acquisition.image_index;
         Eigen::VectorXd local_oracle_positions;
         if (local_oracle_performed) {
             local_oracle_positions =
@@ -11573,8 +11370,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     << detail::oieOracleSelectionArmName(
                            local_oracle_decision.arm)
                     << " recovery_hold=" << local_recovery_acquisition_hold
-                    << " recovery_owns="
-                    << local_recovery_owns_replaceable_work
+                    << " recovery_owns=" << local_recovery_owns_replaceable_work
                     << " recovery_suppresses="
                     << local_recovery_suppresses_replaceable_work
                     << " recovery_allows_replaceable="
@@ -11597,17 +11393,15 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     << recovery_growth_admissible_count
                     << " recovery_variance=" << recovery_growth_variance
                     << " recovery_trust_distance="
-                    << recovery_growth_trust_distance
-                    << " ci_marker=" << ci_idx
-                    << " ci_cand=" << ci_candidate_idx << " cand_confident="
-                    << ci_candidate_posterior_confident
+                    << recovery_growth_trust_distance << " ci_marker=" << ci_idx
+                    << " ci_cand=" << ci_candidate_idx
+                    << " cand_confident=" << ci_candidate_posterior_confident
                     << " cand_observed=" << ci_candidate_observed
                     << " handover_cert=" << ci_candidate_handover_certified
                     << " handover_targets="
                     << ci_candidate_handover_targets.size()
                     << " ci_deficit=" << ci_certificate_deficit
-                    << " chain_deficit="
-                    << current_chain_certificate_deficit
+                    << " chain_deficit=" << current_chain_certificate_deficit
                     << " chain_priority=" << oracle_chain_priority_idx
                     << " chain_certificate_image="
                     << current_chain_certificate.image_index
@@ -11621,30 +11415,21 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     << oie::tpeObjectiveLogName(tpe_objective_evaluated,
                                                 tpe_objective)
                     << " psbax_status="
-                    << detail::measuredNebStepStatusName(
-                           psbax_action.status)
+                    << detail::measuredNebStepStatusName(psbax_action.status)
                     << " psbax_image=" << psbax_action.target.image_index
-                    << " psbax_force_variance="
-                    << psbax_action.force_variance
-                    << " psbax_trust_projected="
-                    << psbax_action.trust_projected
-                    << " psbax_trust_certified="
-                    << psbax_action.trust_certified
-                    << " band_action_pending="
-                    << pending_band_action.active()
-                    << " band_action_waiting="
-                    << pending_band_action_waiting
-                    << " band_action_applied="
-                    << pending_band_action_applied
-                    << " band_action_oracle="
-                    << oracle_uses_pending_band_action
+                    << " psbax_force_variance=" << psbax_action.force_variance
+                    << " psbax_trust_projected=" << psbax_action.trust_projected
+                    << " psbax_trust_certified=" << psbax_action.trust_certified
+                    << " band_action_pending=" << pending_band_action.active()
+                    << " band_action_waiting=" << pending_band_action_waiting
+                    << " band_action_applied=" << pending_band_action_applied
+                    << " band_action_oracle=" << oracle_uses_pending_band_action
                     << " model_boundary=" << model_boundary_evidence
                     << " maxVar=" << max_chain_var
                     << " uncTol=" << uncertainty_threshold
                     << " joint_energy_ratio="
                     << joint_readiness.max_energy_ratio
-                    << " joint_force_ratio="
-                    << joint_readiness.max_force_ratio
+                    << " joint_force_ratio=" << joint_readiness.max_force_ratio
                     << " reported_force_ratio="
                     << reported_joint_readiness.max_force_ratio
                     << " variance_calibration="
@@ -11656,8 +11441,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                 variance_probe.max_gradient_trace.second <
                                     static_cast<int>(
                                         current_band_observed.size())
-                            ? static_cast<int>(current_band_observed[
-                                  variance_probe.max_gradient_trace.second])
+                            ? static_cast<int>(
+                                  current_band_observed[variance_probe
+                                                            .max_gradient_trace
+                                                            .second])
                             : 0)
                     << " force_cert_gp_row="
                     << globalGpOwnsCurrentGeometry(
@@ -11698,22 +11485,19 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                       bool off_path_position,
                                       bool force_quality = false,
                                       bool posterior_acquisition = false,
-                                      bool current_chain_certificate =
-                                          false,
+                                      bool current_chain_certificate = false,
                                       bool force_stencil = false) {
             if (image_idx <= 0 || image_idx >= path.numImages() - 1) {
                 return;
             }
-            for (std::size_t i = 0; i < oracle_positions_batch.size();
-                 ++i) {
+            for (std::size_t i = 0; i < oracle_positions_batch.size(); ++i) {
                 if (detail::positionsCoincide(oracle_positions_batch[i],
                                               positions)) {
                     auto& context = oracle_context_batch[i];
                     context.force_quality =
                         context.force_quality || force_quality;
                     context.posterior_acquisition =
-                        context.posterior_acquisition ||
-                        posterior_acquisition;
+                        context.posterior_acquisition || posterior_acquisition;
                     context.current_chain_certificate =
                         context.current_chain_certificate ||
                         current_chain_certificate;
@@ -11741,13 +11525,12 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 local_oracle_decision.requires_force_quality,
                 detail::oieSelectionArmUsesPosteriorAcquisition(
                     local_oracle_decision.arm),
-                local_oracle_decision.arm == detail::OieOracleSelectionArm::
-                                                 CurrentChainPriority ||
+                local_oracle_decision.arm ==
+                        detail::OieOracleSelectionArm::CurrentChainPriority ||
                     local_oracle_decision.arm ==
                         detail::OieOracleSelectionArm::AcceptedDrift ||
                     local_oracle_decision.arm ==
-                        detail::OieOracleSelectionArm::
-                            CurrentClimbingImage ||
+                        detail::OieOracleSelectionArm::CurrentClimbingImage ||
                     local_oracle_decision.arm ==
                         detail::OieOracleSelectionArm::FrozenSweep,
                 /*force_stencil=*/false);
@@ -11785,8 +11568,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             }
         }
         for (const int stencil_idx: ci_candidate_handover_targets) {
-            appendOracleTarget(stencil_idx,
-                               path.image(stencil_idx).positions,
+            appendOracleTarget(stencil_idx, path.image(stencil_idx).positions,
                                /*rejected_position=*/false,
                                /*force_quality=*/true,
                                /*posterior_acquisition=*/false,
@@ -11872,10 +11654,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             Eigen::VectorXd rho_pred_gradient;
             if (config.rho_trust) {
                 gpr::Observation fidelity_probe;
-                fidelity_probe.R.resize(1,
-                                        oracle_positions_batch[0].size());
-                fidelity_probe.R.row(0) =
-                    oracle_positions_batch[0].transpose();
+                fidelity_probe.R.resize(1, oracle_positions_batch[0].size());
+                fidelity_probe.R.row(0) = oracle_positions_batch[0].transpose();
                 if (session) {
                     auto model = session->acquireGlobalModel();
                     model.gp().calculatePotentialDispatched(fidelity_probe);
@@ -11896,8 +11676,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 static_cast<int>(oracle_positions_batch.size());
             if (config.rho_trust && !oracle_results.empty() &&
                 rho_pred_gradient.size() > 0 &&
-                rho_pred_gradient.size() ==
-                    oracle_results[0].gradient.size()) {
+                rho_pred_gradient.size() == oracle_results[0].gradient.size()) {
                 // Relative gradient error at the frontier row. The
                 // scale floors at conv_tol so a near-stationary true
                 // gradient cannot inflate the ratio into a spurious
@@ -11907,8 +11686,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 // limit -- both existing documented constants.
                 const double err =
                     (rho_pred_gradient - oracle_results[0].gradient).norm();
-                const double scale = std::max(
-                    oracle_results[0].gradient.norm(), config.conv_tol);
+                const double scale = std::max(oracle_results[0].gradient.norm(),
+                                              config.conv_tol);
                 const double fidelity = err / scale;
                 rho_last_fidelity = fidelity;
                 if (std::isfinite(fidelity)) {
@@ -11921,22 +11700,19 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     }
                 }
             }
-            for (std::size_t k = 0; k < oracle_positions_batch.size();
-                 ++k) {
+            for (std::size_t k = 0; k < oracle_positions_batch.size(); ++k) {
                 const int image_idx = oracle_indices[k];
                 const Eigen::VectorXd& oracle_positions =
                     oracle_positions_batch[k];
-                const bool off_path_position =
-                    oracle_off_path_position[k] != 0;
+                const bool off_path_position = oracle_off_path_position[k] != 0;
                 // Geometry-based current-chain test: fixed-point /
                 // rejected arms still target live band positions
                 // (measured-chain sweep). The rejected flag alone must
                 // not mark those rows off-path or skip_off_path_growth
                 // drops durable training while residual force is high
                 // (Baker 01: arm=rejected, oracle_calls↑, ntrain frozen).
-                const bool geometry_is_current_path =
-                    detail::positionsCoincide(
-                        oracle_positions, path.image(image_idx).positions);
+                const bool geometry_is_current_path = detail::positionsCoincide(
+                    oracle_positions, path.image(image_idx).positions);
                 if (!off_path_position) {
                     path.image(image_idx).positions = oracle_positions;
                 }
@@ -11962,8 +11738,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                               .all());
                 }
                 const double e_oracle = oracle_results[k].energy;
-                const Eigen::VectorXd& g_oracle =
-                    oracle_results[k].gradient;
+                const Eigen::VectorXd& g_oracle = oracle_results[k].gradient;
                 if (config.oracle_optimization_outcome) {
                     const auto progress = oracle_force_progress.observe(
                         image_idx, g_oracle.norm());
@@ -12043,8 +11818,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         if (recovery_growth_trial.measured) {
             const auto trial = detail::makeOieRecoveryGrowthTrial(
                 path, fixed_image, recovery_growth_trial.positions,
-                recovery_growth_trial.energy,
-                recovery_growth_trial.gradient);
+                recovery_growth_trial.energy, recovery_growth_trial.gradient);
             detail::MeasuredResidualStepAssessment assessment;
             if (trial) {
                 assessment = detail::assessMeasuredResidualStep(
@@ -12066,8 +11840,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         recovery_growth_trial.energy,
                         recovery_growth_trial.gradient);
                 }
-                (void)recovery_stencil_anchor.reanchor(path,
-                                                       fixed_image_lease);
+                (void)recovery_stencil_anchor.reanchor(path, fixed_image_lease);
                 band_stepper.reset();
                 oracle_updates_current_path = true;
                 any_oracle_path_update = true;
@@ -12085,8 +11858,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 if (backtracked.allFinite() &&
                     !detail::positionsCoincide(backtracked, source) &&
                     !detail::hasPosition(training_obs, backtracked)) {
-                    recovery_growth_backtrack_target.image_index =
-                        fixed_image;
+                    recovery_growth_backtrack_target.image_index = fixed_image;
                     recovery_growth_backtrack_target.positions =
                         std::move(backtracked);
                 } else {
@@ -12104,18 +11876,16 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             detail::MeasuredResidualStepAction::Backtrack
                         ? "backtrack"
                         : "reject";
-                neb_log()
-                    << "[gp_oie] recovery trial outer=" << outer
-                    << " image=" << fixed_image << " source_F="
-                    << (trial ? trial->source_force
-                              : std::numeric_limits<double>::quiet_NaN())
-                    << " trial_F="
-                    << (trial ? trial->trial_force
-                              : std::numeric_limits<double>::quiet_NaN())
-                    << " action=" << action_name;
+                neb_log() << "[gp_oie] recovery trial outer=" << outer
+                          << " image=" << fixed_image << " source_F="
+                          << (trial ? trial->source_force
+                                    : std::numeric_limits<double>::quiet_NaN())
+                          << " trial_F="
+                          << (trial ? trial->trial_force
+                                    : std::numeric_limits<double>::quiet_NaN())
+                          << " action=" << action_name;
                 if (assessment.backtrack_fraction) {
-                    neb_log() << " fraction="
-                              << *assessment.backtrack_fraction;
+                    neb_log() << " fraction=" << *assessment.backtrack_fraction;
                 }
                 neb_log() << std::endl;
             }
@@ -12130,8 +11900,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             const double backtrack_fraction =
                 assessment.step.backtrack_fraction.value_or(
                     std::numeric_limits<double>::quiet_NaN());
-            if (applied_action ==
-                detail::MeasuredResidualStepAction::Accept) {
+            if (applied_action == detail::MeasuredResidualStepAction::Accept) {
                 if (adjacent_mep_recovery.commitPendingTrial(
                         path, adjacent_mep_trial.energy,
                         adjacent_mep_trial.gradient)) {
@@ -12142,8 +11911,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         adjacent_mep_recovery.ciIndex(),
                         /*from_drift=*/false);
                 } else {
-                    applied_action =
-                        detail::MeasuredResidualStepAction::Reject;
+                    applied_action = detail::MeasuredResidualStepAction::Reject;
                     adjacent_mep_recovery.clearPendingTrial();
                 }
             } else if (applied_action ==
@@ -12151,8 +11919,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 if (!std::isfinite(backtrack_fraction) ||
                     !adjacent_mep_recovery.backtrackPendingTrial(
                         backtrack_fraction)) {
-                    applied_action =
-                        detail::MeasuredResidualStepAction::Reject;
+                    applied_action = detail::MeasuredResidualStepAction::Reject;
                     adjacent_mep_recovery.clearPendingTrial();
                 }
             } else {
@@ -12160,15 +11927,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             }
             if (config.verbose && log_rank == 0) {
                 const char* action_name =
-                    applied_action ==
-                            detail::MeasuredResidualStepAction::Accept
+                    applied_action == detail::MeasuredResidualStepAction::Accept
                         ? "accept"
                     : applied_action ==
                             detail::MeasuredResidualStepAction::Backtrack
                         ? "backtrack"
                         : "reject";
-                neb_log() << "[gp_oie] outer=" << outer
-                          << " mep_trial: image="
+                neb_log() << "[gp_oie] outer=" << outer << " mep_trial: image="
                           << adjacent_mep_recovery.targetImage()
                           << " source_perp_linf="
                           << adjacent_mep_recovery.sourceResidual()
@@ -12184,8 +11949,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             }
         }
 
-        (void)
-            secondary_idx;  // canonical OIE admits at most one image/round
+        (void)secondary_idx;  // canonical OIE admits at most one image/round
 
         // Phase 2 secondary oracle: canonical OIE uses the same
         // worst_idx slot for CI refinement.
@@ -12198,8 +11962,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         // does this for the dimer; without it the gprn NEB chain
         // oscillates between unrelated configurations even when
         // climbing-image marker reassignment is correct.
-        const bool reinit_hyperparams =
-            (outer < config.num_bigiter_initparam);
+        const bool reinit_hyperparams = (outer < config.num_bigiter_initparam);
         const bool fixed_theta_refresh =
             detail::shouldUseFixedThetaRefreshForOracleBatch(
                 config, config.acquisition, oracle_positions_batch.size(),
@@ -12269,8 +12032,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             const int ceiling_dropped = session->boundActiveSetToBand(
                 ceiling_band, config.adaptive_prune_max_observations);
             if (ceiling_dropped > 0) {
-                neb_log() << "[ceiling] outer=" << outer << " dropped="
-                          << ceiling_dropped
+                neb_log() << "[ceiling] outer=" << outer
+                          << " dropped=" << ceiling_dropped
                           << " ntrain=" << training_obs.R.rows() << "\n";
             }
         }
@@ -12293,8 +12056,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             : ci_marker_before_refit > 0 &&
                     ci_candidate_idx != ci_marker_before_refit &&
                     !detail::hasTrueClimbingImageHandoverCertificate(
-                        path, ci_candidate_idx,
-                        ci_handover_force_tolerance)
+                        path, ci_candidate_idx, ci_handover_force_tolerance)
                 ? ci_marker_before_refit
                 : ci_candidate_idx;
         detail::refreshOieClimbingImageMarkerFromPosteriorCandidate(
@@ -12346,8 +12108,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             }
             return std::make_pair(max_force, max_force_idx);
         };
-        auto [max_oracle_force, max_oracle_force_idx] =
-            wholeBandMaxNebForce();
+        auto [max_oracle_force, max_oracle_force_idx] = wholeBandMaxNebForce();
         // The batch can hold stencil or sweep confirmations with no
         // planner pick (worst_idx = -1); batch[0]'s path update then
         // says nothing about a worst image, and nebForce(-1) is out
@@ -12378,14 +12139,14 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             f0_baseline, ci_activation_oracle_force, ci_active);
         const bool ci_was_active = ci_active;
         const bool post_oracle_ci_band_force_gate_ready =
-            ci_active || detail::shouldActivateClimbingImage(
-                             config, /*ci_active=*/false, outer,
-                             relaxation_inner, f0_baseline,
-                             ci_candidate_variance);
+            ci_active ||
+            detail::shouldActivateClimbingImage(
+                config, /*ci_active=*/false, outer, relaxation_inner,
+                f0_baseline, ci_candidate_variance);
         const auto post_oracle_activation_state =
             detail::updateOieClimbingImageActivation(
-                config, path, ci_active, per_image_var,
-                config.ucb_kappa, uncertainty_threshold,
+                config, path, ci_active, per_image_var, config.ucb_kappa,
+                uncertainty_threshold,
                 protected_oie_ci_idx > 0 ? protected_oie_ci_idx
                 : transition_focal_handoff
                     ? config.oracle_transition_focal_image
@@ -12397,10 +12158,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             const auto refreshed_force = wholeBandMaxNebForce();
             max_oracle_force = refreshed_force.first;
             max_oracle_force_idx = refreshed_force.second;
-            oracle_target_force =
-                oracle_updates_current_path
-                    ? path.nebForce(worst_idx).norm()
-                    : std::numeric_limits<double>::infinity();
+            oracle_target_force = oracle_updates_current_path
+                                      ? path.nebForce(worst_idx).norm()
+                                      : std::numeric_limits<double>::infinity();
         }
         current_ci_oracle_updates_path = false;
         if (ci_idx > 0 && ci_idx < n_imgs - 1) {
@@ -12411,14 +12171,12 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     current_ci_oracle_force_vector = path.nebForce(ci_idx);
                     current_ci_oracle_force =
                         current_ci_oracle_force_vector.norm();
-                    current_ci_oracle_position =
-                        path.image(ci_idx).positions;
+                    current_ci_oracle_position = path.image(ci_idx).positions;
                     break;
                 }
             }
         }
-        if (std::isfinite(oracle_target_force) &&
-            oracle_target_force > 0.0) {
+        if (std::isfinite(oracle_target_force) && oracle_target_force > 0.0) {
             smallest_oracle_force =
                 std::min(smallest_oracle_force, oracle_target_force);
         }
@@ -12445,8 +12203,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         }
         const double current_ci_merit_force = detail::oieClimbMeritForce(
             ci_active,
-            current_ci_oracle_updates_path ? true
-                                           : oracle_updates_current_path,
+            current_ci_oracle_updates_path ? true : oracle_updates_current_path,
             current_ci_oracle_updates_path ? ci_idx : worst_idx, ci_idx,
             current_ci_oracle_updates_path ? current_ci_oracle_force
                                            : oracle_target_force,
@@ -12486,8 +12243,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     rec.neb_force_norm[i] = std::isfinite(f) ? f : 0.0;
                 }
             }
-            rec.magn_sigma2 =
-                gp.getSexpAtCovarianceFunction().getMagnSigma2();
+            rec.magn_sigma2 = gp.getSexpAtCovarianceFunction().getMagnSigma2();
             rec.sigma2_noise = gp.getSigma2();
             const auto& ls =
                 gp.getSexpAtCovarianceFunction().getLengthScaleRef();
@@ -12556,8 +12312,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         // oracle force stays above conv_tol -- the surrogate is
         // confidently wrong at the CI. Consumed by the dimer hook.
         const bool ci_gp_min_trap =
-            (current_ci_oracle_updates_path ||
-             oracle_updates_current_path) &&
+            (current_ci_oracle_updates_path || oracle_updates_current_path) &&
             detail::shouldFlagGpMinTrap(
                 ci_candidate_gp_force,
                 current_ci_oracle_updates_path ? current_ci_oracle_force
@@ -12565,9 +12320,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 config.conv_tol, config.inner_conv_tol, inner_exit);
         if (detail::shouldInvalidateOieClimbRestartSnapshot(
                 ci_active,
-                current_ci_oracle_updates_path
-                    ? true
-                    : oracle_updates_current_path,
+                current_ci_oracle_updates_path ? true
+                                               : oracle_updates_current_path,
                 current_ci_oracle_updates_path ? ci_idx : worst_idx,
                 ci_candidate_idx, ci_candidate_gp_force,
                 current_ci_oracle_updates_path ? current_ci_oracle_force
@@ -12597,15 +12351,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             previous_ci_oracle_index &&
             *previous_ci_oracle_index == conv_ci_idx;
         const double previous_ci_oracle_force_norm =
-            previous_ci_oracle_force
-                ? previous_ci_oracle_force->norm()
-                : std::numeric_limits<double>::infinity();
+            previous_ci_oracle_force ? previous_ci_oracle_force->norm()
+                                     : std::numeric_limits<double>::infinity();
         const bool ci_true_force_worsened =
             detail::shouldApplyOieTrueForceBbCorrection(
                 ci_active, current_ci_oracle_updates_path, conv_ci_idx,
-                previous_ci_oracle_index.value_or(-1),
-                current_ci_oracle_force, previous_ci_oracle_force_norm,
-                ci_true_saddle_energy_ok);
+                previous_ci_oracle_index.value_or(-1), current_ci_oracle_force,
+                previous_ci_oracle_force_norm, ci_true_saddle_energy_ok);
         const double model_noise_tol =
             detail::effectiveModelNoiseTolerance(config);
         auto refreshAdjacentMepRecovery = [&]() {
@@ -12615,8 +12367,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 return false;
             }
             const int target = detail::selectOieAdjacentMepRecoveryTarget(
-                ci_active, fixed_image > 0, path, conv_ci_idx,
-                config.conv_tol, model_noise_tol);
+                ci_active, fixed_image > 0, path, conv_ci_idx, config.conv_tol,
+                model_noise_tol);
             if (target > 0) {
                 return adjacent_mep_recovery.arm(path, conv_ci_idx, target,
                                                  model_noise_tol);
@@ -12626,8 +12378,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         };
         (void)refreshAdjacentMepRecovery();
         bool lower_barrier_checked = false;
-        auto lower_barrier_action =
-            detail::OieLowerBarrierAction::KeepCurrent;
+        auto lower_barrier_action = detail::OieLowerBarrierAction::KeepCurrent;
         bool ci_adjacent_mep_checked = false;
         bool ci_adjacent_mep_ok = false;
         // Composition-level outer-iter trace (opt-in golden harness).
@@ -12671,8 +12422,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             composition_rec.certificates.ci_adjacent_perp = false;
         }
         auto push_composition_trace = [&]() {
-            if (!config.record_composition_trace ||
-                composition_trace_pushed)
+            if (!config.record_composition_trace || composition_trace_pushed)
                 return;
             composition_trace_pushed = true;
             result.composition_trace.push_back(composition_rec);
@@ -12688,9 +12438,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 climbRestartBarrier(conv_ci_idx), ci_only_evidence);
         }
         const bool ci_only_adj_perp =
-            ci_active &&
-            detail::ciAdjacentPerpendicularForceConverged(
-                path, conv_ci_idx, model_noise_tol);
+            ci_active && detail::ciAdjacentPerpendicularForceConverged(
+                             path, conv_ci_idx, model_noise_tol);
         const double ci_only_true_force =
             current_ci_oracle_updates_path &&
                     current_ci_oracle_force_vector.size() > 0
@@ -12701,15 +12450,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 config.climbing_image_converged_only,
                 current_ci_oracle_updates_path, ci_true_saddle_energy_ok,
                 belowPathCeiling(conv_ci_idx), ci_only_true_force,
-                model_noise_tol, ci_only_barrier_action,
-                ci_only_adj_perp)) {
+                model_noise_tol, ci_only_barrier_action, ci_only_adj_perp)) {
             result.converged = true;
             result.convergence_status =
                 detail::convergenceStatusForCurrentTolerance(config);
             converged_worst_idx = conv_ci_idx;
             if (config.record_composition_trace) {
-                composition_rec.certificates.certified_ci_only_branch =
-                    true;
+                composition_rec.certificates.certified_ci_only_branch = true;
                 composition_rec.certificates.ci_force_ok = true;
                 composition_rec.certificates.ci_adjacent_perp = true;
             }
@@ -12814,8 +12561,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             static_cast<int>(rest_targets.size());
                         result.oracle_calls_outer +=
                             static_cast<int>(rest_targets.size());
-                        for (std::size_t k = 0; k < rest_targets.size();
-                             ++k) {
+                        for (std::size_t k = 0; k < rest_targets.size(); ++k) {
                             const int ti = rest_targets[k];
                             path.image(ti).energy = rest_res[k].energy;
                             path.image(ti).gradient = rest_res[k].gradient;
@@ -12823,8 +12569,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             if (session) {
                                 session->appendObservation(
                                     ti, path.image(ti).positions,
-                                    rest_res[k].energy,
-                                    rest_res[k].gradient);
+                                    rest_res[k].energy, rest_res[k].gradient);
                             }
                         }
                         if (session) session->refreshCovarianceCache();
@@ -12851,8 +12596,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         if (config.record_composition_trace) {
                             composition_rec.certificates
                                 .certified_ci_only_branch = true;
-                            composition_rec.certificates
-                                .true_saddle_energy = true;
+                            composition_rec.certificates.true_saddle_energy =
+                                true;
                             composition_rec.certificates.ci_adjacent_perp =
                                 true;
                         }
@@ -12863,9 +12608,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             }
         }
         if (!pending_band_action.active() && ci_active &&
-            config.climbing_image_converged_only &&
-            ci_true_saddle_energy_ok && std::isfinite(ci_force_now) &&
-            ci_force_now < model_noise_tol) {
+            config.climbing_image_converged_only && ci_true_saddle_energy_ok &&
+            std::isfinite(ci_force_now) && ci_force_now < model_noise_tol) {
             // CI force under effective model-noise tol (mat26 HCN: CI
             // ~0.21, status model-noise floor, bar 2.165). Fill adj stencil
             // and require MEP adj-perp. Collapsed lower-barrier shoulders
@@ -12878,8 +12622,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 const auto& img = path.image(i);
                 if (img.evaluated && img.gradient.size() > 0) {
                     conv_image_evaluated[static_cast<std::size_t>(i)] = 1;
-                    conv_image_observed_current[static_cast<std::size_t>(
-                        i)] = 1;
+                    conv_image_observed_current[static_cast<std::size_t>(i)] =
+                        1;
                 }
             }
             // The accept certificate is band-wide (see
@@ -12888,8 +12632,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             // just the CI stencil.
             std::vector<int> missing_conv_stencil;
             for (int i = 1; i < path.numImages() - 1; ++i) {
-                if (conv_image_evaluated[static_cast<std::size_t>(i)] ==
-                    0) {
+                if (conv_image_evaluated[static_cast<std::size_t>(i)] == 0) {
                     missing_conv_stencil.push_back(i);
                 }
             }
@@ -12917,8 +12660,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 result.oracle_calls_outer +=
                     static_cast<int>(missing_conv_stencil.size());
                 int stencil_appended = 0;
-                for (std::size_t k = 0; k < missing_conv_stencil.size();
-                     ++k) {
+                for (std::size_t k = 0; k < missing_conv_stencil.size(); ++k) {
                     const int image_idx = missing_conv_stencil[k];
                     const double e_oracle = stencil_results[k].energy;
                     const Eigen::VectorXd& g_oracle =
@@ -12951,12 +12693,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 }
             }
             const bool adj_perp_ok =
-                std::isfinite(ci_force_now) &&
-                ci_force_now < model_noise_tol &&
+                std::isfinite(ci_force_now) && ci_force_now < model_noise_tol &&
                 detail::ciAdjacentPerpendicularForceConverged(
                     path, conv_ci_idx, model_noise_tol) &&
-                detail::bandPerpendicularForceConverged(path,
-                                                        model_noise_tol);
+                detail::bandPerpendicularForceConverged(path, model_noise_tol);
             ci_adjacent_mep_checked = true;
             ci_adjacent_mep_ok = adj_perp_ok;
             (void)refreshAdjacentMepRecovery();
@@ -12998,25 +12738,21 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     frozen_sweep = false;
                     if (best_climb_ci_idx > 0 &&
                         best_climb_ci_idx < path.numImages() - 1 &&
-                        !(best_climb_barrier ==
-                          last_restore_stencil_barrier)) {
+                        !(best_climb_barrier == last_restore_stencil_barrier)) {
                         last_restore_stencil_barrier = best_climb_barrier;
                         // Band-wide certificate: refresh every interior
                         // image of the restored geometry.
                         std::vector<int> rest_targets;
-                        for (int ti = 1; ti < path.numImages() - 1;
-                             ++ti) {
+                        for (int ti = 1; ti < path.numImages() - 1; ++ti) {
                             rest_targets.push_back(ti);
                         }
                         if (!rest_targets.empty()) {
                             std::vector<Eigen::VectorXd> rest_pos;
                             rest_pos.reserve(rest_targets.size());
-                            std::vector<NEBOracleEvaluationContext>
-                                rest_ctx;
+                            std::vector<NEBOracleEvaluationContext> rest_ctx;
                             rest_ctx.reserve(rest_targets.size());
                             for (const int ti: rest_targets) {
-                                rest_pos.push_back(
-                                    path.image(ti).positions);
+                                rest_pos.push_back(path.image(ti).positions);
                                 NEBOracleEvaluationContext ctx;
                                 ctx.image_index = ti;
                                 ctx.force_quality = true;
@@ -13036,8 +12772,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                  ++k) {
                                 const int ti = rest_targets[k];
                                 path.image(ti).energy = rest_res[k].energy;
-                                path.image(ti).gradient =
-                                    rest_res[k].gradient;
+                                path.image(ti).gradient = rest_res[k].gradient;
                                 path.image(ti).evaluated = true;
                                 if (session) {
                                     session->appendObservation(
@@ -13049,8 +12784,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             if (session) session->refreshCovarianceCache();
                         }
                         path.computeNEBForces();
-                        const auto f_rest =
-                            path.nebForce(best_climb_ci_idx);
+                        const auto f_rest = path.nebForce(best_climb_ci_idx);
                         const double rest_ci_f =
                             f_rest.size() > 0
                                 ? f_rest.cwiseAbs().maxCoeff()
@@ -13068,8 +12802,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             std::isfinite(rest_ci_f) &&
                             rest_ci_f < model_noise_tol) {
                             result.converged = true;
-                            result.convergence_status = detail::
-                                convergenceStatusForCurrentTolerance(
+                            result.convergence_status =
+                                detail::convergenceStatusForCurrentTolerance(
                                     config);
                             converged_worst_idx = best_climb_ci_idx;
                             if (config.record_composition_trace) {
@@ -13077,8 +12811,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                     .certified_ci_only_branch = true;
                                 composition_rec.certificates
                                     .true_saddle_energy = true;
-                                composition_rec.certificates
-                                    .ci_adjacent_perp = true;
+                                composition_rec.certificates.ci_adjacent_perp =
+                                    true;
                             }
                             push_composition_trace();
                             break;
@@ -13117,14 +12851,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 result.convergence_status =
                     detail::convergenceStatusForCurrentTolerance(config);
                 converged_worst_idx =
-                    (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1)
-                        ? conv_ci_idx
-                        : worst_idx;
+                    (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1) ? conv_ci_idx
+                                                                  : worst_idx;
                 if (config.record_composition_trace) {
                     composition_rec.certificates.mep_force_ok = mep_ok;
                     composition_rec.certificates.ci_force_ok = ci_ok;
-                    composition_rec.certificates
-                        .certified_full_band_branch = true;
+                    composition_rec.certificates.certified_full_band_branch =
+                        true;
                 }
                 push_composition_trace();
                 break;
@@ -13170,13 +12903,12 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     ? std::max(0.0, per_image_var[conv_ci_idx])
                     : std::numeric_limits<double>::infinity();
             const bool ci_force_confident =
-                detail::oieCiPosteriorForceCertificate(
-                    ci_active, ci_force_now, ci_var, config.conv_tol,
-                    uncertainty_threshold);
+                detail::oieCiPosteriorForceCertificate(ci_active, ci_force_now,
+                                                       ci_var, config.conv_tol,
+                                                       uncertainty_threshold);
             const double terminal_reference_force =
-                detail::oieTerminalSweepReferenceForce(relaxed_gp_force,
-                                                       max_oracle_force,
-                                                       has_true_force_eval);
+                detail::oieTerminalSweepReferenceForce(
+                    relaxed_gp_force, max_oracle_force, has_true_force_eval);
             // The sweep-entry force gates are band-tier checks (MATLAB
             // normF_R < T_MEP): the GP band force and any already
             // observed true force compare against the loosest tier an
@@ -13199,13 +12931,11 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1) {
             if (detail::applyOieBbForceCorrection(
                     path, conv_ci_idx, *previous_ci_oracle_position,
-                    *previous_ci_oracle_force,
-                    current_ci_oracle_force_vector, config.conv_tol,
-                    band_max_step)) {
+                    *previous_ci_oracle_force, current_ci_oracle_force_vector,
+                    config.conv_tol, band_max_step)) {
                 recordLatestClimbRestartSnapshot(conv_ci_idx,
                                                  /*from_drift=*/false);
-                if (detail::shouldScheduleOiePathMotionReparam(config,
-                                                               true)) {
+                if (detail::shouldScheduleOiePathMotionReparam(config, true)) {
                     hook_reparam_pending = true;
                     hook_reparam_anchor_idx = conv_ci_idx;
                     hook_reparam_source_signature =
@@ -13250,17 +12980,16 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         if (config.outer_iter_hook && session &&
             !pending_band_action.active() &&
             detail::shouldRunOciMmfHookOnCurrentTrueCi(
-                ci_active, hook_ci_idx, worst_idx,
-                oracle_updates_current_path, path.numImages(),
-                hook_ci_evaluated, max_oracle_force_idx, ci_force_now,
-                max_oracle_force, config.conv_tol, hook_max_chain_var,
-                uncertainty_threshold, config.inner_unc_relative,
+                ci_active, hook_ci_idx, worst_idx, oracle_updates_current_path,
+                path.numImages(), hook_ci_evaluated, max_oracle_force_idx,
+                ci_force_now, max_oracle_force, config.conv_tol,
+                hook_max_chain_var, uncertainty_threshold,
+                config.inner_unc_relative,
                 (static_cast<bool>(config.current_ci_oracle_priority) &&
                  saddle_handoff_needs_ci_oracle) ||
                     fixed_point_requests_mmf,
                 ci_adjacent_mep_checked && !ci_adjacent_mep_ok)) {
-            const Eigen::Index pre_hook_training_rows =
-                training_obs.R.rows();
+            const Eigen::Index pre_hook_training_rows = training_obs.R.rows();
             const bool granted_burst = fixed_point_requests_mmf;
             {
                 NEBOracleEvaluationContext context;
@@ -13297,8 +13026,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     std::isfinite(refined.energy) &&
                     detail::findRestorableObservationRow(training_obs,
                                                          refined) < 0) {
-                    session->appendObservation(hook_ci_idx,
-                                               refined.positions,
+                    session->appendObservation(hook_ci_idx, refined.positions,
                                                refined.energy,
                                                refined.gradient);
                     session->refreshCovarianceCache();
@@ -13314,18 +13042,17 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             }
             const std::vector<Eigen::VectorXd> post_hook_positions =
                 snapshotPathPositions();
-            auto positions_match =
-                [](const std::vector<Eigen::VectorXd>& lhs,
-                   const std::vector<Eigen::VectorXd>& rhs) {
-                    if (lhs.size() != rhs.size()) return false;
-                    for (std::size_t i = 0; i < lhs.size(); ++i) {
-                        if (lhs[i].size() != rhs[i].size() ||
-                            !lhs[i].isApprox(rhs[i])) {
-                            return false;
-                        }
+            auto positions_match = [](const std::vector<Eigen::VectorXd>& lhs,
+                                      const std::vector<Eigen::VectorXd>& rhs) {
+                if (lhs.size() != rhs.size()) return false;
+                for (std::size_t i = 0; i < lhs.size(); ++i) {
+                    if (lhs[i].size() != rhs[i].size() ||
+                        !lhs[i].isApprox(rhs[i])) {
+                        return false;
                     }
-                    return true;
-                };
+                }
+                return true;
+            };
             // Reparam (redistribute + reset L-BFGS) only when the hook
             // moved the band beyond the trust radius, measured in the same
             // earth-mover's metric the drift certifier uses (the paper ties
@@ -13342,15 +13069,14 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 hook_metric.setAtomsConfiguration(atoms_config);
                 hook_metric.setDistanceMetric(config.trust_metric);
                 double hook_max_move = 0.0;
-                for (int i = 1;
-                     i < path.numImages() - 1 &&
-                     i < static_cast<int>(pre_hook_positions.size());
+                for (int i = 1; i < path.numImages() - 1 &&
+                                i < static_cast<int>(pre_hook_positions.size());
                      ++i) {
                     EigenMatrix R_anchor(1, pre_hook_positions[i].size());
                     R_anchor.row(0) = pre_hook_positions[i].transpose();
                     hook_metric.setTrainingData(R_anchor);
-                    const double d_i = hook_metric.distanceToTraining(
-                        post_hook_positions[i]);
+                    const double d_i =
+                        hook_metric.distanceToTraining(post_hook_positions[i]);
                     if (std::isfinite(d_i) && d_i > hook_max_move)
                         hook_max_move = d_i;
                 }
@@ -13372,8 +13098,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     hook_stencil_observations.empty()) {
                     return;
                 }
-                session->appendIndexedObservations(
-                    hook_stencil_observations);
+                session->appendIndexedObservations(hook_stencil_observations);
                 hook_stencil_committed = true;
             };
             if (hook_converged) {
@@ -13384,20 +13109,18 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 for (int i = 0; i < path.numImages(); ++i) {
                     const auto& img = path.image(i);
                     if (img.evaluated && img.gradient.size() > 0) {
-                        hook_image_evaluated[static_cast<std::size_t>(i)] =
-                            1;
-                        hook_image_observed_current
-                            [static_cast<std::size_t>(i)] = 1;
+                        hook_image_evaluated[static_cast<std::size_t>(i)] = 1;
+                        hook_image_observed_current[static_cast<std::size_t>(
+                            i)] = 1;
                     }
                 }
                 // Force re-evaluation of CI-adjacent interiors: clear the
                 // observed flags so selectOciHandoffStencilOracleTargets
                 // returns them even when stale true data exists.
-                for (int j = hook_ci_idx - 1; j <= hook_ci_idx + 1;
-                     j += 2) {
+                for (int j = hook_ci_idx - 1; j <= hook_ci_idx + 1; j += 2) {
                     if (j <= 0 || j >= path.numImages() - 1) continue;
-                    hook_image_observed_current[static_cast<std::size_t>(
-                        j)] = 0;
+                    hook_image_observed_current[static_cast<std::size_t>(j)] =
+                        0;
                     hook_image_evaluated[static_cast<std::size_t>(j)] = 0;
                 }
                 const auto hook_missing_stencil =
@@ -13407,8 +13130,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 if (!hook_missing_stencil.empty()) {
                     std::vector<Eigen::VectorXd> stencil_positions;
                     stencil_positions.reserve(hook_missing_stencil.size());
-                    std::vector<NEBOracleEvaluationContext>
-                        stencil_contexts;
+                    std::vector<NEBOracleEvaluationContext> stencil_contexts;
                     stencil_contexts.reserve(hook_missing_stencil.size());
                     for (const int stencil_idx: hook_missing_stencil) {
                         stencil_positions.push_back(
@@ -13473,8 +13195,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             // 14.2 eV "barrier" against a 2.3 eV seeded-band maximum).
             // Oracle energy noise widens the bound by its own measured
             // scale.
-            const bool hook_below_path_ceiling =
-                belowPathCeiling(hook_ci_idx);
+            const bool hook_below_path_ceiling = belowPathCeiling(hook_ci_idx);
             // The chemistry-quiet CI accept must still run THROUGH the
             // saddle: an off-MEP soft saddle certifies on CI force
             // alone while a CI-adjacent image carries perpendicular
@@ -13493,10 +13214,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             // Band-wide MEP certificate: a hook accept with interior
             // images missing true data (or off the MEP) declines here
             // and the terminal accepts below evaluate and decide.
-            const bool hook_certified =
-                hook_below_path_ceiling && hook_would_certify &&
-                detail::bandPerpendicularForceConverged(
-                    path, hook_effective_force_tol);
+            const bool hook_certified = hook_below_path_ceiling &&
+                                        hook_would_certify &&
+                                        detail::bandPerpendicularForceConverged(
+                                            path, hook_effective_force_tol);
             // Above-ceiling rejection reroutes rather than refuses:
             // the certified-but-too-high saddle proves the search left
             // the channel, and the witness band that DEFINES the
@@ -13512,8 +13233,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 commitHookStencil();
                 if (config.verbose) {
                     neb_log()
-                        << "[gp_oie] outer=" << outer
-                        << " ceiling_reject: E="
+                        << "[gp_oie] outer=" << outer << " ceiling_reject: E="
                         << path.image(hook_ci_idx).energy
                         << " ceiling=" << connecting_path_energy_ceiling
                         << "; rethreading onto witness band" << std::endl;
@@ -13542,8 +13262,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     detail::convergenceStatusForCurrentTolerance(config);
                 converged_worst_idx = hook_ci_idx;
                 if (config.record_composition_trace) {
-                    composition_rec.certificates.certified_hook_branch =
-                        true;
+                    composition_rec.certificates.certified_hook_branch = true;
                     composition_rec.ci_index = hook_ci_idx;
                     composition_rec.max_oracle_force = max_oracle_force;
                 }
@@ -13599,8 +13318,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             if (!result.converged && !hook_converged && ci_gp_min_trap &&
                 previous_ci_oracle_position && previous_ci_oracle_force &&
                 same_previous_ci_oracle &&
-                detail::hasTruePesSaddleEnergyCertificate(
-                    path, hook_ci_idx, config.conv_tol)) {
+                detail::hasTruePesSaddleEnergyCertificate(path, hook_ci_idx,
+                                                          config.conv_tol)) {
                 if (detail::applyOieBbForceCorrection(
                         path, hook_ci_idx, *previous_ci_oracle_position,
                         *previous_ci_oracle_force, hook_ci_force_vector,
@@ -13618,8 +13337,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     band_stepper.reset();
                 }
             }
-            hook_left_chain_moved = !positions_match(
-                pre_hook_positions, snapshotPathPositions());
+            hook_left_chain_moved =
+                !positions_match(pre_hook_positions, snapshotPathPositions());
             if (detail::shouldSkipOieInnerAfterRejectedHookAttempt(
                     hook_ran, hook_added_training, hook_converged,
                     hook_certified, hook_left_chain_moved)) {
@@ -13628,8 +13347,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         }
         if (detail::shouldRetainOieHookRestartSnapshot(ci_active, hook_ran,
                                                        hook_converged)) {
-            auto [hook_max_force, hook_max_force_idx] =
-                wholeBandMaxNebForce();
+            auto [hook_max_force, hook_max_force_idx] = wholeBandMaxNebForce();
             max_oracle_force = hook_max_force;
             max_oracle_force_idx = hook_max_force_idx;
             if (std::isfinite(max_oracle_force) && max_oracle_force > 0.0 &&
@@ -13647,8 +13365,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     ? path.nebForce(hook_ci_idx).norm()
                     : std::numeric_limits<double>::infinity();
             const double hook_ci_merit_force = detail::oieClimbMeritForce(
-                ci_active, /*oracle_updates_current_path=*/true,
-                hook_ci_idx, hook_ci_idx, hook_ci_force, max_oracle_force,
+                ci_active, /*oracle_updates_current_path=*/true, hook_ci_idx,
+                hook_ci_idx, hook_ci_force, max_oracle_force,
                 max_oracle_force_idx,
                 detail::shouldUseCiOnlyClimbMerit(
                     /*mmf_handoff_snapshot=*/true,
@@ -13690,16 +13408,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 << " ci_energy_cert=" << (ci_true_saddle_energy_ok ? 1 : 0)
                 << " ci_adj_checked=" << (ci_adjacent_mep_checked ? 1 : 0)
                 << " ci_adj_perp=" << (ci_adjacent_mep_ok ? 1 : 0)
-                << " lower_barrier_checked="
-                << (lower_barrier_checked ? 1 : 0)
+                << " lower_barrier_checked=" << (lower_barrier_checked ? 1 : 0)
                 << " lower_barrier_action="
                 << detail::oieLowerBarrierActionName(lower_barrier_action)
                 << " max_oracle_F=" << max_oracle_force
                 << " max_var=" << max_chain_var << " worst=" << worst_idx
-                << " joint_energy_ratio="
-                << joint_readiness.max_energy_ratio
-                << " joint_force_ratio="
-                << joint_readiness.max_force_ratio
+                << " joint_energy_ratio=" << joint_readiness.max_energy_ratio
+                << " joint_force_ratio=" << joint_readiness.max_force_ratio
                 << " reported_force_ratio="
                 << reported_joint_readiness.max_force_ratio
                 << " variance_calibration="
@@ -13710,31 +13425,30 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 << (variance_probe.max_gradient_trace.second >= 0 &&
                             variance_probe.max_gradient_trace.second <
                                 static_cast<int>(current_band_observed.size())
-                        ? static_cast<int>(current_band_observed[
-                              variance_probe.max_gradient_trace.second])
+                        ? static_cast<int>(
+                              current_band_observed
+                                  [variance_probe.max_gradient_trace.second])
                         : 0)
                 << " force_cert_gp_row="
                 << globalGpOwnsCurrentGeometry(
                        variance_probe.max_gradient_trace.second)
-                << " global_gp_ntrain="
-                << globalGpTrainingConfigurationCount()
+                << " global_gp_ntrain=" << globalGpTrainingConfigurationCount()
                 << " joint_ready=" << joint_readiness.resolved()
                 << " joint_acquisition_target="
-                << current_band_acquisition_image
-                << " arm="
-                << detail::oieOracleSelectionArmName(
-                       local_oracle_decision.arm)
+                << current_band_acquisition_image << " arm="
+                << detail::oieOracleSelectionArmName(local_oracle_decision.arm)
                 << " ci=" << (ci_active ? 1 : 0) << " hi=" << hi
                 << " hmode=" << gp.hyperparameterOptimizationModeName()
-                << " refit=" << gp.lastRefitKind() << " shift=" << gp.lastStationarityShift() << " thr=" << gp.lastStationarityThreshold() << " smodel=" << gp.lastStationarityModel()
+                << " refit=" << gp.lastRefitKind()
+                << " shift=" << gp.lastStationarityShift()
+                << " thr=" << gp.lastStationarityThreshold()
+                << " smodel=" << gp.lastStationarityModel()
                 << " nsvd=" << gpr::StableBasisND::factorizationCount()
                 << " bar=" << bar << " ntrain=" << training_obs.R.rows()
                 << " virt="
-                << (session ? session->virtual_obs.R.rows()
-                            : Eigen::Index{0})
+                << (session ? session->virtual_obs.R.rows() : Eigen::Index{0})
                 << " oracle_calls=" << result.oracle_calls
-                << " exit=" << inner_exit
-                << " asteps=" << accepted_inner_steps
+                << " exit=" << inner_exit << " asteps=" << accepted_inner_steps
                 << " bms=" << band_max_step
                 << " kappa=" << band_stepper.lastCurvatureScale();
             if (std::strcmp(inner_exit, "drift") == 0) {
@@ -13756,11 +13470,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 // equalizing spacing instead of descending.
                 double max_seg = 0.0;
                 for (int i = 0; i + 1 < path.numImages(); ++i) {
-                    const double seg = (path.image(i + 1).positions -
-                                        path.image(i).positions)
-                                           .norm();
-                    if (std::isfinite(seg))
-                        max_seg = std::max(max_seg, seg);
+                    const double seg =
+                        (path.image(i + 1).positions - path.image(i).positions)
+                            .norm();
+                    if (std::isfinite(seg)) max_seg = std::max(max_seg, seg);
                 }
                 neb_log() << " maxseg=" << max_seg;
             }
@@ -13774,11 +13487,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     lmin = std::min(lmin, v);
                     lmax = std::max(lmax, v);
                 }
-                neb_log()
-                    << " mag2="
-                    << gp.getSexpAtCovarianceFunction().getMagnSigma2()
-                    << " s2n=" << gp.getSigma2() << " lmin=" << lmin
-                    << " lmax=" << lmax;
+                neb_log() << " mag2="
+                          << gp.getSexpAtCovarianceFunction().getMagnSigma2()
+                          << " s2n=" << gp.getSigma2() << " lmin=" << lmin
+                          << " lmax=" << lmax;
             }
             const double* energy_noise_rms =
                 detail::oracleEnergyNoiseRmsPtr(config);
@@ -13794,8 +13506,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     ? *energy_noise_rms
                     : 0.0;
             neb_log() << " force_noise=" << force_noise_rms
-                      << " energy_noise=" << energy_noise
-                      << " effective_tol="
+                      << " energy_noise=" << energy_noise << " effective_tol="
                       << detail::effectiveModelNoiseTolerance(config);
             // Direct solve-health observable: the GP's force misfit at
             // the climbing image's own stored training row. A healthy
@@ -13810,8 +13521,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     const int row = detail::findRestorableObservationRow(
                         training_obs, path.image(misfit_idx));
                     if (row >= 0) {
-                        gpr::Observation misfit_probe =
-                            makeProbe(misfit_idx);
+                        gpr::Observation misfit_probe = makeProbe(misfit_idx);
                         {
                             auto model = session->acquireGlobalModel();
                             model.gp().calculatePotentialDispatched(
@@ -13845,8 +13555,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             gpr::PhaseTimers::reset();
             neb_log() << " dt="
                       << std::chrono::duration<double>(
-                             std::chrono::steady_clock::now() -
-                             outer_wall_t0)
+                             std::chrono::steady_clock::now() - outer_wall_t0)
                              .count();
             neb_log() << std::endl;
             if (ci_adjacent_mep_checked && !ci_adjacent_mep_ok) {
@@ -13879,8 +13588,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             static_cast<long>(result.oracle_calls) ==
                 outer_start_oracle_calls) {
             bool state_unchanged = true;
-            for (int i = 1; i < path.numImages() - 1 && state_unchanged;
-                 ++i) {
+            for (int i = 1; i < path.numImages() - 1 && state_unchanged; ++i) {
                 const Eigen::VectorXd& now = path.image(i).positions;
                 const Eigen::VectorXd& then_pos =
                     outer_start_image_positions[i];
@@ -13917,41 +13625,37 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         training_obs, path.image(fp_i));
                 }
                 const double fp_ci_force =
-                    (ci_active && fp_ci > 0 &&
-                     fp_ci < path.numImages() - 1 &&
+                    (ci_active && fp_ci > 0 && fp_ci < path.numImages() - 1 &&
                      path.nebForce(fp_ci).size() > 0)
                         ? path.nebForce(fp_ci).cwiseAbs().maxCoeff()
                         : std::numeric_limits<double>::infinity();
                 const double fp_noise_tol =
                     detail::effectiveModelNoiseTolerance(config);
                 const bool fp_energy_ok =
-                    detail::hasTruePesSaddleEnergyCertificate(
-                        path, fp_ci, config.conv_tol);
+                    detail::hasTruePesSaddleEnergyCertificate(path, fp_ci,
+                                                              config.conv_tol);
                 const bool fp_ci_ok =
-                    ci_active && fp_energy_ok &&
-                    std::isfinite(fp_ci_force) &&
+                    ci_active && fp_energy_ok && std::isfinite(fp_ci_force) &&
                     fp_ci_force < fp_noise_tol &&
-                    detail::ciAdjacentPerpendicularForceConverged(
-                        path, fp_ci, fp_noise_tol);
+                    detail::ciAdjacentPerpendicularForceConverged(path, fp_ci,
+                                                                  fp_noise_tol);
                 if (fp_ci_ok) {
                     result.converged = true;
                     result.convergence_status =
-                        detail::convergenceStatusForCurrentTolerance(
-                            config);
+                        detail::convergenceStatusForCurrentTolerance(config);
                     converged_worst_idx = fp_ci;
                     if (config.verbose && log_rank == 0) {
                         neb_log() << "[gp_oie] outer=" << outer
                                   << " fixed-point: accepting CI-certified "
                                      "saddle (ci_force="
-                                  << fp_ci_force
-                                  << " < tol=" << fp_noise_tol << ")\n";
+                                  << fp_ci_force << " < tol=" << fp_noise_tol
+                                  << ")\n";
                     }
                     break;
                 }
                 const Eigen::VectorXd signature =
                     interiorPositionSignature(path);
-                if (training_obs.R.rows() !=
-                    fixed_point_signatures_ntrain) {
+                if (training_obs.R.rows() != fixed_point_signatures_ntrain) {
                     fixed_point_signatures.clear();
                     fixed_point_mmf_grants.clear();
                     fixed_point_signatures_ntrain = training_obs.R.rows();
@@ -13970,16 +13674,14 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                     FixedPointProposalKind::MeasuredNebStep
                                 ? "measured NEB step"
                             : pending_fixed_point.kind ==
-                                    FixedPointProposalKind::
-                                        MeasuredChainSweep
+                                    FixedPointProposalKind::MeasuredChainSweep
                                 ? "measured chain"
                                 : "reparameterization";
-                        neb_log()
-                            << "[gp_oie] outer=" << outer
-                            << " fixed-point: awaiting " << proposal_name
-                            << " acquisition at image "
-                            << pending_fixed_point.acquisition.image_index
-                            << std::endl;
+                        neb_log() << "[gp_oie] outer=" << outer
+                                  << " fixed-point: awaiting " << proposal_name
+                                  << " acquisition at image "
+                                  << pending_fixed_point.acquisition.image_index
+                                  << std::endl;
                     }
                     continue;
                 }
@@ -13987,10 +13689,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         local_recovery_suppresses_replaceable_work,
                         oracle_performed)) {
                     if (config.verbose && log_rank == 0) {
-                        neb_log()
-                            << "[gp_oie] outer=" << outer
-                            << " fixed-point: local recovery owns image "
-                            << local_recovery_image << std::endl;
+                        neb_log() << "[gp_oie] outer=" << outer
+                                  << " fixed-point: local recovery owns image "
+                                  << local_recovery_image << std::endl;
                     }
                     continue;
                 }
@@ -14007,8 +13708,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     if (config.oie_fixed_point_measured_step) {
                         const int uncertainty_preferred_image =
                             fixedPointTpePreferredImage();
-                        if (!detail::allInteriorImagesObserved(
-                                path, training_obs)) {
+                        if (!detail::allInteriorImagesObserved(path,
+                                                               training_obs)) {
                             std::vector<Eigen::VectorXd> current_positions =
                                 snapshotPathPositions();
                             detail::ProposalAcquisitionTarget target =
@@ -14023,47 +13724,41 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                 pending_fixed_point.candidate_positions =
                                     std::move(current_positions);
                                 pending_fixed_point.kind =
-                                    FixedPointProposalKind::
-                                        MeasuredChainSweep;
+                                    FixedPointProposalKind::MeasuredChainSweep;
                                 recovery_scheduled = true;
                                 if (config.verbose && log_rank == 0) {
-                                    neb_log()
-                                        << "[gp_oie] outer=" << outer
-                                        << " fixed-point: acquiring true "
-                                           "force for current image "
-                                        << pending_fixed_point.acquisition
-                                               .image_index
-                                        << std::endl;
+                                    neb_log() << "[gp_oie] outer=" << outer
+                                              << " fixed-point: acquiring true "
+                                                 "force for current image "
+                                              << pending_fixed_point.acquisition
+                                                     .image_index
+                                              << std::endl;
                                 }
                             }
                         } else {
                             const int force_preferred_image =
                                 detail::selectMeasuredBandForceTarget(path);
                             GPNEBConfig measured_recovery_config = config;
-                            measured_recovery_config
-                                .lbfgs_inverse_curvature =
+                            measured_recovery_config.lbfgs_inverse_curvature =
                                 measured_band_recovery.inverseCurvature(
                                     force_preferred_image,
                                     config.lbfgs_inverse_curvature);
-                            std::vector<Eigen::VectorXd>
-                                proposed_positions =
-                                    detail::proposeMeasuredNebStep(
-                                        path, measured_recovery_config);
+                            std::vector<Eigen::VectorXd> proposed_positions =
+                                detail::proposeMeasuredNebStep(
+                                    path, measured_recovery_config);
                             const Eigen::Index image_dof =
                                 band_objective.imageDof();
                             const Eigen::Index expected_size =
                                 static_cast<Eigen::Index>(path.numImages() -
                                                           2) *
                                 image_dof;
-                            if (image_dof > 0 &&
-                                proposed_positions.size() ==
-                                    static_cast<std::size_t>(
-                                        path.numImages())) {
-                                Eigen::VectorXd flat_proposal(
-                                    expected_size);
+                            if (image_dof > 0 && proposed_positions.size() ==
+                                                     static_cast<std::size_t>(
+                                                         path.numImages())) {
+                                Eigen::VectorXd flat_proposal(expected_size);
                                 bool valid_proposal = expected_size > 0;
-                                for (int i = 1; i < path.numImages() - 1 &&
-                                                valid_proposal;
+                                for (int i = 1;
+                                     i < path.numImages() - 1 && valid_proposal;
                                      ++i) {
                                     const Eigen::VectorXd& image_positions =
                                         proposed_positions
@@ -14072,8 +13767,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                         image_positions.size() == image_dof;
                                     if (valid_proposal) {
                                         flat_proposal.segment(
-                                            static_cast<Eigen::Index>(i -
-                                                                      1) *
+                                            static_cast<Eigen::Index>(i - 1) *
                                                 image_dof,
                                             image_dof) = image_positions;
                                     }
@@ -14081,34 +13775,32 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                 if (valid_proposal) {
                                     (void)projectProposalToOuterTrust(
                                         flat_proposal);
-                                    for (int i = 1;
-                                         i < path.numImages() - 1; ++i) {
-                                        proposed_positions[static_cast<
-                                            std::size_t>(i)] =
-                                            flat_proposal.segment(
-                                                static_cast<Eigen::Index>(
-                                                    i - 1) *
-                                                    image_dof,
-                                                image_dof);
+                                    for (int i = 1; i < path.numImages() - 1;
+                                         ++i) {
+                                        proposed_positions
+                                            [static_cast<std::size_t>(i)] =
+                                                flat_proposal.segment(
+                                                    static_cast<Eigen::Index>(
+                                                        i - 1) *
+                                                        image_dof,
+                                                    image_dof);
                                     }
-                                    detail::ProposalAcquisitionTarget
-                                        target =
-                                            selectFixedPointProposalTarget(
-                                                proposed_positions,
-                                                force_preferred_image);
+                                    detail::ProposalAcquisitionTarget target =
+                                        selectFixedPointProposalTarget(
+                                            proposed_positions,
+                                            force_preferred_image);
                                     if (target) {
-                                        std::vector<Eigen::VectorXd>
-                                            candidate = detail::
-                                                isolateBandProposalImage(
-                                                    path,
-                                                    proposed_positions,
-                                                    target.image_index);
+                                        std::vector<Eigen::VectorXd> candidate =
+                                            detail::isolateBandProposalImage(
+                                                path, proposed_positions,
+                                                target.image_index);
                                         if (!candidate.empty()) {
                                             pending_fixed_point.acquisition =
                                                 std::move(target);
-                                            pending_fixed_point.source_signature =
-                                                signature;
-                                            pending_fixed_point.candidate_positions =
+                                            pending_fixed_point
+                                                .source_signature = signature;
+                                            pending_fixed_point
+                                                .candidate_positions =
                                                 std::move(candidate);
                                             pending_fixed_point.kind =
                                                 FixedPointProposalKind::
@@ -14123,7 +13815,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                                        "acquiring "
                                                        "measured NEB step "
                                                        "at image "
-                                                    << pending_fixed_point.acquisition
+                                                    << pending_fixed_point
+                                                           .acquisition
                                                            .image_index
                                                     << std::endl;
                                             }
@@ -14131,24 +13824,21 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                     } else {
                                         bool proposal_moves_band = false;
                                         for (int i = 1;
-                                             i < path.numImages() - 1;
-                                             ++i) {
+                                             i < path.numImages() - 1; ++i) {
                                             proposal_moves_band =
                                                 proposal_moves_band ||
                                                 !detail::positionsCoincide(
                                                     proposed_positions
                                                         [static_cast<
-                                                            std::size_t>(
-                                                            i)],
-                                                    path.image(i)
-                                                        .positions);
+                                                            std::size_t>(i)],
+                                                    path.image(i).positions);
                                         }
                                         if (proposal_moves_band) {
-                                            pending_fixed_point.source_signature =
-                                                signature;
-                                            pending_fixed_point.candidate_positions =
-                                                std::move(
-                                                    proposed_positions);
+                                            pending_fixed_point
+                                                .source_signature = signature;
+                                            pending_fixed_point
+                                                .candidate_positions =
+                                                std::move(proposed_positions);
                                             pending_fixed_point.kind =
                                                 FixedPointProposalKind::
                                                     MeasuredNebStep;
@@ -14187,11 +13877,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     }
                     if (!config.oie_fixed_point_reparam) {
                         if (config.verbose && log_rank == 0) {
-                            neb_log()
-                                << "[gp_oie] outer=" << outer
-                                << " fixed-point: recovery exhausted and "
-                                   "reparameterization disabled"
-                                << std::endl;
+                            neb_log() << "[gp_oie] outer=" << outer
+                                      << " fixed-point: recovery exhausted and "
+                                         "reparameterization disabled"
+                                      << std::endl;
                         }
                         break;
                     }
@@ -14205,8 +13894,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     std::vector<Eigen::VectorXd> proposed_positions =
                         detail::proposeReparametrizedBand(path, config,
                                                           reparam_anchor);
-                    const auto reparam_support =
-                        fixedPointProposalSupport();
+                    const auto reparam_support = fixedPointProposalSupport();
                     const bool launch_reparam =
                         detail::shouldLaunchFixedPointReparametrization(
                             path, proposed_positions, reparam_support,
@@ -14214,15 +13902,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     fixed_point_signatures.push_back(signature);
                     band_stepper.reset();
                     if (!launch_reparam) {
-                        bool grant_mmf = static_cast<bool>(
-                                             config.outer_iter_hook) &&
-                                         session && ci_active;
+                        bool grant_mmf =
+                            static_cast<bool>(config.outer_iter_hook) &&
+                            session && ci_active;
                         for (const Eigen::VectorXd& spent:
                              fixed_point_mmf_grants) {
-                            if (grant_mmf &&
-                                spent.size() == signature.size() &&
-                                (spent.array() == signature.array())
-                                    .all()) {
+                            if (grant_mmf && spent.size() == signature.size() &&
+                                (spent.array() == signature.array()).all()) {
                                 grant_mmf = false;
                             }
                         }
@@ -14230,11 +13916,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             fixed_point_mmf_grants.push_back(signature);
                             fixed_point_requests_mmf = true;
                             if (config.verbose && log_rank == 0) {
-                                neb_log()
-                                    << "[gp_oie] outer=" << outer
-                                    << " fixed-point: no redistribution "
-                                       "recourse; granting one MMF burst"
-                                    << std::endl;
+                                neb_log() << "[gp_oie] outer=" << outer
+                                          << " fixed-point: no redistribution "
+                                             "recourse; granting one MMF burst"
+                                          << std::endl;
                             }
                             continue;
                         }
@@ -14249,8 +13934,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     }
                     detail::ProposalAcquisitionTarget unobserved_target =
                         detail::selectUnobservedBandProposalTarget(
-                            proposed_positions,
-                            fixedPointTpePreferredImage(), reparam_support,
+                            proposed_positions, fixedPointTpePreferredImage(),
+                            reparam_support,
                             [&](int, const Eigen::VectorXd& positions) {
                                 return detail::hasPosition(training_obs,
                                                            positions);
@@ -14268,8 +13953,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                 << "[gp_oie] outer=" << outer
                                 << " fixed-point: acquiring unobserved "
                                    "reparametrization image "
-                                << pending_fixed_point.acquisition
-                                       .image_index
+                                << pending_fixed_point.acquisition.image_index
                                 << std::endl;
                         }
                     } else {
@@ -14288,11 +13972,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 } else {
                     // A completed resolution attempt left the outer map
                     // unchanged without a CI certificate.
-                    bool grant_mmf = static_cast<bool>(
-                                         config.outer_iter_hook) &&
-                                     session && ci_active;
-                    for (const Eigen::VectorXd& spent:
-                         fixed_point_mmf_grants) {
+                    bool grant_mmf =
+                        static_cast<bool>(config.outer_iter_hook) && session &&
+                        ci_active;
+                    for (const Eigen::VectorXd& spent: fixed_point_mmf_grants) {
                         if (grant_mmf && spent.size() == signature.size() &&
                             (spent.array() == signature.array()).all()) {
                             grant_mmf = false;
@@ -14310,11 +13993,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         continue;
                     }
                     if (config.verbose && log_rank == 0) {
-                        neb_log()
-                            << "[gp_oie] outer=" << outer
-                            << " fixed-point resolution recurred without "
-                               "new information; stopping unconverged"
-                            << std::endl;
+                        neb_log() << "[gp_oie] outer=" << outer
+                                  << " fixed-point resolution recurred without "
+                                     "new information; stopping unconverged"
+                                  << std::endl;
                     }
                     break;
                 }
@@ -14355,8 +14037,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         } else if (gp_max_idx > 0 && gp_max_idx < path.numImages() - 1) {
             // Phase-1 case: oracle the highest-energy image once so
             // the reported barrier is true-PES.
-            const Eigen::VectorXd saddle_pos =
-                path.image(gp_max_idx).positions;
+            const Eigen::VectorXd saddle_pos = path.image(gp_max_idx).positions;
             const auto saddle_result =
                 parallelEvaluate({saddle_pos}, oracle, nullptr, {},
                                  config.oracle_session_restart_requested)
@@ -14370,9 +14051,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             path.image(gp_max_idx).evaluated = true;
             result.max_energy_image = gp_max_idx;
         } else {
-            result.max_energy_image = (converged_worst_idx >= 0)
-                                          ? converged_worst_idx
-                                          : gp_max_idx;
+            result.max_energy_image =
+                (converged_worst_idx >= 0) ? converged_worst_idx : gp_max_idx;
         }
     } else {
         result.max_energy_image = path.highestEnergyImageIndex();
@@ -14403,9 +14083,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
     // under PET-MAD-s, validated via scripts/validate_saddle.py).
     result.barrier_energy =
         detail::forwardBarrierEnergy(path, result.max_energy_image);
-    result.reverse_barrier_energy =
-        path.image(result.max_energy_image).energy -
-        path.image(path.numImages() - 1).energy;
+    result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
+                                    path.image(path.numImages() - 1).energy;
     if (config.channel_survey && result.converged &&
         !channel_survey_initial_band.empty()) {
         runChannelSurvey(gp, channel_survey_initial_band, path,
@@ -14417,7 +14096,6 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
 }
 
 }  // namespace
-
 
 GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const Eigen::VectorXd& final_state, int n_images,
@@ -14622,11 +14300,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     // Callers without gp_setup use the acquisition branch below.
     // ------------------------------------------------------------------
     if (isGpOieMode(config.mode) && config.gp_setup) {
-        return runGpOieNeb(oracle, config, session, path_ptr, path,
-                           result, oracle_force_progress, anchor_positions,
-                           anchor_true_force_profile,
-                           anchor_true_max_force, ceiling_witness_positions,
-                           ci_active, connecting_path_energy_ceiling);
+        return runGpOieNeb(oracle, config, session, path_ptr, path, result,
+                           oracle_force_progress, anchor_positions,
+                           anchor_true_force_profile, anchor_true_max_force,
+                           ceiling_witness_positions, ci_active,
+                           connecting_path_energy_ceiling);
     }
     // ------------------------------------------------------------------
     // Standard / AIE / OIE branches.
@@ -14662,10 +14340,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 pts.push_back(path.image(i).positions);
             }
             if (!pts.empty()) {
-                auto res = parallelEvaluate(
-                    pts, oracle, nullptr, {},
-                    config.oracle_session_restart_requested,
-                    &config.batch_oracle);
+                auto res =
+                    parallelEvaluate(pts, oracle, nullptr, {},
+                                     config.oracle_session_restart_requested,
+                                     &config.batch_oracle);
                 for (int i = 0; i < static_cast<int>(pts.size()); ++i) {
                     path.image(i + 1).energy = res[i].energy;
                     path.image(i + 1).gradient = res[i].gradient;
@@ -14816,8 +14494,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // are visible without recompiling for verbose mode.
         if (config.verbose) {
             const int hi_now = path.highestEnergyImageIndex();
-            const double bar_now =
-                detail::forwardBarrierEnergy(path, hi_now);
+            const double bar_now = detail::forwardBarrierEnergy(path, hi_now);
             neb_log() << "[aie] outer=" << outer << " max_F=" << max_force
                       << " conv_F=" << convergence_force
                       << " ci=" << (ci_active ? 1 : 0) << " hi=" << hi_now
@@ -14834,10 +14511,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     pts.push_back(path.image(i).positions);
                 }
-                auto res = parallelEvaluate(
-                    pts, oracle, nullptr, {},
-                    config.oracle_session_restart_requested,
-                    &config.batch_oracle);
+                auto res =
+                    parallelEvaluate(pts, oracle, nullptr, {},
+                                     config.oracle_session_restart_requested,
+                                     &config.batch_oracle);
                 for (int i = 0; i < static_cast<int>(pts.size()); ++i) {
                     path.image(i + 1).energy = res[i].energy;
                     path.image(i + 1).gradient = res[i].gradient;
@@ -14967,8 +14644,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             rec.ci_index = ci_active ? path.highestEnergyImageIndex() : -1;
             {
                 const int hi = path.highestEnergyImageIndex();
-                rec.barrier_estimate =
-                    detail::forwardBarrierEnergy(path, hi);
+                rec.barrier_estimate = detail::forwardBarrierEnergy(path, hi);
             }
             const double model_tol =
                 detail::effectiveModelNoiseTolerance(config);

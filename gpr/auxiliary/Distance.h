@@ -346,8 +346,7 @@ private:
      */
     static void inverseDistancesToPoint(const double* data, Eigen::Index cols,
                                         Eigen::Index off, double fx, double fy,
-                                        double fz, Eigen::Index n,
-                                        double* out);
+                                        double fz, Eigen::Index n, double* out);
 
     /**
      * @brief Inverse distances between two strided atom columns.

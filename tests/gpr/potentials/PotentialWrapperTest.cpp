@@ -137,7 +137,7 @@ TEST(PotentialWrapperTest, RgpotPairReturnDefaultsVariance)
 
     EXPECT_DOUBLE_EQ(U, 3.5);
     EXPECT_DOUBLE_EQ(variance, 0.0);
-    for (double value : F) {
+    for (double value: F) {
         EXPECT_DOUBLE_EQ(value, 2.0);
     }
 }
@@ -159,7 +159,7 @@ TEST(PotentialWrapperTest, RgpotTupleReturnPreservesVariance)
 
     EXPECT_DOUBLE_EQ(U, 7.25);
     EXPECT_DOUBLE_EQ(variance, 0.125);
-    for (double value : F) {
+    for (double value: F) {
         EXPECT_DOUBLE_EQ(value, -4.0);
     }
 }
@@ -185,7 +185,7 @@ TEST(PotentialWrapperTest, RgpotQuadReturnPreservesEnergyAndForceNoise)
     EXPECT_DOUBLE_EQ(U, 2.5);
     EXPECT_DOUBLE_EQ(energy_noise_rms, 0.03);
     EXPECT_DOUBLE_EQ(force_noise_rms, 0.07);
-    for (double value : F) {
+    for (double value: F) {
         EXPECT_DOUBLE_EQ(value, 1.5);
     }
 
@@ -199,10 +199,11 @@ TEST(PotentialWrapperTest, ComposeGeometryAndEnergyUncertaintyKeepsChannels)
     int uncertainty_calls = 0;
     auto geometry = pot::PotentialWrapper::from_force_with_uncertainty(
         [&geometry_calls](long N, const double*, const int*, double* F,
-                          double* U, double* energy_noise,
-                          double* force_noise, const double*) {
+                          double* U, double* energy_noise, double* force_noise,
+                          const double*) {
             ++geometry_calls;
-            for (long i = 0; i < 3 * N; ++i) F[i] = 2.0;
+            for (long i = 0; i < 3 * N; ++i)
+                F[i] = 2.0;
             *U = 4.0;
             *energy_noise = 0.01;
             *force_noise = 0.08;
@@ -212,14 +213,14 @@ TEST(PotentialWrapperTest, ComposeGeometryAndEnergyUncertaintyKeepsChannels)
                              double* U, double* energy_noise,
                              double* force_noise, const double*) {
             ++uncertainty_calls;
-            for (long i = 0; i < 3 * N; ++i) F[i] = -7.0;
+            for (long i = 0; i < 3 * N; ++i)
+                F[i] = -7.0;
             *U = 9.0;
             *energy_noise = 0.2;
             *force_noise = 0.3;
         });
-    auto composed =
-        pot::PotentialWrapper::composeGeometryAndEnergyUncertainty(
-            std::move(geometry), std::move(uncertainty));
+    auto composed = pot::PotentialWrapper::composeGeometryAndEnergyUncertainty(
+        std::move(geometry), std::move(uncertainty));
 
     const long N = 1;
     double R[3] = {1.0, 2.0, 3.0};
@@ -238,7 +239,8 @@ TEST(PotentialWrapperTest, ComposeGeometryAndEnergyUncertaintyKeepsChannels)
     EXPECT_DOUBLE_EQ(energy, 4.0);
     EXPECT_DOUBLE_EQ(energy_noise, 0.2);
     EXPECT_DOUBLE_EQ(force_noise, 0.08);
-    for (double value : forces) EXPECT_DOUBLE_EQ(value, 2.0);
+    for (double value: forces)
+        EXPECT_DOUBLE_EQ(value, 2.0);
 }
 
 TEST(PotentialWrapperTest, RouteEnergyUncertaintyToForceChannel)
@@ -246,14 +248,14 @@ TEST(PotentialWrapperTest, RouteEnergyUncertaintyToForceChannel)
     auto source = pot::PotentialWrapper::from_force_with_uncertainty(
         [](long N, const double*, const int*, double* F, double* U,
            double* energy_noise, double* force_noise, const double*) {
-            for (long i = 0; i < 3 * N; ++i) F[i] = 5.0;
+            for (long i = 0; i < 3 * N; ++i)
+                F[i] = 5.0;
             *U = 6.0;
             *energy_noise = 0.14;
             *force_noise = 0.02;
         });
-    auto routed =
-        pot::PotentialWrapper::routeEnergyUncertaintyToForceChannel(
-            std::move(source));
+    auto routed = pot::PotentialWrapper::routeEnergyUncertaintyToForceChannel(
+        std::move(source));
 
     const long N = 1;
     double R[3] = {1.0, 2.0, 3.0};
@@ -270,7 +272,8 @@ TEST(PotentialWrapperTest, RouteEnergyUncertaintyToForceChannel)
     EXPECT_DOUBLE_EQ(energy, 6.0);
     EXPECT_DOUBLE_EQ(energy_noise, 0.0);
     EXPECT_DOUBLE_EQ(force_noise, 0.14);
-    for (double value : forces) EXPECT_DOUBLE_EQ(value, 5.0);
+    for (double value: forces)
+        EXPECT_DOUBLE_EQ(value, 5.0);
 }
 
 } /* namespace tests */

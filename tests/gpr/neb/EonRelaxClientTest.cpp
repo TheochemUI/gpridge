@@ -17,7 +17,10 @@
 
 namespace {
 
-gpr::Observation twoPoint() { return gpr::tests::twoPointCuH2(); }
+gpr::Observation twoPoint()
+{
+    return gpr::tests::twoPointCuH2();
+}
 
 void fitCholesky(gpr::GaussianProcessRegression& model,
                  const gpr::Observation& train)
@@ -148,10 +151,9 @@ TEST(EonRelaxClientTest, EonNebRelaxesFrozenGpBand)
         }
     }
     const std::vector<double> endpoints_before = {
-        positions[0],     positions[1],     positions[2],
-        positions[3],     positions[4],     positions[5],
-        positions[36],    positions[37],    positions[38],
-        positions[39],    positions[40],    positions[41]};
+        positions[0],  positions[1],  positions[2],  positions[3],
+        positions[4],  positions[5],  positions[36], positions[37],
+        positions[38], positions[39], positions[40], positions[41]};
     const std::int32_t atomic_nrs[2] = {1, 1};
     std::vector<double> boxes(9 * n_images, 0.0);
     for (long i = 0; i < n_images; ++i) {
@@ -168,8 +170,8 @@ TEST(EonRelaxClientTest, EonNebRelaxesFrozenGpBand)
     band.boxes = boxes.data();
 
     eon_relax_outcome_t outcome{};
-    const int rc = client.run(band, gpr::neb::gprMeanSurfaceCallback,
-                              &surface, outcome);
+    const int rc =
+        client.run(band, gpr::neb::gprMeanSurfaceCallback, &surface, outcome);
     ASSERT_EQ(rc, EON_RELAX_OK) << client.lastMessage();
     EXPECT_EQ(outcome.kind, EON_RELAX_KIND_NEB);
     EXPECT_TRUE(outcome.status == EON_RELAX_NEB_GOOD ||

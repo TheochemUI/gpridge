@@ -11,8 +11,8 @@
 #include <set>
 #include <utility>
 
-#include "Distance.h"
 #include "../prior/CovalentBondPrior.h"
+#include "Distance.h"
 
 #ifdef WITH_IRA
 extern "C" {
@@ -36,9 +36,10 @@ BondSet covalentBonds(const PosMap& P, const std::vector<int>& types)
     for (int i = 0; i < nat; ++i) {
         for (int j = i + 1; j < nat; ++j) {
             const double cutoff =
-                kCovalentBondTolerance *
-                (gpr::priors::cordero_radius_angstrom(types[static_cast<size_t>(i)]) +
-                 gpr::priors::cordero_radius_angstrom(types[static_cast<size_t>(j)]));
+                kCovalentBondTolerance * (gpr::priors::cordero_radius_angstrom(
+                                              types[static_cast<size_t>(i)]) +
+                                          gpr::priors::cordero_radius_angstrom(
+                                              types[static_cast<size_t>(j)]));
             if ((P.col(i) - P.col(j)).norm() < cutoff) bonds.emplace(i, j);
         }
     }
@@ -48,8 +49,10 @@ BondSet covalentBonds(const PosMap& P, const std::vector<int>& types)
 int bondChangeCount(const BondSet& a, const BondSet& b)
 {
     int n = 0;
-    for (const auto& e : a) n += b.count(e) == 0;
-    for (const auto& e : b) n += a.count(e) == 0;
+    for (const auto& e: a)
+        n += b.count(e) == 0;
+    for (const auto& e: b)
+        n += a.count(e) == 0;
     return n;
 }
 }  // namespace
@@ -336,12 +339,11 @@ EndpointAlignResult alignProductToReactantMinDist(
                     product_positions[3 * perm[static_cast<size_t>(i)] + d];
         const BondSet react_bonds = covalentBonds(react, reactant_types);
         res.bond_changes_identity = bondChangeCount(
-            react_bonds,
-            covalentBonds(PosMap(product_positions.data(), 3, nat),
-                          product_types));
+            react_bonds, covalentBonds(PosMap(product_positions.data(), 3, nat),
+                                       product_types));
         res.bond_changes_assigned = bondChangeCount(
-            react_bonds, covalentBonds(PosMap(prod_swapped.data(), 3, nat),
-                                       reactant_types));
+            react_bonds,
+            covalentBonds(PosMap(prod_swapped.data(), 3, nat), reactant_types));
         if (res.bond_changes_assigned > res.bond_changes_identity) {
             std::iota(res.permutation.begin(), res.permutation.end(), 0);
             perm_identity = true;

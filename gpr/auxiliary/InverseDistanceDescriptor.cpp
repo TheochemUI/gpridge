@@ -52,7 +52,8 @@ std::vector<int> InverseDistanceDescriptor::featurePairtypes(
                          3;
 
     std::vector<int> pt;
-    pt.reserve(static_cast<std::size_t>(N_mov * (N_mov - 1) / 2 + N_mov * N_fro));
+    pt.reserve(
+        static_cast<std::size_t>(N_mov * (N_mov - 1) / 2 + N_mov * N_fro));
 
     // Moving-moving pairs: j=0..N_mov-2, i=j+1..N_mov-1
     for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
@@ -93,7 +94,8 @@ void InverseDistanceDescriptor::compute(const Coord& x,
     for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
         Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
         for (Eigen::Index i = j + 1; i < N_mov; ++i) {
-            if (!is_active_pairtype(conf_info, moving_pairtype(conf_info, i, j)))
+            if (!is_active_pairtype(conf_info,
+                                    moving_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
             double r = (xj - xi).norm();
@@ -106,7 +108,7 @@ void InverseDistanceDescriptor::compute(const Coord& x,
         Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
         for (Eigen::Index i = 0; i < N_fro; ++i) {
             if (!is_active_pairtype(conf_info,
-                                   frozen_pairtype(conf_info, i, j)))
+                                    frozen_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,
@@ -141,7 +143,8 @@ void InverseDistanceDescriptor::computeWithJacobian(
     for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
         Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
         for (Eigen::Index i = j + 1; i < N_mov; ++i) {
-            if (!is_active_pairtype(conf_info, moving_pairtype(conf_info, i, j)))
+            if (!is_active_pairtype(conf_info,
+                                    moving_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
             Eigen::Vector3d delta = xj - xi;
@@ -166,7 +169,7 @@ void InverseDistanceDescriptor::computeWithJacobian(
         Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
         for (Eigen::Index i = 0; i < N_fro; ++i) {
             if (!is_active_pairtype(conf_info,
-                                   frozen_pairtype(conf_info, i, j)))
+                                    frozen_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,
@@ -215,7 +218,8 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
         Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
         Eigen::Vector3d vj = direction_at(j);
         for (Eigen::Index i = j + 1; i < N_mov; ++i) {
-            if (!is_active_pairtype(conf_info, moving_pairtype(conf_info, i, j)))
+            if (!is_active_pairtype(conf_info,
+                                    moving_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
             Eigen::Vector3d vi = direction_at(i);
@@ -245,7 +249,7 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
         Eigen::Vector3d vj = direction_at(j);
         for (Eigen::Index i = 0; i < N_fro; ++i) {
             if (!is_active_pairtype(conf_info,
-                                   frozen_pairtype(conf_info, i, j)))
+                                    frozen_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,
@@ -295,7 +299,8 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
         Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
         Eigen::Vector3d vj = direction_at(j);
         for (Eigen::Index i = j + 1; i < N_mov; ++i) {
-            if (!is_active_pairtype(conf_info, moving_pairtype(conf_info, i, j)))
+            if (!is_active_pairtype(conf_info,
+                                    moving_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
             Eigen::Vector3d vi = direction_at(i);
@@ -321,7 +326,7 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
         Eigen::Vector3d vj = direction_at(j);
         for (Eigen::Index i = 0; i < N_fro; ++i) {
             if (!is_active_pairtype(conf_info,
-                                   frozen_pairtype(conf_info, i, j)))
+                                    frozen_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,

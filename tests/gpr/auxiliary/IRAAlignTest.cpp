@@ -186,9 +186,9 @@ TEST(IRAAlignTest, ScrambledConRoundTripRestoresAtomIdsAndEnergy)
             readcon::rkr_frame_new(cell, angles, "IRAAlignTest", meta, "", "");
         ASSERT_NE(builder, nullptr);
         if (meta != nullptr && meta[0] != '\0') {
-            ASSERT_EQ(readcon::rkr_frame_builder_set_metadata_json(builder,
-                                                                   meta),
-                      readcon::RKR_STATUS_SUCCESS);
+            ASSERT_EQ(
+                readcon::rkr_frame_builder_set_metadata_json(builder, meta),
+                readcon::RKR_STATUS_SUCCESS);
         }
         for (size_t i = 0; i < order.size(); ++i) {
             const int s = order[i];
@@ -345,12 +345,11 @@ TEST(IRAAlignTest, MinDistRepairingThatAddsBondChangesKeepsIdentity)
         12.465594, 15.104375, 12.043776, 12.572768, 13.594085, 10.950770,
         12.503555, 9.896818, 12.044175, 12.418220, 11.404852, 10.947010,
         12.473554;
-    product << 13.145302, 12.398237, 12.819640, 11.855123, 12.415693,
-        12.179939, 14.311554, 12.418693, 12.160829, 10.688881, 12.394548,
-        12.839410, 13.140366, 12.363811, 13.921540, 11.858120, 12.448050,
-        11.077655, 15.271848, 12.406061, 12.684946, 14.342385, 12.450932,
-        11.064859, 9.728739, 12.409054, 12.315042, 10.657427, 12.360996,
-        13.935052;
+    product << 13.145302, 12.398237, 12.819640, 11.855123, 12.415693, 12.179939,
+        14.311554, 12.418693, 12.160829, 10.688881, 12.394548, 12.839410,
+        13.140366, 12.363811, 13.921540, 11.858120, 12.448050, 11.077655,
+        15.271848, 12.406061, 12.684946, 14.342385, 12.450932, 11.064859,
+        9.728739, 12.409054, 12.315042, 10.657427, 12.360996, 13.935052;
     const auto res =
         aux::alignProductToReactantMinDist(reactant, product, types, types);
     ASSERT_TRUE(res.applied);

@@ -33,11 +33,10 @@ namespace gpr {
 /// kernel.
 class GeodesicHeatEnergyForceKernel {
 public:
-    GeodesicHeatEnergyForceKernel(
-        const Coord& reference_path,
-        const AtomsConfiguration& atoms_configuration,
-        const FieldMatrixd& atomistic_length_scale,
-        double covariance_weight);
+    GeodesicHeatEnergyForceKernel(const Coord& reference_path,
+                                  const AtomsConfiguration& atoms_configuration,
+                                  const FieldMatrixd& atomistic_length_scale,
+                                  double covariance_weight);
 
     [[nodiscard]] double covarianceWeight() const noexcept
     {

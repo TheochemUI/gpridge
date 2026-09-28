@@ -75,7 +75,8 @@ struct MorseOracle {
         const double ex = std::exp(-a * (r - re));
         *energy = De * (1.0 - ex) * (1.0 - ex);
         const double dEdr = 2.0 * De * a * ex * (1.0 - ex);
-        for (long i = 0; i < 3 * n_atoms; ++i) forces[i] = 0.0;
+        for (long i = 0; i < 3 * n_atoms; ++i)
+            forces[i] = 0.0;
         if (r > 1e-12) {
             for (int c = 0; c < 3; ++c) {
                 const double u = ((c == 0 ? dx : c == 1 ? dy : dz) / r);
@@ -236,7 +237,8 @@ TEST(DestRgsaddleClientTest, ActiveGpSurfaceServesMorseForce)
     double var = 0.0;
     ASSERT_EQ(gp.force(2, R.data(), kZ, F, &U, &var, kBox), 0);
     EXPECT_NEAR(e[0], U, 1e-12);
-    for (int k = 0; k < 6; ++k) EXPECT_NEAR(g[k], -F[k], 1e-12);
+    for (int k = 0; k < 6; ++k)
+        EXPECT_NEAR(g[k], -F[k], 1e-12);
 }
 
 TEST(DestRgsaddleClientTest, LoadsWhenLibrarySet)
@@ -275,8 +277,7 @@ TEST(DestRgsaddleClientTest, DestRgsaddleConstructsWithoutUseRgmin)
                           std::istreambuf_iterator<char>());
     const auto dest_rgs =
         src.find("DestRgsaddleBandEngine dest_rgsaddle_engine");
-    const auto dest_fire =
-        src.find("DestFireEngine dest_fire_engine");
+    const auto dest_fire = src.find("DestFireEngine dest_fire_engine");
     ASSERT_NE(dest_rgs, std::string::npos);
     ASSERT_NE(dest_fire, std::string::npos);
     EXPECT_LT(dest_rgs, dest_fire)
@@ -359,13 +360,19 @@ TEST(DestRgsaddleClientTest, HostRetractsDestTrial)
 {
     class Retract : public gpr::neb::detail::GlobalLBFGSObjective {
     public:
-        explicit Retract(Eigen::VectorXd x) : x_(std::move(x)), start_(x_) {}
-        [[nodiscard]] Eigen::VectorXd positions() const override { return x_; }
-        [[nodiscard]] Eigen::VectorXd force() const override { return -x_; }
+        explicit Retract(Eigen::VectorXd x) : x_(std::move(x)), start_(x_) { }
+        [[nodiscard]] Eigen::VectorXd positions() const override
+        {
+            return x_;
+        }
+        [[nodiscard]] Eigen::VectorXd force() const override
+        {
+            return -x_;
+        }
         void setPositions(const Eigen::VectorXd& positions) override
         {
             bool from_step = false;
-            for (const auto& r : retracted) {
+            for (const auto& r: retracted) {
                 if (positions.isApprox(r, 1e-14)) {
                     from_step = true;
                     break;
@@ -376,10 +383,17 @@ TEST(DestRgsaddleClientTest, HostRetractsDestTrial)
             }
             x_ = positions;
         }
-        bool refresh(bool) override { return true; }
-        [[nodiscard]] Eigen::Index imageDof() const override { return 3; }
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        bool refresh(bool) override
+        {
+            return true;
+        }
+        [[nodiscard]] Eigen::Index imageDof() const override
+        {
+            return 3;
+        }
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             ++step_calls;
             Eigen::VectorXd out = positions + 0.5 * step;

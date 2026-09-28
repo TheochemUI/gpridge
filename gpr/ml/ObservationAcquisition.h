@@ -6,7 +6,6 @@
 #define GPR_ML_OBSERVATIONACQUISITION_H_
 
 #include <Eigen/Core>
-
 #include <optional>
 #include <vector>
 

@@ -22,18 +22,16 @@
 #ifdef USE_CAPNP
 #include <capnp/message.h>
 #include <capnp/serialize.h>
+#include <dlfcn.h>
 
+#include <cstdlib>
+#include <functional>
 #include <string>
 #include <vector>
 
 #include "gpr/potentials/NestedEngineOracle.h"
 #include "gpr/potentials/rgpot_engine_c_abi.h"
 #include "rgpot/rpc/Potentials.capnp.h"
-
-#include <dlfcn.h>
-
-#include <cstdlib>
-#include <functional>
 
 namespace {
 
@@ -55,10 +53,10 @@ struct Engine {
         if (path == nullptr) return false;
         handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
         if (handle == nullptr) return false;
-        create = reinterpret_cast<create_fn>(dlsym(handle,
-                                                   "rgpot_engine_create"));
-        destroy = reinterpret_cast<destroy_fn>(dlsym(handle,
-                                                     "rgpot_engine_destroy"));
+        create =
+            reinterpret_cast<create_fn>(dlsym(handle, "rgpot_engine_create"));
+        destroy =
+            reinterpret_cast<destroy_fn>(dlsym(handle, "rgpot_engine_destroy"));
         return create != nullptr && destroy != nullptr;
     }
     ~Engine()
@@ -89,8 +87,7 @@ TEST(GprParamsOracle, ArmWithoutAPluginIsNamedInTheError)
     Engine eng;
     if (!eng.open()) GTEST_SKIP() << "set GPR_ENGINE_LIBRARY";
     char err[1024]{};
-    RgpotEnginePot* pot =
-        eng.create(cfg.data(), cfg.size(), err, sizeof err);
+    RgpotEnginePot* pot = eng.create(cfg.data(), cfg.size(), err, sizeof err);
     EXPECT_EQ(pot, nullptr);
     const std::string msg(err);
     EXPECT_NE(msg.find("lj"), std::string::npos) << err;
@@ -108,8 +105,7 @@ TEST(GprParamsOracle, MissingPluginIsReportedAgainstTheLibrary)
     Engine eng;
     if (!eng.open()) GTEST_SKIP() << "set GPR_ENGINE_LIBRARY";
     char err[1024]{};
-    RgpotEnginePot* pot =
-        eng.create(cfg.data(), cfg.size(), err, sizeof err);
+    RgpotEnginePot* pot = eng.create(cfg.data(), cfg.size(), err, sizeof err);
     // The uma plugin is not built into this test binary, so create must
     // fail -- but against the LIBRARY, which is what tells a user the
     // message was understood and the arm resolved.
@@ -130,8 +126,7 @@ TEST(GprParamsOracle, RejectsAGateThatIsNotOrdered)
     Engine eng;
     if (!eng.open()) GTEST_SKIP() << "set GPR_ENGINE_LIBRARY";
     char err[1024]{};
-    RgpotEnginePot* pot =
-        eng.create(cfg.data(), cfg.size(), err, sizeof err);
+    RgpotEnginePot* pot = eng.create(cfg.data(), cfg.size(), err, sizeof err);
     EXPECT_EQ(pot, nullptr);
     EXPECT_NE(std::string(err).find("sigma"), std::string::npos) << err;
     if (pot != nullptr) eng.destroy(pot);

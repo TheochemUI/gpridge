@@ -59,14 +59,16 @@ TEST(IterGP, ConvergesToTheExactPosteriorAtFullRank)
     const double l = 0.25, noise = 1e-6;
     const Eigen::MatrixXd K = seKernel(n, l, noise, x);
     Eigen::VectorXd y(n);
-    for (Eigen::Index i = 0; i < n; ++i) y(i) = std::sin(4.0 * x(i));
+    for (Eigen::Index i = 0; i < n; ++i)
+        y(i) = std::sin(4.0 * x(i));
 
     gpr::itergp::IterGP gp;
     gp.run(K, y, static_cast<int>(n), gpr::itergp::Policy::Unit);
 
     const Eigen::LDLT<Eigen::MatrixXd> exact(K);
     const Eigen::VectorXd v_exact = exact.solve(y);
-    EXPECT_LT((gp.representerWeights() - v_exact).norm() / v_exact.norm(), 1e-8);
+    EXPECT_LT((gp.representerWeights() - v_exact).norm() / v_exact.norm(),
+              1e-8);
 
     const Eigen::VectorXd kx = crossCovariance(x, 0.37, l);
     const double var_exact = 1.0 - kx.dot(exact.solve(kx));
@@ -84,7 +86,8 @@ TEST(IterGP, NeverReportsLessUncertaintyThanTheExactPosterior)
     const double l = 0.12, noise = 1e-8;  // deliberately ill-conditioned
     const Eigen::MatrixXd K = seKernel(n, l, noise, x);
     Eigen::VectorXd y(n);
-    for (Eigen::Index i = 0; i < n; ++i) y(i) = std::cos(7.0 * x(i));
+    for (Eigen::Index i = 0; i < n; ++i)
+        y(i) = std::cos(7.0 * x(i));
     const Eigen::LDLT<Eigen::MatrixXd> exact(K);
 
     for (int iters = 1; iters <= static_cast<int>(n); ++iters) {
@@ -108,7 +111,8 @@ TEST(IterGP, ComputationalUncertaintyIsNonNegativeAndShrinks)
     const double l = 0.2, noise = 1e-7;
     const Eigen::MatrixXd K = seKernel(n, l, noise, x);
     Eigen::VectorXd y(n);
-    for (Eigen::Index i = 0; i < n; ++i) y(i) = std::sin(3.0 * x(i));
+    for (Eigen::Index i = 0; i < n; ++i)
+        y(i) = std::sin(3.0 * x(i));
     const Eigen::LDLT<Eigen::MatrixXd> exact(K);
     const Eigen::VectorXd kx = crossCovariance(x, 0.43, l);
 
@@ -120,8 +124,8 @@ TEST(IterGP, ComputationalUncertaintyIsNonNegativeAndShrinks)
         EXPECT_GE(comp, -1e-12) << "iters=" << iters;
         // Adding a direction cannot un-explain what an earlier one explained.
         // The tolerance is relative to the prior variance because comp is a
-        // difference of two O(1) quadratic forms, so once it decays to ~1e-9 the
-        // remaining wobble is the subtraction's own rounding.
+        // difference of two O(1) quadratic forms, so once it decays to ~1e-9
+        // the remaining wobble is the subtraction's own rounding.
         EXPECT_LE(comp, previous + 1e-8) << "iters=" << iters;
         previous = comp;
     }
@@ -136,7 +140,8 @@ TEST(IterGP, UncertaintySplitIsAdditive)
     const double l = 0.18, noise = 1e-6;
     const Eigen::MatrixXd K = seKernel(n, l, noise, x);
     Eigen::VectorXd y(n);
-    for (Eigen::Index i = 0; i < n; ++i) y(i) = x(i) * x(i);
+    for (Eigen::Index i = 0; i < n; ++i)
+        y(i) = x(i) * x(i);
     const Eigen::LDLT<Eigen::MatrixXd> exact(K);
 
     for (int iters: {1, 3, 7, 12}) {
@@ -145,8 +150,8 @@ TEST(IterGP, UncertaintySplitIsAdditive)
         const Eigen::VectorXd kx = crossCovariance(x, 0.61, l);
         const double mathematical = 1.0 - kx.dot(exact.solve(kx));
         const double computational = gp.computationalVariance(exact, kx);
-        EXPECT_NEAR(gp.combinedVariance(1.0, kx),
-                    mathematical + computational, 1e-9)
+        EXPECT_NEAR(gp.combinedVariance(1.0, kx), mathematical + computational,
+                    1e-9)
             << "iters=" << iters;
     }
 }
@@ -160,7 +165,8 @@ TEST(IterGP, InverseApproximationIsDominatedByTheTrueInverse)
     const double l = 0.22, noise = 1e-7;
     const Eigen::MatrixXd K = seKernel(n, l, noise, x);
     Eigen::VectorXd y(n);
-    for (Eigen::Index i = 0; i < n; ++i) y(i) = std::exp(-x(i));
+    for (Eigen::Index i = 0; i < n; ++i)
+        y(i) = std::exp(-x(i));
     const Eigen::MatrixXd Kinv = K.inverse();
 
     for (int iters: {1, 2, 5, 9, 14}) {
@@ -184,7 +190,8 @@ TEST(IterGP, ProjectsExactlyOntoTheDirectionsItExplored)
     const double l = 0.3, noise = 1e-6;
     const Eigen::MatrixXd K = seKernel(n, l, noise, x);
     Eigen::VectorXd y(n);
-    for (Eigen::Index i = 0; i < n; ++i) y(i) = static_cast<double>(i % 5);
+    for (Eigen::Index i = 0; i < n; ++i)
+        y(i) = static_cast<double>(i % 5);
 
     const int iters = 6;
     gpr::itergp::IterGP gp;
@@ -193,8 +200,7 @@ TEST(IterGP, ProjectsExactlyOntoTheDirectionsItExplored)
     const Eigen::VectorXd yblk = y.head(iters);
     const Eigen::VectorXd vblk = Kblk.ldlt().solve(yblk);
 
-    EXPECT_LT((gp.representerWeights().head(iters) - vblk).norm() /
-                  vblk.norm(),
+    EXPECT_LT((gp.representerWeights().head(iters) - vblk).norm() / vblk.norm(),
               1e-9);
     EXPECT_LT(gp.representerWeights().tail(n - iters).norm(), 1e-12);
 }
@@ -213,7 +219,8 @@ TEST(IterGP, ExplainedEnergyGrowsAsDirectionsAreAdded)
     Eigen::VectorXd y(n);
     std::mt19937_64 rng(5);
     std::uniform_real_distribution<double> d(-1.0, 1.0);
-    for (Eigen::Index i = 0; i < n; ++i) y(i) = d(rng);
+    for (Eigen::Index i = 0; i < n; ++i)
+        y(i) = d(rng);
 
     double previous = -std::numeric_limits<double>::infinity();
     for (int iters: {1, 2, 4, 8, 16, 30}) {
@@ -238,7 +245,8 @@ TEST(IterGP, ResidualDecreasesOnAWellConditionedKernel)
     const double l = 0.5, noise = 1e-2;  // well conditioned
     const Eigen::MatrixXd K = seKernel(n, l, noise, x);
     Eigen::VectorXd y(n);
-    for (Eigen::Index i = 0; i < n; ++i) y(i) = std::sin(2.0 * x(i));
+    for (Eigen::Index i = 0; i < n; ++i)
+        y(i) = std::sin(2.0 * x(i));
 
     // Two regimes, and only one of them is a statement about the algorithm.
     // While the residual is meaningfully above the solver's convergence floor

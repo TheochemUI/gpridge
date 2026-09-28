@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 //
-// D-SKI / D-SKIP (Eriksson et al., NeurIPS 2018, DOI 10.48550/arxiv.1810.12283).
-// The interpolation has to reproduce the kernel and its derivatives, and it has
-// to converge as the grid refines; the product form has to report honestly
-// whether its rank stays bounded.
+// D-SKI / D-SKIP (Eriksson et al., NeurIPS 2018,
+// DOI 10.48550/arxiv.1810.12283). The interpolation has to reproduce the kernel
+// and its derivatives, and it has to converge as the grid refines; the product
+// form has to report honestly whether its rank stays bounded.
 
 #include <gtest/gtest.h>
 
@@ -19,8 +19,8 @@ Eigen::VectorXd linspace(double lo, double hi, Eigen::Index n)
 {
     Eigen::VectorXd v(n);
     for (Eigen::Index i = 0; i < n; ++i) {
-        v(i) = lo + (hi - lo) * static_cast<double>(i) /
-                        static_cast<double>(n - 1);
+        v(i) = lo +
+               (hi - lo) * static_cast<double>(i) / static_cast<double>(n - 1);
     }
     return v;
 }
@@ -34,7 +34,8 @@ TEST(DerivativeSKI, CubicWeightsArePartitionOfUnity)
     for (double frac = 0.0; frac < 1.0; frac += 0.05) {
         double sum = 0.0;
         for (int k = -1; k <= 2; ++k) {
-            sum += gpr::ski::cubicConvolutionWeight(frac - static_cast<double>(k));
+            sum +=
+                gpr::ski::cubicConvolutionWeight(frac - static_cast<double>(k));
         }
         EXPECT_NEAR(sum, 1.0, 1e-12) << "offset " << frac;
     }
@@ -42,8 +43,8 @@ TEST(DerivativeSKI, CubicWeightsArePartitionOfUnity)
 
 TEST(DerivativeSKI, CubicWeightDerivativeMatchesFiniteDifference)
 {
-    // The whole of D-SKI is that dW is the derivative of W. If that is wrong the
-    // gradient blocks are wrong and nothing downstream notices.
+    // The whole of D-SKI is that dW is the derivative of W. If that is wrong
+    // the gradient blocks are wrong and nothing downstream notices.
     const double h = 1e-6;
     for (double s = -1.95; s <= 1.95; s += 0.05) {
         if (std::fabs(std::fabs(s) - 1.0) < 1e-9) continue;  // kink at |s| = 1
@@ -81,7 +82,8 @@ TEST(DerivativeSKI, ToeplitzMultiplyMatchesDenseGridKernel)
     std::mt19937_64 rng(7);
     std::uniform_real_distribution<double> dist(-1.0, 1.0);
     Eigen::VectorXd v(m);
-    for (Eigen::Index i = 0; i < m; ++i) v(i) = dist(rng);
+    for (Eigen::Index i = 0; i < m; ++i)
+        v(i) = dist(rng);
 
     const Eigen::VectorXd fast = ski.applyGridKernel(v);
     const Eigen::VectorXd slow = kuu * v;
@@ -122,10 +124,10 @@ TEST(DerivativeSKI, JointBlocksReproduceTheAnalyticDerivatives)
     EXPECT_LT((approx.topLeftCorner(n, n) - exact.topLeftCorner(n, n)).norm() /
                   exact.topLeftCorner(n, n).norm(),
               5e-3);
-    EXPECT_LT((approx.bottomLeftCorner(n, n) - exact.bottomLeftCorner(n, n))
-                      .norm() /
-                  exact.bottomLeftCorner(n, n).norm(),
-              5e-2);
+    EXPECT_LT(
+        (approx.bottomLeftCorner(n, n) - exact.bottomLeftCorner(n, n)).norm() /
+            exact.bottomLeftCorner(n, n).norm(),
+        5e-2);
     EXPECT_LT((approx.bottomRightCorner(n, n) - exact.bottomRightCorner(n, n))
                       .norm() /
                   exact.bottomRightCorner(n, n).norm(),
@@ -162,7 +164,8 @@ TEST(DSkipProduct, ReportsWhetherTheProductRankStaysBounded)
     const Eigen::Index n = 40, d = 4;
     Eigen::MatrixXd x(n, d);
     for (Eigen::Index i = 0; i < n; ++i)
-        for (Eigen::Index j = 0; j < d; ++j) x(i, j) = dist(rng);
+        for (Eigen::Index j = 0; j < d; ++j)
+            x(i, j) = dist(rng);
 
     const Eigen::VectorXd ls = Eigen::VectorXd::Constant(d, 0.15);
     const gpr::ski::DSkipReport r = gpr::ski::dskipProduct(x, ls, 1e-8, 0);
@@ -188,7 +191,8 @@ TEST(DSkipProduct, RankGrowsWithEachDimensionOnAShortLengthscale)
     const Eigen::Index n = 48, d = 6;
     Eigen::MatrixXd x(n, d);
     for (Eigen::Index i = 0; i < n; ++i)
-        for (Eigen::Index j = 0; j < d; ++j) x(i, j) = dist(rng);
+        for (Eigen::Index j = 0; j < d; ++j)
+            x(i, j) = dist(rng);
 
     const Eigen::VectorXd ls = Eigen::VectorXd::Constant(d, 0.12);
     const gpr::ski::DSkipReport r = gpr::ski::dskipProduct(x, ls, 1e-10, 0);
