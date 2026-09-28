@@ -272,7 +272,8 @@ bool proposalSpansTwoNegativeDirections(
         return false;
     transverse /= transverse_norm;
     Eigen::VectorXd axis_action, transverse_action;
-    if (!hessian(axis, axis_action) || !hessian(transverse, transverse_action) ||
+    if (!hessian(axis, axis_action) ||
+        !hessian(transverse, transverse_action) ||
         axis_action.size() != step.size() ||
         transverse_action.size() != step.size() || !axis_action.allFinite() ||
         !transverse_action.allFinite())
@@ -286,8 +287,9 @@ bool proposalSpansTwoNegativeDirections(
     // The negative subspace must resolve the Cartesian dot-product and
     // projection roundoff. Two negative Ritz values imply at least two
     // unstable directions without assembling the complete Hessian.
-    const double roundoff = 8.0 * eps * static_cast<double>(step.size()) *
-                            std::max(axis_action.norm(), transverse_action.norm());
+    const double roundoff =
+        8.0 * eps * static_cast<double>(step.size()) *
+        std::max(axis_action.norm(), transverse_action.norm());
     return spectrum.info() == Eigen::Success &&
            spectrum.eigenvalues()(1) < -roundoff;
 }
@@ -3655,12 +3657,14 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     hstep.size() == middle_point.R.cols() && hstep.allFinite();
                 if (have_action) {
                     residual_slope = approx_obs.G.row(0).dot(hstep);
-                    if (proposal_action ==
-                            DimerProposalGlobalizationAction::SearchLocalResidualDescent &&
+                    if (proposal_action == DimerProposalGlobalizationAction::
+                                               SearchLocalResidualDescent &&
                         std::isfinite(residual_slope) && residual_slope >= 0.0)
-                        transverse_instability = proposalSpansTwoNegativeDirections(
-                            hessian, middle_point.R, orient,
-                            (R_new - middle_point.R).row(0).transpose(), atoms_config);
+                        transverse_instability =
+                            proposalSpansTwoNegativeDirections(
+                                hessian, middle_point.R, orient,
+                                (R_new - middle_point.R).row(0).transpose(),
+                                atoms_config);
                 }
             }
             const double slope_seconds =
