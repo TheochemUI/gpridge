@@ -28,6 +28,6 @@ theorem positive_pairing_has_nonzero_direction (residual direction : ι → ℝ)
 theorem relative_spectrum_units (scale magnitude largest : ℝ)
     (h_scale : scale ≠ 0) (h_largest : largest ≠ 0) :
     (scale * magnitude) / (scale * largest) = magnitude / largest := by
-  field_simp
+  field_simp <;> ring
 
 end GprOptim.CurvaturePreconditioner
