@@ -386,6 +386,58 @@ TEST(GPNEBTest, ConsistentBandRowsRespectThePruningCeiling)
     EXPECT_LT(variance.G.sum(), unconditioned_variance.G.sum());
 }
 
+TEST(GPNEBTest, ConsistentBandRowsRequireResolvedForces)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    const Eigen::VectorXd base = session.atoms_config.positions.row(0);
+    for (int row = 0; row < 5; ++row) {
+        Eigen::VectorXd position = base;
+        const double displacement = 0.1 * (row - 2);
+        position(5) += displacement;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        gradient(2) = -displacement;
+        gradient(5) = displacement;
+        session.appendObservation(position, 0.5 * displacement * displacement,
+                                  gradient);
+    }
+    session.refitGP(true);
+    gpr::Observation acquired;
+    acquired.R = base.transpose();
+    acquired.R(0, 5) += 0.15;
+    session.gp.calculatePotentialDispatched(acquired);
+    double sd = 0.0;
+    using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(
+                  acquired, ConvergenceNormType::MAX_FORCE_ON_ATOM, nullptr,
+                  &sd),
+              Verdict::Consistent);
+    ASSERT_GT(sd, 0.0);
+    acquired.G(0, 2) -= 1.5 * sd;
+    acquired.G(0, 5) += 1.5 * sd;
+    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(
+                  acquired, ConvergenceNormType::MAX_FORCE_ON_ATOM),
+              Verdict::Consistent);
+    session.appendObservation(acquired.R.row(0).transpose(), acquired.E(0, 0),
+                              acquired.G.row(0).transpose());
+    const auto epoch = session.gp.factorEpoch();
+    EXPECT_FALSE(session.conditionGPOnConsistentRows(
+        acquired, ConvergenceNormType::MAX_FORCE_ON_ATOM, 6, 0.5 * sd));
+    EXPECT_FALSE(session.conditionGPOnConsistentRows(
+        acquired, ConvergenceNormType::MAX_FORCE_ON_ATOM, 6, 1.25 * sd));
+    EXPECT_EQ(session.gp.factorEpoch(), epoch);
+    EXPECT_TRUE(session.hyperparametersNeedRefit());
+    EXPECT_TRUE(session.conditionGPOnConsistentRows(
+        acquired, ConvergenceNormType::MAX_FORCE_ON_ATOM, 6, 2.0 * sd));
+    EXPECT_GT(session.gp.factorEpoch(), epoch);
+}
+
 TEST(GPNEBTest, ActiveLearningSessionRetainsAcquiredJointObservation)
 {
     gpr::neb::ActiveLearningSession session;
