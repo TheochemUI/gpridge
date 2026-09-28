@@ -2371,107 +2371,118 @@ TEST_F(GaussianProcessRegressionTest,
         makePairPotentialObservation(configuration, set);
     const auto queries = makePairLocalTrainingSet(configuration, 3, 79, 0.15);
     const Coord band = queries.x.topRows(queries.n_conf).leftCols(9);
-    configurePairLocalModel(*this, configuration, pairLocalTheta());
-    this->getLikGaussian().setSigma2(0.001);
-    this->setUseZBLPriorMean(false);
-    this->updateModelWithFullData(original);
-    ASSERT_TRUE(this->isDecomposedSuccessfully());
-    const auto epoch = this->factorEpoch();
-    const auto weights = this->getAlpha();
-    const auto reuses = this->bandInfluenceFactorReusesForTesting();
-    for (int change = 0; change < 5; ++change) {
-        SCOPED_TRACE(change);
-        this->getLikGaussian().setSigma2(change == 1 ? 0.003 : 0.001);
-        this->getConstantCovarianceFunction().setConstSigma2(change == 2 ? 2.0
-                                                                         : 1.0);
-        const double jitter = change == 3 ? 1e-5 : 0.0;
-        this->setJitterSigma2(jitter);
-        Observation observation = original;
-        if (change == 4) observation.R(3, 5) += 0.017;
-        EigenMatrix rows;
-        Eigen::VectorXd indices, targets;
-        aux::AuxiliaryFunctionality helper;
-        helper.assembleMatrixOfRepetitiveCoordinates(observation.R, rows,
-                                                     indices);
-        helper.assembleVectorFromEnergyAndGradient(observation, targets);
-        for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
-            double energy = 0.0;
-            Eigen::VectorXd gradient;
-            this->evaluatePriorMeanTargets(observation.R.row(row).transpose(),
-                                           energy, gradient);
-            targets(row) -= energy;
-            for (Eigen::Index coordinate = 0; coordinate < observation.R.cols();
-                 ++coordinate)
-                targets((coordinate + 1) * observation.R.rows() + row) -=
-                    gradient(coordinate);
-        }
-        EigenMatrix covariance;
-        this->evaluateTrainingCovarianceMatrix(rows, indices, covariance, true);
-        covariance.diagonal().array() += jitter;
-        const Eigen::LLT<EigenMatrix> full(covariance);
-        ASSERT_EQ(full.info(), Eigen::Success);
-        EigenMatrix query_rows(band.rows(), band.cols() + 1);
-        query_rows.leftCols(band.cols()) = band;
-        query_rows.col(band.cols()).setZero();
-        const Eigen::VectorXd query_indices =
-            Eigen::VectorXd::Zero(band.rows());
-        EigenMatrix cross;
-        this->evaluateCovarianceMatrix(query_rows, rows, query_indices, indices,
-                                       cross, true);
-        const Eigen::VectorXd full_mean = cross * full.solve(targets);
-        const EigenMatrix full_reduction =
-            cross * full.solve(cross.transpose());
-        Eigen::VectorXd expected(observation.R.rows());
-        for (Eigen::Index removed = 0; removed < observation.R.rows();
-             ++removed) {
-            std::vector<Eigen::Index> keep;
-            for (Eigen::Index row = 0; row < covariance.rows(); ++row)
-                if (row % observation.R.rows() != removed) keep.push_back(row);
-            EigenMatrix reduced(keep.size(), keep.size());
-            EigenMatrix reduced_cross(band.rows(), keep.size());
-            Eigen::VectorXd reduced_targets(keep.size());
-            for (std::size_t i = 0; i < keep.size(); ++i) {
-                reduced_targets(i) = targets(keep[i]);
-                reduced_cross.col(i) = cross.col(keep[i]);
-                for (std::size_t j = 0; j < keep.size(); ++j)
-                    reduced(i, j) = covariance(keep[i], keep[j]);
+    for (const bool nugget: {false, true}) {
+        SCOPED_TRACE(nugget);
+        configurePairLocalModel(*this, configuration, pairLocalTheta());
+        this->setPrincipledNugget(nugget);
+        this->setKappaMax(1000.0);
+        this->setJitterSigma2(0.0);
+        this->getConstantCovarianceFunction().setConstSigma2(1.0);
+        this->getLikGaussian().setSigma2(0.001);
+        this->setUseZBLPriorMean(false);
+        this->updateModelWithFullData(original);
+        ASSERT_TRUE(this->isDecomposedSuccessfully());
+        const auto epoch = this->factorEpoch();
+        const auto weights = this->getAlpha();
+        for (int change = 0; change < 7; ++change) {
+            SCOPED_TRACE(change);
+            this->setPrincipledNugget(change == 5 ? !nugget : nugget);
+            this->setKappaMax(change == 6 ? 2000.0 : 1000.0);
+            const auto reuses_before = this->bandInfluenceFactorReusesForTesting();
+            this->getLikGaussian().setSigma2(change == 1 ? 0.003 : 0.001);
+            this->getConstantCovarianceFunction().setConstSigma2(change == 2 ? 2.0
+                                                                             : 1.0);
+            const double jitter = change == 3 ? 1e-5 : 0.0;
+            this->setJitterSigma2(jitter);
+            Observation observation = original;
+            if (change == 4) observation.R(3, 5) += 0.017;
+            EigenMatrix rows;
+            Eigen::VectorXd indices, targets;
+            aux::AuxiliaryFunctionality helper;
+            helper.assembleMatrixOfRepetitiveCoordinates(observation.R, rows,
+                                                         indices);
+            helper.assembleVectorFromEnergyAndGradient(observation, targets);
+            for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
+                double energy = 0.0;
+                Eigen::VectorXd gradient;
+                this->evaluatePriorMeanTargets(observation.R.row(row).transpose(),
+                                               energy, gradient);
+                targets(row) -= energy;
+                for (Eigen::Index coordinate = 0; coordinate < observation.R.cols();
+                     ++coordinate)
+                    targets((coordinate + 1) * observation.R.rows() + row) -=
+                        gradient(coordinate);
             }
-            const Eigen::LLT<EigenMatrix> factor(reduced);
-            ASSERT_EQ(factor.info(), Eigen::Success);
-            const Eigen::VectorXd reduced_mean =
-                reduced_cross * factor.solve(reduced_targets);
-            const EigenMatrix reduced_reduction =
-                reduced_cross * factor.solve(reduced_cross.transpose());
-            expected(removed) = 0.0;
-            for (Eigen::Index query = 0; query < band.rows(); ++query) {
-                const double inflation = full_reduction(query, query) -
-                                         reduced_reduction(query, query);
-                ASSERT_GT(inflation, -1e-12);
-                expected(removed) =
-                    std::max({expected(removed),
-                              std::abs(full_mean(query) - reduced_mean(query)),
-                              std::sqrt(std::max(0.0, inflation))});
+            EigenMatrix covariance;
+            this->evaluateTrainingCovarianceMatrix(rows, indices, covariance, true);
+            covariance.diagonal().array() += jitter;
+            const Eigen::LLT<EigenMatrix> full(covariance);
+            ASSERT_EQ(full.info(), Eigen::Success);
+            EigenMatrix query_rows(band.rows(), band.cols() + 1);
+            query_rows.leftCols(band.cols()) = band;
+            query_rows.col(band.cols()).setZero();
+            const Eigen::VectorXd query_indices =
+                Eigen::VectorXd::Zero(band.rows());
+            EigenMatrix cross;
+            this->evaluateCovarianceMatrix(query_rows, rows, query_indices, indices,
+                                           cross, true);
+            const Eigen::VectorXd full_mean = cross * full.solve(targets);
+            const EigenMatrix full_reduction =
+                cross * full.solve(cross.transpose());
+            Eigen::VectorXd expected(observation.R.rows());
+            for (Eigen::Index removed = 0; removed < observation.R.rows();
+                 ++removed) {
+                std::vector<Eigen::Index> keep;
+                for (Eigen::Index row = 0; row < covariance.rows(); ++row)
+                    if (row % observation.R.rows() != removed) keep.push_back(row);
+                EigenMatrix reduced(keep.size(), keep.size());
+                EigenMatrix reduced_cross(band.rows(), keep.size());
+                Eigen::VectorXd reduced_targets(keep.size());
+                for (std::size_t i = 0; i < keep.size(); ++i) {
+                    reduced_targets(i) = targets(keep[i]);
+                    reduced_cross.col(i) = cross.col(keep[i]);
+                    for (std::size_t j = 0; j < keep.size(); ++j)
+                        reduced(i, j) = covariance(keep[i], keep[j]);
+                }
+                const Eigen::LLT<EigenMatrix> factor(reduced);
+                ASSERT_EQ(factor.info(), Eigen::Success);
+                const Eigen::VectorXd reduced_mean =
+                    reduced_cross * factor.solve(reduced_targets);
+                const EigenMatrix reduced_reduction =
+                    reduced_cross * factor.solve(reduced_cross.transpose());
+                expected(removed) = 0.0;
+                for (Eigen::Index query = 0; query < band.rows(); ++query) {
+                    const double inflation = full_reduction(query, query) -
+                                             reduced_reduction(query, query);
+                    ASSERT_GT(inflation, -1e-12);
+                    expected(removed) =
+                        std::max({expected(removed),
+                                  std::abs(full_mean(query) - reduced_mean(query)),
+                                  std::sqrt(std::max(0.0, inflation))});
+                }
             }
+            for (bool collective: {false, true}) {
+                SCOPED_TRACE(collective);
+                Eigen::VectorXd actual;
+                ASSERT_TRUE(this->observationBandInfluence(observation, band,
+                                                           actual, collective));
+                ASSERT_EQ(actual.size(), expected.size());
+                EXPECT_LE((actual - expected).norm(),
+                          1e-9 * (1.0 + expected.norm()));
+                Observation column_energy = observation;
+                column_energy.E.transposeInPlace();
+                ASSERT_TRUE(this->observationBandInfluence(column_energy, band,
+                                                           actual, collective));
+                EXPECT_LE((actual - expected).norm(),
+                          1e-9 * (1.0 + expected.norm()));
+            }
+            if (change == 0 || (change == 6 && !nugget))
+                EXPECT_GT(this->bandInfluenceFactorReusesForTesting(), reuses_before);
+            else
+                EXPECT_EQ(this->bandInfluenceFactorReusesForTesting(), reuses_before);
+            EXPECT_EQ(this->factorEpoch(), epoch);
+            EXPECT_EQ(this->getAlpha(), weights);
         }
-        for (bool collective: {false, true}) {
-            SCOPED_TRACE(collective);
-            Eigen::VectorXd actual;
-            ASSERT_TRUE(this->observationBandInfluence(observation, band,
-                                                       actual, collective));
-            ASSERT_EQ(actual.size(), expected.size());
-            EXPECT_LE((actual - expected).norm(),
-                      1e-9 * (1.0 + expected.norm()));
-            Observation column_energy = observation;
-            column_energy.E.transposeInPlace();
-            ASSERT_TRUE(this->observationBandInfluence(column_energy, band,
-                                                       actual, collective));
-            EXPECT_LE((actual - expected).norm(),
-                      1e-9 * (1.0 + expected.norm()));
-        }
-        if (change == 0)
-            EXPECT_GT(this->bandInfluenceFactorReusesForTesting(), reuses);
-        EXPECT_EQ(this->factorEpoch(), epoch);
-        EXPECT_EQ(this->getAlpha(), weights);
     }
 }
 
