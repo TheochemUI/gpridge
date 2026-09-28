@@ -660,15 +660,31 @@ void GaussianProcessRegression::
             covariance *= outputVarianceScaleSquared();
             return;
         }
-        const Eigen::Index left_channels = left_cross.cols();
-        EigenMatrix joined(left_cross.rows(),
-                           left_channels + right_cross.cols());
-        joined.leftCols(left_channels) = left_cross;
-        joined.rightCols(right_cross.cols()) = right_cross;
-        joined = permuteTrainingRows(joined);
-        const EigenMatrix solved = backend().forward_solve_mat(L, joined);
-        covariance.noalias() -= solved.leftCols(left_channels).transpose() *
-                                solved.rightCols(right_cross.cols());
+        if (right_cross.cols() < left_cross.cols()) {
+            // C(A,B) uses K(X,A)^T C(X,X)^-1 K(X,B). Solving the
+            // smaller side twice avoids whitening every retained row.
+            EigenMatrix solved = backend().forward_solve_mat(
+                L, permuteTrainingRows(right_cross));
+            solved = backend().back_solve_mat(L, solved);
+            covariance.noalias() -=
+                permuteTrainingRows(left_cross).transpose() * solved;
+        } else if (left_cross.cols() < right_cross.cols()) {
+            EigenMatrix solved = backend().forward_solve_mat(
+                L, permuteTrainingRows(left_cross));
+            solved = backend().back_solve_mat(L, solved);
+            covariance.noalias() -=
+                solved.transpose() * permuteTrainingRows(right_cross);
+        } else {
+            const Eigen::Index left_channels = left_cross.cols();
+            EigenMatrix joined(left_cross.rows(),
+                               left_channels + right_cross.cols());
+            joined.leftCols(left_channels) = left_cross;
+            joined.rightCols(right_cross.cols()) = right_cross;
+            joined = permuteTrainingRows(joined);
+            const EigenMatrix solved = backend().forward_solve_mat(L, joined);
+            covariance.noalias() -= solved.leftCols(left_channels).transpose() *
+                                    solved.rightCols(right_cross.cols());
+        }
     }
     covariance *= outputVarianceScaleSquared();
     if (mean_weights && !contract)
