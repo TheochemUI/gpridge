@@ -1850,9 +1850,6 @@ private:
         std::uint64_t factor_epoch =
             std::numeric_limits<std::uint64_t>::max();
     };
-    // A local affine correction matches the measured energy and gradient
-    // while preserving the posterior Hessian and covariance.
-    LocalPotentialReference* local_potential_reference_ = nullptr;
     bool hdf5_trace_enabled_ = false;
     bool project_measured_rotations_ = true;
     std::string hdf5_trace_path_ = "gpr_optim_out.h5";
@@ -2016,6 +2013,9 @@ private:
     /// Posterior mean Hessian of the last index certificate, in Cartesian
     /// coordinates: the prior of the next certificate.
     Eigen::MatrixXd last_certificate_hessian_;
+    // A local affine correction matches the measured energy and gradient
+    // while preserving the posterior Hessian and covariance.
+    LocalPotentialReference* local_potential_reference_ = nullptr;
 };
 
 } /* namespace atmd */
