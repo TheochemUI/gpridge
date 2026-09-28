@@ -24,7 +24,18 @@ u, v, w, t = sp.symbols("u v w t")
 operator = sp.Matrix([[a, b], [c, d]])
 basis = sp.Matrix([[u, v], [w, t]])
 assert sp.simplify((operator * basis) * basis.inv() - operator) == sp.zeros(2, 2)
-print(json.dumps({"status": "proved", "sympy_version": sp.__version__,
-                  "identities": ["H translation = 0", "H (omega cross R) = omega cross gradient",
-                                 "(H B) inverse(B) = H"],
-                  "scope": "Invariant polynomial and exact basis identities; floating-point transport is tested separately."}, indent=2))
+print(
+    json.dumps(
+        {
+            "status": "proved",
+            "sympy_version": sp.__version__,
+            "identities": [
+                "H translation = 0",
+                "H (omega cross R) = omega cross gradient",
+                "(H B) inverse(B) = H",
+            ],
+            "scope": "Invariant polynomial and exact basis identities; floating-point transport is tested separately.",
+        },
+        indent=2,
+    )
+)
