@@ -7656,6 +7656,60 @@ TEST_F(AtomicDimerTest, ConsistentForcesAvoidAnActiveCorrectionFit)
     verifyConsistentForcesAvoidCorrectionFit();
 }
 
+void AtomicDimerTest::verifyFixedThetaRefreshRetainsActiveCorrection()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    auto* model = dimer.getGPRModel();
+    model->setHssvdBackend(false);
+    model->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    const auto measured = [&](double displacement) {
+        gpr::Observation row;
+        row.R = reference;
+        row.R(0, 5) += displacement;
+        const auto [energy, gradient] = surface(row.R.row(0).transpose());
+        row.E = gpr::FieldMatrixd::Constant(1, 1, 1000.0 * energy);
+        row.G = 1000.0 * gradient.transpose();
+        return row;
+    };
+    dimer.all_obs.append(measured(0.1));
+    ASSERT_TRUE(model->conditionActivePosterior(
+        dimer.all_obs, std::make_shared<gpr::Sexpat>(
+                           model->getSexpAtCovarianceFunction())));
+    ASSERT_TRUE(model->hasActivePosterior());
+    ASSERT_TRUE(model->trainingFactorAppendable(dimer.all_obs.R.rows() + 1));
+    const auto retained = model->retainActivePosterior();
+    const gpr::Observation retained_rows = dimer.all_obs;
+    dimer.all_obs.append(measured(0.14));
+
+    ASSERT_TRUE(model->refreshActivePosterior(dimer.all_obs));
+    gpr::Observation expected = measured(0.12);
+    model->calculatePotentialDispatched(expected);
+    gpr::Observation expected_variance = expected;
+    model->calculateVarianceDispatched(expected_variance);
+    ASSERT_TRUE(model->restoreActivePosterior(retained, retained_rows));
+
+    dimer.refreshGPRModelFixedTheta();
+    EXPECT_TRUE(model->hasActivePosterior());
+    EXPECT_EQ(model->activePosteriorObservationCount(), 2);
+    gpr::Observation actual = expected;
+    model->calculatePotentialDispatched(actual);
+    gpr::Observation actual_variance = actual;
+    model->calculateVarianceDispatched(actual_variance);
+    EXPECT_TRUE(actual.E.isApprox(expected.E, 1e-10));
+    EXPECT_TRUE(actual.G.isApprox(expected.G, 1e-10));
+    EXPECT_TRUE(actual_variance.E.isApprox(expected_variance.E, 1e-10));
+    EXPECT_TRUE(actual_variance.G.isApprox(expected_variance.G, 1e-10));
+}
+
+TEST_F(AtomicDimerTest, FixedThetaRefreshRetainsActiveCorrection)
+{
+    verifyFixedThetaRefreshRetainsActiveCorrection();
+}
+
 void AtomicDimerTest::verifyCertificateTargetPreservesLocalGlobalization()
 {
     initializeRecoveryCommunicator();
