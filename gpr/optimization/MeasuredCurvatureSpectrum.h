@@ -232,10 +232,9 @@ inline Eigen::MatrixXd completeMeasuredHessian(const Eigen::MatrixXd& prior,
     return completed.allFinite() ? completed : Eigen::MatrixXd{};
 }
 
-/// Precondition the second Ritz residual by the absolute prior Hessian.
-/// Its inverse weights suppress stiff components of the measured action.
-/// An invariant measured subspace uses the completed prior or an independent
-/// physical seed. Every proposed direction requires a measured action.
+/// Expand toward the second mode of a measured completion when a prior is
+/// available, then the second Ritz residual. An invariant subspace needs an
+/// independent seed; the physical basis guarantees complement coverage.
 inline Eigen::VectorXd nextMeasuredCurvatureDirection(
     const Eigen::MatrixXd& basis, const Eigen::MatrixXd& action,
     const MeasuredCurvatureSpectrum& spectrum, const Eigen::MatrixXd& physical,
@@ -256,41 +255,7 @@ inline Eigen::VectorXd nextMeasuredCurvatureDirection(
             direction -= basis * (basis.transpose() * direction).eval();
         return direction;
     };
-    Eigen::VectorXd residual =
-        orthogonal(action * (basis.transpose() * spectrum.modes.col(1)));
-    const double residual_floor =
-        std::max(spectrum.resolution, independence * action.norm());
     if (prior.rows() == basis.rows() && prior.cols() == basis.rows()) {
-        if (prior.allFinite() && residual.size() &&
-            residual.norm() > residual_floor) {
-            const Eigen::MatrixXd projected_prior =
-                physical.transpose() * prior * physical;
-            const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> conditioning(
-                (0.5 * (projected_prior + projected_prior.transpose())).eval());
-            if (conditioning.info() == Eigen::Success) {
-                const Eigen::VectorXd magnitude =
-                    conditioning.eigenvalues().cwiseAbs();
-                const double scale = magnitude.maxCoeff();
-                if (std::isfinite(scale) && scale > 0.0) {
-                    // A common scale cancels when the direction is normalized.
-                    // The relative floor bounds inverse weights at roundoff.
-                    const double floor =
-                        std::numeric_limits<double>::epsilon() *
-                        projected_prior.rows();
-                    const Eigen::VectorXd weights =
-                        (magnitude.array() / scale).max(floor).inverse();
-                    const Eigen::VectorXd coefficients =
-                        conditioning.eigenvectors().transpose() *
-                        (physical.transpose() * residual.normalized());
-                    const Eigen::VectorXd direction = orthogonal(
-                        physical * conditioning.eigenvectors() *
-                        weights.cwiseProduct(coefficients));
-                    if (direction.size() &&
-                        direction.stableNorm() > independence)
-                        return direction / direction.stableNorm();
-                }
-            }
-        }
         const Eigen::MatrixXd completed = completeMeasuredHessian(
             physical.transpose() * prior * physical,
             physical.transpose() * basis, physical.transpose() * action);
@@ -308,6 +273,10 @@ inline Eigen::VectorXd nextMeasuredCurvatureDirection(
             }
         }
     }
+    Eigen::VectorXd residual =
+        orthogonal(action * (basis.transpose() * spectrum.modes.col(1)));
+    const double residual_floor =
+        std::max(spectrum.resolution, independence * action.norm());
     if (residual.size() && residual.norm() > residual_floor)
         return residual.normalized();
     for (const auto* candidates: {&preferred, &physical}) {
