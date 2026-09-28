@@ -54,8 +54,8 @@ struct NegativeRitzPairRefinement {
         // Keeping the smaller threshold prevents unchanged pairs from being
         // measured repeatedly as the physical subspace grows.
         const double gap = std::max(0.0, refined.negative_pair_upper_bound);
-        threshold = std::min(threshold, measured.curvatures(1) - gap -
-                                           measured.resolution);
+        threshold = std::min(
+            threshold, measured.curvatures(1) - gap - measured.resolution);
     }
 };
 

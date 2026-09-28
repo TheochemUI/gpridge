@@ -1724,38 +1724,38 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             const auto measured = gpr::optim::analyzeMeasuredCurvature(
                 measured_basis, measured_action);
             if (negative_ritz_refinement.shouldRefine(measured, dimension)) {
-                    const Eigen::MatrixXd pair =
-                        physical * measured.modes.leftCols(2);
-                    gpr::optim::RefinedCurvatureActions refined_actions;
-                    const auto refined = gpr::optim::refineMeasuredCurvature(
-                        midpoint.R.row(0).transpose(), pair, separation,
-                        [&](const Eigen::MatrixXd& positions) {
-                            gpr::Observation probes;
-                            probes.R.resize(positions.rows(), positions.cols());
-                            probes.R = positions;
-                            measure(probes);
-                            return Eigen::MatrixXd(probes.G);
-                        },
-                        &refined_actions);
-                    if (!refined.valid) return false;
-                    log_man << "Second negative mode: refined measured Ritz "
-                               "pair from "
-                            << measured_count << " of " << dimension
-                            << " directions, curvatures "
-                            << refined.curvatures.transpose()
-                            << ", negative-pair upper bound "
-                            << refined.negative_pair_upper_bound << ".\n";
-                    if (refined.negative_pair_upper_bound < 0.0) {
-                        // The measured pair certifies index at this point.
-                        // A cubic extrapolation can have no stationary root
-                        // while a measured downhill escape remains possible.
-                        // Its force target cannot veto that descent or replace
-                        // the configured convergence criterion.
-                        measured_negative_pair = refined.modes;
-                        verdict = IndexVerdict::Escape;
-                        break;
-                    }
-                    negative_ritz_refinement.rejected(measured, refined);
+                const Eigen::MatrixXd pair =
+                    physical * measured.modes.leftCols(2);
+                gpr::optim::RefinedCurvatureActions refined_actions;
+                const auto refined = gpr::optim::refineMeasuredCurvature(
+                    midpoint.R.row(0).transpose(), pair, separation,
+                    [&](const Eigen::MatrixXd& positions) {
+                        gpr::Observation probes;
+                        probes.R.resize(positions.rows(), positions.cols());
+                        probes.R = positions;
+                        measure(probes);
+                        return Eigen::MatrixXd(probes.G);
+                    },
+                    &refined_actions);
+                if (!refined.valid) return false;
+                log_man << "Second negative mode: refined measured Ritz "
+                           "pair from "
+                        << measured_count << " of " << dimension
+                        << " directions, curvatures "
+                        << refined.curvatures.transpose()
+                        << ", negative-pair upper bound "
+                        << refined.negative_pair_upper_bound << ".\n";
+                if (refined.negative_pair_upper_bound < 0.0) {
+                    // The measured pair certifies index at this point.
+                    // A cubic extrapolation can have no stationary root
+                    // while a measured downhill escape remains possible.
+                    // Its force target cannot veto that descent or replace
+                    // the configured convergence criterion.
+                    measured_negative_pair = refined.modes;
+                    verdict = IndexVerdict::Escape;
+                    break;
+                }
+                negative_ritz_refinement.rejected(measured, refined);
             }
             // Index one requires the complete measured physical span. A
             // positive Ritz complement therefore requires another probe
