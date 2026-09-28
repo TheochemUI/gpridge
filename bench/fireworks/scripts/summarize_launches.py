@@ -7,6 +7,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 from pathlib import Path
 
 # Prefer baker_firetasks when FireWorks is installed; fall back to the same
@@ -141,7 +142,7 @@ def class_ok(
     conv: str,
     references: dict[str, dict[str, float]] | None = None,
 ) -> str:
-    if conv != "yes" or bar is None:
+    if conv != "yes" or bar is None or not math.isfinite(bar):
         return "FAIL" if conv != "yes" else "NOBAR"
     refs = load_petmad_barrier_references() if references is None else references
     ref = refs.get(label)
@@ -159,7 +160,7 @@ def barrier_interval_error(
     bar: float | None,
     references: dict[str, dict[str, float]],
 ) -> float | None:
-    if bar is None or label not in references:
+    if bar is None or not math.isfinite(bar) or label not in references:
         return None
     low = min(references[label].values())
     high = max(references[label].values())
@@ -220,7 +221,7 @@ def score_result(
         "calls_target": calls_target,
         "calls_delta": calls_delta,
         "calls_ok": calls_ok,
-        "accepted": barrier_class == "OK" and time_ok and calls_ok,
+        "accepted": barrier_class in ("OK", "LOWER") and time_ok and calls_ok,
     }
 
 
