@@ -66,6 +66,36 @@ assert (
 ) == sp.Rational(11, 25)
 assert mixed_gradient.dot(mixed_step) < 0
 
+# The local saddle merit reverses the selected mode's gradient and
+# curvature while retaining transverse energy descent. Its line search
+# distinguishes a transverse escape from a stable-direction overshoot.
+coordinates = sp.Matrix(sp.symbols("s0:3", real=True))
+components = sp.Matrix(sp.symbols("p0:3", real=True))
+eigenvalues = sp.symbols("lambda0:3", real=True)
+quadratic = components.dot(coordinates) + (
+    coordinates.dot(sp.diag(*eigenvalues) * coordinates) / 2
+)
+merit = (
+    quadratic
+    - 2 * components[0] * coordinates[0]
+    - eigenvalues[0] * coordinates[0] ** 2
+)
+assert sp.hessian(merit, coordinates) == sp.diag(
+    -eigenvalues[0], eigenvalues[1], eigenvalues[2]
+)
+assert sp.Matrix([sp.diff(merit, x) for x in coordinates]).subs(
+    dict.fromkeys(coordinates, 0)
+) == sp.diag(-1, 1, 1) * components
+escape_merit = epsilon**2 * (-20 * step + sp.Rational(13, 2) * step**2)
+assert escape_merit.subs(step, 1) < -5 * epsilon**2
+overshoot_merit = epsilon**2 * (-sp.Rational(173, 10) * step + 128 * step**2)
+armijo = -sp.Rational(173, 40) * epsilon**2 * step
+for alpha in (1, sp.Rational(1, 2), sp.Rational(1, 4), sp.Rational(1, 8)):
+    assert sp.simplify((overshoot_merit - armijo).subs(step, alpha)) > 0
+assert sp.simplify(
+    (overshoot_merit - armijo).subs(step, sp.Rational(1, 16))
+) < 0
+
 print(
     json.dumps(
         {
@@ -77,6 +107,8 @@ print(
             "grignard_dimension_counterexample": "L2^2 = 333/16 * tolerance^2 > 4 * tolerance^2",
             "higher_index_backtracking_counterexample": str(residual_change),
             "mixed_direction_counterexample": str(mixed_change),
+            "local_saddle_merit_overshoot": str(overshoot_merit),
+            "local_saddle_merit_accepted_scale": "1/16",
             "scope": "Norm identities and stopping-policy counterexamples; no claim of search convergence.",
         },
         indent=2,

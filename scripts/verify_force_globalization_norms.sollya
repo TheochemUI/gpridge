@@ -34,4 +34,18 @@ for step in [|0.00000001, 0.01, 0.5|] do {
     increase = step * (10 + 101 * step);
     print("CHECK mixed_direction_residual_increase", inf(evaluate(increase, [0; 0])) > 0);
 };
+/* Dyadic contraction resolves the saddle-merit decision with a margin
+   across force scales. The coefficients describe the analytical quadratic
+   used by the overshoot test, with binary64 evaluation. */
+for epsilon in [|0.001, 0.01, 1|] do {
+    e = round(epsilon, D, RN);
+    for step in [|1, 0.5, 0.25, 0.125, 0.0625|] do {
+        linear = round(round(-17.3 * e * e, D, RN) * step, D, RN);
+        quadratic = round(round(128 * e * e, D, RN) * step * step, D, RN);
+        merit = round(linear + quadratic, D, RN);
+        bound = round(0.25 * linear, D, RN);
+        print("CHECK saddle_merit_dyadic_decision", (merit <= bound) == (step == 0.0625));
+    };
+    print("CHECK saddle_merit_transverse_escape", -13.5 * e^2 < -5 * e^2);
+};
 quit;
