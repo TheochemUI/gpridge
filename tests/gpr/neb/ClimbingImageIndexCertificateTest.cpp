@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Core>
+#include <Eigen/Eigenvalues>
 #include <array>
 #include <cmath>
 #include <fstream>
@@ -182,7 +183,8 @@ Eigen::VectorXd anchor()
 }
 
 gpr::neb::ClimbingImageIndexCertificate runCertificate(const Eigen::Vector3d& k,
-                                                       bool radial_only = false)
+                                                       bool radial_only = false,
+                                                       double oracle_step = 1e-3)
 {
     using gpr::geometry::PrimitiveInternal;
     auto set = std::make_shared<gpr::geometry::InternalCoordinateSet>(
@@ -225,14 +227,56 @@ gpr::neb::ClimbingImageIndexCertificate runCertificate(const Eigen::Vector3d& k,
     }
     // First fit as the band does it: seeds re-initialised, optimizer run.
     session.refitGP(/*reinit_seeds=*/true);
+    // An independent fourth-order gradient stencil checks the surrogate at
+    // its center, irrespective of the true-surface probe spacing.
+    constexpr double mean_step = 2e-4;
+    gpr::Observation mean_probes;
+    mean_probes.R.resize(4 * x0.size(), x0.size());
+    for (Eigen::Index j = 0; j < x0.size(); ++j) {
+        for (int offset = 0; offset < 4; ++offset) {
+            const double shifts[] = {-2.0, -1.0, 1.0, 2.0};
+            mean_probes.R.row(4 * j + offset) = x0.transpose();
+            mean_probes.R(4 * j + offset, j) += shifts[offset] * mean_step;
+        }
+    }
+    session.gp.calculatePotentialDispatched(mean_probes);
+    Eigen::MatrixXd mean_hessian(x0.size(), x0.size());
+    for (Eigen::Index j = 0; j < x0.size(); ++j)
+        mean_hessian.col(j) =
+            (mean_probes.G.row(4 * j) - 8.0 * mean_probes.G.row(4 * j + 1) +
+             8.0 * mean_probes.G.row(4 * j + 2) - mean_probes.G.row(4 * j + 3))
+                .transpose() /
+            (12.0 * mean_step);
+    const Eigen::MatrixXd physical =
+        gpr::optim::physicalCurvatureBasis(x0.transpose(), session.atoms_config);
+    const Eigen::MatrixXd reduced =
+        physical.transpose() * (0.5 * (mean_hessian + mean_hessian.transpose())) *
+        physical;
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> reference(reduced);
     const auto [e0, g0] = oracle(x0);
-    return gpr::neb::certifyClimbingImageIndex(neb_oracle, session, x0, e0, g0,
-                                               /*hessian_fd_step=*/1e-3,
-                                               /*max_move=*/0.1,
-                                               /*force_tol=*/0.05);
+    const auto certificate = gpr::neb::certifyClimbingImageIndex(
+        neb_oracle, session, x0, e0, g0, oracle_step, /*max_move=*/0.1,
+        /*force_tol=*/0.05);
+    if (certificate.evaluated) {
+        EXPECT_EQ(reference.info(), Eigen::Success);
+        const double tolerance =
+            2e-6 * std::max(1.0, reference.eigenvalues().cwiseAbs().maxCoeff());
+        EXPECT_NEAR(certificate.surrogate_lambda1, reference.eigenvalues()(0),
+                    tolerance);
+        EXPECT_NEAR(certificate.surrogate_lambda2, reference.eigenvalues()(1),
+                    tolerance);
+    }
+    return certificate;
 }
 
 }  // namespace
+
+TEST(ClimbingImageIndexCertificate, SurrogateCurvatureUsesTheMeanAtTheCenter)
+{
+    const auto certificate =
+        runCertificate(Eigen::Vector3d(-2.0, 3.0, 4.0), false, 0.03);
+    ASSERT_TRUE(certificate.evaluated);
+}
 
 TEST(ClimbingImageIndexCertificate, NonRigidNegativeModeSurvivesBasisCompletion)
 {
