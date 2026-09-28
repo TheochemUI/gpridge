@@ -29,8 +29,8 @@
 #include "gpr/dimer/Dimer.h"
 #include "gpr/optimization/ConsistentForceModel.h"
 #include "gpr/optimization/PhysicalCurvatureBasis.h"
-#include "gpr/optimization/SpectralResidualStep.h"
 #include "gpr/optimization/RichardsonCurvature.h"
+#include "gpr/optimization/SpectralResidualStep.h"
 #include "gpr/optimization/SpectralTrustRegion.h"
 
 #ifdef USE_READCON
@@ -8010,18 +8010,23 @@ TEST(PhysicalCurvatureActionTest, TransportsNonstationaryMassConstraints)
 TEST(DimerResidualRestartTest, SolvesIndefiniteLinearForceModelAcrossScales)
 {
     const Eigen::Matrix3d modes = Eigen::Matrix3d::Identity();
-    for (const double scale : {1e-150, 1.0, 1e150}) {
-        const Eigen::Vector3d values = scale * Eigen::Vector3d(-2.0, -1.0, 100.0);
-        const Eigen::Vector3d gradient = scale * Eigen::Vector3d(0.01, 0.03, -0.1);
-        const Eigen::VectorXd step = gpr::optim::spectralResidualStep(
-            values, modes, gradient, 1.0);
+    for (const double scale: {1e-150, 1.0, 1e150}) {
+        const Eigen::Vector3d values =
+            scale * Eigen::Vector3d(-2.0, -1.0, 100.0);
+        const Eigen::Vector3d gradient =
+            scale * Eigen::Vector3d(0.01, 0.03, -0.1);
+        const Eigen::VectorXd step =
+            gpr::optim::spectralResidualStep(values, modes, gradient, 1.0);
         ASSERT_EQ(step.size(), 3);
-        EXPECT_LT(((gradient + values.cwiseProduct(step)) / scale).norm(), 1e-14);
-        const Eigen::VectorXd bounded = gpr::optim::spectralResidualStep(
-            values, modes, gradient, 0.001);
+        EXPECT_LT(((gradient + values.cwiseProduct(step)) / scale).norm(),
+                  1e-14);
+        const Eigen::VectorXd bounded =
+            gpr::optim::spectralResidualStep(values, modes, gradient, 0.001);
         ASSERT_EQ(bounded.size(), 3);
         EXPECT_NEAR(bounded.norm(), 0.001, 1e-14);
-        EXPECT_LT((gradient / scale).dot((values / scale).cwiseProduct(bounded)), 0.0);
+        EXPECT_LT(
+            (gradient / scale).dot((values / scale).cwiseProduct(bounded)),
+            0.0);
         EXPECT_LT(((gradient + values.cwiseProduct(bounded)) / scale).norm(),
                   (gradient / scale).norm());
     }
@@ -8032,13 +8037,15 @@ TEST(DimerResidualRestartTest, KeepsTheUnresolvedNullspaceOutOfTheStep)
     const Eigen::Vector3d values(-2.0, 0.0, 100.0);
     const Eigen::Matrix3d modes = Eigen::Matrix3d::Identity();
     const Eigen::Vector3d gradient(0.01, 0.03, -0.1);
-    const Eigen::VectorXd step = gpr::optim::spectralResidualStep(
-        values, modes, gradient, 1.0);
+    const Eigen::VectorXd step =
+        gpr::optim::spectralResidualStep(values, modes, gradient, 1.0);
     ASSERT_EQ(step.size(), 3);
     EXPECT_EQ(step(1), 0.0);
     EXPECT_NEAR((gradient + values.cwiseProduct(step)).norm(), 0.03, 1e-14);
-    EXPECT_EQ(gpr::optim::spectralResidualStep(values, modes,
-                  Eigen::Vector3d(0.0, 1.0, 0.0), 1.0).size(), 0);
+    EXPECT_EQ(gpr::optim::spectralResidualStep(
+                  values, modes, Eigen::Vector3d(0.0, 1.0, 0.0), 1.0)
+                  .size(),
+              0);
 }
 
 void AtomicDimerTest::verifyIndexStencilSeedsTerminalRotation()
