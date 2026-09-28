@@ -39,28 +39,21 @@ Eigen::VectorXd surrogateGradient(ActiveLearningSession& session,
     return probe.G.row(0).transpose();
 }
 
-/// Central-difference surrogate Hessian, symmetrised.
+/// Physical mean Hessian with geometry prepared once for every column.
 Eigen::MatrixXd surrogateHessian(ActiveLearningSession& session,
-                                 const Eigen::VectorXd& x, double h)
+                                 const Eigen::VectorXd& x)
 {
     const Eigen::Index n = x.size();
-    gpr::Observation probes;
-    probes.R.resize(2 * n, n);
-    for (Eigen::Index j = 0; j < n; ++j) {
-        probes.R.row(2 * j) = x.transpose();
-        probes.R.row(2 * j + 1) = x.transpose();
-        probes.R(2 * j, j) += h;
-        probes.R(2 * j + 1, j) -= h;
-    }
-    // One batch shares kernel assembly and MPI communication across all
-    // independent Cartesian force queries.
-    session.gp.calculatePotentialDispatched(probes);
-    if (probes.G.rows() != 2 * n || probes.G.cols() != n)
-        return Eigen::MatrixXd();
+    const auto apply = session.gp.prepareMeanHessian(x.transpose());
+    if (!apply) return {};
     Eigen::MatrixXd H(n, n);
-    for (Eigen::Index j = 0; j < n; ++j)
-        H.col(j) = (probes.G.row(2 * j) - probes.G.row(2 * j + 1)).transpose() /
-                   (2.0 * h);
+    Eigen::VectorXd column;
+    for (Eigen::Index j = 0; j < n; ++j) {
+        if (!apply(Eigen::VectorXd::Unit(n, j), column) || column.size() != n ||
+            !column.allFinite())
+            return {};
+        H.col(j) = column;
+    }
     return 0.5 * (H + H.transpose());
 }
 
@@ -515,7 +508,7 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     }
 
     const double h = hessian_fd_step;
-    const Eigen::MatrixXd H = surrogateHessian(session, x, h);
+    const Eigen::MatrixXd H = surrogateHessian(session, x);
     if (H.rows() != n || !H.allFinite()) {
         out.reason =
             "surrogate Hessian unavailable (rows=" + std::to_string(H.rows()) +
@@ -848,7 +841,7 @@ SaddlePolishResult polishSaddleOnSurrogate(
     Eigen::VectorXd x = x0, g = g0;
     double e = e0;
     for (int step = 0; step < max_steps; ++step) {
-        const Eigen::MatrixXd H = surrogateHessian(session, x, hessian_fd_step);
+        const Eigen::MatrixXd H = surrogateHessian(session, x);
         if (H.size() == 0 || !H.allFinite()) break;
         double correction = 0.0;
         Eigen::VectorXd d = newtonSaddleStep(H, g, x, &correction);
@@ -890,8 +883,7 @@ SaddlePolishResult polishSaddleOnSurrogate(
     // Report the correction the remaining force still hides at the final
     // point, from the surrogate curvature there.
     if (out.steps > 0 || out.oracle_calls > 0) {
-        const Eigen::MatrixXd H =
-            surrogateHessian(session, out.positions, hessian_fd_step);
+        const Eigen::MatrixXd H = surrogateHessian(session, out.positions);
         if (H.size() > 0 && H.allFinite()) {
             double correction = 0.0;
             (void)newtonSaddleStep(H, out.gradient, out.positions, &correction);
