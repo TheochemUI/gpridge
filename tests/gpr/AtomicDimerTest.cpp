@@ -7656,6 +7656,61 @@ TEST_F(AtomicDimerTest, ConsistentForcesAvoidAnActiveCorrectionFit)
     verifyConsistentForcesAvoidCorrectionFit();
 }
 
+void AtomicDimerTest::verifyRejectedConsistentForceTrialRefits()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    auto* model = dimer.getGPRModel();
+    model->setHssvdBackend(true);
+    model->setDisableOutputNormalization(true);
+    model->setActivePosteriorRefits(true);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    model->markHyperparametersFitted();
+    dimer.preserveSeedKernel();
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.profile_phase_timing_ = true;
+
+    gpr::Observation measured;
+    measured.R = reference;
+    measured.R(0, 5) += 0.1;
+    model->calculatePotentialDispatched(measured);
+    double sd = 0.0;
+    using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    ASSERT_EQ(model->measuredRowsAgreeWithPosterior(
+                  measured, dimer.convergence_force_norm, nullptr, &sd),
+              Verdict::Consistent);
+    ASSERT_GT(sd, 0.0);
+    measured.G(0, 0) += std::copysign(0.5 * sd, measured.G(0, 0));
+    double error = 0.0;
+    ASSERT_EQ(model->measuredRowsAgreeWithPosterior(
+                  measured, dimer.convergence_force_norm, &error),
+              Verdict::Consistent);
+    ASSERT_GT(error, 0.0);
+    dimer.stop_citeria_dimer.force = 0.125 * error;
+    const double trial_force = dimer.forceNormForConvergence(measured);
+    const bool rejected = atmd::dimerOracleTrialNeedsRefit(
+        0.25 * error, trial_force, trial_force + 0.25 * error, error,
+        dimer.stop_citeria_dimer.force);
+    ASSERT_TRUE(rejected);
+
+    const auto fits = dimer.gp_optimize_calls_;
+    dimer.all_obs.append(measured);
+    dimer.refit_oracle_batch_ = measured;
+    dimer.markObservedDataChanged();
+    dimer.refitGPRModel(false, measured, gpr::Coord::Zero(1, reference.cols()),
+                      rejected);
+    EXPECT_EQ(dimer.gp_optimize_calls_, fits + 1);
+    EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData());
+    EXPECT_TRUE(model->isDecomposedSuccessfully());
+}
+
+TEST_F(AtomicDimerTest, RejectedForceTrialOverridesBroadPosteriorAgreement)
+{
+    verifyRejectedConsistentForceTrialRefits();
+}
+
 void AtomicDimerTest::verifyFixedThetaRefreshRetainsActiveCorrection()
 {
     initializeRecoveryCommunicator();
