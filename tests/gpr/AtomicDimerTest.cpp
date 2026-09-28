@@ -7427,6 +7427,58 @@ void AtomicDimerTest::verifyProjectedStepContractsToTheSurrogateSaddle()
     EXPECT_EQ(dimer.pending_flat_direction_.size(), 0);
 }
 
+void AtomicDimerTest::verifyLocalRestartUsesCurrentCurvature()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    dimer.setUseHssvdAnalyticCurvature(false);
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.transition_param.max_step_length = 0.2;
+    gpr::Coord orientation = gpr::Coord::Zero(1, reference.cols());
+    orientation(0, 3) = 1.0;
+    orientation(0, 6) = -1.0;
+    orientation.normalize();
+    dimer.estimateLowestModeAndCurvatureFromGP(
+        reference, &orientation,
+        atmd::AtomicDimer::SurrogateSpectrumRequest::Spectrum);
+    ASSERT_TRUE(dimer.surrogate_spectrum_.valid);
+
+    gpr::Observation midpoint;
+    midpoint.R = reference + 0.02 * orientation;
+    midpoint.R(0, 4) += 0.02;
+    midpoint.R(0, 7) -= 0.02;
+    dimer.calculateApproximatePotential(midpoint);
+    ASSERT_GT(midpoint.G.norm(), 0.0);
+    gpr::Coord proposed;
+    double curvature = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(dimer.restartLocalTranslation(midpoint.R, midpoint.G,
+                                              orientation, proposed, curvature));
+    EXPECT_FALSE(dimer.use_hssvd_analytic_curvature_);
+    EXPECT_LT(curvature, 0.0);
+    EXPECT_EQ((dimer.surrogate_spectrum_.R - midpoint.R).norm(), 0.0);
+    EXPECT_LE((proposed - midpoint.R).norm(),
+              dimer.transition_param.max_step_length * (1.0 + 1.0e-9));
+    const auto hessian = dimer.getGPRModel()->prepareMeanHessian(midpoint.R);
+    Eigen::VectorXd action;
+    ASSERT_TRUE(hessian && hessian((proposed - midpoint.R).row(0).transpose(),
+                                  action));
+    EXPECT_LT(midpoint.G.row(0).dot(action), 0.0);
+    gpr::Observation after;
+    after.R = proposed;
+    dimer.calculateApproximatePotential(after);
+    EXPECT_LT(after.G.norm(), 0.3 * midpoint.G.norm());
+    EXPECT_EQ(dimer.getTotalForceCalls(), 0u);
+}
+
+TEST_F(AtomicDimerTest, LocalRestartUsesCurrentCurvatureWithoutOracleCalls)
+{
+    verifyLocalRestartUsesCurrentCurvature();
+}
+
 // The fitted kernel of a handoff is retained while measured rows lie within
 // the posterior force uncertainty; a row the posterior cannot explain
 // requests the hyperparameter fit.
