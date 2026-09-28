@@ -3022,6 +3022,10 @@ private:
     [[nodiscard]] bool varianceSubsetSolve(const EigenMatrix& rows,
                                            const Eigen::VectorXd& indices,
                                            EigenMatrix& solved);
+    /// Cross covariance in the selected factor's observation order.
+    [[nodiscard]] bool varianceSubsetCrossCovariance(
+        const EigenMatrix& rows, const Eigen::VectorXd& indices,
+        EigenMatrix& covariance);
     [[nodiscard]] double calculateBackgroundObservationFunctionalVariance(
         const EigenMatrix& positions, const Eigen::VectorXd& weights);
     void activePosteriorCovarianceBlocks(const EigenMatrix& positions,
