@@ -799,8 +799,7 @@ private:
     /// Resolve the terminal mode using measured forces at a fixed midpoint.
     bool refineMeasuredMode(const gpr::Observation& midpoint,
                             gpr::Coord& orientation,
-                            pot::PotentialWrapper& potential,
-                            gpr::LBFGSInfo& rotation_history);
+                            pot::PotentialWrapper& potential);
     void resetTranslationHistory(gpr::LBFGSInfo& history);
 
     /**
@@ -1148,6 +1147,14 @@ private:
     // Measured terminal rotation rounds at the current force-converged
     // midpoint; bounded by the dimension of the rigid complement.
     Eigen::Index measured_rotation_rounds_ = 0;
+    // Forward Hessian actions share one midpoint, separation, and physical
+    // space. Their Ritz vectors propose rotations; measured endpoints
+    // supply the curvature and angle certificates.
+    gpr::Observation measured_rotation_reference_;
+    double measured_rotation_separation_ = 0.0;
+    Eigen::MatrixXd measured_rotation_physical_;
+    Eigen::MatrixXd measured_rotation_basis_;
+    Eigen::MatrixXd measured_rotation_actions_;
     // The terminal rotation stopped because a round no longer lowered the
     // measured residual (or the rounds span the rigid complement); the best
     // measured round is the certified mode.

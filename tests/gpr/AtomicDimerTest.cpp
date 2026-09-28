@@ -7566,14 +7566,11 @@ void AtomicDimerTest::verifyMeasuredRotationIgnoresEnergyResolution()
         surface(2, measured.image1.R.data(), measured.image1.G.data(),
                 measured.image1.E.data());
         measured.image1.G *= -1.0;
-        gpr::LBFGSInfo history;
-        history.num_lbfgs_iter = 6;
-        history.num_cg_iter = 6;
         Result result;
         for (int round = 0; round < 24 && !result.certified; ++round) {
             const auto before = totalRecoveryCalls(calls);
             result.certified = measured.refineMeasuredMode(
-                midpoint, orientation, oracle, history);
+                midpoint, orientation, oracle);
             EXPECT_LE(totalRecoveryCalls(calls) - before, 2u);
             result.orientations.push_back(orientation);
             EXPECT_NEAR(orientation.norm(), 1.0, 1e-12);
