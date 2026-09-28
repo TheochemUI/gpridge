@@ -65,4 +65,13 @@ for epsilon in [|0.001, 0.01, 1|] do {
         print("CHECK scaled_residual_descent", slope < 0);
     };
 };
+for epsilon in [|0.001, 0.01, 1|] do {
+    for shift in [|0, 0.1, 100|] do {
+        e = round(epsilon, D, RN);
+        s0 = round(2 * e / (4 + shift), D, RN);
+        s1 = round(2 * e / (1 + shift), D, RN);
+        slope = round(round(-2 * e * s0, D, RN) - round(2 * e * s1, D, RN), D, RN);
+        print("CHECK indefinite_force_root_descent", slope < 0);
+    };
+};
 quit;
