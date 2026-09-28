@@ -1424,6 +1424,12 @@ private:
     /// when no spectrum is recorded at ~R~.
     bool projectedTrustRegionStep(const gpr::Coord& R, const gpr::Coord& F,
                                   double radius, gpr::Coord& R_new);
+    /// Rebuild the local translation from the current projected Hessian
+    /// when the inverse approximation sends the force residual uphill.
+    bool restartLocalTranslation(const gpr::Coord& R,
+                                 const gpr::Coord& gradient,
+                                 gpr::Coord& orientation, gpr::Coord& R_new,
+                                 double& curvature);
     /// Transverse directions whose curvature the oracle measured negative:
     /// the projected step descends along them. Each entry is the Cartesian
     /// direction and its measured curvature.
