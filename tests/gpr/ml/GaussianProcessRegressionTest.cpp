@@ -2374,9 +2374,9 @@ TEST_F(GaussianProcessRegressionTest,
     double jitter = 0.0;
     const auto check = [&]() {
         EigenMatrix covariance;
-        this->evaluateTrainingCovarianceMatrix(
-            this->R_matrix, this->R_indices, covariance,
-            /*serial_per_rank=*/true);
+        this->evaluateTrainingCovarianceMatrix(this->R_matrix, this->R_indices,
+                                               covariance,
+                                               /*serial_per_rank=*/true);
         covariance.diagonal().array() += jitter;
         const Eigen::LLT<EigenMatrix> factor(covariance);
         ASSERT_EQ(factor.info(), Eigen::Success);
@@ -2401,8 +2401,7 @@ TEST_F(GaussianProcessRegressionTest,
     const auto updates = this->inverseDiagonalAppendsForTesting();
     for (int change = 0; change < 4; ++change) {
         SCOPED_TRACE(change);
-        if (change == 0)
-            this->getSexpAtCovarianceFunction().setMagnSigma2(1.7);
+        if (change == 0) this->getSexpAtCovarianceFunction().setMagnSigma2(1.7);
         if (change == 1) this->getLikGaussian().setSigma2(0.003);
         if (change == 2) {
             jitter = 1e-5;

@@ -1944,8 +1944,7 @@ void GaussianProcessRegression::extendTrainingInverseDiagonal(
     EigenMatrix columns = EigenMatrix::Zero(new_order, added);
     columns.bottomRows(added).setIdentity();
     const EigenMatrix whitened = backend().forward_solve_mat(L, columns);
-    const EigenMatrix precision_columns =
-        backend().back_solve_mat(L, whitened);
+    const EigenMatrix precision_columns = backend().back_solve_mat(L, whitened);
     // For K' = [A B; B^T D], Q = K'^-1[:, new] has blocks
     // [-A^-1 B S^-1; S^-1], where S = D - B^T A^-1 B = Ls Ls^T.
     // The old inverse diagonal gains the row norms of Q_old Ls.
@@ -1958,7 +1957,7 @@ void GaussianProcessRegression::extendTrainingInverseDiagonal(
         .solveInPlace(correction);
     Eigen::VectorXd diagonal(new_order);
     diagonal.head(old_order) = training_inverse_diagonal_ +
-                              correction.colwise().squaredNorm().transpose();
+                               correction.colwise().squaredNorm().transpose();
     diagonal.tail(added) = precision_columns.bottomRows(added).diagonal();
     if (!diagonal.allFinite() || (diagonal.array() <= 0.0).any()) {
         training_inverse_diagonal_.resize(0);

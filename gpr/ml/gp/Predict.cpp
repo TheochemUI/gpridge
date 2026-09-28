@@ -353,19 +353,20 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
         Eigen::VectorXd& inverse_diagonal = training_inverse_diagonal_;
         if (inverse_diagonal.size() != a.size()) {
 #ifdef GPR_LINALG_SCALAPACK
-        if (training_cholesky_is_distributed_) {
-            inverse_diagonal = backend().cholesky_inverse_diagonal_distributed(
-                L, static_cast<int>(a.size()));
-        } else {
-            const EigenMatrix inverse_factor =
-                L.template triangularView<Eigen::Lower>().solve(
-                    EigenMatrix::Identity(a.size(), a.size()));
-            inverse_diagonal =
-                inverse_factor.colwise().squaredNorm().transpose();
-        }
+            if (training_cholesky_is_distributed_) {
+                inverse_diagonal =
+                    backend().cholesky_inverse_diagonal_distributed(
+                        L, static_cast<int>(a.size()));
+            } else {
+                const EigenMatrix inverse_factor =
+                    L.template triangularView<Eigen::Lower>().solve(
+                        EigenMatrix::Identity(a.size(), a.size()));
+                inverse_diagonal =
+                    inverse_factor.colwise().squaredNorm().transpose();
+            }
 #else
-        inverse_diagonal = backend().forward_solve_mat_colwise_squared_norm(
-            L, EigenMatrix::Identity(a.size(), a.size()));
+            inverse_diagonal = backend().forward_solve_mat_colwise_squared_norm(
+                L, EigenMatrix::Identity(a.size(), a.size()));
 #endif
         }
         if (inverse_diagonal.size() == a.size()) {
