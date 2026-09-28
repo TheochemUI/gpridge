@@ -7627,9 +7627,9 @@ void AtomicDimerTest::verifyConsistentForcesAvoidCorrectionFit()
     ASSERT_EQ(model->measuredRowsAgreeWithPosterior(
                   measured, dimer.convergence_force_norm),
               Verdict::Consistent);
-    ASSERT_TRUE(model->configureMinimumModeRefit(
-        measured, dimer.stop_citeria_dimer.force,
-        dimer.convergence_force_norm));
+    ASSERT_TRUE(model->configureMinimumModeRefit(measured,
+                                                 dimer.stop_citeria_dimer.force,
+                                                 dimer.convergence_force_norm));
     ASSERT_TRUE(model->hasPendingActivePosteriorRefit());
     const Eigen::VectorXd theta =
         model->getSexpAtCovarianceFunction().combineParameters();
@@ -7638,8 +7638,7 @@ void AtomicDimerTest::verifyConsistentForcesAvoidCorrectionFit()
     dimer.all_obs.append(measured);
     dimer.refit_oracle_batch_ = measured;
     dimer.markObservedDataChanged();
-    dimer.refitGPRModel(false, measured,
-                      gpr::Coord::Zero(1, reference.cols()));
+    dimer.refitGPRModel(false, measured, gpr::Coord::Zero(1, reference.cols()));
     EXPECT_EQ(dimer.gp_optimize_calls_, fits);
     EXPECT_EQ(dimer.fixed_theta_refresh_calls_, refreshes + 1);
     EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData());
