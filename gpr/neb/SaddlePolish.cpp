@@ -656,6 +656,7 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
         smoothed = gpr::optim::smoothMeasuredCurvature(
             surrogate, columns, smoothed.valid ? &smoothed : nullptr,
             session.gp.mpiContext());
+        out.local_spectrum_samples = smoothed.local_samples;
         if (!smoothed.valid) {
             out.reason = "projected eigensolver failed";
             (void)session.refitGPIfTrainingChanged(false);
