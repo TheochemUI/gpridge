@@ -7769,6 +7769,111 @@ TEST_F(AtomicDimerTest, CertificateForceTargetPreservesLocalResidualChecks)
     verifyCertificateTargetPreservesLocalGlobalization();
 }
 
+void AtomicDimerTest::verifyMeasuredLocalPotential(bool check_derivatives)
+{
+    initializeRecoveryCommunicator();
+    initializeDimerForFirstStepTrustTest(dimer, 0.02, false, 0.1);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    gpr::Observation training;
+    for (double distance: {3.0, 3.25, 3.5, 3.75, 4.0}) {
+        gpr::Observation row;
+        row.R = gpr::Coord::Zero(1, 6);
+        row.R(0, 5) = distance;
+        const double displacement = distance - 3.5;
+        row.E = gpr::FieldMatrixd::Constant(1, 1,
+                                            -0.5 * displacement * displacement);
+        row.G = gpr::Coord::Zero(1, 6);
+        row.G(0, 2) = displacement;
+        row.G(0, 5) = -displacement;
+        training.append(row);
+    }
+    setObservedDataAndFitGPR(training);
+    auto* model = dimer.getGPRModel();
+    gpr::Observation measured;
+    measured.R = gpr::Coord::Zero(1, 6);
+    measured.R(0, 5) = 3.5;
+    measured.E = gpr::FieldMatrixd::Constant(1, 1, -0.005);
+    measured.G = gpr::Coord::Zero(1, 6);
+    measured.G(0, 2) = -0.1;
+    measured.G(0, 5) = 0.1;
+    gpr::Observation raw = measured;
+    model->calculatePotentialDispatched(raw);
+    const auto calls = dimer.getTotalForceCalls();
+
+    if (!check_derivatives) {
+        ASSERT_LT(dimer.forceNormForConvergence(raw),
+                  dimer.surrogateForceTolerance(measured));
+        ASSERT_GT(dimer.forceNormForConvergence(measured),
+                  dimer.stop_citeria_dimer.force);
+        gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+        orientation(0, 2) = -1.0 / std::sqrt(2.0);
+        orientation(0, 5) = 1.0 / std::sqrt(2.0);
+        const auto action =
+            dimer.previewFirstSurrogateAction(measured, orientation);
+        ASSERT_TRUE(action.valid);
+        EXPECT_NE(action.termination,
+                  atmd::DimerSurrogateActionTermination::ForceConverged);
+        ASSERT_LT(action.curvature, 0.0);
+        const double trial_distance =
+            (action.trial_positions.row(0).segment<3>(3) -
+             action.trial_positions.row(0).head<3>()).norm();
+        EXPECT_GT(trial_distance, 3.5);
+        EXPECT_LT(std::abs(trial_distance - 3.6), 0.1);
+        gpr::Observation uncorrected = measured;
+        dimer.calculateApproximatePotential(uncorrected);
+        EXPECT_LT((uncorrected.G - raw.G).norm(), 1e-12);
+        EXPECT_LT((uncorrected.E - raw.E).norm(), 1e-12);
+    } else {
+        atmd::AtomicDimer::LocalPotentialReference reference{&measured};
+        dimer.local_potential_reference_ = &reference;
+        struct ResetReference {
+            decltype(dimer.local_potential_reference_)& slot;
+            ~ResetReference() { slot = nullptr; }
+        } reset{dimer.local_potential_reference_};
+        constexpr double h = 1e-4;
+        for (bool refit: {false, true}) {
+            SCOPED_TRACE(refit);
+            if (refit) {
+                auto& kernel = model->getSexpAtCovarianceFunction();
+                kernel.setMagnSigma2(1.5 * kernel.getMagnSigma2());
+                model->updateModelWithFullData(training);
+            }
+            gpr::Observation queries;
+            queries.R = measured.R.replicate(13, 1);
+            for (Eigen::Index dim = 0; dim < 6; ++dim) {
+                queries.R(1 + 2 * dim, dim) += h;
+                queries.R(2 + 2 * dim, dim) -= h;
+            }
+            gpr::Observation uncorrected = queries;
+            model->calculatePotentialDispatched(uncorrected);
+            dimer.calculateApproximatePotential(queries);
+            EXPECT_LT((queries.G.row(0) - measured.G.row(0)).norm(), 1e-10);
+            EXPECT_NEAR(queries.E(0, 0), measured.E(0, 0), 1e-12);
+            for (Eigen::Index dim = 0; dim < 6; ++dim) {
+                const Eigen::Index plus = 1 + 2 * dim, minus = plus + 1;
+                EXPECT_NEAR((queries.E(0, plus) - queries.E(0, minus)) / (2 * h),
+                            queries.G(0, dim), 1e-7);
+                EXPECT_LT(((queries.G.row(plus) - queries.G.row(minus)) -
+                           (uncorrected.G.row(plus) - uncorrected.G.row(minus)))
+                              .norm(),
+                          1e-12);
+            }
+            EXPECT_EQ(reference.factor_epoch, model->factorEpoch());
+        }
+    }
+    EXPECT_EQ(dimer.getTotalForceCalls(), calls);
+}
+
+TEST_F(AtomicDimerTest, MeasuredForceMovesPastTheSurrogateStationaryPoint)
+{
+    verifyMeasuredLocalPotential(false);
+}
+
+TEST_F(AtomicDimerTest, MeasuredLocalPotentialRetainsEnergyForceConsistency)
+{
+    verifyMeasuredLocalPotential(true);
+}
+
 void AtomicDimerTest::verifyTransverseCurvatureContradictionRefits(
     bool before_phase)
 {
