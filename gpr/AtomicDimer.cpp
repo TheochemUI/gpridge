@@ -5848,7 +5848,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 if (resolve_terminal_index(recovery)) {
                     curvature = latest_mode_curvature_;
                     if (!measuredModeIsCertified()) {
-                        measured_rotation_basis_.resize(0, 0);
                         continue;
                     }
                     R_latest_conv = middle_point.R;
@@ -6472,7 +6471,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 best_measured_rotation_curvature_ = curvature;
                 best_measured_orientation_ = orient;
                 best_measured_image1_ = image1;
-                measured_rotation_basis_.resize(0, 0);
                 R_previous = middle_point.R;
                 orient_previous = orient;
                 log_man << "Final oracle stencil rejects saddle convergence: "
