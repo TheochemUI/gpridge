@@ -1,0 +1,29 @@
+prec = 300!;
+dieonerrormode = on!;
+threshold = round(0.4549364231195727, D, RN);
+limit = round(round(sqrt(threshold), D, RN) * (1 - 128 * 1b-52), D, RN);
+for scale in [|1b-400, 1b-100, 1, 1b100, 1b400|] do {
+    for coupling in [|-10, -0.1, 0, 0.1, 10|] do {
+        a = round(scale, D, RN);
+        b = round(1.7 * scale, D, RN);
+        p = round(coupling * scale, D, RN);
+        lo0 = round(1 / a, D, RD);
+        hi0 = round(1 / a, D, RU);
+        if p >= 0 then { p_lo = lo0; p_hi = hi0; }
+        else { p_lo = hi0; p_hi = lo0; };
+        lo1 = round(-round(p * p_hi, D, RU) / b, D, RD);
+        hi1 = round(-round(p * p_lo, D, RD) / b, D, RU);
+        if lo1 > 0 then { minimum = lo1; }
+        else { if hi1 < 0 then { minimum = -hi1; }
+               else { minimum = 0; }; };
+        bound = round(round(lo0^2, D, RD) + round(minimum^2, D, RD), D, RD);
+        exactq = 1 / a^2 + p^2 / (a^2 * b^2);
+        print("CHECK block_precision", bound > 0 && bound <= exactq);
+        for fraction in [|0.1, 0.674489750196, 0.8|] do {
+            alpha = round(fraction * sqrt(exactq), D, RN);
+            score_upper = round(abs(alpha) / round(sqrt(bound), D, RN), D, RN);
+            print("CHECK block_score", !(score_upper < limit) || alpha^2 / exactq < threshold);
+        };
+    };
+};
+quit;
