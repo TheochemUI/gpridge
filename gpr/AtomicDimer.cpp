@@ -871,7 +871,7 @@ void AtomicDimer::calculateApproximatePotential(gpr::Observation& obs)
                     ? measured.E(0, 0) - predicted.E(0, 0)
                     : 0.0;
             for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
-                obs.E(row, 0) +=
+                obs.E(0, row) +=
                     energy_shift + (obs.R.row(row) - measured.R.row(0))
                                        .dot(gradient_shift);
                 obs.G.row(row) = gpr::optim::consistentGradientPrediction(
