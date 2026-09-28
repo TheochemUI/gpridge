@@ -43,8 +43,8 @@ Eigen::MatrixXd assemble(const Eigen::VectorXd& d, const Eigen::MatrixXd& B,
 /// tight and the per-pair residual is held only loosely enough to catch
 /// gross breakage.
 void expectSolves(const Eigen::MatrixXd& M, const Eigen::VectorXd& ev,
-                  const Eigen::MatrixXd& V, double recon_tol,
-                  double orth_tol, const char* what)
+                  const Eigen::MatrixXd& V, double recon_tol, double orth_tol,
+                  const char* what)
 {
     const Eigen::Index n = M.rows();
     ASSERT_EQ(ev.size(), n) << what;
@@ -57,10 +57,9 @@ void expectSolves(const Eigen::MatrixXd& M, const Eigen::VectorXd& ev,
         (V * ev.asDiagonal() * V.transpose() - M).cwiseAbs().maxCoeff();
     EXPECT_LE(recon / scale, recon_tol) << what << ": max |V L V' - M|";
 
-    const double orth =
-        (V.transpose() * V - Eigen::MatrixXd::Identity(n, n))
-            .cwiseAbs()
-            .maxCoeff();
+    const double orth = (V.transpose() * V - Eigen::MatrixXd::Identity(n, n))
+                            .cwiseAbs()
+                            .maxCoeff();
     EXPECT_LE(orth, orth_tol) << what << ": max |V'V - I|";
 
     // Gross-breakage bound only; see above for why this is not the gate.
@@ -78,7 +77,8 @@ Eigen::VectorXd flatSpectrum(Eigen::Index p, unsigned seed)
     std::mt19937 rng(seed);
     std::uniform_real_distribution<double> u(0.0, 1.0);
     Eigen::VectorXd d(p);
-    for (Eigen::Index i = 0; i < p; ++i) d(i) = std::pow(10.0, -8.0 * u(rng));
+    for (Eigen::Index i = 0; i < p; ++i)
+        d(i) = std::pow(10.0, -8.0 * u(rng));
     return d;
 }
 
@@ -89,7 +89,8 @@ TEST(ArrowheadEigen, MatchesDenseOnASingleBorder)
     for (Eigen::Index p: {1, 2, 7, 64, 257}) {
         const Eigen::VectorXd d = flatSpectrum(p, 17u + p);
         Eigen::VectorXd z(p);
-        for (Eigen::Index i = 0; i < p; ++i) z(i) = 1e-2 * g(rng);
+        for (Eigen::Index i = 0; i < p; ++i)
+            z(i) = 1e-2 * g(rng);
         const double alpha = 1.0 + g(rng);
 
         Eigen::VectorXd ev;
@@ -129,10 +130,12 @@ TEST(ArrowheadEigen, MatchesDenseOnABlockBorder)
         const Eigen::VectorXd d = flatSpectrum(p, 41u + k);
         Eigen::MatrixXd B(p, k);
         for (Eigen::Index j = 0; j < k; ++j)
-            for (Eigen::Index i = 0; i < p; ++i) B(i, j) = 1e-2 * g(rng);
+            for (Eigen::Index i = 0; i < p; ++i)
+                B(i, j) = 1e-2 * g(rng);
         Eigen::MatrixXd A(k, k);
         for (Eigen::Index j = 0; j < k; ++j)
-            for (Eigen::Index i = 0; i < k; ++i) A(i, j) = g(rng);
+            for (Eigen::Index i = 0; i < k; ++i)
+                A(i, j) = g(rng);
         A = 0.5 * (A + A.transpose()).eval();
 
         Eigen::VectorXd ev;
@@ -159,7 +162,8 @@ TEST(ArrowheadEigen, DeflatesNegligibleCouplings)
     const Eigen::Index p = 50;
     Eigen::VectorXd d = flatSpectrum(p, 99u);
     Eigen::VectorXd z = Eigen::VectorXd::Constant(p, 1e-3);
-    for (Eigen::Index i = 0; i < p; i += 3) z(i) = 0.0;
+    for (Eigen::Index i = 0; i < p; i += 3)
+        z(i) = 0.0;
 
     Eigen::VectorXd ev;
     Eigen::MatrixXd V;
@@ -180,7 +184,8 @@ TEST(ArrowheadEigen, DeflatesRepeatedDiagonalEntries)
 {
     const Eigen::Index p = 40;
     Eigen::VectorXd d = Eigen::VectorXd::Zero(p);
-    for (Eigen::Index i = p / 2; i < p; ++i) d(i) = 1e-3 * double(i);
+    for (Eigen::Index i = p / 2; i < p; ++i)
+        d(i) = 1e-3 * double(i);
     Eigen::VectorXd z = Eigen::VectorXd::Constant(p, 1e-2);
 
     Eigen::VectorXd ev;

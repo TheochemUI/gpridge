@@ -286,8 +286,9 @@ bool compositionTracesNumericallyClose(
         const double bound = atol + rtol * std::abs(e);
         if (diff <= bound) return true;
         std::ostringstream os;
-        os << "record " << i << " field " << field << ": " << std::setprecision(17)
-           << g << " vs " << e << " (|diff|=" << diff << " > " << bound << ")";
+        os << "record " << i << " field " << field << ": "
+           << std::setprecision(17) << g << " vs " << e << " (|diff|=" << diff
+           << " > " << bound << ")";
         return fail(os.str());
     };
     for (std::size_t i = 0; i < got.size(); ++i) {

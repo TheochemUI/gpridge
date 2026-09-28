@@ -254,8 +254,7 @@ bool TrustRadius::projectLineToTrustBoundary(const Eigen::VectorXd& x_current,
         if (alpha > 0.0) alpha = std::nextafter(alpha, 0.0);
         x_projected = x_current + alpha * step;
         const double projected_distance = distanceToTraining(x_projected);
-        if (!std::isfinite(projected_distance) ||
-            projected_distance > radius) {
+        if (!std::isfinite(projected_distance) || projected_distance > radius) {
             project_by_bisection(alpha);
         }
         return true;

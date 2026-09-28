@@ -4,10 +4,10 @@
 
 #include "RFFModel.h"
 
-#include "JointObservation.h"
-
 #include <random>
 #include <stdexcept>
+
+#include "JointObservation.h"
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>

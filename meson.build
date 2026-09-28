@@ -101,8 +101,7 @@ if simd_baseline != ''
         gpr_optim_args += [simd_arg]
     else
         warning(
-            'Compiler rejects ' + simd_arg
-            + '; building at the default ISA level, where Eigen is limited to 2-wide doubles.',
+            'Compiler rejects ' + simd_arg + '; building at the default ISA level, where Eigen is limited to 2-wide doubles.',
         )
     endif
 endif
@@ -205,13 +204,7 @@ if get_option('use_openblas')
                 _ob_hint = env_libdir
             endif
             error(
-                'use_openblas=true with use_rgpot_uma/use_rgpot_metatomic '
-                + 'needs static libopenblas.a so cblas_sgemm_batch is not '
-                + 'exported ahead of libtorch_cpu. Shared libopenblas '
-                + 'SIGSEGVs at 0x160 in inner_small_matrix_thread on the '
-                + 'first UmaPot force. Install libopenblas.a under '
-                + _ob_hint
-                + ' or keep use_openblas=false.',
+                'use_openblas=true with use_rgpot_uma/use_rgpot_metatomic ' + 'needs static libopenblas.a so cblas_sgemm_batch is not ' + 'exported ahead of libtorch_cpu. Shared libopenblas ' + 'SIGSEGVs at 0x160 in inner_small_matrix_thread on the ' + 'first UmaPot force. Install libopenblas.a under ' + _ob_hint + ' or keep use_openblas=false.',
             )
         endif
         # Do not pass --exclude-libs,libopenblas.a: that hides dgesvd_/
@@ -992,14 +985,14 @@ if get_option('with_tests')
             )
         )
             _ira_so = ''
-            if ira_libdir_used != '' and fs.is_file(ira_libdir_used / 'libira.so')
+            if ira_libdir_used != '' and fs.is_file(
+                ira_libdir_used / 'libira.so',
+            )
                 _ira_so = ira_libdir_used / 'libira.so'
             endif
             if _ira_so == ''
                 error(
-                    'use_openblas=true with UMA/metatomic and IRA needs '
-                    + 'libira.so so DT_NEEDED libopenblas can be dropped. '
-                    + 'Pass -Dira_libdir=... or keep use_openblas=false.',
+                    'use_openblas=true with UMA/metatomic and IRA needs ' + 'libira.so so DT_NEEDED libopenblas can be dropped. ' + 'Pass -Dira_libdir=... or keep use_openblas=false.',
                 )
             endif
             _ira_patch_dir = meson.project_build_root() / 'subprojects' / 'ira_stripped'
@@ -1013,11 +1006,7 @@ if get_option('with_tests')
             )
             if _ira_strip.returncode() != 0
                 error(
-                    'use_openblas=true with UMA/IRA cannot drop libira '
-                    + 'DT_NEEDED libopenblas (shared OpenBLAS SIGSEGVs at '
-                    + '0x160 in inner_small_matrix_thread). '
-                    + _ira_strip.stderr().strip()
-                    + ' Keep use_openblas=false.',
+                    'use_openblas=true with UMA/IRA cannot drop libira ' + 'DT_NEEDED libopenblas (shared OpenBLAS SIGSEGVs at ' + '0x160 in inner_small_matrix_thread). ' + _ira_strip.stderr().strip() + ' Keep use_openblas=false.',
                 )
             endif
             ira_libdir_used = _ira_patch_dir

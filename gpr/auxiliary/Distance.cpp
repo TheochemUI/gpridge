@@ -15,14 +15,14 @@
 #include "DistanceHwy.h"
 #endif
 
-#include "../../backend/Macros.h"
-
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <limits>
 #include <map>
 #include <vector>
+
+#include "../../backend/Macros.h"
 
 #ifdef USE_OPENMP
 #include <omp.h>
@@ -152,8 +152,7 @@ std::vector<int> hungarian_assignment(const Eigen::MatrixXd& cost_matrix)
                         delta = std::min(delta, lx(u) + ly(v) - costs(u, v));
                 }
             }
-            if (!(delta > 0.0) ||
-                delta == std::numeric_limits<double>::max()) {
+            if (!(delta > 0.0) || delta == std::numeric_limits<double>::max()) {
                 return {};
             }
 
@@ -179,7 +178,8 @@ double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix)
     if (xy.empty()) return std::numeric_limits<double>::infinity();
 
     double min_cost = 0.0;
-    for (int i = 0; i < n; ++i) min_cost += cost_matrix(i, xy[i]);
+    for (int i = 0; i < n; ++i)
+        min_cost += cost_matrix(i, xy[i]);
     return min_cost;
 }
 
@@ -471,7 +471,8 @@ void Distance::dist_rmsd(const gpr::Coord& x1, const gpr::Coord& x2,
         for (Eigen::Index m = 0; m < n2; ++m) {
             // Calculate the aligned RMSD and store it in the distance matrix.
             dist(n, m) = calculate_aligned_rmsd(
-                p_canonical_pair.first, x2_canonical[static_cast<std::size_t>(m)]);
+                p_canonical_pair.first,
+                x2_canonical[static_cast<std::size_t>(m)]);
         }
     }
 }

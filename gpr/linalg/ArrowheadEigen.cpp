@@ -5,7 +5,6 @@
 #include "ArrowheadEigen.h"
 
 #include <Eigen/Dense>
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -67,22 +66,34 @@ double solveShifted(const Secular& f, double lo, double hi)
     for (int i = 0; i < 6; ++i) {
         const double mid = 0.5 * (a + b);
         const double fm = f(mid);
-        if (!std::isfinite(fm)) { b = mid; continue; }
-        if (fm > 0.0) a = mid; else b = mid;
+        if (!std::isfinite(fm)) {
+            b = mid;
+            continue;
+        }
+        if (fm > 0.0)
+            a = mid;
+        else
+            b = mid;
     }
     double x = 0.5 * (a + b);
     for (int it = 0; it < 50; ++it) {
         const double fx = f(x);
-        if (!std::isfinite(fx)) { x = 0.5 * (a + b); continue; }
+        if (!std::isfinite(fx)) {
+            x = 0.5 * (a + b);
+            continue;
+        }
         if (fx == 0.0) break;
-        if (fx > 0.0) a = x; else b = x;
+        if (fx > 0.0)
+            a = x;
+        else
+            b = x;
         const double dfx = f.derivative(x);
         double nx = (std::isfinite(dfx) && dfx != 0.0) ? x - fx / dfx : x;
         if (!(nx > a && nx < b) || !std::isfinite(nx)) nx = 0.5 * (a + b);
         const double step = std::abs(nx - x);
         x = nx;
         if (step <= 4.0 * std::numeric_limits<double>::epsilon() *
-                         std::max(1.0, std::abs(x)))
+                        std::max(1.0, std::abs(x)))
             break;
         if (b - a <= 4.0 * std::numeric_limits<double>::epsilon() *
                          std::max(1.0, std::abs(x)))
@@ -114,8 +125,9 @@ bool arrowheadEigenRankOne(const Eigen::VectorXd& d_in,
     // stated for sorted poles.
     std::vector<Eigen::Index> perm(static_cast<std::size_t>(p));
     std::iota(perm.begin(), perm.end(), Eigen::Index{0});
-    std::sort(perm.begin(), perm.end(),
-              [&](Eigen::Index a, Eigen::Index b) { return d_in(a) < d_in(b); });
+    std::sort(perm.begin(), perm.end(), [&](Eigen::Index a, Eigen::Index b) {
+        return d_in(a) < d_in(b);
+    });
     Eigen::VectorXd d(p), z(p);
     for (Eigen::Index i = 0; i < p; ++i) {
         d(i) = d_in(perm[static_cast<std::size_t>(i)]);
@@ -236,7 +248,10 @@ bool arrowheadEigenRankOne(const Eigen::VectorXd& d_in,
         for (Eigen::Index j = 0; j < m; ++j) {
             if (j == i) continue;
             const double den = dk(j) - dk(i);
-            if (den == 0.0) { acc = 0.0; break; }
+            if (den == 0.0) {
+                acc = 0.0;
+                break;
+            }
             acc *= lam_minus_d(j, i) / den;
         }
         zhat(i) = std::sqrt(std::max(acc, 0.0));
@@ -249,7 +264,8 @@ bool arrowheadEigenRankOne(const Eigen::VectorXd& d_in,
         // d_i - lam_j through the shift, for the same reason as above:
         // this denominator is what the eigenvector is made of, and it is
         // smallest exactly where subtracting reconstructed values is worst.
-        for (Eigen::Index i = 0; i < m; ++i) x(i) = -zhat(i) / lam_minus_d(j, i);
+        for (Eigen::Index i = 0; i < m; ++i)
+            x(i) = -zhat(i) / lam_minus_d(j, i);
         x(m) = -1.0;
         Vk.col(j) = x.normalized();
     }
@@ -266,7 +282,7 @@ bool arrowheadEigenRankOne(const Eigen::VectorXd& d_in,
         evals_asc(col) = lam(j);
         ++col;
     }
-    for (const auto& [idx, val] : deflated) {
+    for (const auto& [idx, val]: deflated) {
         evecs(idx, col) = 1.0;
         evals_asc(col) = val;
         ++col;

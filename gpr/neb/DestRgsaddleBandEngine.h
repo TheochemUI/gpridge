@@ -28,7 +28,10 @@ public:
     enum class Method { Fire = 0, Lbfgs = 1 };
 
     DestRgsaddleBandEngine() = default;
-    ~DestRgsaddleBandEngine() override { release(); }
+    ~DestRgsaddleBandEngine() override
+    {
+        release();
+    }
 
     DestRgsaddleBandEngine(const DestRgsaddleBandEngine&) = delete;
     DestRgsaddleBandEngine& operator=(const DestRgsaddleBandEngine&) = delete;
@@ -91,8 +94,7 @@ public:
         packInteriors(before);
         if (client_->bandSetPositions(band_, full_.data()) != 0) return false;
         gpr_rgsaddle_report_t report{};
-        const int rc =
-            client_->bandStep(band_, surface_, user_, &report);
+        const int rc = client_->bandStep(band_, surface_, user_, &report);
         if (rc != 0) return false;
         if (client_->bandPositions(band_, full_.data()) != 0) return false;
         Eigen::VectorXd after = unpackInteriors();
@@ -104,7 +106,8 @@ public:
         bool clipped = false;
         if (max_move > 0.0) {
             for (Eigen::Index a = 0; a < after.size(); a += 3) {
-                const Eigen::Index n = std::min<Eigen::Index>(3, after.size() - a);
+                const Eigen::Index n =
+                    std::min<Eigen::Index>(3, after.size() - a);
                 Eigen::VectorXd d = after.segment(a, n) - before.segment(a, n);
                 const double nn = d.norm();
                 if (nn > max_move) {
@@ -147,12 +150,27 @@ public:
         int) override
     {
     }
-    void setCurvatureExclusion(Eigen::Index, Eigen::Index) noexcept override {}
-    [[nodiscard]] int iteration() const override { return iteration_; }
-    [[nodiscard]] int historySize() const override { return 0; }
-    [[nodiscard]] double lastCurvatureDot() const override { return 0.0; }
-    [[nodiscard]] double lastCurvatureScale() const override { return 0.0; }
-    [[nodiscard]] double lastMaxForce() const noexcept { return last_max_force_; }
+    void setCurvatureExclusion(Eigen::Index, Eigen::Index) noexcept override { }
+    [[nodiscard]] int iteration() const override
+    {
+        return iteration_;
+    }
+    [[nodiscard]] int historySize() const override
+    {
+        return 0;
+    }
+    [[nodiscard]] double lastCurvatureDot() const override
+    {
+        return 0.0;
+    }
+    [[nodiscard]] double lastCurvatureScale() const override
+    {
+        return 0.0;
+    }
+    [[nodiscard]] double lastMaxForce() const noexcept
+    {
+        return last_max_force_;
+    }
 
 private:
     void release()

@@ -10,8 +10,6 @@
 // calls force() as usual.
 
 #define RGPOT_ENGINE_BUILD
-#include "rgpot_engine_c_abi.h"
-
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -24,7 +22,7 @@
 #include "NestedEngineOracle.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/neb/Session.h"
-
+#include "rgpot_engine_c_abi.h"
 
 #if defined(USE_CAPNP) && __has_include("rgpot/rpc/Potentials.capnp.h")
 #define GPR_ENGINE_HAS_POTENTIAL_SPEC 1
@@ -62,9 +60,9 @@ bool oracleFromSpec(::PotentialSpec::Reader spec, std::string& library,
             return true;
         case ::PotentialSpec::METATOMIC:
             library = pot::engineLibraryForSpecArm("metatomic");
-            config = reserialise<::MetatomicParams::Reader,
-                                 ::MetatomicParams::Builder>(
-                spec.getMetatomic());
+            config =
+                reserialise<::MetatomicParams::Reader,
+                            ::MetatomicParams::Builder>(spec.getMetatomic());
             return true;
         case ::PotentialSpec::NWCHEM:
             library = pot::engineLibraryForSpecArm("nwchem");
@@ -166,8 +164,7 @@ void configureSessionForSystem(gpr::neb::ActiveLearningSession& session,
     cfg.type.resize(1, n);
     for (gpr::Index_t i = 0; i < n; ++i) {
         cfg.id(0, i) = static_cast<int>(i);
-        cfg.atomicNrs(0, i) =
-            atomic_nrs != nullptr ? atomic_nrs[i] : 1;
+        cfg.atomicNrs(0, i) = atomic_nrs != nullptr ? atomic_nrs[i] : 1;
         cfg.type(0, i) = species_index[static_cast<std::size_t>(i)];
     }
     cfg.atoms_mov.resize(n);
@@ -233,10 +230,10 @@ bool ensure_surrogate(RgpotEnginePot* pot, char* errbuf, std::size_t errlen,
     }
     RgpotEngineCallbacks cb = pot->callbacks;
     auto oracle = [cb](long n_atoms, const double* positions,
-                       const int* atomic_nrs, const double* box,
-                       double* energy, double* forces) -> int {
-        return cb.oracle(cb.ctx, n_atoms, positions, atomic_nrs, forces,
-                         energy, box);
+                       const int* atomic_nrs, const double* box, double* energy,
+                       double* forces) -> int {
+        return cb.oracle(cb.ctx, n_atoms, positions, atomic_nrs, forces, energy,
+                         box);
     };
     try {
         pot->surrogate = std::make_unique<pot::ActiveGP>(
@@ -250,25 +247,24 @@ bool ensure_surrogate(RgpotEnginePot* pot, char* errbuf, std::size_t errlen,
             [cb](pot::ActiveGP::AcquireReason reason) {
                 rgpot_engine_acquire_reason r = RGPOT_ACQUIRE_VARIANCE;
                 switch (reason) {
-                case pot::ActiveGP::AcquireReason::Certify:
-                    r = RGPOT_ACQUIRE_CERTIFY;
-                    break;
-                case pot::ActiveGP::AcquireReason::Batch:
-                    r = RGPOT_ACQUIRE_BATCH;
-                    break;
-                case pot::ActiveGP::AcquireReason::Reject:
-                    r = RGPOT_ACQUIRE_REJECT;
-                    break;
-                default:
-                    break;
+                    case pot::ActiveGP::AcquireReason::Certify:
+                        r = RGPOT_ACQUIRE_CERTIFY;
+                        break;
+                    case pot::ActiveGP::AcquireReason::Batch:
+                        r = RGPOT_ACQUIRE_BATCH;
+                        break;
+                    case pot::ActiveGP::AcquireReason::Reject:
+                        r = RGPOT_ACQUIRE_REJECT;
+                        break;
+                    default:
+                        break;
                 }
                 cb.on_acquire(cb.ctx, r);
             });
     }
     if (cb.on_model_update != nullptr) {
-        pot->surrogate->setModelUpdateHook([cb](std::uint64_t epoch) {
-            cb.on_model_update(cb.ctx, epoch);
-        });
+        pot->surrogate->setModelUpdateHook(
+            [cb](std::uint64_t epoch) { cb.on_model_update(cb.ctx, epoch); });
     }
     return true;
 }
@@ -277,9 +273,15 @@ bool ensure_surrogate(RgpotEnginePot* pot, char* errbuf, std::size_t errlen,
 
 extern "C" {
 
-int rgpot_engine_abi_version(void) { return RGPOT_ENGINE_ABI_VERSION; }
+int rgpot_engine_abi_version(void)
+{
+    return RGPOT_ENGINE_ABI_VERSION;
+}
 
-int rgpot_engine_available(void) { return 1; }
+int rgpot_engine_available(void)
+{
+    return 1;
+}
 
 RgpotEnginePot* rgpot_engine_create(const void* config, std::size_t config_len,
                                     char* errbuf, std::size_t errlen)
@@ -365,8 +367,9 @@ RgpotEnginePot* rgpot_engine_create(const void* config, std::size_t config_len,
                 return nullptr;
             }
             if (gate.version != RGPOT_ENGINE_GPR_GATE_VERSION) {
-                set_err(errbuf, errlen, "gpr engine: unsupported config "
-                                        "version");
+                set_err(errbuf, errlen,
+                        "gpr engine: unsupported config "
+                        "version");
                 return nullptr;
             }
             if (!(gate.sigmaLoFactor > 0.0) || !(gate.sigmaHiFactor > 0.0) ||
@@ -388,7 +391,10 @@ RgpotEnginePot* rgpot_engine_create(const void* config, std::size_t config_len,
     }
 }
 
-void rgpot_engine_destroy(RgpotEnginePot* pot) { delete pot; }
+void rgpot_engine_destroy(RgpotEnginePot* pot)
+{
+    delete pot;
+}
 
 int rgpot_engine_set_callbacks(RgpotEnginePot* pot,
                                const RgpotEngineCallbacks* callbacks)
@@ -419,8 +425,7 @@ int rgpot_engine_force(RgpotEnginePot* pot, long nAtoms,
         return -1;
     }
     char err[512] = {0};
-    if (!ensure_surrogate(pot, err, sizeof err, nAtoms, positions,
-                          atomicNrs)) {
+    if (!ensure_surrogate(pot, err, sizeof err, nAtoms, positions, atomicNrs)) {
         std::fprintf(stderr, "rgpot_engine_force(gpr): %s\n", err);
         return -1;
     }
@@ -453,8 +458,7 @@ int rgpot_engine_force_batch(RgpotEnginePot* pot, long nSystems, long nAtoms,
         return -1;
     }
     char err[512] = {0};
-    if (!ensure_surrogate(pot, err, sizeof err, nAtoms, positions,
-                          atomicNrs)) {
+    if (!ensure_surrogate(pot, err, sizeof err, nAtoms, positions, atomicNrs)) {
         std::fprintf(stderr, "rgpot_engine_force_batch(gpr): %s\n", err);
         return -1;
     }
@@ -466,8 +470,9 @@ int rgpot_engine_force_batch(RgpotEnginePot* pot, long nSystems, long nAtoms,
     }
     if (transform != nullptr) {
         for (long s = 0; s < nSystems; ++s) {
-            const int rc = transform(transform_user, nAtoms, R.data() + s * stride,
-                                     cells.data() + s * 9);
+            const int rc =
+                transform(transform_user, nAtoms, R.data() + s * stride,
+                          cells.data() + s * 9);
             if (rc != 0) return rc;
         }
     }
@@ -481,8 +486,8 @@ int rgpot_engine_force_batch(RgpotEnginePot* pot, long nSystems, long nAtoms,
     }
 }
 
-int rgpot_engine_hint(RgpotEnginePot* pot, const void* msg,
-                      std::size_t msg_len, char* errbuf, std::size_t errlen)
+int rgpot_engine_hint(RgpotEnginePot* pot, const void* msg, std::size_t msg_len,
+                      char* errbuf, std::size_t errlen)
 {
     // The hint arm is the host-initiated incorporation boundary. The
     // capnp payload is reserved for tunables; an empty hint means

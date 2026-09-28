@@ -108,8 +108,9 @@ void GaussianProcessRegression::prepareDescriptorPredictor()
     hssvd_train_qtil_ = Q;
     hssvd_train_jtil_ = jac;
     hssvd_dual_predict_weights_ =
-        hasTrainingPermutation() ? gpr::unpermuteVector(a, training_permutation_)
-                                 : a;
+        hasTrainingPermutation()
+            ? gpr::unpermuteVector(a, training_permutation_)
+            : a;
     descriptor_predictor_ready_ = true;
     refreshHssvdDualForceJacobianWeights();
 }

@@ -15,12 +15,12 @@
 #include <unordered_map>
 
 #include "data_types/EigenHelpers.h"
-#include "gpr/linalg/LinalgThreads.h"
 #include "gpr/AtomicDimer.h"
 #include "gpr/AtomicDimerExitStatus.h"
 #include "gpr/Enums.h"
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
+#include "gpr/linalg/LinalgThreads.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/io/FileManager.h"
 #include "managers/io/ReadConLoader.h"
@@ -56,9 +56,9 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 #include "rgpot/UmaPot/UmaPot.hpp"
 #endif
 
-#if defined(RGPOT_HAS_NWCHEM_FRONTEND) && \
+#if defined(RGPOT_HAS_NWCHEM_FRONTEND) &&             \
     __has_include("rgpot/NWChemPot/NWChemPot.hpp") && \
-    __has_include("rgpot/rpc/Potentials.capnp.h")
+                  __has_include("rgpot/rpc/Potentials.capnp.h")
 #define GPRD_HAS_RGPOT_NWCHEM 1
 #endif
 
@@ -409,15 +409,15 @@ struct CliArgs {
     // --gp-observation-archive off|auto|<dir>. auto derives the
     // corpus directory from the --pos file's directory.
     std::string gp_observation_archive = "auto";
-    std::string gp_seed_archive;       // --gp-seed-archive <dir>
+    std::string gp_seed_archive;  // --gp-seed-archive <dir>
     // --gp-dimer-trace off|auto|<dir>. auto = <pos dir>/dimer-trace.
     // Distinct from the training observation archive.
     std::string gp_dimer_trace = "off";
-    std::string model_path;   // --model path/to/model.pt2
+    std::string model_path;  // --model path/to/model.pt2
     std::string potential =
         "xtb";  // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem|uma|omol
     bool potential_set = false;
-    std::string device = "cpu";  // --device cpu|cuda  (metatomic / uma)
+    std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
     std::string task_name = "omol";  // --task-name (UMA task head)
     int uma_charge = 0;              // --uma-charge
     int uma_spin = 1;                // --uma-spin (multiplicity)
@@ -429,16 +429,17 @@ struct CliArgs {
         0.0;                      // --nwchem-dft-energy-convergence
     int nwchem_charge = 0;        // --nwchem-charge
     int nwchem_multiplicity = 1;  // --nwchem-multiplicity
-    std::string curvature_mode;  // --curvature-mode exact|finite_difference
+    std::string curvature_mode;   // --curvature-mode exact|finite_difference
     double actdist_fro =
         30.3;  // --actdist-fro <A>: frozen-atom activation radius
     bool evict_frozen = false;  // --evict-frozen: non-monotonic radius window
     int nn_frozen = 0;          // --nn-frozen <N>: fixed-N nearest frozen set
-    bool nn_auto = true;  // --radius-only disables radius-seeded NN default
+    bool nn_auto = true;     // --radius-only disables radius-seeded NN default
     int linalg_threads = 1;  // --linalg-threads
     std::string variance_convention = "latent";  // --gp-variance-convention
     std::string uncertainty_mode;  // --uncertainty-mode map|bma|laplace|eb|svgd
-    std::string hyperparameter_mode;  // --hyperparameter-mode scg|inla|map_lbfgs|rgmin_scg
+    std::string hyperparameter_mode;  // --hyperparameter-mode
+                                      // scg|inla|map_lbfgs|rgmin_scg
     std::string
         hyperparameter_objective;  // --hyperparameter-objective nlml|loo
     bool use_hssvd = true;         // --gp-hssvd: stable-basis GP solver
@@ -467,7 +468,7 @@ struct CliArgs {
     // (GPNEB.h use_ls_prior, default true) while GaussianProcessRegression
     // itself defaults it off, so a dimer that never set it fitted without a
     // prior and the length scales were free to collapse.
-    bool ls_prior = true;              // --ls-prior
+    bool ls_prior = true;  // --ls-prior
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
     double variance_accept_tau = 0.0;  // --variance-accept-tau <threshold>
@@ -537,8 +538,8 @@ struct CliArgs {
     // ON TOP of EMD pruning + LAPLACE_SLICE INLA-Delta -- see vault
     // note RFF_LayeredPredict_2026_05.org. Default 0 (RFF off,
     // bit-identical to main).
-    int rff_features = 0;               // --rff-features <D_rff>
-    bool profile_dimer_times = false;   // --profile-dimer-times [true|false]
+    int rff_features = 0;              // --rff-features <D_rff>
+    bool profile_dimer_times = false;  // --profile-dimer-times [true|false]
     // --uncertainty-aware-rotation: UA-Dimer rotational projection in the
     // surrogate's Sigma^-1 force-variance metric (arXiv 2605.24401).
     bool uncertainty_aware_rotation = false;
@@ -615,25 +616,23 @@ CliArgs parseCli(int argc, char** argv)
             .help("metatomic .pt or UMA/OMol AOTI .pt2 model path")
             .handler([&](std::string_view value) { args.model_path = value; }));
 
-    parser.add(
-        Option("--potential")
-            .argName("NAME")
-            .help("lj|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|uma|omol")
-            .handler([&](std::string_view value) {
-                args.potential = std::string(value);
-                args.potential_set = true;
-            }));
+    parser.add(Option("--potential")
+                   .argName("NAME")
+                   .help("lj|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|uma|omol")
+                   .handler([&](std::string_view value) {
+                       args.potential = std::string(value);
+                       args.potential_set = true;
+                   }));
     parser.add(
         Option("--device")
             .argName("DEV")
             .help("metatomic/uma device: cpu|cuda")
             .handler([&](std::string_view value) { args.device = value; }));
-    parser.add(Option("--task-name")
-                   .argName("NAME")
-                   .help("UMA task head (default omol)")
-                   .handler([&](std::string_view value) {
-                       args.task_name = value;
-                   }));
+    parser.add(
+        Option("--task-name")
+            .argName("NAME")
+            .help("UMA task head (default omol)")
+            .handler([&](std::string_view value) { args.task_name = value; }));
     parser.add(Option("--uma-charge")
                    .argName("N")
                    .help("UMA total charge (default 0)")
@@ -654,26 +653,26 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.variance_convention = std::string(value);
                    }));
-    parser.add(Option("--linalg-threads")
-                   .argName("N")
-                   .help("dense linear-algebra threads: Eigen, OpenBLAS, OpenMP "
-                         "(default 1)")
-                   .handler([&](std::string_view value) {
-                       args.linalg_threads = parseCliInt(value);
-                   }));
+    parser.add(
+        Option("--linalg-threads")
+            .argName("N")
+            .help("dense linear-algebra threads: Eigen, OpenBLAS, OpenMP "
+                  "(default 1)")
+            .handler([&](std::string_view value) {
+                args.linalg_threads = parseCliInt(value);
+            }));
     parser.add(Option("--nwchem-basis")
                    .argName("NAME")
                    .help("NWChem Gaussian basis (default sto-3g)")
                    .handler([&](std::string_view value) {
                        args.nwchem_basis = value;
                    }));
-    parser.add(
-        Option("--nwchem-theory")
-            .argName("NAME")
-            .help("NWChem theory: scf|dft|b3lyp|blyp|... (default scf)")
-            .handler([&](std::string_view value) {
-                args.nwchem_theory = value;
-            }));
+    parser.add(Option("--nwchem-theory")
+                   .argName("NAME")
+                   .help("NWChem theory: scf|dft|b3lyp|blyp|... (default scf)")
+                   .handler([&](std::string_view value) {
+                       args.nwchem_theory = value;
+                   }));
     parser.add(Option("--nwchem-scf-type")
                    .argName("NAME")
                    .help("HF: rhf|uhf|rohf; DFT: XC name e.g. b3lyp "
@@ -739,12 +738,16 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.uncertainty_mode = value;
                    }));
-    parser.add(Option("--hyperparameter-mode")
-                   .argName("MODE")
-                   .help("hyperparameter-mode scg|inla|map_lbfgs|rgmin_scg|rgmin:<method> (rgmin needs a build that links it; methods: lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg and the NLCG family)")
-                   .handler([&](std::string_view value) {
-                       args.hyperparameter_mode = value;
-                   }));
+    parser.add(
+        Option("--hyperparameter-mode")
+            .argName("MODE")
+            .help("hyperparameter-mode "
+                  "scg|inla|map_lbfgs|rgmin_scg|rgmin:<method> (rgmin needs a "
+                  "build that links it; methods: lbfgs bfgs sr1 sr2 steepest "
+                  "adam bb fire fire2 dogleg and the NLCG family)")
+            .handler([&](std::string_view value) {
+                args.hyperparameter_mode = value;
+            }));
     parser.add(Option("--hyperparameter-objective")
                    .argName("OBJ")
                    .help("hyperparameter-objective nlml|loo")
@@ -819,8 +822,7 @@ CliArgs parseCli(int argc, char** argv)
             .help("take the dimer translation step from a bounded rgmin "
                   "session instead of the in-tree two-loop (default false)")
             .handler([&](std::string_view value) {
-                args.dimer_rgmin_translation =
-                    value == "true" || value == "1";
+                args.dimer_rgmin_translation = value == "true" || value == "1";
             }));
     parser.add(Option("--dimer-hssvd-analytic-curvature")
                    .argName("[BOOL]")
@@ -936,7 +938,8 @@ CliArgs parseCli(int argc, char** argv)
                        args.learn_noise = true;
                        if (v.has_value()) {
                            auto s = *v;
-                           if (s == "false" || s == "0") args.learn_noise = false;
+                           if (s == "false" || s == "0")
+                               args.learn_noise = false;
                        }
                    }));
     parser.add(Option("--ls-prior")
@@ -1043,24 +1046,78 @@ CliArgs parseCli(int argc, char** argv)
 // Argv only. The library type is xts::optimize::Method.
 static bool rgminMethodFromArg(std::string_view name, rgmin_method_t& out)
 {
-    if (name == "lbfgs") { out = RGMIN_LBFGS; return true; }
-    if (name == "bfgs") { out = RGMIN_BFGS; return true; }
-    if (name == "sr1") { out = RGMIN_SR1; return true; }
-    if (name == "sr2") { out = RGMIN_SR2; return true; }
-    if (name == "steepest") { out = RGMIN_STEEPEST; return true; }
-    if (name == "adam") { out = RGMIN_ADAM; return true; }
-    if (name == "bb") { out = RGMIN_BB; return true; }
-    if (name == "fire") { out = RGMIN_FIRE; return true; }
-    if (name == "fire2") { out = RGMIN_FIRE2; return true; }
-    if (name == "dogleg") { out = RGMIN_DOGLEG; return true; }
-    if (name == "polak_ribiere") { out = RGMIN_POLAK_RIBIERE; return true; }
-    if (name == "fletcher_reeves") { out = RGMIN_FLETCHER_REEVES; return true; }
-    if (name == "hestenes_stiefel") { out = RGMIN_HESTENES_STIEFEL; return true; }
-    if (name == "dai_yuan") { out = RGMIN_DAI_YUAN; return true; }
-    if (name == "conjugate_descent") { out = RGMIN_CONJUGATE_DESCENT; return true; }
-    if (name == "hager_zhang") { out = RGMIN_HAGER_ZHANG; return true; }
-    if (name == "liu_storey") { out = RGMIN_LIU_STOREY; return true; }
-    if (name == "fr_pr") { out = RGMIN_FR_PR; return true; }
+    if (name == "lbfgs") {
+        out = RGMIN_LBFGS;
+        return true;
+    }
+    if (name == "bfgs") {
+        out = RGMIN_BFGS;
+        return true;
+    }
+    if (name == "sr1") {
+        out = RGMIN_SR1;
+        return true;
+    }
+    if (name == "sr2") {
+        out = RGMIN_SR2;
+        return true;
+    }
+    if (name == "steepest") {
+        out = RGMIN_STEEPEST;
+        return true;
+    }
+    if (name == "adam") {
+        out = RGMIN_ADAM;
+        return true;
+    }
+    if (name == "bb") {
+        out = RGMIN_BB;
+        return true;
+    }
+    if (name == "fire") {
+        out = RGMIN_FIRE;
+        return true;
+    }
+    if (name == "fire2") {
+        out = RGMIN_FIRE2;
+        return true;
+    }
+    if (name == "dogleg") {
+        out = RGMIN_DOGLEG;
+        return true;
+    }
+    if (name == "polak_ribiere") {
+        out = RGMIN_POLAK_RIBIERE;
+        return true;
+    }
+    if (name == "fletcher_reeves") {
+        out = RGMIN_FLETCHER_REEVES;
+        return true;
+    }
+    if (name == "hestenes_stiefel") {
+        out = RGMIN_HESTENES_STIEFEL;
+        return true;
+    }
+    if (name == "dai_yuan") {
+        out = RGMIN_DAI_YUAN;
+        return true;
+    }
+    if (name == "conjugate_descent") {
+        out = RGMIN_CONJUGATE_DESCENT;
+        return true;
+    }
+    if (name == "hager_zhang") {
+        out = RGMIN_HAGER_ZHANG;
+        return true;
+    }
+    if (name == "liu_storey") {
+        out = RGMIN_LIU_STOREY;
+        return true;
+    }
+    if (name == "fr_pr") {
+        out = RGMIN_FR_PR;
+        return true;
+    }
     return false;
 }
 #endif
@@ -1258,7 +1315,8 @@ static void applySeedKernel(const char* seed_archive_dir,
             std::size_t n = 0;
             in >> n;
             ls.resize(n);
-            for (std::size_t k = 0; k < n; ++k) in >> ls[k];
+            for (std::size_t k = 0; k < n; ++k)
+                in >> ls[k];
         } else {
             std::string rest;
             std::getline(in, rest);
@@ -1268,15 +1326,16 @@ static void applySeedKernel(const char* seed_archive_dir,
     auto& ls_ref = cov.getLengthScaleRef();
     if (static_cast<std::size_t>(ls_ref.size()) == ls.size() && !ls.empty()) {
         for (std::size_t k = 0; k < ls.size(); ++k) {
-            if (std::isfinite(ls[k]) && ls[k] > 0.0) *(ls_ref.data() + k) = ls[k];
+            if (std::isfinite(ls[k]) && ls[k] > 0.0)
+                *(ls_ref.data() + k) = ls[k];
         }
     }
     if (std::isfinite(magn) && magn > 0.0) cov.setMagnSigma2(magn);
     if (std::isfinite(const_sigma2) && const_sigma2 >= 0.0)
         gp->getConstantCovarianceFunction().setConstSigma2(const_sigma2);
     std::cerr << "Seed kernel from " << seed_archive_dir
-              << "/kernel.txt: magnSigma2=" << magn << " lengthscales="
-              << ls.size() << std::endl;
+              << "/kernel.txt: magnSigma2=" << magn
+              << " lengthscales=" << ls.size() << std::endl;
 }
 
 void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
@@ -1343,7 +1402,7 @@ void attachDimerTraceCorpus(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (dir == "auto") {
         const auto slash = cli.pos_file.find_last_of('/');
         dir = (slash == std::string::npos ? std::string(".")
-                                         : cli.pos_file.substr(0, slash)) +
+                                          : cli.pos_file.substr(0, slash)) +
               "/dimer-trace";
     }
     try {
@@ -1610,13 +1669,14 @@ int main(int argc, char** argv)
 #ifdef GPRD_HAS_RGPOT_NWCHEM
         } else if (cli.potential == "nwchem") {
 #ifndef USE_CAPNP
-            std::cerr << "Error: --potential nwchem requires -Duse_capnp=true\n";
+            std::cerr
+                << "Error: --potential nwchem requires -Duse_capnp=true\n";
             finalizeMpiIfNeeded();
             return 1;
 #else
             const NwchemNormalizedRecipe recipe = normalizeNwchemRecipe(cli);
             ::capnp::MallocMessageBuilder msg;
-            auto params = msg.initRoot<::NWChemParams>();
+            auto params = msg.initRoot< ::NWChemParams>();
             params.setBasis(cli.nwchem_basis);
             params.setTheory(recipe.theory);
             params.setScfType(recipe.scf_type);

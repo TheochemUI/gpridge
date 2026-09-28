@@ -41,9 +41,9 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             n_e = y.size();
         signal_variance = mapRobustSignalVarianceAnchor(x, n_e, y, w);
     }
-    const bool have_signal_variance =
-        use_magn_ceiling && std::isfinite(signal_variance) &&
-        signal_variance > 1e-6;
+    const bool have_signal_variance = use_magn_ceiling &&
+                                      std::isfinite(signal_variance) &&
+                                      signal_variance > 1e-6;
     MapObjectiveConfig map_cfg;
     map_cfg.signal_variance = signal_variance;
     map_cfg.barrier_strength = std::min(current_barrier_strength, 0.5);

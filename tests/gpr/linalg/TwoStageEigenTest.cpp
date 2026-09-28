@@ -19,7 +19,8 @@ Eigen::MatrixXd symmetricFixture(int n, unsigned seed)
     std::normal_distribution<double> gauss(0.0, 1.0);
     Eigen::MatrixXd m(n, n);
     for (int j = 0; j < n; ++j)
-        for (int i = 0; i < n; ++i) m(i, j) = gauss(rng);
+        for (int i = 0; i < n; ++i)
+            m(i, j) = gauss(rng);
     Eigen::MatrixXd sym = 0.5 * (m + m.transpose());
     sym.diagonal().array() += static_cast<double>(n);
     return sym;
@@ -83,8 +84,9 @@ TEST_F(TwoStageEigenTest, MatchesSelfAdjointAcrossSeveralPanels)
             << "A V != V L at n=" << n;
 
         const Eigen::MatrixXd gram = evecs.transpose() * evecs;
-        EXPECT_LE((gram - Eigen::MatrixXd::Identity(n, n)).cwiseAbs().maxCoeff(),
-                  1e-10 * n)
+        EXPECT_LE(
+            (gram - Eigen::MatrixXd::Identity(n, n)).cwiseAbs().maxCoeff(),
+            1e-10 * n)
             << "eigenvectors not orthonormal at n=" << n;
     }
 }

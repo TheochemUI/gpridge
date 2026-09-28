@@ -7,9 +7,6 @@
 // interpolant). See StableBasis.h for the references / DOIs.
 
 #include "StableBasis.h"
-#include "../PhaseTimers.h"
-
-#include <atomic>
 
 #include <dlfcn.h>
 
@@ -17,6 +14,7 @@
 #include <Eigen/QR>
 #include <Eigen/SVD>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -25,6 +23,7 @@
 #include <vector>
 
 #include "../../linalg/CusolverEigh.h"
+#include "../PhaseTimers.h"
 
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/DistributedState.h"  // col_block_range
@@ -49,9 +48,8 @@ bool useRankBlockKernelAppend(bool gpu_full_eigensolver_available) noexcept
 
 namespace {
 
-void validateJointJacobians(
-    const Eigen::MatrixXd& points,
-    const std::vector<Eigen::MatrixXd>& jacobians)
+void validateJointJacobians(const Eigen::MatrixXd& points,
+                            const std::vector<Eigen::MatrixXd>& jacobians)
 {
     if (points.rows() <= 0 ||
         jacobians.size() != static_cast<std::size_t>(points.rows())) {
@@ -409,8 +407,7 @@ linalg::CusolverEighLib* availableGpuEigensolver()
 /// along.
 bool dispatchAllEigenpairs(const Eigen::MatrixXd& sym,
                            Eigen::VectorXd& evals_asc,
-                           Eigen::MatrixXd& evecs_asc,
-                           const char** driver_name)
+                           Eigen::MatrixXd& evecs_asc, const char** driver_name)
 {
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = gpr::linalg::DistributedState::instance();
@@ -430,8 +427,7 @@ bool fastAllEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
                        Eigen::MatrixXd& evecs)
 {
     auto* cusolver = availableGpuEigensolver();
-    if (cusolver && cusolver->allEigenpairs(sym, evals, evecs))
-        return true;
+    if (cusolver && cusolver->allEigenpairs(sym, evals, evecs)) return true;
     // MRRR, not the two-stage path in TwoStageEigen.h. The argument for
     // two-stage was that one-stage reduction spends itself in dsymv, a
     // matrix-vector product a profile put at 56% of a Baker cell, and
@@ -2669,8 +2665,8 @@ double StableBasisND::leaveOneOutNegativeLogPredictiveDensity(
     return nlp;
 }
 
-double StableBasisND::computeVarianceCalibrationFactor(
-    const Eigen::VectorXd& y, double sigma2) const
+double StableBasisND::computeVarianceCalibrationFactor(const Eigen::VectorXd& y,
+                                                       double sigma2) const
 {
     // Same z_i^2 = alpha_i^2/q_i the LOO score (above) sums; see that
     // function for the derivation of alpha and q. A calibrated posterior has
@@ -2699,9 +2695,8 @@ double StableBasisND::computeVarianceCalibrationFactor(
     // reports the TYPICAL row's miscalibration either way.
     std::sort(z2.begin(), z2.end());
     const std::size_t n = z2.size();
-    const double median_z2 = (n % 2 == 1)
-                                 ? z2[n / 2]
-                                 : 0.5 * (z2[n / 2 - 1] + z2[n / 2]);
+    const double median_z2 =
+        (n % 2 == 1) ? z2[n / 2] : 0.5 * (z2[n / 2 - 1] + z2[n / 2]);
 
     // chi-square(1) population median: for standard normal Z, Z^2's median m
     // solves P(|Z|<=sqrt(m))=1/2, i.e. Phi(sqrt(m))=0.75, so

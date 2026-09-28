@@ -14,9 +14,10 @@ namespace linalg {
 /// Dense linear-algebra thread count for this process: Eigen's parallel
 /// kernels and OpenBLAS when linked. The OpenMP runtime is left alone on
 /// purpose: the oracle's compiled kernels share it, and their reductions are
-/// reproducible only single-threaded, which the oracle adapters configure. Blocked kernels partition their work
-/// by thread count, so a fixed count gives run-to-run identical results;
-/// the count is therefore a run parameter carried in the provenance record.
+/// reproducible only single-threaded, which the oracle adapters configure.
+/// Blocked kernels partition their work by thread count, so a fixed count gives
+/// run-to-run identical results; the count is therefore a run parameter carried
+/// in the provenance record.
 inline void configureLinalgThreads(int threads)
 {
     if (threads < 1) threads = 1;

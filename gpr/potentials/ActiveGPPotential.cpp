@@ -16,40 +16,41 @@ namespace {
 /// rather than widening ActiveGP's contract.
 ActiveGP::OracleFn wrapOracle(std::shared_ptr<rgpot::PotentialBase> oracle)
 {
-    return [oracle](long n_atoms, const double* positions,
-                    const int* atomic_nrs, const double* box, double* energy,
-                    double* forces) -> int {
-        if (!oracle) return -1;
-        const auto n = static_cast<std::size_t>(n_atoms);
+    return
+        [oracle](long n_atoms, const double* positions, const int* atomic_nrs,
+                 const double* box, double* energy, double* forces) -> int {
+            if (!oracle) return -1;
+            const auto n = static_cast<std::size_t>(n_atoms);
 
-        rgpot::types::AtomMatrix pos(n, 3);
-        for (std::size_t a = 0; a < n; ++a)
-            for (std::size_t d = 0; d < 3; ++d)
-                pos(a, d) = positions[a * 3 + d];
+            rgpot::types::AtomMatrix pos(n, 3);
+            for (std::size_t a = 0; a < n; ++a)
+                for (std::size_t d = 0; d < 3; ++d)
+                    pos(a, d) = positions[a * 3 + d];
 
-        const std::vector<int> types(atomic_nrs, atomic_nrs + n_atoms);
+            const std::vector<int> types(atomic_nrs, atomic_nrs + n_atoms);
 
-        std::array<std::array<double, 3>, 3> cell{};
-        for (std::size_t r = 0; r < 3; ++r)
-            for (std::size_t c = 0; c < 3; ++c) cell[r][c] = box[r * 3 + c];
+            std::array<std::array<double, 3>, 3> cell{};
+            for (std::size_t r = 0; r < 3; ++r)
+                for (std::size_t c = 0; c < 3; ++c)
+                    cell[r][c] = box[r * 3 + c];
 
-        // An oracle that throws is a recoverable failure to the caller,
-        // not a crash: ActiveGP propagates a nonzero return unchanged and
-        // the host decides.
-        try {
-            const auto [e, f, unc] = (*oracle)(pos, types, cell);
-            (void)unc;
-            if (energy != nullptr) *energy = e;
-            if (forces != nullptr) {
-                for (std::size_t a = 0; a < n; ++a)
-                    for (std::size_t d = 0; d < 3; ++d)
-                        forces[a * 3 + d] = f(a, d);
+            // An oracle that throws is a recoverable failure to the caller,
+            // not a crash: ActiveGP propagates a nonzero return unchanged and
+            // the host decides.
+            try {
+                const auto [e, f, unc] = (*oracle)(pos, types, cell);
+                (void)unc;
+                if (energy != nullptr) *energy = e;
+                if (forces != nullptr) {
+                    for (std::size_t a = 0; a < n; ++a)
+                        for (std::size_t d = 0; d < 3; ++d)
+                            forces[a * 3 + d] = f(a, d);
+                }
+            } catch (const std::exception&) {
+                return 1;
             }
-        } catch (const std::exception&) {
-            return 1;
-        }
-        return 0;
-    };
+            return 0;
+        };
 }
 
 }  // namespace
@@ -85,7 +86,8 @@ ActiveGPPotential::operator()(const rgpot::types::AtomMatrix& positions,
 
     std::array<double, 9> flat_box{};
     for (std::size_t r = 0; r < 3; ++r)
-        for (std::size_t c = 0; c < 3; ++c) flat_box[r * 3 + c] = box[r][c];
+        for (std::size_t c = 0; c < 3; ++c)
+            flat_box[r * 3 + c] = box[r][c];
 
     std::vector<double> flat_forces(n * 3, 0.0);
     double energy = 0.0;

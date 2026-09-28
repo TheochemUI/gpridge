@@ -17,13 +17,13 @@
 
 namespace {
 
-using gpr::neb::oie::confidenceMet;
 using gpr::neb::oie::AcquisitionPolicy;
+using gpr::neb::oie::confidenceMet;
 using gpr::neb::oie::saddleExists;
 using gpr::neb::oie::selectTpeOracleTarget;
-using gpr::neb::oie::tpeObjectiveLogName;
-using gpr::neb::oie::tpeObjectiveForSaddleState;
 using gpr::neb::oie::TpeObjective;
+using gpr::neb::oie::tpeObjectiveForSaddleState;
+using gpr::neb::oie::tpeObjectiveLogName;
 using gpr::neb::oie::TpePickResult;
 using gpr::neb::oie::ucbBeta;
 
@@ -122,15 +122,15 @@ TEST(AcquisitionPolicyTest, SaddleIdentityRequiresResolvedChainCertificate)
 
 TEST(AcquisitionPolicyTest, InactiveTpeDecisionHasDistinctLogName)
 {
-    EXPECT_STREQ(tpeObjectiveLogName(/*evaluated=*/false,
-                                     TpeObjective::ForceAccuracy),
-                 "inactive");
-    EXPECT_STREQ(tpeObjectiveLogName(/*evaluated=*/true,
-                                     TpeObjective::ForceAccuracy),
-                 "force");
-    EXPECT_STREQ(tpeObjectiveLogName(/*evaluated=*/true,
-                                     TpeObjective::SaddleIdentity),
-                 "saddle_identity");
+    EXPECT_STREQ(
+        tpeObjectiveLogName(/*evaluated=*/false, TpeObjective::ForceAccuracy),
+        "inactive");
+    EXPECT_STREQ(
+        tpeObjectiveLogName(/*evaluated=*/true, TpeObjective::ForceAccuracy),
+        "force");
+    EXPECT_STREQ(
+        tpeObjectiveLogName(/*evaluated=*/true, TpeObjective::SaddleIdentity),
+        "saddle_identity");
 }
 
 // Case B: healthy / CONFIDENT band (late, variance collapsed) with a clear

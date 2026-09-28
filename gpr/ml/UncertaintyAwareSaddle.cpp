@@ -119,7 +119,8 @@ Eigen::VectorXd projectPerpendicularDiagonal(
         return projectPerpendicularIsotropic(force, tangent);
     }
     Eigen::VectorXd out(n);
-    for (Eigen::Index i = 0; i < n; ++i) out(i) = force(i) - tangent(i) * scale;
+    for (Eigen::Index i = 0; i < n; ++i)
+        out(i) = force(i) - tangent(i) * scale;
     // The weights are tau/sigma^2, so a variance many orders below the others
     // is meant to dominate -- that anisotropy is the method, and clamping it
     // away would defeat the purpose. Only a result that has actually left the

@@ -223,8 +223,7 @@ const char* tpeObjectiveName(TpeObjective objective) noexcept
     return "unknown";
 }
 
-const char* tpeObjectiveLogName(bool evaluated,
-                                TpeObjective objective) noexcept
+const char* tpeObjectiveLogName(bool evaluated, TpeObjective objective) noexcept
 {
     return evaluated ? tpeObjectiveName(objective) : "inactive";
 }
@@ -249,8 +248,7 @@ double gaussianExceedanceProbability(double reference_mean,
         challenger_variance < 0.0) {
         return std::numeric_limits<double>::infinity();
     }
-    const double difference_variance =
-        reference_variance + challenger_variance;
+    const double difference_variance = reference_variance + challenger_variance;
     if (!(difference_variance > 0.0)) {
         if (challenger_mean > reference_mean) return 1.0;
         if (challenger_mean < reference_mean) return 0.0;
@@ -355,8 +353,7 @@ std::vector<double> saddleIdentityUtility(
     const auto candidate_it = std::max_element(e_int.begin(), e_int.end());
     const std::size_t candidate =
         static_cast<std::size_t>(candidate_it - e_int.begin());
-    const double candidate_std =
-        std::sqrt(std::max(0.0, ev_int[candidate]));
+    const double candidate_std = std::sqrt(std::max(0.0, ev_int[candidate]));
 
     for (std::size_t i = 0; i < m; ++i) {
         if (i == candidate) continue;
@@ -513,8 +510,8 @@ TpePickResult AcquisitionPolicy::selectTpeOracleTarget(
         }
     }
 
-    std::vector<char> eligible_interior(
-        static_cast<std::size_t>(n_images - 2), 0);
+    std::vector<char> eligible_interior(static_cast<std::size_t>(n_images - 2),
+                                        0);
     for (int i = 1; i < n_images - 1; ++i) {
         eligible_interior[static_cast<std::size_t>(i - 1)] =
             eligible(i, n_images) ? 1 : 0;
@@ -550,10 +547,8 @@ Eigen::VectorXd drawPosteriorObservationSample(
 
     const Eigen::MatrixXd symmetric_covariance =
         0.5 * (posterior_covariance + posterior_covariance.transpose());
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(
-        symmetric_covariance);
-    if (solver.info() != Eigen::Success ||
-        !solver.eigenvalues().allFinite() ||
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(symmetric_covariance);
+    if (solver.info() != Eigen::Success || !solver.eigenvalues().allFinite() ||
         !solver.eigenvectors().allFinite()) {
         return {};
     }

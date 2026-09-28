@@ -518,8 +518,9 @@ TEST(InternalCoordinateTest, TangentChartJacobianMatchesCoordinates)
     }
 }
 
-bool primitiveHasBond(const std::vector<gpr::geometry::PrimitiveInternal>& primitives,
-                      int a, int b)
+bool primitiveHasBond(
+    const std::vector<gpr::geometry::PrimitiveInternal>& primitives, int a,
+    int b)
 {
     for (const auto& primitive: primitives) {
         if (primitive.kind != gpr::geometry::PrimitiveKind::Bond) continue;

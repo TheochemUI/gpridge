@@ -21,16 +21,28 @@ namespace {
 
 class InteriorBand : public gpr::neb::detail::GlobalLBFGSObjective {
 public:
-    explicit InteriorBand(Eigen::VectorXd x) : x_(std::move(x)) {}
+    explicit InteriorBand(Eigen::VectorXd x) : x_(std::move(x)) { }
 
-    [[nodiscard]] Eigen::VectorXd positions() const override { return x_; }
-    [[nodiscard]] Eigen::VectorXd force() const override { return -x_; }
+    [[nodiscard]] Eigen::VectorXd positions() const override
+    {
+        return x_;
+    }
+    [[nodiscard]] Eigen::VectorXd force() const override
+    {
+        return -x_;
+    }
     void setPositions(const Eigen::VectorXd& positions) override
     {
         x_ = positions;
     }
-    bool refresh(bool) override { return true; }
-    [[nodiscard]] Eigen::Index imageDof() const override { return 3; }
+    bool refresh(bool) override
+    {
+        return true;
+    }
+    [[nodiscard]] Eigen::Index imageDof() const override
+    {
+        return 3;
+    }
 
 private:
     Eigen::VectorXd x_;
@@ -39,7 +51,10 @@ private:
 class FailRefreshBand : public InteriorBand {
 public:
     using InteriorBand::InteriorBand;
-    bool refresh(bool) override { return false; }
+    bool refresh(bool) override
+    {
+        return false;
+    }
 };
 
 struct HarmonicCtx {
@@ -59,15 +74,16 @@ int twoAtomPerpWellSurface(void* user, eon_relax_surface_request_t* req)
         }
         const double* p = req->positions + s * 3 * n_atoms;
         double* f = req->forces + s * 3 * n_atoms;
-        for (long k = 0; k < 3 * n_atoms; ++k) f[k] = 0.0;
+        for (long k = 0; k < 3 * n_atoms; ++k)
+            f[k] = 0.0;
         const double x0 = p[0];
         const double y0 = p[1] - 1.0;
         const double x1 = n_atoms > 1 ? p[3] : 0.0;
         const double y1 = n_atoms > 1 ? p[4] : 0.0;
         const double xs0 = x0 * x0 - 1.0;
         const double xs1 = x1 * x1 - 1.0;
-        req->energies[s] = 0.5 * xs0 * xs0 + 0.5 * xs1 * xs1 +
-                           0.5 * (y0 * y0 + y1 * y1);
+        req->energies[s] =
+            0.5 * xs0 * xs0 + 0.5 * xs1 * xs1 + 0.5 * (y0 * y0 + y1 * y1);
         f[0] = -2.0 * x0 * xs0;
         f[1] = -y0;
         if (n_atoms > 1) {
@@ -174,7 +190,8 @@ TEST(DestEonNebEngineTest, ProductionGpnebIsDestLbfgsForbidsDestEon)
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
     EXPECT_NE(src.find("DestLbfgsEngine dest_lbfgs_engine"), std::string::npos);
-    EXPECT_NE(src.find("InternalLbfgsEngine band_optimizer"), std::string::npos);
+    EXPECT_NE(src.find("InternalLbfgsEngine band_optimizer"),
+              std::string::npos);
     EXPECT_EQ(src.find("DestEonNebEngine"), std::string::npos);
 }
 
@@ -417,8 +434,8 @@ TEST(DestEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
     for (std::size_t i = 6; i < pos.size() - 6; ++i)
         moved = std::max(moved, std::abs(pos[i] - pos0[i]));
     EXPECT_GT(moved, 1e-6) << "dest last_status=" << dest.lastStatus()
-                          << " dest max_force=" << dest.lastMaxForce()
-                          << " surface_calls=" << ctx.calls;
+                           << " dest max_force=" << dest.lastMaxForce()
+                           << " surface_calls=" << ctx.calls;
     ASSERT_EQ(host_seq.size(), dest_seq.size());
     for (std::size_t i = 0; i < host_seq.size(); ++i) {
         EXPECT_EQ(host_seq[i].arm, dest_seq[i].arm)
@@ -439,8 +456,9 @@ TEST(DestEonNebEngineTest, HostRetractsDestTrial)
         mutable int step_calls = 0;
         mutable std::vector<Eigen::VectorXd> retracted;
         bool wrote_raw_dest_trial = false;
-        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
-                                      const Eigen::VectorXd& step) const override
+        Eigen::VectorXd stepPositions(
+            const Eigen::VectorXd& positions,
+            const Eigen::VectorXd& step) const override
         {
             ++step_calls;
             Eigen::VectorXd out = positions + 0.5 * step;
@@ -450,7 +468,7 @@ TEST(DestEonNebEngineTest, HostRetractsDestTrial)
         void setPositions(const Eigen::VectorXd& positions) override
         {
             bool from_step = false;
-            for (const auto& r : retracted) {
+            for (const auto& r: retracted) {
                 if (positions.isApprox(r, 1e-14)) {
                     from_step = true;
                     break;
@@ -552,7 +570,8 @@ TEST(DestEonNebEngineTest, StepAppliesHostAtomMaxmove)
     const Eigen::VectorXd after = interiors.positions();
     ASSERT_EQ(after.size(), before.size());
     for (Eigen::Index a = 0; a < after.size() / 3; ++a) {
-        const double n = (after.segment<3>(3 * a) - before.segment<3>(3 * a)).norm();
+        const double n =
+            (after.segment<3>(3 * a) - before.segment<3>(3 * a)).norm();
         EXPECT_LE(n, max_move + 1e-12) << "atom " << a;
     }
 }

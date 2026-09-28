@@ -43,7 +43,7 @@ namespace pot {
  * templates.
  */
 class PotentialWrapper {
-    struct RichForceTag {};
+    struct RichForceTag { };
 
 public:
     using ForceFn = std::function<void(
@@ -55,8 +55,8 @@ public:
     /// Batched evaluation: B same-composition systems, R and F hold
     /// B * 3N doubles, U holds B energies, one shared box.
     using ForceBatchFn = std::function<void(
-        long N, std::size_t B, const double* R, const int* atomicNrs,
-        double* F, double* U, const double* box)>;
+        long N, std::size_t B, const double* R, const int* atomicNrs, double* F,
+        double* U, const double* box)>;
 
     explicit PotentialWrapper(ForceFn fn)
     {
@@ -65,9 +65,8 @@ public:
                 "PotentialWrapper: force function must not be null");
         }
         m_force_with_uncertainty =
-            [fn = std::move(fn)](long N, const double* R,
-                                 const int* atomicNrs, double* F, double* U,
-                                 double* energy_noise_rms,
+            [fn = std::move(fn)](long N, const double* R, const int* atomicNrs,
+                                 double* F, double* U, double* energy_noise_rms,
                                  double* force_noise_rms,
                                  const double* box) mutable {
                 if (force_noise_rms) *force_noise_rms = 0.0;
@@ -85,8 +84,7 @@ public:
     }
 
     void forceWithUncertainty(long N, const double* R, const int* atomicNrs,
-                              double* F, double* U,
-                              double* energy_noise_rms,
+                              double* F, double* U, double* energy_noise_rms,
                               double* force_noise_rms, const double* box)
     {
         m_force_with_uncertainty(N, R, atomicNrs, F, U, energy_noise_rms,
@@ -106,7 +104,10 @@ public:
         return static_cast<bool>(m_force_batch);
     }
 
-    void setForceBatch(ForceBatchFn fn) { m_force_batch = std::move(fn); }
+    void setForceBatch(ForceBatchFn fn)
+    {
+        m_force_batch = std::move(fn);
+    }
 
     /// Batched evaluation; requires hasForceBatch().
     void forceBatch(long N, std::size_t B, const double* R,
@@ -135,11 +136,11 @@ public:
             [geometry = std::move(geometry),
              uncertainty = std::move(uncertainty)](
                 long N, const double* R, const int* atomicNrs, double* F,
-                double* U, double* energy_noise_rms,
-                double* force_noise_rms, const double* box) mutable {
-                geometry.forceWithUncertainty(
-                    N, R, atomicNrs, F, U, energy_noise_rms,
-                    force_noise_rms, box);
+                double* U, double* energy_noise_rms, double* force_noise_rms,
+                const double* box) mutable {
+                geometry.forceWithUncertainty(N, R, atomicNrs, F, U,
+                                              energy_noise_rms, force_noise_rms,
+                                              box);
                 if (!energy_noise_rms) return;
 
                 const std::size_t n_components =
@@ -149,9 +150,8 @@ public:
                 double source_energy_noise_rms = 0.0;
                 double discarded_force_noise_rms = 0.0;
                 uncertainty.forceWithUncertainty(
-                    N, R, atomicNrs, discarded_forces.data(),
-                    &discarded_energy, &source_energy_noise_rms,
-                    &discarded_force_noise_rms, box);
+                    N, R, atomicNrs, discarded_forces.data(), &discarded_energy,
+                    &source_energy_noise_rms, &discarded_force_noise_rms, box);
                 *energy_noise_rms = source_energy_noise_rms;
             });
     }
@@ -168,16 +168,15 @@ public:
         return from_force_with_uncertainty(
             [source = std::move(source)](
                 long N, const double* R, const int* atomicNrs, double* F,
-                double* U, double* energy_noise_rms,
-                double* force_noise_rms, const double* box) mutable {
+                double* U, double* energy_noise_rms, double* force_noise_rms,
+                const double* box) mutable {
                 double routed_force_noise_rms = 0.0;
                 double discarded_force_noise_rms = 0.0;
-                source.forceWithUncertainty(
-                    N, R, atomicNrs, F, U, &routed_force_noise_rms,
-                    &discarded_force_noise_rms, box);
+                source.forceWithUncertainty(N, R, atomicNrs, F, U,
+                                            &routed_force_noise_rms,
+                                            &discarded_force_noise_rms, box);
                 if (energy_noise_rms) *energy_noise_rms = 0.0;
-                if (force_noise_rms)
-                    *force_noise_rms = routed_force_noise_rms;
+                if (force_noise_rms) *force_noise_rms = routed_force_noise_rms;
             });
     }
 
@@ -226,60 +225,61 @@ public:
         if constexpr (requires(RgPot& p, rgpot::ForceBatch& b) {
                           p.forceBatch(b);
                       }) {
-            wrapper.m_force_batch =
-                [pot = std::move(pot)](long N, std::size_t B, const double* R,
-                                       const int* atomicNrs, double* F,
-                                       double* U, const double* box) {
-                    // ForceInput carries const members: build in place.
-                    std::vector<rgpot::ForceInput> in;
-                    std::vector<rgpot::ForceOut> out;
-                    in.reserve(B);
-                    out.reserve(B);
-                    for (std::size_t b = 0; b < B; ++b) {
-                        in.push_back(rgpot::ForceInput{
-                            static_cast<std::size_t>(N), R + b * 3 * N,
-                            atomicNrs, box});
-                        out.push_back(rgpot::ForceOut{F + b * 3 * N, 0.0, 0.0});
-                    }
-                    rgpot::ForceBatch batch{B, in.data(), out.data()};
-                    pot->forceBatch(batch);
-                    for (std::size_t b = 0; b < B; ++b) U[b] = out[b].energy;
-                };
+            wrapper.m_force_batch = [pot = std::move(pot)](
+                                        long N, std::size_t B, const double* R,
+                                        const int* atomicNrs, double* F,
+                                        double* U, const double* box) {
+                // ForceInput carries const members: build in place.
+                std::vector<rgpot::ForceInput> in;
+                std::vector<rgpot::ForceOut> out;
+                in.reserve(B);
+                out.reserve(B);
+                for (std::size_t b = 0; b < B; ++b) {
+                    in.push_back(rgpot::ForceInput{static_cast<std::size_t>(N),
+                                                   R + b * 3 * N, atomicNrs,
+                                                   box});
+                    out.push_back(rgpot::ForceOut{F + b * 3 * N, 0.0, 0.0});
+                }
+                rgpot::ForceBatch batch{B, in.data(), out.data()};
+                pot->forceBatch(batch);
+                for (std::size_t b = 0; b < B; ++b)
+                    U[b] = out[b].energy;
+            };
         } else {
             // Walk the systems so the surface still answers. Leaving it
             // unset would be legal -- hasForceBatch() models absence --
             // but it would silently drop band batching for every
             // Python-defined potential, and the caller wants the answer
             // rather than a promise about how many calls produced it.
-            wrapper.m_force_batch =
-                [pot = std::move(pot)](long N, std::size_t B, const double* R,
-                                       const int* atomicNrs, double* F,
-                                       double* U, const double* box) {
-                    const auto n = static_cast<std::size_t>(N);
-                    std::array<std::array<double, 3>, 3> cell{};
-                    if (box != nullptr) {
-                        for (std::size_t r = 0; r < 3; ++r)
-                            for (std::size_t c = 0; c < 3; ++c)
-                                cell[r][c] = box[r * 3 + c];
-                    }
-                    const std::vector<int> types(atomicNrs, atomicNrs + n);
-                    for (std::size_t b = 0; b < B; ++b) {
-                        rgpot::types::AtomMatrix pos(n, 3);
-                        for (std::size_t a = 0; a < n; ++a)
-                            for (std::size_t d = 0; d < 3; ++d)
-                                pos(a, d) = R[b * 3 * n + a * 3 + d];
-                        // std::get rather than a structured binding: the
-                        // trampoline returns a wider tuple than
-                        // PotentialBase does, and only the first two
-                        // elements are wanted either way.
-                        const auto result = (*pot)(pos, types, cell);
-                        U[b] = std::get<0>(result);
-                        const auto& forces = std::get<1>(result);
-                        for (std::size_t a = 0; a < n; ++a)
-                            for (std::size_t d = 0; d < 3; ++d)
-                                F[b * 3 * n + a * 3 + d] = forces(a, d);
-                    }
-                };
+            wrapper.m_force_batch = [pot = std::move(pot)](
+                                        long N, std::size_t B, const double* R,
+                                        const int* atomicNrs, double* F,
+                                        double* U, const double* box) {
+                const auto n = static_cast<std::size_t>(N);
+                std::array<std::array<double, 3>, 3> cell{};
+                if (box != nullptr) {
+                    for (std::size_t r = 0; r < 3; ++r)
+                        for (std::size_t c = 0; c < 3; ++c)
+                            cell[r][c] = box[r * 3 + c];
+                }
+                const std::vector<int> types(atomicNrs, atomicNrs + n);
+                for (std::size_t b = 0; b < B; ++b) {
+                    rgpot::types::AtomMatrix pos(n, 3);
+                    for (std::size_t a = 0; a < n; ++a)
+                        for (std::size_t d = 0; d < 3; ++d)
+                            pos(a, d) = R[b * 3 * n + a * 3 + d];
+                    // std::get rather than a structured binding: the
+                    // trampoline returns a wider tuple than
+                    // PotentialBase does, and only the first two
+                    // elements are wanted either way.
+                    const auto result = (*pot)(pos, types, cell);
+                    U[b] = std::get<0>(result);
+                    const auto& forces = std::get<1>(result);
+                    for (std::size_t a = 0; a < n; ++a)
+                        for (std::size_t d = 0; d < 3; ++d)
+                            F[b * 3 * n + a * 3 + d] = forces(a, d);
+                }
+            };
         }
         return wrapper;
     }
@@ -300,7 +300,7 @@ private:
     ForceBatchFn m_force_batch;
 
     template <typename T>
-    struct dependent_false : std::false_type {};
+    struct dependent_false : std::false_type { };
 
     template <typename Result>
     static std::tuple<double, rgpot::types::AtomMatrix, double, double>
@@ -335,8 +335,8 @@ private:
         return PotentialWrapper::from_force_with_uncertainty(
             [caller = std::move(caller)](
                 long N, const double* R, const int* atomicNrs, double* F,
-                double* U, double* energy_noise_rms,
-                double* force_noise_rms, const double* box) mutable {
+                double* U, double* energy_noise_rms, double* force_noise_rms,
+                const double* box) mutable {
                 // Build AtomMatrix from flat array (row-major, N x 3)
                 rgpot::types::AtomMatrix positions(static_cast<size_t>(N), 3);
                 for (long i = 0; i < N; ++i) {
@@ -373,10 +373,8 @@ private:
                         F[3 * i + 2] = forces(static_cast<size_t>(i), 2);
                     }
                 }
-                if (energy_noise_rms)
-                    *energy_noise_rms = pot_energy_noise_rms;
-                if (force_noise_rms)
-                    *force_noise_rms = pot_force_noise_rms;
+                if (energy_noise_rms) *energy_noise_rms = pot_energy_noise_rms;
+                if (force_noise_rms) *force_noise_rms = pot_force_noise_rms;
             });
     }
 

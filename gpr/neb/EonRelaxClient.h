@@ -38,13 +38,19 @@ public:
     /// GPR_EON_RELAX_ENGINE. Returns false with a reason in
     /// lastMessage() on failure.
     bool load(const std::string& path = {});
-    [[nodiscard]] bool loaded() const noexcept { return run_ != nullptr; }
+    [[nodiscard]] bool loaded() const noexcept
+    {
+        return run_ != nullptr;
+    }
 
     /// Create the engine instance from a Cap'n Proto RelaxEngineParams
     /// flat-array message; NULL/empty config selects the engine's
     /// documented defaults (kind=NEB).
     bool create(const void* config = nullptr, std::size_t config_len = 0);
-    [[nodiscard]] bool created() const noexcept { return engine_ != nullptr; }
+    [[nodiscard]] bool created() const noexcept
+    {
+        return engine_ != nullptr;
+    }
 
     /// Run the bound engine over a caller-owned band. Returns the raw
     /// eon_relax_rc_t; on 0 the outcome is filled and band positions

@@ -924,9 +924,9 @@ TEST_F(ScalapackScalingTest, OptimizeDerivesLengthscaleFloorAndStaysFinite)
     // max(1e-6, max_pair_distance * 1e-3) and projects the working parameters
     // onto it at optimization entry. Pin the derived floor value against the
     // production function directly.
-    EXPECT_DOUBLE_EQ(
-        gpr::lengthscaleProjectionFloor(dist.maxCoeff(), /*absolute_floor=*/0.0),
-        min_lengthscale);
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(dist.maxCoeff(),
+                                                     /*absolute_floor=*/0.0),
+                     min_lengthscale);
     // And the one-sided domain projection lifts a below-floor lengthscale above
     // the floor (mirrors project_lengthscales_to_domain in Optimize.cpp).
     const double log_lower = std::log(min_lengthscale);
@@ -3474,8 +3474,8 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
 #endif
     std::cout << "  [Scaling] nprocs=" << nprocs << " trainstep=" << per_call_ms
               << "ms"
-              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << " grid="
-              << nprow << "x" << npcol << "\n";
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << " grid=" << nprow
+              << "x" << npcol << "\n";
 
     EXPECT_GT(per_call_ms, 0.0);
     EXPECT_TRUE(std::isfinite(energy));

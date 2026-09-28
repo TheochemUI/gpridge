@@ -55,8 +55,14 @@ class UniformGrid {
 public:
     UniformGrid(double lo, double hi, Eigen::Index m);
 
-    [[nodiscard]] Eigen::Index size() const noexcept { return m_; }
-    [[nodiscard]] double spacing() const noexcept { return h_; }
+    [[nodiscard]] Eigen::Index size() const noexcept
+    {
+        return m_;
+    }
+    [[nodiscard]] double spacing() const noexcept
+    {
+        return h_;
+    }
     [[nodiscard]] double at(Eigen::Index i) const noexcept
     {
         return origin_ + static_cast<double>(i) * h_;
@@ -89,9 +95,18 @@ public:
     /// must be positive; m must be at least 4 for the cubic stencil to fit.
     DerivativeSKI(const Eigen::VectorXd& x, double lengthscale, Eigen::Index m);
 
-    [[nodiscard]] Eigen::Index numPoints() const noexcept { return n_; }
-    [[nodiscard]] Eigen::Index gridSize() const noexcept { return grid_.size(); }
-    [[nodiscard]] Eigen::Index outOfGrid() const noexcept { return out_of_grid_; }
+    [[nodiscard]] Eigen::Index numPoints() const noexcept
+    {
+        return n_;
+    }
+    [[nodiscard]] Eigen::Index gridSize() const noexcept
+    {
+        return grid_.size();
+    }
+    [[nodiscard]] Eigen::Index outOfGrid() const noexcept
+    {
+        return out_of_grid_;
+    }
 
     /// First row of the symmetric Toeplitz grid kernel.
     [[nodiscard]] const Eigen::VectorXd& gridKernelRow() const noexcept
@@ -100,7 +115,8 @@ public:
     }
 
     /// y = K_UU v, using the Toeplitz structure.
-    [[nodiscard]] Eigen::VectorXd applyGridKernel(const Eigen::VectorXd& v) const;
+    [[nodiscard]] Eigen::VectorXd applyGridKernel(
+        const Eigen::VectorXd& v) const;
 
     /// The 2n x 2n joint value/derivative matrix this interpolant represents.
     /// Dense, and only for validation against the exact kernel -- the point of
@@ -135,9 +151,9 @@ private:
 /// stops being cheaper than the exact matrix.
 struct DSkipReport {
     std::vector<Eigen::Index> rank_after_product;  ///< one entry per dimension
-    double relative_error = 0.0;                   ///< against the exact product
-    Eigen::Index exact_rank = 0;    ///< numerical rank of the exact matrix
-    bool rank_bounded = false;      ///< did the rank stay below the matrix size
+    double relative_error = 0.0;  ///< against the exact product
+    Eigen::Index exact_rank = 0;  ///< numerical rank of the exact matrix
+    bool rank_bounded = false;    ///< did the rank stay below the matrix size
 };
 
 /// Compress a symmetric PSD matrix to the rank capturing `tol` of its trace,

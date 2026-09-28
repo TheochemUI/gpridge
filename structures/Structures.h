@@ -184,11 +184,7 @@ enum class UncertaintyMode {
 /// or local active-set posterior).
 /// EXTENDED: current experimental stack — solver, objective, normalization,
 /// and prior choices stay under their existing independent controls.
-enum class GPModelProfile : uint8_t {
-    CHEMGP = 0,
-    GPRD_ZBL = 1,
-    EXTENDED = 2
-};
+enum class GPModelProfile : uint8_t { CHEMGP = 0, GPRD_ZBL = 1, EXTENDED = 2 };
 
 /// Classic joint [E, F] inverse-distance profiles share the original Sexpat
 /// prior density (PriorSqrtt on magnSigma2, PriorGaussian on length scales,

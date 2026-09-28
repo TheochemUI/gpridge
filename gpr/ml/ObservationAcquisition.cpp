@@ -5,7 +5,6 @@
 #include "ObservationAcquisition.h"
 
 #include <Eigen/Eigenvalues>
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -13,8 +12,7 @@
 namespace gpr {
 namespace {
 
-Eigen::Index observationChannelIndex(Eigen::Index query,
-                                     Eigen::Index channel,
+Eigen::Index observationChannelIndex(Eigen::Index query, Eigen::Index channel,
                                      Eigen::Index query_count)
 {
     return channel * query_count + query;
@@ -22,9 +20,8 @@ Eigen::Index observationChannelIndex(Eigen::Index query,
 
 std::optional<JointObservationVarianceReduction>
 jointObservationVarianceReductionImpl(
-    const Eigen::MatrixXd& posterior_covariance,
-    const Eigen::Index query_count, const Eigen::Index dimensions,
-    const Eigen::Index candidate_query,
+    const Eigen::MatrixXd& posterior_covariance, const Eigen::Index query_count,
+    const Eigen::Index dimensions, const Eigen::Index candidate_query,
     const std::vector<Eigen::Index>& target_queries,
     const double noise_variance, const Eigen::Index first_target_channel)
 {
@@ -66,8 +63,7 @@ jointObservationVarianceReductionImpl(
         0.5 * (candidate_covariance + candidate_covariance.transpose()).eval();
     candidate_covariance.diagonal().array() += noise_variance;
 
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(
-        candidate_covariance);
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(candidate_covariance);
     if (solver.info() != Eigen::Success || !solver.eigenvalues().allFinite() ||
         !solver.eigenvectors().allFinite()) {
         return std::nullopt;
@@ -88,9 +84,9 @@ jointObservationVarianceReductionImpl(
             inverse_eigenvalues(i) = 1.0 / solver.eigenvalues()(i);
         }
     }
-    const Eigen::MatrixXd candidate_inverse =
-        solver.eigenvectors() * inverse_eigenvalues.asDiagonal() *
-        solver.eigenvectors().transpose();
+    const Eigen::MatrixXd candidate_inverse = solver.eigenvectors() *
+                                              inverse_eigenvalues.asDiagonal() *
+                                              solver.eigenvectors().transpose();
 
     const Eigen::Index target_channels_per_query =
         channels_per_query - first_target_channel;
@@ -109,8 +105,7 @@ jointObservationVarianceReductionImpl(
                 target_query, target_channel, query_count);
             target_variance += posterior_covariance(source_row, source_row);
             for (Eigen::Index candidate_channel = 0;
-                 candidate_channel < channels_per_query;
-                 ++candidate_channel) {
+                 candidate_channel < channels_per_query; ++candidate_channel) {
                 const Eigen::Index source_column = observationChannelIndex(
                     candidate_query, candidate_channel, query_count);
                 target_candidate_covariance(target_row, candidate_channel) =
@@ -125,12 +120,11 @@ jointObservationVarianceReductionImpl(
         (weighted_cross.array() * target_candidate_covariance.array()).sum();
     const double reduction_tolerance =
         std::numeric_limits<double>::epsilon() *
-        std::max({1.0, std::abs(target_variance),
-                  std::abs(variance_reduction)}) *
+        std::max(
+            {1.0, std::abs(target_variance), std::abs(variance_reduction)}) *
         static_cast<double>(std::max<Eigen::Index>(target_channel_count, 1));
     if (variance_reduction < -reduction_tolerance ||
-        !std::isfinite(variance_reduction) ||
-        !std::isfinite(target_variance)) {
+        !std::isfinite(variance_reduction) || !std::isfinite(target_variance)) {
         return std::nullopt;
     }
     if (variance_reduction < 0.0) variance_reduction = 0.0;
@@ -143,9 +137,8 @@ jointObservationVarianceReductionImpl(
 
 std::optional<JointObservationVarianceReduction>
 jointObservationVarianceReduction(
-    const Eigen::MatrixXd& posterior_covariance,
-    const Eigen::Index query_count, const Eigen::Index dimensions,
-    const Eigen::Index candidate_query,
+    const Eigen::MatrixXd& posterior_covariance, const Eigen::Index query_count,
+    const Eigen::Index dimensions, const Eigen::Index candidate_query,
     const std::vector<Eigen::Index>& target_queries,
     const double noise_variance)
 {
@@ -156,9 +149,8 @@ jointObservationVarianceReduction(
 
 std::optional<JointObservationVarianceReduction>
 jointObservationForceVarianceReduction(
-    const Eigen::MatrixXd& posterior_covariance,
-    const Eigen::Index query_count, const Eigen::Index dimensions,
-    const Eigen::Index candidate_query,
+    const Eigen::MatrixXd& posterior_covariance, const Eigen::Index query_count,
+    const Eigen::Index dimensions, const Eigen::Index candidate_query,
     const std::vector<Eigen::Index>& target_queries,
     const double noise_variance)
 {
