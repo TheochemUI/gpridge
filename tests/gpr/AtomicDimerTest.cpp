@@ -6471,6 +6471,78 @@ TEST_F(AtomicDimerTest, FiniteForceIndexUsesTheInputMassMetric)
     verifyFiniteForceMassMetric();
 }
 
+void AtomicDimerTest::verifyIndexProbeRemovesRigidComponents(
+    bool supply_unit_masses)
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    if (supply_unit_masses)
+        dimer.atoms_config.atomic_masses = Eigen::VectorXd::Ones(3);
+    else
+        dimer.atoms_config.atomic_masses.resize(0);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    gpr::Coord seed = gpr::Coord::Zero(1, 9);
+    seed(0, 3) = 1.0;
+    seed(0, 6) = -1.0;
+    seed.normalize();
+    gpr::Coord orientation = estimateLowestModeFromGP(reference, seed);
+    ASSERT_TRUE(dimer.surrogate_spectrum_.valid);
+    const Eigen::MatrixXd modes = dimer.surrogate_spectrum_.modes;
+    ASSERT_EQ(modes.cols(), 3);
+    const Eigen::MatrixXd hessian =
+        modes * Eigen::Vector3d(-2.0, 1.0, 4.0).asDiagonal() * modes.transpose();
+    const Eigen::MatrixXd rigid = dimer::rigid_motion_basis(reference);
+    ASSERT_EQ(rigid.cols(), 6);
+    orientation.row(0) += 0.4 * rigid.col(5).transpose();
+    orientation.normalize();
+    double rigid_probe_component = 0.0;
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::VectorXd delta =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
+            reference.row(0).transpose();
+        if (delta.norm() > 0.0)
+            rigid_probe_component =
+                std::max(rigid_probe_component,
+                         (rigid.transpose() * delta).norm() / delta.norm());
+        const Eigen::VectorXd gradient = hessian * delta;
+        *energy = 0.5 * delta.dot(gradient);
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -gradient;
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, 9);
+    dimer.image1.clear();
+    gpr::Observation recovery;
+    EXPECT_TRUE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                    oracle, recovery));
+    EXPECT_EQ(recovery.R, reference);
+    EXPECT_GT(totalRecoveryCalls(calls), 0u);
+    EXPECT_LT(rigid_probe_component, 1e-12);
+}
+
+TEST_F(AtomicDimerTest, IndexProbesRemoveRigidComponentsWithoutAtomicMasses)
+{
+    verifyIndexProbeRemovesRigidComponents(false);
+}
+
+TEST_F(AtomicDimerTest, IndexProbesRemoveRigidComponentsWithUnitAtomicMasses)
+{
+    verifyIndexProbeRemovesRigidComponents(true);
+}
+
 TEST_F(AtomicDimerTest, HigherIndexEscapeBacktracksUntilMeasuredEnergyDecreases)
 {
     verifyCompleteMeasuredTransverseSpace(-0.1, false, 200.0);

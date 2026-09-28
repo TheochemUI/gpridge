@@ -145,6 +145,7 @@ public:
     void verifyRefinedPositiveComplement();
     void verifyRefinedTransportedNegativePair();
     void verifyFiniteForceMassMetric();
+    void verifyIndexProbeRemovesRigidComponents(bool supply_unit_masses);
     void verifyProgressiveMeasuredSpectrum(bool negative_complement,
                                            bool coupled_complement = false,
                                            double cross_stencil_error = 0.0,
