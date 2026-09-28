@@ -906,8 +906,7 @@ private:
      * 99% of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance.
      */
     bool limitTranslation(const gpr::Coord& R, gpr::LBFGSInfo& trans_info,
-                          gpr::Coord& R_new,
-                          bool* measured_boundary = nullptr);
+                          gpr::Coord& R_new, bool* measured_boundary = nullptr);
     /// Enforce atom-wise displacement and contact bounds without a GP radius.
     bool limitTranslationGeometry(const gpr::Coord& R,
                                   gpr::LBFGSInfo& trans_info,
@@ -1847,8 +1846,7 @@ private:
     struct LocalPotentialReference {
         const gpr::Observation* measured = nullptr;
         gpr::Observation prediction;
-        std::uint64_t factor_epoch =
-            std::numeric_limits<std::uint64_t>::max();
+        std::uint64_t factor_epoch = std::numeric_limits<std::uint64_t>::max();
     };
     bool hdf5_trace_enabled_ = false;
     bool project_measured_rotations_ = true;

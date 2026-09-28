@@ -7816,7 +7816,8 @@ void AtomicDimerTest::verifyMeasuredLocalPotential(bool check_derivatives)
         ASSERT_LT(action.curvature, 0.0);
         const double trial_distance =
             (action.trial_positions.row(0).segment<3>(3) -
-             action.trial_positions.row(0).head<3>()).norm();
+             action.trial_positions.row(0).head<3>())
+                .norm();
         EXPECT_GT(trial_distance, 3.5);
         EXPECT_LT(std::abs(trial_distance - 3.6), 0.1);
         gpr::Observation uncorrected = measured;
@@ -7828,7 +7829,10 @@ void AtomicDimerTest::verifyMeasuredLocalPotential(bool check_derivatives)
         dimer.local_potential_reference_ = &reference;
         struct ResetReference {
             decltype(dimer.local_potential_reference_)& slot;
-            ~ResetReference() { slot = nullptr; }
+            ~ResetReference()
+            {
+                slot = nullptr;
+            }
         } reset{dimer.local_potential_reference_};
         constexpr double h = 1e-4;
         for (bool refit: {false, true}) {
@@ -7851,8 +7855,9 @@ void AtomicDimerTest::verifyMeasuredLocalPotential(bool check_derivatives)
             EXPECT_NEAR(queries.E(0, 0), measured.E(0, 0), 1e-12);
             for (Eigen::Index dim = 0; dim < 6; ++dim) {
                 const Eigen::Index plus = 1 + 2 * dim, minus = plus + 1;
-                EXPECT_NEAR((queries.E(0, plus) - queries.E(0, minus)) / (2 * h),
-                            queries.G(0, dim), 1e-7);
+                EXPECT_NEAR(
+                    (queries.E(0, plus) - queries.E(0, minus)) / (2 * h),
+                    queries.G(0, dim), 1e-7);
                 EXPECT_LT(((queries.G.row(plus) - queries.G.row(minus)) -
                            (uncorrected.G.row(plus) - uncorrected.G.row(minus)))
                               .norm(),

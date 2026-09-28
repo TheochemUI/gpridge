@@ -867,13 +867,12 @@ void AtomicDimer::calculateApproximatePotential(gpr::Observation& obs)
             const Eigen::RowVectorXd gradient_shift =
                 measured.G.row(0) - predicted.G.row(0);
             const double energy_shift =
-                measured.E.size() == 1
-                    ? measured.E(0, 0) - predicted.E(0, 0)
-                    : 0.0;
+                measured.E.size() == 1 ? measured.E(0, 0) - predicted.E(0, 0)
+                                       : 0.0;
             for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
                 obs.E(0, row) +=
-                    energy_shift + (obs.R.row(row) - measured.R.row(0))
-                                       .dot(gradient_shift);
+                    energy_shift +
+                    (obs.R.row(row) - measured.R.row(0)).dot(gradient_shift);
                 obs.G.row(row) = gpr::optim::consistentGradientPrediction(
                     measured.G.row(0), predicted.G.row(0), obs.G.row(row));
             }
@@ -3212,9 +3211,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     struct RestoreReference {
         LocalPotentialReference*& slot;
         LocalPotentialReference* previous;
-        ~RestoreReference() { slot = previous; }
+        ~RestoreReference()
+        {
+            slot = previous;
+        }
     } restore{local_potential_reference_, local_potential_reference_};
-    local_potential_reference_ = measured_reference ? &local_reference : nullptr;
+    local_potential_reference_ =
+        measured_reference ? &local_reference : nullptr;
     (void)outer_iter_idx;
     (void)R_latest_conv;
     (void)orient_latest_conv;
