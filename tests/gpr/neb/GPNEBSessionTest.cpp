@@ -282,8 +282,8 @@ TEST(GPNEBTest, PruningRefreshesAppendedRowsOnTheGlobalFactor)
             Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
             gradient(2) = -displacement;
             gradient(5) = displacement;
-            session.appendObservation(position, 0.5 * displacement * displacement,
-                                      gradient);
+            session.appendObservation(
+                position, 0.5 * displacement * displacement, gradient);
         };
         for (int row = 0; row < 5; ++row)
             append(0.1 * (row - 2));

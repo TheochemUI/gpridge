@@ -2161,8 +2161,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     auto attempt_append = [&]() -> bool {
         auto& signature = distributed_factor_signature_;
         if (!signature.valid || use_correction_ || principled_nugget_ ||
-            signature.nugget_coefficient != 0.0 ||
-            lik_gaussian == nullptr || sexpat_cov_func->usesManifoldChart() ||
+            signature.nugget_coefficient != 0.0 || lik_gaussian == nullptr ||
+            sexpat_cov_func->usesManifoldChart() ||
             sexpat_cov_func->usesGeodesicHeatKernel() ||
             signature.configured_jitter != jitter_sigma2 ||
             !detail::sameSexpatGeometry(signature.kernel_configuration,
@@ -2315,8 +2315,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         signature.configured_jitter = jitter_sigma2;
         signature.jitter = extra_jitter;
         signature.nugget_coefficient = kernelNuggetCoefficient(n);
-        signature.valid = !use_correction_ &&
-                          lik_gaussian != nullptr &&
+        signature.valid = !use_correction_ && lik_gaussian != nullptr &&
                           !sexpat_cov_func->usesManifoldChart() &&
                           !sexpat_cov_func->usesGeodesicHeatKernel();
     };
@@ -2454,8 +2453,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         }
         signature.valid = lik_gaussian != nullptr &&
                           sexpat_cov_func != nullptr && !use_correction_ &&
-                          L.rows() == n_rows &&
-                          C.rows() == n_rows;
+                          L.rows() == n_rows && C.rows() == n_rows;
     };
     // Fixed hyperparameters: the new permuted design is the cached one plus
     // k rows. Reuse the leading covariance and extend its Cholesky factor.
@@ -2465,8 +2463,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         auto& signature = serial_factor_signature_;
         const Eigen::Index n_old = signature.rows.rows();
         if (!signature.valid || use_correction_ || principled_nugget_ ||
-            signature.nugget_coefficient != 0.0 ||
-            lik_gaussian == nullptr || sexpat_cov_func == nullptr)
+            signature.nugget_coefficient != 0.0 || lik_gaussian == nullptr ||
+            sexpat_cov_func == nullptr)
             return false;
         // Theta does not identify the manifold chart or the geodesic
         // summand, and the border below is a Sexpat cross. A true flag on
