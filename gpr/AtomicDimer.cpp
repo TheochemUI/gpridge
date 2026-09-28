@@ -1120,10 +1120,10 @@ bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
                (first.array() == second.array()).all();
     };
     const bool reset = measured_rotation_basis_.cols() == 0 ||
-        !same(midpoint.R, measured_rotation_reference_.R) ||
-        !same(midpoint.G, measured_rotation_reference_.G) ||
-        dimer_sep != measured_rotation_separation_ ||
-        !same(physical, measured_rotation_physical_);
+                       !same(midpoint.R, measured_rotation_reference_.R) ||
+                       !same(midpoint.G, measured_rotation_reference_.G) ||
+                       dimer_sep != measured_rotation_separation_ ||
+                       !same(physical, measured_rotation_physical_);
     if (reset) {
         measured_rotation_reference_ = midpoint;
         measured_rotation_separation_ = dimer_sep;
@@ -5519,7 +5519,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
 
         if (measured_rotation_pending) {
             const double previous_measured_curvature = latest_mode_curvature_;
-            bool certified = refineMeasuredMode(middle_point, orient, potential);
+            bool certified =
+                refineMeasuredMode(middle_point, orient, potential);
             curvature = latest_mode_curvature_;
             R_previous = middle_point.R;
             orient_previous = orient;
