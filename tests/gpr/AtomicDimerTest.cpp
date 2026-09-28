@@ -5416,6 +5416,41 @@ TEST(DimerRelaxationProgressCertificateTest,
     }
 }
 
+TEST(ConsistentForceModel, MeasuredIncreaseRejectsPredictedDescent)
+{
+    for (double scale: {1e-300, 1e-3, 1.0, 1e3, 1e300}) {
+        // A small absolute model error can reverse the predicted reduction
+        // while remaining below the reference force and convergence floor.
+        const double reference = 0.104993 * scale;
+        const double predicted = 0.07094 * scale;
+        const double measured = 0.115058 * scale;
+        EXPECT_TRUE(gpr::optim::measuredTrialContradictsForceDescent(
+            reference, predicted, measured));
+        EXPECT_FALSE(gpr::optim::measuredTrialContradictsForceDescent(
+            reference, measured, measured));
+        EXPECT_FALSE(gpr::optim::measuredTrialContradictsForceDescent(
+            reference, predicted, 0.09 * scale));
+        EXPECT_FALSE(gpr::optim::measuredTrialContradictsForceDescent(
+            reference, reference, measured));
+        EXPECT_FALSE(gpr::optim::measuredTrialContradictsForceDescent(
+            reference, predicted, std::nextafter(reference, measured)));
+    }
+}
+
+TEST(ConsistentForceModel, DescentContradictionUsesTheAnchoredForce)
+{
+    const Eigen::RowVector3d reference(0.1, 0.0, 0.0);
+    const Eigen::RowVector3d predicted(0.07, 0.0, 0.0);
+    const Eigen::RowVector3d measured(0.12, 0.0, 0.0);
+    for (const double shift: {-10.0, 0.0, 10.0}) {
+        const Eigen::RowVector3d bias(shift, shift, shift);
+        const auto anchored = gpr::optim::consistentGradientPrediction(
+            reference, reference + bias, predicted + bias);
+        EXPECT_TRUE(gpr::optim::measuredTrialContradictsForceDescent(
+            reference.norm(), anchored.norm(), measured.norm()));
+    }
+}
+
 TEST(DimerRelaxationProgressCertificateTest,
      PosteriorTrustControlsGlobalizationOutsideLocalForceBasin)
 {
