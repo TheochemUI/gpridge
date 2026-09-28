@@ -2472,6 +2472,23 @@ TEST_F(GaussianProcessRegressionTest,
                 ASSERT_EQ(actual.size(), expected.size());
                 EXPECT_LE((actual - expected).norm(),
                           1e-9 * (1.0 + expected.norm()));
+                for (const bool protect_all: {false, true}) {
+                    SCOPED_TRACE(protect_all);
+                    std::vector<char> protected_rows(observation.R.rows());
+                    for (Eigen::Index row = 0; row < observation.R.rows(); ++row)
+                        protected_rows[static_cast<std::size_t>(row)] =
+                            protect_all || row % 2 == 0;
+                    ASSERT_TRUE(this->observationBandInfluence(
+                        observation, band, actual, collective, protected_rows));
+                    ASSERT_EQ(actual.size(), expected.size());
+                    for (Eigen::Index row = 0; row < actual.size(); ++row) {
+                        if (protected_rows[static_cast<std::size_t>(row)])
+                            EXPECT_EQ(actual(row), std::numeric_limits<double>::infinity());
+                        else
+                            EXPECT_NEAR(actual(row), expected(row),
+                                        1e-9 * (1.0 + expected.norm()));
+                    }
+                }
                 Observation column_energy = observation;
                 column_energy.E.transposeInPlace();
                 ASSERT_TRUE(this->observationBandInfluence(column_energy, band,
