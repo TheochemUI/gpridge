@@ -1137,8 +1137,9 @@ bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
         return physical * (physical.transpose() * vector);
     };
     const auto evaluate = [&](gpr::Observation& candidate) {
-        const auto result = evaluateAccurateObservation(candidate, potential,
-                                                        /*apply_emd_dedup=*/false);
+        const auto result =
+            evaluateAccurateObservation(candidate, potential,
+                                        /*apply_emd_dedup=*/false);
         if (!result.measured || !candidate.G.allFinite() ||
             !candidate.E.allFinite())
             throw std::runtime_error("measured terminal dimer rotation failed");
