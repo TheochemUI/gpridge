@@ -395,17 +395,15 @@ struct DimerSaddleMeritBacktrackResult {
 /// F(x+s)-F(x) = E(x+s)-E(x)-2(g.v)(s.v)-lambda(s.v)^2.
 /// Its gradient at x is the reflected dimer gradient. Armijo contraction
 /// permits transverse descent without requiring the force norm to decrease.
-[[nodiscard]] inline DimerSaddleMeritBacktrackResult
-backtrackDimerSaddleMerit(
+[[nodiscard]] inline DimerSaddleMeritBacktrackResult backtrackDimerSaddleMerit(
     const gpr::Coord& current, const gpr::Coord& proposed,
-    const gpr::Coord& gradient, const gpr::Coord& orientation,
-    double curvature,
+    const gpr::Coord& gradient, const gpr::Coord& orientation, double curvature,
     const std::function<double(const gpr::Coord&)>& energy_change)
 {
     DimerSaddleMeritBacktrackResult result;
-    if (current.rows() != 1 || proposed.rows() != 1 ||
-        gradient.rows() != 1 || orientation.rows() != 1 ||
-        current.cols() == 0 || proposed.cols() != current.cols() ||
+    if (current.rows() != 1 || proposed.rows() != 1 || gradient.rows() != 1 ||
+        orientation.rows() != 1 || current.cols() == 0 ||
+        proposed.cols() != current.cols() ||
         gradient.cols() != current.cols() ||
         orientation.cols() != current.cols() || !current.allFinite() ||
         !proposed.allFinite() || !gradient.allFinite() ||
@@ -418,8 +416,7 @@ backtrackDimerSaddleMerit(
     const double parallel_gradient = gradient.row(0).dot(axis);
     const Eigen::RowVectorXd reflected_gradient =
         gradient.row(0) - 2.0 * parallel_gradient * axis;
-    const double slope =
-        reflected_gradient.dot((proposed - current).row(0));
+    const double slope = reflected_gradient.dot((proposed - current).row(0));
     if (!(slope < 0.0) || !std::isfinite(slope)) return result;
 
     gpr::Coord candidate = proposed;
