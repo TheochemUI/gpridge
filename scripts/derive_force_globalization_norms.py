@@ -125,8 +125,12 @@ inverse_approximation = sp.Matrix(
 assert inverse_approximation.is_positive_definite
 preconditioned = -inverse_approximation * reflection * local_gradient
 restarted = -reflection * local_gradient
-assert sp.simplify(local_gradient.dot(local_hessian * preconditioned)) == 709 * epsilon**2
-assert sp.simplify((reflection * local_gradient).dot(preconditioned)) == -83 * epsilon**2
+assert (
+    sp.simplify(local_gradient.dot(local_hessian * preconditioned)) == 709 * epsilon**2
+)
+assert (
+    sp.simplify((reflection * local_gradient).dot(preconditioned)) == -83 * epsilon**2
+)
 assert sp.simplify(local_gradient.dot(local_hessian * restarted)) == -200 * epsilon**2
 
 print(
