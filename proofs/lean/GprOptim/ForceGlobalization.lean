@@ -141,4 +141,14 @@ theorem exact_newton_residual_descent
       _ = _ := by rw [h0, h1, h2]; ring
   linarith
 
+theorem regularized_force_root_slope
+    (l0 l1 l2 g0 g1 g2 shift : ℝ) :
+    g0 * l0 * (-l0 * g0 / (l0 ^ 2 + shift)) +
+      g1 * l1 * (-l1 * g1 / (l1 ^ 2 + shift)) +
+      g2 * l2 * (-l2 * g2 / (l2 ^ 2 + shift)) =
+      -(l0 ^ 2 * g0 ^ 2 / (l0 ^ 2 + shift) +
+        l1 ^ 2 * g1 ^ 2 / (l1 ^ 2 + shift) +
+        l2 ^ 2 * g2 ^ 2 / (l2 ^ 2 + shift)) := by
+  ring
+
 end GprOptim.ForceGlobalization
