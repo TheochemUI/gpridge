@@ -30,6 +30,7 @@
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/ForceNorm.h"
 #include "KernelGeometryIdentity.h"
+#include "Helpers.h"
 #include "gpr/prior/CovalentBondPrior.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/DistributedState.h"
@@ -3182,7 +3183,7 @@ void GaussianProcessRegression::optimizeFactorized(
 
 bool GaussianProcessRegression::observationBandInfluence(
     const Observation& observation, const Coord& band_positions,
-    Eigen::VectorXd& influence)
+    Eigen::VectorXd& influence, bool collective)
 {
     // Exact block downdate (scripts/derive_adaptive_pruning_influence.py):
     // removing observation j shifts the posterior mean at query x* by
@@ -3225,14 +3226,74 @@ bool GaussianProcessRegression::observationBandInfluence(
     // so raw targets already are the frame the likelihood noise lives in
     // and the caller compares influences against that noise directly.
 
-    EigenMatrix C;
-    evaluateTrainingCovarianceMatrix(x, x_ind, C, /*serial_per_rank=*/true);
-    if (C.rows() != y.size()) return false;
-    if (jitter_sigma2 > 0.0) C.diagonal().array() += jitter_sigma2;
-
-    Eigen::LLT<EigenMatrix> llt(C);
-    if (llt.info() != Eigen::Success) return false;
-    const Eigen::VectorXd alpha = llt.solve(y);
+    const Eigen::Index order = y.size();
+    bool reuse_factor = !use_hssvd_backend_ && !active_posterior_ &&
+                        hasTrainingCholeskyFactor(order) &&
+                        trainingFactorAppendable(n_obs + 1);
+    if (reuse_factor) {
+        const EigenMatrix ordered_rows = permuteTrainingRows(x);
+#ifdef GPR_LINALG_SCALAPACK
+        const auto& signature = distributed_factor_signature_;
+        reuse_factor = collective && signature.jitter == 0.0;
+#else
+        const auto& signature = serial_factor_signature_;
+#endif
+        reuse_factor = reuse_factor && signature.rows.rows() == order &&
+                       signature.rows.cols() == ordered_rows.cols() &&
+                       signature.rows == ordered_rows;
+        if (reuse_factor) {
+            const Eigen::VectorXd noise = permuteTrainingVector(
+                lik_gaussian->evaluateTrainingVariance(x));
+            const Eigen::VectorXd constant = permuteTrainingVector(
+                detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
+            reuse_factor = noise == signature.noise &&
+                           constant == signature.constant;
+        }
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    if (collective) {
+        const auto context = backend().mpi();
+        int reusable = reuse_factor ? 1 : 0;
+        if (context.active && context.nprocs > 1)
+            MPI_Allreduce(MPI_IN_PLACE, &reusable, 1, MPI_INT, MPI_MIN,
+                          context.comm);
+        reuse_factor = reusable != 0;
+    }
+#else
+    (void)collective;
+#endif
+    EigenMatrix local_lower;
+    if (!reuse_factor) {
+        evaluateTrainingCovarianceMatrix(x, x_ind, local_lower,
+                                         /*serial_per_rank=*/true);
+        if (local_lower.rows() != order) return false;
+        if (jitter_sigma2 > 0.0)
+            local_lower.diagonal().array() += jitter_sigma2;
+        const Eigen::LLT<Eigen::Ref<EigenMatrix>> factor(local_lower);
+        if (factor.info() != Eigen::Success) return false;
+    } else {
+        ++band_influence_factor_reuses_for_testing_;
+    }
+    const auto whiten = [&](EigenMatrix rhs) -> EigenMatrix {
+        if (reuse_factor)
+            return backend().forward_solve_mat(L, permuteTrainingRows(rhs));
+        local_lower.template triangularView<Eigen::Lower>().solveInPlace(rhs);
+        return rhs;
+    };
+    const auto solve = [&](const EigenMatrix& rhs) -> EigenMatrix {
+        EigenMatrix result = whiten(rhs);
+        if (reuse_factor) {
+            result = backend().back_solve_mat(L, result);
+            if (hasTrainingPermutation())
+                result = gpr::unpermuteMatrixRows(result, training_permutation_);
+        } else {
+            local_lower.transpose()
+                .template triangularView<Eigen::Upper>()
+                .solveInPlace(result);
+        }
+        return result;
+    };
+    const Eigen::VectorXd alpha = solve(y);
 
     // Band queries on the energy channel only: the pruning question is
     // how far the reported energy profile moves.
@@ -3244,13 +3305,13 @@ bool GaussianProcessRegression::observationBandInfluence(
     EigenMatrix K_qt;
     evaluateCovarianceMatrix(xq, x, xq_ind, x_ind, K_qt,
                              /*serial_per_rank=*/true);
-    if (K_qt.rows() != n_band || K_qt.cols() != C.rows()) return false;
+    if (K_qt.rows() != n_band || K_qt.cols() != order) return false;
 
-    // One explicit inverse: every block needs its own diagonal slice of
-    // P, so the total solve work equals a full inverse anyway. Paid once
-    // per prune, and the prune shrinks every later O(n^3) refit.
-    const EigenMatrix P = llt.solve(EigenMatrix::Identity(C.rows(), C.rows()));
-    const EigenMatrix W = K_qt * P;  // n_band x n smoother weights
+    const EigenMatrix W = solve(K_qt.transpose()).transpose();
+    // Only one geometry's precision block is needed at a time:
+    // E_j^T C^-1 E_j = (L^-1 E_j)^T (L^-1 E_j). Streaming these
+    // right-hand sides bounds scratch storage by order * (dim + 1).
+    EigenMatrix columns = EigenMatrix::Zero(order, block);
 
     influence.resize(n_obs);
     Eigen::VectorXi idx(block);
@@ -3259,11 +3320,13 @@ bool GaussianProcessRegression::observationBandInfluence(
     for (Eigen::Index j = 0; j < n_obs; ++j) {
         for (Eigen::Index b = 0; b < block; ++b)
             idx(b) = static_cast<int>(j + b * n_obs);
+        columns.setZero();
         for (Eigen::Index r = 0; r < block; ++r) {
             alpha_block(r) = alpha(idx(r));
-            for (Eigen::Index c = 0; c < block; ++c)
-                gram(r, c) = P(idx(r), idx(c));
+            columns(idx(r), r) = 1.0;
         }
+        const EigenMatrix block_whitened = whiten(columns);
+        gram.noalias() = block_whitened.transpose() * block_whitened;
         const Eigen::LDLT<EigenMatrix> gram_solver(gram);
         if (gram_solver.info() != Eigen::Success) {
             // Undecidable: never prune on a failed downdate.
