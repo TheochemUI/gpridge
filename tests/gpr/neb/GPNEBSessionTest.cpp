@@ -283,7 +283,9 @@ TEST(GPNEBTest, PruningRefreshesAppendedRowsOnTheGlobalFactor)
     };
     for (int row = 0; row < 5; ++row)
         append(0.1 * (row - 2));
-    session.refitGP(false);
+    session.refitGP(true);
+    ASSERT_TRUE(session.gp.hasBeenOptimized());
+    ASSERT_TRUE(session.gp.hasTrainingCholeskyFactor(5 * 7));
     const Eigen::VectorXd theta = session.gp.packInlaHyperparameters();
     const auto reuses = session.gp.bandInfluenceFactorReusesForTesting();
     append(0.55);
