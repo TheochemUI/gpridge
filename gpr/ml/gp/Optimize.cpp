@@ -3239,27 +3239,27 @@ bool GaussianProcessRegression::observationBandInfluence(
         const EigenMatrix ordered_rows = permuteTrainingRows(x);
 #ifdef GPR_LINALG_SCALAPACK
         const auto& signature = distributed_factor_signature_;
-        reuse_factor = collective && signature.jitter == 0.0 &&
-                       signature.configured_jitter == jitter_sigma2 &&
-                       detail::sameSexpatGeometry(
-                           signature.kernel_configuration,
-                           sexpat_cov_func->getConfInfo());
+        reuse_factor =
+            collective && signature.jitter == 0.0 &&
+            signature.configured_jitter == jitter_sigma2 &&
+            detail::sameSexpatGeometry(signature.kernel_configuration,
+                                       sexpat_cov_func->getConfInfo());
 #else
         const auto& signature = serial_factor_signature_;
-        reuse_factor = signature.jitter_sigma2 == jitter_sigma2 &&
-                       !signature.manifold_chart && !signature.geodesic_heat &&
-                       signature.indices == permuteTrainingVector(x_ind) &&
-                       detail::sameSexpatGeometry(
-                           signature.kernel_geometry,
-                           sexpat_cov_func->getConfInfo());
+        reuse_factor =
+            signature.jitter_sigma2 == jitter_sigma2 &&
+            !signature.manifold_chart && !signature.geodesic_heat &&
+            signature.indices == permuteTrainingVector(x_ind) &&
+            detail::sameSexpatGeometry(signature.kernel_geometry,
+                                       sexpat_cov_func->getConfInfo());
 #endif
-        reuse_factor = reuse_factor && signature.valid &&
-                       signature.nugget_coefficient ==
-                           kernelNuggetCoefficient(order) &&
-                       signature.theta == sexpat_cov_func->combineParameters() &&
-                       signature.rows.rows() == order &&
-                       signature.rows.cols() == ordered_rows.cols() &&
-                       signature.rows == ordered_rows;
+        reuse_factor =
+            reuse_factor && signature.valid &&
+            signature.nugget_coefficient == kernelNuggetCoefficient(order) &&
+            signature.theta == sexpat_cov_func->combineParameters() &&
+            signature.rows.rows() == order &&
+            signature.rows.cols() == ordered_rows.cols() &&
+            signature.rows == ordered_rows;
         if (reuse_factor) {
             const Eigen::VectorXd noise = permuteTrainingVector(
                 lik_gaussian->evaluateTrainingVariance(x));
