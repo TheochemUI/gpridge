@@ -55,6 +55,10 @@ install = ['--skip-subprojects']
 dist = ['--include-subprojects']
 
 [tool.cibuildwheel.linux]
+# manylinux_2_28 (AlmaLinux 8) carries dnf and openblas-devel in PowerTools;
+# the cibuildwheel 2.x default, manylinux2014, has neither.
+manylinux-x86_64-image = "manylinux_2_28"
+manylinux-aarch64-image = "manylinux_2_28"
 # The wheel links OpenBLAS (-Duse_openblas=true); manylinux_2_28 carries it,
 # with openblas.pc and LAPACKE, in PowerTools. auditwheel vendors the library.
 before-all = "dnf install -y dnf-plugins-core && dnf config-manager --set-enabled powertools && dnf install -y openblas-devel"
