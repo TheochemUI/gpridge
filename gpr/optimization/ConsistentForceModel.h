@@ -90,6 +90,17 @@ inline Eigen::RowVectorXd gradientChangeVariance(
     return variance;
 }
 
+/// Statistical agreement certifies a force-change model only when the error
+/// also resolves the physical force scale on which the step acts. Likelihood
+/// regularization cannot enlarge that scale as a root is approached.
+inline bool measuredForceChangeCalibrated(double error, double variance,
+                                          double force_scale) noexcept
+{
+    return std::isfinite(error) && error >= 0.0 && std::isfinite(variance) &&
+           variance >= 0.0 && std::isfinite(force_scale) && force_scale > 0.0 &&
+           error <= std::min(std::sqrt(variance), force_scale);
+}
+
 /// Radius agreement for a measured gradient-change model. A discrepancy
 /// resolved beyond its predictive spread uses rho. An unresolved discrepancy
 /// does not justify contraction; a trial at the boundary enlarges the domain
