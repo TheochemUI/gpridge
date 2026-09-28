@@ -14,9 +14,10 @@ namespace gpr::optim {
 /// s_i = -lambda_i g_i / (lambda_i^2 + shift), with shift >= 0.
 /// This is a local force-root proposal; the measured saddle index decides
 /// whether a converged root belongs to the saddle search.
-inline Eigen::VectorXd spectralResidualStep(
-    const Eigen::VectorXd& eigenvalues, const Eigen::MatrixXd& modes,
-    const Eigen::VectorXd& gradient, double radius)
+inline Eigen::VectorXd spectralResidualStep(const Eigen::VectorXd& eigenvalues,
+                                            const Eigen::MatrixXd& modes,
+                                            const Eigen::VectorXd& gradient,
+                                            double radius)
 {
     if (eigenvalues.size() == 0 || modes.cols() != eigenvalues.size() ||
         modes.rows() != gradient.size() || !eigenvalues.allFinite() ||
