@@ -1254,7 +1254,12 @@ if get_option('do_install')
             'MapPriorBarrier.h',
             'ParamOpt.h',
             'PermutationUtils.h',
+            'PhaseTimers.h',
             'RFFModel.h',
+            'RgminOpt.h',
+            'RgminOpt.inl',
+            'RgminScg.h',
+            'RgminScg.inl',
             'SCG.h',
             'SCG.inl',
             'StudentTProcessRegression.h',
@@ -1278,6 +1283,7 @@ if get_option('do_install')
         'gpr/optimization': [
             'GPMinimizer.h',
             'LBFGS.h',
+            'RgminStep.h',
         ],
         'gpr/potentials': [
             'ActiveGP.h',
