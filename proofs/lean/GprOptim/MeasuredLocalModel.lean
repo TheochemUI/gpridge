@@ -2,7 +2,7 @@ import Mathlib.Tactic
 
 namespace GprOptim.MeasuredLocalModel
 
-def anchoredEnergy (a b c r energy gradient x : ℝ) : ℝ :=
+noncomputable def anchoredEnergy (a b c r energy gradient x : ℝ) : ℝ :=
   energy + ((a * x ^ 2 / 2 + b * x + c) -
     (a * r ^ 2 / 2 + b * r + c)) + (gradient - (a * r + b)) * (x - r)
 
