@@ -11,14 +11,17 @@ assert s.expand(descent - (-f * t + c * t**2 / 2 + t**3 * (3 * a * t - 2 * b) / 
 
 # Positive residual force, negative curvature, and 3 a t <= 2 b give
 # strict descent for t > 0, independently of the cubic discriminant.
-example = {f: s.Rational(7, 1000), c: -s.Rational(1, 100), b: 4, a: 10}
+example = {
+    f: s.Rational(7, 1000), c: -s.Rational(1, 100),
+    b: s.Rational(1, 5), a: 10,
+}
 discriminant = c**2 - 2 * b * f
 assert discriminant.subs(example) < 0
 assert s.diff(energy, q, 2).subs(example).subs(q, 0) < 0
 assert descent.subs(example).subs(t, s.Rational(1, 20)) < 0
-assert s.diff(energy, q).subs(example).subs(q, -s.Rational(1, 4)) < 0
-assert s.diff(energy, q).subs(example).subs(q, -s.Rational(1, 5)) > 0
-assert s.diff(energy, q, 2).subs(example).subs(q, -s.Rational(1, 5)) > 0
+assert s.diff(energy, q).subs(example).subs(q, -s.Rational(1, 10)) < 0
+assert s.diff(energy, q).subs(example).subs(q, -s.Rational(9, 100)) > 0
+assert s.diff(energy, q, 2).subs(example).subs(q, -s.Rational(9, 100)) > 0
 print(json.dumps({"descent_identity": True, "negative_curvature": True,
                   "cubic_has_no_stationary_root": True,
                   "quartic_has_a_downhill_minimum": True}))
