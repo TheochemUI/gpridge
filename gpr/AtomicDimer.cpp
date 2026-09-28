@@ -2330,6 +2330,24 @@ bool AtomicDimer::projectedTrustRegionStep(const gpr::Coord& R,
     return true;
 }
 
+bool AtomicDimer::restartLocalTranslation(const gpr::Coord& R,
+                                          const gpr::Coord& gradient,
+                                          gpr::Coord& orientation,
+                                          gpr::Coord& R_new,
+                                          double& curvature)
+{
+    const auto [mode, eigenvalue] = estimateLowestModeAndCurvatureFromGP(
+        R, &orientation, SurrogateSpectrumRequest::Spectrum);
+    if (mode.rows() != 1 || mode.cols() != R.cols() || !mode.allFinite() ||
+        !std::isfinite(eigenvalue) || !(eigenvalue < 0.0) ||
+        !projectedTrustRegionStep(R, -gradient,
+                                  transition_param.max_step_length, R_new))
+        return false;
+    orientation = gpr::field::flatDot(orientation, mode) < 0.0 ? -mode : mode;
+    curvature = eigenvalue;
+    return true;
+}
+
 double AtomicDimer::directionalCurvatureUncertainty(
     const gpr::Coord& R, const Eigen::VectorXd& direction)
 {
@@ -3446,9 +3464,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             break;
         }
 
-        // Use LBFGS to rotate and translate the dimer
-        curvature = performRotationAndTranslationPure(
-            middle_point, approx_obs, orient, R_new, rot_info, trans_info);
+        // A failed inverse approximation requests a fresh local quadratic
+        // step. Ordinary proposals retain the configured translator.
+        if (!translation_restarted_at_current_point ||
+            !restartLocalTranslation(middle_point.R, approx_obs.G.topRows(1),
+                                     orient, R_new, curvature))
+            curvature = performRotationAndTranslationPure(
+                middle_point, approx_obs, orient, R_new, rot_info, trans_info);
 
         // Bail out cleanly on degenerate GP states. A non-finite curvature
         // (e.g. harmonic-no-saddle test fixtures, or a near-singular GP
@@ -3704,11 +3726,12 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             if (std::isfinite(slope) && slope >= 0.0 && inner_iter > 0 &&
                 !translation_restarted_at_current_point) {
                 // A positive inverse approximation can still send the force
-                // residual uphill. Recompute a local proposal from the
-                // reflected gradient before classifying transverse escape.
+                // residual uphill. Resolve the current quadratic model
+                // before classifying transverse escape.
                 resetTranslationHistory(trans_info);
                 trans_info.num_cg_iter = middle_point.R.cols();
                 trans_info.num_lbfgs_iter = middle_point.R.cols();
+                rot_info.clear();
                 translation_restarted_at_current_point = true;
                 log_man << "Restarted local dimer translation after "
                            "nonnegative force-residual slope "
