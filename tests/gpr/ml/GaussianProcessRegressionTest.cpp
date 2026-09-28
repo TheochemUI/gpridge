@@ -2370,7 +2370,7 @@ TEST_F(GaussianProcessRegressionTest,
     const Observation original =
         makePairPotentialObservation(configuration, set);
     const auto queries = makePairLocalTrainingSet(configuration, 3, 79, 0.15);
-    const Coord band = queries.x.leftCols(9);
+    const Coord band = queries.x.topRows(queries.n_conf).leftCols(9);
     configurePairLocalModel(*this, configuration, pairLocalTheta());
     this->getLikGaussian().setSigma2(0.001);
     this->setUseZBLPriorMean(false);
