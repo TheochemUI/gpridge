@@ -669,8 +669,8 @@ void GaussianProcessRegression::
             covariance.noalias() -=
                 permuteTrainingRows(left_cross).transpose() * solved;
         } else if (left_cross.cols() < right_cross.cols()) {
-            EigenMatrix solved = backend().forward_solve_mat(
-                L, permuteTrainingRows(left_cross));
+            EigenMatrix solved =
+                backend().forward_solve_mat(L, permuteTrainingRows(left_cross));
             solved = backend().back_solve_mat(L, solved);
             covariance.noalias() -=
                 solved.transpose() * permuteTrainingRows(right_cross);
