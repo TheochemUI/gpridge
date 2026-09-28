@@ -1704,7 +1704,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         IndexVerdict verdict = IndexVerdict::Undecided;
         Eigen::Index escape_mode = 1;
         double smoothing_seconds = 0.0;
-        bool negative_ritz_refined = false;
+        gpr::optim::NegativeRitzPairRefinement negative_ritz_refinement;
         bool complement_is_mandatory = false;
         Eigen::MatrixXd measured_negative_pair;
         while (verdict == IndexVerdict::Undecided) {
@@ -1723,11 +1723,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             }
             const auto measured = gpr::optim::analyzeMeasuredCurvature(
                 measured_basis, measured_action);
-            constexpr Eigen::Index pair_refinement_calls = 4 * 2;
-            if (!negative_ritz_refined &&
-                pair_refinement_calls < 2 * (dimension - measured_count)) {
-                if (measured.valid && measured.curvatures(1) < 0.0) {
-                    negative_ritz_refined = true;
+            if (negative_ritz_refinement.shouldRefine(measured, dimension)) {
                     const Eigen::MatrixXd pair =
                         physical * measured.modes.leftCols(2);
                     gpr::optim::RefinedCurvatureActions refined_actions;
@@ -1759,7 +1755,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         verdict = IndexVerdict::Escape;
                         break;
                     }
-                }
+                    negative_ritz_refinement.rejected(measured, refined);
             }
             // Index one requires the complete measured physical span. A
             // positive Ritz complement therefore requires another probe
