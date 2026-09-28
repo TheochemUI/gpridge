@@ -5532,10 +5532,12 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             // grows. Continue while the measured action supplies an
             // independent direction; an invariant or complete subspace
             // hands the sign question to the measured index stencil.
-            const bool can_expand = gpr::optim::measuredModeExpansion(
-                measured_rotation_basis_, measured_rotation_physical_,
-                (image1.G.row(0) - middle_point.G.row(0)).transpose() / dimer_sep)
-                                        .size() > 0;
+            const bool can_expand =
+                gpr::optim::measuredModeExpansion(
+                    measured_rotation_basis_, measured_rotation_physical_,
+                    (image1.G.row(0) - middle_point.G.row(0)).transpose() /
+                        dimer_sep)
+                    .size() > 0;
             const bool negative_curvature =
                 std::isfinite(curvature) && curvature < 0.0;
             const bool best_is_negative =
@@ -5590,8 +5592,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 // modes. Independent measured actions can resolve the sign.
                 const bool positive_rotation_progress =
                     std::isfinite(curvature) && curvature >= 0.0 &&
-                    can_expand &&
-                    std::isfinite(final_rotation_omega_) &&
+                    can_expand && std::isfinite(final_rotation_omega_) &&
                     final_rotation_omega_ > stop_citeria_dimer.angle_rotation;
                 measured_rotation_pending =
                     negative_curvature || positive_rotation_progress;
