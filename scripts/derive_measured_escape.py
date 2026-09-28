@@ -1,0 +1,24 @@
+"""Verify a downhill escape whose local cubic has no stationary root."""
+
+import json
+
+import sympy as s
+
+f, c, b, a, t, q = s.symbols("f c b a t q", real=True)
+energy = f * q + c * q**2 / 2 + b * q**3 / 6 + a * q**4 / 4
+descent = energy.subs(q, -t)
+assert s.expand(descent - (-f * t + c * t**2 / 2 + t**3 * (3 * a * t - 2 * b) / 12)) == 0
+
+# Positive residual force, negative curvature, and 3 a t <= 2 b give
+# strict descent for t > 0, independently of the cubic discriminant.
+example = {f: s.Rational(7, 1000), c: -s.Rational(1, 100), b: 4, a: 10}
+discriminant = c**2 - 2 * b * f
+assert discriminant.subs(example) < 0
+assert s.diff(energy, q, 2).subs(example).subs(q, 0) < 0
+assert descent.subs(example).subs(t, s.Rational(1, 20)) < 0
+assert s.diff(energy, q).subs(example).subs(q, -s.Rational(1, 4)) < 0
+assert s.diff(energy, q).subs(example).subs(q, -s.Rational(1, 5)) > 0
+assert s.diff(energy, q, 2).subs(example).subs(q, -s.Rational(1, 5)) > 0
+print(json.dumps({"descent_identity": True, "negative_curvature": True,
+                  "cubic_has_no_stationary_root": True,
+                  "quartic_has_a_downhill_minimum": True}))
