@@ -911,12 +911,13 @@ GaussianProcessRegression::prepareActivePosterior(
             Observation new_mean;
             new_mean.R = added.R.bottomRows(appended);
             calculateBackgroundPotentialDispatched(new_mean);
-            const Eigen::VectorXd new_mean_channels = observationChannels(new_mean);
+            const Eigen::VectorXd new_mean_channels =
+                observationChannels(new_mean);
             EigenMatrix cross, diagonal;
             calculateBackgroundObservationPosteriorCrossCovariance(
                 retained->observations.R, new_mean.R, cross);
-            calculateBackgroundObservationPosteriorCovariance(
-                new_mean.R, diagonal, false);
+            calculateBackgroundObservationPosteriorCovariance(new_mean.R,
+                                                              diagonal, false);
             background_mean.resize(n * channels);
             background_covariance.resize(n * channels, n * channels);
             const auto& previous = retained->posterior.backgroundCovariance();
@@ -926,21 +927,23 @@ GaussianProcessRegression::prepareActivePosterior(
                 background_mean.segment(left * n + prefix, appended) =
                     new_mean_channels.segment(left * appended, appended);
                 for (Eigen::Index right = 0; right < channels; ++right) {
-                    background_covariance.block(left * n, right * n,
-                                                prefix, prefix) =
-                        previous.block(left * prefix, right * prefix,
-                                       prefix, prefix);
+                    background_covariance.block(left * n, right * n, prefix,
+                                                prefix) =
+                        previous.block(left * prefix, right * prefix, prefix,
+                                       prefix);
                     background_covariance.block(left * n, right * n + prefix,
                                                 prefix, appended) =
-                        cross.block(left * prefix, right * appended,
-                                    prefix, appended);
+                        cross.block(left * prefix, right * appended, prefix,
+                                    appended);
                     background_covariance.block(left * n + prefix, right * n,
                                                 appended, prefix) =
-                        cross.block(right * prefix, left * appended,
-                                    prefix, appended).transpose();
+                        cross
+                            .block(right * prefix, left * appended, prefix,
+                                   appended)
+                            .transpose();
                     background_covariance.block(left * n + prefix,
-                                                right * n + prefix,
-                                                appended, appended) =
+                                                right * n + prefix, appended,
+                                                appended) =
                         diagonal.block(left * appended, right * appended,
                                        appended, appended);
                 }
@@ -970,10 +973,9 @@ GaussianProcessRegression::prepareActivePosterior(
     factor_execution->configure(background_execution.block_size(),
                                 background_execution.nprow());
 #endif
-    ConditionalPosterior posterior(
-        std::move(background_covariance),
-        observationChannels(added) - background_mean,
-        std::move(physical_noise), factor_execution);
+    ConditionalPosterior posterior(std::move(background_covariance),
+                                   observationChannels(added) - background_mean,
+                                   std::move(physical_noise), factor_execution);
     auto state = std::make_shared<ActivePosteriorState>(
         std::move(added), nullptr, std::move(posterior),
         currentLaplacePosteriorStamp(), y_mean_, y_scale_, use_hssvd_backend_);
