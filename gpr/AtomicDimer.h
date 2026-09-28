@@ -771,7 +771,8 @@ private:
     bool resolveAdditionalNegativeMode(const gpr::Observation& midpoint,
                                        const gpr::Coord& orientation,
                                        pot::PotentialWrapper& potential,
-                                       gpr::Observation& recovery);
+                                       gpr::Observation& recovery,
+                                       gpr::Coord* measured_mode = nullptr);
     /// Rows the hyperparameter optimizer may select from: the search's own
     /// rows and the seed rows within its footprint. Empty selects all rows.
     std::vector<bool> hyperparameterRowPool();
