@@ -22,8 +22,8 @@ for coefficients in [|[|-0.00106646,8.6e-7,0.00820472,2.20789,8.6e-9|],
     product = round(round(1-ratio,D,RN)*round(1+ratio,D,RN),D,RN);
     uncertainty = round(cq*round(sqrt(product),D,RN),D,RN);
     mean_error = round(cp*ratio,D,RN);
-    denominator = round(cp+round(sqrt(mean_error^2+uncertainty^2),D,RN),D,RN);
-    result = round(round(round(ca-cz,D,RN)*round(1+ratio,D,RN),D,RN)/denominator,D,RN);
+    root_denominator = round(cp+round(sqrt(mean_error^2+uncertainty^2),D,RN),D,RN);
+    result = round(round(round(ca-cz,D,RN)*round(1+ratio,D,RN),D,RN)/root_denominator,D,RN);
     print("CHECK target_resolvable", result > sf);
     print("CHECK binary64_relative_error", abs(result/reference-1) < 16*2^(-52));
     print("CHECK discriminant_equation", abs(a-slope*result-sqrt(z^2+(sigma*result)^2)) < 16*2^(-52)*a);
