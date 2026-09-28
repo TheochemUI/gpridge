@@ -152,15 +152,23 @@ assert sp.simplify(
 
 signed_values = sp.symbols("l0 l1 l2", real=True)
 normal_shift = sp.symbols("normal_shift", positive=True)
-residual_step = sp.Matrix([
-    -value * component / (value**2 + normal_shift)
-    for value, component in zip(signed_values, gradient)
-])
+residual_step = sp.Matrix(
+    [
+        -value * component / (value**2 + normal_shift)
+        for value, component in zip(signed_values, gradient)
+    ]
+)
 residual_slope = gradient.dot(sp.diag(*signed_values) * residual_step)
-assert sp.simplify(residual_slope + sum(
-    value**2 * component**2 / (value**2 + normal_shift)
-    for value, component in zip(signed_values, gradient)
-)) == 0
+assert (
+    sp.simplify(
+        residual_slope
+        + sum(
+            value**2 * component**2 / (value**2 + normal_shift)
+            for value, component in zip(signed_values, gradient)
+        )
+    )
+    == 0
+)
 
 print(
     json.dumps(
