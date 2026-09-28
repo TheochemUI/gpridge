@@ -13595,7 +13595,8 @@ GPNEBResult runGpOieNeb(
                     conditioned_consistent_rows =
                         session->conditionGPOnConsistentRows(
                             refit_oracle_batch, force_norm,
-                            config.adaptive_prune_max_observations);
+                            config.adaptive_prune_max_observations,
+                            config.conv_tol);
                 if (!conditioned_consistent_rows)
                     (void)gp.configureMinimumModeRefit(
                         refit_oracle_batch, config.conv_tol, force_norm);
