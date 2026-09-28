@@ -137,6 +137,32 @@ TEST(MeasuredCurvatureSpectrum, ProbePreconditioningPreservesPriorUnits)
     }
 }
 
+TEST(MeasuredCurvatureSpectrum, UnresolvedPriorModesKeepMeasuredResidual)
+{
+    const Eigen::Matrix4d physical = Eigen::Matrix4d::Identity();
+    const Eigen::MatrixXd basis = physical.leftCols(2);
+    Eigen::Matrix4d prior = Eigen::Matrix4d::Zero();
+    prior.diagonal() << -4, 1, 1e-12, -2e-12;
+    Eigen::Matrix4d hessian = Eigen::Matrix4d::Identity();
+    hessian(0, 0) = -4;
+    hessian(1, 2) = hessian(2, 1) = 2;
+    hessian(1, 3) = hessian(3, 1) = 1;
+    const Eigen::MatrixXd action = hessian * basis;
+    const auto measured = gpr::optim::analyzeMeasuredCurvature(basis, action);
+    const Eigen::VectorXd direction =
+        gpr::optim::nextMeasuredCurvatureDirection(basis, action, measured,
+                                                   physical, {}, prior);
+    ASSERT_EQ(direction.size(), 4);
+    const Eigen::Vector4d expected = Eigen::Vector4d(0, 0, 2, 1).normalized();
+    EXPECT_NEAR(std::abs(direction.dot(expected)), 1.0, 1e-14);
+    Eigen::MatrixXd expanded(4, 3);
+    expanded << basis, direction;
+    const auto resolved =
+        gpr::optim::analyzeMeasuredCurvature(expanded, hessian * expanded);
+    ASSERT_TRUE(resolved.valid);
+    EXPECT_LT(resolved.curvatures(1), -1.0);
+}
+
 TEST(MeasuredCurvatureSpectrum, TransportPreservesDirectionOrder)
 {
     const Eigen::MatrixXd physical = Eigen::MatrixXd::Identity(3, 2);
