@@ -108,4 +108,16 @@ theorem overshoot_sixteenth_satisfies_armijo (e : ℝ) (he : 0 < e) :
       (-173 / 40 * (1 / 16) : ℝ) * e ^ 2 := by
   nlinarith [sq_pos_of_pos he]
 
+theorem positive_preconditioner_residual_ascent (e : ℝ) (he : 0 < e) :
+    0 < (-10 * (-1) * (-91 / 10 : ℝ) + (-1) * 100 * (-8)) * e ^ 2 := by
+  nlinarith [sq_pos_of_pos he]
+
+theorem positive_preconditioner_merit_descent (e : ℝ) (he : 0 < e) :
+    (10 * (-91 / 10 : ℝ) + (-1) * (-8)) * e ^ 2 < 0 := by
+  nlinarith [sq_pos_of_pos he]
+
+theorem reflected_gradient_restart_residual_descent (e : ℝ) (he : 0 < e) :
+    ((-10 : ℝ) * (-1) * (-10) + (-1) * 100 * 1) * e ^ 2 < 0 := by
+  nlinarith [sq_pos_of_pos he]
+
 end GprOptim.ForceGlobalization
