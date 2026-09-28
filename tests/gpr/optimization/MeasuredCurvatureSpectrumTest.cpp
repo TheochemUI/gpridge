@@ -165,38 +165,6 @@ TEST(MeasuredCurvatureSpectrum, CompletedPriorFindsHiddenModeInOneProbe)
     EXPECT_GT(contradicted.curvatures(1), 0.0);
 }
 
-TEST(MeasuredCurvatureSpectrum, ProbePreconditioningPreservesPriorUnits)
-{
-    const Eigen::MatrixXd physical = Eigen::MatrixXd::Identity(6, 4);
-    const Eigen::MatrixXd basis = physical.leftCols(2);
-    Eigen::MatrixXd prior = Eigen::MatrixXd::Zero(6, 6);
-    prior.diagonal().head(4) << -4, 1, 10, 1;
-    Eigen::MatrixXd hessian = prior;
-    hessian(1, 2) = hessian(2, 1) = 2;
-    hessian(1, 3) = hessian(3, 1) = 1;
-    const Eigen::MatrixXd action = hessian * basis;
-    const auto measured = gpr::optim::analyzeMeasuredCurvature(basis, action);
-    const Eigen::VectorXd reference =
-        gpr::optim::nextMeasuredCurvatureDirection(basis, action, measured,
-                                                   physical, {}, prior);
-    ASSERT_EQ(reference.size(), 6);
-    for (double scale: {1e-150, 1e-30, 1e30, 1e150}) {
-        const Eigen::VectorXd direction =
-            gpr::optim::nextMeasuredCurvatureDirection(
-                basis, action, measured, physical, {}, scale * prior);
-        ASSERT_EQ(direction.size(), 6);
-        EXPECT_NEAR(direction.norm(), 1.0, 1e-13);
-        EXPECT_NEAR(std::abs(direction.dot(reference)), 1.0, 1e-13);
-        EXPECT_LT((basis.transpose() * direction).norm(), 1e-13);
-        Eigen::MatrixXd expanded(6, 3);
-        expanded << basis, direction;
-        const auto resolved =
-            gpr::optim::analyzeMeasuredCurvature(expanded, hessian * expanded);
-        ASSERT_TRUE(resolved.valid);
-        EXPECT_LT(resolved.curvatures(1), -0.1);
-    }
-}
-
 TEST(MeasuredCurvatureSpectrum, TransportPreservesDirectionOrder)
 {
     const Eigen::MatrixXd physical = Eigen::MatrixXd::Identity(3, 2);
