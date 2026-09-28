@@ -2284,7 +2284,7 @@ struct ActiveLearningSession {
 
         Eigen::VectorXd influence;
         if (!gp.observationBandInfluence(training_obs, band_positions,
-                                         influence)) {
+                                         influence, /*collective=*/true)) {
             return 0;
         }
         if (influence.size() != training_obs.R.rows()) return 0;
