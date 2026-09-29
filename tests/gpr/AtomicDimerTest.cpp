@@ -8390,6 +8390,50 @@ void AtomicDimerTest::verifyFixedThetaRefreshConditionsWithoutRebuild()
         << appended.G.row(0);
 }
 
+void AtomicDimerTest::verifyFixedThetaRefreshUpdatesVarianceFootprint()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    auto* model = dimer.getGPRModel();
+    model->setHssvdBackend(false);
+    model->setDisableOutputNormalization(true);
+    gpr::Observation seed = surface.stencilTraining(1.5 * reference);
+    const auto measured = [&](const gpr::Coord& position) {
+        gpr::Observation row;
+        row.R = position;
+        const auto [energy, gradient] = surface(position.row(0).transpose());
+        row.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+        row.G = gradient.transpose();
+        return row;
+    };
+    const int near_seed = static_cast<int>(seed.R.rows());
+    seed.append(measured(reference));
+    setObservedDataAndFitGPR(seed);
+    model->markHyperparametersFitted();
+    dimer.preserveSeedKernel();
+    dimer.N_obs_init = seed.R.rows();
+    dimer.hyperparameter_pool_reference_ = reference;
+    model->setVarianceSubsetFootprint(true);
+    model->setVarianceSubsetConfigurationIds({near_seed});
+
+    // This measured geometry expands the search radius to contain every
+    // seed. Its uncertainty must therefore match conditioning on all rows.
+    dimer.all_obs.append(measured(2.0 * reference));
+    dimer.markObservedDataChanged();
+    dimer.refreshGPRModelFixedTheta();
+    const gpr::Coord query = seed.R.topRows(1);
+    Eigen::MatrixXd actual, expected;
+    model->calculateObservationPosteriorCovariance(query, actual, false);
+    model->setVarianceSubsetConfigurationIds({});
+    model->setVarianceSubsetConfigurations(0);
+    model->updateModelWithFullData(dimer.all_obs);
+    model->calculateObservationPosteriorCovariance(query, expected, false);
+    EXPECT_LT((actual - expected).norm(),
+              1e-10 * std::max(1.0, expected.norm()));
+}
+
 void AtomicDimerTest::verifyRefitChecksCurrentPosterior(
     bool curvature_contradiction)
 {
@@ -9290,6 +9334,11 @@ TEST_F(AtomicDimerTest, HyperparameterPoolFollowsTheSearchFootprint)
 TEST_F(AtomicDimerTest, FixedThetaRefreshConditionsWithoutRebuild)
 {
     verifyFixedThetaRefreshConditionsWithoutRebuild();
+}
+
+TEST_F(AtomicDimerTest, FixedThetaRefreshUpdatesVarianceFootprint)
+{
+    verifyFixedThetaRefreshUpdatesVarianceFootprint();
 }
 
 } /* namespace tests */
