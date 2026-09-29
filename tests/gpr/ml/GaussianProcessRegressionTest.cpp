@@ -10359,6 +10359,86 @@ TEST(ActivePosteriorTest, RectangularBackgroundMatchesJointCovariance)
     }
 }
 
+TEST(ActivePosteriorTest, SubsetMeanMatchesDenseConditionalPosterior)
+{
+    const Observation background = activePosteriorTraining();
+    Observation added;
+    added.R.resize(2, 6);
+    added.E.resize(2, 1);
+    added.G = Coord::Zero(2, 6);
+    for (Eigen::Index row = 0; row < 2; ++row) {
+        const double distance = 1.46 + 0.26 * row;
+        added.R.row(row) = h2ZblPositions(distance);
+        added.E(row, 0) = std::pow(distance - 1.0, 2);
+        added.G(row, 0) = -2.0 * (distance - 1.0);
+        added.G(row, 3) = -added.G(row, 0);
+    }
+    Observation full = background;
+    full.append(added);
+    Eigen::VectorXi active_indices(14), query_indices(14);
+    for (Eigen::Index channel = 0; channel < 7; ++channel)
+        for (Eigen::Index row = 0; row < 2; ++row) {
+            active_indices(2 * channel + row) = 4 * channel + row;
+            query_indices(2 * channel + row) = 4 * channel + row + 2;
+        }
+    for (const auto& subset: {std::vector<int>{0, 2}, std::vector<int>{1}}) {
+        for (const bool residual: {false, true}) {
+            SCOPED_TRACE(::testing::Message() << "subset size=" << subset.size()
+                                              << " residual=" << residual);
+            GaussianProcessRegression model;
+            configureActivePosteriorModel(model);
+            model.updateModelWithFullData(background);
+            model.setVarianceSubsetConfigurationIds(subset);
+            std::shared_ptr<const KernelOperator> kernel;
+            if (residual)
+                kernel = std::make_shared<RelativeCoordinateCorrection>();
+
+            Observation stacked;
+            stacked.R.resize(4, 6);
+            stacked.R.topRows(2) = added.R;
+            stacked.R.row(2) = h2ZblPositions(1.17);
+            stacked.R.row(3) = h2ZblPositions(1.61);
+            model.calculatePotentialDispatched(stacked);
+            EigenMatrix prior;
+            model.calculateObservationPosteriorCovariance(stacked.R, prior,
+                                                          false);
+            if (kernel)
+                prior += kernel->jointEnergyGradientCovariance(stacked.R);
+            Eigen::VectorXd background_mean, measured;
+            aux::AuxiliaryFunctionality layout;
+            layout.assembleVectorFromEnergyAndGradient(stacked,
+                                                       background_mean);
+            layout.assembleVectorFromEnergyAndGradient(added, measured);
+            EigenMatrix conditioning = prior(active_indices, active_indices);
+            conditioning.diagonal().array() +=
+                model.getLikGaussian().getSigma2() * model.outputScale() *
+                model.outputScale();
+            const Eigen::LDLT<EigenMatrix> factor(conditioning);
+            ASSERT_EQ(factor.info(), Eigen::Success);
+            const EigenMatrix cross = prior(query_indices, active_indices);
+            const Eigen::VectorXd expected_mean =
+                background_mean(query_indices) +
+                cross *
+                    factor.solve(measured - background_mean(active_indices));
+            const EigenMatrix expected_covariance =
+                prior(query_indices, query_indices) -
+                cross * factor.solve(cross.transpose());
+
+            ASSERT_TRUE(model.conditionActivePosterior(full, kernel));
+            Observation query;
+            query.R = stacked.R.bottomRows(2);
+            model.calculatePotentialDispatched(query);
+            Eigen::VectorXd actual_mean;
+            layout.assembleVectorFromEnergyAndGradient(query, actual_mean);
+            EXPECT_LT((actual_mean - expected_mean).norm(), 2e-10);
+            EigenMatrix covariance;
+            model.calculateObservationPosteriorCovariance(query.R, covariance,
+                                                          false);
+            EXPECT_LT((covariance - expected_covariance).norm(), 2e-10);
+        }
+    }
+}
+
 TEST(ActivePosteriorTest, ExtendedBackgroundMatchesFreshConditionalPosterior)
 {
     for (const bool spectral: {false, true}) {
