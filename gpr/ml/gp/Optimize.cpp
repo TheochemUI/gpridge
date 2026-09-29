@@ -554,7 +554,8 @@ std::vector<int> GaussianProcessRegression::selectOptimizationSubsetRows(
             for (Eigen::Index row = 0;
                  row < optimization_required_positions_.rows(); ++row)
                 if ((full_observation.R.row(i).array() ==
-                     optimization_required_positions_.row(row).array()).all()) {
+                     optimization_required_positions_.row(row).array())
+                        .all()) {
                     required = true;
                     break;
                 }
@@ -580,9 +581,8 @@ std::vector<int> GaussianProcessRegression::selectOptimizationSubsetRows(
     std::vector<int> selected_indices = required_indices;
     std::unordered_set<int> selected_indices_set(required_indices.begin(),
                                                  required_indices.end());
-    const int subset_size =
-        std::max(num_optimization_points,
-                 static_cast<int>(required_indices.size()));
+    const int subset_size = std::max(num_optimization_points,
+                                     static_cast<int>(required_indices.size()));
 
     // 1. Start with the 'num_latest_points' most recent *valid* points.
     int actual_latest_points = std::min(num_latest_points, num_valid_points);
