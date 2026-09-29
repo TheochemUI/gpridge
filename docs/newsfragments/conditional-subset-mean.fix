@@ -1,0 +1,3 @@
+Conditional GP mean expansions use the same selected background observations
+as their covariance factors. Dimer uncertainty subsets follow the measured
+search footprint when conditioning observations at fixed kernel parameters.
