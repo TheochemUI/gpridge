@@ -231,9 +231,10 @@ inline double measuredCurvaturePriorScale(const Eigen::MatrixXd& prior,
         (scale > 1.0 && prior.cwiseAbs().maxCoeff() >
                             std::numeric_limits<double>::max() / scale))
         return 1.0;
-    const Eigen::VectorXd column_norms = predicted.colwise().squaredNorm();
+    const Eigen::VectorXd column_norms =
+        predicted.colwise().squaredNorm().transpose();
     const Eigen::VectorXd column_products =
-        predicted.cwiseProduct(measured).colwise().sum();
+        predicted.cwiseProduct(measured).colwise().sum().transpose();
     const double numerator = column_products.sum();
     double predicted_error = 0.0;
     const double roundoff = 64.0 * std::numeric_limits<double>::epsilon() *
