@@ -221,6 +221,34 @@ Eigen::VectorXd GaussianProcessRegression::conditionalBackgroundMeanWeights(
         positions, rows, indices);
     if (weights.size() != rows.rows() || !weights.allFinite()) return {};
     const bool spectral = canUseHssvdVariance();
+    if (!spectral && hasTrainingCholeskyFactor(R_matrix.rows()) &&
+        prepareVarianceSubset(positions)) {
+        if (!varianceSubsetCrossCovariance(rows, indices, cross)) return {};
+        const Eigen::VectorXd rhs = cross * weights;
+        const Eigen::VectorXd selected = variance_subset_backend_->back_solve(
+            variance_subset_factor_, variance_subset_backend_->forward_solve(
+                                         variance_subset_factor_, rhs));
+        const Eigen::Index channels = positions.cols() + 1;
+        const Eigen::Index training_count = R_matrix.rows() / channels;
+        const Eigen::Index subset_count = variance_subset_ids_.size();
+        Eigen::VectorXd result = Eigen::VectorXd::Zero(R_matrix.rows());
+        // The conditional covariance and its mean expansion subtract the
+        // same subset projection. Rows outside that subset have zero weight
+        // in this correction; the background mean retains all its rows.
+        for (Eigen::Index channel = 0; channel < channels; ++channel)
+            for (Eigen::Index observation = 0; observation < subset_count;
+                 ++observation) {
+#ifdef GPR_LINALG_SCALAPACK
+                const Eigen::Index source = observation * channels + channel;
+#else
+                const Eigen::Index source =
+                    channel * subset_count + observation;
+#endif
+                result(channel * training_count +
+                       variance_subset_ids_[observation]) = selected(source);
+            }
+        return result;
+    }
     if (!spectral ||
         !assembleHssvdDualFullCrossCovariance(positions, cross, nullptr))
         evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
