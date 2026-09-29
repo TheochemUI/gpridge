@@ -24,4 +24,14 @@ theorem example_descent :
     -(7 / 1000 : ℝ) * (1 / 20) + (-1 / 100) * (1 / 20) ^ 2 / 2
       - (1 / 5) * (1 / 20) ^ 3 / 6 + 10 * (1 / 20) ^ 4 / 4 < 0 := by norm_num
 
+/-- A saturated ray has one bounded target, independently of its requested
+length. A nonlinear retraction therefore has no new target to evaluate. -/
+theorem saturated_ray (length speed limit component : ℝ)
+    (hlength : 0 < length) (hspeed : 0 < speed)
+    (hsaturated : limit ≤ length * speed) :
+    min 1 (limit / (length * speed)) * (length * component)
+      = limit / speed * component := by
+  rw [min_eq_right ((div_le_one (mul_pos hlength hspeed)).mpr hsaturated)]
+  field_simp
+
 end MeasuredEscape
