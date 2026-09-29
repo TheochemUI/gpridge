@@ -28,6 +28,32 @@
 namespace gpr {
 namespace {
 
+class VarianceSubsetScope {
+public:
+    VarianceSubsetScope(int& count, std::vector<int>& ids,
+                        const std::vector<int>& selected)
+        : count_(count), ids_(ids), saved_count_(count), saved_ids_(selected)
+    {
+        count_ = 0;
+        ids_.swap(saved_ids_);
+    }
+
+    ~VarianceSubsetScope()
+    {
+        count_ = saved_count_;
+        ids_.swap(saved_ids_);
+    }
+
+    VarianceSubsetScope(const VarianceSubsetScope&) = delete;
+    VarianceSubsetScope& operator=(const VarianceSubsetScope&) = delete;
+
+private:
+    int& count_;
+    std::vector<int>& ids_;
+    int saved_count_;
+    std::vector<int> saved_ids_;
+};
+
 Eigen::VectorXd observationChannels(const Observation& observation)
 {
     Eigen::VectorXd values;
@@ -730,6 +756,7 @@ SpeciesEnvironmentKernel::LengthScales environmentMotionScales(
 struct GaussianProcessRegression::ActivePosteriorState {
     Observation observations;
     Eigen::VectorXd observation_background_mean;
+    std::vector<int> background_subset_ids;
     std::shared_ptr<const KernelOperator> kernel;
     std::shared_ptr<const SpeciesEnvironmentKernel> environment_kernel;
     std::shared_ptr<const ManifoldEnergyForceKernel> cartesian_kernel;
@@ -887,6 +914,10 @@ GaussianProcessRegression::prepareActivePosterior(
     added.E = Eigen::Map<const Eigen::VectorXd>(full_observation.E.data(),
                                                 full_observation.E.size())
                   .tail(n);
+    std::vector<int> background_subset_ids;
+    if (!canUseHssvdVariance() && hasTrainingCholeskyFactor(R_matrix.rows()) &&
+        prepareVarianceSubset(added.R))
+        background_subset_ids = variance_subset_ids_;
     Eigen::VectorXd background_mean;
     EigenMatrix background_covariance;
     const auto retained = active_posterior_;
@@ -895,6 +926,7 @@ GaussianProcessRegression::prepareActivePosterior(
         prefix > 0 && prefix <= n && hssvd_local_active_set_size_ <= 0 &&
         variance_subset_configurations_ <= 0 &&
         variance_subset_forced_ids_.empty() && !variance_subset_footprint_ &&
+        retained->background_subset_ids.empty() &&
         retained->observation_background_mean.size() ==
             prefix * (added.R.cols() + 1) &&
         retained->observations.R.cols() == added.R.cols() &&
@@ -984,6 +1016,7 @@ GaussianProcessRegression::prepareActivePosterior(
         std::move(added), nullptr, std::move(posterior),
         currentLaplacePosteriorStamp(), y_mean_, y_scale_, use_hssvd_backend_);
     state->observation_background_mean = std::move(background_mean);
+    state->background_subset_ids = std::move(background_subset_ids);
     state->conditioning.factor_execution = std::move(factor_execution);
     return state;
 }
@@ -2222,6 +2255,9 @@ bool GaussianProcessRegression::reconditionActivePosterior(
 void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
     ActivePosteriorState& state)
 {
+    const VarianceSubsetScope subset(variance_subset_configurations_,
+                                     variance_subset_forced_ids_,
+                                     state.background_subset_ids);
     state.residual_cross =
         state.kernel
             ? makeKernelCrossCovariance(state.kernel, state.observations.R)
@@ -2495,6 +2531,11 @@ void GaussianProcessRegression::activePosteriorCovarianceBlocks(
 {
     requireActivePosteriorBackground();
     const auto& state = *active_posterior_;
+    // Every block belongs to the background used by the conditioning factor;
+    // choosing another subset at a query does not define that posterior.
+    const VarianceSubsetScope subset(variance_subset_configurations_,
+                                     variance_subset_forced_ids_,
+                                     state.background_subset_ids);
     const Eigen::Index n = positions.rows();
     const Eigen::Index m = state.observations.R.rows();
     const Eigen::Index dimensions = positions.cols();
@@ -2557,6 +2598,9 @@ void GaussianProcessRegression::calculateActivePosteriorMean(
         addPriorMeanToObservation(observation);
         return;
     }
+    const VarianceSubsetScope subset(variance_subset_configurations_,
+                                     variance_subset_forced_ids_,
+                                     state.background_subset_ids);
     calculateBackgroundPotentialDispatched(observation);
     const Eigen::VectorXd& weights = state.posterior.weights();
     EigenMatrix cross;
@@ -2609,6 +2653,9 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
 
     requireActivePosteriorBackground();
     const auto& state = *active_posterior_;
+    const VarianceSubsetScope subset(variance_subset_configurations_,
+                                     variance_subset_forced_ids_,
+                                     state.background_subset_ids);
     if (dimensions != state.observations.R.cols())
         throw std::invalid_argument("invalid active posterior query geometry");
     EigenMatrix background, whitened;
@@ -2673,6 +2720,9 @@ double GaussianProcessRegression::calculateActivePosteriorFunctionalVariance(
 {
     requireActivePosteriorBackground();
     const auto& state = *active_posterior_;
+    const VarianceSubsetScope subset(variance_subset_configurations_,
+                                     variance_subset_forced_ids_,
+                                     state.background_subset_ids);
     if (positions.cols() != state.observations.R.cols())
         throw std::invalid_argument("invalid active posterior query geometry");
     if (detail::matrixExactlyEqual(positions, state.observations.R)) {
@@ -2705,6 +2755,9 @@ void GaussianProcessRegression::calculateActivePosteriorVariance(
     ScopedVarianceTimer variance_timer;
     requireActivePosteriorBackground();
     const auto& state = *active_posterior_;
+    const VarianceSubsetScope subset(variance_subset_configurations_,
+                                     variance_subset_forced_ids_,
+                                     state.background_subset_ids);
     Eigen::VectorXd variance;
     if (detail::matrixExactlyEqual(observation.R, state.observations.R)) {
         EigenMatrix covariance;
