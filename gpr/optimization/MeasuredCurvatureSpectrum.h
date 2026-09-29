@@ -225,8 +225,7 @@ inline double measuredCurvaturePriorScale(const Eigen::MatrixXd& prior,
     const Eigen::MatrixXd measured = action / magnitude;
     const double denominator = predicted.squaredNorm();
     if (!(denominator > 0.0)) return 1.0;
-    const double scale =
-        predicted.cwiseProduct(measured).sum() / denominator;
+    const double scale = predicted.cwiseProduct(measured).sum() / denominator;
     if (!(scale > 0.0) || !std::isfinite(scale) ||
         (scale > 1.0 && prior.cwiseAbs().maxCoeff() >
                             std::numeric_limits<double>::max() / scale))
@@ -237,8 +236,8 @@ inline double measuredCurvaturePriorScale(const Eigen::MatrixXd& prior,
         predicted.cwiseProduct(measured).colwise().sum().transpose();
     const double numerator = column_products.sum();
     double predicted_error = 0.0;
-    const double roundoff = 64.0 * std::numeric_limits<double>::epsilon() *
-                            predicted.size();
+    const double roundoff =
+        64.0 * std::numeric_limits<double>::epsilon() * predicted.size();
     for (Eigen::Index j = 0; j < basis.cols(); ++j) {
         const double remaining = denominator - column_norms(j);
         if (!(remaining > roundoff * denominator)) return 1.0;
