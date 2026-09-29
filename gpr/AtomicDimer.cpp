@@ -1267,6 +1267,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     gpr::Coord* measured_mode)
 {
     recovery = midpoint;
+    measured_escape_index_requested_ = false;
     if (measured_mode) measured_mode->resize(0, 0);
     if (!want_second_negative_mode_) return true;
 
@@ -2133,8 +2134,10 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         forceNormForConvergence(recovery) <
                             stop_citeria_dimer.force &&
                         !(forceNormForConvergence(further) <
-                          stop_citeria_dimer.force))
+                          stop_citeria_dimer.force)) {
+                        measured_escape_index_requested_ = true;
                         break;
+                    }
                     previous_recovery = recovery;
                     recovery = further;
                 }
@@ -5813,7 +5816,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             (refit_oracle_midpoint.E.size() > 0 && E_zero_level.size() > 0 &&
              refit_oracle_midpoint.E(0, 0) + E_zero_level(0, 0) <=
                  measured_energy_ceiling_);
-        if (measured_recovery_pending && recovery_below_energy_ceiling &&
+        if (measured_recovery_pending && measured_escape_index_requested_ &&
+            recovery_below_energy_ceiling &&
             !dimerGeometriesCoincide(refit_oracle_midpoint.R, middle_point.R) &&
             forceNormForConvergence(refit_oracle_midpoint) <
                 stop_citeria_dimer.force) {
@@ -5822,6 +5826,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             // and Hessian actions for any remaining rotation.
             middle_point = refit_oracle_midpoint;
             orient = orient_previous;
+            measured_escape_index_requested_ = false;
             measured_recovery_pending = false;
             measured_rotation_pending = true;
             measured_rotation_rounds_ = 0;
@@ -6719,6 +6724,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     index_search_directions_.resize(0, 0);
     measured_negative_directions_.clear();
     measured_negative_reference_.resize(0, 0);
+    measured_escape_index_requested_ = false;
     // Restore the configured tolerance when a certificate tightened it.
     if (std::isfinite(last_certificate_force_target_))
         stop_citeria_dimer.force = configured_force_criterion_;
