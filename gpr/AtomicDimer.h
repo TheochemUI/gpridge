@@ -1163,7 +1163,6 @@ private:
     /// Measured curvature or rotation rejection requires a full posterior
     /// refit.
     bool curvature_requires_full_refit_ = false;
-    bool measured_escape_index_requested_ = false;
     /// Oracle calls the last second-mode escape spent following the
     /// measured descent beyond its first accepted displacement.
     std::size_t last_escape_descent_calls_ = 0;
