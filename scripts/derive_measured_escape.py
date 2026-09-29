@@ -26,6 +26,13 @@ assert descent.subs(example).subs(t, s.Rational(1, 20)) < 0
 assert s.diff(energy, q).subs(example).subs(q, -s.Rational(1, 10)) < 0
 assert s.diff(energy, q).subs(example).subs(q, -s.Rational(9, 100)) > 0
 assert s.diff(energy, q, 2).subs(example).subs(q, -s.Rational(9, 100)) > 0
+
+# Every saturated ray length maps to the same bounded Cartesian target.
+length, speed, limit = s.symbols("length speed limit", positive=True)
+component = s.symbols("component", real=True)
+bounded = limit / (length * speed) * (length * component)
+assert s.simplify(bounded - limit * component / speed) == 0
+assert s.diff(bounded, length) == 0
 print(
     json.dumps(
         {
@@ -33,6 +40,7 @@ print(
             "negative_curvature": True,
             "cubic_has_no_stationary_root": True,
             "quartic_has_a_downhill_minimum": True,
+            "saturated_ray_has_one_target": True,
         }
     )
 )

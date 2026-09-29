@@ -32,6 +32,6 @@ theorem saturated_ray (length speed limit component : ℝ)
     min 1 (limit / (length * speed)) * (length * component)
       = limit / speed * component := by
   rw [min_eq_right ((div_le_one (mul_pos hlength hspeed)).mpr hsaturated)]
-  field_simp
+  field_simp [ne_of_gt hlength, ne_of_gt hspeed] <;> ring
 
 end MeasuredEscape
