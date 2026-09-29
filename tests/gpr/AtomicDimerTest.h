@@ -178,6 +178,7 @@ public:
     void verifyStationaryEnergyBoundHandback();
     void verifyHyperparameterPoolFollowsTheFootprint();
     void verifyFixedThetaRefreshConditionsWithoutRebuild();
+    void verifyFixedThetaRefreshUpdatesVarianceFootprint();
     void verifyHigherIndexCannotConvergeAfterRecovery(
         bool force_quiet_start = false);
 
