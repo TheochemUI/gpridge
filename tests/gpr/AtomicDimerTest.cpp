@@ -8434,6 +8434,54 @@ void AtomicDimerTest::verifyFixedThetaRefreshUpdatesVarianceFootprint()
               1e-10 * std::max(1.0, expected.norm()));
 }
 
+void AtomicDimerTest::verifyFixedThetaRefreshPreservesVarianceSupport()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    const auto measured = [&](const gpr::Coord& position) {
+        gpr::Observation row;
+        row.R = position;
+        const auto [energy, gradient] = surface(position.row(0).transpose());
+        row.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+        row.G = gradient.transpose();
+        return row;
+    };
+    for (const bool subset: {false, true}) {
+        SCOPED_TRACE(subset);
+        initializeTriatomicDimerForHssvdTest(dimer, reference);
+        auto* model = dimer.getGPRModel();
+        model->setHssvdBackend(false);
+        model->setDisableOutputNormalization(true);
+        model->setVarianceSubsetConfigurationIds({});
+        gpr::Observation seed = surface.stencilTraining(1.5 * reference);
+        const int near_seed = static_cast<int>(seed.R.rows());
+        seed.append(measured(reference));
+        setObservedDataAndFitGPR(seed);
+        model->markHyperparametersFitted();
+        dimer.preserveSeedKernel();
+        dimer.N_obs_init = seed.R.rows();
+        dimer.hyperparameter_pool_reference_ = reference;
+        model->setVarianceSubsetFootprint(true);
+        if (subset) model->setVarianceSubsetConfigurationIds({0, near_seed});
+        const gpr::Coord query = seed.R.topRows(1);
+        Eigen::MatrixXd before, after;
+        model->calculateObservationPosteriorCovariance(query, before, false);
+        gpr::Coord nearby = reference;
+        nearby(0, 5) += 0.001;
+        dimer.all_obs.append(measured(nearby));
+        dimer.markObservedDataChanged();
+        dimer.refreshGPRModelFixedTheta();
+        model->calculateObservationPosteriorCovariance(query, after, false);
+        const Eigen::MatrixXd reduction = before - after;
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+            reduction);
+        ASSERT_EQ(spectrum.info(), Eigen::Success);
+        EXPECT_GE(spectrum.eigenvalues().minCoeff(),
+                  -1e-10 * std::max(1.0, before.norm()));
+    }
+}
+
 void AtomicDimerTest::verifyRefitChecksCurrentPosterior(
     bool curvature_contradiction)
 {
@@ -9339,6 +9387,11 @@ TEST_F(AtomicDimerTest, FixedThetaRefreshConditionsWithoutRebuild)
 TEST_F(AtomicDimerTest, FixedThetaRefreshUpdatesVarianceFootprint)
 {
     verifyFixedThetaRefreshUpdatesVarianceFootprint();
+}
+
+TEST_F(AtomicDimerTest, FixedThetaRefreshPreservesVarianceSupport)
+{
+    verifyFixedThetaRefreshPreservesVarianceSupport();
 }
 
 } /* namespace tests */
