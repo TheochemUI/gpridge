@@ -6527,8 +6527,8 @@ void AtomicDimerTest::verifyCurvatureAwareMeasuredEscape(bool turns_positive)
         const Eigen::Vector3d q = modes.transpose() * delta;
         Eigen::Vector3d gradient = eigenvalues.cwiseProduct(q);
         gradient(1) += coupling * q(2) * q(2);
-        gradient(2) += -drive + cubic * q(2) * q(2) +
-                       2.0 * coupling * q(1) * q(2);
+        gradient(2) +=
+            -drive + cubic * q(2) * q(2) + 2.0 * coupling * q(1) * q(2);
         *energy = 0.5 * q.dot(eigenvalues.cwiseProduct(q)) - drive * q(2) +
                   cubic * q(2) * q(2) * q(2) / 3.0 +
                   coupling * q(1) * q(2) * q(2);
