@@ -388,6 +388,17 @@ public:
     {
         optimization_row_pool_.clear();
     }
+    /// Keep these measured configurations in the hyperparameter subset.
+    /// Matching rows take precedence over the history pool and FPS choices.
+    /// A subset grows only when its required rows exceed the history size.
+    void setOptimizationRequiredRows(Coord positions)
+    {
+        optimization_required_positions_ = std::move(positions);
+    }
+    void clearOptimizationRequiredRows() noexcept
+    {
+        optimization_required_positions_.resize(0, 0);
+    }
     void clearModeRefitHint() noexcept
     {
         scg_opt_settings.active_parameters.clear();
@@ -3934,6 +3945,7 @@ protected:
     // A sane upper limit to prevent performance issues.
     const int max_history_ = 30;
     std::vector<bool> optimization_row_pool_;
+    Coord optimization_required_positions_;
     Observation selectOptimizationSubset(
         const Observation& full_observation) const;
     /// Rows selectOptimizationSubset would keep, in ascending order: the

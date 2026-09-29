@@ -542,11 +542,24 @@ std::vector<int> GaussianProcessRegression::selectOptimizationSubsetRows(
     const double force_threshold = std::numeric_limits<double>::infinity();
     std::vector<int> valid_indices;
     valid_indices.reserve(num_total_points);
+    std::vector<int> required_indices;
+    const bool have_required =
+        optimization_required_positions_.cols() == full_observation.R.cols();
 
     const bool pooled =
         static_cast<int>(optimization_row_pool_.size()) == num_total_points;
     for (int i = 0; i < num_total_points; ++i) {
-        if (pooled && !optimization_row_pool_[static_cast<std::size_t>(i)])
+        bool required = false;
+        if (have_required)
+            for (Eigen::Index row = 0;
+                 row < optimization_required_positions_.rows(); ++row)
+                if ((full_observation.R.row(i).array() ==
+                     optimization_required_positions_.row(row).array()).all()) {
+                    required = true;
+                    break;
+                }
+        if (!required && pooled &&
+            !optimization_row_pool_[static_cast<std::size_t>(i)])
             continue;
         double max_force = 0.0;
         for (int j = 0; j < full_observation.G.cols(); ++j) {
@@ -554,6 +567,7 @@ std::vector<int> GaussianProcessRegression::selectOptimizationSubsetRows(
         }
         if (max_force < force_threshold) {
             valid_indices.push_back(i);
+            if (required) required_indices.push_back(i);
         }
     }
 
@@ -563,19 +577,25 @@ std::vector<int> GaussianProcessRegression::selectOptimizationSubsetRows(
 
     // --- Combined Latest + Farthest Point Sampling (FPS) on VALID points ---
     aux::Distance distance_calculator;
-    std::vector<int> selected_indices;
-    std::unordered_set<int> selected_indices_set;
+    std::vector<int> selected_indices = required_indices;
+    std::unordered_set<int> selected_indices_set(required_indices.begin(),
+                                                 required_indices.end());
+    const int subset_size =
+        std::max(num_optimization_points,
+                 static_cast<int>(required_indices.size()));
 
     // 1. Start with the 'num_latest_points' most recent *valid* points.
     int actual_latest_points = std::min(num_latest_points, num_valid_points);
-    int num_fps_points_to_select =
-        std::max(0, num_optimization_points - actual_latest_points);
 
-    for (int i = 0; i < actual_latest_points; ++i) {
+    for (int i = 0; i < actual_latest_points &&
+                    static_cast<int>(selected_indices.size()) < subset_size;
+         ++i) {
         int current_idx = valid_indices[num_valid_points - 1 - i];
-        selected_indices.push_back(current_idx);
-        selected_indices_set.insert(current_idx);
+        if (selected_indices_set.insert(current_idx).second)
+            selected_indices.push_back(current_idx);
     }
+    const int num_fps_points_to_select =
+        std::max(0, subset_size - static_cast<int>(selected_indices.size()));
 
     if (num_fps_points_to_select > 0) {
         // --- FPS Implementation for the remaining points ---
