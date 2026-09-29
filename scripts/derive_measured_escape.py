@@ -37,7 +37,7 @@ assert s.diff(bounded, length) == 0
 # Energy descent can leave the force-convergence region even after the
 # transverse curvature becomes positive. Force and index need separate tests.
 x, y, z = s.symbols("x y z", real=True)
-surface = -x**2 / 2 - y**2 / 20 + y**4 / 4 + z**2 / 2
+surface = -(x**2) / 2 - y**2 / 20 + y**4 / 4 + z**2 / 2
 gradient = s.Matrix([s.diff(surface, v) for v in (x, y, z)])
 hessian = s.hessian(surface, (x, y, z))
 short = {x: 0, y: s.Rational(19, 100), z: 0}
@@ -48,11 +48,13 @@ assert abs(gradient[1].subs(short)) < threshold < abs(gradient[1].subs(long))
 assert hessian.subs(short)[0, 0] < 0
 assert hessian.subs(short)[1, 1] > 0
 assert hessian.subs(short)[2, 2] > 0
-assert s.expand(
-    (surface.subs({x: 0, y: 2 * t, z: 0})
-     - surface.subs({x: 0, y: t, z: 0}))
-    - 3 * t**2 * (5 * t**2 - s.Rational(1, 5)) / 4
-) == 0
+assert (
+    s.expand(
+        (surface.subs({x: 0, y: 2 * t, z: 0}) - surface.subs({x: 0, y: t, z: 0}))
+        - 3 * t**2 * (5 * t**2 - s.Rational(1, 5)) / 4
+    )
+    == 0
+)
 print(
     json.dumps(
         {
