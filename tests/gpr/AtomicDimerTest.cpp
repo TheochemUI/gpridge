@@ -6677,8 +6677,8 @@ void AtomicDimerTest::verifySaturatedEscapeAcquisition()
         dimer.transition_param.max_step_length = length;
         const auto before = totalRecoveryCalls(calls);
         gpr::Observation recovery;
-        EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
-                                                         oracle, recovery));
+        EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(
+            midpoint, orientation, oracle, recovery));
         EXPECT_LT(recovery.E(0), midpoint.E(0));
         EXPECT_GT((recovery.R - midpoint.R).norm(), 0.0);
         EXPECT_LT((recovery.R - midpoint.R).norm(), length);
