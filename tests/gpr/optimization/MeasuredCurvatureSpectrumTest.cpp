@@ -125,20 +125,19 @@ TEST(MeasuredCurvatureSpectrum, PriorScaleRequiresHeldOutPrediction)
     Eigen::MatrixXd action = basis;
     action.col(0) *= 0.5;
     action.col(1) *= 1.5;
-    EXPECT_DOUBLE_EQ(gpr::optim::measuredCurvaturePriorScale(identity, basis,
-                                                            action),
-                     1.0);
+    EXPECT_DOUBLE_EQ(
+        gpr::optim::measuredCurvaturePriorScale(identity, basis, action), 1.0);
     action.col(0) *= 3.0;
-    EXPECT_NEAR(gpr::optim::measuredCurvaturePriorScale(identity, basis, action),
-                1.5, 1e-15);
+    EXPECT_NEAR(
+        gpr::optim::measuredCurvaturePriorScale(identity, basis, action), 1.5,
+        1e-15);
     EXPECT_DOUBLE_EQ(gpr::optim::measuredCurvaturePriorScale(
                          identity, basis.leftCols(1), action.leftCols(1)),
                      1.0);
     Eigen::MatrixXd rank_one = identity;
     rank_one(1, 1) = 0.0;
-    EXPECT_DOUBLE_EQ(gpr::optim::measuredCurvaturePriorScale(rank_one, basis,
-                                                            action),
-                     1.0);
+    EXPECT_DOUBLE_EQ(
+        gpr::optim::measuredCurvaturePriorScale(rank_one, basis, action), 1.0);
 }
 
 TEST(MeasuredCurvatureSpectrum, UnidentifiedPriorScaleRetainsItsMagnitude)
