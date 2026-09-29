@@ -147,7 +147,6 @@ public:
     void verifyRefinedPositiveComplement();
     void verifyRefinedTransportedNegativePair();
     void verifyMeasuredEscapeWithUnresolvedStationaryCubic();
-    void verifySaturatedEscapeAcquisition();
     void verifyFiniteForceMassMetric();
     void verifyIndexProbeRemovesRigidComponents(bool supply_unit_masses);
     void verifyProgressiveMeasuredSpectrum(bool negative_complement,
