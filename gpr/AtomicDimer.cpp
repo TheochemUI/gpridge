@@ -2129,14 +2129,6 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                           further.G.allFinite() &&
                           further.E(0, 0) < recovery.E(0, 0)))
                         break;
-                    // A force-feasible escape can request its own measured
-                    // index certificate. Keep it when a longer downhill
-                    // step leaves the configured force-convergence region.
-                    if (forceNormForConvergence(recovery) <
-                            stop_citeria_dimer.force &&
-                        !(forceNormForConvergence(further) <
-                          stop_citeria_dimer.force))
-                        break;
                     recovery = further;
                 }
                 break;
@@ -5808,35 +5800,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         }
         // The timers are per outer iteration, as in the band.
         gpr::PhaseTimers::reset();
-
-        const bool recovery_below_energy_ceiling =
-            !std::isfinite(measured_energy_ceiling_) ||
-            (refit_oracle_midpoint.E.size() > 0 && E_zero_level.size() > 0 &&
-             refit_oracle_midpoint.E(0, 0) + E_zero_level(0, 0) <=
-                 measured_energy_ceiling_);
-        if (measured_recovery_pending && recovery_below_energy_ceiling &&
-            !dimerGeometriesCoincide(refit_oracle_midpoint.R, middle_point.R) &&
-            forceNormForConvergence(refit_oracle_midpoint) <
-                stop_citeria_dimer.force) {
-            // The escape has a measured force at its own geometry. Resolve
-            // its mode and index before a surrogate phase can move it.
-            middle_point = refit_oracle_midpoint;
-            orient = orient_previous;
-            measured_recovery_pending = false;
-            measured_rotation_pending = true;
-            measured_rotation_rounds_ = 0;
-            measured_rotation_stationary_ = false;
-            best_measured_rotation_residual_ =
-                std::numeric_limits<double>::infinity();
-            best_measured_rotation_angle_ =
-                std::numeric_limits<double>::infinity();
-            best_measured_rotation_curvature_ =
-                std::numeric_limits<double>::quiet_NaN();
-            best_measured_orientation_.resize(0, 0);
-            best_measured_image1_ = {};
-            log_man << "Measured escape force remains below tolerance; "
-                       "certifying its mode and index.\n";
-        }
 
         if (measured_rotation_pending) {
             bool certified =
