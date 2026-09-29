@@ -101,13 +101,16 @@ Eigen::MatrixXd assembleRadialPairCovariance(
                     static_cast<double>(-2.0L * kernel * left_projection(a));
                 result(i, (a + 1) * nr + j) =
                     static_cast<double>(2.0L * kernel * right_projection(a));
-                for (Eigen::Index b = 0; b < dof; ++b)
+            }
+            // Both the Jacobian product and the observation covariance store
+            // columns contiguously. Traverse their row indices together.
+            for (Eigen::Index b = 0; b < dof; ++b)
+                for (Eigen::Index a = 0; a < dof; ++a)
                     result((a + 1) * nl + i, (b + 1) * nr + j) =
                         static_cast<double>(
                             kernel *
                             (2.0L * jacobian_cross(a, b) -
                              4.0L * left_projection(a) * right_projection(b)));
-            }
         }
     }
     return result;
