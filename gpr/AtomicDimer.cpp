@@ -2090,7 +2090,6 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             // True curvature and a measured energy line search own this
             // step. The GP radius controls surrogate proposals only.
             (void)limitTranslationGeometry(midpoint.R, step_info, trial.R);
-            gpr::Coord limited_trial = trial.R;
             (void)retractTranslationGeometry(midpoint.R, trial.R);
             (void)limitTranslationGeometry(midpoint.R, step_info, trial.R);
             if (!trial.R.allFinite() ||
@@ -2117,12 +2116,6 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     gpr::LBFGSInfo further_info;
                     (void)limitTranslationGeometry(midpoint.R, further_info,
                                                    further.R);
-                    // A saturated ray has no new geometry to measure.
-                    // Compare its bounded Cartesian target before the
-                    // nonlinear retraction amplifies coordinate roundoff.
-                    if (dimerGeometriesCoincide(further.R, limited_trial))
-                        break;
-                    gpr::Coord limited_further = further.R;
                     (void)retractTranslationGeometry(midpoint.R, further.R);
                     (void)limitTranslationGeometry(midpoint.R, further_info,
                                                    further.R);
@@ -2137,7 +2130,6 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                           further.E(0, 0) < recovery.E(0, 0)))
                         break;
                     recovery = further;
-                    limited_trial = std::move(limited_further);
                 }
                 break;
             }
