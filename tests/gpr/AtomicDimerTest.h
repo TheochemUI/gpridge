@@ -142,7 +142,7 @@ public:
         double hidden_curvature, bool verify_trust_anchor = false,
         double quartic = 0.0, double cross_stencil_error = 0.0,
         bool verify_measured_escape_length = false,
-        double min_escape_length = 0.0);
+        double min_escape_length = 0.0, double force_limit = 0.0);
     void verifyCenteredMeasuredSpectrum();
     void verifyRefinedPositiveComplement();
     void verifyRefinedTransportedNegativePair();

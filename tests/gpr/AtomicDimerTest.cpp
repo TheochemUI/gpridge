@@ -6353,7 +6353,7 @@ gpr::Coord triatomicReference()
 void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
     double hidden_curvature, bool verify_trust_anchor, double quartic,
     double cross_stencil_error, bool verify_measured_escape_length,
-    double min_escape_length)
+    double min_escape_length, double force_limit)
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
@@ -6368,6 +6368,7 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
     dimer.setUseHssvdAnalyticCurvature(true);
     dimer.setRejectHigherIndexSurrogateConvergence(true);
     dimer.transition_param.max_step_length = 0.05;
+    if (force_limit > 0.0) dimer.stop_citeria_dimer.force = force_limit;
     gpr::Coord seed = gpr::Coord::Zero(1, reference.cols());
     seed(0, 3) = 1.0;
     seed(0, 6) = -1.0;
@@ -6460,6 +6461,19 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
         EXPECT_EQ(recovery.R, reference);
     }
     EXPECT_TRUE(dimer.curvature_requires_full_refit_);
+    if (force_limit > 0.0) {
+        EXPECT_LT(dimer.forceNormForConvergence(recovery), force_limit);
+        bool measured_lower_energy_outside_force_region = false;
+        for (Eigen::Index row = 0; row < dimer.all_obs.R.rows(); ++row) {
+            gpr::Observation trial;
+            trial.R = dimer.all_obs.R.row(row);
+            trial.G = dimer.all_obs.G.row(row);
+            if (dimer.all_obs.E.data()[row] < recovery.E(0) &&
+                dimer.forceNormForConvergence(trial) >= force_limit)
+                measured_lower_energy_outside_force_region = true;
+        }
+        EXPECT_TRUE(measured_lower_energy_outside_force_region);
+    }
 }
 
 TEST_F(AtomicDimerTest, PositiveRitzPairCannotHideNegativeComplement)
@@ -6485,6 +6499,12 @@ TEST_F(AtomicDimerTest, MeasuredIndexEscapeReanchorsItsTrustRegion)
 TEST_F(AtomicDimerTest, MeasuredNegativeModeEscapeUsesOracleAcceptance)
 {
     verifyCompleteMeasuredTransverseSpace(-0.1, true, 0.0, 0.0, true);
+}
+
+TEST_F(AtomicDimerTest, MeasuredEscapeRetainsForceFeasiblePoint)
+{
+    verifyCompleteMeasuredTransverseSpace(-0.1, false, 0.0, 0.0, false, 0.0,
+                                          0.01);
 }
 
 void AtomicDimerTest::verifyRefinedTransportedNegativePair()
