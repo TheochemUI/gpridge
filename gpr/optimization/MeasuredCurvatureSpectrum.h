@@ -207,19 +207,18 @@ inline Eigen::VectorXd measuredModeExpansion(const Eigen::MatrixXd& basis,
 /// fit. A zero or oppositely correlated prior supplies no positive scale.
 /// This calibrates probe proposals; measured actions determine the index.
 inline double measuredCurvaturePriorScale(const Eigen::MatrixXd& prior,
-                                           const Eigen::MatrixXd& basis,
-                                           const Eigen::MatrixXd& action)
+                                          const Eigen::MatrixXd& basis,
+                                          const Eigen::MatrixXd& action)
 {
     if (prior.rows() == 0 || prior.rows() != prior.cols() ||
         basis.rows() != prior.rows() || basis.cols() == 0 ||
         action.rows() != basis.rows() || action.cols() != basis.cols() ||
         !prior.allFinite() || !basis.allFinite() || !action.allFinite())
         return 1.0;
-    Eigen::MatrixXd predicted =
-        (0.5 * prior + 0.5 * prior.transpose()) * basis;
+    Eigen::MatrixXd predicted = (0.5 * prior + 0.5 * prior.transpose()) * basis;
     if (!predicted.allFinite()) return 1.0;
-    const double magnitude = std::max(predicted.cwiseAbs().maxCoeff(),
-                                       action.cwiseAbs().maxCoeff());
+    const double magnitude =
+        std::max(predicted.cwiseAbs().maxCoeff(), action.cwiseAbs().maxCoeff());
     if (!(magnitude > 0.0)) return 1.0;
     predicted /= magnitude;
     const double denominator = predicted.squaredNorm();

@@ -79,8 +79,8 @@ TEST(MeasuredCurvatureSpectrum,
     const Eigen::MatrixXd basis = Eigen::Matrix4d::Identity().leftCols(2);
     const Eigen::MatrixXd predicted = prior * basis;
     Eigen::MatrixXd noise = Eigen::MatrixXd::Ones(4, 2);
-    noise -= predicted * (predicted.cwiseProduct(noise).sum() /
-                          predicted.squaredNorm());
+    noise -= predicted *
+             (predicted.cwiseProduct(noise).sum() / predicted.squaredNorm());
     const Eigen::MatrixXd action = 2.5 * predicted + noise;
     for (const double units: {1e-150, 1.0, 1e150}) {
         SCOPED_TRACE(units);
@@ -114,8 +114,8 @@ TEST(MeasuredCurvatureSpectrum, PriorScaleCannotChangeMeasuredColumns)
     const auto measured = gpr::optim::analyzeMeasuredCurvature(basis, action);
     ASSERT_TRUE(measured.valid);
     EXPECT_GT(measured.curvatures(1), 0.0);
-    EXPECT_FALSE(gpr::optim::NegativeRitzPairRefinement{}.shouldRefine(measured,
-                                                                      20));
+    EXPECT_FALSE(
+        gpr::optim::NegativeRitzPairRefinement{}.shouldRefine(measured, 20));
 }
 
 TEST(MeasuredCurvatureSpectrum, UnidentifiedPriorScaleRetainsItsMagnitude)
@@ -124,20 +124,18 @@ TEST(MeasuredCurvatureSpectrum, UnidentifiedPriorScaleRetainsItsMagnitude)
     const Eigen::MatrixXd basis = prior.leftCols(2);
     for (const Eigen::MatrixXd action:
          {Eigen::MatrixXd(-basis), Eigen::MatrixXd::Zero(4, 2).eval()})
-        EXPECT_DOUBLE_EQ(gpr::optim::measuredCurvaturePriorScale(prior, basis,
-                                                                action),
-                         1.0);
+        EXPECT_DOUBLE_EQ(
+            gpr::optim::measuredCurvaturePriorScale(prior, basis, action), 1.0);
     EXPECT_DOUBLE_EQ(gpr::optim::measuredCurvaturePriorScale(
                          Eigen::MatrixXd::Zero(4, 4), basis, basis),
                      1.0);
-    EXPECT_DOUBLE_EQ(gpr::optim::measuredCurvaturePriorScale(prior, basis,
-                                                            basis.topRows(3)),
-                     1.0);
+    EXPECT_DOUBLE_EQ(
+        gpr::optim::measuredCurvaturePriorScale(prior, basis, basis.topRows(3)),
+        1.0);
     Eigen::MatrixXd invalid = prior;
     invalid(0, 0) = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_DOUBLE_EQ(gpr::optim::measuredCurvaturePriorScale(invalid, basis,
-                                                            basis),
-                     1.0);
+    EXPECT_DOUBLE_EQ(
+        gpr::optim::measuredCurvaturePriorScale(invalid, basis, basis), 1.0);
 }
 
 TEST(MeasuredCurvatureSpectrum,
