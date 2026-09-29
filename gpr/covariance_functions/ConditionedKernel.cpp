@@ -436,6 +436,31 @@ bool ConditionalKernelProjection::prepare(
                         valid = 0;
                         continue;
                     }
+                    if (whole_tiles) {
+                        // An observation tile occupies one process block.
+                        // Its columns are contiguous in the local matrix;
+                        // ownership and local offsets are constant per tile.
+                        const int local_row = execution->local_index_for_global(
+                            row_start, execution->block_size(),
+                            execution->myrow(), execution->nprow());
+                        const int local_col = execution->local_index_for_global(
+                            col_start, execution->block_size(),
+                            execution->mycol(), execution->npcol());
+                        for (Eigen::Index b = 0; b < channels; ++b) {
+                            double* column =
+                                local.data() + local_row +
+                                static_cast<std::size_t>(local_col + b) *
+                                    descriptor[8];
+                            for (Eigen::Index a = i == j ? b : 0; a < channels;
+                                 ++a)
+                                column[a] =
+                                    tile(a, b) +
+                                    (i == j && a == b
+                                         ? anchor_noise(a * anchor_rows_ + i)
+                                         : 0.0);
+                        }
+                        continue;
+                    }
                     for (Eigen::Index a = 0; a < channels; ++a)
                         for (Eigen::Index b = 0; b < channels; ++b) {
                             const int row = row_start + a, col = col_start + b;
