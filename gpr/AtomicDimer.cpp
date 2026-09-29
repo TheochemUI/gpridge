@@ -715,10 +715,17 @@ void AtomicDimer::synchronizeObservedData()
 #endif
 }
 
-void AtomicDimer::updateVarianceSubsetFootprint(const std::vector<bool>& pool)
+void AtomicDimer::updateVarianceSubsetFootprint(const std::vector<bool>& pool,
+                                                bool preserve_support)
 {
     if (!gpr_model->varianceSubsetFootprint()) return;
     std::vector<int> ids;
+    if (preserve_support && !pool.empty()) {
+        ids = gpr_model->varianceSubsetConfigurationIds();
+        // Fixed-parameter conditioning retains the information represented
+        // by its covariance. Empty identifiers select every training row.
+        if (ids.empty()) return;
+    }
     for (std::size_t i = 0; i < pool.size(); ++i)
         if (pool[i]) ids.push_back(static_cast<int>(i));
     gpr_model->setVarianceSubsetConfigurationIds(std::move(ids));
@@ -865,7 +872,7 @@ void AtomicDimer::refreshGPRModelFixedTheta()
     // The uncertainty subset follows measured geometry even when the kernel
     // parameters stay fixed. Conditional factors must use that same subset.
     if (gpr_model->varianceSubsetFootprint())
-        updateVarianceSubsetFootprint(hyperparameterRowPool());
+        updateVarianceSubsetFootprint(hyperparameterRowPool(), true);
     // Rows appended to a fitted, factorized posterior condition it in the
     // cost of their own count; the dense factorization is rebuilt only when
     // the fitted prefix no longer matches (rows coalesced or replaced). A
