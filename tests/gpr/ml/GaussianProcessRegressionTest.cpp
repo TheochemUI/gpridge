@@ -10439,6 +10439,84 @@ TEST(ActivePosteriorTest, SubsetMeanMatchesDenseConditionalPosterior)
     }
 }
 
+TEST(ActivePosteriorTest, NearestSubsetRetainsConditioningSupport)
+{
+    const Observation background = activePosteriorTraining();
+    Observation added;
+    added.R = h2ZblPositions(1.7);
+    added.E = EigenMatrix::Constant(1, 1, 0.49);
+    added.G = Coord::Zero(1, 6);
+    added.G(0, 0) = -1.4;
+    added.G(0, 3) = 1.4;
+    Observation full = background;
+    full.append(added);
+    for (const bool residual: {false, true}) {
+        SCOPED_TRACE(residual);
+        GaussianProcessRegression nearest, fixed;
+        configureActivePosteriorModel(nearest);
+        configureActivePosteriorModel(fixed);
+        nearest.updateModelWithFullData(background);
+        fixed.updateModelWithFullData(background);
+        nearest.setVarianceSubsetConfigurations(1);
+        fixed.setVarianceSubsetConfigurationIds({2});
+        std::shared_ptr<const KernelOperator> kernel;
+        if (residual) kernel = std::make_shared<RelativeCoordinateCorrection>();
+        ASSERT_TRUE(nearest.conditionActivePosterior(full, kernel));
+        ASSERT_TRUE(fixed.conditionActivePosterior(full, kernel));
+        Observation query;
+        query.R.resize(3, 6);
+        query.R.row(0) = h2ZblPositions(0.93);
+        query.R.row(1) = h2ZblPositions(1.15);
+        query.R.row(2) = h2ZblPositions(1.66);
+        const Eigen::VectorXd weights =
+            Eigen::VectorXd::LinSpaced(21, -0.3, 0.6);
+        const auto compare = [&] {
+            Observation actual = query, expected = query;
+            nearest.calculatePotentialDispatched(actual);
+            fixed.calculatePotentialDispatched(expected);
+            EXPECT_LT((actual.E - expected.E).norm(), 2e-10);
+            EXPECT_LT((actual.G - expected.G).norm(), 2e-10);
+            EigenMatrix actual_covariance, expected_covariance;
+            nearest.calculateObservationPosteriorCovariance(query.R,
+                                                            actual_covariance);
+            fixed.calculateObservationPosteriorCovariance(query.R,
+                                                          expected_covariance);
+            EXPECT_LT((actual_covariance - expected_covariance).norm(), 2e-10);
+            nearest.calculateVarianceDispatched(actual);
+            fixed.calculateVarianceDispatched(expected);
+            EXPECT_LT((actual.E - expected.E).norm(), 2e-10);
+            EXPECT_LT((actual.G - expected.G).norm(), 2e-10);
+            EXPECT_NEAR(nearest.calculateObservationFunctionalVariance(query.R,
+                                                                       weights),
+                        weights.dot(expected_covariance * weights), 2e-10);
+            const auto reduction =
+                nearest.calculateObservationForceVarianceReduction(
+                    query.R, 0, {1, 2}, 0.02);
+            const auto reference = jointObservationForceVarianceReduction(
+                expected_covariance, 3, 6, 0, {1, 2}, 0.02);
+            ASSERT_TRUE(reduction);
+            ASSERT_TRUE(reference);
+            EXPECT_NEAR(reduction->variance_reduction,
+                        reference->variance_reduction, 2e-10);
+        };
+        compare();
+        // Query controls apply at reconditioning; the retained factor and
+        // all its predictions continue to use their captured background.
+        nearest.setVarianceSubsetConfigurationIds({0});
+        compare();
+        ASSERT_TRUE(nearest.refreshActivePosterior(full));
+        fixed.setVarianceSubsetConfigurationIds({0});
+        ASSERT_TRUE(fixed.refreshActivePosterior(full));
+        compare();
+        nearest.setVarianceSubsetConfigurations(0);
+        nearest.setVarianceSubsetConfigurationIds({});
+        fixed.setVarianceSubsetConfigurationIds({});
+        ASSERT_TRUE(nearest.refreshActivePosterior(full));
+        ASSERT_TRUE(fixed.conditionActivePosterior(full, kernel));
+        compare();
+    }
+}
+
 TEST(ActivePosteriorTest, ExtendedBackgroundMatchesFreshConditionalPosterior)
 {
     for (const bool spectral: {false, true}) {
