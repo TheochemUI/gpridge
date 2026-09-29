@@ -2101,15 +2101,11 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 trial.G.allFinite() && trial.E(0, 0) < midpoint.E(0, 0)) {
                 recovery = trial;
                 escaped = true;
-                // Follow the measured descent along the mode while the
-                // energy keeps falling, doubling the displacement. A
-                // weak negative mode (10_ene: -0.0024 eV/A^2) descends by
-                // 3e-6 eV over the first 0.05 A; a refit cannot represent
-                // that curvature and the dimer climbs back to the same
-                // point, spending ninety oracle calls per cycle. Walking
-                // the mode on the true surface until the energy rises
-                // lands where its curvature has turned, and the retained
-                // rows span the mode.
+                gpr::Observation previous_recovery = midpoint;
+                // Double the displacement while measured energy falls.
+                // A positive force secant can request a fresh index check
+                // inside the force-convergence region; it does not certify
+                // the Hessian at the endpoint of that secant.
                 for (double next = 2.0 * length;; next *= 2.0) {
                     gpr::Observation further;
                     further.R = midpoint.R + sign * next * escape.transpose();
@@ -2129,6 +2125,17 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                           further.G.allFinite() &&
                           further.E(0, 0) < recovery.E(0, 0)))
                         break;
+                    const double secant =
+                        (recovery.G.row(0) - previous_recovery.G.row(0))
+                            .dot(recovery.R.row(0) -
+                                 previous_recovery.R.row(0));
+                    if (secant > 0.0 &&
+                        forceNormForConvergence(recovery) <
+                            stop_citeria_dimer.force &&
+                        !(forceNormForConvergence(further) <
+                          stop_citeria_dimer.force))
+                        break;
+                    previous_recovery = recovery;
                     recovery = further;
                 }
                 break;
@@ -5800,6 +5807,57 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         }
         // The timers are per outer iteration, as in the band.
         gpr::PhaseTimers::reset();
+
+        const bool recovery_below_energy_ceiling =
+            !std::isfinite(measured_energy_ceiling_) ||
+            (refit_oracle_midpoint.E.size() > 0 && E_zero_level.size() > 0 &&
+             refit_oracle_midpoint.E(0, 0) + E_zero_level(0, 0) <=
+                 measured_energy_ceiling_);
+        if (measured_recovery_pending && recovery_below_energy_ceiling &&
+            !dimerGeometriesCoincide(refit_oracle_midpoint.R, middle_point.R) &&
+            forceNormForConvergence(refit_oracle_midpoint) <
+                stop_citeria_dimer.force) {
+            // A measured escape can satisfy the force criterion without
+            // another surrogate phase. Its index stencil supplies the mode
+            // and Hessian actions for any remaining rotation.
+            middle_point = refit_oracle_midpoint;
+            orient = orient_previous;
+            measured_recovery_pending = false;
+            measured_rotation_pending = true;
+            measured_rotation_rounds_ = 0;
+            measured_rotation_stationary_ = false;
+            best_measured_rotation_residual_ =
+                std::numeric_limits<double>::infinity();
+            best_measured_rotation_angle_ =
+                std::numeric_limits<double>::infinity();
+            best_measured_rotation_curvature_ =
+                std::numeric_limits<double>::quiet_NaN();
+            best_measured_orientation_.resize(0, 0);
+            best_measured_image1_ = {};
+            latest_mode_curvature_ = std::numeric_limits<double>::quiet_NaN();
+            latest_mode_curvature_resolution_ = 0.0;
+            final_rotation_omega_ = std::numeric_limits<double>::infinity();
+            final_rotation_residual_ = std::numeric_limits<double>::infinity();
+            log_man << "Measured escape force remains below tolerance; "
+                       "certifying its mode and index.\n";
+            gpr::Observation recovery;
+            if (resolve_terminal_index(recovery)) {
+                if (measuredModeIsCertified()) {
+                    curvature = latest_mode_curvature_;
+                    R_latest_conv = middle_point.R;
+                    orient_latest_conv = orient;
+                    final_converged_ = true;
+                    relaxation_termination_reason_ =
+                        DimerRelaxationTerminationReason::ForceConverged;
+                    break;
+                }
+            } else {
+                const bool moved =
+                    !dimerGeometriesCoincide(recovery.R, middle_point.R);
+                retain_measured_recovery(recovery);
+                if (moved) continue;
+            }
+        }
 
         if (measured_rotation_pending) {
             bool certified =
