@@ -6435,6 +6435,71 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       RequiredRefitRowsPreserveTheMeasuredStencil)
+{
+    initialize(InputParameters{}, makeH2ZblConfig());
+    setOptimizationSubsetHistory(5);
+    const auto observation = makeH2HarmonicObservation(
+        {0.7, 0.8, 0.9, 1.0, 1.0001, 1.0002, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7},
+        5.0, 0.74);
+    Coord required(4, observation.R.cols());
+    required.row(0) = observation.R.row(0);
+    required.bottomRows(3) = observation.R.middleRows(3, 3);
+    setOptimizationRequiredRows(required);
+    const auto selected = selectOptimizationSubsetRows(observation);
+    const std::vector<int> expected{0, 3, 4, 5, 11};
+    EXPECT_EQ(selected, expected);
+    const auto subset = selectOptimizationSubset(observation);
+    ASSERT_EQ(subset.R.rows(), expected.size());
+    for (Eigen::Index row = 0; row < subset.R.rows(); ++row) {
+        EXPECT_EQ(subset.R.row(row), observation.R.row(expected[row]));
+        EXPECT_EQ(subset.G.row(row), observation.G.row(expected[row]));
+        EXPECT_EQ(subset.E(row, 0), observation.E(expected[row], 0));
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       RequiredRefitRowsOverrideTheHistoryPoolAndCapacity)
+{
+    initialize(InputParameters{}, makeH2ZblConfig());
+    setOptimizationSubsetHistory(2);
+    const auto observation =
+        makeH2HarmonicObservation({0.7, 0.8, 0.9, 1.0, 1.1, 1.2}, 5.0, 0.74);
+    setOptimizationRowPool({false, false, false, false, true, true});
+    setOptimizationRequiredRows(observation.R.topRows(3));
+    EXPECT_EQ(selectOptimizationSubsetRows(observation),
+              (std::vector<int>{0, 1, 2}));
+    EXPECT_EQ(getOptimizationSubsetHistory(), 2);
+    clearOptimizationRequiredRows();
+    EXPECT_EQ(selectOptimizationSubsetRows(observation),
+              (std::vector<int>{4, 5}));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       RequiredRefitRowsMatchAnAnchorPrefixAndIgnoreAbsentRows)
+{
+    initialize(InputParameters{}, makeH2ZblConfig());
+    setOptimizationSubsetHistory(2);
+    const auto observation =
+        makeH2HarmonicObservation({0.7, 0.8, 0.9, 1.0, 1.1, 1.2}, 5.0, 0.74);
+    Coord required(2, observation.R.cols());
+    required.row(0) = observation.R.row(0);
+    required.row(1) = observation.R.row(5);
+    setOptimizationRequiredRows(required);
+    Observation anchors;
+    anchors.R = observation.R.topRows(4);
+    anchors.G = observation.G.topRows(4);
+    anchors.E = observation.E.topRows(4).transpose();
+    EXPECT_EQ(selectOptimizationSubsetRows(anchors),
+              (std::vector<int>{0, 3}));
+    const auto subset = selectOptimizationSubset(anchors);
+    ASSERT_EQ(subset.E.rows(), 1);
+    ASSERT_EQ(subset.E.cols(), 2);
+    EXPECT_DOUBLE_EQ(subset.E(0, 0), anchors.E(0, 0));
+    EXPECT_DOUBLE_EQ(subset.E(0, 1), anchors.E(0, 3));
+}
+
+TEST_F(GaussianProcessRegressionTest,
        StoredAndStreamedGeometryGiveTheSameObjective)
 {
     // A stored geometry applies its per-block derivative tensors; a
