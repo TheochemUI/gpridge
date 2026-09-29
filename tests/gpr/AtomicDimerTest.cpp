@@ -6487,6 +6487,95 @@ TEST_F(AtomicDimerTest, MeasuredNegativeModeEscapeUsesOracleAcceptance)
     verifyCompleteMeasuredTransverseSpace(-0.1, true, 0.0, 0.0, true);
 }
 
+void AtomicDimerTest::verifyCurvatureAwareMeasuredEscape(bool turns_positive)
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surrogate(reference, {-0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    const gpr::Observation training = surrogate.stencilTraining(reference);
+    setObservedDataAndFitGPR(training);
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    dimer.transition_param.max_step_length = 0.05;
+    dimer.stop_citeria_dimer.force = turns_positive ? 0.012 : 0.01;
+    gpr::Coord seed = gpr::Coord::Zero(1, reference.cols());
+    seed(0, 3) = 1.0;
+    seed(0, 6) = -1.0;
+    seed.normalize();
+    gpr::Coord orientation = estimateLowestModeFromGP(reference, seed);
+    ASSERT_TRUE(dimer.surrogate_spectrum_.valid);
+    const Eigen::MatrixXd modes = dimer.surrogate_spectrum_.modes;
+    ASSERT_EQ(modes.cols(), 3);
+    const double drive = turns_positive ? 0.014 : 0.0;
+    const double cubic = turns_positive ? 0.5 : 0.0;
+    const double coupling = turns_positive ? 0.5 : 0.0;
+    const Eigen::Vector3d eigenvalues(-2.0, 1.0,
+                                      turns_positive ? -0.001 : -0.1);
+    std::size_t measured = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++measured;
+        const Eigen::VectorXd delta =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
+            reference.row(0).transpose();
+        const Eigen::Vector3d q = modes.transpose() * delta;
+        Eigen::Vector3d gradient = eigenvalues.cwiseProduct(q);
+        gradient(1) += coupling * q(2) * q(2);
+        gradient(2) += -drive + cubic * q(2) * q(2) +
+                       2.0 * coupling * q(1) * q(2);
+        *energy = 0.5 * q.dot(eigenvalues.cwiseProduct(q)) - drive * q(2) +
+                  cubic * q(2) * q(2) * q(2) / 3.0 +
+                  coupling * q(1) * q(2) * q(2);
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -modes * gradient;
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = -drive * modes.col(2).transpose();
+    dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
+    dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
+    gpr::Observation recovery;
+    EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                     oracle, recovery));
+    EXPECT_LT(recovery.E(0), midpoint.E(0));
+    EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(measured));
+    if (turns_positive) {
+        EXPECT_LT(dimer.forceNormForConvergence(recovery),
+                  dimer.stop_citeria_dimer.force);
+        bool lower_energy_outside_force_region = false;
+        for (Eigen::Index row = 0; row < dimer.all_obs.R.rows(); ++row) {
+            gpr::Observation trial;
+            trial.R = dimer.all_obs.R.row(row);
+            trial.G = dimer.all_obs.G.row(row);
+            if (dimer.all_obs.E.data()[row] < recovery.E(0) &&
+                dimer.forceNormForConvergence(trial) >=
+                    dimer.stop_citeria_dimer.force)
+                lower_energy_outside_force_region = true;
+        }
+        EXPECT_TRUE(lower_energy_outside_force_region);
+    } else {
+        EXPECT_GE(dimer.forceNormForConvergence(recovery),
+                  dimer.stop_citeria_dimer.force);
+        EXPECT_GT((recovery.R - reference).norm(), 0.1);
+    }
+}
+
+TEST_F(AtomicDimerTest, PositiveEscapeSecantRetainsForceFeasiblePoint)
+{
+    verifyCurvatureAwareMeasuredEscape(true);
+}
+
+TEST_F(AtomicDimerTest, NegativeEscapeSecantsContinueMeasuredDescent)
+{
+    verifyCurvatureAwareMeasuredEscape(false);
+}
+
 void AtomicDimerTest::verifyRefinedTransportedNegativePair()
 {
     initializeRecoveryCommunicator();
