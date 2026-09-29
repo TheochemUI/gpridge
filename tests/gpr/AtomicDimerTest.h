@@ -143,7 +143,6 @@ public:
         double quartic = 0.0, double cross_stencil_error = 0.0,
         bool verify_measured_escape_length = false,
         double min_escape_length = 0.0);
-    void verifyCurvatureAwareMeasuredEscape(bool turns_positive);
     void verifyCenteredMeasuredSpectrum();
     void verifyRefinedPositiveComplement();
     void verifyRefinedTransportedNegativePair();
