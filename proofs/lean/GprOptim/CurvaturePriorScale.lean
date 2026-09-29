@@ -9,6 +9,12 @@ theorem loss_gap (A B C a : ℝ) (hA : A ≠ 0) :
     loss A B C a - loss A B C (B / A) = A * (a - B / A) ^ 2 := by
   unfold loss
   field_simp
+  ring
+
+theorem leave_one_direction_out (A B Aj Bj : ℝ)
+    (hA : A ≠ 0) (hAj : A - Aj ≠ 0) :
+    (B - Bj) / (A - Aj) - B / A = (B / A * Aj - Bj) / (A - Aj) := by
+  field_simp
   <;> ring
 
 theorem positive_fit_minimizes (A B C a : ℝ) (hA : 0 < A) :
