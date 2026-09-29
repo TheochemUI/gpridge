@@ -202,6 +202,37 @@ inline Eigen::VectorXd measuredModeExpansion(const Eigen::MatrixXd& basis,
     return direction / norm;
 }
 
+/// Positive least-squares scale of a prior's measured Hessian actions.
+/// Orthogonal changes of physical basis and curvature units preserve this
+/// fit. A zero or oppositely correlated prior supplies no positive scale.
+/// This calibrates probe proposals; measured actions determine the index.
+inline double measuredCurvaturePriorScale(const Eigen::MatrixXd& prior,
+                                           const Eigen::MatrixXd& basis,
+                                           const Eigen::MatrixXd& action)
+{
+    if (prior.rows() == 0 || prior.rows() != prior.cols() ||
+        basis.rows() != prior.rows() || basis.cols() == 0 ||
+        action.rows() != basis.rows() || action.cols() != basis.cols() ||
+        !prior.allFinite() || !basis.allFinite() || !action.allFinite())
+        return 1.0;
+    Eigen::MatrixXd predicted =
+        (0.5 * prior + 0.5 * prior.transpose()) * basis;
+    if (!predicted.allFinite()) return 1.0;
+    const double magnitude = std::max(predicted.cwiseAbs().maxCoeff(),
+                                       action.cwiseAbs().maxCoeff());
+    if (!(magnitude > 0.0)) return 1.0;
+    predicted /= magnitude;
+    const double denominator = predicted.squaredNorm();
+    if (!(denominator > 0.0)) return 1.0;
+    const double scale =
+        (predicted.array() * (action / magnitude).array()).sum() / denominator;
+    if (!(scale > 0.0) || !std::isfinite(scale) ||
+        (scale > 1.0 && prior.cwiseAbs().maxCoeff() >
+                            std::numeric_limits<double>::max() / scale))
+        return 1.0;
+    return scale;
+}
+
 /// Least-change symmetric completion of measured columns over a prior.
 /// An orthonormal basis fixes its measured block and cross terms; the
 /// unmeasured block keeps the prior. Incompatible columns are symmetrized
