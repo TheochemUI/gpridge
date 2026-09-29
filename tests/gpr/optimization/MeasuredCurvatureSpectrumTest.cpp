@@ -68,6 +68,79 @@ TEST(MeasuredCurvatureSpectrum, RejectedPairDoesNotHideNewNegativeEvidence)
 }
 
 TEST(MeasuredCurvatureSpectrum,
+     PriorScalePreservesUnitsAndOrthogonalCoordinates)
+{
+    Eigen::Matrix4d rotation = Eigen::Matrix4d::Identity();
+    rotation.block<2, 2>(1, 1) << 0.6, -0.8, 0.8, 0.6;
+    Eigen::Matrix2d column_rotation;
+    column_rotation << 0.8, -0.6, 0.6, 0.8;
+    Eigen::Matrix4d prior;
+    prior << -4, 2, 3, 4, 2, 1, 5, 6, 3, 5, 7, 8, 4, 6, 8, 9;
+    const Eigen::MatrixXd basis = Eigen::Matrix4d::Identity().leftCols(2);
+    const Eigen::MatrixXd predicted = prior * basis;
+    Eigen::MatrixXd noise = Eigen::MatrixXd::Ones(4, 2);
+    noise -= predicted * (predicted.cwiseProduct(noise).sum() /
+                          predicted.squaredNorm());
+    const Eigen::MatrixXd action = 2.5 * predicted + noise;
+    for (const double units: {1e-150, 1.0, 1e150}) {
+        SCOPED_TRACE(units);
+        const double gain = gpr::optim::measuredCurvaturePriorScale(
+            units * prior, basis, units * action);
+        EXPECT_NEAR(gain, 2.5, 2e-15);
+        EXPECT_NEAR(gpr::optim::measuredCurvaturePriorScale(
+                        units * rotation * prior * rotation.transpose(),
+                        rotation * basis * column_rotation,
+                        units * rotation * action * column_rotation),
+                    gain, 2e-15);
+        const double error = (action - gain * predicted).squaredNorm();
+        EXPECT_LT(error, (action - (gain - 0.1) * predicted).squaredNorm());
+        EXPECT_LT(error, (action - (gain + 0.1) * predicted).squaredNorm());
+    }
+}
+
+TEST(MeasuredCurvatureSpectrum, PriorScaleCannotChangeMeasuredColumns)
+{
+    Eigen::Matrix4d prior;
+    prior << -4, 2, 3, 4, 2, 1, 5, 6, 3, 5, 7, 8, 4, 6, 8, 9;
+    const Eigen::MatrixXd basis = Eigen::Matrix4d::Identity().leftCols(2);
+    const Eigen::MatrixXd action = 3.0 * prior * basis;
+    const double gain =
+        gpr::optim::measuredCurvaturePriorScale(prior, basis, action);
+    ASSERT_NEAR(gain, 3.0, 1e-15);
+    const Eigen::MatrixXd completed =
+        gpr::optim::completeMeasuredHessian(gain * prior, basis, action);
+    EXPECT_LT((completed * basis - action).norm(), 1e-13);
+    EXPECT_LT((completed - 3.0 * prior).norm(), 1e-13);
+    const auto measured = gpr::optim::analyzeMeasuredCurvature(basis, action);
+    ASSERT_TRUE(measured.valid);
+    EXPECT_GT(measured.curvatures(1), 0.0);
+    EXPECT_FALSE(gpr::optim::NegativeRitzPairRefinement{}.shouldRefine(measured,
+                                                                      20));
+}
+
+TEST(MeasuredCurvatureSpectrum, UnidentifiedPriorScaleRetainsItsMagnitude)
+{
+    const Eigen::MatrixXd prior = Eigen::MatrixXd::Identity(4, 4);
+    const Eigen::MatrixXd basis = prior.leftCols(2);
+    for (const Eigen::MatrixXd action:
+         {Eigen::MatrixXd(-basis), Eigen::MatrixXd::Zero(4, 2).eval()})
+        EXPECT_DOUBLE_EQ(gpr::optim::measuredCurvaturePriorScale(prior, basis,
+                                                                action),
+                         1.0);
+    EXPECT_DOUBLE_EQ(gpr::optim::measuredCurvaturePriorScale(
+                         Eigen::MatrixXd::Zero(4, 4), basis, basis),
+                     1.0);
+    EXPECT_DOUBLE_EQ(gpr::optim::measuredCurvaturePriorScale(prior, basis,
+                                                            basis.topRows(3)),
+                     1.0);
+    Eigen::MatrixXd invalid = prior;
+    invalid(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_DOUBLE_EQ(gpr::optim::measuredCurvaturePriorScale(invalid, basis,
+                                                            basis),
+                     1.0);
+}
+
+TEST(MeasuredCurvatureSpectrum,
      CompletionPreservesMeasuredColumnsAndPriorComplement)
 {
     Eigen::Matrix4d rotation = Eigen::Matrix4d::Identity();

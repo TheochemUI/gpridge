@@ -1,0 +1,14 @@
+/* Binary64 scaled inner products recover a positive curvature proposal gain. */
+prec = 200!;
+for units in [|1e-150, 1, 1e150|] do {
+    p = round(7*units, D, RN);
+    y = round(35/2*units, D, RN);
+    pn = round(p/y, D, RN);
+    numerator = pn;
+    denominator = round(pn*pn, D, RN);
+    gain = round(numerator/denominator, D, RN);
+    print("CHECK scale_invariance", abs(gain - 5/2) < 1b-48);
+    print("CHECK positive_scale", gain > 0);
+    print("CHECK action_fit", abs(gain*p-y) < abs(y)*1b-48);
+};
+quit;
