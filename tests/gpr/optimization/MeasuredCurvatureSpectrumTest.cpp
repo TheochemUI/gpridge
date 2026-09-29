@@ -138,6 +138,28 @@ TEST(MeasuredCurvatureSpectrum, UnidentifiedPriorScaleRetainsItsMagnitude)
         gpr::optim::measuredCurvaturePriorScale(invalid, basis, basis), 1.0);
 }
 
+TEST(MeasuredCurvatureSpectrum, PriorScaleRemovesArtificialNegativeCompletion)
+{
+    Eigen::Matrix3d hessian;
+    hessian << -4, 0, 0, 0, 1, 2, 0, 2, 5;
+    const Eigen::MatrixXd prior = 0.5 * hessian;
+    const Eigen::MatrixXd basis = Eigen::Matrix3d::Identity().leftCols(2);
+    const Eigen::MatrixXd action = hessian * basis;
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> raw(
+        gpr::optim::completeMeasuredHessian(prior, basis, action));
+    ASSERT_EQ(raw.info(), Eigen::Success);
+    EXPECT_LT(raw.eigenvalues()(1), 0.0);
+    const double gain =
+        gpr::optim::measuredCurvaturePriorScale(prior, basis, action);
+    ASSERT_NEAR(gain, 2.0, 1e-15);
+    const Eigen::MatrixXd completed =
+        gpr::optim::completeMeasuredHessian(gain * prior, basis, action);
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> scaled(completed);
+    ASSERT_EQ(scaled.info(), Eigen::Success);
+    EXPECT_GT(scaled.eigenvalues()(1), 0.17);
+    EXPECT_LT((completed - hessian).norm(), 1e-14);
+}
+
 TEST(MeasuredCurvatureSpectrum,
      CompletionPreservesMeasuredColumnsAndPriorComplement)
 {
