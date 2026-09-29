@@ -5834,31 +5834,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 std::numeric_limits<double>::quiet_NaN();
             best_measured_orientation_.resize(0, 0);
             best_measured_image1_ = {};
-            latest_mode_curvature_ = std::numeric_limits<double>::quiet_NaN();
-            latest_mode_curvature_resolution_ = 0.0;
-            final_rotation_omega_ = std::numeric_limits<double>::infinity();
-            final_rotation_residual_ = std::numeric_limits<double>::infinity();
             log_man << "Measured escape force remains below tolerance; "
                        "certifying its mode and index.\n";
-            gpr::Observation recovery;
-            if (resolve_terminal_index(recovery)) {
-                // A complete index stencil supplies the measured lowest
-                // mode and Hessian actions for any remaining rotation.
-                if (measuredModeIsCertified()) {
-                    curvature = latest_mode_curvature_;
-                    R_latest_conv = middle_point.R;
-                    orient_latest_conv = orient;
-                    final_converged_ = true;
-                    relaxation_termination_reason_ =
-                        DimerRelaxationTerminationReason::ForceConverged;
-                    break;
-                }
-            } else {
-                const bool moved =
-                    !dimerGeometriesCoincide(recovery.R, middle_point.R);
-                retain_measured_recovery(recovery);
-                if (moved) continue;
-            }
         }
 
         if (measured_rotation_pending) {
