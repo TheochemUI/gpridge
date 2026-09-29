@@ -1783,17 +1783,10 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 measured.curvatures(0) < -measured.resolution &&
                 measured.curvatures(1) > measured.resolution) {
                 bool acquire_next = complement_is_mandatory;
-                // Systematic stiffness error belongs in the proposal mean.
-                // Its scalar fit uses only acquired actions; the measured
-                // Ritz spectrum and full-span requirement retain their signs.
-                const double prior_scale =
-                    gpr::optim::measuredCurvaturePriorScale(
-                        prior, measured_basis, measured_action);
-                const Eigen::MatrixXd proposal_prior = prior_scale * prior;
                 if (!acquire_next) {
                     const Eigen::MatrixXd completed =
                         gpr::optim::completeMeasuredHessian(
-                            proposal_prior, measured_basis, measured_action);
+                            prior, measured_basis, measured_action);
                     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> proposed;
                     if (completed.rows() == dimension)
                         proposed.compute(completed, Eigen::EigenvaluesOnly);
@@ -1817,7 +1810,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         gpr::optim::nextMeasuredCurvatureDirection(
                             measured_basis, measured_action, measured,
                             Eigen::MatrixXd::Identity(dimension, dimension), {},
-                            proposal_prior);
+                            prior);
                     if (next.size() != dimension || !measure_column(next))
                         return false;
                     continue;
