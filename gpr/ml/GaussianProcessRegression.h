@@ -1751,6 +1751,11 @@ public:
         ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
         variance_subset_forced_ids_ = std::move(ids);
     }
+    [[nodiscard]] const std::vector<int>& varianceSubsetConfigurationIds()
+        const noexcept
+    {
+        return variance_subset_forced_ids_;
+    }
     [[nodiscard]] std::size_t varianceSubsetQueriesForTesting() const noexcept
     {
         return variance_subset_queries_;
