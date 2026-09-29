@@ -6459,6 +6459,23 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       RequiredRefitRowsPreserveTheLatestPointCapacity)
+{
+    initialize(InputParameters{}, makeH2ZblConfig());
+    setOptimizationSubsetHistory(1);
+    const auto observation =
+        makeH2HarmonicObservation({0.7, 0.8, 0.9, 1.0, 1.1, 1.2}, 5.0, 0.74);
+    EXPECT_EQ(selectOptimizationSubsetRows(observation),
+              (std::vector<int>{4, 5}));
+    setOptimizationRequiredRows(observation.R.topRows(1));
+    EXPECT_EQ(selectOptimizationSubsetRows(observation),
+              (std::vector<int>{0, 5}));
+    clearOptimizationRequiredRows();
+    EXPECT_EQ(selectOptimizationSubsetRows(observation),
+              (std::vector<int>{4, 5}));
+}
+
+TEST_F(GaussianProcessRegressionTest,
        RequiredRefitRowsOverrideTheHistoryPoolAndCapacity)
 {
     initialize(InputParameters{}, makeH2ZblConfig());
