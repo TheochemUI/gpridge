@@ -80,8 +80,8 @@ Eigen::MatrixXd assembleRadialPairCovariance(
                 left_rows[i], right_rows[j],
                 [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
                     const Eigen::Index type = a ? a->type : b->type;
-                    const long double inverse = inverse_lengths(
-                        inverse_lengths.size() == 1 ? 0 : type);
+                    const long double inverse =
+                        inverse_lengths(inverse_lengths.size() == 1 ? 0 : type);
                     const long double delta =
                         (a ? a->value : 0.0L) - (b ? b->value : 0.0L);
                     squared_distance += inverse * delta * delta;
@@ -154,8 +154,8 @@ Eigen::MatrixXd Sexpat::jointEnergyGradientCrossCovariance(
         radialPairFeatures(right_positions, primitive_->conf_info);
     return assembleRadialPairCovariance(
         left_rows, right_rows, dof,
-        inverseSquaredLengths(Eigen::Map<const Eigen::VectorXd>(
-            lengths.data(), lengths.size())),
+        inverseSquaredLengths(
+            Eigen::Map<const Eigen::VectorXd>(lengths.data(), lengths.size())),
         primitive_->magnSigma2);
 }
 
@@ -181,9 +181,9 @@ KernelOperator::JointCovarianceTileFunction Sexpat::prepareJointCovarianceTiles(
         if (i < 0 || j < 0 || i >= count || j >= count)
             throw std::out_of_range("pair covariance tile index is invalid");
         const std::span<const CutoffPairFeatures> span(rows);
-        return assembleRadialPairCovariance(
-            span.subspan(i, 1), span.subspan(j, 1), dof, inverse_lengths,
-            magnitude);
+        return assembleRadialPairCovariance(span.subspan(i, 1),
+                                            span.subspan(j, 1), dof,
+                                            inverse_lengths, magnitude);
     };
 }
 
