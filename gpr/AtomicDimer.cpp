@@ -915,6 +915,8 @@ bool AtomicDimer::refreshGPRModelFixedThetaIfObjectiveStationary()
         gpr_model->refreshFullDataPosteriorIfObjectiveStationary(all_obs,
                                                                  &shift_norm);
     if (!refreshed) return false;
+    if (gpr_model->varianceSubsetFootprint())
+        updateVarianceSubsetFootprint(hyperparameterRowPool(), true);
 
     markGPRModelOptimizedForObservedData();
     ++fixed_theta_refresh_calls_;
