@@ -734,8 +734,26 @@ void AtomicDimer::optimizeGPRModel()
         gpr_model->setVarianceSubsetConfigurationIds(std::move(ids));
     }
     gpr_model->setOptimizationRowPool(pool);
+    // The fit must see the measurements that requested it and the accepted
+    // center. Geometric coverage alone can omit a short curvature stencil
+    // or the center retained across several rejected trials.
+    gpr::Coord required = refit_oracle_batch_.R;
+    if (measured_trial_anchor_.rows() == 1 &&
+        measured_trial_anchor_.cols() == all_obs.R.cols()) {
+        const Eigen::Index rows = required.rows();
+        required.conservativeResize(rows + 1, all_obs.R.cols());
+        required.row(rows) = measured_trial_anchor_.row(0);
+    }
+    gpr_model->setOptimizationRequiredRows(std::move(required));
+    struct FitRowsLease {
+        gpr::GaussianProcessRegression& model;
+        ~FitRowsLease()
+        {
+            model.clearOptimizationRowPool();
+            model.clearOptimizationRequiredRows();
+        }
+    } fit_rows_lease{*gpr_model};
     gpr_model->optimize(all_obs);
-    gpr_model->clearOptimizationRowPool();
     markGPRModelOptimizedForObservedData();
     if (!profile_phase_timing_) return;
 
