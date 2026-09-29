@@ -205,13 +205,14 @@ inline Eigen::VectorXd measuredModeExpansion(const Eigen::MatrixXd& basis,
 /// Positive least-squares scale of a prior's measured Hessian actions.
 /// Orthogonal changes of physical basis and curvature units preserve this
 /// fit. A zero or oppositely correlated prior supplies no positive scale.
+/// Leave-one-direction-out prediction must improve on the unscaled prior.
 /// This calibrates probe proposals; measured actions determine the index.
 inline double measuredCurvaturePriorScale(const Eigen::MatrixXd& prior,
                                           const Eigen::MatrixXd& basis,
                                           const Eigen::MatrixXd& action)
 {
     if (prior.rows() == 0 || prior.rows() != prior.cols() ||
-        basis.rows() != prior.rows() || basis.cols() == 0 ||
+        basis.rows() != prior.rows() || basis.cols() < 2 ||
         action.rows() != basis.rows() || action.cols() != basis.cols() ||
         !prior.allFinite() || !basis.allFinite() || !action.allFinite())
         return 1.0;
@@ -221,13 +222,35 @@ inline double measuredCurvaturePriorScale(const Eigen::MatrixXd& prior,
         std::max(predicted.cwiseAbs().maxCoeff(), action.cwiseAbs().maxCoeff());
     if (!(magnitude > 0.0)) return 1.0;
     predicted /= magnitude;
+    const Eigen::MatrixXd measured = action / magnitude;
     const double denominator = predicted.squaredNorm();
     if (!(denominator > 0.0)) return 1.0;
     const double scale =
-        (predicted.array() * (action / magnitude).array()).sum() / denominator;
+        predicted.cwiseProduct(measured).sum() / denominator;
     if (!(scale > 0.0) || !std::isfinite(scale) ||
         (scale > 1.0 && prior.cwiseAbs().maxCoeff() >
                             std::numeric_limits<double>::max() / scale))
+        return 1.0;
+    const Eigen::VectorXd column_norms = predicted.colwise().squaredNorm();
+    const Eigen::VectorXd column_products =
+        predicted.cwiseProduct(measured).colwise().sum();
+    const double numerator = column_products.sum();
+    double predicted_error = 0.0;
+    const double roundoff = 64.0 * std::numeric_limits<double>::epsilon() *
+                            predicted.size();
+    for (Eigen::Index j = 0; j < basis.cols(); ++j) {
+        const double remaining = denominator - column_norms(j);
+        if (!(remaining > roundoff * denominator)) return 1.0;
+        const double held_out_scale =
+            (numerator - column_products(j)) / remaining;
+        if (!(held_out_scale > 0.0) || !std::isfinite(held_out_scale))
+            return 1.0;
+        predicted_error +=
+            (measured.col(j) - held_out_scale * predicted.col(j)).squaredNorm();
+    }
+    const double unscaled_error = (measured - predicted).squaredNorm();
+    if (!(predicted_error + roundoff * (predicted_error + unscaled_error) <
+          unscaled_error))
         return 1.0;
     return scale;
 }

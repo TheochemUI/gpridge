@@ -14,6 +14,13 @@ assert s.expand(loss - (C - 2 * a * B + a**2 * A)) == 0
 assert s.simplify(s.diff(loss, a).subs(a, B / A)) == 0
 assert s.simplify(loss - loss.subs(a, B / A) - A * (a - B / A) ** 2) == 0
 
+total_norm, total_product, column_norm, column_product = s.symbols("A B Aj Bj")
+fitted = total_product / total_norm
+leave_one_out = (total_product - column_product) / (total_norm - column_norm)
+assert s.simplify(leave_one_out - fitted -
+                  (fitted * column_norm - column_product) /
+                  (total_norm - column_norm)) == 0
+
 q = s.Matrix([[s.Rational(3, 5), -s.Rational(4, 5)],
               [s.Rational(4, 5), s.Rational(3, 5)]])
 assert s.simplify(inner(q * p * q.T, q * y * q.T) - B) == 0
