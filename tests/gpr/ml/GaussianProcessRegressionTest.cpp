@@ -6440,8 +6440,8 @@ TEST_F(GaussianProcessRegressionTest,
     initialize(InputParameters{}, makeH2ZblConfig());
     setOptimizationSubsetHistory(5);
     const auto observation = makeH2HarmonicObservation(
-        {0.7, 0.8, 0.9, 1.0, 1.0001, 1.0002, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7},
-        5.0, 0.74);
+        {0.7, 0.8, 0.9, 1.0, 1.0001, 1.0002, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7}, 5.0,
+        0.74);
     Coord required(4, observation.R.cols());
     required.row(0) = observation.R.row(0);
     required.bottomRows(3) = observation.R.middleRows(3, 3);
@@ -6490,8 +6490,7 @@ TEST_F(GaussianProcessRegressionTest,
     anchors.R = observation.R.topRows(4);
     anchors.G = observation.G.topRows(4);
     anchors.E = observation.E.topRows(4).transpose();
-    EXPECT_EQ(selectOptimizationSubsetRows(anchors),
-              (std::vector<int>{0, 3}));
+    EXPECT_EQ(selectOptimizationSubsetRows(anchors), (std::vector<int>{0, 3}));
     const auto subset = selectOptimizationSubset(anchors);
     ASSERT_EQ(subset.E.rows(), 1);
     ASSERT_EQ(subset.E.cols(), 2);
