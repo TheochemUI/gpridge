@@ -26,4 +26,17 @@ for shift in [|0, 1, -7, 1024|] do {
         };
     };
 };
+for scale in [|1b-20, 1b-10, 1, 1b10, 1b20|] do {
+    for step in [|19/100, 39/200, 199/1000|] do {
+        t = round(step, D, RN);
+        twice = round(2*t, D, RN);
+        tolerance = round(scale * 15/1000, D, RN);
+        firstenergy = round(scale * (-t^2/20 + t^4/4), D, RN);
+        secondenergy = round(scale * (-twice^2/20 + twice^4/4), D, RN);
+        firstforce = abs(round(scale * (-t/10 + t^3), D, RN));
+        secondforce = abs(round(scale * (-twice/10 + twice^3), D, RN));
+        transverse = round(scale * (-1/10 + 3*t^2), D, RN);
+        print("CHECK force_feasible_escape", secondenergy < firstenergy && firstenergy < 0 && firstforce < tolerance && tolerance < secondforce && transverse > 0);
+    };
+};
 quit;
