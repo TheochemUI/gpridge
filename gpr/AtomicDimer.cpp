@@ -715,6 +715,15 @@ void AtomicDimer::synchronizeObservedData()
 #endif
 }
 
+void AtomicDimer::updateVarianceSubsetFootprint(const std::vector<bool>& pool)
+{
+    if (!gpr_model->varianceSubsetFootprint()) return;
+    std::vector<int> ids;
+    for (std::size_t i = 0; i < pool.size(); ++i)
+        if (pool[i]) ids.push_back(static_cast<int>(i));
+    gpr_model->setVarianceSubsetConfigurationIds(std::move(ids));
+}
+
 void AtomicDimer::optimizeGPRModel()
 {
     if (gpr_model->getSexpAtCovarianceFunction().usesManifoldChart()) {
@@ -724,15 +733,7 @@ void AtomicDimer::optimizeGPRModel()
     }
     const auto start = std::chrono::steady_clock::now();
     const std::vector<bool> pool = hyperparameterRowPool();
-    if (gpr_model->varianceSubsetFootprint()) {
-        // The posterior variances of this search condition on its
-        // footprint: the configurations it measured and the seeds within
-        // their radius. An empty pool is the full solve.
-        std::vector<int> ids;
-        for (std::size_t i = 0; i < pool.size(); ++i)
-            if (pool[i]) ids.push_back(static_cast<int>(i));
-        gpr_model->setVarianceSubsetConfigurationIds(std::move(ids));
-    }
+    updateVarianceSubsetFootprint(pool);
     gpr_model->setOptimizationRowPool(pool);
     // The fit must see the measurements that requested it and the accepted
     // center. Geometric coverage alone can omit a short curvature stencil
@@ -861,6 +862,10 @@ void AtomicDimer::refreshGPRModelFixedTheta()
 {
     if (gpr_model == nullptr || all_obs.R.rows() == 0) return;
     const auto start = std::chrono::steady_clock::now();
+    // The uncertainty subset follows measured geometry even when the kernel
+    // parameters stay fixed. Conditional factors must use that same subset.
+    if (gpr_model->varianceSubsetFootprint())
+        updateVarianceSubsetFootprint(hyperparameterRowPool());
     // Rows appended to a fitted, factorized posterior condition it in the
     // cost of their own count; the dense factorization is rebuilt only when
     // the fitted prefix no longer matches (rows coalesced or replaced). A

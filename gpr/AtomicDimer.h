@@ -833,6 +833,8 @@ private:
     /// Rows the hyperparameter optimizer may select from: the search's own
     /// rows and the seed rows within its footprint. Empty selects all rows.
     std::vector<bool> hyperparameterRowPool();
+    /// Condition uncertainty on the search's current observation footprint.
+    void updateVarianceSubsetFootprint(const std::vector<bool>& pool);
     /// Keep the fitted kernel when every measured row of the pending refit
     /// batch lies within the posterior force uncertainty; conditions the
     /// posterior on all rows at fixed hyperparameters and reports whether a
