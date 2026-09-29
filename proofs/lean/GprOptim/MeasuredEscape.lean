@@ -56,6 +56,6 @@ theorem force_feasible_escape_example :
       15 / 1000 < |-(38 / 100 : ℝ) / 10 + (38 / 100) ^ 3| ∧
       -(38 / 100 : ℝ) ^ 2 / 20 + (38 / 100) ^ 4 / 4 <
         -(19 / 100 : ℝ) ^ 2 / 20 + (19 / 100) ^ 4 / 4 := by
-  norm_num
+  norm_num [abs_lt, lt_abs]
 
 end MeasuredEscape
