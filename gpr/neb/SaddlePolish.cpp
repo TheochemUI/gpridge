@@ -634,7 +634,7 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     const double roundoff_scale = eps * action_scale;
     const auto roundoff_error = [&](const Eigen::VectorXd& g_plus,
                                     const Eigen::VectorXd& g_minus,
-                                    double step) {
+                                    double step) -> Eigen::VectorXd {
         if (!(step > 0.0) || !std::isfinite(step) ||
             g_plus.size() != g_minus.size() || !g_plus.allFinite() ||
             !g_minus.allFinite()) {
@@ -662,10 +662,12 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
         const Eigen::VectorXd coarse = (g_plus - g_minus) / (2.0 * h);
         const Eigen::VectorXd even = 0.5 * (g_plus + g_minus) - g_ci;
         const Eigen::VectorXd roundoff = roundoff_error(g_plus, g_minus, h);
-        const Eigen::VectorXd error =
-            (!even.allFinite() || !(h > 0.0) || !std::isfinite(h))
-                ? Eigen::VectorXd::Zero(even.size())
-                : (even.array().abs() / h).max(roundoff.array()).matrix();
+        Eigen::VectorXd error;
+        if (!even.allFinite() || !(h > 0.0) || !std::isfinite(h)) {
+            error = Eigen::VectorXd::Zero(even.size());
+        } else {
+            error = (even.array().abs() / h).max(roundoff.array()).matrix();
+        }
         columns.push_back({Eigen::VectorXd::Unit(dimension, j),
                            Q.transpose() * coarse, physical_variance(error),
                            false});
