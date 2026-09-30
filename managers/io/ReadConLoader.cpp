@@ -52,14 +52,16 @@ void loadEnvironmentAtomTypes(std::istream& input,
                 "and nonnegative type per atom");
         }
         // An optional fourth column names the base type (element and
-        // reaction role) the environment type refines.
-        if (row >> base) {
-            if (base < 0 || (row >> extra))
-                throw std::invalid_argument(
-                    "environment types take one optional nonnegative base "
-                    "type per atom");
-        } else {
+        // reaction role) the environment type refines. Trailing text that
+        // is not that integer is rejected; a failed extraction must not
+        // look like an absent column.
+        row >> std::ws;
+        if (row.eof()) {
             base = -1;
+        } else if (!(row >> base) || base < 0 || (row >> extra)) {
+            throw std::invalid_argument(
+                "environment types take one optional nonnegative base "
+                "type per atom");
         }
         if (!bases.empty() && (bases.back() < 0) != (base < 0))
             throw std::invalid_argument(
