@@ -1563,7 +1563,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         // magnitudes over the stencil width, above the actions' scale.
         const auto roundoff_error = [&](const Eigen::VectorXd& g_plus,
                                         const Eigen::VectorXd& g_minus,
-                                        double step) {
+                                        double step) -> Eigen::VectorXd {
             if (!(step > 0.0) || !std::isfinite(step) ||
                 g_plus.size() != g_minus.size() || !g_plus.allFinite() ||
                 !g_minus.allFinite()) {
@@ -1578,7 +1578,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         // Entrywise error of a coarse column: the even residual over the
         // separation, the stencil's own cubic scale, above roundoff.
         const auto coarse_error = [&](const Eigen::VectorXd& even_residual,
-                                      const Eigen::VectorXd& roundoff) {
+                                      const Eigen::VectorXd& roundoff)
+            -> Eigen::VectorXd {
             if (!(separation > 0.0) || !even_residual.allFinite() ||
                 !roundoff.allFinite()) {
                 return Eigen::VectorXd::Zero(even_residual.size());
@@ -1610,9 +1611,12 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             Eigen::VectorXd error = coarse_error(even, roundoff);
             if (refined_transverse && initial_truncation.cols() == 2) {
                 const Eigen::VectorXd column = initial_truncation.col(j);
-                error = (!column.allFinite() || !roundoff.allFinite())
-                            ? Eigen::VectorXd::Zero(column.size())
-                            : column.array().abs().max(roundoff.array()).matrix();
+                if (!column.allFinite() || !roundoff.allFinite()) {
+                    error = Eigen::VectorXd::Zero(column.size());
+                } else {
+                    error =
+                        column.array().abs().max(roundoff.array()).matrix();
+                }
             }
             columns.push_back({physical.transpose() * basis.col(j),
                                physical.transpose() * action.col(j),
@@ -1734,10 +1738,14 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                                probes.G.row(1).transpose(), 0.5 * separation);
             column.action = physical.transpose() * refined;
             stencil.refined_action = refined;
-            column.variance = physical_variance(
-                (!truncation.allFinite() || !roundoff.allFinite())
-                    ? Eigen::VectorXd::Zero(truncation.size())
-                    : truncation.array().abs().max(roundoff.array()).matrix());
+            Eigen::VectorXd truncation_error;
+            if (!truncation.allFinite() || !roundoff.allFinite()) {
+                truncation_error = Eigen::VectorXd::Zero(truncation.size());
+            } else {
+                truncation_error =
+                    truncation.array().abs().max(roundoff.array()).matrix();
+            }
+            column.variance = physical_variance(truncation_error);
             column.refined = true;
             return true;
         };
