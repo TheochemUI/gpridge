@@ -2018,6 +2018,20 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         return false;
                     }
                 }
+                // A Bauer-Fike bound below zero certifies the Rayleigh
+                // quotient. When a second posterior standard deviation
+                // still reaches zero, that quotient sits on the coarse
+                // stencil: a quartic cross term has no even residual, and
+                // the half-step refinement of the column the mode overlaps
+                // is what measures the truncation. Refined columns are
+                // skipped, so the request cannot repeat.
+                if (bound < 0.0 &&
+                    !(weak + 2.0 * resolution(weakest) < 0.0)) {
+                    const Eigen::Index coarse =
+                        gpr::optim::coarseColumnToRefine(smoothed, columns,
+                                                         weakest);
+                    if (coarse >= 0 && refine_column(coarse)) continue;
+                }
                 // With the mode in the measured span, the Rayleigh
                 // quotient and residual are measured and Bauer-Fike
                 // places an eigenvalue below their sum: the escape is
