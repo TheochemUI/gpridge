@@ -321,28 +321,34 @@ EndpointAlignResult alignProductToReactantMinDist(
             break;
         }
     if (!perm_identity) {
-        // A shorter total displacement is only a valid re-pairing when it
-        // keeps the reaction's bond changes: minimum total distance across
-        // a large rearrangement (a dimerisation, a rotation, a Claisen
-        // shift) swaps like atoms between partners and maps the product
-        // onto a molecule the reactant never becomes. Count the covalent
-        // bond changes reactant -> product under both correspondences and
-        // keep the input ordering unless the assignment does at least as
-        // well; equivalent-atom swaps tie and keep the shorter path.
+        // A shorter total displacement is a valid re-pairing only when it
+        // is the same reaction: the supplied correspondence states which
+        // bonds form and which break, and minimum total distance across a
+        // rearrangement swaps like atoms between partners into another
+        // reaction (a proton relay through a second water becomes the
+        // direct four-centre transfer, with fewer bond changes and a
+        // higher barrier). The re-pairing stands when it exchanges atoms
+        // the product's bond graph cannot tell apart, so the product's
+        // labelled bonds are the same set under both correspondences; then
+        // only the embedding of equivalent atoms changes. When the two
+        // endpoints do not list the same elements in the same order the
+        // input ordering is no correspondence and the assignment is taken.
         Eigen::VectorXd prod_swapped(n);
         for (int i = 0; i < nat; ++i)
             for (int d = 0; d < 3; ++d)
                 prod_swapped[3 * i + d] =
                     product_positions[3 * perm[static_cast<size_t>(i)] + d];
         const BondSet react_bonds = covalentBonds(react, reactant_types);
-        res.bond_changes_identity = bondChangeCount(
-            react_bonds,
-            covalentBonds(PosMap(product_positions.data(), 3, nat),
-                          product_types));
-        res.bond_changes_assigned = bondChangeCount(
-            react_bonds, covalentBonds(PosMap(prod_swapped.data(), 3, nat),
-                                       reactant_types));
-        if (res.bond_changes_assigned > res.bond_changes_identity) {
+        const BondSet identity_bonds = covalentBonds(
+            PosMap(product_positions.data(), 3, nat), product_types);
+        const BondSet assigned_bonds = covalentBonds(
+            PosMap(prod_swapped.data(), 3, nat), reactant_types);
+        res.bond_changes_identity =
+            bondChangeCount(react_bonds, identity_bonds);
+        res.bond_changes_assigned =
+            bondChangeCount(react_bonds, assigned_bonds);
+        if (product_types == reactant_types &&
+            assigned_bonds != identity_bonds) {
             std::iota(res.permutation.begin(), res.permutation.end(), 0);
             perm_identity = true;
             res.bond_graph_kept_identity = true;
