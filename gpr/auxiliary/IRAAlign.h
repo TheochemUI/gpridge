@@ -39,8 +39,8 @@ struct EndpointAlignResult {
     int bond_changes_assigned = 0;  //!< the same under the min-distance
                                     //!< assignment
     bool bond_graph_kept_identity = false;  //!< assignment rejected: it
-                                            //!< changes the product's
-                                            //!< labelled bonds
+                                            //!< is no symmetry of either
+                                            //!< endpoint's bond graph
 };
 
 //! Match the product endpoint onto the reactant frame.
@@ -101,10 +101,10 @@ Eigen::VectorXd kabschAlignProductToReactant(
 //! and shuffles a reaction's equivalent atoms into a lower-score but
 //! chemically wrong reordering. Minimising total distance in the
 //! identity-anchored frame re-pairs atoms that are closer to a different
-//! partner; the re-pairing is kept only when the product's labelled covalent
-//! bonds (Cordero radii, 1.2 tolerance) are the same set under both
-//! correspondences, so equivalent atoms may be exchanged while the bonds
-//! the reaction forms and breaks stay those of the supplied ordering.
+//! partner; the re-pairing is kept only when the permutation maps the
+//! covalent bond graph (Cordero radii, 1.2 tolerance) of the reactant or of
+//! the product onto itself, so equivalent atoms of an endpoint may be
+//! renamed while the reaction stays that of the supplied ordering.
 //! Endpoints that do not list the same elements in the same order have no
 //! supplied correspondence and take the assignment.
 //!

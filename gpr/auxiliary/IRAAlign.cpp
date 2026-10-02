@@ -327,12 +327,14 @@ EndpointAlignResult alignProductToReactantMinDist(
         // rearrangement swaps like atoms between partners into another
         // reaction (a proton relay through a second water becomes the
         // direct four-centre transfer, with fewer bond changes and a
-        // higher barrier). The re-pairing stands when it exchanges atoms
-        // the product's bond graph cannot tell apart, so the product's
-        // labelled bonds are the same set under both correspondences; then
-        // only the embedding of equivalent atoms changes. When the two
-        // endpoints do not list the same elements in the same order the
-        // input ordering is no correspondence and the assignment is taken.
+        // higher barrier). Two correspondences describe one reaction when
+        // they differ by a symmetry of an endpoint: the re-pairing stands
+        // when the permutation maps the reactant's bond graph onto itself
+        // (it renames equivalent reactant atoms, two carboxylate oxygens
+        // or the hydrogens of a methyl group) or the product's. When the
+        // two endpoints do not list the same elements in the same order
+        // the input ordering is no correspondence and the assignment is
+        // taken.
         Eigen::VectorXd prod_swapped(n);
         for (int i = 0; i < nat; ++i)
             for (int d = 0; d < 3; ++d)
@@ -347,8 +349,15 @@ EndpointAlignResult alignProductToReactantMinDist(
             bondChangeCount(react_bonds, identity_bonds);
         res.bond_changes_assigned =
             bondChangeCount(react_bonds, assigned_bonds);
-        if (product_types == reactant_types &&
-            assigned_bonds != identity_bonds) {
+        BondSet permuted_react_bonds;
+        for (const auto& bond: react_bonds) {
+            const int a = perm[static_cast<size_t>(bond.first)];
+            const int b = perm[static_cast<size_t>(bond.second)];
+            permuted_react_bonds.insert({std::min(a, b), std::max(a, b)});
+        }
+        const bool endpoint_symmetry = assigned_bonds == identity_bonds ||
+                                       permuted_react_bonds == react_bonds;
+        if (product_types == reactant_types && !endpoint_symmetry) {
             std::iota(res.permutation.begin(), res.permutation.end(), 0);
             perm_identity = true;
             res.bond_graph_kept_identity = true;
