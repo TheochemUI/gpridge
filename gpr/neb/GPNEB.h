@@ -1336,6 +1336,15 @@ enum class OieLowerBarrierAction {
 [[nodiscard]] const char* oieLowerBarrierActionName(
     OieLowerBarrierAction action) noexcept;
 
+/// Reward of a restore-or-continue decision: the relative improvement of the
+/// best merit measured before the decision. The retained climb holds that
+/// best merit, so a restore returns the merit to it and earns zero unless the
+/// search then measures a lower one; a decrease from a merit above the best
+/// is not an improvement for either arm. NaN when the reference is not a
+/// positive finite merit.
+[[nodiscard]] double oieContinuationReward(double best_merit_at_pull,
+                                           double merit_now) noexcept;
+
 /// Resolve a lower current barrier against a retained true-PES climb. A local
 /// maximum receives its adjacent MEP check before restoration; a completed MEP
 /// or second-order saddle certificate makes the lower branch authoritative.
