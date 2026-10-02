@@ -352,7 +352,7 @@ struct CliArgs {
     bool use_idpp = false;              // --idpp
     bool use_sidpp = true;        // --sidpp (sequential IDPP; eOn default)
     double sidpp_alpha = 0.33;    // --sidpp-alpha
-    bool geodesic_retraction = true;  // --geodesic-retraction <bool>
+    bool geodesic_retraction = false;  // --geodesic-retraction <bool>
     bool sidpp_geodesic = false;  // --sidpp-geodesic (inverse-
                                   // distance interp, Zhu-
                                   // Thompson-Martinez 2019)
@@ -749,7 +749,7 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Path initialization", "--geodesic-retraction <bool>",
      "With a geodesic path, retract every band step in the image's "
      "internal coordinates (true) or take the Cartesian step (false). "
-     "Default true."},
+     "Default false."},
     {"Path initialization", "--relative-neighborhood-graph <bool>",
      "Build the shared internal-coordinate set from Toussaint RNG "
      "graphs instead of Gabriel graphs. Default false."},
