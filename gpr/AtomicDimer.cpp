@@ -1692,9 +1692,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             if (lowest_negative &&
                 measured.curvatures(1) <
                     std::min(negative_ritz_refinement.threshold,
-                             -std::max(measured.resolution,
-                                       flat_curvature(pair.col(1))))) {
+                             -flat_curvature(pair.col(1)))) {
                 gpr::optim::RefinedCurvatureActions refined_actions;
+                gpr::Observation pair_rows;
                 const auto refined = gpr::optim::refineMeasuredCurvature(
                     midpoint.R.row(0).transpose(), pair, separation,
                     [&](const Eigen::MatrixXd& positions) {
@@ -1702,6 +1702,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         probes.R.resize(positions.rows(), positions.cols());
                         probes.R = positions;
                         measure(probes);
+                        pair_rows.append(probes);
                         return Eigen::MatrixXd(probes.G);
                     },
                     &refined_actions);
@@ -1713,18 +1714,42 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         << refined.curvatures.transpose()
                         << ", negative-pair upper bound "
                         << refined.negative_pair_upper_bound << ".\n";
-                // The bound is decided against the asymmetry of the
-                // coarse block, the resolution the validation stencil
-                // signs with: a smaller curvature is flat at this stencil.
                 if (refined.negative_pair_upper_bound <
-                    -std::max(measured.resolution,
-                              flat_curvature(refined.modes.col(1)))) {
+                    -flat_curvature(refined.modes.col(1))) {
                     // The measured pair certifies index at this point.
                     // A cubic extrapolation can have no stationary root
                     // while a measured downhill escape remains possible.
                     // Its force target cannot veto that descent or replace
                     // the configured convergence criterion.
                     measured_negative_pair = refined.modes;
+                    {
+                        // The measured columns, completed by the scaled
+                        // model, are the Hessian the order-one escape
+                        // starts from.
+                        const double scale =
+                            gpr::optim::measuredCurvaturePriorScale(
+                                prior, measured_basis, measured_action);
+                        const Eigen::MatrixXd block =
+                            gpr::optim::completeMeasuredHessian(
+                                scale * prior, measured_basis,
+                                measured_action);
+                        if (block.rows() == dimension)
+                            escape_hessian_ =
+                                physical * block * physical.transpose();
+                    }
+                    // The refit that follows the escape must see the
+                    // measured negative curvature along the pair: a
+                    // surrogate that never held these gradients places
+                    // the weak mode positive and returns the dimer to
+                    // the point it left. The pair's rows become training
+                    // rows and stop counting as certificate calls.
+                    if (pair_rows.R.rows() > 0 && pair_rows.G.allFinite()) {
+                        retainStructuralObservation(pair_rows);
+                        synchronizeObservedData();
+                        last_certificate_probe_calls_ -= std::min(
+                            last_certificate_probe_calls_,
+                            static_cast<std::size_t>(pair_rows.R.rows()));
+                    }
                     verdict = IndexVerdict::Escape;
                     break;
                 }
@@ -1759,18 +1784,19 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 continue;
             }
             // The model can miss a soft mode it never saw. The measured
-            // span is then extended as a block Lanczos iteration on the two
-            // lowest Ritz pairs: the larger residual H u - theta u, outside
+            // span is then extended as a Lanczos iteration on the second
+            // Ritz pair, and on the lowest pair while the span holds no
+            // negative value: the larger residual H u - theta u, outside
             // the span, is the next column. A pair is converged when its
-            // residual is within the frequency resolution of its Ritz
-            // value, so an eigenvalue of the Hessian lies there
-            // (Bauer-Fike); the lowest pair is then the measured mode the
-            // rotation takes, and a nonnegative second value is index one
-            // at that resolution.
+            // residual is within the stencil resolution of its Ritz value,
+            // so an eigenvalue of the Hessian lies there (Bauer-Fike), and
+            // a nonnegative second value is index one at that resolution.
+            // Converging the lowest pair once it is negative is the
+            // rotation's work; here it measures stiff directions only.
             if (measured_count < dimension) {
                 Eigen::VectorXd next;
                 double largest = 0.0;
-                for (Eigen::Index k = 0; k < 2; ++k) {
+                for (Eigen::Index k = lowest_negative ? 1 : 0; k < 2; ++k) {
                     const Eigen::VectorXd coefficients =
                         measured_basis.transpose() * measured.modes.col(k);
                     Eigen::VectorXd residual =
@@ -1880,6 +1906,21 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                             : separation;
     if (midpoint.E.size() == 0 || !std::isfinite(midpoint.E(0, 0)))
         return false;
+    // A measured second negative mode makes this point a higher-order
+    // saddle. Partitioned rational-function optimization of order one
+    // (rgsaddle's saddle session) maximizes along the lowest mode and
+    // minimizes along every other on the true surface, with a Hessian it
+    // updates from measured gradients, so it descends a weak second mode
+    // that a surrogate refit places positive. Every point it measures is
+    // retained as a training row. The measured-energy walk below stays
+    // the escape when the session is unavailable or does not converge.
+    if (escapeByOrderOneSaddleSession(midpoint, potential, recovery)) {
+        log_man << "Second negative mode: order-one saddle session reached "
+                   "a force-converged point at "
+                << (recovery.R - midpoint.R).norm()
+                << " displacement for a full GP refit.\n";
+        return false;
+    }
     // Negative curvature supplies an escape direction; the measured energy
     // sets its length. Halving finds the first downhill trial down to
     // coordinate resolution, and the displacement then doubles while the
@@ -1951,6 +1992,128 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             << (recovery.R - midpoint.R).norm()
             << " displacement for a full GP refit.\n";
     return false;
+}
+
+int AtomicDimer::orderOneSurface(void* user,
+                                 gpr_rgsaddle_surface_request_t* request)
+{
+    auto* dimer = static_cast<AtomicDimer*>(user);
+    if (dimer == nullptr || request == nullptr || request->n_images != 1)
+        return -1;
+    const Eigen::Index dof = 3 * request->n_atoms;
+    gpr::Observation point;
+    point.R.resize(1, dof);
+    for (Eigen::Index k = 0; k < dof; ++k)
+        point.R(0, k) = request->positions[k];
+    dimer->calculateApproximatePotential(point);
+    if (point.E.size() == 0 || point.G.cols() != dof || !point.G.allFinite())
+        return -1;
+    request->energies[0] = point.E(0, 0);
+    for (Eigen::Index k = 0; k < dof; ++k)
+        request->gradients[k] = point.G(0, k);
+    return 0;
+}
+
+bool AtomicDimer::escapeByOrderOneSaddleSession(
+    const gpr::Observation& midpoint, pot::PotentialWrapper& potential,
+    gpr::Observation& recovery)
+{
+    if (!kappa_dimer_client_) {
+        auto client = std::make_unique<gpr::neb::DestRgsaddleClient>();
+        if (!client->load()) return false;
+        kappa_dimer_client_ = std::move(client);
+    }
+    auto& client = *kappa_dimer_client_;
+    if (!client.hasSellaSaddle() || midpoint.R.rows() != 1 ||
+        gpr_model == nullptr)
+        return false;
+    // The surrogate carries the measured pair once it is refit on those
+    // rows; the order-one search then runs on the surrogate, and only the
+    // point it returns is measured.
+    curvature_requires_full_refit_ = true;
+    refitGPRModel(false, midpoint, gpr::Coord(), false);
+    const Eigen::Index dof = midpoint.R.cols();
+    const int64_t n_atoms = static_cast<int64_t>(dof / 3);
+    Eigen::VectorXd masses = Eigen::VectorXd::Ones(n_atoms);
+    if (atoms_config.atomic_masses.size() == n_atoms)
+        masses = atoms_config.atomic_masses;
+    const Eigen::VectorXd start = midpoint.R.row(0).transpose();
+    // The restricted-step partitioned RFO starts from the measured
+    // Hessian and updates it by Bofill from the surrogate gradients.
+    // Without that session or that Hessian the older order-one session,
+    // which builds its own, is used.
+    const bool measured_hessian = client.hasIndex1() &&
+                                  escape_hessian_.rows() == dof &&
+                                  escape_hessian_.cols() == dof &&
+                                  escape_hessian_.allFinite();
+    gpr::neb::DestSellaSaddle fallback;
+    gpr::neb::DestRgsaddleClient::Index1 index1 = nullptr;
+    if (measured_hessian) {
+        Eigen::VectorXd coordinate_masses(dof);
+        for (Eigen::Index k = 0; k < dof; ++k)
+            coordinate_masses(k) = masses(k / 3);
+        // Row-major, as the C entry point reads it.
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+            hessian = 0.5 * (escape_hessian_ + escape_hessian_.transpose());
+        gpr_rgsaddle_index1_config_t config{};
+        config.version.major = GPR_RGSADDLE_ABI_MAJOR;
+        config.update = 1;
+        config.mode = 1;
+        config.trust_radius = std::isfinite(transition_param.max_step_length) &&
+                                      transition_param.max_step_length > 0.0
+                                  ? transition_param.max_step_length
+                                  : 0.1;
+        config.force_tol = stop_citeria_dimer.force;
+        config.fd_dr = std::max(dimer_sep, 1.0e-3);
+        index1 = client.index1Create(&config, n_atoms, start.data(),
+                                     hessian.data(), coordinate_masses.data());
+    }
+    if (index1 == nullptr &&
+        !fallback.bind(client, n_atoms, start.data(), masses.data(),
+                       stop_citeria_dimer.force, /*force_gate=*/2,
+                       /*order=*/1))
+        return false;
+    const auto session_step = [&](gpr_rgsaddle_report_t& out) {
+        if (index1 != nullptr)
+            return client.index1Step(index1, &AtomicDimer::orderOneSurface,
+                                     this, &out) == 0;
+        return fallback.step(&AtomicDimer::orderOneSurface, this, out);
+    };
+    const auto session_position = [&](double* out) {
+        if (index1 != nullptr) return client.index1Position(index1, out) == 0;
+        return fallback.position(out);
+    };
+    gpr_rgsaddle_report_t report{};
+    // The surrogate is a model of the surface only near its training rows.
+    // Each iterate is checked against the same interatomic-distance trust
+    // test every surrogate translation of the dimer passes; the search
+    // stops at the last iterate inside it, and that point is measured.
+    // The number of physical directions bounds the iteration.
+    Eigen::VectorXd position(dof);
+    Eigen::VectorXd accepted = start;
+    for (Eigen::Index step = 0; step < dof; ++step) {
+        if (!session_step(report) || !session_position(position.data()) ||
+            !position.allFinite())
+            break;
+        gpr::Coord candidate(1, dof);
+        candidate.row(0) = position.transpose();
+        gpr::Index_t outside = 0;
+        if (isInterAtomicDistanceTooBig(candidate, all_obs.R, outside)) break;
+        accepted = position;
+        if (report.status == 1 ||
+            report.max_force <= stop_citeria_dimer.force)
+            break;
+    }
+    if (index1 != nullptr) client.index1Free(index1);
+    escape_hessian_.resize(0, 0);
+    recovery.R.resize(1, dof);
+    recovery.R.row(0) = accepted.transpose();
+    if (dimerGeometriesCoincide(recovery.R, midpoint.R)) return false;
+    evaluateAccurateEnergyAndForce(recovery, potential,
+                                   /*apply_emd_dedup=*/false);
+    broadcastObservation(recovery);
+    synchronizeObservedData();
+    return recovery.G.allFinite();
 }
 
 void AtomicDimer::resolveSurrogateNegativeModesBeforePhase(
