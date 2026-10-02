@@ -1166,8 +1166,8 @@ private:
     /// Measured curvature or rotation rejection requires a full posterior
     /// refit.
     bool curvature_requires_full_refit_ = false;
-    /// Further oracle calls along an accepted escape. The escape takes one
-    /// downhill trial, so the count stays zero.
+    /// Oracle calls the last second-mode escape spent following the
+    /// measured descent beyond its first accepted displacement.
     std::size_t last_escape_descent_calls_ = 0;
     /// Oracle calls of the last index certificate's stencils; these are
     /// not training rows.
@@ -1406,7 +1406,7 @@ private:
     /// Independent full-Hessian validation determines the saddle index.
     bool want_second_negative_mode_ = false;
     /// See setIndexFrequencyResolution.
-    double index_frequency_resolution_ = 50.0;
+    double index_frequency_resolution_ = 0.0;
     Eigen::Index last_negative_mode_count_ = -1;
     // Negative eigenpairs of the last surrogate spectrum other than the
     // selected mode: the rank-k correction of the nearest index-one matrix.

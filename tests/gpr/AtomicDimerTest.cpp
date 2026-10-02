@@ -6563,7 +6563,8 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
         }
         if (min_escape_length > 0.0) {
             EXPECT_GE(displacement.norm(), min_escape_length)
-                << "The escape displacement meets the requested length.";
+                << "A measured descent along the mode must be followed while "
+                   "the energy keeps falling.";
         }
         if (verify_trust_anchor) {
             gpr::Coord next = recovery.R + (recovery.R - reference);
@@ -6865,13 +6866,14 @@ void AtomicDimerTest::verifyFiniteForceMassMetric()
     dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
     dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
     gpr::Observation recovery;
-    // The compressed soft spring reads a curvature of -1e-4 at this
-    // point. With these masses a 50 cm^-1 mode has a curvature near 1e-2,
-    // so the mode is flat at the frequency resolution: index one, and no
-    // escape follows it.
-    EXPECT_TRUE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
-                                                    oracle, recovery));
-    EXPECT_EQ(recovery.R, reference);
+    // The compressed soft spring reads a curvature of -1e-4 at this point
+    // (the mass metric decides which mode that is). The refined pair bounds
+    // it below zero, so the measurement refuses index one and the escape
+    // descends along it.
+    EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                     oracle, recovery));
+    EXPECT_GT((recovery.R - reference).norm(), 0.0);
+    EXPECT_LT(recovery.E(0), midpoint.E(0));
     EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(measured));
 }
 
@@ -6962,9 +6964,10 @@ TEST_F(AtomicDimerTest, HigherIndexEscapeBacktracksUntilMeasuredEnergyDecreases)
 
 TEST_F(AtomicDimerTest, HigherIndexEscapeFollowsTheMeasuredDescent)
 {
-    // -0.05 q^2 + 0.5 q^4 along the hidden mode is downhill at one max
-    // step. The escape stops at that trial.
-    verifyCompleteMeasuredTransverseSpace(-0.1, false, 2.0, 0.0, true);
+    // -0.05 q^2 + 0.5 q^4 along the hidden mode bottoms out at q = 0.22,
+    // four max steps from the refused center: the escape keeps doubling
+    // while the measured energy falls.
+    verifyCompleteMeasuredTransverseSpace(-0.1, false, 2.0, 0.0, true, 0.1);
 }
 
 void AtomicDimerTest::verifyCenteredMeasuredSpectrum()

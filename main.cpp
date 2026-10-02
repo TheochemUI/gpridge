@@ -460,7 +460,7 @@ struct CliArgs {
     bool dimer_index_recovery = true;
     // --dimer-index-frequency-resolution: wavenumber (cm^-1) below which the
     // in-search index test treats a mode as flat.
-    double dimer_index_frequency_resolution = 50.0;
+    double dimer_index_frequency_resolution = 0.0;
     // --gp-dimer-trace off|auto|<dir>. auto = <pos dir>/dimer-trace.
     // Distinct from the training observation archive.
     std::string gp_dimer_trace = "off";
@@ -747,7 +747,7 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--dimer-index-frequency-resolution")
                    .argName("CM-1")
                    .help("wavenumber below which the in-search index test "
-                         "treats a mode as flat; default 50")
+                         "treats a mode as flat; default 0, the stencil error alone")
                    .handler([&](std::string_view value) {
                        const double parsed = std::stod(std::string(value));
                        if (!std::isfinite(parsed) || parsed < 0.0)
