@@ -360,9 +360,14 @@ struct GPNEBConfig {
     // per-image internal-coordinate retraction with its Jacobians every
     // inner iteration (true), or the Cartesian step (false). The path
     // construction and its per-outer geodesic reparametrization follow
-    // sidpp_geodesic either way; the retraction is what each inner
-    // iteration pays for (16_oxirane: 12 s per outer at 18 images).
-    bool geodesic_retraction = true;
+    // sidpp_geodesic either way. The geodesic path selects the channel:
+    // it keeps a breaking and a forming bond partial together, where the
+    // linear-distance path breaks one before the other forms and the band
+    // relaxes onto separated fragments (Baker 17_claisen: 0.92 eV above
+    // the concerted saddle). The inner steps stay Cartesian by default;
+    // the retraction is what each inner iteration pays for (17_claisen:
+    // 42 s of a 45 s band; 16_oxirane: 12 s per outer at 18 images).
+    bool geodesic_retraction = false;
     // Path-union topology. Gabriel is the default open
     // diametric-ball graph. Relative neighborhood (Toussaint 1980) is
     // a strict Gabriel subgraph for A/B; no distance cutoff.
