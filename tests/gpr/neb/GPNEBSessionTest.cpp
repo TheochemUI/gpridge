@@ -830,6 +830,67 @@ TEST(GPNEBTest, ActiveSetBudgetRetainsAcquiredCorrectionsAndBandAnchors)
     EXPECT_EQ(session.image_models[1].selectedIndices().back(), 5);
 }
 
+TEST(GPNEBTest, ActiveSetBudgetKeepsTheRowThePosteriorCannotReproduce)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    const Eigen::VectorXd base = session.atoms_config.positions.row(0);
+    const auto displaced = [&](double displacement) {
+        Eigen::VectorXd position = base;
+        position(5) += displacement;
+        return position;
+    };
+    const auto append_harmonic = [&](double displacement) {
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        gradient(2) = -displacement;
+        gradient(5) = displacement;
+        session.appendObservation(displaced(displacement),
+                                  0.5 * displacement * displacement, gradient);
+    };
+    append_harmonic(-0.2);
+    append_harmonic(-0.1);
+    append_harmonic(0.0);
+    // A measured wall away from the band: its energy and force depart from
+    // the harmonic rows, so no other row reproduces it.
+    const Eigen::VectorXd wall = displaced(0.6);
+    Eigen::VectorXd wall_gradient = Eigen::VectorXd::Zero(6);
+    wall_gradient(2) = -1.4;
+    wall_gradient(5) = 1.4;
+    session.appendObservation(wall, 0.48, wall_gradient);
+    append_harmonic(0.05);
+    append_harmonic(0.1);
+    append_harmonic(0.2);
+    session.refitGP(true);
+    ASSERT_TRUE(session.gp.hasBeenOptimized());
+    ASSERT_EQ(session.training_obs.R.rows(), 7);
+
+    gpr::Coord band(1, base.size());
+    band.row(0) = displaced(0.0).transpose();
+    gpr::Observation before;
+    before.R = wall.transpose();
+    session.gp.calculatePotentialDispatched(before);
+
+    // The wall is the row farthest from the band and the one whose removal
+    // changes the posterior most: a harmonic row its neighbours reproduce
+    // goes instead, and the prediction at the wall is unchanged.
+    ASSERT_EQ(session.boundActiveSetToBand(band, 6), 1);
+    ASSERT_EQ(session.training_obs.R.rows(), 6);
+    EXPECT_TRUE(gpr::neb::detail::hasPosition(session.training_obs, wall));
+
+    session.conditionGPOnTrainingData();
+    gpr::Observation after;
+    after.R = wall.transpose();
+    session.gp.calculatePotentialDispatched(after);
+    EXPECT_NEAR(after.E(0, 0), before.E(0, 0),
+                std::sqrt(session.gp.getSigma2()));
+}
+
 TEST(GPNEBTest, InitializePerImageReusesSessionSetup)
 {
     gpr::neb::ActiveLearningSession session;

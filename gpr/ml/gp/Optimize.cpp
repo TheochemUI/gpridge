@@ -3213,7 +3213,7 @@ bool GaussianProcessRegression::observationBandInfluence(
 bool GaussianProcessRegression::observationBandInfluence(
     const Observation& observation, const Coord& band_positions,
     Eigen::VectorXd& influence, bool collective,
-    const std::vector<char>& protected_rows)
+    const std::vector<char>& protected_rows, Eigen::VectorXd* removal_norm)
 {
     // Exact block downdate (scripts/derive_adaptive_pruning_influence.py):
     // removing observation j shifts the posterior mean at query x* by
@@ -3334,6 +3334,7 @@ bool GaussianProcessRegression::observationBandInfluence(
     }
     influence = Eigen::VectorXd::Constant(
         n_obs, std::numeric_limits<double>::infinity());
+    if (removal_norm != nullptr) *removal_norm = influence;
     if (excluded.minCoeff() != 0) return true;
     const auto whiten = [&](EigenMatrix rhs) -> EigenMatrix {
         if (reuse_factor)
@@ -3396,6 +3397,13 @@ bool GaussianProcessRegression::observationBandInfluence(
             continue;
         }
         const Eigen::VectorXd u = gram_solver.solve(alpha_block);
+        if (removal_norm != nullptr) {
+            // mu - mu_{-J} = k(., X) P E_J u has squared kernel norm
+            // u^T (E_J^T P E_J) u = alpha_J^T u.
+            const double squared = alpha_block.dot(u);
+            if (std::isfinite(squared))
+                (*removal_norm)(j) = std::sqrt(std::max(squared, 0.0));
+        }
         double worst = 0.0;
         Eigen::VectorXd w_j(block);
         for (Eigen::Index i = 0; i < n_band; ++i) {
