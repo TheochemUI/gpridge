@@ -897,10 +897,17 @@ public:
     /// Nonzero entries of protected_rows exclude observations from scoring
     /// and give them infinite influence. A collective call excludes a row
     /// only when every process protects it. An empty mask scores every row.
+    ///
+    /// removal_norm, when supplied, receives for every scored observation J
+    /// the kernel norm of the change its removal makes to the posterior
+    /// mean, sqrt(alpha_J^T (P_JJ)^{-1} alpha_J) with P = C^{-1}. The
+    /// reproducing property bounds the change at every geometry x by
+    /// sqrt(k(x, x)) times that norm, on the band and away from it.
     [[nodiscard]] bool observationBandInfluence(
         const Observation& observation, const Coord& band_positions,
         Eigen::VectorXd& influence, bool collective,
-        const std::vector<char>& protected_rows);
+        const std::vector<char>& protected_rows,
+        Eigen::VectorXd* removal_norm = nullptr);
 
     inline void setChemFactorizedHyperparameters(bool enabled) noexcept
     {

@@ -989,8 +989,9 @@ struct ActiveLearningSession {
     /// Retain band support and acquired corrections within a row budget.
     /// A sweep of recent acquisitions protects rejected trial and dimer
     /// observations outside the retained band. Each band image then reserves
-    /// its nearest row in the prediction kernel's metric. Remaining capacity
-    /// keeps the rows closest to the band; the observation archive is intact.
+    /// its nearest row in the prediction kernel's metric. Among the other
+    /// rows the one whose removal changes the posterior mean least in the
+    /// kernel norm is dropped first; the observation archive is intact.
     int boundActiveSetToBand(const gpr::Coord& band_positions,
                              Eigen::Index max_rows)
     {
@@ -1034,34 +1035,72 @@ struct ActiveLearningSession {
             }
         }
 
-        std::vector<std::pair<double, Eigen::Index>> candidates;
-        for (Eigen::Index row = 0; row < rows; ++row) {
-            if (protected_row[static_cast<std::size_t>(row)]) continue;
-            double distance = distances.col(row).minCoeff();
-            if (!std::isfinite(distance))
-                distance = std::numeric_limits<double>::infinity();
-            candidates.emplace_back(distance, row);
-        }
-        std::stable_sort(candidates.begin(), candidates.end(),
-                         [](const auto& left, const auto& right) {
-                             return left.first > right.first;
-                         });
-        std::vector<Eigen::Index> removed_rows;
         const Eigen::Index removed = rows - max_rows;
-        for (Eigen::Index i = 0; i < removed; ++i)
-            removed_rows.push_back(
-                candidates[static_cast<std::size_t>(i)].second);
-        std::sort(removed_rows.begin(), removed_rows.end(), std::greater<>());
-        for (const Eigen::Index row: removed_rows) {
+        const auto erase_row = [&](Eigen::Index row) {
             detail::eraseObservationRow(training_obs, row);
             if (static_cast<std::size_t>(row) < training_multiplicity.size())
                 training_multiplicity.erase(training_multiplicity.begin() +
                                             row);
             for (auto& model: image_models)
                 model.compactAfterRowRemoval(static_cast<int>(row));
+            protected_row.erase(protected_row.begin() + row);
+        };
+        // The row whose removal changes the posterior mean least in the
+        // kernel norm goes first. That norm bounds the change at every
+        // geometry, so a measured row far from the band that still holds
+        // the band out of the region it left is kept, and a row its
+        // neighbours reproduce is dropped. One removal changes what every
+        // remaining row is worth, so the norms are evaluated again before
+        // the next one.
+        Eigen::Index pending = removed;
+        while (pending > 0 && gp_model_ready_ && gp.hasBeenOptimized()) {
+            Eigen::VectorXd influence, removal_norm;
+            if (!gp.observationBandInfluence(training_obs, band_positions,
+                                             influence, /*collective=*/true,
+                                             protected_row, &removal_norm) ||
+                removal_norm.size() != training_obs.R.rows())
+                break;
+            Eigen::Index least = -1;
+            for (Eigen::Index row = 0; row < removal_norm.size(); ++row) {
+                if (protected_row[static_cast<std::size_t>(row)] ||
+                    !std::isfinite(removal_norm(row)))
+                    continue;
+                if (least < 0 || removal_norm(row) < removal_norm(least))
+                    least = row;
+            }
+            if (least < 0) break;
+            erase_row(least);
+            --pending;
         }
+        if (pending > 0 && training_obs.R.rows() == rows) {
+            // Without a fitted model the kernel norm is undefined: the rows
+            // farthest from the band in the prediction metric are dropped.
+            std::vector<std::pair<double, Eigen::Index>> candidates;
+            for (Eigen::Index row = 0; row < rows; ++row) {
+                if (protected_row[static_cast<std::size_t>(row)]) continue;
+                double distance = distances.col(row).minCoeff();
+                if (!std::isfinite(distance))
+                    distance = std::numeric_limits<double>::infinity();
+                candidates.emplace_back(distance, row);
+            }
+            std::stable_sort(candidates.begin(), candidates.end(),
+                             [](const auto& left, const auto& right) {
+                                 return left.first > right.first;
+                             });
+            std::vector<Eigen::Index> removed_rows;
+            for (std::size_t i = 0;
+                 i < candidates.size() &&
+                 static_cast<Eigen::Index>(i) < pending;
+                 ++i)
+                removed_rows.push_back(candidates[i].second);
+            std::sort(removed_rows.begin(), removed_rows.end(),
+                      std::greater<>());
+            for (const Eigen::Index row: removed_rows) erase_row(row);
+            pending -= static_cast<Eigen::Index>(removed_rows.size());
+        }
+        if (pending == removed) return 0;
         recordTrainingMutation();
-        return static_cast<int>(removed);
+        return static_cast<int>(removed - pending);
     }
 
     /// Spacing below which a new row carries no information the model can
