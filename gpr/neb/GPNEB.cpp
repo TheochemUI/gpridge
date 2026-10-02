@@ -13608,19 +13608,23 @@ GPNEBResult runGpOieNeb(
                     refit_oracle_batch.R.cols() % 3 == 0
                         ? ConvergenceNormType::MAX_FORCE_ON_ATOM
                         : ConvergenceNormType::L2_NORM;
-                // Test the measured innovation against its predictive
-                // distribution, then check force resolution after conditioning.
-                // Coordinate-map changes and rows exceeding the active-set
-                // ceiling retain their full refit path.
+                // The kernel parameters are held only when the prediction
+                // made without the acquired rows resolved them: its error and
+                // its spread both lie below the convergence tolerance, so the
+                // rows change no decision of the search. The conditioned
+                // posterior reproduces its own rows under any kernel and
+                // cannot supply that evidence; a broad or collapsed kernel
+                // takes the refit, whose objective stationarity test decides
+                // whether the parameters move. Coordinate-map changes and
+                // rows exceeding the active-set ceiling retain their full
+                // refit path.
                 if (session && !config.attach_manifold_chart &&
                     !config.use_geodesic_prior)
                     conditioned_consistent_rows =
-                        session->conditionGPOnResolvedRows(
+                        session->conditionGPOnConsistentRows(
                             refit_oracle_batch, force_norm,
                             config.adaptive_prune_max_observations,
-                            detail::oracleBatchForceResolution(
-                                refit_oracle_batch, force_norm,
-                                config.conv_tol));
+                            config.conv_tol);
                 if (!conditioned_consistent_rows)
                     (void)gp.configureMinimumModeRefit(
                         refit_oracle_batch, config.conv_tol, force_norm);
