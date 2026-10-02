@@ -596,6 +596,70 @@ TEST(GPNEBTest, MeasuredRowsCanResolveABroadPredictiveForceDistribution)
     EXPECT_EQ(session.gp.factorEpoch(), epoch);
 }
 
+TEST(GPNEBTest, BroadPredictiveForcesDoNotHoldTheKernel)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        params.gp_sigma2.value = 1e-10;
+        params.sigma2.value = 1e-10;
+        params.jitter_sigma2.value = 1e-12;
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    session.gp.setDisableOutputNormalization(true);
+    const Eigen::VectorXd base = session.atoms_config.positions.row(0);
+    for (int row = 0; row < 5; ++row) {
+        Eigen::VectorXd position = base;
+        const double displacement = 0.1 * (row - 2);
+        position(5) += displacement;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        gradient(2) = -displacement;
+        gradient(5) = displacement;
+        session.appendObservation(position, 0.5 * displacement * displacement,
+                                  gradient);
+    }
+    session.refitGP(true);
+    gpr::Observation acquired;
+    acquired.R = base.transpose();
+    acquired.R(0, 5) += 0.55;
+    session.gp.calculatePotentialDispatched(acquired);
+    constexpr auto norm = ConvergenceNormType::MAX_FORCE_ON_ATOM;
+    using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    double predictive_sd = 0.0;
+    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(acquired, norm, nullptr,
+                                                        &predictive_sd),
+              Verdict::Consistent);
+    ASSERT_GT(predictive_sd, 8.0 * std::sqrt(session.gp.getSigma2()));
+    acquired.G(0, 2) -= 0.5 * predictive_sd;
+    acquired.G(0, 5) += 0.5 * predictive_sd;
+    session.appendObservation(acquired.R.row(0).transpose(), acquired.E(0, 0),
+                              acquired.G.row(0).transpose());
+    const double tolerance = 0.5 * predictive_sd;
+
+    // The prediction made without the row has a spread above the tolerance:
+    // the row is statistically consistent and still unresolved, so the kernel
+    // is not held and the factor is left for the refit.
+    const auto epoch = session.gp.factorEpoch();
+    EXPECT_FALSE(
+        session.conditionGPOnConsistentRows(acquired, norm, 6, tolerance));
+    EXPECT_EQ(session.gp.factorEpoch(), epoch);
+    EXPECT_TRUE(session.hyperparametersNeedRefit());
+
+    // The conditioned posterior reproduces the row it contains. Its error
+    // and spread there fall below the tolerance for this kernel as for any
+    // other, so they carry no evidence about the kernel parameters.
+    session.conditionGPOnTrainingData();
+    double posterior_error = 0.0, posterior_sd = 0.0;
+    EXPECT_EQ(session.gp.measuredRowsAgreeWithPosterior(
+                  acquired, norm, &posterior_error, &posterior_sd),
+              Verdict::Consistent);
+    EXPECT_LT(posterior_error, tolerance);
+    EXPECT_LT(posterior_sd, tolerance);
+}
+
 TEST(GPNEBTest, ActiveLearningSessionRetainsAcquiredJointObservation)
 {
     gpr::neb::ActiveLearningSession session;
