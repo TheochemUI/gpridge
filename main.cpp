@@ -453,6 +453,11 @@ struct CliArgs {
     bool gp_fit_check_gradient = false;
     bool gp_nonperiodic = false;
     bool dimer_project_rotations = true;
+    // --dimer-index-recovery: measure the Hessian index at a force-converged
+    // point inside the search and leave a higher-index point. With false the
+    // search stops at force convergence and an independent validation of the
+    // returned point carries the index.
+    bool dimer_index_recovery = true;
     // --gp-dimer-trace off|auto|<dir>. auto = <pos dir>/dimer-trace.
     // Distinct from the training observation archive.
     std::string gp_dimer_trace = "off";
@@ -723,6 +728,18 @@ CliArgs parseCli(int argc, char** argv)
                            throw std::invalid_argument(
                                "--dimer-project-rotations expects true or false");
                        args.dimer_project_rotations = value == "true";
+                   }));
+    parser.add(Option("--dimer-index-recovery")
+                   .argName("BOOL")
+                   .help("measure the Hessian index at a force-converged "
+                         "point inside the search and leave a higher-index "
+                         "point; false stops at force convergence; default "
+                         "true")
+                   .handler([&](std::string_view value) {
+                       if (value != "true" && value != "false")
+                           throw std::invalid_argument(
+                               "--dimer-index-recovery expects true or false");
+                       args.dimer_index_recovery = value == "true";
                    }));
     parser.add(Option("--gp-active-posterior")
                    .argName("BOOL")
@@ -1797,7 +1814,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         dimer.setEvaluateImage1EachPhase(gpr::defaultDimerImage1EachPhase(
             cli.use_hssvd, use_hssvd_analytic_curvature));
     dimer.setUseHssvdAnalyticCurvature(use_hssvd_analytic_curvature);
-    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    dimer.setRejectHigherIndexSurrogateConvergence(cli.dimer_index_recovery);
     // UA-Dimer: rotate against the surrogate's force-variance metric.
     dimer.setKappaDimer(cli.dimer_kappa_beta);
     dimer.setUncertaintyAwareRotation(cli.uncertainty_aware_rotation);

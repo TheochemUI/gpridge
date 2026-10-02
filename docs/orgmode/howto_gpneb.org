@@ -235,6 +235,13 @@ removal and the molecular GP geometry. Frozen systems retain their anchored
 coordinates. The independent physical saddle-index certificate is unchanged.
 The C++ selector is =AtomicDimer::setProjectMeasuredRotations(bool)=.
 
+=gprd= measures the Hessian index at a force-converged point inside the
+search and leaves a higher-index point. =--dimer-index-recovery false=
+(default =true=) stops the search at force convergence, so an independent
+validation of the returned geometry carries the index and the search does not
+measure the same stencil a second time. The C++ selector is
+=AtomicDimer::setRejectHigherIndexSurrogateConvergence(bool)=.
+
 Measured orientations retain finite-difference Hessian actions in an
 orthonormal Krylov subspace at a fixed midpoint. The lowest Rayleigh--Ritz
 vector proposes an orientation; an actual endpoint force supplies its
