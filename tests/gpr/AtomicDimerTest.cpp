@@ -2376,6 +2376,8 @@ TEST_F(AtomicDimerTest, DenseEmdNearForceResidualConditionsTheLocalRow)
     for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
         appendHarmonicBondObservation(observed_data, z);
     }
+    // The fixture fits an HS-SVD factor; this admission is the dense one.
+    dimer.getGPRModel()->setHssvdBackend(false);
     setObservedDataAndFitGPR(observed_data);
     setLatestModeCurvatureFromDimerScaleForTest();
 
@@ -2406,6 +2408,8 @@ TEST_F(AtomicDimerTest, DenseEmdNearHigherForceKeepsTheDegenerateCount)
     for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
         appendHarmonicBondObservation(observed_data, z);
     }
+    // The fixture fits an HS-SVD factor; this admission is the dense one.
+    dimer.getGPRModel()->setHssvdBackend(false);
     setObservedDataAndFitGPR(observed_data);
     setLatestModeCurvatureFromDimerScaleForTest();
 
