@@ -39,6 +39,7 @@
 #include "ml/ScaleFreeTrustRegion.h"
 #include "ml/TrustRadius.h"
 #include "neb/DestRgsaddleClient.h"
+#include "neb/DestSellaSaddle.h"
 #include "neb/ObservationArchive.h"
 #include "optimization/CoordinateResolution.h"
 #ifdef USE_RGMIN
@@ -1405,6 +1406,17 @@ private:
     /// two-dimensional subspace requests a measured escape and a full refit.
     /// Independent full-Hessian validation determines the saddle index.
     bool want_second_negative_mode_ = false;
+    /// Order-one partitioned rational-function search on the true surface
+    /// from a measured higher-order saddle; true when it reaches a
+    /// force-converged point distinct from the midpoint.
+    bool escapeByOrderOneSaddleSession(const gpr::Observation& midpoint,
+                                       pot::PotentialWrapper& potential,
+                                       gpr::Observation& recovery);
+    static int orderOneSurface(void* user,
+                               gpr_rgsaddle_surface_request_t* request);
+    /// Cartesian Hessian of the last refused midpoint: measured columns
+    /// completed by the scaled model. Consumed by the order-one escape.
+    Eigen::MatrixXd escape_hessian_;
     /// See setIndexFrequencyResolution.
     double index_frequency_resolution_ = 0.0;
     Eigen::Index last_negative_mode_count_ = -1;

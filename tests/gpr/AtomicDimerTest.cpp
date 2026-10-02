@@ -6537,9 +6537,10 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
     if (quadratic && quartic == 0.0) {
         // Image 1 plus the three-row initial stencil. A negative model
         // complement is measured (two rows) and the measured negative pair
-        // refined (eight rows) before the one escape row.
+        // refined (eight rows) before the one escape row. The pair's rows
+        // become training rows, so they leave the certificate count.
         EXPECT_EQ(dimer.last_certificate_probe_calls_,
-                  posterior_negative ? 13u : 3u);
+                  posterior_negative ? 5u : 3u);
         EXPECT_EQ(total_measured, (posterior_negative ? 15u : 4u) +
                                       dimer.last_escape_descent_calls_);
     } else {
@@ -7139,9 +7140,9 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
                                           dimer.last_certificate_probe_calls_);
     if (clean && expect_escape) {
         // Image 1 plus the three-row initial stencil, the model's negative
-        // direction (two rows), the refined negative pair (eight rows) and
-        // one escape row.
-        EXPECT_EQ(dimer.last_certificate_probe_calls_, 13u);
+        // direction (two rows), the refined negative pair (eight rows,
+        // retained as training rows) and one escape row.
+        EXPECT_EQ(dimer.last_certificate_probe_calls_, 5u);
         EXPECT_EQ(total_measured, 15u + dimer.last_escape_descent_calls_);
     } else if (clean) {
         // A positive complement ends when both Ritz pairs converge, short
