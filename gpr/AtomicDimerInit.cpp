@@ -28,6 +28,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     phase_history_.clear();
     index_search_directions_.resize(0, 0);
     last_certificate_hessian_.resize(0, 0);
+    last_certificate_positions_.resize(0, 0);
     last_certificate_force_target_ = std::numeric_limits<double>::infinity();
     curvature_requires_full_refit_ = false;
 #ifdef USE_RGMIN
