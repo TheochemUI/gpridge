@@ -1692,7 +1692,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             if (lowest_negative &&
                 measured.curvatures(1) <
                     std::min(negative_ritz_refinement.threshold,
-                             -flat_curvature(pair.col(1)))) {
+                             -std::max(measured.resolution,
+                                       flat_curvature(pair.col(1))))) {
                 gpr::optim::RefinedCurvatureActions refined_actions;
                 const auto refined = gpr::optim::refineMeasuredCurvature(
                     midpoint.R.row(0).transpose(), pair, separation,
@@ -1712,8 +1713,12 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         << refined.curvatures.transpose()
                         << ", negative-pair upper bound "
                         << refined.negative_pair_upper_bound << ".\n";
+                // The bound is decided against the asymmetry of the
+                // coarse block, the resolution the validation stencil
+                // signs with: a smaller curvature is flat at this stencil.
                 if (refined.negative_pair_upper_bound <
-                    -flat_curvature(refined.modes.col(1))) {
+                    -std::max(measured.resolution,
+                              flat_curvature(refined.modes.col(1)))) {
                     // The measured pair certifies index at this point.
                     // A cubic extrapolation can have no stationary root
                     // while a measured downhill escape remains possible.
