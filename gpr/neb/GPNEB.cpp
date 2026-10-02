@@ -1887,6 +1887,15 @@ bool shouldAcceptOieCiOnlyConvergence(bool pending_band_action_active,
     return true;
 }
 
+double oieContinuationReward(double best_merit_at_pull,
+                             double merit_now) noexcept
+{
+    if (!(std::isfinite(best_merit_at_pull) && best_merit_at_pull > 0.0) ||
+        !std::isfinite(merit_now))
+        return std::numeric_limits<double>::quiet_NaN();
+    return std::max(best_merit_at_pull - merit_now, 0.0) / best_merit_at_pull;
+}
+
 const char* oieLowerBarrierActionName(OieLowerBarrierAction action) noexcept
 {
     switch (action) {
@@ -9060,12 +9069,18 @@ GPNEBResult runGpOieNeb(
     // band is a two-armed bandit with unbounded real rewards (Gagliolo and
     // Schmidhuber, doi:10.1007/s10472-011-9228-z): each time the barrier
     // rule proposes a restore, one arm is pulled and its reward is the
-    // relative decrease of the run's merit, the measured climbing force,
-    // at the next outer. The arms are chosen by Thompson sampling
-    // (Thompson 1933) from the Student-t posterior of each arm's mean
-    // reward under the Jeffreys prior, so a restore that only reproduces
-    // the previous rejection earns nothing and stops being chosen, while a
-    // restore that lowers the force keeps being chosen.
+    // relative improvement, at the next outer, of the best merit the run
+    // has measured (the climbing force). The retained climb is the
+    // snapshot that holds that best merit, so the merit after a restore
+    // returns to it by construction: a reward on the merit itself credits
+    // the restore with the increase the continue arm was just charged for
+    // and the band is thrown back each time it enters a lower channel at
+    // a transiently larger force. The improvement of the best merit is an
+    // outcome neither arm produces by its own action. The arms are chosen
+    // by Thompson sampling (Thompson 1933) from the Student-t posterior of
+    // each arm's mean reward under the Jeffreys prior, so a restore that
+    // only reproduces the previous rejection earns nothing and stops being
+    // chosen, while one that leads to a lower force keeps being chosen.
     struct ContinuationArm {
         int pulls = 0;
         double reward_sum = 0.0;
@@ -9073,6 +9088,7 @@ GPNEBResult runGpOieNeb(
     };
     ContinuationArm continue_arm, restore_arm;
     int continuation_arm_pulled = -1;
+    double continuation_best_merit = std::numeric_limits<double>::infinity();
     double continuation_merit_at_pull =
         std::numeric_limits<double>::quiet_NaN();
     std::mt19937_64 continuation_rng(
@@ -9082,11 +9098,14 @@ GPNEBResult runGpOieNeb(
                                                                  : band_force;
     };
     auto rewardContinuationArm = [&](double merit_now) {
+        if (std::isfinite(merit_now) && merit_now > 0.0)
+            continuation_best_merit =
+                std::min(continuation_best_merit, merit_now);
         if (continuation_arm_pulled < 0) return;
         if (std::isfinite(continuation_merit_at_pull) &&
             continuation_merit_at_pull > 0.0 && std::isfinite(merit_now)) {
-            const double reward = (continuation_merit_at_pull - merit_now) /
-                                  continuation_merit_at_pull;
+            const double reward = detail::oieContinuationReward(
+                continuation_merit_at_pull, merit_now);
             auto& arm =
                 continuation_arm_pulled == 1 ? restore_arm : continue_arm;
             ++arm.pulls;
@@ -9119,7 +9138,10 @@ GPNEBResult runGpOieNeb(
                 posterior_draw(restore_arm) > posterior_draw(continue_arm);
         }
         continuation_arm_pulled = restore ? 1 : 0;
-        continuation_merit_at_pull = merit_now;
+        // The reference of the reward is the best merit measured so far.
+        continuation_merit_at_pull =
+            std::isfinite(continuation_best_merit) ? continuation_best_merit
+                                                   : merit_now;
         if (config.verbose)
             neb_log() << "[gp_oie] continuation: "
                       << (restore ? "restore" : "continue")

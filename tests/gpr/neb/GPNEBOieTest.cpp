@@ -2686,6 +2686,26 @@ TEST(GPNEBTest, ActiveOieRestartKeepsCertifiedBestOverUncertifiedLatest)
         /*latest_climb_ci_idx=*/-1, /*latest_climb_barrier=*/0.53));
 }
 
+TEST(GPNEBTest, ContinuationRewardCountsOnlyImprovementOfTheBestMerit)
+{
+    using gpr::neb::detail::oieContinuationReward;
+    // The retained climb holds the best measured force. Restoring it from a
+    // band at a larger force returns the merit to that best value: nothing
+    // was gained, whichever force the band had before the restore.
+    EXPECT_DOUBLE_EQ(oieContinuationReward(0.65, 0.65), 0.0);
+    // Continuing into a lower channel at a transiently larger force is not
+    // a loss charged against later decisions either.
+    EXPECT_DOUBLE_EQ(oieContinuationReward(0.65, 2.45), 0.0);
+    // A measured force below the best is the improvement, relative to it.
+    EXPECT_DOUBLE_EQ(oieContinuationReward(0.65, 0.55), (0.65 - 0.55) / 0.65);
+    EXPECT_DOUBLE_EQ(oieContinuationReward(0.65, 0.0), 1.0);
+    EXPECT_TRUE(std::isnan(oieContinuationReward(0.0, 0.5)));
+    EXPECT_TRUE(std::isnan(oieContinuationReward(
+        std::numeric_limits<double>::infinity(), 0.5)));
+    EXPECT_TRUE(std::isnan(oieContinuationReward(
+        0.65, std::numeric_limits<double>::quiet_NaN())));
+}
+
 TEST(GPNEBTest, LowerBarrierActionRequiresPathEvidence)
 {
     using gpr::neb::detail::OieLowerBarrierAction;
