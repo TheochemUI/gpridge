@@ -97,6 +97,19 @@ typedef struct {
     int64_t order;
 } gpr_rgsaddle_sella_saddle_config_t;
 
+/// Restricted-step partitioned RFO for an index-one saddle. update: 0
+/// Powell, 1 Bofill. mode: 0 minimize, 1 index one. A null Hessian at
+/// create is estimated by finite differences with fd_dr.
+typedef struct {
+    gpr_rgsaddle_version_t version;
+    uint64_t flags;
+    int32_t update;
+    int32_t mode;
+    double trust_radius;
+    double force_tol;
+    double fd_dr;
+} gpr_rgsaddle_index1_config_t;
+
 typedef struct {
     gpr_rgsaddle_version_t version;
     double beta;
