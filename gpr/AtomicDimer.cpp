@@ -5072,6 +5072,39 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
             return true;
         }
     }
+    // A dense factor keeps the force by replacing the nearest
+    // representative. Appending that step would add a rank-poor column.
+    // The degenerate-probe count resets only when the new force is lower
+    // than the representative's.
+    if (gpr_model != nullptr && !gpr_model->getHssvdBackend() &&
+        std::isfinite(live_mode_curvature) && live_mode_curvature > 0.0 &&
+        !exact_degenerate && have_nearest_gradient &&
+        stop_citeria_dimer.force > 0.0) {
+        const Eigen::RowVectorXd residual =
+            obs.G.row(0) - all_obs.G.row(nearest_row);
+        const double residual_norm = forceNormForConvergence(residual);
+        if (std::isfinite(residual_norm) &&
+            residual_norm > stop_citeria_dimer.force) {
+            const double representative_force = forceNormForConvergence(
+                all_obs.R.row(nearest_row), all_obs.G.row(nearest_row));
+            const double candidate_force = forceNormForConvergence(obs);
+            if (coalesceObservationIntoNearestEmdRepresentative(obs)) {
+                if (std::isfinite(candidate_force) &&
+                    std::isfinite(representative_force) &&
+                    candidate_force < representative_force)
+                    consecutive_degenerate_probes_ = 0;
+                log_man
+                    << "EMD admission: coalesced force-residual observation "
+                       "into the nearest representative (min EMD "
+                    << min_emd << " < " << effectiveEmdDedupThreshold()
+                    << ", force residual " << residual_norm << " > "
+                    << stop_citeria_dimer.force
+                    << "); consecutive degenerate probes "
+                    << consecutive_degenerate_probes_ << ".\n";
+                return true;
+            }
+        }
+    }
     const bool imspe_informative =
         !exact_degenerate &&
         computeImspeAdmissionScore(obs.R, score, relative_gain, true) &&
