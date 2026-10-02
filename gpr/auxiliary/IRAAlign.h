@@ -39,7 +39,8 @@ struct EndpointAlignResult {
     int bond_changes_assigned = 0;  //!< the same under the min-distance
                                     //!< assignment
     bool bond_graph_kept_identity = false;  //!< assignment rejected: it
-                                            //!< adds bond changes
+                                            //!< changes the product's
+                                            //!< labelled bonds
 };
 
 //! Match the product endpoint onto the reactant frame.
@@ -100,10 +101,12 @@ Eigen::VectorXd kabschAlignProductToReactant(
 //! and shuffles a reaction's equivalent atoms into a lower-score but
 //! chemically wrong reordering. Minimising total distance in the
 //! identity-anchored frame re-pairs atoms that are closer to a different
-//! partner; the re-pairing is kept only when it does not add covalent bond
-//! changes between reactant and product (Cordero radii, 1.2 tolerance), so
-//! a scrambled input ordering is repaired while consistently ordered
-//! endpoints of a large rearrangement keep their authoritative pairing.
+//! partner; the re-pairing is kept only when the product's labelled covalent
+//! bonds (Cordero radii, 1.2 tolerance) are the same set under both
+//! correspondences, so equivalent atoms may be exchanged while the bonds
+//! the reaction forms and breaks stay those of the supplied ordering.
+//! Endpoints that do not list the same elements in the same order have no
+//! supplied correspondence and take the assignment.
 //!
 //! Needs no IRA: pure Eigen Kabsch + Hungarian, so it is always available
 //! and deterministic. Returns identity=true for a bit-equal pass-through.
