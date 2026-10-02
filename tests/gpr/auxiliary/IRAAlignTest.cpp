@@ -363,6 +363,28 @@ TEST(IRAAlignTest, MinDistRepairingThatAddsBondChangesKeepsIdentity)
     EXPECT_STREQ(res.method, "kabsch_identity");
 }
 
+// An acetate takes a hydrogen atom on one oxygen. The product file names
+// the protonated oxygen 1 and places it where the reactant's oxygen 2 sits.
+// The two oxygens are equivalent in the reactant, so exchanging them renames
+// the reactant and leaves the reaction unchanged: the re-pairing stands.
+TEST(IRAAlignTest, MinDistRepairingByAReactantSymmetryStands)
+{
+    const std::vector<int> types{6, 8, 8, 1, 6, 1, 1, 1};
+    Eigen::VectorXd reactant(24), product(24);
+    reactant << 0.0, 0.0, 0.0, 1.1, 0.6, 0.0, -1.1, 0.6, 0.0, 0.0, 1.6, 0.9,
+        0.0, -1.5, 0.0, 1.0, -1.9, 0.2, -0.6, -1.9, 0.8, -0.4, -1.9, -0.95;
+    product << 0.0, 0.0, 0.0, -1.1, 0.6, 0.0, 1.1, 0.6, 0.0, -1.6, 1.3, 0.3,
+        0.0, -1.5, 0.0, 1.0, -1.9, 0.2, -0.6, -1.9, 0.8, -0.4, -1.9, -0.95;
+    const auto res =
+        aux::alignProductToReactantMinDist(reactant, product, types, types);
+    ASSERT_TRUE(res.applied);
+    EXPECT_FALSE(res.bond_graph_kept_identity);
+    EXPECT_EQ(res.bond_changes_identity, 1);
+    EXPECT_EQ(res.bond_changes_assigned, 1);
+    const std::vector<int> expected{0, 2, 1, 3, 4, 5, 6, 7};
+    EXPECT_EQ(res.permutation, expected);
+}
+
 // Ester hydrolysis with two waters (Birkholz 14). The supplied ordering
 // encodes a proton relay: H13 leaves the attacking water for the second
 // water and H14 leaves the second water for the ether oxygen, six bond
