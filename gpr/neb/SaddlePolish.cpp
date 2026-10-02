@@ -844,11 +844,13 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
         verdict = IndexVerdict::Unresolved;
     }
     out.certified = verdict == IndexVerdict::IndexOne;
-    if (out.certified) {
-        session.conditionGPOnTrainingData();
-    } else {
-        (void)session.refitGPIfTrainingChanged(false);
-    }
+    // A certified index ends the search at this point: no query follows that
+    // the stencil rows could inform, and conditioning on them factors a
+    // covariance of the band's rows plus two per physical direction. The
+    // session's training revision records the appended rows, so a caller
+    // that continues conditions or refits before its next query. A refused
+    // index continues from this posterior and needs it now.
+    if (!out.certified) (void)session.refitGPIfTrainingChanged(false);
     const bool escape = verdict == IndexVerdict::Minimum ||
                         verdict == IndexVerdict::HigherIndex;
     if (out.certified || !(max_move > 0.0) || !escape) return out;
