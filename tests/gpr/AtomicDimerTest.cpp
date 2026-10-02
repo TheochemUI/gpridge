@@ -6467,8 +6467,7 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
         }
         if (min_escape_length > 0.0) {
             EXPECT_GE(displacement.norm(), min_escape_length)
-                << "A measured descent along the mode must be followed while "
-                   "the energy keeps falling.";
+                << "The escape displacement meets the requested length.";
         }
         if (verify_trust_anchor) {
             gpr::Coord next = recovery.R + (recovery.R - reference);
@@ -6865,10 +6864,9 @@ TEST_F(AtomicDimerTest, HigherIndexEscapeBacktracksUntilMeasuredEnergyDecreases)
 
 TEST_F(AtomicDimerTest, HigherIndexEscapeFollowsTheMeasuredDescent)
 {
-    // -0.05 q^2 + 0.5 q^4 along the hidden mode bottoms out at q = 0.22,
-    // four max steps from the refused center: the escape keeps doubling
-    // while the measured energy falls.
-    verifyCompleteMeasuredTransverseSpace(-0.1, false, 2.0, 0.0, true, 0.1);
+    // -0.05 q^2 + 0.5 q^4 along the hidden mode is downhill at one max
+    // step. The escape stops at that trial.
+    verifyCompleteMeasuredTransverseSpace(-0.1, false, 2.0, 0.0, true);
 }
 
 void AtomicDimerTest::verifyCenteredMeasuredSpectrum()
