@@ -2333,6 +2333,95 @@ TEST_F(AtomicDimerTest, ExactDuplicateOracleRowRemainsRejected)
               static_cast<gpr::Index_t>(1));
 }
 
+void expectDenseForceResidualCoalesced(AtomicDimerTest& test,
+                                       const gpr::Observation& probe,
+                                       gpr::Index_t degenerate_probes)
+{
+    auto& dimer = test.dimer;
+    const auto rows_before = dimer.getEnergyForAllObservationPointsRef().rows();
+    EXPECT_TRUE(test.appendObservationIfInformativeForTest(probe));
+    EXPECT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(), rows_before);
+
+    const gpr::Coord& observed =
+        dimer.getMidPointCoordForAllObservationPointsRef();
+    const gpr::FieldMatrixd& energies =
+        dimer.getEnergyForAllObservationPointsRef();
+    const gpr::FieldMatrixd& gradients =
+        dimer.getGradientForAllObservationPointsRef();
+    bool found_coalesced_row = false;
+    gpr::Index_t coalesced_row = 0;
+    for (gpr::Index_t row = 0; row < observed.rows(); ++row) {
+        if (std::abs(observed(row, 5) - probe.R(0, 5)) < 1e-12) {
+            coalesced_row = row;
+            found_coalesced_row = true;
+            break;
+        }
+    }
+    ASSERT_TRUE(found_coalesced_row);
+    EXPECT_DOUBLE_EQ(energies(coalesced_row, 0), probe.E(0, 0));
+    EXPECT_DOUBLE_EQ(gradients(coalesced_row, 2), probe.G(0, 2));
+    EXPECT_DOUBLE_EQ(gradients(coalesced_row, 5), probe.G(0, 5));
+    EXPECT_EQ(test.consecutiveDegenerateProbesForTest(), degenerate_probes);
+}
+
+TEST_F(AtomicDimerTest, DenseEmdNearForceResidualConditionsTheLocalRow)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
+    cfg.imspe_history_size = 0;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+    setLatestModeCurvatureFromDimerScaleForTest();
+
+    // The z = 3.5 representative carries a bond force of 0.6. This probe
+    // is nearer the equilibrium and still outside the force tolerance.
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.5001;
+    probe.E.resize(1, 1);
+    probe.E(0, 0) = 0.31;
+    probe.G.resize(1, 6);
+    probe.G.setZero();
+    probe.G(0, 2) = 0.06;
+    probe.G(0, 5) = -0.06;
+    expectDenseForceResidualCoalesced(*this, probe, 0);
+}
+
+TEST_F(AtomicDimerTest, DenseEmdNearHigherForceKeepsTheDegenerateCount)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
+    cfg.imspe_history_size = 0;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+    setLatestModeCurvatureFromDimerScaleForTest();
+
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.5001;
+    probe.E.resize(1, 1);
+    probe.E(0, 0) = 0.9;
+    probe.G.resize(1, 6);
+    probe.G.setZero();
+    probe.G(0, 2) = 1.2;
+    probe.G(0, 5) = -1.2;
+    expectDenseForceResidualCoalesced(*this, probe, 1);
+}
+
 TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
 {
     gpr::InputParameters params;
