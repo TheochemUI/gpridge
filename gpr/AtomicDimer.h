@@ -2085,8 +2085,11 @@ private:
     gpr::EnergySurfaceOutputInfo debug_output_info;
     gpr::Index_t debug_level;
     /// Posterior mean Hessian of the last index certificate, in Cartesian
-    /// coordinates: the prior of the next certificate.
+    /// coordinates. A prior only while the midpoint is still
+    /// last_certificate_positions_.
     Eigen::MatrixXd last_certificate_hessian_;
+    /// Geometry the certificate Hessian was built for.
+    gpr::Coord last_certificate_positions_;
     // A local affine correction matches the measured energy and gradient
     // while preserving the posterior Hessian and covariance.
     LocalPotentialReference* local_potential_reference_ = nullptr;

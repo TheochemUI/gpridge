@@ -10,8 +10,8 @@
 
 namespace gpr::optim {
 
-/// Spectrum within an orthonormal measured basis. A complete physical basis
-/// is required to infer the full saddle index from these eigenvalues.
+/// Spectrum within an orthonormal measured basis. These eigenvalues certify
+/// the measured subspace. The posterior spectrum carries the complement.
 struct MeasuredCurvatureSpectrum {
     bool valid = false;
     Eigen::VectorXd curvatures;
