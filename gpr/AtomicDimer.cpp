@@ -1875,10 +1875,14 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                             : separation;
     if (midpoint.E.size() == 0 || !std::isfinite(midpoint.E(0, 0)))
         return false;
-    // Negative curvature supplies an escape direction. The first
-    // geometrically distinct downhill trial is the step. Energy along the
-    // ray is not unimodal, so a longer displacement is not walked. Halving
-    // searches for that trial down to coordinate resolution.
+    // Negative curvature supplies an escape direction; the measured energy
+    // sets its length. Halving finds the first downhill trial down to
+    // coordinate resolution, and the displacement then doubles while the
+    // measured energy keeps falling. A weak negative mode (a curvature of
+    // -0.03 eV/A^2 descends by 4e-5 eV over 0.05 A) cannot be represented
+    // by a refit after one short step, and the dimer climbs back to the
+    // point it left; walking the mode on the true surface ends where its
+    // curvature has turned, and the retained rows span the mode.
     bool escaped = false;
     last_escape_descent_calls_ = 0;
     for (double length = step; !escaped; length *= 0.5) {
@@ -1901,6 +1905,27 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 trial.G.allFinite() && trial.E(0, 0) < midpoint.E(0, 0)) {
                 recovery = trial;
                 escaped = true;
+                for (double next = 2.0 * length;; next *= 2.0) {
+                    gpr::Observation further;
+                    further.R = midpoint.R + sign * next * escape.transpose();
+                    gpr::LBFGSInfo further_info;
+                    (void)limitTranslationGeometry(midpoint.R, further_info,
+                                                   further.R);
+                    (void)retractTranslationGeometry(midpoint.R, further.R);
+                    (void)limitTranslationGeometry(midpoint.R, further_info,
+                                                   further.R);
+                    if (!further.R.allFinite() ||
+                        dimerGeometriesCoincide(further.R, recovery.R))
+                        break;
+                    measure_retained(further);
+                    ++last_escape_descent_calls_;
+                    if (!(further.E.size() > 0 &&
+                          std::isfinite(further.E(0, 0)) &&
+                          further.G.allFinite() &&
+                          further.E(0, 0) < recovery.E(0, 0)))
+                        break;
+                    recovery = further;
+                }
                 break;
             }
         }

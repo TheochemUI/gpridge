@@ -249,9 +249,11 @@ escape. The curvature model, completed with every measured column, proposes
 where a further negative mode would be, and that direction is measured before
 it counts; a Lanczos step on the two lowest Ritz pairs extends the span until
 their residuals fall within the stencil error. A mode whose curvature is softer
-than a harmonic wavenumber of =--dimer-index-frequency-resolution= (cm^-1,
-default 50, the validation tolerance) for its mass-weighted displacement is
-flat: it neither refuses the midpoint nor is followed.
+than a harmonic wavenumber of =--dimer-index-frequency-resolution= (cm^-1) for
+its mass-weighted displacement is flat: it neither refuses the midpoint nor is
+followed. The default is 0, so the stencil error alone resolves the sign, as in
+the independent validation. An escape doubles its measured displacement along
+the negative mode while the measured energy keeps falling.
 
 Measured orientations retain finite-difference Hessian actions in an
 orthonormal Krylov subspace at a fixed midpoint. The lowest Rayleigh--Ritz
