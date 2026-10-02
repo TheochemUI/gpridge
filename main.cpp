@@ -458,6 +458,9 @@ struct CliArgs {
     // search stops at force convergence and an independent validation of the
     // returned point carries the index.
     bool dimer_index_recovery = true;
+    // --dimer-index-frequency-resolution: wavenumber (cm^-1) below which the
+    // in-search index test treats a mode as flat.
+    double dimer_index_frequency_resolution = 50.0;
     // --gp-dimer-trace off|auto|<dir>. auto = <pos dir>/dimer-trace.
     // Distinct from the training observation archive.
     std::string gp_dimer_trace = "off";
@@ -740,6 +743,18 @@ CliArgs parseCli(int argc, char** argv)
                            throw std::invalid_argument(
                                "--dimer-index-recovery expects true or false");
                        args.dimer_index_recovery = value == "true";
+                   }));
+    parser.add(Option("--dimer-index-frequency-resolution")
+                   .argName("CM-1")
+                   .help("wavenumber below which the in-search index test "
+                         "treats a mode as flat; default 50")
+                   .handler([&](std::string_view value) {
+                       const double parsed = std::stod(std::string(value));
+                       if (!std::isfinite(parsed) || parsed < 0.0)
+                           throw std::invalid_argument(
+                               "--dimer-index-frequency-resolution expects a "
+                               "nonnegative wavenumber");
+                       args.dimer_index_frequency_resolution = parsed;
                    }));
     parser.add(Option("--gp-active-posterior")
                    .argName("BOOL")
@@ -1815,6 +1830,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
             cli.use_hssvd, use_hssvd_analytic_curvature));
     dimer.setUseHssvdAnalyticCurvature(use_hssvd_analytic_curvature);
     dimer.setRejectHigherIndexSurrogateConvergence(cli.dimer_index_recovery);
+    dimer.setIndexFrequencyResolution(cli.dimer_index_frequency_resolution);
     // UA-Dimer: rotate against the surrogate's force-variance metric.
     dimer.setKappaDimer(cli.dimer_kappa_beta);
     dimer.setUncertaintyAwareRotation(cli.uncertainty_aware_rotation);

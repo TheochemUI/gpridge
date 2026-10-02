@@ -242,6 +242,17 @@ validation of the returned geometry carries the index and the search does not
 measure the same stencil a second time. The C++ selector is
 =AtomicDimer::setRejectHigherIndexSurrogateConvergence(bool)=.
 
+The in-search index test decides on measured Hessian columns only. Two
+negative Ritz values of the measured span are two negative curvatures of the
+Hessian, so a refined negative pair refuses the midpoint and supplies the
+escape. The curvature model, completed with every measured column, proposes
+where a further negative mode would be, and that direction is measured before
+it counts; a Lanczos step on the two lowest Ritz pairs extends the span until
+their residuals fall within the stencil error. A mode whose curvature is softer
+than a harmonic wavenumber of =--dimer-index-frequency-resolution= (cm^-1,
+default 50, the validation tolerance) for its mass-weighted displacement is
+flat: it neither refuses the midpoint nor is followed.
+
 Measured orientations retain finite-difference Hessian actions in an
 orthonormal Krylov subspace at a fixed midpoint. The lowest Rayleigh--Ritz
 vector proposes an orientation; an actual endpoint force supplies its

@@ -1405,6 +1405,8 @@ private:
     /// two-dimensional subspace requests a measured escape and a full refit.
     /// Independent full-Hessian validation determines the saddle index.
     bool want_second_negative_mode_ = false;
+    /// See setIndexFrequencyResolution.
+    double index_frequency_resolution_ = 50.0;
     Eigen::Index last_negative_mode_count_ = -1;
     // Negative eigenpairs of the last surrogate spectrum other than the
     // selected mode: the rank-k correction of the nearest index-one matrix.
@@ -1710,6 +1712,19 @@ public:
     void setAbortOnDegenerateProbes(bool enabled) noexcept
     {
         abort_on_degenerate_probes_ = enabled;
+    }
+    /// Wavenumber (cm^-1) below which a mode counts as flat in the
+    /// in-search index test: a measured curvature softer than this
+    /// displacement's curvature at that wavenumber neither refuses the
+    /// midpoint nor is followed. The independent validation reports such
+    /// modes as unresolved at the same value.
+    void setIndexFrequencyResolution(double wavenumber) noexcept
+    {
+        index_frequency_resolution_ = wavenumber;
+    }
+    [[nodiscard]] double indexFrequencyResolution() const noexcept
+    {
+        return index_frequency_resolution_;
     }
     /// See want_second_negative_mode_.
     void setRejectHigherIndexSurrogateConvergence(bool enabled) noexcept
