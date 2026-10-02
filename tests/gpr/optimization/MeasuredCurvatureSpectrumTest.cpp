@@ -98,6 +98,71 @@ TEST(MeasuredCurvatureSpectrum,
     }
 }
 
+TEST(MeasuredCurvatureSpectrum, WavenumberSetsTheCurvatureOfADisplacement)
+{
+    // One hydrogen moving along x at 50 cm^-1: mass 1.008 amu.
+    Eigen::VectorXd masses(2);
+    masses << 1.008, 15.999;
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(6);
+    direction(0) = 1.0;
+    const double light =
+        gpr::optim::curvatureAtWavenumber(50.0, direction, masses);
+    EXPECT_NEAR(light, 3.6773913171220107e-06 * 2500.0 * 1.008, 1e-15);
+    // The same wavenumber on the oxygen is stiffer by the mass ratio, and
+    // the length of the direction does not enter.
+    direction.setZero();
+    direction(4) = 3.0;
+    EXPECT_NEAR(gpr::optim::curvatureAtWavenumber(50.0, direction, masses),
+                light * 15.999 / 1.008, 1e-14);
+    EXPECT_EQ(gpr::optim::curvatureAtWavenumber(50.0, direction, {}), 0.0);
+    EXPECT_EQ(gpr::optim::curvatureAtWavenumber(0.0, direction, masses), 0.0);
+}
+
+TEST(MeasuredCurvatureSpectrum, CompletionProposesItsUnmeasuredNegativeMode)
+{
+    Eigen::Vector4d diagonal(-4.0, 1.0, -2.0, 3.0);
+    const Eigen::Matrix4d prior = diagonal.asDiagonal();
+    const Eigen::MatrixXd basis = Eigen::Matrix4d::Identity().leftCols(2);
+    const Eigen::MatrixXd completed =
+        gpr::optim::completeMeasuredHessian(prior, basis, prior * basis);
+    const auto second = gpr::optim::completedSecondMode(completed, basis);
+    ASSERT_TRUE(second.valid);
+    EXPECT_NEAR(second.curvature, -2.0, 1e-14);
+    ASSERT_EQ(second.unmeasured.size(), 4);
+    EXPECT_NEAR(std::abs(second.unmeasured(2)), 1.0, 1e-14);
+}
+
+TEST(MeasuredCurvatureSpectrum, MeasuredColumnOverridesTheModelSign)
+{
+    // The model places a second negative curvature along the third axis;
+    // the measured column there is positive. The completion reproduces the
+    // measurement and has one negative curvature.
+    Eigen::Vector4d diagonal(-4.0, 1.0, -2.0, 3.0);
+    const Eigen::Matrix4d prior = diagonal.asDiagonal();
+    Eigen::MatrixXd basis = Eigen::MatrixXd::Zero(4, 3);
+    basis(0, 0) = basis(1, 1) = basis(2, 2) = 1.0;
+    Eigen::MatrixXd action = prior * basis;
+    action(2, 2) = 5.0;
+    const Eigen::MatrixXd completed =
+        gpr::optim::completeMeasuredHessian(prior, basis, action);
+    const auto second = gpr::optim::completedSecondMode(completed, basis);
+    ASSERT_TRUE(second.valid);
+    EXPECT_NEAR(second.curvature, 1.0, 1e-14);
+}
+
+TEST(MeasuredCurvatureSpectrum, SecondModeInsideTheSpanProposesNothing)
+{
+    Eigen::Vector4d diagonal(-4.0, -2.0, 1.0, 3.0);
+    const Eigen::Matrix4d prior = diagonal.asDiagonal();
+    const Eigen::MatrixXd basis = Eigen::Matrix4d::Identity().leftCols(2);
+    const Eigen::MatrixXd completed =
+        gpr::optim::completeMeasuredHessian(prior, basis, prior * basis);
+    const auto second = gpr::optim::completedSecondMode(completed, basis);
+    ASSERT_TRUE(second.valid);
+    EXPECT_NEAR(second.curvature, -2.0, 1e-14);
+    EXPECT_EQ(second.unmeasured.size(), 0);
+}
+
 TEST(MeasuredCurvatureSpectrum, PriorScaleCannotChangeMeasuredColumns)
 {
     Eigen::Matrix4d prior;

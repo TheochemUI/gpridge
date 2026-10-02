@@ -6508,8 +6508,8 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
         dimer.measured_trial_anchor_ = reference;
         dimer.measured_trial_region_.setTrainingData(reference);
     }
-    // The quadratic part is the curvature prior at this geometry, so the
-    // unmeasured eigenvalue is a posterior value rather than a new probe.
+    // The quadratic part is the curvature model at this geometry. It
+    // proposes the unmeasured direction; only a measured column decides it.
     dimer.last_certificate_hessian_ = H;
     dimer.last_certificate_positions_ = reference;
     dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
@@ -6521,19 +6521,22 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
     const bool posterior_positive = quadratic && hidden_curvature > 0.0;
     const bool index_one = dimer.resolveAdditionalNegativeMode(
         midpoint, orientation, oracle, recovery);
-    if (posterior_positive)
+    // A curvature of zero is not a second negative mode at any resolution.
+    if (posterior_positive || posterior_flat)
         EXPECT_TRUE(index_one);
-    else if (posterior_negative || posterior_flat)
+    else if (posterior_negative)
         EXPECT_FALSE(index_one);
     const auto total_measured = totalRecoveryCalls(measured);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
     EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured -
                                           dimer.last_certificate_probe_calls_);
     if (quadratic && quartic == 0.0) {
-        // Image 1 plus the three-row initial stencil, and one escape when
-        // the posterior complement is negative.
-        EXPECT_EQ(dimer.last_certificate_probe_calls_, 3u);
-        EXPECT_EQ(total_measured, (posterior_negative ? 5u : 4u) +
+        // Image 1 plus the three-row initial stencil. A negative model
+        // complement is measured (two rows) and the measured negative pair
+        // refined (eight rows) before the one escape row.
+        EXPECT_EQ(dimer.last_certificate_probe_calls_,
+                  posterior_negative ? 13u : 3u);
+        EXPECT_EQ(total_measured, (posterior_negative ? 15u : 4u) +
                                       dimer.last_escape_descent_calls_);
     } else {
         // Refinement of the measured columns is allowed. A new complement
@@ -6577,17 +6580,17 @@ void AtomicDimerTest::verifyCompleteMeasuredTransverseSpace(
     EXPECT_TRUE(dimer.curvature_requires_full_refit_);
 }
 
-TEST_F(AtomicDimerTest, PosteriorNegativeComplementEscapesOnce)
+TEST_F(AtomicDimerTest, NegativeModelComplementIsMeasuredBeforeTheEscape)
 {
     verifyCompleteMeasuredTransverseSpace(-0.1);
 }
 
-TEST_F(AtomicDimerTest, PosteriorPositiveComplementStaysAtTheMidpoint)
+TEST_F(AtomicDimerTest, PositiveModelComplementStaysAtTheMidpoint)
 {
     verifyCompleteMeasuredTransverseSpace(0.1);
 }
 
-TEST_F(AtomicDimerTest, FlatComplementIsUndecidableAtItsResolution)
+TEST_F(AtomicDimerTest, FlatComplementIsIndexOneAtItsResolution)
 {
     verifyCompleteMeasuredTransverseSpace(0.0);
 }
@@ -6808,16 +6811,18 @@ void AtomicDimerTest::verifyRefinedPositiveComplement()
                                                     oracle, recovery));
     EXPECT_EQ(recovery.R, reference);
     const auto total_measured = totalRecoveryCalls(measured);
-    // The positive complement stays in the posterior. Image 1 and the
-    // three-row initial stencil are the certificate.
-    EXPECT_EQ(total_measured, 4u);
-    EXPECT_EQ(dimer.last_certificate_probe_calls_, 3u);
+    // The cross term leaves a Ritz residual outside the two measured
+    // columns, so the third direction is measured once (two rows) and the
+    // positive complement is then a measurement. Image 1 and the three-row
+    // initial stencil complete the certificate.
+    EXPECT_EQ(total_measured, 6u);
+    EXPECT_EQ(dimer.last_certificate_probe_calls_, 5u);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
     EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured -
                                           dimer.last_certificate_probe_calls_);
 }
 
-TEST_F(AtomicDimerTest, PosteriorPositiveComplementKeepsTheCrossTerm)
+TEST_F(AtomicDimerTest, CrossTermResidualMeasuresThePositiveComplement)
 {
     verifyRefinedPositiveComplement();
 }
@@ -6857,11 +6862,11 @@ void AtomicDimerTest::verifyFiniteForceMassMetric()
     dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
     gpr::Observation recovery;
     // The compressed soft spring reads a curvature of -1e-4 at this
-    // point, inside the best precision the stencil reaches (the mass
-    // metric decides which mode that is): the sign is undecidable, so
-    // there is no certificate and no escape.
-    EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
-                                                     oracle, recovery));
+    // point. With these masses a 50 cm^-1 mode has a curvature near 1e-2,
+    // so the mode is flat at the frequency resolution: index one, and no
+    // escape follows it.
+    EXPECT_TRUE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                    oracle, recovery));
     EXPECT_EQ(recovery.R, reference);
     EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(measured));
 }
@@ -7057,9 +7062,8 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
         reduced(1, 5) = reduced(5, 1) = 2.0;
     }
     Eigen::MatrixXd hessian = modes * reduced * modes.transpose();
-    // The quadratic Hessian is the curvature prior at this geometry, so a
-    // matching complement is a posterior value. A quartic or a stiff
-    // column is absent from that prior and can leave the sign open.
+    // The quadratic Hessian is the curvature model at this geometry. It
+    // proposes where a negative complement is; a measured column decides.
     dimer.last_certificate_hessian_ = hessian;
     dimer.last_certificate_positions_ = reference;
     const double cubic = stiff_column_error ? 1.0 / dimer.dimer_sep : 0.0;
@@ -7126,14 +7130,19 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
     EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured -
                                           dimer.last_certificate_probe_calls_);
-    if (clean) {
-        // Image 1 plus the three-row initial stencil, and one escape when
-        // the posterior complement is negative. The coupling lives in the
-        // prior, so it does not buy a column either.
-        EXPECT_EQ(dimer.last_certificate_probe_calls_, 3u);
-        EXPECT_EQ(total_measured,
-                  (expect_escape ? 5u : 4u) + dimer.last_escape_descent_calls_);
-        if (expect_index_one) EXPECT_EQ(dimer.last_escape_descent_calls_, 0u);
+    if (clean && expect_escape) {
+        // Image 1 plus the three-row initial stencil, the model's negative
+        // direction (two rows), the refined negative pair (eight rows) and
+        // one escape row.
+        EXPECT_EQ(dimer.last_certificate_probe_calls_, 13u);
+        EXPECT_EQ(total_measured, 15u + dimer.last_escape_descent_calls_);
+    } else if (clean) {
+        // A positive complement ends when both Ritz pairs converge, short
+        // of the complete span.
+        EXPECT_LT(dimer.last_certificate_probe_calls_,
+                  3u + 2u * static_cast<unsigned>(modes.cols() - 2));
+        EXPECT_EQ(total_measured, 1u + dimer.last_certificate_probe_calls_);
+        EXPECT_EQ(dimer.last_escape_descent_calls_, 0u);
     } else {
         // Refinement of a measured column is allowed. A new complement
         // column is not: the initial batch is 3 rows, each retained
@@ -7196,12 +7205,12 @@ TEST_F(AtomicDimerTest, MeasuredNegativeSubspaceStopsComplementAcquisition)
     verifyProgressiveMeasuredSpectrum(true);
 }
 
-TEST_F(AtomicDimerTest, PosteriorPositiveComplementStopsAtTwoColumns)
+TEST_F(AtomicDimerTest, PositiveComplementStopsShortOfTheCompleteSpan)
 {
     verifyProgressiveMeasuredSpectrum(false);
 }
 
-TEST_F(AtomicDimerTest, PosteriorSmoothsTheMeasuredColumns)
+TEST_F(AtomicDimerTest, PositiveComplementLogsItsMeasuredColumns)
 {
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
@@ -7210,14 +7219,14 @@ TEST_F(AtomicDimerTest, PosteriorSmoothsTheMeasuredColumns)
         recoveryRootLog(testing::internal::GetCapturedStdout() +
                         testing::internal::GetCapturedStderr());
     const std::string measured =
-        "Smoothed dimer spectrum: 2 measured columns of 6";
+        "Measured dimer spectrum: 2 measured columns of 6";
     EXPECT_NE(output.find(measured), std::string::npos) << output;
-    EXPECT_EQ(output.find("Smoothed dimer spectrum: 6 measured columns of 6"),
+    EXPECT_EQ(output.find("Measured dimer spectrum: 6 measured columns of 6"),
               std::string::npos)
         << output;
 }
 
-TEST_F(AtomicDimerTest, ResolvedPositivePosteriorStopsAtTheMeasuredColumns)
+TEST_F(AtomicDimerTest, StiffColumnErrorDoesNotBuyTheComplement)
 {
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
@@ -7226,21 +7235,21 @@ TEST_F(AtomicDimerTest, ResolvedPositivePosteriorStopsAtTheMeasuredColumns)
         recoveryRootLog(testing::internal::GetCapturedStdout() +
                         testing::internal::GetCapturedStderr());
     const std::string measured =
-        "Smoothed dimer spectrum: 2 measured columns of 6";
+        "Measured dimer spectrum: 2 measured columns of 6";
     EXPECT_NE(output.find(measured), std::string::npos) << output;
     for (const char* extra: {"3", "4", "5", "6"}) {
-        const std::string line = std::string("Smoothed dimer spectrum: ") +
+        const std::string line = std::string("Measured dimer spectrum: ") +
                                  extra + " measured columns of ";
         EXPECT_EQ(output.find(line), std::string::npos) << output;
     }
 }
 
-TEST_F(AtomicDimerTest, PosteriorCoupledComplementEscapesWithoutANewColumn)
+TEST_F(AtomicDimerTest, CoupledModelComplementIsMeasuredBeforeTheEscape)
 {
     verifyProgressiveMeasuredSpectrum(true, true);
 }
 
-TEST_F(AtomicDimerTest, CrossStencilDoesNotAcquireTheComplement)
+TEST_F(AtomicDimerTest, CrossStencilDoesNotAcquireTheCompleteSpan)
 {
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
@@ -7248,11 +7257,11 @@ TEST_F(AtomicDimerTest, CrossStencilDoesNotAcquireTheComplement)
     const std::string output =
         recoveryRootLog(testing::internal::GetCapturedStdout() +
                         testing::internal::GetCapturedStderr());
-    for (const char* extra: {"3", "4", "5", "6"}) {
-        const std::string line = std::string("Smoothed dimer spectrum: ") +
-                                 extra + " measured columns of ";
-        EXPECT_EQ(output.find(line), std::string::npos) << output;
-    }
+    // The model's weak negative direction is measured; a cross term in the
+    // stencil does not make the search measure every direction.
+    EXPECT_EQ(output.find("Measured dimer spectrum: 6 measured columns of 6"),
+              std::string::npos)
+        << output;
 }
 
 TEST_F(AtomicDimerTest, MovedMidpointIsNotCertifiedByThePreviousHessian)
