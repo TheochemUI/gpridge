@@ -887,8 +887,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 hssvd_trace_basis_ == nullptr &&
                 grad_geom_handle->pair_local.valid &&
                 grad_geom_handle->pair_local.n_conf == num_rep &&
-                (grad_geom_handle->pair_local.dof + 1) * num_rep ==
-                    Ddim_rows &&
+                (grad_geom_handle->pair_local.dof + 1) * num_rep == Ddim_rows &&
                 !alpha_k_quadratic.empty();
         }
         std::vector<linalg::CompensatedSum> cached_inverse_trace(n_hp);
@@ -973,24 +972,25 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     ++pair_local_grouped_gradients_for_testing_;
                     const Index_t tile_size = evaluator.tileSize();
                     const int block_size = _mpi_st.block_size();
-                    const auto owns_axis_interval =
-                        [&](Index_t observation, int coordinate, int count) {
-                            const Index_t first =
-                                observation * tile_size / block_size;
-                            const Index_t last =
-                                ((observation + 1) * tile_size - 1) / block_size;
-                            const Index_t first_owned =
-                                first + (coordinate - first % count + count) %
-                                            count;
-                            return first_owned <= last;
-                        };
+                    const auto owns_axis_interval = [&](Index_t observation,
+                                                        int coordinate,
+                                                        int count) {
+                        const Index_t first =
+                            observation * tile_size / block_size;
+                        const Index_t last =
+                            ((observation + 1) * tile_size - 1) / block_size;
+                        const Index_t first_owned =
+                            first +
+                            (coordinate - first % count + count) % count;
+                        return first_owned <= last;
+                    };
                     std::vector<Index_t> owned_rows, owned_cols;
                     for (Index_t obs = 0; obs < num_rep; ++obs) {
                         if (owns_axis_interval(obs, _mpi_st.myrow(),
-                                              _mpi_st.nprow()))
+                                               _mpi_st.nprow()))
                             owned_rows.push_back(obs);
                         if (owns_axis_interval(obs, _mpi_st.mycol(),
-                                              _mpi_st.npcol()))
+                                               _mpi_st.npcol()))
                             owned_cols.push_back(obs);
                     }
                     // Backend blocks can split an observation tile. Each
@@ -1009,13 +1009,14 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             for (Index_t col = 0; col < tile_size; ++col) {
                                 const int global_col =
                                     static_cast<int>(obs_j * tile_size + col);
-                                const Index_t row_start = obs_i == obs_j ? col : 0;
+                                const Index_t row_start =
+                                    obs_i == obs_j ? col : 0;
                                 for (Index_t row = row_start; row < tile_size;
                                      ++row) {
-                                    const int global_row =
-                                        static_cast<int>(obs_i * tile_size + row);
+                                    const int global_row = static_cast<int>(
+                                        obs_i * tile_size + row);
                                     if (!_mpi_st.owns_global_entry(global_row,
-                                                                  global_col))
+                                                                   global_col))
                                         continue;
                                     owned_inverse(row, col) =
                                         _mpi_st.cached_inv_local_entry(
@@ -1026,8 +1027,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             if (!has_owned_entry) continue;
                             evaluator.prepare(obs_i, obs_j);
                             evaluator.contract(owned_inverse.data(), 1,
-                                               tile_size, obs_i == obs_j,
-                                               part);
+                                               tile_size, obs_i == obs_j, part);
                             const double weight = obs_i == obs_j ? 1.0 : 2.0;
                             for (Index_t elt = 0; elt < n_hp; ++elt) {
                                 const Eigen::Index p = pair_parameter_indices
@@ -1047,8 +1047,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     continue;
                                 const double alpha = b(global);
                                 for (Index_t elt = 0; elt < n_hp; ++elt) {
-                                    const Eigen::Index p = pair_parameter_indices
-                                        [static_cast<std::size_t>(elt)];
+                                    const Eigen::Index p =
+                                        pair_parameter_indices
+                                            [static_cast<std::size_t>(elt)];
                                     if (p < 0) continue;
                                     const double shift =
                                         diagonal_nugget * diag(p, channel);
