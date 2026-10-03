@@ -1,5 +1,10 @@
 """Exact force-norm duals and a collective-mode stopping counterexample."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import hashlib
 import json
 from pathlib import Path

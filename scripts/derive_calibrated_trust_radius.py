@@ -16,6 +16,11 @@ so the drift budget scales by kappa^(-1/2): unchanged for a surrogate that
 predicted its measurement, shorter for one that was wrong by many standard
 deviations, with no new constant.
 """
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 d, l, s2, kappa, tau = sp.symbols("d l s2 kappa tau", positive=True)

@@ -49,6 +49,11 @@ Kokiopoulou and Saad 2007), refined by exact probes of the coordinates
 still ambiguous to one standard error.
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

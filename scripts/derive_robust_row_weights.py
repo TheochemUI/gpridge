@@ -17,6 +17,11 @@ The weight is one when z_i^2 equals its expectation d under the model.
 
 This script verifies the E-step expectation and the M-step form.
 """
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 nu, d, z2, lam = sp.symbols("nu d z2 lambda", positive=True)

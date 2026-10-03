@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Exact Cholesky bounds for leave-one-out variance calibration."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import json
 
 import sympy as sp

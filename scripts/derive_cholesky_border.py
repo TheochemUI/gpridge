@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Exact block-factor and affine energy/force covariance identities."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

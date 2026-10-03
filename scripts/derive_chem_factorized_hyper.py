@@ -40,6 +40,11 @@ Three claims the implementation rests on:
 Run:  python scripts/derive_chem_factorized_hyper.py
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import itertools
 import random
 

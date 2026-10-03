@@ -17,6 +17,11 @@ equal spacing (angle = phi/2 identically).  bandDiscretizationCertificateHolds
 uses |F_along| tan(phi/2) + tol as the admissible chord-perpendicular residual.
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import math
 
 import sympy as sp

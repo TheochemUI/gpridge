@@ -1,5 +1,10 @@
 """Force samples determine a quadratic rotation plane without energy values."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 a, b, c, theta, phi = sp.symbols("a b c theta phi", real=True)

@@ -1,5 +1,10 @@
 """Exact examples delimiting what finite energy/gradient data can certify."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

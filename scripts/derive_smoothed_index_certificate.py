@@ -77,6 +77,11 @@ Checked here:
      force error h s is beyond the search's resolution.
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

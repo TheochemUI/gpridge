@@ -5,6 +5,11 @@
 # ///
 """Symbolic checks for the stationarity-shift and BB2 scaling formulas."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 from sympy import Matrix, diag, simplify, symbols
 
 

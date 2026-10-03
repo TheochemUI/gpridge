@@ -1,5 +1,10 @@
 """Exact block identities for a complete-space saddle-index certificate."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import json
 
 import sympy as sp

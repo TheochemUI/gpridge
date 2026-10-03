@@ -8,6 +8,11 @@ The calculations concern idealized quadratic surfaces. They do not assert
 convergence of a finite-difference dimer on a changing GP surrogate.
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import json
 
 import sympy as sp

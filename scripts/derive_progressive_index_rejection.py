@@ -1,5 +1,10 @@
 """Exact negative-subspace witness for progressive saddle-index rejection."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import json
 
 import sympy as sp

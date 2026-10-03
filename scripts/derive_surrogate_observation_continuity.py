@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Energy and force consistency at noisy training geometries."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 
