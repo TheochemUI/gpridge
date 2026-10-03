@@ -217,11 +217,37 @@ def verify_tied_chain_rule():
     print("PASS: tied derivatives use J^T and cannot replace fine release gradients")
 
 
+
+def verify_masked_scatter():
+    # M is the existing fixed fine-parameter mask. Its algebraic reduction
+    # J^T M is distinct from the unrestricted tied derivative J^T.
+    trace = matrix("trace", 3, 1)
+    quadratic = matrix("quad", 3, 1)
+    membership = sp.Matrix([[1, 0], [0, 1], [1, 0]])
+    owners = (0, 1, 0)
+    for bits in range(8):
+        selected = [bool(bits & (1 << t)) for t in range(3)]
+        mask = sp.diag(*(int(flag) for flag in selected))
+        grouped_trace = membership.T * mask * trace
+        scattered = sp.zeros(3, 1)
+        for group in range(2):
+            members = [t for t in range(3) if owners[t] == group and selected[t]]
+            if members:
+                scattered[members[0]] = grouped_trace[group]
+        require_zero("scatter uses a selected representative", mask * scattered - scattered)
+        require_zero("scatter is reduced exactly once", membership.T * scattered - grouped_trace)
+        actual = membership.T * (scattered - mask * quadratic) / 2
+        expected = membership.T * mask * (trace - quadratic) / 2
+        require_zero("grouped trace and fine quadratic", actual - expected)
+    print("PASS: all eight fine masks preserve J^T M and one representative per group")
+
+
 def main():
     verify_spatial_blocks()
     verify_length_differentials()
     verify_grouping_and_contractions()
     verify_tied_chain_rule()
+    verify_masked_scatter()
 
 
 if __name__ == "__main__":
