@@ -878,8 +878,21 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         if (!serial_per_rank) _mpi_st.make_desc(dk_n, dk_n, dk_desc);
         bool use_cached_inverse_trace = false;
         bool release_cached_inverse_trace = false;
+        bool use_grouped_non_tile_trace = false;
+        if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
+            use_grouped_non_tile_trace =
+                !serial_per_rank && !use_observation_tile_fast_path &&
+                hasTrainingPermutation() && !pair_derivative_groups.empty() &&
+                grad_geom_active && hutch_trace_W_ == nullptr &&
+                hssvd_trace_basis_ == nullptr &&
+                grad_geom_handle->pair_local.valid &&
+                grad_geom_handle->pair_local.n_conf == num_rep &&
+                (grad_geom_handle->pair_local.dof + 1) * num_rep ==
+                    Ddim_rows &&
+                !alpha_k_quadratic.empty();
+        }
         std::vector<linalg::CompensatedSum> cached_inverse_trace(n_hp);
-        if (use_observation_tile_fast_path) {
+        if (use_observation_tile_fast_path || use_grouped_non_tile_trace) {
             const bool had_usable_cached_inverse =
                 _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
             {
@@ -947,6 +960,109 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK
+        bool grouped_non_tile_trace_done = false;
+        if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
+            if (use_grouped_non_tile_trace && use_cached_inverse_trace) {
+                const pairlocal::Weights weights =
+                    pairlocal::weightsFromLogParameters(
+                        grad_geom_theta, grad_geom_handle->pair_local.n_pt);
+                if (weights.valid) {
+                    pairlocal::TileEvaluator evaluator(
+                        grad_geom_handle->pair_local, weights,
+                        pair_derivative_groups);
+                    ++pair_local_grouped_gradients_for_testing_;
+                    const Index_t tile_size = evaluator.tileSize();
+                    const int block_size = _mpi_st.block_size();
+                    const auto owns_axis_interval =
+                        [&](Index_t observation, int coordinate, int count) {
+                            const Index_t first =
+                                observation * tile_size / block_size;
+                            const Index_t last =
+                                ((observation + 1) * tile_size - 1) / block_size;
+                            const Index_t first_owned =
+                                first + (coordinate - first % count + count) %
+                                            count;
+                            return first_owned <= last;
+                        };
+                    std::vector<Index_t> owned_rows, owned_cols;
+                    for (Index_t obs = 0; obs < num_rep; ++obs) {
+                        if (owns_axis_interval(obs, _mpi_st.myrow(),
+                                              _mpi_st.nprow()))
+                            owned_rows.push_back(obs);
+                        if (owns_axis_interval(obs, _mpi_st.mycol(),
+                                              _mpi_st.npcol()))
+                            owned_cols.push_back(obs);
+                    }
+                    // Backend blocks can split an observation tile. Each
+                    // lower entry contributes on its owner; zeros elsewhere
+                    // make the contraction linear across the process grid.
+                    // The scratch holds one observation tile, not a gathered
+                    // inverse or a derivative matrix per parameter.
+                    Eigen::MatrixXd owned_inverse(tile_size, tile_size);
+                    Eigen::MatrixXd diag;
+                    Eigen::VectorXd part;
+                    for (const Index_t obs_i: owned_rows) {
+                        for (const Index_t obs_j: owned_cols) {
+                            if (obs_j > obs_i) continue;
+                            owned_inverse.setZero();
+                            bool has_owned_entry = false;
+                            for (Index_t col = 0; col < tile_size; ++col) {
+                                const int global_col =
+                                    static_cast<int>(obs_j * tile_size + col);
+                                const Index_t row_start = obs_i == obs_j ? col : 0;
+                                for (Index_t row = row_start; row < tile_size;
+                                     ++row) {
+                                    const int global_row =
+                                        static_cast<int>(obs_i * tile_size + row);
+                                    if (!_mpi_st.owns_global_entry(global_row,
+                                                                  global_col))
+                                        continue;
+                                    owned_inverse(row, col) =
+                                        _mpi_st.cached_inv_local_entry(
+                                            global_row, global_col);
+                                    has_owned_entry = true;
+                                }
+                            }
+                            if (!has_owned_entry) continue;
+                            evaluator.prepare(obs_i, obs_j);
+                            evaluator.contract(owned_inverse.data(), 1,
+                                               tile_size, obs_i == obs_j,
+                                               part);
+                            const double weight = obs_i == obs_j ? 1.0 : 2.0;
+                            for (Index_t elt = 0; elt < n_hp; ++elt) {
+                                const Eigen::Index p = pair_parameter_indices
+                                    [static_cast<std::size_t>(elt)];
+                                if (p >= 0)
+                                    cached_inverse_trace[elt].addProduct(
+                                        weight, part(p));
+                            }
+                            if (obs_i != obs_j || diagonal_nugget <= 0.0)
+                                continue;
+                            evaluator.diagonals(diag);
+                            for (Index_t channel = 0; channel < tile_size;
+                                 ++channel) {
+                                const int global = static_cast<int>(
+                                    obs_i * tile_size + channel);
+                                if (!_mpi_st.owns_global_entry(global, global))
+                                    continue;
+                                const double alpha = b(global);
+                                for (Index_t elt = 0; elt < n_hp; ++elt) {
+                                    const Eigen::Index p = pair_parameter_indices
+                                        [static_cast<std::size_t>(elt)];
+                                    if (p < 0) continue;
+                                    const double shift =
+                                        diagonal_nugget * diag(p, channel);
+                                    cached_inverse_trace[elt].addProduct(
+                                        owned_inverse(channel, channel), shift);
+                                    Bdl[elt] += alpha * shift * alpha;
+                                }
+                            }
+                        }
+                    }
+                    grouped_non_tile_trace_done = true;
+                }
+            }
+        }
         if (use_observation_tile_fast_path) {
             const Index_t tile_size =
                 static_cast<Index_t>(ind_Ddim.maxCoeff()) + 1;
@@ -1601,7 +1717,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                 }
             }
-        } else if (!serial_per_rank) {
+        } else if (!serial_per_rank && !grouped_non_tile_trace_done) {
             auto accumulate_distributed_block =
                 [&](const Index_t row_val, const Index_t col_val,
                     const FieldMatrixd& field, const Index_t elt,
